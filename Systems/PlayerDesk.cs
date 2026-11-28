@@ -1325,6 +1325,7 @@ public partial class PlayerDesk : Node {
         rivalOffers.Clear();
         rosterDepartures.Clear();
 		catalogNumbers.Clear();
+		pencilledErrands.Clear();
 		pendingSigningMoment = null;
         ResetRosterWatch();
 		PolarPlayerPerception.Reset();
@@ -3061,6 +3062,8 @@ public partial class PlayerDesk : Node {
 			// What the vinyl is waiting on, so the arrival ends with the next move rather than a bare fact.
 			PlannedRelease waiting = planned.FirstOrDefault(entry => entry.Master?.Record?.recordId == order.RecordId);
 			string next = waiting == null ? "" : waiting.Dated ? $" It ships {waiting.Date.ToHeadlineString()}." : " Set its release date.";
+			if (order.Quantity > promo && FirstDeliveredSingleId() == order.RecordId)
+				next += " Open the record stack for local orders and selling stops.";
 			Note($"The pressing plant delivered {order.Quantity:N0} of \"{title}\"{promoNote} -- the vinyl is in the office.{next}");
 			Announcement?.Invoke($"THE VINYL IS IN  —  {order.Quantity:N0} of \"{title}\" at the office.{next}");
 			FlagSkipStop($"The vinyl for \"{title}\" is in", EventType.PressingPlantDelivery);
@@ -4544,7 +4547,7 @@ public partial class PlayerDesk : Node {
 		return false;
 	}
 
-	private string TitleForRecord(string recordId) {
+	internal string TitleForRecord(string recordId) {
 		Master master = masters.FirstOrDefault(m => m.Record?.recordId == recordId);
 		if (master != null) return master.SongTitle;
 		RecordRuntimeData released = ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == recordId);
@@ -6039,6 +6042,7 @@ public partial class PlayerDesk : Node {
 		PolarSongMetadataService.MigrateRecords(masters.Select(m => m.Record).Concat(
 			(ChartManager.Instance?.GetAllRecords() ?? new List<RecordRuntimeData>()).Where(r => r.baseRecord.isPlayerOwned).Select(r => r.baseRecord)));
 		var data = new PlayerSaveData {
+            PencilledErrands = CapturePencilledErrands(),
             RenewalDiscussion = CaptureRenewalDiscussion(),
             ContractCommitments = CaptureContractCommitments(),
             RivalOffers = CaptureRivalOffers(),
@@ -6270,6 +6274,7 @@ public partial class PlayerDesk : Node {
 		RestoreInstinctGrowth(data.InstinctPoints, data.InstinctLedger);
 		// Onboarding T3: the first-week card. Absent in older saves: a fresh card that ticks itself off from the run.
 		RestoreFirstWeek(data.FirstWeek);
+		RestorePencilledErrands(data.PencilledErrands);
 		ashtrayDay = data.AshtrayDay;
 		ashtrayBatches = Math.Clamp(data.AshtrayBatches, 0, AshtrayCapacity);
 		RestoreFatigue(data.Fatigue);

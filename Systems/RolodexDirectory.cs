@@ -219,11 +219,16 @@ public static partial class RolodexDirectory {
 
 	// ---- shops, operators, one-stops ---------------------------------------------------------------------
 
+	private static bool DealerIsFemale(PlayerDesk.PlayerStop stop) =>
+		stop.Kind == PlayerDesk.StopKind.Shop && Portraits.Hash("stop:" + stop.StopId) % 4u == 0u;
+
+	internal static string DealerName(PlayerDesk.PlayerStop stop) => PersonName("stop:" + stop.StopId, DealerIsFemale(stop));
+
 	private static List<DirectoryCard> Dealers(PlayerDesk desk) {
 		var cards = new List<DirectoryCard>();
 		foreach (PlayerDesk.PlayerStop stop in desk.KnownAccounts().OrderByDescending(s => s.Relationship).ThenBy(s => s.DisplayName, StringComparer.Ordinal)) {
 			string key = "stop:" + stop.StopId;
-			bool female = stop.Kind == PlayerDesk.StopKind.Shop && Portraits.Hash(key) % 4u == 0u;
+			bool female = DealerIsFemale(stop);
 			string title = stop.Kind switch {
 				PlayerDesk.StopKind.Op => "Jukebox operator",
 				PlayerDesk.StopKind.OneStop => "One-stop buyer",
@@ -231,7 +236,7 @@ public static partial class RolodexDirectory {
 			};
 			string city = DistanceModel.GetCityById(stop.CityId)?.name ?? "";
 			var card = new DirectoryCard {
-				Role = RolodexRole.Dealer, Key = key, Name = PersonName(key, female),
+				Role = RolodexRole.Dealer, Key = key, Name = DealerName(stop),
 				Title = title, Firm = stop.DisplayName, Place = city,
 				Figure = Portraits.Businessman(key, female), GoToTab = "DISTRIBUTION", GoToLabel = "OPEN DISTRIBUTION"
 			};

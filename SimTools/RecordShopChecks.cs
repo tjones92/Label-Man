@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Godot;
 
@@ -90,12 +91,97 @@ public partial class RecordShopChecks : Node {
 			Check(studioWindow.Visible && !panel.Visible, "The studio pin opens the existing booking window");
 			await Press(studioWindow, "‹ BACK TO CITY MAP");
 			Check(panel.StreetOpen && Shows(panel, "No session booked"), "Closing the booking window returns to the selected studio pin");
+			await CheckSellingWeek(desk, panel, act);
+			await CheckWorkingDay(desk, panel, shop, station);
 			GD.Print("RECORD_SHOP_CHECKS_PASS");
 			GetTree().Quit();
 		} catch (Exception e) {
 			GD.PrintErr("RECORD_SHOP_CHECKS_FAIL: " + e);
 			GetTree().Quit(1);
 		}
+	}
+
+	private async Task CheckWorkingDay(PlayerDesk desk, PlayerDeskPanel panel, PlayerDesk.PlayerStop shop, PlayerDesk.PlayerStop station) {
+		var clock = TimeManager.Instance;
+		clock.RestoreClock(clock.CurrentDate, 9);
+		int now = desk.NowMinute;
+		panel.OpenCityMap(shop.StopId);
+		await Frame();
+		await Press(panel, "PENCIL IN A VISIT");
+		await Press(panel, "WRITE IN THE BOOK");
+		Check(desk.ErrandAt(shop.StopId)?.Day == desk.SceneDay && desk.NowMinute == now, "Writing a visit in The Book costs no time");
+
+		const string recordId = "record_shop_check";
+		var contact = desk.AddRolodexCardForChecks(ChartManager.Instance.GetRadioStation(station.StationId));
+		contact.appointmentRecordId = recordId;
+		contact.appointmentExpiresWeek = ChartManager.Instance.GetCurrentChartWeek() + 2;
+		var snapshot = desk.CaptureState();
+		snapshot.PencilledErrands = JsonSerializer.Deserialize<List<PencilledErrand>>(
+			JsonSerializer.Serialize(snapshot.PencilledErrands, SaveGameService.TestJsonOptions), SaveGameService.TestJsonOptions);
+		desk.CrossOffErrand(shop.StopId);
+		Check(desk.RestoreState(snapshot, out var message), message);
+		Check(desk.ErrandAt(shop.StopId)?.Day == desk.SceneDay, "A pencilled visit survives restoring the label");
+
+		panel.OpenAppointmentBook(desk);
+		await Frame();
+		Check(Shows(panel, "PENCILLED") && Shows(panel, "DUE BY") && Shows(panel, contact.displayName),
+			"The Book distinguishes a pencilled visit and a named DJ’s deadline");
+		var open = Nodes(panel).OfType<Button>().Single(b => b.IsVisibleInTree() && b.HasMeta("book_destination")
+			&& b.GetMeta("book_destination").AsString() == station.StopId);
+		open.EmitSignal(Button.SignalName.Pressed);
+		await Frame();
+		Check(panel.StreetOpen && desk.NowMinute == now && Shows(panel, "is expecting"), "The Book opens a promised listen’s station for free");
+		await Press(panel, "HAND OVER THE PROMISED ACETATE");
+		Check(!desk.AppointmentBook().Any(e => e.Kind == BookEntryKind.DjListen), "Keeping the promised listen clears it from The Book");
+		panel.OpenAppointmentBook(desk);
+		await Frame();
+		await Press(panel, "CROSS OFF");
+		Check(desk.ErrandAt(shop.StopId) == null, "Crossing off a visit removes it from the route");
+	}
+
+	private async Task CheckSellingWeek(PlayerDesk desk, PlayerDeskPanel panel, SimulatedArtist act) {
+		const string id = "selling_week_check";
+		var clock = TimeManager.Instance;
+		clock.RestoreClock(clock.CurrentDate, 9);
+		var run = desk.PressFirstSingleForChecks(id, 45, 0f, clock.CurrentDate, clock.CurrentDate);
+		var record = desk.Planned.Single(single => single.Master.Record.recordId == id).Master.Record;
+		record.artistId = act.artistId;
+		record.artistName = act.stageName;
+		run.PromoQuantity = 5;
+		desk.DeliverArrivedPressingsForChecks(clock.CurrentDate);
+		var leads = desk.SellingLeads(id);
+		var counter = leads.First(l => l.Stop.Kind == PlayerDesk.StopKind.Shop).Stop;
+		Check(leads.Count(l => l.Stop.Kind is PlayerDesk.StopKind.Shop or PlayerDesk.StopKind.Op) == 2
+			&& leads.Any(l => l.Stop.Kind == PlayerDesk.StopKind.Station), "Delivery exposes two local outlets and a station");
+
+		panel.OpenAtTab("CATALOG");
+		await Frame();
+		Check(Shows(panel, "40 sellable · 5 promo"), "The record stack shows the delivered stock split");
+		int before = desk.NowMinute;
+		await Press(panel, counter.DisplayName.ToUpperInvariant());
+		Check(panel.StreetOpen && desk.NowMinute == before, "A selling lead opens its counter without spending time");
+		await Press(panel, "CONSIGN");
+		Check(counter.OnHand.TryGetValue(id, out var lot) && lot.Remaining > 0, "The counter uses the real consignment ledger");
+
+		desk.StockFor(id).Remaining = 0;
+		lot.Placed = lot.Remaining = 6;
+		lot.ReturnRequested = true;
+		int usable = Mathf.FloorToInt(lot.Remaining * (1f - PlayerDesk.ReturnScuffLossFraction));
+		counter.OpenBalance = 8f;
+		var other = desk.StopsInCity(desk.CurrentCityId).First(s => s.Kind == PlayerDesk.StopKind.Shop && s != counter);
+		other.OpenBalance = 5f;
+		panel.OpenCityMap(counter.StopId);
+		await Frame();
+		Check(Shows(panel, "No sellable copies on hand") && Shows(panel, "return requested"), "Stockout leaves the account and return visible");
+		float cash = desk.Label.cashReserves;
+		float fare = desk.ErrandTransit.Fare;
+		await Press(panel, "COLLECT ACCOUNT BALANCE");
+		Check(Mathf.IsEqualApprox(desk.Label.cashReserves, cash + 8f - fare) && counter.OpenBalance == 0f && other.OpenBalance == 5f,
+			"Stockout collection banks only that account’s balance, less fare");
+		Check(!desk.CollectCounterBalance(counter.StopId, out _), "The same balance cannot be collected twice");
+		await Press(panel, "PICK UP RETURN");
+		Check(!lot.ReturnRequested && lot.Remaining == 0 && desk.StockFor(id).Remaining == usable,
+			"Return pickup clears the shelf and puts usable copies back in stock");
 	}
 
 	private static void Check(bool ok, string detail) {

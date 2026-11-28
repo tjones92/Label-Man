@@ -1,4 +1,5 @@
 using Godot;
+using System.Collections.Generic;
 using System.Linq;
 
 /// <summary>The appointment book (OnboardingTutorialDirective.md §4c, T5 step 1): the Label Man's diary, opened from the
@@ -18,13 +19,15 @@ public partial class PlayerDeskPanel {
 			"Nobody reminds you. If it's written here, it's on you to be there.");
 		var entries = desk.AppointmentBook();
 		if (entries.Count == 0) modal.AddText("Nothing written down.");
-		var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(0, Mathf.Min(520, 90 + entries.Count * 74)), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+		var waiting = desk.WaitingOn();
+		var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(0, Mathf.Min(520, 90 + entries.Count * 74 + waiting.Count * 22)),
+			HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
 		var list = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		list.AddThemeConstantOverride("separation", 6);
 		scroll.AddChild(list);
-		if (entries.Count > 0) modal.Body.AddChild(scroll);
+		if (entries.Count > 0 || waiting.Count > 0) modal.Body.AddChild(scroll);
 		int? lastDay = null;
-		foreach (var e in entries) {
+		foreach (var e in entries.OrderBy(e => e.Kind == BookEntryKind.Sitting ? System.Math.Max(e.Day, today) : e.Day)) {
 			int day = e.Kind == BookEntryKind.Sitting ? System.Math.Max(e.Day, today) : e.Day;
 			if (day != lastDay) {
 				lastDay = day;
@@ -37,48 +40,76 @@ public partial class PlayerDeskPanel {
 				list.AddChild(head);
 				list.AddChild(new ColorRect { Color = new Color(PaperTheme.Rust, 0.4f), CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore });
 			}
-			list.AddChild(BookRow(desk, e, host));
+			list.AddChild(BookRow(desk, e, host, entries));
 		}
 		// What he's set in motion and is waiting to hear about. No times: he doesn't know when the phone will ring, only that
 		// it might, and that it won't ring for him while he's out (PlayerDesk.Phone).
-		var waiting = desk.WaitingOn();
 		if (waiting.Count > 0) {
 			var head = new Label { Text = "WAITING ON" };
 			head.AddThemeFontOverride("font", PaperTheme.SansSemiBold);
 			head.AddThemeFontSizeOverride("font_size", 14);
 			head.AddThemeColorOverride("font_color", PaperTheme.Rust);
-			modal.Body.AddChild(head);
-			modal.Body.AddChild(new ColorRect { Color = new Color(PaperTheme.Rust, 0.4f), CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore });
+			list.AddChild(head);
+			list.AddChild(new ColorRect { Color = new Color(PaperTheme.Rust, 0.4f), CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore });
 			foreach (string w in waiting.Take(8)) {
 				var line = new Label { Text = "· " + w, AutowrapMode = TextServer.AutowrapMode.WordSmart };
 				line.AddThemeFontOverride("font", PaperTheme.Serif);
 				line.AddThemeFontSizeOverride("font_size", 15);
 				line.AddThemeColorOverride("font_color", PaperTheme.Ink);
-				modal.Body.AddChild(line);
+				list.AddChild(line);
 			}
-			if (waiting.Count > 8) modal.AddText($"And {waiting.Count - 8} more.");
-			modal.AddText("Nobody picks up while you're out.");
+			if (waiting.Count > 8) list.AddChild(FaintLine($"And {waiting.Count - 8} more."));
+			list.AddChild(FaintLine("Nobody picks up while you're out."));
 		}
 		modal.AddButton("CLOSE THE BOOK", () => appointmentBook = null, PaperModal.ButtonKind.Primary);
 	}
 
-	private Control BookRow(PlayerDesk desk, BookEntry e, Node host) {
+	private Control BookRow(PlayerDesk desk, BookEntry e, Node host, List<BookEntry> entries) {
 		var row = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		row.AddThemeConstantOverride("separation", 12);
 		string time = e.Minute is { } m ? PlayerDesk.ClockText(m) + (e.Hours > 0 ? $"\n{e.Hours}h" : "")
-			: e.Kind switch { BookEntryKind.PickATime => "no time\nyet", BookEntryKind.HoldoutSet => "their\nset", _ => "any day" };
+			: e.Window ?? (e.Kind switch { BookEntryKind.PickATime => "no time\nyet", BookEntryKind.HoldoutSet => "their\nset", _ => "any day" });
+		if (e.Kind == BookEntryKind.RecordTable) time = time.Replace("–", "\n– ");
 		var t = new Label { Text = time, CustomMinimumSize = new Vector2(78, 0) };
 		t.AddThemeFontOverride("font", PaperTheme.TypedBold);
 		t.AddThemeFontSizeOverride("font_size", 15);
 		t.AddThemeColorOverride("font_color", PaperTheme.Ink);
 		row.AddChild(t);
 		string where = string.IsNullOrEmpty(e.Place) ? "" : e.Kind == BookEntryKind.PickATime ? "" : "\n" + (e.Place.StartsWith("at ") || e.Place.StartsWith("the ") ? e.Place : "at " + e.Place);
-		var what = new Label { Text = e.What + where, AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+		var what = new Label { Text = e.What + where + BookTravelText(desk, e, entries),
+			AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		what.AddThemeFontOverride("font", PaperTheme.Serif);
 		what.AddThemeFontSizeOverride("font_size", 16);
 		what.AddThemeColorOverride("font_color", PaperTheme.Ink);
 		row.AddChild(what);
-		if (e.Kind == BookEntryKind.PickATime) {
+		if (e.DestinationId != null) {
+			var controls = new VBoxContainer();
+			bool local = e.CityId == desk.CurrentCityId;
+			var open = Btn(local ? "OPEN STOP" : "TRAVEL OPTIONS");
+			open.SetMeta("book_destination", e.DestinationId);
+			open.Pressed += () => {
+				appointmentBook?.Close(); appointmentBook = null;
+				void Navigate() {
+					if (local) OpenSellingStop(e.DestinationId, e.RecordId);
+					else {
+						selectedDriveCityId = e.CityId;
+						OpenStreet(StreetPage.Road);
+					}
+				}
+				if (host is UIManager room) room.OpenDoorDestination(Navigate);
+				else Navigate();
+			};
+			controls.AddChild(open);
+			if (e.Kind == BookEntryKind.PencilledErrand) {
+				var crossOff = Btn("CROSS OFF");
+				crossOff.Pressed += () => {
+					desk.CrossOffErrand(e.DestinationId);
+					OpenAppointmentBook(desk, host);
+				};
+				controls.AddChild(crossOff);
+			}
+			row.AddChild(controls);
+		} else if (e.Kind == BookEntryKind.PickATime) {
 			var times = new VBoxContainer();
 			for (int i = 0; i < e.Offered.Count; i++) {
 				int choice = i;
@@ -111,6 +142,34 @@ public partial class PlayerDeskPanel {
 			row.AddChild(go);
 		}
 		return row;
+	}
+
+	private static string BookTravelText(PlayerDesk desk, BookEntry entry, List<BookEntry> entries) {
+		if (entry.DestinationId == null) return "";
+		var (min, max, cost, reachable) = desk.BookTrip(entry);
+		var clock = TimeManager.Instance;
+		string timing = min == max ? ClockDuration(max) : $"{ClockDuration(min)}–{ClockDuration(max)}";
+		if (entry.Kind == BookEntryKind.RecordTable) {
+			int starts = System.Math.Max(entry.SetupMinute, desk.NowMinute);
+			var clash = entries.FirstOrDefault(e => e.Day == entry.Day && e.Minute is int minute
+				&& minute >= desk.NowMinute && minute < starts + max && minute + e.Hours * 60 > starts);
+			return $"\nAllow {timing}{(starts + max > desk.NowMinute + clock.MinutesRemainingWithOvertime ? " · runs past the hard stop" : "")}" +
+				(clash == null ? "" : $" · overlaps {clash.What}");
+		}
+		string travel = entry.CityId == desk.CurrentCityId ? ""
+			: $" · {DistanceModel.GetCityById(entry.CityId)?.name} from {desk.CurrentCity?.name}";
+		if (!reachable) return $"\nOutside your current travel range{travel}.";
+		string quote = $"\nAllow {timing}{(cost > 0f ? $" and ${cost:N2} in travel costs" : "")}{travel}";
+		if (entry.Kind == BookEntryKind.PencilledErrand && entry.Day > desk.SceneDay) return quote;
+		if (cost > desk.Label.cashReserves) return quote + " · travel cash short";
+		var next = entries.FirstOrDefault(e => e.Day == desk.SceneDay && e.Minute >= desk.NowMinute);
+		int available = clock.MinutesRemainingWithOvertime;
+		string before = "today’s hard stop";
+		if (next?.Minute is int time && time - desk.NowMinute <= available) {
+			available = time - desk.NowMinute;
+			before = PlayerDesk.ClockText(time) + " · " + next.What;
+		}
+		return quote + (available < min ? $" · won’t fit before {before}" : available < max ? $" · may run past {before}" : "");
 	}
 
 	private void SayBookResult(Node host, string message, bool ok) {

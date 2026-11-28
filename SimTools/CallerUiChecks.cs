@@ -116,6 +116,9 @@ public partial class CallerUiChecks : Node {
 			pickUp.EmitSignal(Button.SignalName.Pressed);
 			await Frame();
 			Check(Shows("THE PHONE") && Shows(shop.DisplayName) && desk.HasOpenCall(shop.StopId, "chk_ui_call"), "picked up: the card names the shop, and the call is open");
+			var delivery = desk.AppointmentBook().Single(e => e.Kind == BookEntryKind.DealerOrder && e.RecordId == "chk_ui_call");
+			Check(delivery.Window == "DUE BY" && delivery.Minute == null && delivery.Who == RolodexDirectory.DealerName(shop)
+				&& LocalSceneRoomService.Date(delivery.Day).IsFriday, "The Book reads the answered order as a named delivery deadline");
 			await Screenshot("03-card");
 			Check(ButtonNamed("HANG UP") is { } hang, "the card hangs up");
 			ButtonNamed("HANG UP").EmitSignal(Button.SignalName.Pressed);

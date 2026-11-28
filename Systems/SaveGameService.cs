@@ -350,6 +350,7 @@ public sealed class SaveEnvelope {
 }
 
 public sealed class PlayerSaveData {
+    public List<PencilledErrand> PencilledErrands { get; set; }
     public RenewalDiscussionSaveData RenewalDiscussion { get; set; }
     public List<ContractCommitment> ContractCommitments { get; set; }
     /// <summary>Optional: rival offers on acts the player pursued (PlayerDesk.RivalOffers). Older saves hold none.</summary>

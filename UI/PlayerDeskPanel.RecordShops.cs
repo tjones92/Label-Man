@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
@@ -22,22 +23,62 @@ public partial class PlayerDeskPanel {
 			content.AddChild(visit);
 		}
 
-		if (desk.PreOrderNote(shop.StopId) is { } preorder) Body(preorder);
-		int shelved = shop.OnHand.Values.Sum(lot => lot.Remaining);
-		if (shelved > 0) Body($"{Plural.Of(shelved, "copy")} of yours still on the shelf.");
-		if (shop.OpenBalance > 0.5f) Body($"They’re holding {Money(shop.OpenBalance)} for you.");
-
 		foreach (var master in desk.Masters.Where(m => !m.Released && m.Record != null && desk.AcetatesFor(m.Record.recordId) > 0)) {
 			string recordId = master.Record.recordId;
 			if (desk.ShopRecordRead(shop, recordId) is { } read) Body($"“{master.SongTitle}” — {read}");
 			content.AddChild(AcetateCounterButton(desk, shop, recordId, $"PLAY ‘{master.SongTitle}’"));
 		}
 
-		var onHand = desk.PressedSinglesOnHand().ToList();
+		DrawCounterBusiness(desk, shop);
+		var (onHand, singlePick) = TownSellablePicker(desk);
 		if (onHand.Count == 0 && !desk.HasRunner) {
 			Body("No sellable copies on hand.");
 			return;
 		}
+		if (singlePick != null && desk.ShopRecordRead(shop, onHand[singlePick.Selected].RecordId) is { } stockRead) Body(stockRead);
+		content.AddChild(StopSlip(desk, shop, shop.Kind, onHand, singlePick, desk.HasWorkedStopToday(shop.StopId)));
+	}
+
+	private void DrawCounterBusiness(PlayerDesk desk, PlayerDesk.PlayerStop stop) {
+		foreach (var order in desk.OrdersAt(stop.StopId))
+			Body($"“{desk.TitleForRecord(order.RecordId)}” · {order.RequestedQty:N0} requested · {(order.ConsignmentTerms ? "consignment" : "COD")} · {CallReasonText(order.Reason)}");
+		var (minutes, fare) = desk.ErrandTransit;
+		string visit = $"Allow {ClockDuration(60 + minutes)}{(fare > 0f ? $" and ${fare:N2} fare" : "")}.";
+		if (stop.OpenBalance > 0f) {
+			Body($"Account balance due to you · ${stop.OpenBalance:N2}");
+			var collect = Btn("COLLECT ACCOUNT BALANCE");
+			collect.TooltipText = visit;
+			collect.Pressed += () => Act(() => {
+				bool ok = desk.CollectCounterBalance(stop.StopId, out string message);
+				Say(message, ok);
+				return true;
+			});
+			content.AddChild(collect);
+		}
+		foreach (var (id, lot) in stop.OnHand) {
+			string title = desk.TitleForRecord(id);
+			Body($"“{title}” · {lot.Remaining:N0} on shelf{(lot.ReturnRequested ? " · return requested" : lot.Placed > 0 ? $" · {Mathf.Max(0, lot.Placed - lot.Remaining):N0} sold from this lot" : "")}");
+			if (!lot.ReturnRequested || lot.Remaining <= 0) continue;
+			var pickup = Btn("PICK UP RETURN");
+			pickup.TooltipText = $"Pick up “{title}”. {visit}";
+			pickup.Pressed += () => Act(() => {
+				bool ok = desk.PickUpCounterReturn(stop.StopId, id, out string message);
+				Say(message, ok);
+				return true;
+			});
+			content.AddChild(pickup);
+		}
+		foreach (string stationId in stop.ReportsToStationIds.Where(_ => desk.KnowsWhoReports(stop.StopId))) {
+			var station = desk.StopsInCity(desk.CurrentCityId).FirstOrDefault(s => s.StationId == stationId);
+			if (station == null) continue;
+			var survey = Btn($"SURVEY AT {station.DisplayName.ToUpperInvariant()}");
+			survey.Pressed += () => OpenSellingStop(station.StopId, selectedTownShopSingleId);
+			content.AddChild(survey);
+		}
+	}
+
+	private (List<(string RecordId, string Title, int OnHand)> Stock, OptionButton Pick) TownSellablePicker(PlayerDesk desk) {
+		var onHand = desk.PressedSinglesOnHand().Where(s => !desk.IsMasterOut(s.RecordId)).ToList();
 		OptionButton singlePick = null;
 		if (onHand.Count > 0) {
 			singlePick = Option();
@@ -49,9 +90,8 @@ public partial class PlayerDeskPanel {
 				RefreshKeepingScroll();
 			};
 			content.AddChild(singlePick);
-			if (desk.ShopRecordRead(shop, onHand[singlePick.Selected].RecordId) is { } read) Body(read);
 		}
-		content.AddChild(StopSlip(desk, shop, shop.Kind, onHand, singlePick, desk.HasWorkedStopToday(shop.StopId)));
+		return (onHand, singlePick);
 	}
 
 	private Button AcetateCounterButton(PlayerDesk desk, PlayerDesk.PlayerStop stop, string recordId, string caption) {

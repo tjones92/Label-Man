@@ -2140,6 +2140,7 @@ public partial class PlayerDeskPanel : Control {
 		PlayerDesk desk = PlayerDesk.Instance;
 		FirstWeekTeaching(desk, FirstWeekPlace.Catalog);
 		StockLine(desk);
+		DrawSellingWeek(desk);
 		PipelineBoard(desk);
 		MarketBoard(desk);
 	}
@@ -2213,6 +2214,7 @@ public partial class PlayerDeskPanel : Control {
 					(int shelves, int sold, float owed) = desk.RecordSellThrough(id);
 					content.AddChild(WorkOrder.Typed("SELL-THROUGH", $"{stock?.Remaining ?? 0:N0} in the office  ·  {shelves:N0} on shop shelves  ·  " +
 						$"{sold:N0} sold  ·  {(owed >= 0.5f ? $"about ${owed:N0} owed to you" : "nothing owed")}", 0f, true));
+					if (desk.HasBeenPressed(id) && !desk.IsMasterOut(id)) DrawRepressCash(desk, id);
 					PressingControls(desk, id, false);
 				}, "Repress requisition", order != null ? "ON ORDER" : null, RubberStamp.Blue);
 		}
@@ -3646,6 +3648,9 @@ public partial class PlayerDeskPanel : Control {
 			};
 			line.AddThemeColorOverride("font_color", Ink);
 			content.AddChild(line);
+			var stop = desk.StopsInCity(desk.CurrentCityId).FirstOrDefault(s => s.StopId == call.StopId);
+			if (stop?.Kind is PlayerDesk.StopKind.Shop or PlayerDesk.StopKind.Op or PlayerDesk.StopKind.OneStop)
+				SellingStopButton(stop, call.RecordId);
 		}
 	}
 
@@ -4303,12 +4308,12 @@ public partial class PlayerDeskPanel : Control {
 		const string PitchTip = "Try for a COD placement. They can pass; what sells pays cash while you're in town, otherwise it's held until you collect.";
 		const string ConsignTip = "Easier shelf space: they'll take it on consignment, but every sale sits on their balance until you collect.";
 		const string ServiceTip = "Collect what they owe you and restock from the single picked above.";
-		bool placed = stop.OnHand.Count > 0;
+		bool placed = stop.OnHand.ContainsKey(RecordId());
 		Func<bool> pitch = () => { bool ok = PlayerDesk.Instance.PitchAtStop(stop.StopId, RecordId(), out string m); Say(m, ok); return true; };
 		Func<bool> consign = () => { bool ok = PlayerDesk.Instance.ConsignAtStop(stop.StopId, RecordId(), out string m); Say(m, ok); return true; };
 		Func<bool> service = () => { bool ok = PlayerDesk.Instance.ServiceStop(stop.StopId, RecordId(), out string m); Say(m, ok); return true; };
 		if (placed) {
-			slip.Verb("SERVICE", true, ServiceTip, service);
+			slip.Verb("RESTOCK & SETTLE", true, ServiceTip, service);
 			slip.Verb("PITCH", false, PitchTip, pitch);
 		} else slip.Verb("PITCH", true, PitchTip, pitch);
 		slip.Verb("CONSIGN", false, ConsignTip, consign);
@@ -4390,7 +4395,11 @@ public partial class PlayerDeskPanel : Control {
 			+ (!stop.OneStopUnlocked
 				? (hasCall ? "heard about you from an account they serve" : "not yet acquainted")
 				: stop.OneStopTrusted ? "net terms" : "COD only");
-		return AccountRow(stop, status, !stop.OneStopUnlocked && !hasCall, () => {
+		return AccountRow(stop, status, !stop.OneStopUnlocked && !hasCall, () => OneStopSlip(stop, onHand, singlePick, hasCall));
+	}
+
+	private Control OneStopSlip(PlayerDesk.PlayerStop stop, List<(string RecordId, string Title, int OnHand)> onHand,
+			OptionButton singlePick, bool hasCall) {
 			var slip = new CounterSlip(this);
 			if (!stop.OneStopUnlocked) {
 				if (!hasCall) {
@@ -4419,7 +4428,6 @@ public partial class PlayerDeskPanel : Control {
 					return true;
 				});
 			return slip.Done();
-		});
 	}
 
 	// Period-idiom plural for each account kind's expand header. Falls back to "<Kind>s" so a future

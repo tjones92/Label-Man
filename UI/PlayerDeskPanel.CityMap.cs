@@ -190,15 +190,22 @@ public partial class PlayerDeskPanel {
 			? SceneRoomCatalog.ForPlace(LocalScenePersistenceService.SceneIdFor(desk.CurrentCityId)).Where(room => room.IsPerformance).ToArray()
 			: Array.Empty<SceneRoomProfile>();
 		var accounts = desk.StopsInCity(desk.CurrentCityId)
-			.Where(stop => stop.Kind is PlayerDesk.StopKind.Shop or PlayerDesk.StopKind.Station).ToArray();
+			.Where(stop => stop.Kind is PlayerDesk.StopKind.Shop or PlayerDesk.StopKind.Station
+				|| stop.Kind == PlayerDesk.StopKind.Op && (stop.Relationship > 0f || desk.OrdersAt(stop.StopId).Any() || stop.StopId == selectedTownPin)
+				|| stop.Kind == PlayerDesk.StopKind.OneStop && (stop.OneStopUnlocked || desk.OrdersAt(stop.StopId).Any() || desk.ErrandAt(stop.StopId) != null)).ToArray();
 		bool studioInTown = desk.AtHome || desk.ActiveStudioTrip is { } trip && trip.CityId == desk.CurrentCityId;
 		bool canBook = studioInTown && desk.Roster.Any() && !desk.FirstWeekStudioTomorrow;
 		bool bandAvailable = BandLife.RosterChurn && desk.Roster.Any();
 		var pins = new List<CityShopMap.Stop>();
 		foreach (var stop in accounts) {
-			bool shop = stop.Kind == PlayerDesk.StopKind.Shop;
-			string note = desk.GermainLedgerStopVerb(stop.StopId) ?? (shop ? desk.PreOrderNote(stop.StopId) : null);
-			pins.Add(new(stop.StopId, stop.DisplayName, shop ? MapKind.Shop : MapKind.Radio, Active: note != null, Note: note));
+			var kind = stop.Kind switch {
+				PlayerDesk.StopKind.Shop => MapKind.Shop,
+				PlayerDesk.StopKind.Station => MapKind.Radio,
+				_ => MapKind.Trade
+			};
+			string note = desk.GermainLedgerStopVerb(stop.StopId) ?? (desk.OrdersAt(stop.StopId).Any() ? "Order waiting" :
+				stop.OnHand.Values.Any(lot => lot.ReturnRequested) ? "Return waiting" : stop.OpenBalance > 0f ? "Cash to collect" : null);
+			pins.Add(new(stop.StopId, stop.DisplayName, kind, Active: note != null, Note: note));
 		}
 		foreach (var venue in LocalScenes.Rooms ? Array.Empty<PlayerDesk.ScoutingVenue>() : VenueOrder) {
 			var (opens, closes) = PlayerDesk.VenueHours(venue);
@@ -226,6 +233,7 @@ public partial class PlayerDeskPanel {
 		Filter("ALL", null);
 		Filter("VENUES", MapKind.Venue);
 		Filter("RECORD SHOPS", MapKind.Shop);
+		if (pins.Any(pin => pin.Category == MapKind.Trade)) Filter("TRADE", MapKind.Trade);
 		Filter("RADIO", MapKind.Radio);
 		Filter("STUDIO & BAND ROOM", MapKind.Studio);
 
@@ -236,7 +244,8 @@ public partial class PlayerDeskPanel {
 				|| streetFilter == MapKind.Studio && stop.Category == MapKind.BandRoom,
 			id => { selectedTownPin = id; ShowStreetPage(StreetPage.Map); });
 		streetMapColumn.AddChild(map);
-		var legend = FaintLine($"{initial} Office    ·    ◆ Venues    ·    ● Record shops    ·    ▲ Radio    ·    ■ Studio / Band room");
+		var legend = FaintLine($"{initial} Office    ·    ◆ Venues    ·    ● Record shops    ·    ▲ Radio    ·    ■ Studio / Band room" +
+			(pins.Any(pin => pin.Category == MapKind.Trade) ? "    ·    ◇ Trade" : ""));
 		streetMapColumn.AddChild(legend);
 		var road = Btn("REGIONAL TRAVEL & OTHER STOPS");
 		road.Pressed += () => ShowStreetPage(StreetPage.Road);
@@ -244,6 +253,7 @@ public partial class PlayerDeskPanel {
 
 		var selected = pins.FirstOrDefault(pin => pin.Id == selectedTownPin);
 		if (selected == null) {
+			DrawRoutePreview(desk, time);
 			Heading("PLAYING TODAY");
 			if (sets.Count == 0) Body("No more sets to catch today.");
 			foreach (var set in sets) ScoutingSetPreview(desk, set, linkVenue: false, compact: true);
@@ -263,6 +273,7 @@ public partial class PlayerDeskPanel {
 		switch (selected.Category) {
 			case MapKind.Office:
 				Body(desk.AtHome ? "Your label's office." : $"The office is in {desk.Label.headquartersCity}.");
+				DrawSellingWeek(desk);
 				if (!desk.AtHome) DrawDriveHome(desk);
 				break;
 			case MapKind.Venue when !LocalScenes.Rooms:
@@ -278,16 +289,30 @@ public partial class PlayerDeskPanel {
 				var bill = sets.Where(set => set.RoomId == room.Id).ToArray();
 				Heading(bill.Length > 0 ? "PLAYING TODAY" : "NO MORE SETS TO CATCH TODAY");
 				foreach (var set in bill) ScoutingSetPreview(desk, set, linkVenue: false, compact: true);
+				DrawMapRoomTable(desk, time, room);
 				var calendar = Btn("VENUE CALENDAR & BOOKER");
 				calendar.Pressed += () => OpenScoutingVenue(desk, room.Id);
 				content.AddChild(calendar);
 				break;
 			case MapKind.Shop:
 			case MapKind.Radio:
+			case MapKind.Trade:
 				var stop = accounts.First(account => account.StopId == selected.Id);
+				DrawPencilledErrand(desk, stop);
 				DrawLedgerLead(desk, stop);
-				if (selected.Category == MapKind.Shop) DrawRecordShop(desk, stop);
-				else DrawRadioStation(desk, stop);
+				switch (stop.Kind) {
+					case PlayerDesk.StopKind.Shop: DrawRecordShop(desk, stop); break;
+					case PlayerDesk.StopKind.Station: DrawRadioStation(desk, stop); break;
+					case PlayerDesk.StopKind.Op:
+						DrawCounterBusiness(desk, stop);
+						var (operatorStock, operatorPick) = TownSellablePicker(desk);
+						content.AddChild(StopSlip(desk, stop, stop.Kind, operatorStock, operatorPick, desk.HasWorkedStopToday(stop.StopId)));
+						break;
+					case PlayerDesk.StopKind.OneStop:
+						var (cartonStock, cartonPick) = TownSellablePicker(desk);
+						content.AddChild(OneStopSlip(stop, cartonStock, cartonPick, desk.OrdersAt(stop.StopId).Any()));
+						break;
+				}
 				break;
 			case MapKind.Studio:
 				Body(desk.Session is { } session ? $"Recording date open · {session.Room?.Name ?? "Studio"}" : "No session booked.");
@@ -325,11 +350,13 @@ public partial class PlayerDeskPanel {
 			Body($"{broadcast.band} · {broadcast.format} · {broadcast.wattage:N0} watts");
 		Body(station.LastVisitWeek > 0 || station.Relationship > 0
 			? $"Station relationship {station.Relationship:P0}." : "You haven't called on this station.");
-		var promo = desk.PromoSinglesOnHand().ToList();
+		DrawPromisedListens(desk, station);
+		var promo = desk.PromoSinglesOnHand().Where(single => !desk.IsMasterOut(single.RecordId)).ToList();
 		OptionButton record = null;
 		if (promo.Count > 0) {
 			record = Option();
 			foreach (var single in promo) record.AddItem($"“{single.Title}” — {single.PromoOnHand:N0} promo on hand");
+			record.Select(Math.Max(0, promo.FindIndex(single => single.RecordId == selectedTownPromoSingleId)));
 			content.AddChild(record);
 		}
 		content.AddChild(StationSlip(station, promo, record));

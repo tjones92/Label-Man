@@ -174,7 +174,7 @@ public partial class UIManager {
 		modal.AddButton("STAY HERE", null);
 	}
 
-	private void OpenDoorDestination(Action open) {
+	internal void OpenDoorDestination(Action open) {
 		open();
 		isUIOpen = true;
 		UpdateMainHud();

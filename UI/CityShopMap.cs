@@ -45,7 +45,7 @@ public partial class CityShopMap : Control {
 				.46f,.40f, .69f,.34f, .56f,.25f, .65f,.21f, .78f,.23f, .62f,.13f, .79f,.10f, .81f,.82f, .75f,.88f))
 	};
 
-	internal enum Kind { Office, Venue, Shop, Radio, Studio, BandRoom }
+	internal enum Kind { Office, Venue, Shop, Radio, Studio, BandRoom, Trade }
 	internal sealed record Stop(string Id, string Name, Kind Category, bool Active = false, bool Muted = false, string Note = null);
 	private readonly List<(Button Button, Vector2 Point)> pins = new();
 	private readonly Dictionary<string, Vector2> positions = new();
@@ -89,11 +89,11 @@ public partial class CityShopMap : Control {
 
 			bool chosen = stop == selected;
 			Color accent = stop.Category switch {
-				Kind.Venue => new("8b392b"), Kind.Shop => new("753e26"), Kind.Radio => new("285469"),
+				Kind.Venue => new("8b392b"), Kind.Shop or Kind.Trade => new("753e26"), Kind.Radio => new("285469"),
 				Kind.Office => new("34493b"), _ => new("545075")
 			};
 			string glyph = stop.Category switch {
-				Kind.Office => initial, Kind.Venue => "◆", Kind.Shop => "●", Kind.Radio => "▲", _ => "■"
+				Kind.Office => initial, Kind.Venue => "◆", Kind.Shop => "●", Kind.Radio => "▲", Kind.Trade => "◇", _ => "■"
 			};
 			var pin = new Button {
 				Name = (stop.Category == Kind.Shop ? "ShopPin_" : "TownPin_") + stop.Id, Text = glyph,

@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 
 /// <summary>What the book shows: one line of the Label Man's diary.</summary>
-public enum BookEntryKind { SitDown, SundayDinner, PickATime, Rehearsal, Demo, Meeting, DemoJob, Studio, HoldoutSet, Sitting }
+public enum BookEntryKind {
+    SitDown, SundayDinner, PickATime, Rehearsal, Demo, Meeting, DemoJob, Studio, HoldoutSet, Sitting,
+    DealerOrder, WarehouseVisit, DjListen, RecordTable, PencilledErrand
+}
 
 /// <summary>One entry in the appointment book. A pure read of real state: nothing here is stored apart from the things it
 /// names.</summary>
@@ -14,6 +17,8 @@ public sealed class BookEntry {
     public int? Minute;
     public int Hours;
     public string Who, Place, What, ArtistId;
+    public string DestinationId, CityId, RecordId, Window;
+    public int SetupMinute, EndMinute;
     /// <summary>A sit-down or a dinner today, in town, not yet started: it can be kept from the book.</summary>
     public bool CanGo;
     /// <summary>PickATime: the times their side proposed.</summary>
@@ -23,8 +28,8 @@ public sealed class BookEntry {
 
 /// <summary>The appointment book (OnboardingTutorialDirective.md §4c, T5 step 1). A sit-down with a manager or Sunday dinner
 /// with a minor's family is the first time the Label Man has somewhere to be at a certain hour. Their side proposes two
-/// times; he picks one, and it goes in the book. The book is his memory and only that: it never reminds him, and nothing
-/// flags a clash. At the hour he has to be in town and free. If the clock passes the start without him, he missed it.
+/// times; he picks one, and it goes in the book. At the hour he has to be in town and free.
+/// If the clock passes the start without him, he missed it.
 ///
 /// What a miss costs: a family doesn't ask twice (a parent has to sign, and you didn't come), so the yes lapses. A manager
 /// proposes two new times, and what else it costs depends on who he is (PlayerDesk.ManagerRapport): the rapport he loses,
@@ -215,6 +220,8 @@ public partial class PlayerDesk {
         if (lien != null && !lien.Extended && LienProfile is { } profile)
             list.Add(new BookEntry { Kind = BookEntryKind.Sitting, Day = LocalSceneRoomService.Day(AddDays(lien.Deadline, -LienWindowDays)), Who = profile.Lawyer,
                 What = $"From today, {profile.Lawyer} will sit down about the lien, any day up to {lien.Deadline.ToHeadlineString()}" });
-        return list.OrderBy(e => e.Day).ThenBy(e => e.Minute ?? 24 * 60).ThenBy(e => e.What, StringComparer.Ordinal).ToList();
+        list.AddRange(WorkingDayEntries());
+        return list.OrderBy(e => e.Day).ThenBy(e => e.Minute ?? (e.SetupMinute > 0 ? e.SetupMinute : 24 * 60))
+            .ThenBy(e => e.What, StringComparer.Ordinal).ToList();
     }
 }
