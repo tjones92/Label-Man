@@ -379,6 +379,7 @@ public partial class PlayerDesk : Node {
 		talk.lastOffer = offer;
 		talk.draftOffer = null;
 		talk.lastOfferValue = PackageValue(offer, talk.ask, talk.weights);
+		CreditPublishingNegotiation(talk, offer);
         if (!CurrentTalk(talk, out message) || !CurrentContractCash(offer, out message)) { Changed?.Invoke(); return false; }
 
 		// Terms the act would take still have to beat any other label's paper it holds (PlayerDesk.RivalOffers).
@@ -388,6 +389,8 @@ public partial class PlayerDesk : Node {
 		// A hard line isn't haggling: it costs the meeting, but not a point of patience. The act said it up
 		// front, and the point of the line is that nothing else on the table moves it.
 		bool hardLine = HardLineBroken(talk, offer).HasValue;
+		if (!clears && ObjectionAxisFor(talk, offer) == ContractAxis.Publishing && offer.LabelOwnsPublishing)
+			RecordPublishingDispute(talk);
 		if (!hardLine) {
 			talk.patienceLeft--;
 			if (talk.patienceLeft <= 0) { WalkAway(talk, forced: true, out message); return true; }
@@ -442,6 +445,7 @@ public partial class PlayerDesk : Node {
 			case ContractCounter.PromiseDistribution: return AddDistributionPromise(talk, out message);
 			case ContractCounter.HoldFirm: return PlayHoldFirm(talk, out message);
 			case ContractCounter.RegionalGuitarDeal: return PlayHoldFirm(talk, out message, guitarArgument: true);
+			case ContractCounter.KeepThePublishing: return PlayHoldFirm(talk, out message, publishingArgument: true);
 
 			case ContractCounter.Walk:
 				WalkAway(talk, forced: false, out message);
@@ -455,9 +459,11 @@ public partial class PlayerDesk : Node {
 
 	/// <summary>Re-table the same numbers and see who blinks. A patient act (at least half its rounds
 	/// left) softens a little; an impatient one walks right there -- the bluff, and it can be called.</summary>
-	private bool PlayHoldFirm(ContractTalk talk, out string message, bool guitarArgument = false) {
+	private bool PlayHoldFirm(ContractTalk talk, out string message, bool guitarArgument = false, bool publishingArgument = false) {
 		if (guitarArgument && GuitarConvictionArgument(talk) == null) { message = "The Suit has no case for these terms."; return false; }
-		bool grounded = guitarArgument && FindConviction(GuitarBandsId).Verdict == ConvictionVerdict.Vindicated;
+		if (publishingArgument && InkNegotiationArgument(talk) == null) { message = "The Fixer has no case for these terms."; return false; }
+		bool grounded = guitarArgument && FindConviction(GuitarBandsId).Verdict == ConvictionVerdict.Vindicated ||
+			publishingArgument && FindConviction(InkOutlastsId).Verdict == ConvictionVerdict.Vindicated;
 		if (FatigueSigningBlock is { } tired) { message = tired; return false; }
         if (!CurrentTalk(talk, out message)) return false;
 		if (!Label.CanAffordToSign(CurrentOffer(talk).Advance)) { message = "The label cannot afford the current offer. Change the terms before holding firm."; return false; }
@@ -467,12 +473,14 @@ public partial class PlayerDesk : Node {
         if (!CurrentTalk(talk, out message) || !CurrentContractCash(CurrentOffer(talk), out message)) { Changed?.Invoke(); return false; }
 
 		if (guitarArgument) Note(grounded ? "The Suit cited the Hot 100 and re-tabled the regional offer." : "The Suit bluffed and re-tabled the regional offer.");
+		if (publishingArgument) Note(grounded ? "The Fixer cited catalogue receipts and re-tabled the publishing terms." :
+			"The Fixer talked up the catalogue and re-tabled the publishing terms.");
 		bool patient = talk.patienceLeft >= Mathf.CeilToInt(talk.patienceMax * 0.5f);
 		talk.patienceLeft--;
 		AddRapport(talk.Artist, RapportSourceKind.HeldFirm, -1);   // he remembers being squeezed, win or lose
 		if (!patient) { WalkAway(talk, forced: true, out message); return true; }
 
-		talk.reservation = Mathf.Max(0.55f, talk.reservation - (grounded ? .045f : guitarArgument ? .02f : .03f));
+		talk.reservation = Mathf.Max(0.55f, talk.reservation - (grounded ? .045f : guitarArgument || publishingArgument ? .02f : .03f));
 		bool clears = ClearsReservation(talk, CurrentOffer(talk), AcceptanceCredit(talk));
 		if (clears && BeatsRivalOffer(talk, CurrentOffer(talk))) { return FinalizeSign(talk, CurrentOffer(talk), out message); }
 		if (talk.patienceLeft <= 0) { WalkAway(talk, forced: true, out message); return true; }
@@ -519,6 +527,8 @@ public partial class PlayerDesk : Node {
 	/// renewal that falls through for good (patience exhausted) means the act actually leaves: the old
 	/// paper has already run out, so there is nothing left holding them to the roster.</summary>
 	private void WalkAway(ContractTalk talk, bool forced, out string message) {
+		if (forced && talk.objectionAxis == ContractAxis.Publishing && CurrentOffer(talk).LabelOwnsPublishing)
+			RecordPublishingDispute(talk);
 		talk.stage = ContractTalkStage.Done;
 		SimulatedArtist artist = talk.Artist;
 
@@ -632,6 +642,7 @@ public partial class PlayerDesk : Node {
 		// An act that said yes while off the market joins the free-agent pool only now, inside the signing.
 		ArtistManager.Instance?.ReleaseLatentForPlayerSigning(prospect.Artist);
 		float paid = Label.SignArtist(prospect.Artist, year, sheet);
+		ConsiderPublishingSigning(prospect.Artist, sheet, prospect.HasBaseline ? prospect.Baseline : null);
 		float underAsk = prospect.HasBaseline ? UnderAskFraction(prospect.Baseline, sheet) : 0f;
 		prospect.Artist.signedUnderAskFraction = underAsk;
 		CompetitorManager.Instance?.RecordExpense(Label, paid);
@@ -696,7 +707,8 @@ public partial class PlayerDesk : Node {
 			return false;
 		}
 
-		ContractTermSheet ask = WithMissedPromises(WithGrudge(Label.GenerateTermSheet(artist, year), artist.signedUnderAskFraction), artist.artistId);
+		ContractTermSheet opened = RepertoireTerms(artist, SinglesFirstTerms(artist, Label.GenerateTermSheet(artist, year)));
+		ContractTermSheet ask = WithMissedPromises(WithGrudge(opened, artist.signedUnderAskFraction), artist.artistId);
 		ContractOutlook outlook = ReadContractOutlook(artist, renewal: true);
 		NegotiationPosture posture = PostureFor(artist, outlook);
 		var offer = new RenewalOffer { Artist = artist, Ask = ask, Posture = posture, OriginalContract = RenewalContractIdentity.From(artist) };
@@ -778,6 +790,7 @@ public partial class PlayerDesk : Node {
 		artist.contractReleases = 0;
 		artist.royaltyRate = sheet.RoyaltyRate;
 		artist.labelOwnsPublishing = sheet.LabelOwnsPublishing;
+		ConsiderPublishingSigning(artist, sheet, ask);
 		artist.artistCreativeControl = sheet.ArtistCreativeControl;
 		// Paying the premium (or talking them down) clears the old grudge; a fresh lowball starts a new one.
 		artist.signedUnderAskFraction = UnderAskFraction(ask, sheet);

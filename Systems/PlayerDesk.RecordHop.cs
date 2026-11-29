@@ -74,6 +74,10 @@ public partial class PlayerDesk : Node {
 		if (Label.cashReserves < fee) { message = $"You're ${fee - Label.cashReserves:N0} short of the ${fee:N0} it'd take to book the room."; return false; }
 
 		Spend(RecordHopHours);
+		if (IsNoveltyDanceSingle(rec.baseRecord))
+			CreditConvictionWork(TwoStepsId, 3, $"booking the dance hop at {stop.DisplayName}");
+		if (YouthGenre(rec.baseRecord.primaryGenre))
+			CreditConvictionWork(AllowanceId, 3, $"working the hop at {stop.DisplayName}");
 		if (fee > 0f) { Label.cashReserves -= fee; Label.monthlyExpenses += fee; }
 
 		// Early-game F2: a hop gathers the hall's whole crowd, but it's the same crowd -- buyers it already served don't
@@ -103,10 +107,11 @@ public partial class PlayerDesk : Node {
 			entry.MaybePromoteState(after);
 			ServiceStation(recordId, entry.stationId, 1.0f, ServicingSource.Hop);
 			int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
+			float dancePromotion = DancePromotionScale(rec.baseRecord, artist);
 			ChartManager.Instance?.Advocacy.Grant(recordId, entry.stationId, Label.labelId, entry.djId,
-				RecordHopAdvocacyBoost * Mathf.Max(0.3f, eraWeight), week, RecordHopAdvocacyWeeks, AdvocacyMethod.RecordHop);
+				RecordHopAdvocacyBoost * Mathf.Max(0.3f, eraWeight) * dancePromotion, week, RecordHopAdvocacyWeeks, AdvocacyMethod.RecordHop);
 			if (!string.IsNullOrEmpty(regionId))
-				ChartManager.Instance?.AddAwareness(recordId, regionId, RecordHopAwarenessBase * Mathf.Max(0.3f, eraWeight));
+				ChartManager.Instance?.AddAwareness(recordId, regionId, RecordHopAwarenessBase * Mathf.Max(0.3f, eraWeight) * dancePromotion);
 			entry.log.Insert(0, $"{Today()} — MC'd the hop at {stop.DisplayName}, and the room came alive for \"{title}\".");
 			Note($"{entry.displayName} MC'd a hop at {stop.DisplayName} for \"{title}\" -- sold {qty:N0} at the table, and he watched the room react.");
 			message = $"The hop went great -- {entry.displayName} watched the room love \"{title}\", and sold {qty:N0} at the table.";

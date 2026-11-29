@@ -20,6 +20,10 @@ using Godot;
 ///     the hop tables, open the one-stop, drop promos at stations, repress a selling title, and take a weekly road trip.
 ///   [--sequence=batch|staggered]  staggered cuts the second session only after the first single is out (the playtest order).
 ///   --policy=oracle picks the act and songs by probe TRUTH (never available to a player) to test how a strong record is treated.
+///   --conviction=observe|legwork|wait|recovery records earned drawer evidence. Legwork and wait adopt the first
+///     earned card. Wait adds a caller-interruptible desk wait each day until the card is held.
+///     Recovery adopts This Time For Sure and holds back the fourth session until the card is held.
+///   --sessions=N caps paid sessions. --sell=operators works only home-town jukebox operators.
 ///   --run=NAME  output prefix under SimLogs/ (letters, digits and hyphens).
 ///   --late-scout=0|1|2  maximum after-9 PM scouting visits per Monday–Sunday week, after normal desk work.
 ///   --late-drink=none|booker  share one drink after a late set if the booker is available.
@@ -40,7 +44,8 @@ public partial class OpeningCashLockRunner : Node {
 	// Policy shape (§10): frugal = one act, cheapest room, one single; eager = two acts, mid room, two singles;
 	// replay = the old playtest's $350 advance and two sessions; extras = frugal plus quoted studio extras.
 	private int ActsWanted => policy is "eager" ? 2 : 1;
-	private int SessionsWanted => policy is "eager" or "replay" ? 2 : 1;
+	private int sessionsWanted;
+	private string convictionPlan;
 
 	private Stage stage = Stage.Scout;
 	private readonly List<string> signedIds = new();
@@ -76,6 +81,8 @@ public partial class OpeningCashLockRunner : Node {
 			prep = Arg("prep", "none");
 			sell = Arg("sell", "home");
 			sequence = Arg("sequence", "batch");
+			convictionPlan = Arg("conviction", "none");
+			sessionsWanted = int.Parse(Arg("sessions", policy is "eager" or "replay" ? "2" : "1"));
 			backerPlan = Arg("backer", "none");
 			demoPlan = Arg("demos", "none");
 			lateScoutLimit = int.Parse(Arg("late-scout", "0"));
@@ -91,9 +98,14 @@ public partial class OpeningCashLockRunner : Node {
 			if (policy is not ("frugal" or "eager" or "replay" or "extras" or "discerning" or "oracle")) throw new InvalidOperationException("Unknown policy " + policy);
 			if (road is not ("none" or "residency")) throw new InvalidOperationException("Unknown road option " + road);
 			if (prep is not ("none" or "dealer" or "radio" or "live")) throw new InvalidOperationException("Unknown prep plan " + prep);
-			if (sell is not ("home" or "working")) throw new InvalidOperationException("Unknown sell plan " + sell);
+			if (sell is not ("home" or "working" or "operators")) throw new InvalidOperationException("Unknown sell plan " + sell);
 			if (sequence is not ("batch" or "staggered")) throw new InvalidOperationException("Unknown sequence " + sequence);
+			if (convictionPlan is not ("none" or "observe" or "legwork" or "wait" or "recovery")) throw new InvalidOperationException("Unknown conviction plan " + convictionPlan);
+			if (convictionPlan == "recovery" && (sequence != "staggered" || sessionsWanted != 4))
+				throw new InvalidOperationException("Recovery uses --sequence=staggered and --sessions=4.");
+			if (sessionsWanted < 1) throw new InvalidOperationException("At least one session is required.");
 
+			PlayerDesk.AutosaveOffForChecks = true;
 			if (!Desk.FoundLabel($"Probe {archetype} Records", town, archetype, out string message))
 				throw new InvalidOperationException("Found: " + message);
 			startDate = Clock.CurrentDate; startCash = Desk.Label.cashReserves;
@@ -108,9 +120,11 @@ public partial class OpeningCashLockRunner : Node {
 					Step();
 					ScoutLate();
 				} catch (Exception e) { Act(false, "policy-exception", e.Message); }
+				if (convictionPlan != "none") ObserveConvictions();
 				Evening();
 				Clock.EndDay();
 			}
+			if (convictionPlan != "none") CaptureConvictionEvidence();
 			Write("done");
 			GD.Print($"OPENING_CASH_LOCK_DONE run={run} seed={SimulationSeedBootstrap.RequestedSeed} days={dayIndex} closed={Desk.IsGameOver} cash={Desk.Label.cashReserves:F2} firstL1={firstL1Day?.ToString() ?? "-"} stage={stage}");
 			GetTree().Quit(0);
@@ -372,6 +386,13 @@ public partial class OpeningCashLockRunner : Node {
 		var picks = options.Where(o => !refused.Any(r => r.Contains($"“{o.Title}”"))).Take(2).ToList();
 		bool overrideRefusal = false;
 		if (picks.Count < 2 && !act.artistCreativeControl) { picks = options.Take(2).ToList(); overrideRefusal = true; }
+		if (convictionPlan != "none" && picks.Count < 2) {
+			if (Desk.IsRehearsing(act.artistId)) { Repeat("record-wait-cover"); return; }
+			if (Desk.CoverCatalogFor(act).FirstOrDefault() is { } cover)
+				Act(Desk.TeachCover(act, cover.SongId, out var taught), "teach-cover", taught, cover.Title);
+			else Repeat("record-no-cover");
+			return;
+		}
 		if (picks.Count == 0) { Repeat("record-no-material"); return; }
 
 		// Room: the cheapest bookable local room for frugal/extras/replay, a middle room for eager.
@@ -412,7 +433,7 @@ public partial class OpeningCashLockRunner : Node {
 		Act(printed, "print-session", message, Desk.Masters.Count);
 		if (!printed) { Repeat("print-blocked"); return; }
 		sessionsDone++;
-		stage = sequence == "batch" && sessionsDone < SessionsWanted ? Stage.Record : Stage.Press;
+		stage = sequence == "batch" && sessionsDone < sessionsWanted ? Stage.Record : Stage.Press;
 	}
 
 	private void Press() {
@@ -446,7 +467,12 @@ public partial class OpeningCashLockRunner : Node {
 	/// account per day as the desk enforces; press-to-fill when calls are open and the cash is there.</summary>
 	private void Sell() {
 		// Staggered (the playtest's order): the next session is cut a week after the first single is out, on what's left.
-		if (sequence == "staggered" && sessionsDone < SessionsWanted && firstReleaseDay != null && dayIndex >= firstReleaseDay + 7) {
+		var lastReleaseDay = convictionPlan == "none" ? firstReleaseDay : Desk.ReleasedRecords
+			.Select(r => (int?)DaysBetween(startDate, r.baseRecord.releaseDate)).Max();
+		bool readyToRecord = convictionPlan != "recovery" || sessionsDone < 3 || Desk.ThisTimeCard?.IsHeld == true;
+		if (sequence == "staggered" && sessionsDone < sessionsWanted &&
+			readyToRecord && (convictionPlan == "none" || sessionsDone <= Desk.ReleasedRecords.Count()) &&
+			lastReleaseDay != null && dayIndex >= lastReleaseDay + 7) {
 			Record();
 			if (stage == Stage.Record) return;
 		}
@@ -467,12 +493,16 @@ public partial class OpeningCashLockRunner : Node {
 				continue;
 			}
 			foreach (var stop in Desk.StopsInCity(Desk.Label.homeCityId).Where(s => s.Kind is PlayerDesk.StopKind.Shop or PlayerDesk.StopKind.Op).ToList()) {
+				if (sell == "operators" && stop.Kind != PlayerDesk.StopKind.Op) continue;
 				if (Desk.HasWorkedStopToday(stop.StopId) || (Desk.StockFor(id)?.Remaining ?? 0) <= 0) continue;
 				if (stop.OnHand.TryGetValue(id, out var lot) && lot.Remaining > 2) continue;   // still stocked: leave it to sell
 				bool passed = stop.PassedRecordIds.Contains(id);
-				bool ok = passed ? Desk.ConsignAtStop(stop.StopId, id, out var message) : Desk.PitchAtStop(stop.StopId, id, out message);
+				bool service = sell == "operators" && lot != null;
+				string message;
+				bool ok = service ? Desk.ServiceStop(stop.StopId, id, out message) : passed
+					? Desk.ConsignAtStop(stop.StopId, id, out message) : Desk.PitchAtStop(stop.StopId, id, out message);
 				if (!ok && message != null && message.Contains("hard stop")) { Repeat("sell-day-full"); return; }   // the day is spent
-				Act(ok, passed ? "consign" : "pitch", message, stop.DisplayName);
+				Act(ok, service ? "service" : passed ? "consign" : "pitch", message, stop.DisplayName);
 				if (ok && firstSaleDay == null) firstSaleDay = dayIndex;
 			}
 		}
@@ -926,6 +956,63 @@ public partial class OpeningCashLockRunner : Node {
 		(int)(new DateTime(b.year, b.month, b.day) - new DateTime(a.year, a.month, a.day)).TotalDays;
 	private object CashAt(int d) => daily.Count > d ? daily[d] : null;
 
+	private readonly Dictionary<GameDate, ConvictionMarketWeek> convictionWeeks = new();
+	private readonly Dictionary<(int, string, string), ConvictionRegionalWeek> convictionRegional = new();
+	private readonly Dictionary<string, ConvictionSingleEvidence> pendingConvictionSingles = new();
+	private readonly List<ConvictionSingleEvidence> resolvedConvictionSingles = new();
+	private int convictionWaitMinutes;
+
+	private void ObserveConvictions() {
+		CaptureConvictionEvidence();
+		if (convictionPlan == "observe") return;
+		if (!Desk.OccupiedConvictions.Any() && Desk.ConvictionOffers.FirstOrDefault(offer =>
+			convictionPlan != "recovery" || offer.Id == PlayerDesk.ThisTimeForSureId) is { } offer) {
+			Act(Desk.TryMullConviction(offer.Id), "conviction-adopt", offer.Title, offer.Id);
+		}
+		if (convictionPlan != "wait" || !Desk.IsMullingConviction || !Desk.AtHome || Desk.InStudio) return;
+		int before = Desk.NowMinute;
+		if (Desk.PassTime(3, out var message, stopForCallers: true)) {
+			int minutes = Desk.NowMinute - before;
+			convictionWaitMinutes += minutes;
+			Act(true, "conviction-wait", message, minutes);
+		}
+	}
+
+	private void CaptureConvictionEvidence() {
+		var drawer = Desk.CaptureConvictionDrawer();
+		foreach (var week in drawer.Market.QuarterWeeks) convictionWeeks[week.Date] = week;
+		foreach (var row in drawer.Market.RecentRegional) convictionRegional[(row.Week, row.RecordId, row.Region)] = row;
+		foreach (var pending in drawer.PendingSingles) pendingConvictionSingles[pending.RecordId] = pending;
+		var charts = ChartManager.Instance;
+		foreach (var settled in pendingConvictionSingles.Values.Where(single => single.ResolveWeek == drawer.Market.LastWeek &&
+			!drawer.PendingSingles.Any(pending => pending.RecordId == single.RecordId)).ToArray()) {
+			var record = charts.GetRecordRuntimeData(settled.RecordId);
+			bool reached = settled.ReachedMarket || record?.peakPosition is > 0 and <= 100 ||
+				(record?.regionalData.Values.Any(region => region.breakoutStage >= RegionalBreakoutStage.LocalTraction) ?? false);
+			resolvedConvictionSingles.Add(settled with { ReachedMarket = reached });
+			pendingConvictionSingles.Remove(settled.RecordId);
+		}
+	}
+
+	private object ConvictionSummary() {
+		var drawer = Desk.CaptureConvictionDrawer();
+		return new {
+			plan = convictionPlan, sessionsWanted, convictionWaitMinutes,
+			cards = drawer.Cards.Select(card => new {
+				card.Offer, card.AdoptedOn, card.HeldOn, card.LegworkPoints, card.Trials, card.Verdicts
+			}),
+			drawer.ConsecutiveFlops, resolvedSingles = resolvedConvictionSingles, drawer.PendingSingles,
+			regional = convictionRegional.Values,
+			guitar = convictionWeeks.Values.GroupBy(week => (week.Date.year, quarter: (week.Date.month - 1) / 3 + 1)).Select(group => {
+				var (year, quarter) = group.Key;
+				var reading = PlayerDesk.GuitarVerdict(group);
+				var nextQuarter = new GameDate(year + quarter / 4, quarter % 4 * 3 + 1, 1);
+				return new { year, quarter, complete = Clock.CurrentDate >= nextQuarter,
+					issues = group.Count(week => week.Hot100Slots > 0), verdict = reading.Verdict.ToString(), reading.Evidence };
+			})
+		};
+	}
+
 	private void Write(string status) {
 		var label = Desk.Label;
 		var summary = new {
@@ -937,6 +1024,7 @@ public partial class OpeningCashLockRunner : Node {
 			firstPreL1Day, firstPreL1Detail, firstL1Day, firstL1Shortfall, firstL1Detail, firstL1Routes, firstCashOptions, firstNoRouteDay,
 			firstReleaseDay, firstSaleDay, stockoutDays, firstUnpressableDay, unpressableDays, roadTrips, citiesWorked, channelActs,
 			prepared = PrepSummary(),
+			convictions = label == null || convictionPlan is null or "none" ? null : ConvictionSummary(),
 			backer = BackerSummary(),
 			demos = DemoSummary(),
 			violations,

@@ -50,6 +50,9 @@ public enum CallCounter {
 	                    // out-of-region spin or breakout, or an explicit bluff when there isn't one
 	                    // (directive §10). The one counter that turns a win in one city into a win
 	                    // in another -- see RolodexCallContext.hasOutOfRegionProof.
+	FixerPayOohLa,
+	SuitBloodGrooves,
+	FixerTwoSteps,
 }
 
 /// <summary>One button the player can press at the current stage.</summary>

@@ -87,7 +87,7 @@ public partial class PlayerDesk {
     public bool StillDeclining(SimulatedArtist artist) {
         var prior = LatestApproach(artist?.artistId);
         return prior?.Status == ScoutingApproachStatus.Declined && IsOffTheMarket(artist) &&
-            ReadDisposition(artist)?.Kind == DealDisposition.Comfortable && ReadRegard(artist).Score < HearingRegard;
+            ReadDisposition(artist)?.Kind == DealDisposition.Comfortable && AllowanceApproachScore(artist, ReadRegard(artist)) < HearingRegard;
     }
 
     /// <summary>A careful act's request still stands (regard short of what it asked for), or a hungry act you let down
@@ -95,8 +95,11 @@ public partial class PlayerDesk {
     public bool WaitingToBeHeardAgain(SimulatedArtist artist) {
         var prior = LatestApproach(artist?.artistId);
         return prior?.Status == ScoutingApproachStatus.WantsAnotherLook && ReadDisposition(artist) is { } read &&
-            RegardShortfall(read, ReadRegard(artist)) > 0;
+            ApproachRegardShortfall(artist, read, ReadRegard(artist)) > 0;
     }
+
+    private int ApproachRegardShortfall(SimulatedArtist artist, DispositionRead read, RegardRead regard) =>
+        read.Kind == DealDisposition.Careful ? Math.Max(0, RegardWanted(read) - AllowanceApproachScore(artist, regard)) : RegardShortfall(read, regard);
 
     /// <summary>How much regard the act still wants before it says yes: a careful act's request, or a hungry act you let
     /// down mending. Zero when nothing more is wanted; comfortable acts are read by HearingRegard instead.</summary>
@@ -228,9 +231,9 @@ public partial class PlayerDesk {
         var regard = ReadRegard(artist);
         string who = SpeakerFor(artist);
         var status = ScoutingApproachStatus.Agreed;
-        bool hearing = read.Kind == DealDisposition.Comfortable && regard.Score >= HearingRegard;
+        bool hearing = read.Kind == DealDisposition.Comfortable && AllowanceApproachScore(artist, regard) >= HearingRegard;
         if (read.Kind == DealDisposition.Comfortable && !hearing) status = ScoutingApproachStatus.Declined;
-        else if (RegardShortfall(read, regard) > 0) status = ScoutingApproachStatus.WantsAnotherLook;
+        else if (ApproachRegardShortfall(artist, read, regard) > 0) status = ScoutingApproachStatus.WantsAnotherLook;
         string opener = RegardOpener(regard, today);
         string said;
         if (hearing) said = HearingLine(read, who);
@@ -248,6 +251,9 @@ public partial class PlayerDesk {
             if (opener != null && regard.Score >= CarefulRegard) said = said.Replace($"{who}: \"", $"{who}: \"{opener} ");
         }
         if (status == ScoutingApproachStatus.Agreed) {
+            if (HasRecentAllowanceContact(artist, regard) &&
+                ConvictionSceneArgument(AllowanceId, "The Street brings up the crowd you've already heard them play to.") is { } argument)
+                Note(argument);
             var steps = StepsFor(read, artist, today);
             // A comfortable act hearing you out wants one answer first (step 9).
             if (hearing) steps.Insert(0, HearingObjectionStep(read, artist, who, today));

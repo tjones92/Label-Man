@@ -273,8 +273,10 @@ public partial class UIManager {
 				ActionButton("PULL FROM DRAWER", () => { if (desk.TryPullMullingConviction(card.Offer.Id)) DrawConvictionBay(slot); });
 			}
 			if (card.IsHeld) {
-				Text(card.Verdict == ConvictionVerdict.Contradicted ? "Counter withdrawn. The cost is stronger." :
-					(card.Verdict == ConvictionVerdict.Vindicated ? "Grounded counter · " : "Bluff · ") + info.Counter);
+				if (info.Counter != null)
+					Text(card.Verdict == ConvictionVerdict.Contradicted ? "Counter withdrawn. The cost is stronger." :
+						(card.Verdict == ConvictionVerdict.Vindicated ? "Grounded counter · " : "Bluff · ") + info.Counter);
+				else if (card.Verdict == ConvictionVerdict.Contradicted) Text("The cost is stronger.");
 				if (card.Verdict == ConvictionVerdict.Vindicated) Text("The gain is stronger.");
 				ActionButton("RENOUNCE", () => {
 					var confirm = PaperModal.Open(this, "RENOUNCE " + card.Offer.Title.ToUpperInvariant());
@@ -328,6 +330,50 @@ public partial class UIManager {
 			PlayerDesk.GuitarBandsId => (art + "gtrbands.png", "“Offer them the market you can actually reach.”",
 				"Clearer traditional and teen pop deal reads.", "Less precise guitar-band deal reads.",
 				"Open terms with a traditional or teen pop act.", "Re-table a short regional offer to a guitar act."),
+			PlayerDesk.CutItMonoId => (art + "cutitmono.png", "“If they hit together, the record will come through any speaker.”",
+				"Tighter ensemble playing on whole-band mono passes.", "Higher studio room bills.",
+				"Book a studio date or cut a paid demo.", "Ask a band cutting in mono to tighten the ending."),
+			PlayerDesk.ThreeMinutesId => (art + "3mins.png", "“Get to the part they'll be singing on the way home.”",
+				"Better Top 40 rotation prospects for strong, non-novelty singles up to three minutes.",
+				"More tension and less feel when cutting longer sides.", "Trim a take's intro and ending or pitch a Top 40 DJ.",
+				"Make the case for a compact single in a personal pitch to a Top 40 DJ."),
+			PlayerDesk.MartiniId => (art + "martini.png", "“Listen to how those voices finish the line together.”",
+				"Clearer reads on polished singers.", "Less precise reads on rough voices.",
+				"Scout a set with lead singing or rehearse singers in the studio.", "Pin a vocal follow-up before hearing polished singers again."),
+			PlayerDesk.RealFolkId => (art + "realfolk.png", "“If the song holds up in a quiet room, you've got something.”",
+				"Clearer musical reads on acoustic folk acts.", "Colder personal pitches for pop singles at Top 40 stations.",
+				"Scout a set in a coffeehouse or listening room.", "Pin a material follow-up and hear the songs again in a quiet room."),
+			PlayerDesk.AllowanceId => (art + "allowanceecon.png", "“Find out what they buy when it's their own money.”",
+				"Youth acts are warmer when you ask them to hear a deal.", "Album-oriented acts take more convincing.",
+				"Work youth records at shops, hops or Top 40 stations, or scout youth acts in clubs and halls.",
+				"Bring up the crowd when approaching a youth act you've heard recently."),
+			PlayerDesk.RoomNeverLiesId => (art + "roomneverlies.png", "“Watch who's still there for the last song.”",
+				"Clearer reads on acts heard live.", "Less precise demo and playback reads when you lack a full live set.",
+				"Scout a live set.", "Pin a stage follow-up and watch how the next room responds."),
+			PlayerDesk.TrunkToTurntableId => (art + "trunkturntable.png", "“Show them the home numbers. Then open the next town.”",
+				"Warmer wholesale pitches and better reporting at home and in neighboring markets.",
+				"Release campaigns with at least $250 of promotion cost more.", "Work a home or neighboring shop, station or wholesale house.",
+				"Cite the home sales when pitching a wholesale house that still needs convincing."),
+			PlayerDesk.PayOohLaId => (art + "payoohla.png", "“A man who takes one envelope remembers where it came from.”",
+				"More pull from accepted cash payola arrangements.", "Every accepted cash deal adds more scandal exposure.",
+				"Resolve a cash pitch with a DJ.", "Answer pushback on a cash pitch with the Fixer’s argument."),
+			PlayerDesk.SinglesPayRentId => (art + "singlespay.png", "“Count what came back on both sides of the disc.”",
+				"Lower quotes on 45 pressings.", "Album-minded acts ask for bigger advances.",
+				"Assemble a single or order a pressing.", "Ask the foreman for a repeat-customer rate on a repress."),
+			PlayerDesk.BloodGroovesId => (art + "bingrooves.png", "“Give them a refrain they can cry to.”",
+				"Successful personal pitches earn stronger support for dramatic Teen Pop ballads.",
+				"Those ballads are more likely to lose regional rotation once sales fade.",
+				"Commission a qualifying ballad or pitch one to a DJ.", "Make the case for the last chorus when a DJ pushes back."),
+			PlayerDesk.PaintedMicrophonesId => (art + "spmics.png", "“Start with a song worth handing to a singer.”",
+				"Staff writers charge less for assignments and retainers.", "Acts that write their own material ask for more up front.",
+				"Commission a song or hire a professional writer.", "Ask a supplier for a lower first-refusal retainer."),
+			PlayerDesk.TwoStepsId => (art + "twosteps.png", "“See whether they know the steps by the second chorus.”",
+				"Stronger personal pitches and dance hops for dance numbers by less established acts.",
+				"Awareness of those records fades faster.", "Pitch a novelty or dance single with strong danceability or book a hop for it.",
+				"Ask a DJ to try the record once on the dance show."),
+			PlayerDesk.InkOutlastsId => (art + "inkflesh.png", "“Keep a copy of the paper. Somebody will sing that song again.”",
+				"Outside labels offer larger advances when you place songs.", "Established acts ask for more up front at the signing table.",
+				"Negotiate publishing or pitch a catalogue song.", "Cite catalogue receipts and re-table the publishing terms."),
 			_ => (art + "thistime.png", "“Get the next side out while they remember the last.”",
 				"A shorter minimum first pressing queue.", "Less precise playback reads on those masters.",
 				"Book a budget studio or order a minimum first pressing.", "Ask the plant for a day off the queue.")

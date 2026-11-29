@@ -57,6 +57,7 @@ public sealed class SongPlacement {
 	public float Earned { get; set; }
 	public float Recouped { get; set; }
 	public float Paid { get; set; }
+	public bool Cover { get; set; }
 	public string EndNote { get; set; }
 	public List<SongPlacementLedgerEntry> Ledger { get; set; } = new();
 
@@ -282,6 +283,7 @@ public partial class PlayerDesk {
 			return ($"{buyer.labelName}: " + (read < bar - 0.10f ? "\"It's a nice enough tune. Nobody here would cut it.\"" : "\"It's close. Not for anybody we have right now.\""), null);
 		float s = Mathf.InverseLerp(bar, bar + 0.25f, read);
 		float advance = Mathf.Clamp(Round5(Mathf.Lerp(PlacementAdvanceMin, PlacementAdvanceMax, s) * MasterTierScale(buyer)), PlacementAdvanceMin, PlacementAdvanceMax);
+		advance = PublishingPlacementAdvance(advance);
 		bool cover = PlayerRecordOfSong(songId) != null;
 		int today = TodayIndex();
 		float cents = MechanicalRoyaltyService.RatePerCopy * 100f;
@@ -361,6 +363,7 @@ public partial class PlayerDesk {
 			} else call.Result = "\"Send it over.\"";
 		}
 		placementCalls.Add(call);
+		CreditConvictionWork(InkOutlastsId, 3, $"pitching “{SongTitle(songId)}” to {buyer.labelName}");
 		message = $"Called {buyer.labelName} in {b?.CityName ?? "their town"} about \"{SongTitle(songId)}\" (${toll:N2}): {call.Result}";
 		Note(message);
 		Changed?.Invoke();
@@ -387,6 +390,7 @@ public partial class PlayerDesk {
 		bool solicited = placementCalls.Any(c => c.BuyerLabelId == buyerId && c.SongId == songId && c.Welcome && today - c.Day <= 60);
 		placementPostings.Add(new SongPlacementPosting { BuyerLabelId = buyerId, SongId = songId, SentDay = today, Solicited = solicited,
 			AnswerDay = today + MasterPostAnswerMinDays + (int)(StableUnit($"{seed}|{buyerId}|{songId}|{today}|PlacementPostDays") * MasterPostAnswerSpanDays) });
+		CreditConvictionWork(InkOutlastsId, 3, $"posting “{SongTitle(songId)}” to {buyer.labelName}");
 		message = $"Posted a tape of \"{SongTitle(songId)}\" to {buyer.labelName} (${cost:N2}). " +
 			(solicited ? "They asked for it." : "Nobody asked for it, so it may sit in a pile.") + " Now you wait.";
 		Note(message);
@@ -428,6 +432,7 @@ public partial class PlayerDesk {
 			return true;
 		}
 		var (pass, offer) = EvaluatePlacement(buyer, songId, MasterRoute.Visit);
+		CreditConvictionWork(InkOutlastsId, 3, $"playing “{SongTitle(songId)}” for {buyer.labelName}");
 		RecordPlacementAnswer(buyer, songId, pass, offer);
 		message = pass ?? $"{offer.Answer} {PlacementSummary(offer)} The offer stands until {LocalSceneRoomService.Date(offer.ExpiresDay).ToShortString()}.";
 		Note($"Played \"{SongTitle(songId)}\" at {buyer.labelName}. {message}");
@@ -461,11 +466,13 @@ public partial class PlayerDesk {
 		var deal = new SongPlacement {
 			Id = $"sp-{offer.SongId}-{day}-{++placementOrdinal}", BuyerLabelId = buyer.labelId, BuyerName = buyer.labelName, SongId = offer.SongId,
 			Title = offer.Title, Advance = offer.Advance, Status = SongPlacementStatus.Held, Read = offer.Read, SignedDay = day, HoldUntilDay = day + offer.HoldDays,
+			Cover = offer.Cover,
 		};
 		deal.Add(day, SongPlacementLedgerKind.Advance, offer.Advance);
 		CompetitorManager.Instance.RecordExpense(buyer, offer.Advance);
 		Label.cashReserves += offer.Advance;
 		Label.monthlyRevenue += offer.Advance;
+		ConvictionRepertoire.PendingPlacementIncome += offer.Advance;
 		placements.Add(deal);
 		foreach (var other in placementOffers.Where(o => o.SongId == offer.SongId).ToList()) {
 			placementOffers.Remove(other);
@@ -629,6 +636,8 @@ public partial class PlayerDesk {
 			d.Add(today, SongPlacementLedgerKind.Statement, pay);
 			Label.cashReserves += pay;
 			Label.monthlyRevenue += pay;
+			ConvictionRepertoire.PendingPlacementIncome += pay;
+			if (d.Cover || PlayerRecordOfSong(d.SongId) != null) RecordOutsideCoverRoyalty(d.SongId, d.Title, d.BuyerName, pay);
 		}
 		Note($"{d.BuyerName}'s statement on \"{d.Title}\": {d.Units:N0} copies to date, ${d.Earned:N2} earned by the song, ${d.Recouped:N2} against the advance" +
 			(pay > 0f ? $", ${pay:N2} paid to you." : ", nothing more due yet."));

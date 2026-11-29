@@ -28,6 +28,16 @@ public partial class PlayerDesk {
         if (!Enum.IsDefined(question)) return false;
         var dossier = scoutingKnowledge.Dossiers.FirstOrDefault(d => d.ArtistId == artistId);
         if (dossier == null) return false;
+        if (question == ScoutingQuestion.Vocals && dossier.Question != question &&
+            EarCounterArgument(MartiniId, "The Ear wants another set to hear whether the voices hold together.") is { } argument)
+            Note(argument);
+        if (dossier.Question != question && question == ScoutingQuestion.Material &&
+            ArtistManager.Instance?.GetArtist(artistId) is { } act && AcousticFolk(act.primaryGenre) &&
+            ConvictionSceneArgument(RealFolkId, "The Ear wants to hear those songs again in a quiet room.") is { } folkArgument)
+            Note(folkArgument);
+        if (dossier.Question != question && question == ScoutingQuestion.Stage &&
+            ConvictionSceneArgument(RoomNeverLiesId, "The Street asks you to watch how the room responds at the next set.") is { } roomArgument)
+            Note(roomArgument);
         dossier.Question = question;
         Changed?.Invoke();
         return true;

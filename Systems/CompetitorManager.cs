@@ -1156,7 +1156,9 @@ public partial class CompetitorManager : Node {
 			// deliberately NOT applied here -- returns are units that shipped and did not
 			// sell, and the settlement this bills against is already units sold, so charging
 			// it again would take the same loss twice.
-			float collectable = billed * house.reportingHonesty;
+			float honesty = label.isPlayerOwned && PlayerDesk.Instance is { } desk
+				? desk.RegionalReportingHonesty(pair.Key, house.reportingHonesty) : house.reportingHonesty;
+			float collectable = billed * honesty;
 			label.lifetimeWholesaleWriteOffs += billed - collectable;
 			deferred += billed;
 
@@ -1472,7 +1474,12 @@ public partial class CompetitorManager : Node {
 							? PlayerDesk.Instance.SettlePlacementWeek(runtimeData.baseRecord.playerPlacementId, runtimeData.baseRecord.recordId,
 								Mathf.RoundToInt(weeklyUnits), transferSlice)
 							: -1f;
-						if (buyerKeeps < 0f) controller.weeklyPublishingReceipts += transferSlice;
+						if (buyerKeeps < 0f) {
+							controller.weeklyPublishingReceipts += transferSlice;
+							if (controller.isPlayerOwned && runtimeData.baseRecord.isCover)
+								PlayerDesk.Instance?.RecordOutsideCoverRoyalty(runtimeData.baseRecord.songId,
+									runtimeData.baseRecord.title, label.labelName, transferSlice);
+						}
 						else recordRevenue += buyerKeeps;
 						publishingTransferOut = transferSlice - Mathf.Max(0f, buyerKeeps) + writerHalf;
 					} else {

@@ -28,12 +28,12 @@ public static class ScenePerformanceService {
     /// <summary>The same read with the listener's own error given directly: <paramref name="musicNoise"/> for voice,
     /// playing and material, <paramref name="stageNoise"/> for stage presence. The player's comes from the Ear and the
     /// Street (PlayerDesk.InstinctNoise). Partial coverage and the room's blind spots add to it as for anyone.</summary>
-    public static ScenePerformanceSnapshot InterpretAt(ScenePerformanceSnapshot live, string labelId, float musicNoise, float stageNoise, float coverage, SceneRoomKind? room = null, string readKey = null) {
+    public static ScenePerformanceSnapshot InterpretAt(ScenePerformanceSnapshot live, string labelId, float musicNoise, float stageNoise, float coverage, SceneRoomKind? room = null, string readKey = null, float vocalNoiseScale = 1) {
         float partial = .08f * (1 - coverage);
         float baseNoise = musicNoise + partial; stageNoise += partial;
         var hearing = room.HasValue ? SceneRoomCharacter.HearingIn(room.Value) : default;
         float Read(string axis, float value) {
-            float noise = (axis == "communication" ? stageNoise : baseNoise) + axis switch { "vocals" => hearing.Vocals, "execution" => hearing.Execution,
+            float noise = (axis == "communication" ? stageNoise : axis == "vocals" ? musicNoise * vocalNoiseScale + partial : baseNoise) + axis switch { "vocals" => hearing.Vocals, "execution" => hearing.Execution,
                 "material" => hearing.Material, _ => hearing.Communication };
             // Stable observer blind spot plus event-specific error. Reopening evidence never improves it.
             float bias = (float)(LocalSceneIdentityService.AssignmentUnit(LocalSceneIdentityService.KeyedSeed, $"scout-bias-v1|{labelId}|{axis}") * 2 - 1);

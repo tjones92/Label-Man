@@ -1275,7 +1275,7 @@ public partial class PlayerDesk {
 		if (a == null || first == null || a.labelId != Label?.labelId) { message = "That act isn't on your roster."; return false; }
 		if (!RequireHome(out message)) return false;
 		if (!withStaffWriter && (second == null || second == first)) { message = "Pick two different writers."; return false; }
-		float fee = withStaffWriter ? CommissionFee : 0f;
+		float fee = withStaffWriter ? CommissionConvictionQuote : 0f;
 		if (Label.cashReserves < fee) { message = $"A staff writer's fee is ${fee:N0}."; return false; }
 		if (!Require(WritingSessionHours, out message)) return false;
 		Spend(WritingSessionHours);
@@ -1302,6 +1302,7 @@ public partial class PlayerDesk {
 		pending.TeamPersonIds.Add(first.personId);
 		if (second != null) pending.TeamPersonIds.Add(second.personId);
 		writingSessions.Add(pending);
+		if (withStaffWriter) CreditConvictionWork(PaintedMicrophonesId, 3, $"booking a staff writer for {a.stageName}");
 		if (second != null) {
 			MemberRelation e = BandLifeService.Edge(a, first, second);
 			if (first.ego > 0.55f && second.ego > 0.55f) {

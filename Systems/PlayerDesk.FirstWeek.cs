@@ -103,7 +103,7 @@ public partial class PlayerDesk {
 
 	private float FirstWeekPressCost(PlannedRelease single) {
 		string id = single.Master.Record.recordId;
-		return PressingCost(MinimumPressRun(id), HasBeenPressed(id));
+		return PlayerPressingQuote(MinimumPressRun(id), HasBeenPressed(id));
 	}
 
 	/// <summary>Whether a line is ticked, read from the run's own state. A later step done ticks the ones it implies.</summary>

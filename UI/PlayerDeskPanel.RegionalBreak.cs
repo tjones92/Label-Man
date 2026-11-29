@@ -77,7 +77,7 @@ public partial class PlayerDeskPanel {
 	private void DrawIndependentRunComparison(PlayerDesk desk, string recordId) {
 		if (desk.IsMasterOut(recordId)) return;
 		int quantity = desk.MinimumPressRun(recordId);
-		float cost = PlayerDesk.PressingCost(quantity, desk.HasBeenPressed(recordId));
+		float cost = desk.PlayerPressingQuote(quantity, desk.HasBeenPressed(recordId));
 		string run = desk.HasBeenPressed(recordId) ? "repress" : "pressing";
 		Body($"A minimum {run} of {quantity:N0} costs {Money(cost)}. {CashAndBills(desk, -cost)}. " +
 			$"{desk.OpenCallDemand(recordId):N0} copies requested.");

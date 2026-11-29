@@ -725,7 +725,7 @@ public partial class PlayerDeskPanel : Control {
 			if ((desk.StockFor(waiting.Master.Record.recordId)?.Remaining ?? 0) > 0)
 				return ("Set the release date; pressed stock is already in the office.", CatalogTab);
 			int minimum = desk.MinimumPressRun(waiting.Master.Record.recordId);
-			float cost = PlayerDesk.PressingCost(minimum, desk.HasBeenPressed(waiting.Master.Record.recordId));
+			float cost = desk.PlayerPressingQuote(minimum, desk.HasBeenPressed(waiting.Master.Record.recordId));
 			if (label.cashReserves >= cost)
 				return ($"Order a pressing for the assembled single (${cost:N0}, leaves {Money(label.cashReserves - cost)}).", CatalogTab);
 			return ($"A pressing is ${cost:N0}; you have {Money(label.cashReserves)}. " +
@@ -1673,6 +1673,8 @@ public partial class PlayerDeskPanel : Control {
 			NegotiationCounterButton(talk, ContractCounter.PromiseDistribution, "PROMISE DISTRIBUTION", DistributionPromiseHelp());
 		if (PlayerDesk.Instance.GuitarConvictionArgument(talk) is string argument)
 			NegotiationCounterButton(talk, ContractCounter.RegionalGuitarDeal, "MAKE THE REGIONAL CASE", argument);
+		if (PlayerDesk.Instance.InkNegotiationArgument(talk) is string publishing)
+			NegotiationCounterButton(talk, ContractCounter.KeepThePublishing, "MAKE THE PUBLISHING CASE", publishing);
 		NegotiationCounterButton(talk, ContractCounter.HoldFirm,
 			$"HOLD FIRM  ({PlayerDesk.NegotiationRoundHours}h)", "Table it again unchanged and see who blinks.");
 		NegotiationCounterButton(talk, ContractCounter.Walk,
@@ -1905,7 +1907,7 @@ public partial class PlayerDeskPanel : Control {
 			pending.Disabled = true; pending.TooltipText = "A writer is working on a song for them; it arrives on the roster when it is finished.";
 			actions.AddChild(pending);
 		} else {
-			var commission = Btn($"COMMISSION A SONG (${PlayerDesk.CommissionFee:N0})");
+			var commission = Btn($"COMMISSION A SONG (${desk.CommissionConvictionQuote:N0})");
 			commission.CustomMinimumSize = new Vector2(240, 40);
 			commission.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.CommissionSong(artist, out string message); Say(message, ok); return ok; });
 			actions.AddChild(commission);
@@ -2369,7 +2371,7 @@ public partial class PlayerDeskPanel : Control {
 			PlayerDesk.PressOrder inPlant = desk.PressingOrderFor(recordId);
 			bool repress = desk.HasBeenPressed(recordId);
 			int qty = (int)qtyInput.Value;
-			float cost = PlayerDesk.PressingCost(qty, repress);
+			float cost = desk.PlayerPressingQuote(qty, repress);
 			int promoCap = desk.MaxPromoCount(recordId, qty);
 			promoInput.MaxValue = promoCap;
 			if (promoInput.Value > promoCap) promoInput.Value = promoCap;
@@ -2386,8 +2388,8 @@ public partial class PlayerDeskPanel : Control {
 		promoInput.ValueChanged += _ => UpdateRunCost();
 		UpdateRunCost();
 
-		void SubmitPress(bool confirmAdditionalRun, int runQuantity, int runPromo, bool convictionCounter = false) => Act(() => {
-			bool ordered = PlayerDesk.Instance.OrderPressing(recordId, runQuantity, runPromo, out string message, confirmAdditionalRun, convictionCounter);
+		void SubmitPress(bool confirmAdditionalRun, int runQuantity, int runPromo, bool convictionCounter = false, bool singlesCounter = false) => Act(() => {
+			bool ordered = PlayerDesk.Instance.OrderPressing(recordId, runQuantity, runPromo, out string message, confirmAdditionalRun, convictionCounter, singlesCounter);
 			Say(message, ordered);
 			if (ordered) openPressForms.Remove(recordId);
 			return true;
@@ -2402,7 +2404,7 @@ public partial class PlayerDeskPanel : Control {
 		order.Pressed += () => {
 			PlayerDesk.PressOrder pending = desk.PressingOrderFor(recordId);
 			int runQty = (int)qtyInput.Value, runPromo = (int)promoInput.Value;
-			float runPrice = PlayerDesk.PressingCost(runQty, desk.HasBeenPressed(recordId));
+			float runPrice = desk.PlayerPressingQuote(runQty, desk.HasBeenPressed(recordId));
 			if (pending == null) {
 				if (!WarnIfUnderOverhead($"A run of {runQty:N0}", runPrice, $"PRESS IT — ${runPrice:N0}", () => SubmitPress(false, runQty, runPromo)))
 					SubmitPress(false, runQty, runPromo);
@@ -2418,6 +2420,17 @@ public partial class PlayerDeskPanel : Control {
 			confirm.AddButton($"ORDER ANOTHER ${runPrice:N0}", () => SubmitPress(true, runQty, runPromo), PaperModal.ButtonKind.Primary).Disabled = !canAfford;
 		};
 		content.AddChild(order);
+		if (desk.SinglesPlantArgument(recordId) is { } repeatArgument) {
+			var counter = Btn("ASK FOR A REPEAT RATE (5m)");
+			counter.TooltipText = repeatArgument + " The run goes ahead at the quoted price if the foreman refuses.";
+			counter.Pressed += () => {
+				int qty = (int)qtyInput.Value, promo = (int)promoInput.Value;
+				float price = desk.PlayerPressingQuote(qty, true);
+				void Submit() => SubmitPress(false, qty, promo, singlesCounter: true);
+				if (!WarnIfUnderOverhead($"A run of {qty:N0}", price, $"PRESS IT — UP TO ${price:N0}", Submit)) Submit();
+			};
+			content.AddChild(counter);
+		}
 		if (desk.CanUseConvictionCounter(recordId, (int)qtyInput.Value)) {
 			bool grounded = desk.CurrentConvictionVerdict == ConvictionVerdict.Vindicated;
 			string argument = grounded
@@ -2428,7 +2441,7 @@ public partial class PlayerDeskPanel : Control {
 			counter.Pressed += () => {
 				int qty = (int)qtyInput.Value, promo = (int)promoInput.Value;
 				if (!desk.CanUseConvictionCounter(recordId, qty)) { Say("The argument needs a minimum first pressing.", false); return; }
-				float price = PlayerDesk.PressingCost(qty, false);
+				float price = desk.PlayerPressingQuote(qty, false);
 				if (!WarnIfUnderOverhead($"A run of {qty:N0}", price, $"ASK THE PLANT — ${price:N0}", () => SubmitPress(false, qty, promo, true)))
 					SubmitPress(false, qty, promo, true);
 			};
@@ -2448,7 +2461,7 @@ public partial class PlayerDeskPanel : Control {
 			var (_, amount, weeksAway) = creditOwed.Value;
 			content.AddChild(FaintLine($"Plant credit outstanding: ${amount:N0} due on \"{title}\" in {Plural.Of(weeksAway, "week")} — it collects on schedule whether or not the record's still moving."));
 		} else if (!creditOwed.HasValue && desk.PlantCreditEligible(recordId)) {
-			float creditCost = PlayerDesk.PressingCost(PlayerDesk.PlantCreditQuantity, desk.HasBeenPressed(recordId));
+			float creditCost = desk.PlayerPressingQuote(PlayerDesk.PlantCreditQuantity, desk.HasBeenPressed(recordId));
 			var creditBtn = Btn($"TAKE THE CREDIT RUN  ({PlayerDesk.PlantCreditHours}h)");
 			creditBtn.CustomMinimumSize = new Vector2(260, 42);
 			creditBtn.TooltipText = $"\"{title}\" is moving enough that the plant would front a run: {PlayerDesk.PlantCreditQuantity:N0} units, nothing down, " +
@@ -2461,7 +2474,7 @@ public partial class PlayerDeskPanel : Control {
 			var reverseBtn = Btn("REVERSE THE SIDES");
 			reverseBtn.CustomMinimumSize = new Vector2(240, 42);
 			reverseBtn.TooltipText = $"\"{title}\" has a flip that hasn't broken yet. Reverse the sides with a {reverseQty:N0}-unit all-promo repress " +
-				$"(${PlayerDesk.PressingCost(reverseQty, true):N0}); stations already carrying it will be re-serviced.";
+				$"(${desk.PlayerPressingQuote(reverseQty, true):N0}); stations already carrying it will be re-serviced.";
 			reverseBtn.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.ReverseTheSidesManually(recordId, out string message); Say(message, ok); return true; });
 			content.AddChild(reverseBtn);
 		}
@@ -2493,8 +2506,12 @@ public partial class PlayerDeskPanel : Control {
 			GameDate shipDate = (TimeManager.Instance?.CurrentDate ?? GameDate.StartDate).AddDays((int)daysInput.Value);
 			PlayerDesk.PressOrder inPlant = desk.PressingOrderFor(single.Master.Record.recordId);
 			string vinyl = inPlant != null ? $"The vinyl lands {inPlant.Arrives.ToHeadlineString()}; it can't ship before. " : "";
+			float quote = desk.LaunchCampaignQuote((float)budgetInput.Value);
+			string campaign = quote > budgetInput.Value
+				? $"campaign quoted at ${quote:N0}, including the current Trunk-to-Turntable surcharge."
+				: $"campaign ${quote:N0} is charged on release.";
 			datePreview.Text = $"{vinyl}Setting the date takes {PlayerDesk.ScheduleHours}h. It ships {shipDate.ToHeadlineString()}; " +
-				$"campaign ${budgetInput.Value:N0} is charged on release.";
+				campaign;
 		}
 		daysInput.ValueChanged += _ => UpdateDatePreview();
 		budgetInput.ValueChanged += _ => UpdateDatePreview();
@@ -3027,6 +3044,16 @@ public partial class PlayerDeskPanel : Control {
 				string capturedId = region.regionId;
 				place.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.PlaceLine(capturedId, out string message); Say(message, ok); return ok; });
 				row.AddChild(place);
+				if (desk.TrunkLineArgument(capturedId) is { } argument) {
+					var counter = Btn("MAKE THE REGIONAL CASE");
+					counter.TooltipText = argument;
+					counter.Pressed += () => Act(() => {
+						bool ok = desk.PlaceLine(capturedId, out string message, convictionCounter: true);
+						Say(message, ok);
+						return ok;
+					});
+					row.AddChild(counter);
+				}
 				content.AddChild(row);
 			}
 		}

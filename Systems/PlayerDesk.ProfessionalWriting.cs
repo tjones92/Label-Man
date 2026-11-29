@@ -13,12 +13,18 @@ public partial class PlayerDesk {
 		if (writerId == null) { message = "No writing capacity is available right now."; return false; }
 		if (!Require(CommissionHours, out message)) return false;
 		if (!ProfessionalWritingMarket.TryCommission(Label, artist, writerId, TimeManager.Instance.CurrentDate, out _, out message, coWriterPersonId)) return false;
+		CreditConvictionWork(PaintedMicrophonesId, 3, $"commissioning a song for {artist.stageName}");
 		Spend(CommissionHours); Note(message); Changed?.Invoke(); return true;
 	}
 
-	public bool ContractProfessionalWriters(string writerId, WritingContractKind kind, out string message) {
+	public bool ContractProfessionalWriters(string writerId, WritingContractKind kind, out string message, bool convictionCounter = false) {
 		if (!RequireHome(out message) || !Require(1, out message)) return false;
-		if (!ProfessionalWritingMarket.TryContract(Label, writerId, kind, out message)) return false;
+		if (convictionCounter && (kind != WritingContractKind.Preferred || StaffWriterArgument == null)) {
+			message = "That argument is unavailable for this retainer.";
+			return false;
+		}
+		if (!ProfessionalWritingMarket.TryContract(Label, writerId, kind, out message, convictionCounter)) return false;
+		CreditConvictionWork(PaintedMicrophonesId, 3, "hiring a professional writer");
 		Spend(1); Note(message); Changed?.Invoke(); return true;
 	}
 
@@ -45,6 +51,8 @@ public partial class PlayerDesk {
 			order.PlayerNotified = true;
 			if (order.Status == WritingOrderStatus.Cancelled) { Note("A writing assignment ended because the act or supplier is no longer available."); continue; }
 			var song = CompositionCatalogService.GetSong(order.SongId);
+			if (IsDramaticTeenBallad(song))
+				CreditConvictionWork(BloodGroovesId, 3, $"commissioning “{song.title}”");
 			rehearsals.Add(new CoverRehearsal { ArtistId = order.ArtistId, SongId = song.songId, Title = song.title, Genre = song.primaryGenre,
 				SourceTag = "commissioned", IsCommission = true, Started = order.DueDate, ReadyDate = date,
 				ReadHook = ProfessionalWritingMarket.DemoRead(song, Label, "hook"), ReadQuality = ProfessionalWritingMarket.DemoRead(song, Label) });

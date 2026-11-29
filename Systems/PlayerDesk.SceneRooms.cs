@@ -67,6 +67,7 @@ public partial class PlayerDesk {
             if (artist == null) continue;
             string identity = ScenePerformanceService.EventId(bill, slot);
             var dossier = Dossier(artist.artistId, artist.stageName);
+            var roomNoise = LiveRoomConvictionNoise(artist, room, dossier.Question);
             dossier.Observations.Add(new() { Id = $"observation-v1|{Label.labelId}|{identity}", LabelId = Label.labelId, ArtistId = artist.artistId,
                 ArtistName = artist.stageName, Kind = ScoutingEvidenceKind.Performance, EventId = identity, BillId = bill.Id, RoomId = room.Id, RoomName = room.Name,
                 SourceId = Label.labelId, SourceName = "Your listening", PlaceId = room.PlaceId,
@@ -74,7 +75,9 @@ public partial class PlayerDesk {
                 OccurredDay = bill.Day, AcquiredDay = LocalSceneRoomService.Day(clock.CurrentDate), AcquiredMinute = clock.CurrentHour * 60 + clock.CurrentMinute, StartMinute = from, EndMinute = through, Coverage = coverage,
                 Credibility = coverage >= .9 ? "full set impression; observer judgment remains uncertain" : "partial set impression; limited coverage",
                 PersonIds = slot.PersonIds.ToList(), BackingPersonIds = slot.BackingPersonIds?.ToList() ?? new(), Set = LocalSceneRoomService.Copy(slot.Set),
-                Interpretation = ScenePerformanceService.InterpretAt(slot.Performance, Label.labelId, EarNoise, StreetNoise, coverage, room.Kind, FatigueReadKey(slot.Performance.Id)),
+                Interpretation = ScenePerformanceService.InterpretAt(slot.Performance, Label.labelId,
+                    EarNoise * roomNoise.Music, StreetNoise * roomNoise.Stage, coverage, room.Kind,
+                    FatigueReadKey(slot.Performance.Id), MartiniVocalNoise(artist, dossier.Question == ScoutingQuestion.Vocals)),
                 BillAttendance = resolved.Status == SceneBillStatus.Performed ? resolved.Attendance : null, BillCapacity = LocalSceneRoomService.CapacityOf(resolved),
                 BillListedActs = listedActs, BillAdmissionQuote = postedAdmission,
                 // A glance tells you how full the room looks. Arrivals and retention require a longer watch.
@@ -83,6 +86,8 @@ public partial class PlayerDesk {
                 SetStayedShare = coverage >= .5f ? slot.Performance.Audience?.StayedShare : null,
                 SetRequests = coverage >= .5f ? slot.Performance.Audience?.Requests : null,
                 Conditions = $"{slot.Role}; {SceneRoomCharacter.KindName(room.Kind)}; {(slot.Residency ? "regular engagement" : "announced booking")}." + (coverage >= .9 ? "" : " You caught part of the set, so not every scheduled song was heard.") });
+            if (slot.Performance.Vocals.HasValue) CreditConvictionWork(MartiniId, 3, $"listening to {artist.stageName} at {room.Name}");
+            CreditSceneSet(room, artist, coverage);
             if (listener != null) RememberScoutingListener(dossier, dossier.Observations.Last(), slot.Performance, listener);
             SettleHoldoutAfterHearing(artist.artistId);
             var prospect = new Prospect { Artist = artist, Venue = room.Category, CityId = CurrentCityId, SceneRoomId = room.Id, SceneBillId = bill.Id,

@@ -2420,6 +2420,9 @@ public partial class ChartManager : Node {
 			? ArtistManager.Instance?.GetArtist(record.baseRecord.artistId) : null;
 		float stationDropChance = ChartSimulator.GetStationDropChance(
 			ChartSimulator.GetSalesSupportRatio(record), record.weeksSincePeakUnits);
+		var desk = record.baseRecord.isPlayerOwned ? PlayerDesk.Instance : null;
+		float bloodRisk = desk?.BloodRotationRisk(record) ?? 1f;
+		float awarenessDecay = .92f * (desk?.DanceAwarenessDecay(record) ?? 1f);
 		float carriedPanelWeight = 0f, totalPanelWeight = 0f;
 		foreach (var region in allRegions) {
 			if (!record.regionalData.TryGetValue(region.regionId, out RegionalRecordData data)) {
@@ -2444,15 +2447,16 @@ public partial class ChartManager : Node {
 			}
 
 			// Awareness decay
-			data.awareness *= 0.92f;
+			data.awareness *= awarenessDecay;
 
 			// The playlist meeting. A record only becomes a candidate once it is actually in rotation
 			// here, so the draw is not spent on the thousands of live records carrying none, and the
 			// latch means this region is never asked again.
 			if (stationDropChance > 0f && ChartSimulator.IsStationDropCandidate(data) &&
-				(float)GameRandom.RandRange(0.0, 1.0) < stationDropChance) {
+				(float)GameRandom.RandRange(0.0, 1.0) < stationDropChance * bloodRisk) {
 				data.stationsDropped = true;
 				data.stationDropAge = record.weeksSinceRelease;
+				desk?.CountBloodRotationDrop(record);
 			}
 			// Reach x population is the weighting CalculateChartPoints pays airplay on, so this is the
 			// share of the panel that still carries the record rather than a count of regions.
@@ -3619,7 +3623,16 @@ public partial class ChartManager : Node {
 	public PayolaAction PlacePayolaCash(string recordId, string labelId, string stationId, float budget) {
 		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
 		int month = TimeManager.Instance?.CurrentDate.month ?? 1;
-		return payolaLedger?.PlaceCash(recordId, labelId, stationId, budget, currentChartWeek, year, month);
+		var desk = PlayerDesk.Instance;
+		bool player = labelId != null && desk?.Label?.labelId == labelId;
+		var action = payolaLedger?.PlaceCash(recordId, labelId, stationId, budget, currentChartWeek, year, month,
+			player ? desk.PayolaConvictionLeverage : 1f, player ? desk.PayolaConvictionExposure : 1f);
+		if (action != null) {
+			var runtime = GetRecordRuntimeData(recordId);
+			desk?.MarkConvictionPayola(runtime);
+			if (player) desk.TrackConvictionCashPush(action, runtime, stationNetwork.GetStation(stationId)?.callsign ?? stationId);
+		}
+		return action;
 	}
 
 	/// <summary>Distribution-expansion directive §7's project promo: a short, project-scoped IndiePromoter
@@ -3635,7 +3648,9 @@ public partial class ChartManager : Node {
 			promoterId = promoterId, name = "Project Promo", stationIds = stationIds,
 			effectiveness = effectiveness, discretion = discretion, mobConnection = mobConnection
 		});
-		return payolaLedger.PlaceIndiePromoter(recordId, labelId, promoterId, week, year, month, durationWeeks, fee);
+		var actions = payolaLedger.PlaceIndiePromoter(recordId, labelId, promoterId, week, year, month, durationWeeks, fee);
+		if (actions.Count > 0) PlayerDesk.Instance?.MarkConvictionPayola(GetRecordRuntimeData(recordId));
+		return actions;
 	}
 	/// <summary>A standing promoter the player has a relationship with (Jack Germain's network, inner-life §3.5 H5): the same
 	/// ledger path as <see cref="PlaceProjectPromo"/>, but the promoter keeps one id and his own name, and his traits are the
@@ -3649,11 +3664,14 @@ public partial class ChartManager : Node {
 			promoterId = promoterId, name = name, stationIds = stationIds,
 			effectiveness = effectiveness, discretion = discretion, mobConnection = mobConnection
 		});
-		return payolaLedger.PlaceIndiePromoter(recordId, labelId, promoterId, currentChartWeek, year, month, durationWeeks, fee);
+		var actions = payolaLedger.PlaceIndiePromoter(recordId, labelId, promoterId, currentChartWeek, year, month, durationWeeks, fee);
+		if (actions.Count > 0) PlayerDesk.Instance?.MarkConvictionPayola(GetRecordRuntimeData(recordId));
+		return actions;
 	}
 
 	/// <summary>The payola ledger's live state for the player's save (null when nothing was ever placed).</summary>
 	internal PayolaLedgerSaveData CapturePayola() => payolaLedger?.Capture();
+	internal bool HasRecordedPayola(string recordId) => payolaLedger?.Actions.Any(action => action.recordId == recordId) == true;
 	/// <summary>Restore it onto the rebuilt panel. Runs after <see cref="RebuildRadioForLoad"/>, like advocacy.</summary>
 	internal void RestorePayola(PayolaLedgerSaveData saved) => payolaLedger?.Restore(saved);
 	/// <summary>The paper trail of payola pointing at a label (0 for every AI label: only the player places any).</summary>

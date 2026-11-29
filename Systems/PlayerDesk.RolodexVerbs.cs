@@ -251,7 +251,7 @@ public partial class PlayerDesk : Node {
 	}
 
 	/// <summary>The chance before any counter. Every term is a real number from the context.</summary>
-	private static float BaseChance(RolodexApproach approach, RolodexCallContext c, object payload) {
+	private float BaseChance(RolodexApproach approach, RolodexCallContext c, object payload) {
 		float chance = approach switch {
 			RolodexApproach.PersonalPitch =>
 				0.22f
@@ -300,6 +300,7 @@ public partial class PlayerDesk : Node {
 		float formatAdmittance = approach == RolodexApproach.WorkTheFlip ? c.bSideFormatAdmittance : c.formatAdmittance;
 		if (c.HasRecord && formatAdmittance < 0.08f) chance *= 0.10f;
 		else if (c.HasRecord && formatAdmittance < 0.30f) chance *= 0.65f;
+		if (approach == RolodexApproach.PersonalPitch) chance *= FolkPitchMultiplier(c);
 		return Mathf.Clamp(chance, 0.02f, 0.92f);
 	}
 
@@ -501,6 +502,20 @@ public partial class PlayerDesk : Node {
 				c.hasOutOfRegionProof ? "True, and he can check it himself." : "There's nothing behind that yet. He has a phone too.",
 				bluff: !c.hasOutOfRegionProof);
 
+		if (call.pendingApproach == RolodexApproach.OfferPayola && call.objection != Objection.NotServiced &&
+			ConvictionSceneArgument(PayOohLaId, "Ask whether one quiet arrangement is worth a second look.") is { } payolaArgument)
+			Offer(CallCounter.FixerPayOohLa, ExecutiveVoice.Fixer, "\"You know what one good week is worth.\"",
+				payolaArgument, bluff: FindConviction(PayOohLaId).Verdict == ConvictionVerdict.Unproven);
+		if (call.pendingApproach == RolodexApproach.PersonalPitch && call.objection != Objection.NotServiced) {
+			if (IsDramaticTeenBallad(c.baseRecord) && ConvictionSceneArgument(BloodGroovesId, "Make the case for the big ending.") is { } blood)
+				Offer(CallCounter.SuitBloodGrooves, ExecutiveVoice.Suit, "\"Wait until you hear what she does with the last chorus.\"",
+					blood, bluff: FindConviction(BloodGroovesId).Verdict == ConvictionVerdict.Unproven);
+			if (IsNoveltyDanceSingle(c.baseRecord) && ModestDanceAct(ArtistManager.Instance?.GetArtist(c.baseRecord.artistId)) &&
+				ConvictionSceneArgument(TwoStepsId, "Make the case for trying it once on the dance show.") is { } dance)
+				Offer(CallCounter.FixerTwoSteps, ExecutiveVoice.Fixer, "\"Play it once and see if the floor learns the steps.\"",
+					dance, bluff: FindConviction(TwoStepsId).Verdict == ConvictionVerdict.Unproven);
+		}
+
 		// NotServiced gets its own copy for PressIt: "say it louder" reads as a persuasion tactic, but
 		// what it actually means here is a bare promise to send a copy -- Resolve() still fails the call
 		// either way (directive §3.3), which is the honest thing to tell the player up front.
@@ -527,6 +542,11 @@ public partial class PlayerDesk : Node {
 		message = "";
 		RolodexCallContext c = call.ctx;
 		if (call.stage != CallStage.Pushback) { message = "Not at that point in the call."; return; }
+		CallOption played = CounterOptions(call).FirstOrDefault(o => o.counter == counter);
+		if ((counter is CallCounter.FixerPayOohLa or CallCounter.SuitBloodGrooves or CallCounter.FixerTwoSteps) && played == null) {
+			message = "That argument is unavailable.";
+			return;
+		}
 
 		if (counter == CallCounter.BackOff) {
 			call.Say(RolodexSceneBeat.ActiveCheckPrompt, "You let it drop. Some other day, maybe.", isPlayer: true);
@@ -541,7 +561,6 @@ public partial class PlayerDesk : Node {
 		if (counter != CallCounter.PressIt && TimeManager.Instance?.CanAffordMinutes(CounterMinutes) == true)
 			DeskSpendMinutes(CounterMinutes);
 
-		CallOption played = CounterOptions(call).FirstOrDefault(o => o.counter == counter);
 		if (played != null) call.Say(RolodexSceneBeat.ActiveCheckPrompt, played.label, isPlayer: true);
 		call.counterUsed = true;
 
@@ -616,6 +635,8 @@ public partial class PlayerDesk : Node {
 		CallCounter.SuitLateNight  => 0.26f,   // a smaller ask is a much easier yes
 		CallCounter.SuitUnderwrite => 0.22f,
 		CallCounter.FixerSweeten   => 0.24f * (1f - c.djSuspicion),
+		CallCounter.FixerPayOohLa  => 0.20f,
+		CallCounter.SuitBloodGrooves or CallCounter.FixerTwoSteps => 0.20f,
 		CallCounter.CallInFavor    => 0.40f,
 		CallCounter.CiteTradePress => c.tradePickWeight,
 		CallCounter.SuitSurvey     => c.outOfRegionProofWeight,
@@ -676,6 +697,13 @@ public partial class PlayerDesk : Node {
 		RolodexCallContext c = call.ctx;
 		RolodexEntry entry = call.entry;
 		var chart = ChartManager.Instance;
+		WorkConvictionRegion(c.station.regionId);
+		CreditTrunkWork(c.station.regionId, $"pitching “{c.baseRecord.title}” at {c.station.callsign}");
+		CreditRepertoirePitch(c.baseRecord, c.station.callsign);
+		if (c.station.format == StationFormat.Top40 && YouthGenre(c.baseRecord.primaryGenre))
+			CreditConvictionWork(AllowanceId, 3, $"pitching “{c.baseRecord.title}” to {c.station.callsign}");
+		if (c.station.format == StationFormat.Top40)
+			CreditConvictionWork(ThreeMinutesId, 3, $"pitching “{c.baseRecord.title}” to {c.station.callsign}");
 
 		if (!success) {
 			call.Say(RolodexSceneBeat.Failure, RolodexFragments.Pick(RolodexSceneBeat.Failure, c) ?? "\"No.\"",
@@ -698,6 +726,14 @@ public partial class PlayerDesk : Node {
 
 		float boost = PitchAdvocacyBase + c.djInfluence * PitchAdvocacyInfluenceBonus
 			+ (call.counterUsed ? 0.04f : 0f);
+		boost += BloodPitchLift(c.baseRecord);
+		if (FindConviction(TwoStepsId)?.IsHeld == true)
+			boost *= DancePromotionScale(c.baseRecord, ArtistManager.Instance?.GetArtist(c.baseRecord.artistId));
+		if (c.station.format == StationFormat.Top40 && CompactConvictionSingle(c.baseRecord)) {
+			boost += EarCounterStrength(ThreeMinutesId);
+			string argument = EarCounterArgument(ThreeMinutesId, "The Ear makes the case for a short, hook-led side at the next playlist meeting.");
+			if (argument != null) call.Say(RolodexSceneBeat.RelationshipAftermath, argument);
+		}
 		int week = chart?.GetCurrentChartWeek() ?? 0;
 
 		// A pitch stakes your word. It settles against the record's ACTUAL sales in a month.
@@ -815,6 +851,7 @@ public partial class PlayerDesk : Node {
 		var chart = ChartManager.Instance;
 		chart?.Advocacy.Grant(c.baseRecord.recordId, entry.stationId, Label.labelId, entry.djId,
 			AdBuyAdvocacy(tier), chart.GetCurrentChartWeek(), AdBuyWeeks(tier), AdvocacyMethod.AdvertisingBuy);
+		BookConvictionSingleCost(c.baseRecord.recordId, cost);
 
 		call.Say(RolodexSceneBeat.Success,
 			"\"Fine. I'll have traffic cut the spots. It's an advertiser's record now — that's a different conversation upstairs.\"",
@@ -838,6 +875,7 @@ public partial class PlayerDesk : Node {
 			message = $"You're ${budget - Label.cashReserves:N0} short of a ${budget:N0} envelope.";
 			return;
 		}
+		CreditConvictionWork(PayOohLaId, 3, $"working a cash pitch at {c.station.callsign}");
 		if (!success) {
 			call.Say(RolodexSceneBeat.Failure,
 				c.djSuspicion > 0.5f
@@ -850,15 +888,21 @@ public partial class PlayerDesk : Node {
 			return;
 		}
 
+		if (ChartManager.Instance?.PlacePayolaCash(c.baseRecord.recordId, Label.labelId, entry.stationId, budget) == null) {
+			message = "The station couldn't take the arrangement.";
+			return;
+		}
 		Label.cashReserves -= budget;
 		Label.monthlyExpenses += budget;
-		ChartManager.Instance?.PlacePayolaCash(c.baseRecord.recordId, Label.labelId, entry.stationId, budget);
+		BookConvictionSingleCost(c.baseRecord.recordId, budget);
 
 		call.Say(RolodexSceneBeat.Success,
 			"\"Send it to the station. Not my name on it. Somebody in traffic will know what to do with it.\"",
 			speaker: entry.displayName);
 		call.Say(RolodexSceneBeat.RelationshipAftermath,
-			"It goes in the ledger the way these things always go in the ledger: quietly, and permanently.");
+			PayolaConvictionExposure > 1f
+				? "The Fixer makes the envelope go further. The ledger leaves a larger trail."
+				: "It goes in the ledger the way these things always go in the ledger: quietly, and permanently.");
 		entry.log.Insert(0, $"{Today()} — Slipped {entry.displayName} a {PayolaTierName(tier)} for \"{c.baseRecord.title}\" (${budget:N0}).");
 		Note($"Payola: {PayolaTierName(tier)} (${budget:N0}) to {entry.displayName} ({c.station.callsign}) for \"{c.baseRecord.title}\".");
 		message = $"{c.station.callsign} owes your record a spin -- for now.";

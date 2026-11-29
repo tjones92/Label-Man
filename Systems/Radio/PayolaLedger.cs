@@ -184,18 +184,19 @@ public sealed class PayolaLedger {
 	}
 
 	// ---- placing arrangements (player actions) ----
-	public PayolaAction PlaceCash(string recordId, string labelId, string stationId, float budget, int week, int year, int month) {
+	public PayolaAction PlaceCash(string recordId, string labelId, string stationId, float budget, int week, int year, int month,
+		float leverage = 1f, float exposureMultiplier = 1f) {
 		RadioStation s = network.GetStation(stationId);
 		if (s == null) return null;
 		Deejay dj = network.GetDeejay(s.leadDjId);
 		float heat = RadioEra.RegulatoryHeat(year, month);
-		float intensity = CashIntensity(budget, heat, dj?.greed ?? 0.3f, s.payolaSusceptibility);
+		float intensity = Mathf.Min(1f, CashIntensity(budget, heat, dj?.greed ?? 0.3f, s.payolaSusceptibility) * leverage);
 		var a = Register(new PayolaAction {
 			actionId = NewId(), recordId = recordId, labelId = labelId, method = PayolaMethod.Cash,
 			targetStationId = stationId, intensity = intensity, weeklyDecay = 0.35f,   // cash fades fast
 			startedWeek = week, expiresWeek = week + 3, paid = budget,
 		});
-		AddExposure(labelId, ExposureFor(PayolaMethod.Cash, 0f, budget));
+		AddExposure(labelId, ExposureFor(PayolaMethod.Cash, 0f, budget) * exposureMultiplier);
 		return a;
 	}
 

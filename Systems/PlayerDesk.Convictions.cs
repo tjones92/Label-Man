@@ -27,6 +27,7 @@ public class ConvictionCardSaveData {
 	public int TrialFlops { get; set; }
 	public string QuarterHit { get; set; }
 	public string QuarterFlops { get; set; }
+	public int NoveltyDroughtQuarters { get; set; }
 	public int LastEvidenceWeek { get; set; } = -1;
 	public GameDate? WaitDate { get; set; }
 	public int WaitMinutes { get; set; }
@@ -118,10 +119,12 @@ public partial class PlayerDesk {
 	internal static int LeanPressQueueDays(int days, ConvictionVerdict verdict = ConvictionVerdict.Unproven) =>
 		Math.Max(1, (int)Math.Ceiling(days * (verdict == ConvictionVerdict.Vindicated ? .7 : .8)));
 	internal float ConvictionPlaybackNoiseScale(string masterId) {
-		if (!ThisTimeHeld || string.IsNullOrEmpty(masterId)) return 1f;
+		if (string.IsNullOrEmpty(masterId) || !ThisTimeHeld && FindConviction(RoomNeverLiesId)?.IsHeld != true) return 1f;
 		Master master = masters.FirstOrDefault(item => item.Record?.masterId == masterId);
-		return master != null && ThisTimeCard.LeanPreparedRecordIds.Contains(master.Record.recordId)
+		if (master == null) return 1f;
+		float lean = ThisTimeHeld && ThisTimeCard.LeanPreparedRecordIds.Contains(master.Record.recordId)
 			? CurrentConvictionVerdict == ConvictionVerdict.Contradicted ? 1.375f : 1.25f : 1f;
+		return Math.Min(1.60f, lean * StudioDependentNoise(master.ArtistId));
 	}
 
 	private void AdvanceConvictionMulling(GameDate date) {
@@ -143,6 +146,7 @@ public partial class PlayerDesk {
 				ScarNote(offer)));
 			convictionDrawer.Cards.Remove(card);
 			if (offer.Id == ThisTimeForSureId) convictionDrawer.ConsecutiveFlops = 0;
+			if (offer.Id == PaintedMicrophonesId) ConvictionRepertoire.StaffHits = 0;
 			Note($"Cleared {offer.Title} from the drawer. The lesson leaves a scar.");
 		} else if (date >= card.EarliestHeldOn.Value && card.PointsOn(date) >= ConvictionMullingTarget) {
 			card.HeldOn = date;
@@ -154,6 +158,19 @@ public partial class PlayerDesk {
 	private static string ScarNote(ConvictionOffer offer) => offer.Id switch {
 		WurlitzerId => $"After {offer.SourceRecordTitle}, you stopped assuming the route would carry the next single.",
 		GuitarBandsId => $"You set aside the lesson from {offer.SourceRecordTitle}.",
+		CutItMonoId => $"After {offer.SourceRecordTitle}, you stopped paying for the same kind of session every time.",
+		ThreeMinutesId => $"After {offer.SourceRecordTitle}, you learned to hear a long ending out.",
+		MartiniId => $"After {offer.SourceRecordTitle}, you started giving rough voices a second listen.",
+		RealFolkId => $"After {offer.SourceRecordTitle}, you quit assuming every strong song sounded best in a quiet room.",
+		AllowanceId => $"After {offer.SourceRecordTitle}, you started listening to the people who bought whole albums, too.",
+		RoomNeverLiesId => $"After {offer.SourceRecordTitle}, you stopped asking one room to speak for every market.",
+		TrunkToTurntableId => $"After {offer.SourceRecordTitle}, you stopped counting on the next town to buy what home bought.",
+		PayOohLaId => $"After {offer.SourceRecordTitle}, you started putting postage on the envelopes again.",
+		SinglesPayRentId => $"After {offer.SourceRecordTitle}, you finally let the band talk about a whole album.",
+		BloodGroovesId => $"After {offer.SourceRecordTitle}, you stopped asking every singer to break a heart.",
+		PaintedMicrophonesId => $"After {offer.SourceRecordTitle}, you made room for the singer’s own songs.",
+		TwoStepsId => $"After {offer.SourceRecordTitle}, you let the dance floor go quiet.",
+		InkOutlastsId => $"After {offer.SourceRecordTitle}, you started asking what the writer wanted to keep.",
 		_ => $"After {offer.SourceRecordTitle}, you learned to allow time for the next cut."
 	};
 
@@ -307,6 +324,8 @@ public partial class PlayerDesk {
 		}
 		if (ThisTimeCard is { } thisTime) thisTime.QuarterHit = thisTime.QuarterFlops = null;
 		convictionDrawer.Market.QuarterWeeks.RemoveAll(w => w.Date <= end);
+		ConvictionRepertoire.PublishingWeeks.RemoveAll(w => w.Date <= end);
+		ConvictionRepertoire.PublishingDisputes.RemoveAll(dispute => dispute.Date <= end);
 	}
 
 	private void StampConviction(ConvictionCardSaveData card, int year, int quarter, ConvictionVerdict verdict, string evidence) {
@@ -317,7 +336,7 @@ public partial class PlayerDesk {
 		Note($"The trades mark {result}");
 	}
 
-	private ConvictionDrawerSaveData CaptureConvictionDrawer() => new() {
+	internal ConvictionDrawerSaveData CaptureConvictionDrawer() => new() {
 		Cards = convictionDrawer.Cards.Select(c => c.Copy()).ToList(),
 		Scars = new(convictionDrawer.Scars),
 		UnreadQuarterNews = new(convictionDrawer.UnreadQuarterNews),

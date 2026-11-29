@@ -113,9 +113,11 @@ public static class ProfessionalWritingMarket {
 			var c = Contract(s.WriterId, Week);
 			var p = Partnership(label.labelId, artist.artistId, s.WriterId);
 			float fee = Rate(s.WriterId, true, pending);
+			float convictionRate = label.isPlayerOwned ? PlayerDesk.Instance?.WriterConvictionRate(label) ?? 1f : 1f;
 			return new WritingOffer { WriterId = s.WriterId, Name = SupplierName(s.WriterId), Reputation = s.Reputation,
-				CommissionFee = c?.LabelId == label.labelId ? fee * (c.Kind == WritingContractKind.Exclusive ? .2f : .8f) : fee,
-				LicenseFee = ProfessionalSongBalance.RoyaltyLicences ? 0 : Rate(s.WriterId, false, pending), PreferredRetainer = fee * .75f, ExclusiveRetainer = fee * 2.5f,
+				CommissionFee = fee * (c?.LabelId == label.labelId ? c.Kind == WritingContractKind.Exclusive ? .2f : .8f : 1f) * convictionRate,
+				LicenseFee = ProfessionalSongBalance.RoyaltyLicences ? 0 : Rate(s.WriterId, false, pending), PreferredRetainer = fee * .75f * convictionRate,
+				ExclusiveRetainer = fee * 2.5f * convictionRate,
 				DeliveryWeeks = Members(s.WriterId).Average(w => w.reliability) >= .65f ? 2 : 3,
 				PreviousAssignments = p?.Assignments ?? 0, PreviousHits = p?.Hits ?? 0,
 				Available = s.BusyUntilWeek <= Week && (c == null || c.LabelId == label.labelId || c.Kind != WritingContractKind.Exclusive) };
@@ -344,7 +346,7 @@ public static class ProfessionalWritingMarket {
 		return true;
 	}
 
-	public static bool TryContract(AILabel label, string writerId, WritingContractKind kind, out string message) {
+	public static bool TryContract(AILabel label, string writerId, WritingContractKind kind, out string message, bool convictionCounter = false) {
 		message = "This supplier cannot take that contract.";
 		writerId = SupplierId(writerId);
 		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
@@ -355,6 +357,13 @@ public static class ProfessionalWritingMarket {
 		if (kind == WritingContractKind.Exclusive && (State.Contracts.Any(c => c.LabelId == label.labelId && !c.Ended && c.EndWeek > Week && c.Kind == kind) ||
 			State.Contracts.Count(c => !c.Ended && c.EndWeek > Week && c.Kind == kind) >= Math.Max(1, State.Suppliers.Count / 4))) return false;
 		float fee = Rate(writerId, true) * (kind == WritingContractKind.Preferred ? .75f : 2.5f);
+		float counterRate = 1f;
+		if (label.isPlayerOwned && PlayerDesk.Instance is { } desk) {
+			fee *= desk.WriterConvictionRate(label);
+			if (convictionCounter && kind == WritingContractKind.Preferred && desk.StaffWriterArgument != null)
+				counterRate = desk.StaffWriterCounterRate(writerId);
+		}
+		fee *= counterRate;
 		if (!Affordable(label, fee)) { message = $"The retainer is ${fee:N0} every four weeks; available cash is too low."; return false; }
 		Pay(label, fee);
 		State.Suppliers[writerId].RetainerFees += fee;
@@ -362,6 +371,7 @@ public static class ProfessionalWritingMarket {
 			EndWeek = Week + ContractWeeks, NextPaymentWeek = Week + BillingWeeks, Retainer = fee });
 		message = $"{SupplierName(writerId)}: {kind} for {ContractWeeks} weeks, ${fee:N0} every four weeks. " +
 			(kind == WritingContractKind.Preferred ? "Two-week first refusal on new demos; discounted assignments." : "New writing capacity reserved; assignments still require delivery time.") + " Existing songs and publishing rights are excluded.";
+		if (convictionCounter) message += counterRate < 1f ? " They agreed to a lower retainer." : " They kept the original quote.";
 		return true;
 	}
 

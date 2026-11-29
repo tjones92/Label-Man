@@ -371,7 +371,7 @@ public partial class PlayerDeskPanel {
         }
         int drive = offer?.DriveHours ?? 0;
         float gas = offer?.Gas ?? 0;
-        float RoomCost(int hours) => incremental ? Mathf.Round(PlayerDesk.StudioRoomCost(offer.Room, hours) * PlayerDesk.StudioLockoutFactor(Days()) * (Evening() ? PlayerDesk.StudioEveningRateFactor : 1)) : desk.SessionCost(tier, hours);
+        float RoomCost(int hours) => incremental ? desk.StudioBookingRoomCost(offer.Room, hours, Days(), Evening()) : desk.SessionCost(tier, hours);
         bool onThisTrip = desk.ActiveStudioTrip is { } myTrip && myTrip.ArtistId == artist.artistId && myTrip.CityId == desk.CurrentCityId;
         float houseFee = incremental && offer.House?.Insists == true ? offer.House.Fee : 0;
         float BackingFee() => backingBox?.ButtonPressed == true ? backingOffer.Fee : 0;
@@ -406,6 +406,8 @@ public partial class PlayerDeskPanel {
             int start = now + drive * 60;
             window.Text = $"{StudioClockStrip.ClockText(start)} to {StudioClockStrip.ClockText(start + hours * 60)}" + (drive > 0 ? $", after a {drive}h drive" : ", starting now");
             float factor = incremental ? PlayerDesk.StudioLockoutFactor(Days()) * (Evening() ? PlayerDesk.StudioEveningRateFactor : 1) : 1;
+            if (incremental && desk.CutItMonoRoomMultiplier > 1)
+                QuoteLine("Cut It Hot, Cut It Mono", Money(roomCost - Mathf.Round(PlayerDesk.StudioRoomCost(offer.Room, hours) * factor)));
             QuoteLine($"Room, {hours} h at ${rate:N0}" + (Days() > 1 ? $" a day, {Days()} days at the block rate" : "") + (Evening() ? ", evening rate" : "") +
                 (incremental && offer.Room.BaseRate > 0 && rate > offer.Room.BaseRate ? $" (was ${offer.Room.BaseRate:N0} before its records got around)" : ""), $"${Mathf.Round(rate * hours * factor):N0}");
             if (incremental && offer.Room.EngineerPremium > 0) QuoteLine($"{offer.Room.EngineerName} {(offer.Room.EngineerHomeRoomId != null ? "brought in from across town" : "asked for by name")}, {hours} h at ${offer.Room.EngineerPremium:N0}", $"${Mathf.Round(offer.Room.EngineerPremium * hours * factor):N0}");
@@ -1044,6 +1046,9 @@ public partial class PlayerDeskPanel {
             var dialog = PaperModal.Open(this, "TALKBACK", 680);
             dialog.AddText($"One direction for the next pass at \"{cut.Choice.Title}\". It helps one thing and may cost another. About 10 minutes to talk it through and run the part.");
             dialog.AddText(cut.Direction == StudioDirection.None ? "No direction given yet." : "Current direction: " + PlayerDesk.DirectionName(cut.Direction) + ".");
+            if (session.Work?.Layout == StudioLayout.Together && cut.Direction != StudioDirection.TightenEnding &&
+                desk.EarCounterArgument(PlayerDesk.CutItMonoId, "The Ear asks the band to hit the ending together.") is { } argument)
+                dialog.AddText(argument);
             foreach (StudioDirection d in Enum.GetValues<StudioDirection>()) {
                 if (d == cut.Direction) continue;
                 StudioDirection chosen = d;

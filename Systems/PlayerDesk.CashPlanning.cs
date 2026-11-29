@@ -112,7 +112,7 @@ public partial class PlayerDesk {
 		// Assembled and not yet pressed: the cheapest legal run of any of them.
 		var unpressed = planned.Where(p => p.Master?.Record != null && !IsMasterOut(p.Master.Record.recordId) &&
 			!HasBeenPressed(p.Master.Record.recordId) && PressingOrderFor(p.Master.Record.recordId) == null)
-			.Select(p => (Id: p.Master.Record.recordId, Cost: PressingCost(MinimumPressRun(p.Master.Record.recordId))))
+			.Select(p => (Id: p.Master.Record.recordId, Cost: PlayerPressingQuote(MinimumPressRun(p.Master.Record.recordId))))
 			.OrderBy(x => x.Cost).ToList();
 		bool anyPressed = ownTitles.Any(id => HasBeenPressed(id) || PressingOrderFor(id) != null);
 		if (unpressed.Count > 0) {
@@ -130,7 +130,7 @@ public partial class PlayerDesk {
 					stages.Add(new(CompletionStageKind.Studio, "Record an A and a B side", quote.Cost, quote.Estimate, quote.Note));
 				}
 			}
-			stages.Add(new(CompletionStageKind.Pressing, "Press a first run", PressingCost(PressMinimumOrder), false,
+			stages.Add(new(CompletionStageKind.Pressing, "Press a first run", PlayerPressingQuote(PressMinimumOrder), false,
 				$"the plant's minimum of {PressMinimumOrder:N0}; assembling the single costs nothing"));
 		}
 
@@ -149,7 +149,7 @@ public partial class PlayerDesk {
 			var best = StudioRoomIds().Select(id => StudioOffer(id, act.artistId)).Where(o => o != null && o.Locked == null && o.Local)
 				.OrderBy(o => StudioRoomCost(o.Room, MinSessionHours)).FirstOrDefault();
 			if (best != null)
-				return (StudioRoomCost(best.Room, MinSessionHours), false,
+				return (StudioBookingRoomCost(best.Room, MinSessionHours, 1, false), false,
 					$"{best.Room.Name}, {MinSessionHours}h at ${best.Room.HourlyRate + best.Room.EngineerPremium:N0} an hour; players, singers and extra hours are extra");
 		}
 		return (SessionCost(StudioTier.Budget, MinSessionHours), true, $"home budget room, {MinSessionHours}h; the actual room quote may differ");
@@ -278,7 +278,7 @@ public partial class PlayerDesk {
 			if (id == null || IsMasterOut(id)) continue;
 			if (PlantCreditEligible(id))
 				list.Add(new("Plant credit run", $"\"{TitleForRecord(id)}\"", $"open calls for {OpenCallDemand(id):N0}", 0f, 0f, null, CashCertainty.Accepted, AtHome,
-					$"{PlantCreditQuantity:N0} copies with no cash down; ${PressingCost(PlantCreditQuantity, HasBeenPressed(id)):N0} is due in {PlantCreditTermWeeks} weeks. Stock, not cash."));
+					$"{PlantCreditQuantity:N0} copies with no cash down; ${PlayerPressingQuote(PlantCreditQuantity, HasBeenPressed(id)):N0} is due in {PlantCreditTermWeeks} weeks. Stock, not cash."));
 		}
 
 		// F5: nights the label booked pay its commission out of the act's fee, the morning after each set is played. Tours

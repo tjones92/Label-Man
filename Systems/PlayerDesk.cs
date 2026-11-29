@@ -2168,11 +2168,13 @@ public partial class PlayerDesk : Node {
 		prospect.AskingAdvance = VenueAdvanceAsk(prospect.Artist, prospect.Venue, AskScaleFor(prospect.CityId));
 		float royalty = VenueRoyaltyBaseline(prospect.Artist, prospect.Venue);
 		int singles = PlayerDeliverablesAsk(prospect.Artist, t.TermYears, year);
-		prospect.Baseline = new ContractTermSheet(prospect.AskingAdvance, royalty, t.TermYears,
+		var baseline = new ContractTermSheet(prospect.AskingAdvance, royalty, t.TermYears,
 			singles, t.LabelOwnsPublishing, t.ArtistCreativeControl,
 			t.NegotiationDifficulty, t.Manager, ManagerIdentity.NameOf(prospect.Artist) ?? t.ManagerName,
 			AILabel.BuildDemandSummary(t.Manager, prospect.AskingAdvance, royalty,
 				t.LabelOwnsPublishing, t.ArtistCreativeControl));
+		prospect.Baseline = RepertoireTerms(prospect.Artist, SinglesFirstTerms(prospect.Artist, baseline));
+		prospect.AskingAdvance = prospect.Baseline.Advance;
 		prospect.HasBaseline = true;
 
 		// NegotiationDifficulty used to be stored and never read (see ContractTermSheet's own doc
@@ -2445,12 +2447,13 @@ public partial class PlayerDesk : Node {
 		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
 		SongComposition song = PickCommissionSong(artist, year);
 		if (song == null) { message = $"No writer would take a {GenreNameFormatter.Format(artist.primaryGenre)} commission right now."; return false; }
-		if (Label.cashReserves < CommissionFee) { message = $"You're ${CommissionFee - Label.cashReserves:N0} short of the ${CommissionFee:N0} writer's fee."; return false; }
+		float fee = CommissionConvictionQuote;
+		if (Label.cashReserves < fee) { message = $"You're ${fee - Label.cashReserves:N0} short of the ${fee:N0} writer's fee."; return false; }
 		if (!Require(CommissionHours, out message)) return false;
 
 		Spend(CommissionHours);
-		Label.cashReserves -= CommissionFee;
-		Label.monthlyExpenses += CommissionFee;
+		Label.cashReserves -= fee;
+		Label.monthlyExpenses += fee;
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		rehearsals.Add(new CoverRehearsal {
 			ArtistId = artist.artistId, SongId = song.songId, Title = song.title,
@@ -2458,7 +2461,8 @@ public partial class PlayerDesk : Node {
 			ReadHook = song.commercialHook, ReadQuality = song.GetCraftScore(),
 			Started = today, ReadyDate = today.AddDays(CommissionDeliveryDays), IsCommission = true
 		});
-		Note($"Commissioned \"{song.title}\" for {artist.stageName} (${CommissionFee:N0}, ~{CommissionDeliveryDays} days).");
+		CreditConvictionCommission(song, $"commissioning “{song.title}”");
+		Note($"Commissioned \"{song.title}\" for {artist.stageName} (${fee:N0}, ~{CommissionDeliveryDays} days).");
 		message = $"A writer will have \"{song.title}\" for {artist.stageName} in about {CommissionDeliveryDays} days.";
 		Changed?.Invoke();
 		return true;
@@ -2809,6 +2813,10 @@ public partial class PlayerDesk : Node {
 		ApplyArrangementToRecord(record, take);
 		ApplyStudioFinish(record, finish);
 		// The recorded length is a fact of this performance, stored on its master rather than the composition.
+		record.durationSeconds = structure?.DurationSeconds ?? 0;
+		if (take.Work is { Layout: StudioLayout.Together, Derivation: StudioDerivation.None } ||
+			(take.Work == null && pendingSession?.Work?.Layout == StudioLayout.Together))
+			record.monoTakeEnsemble = take.Ensemble;
 		if (structure != null && PolarSongMetadataService.Get(record.masterId)?.taxonomy is { } recorded) recorded.durationSeconds = structure.DurationSeconds;
 		if (choice.WrittenSong != null) { choice.WrittenSong.Recorded = true; choice.WrittenSong.RecordedId = record.recordId; }
 		MarkRepertoireRecorded(artist.artistId, choice, record.recordId);
@@ -2905,7 +2913,8 @@ public partial class PlayerDesk : Node {
 		HasBeenPressed(recordId) ? 0
 			: Mathf.Min(MaxPromoCount(recordId, quantity), Mathf.RoundToInt(quantity * PressPromoSuggestedFraction));
 
-	public bool OrderPressing(string recordId, int quantity, int promoCount, out string message, bool confirmAdditionalRun = false, bool convictionCounter = false) {
+	public bool OrderPressing(string recordId, int quantity, int promoCount, out string message, bool confirmAdditionalRun = false,
+		bool convictionCounter = false, bool singlesCounter = false) {
 		if (Label == null) { message = "You don't have a label yet."; return false; }
 		if (!RequireHome(out message)) return false;
 		if (string.IsNullOrEmpty(recordId)) { message = "No single selected."; return false; }
@@ -2930,15 +2939,16 @@ public partial class PlayerDesk : Node {
 			return false;
 		}
 
-		float cost = PressingCost(quantity, repress);
+		float cost = PlayerPressingQuote(quantity, repress);
 		if (Label.cashReserves < cost) {
 			message = $"You're ${cost - Label.cashReserves:N0} short of a ${cost:N0} run.";
 			return false;
 		}
-		if (convictionCounter && !CanUseConvictionCounter(recordId, quantity)) {
+		if (convictionCounter && !CanUseConvictionCounter(recordId, quantity) ||
+			singlesCounter && (convictionCounter || SinglesPlantArgument(recordId) == null)) {
 			message = "That argument is not available for this run."; return false;
 		}
-		if (convictionCounter && (InStudio || TimeManager.Instance == null || !TimeManager.Instance.CanAffordMinutes(CounterMinutes))) {
+		if ((convictionCounter || singlesCounter) && (InStudio || TimeManager.Instance == null || !TimeManager.Instance.CanAffordMinutes(CounterMinutes))) {
 			message = "There isn't time for the plant conversation today."; return false;
 		}
 		bool counterAccepted = false;
@@ -2946,6 +2956,13 @@ public partial class PlayerDesk : Node {
 			SpendMinutes(CounterMinutes);
 			float chance = CurrentConvictionVerdict == ConvictionVerdict.Vindicated ? .65f : .35f;
 			counterAccepted = StableUnit($"conviction-plant|{Label.labelId}|{recordId}|{ConvictionDate}") < chance;
+		}
+		bool repeatsAccepted = false;
+		if (singlesCounter) {
+			SpendMinutes(CounterMinutes);
+			repeatsAccepted = FindConviction(SinglesPayRentId).Verdict == ConvictionVerdict.Vindicated ||
+				StableUnit($"singles-plant|{Label.labelId}|{recordId}|{ConvictionDate}") < .35f;
+			if (repeatsAccepted) cost *= .95f;
 		}
 
 		Label.cashReserves -= cost;
@@ -2958,6 +2975,7 @@ public partial class PlayerDesk : Node {
 		int lead = today.CompareTo(order.Arrives) <= 0 ? new DateTime(order.Arrives.year, order.Arrives.month, order.Arrives.day).Subtract(new DateTime(today.year, today.month, today.day)).Days : 0;
 		GameDate arrives = order.Arrives;
 		pressOrders.Add(order);
+		BookConvictionPlantBill(recordId, cost, 4);
 		StageHolderMove(order, today);       // inner-life §6.1: the holder circles the first single
 		if (!repress && alreadyInPlant == null && quantity == PressMinimumOrder)
 			CreditLeanConvictionWork(4, "ordering a minimum first pressing");
@@ -2969,6 +2987,7 @@ public partial class PlayerDesk : Node {
 		string counterReply = convictionCounter ? counterAccepted
 			? " The foreman agrees to move it one day up the queue."
 			: " The foreman won't promise a quicker place in the queue." : "";
+		if (singlesCounter) counterReply = repeatsAccepted ? $" The foreman cuts the bill to ${cost:N0}." : " The foreman sticks to his quoted price.";
 		if (convictionCounter) Note($"Plant counter for \"{title}\": {counterReply.Trim()}");
 		message = $"Run ordered -- about {lead} days at the plant.{counterReply}";
 		Changed?.Invoke();
@@ -3023,10 +3042,11 @@ public partial class PlayerDesk : Node {
 
 		Spend(PlantCreditHours);
 		bool repress = HasBeenPressed(recordId);
-		float cost = PressingCost(PlantCreditQuantity, repress);
+		float cost = PlayerPressingQuote(PlantCreditQuantity, repress);
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		PressOrder creditOrder = CreatePressOrder(recordId, PlantCreditQuantity, 0, cost, today);
 		pressOrders.Add(creditOrder);
+		BookConvictionPlantBill(recordId, cost, 4);
 		StageHolderMove(creditOrder, today);
 		HoldPreOrdersForArrival(recordId);
 		int dueWeek = (ChartManager.Instance?.GetCurrentChartWeek() ?? 0) + PlantCreditTermWeeks;
@@ -3449,6 +3469,8 @@ public partial class PlayerDesk : Node {
 		SpendErrand(stop.StopId, hours);
 		stop.LastApproachDate = ConvictionDate;
 		CreditOperatorVisit(stop, recordId);
+		CreditAllowanceStop(stop, recordId);
+		if (stop.Kind == StopKind.Shop) CreditTrunkWork(DistanceModel.GetCityById(stop.CityId)?.parentRegionId, $"working {stop.DisplayName}");
 		// You're here, so first settle up whatever this town's stops have been holding since your last pass.
 		CollectAtCity(stop.CityId);
 
@@ -3521,6 +3543,8 @@ public partial class PlayerDesk : Node {
 		SpendErrand(stop.StopId, hours);
 		stop.LastApproachDate = ConvictionDate;
 		CreditOperatorVisit(stop, recordId);
+		CreditAllowanceStop(stop, recordId);
+		if (stop.Kind == StopKind.Shop) CreditTrunkWork(DistanceModel.GetCityById(stop.CityId)?.parentRegionId, $"working {stop.DisplayName}");
 		CollectAtCity(stop.CityId);
 
 		// Same as PitchAtStop -- the account's own capacity sets the amount, not a player-chosen quantity.
@@ -3562,6 +3586,8 @@ public partial class PlayerDesk : Node {
 		SpendErrand(stop.StopId, hours);
 		stop.LastApproachDate = ConvictionDate;
 		CreditOperatorVisit(stop, recordId);
+		CreditAllowanceStop(stop, recordId);
+		if (stop.Kind == StopKind.Shop) CreditTrunkWork(DistanceModel.GetCityById(stop.CityId)?.parentRegionId, $"working {stop.DisplayName}");
 
 		float owed = stop.OpenBalance;
 		CollectAtCity(stop.CityId); // this stop's balance, plus any other stop in town holding money for you
@@ -4506,6 +4532,7 @@ public partial class PlayerDesk : Node {
 		GameDate date = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		ChartManager.Instance?.PlaceProjectPromo(recordId, Label.labelId, picks, effectiveness,
 			ProjectPromoDiscretion, ProjectPromoMobConnection, week, date.year, date.month, ProjectPromoWeeks, cost);
+		BookConvictionSingleCost(recordId, cost);
 
 		Note($"Put a promo man on \"{TitleForRecord(recordId)}\" in {region.regionName} for ${cost:N0} -- {Plural.Of(stationCount, "station")}, about {ProjectPromoWeeks} weeks.");
 		message = $"Promo man working {region.regionName} for about {ProjectPromoWeeks} weeks (${cost:N0}).";
@@ -4645,16 +4672,26 @@ public partial class PlayerDesk : Node {
 	/// (directive §5.1): without it, this is a real pitch that can be turned down cold, or land on
 	/// worse terms -- not an automatic yes.
 	/// </summary>
-	public bool PlaceLine(string regionId, out string message) {
+	public bool PlaceLine(string regionId, out string message, bool convictionCounter = false) {
 		if (!Require(DistributionHours, out message)) return false;
+		if (convictionCounter && TrunkLineArgument(regionId) == null) {
+			message = "That case is unavailable in this market.";
+			return false;
+		}
 
 		bool proven = false, anyHouse = false;
 		// Promo mechanic directive §6.1: a live trade pick nudges an unproven house past "I don't hear it."
-		IndependentDistributor house = CompetitorManager.Instance?.PlacePlayerLine(Label, regionId, TradeHouseAcceptBonus(), out proven, out anyHouse);
+		float regionalBonus = RegionalLineBonus(regionId);
+		float argumentBonus = convictionCounter
+			? FindConviction(TrunkToTurntableId).Verdict == ConvictionVerdict.Vindicated ? .15f : .05f : 0f;
+		IndependentDistributor house = CompetitorManager.Instance?.PlacePlayerLine(Label, regionId, TradeHouseAcceptBonus() + regionalBonus + argumentBonus,
+			out proven, out anyHouse);
 		string regionName = ChartManager.Instance?.GetRegionById(regionId)?.regionName ?? regionId;
 		if (!anyHouse) { message = $"No house in {regionName} has room for another line right now."; return false; }
 
 		Spend(DistributionHours); // the trip itself costs the hours once there's someone there to pitch
+		if (convictionCounter) Note($"The Street brings the home sales to the wholesale pitch in {regionName}.");
+		CreditTrunkWork(regionId, $"pitching the wholesale line in {regionName}");
 
 		if (house == null) {
 			message = $"No deal in {regionName} this trip -- \"I don't hear it yet.\" Come back once you've broken out there.";
@@ -4663,11 +4700,13 @@ public partial class PlayerDesk : Node {
 			return true;
 		}
 
+		float reporting = RegionalReportingHonesty(regionId, house.reportingHonesty);
 		Note($"{house.distributorName} {(proven ? "comes courting" : "takes a flyer on")} you in {regionName} " +
-			$"({house.paymentTermWeeks}-week terms, {house.reportingHonesty:P0} reporting).");
+			$"({house.paymentTermWeeks}-week terms, {reporting:P0} reporting).");
 		message = proven
 			? $"{house.distributorName} is carrying you in {regionName} -- they'd already heard about you."
 			: $"{house.distributorName} takes the line in {regionName}, cold -- back of the pile until you prove it there.";
+		if (regionalBonus > 0f) message += $" The Street gets them up to {reporting:P0} reporting.";
 		Changed?.Invoke();
 		return true;
 	}
@@ -4693,6 +4732,7 @@ public partial class PlayerDesk : Node {
 		aSide.Scheduled = true;
 		bSide.Scheduled = true;
 		planned.Add(new PlannedRelease { Master = aSide, BSide = bSide, Dated = false, MarketingBudget = 0f });
+		CreditConvictionWork(SinglesPayRentId, 3, $"planning a 45 around “{aSide.SongTitle}”");
 
 		Note($"Cut a single: \"{aSide.SongTitle}\" b/w \"{bSide.SongTitle}\" -- ready for the plant.");
 		message = $"\"{aSide.SongTitle}\" b/w \"{bSide.SongTitle}\" is ready to press.";
@@ -4713,8 +4753,9 @@ public partial class PlayerDesk : Node {
 		int earliestDays = EarliestReleaseDays(single);
 		if (earliestDays < 1) { message = "Order a pressing first so the single can ship after the vinyl arrives."; return false; }
 		marketingBudget = Mathf.Max(0f, marketingBudget);
-		if (marketingBudget > 0f && marketingBudget > Label.cashReserves) {
-			message = $"You're ${marketingBudget - Label.cashReserves:N0} short of the ${marketingBudget:N0} campaign. Set it to $0 to date the single now.";
+		float quote = LaunchCampaignQuote(marketingBudget);
+		if (quote > 0f && quote > Label.cashReserves) {
+			message = $"You're ${quote - Label.cashReserves:N0} short of the ${quote:N0} campaign. Set it to $0 to date the single now.";
 			return false;
 		}
 
@@ -4727,7 +4768,7 @@ public partial class PlayerDesk : Node {
 		single.MarketingBudget = marketingBudget;
 
 		Note($"\"{single.Master.SongTitle}\" b/w \"{single.BSide?.SongTitle}\" scheduled for {date.ToHeadlineString()} " +
-			$"with a ${marketingBudget:N0} campaign.");
+			(quote > marketingBudget ? $"with a campaign quoted at ${quote:N0}." : $"with a ${marketingBudget:N0} campaign."));
 		message = $"Shipping {date.ToHeadlineString()}.";
 		Changed?.Invoke();
 		return true;
@@ -5324,16 +5365,21 @@ public partial class PlayerDesk : Node {
 		SimulatedArtist artist = ArtistManager.Instance?.GetArtist(release.Master.ArtistId);
 		if (artist == null) { Note($"\"{release.Master.SongTitle}\" never shipped -- the act is gone."); return; }
 
-		float budget = Mathf.Min(release.MarketingBudget, Mathf.Max(0f, Label.cashReserves));
-		Label.cashReserves -= budget;
-		Label.monthlyExpenses += budget;
+		float campaignMultiplier = LaunchCampaignMultiplier(release.MarketingBudget);
+		float campaignBill = Mathf.Min(release.MarketingBudget * campaignMultiplier, Mathf.Max(0f, Label.cashReserves));
+		float budget = campaignBill / campaignMultiplier;
+		Label.cashReserves -= campaignBill;
+		Label.monthlyExpenses += campaignBill;
 
 		// The A-side goes to market and chases the chart; the B-side ships on the flip but is not
 		// worked as its own record. Both come off the shelf.
 		bool released = CompetitorManager.Instance?.ReleasePlayerRecord(
 			Label, artist, release.Master.Record, budget, release.Master.ProductionCost, date) ?? false;
 		if (!released) { Note($"\"{release.Master.SongTitle}\" failed to ship."); return; }
-		TrackConvictionSingle(release.Master.Record, date, ChartManager.Instance.GetCurrentChartWeek());
+		int currentWeek = ChartManager.Instance.GetCurrentChartWeek();
+		TrackConvictionSingle(release.Master.Record, date, currentWeek);
+		TrackSceneConvictionRelease(release.Master, date, currentWeek);
+		TrackConvictionBusinessRelease(release, date, currentWeek, campaignBill);
 
 		release.Master.Released = true;
 		masters.Remove(release.Master);
@@ -5350,6 +5396,7 @@ public partial class PlayerDesk : Node {
 			if (release.BSide.Record != null) {
 				release.Master.Record.bSideMasterId = release.BSide.Record.masterId;
 				release.Master.Record.bSideSongId = release.BSide.Record.songId;
+				release.Master.Record.bSideSongSource = release.BSide.Record.songSource;
 				release.Master.Record.bSidePublishingControl = release.BSide.Record.publishingControl;
 				release.Master.Record.bSidePublishingControllerLabelId = release.BSide.Record.publishingControllerLabelId;
 				release.Master.Record.bSidePublishingControllerArtistId = release.BSide.Record.publishingControllerArtistId;
@@ -5357,6 +5404,8 @@ public partial class PlayerDesk : Node {
 				// second identity, not just a mechanical-royalty source. bSideIsPlugSide starts false --
 				// the disc ships as pressed, A-side plugged.
 				release.Master.Record.bSideTitle = release.BSide.Record.title;
+				release.Master.Record.bSideDurationSeconds = release.BSide.Record.durationSeconds;
+			release.Master.Record.bSideMonoTakeEnsemble = release.BSide.Record.monoTakeEnsemble;
 				release.Master.Record.bSidePrimaryGenre = release.BSide.Record.primaryGenre;
 				release.Master.Record.bSideHookStrength = release.BSide.Record.hookStrength;
 				release.Master.Record.bSideProductionQuality = release.BSide.Record.productionQuality;
@@ -5489,6 +5538,8 @@ public partial class PlayerDesk : Node {
 	private void ReverseSides(Record r) {
 		string oldTitle = r.title;
 		(r.title, r.bSideTitle) = (r.bSideTitle, r.title);
+		(r.durationSeconds, r.bSideDurationSeconds) = (r.bSideDurationSeconds, r.durationSeconds);
+		(r.monoTakeEnsemble, r.bSideMonoTakeEnsemble) = (r.bSideMonoTakeEnsemble, r.monoTakeEnsemble);
 		(r.primaryGenre, r.bSidePrimaryGenre) = (r.bSidePrimaryGenre, r.primaryGenre);
 		(r.hookStrength, r.bSideHookStrength) = (r.bSideHookStrength, r.hookStrength);
 		(r.productionQuality, r.bSideProductionQuality) = (r.bSideProductionQuality, r.productionQuality);
@@ -5851,6 +5902,7 @@ public partial class PlayerDesk : Node {
 		// held at a stop (BookSale) -- subtract both here too, or Earned/Banked would overstate what the
 		// label actually kept this week.
 		float trunkNet = weeklyTrunkGross - weeklyTrunkRoyalty - weeklyRunnerCommission - weeklyMechanicalRoyalty;
+		BookConvictionPublishingWeek(date, trunkNet);
 		float cash = Label.cashReserves;
 		books.Insert(0, new WeekBooks {
 			Week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0,

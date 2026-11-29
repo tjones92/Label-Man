@@ -19,6 +19,8 @@ public partial class ConvictionDrawerChecks : Node {
 				GetTree().Quit();
 				return;
 			}
+			CheckEarConvictions(desk, start);
+			CheckSceneConvictions(desk, start);
 			var state = desk.CaptureState();
 			state.ConvictionDrawer = new ConvictionDrawerSaveData {
 				Offer = new(PlayerDesk.ThisTimeForSureId, "This Time For Sure", ExecutiveVoice.Fixer, start, "fixture", "The Long Shot")
@@ -116,12 +118,117 @@ public partial class ConvictionDrawerChecks : Node {
 			CheckParallelDrawer(desk, clock);
 			CheckLiveWurlitzer(desk, clock, act);
 			CheckLiveGuitarPass(desk, clock);
+			CheckBusinessConvictions(desk, clock, act);
+			CheckRepertoireConvictions(desk, clock);
 			GD.Print("CONVICTION_DRAWER_CHECKS_PASS");
 			GetTree().Quit();
 		} catch (Exception e) {
 			GD.PrintErr("CONVICTION_DRAWER_CHECKS_FAIL: " + e);
 			GetTree().Quit(1);
 		}
+	}
+
+	private static void CheckEarConvictions(PlayerDesk desk, GameDate start) {
+		var before = desk.CaptureState();
+		var charts = ChartManager.Instance;
+		var side = new Record {
+			recordId = "ear-first", title = "First Cut", labelId = desk.Label.labelId, releaseDate = start,
+			durationSeconds = 180, bSideDurationSeconds = 220, hookStrength = .70f,
+			monoTakeEnsemble = .72f, hadPayola = true
+		};
+		var roundTrip = JsonSerializer.Deserialize<RecordSaveData>(
+			JsonSerializer.Serialize(RecordSaveData.From(side), SaveGameService.TestJsonOptions),
+			SaveGameService.TestJsonOptions).ToRecord();
+		Check(roundTrip.durationSeconds == 180 && roundTrip.bSideDurationSeconds == 220 && roundTrip.monoTakeEnsemble == .72f &&
+			roundTrip.hadPayola && PlayerDesk.CompactConvictionSingle(roundTrip), "duration, mono take and payola evidence survive a record save");
+		roundTrip.genreTagIds = new[] { "novelty" };
+		Check(!PlayerDesk.CompactConvictionSingle(roundTrip), "novelty is excluded from compact-single evidence");
+		roundTrip.genreTagIds = Array.Empty<string>();
+		roundTrip.durationSeconds = 0;
+		Check(!PlayerDesk.CompactConvictionSingle(roundTrip), "unknown runtime is excluded from compact-single evidence");
+
+		var first = new RecordRuntimeData(side) { currentPosition = 20 };
+		desk.ReadEarTop40(charts, first, start);
+		desk.ReadEarTop40(charts, first, start.AddDays(7));
+		Check(!desk.ConvictionOffers.Any(), "payola disqualifies the tight mono hit and repeat weeks count only once toward two compact hits");
+		var midpoint = desk.CaptureState();
+		midpoint.ConvictionDrawer = JsonSerializer.Deserialize<ConvictionDrawerSaveData>(
+			JsonSerializer.Serialize(midpoint.ConvictionDrawer, SaveGameService.TestJsonOptions), SaveGameService.TestJsonOptions);
+		Check(desk.RestoreState(midpoint, out var message), message);
+		desk.ReadEarTop40(charts, first, start.AddDays(7));
+		Check(!desk.ConvictionOffers.Any(), "reload preserves the first compact hit without counting the same release again");
+		var second = new RecordRuntimeData(new Record {
+			recordId = "ear-second", title = "Second Cut", labelId = desk.Label.labelId, releaseDate = start,
+			durationSeconds = 160, hookStrength = .75f, monoTakeEnsemble = .8f
+		}) { currentPosition = 15 };
+		desk.ReadEarTop40(charts, second, start.AddDays(14));
+		Check(desk.ConvictionOffers.Any(offer => offer.Id == PlayerDesk.CutItMonoId) &&
+			desk.ConvictionOffers.Any(offer => offer.Id == PlayerDesk.ThreeMinutesId && offer.SourceRecordTitle.Contains("First Cut")),
+			"clean tight mono hit and second distinct compact hit earn separate cards");
+		Check(desk.CompactRotationMultiplier(second.baseRecord, StationFormat.Top40) == 1, "offer alone does not affect radio");
+		var singer = new Musician { isLeadVocalist = true, technicalSkill = .40f };
+		var vocalGroup = new SimulatedArtist { type = ArtistType.VocalGroup, stageName = "The Test Voices", members = new() { singer } };
+		desk.ConsiderMartiniOffer(second, vocalGroup, start, "No. 15 on the Hot 100");
+		Check(!desk.ConvictionOffers.Any(offer => offer.Id == PlayerDesk.MartiniId), "an unskilled vocal act cannot earn Martini");
+		singer.technicalSkill = .80f;
+		desk.ConsiderMartiniOffer(second, vocalGroup, start, "No. 5 in Regional Action");
+		Check(desk.ConvictionOffers.Any(offer => offer.Id == PlayerDesk.MartiniId && offer.Evidence.Contains("Regional Action")),
+			"a skilled vocal act earns Martini from a regional placing");
+
+		var weeks = Enumerable.Range(0, 8).Select(i => new ConvictionMarketWeek(start.AddDays(i * 7), 0, 100, new(),
+			new(10, 6, 10, 3, 4, 12, 4, 4, 10, 4))).ToArray();
+		foreach (var id in new[] { PlayerDesk.CutItMonoId, PlayerDesk.ThreeMinutesId, PlayerDesk.MartiniId }) {
+			Check(PlayerDesk.ReadEarVerdict(id, weeks).Verdict == ConvictionVerdict.Vindicated, id + " scores its own evidence");
+			Check(PlayerDesk.ReadEarVerdict(id, weeks.Take(1)).Verdict == ConvictionVerdict.Unproven, id + " rejects thin samples");
+		}
+		Check(desk.RestoreState(before, out message), message);
+	}
+
+	private static void CheckSceneConvictions(PlayerDesk desk, GameDate start) {
+		var before = desk.CaptureState();
+		var teen = new RecordRuntimeData(new Record { recordId = "youth-hit", title = "Pocket Change", labelId = desk.Label.labelId,
+			primaryGenre = Genre.TeenPop }) { currentPosition = 101 };
+		desk.ConsiderAllowanceOffer(teen, start);
+		Check(!desk.ConvictionOffers.Any(offer => offer.Id == PlayerDesk.AllowanceId), "bubbling-under does not earn Allowance");
+		teen.currentPosition = 87;
+		desk.ConsiderAllowanceOffer(teen, start);
+		Check(desk.ConvictionOffers.Any(offer => offer.Id == PlayerDesk.AllowanceId && offer.Evidence.Contains("87")),
+			"teen-pop entry in the Hot 100 earns Allowance");
+
+		var folk = new RecordRuntimeData(new Record { recordId = "folk-hit", title = "Little Lamp", labelId = desk.Label.labelId,
+			primaryGenre = Genre.Folk });
+		var row = new TradeChartRow { Record = folk, Rank = 12 };
+		var release = new SceneConvictionRelease(folk.baseRecord.recordId, 8, "Coffeehouse", "Coffeehouse", "greatlakes",
+			SceneReleaseSource.LiveBreakout, start);
+		release = desk.ReadScenePlacing(release, row, "greatlakes", "Great Lakes", start);
+		Check(release.FolkPlaced && desk.ConvictionOffers.Any(offer => offer.Id == PlayerDesk.RealFolkId), "the acoustic room and regional placing earn Folk");
+		Check(!release.LivePlaced && !release.Converted, "a chart placing outside the Top 10 does not earn Room");
+		row.Rank = 5;
+		folk.regionalData["greatlakes"] = new RegionalRecordData { breakoutStage = RegionalBreakoutStage.LocalTraction };
+		release = desk.ReadScenePlacing(release, row, "greatlakes", "Great Lakes", start);
+		Check(release.LivePlaced && release.Converted && desk.ConvictionOffers.Any(offer => offer.Id == PlayerDesk.RoomNeverLiesId),
+			"a Top 10 placing with traction in the scouted market earns Room");
+
+		var outcomes = Enumerable.Repeat(new SceneConvictionOutcome(start, SceneReleaseSource.LiveBreakout, true), 3)
+			.Concat(Enumerable.Repeat(new SceneConvictionOutcome(start, SceneReleaseSource.StudioLed, false), 3)).ToArray();
+		var weeks = Enumerable.Range(0, 8).Select(i => new ConvictionMarketWeek(start.AddDays(i * 7), 0, 100, new(), Scene:
+			new(8, 4, 1, 10, 24, i == 0 ? outcomes : Array.Empty<SceneConvictionOutcome>()))).ToArray();
+		Check(PlayerDesk.ReadSceneConvictionVerdict(PlayerDesk.RealFolkId, weeks).Verdict == ConvictionVerdict.Vindicated,
+			"Folk compares acoustic and electric regional slots");
+		Check(PlayerDesk.ReadSceneConvictionVerdict(PlayerDesk.AllowanceId, weeks).Verdict == ConvictionVerdict.Contradicted,
+			"Allowance compares youth and album-oriented Hot 100 slots");
+		Check(PlayerDesk.ReadSceneConvictionVerdict(PlayerDesk.RoomNeverLiesId, weeks).Verdict == ConvictionVerdict.Vindicated &&
+			PlayerDesk.ReadSceneConvictionVerdict(PlayerDesk.RoomNeverLiesId, weeks, start.AddDays(1)).Verdict == ConvictionVerdict.Unproven,
+			"Room compares resolved releases and excludes singles from before adoption");
+
+		var save = desk.CaptureState();
+		save.ConvictionDrawer.Market.Scene.Releases.Add(release);
+		save.ConvictionDrawer.Market.QuarterWeeks.AddRange(weeks);
+		var loaded = JsonSerializer.Deserialize<ConvictionDrawerSaveData>(
+			JsonSerializer.Serialize(save.ConvictionDrawer, SaveGameService.TestJsonOptions), SaveGameService.TestJsonOptions);
+		Check(loaded.Market.Scene.Releases.Single() == release && loaded.Market.QuarterWeeks.Last(w => w.Scene?.Outcomes.Count > 0)
+			.Scene.Outcomes.SequenceEqual(outcomes), "regional release and verdict evidence survive save and reload");
+		Check(desk.RestoreState(before, out var message), message);
 	}
 
 	private static void CheckParallelDrawer(PlayerDesk desk, TimeManager clock) {
@@ -161,6 +268,8 @@ public partial class ConvictionDrawerChecks : Node {
 			"slot unlocks follow the founding calendar");
 
 		var route = new ConvictionRegionalWeek(1, "single", "region", 20, 12, 23, .12f, .08f);
+		Check(PlayerDesk.FormatJukeboxShare(.50001f) == "just over 50%" &&
+			PlayerDesk.FormatJukeboxShare(.6f) == "60%", "jukebox receipt makes a narrow majority clear");
 		Check(PlayerDesk.QualifiesForWurlitzer(new[] { route }) &&
 			!PlayerDesk.QualifiesForWurlitzer(new[] { route with { Radio = .14f } }) &&
 			!PlayerDesk.QualifiesForWurlitzer(new[] { route with { ChartUnits = 24 } }) &&
@@ -329,6 +438,126 @@ public partial class ConvictionDrawerChecks : Node {
 		var weekRows = desk.CaptureState().ConvictionDrawer.Market.QuarterWeeks;
 		var reading = PlayerDesk.GuitarVerdict(weekRows);
 		GD.Print($"DRAWER_GUITAR_CHART seed={SimulationSeedBootstrap.RequestedSeed} {reading.Verdict}: {reading.Evidence}");
+	}
+
+	private static void CheckBusinessConvictions(PlayerDesk desk, TimeManager clock, SimulatedArtist act) {
+		var charts = ChartManager.Instance;
+		GameDate date = clock.CurrentDate;
+		int week = charts.GetCurrentChartWeek();
+		var releases = Enumerable.Range(1, 3).Select(index => {
+			var master = desk.StageShelfMasterForChecks(act, $"business{index}", $"Business Side {index}", .8f, .8f);
+			desk.ReleaseMasterForChecks(master);
+			var runtime = charts.GetRecordRuntimeData(master.Record.recordId);
+			runtime.lifetimeLabelNet = 225f;
+			return runtime;
+		}).ToArray();
+		var single = releases[0].baseRecord;
+		var station = charts.ReporterStationsInRegion(desk.Label.homeRegion).First();
+		Check(charts.PlacePayolaCash(single.recordId, desk.Label.labelId, station.stationId, 200f) != null &&
+			!desk.ConvictionOffers.Any(offer => offer.Id == PlayerDesk.PayOohLaId), "cash payola before a warning earns no offer");
+
+		var state = desk.CaptureState();
+		var market = state.ConvictionDrawer.Market;
+		market.LastWeek = week - 1;
+		market.PendingRegional.Add(new(week, single.recordId, desk.Label.homeRegion, 100_000, 0, 100_000));
+		market.Business.PayolaWarning = "Earlier cash payola was exposed (Warning).";
+		market.Business.Singles.RemoveAll(trial => releases.Any(runtime => runtime.baseRecord.recordId == trial.RecordId));
+		for (int index = 0; index < releases.Length; index++) {
+			var record = releases[index].baseRecord;
+			market.Business.Singles.Add(new(record.recordId, record.title, date.AddDays(index - 14), week, 100f));
+			market.Business.PlantBills[record.recordId] = 100f;
+		}
+		state.ConvictionDrawer = JsonSerializer.Deserialize<ConvictionDrawerSaveData>(
+			JsonSerializer.Serialize(state.ConvictionDrawer, SaveGameService.TestJsonOptions), SaveGameService.TestJsonOptions);
+		Check(desk.RestoreState(state, out string message), message);
+		desk.ReadConvictionChartWeek(charts, date);
+		Check(desk.ConvictionOffers.Any(offer => offer.Id == PlayerDesk.TrunkToTurntableId && offer.SourceRecordId == single.recordId),
+			"a pre-national home Top 10 earns Trunk-to-Turntable");
+		Check(desk.ConvictionOffers.Any(offer => offer.Id == PlayerDesk.SinglesPayRentId && offer.SourceRecordId == releases[2].baseRecord.recordId),
+			"three settled profitable singles earn Singles Pay the Rent");
+		Check(charts.PlacePayolaCash(single.recordId, desk.Label.labelId, station.stationId, 200f) != null &&
+			desk.ConvictionOffers.Any(offer => offer.Id == PlayerDesk.PayOohLaId && offer.SourceRecordId == single.recordId),
+			"another accepted cash deal after a saved warning earns Pay-Ooh-La");
+
+		state = desk.CaptureState();
+		string[] ids = { PlayerDesk.TrunkToTurntableId, PlayerDesk.PayOohLaId, PlayerDesk.SinglesPayRentId };
+		foreach (var card in state.ConvictionDrawer.Cards) card.Slot = -1;
+		for (int index = 0; index < ids.Length; index++) {
+			var card = state.ConvictionDrawer.Cards.Single(card => card.Offer.Id == ids[index]);
+			card.Slot = index;
+			card.AdoptedOn = card.MullingStartedOn = card.HeldOn = date;
+		}
+		Check(desk.RestoreState(state, out message), message);
+		Check(desk.LaunchCampaignQuote(249f) == 249f && desk.LaunchCampaignQuote(250f) > 250f &&
+			desk.RegionalReportingHonesty(desk.Label.homeRegion, .8f) > .8f, "Trunk trade-off affects broad campaigns and local reporting");
+		Check(desk.PayolaConvictionLeverage > 1f && desk.PayolaConvictionExposure > 1f,
+			"Pay-Ooh-La raises both leverage and exposure");
+		Check(desk.PlayerPressingQuote(500) < PlayerDesk.PressingCost(500), "holding Singles Pay the Rent lowers pressing quotes");
+		Check(desk.TryRenounceConviction(PlayerDesk.SinglesPayRentId) && desk.PlayerPressingQuote(500) == PlayerDesk.PressingCost(500),
+			"renouncing Singles Pay the Rent removes the discount");
+
+		var samples = Enumerable.Range(0, 8).Select(index => new ConvictionMarketWeek(date.AddDays(index * 7), 0, 100, new(),
+			Business: new(index == 0 ? new[] {
+				new ConvictionRegionalClimber("a", "A", date, week, true),
+				new ConvictionRegionalClimber("b", "B", date, week, true),
+				new ConvictionRegionalClimber("c", "C", date, week, false)
+			} : Array.Empty<ConvictionRegionalClimber>(), Array.Empty<ConvictionCashPush>(), index == 1 ? 1 : 0, 40d, 60d))).ToArray();
+		Check(PlayerDesk.ReadBusinessVerdict(PlayerDesk.TrunkToTurntableId, samples, date).Verdict == ConvictionVerdict.Vindicated &&
+			PlayerDesk.ReadBusinessVerdict(PlayerDesk.TrunkToTurntableId, samples, date.AddDays(1)).Verdict == ConvictionVerdict.Unproven,
+			"Trunk scores qualifying conversion after adoption");
+		Check(PlayerDesk.ReadBusinessVerdict(PlayerDesk.PayOohLaId, samples, date).Verdict == ConvictionVerdict.Contradicted &&
+			PlayerDesk.ReadBusinessVerdict(PlayerDesk.SinglesPayRentId, samples, date).Verdict == ConvictionVerdict.Contradicted,
+			"quarterly verdict reads actual scandal and format sales separately");
+	}
+
+	private static void CheckRepertoireConvictions(PlayerDesk desk, TimeManager clock) {
+		GameDate date = clock.CurrentDate;
+		RecordRuntimeData Hit(string id, int pos, Genre genre, SongArchetype shape, SongMaterialSource source, float dance = .40f) {
+			var record = new Record {
+				recordId = "drawer-repertoire-" + id, title = id, format = ReleaseFormat.Single, labelId = desk.Label.labelId,
+				isPlayerOwned = true, primaryGenre = genre, danceability = dance, songSource = source
+			};
+			var composition = new SongComposition {
+				songId = record.recordId, title = id, primaryGenre = genre,
+				demoTaxonomy = new() { archetype = shape, primaryGenre = genre }
+			};
+			PolarSongMetadataService.RegisterRecord(record, composition, date);
+			return new RecordRuntimeData { baseRecord = record, currentPosition = pos };
+		}
+		var blood = Hit("Last Goodbye", 15, Genre.TeenPop, SongArchetype.DramaticBalladBigBuild, SongMaterialSource.LabelStaffWriter);
+		var dance = Hit("The Hop", 20, Genre.TeenPop, SongArchetype.DanceNumber, SongMaterialSource.LabelStaffWriter, .75f);
+		var flip = Hit("Other Side", 28, Genre.TeenPop, SongArchetype.DanceNumber, SongMaterialSource.ArtistWritten);
+		flip.baseRecord.bSideIsPlugSide = true;
+		flip.baseRecord.bSideSongSource = SongMaterialSource.LabelStaffWriter;
+		Check(PlayerDesk.StaffWrittenSingle(flip.baseRecord) && !PlayerDesk.IsNoveltyDanceSingle(flip.baseRecord),
+			"staff classification follows the plug side and a low-dance single does not qualify");
+		var market = ChartManager.Instance;
+		desk.ReadRepertoireWeek(market, new() { blood, dance }, date);
+		desk.ReadRepertoireWeek(market, new() { blood, dance }, date.AddDays(7));
+		Check(!desk.ConvictionOffers.Any(offer => offer.Id == PlayerDesk.PaintedMicrophonesId), "staff hits count distinct singles");
+		desk.ReadRepertoireWeek(market, new() { flip }, date.AddDays(14));
+		desk.RecordOutsideCoverRoyalty("drawer-placed-song", "Still Singing", "Another Label", 12f);
+		desk.RecordOutsideCoverRoyalty("drawer-placed-song", "Still Singing", "Another Label", 14f);
+		string[] ids = { PlayerDesk.BloodGroovesId, PlayerDesk.PaintedMicrophonesId, PlayerDesk.TwoStepsId, PlayerDesk.InkOutlastsId };
+		Check(ids.All(id => desk.ConvictionOffers.Count(offer => offer.Id == id) == 1),
+			"the chart, distinct staff hits and outside royalty each unlock their respective card once");
+
+		int drought = 0;
+		var samples = Enumerable.Range(0, 8).Select(index => new ConvictionMarketWeek(date.AddDays(index * 7), 0, 100, new(),
+			Repertoire: new(0, 1, index < 2 ? 1 : 0, 9, 4, 0, true))).ToArray();
+		Check(PlayerDesk.ScoreRepertoireQuarter(PlayerDesk.TwoStepsId, samples, ref drought).Verdict == ConvictionVerdict.Unproven && drought == 1,
+			"one measured dance drought remains unproven");
+		var save = desk.CaptureState();
+		save.ConvictionDrawer.Cards.Single(card => card.Offer.Id == PlayerDesk.TwoStepsId).NoveltyDroughtQuarters = drought;
+		var loaded = JsonSerializer.Deserialize<ConvictionDrawerSaveData>(
+			JsonSerializer.Serialize(save.ConvictionDrawer, SaveGameService.TestJsonOptions), SaveGameService.TestJsonOptions);
+		drought = loaded.Cards.Single(card => card.Offer.Id == PlayerDesk.TwoStepsId).NoveltyDroughtQuarters;
+		Check(drought == 1 && loaded.Market.Repertoire.StaffHits == 3 &&
+			PlayerDesk.ScoreRepertoireQuarter(PlayerDesk.TwoStepsId, samples, ref drought).Verdict == ConvictionVerdict.Contradicted,
+			"the saved first dance drought contributes to the next verdict");
+		Check(PlayerDesk.ScoreRepertoireQuarter(PlayerDesk.BloodGroovesId, samples, ref drought).Verdict == ConvictionVerdict.Contradicted &&
+			PlayerDesk.ScoreRepertoireQuarter(PlayerDesk.PaintedMicrophonesId, samples, ref drought).Verdict == ConvictionVerdict.Vindicated,
+			"quarterly evidence distinguishes rotation losses from staff writers' Top 40 share");
 	}
 
 	private static void AdvanceTo(TimeManager clock, GameDate date) {

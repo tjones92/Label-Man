@@ -133,7 +133,9 @@ public partial class PlayerDesk {
         meeting = OwnScoutingMeeting(id);
         if (meeting.Activity != ScoutingAppointmentActivity.Conversation) {
             var dossier = scoutingKnowledge.Dossiers.First(d => d.ArtistId == meeting.ArtistId);
-            var interpretation = ScenePerformanceService.InterpretAt(meeting.Sample, Label.labelId, EarNoise, StreetNoise, 1, readKey: FatigueReadKey(meeting.Sample.Id));
+            float roomNoise = StudioDependentNoise(meeting.ArtistId);
+            var interpretation = ScenePerformanceService.InterpretAt(meeting.Sample, Label.labelId, EarNoise * roomNoise, StreetNoise * roomNoise, 1,
+                readKey: FatigueReadKey(meeting.Sample.Id), vocalNoiseScale: MartiniVocalNoise(ArtistManager.Instance?.GetArtist(meeting.ArtistId)));
             dossier.Observations.Add(new() { Id = "session-evidence-v1|" + meeting.Id, EventId = meeting.Id, MeetingId = meeting.Id,
                 LabelId = Label.labelId, ArtistId = meeting.ArtistId, ArtistName = meeting.ArtistName,
                 Kind = meeting.Activity == ScoutingAppointmentActivity.Demo ? ScoutingEvidenceKind.DemoSample : ScoutingEvidenceKind.RehearsalSample,

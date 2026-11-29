@@ -95,7 +95,7 @@ public partial class PlayerDeskPanel {
 		int demand = desk.OpenCallDemand(recordId);
 		int onHand = desk.StockFor(recordId)?.Remaining ?? 0;
 		int quantity = desk.MinimumPressRun(recordId);
-		float cost = PlayerDesk.PressingCost(quantity, true);
+		float cost = desk.PlayerPressingQuote(quantity, true);
 		float cashAfter = desk.Label.cashReserves - cost;
 		var bill = desk.NextSolvencyCheck(cashAfter);
 		Body($"{demand:N0} copies requested · {onHand:N0} available · {Math.Max(0, demand - onHand):N0} short at the office");

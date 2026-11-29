@@ -1040,6 +1040,12 @@ public sealed class RecordSaveData {
 	public float professionalPolish { get; set; }
 	// Dealer-margin-and-flip directive §3.1: the flip's own snapshotted identity.
 	public string bSideTitle { get; set; }
+	public int bSideSongSource { get; set; }
+	public int durationSeconds { get; set; }
+	public int bSideDurationSeconds { get; set; }
+	public float? monoTakeEnsemble { get; set; }
+	public float? bSideMonoTakeEnsemble { get; set; }
+	public bool hadPayola { get; set; }
 	public int bSidePrimaryGenre { get; set; }
 	public float bSideHookStrength { get; set; }
 	public float bSideProductionQuality { get; set; }
@@ -1071,7 +1077,9 @@ public sealed class RecordSaveData {
 		compositionQuality = r.compositionQuality, compositionHook = r.compositionHook, lyricQuality = r.lyricQuality,
 		songFamiliarityAtRelease = r.songFamiliarityAtRelease, standardDurability = r.standardDurability,
 		arrangementOriginality = r.arrangementOriginality, professionalPolish = r.professionalPolish,
-		bSideTitle = r.bSideTitle, bSidePrimaryGenre = (int)r.bSidePrimaryGenre,
+		bSideTitle = r.bSideTitle, bSidePrimaryGenre = (int)r.bSidePrimaryGenre, bSideSongSource = (int)r.bSideSongSource,
+		durationSeconds = r.durationSeconds, bSideDurationSeconds = r.bSideDurationSeconds,
+		monoTakeEnsemble = r.monoTakeEnsemble, bSideMonoTakeEnsemble = r.bSideMonoTakeEnsemble, hadPayola = r.hadPayola,
 		bSideHookStrength = r.bSideHookStrength, bSideProductionQuality = r.bSideProductionQuality,
 		bSideDanceability = r.bSideDanceability, bSideOriginality = r.bSideOriginality,
 		bSideIsPlugSide = r.bSideIsPlugSide, bSideSongId = r.bSideSongId,
@@ -1100,7 +1108,9 @@ public sealed class RecordSaveData {
 		compositionQuality = compositionQuality, compositionHook = compositionHook, lyricQuality = lyricQuality,
 		songFamiliarityAtRelease = songFamiliarityAtRelease, standardDurability = standardDurability,
 		arrangementOriginality = arrangementOriginality, professionalPolish = professionalPolish,
-		bSideTitle = bSideTitle, bSidePrimaryGenre = (Genre)bSidePrimaryGenre,
+		bSideTitle = bSideTitle, bSidePrimaryGenre = (Genre)bSidePrimaryGenre, bSideSongSource = (SongMaterialSource)bSideSongSource,
+		durationSeconds = durationSeconds, bSideDurationSeconds = bSideDurationSeconds,
+		monoTakeEnsemble = monoTakeEnsemble, bSideMonoTakeEnsemble = bSideMonoTakeEnsemble, hadPayola = hadPayola,
 		bSideHookStrength = bSideHookStrength, bSideProductionQuality = bSideProductionQuality,
 		bSideDanceability = bSideDanceability, bSideOriginality = bSideOriginality,
 		bSideIsPlugSide = bSideIsPlugSide, bSideSongId = bSideSongId,

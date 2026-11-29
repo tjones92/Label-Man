@@ -7,7 +7,9 @@ public sealed record ConvictionChannelDay(GameDate Date, string Region, int Oper
 	int OperatorSales, int ShopSales);
 public sealed record ConvictionRegionalWeek(int Week, string RecordId, string Region, int TrunkUnits, int OperatorUnits,
 	int ChartUnits = 0, float Jukebox = 0, float Radio = 0, int OneStopUnits = 0);
-public sealed record ConvictionMarketWeek(GameDate Date, int GuitarSlots, int Hot100Slots, List<ConvictionChannelDay> Channels);
+public sealed record ConvictionMarketWeek(GameDate Date, int GuitarSlots, int Hot100Slots, List<ConvictionChannelDay> Channels,
+	ConvictionEarWeek Ear = null, ConvictionSceneWeek Scene = null, ConvictionBusinessWeek Business = null,
+	ConvictionRepertoireWeek Repertoire = null);
 
 public sealed class ConvictionMarketEvidence {
 	public int LastWeek { get; set; } = -1;
@@ -15,13 +17,21 @@ public sealed class ConvictionMarketEvidence {
 	public List<ConvictionRegionalWeek> RecentRegional { get; set; } = new();
 	public List<ConvictionChannelDay> PendingChannels { get; set; } = new();
 	public List<ConvictionMarketWeek> QuarterWeeks { get; set; } = new();
+	public ConvictionEarEvidence Ear { get; set; } = new();
+	public ConvictionSceneEvidence Scene { get; set; } = new();
+	public ConvictionBusinessEvidence Business { get; set; } = new();
+	public ConvictionRepertoireEvidence Repertoire { get; set; } = new();
 
 	internal ConvictionMarketEvidence Copy() => new() {
 		LastWeek = LastWeek,
 		PendingRegional = new(PendingRegional ?? new()),
 		RecentRegional = new(RecentRegional ?? new()),
 		PendingChannels = new(PendingChannels ?? new()),
-		QuarterWeeks = (QuarterWeeks ?? new()).Select(w => w with { Channels = new(w.Channels) }).ToList()
+		QuarterWeeks = (QuarterWeeks ?? new()).Select(w => w with { Channels = new(w.Channels) }).ToList(),
+		Ear = Ear?.Copy() ?? new(),
+		Scene = Scene?.Copy() ?? new(),
+		Business = Business?.Copy() ?? new(),
+		Repertoire = Repertoire?.Copy() ?? new()
 	};
 }
 
@@ -45,6 +55,19 @@ public partial class PlayerDesk {
 	private static string ConvictionDaydream(string id) => id switch {
 		WurlitzerId => "The Street: One good route can keep a record alive after the station gives it up.",
 		GuitarBandsId => "The Suit: Find out who's paying to hear the band, and who's just talking about it.",
+		CutItMonoId => "The Ear: If the band hits together, you'll hear it through the smallest speaker in town.",
+		ThreeMinutesId => "The Ear: Get to the part they'll be singing on the way home.",
+		MartiniId => "The Ear: Listen to how those voices finish the line together.",
+		RealFolkId => "The Ear: In a room that quiet, you can hear whether the song holds up.",
+		AllowanceId => "The Street: Find out what the kids buy when it's their own money.",
+		RoomNeverLiesId => "The Street: Watch who's still there for the last song.",
+		TrunkToTurntableId => "The Street: Show them the home numbers. Then open the next town.",
+		PayOohLaId => "The Fixer: A man who takes one envelope remembers where it came from.",
+		SinglesPayRentId => "The Suit: Count what came back on both sides of that little disc.",
+		BloodGroovesId => "The Suit: Give them a refrain they can cry to after the lights go out.",
+		PaintedMicrophonesId => "The Suit: Start with a song worth handing to a singer.",
+		TwoStepsId => "The Fixer: If the floor knows the steps, the record will sell itself for a week.",
+		InkOutlastsId => "The Fixer: Keep a copy of the paper. Somebody will sing that song again.",
 		_ => "The Fixer: Get the next side out while somebody still remembers the last one."
 	};
 
@@ -128,7 +151,8 @@ public partial class PlayerDesk {
 		market.PendingRegional.Clear();
 		var chart = charts.GetCurrentChart();
 		market.QuarterWeeks.Add(new(date, chart.Count(row => GuitarBandGenre(row.baseRecord.primaryGenre)), chart.Count,
-			market.PendingChannels.ToList()));
+			market.PendingChannels.ToList(), ReadEarWeek(charts, chart, date), ReadSceneConvictionWeek(charts, chart, date, week),
+			ReadBusinessWeek(charts, date, week), ReadRepertoireWeek(charts, chart, date)));
 		market.PendingChannels.Clear();
 		if (!CanEarnConviction(WurlitzerId, date)) return;
 		foreach (string regionId in market.RecentRegional.Where(r => r.OperatorUnits > 0)
@@ -145,11 +169,14 @@ public partial class PlayerDesk {
 				float jukeboxShare = window.Sum(r => r.Jukebox) / window.Sum(r => r.Jukebox + r.Radio);
 				OfferConviction(new(WurlitzerId, "Wurlitzer Democracy", ExecutiveVoice.Street, date, single.recordId, source),
 					$"The Street offers Wurlitzer Democracy. {source} reached No. {row.Rank} in {list}. " +
-					$"Over {window.Length} settled week(s), jukebox operators sold {window.Sum(r => r.OperatorUnits):N0} of the market’s {window.Sum(r => r.ChartUnits):N0} copies and jukebox plays provided {jukeboxShare:P0} of its measured radio-plus-jukebox support.");
+					$"Over {window.Length} settled week(s), jukebox operators sold {window.Sum(r => r.OperatorUnits):N0} of the market’s {window.Sum(r => r.ChartUnits):N0} copies and jukebox plays provided {FormatJukeboxShare(jukeboxShare)} of its measured radio-plus-jukebox support.");
 				return;
 			}
 		}
 	}
+
+	internal static string FormatJukeboxShare(float share) =>
+		share > .5f && share <= .505f ? "just over 50%" : $"{share:P0}";
 
 	internal static bool QualifiesForWurlitzer(IEnumerable<ConvictionRegionalWeek> window) {
 		var weeks = window.ToArray();
@@ -162,6 +189,12 @@ public partial class PlayerDesk {
 		GameDate start = new(end.year, (end.month - 1) / 3 * 3 + 1, 1);
 		var weeks = ConvictionMarket.QuarterWeeks.Where(w => w.Date >= start && w.Date <= end).ToArray();
 		if (card.Offer.Id == GuitarBandsId) return GuitarVerdict(weeks);
+		if (card.Offer.Id is CutItMonoId or ThreeMinutesId or MartiniId) return ReadEarVerdict(card.Offer.Id, weeks);
+		if (card.Offer.Id is RealFolkId or AllowanceId or RoomNeverLiesId) return ReadSceneConvictionVerdict(card.Offer.Id, weeks, card.AdoptedOn);
+		if (card.Offer.Id is TrunkToTurntableId or PayOohLaId or SinglesPayRentId)
+			return ReadBusinessVerdict(card.Offer.Id, weeks, card.AdoptedOn);
+		if (card.Offer.Id is BloodGroovesId or PaintedMicrophonesId or TwoStepsId or InkOutlastsId)
+			return ReadRepertoireVerdict(card, weeks, start, end);
 		var rows = weeks.SelectMany(w => w.Channels).Where(d => d.Date >= card.AdoptedOn).ToArray();
 		int operatorDays = rows.Sum(d => d.OperatorCopyDays), shopDays = rows.Sum(d => d.ShopCopyDays);
 		int operatorSales = rows.Sum(d => d.OperatorSales), shopSales = rows.Sum(d => d.ShopSales);

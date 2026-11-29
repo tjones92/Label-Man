@@ -143,6 +143,8 @@ public partial class PlayerDesk {
         work.BaseStructure ??= cut.Structure;
         ApplyShape(work, change);
         cut.Structure = ShapedStructure(work.BaseStructure, work.KeyShift, work.TempoShift, work.Trimmed);
+        if (change == StudioShapeChange.TrimEnds)
+            CreditConvictionWork(ThreeMinutesId, 3, $"trimming “{cut.Choice.Title}”");
         // A new key or count unsettles what the band had drilled; the parts themselves are the same.
         if (change is StudioShapeChange.LowerKey or StudioShapeChange.RaiseKey or StudioShapeChange.PushTempo or StudioShapeChange.EaseTempo)
             cut.Rehearsals = cut.Rehearsals / 2;

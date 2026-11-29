@@ -129,7 +129,7 @@ public partial class PlayerDesk {
         if (!LocalSceneRoomService.StudioParticipantsFree(Label.labelId, people, today, now, start + hours * 60)) {
             message = "A performer has a show or appointment during this date. Choose another start or a shorter date."; return false;
         }
-        float roomCost = Mathf.Round(StudioRoomCost(room, hours) * StudioLockoutFactor(options.Days) * (options.Evening ? StudioEveningRateFactor : 1)), playerFee = SessionPlayerFor(artist.artistId)?.Fee ?? 0;
+        float roomCost = StudioBookingRoomCost(room, hours, options.Days, options.Evening), playerFee = SessionPlayerFor(artist.artistId)?.Fee ?? 0;
         // A specialist owner's house players, re-read for the actual window, and backing voices if asked for.
         var house = room.Specialist ? StudioHouseBand(room, artist, today, start, start + hours * 60) : null;
         if (house?.Locked != null) { message = house.Locked; return false; }
@@ -201,6 +201,7 @@ public partial class PlayerDesk {
         if (offer.Introduction != null) session.ActionLog.Add("Introduction: " + offer.Introduction);
         CompleteStudioTrip(session);
         pendingSession = session;
+        CreditConvictionWork(CutItMonoId, 3, $"booking {room.Name}");
         if (tier == StudioTier.Budget) CreditLeanConvictionWork(3, "booking a budget studio");
         MarkAtTownStop(TownStudio);
         KeepSessionPromises(artist);
@@ -238,6 +239,8 @@ public partial class PlayerDesk {
         int minutes = StudioRehearsalMinutesFor(cut);
         if (!SpendStudioWork(session, minutes, $"Rehearsed {cut.Choice.Title}", out message, false)) return false;
         cut.Rehearsals++; session.WorkloadMinutes += minutes * .6f;
+        if (LeadVocalCraft(ArtistManager.Instance?.GetArtist(session.ArtistId)).HasValue)
+            CreditConvictionWork(MartiniId, 3, $"rehearsing the singers on “{cut.Choice.Title}”");
         Changed?.Invoke(); return true;
     }
 
@@ -312,11 +315,13 @@ public partial class PlayerDesk {
         float skill = session.StudioPerformance, fatigue = Math.Clamp(session.WorkloadMinutes / (180 + 120 * skill), 0, 1);
         float learning = Math.Min(.07f, cut.Rehearsals * .025f + (number - 1) * .008f);
         float baseHook = cut.Choice.WrittenSong?.Hook ?? Math.Clamp(skill * .5f + session.LivePerformance * .2f + .15f, 0, 1);
-        float vocal = Mathf.Clamp(baseHook * .75f + session.Room.Craft * .10f + .02f + .12f * Noise("vocal") * (1 + session.Tension) - fatigue * .10f, 0, 1);
+        float moraleCost = LongSideTension(cut.Structure);
+        float tension = Math.Min(1, session.Tension + moraleCost);
+        float vocal = Mathf.Clamp(baseHook * .75f + session.Room.Craft * .10f + .02f + .12f * Noise("vocal") * (1 + tension) - fatigue * .10f, 0, 1);
         // A session player standing in for a looser member tightens the band from their first pass (zero without one).
         float sessionEnsemble = Math.Min(.06f, session.Hires.Sum(h => h.EnsembleLift));   // backing voices carry none
         float ensemble = Mathf.Clamp(skill * .65f + .15f + learning + sessionEnsemble + .10f * Noise("ensemble") - fatigue * .07f, 0, 1);
-        float feel = Mathf.Clamp(baseHook * .75f + session.LivePerformance * .12f + .10f * Noise("feel") - fatigue * .08f, 0, 1);
+        float feel = Mathf.Clamp(baseHook * .75f + session.LivePerformance * .12f + .10f * Noise("feel") - fatigue * .08f - moraleCost * .5f, 0, 1);
         float captureBase = session.Tier == StudioTier.Budget ? .30f : session.Tier == StudioTier.Top ? .62f : .46f;
         float capture = Mathf.Clamp(captureBase + skill * .22f + session.Room.Craft * .12f + .01f + .09f * Noise("capture") + session.SessionLift, 0, 1);
         // The room's acoustics and the engineer on duty suit some songs more than others (zero on pre-v3 rooms).
@@ -324,7 +329,10 @@ public partial class PlayerDesk {
         vocal += roomVocal; feel += roomFeel; capture += roomCapture;
         if (cut.Direction == StudioDirection.HoldBackDrums) { capture += .035f; feel -= .025f; }
         if (cut.Direction == StudioDirection.LeanIntoLyric) { vocal += .04f; ensemble -= .02f; }
-        if (cut.Direction == StudioDirection.TightenEnding) { ensemble += .04f; feel -= .02f; }
+        if (cut.Direction == StudioDirection.TightenEnding) {
+            ensemble += .04f + (session.Work?.Layout == StudioLayout.Together ? EarCounterStrength(CutItMonoId) : 0);
+            feel -= .02f;
+        }
         // A changed part can suit this pass or disappoint. Producer craft narrows the risk;
         // clicking an alternative never awards originality or a guaranteed better performance.
         float arrangementRead = .025f * session.ProducerCraft + (.055f - .02f * Math.Clamp(session.ProducerCraft, 0, 1)) * Noise("arrangement");
@@ -349,6 +357,7 @@ public partial class PlayerDesk {
             float backing = StudioBackingVocal(StudioBackingCall(shape, cut.Choice.WrittenSong?.Genre ?? act.primaryGenre), backingVoice);
             vocal += backing; feel += Math.Max(0, backing) * .4f;
         }
+        ensemble += CutItMonoTakeLift(session);
         var take = new SessionTake {
             TakeId = key, Number = number, Vocal = Mathf.Clamp(vocal, 0, 1), Ensemble = Mathf.Clamp(ensemble, 0, 1),
 			Direction = cut.Direction,
@@ -375,7 +384,7 @@ public partial class PlayerDesk {
                 var fault = StudioFault(session, ArtistManager.Instance.GetArtist(session.ArtistId), aspect);
                 // Mostly the band as a unit, partly the one player the weak part rests on.
                 float tightness = .35f * fault.Skill + .65f * skill;
-                if (StudioTakeEvidence.Unit(key + "|breakdown") < StudioBreakdownChance(severity, tightness, session.Tension, fatigue))
+                if (StudioTakeEvidence.Unit(key + "|breakdown") < StudioBreakdownChance(severity, tightness, tension, fatigue))
                     BreakDown(take, shape, section, aspect, fault, key);
                 // Even the best band flubs now and then: a false start or a fluffed entrance early in the song.
                 else if (StudioTakeEvidence.Unit(key + "|flub") < StudioFlubChance(fatigue))
