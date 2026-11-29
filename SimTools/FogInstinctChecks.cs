@@ -14,6 +14,8 @@ using Godot;
 ///   - per heard set and axis, a higher instinct is never further off, the error keeps its direction (the blind spot
 ///     shrinks, it doesn't move), and the Ear never touches the stage read nor the Street the music.
 ///   --path . SimTools/FogInstinctChecks.tscn -- --seed=1001 --enable-genre-market-v2 --enable-artist-population-lifecycle [--set-city=detroit]
+/// Add --measure-upgrades to compare adjacent ranks over the first week's booked live sets, with fresh, full-set reads.
+/// Add --measure-two-sets to compare the first two nights booked for the same unsigned act.
 /// Prints FOG_INSTINCT_CHECKS_PASS / _FAIL.
 /// </summary>
 public partial class FogInstinctChecks : Node {
@@ -27,6 +29,18 @@ public partial class FogInstinctChecks : Node {
 			for (int s = 1; s < 6; s++) Check(PlayerDesk.InstinctNoise(s + 1) < PlayerDesk.InstinctNoise(s), $"The fog narrows from {s} to {s + 1}");
 
 			var desk = PlayerDesk.Instance; var clock = TimeManager.Instance;
+			if (OS.GetCmdlineUserArgs().Contains("--measure-two-sets")) {
+				MeasureTwoSets(clock.CurrentDate);
+				GD.Print("EAR_TWO_SET_MEASUREMENTS_DONE");
+				GetTree().Quit(0);
+				return;
+			}
+			if (OS.GetCmdlineUserArgs().Contains("--measure-upgrades")) {
+				MeasureUpgrades(clock.CurrentDate);
+				GD.Print("INSTINCT_UPGRADE_MEASUREMENTS_DONE");
+				GetTree().Quit(0);
+				return;
+			}
 			string city = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--set-city="))?.Substring("--set-city=".Length) ?? "nashville";
 			Check(desk.FoundLabel("Fog Instinct Checks", city, out string message), message);
 			desk.DismissLienMorning();
@@ -115,6 +129,156 @@ public partial class FogInstinctChecks : Node {
 		} catch (Exception e) {
 			GD.PrintErr("FOG_INSTINCT_CHECKS_FAIL " + e.Message + "\n" + e.StackTrace);
 			GetTree().Quit(1);
+		}
+	}
+
+	private readonly record struct ReadBands(int? Vocals, int Playing, int Material, int Stage, int PreviousOverall, PlayerDesk.EarSetGrade EarVerdict) {
+		private static int Band(float value) => value >= ScoutingImpressionPhrases.High ? 2 :
+			value >= ScoutingImpressionPhrases.Middle ? 1 : 0;
+
+		public static ReadBands From(ScenePerformanceSnapshot read) {
+			float sum = read.Execution + read.Material + read.Communication + (read.Vocals ?? 0f);
+			return new(read.Vocals.HasValue ? Band(read.Vocals.Value) : null, Band(read.Execution),
+				Band(read.Material), Band(read.Communication), Band(sum / (read.Vocals.HasValue ? 4 : 3)),
+				PlayerDesk.GradeSetMusic(read.Vocals, read.Execution, read.Material));
+		}
+	}
+
+	private sealed class UpgradeCounts {
+		public int Changed, Closer, Further, Mixed;
+
+		public void Add(int before, int after, int truth) {
+			int change = Compare(before, after, truth);
+			Add(before != after, change < 0, change > 0);
+		}
+
+		public void Add(bool changed, bool closer, bool further) {
+			if (changed) Changed++;
+			if (closer && further) Mixed++;
+			else if (closer) Closer++;
+			else if (further) Further++;
+		}
+
+		public static int Compare(int before, int after, int truth) => Math.Abs(after - truth).CompareTo(Math.Abs(before - truth));
+	}
+
+	private sealed record BookedSet(ScenePerformanceSnapshot Live, SceneRoomKind Room, string ArtistId, string PlaceId, int Day, int Hour, bool Unsigned);
+
+	private static IEnumerable<BookedSet> BookedSets(GameDate start, int days) {
+		int lastDay = LocalSceneRoomService.Day(start) + days - 1;
+		var seen = new HashSet<string>();
+		foreach (var place in ScenePlaceRegistry.All) {
+			foreach (var bill in LocalSceneRoomService.Calendar(place.Id, start).Where(b => b.Day <= lastDay && b.Status == SceneBillStatus.Scheduled)) {
+				var room = SceneRoomCatalog.Get(bill.RoomId);
+				if (room?.IsPerformance != true) continue;
+				foreach (var slot in bill.Appearances) {
+					var artist = ArtistManager.Instance.GetArtist(slot.ArtistId);
+					if (artist == null) continue;
+					var live = ScenePerformanceService.Resolve(bill, slot, artist);
+					if (seen.Add(live.Id)) yield return new(live, room.Kind, artist.artistId, room.PlaceId, bill.Day, slot.StartHour,
+						string.IsNullOrEmpty(artist.labelId) && artist.lifecycleStatus == ArtistLifecycleStatus.Active);
+				}
+			}
+		}
+	}
+
+	private static IEnumerable<string> ObserverKeys() => Enumerable.Range(0, 24).Select(i => $"fog-observer-{i}");
+
+	private static ScenePerformanceSnapshot Hear(BookedSet set, string observer, int ear, int street) =>
+		ScenePerformanceService.InterpretAt(set.Live, observer, PlayerDesk.InstinctNoise(ear), PlayerDesk.InstinctNoise(street), 1f, set.Room);
+
+	private void MeasureUpgrades(GameDate start) {
+		var shows = BookedSets(start, 7).ToArray();
+
+		const int maxRank = PlayerDesk.InstinctPointCap;
+		var observers = ObserverKeys().ToArray();
+		int total = shows.Length * observers.Length;
+		Check(shows.Length >= 200, $"Measured {shows.Length} unique booked live sets with {observers.Length} observer keys");
+		string[] metrics = { "ear-any-music-band", "ear-previous-overall-band", "ear-verdict", "street-stage-band" };
+		var counts = new UpgradeCounts[maxRank - 1, metrics.Length];
+		for (int rank = 0; rank < maxRank - 1; rank++)
+			for (int read = 0; read < counts.GetLength(1); read++) counts[rank, read] = new();
+
+		foreach (var show in shows) foreach (string who in observers) {
+			var truth = ReadBands.From(show.Live);
+			ReadBands At(int ear, int street) => ReadBands.From(Hear(show, who, ear, street));
+			var before = At(1, 3);
+			for (int rank = 1; rank < maxRank; rank++) {
+				var after = At(rank + 1, 3);
+				int vocal = truth.Vocals.HasValue ? UpgradeCounts.Compare(before.Vocals.Value, after.Vocals.Value, truth.Vocals.Value) : 0;
+				int playing = UpgradeCounts.Compare(before.Playing, after.Playing, truth.Playing);
+				int material = UpgradeCounts.Compare(before.Material, after.Material, truth.Material);
+				counts[rank - 1, 0].Add(before.Vocals != after.Vocals || before.Playing != after.Playing || before.Material != after.Material,
+					vocal < 0 || playing < 0 || material < 0, vocal > 0 || playing > 0 || material > 0);
+				counts[rank - 1, 1].Add(before.PreviousOverall, after.PreviousOverall, truth.PreviousOverall);
+				counts[rank - 1, 2].Add((int)before.EarVerdict, (int)after.EarVerdict, (int)truth.EarVerdict);
+				before = after;
+			}
+			before = At(3, 1);
+			for (int rank = 1; rank < maxRank; rank++) {
+				var after = At(3, rank + 1);
+				counts[rank - 1, 3].Add(before.Stage, after.Stage, truth.Stage);
+				before = after;
+			}
+		}
+
+		for (int rank = 1; rank < maxRank; rank++) for (int read = 0; read < metrics.Length; read++) {
+			var c = counts[rank - 1, read];
+			GD.Print($"INSTINCT_UPGRADE {metrics[read]} {rank}->{rank + 1} total={total} changed={c.Changed} closer={c.Closer} further={c.Further} mixed={c.Mixed}");
+		}
+		foreach (int modifier in new[] { -1, 0, 2 }) {
+			var odds = Enumerable.Range(1, maxRank).Select(rank => PlayerDesk.CheckOdds(rank + modifier, (int)CheckDifficulty.Challenging));
+			GD.Print($"INSTINCT_UPGRADE fixer-challenging modifier={modifier}: {string.Join(" / ", odds.Select(value => $"{value:P1}"))}");
+		}
+	}
+
+	private static PlayerDesk.EarMove Direction(PlayerDesk.EarAdvice advice) =>
+		advice.Move == PlayerDesk.EarMove.Rehearsal ? PlayerDesk.EarMove.Listen : advice.Move;
+
+	private sealed class AdviceCounts {
+		public int GradeOnly, DirectionChanged, NewFocus, Rehearsal, Confirmation, AnyNew, RightBefore, RightAfter;
+
+		public void Add(ScenePerformanceSnapshot beforeRead, ScenePerformanceSnapshot afterRead, PlayerDesk.EarAdvice before,
+			PlayerDesk.EarAdvice after, PlayerDesk.EarMove reference) {
+			if (Direction(PlayerDesk.AdviseOnSet(2, beforeRead)) != Direction(PlayerDesk.AdviseOnSet(2, afterRead))) GradeOnly++;
+			bool moved = Direction(before) != Direction(after);
+			bool focus = Direction(after) == PlayerDesk.EarMove.Listen && after.Focus != ScoutingQuestion.None && after.Focus != before.Focus;
+			bool rehearsal = after.Move == PlayerDesk.EarMove.Rehearsal && before.Move != after.Move;
+			bool confirmed = !before.ComparedTwoSets && after.ComparedTwoSets && !moved && Direction(after) != PlayerDesk.EarMove.Listen;
+			if (moved) DirectionChanged++;
+			if (focus) NewFocus++;
+			if (rehearsal) Rehearsal++;
+			if (confirmed) Confirmation++;
+			if (moved || focus || rehearsal || confirmed) AnyNew++;
+			if (Direction(before) == reference) RightBefore++;
+			if (Direction(after) == reference) RightAfter++;
+		}
+	}
+
+	private void MeasureTwoSets(GameDate start) {
+		var pairs = BookedSets(start, 14).Where(show => show.Unsigned)
+			.GroupBy(show => (show.ArtistId, show.PlaceId))
+			.Select(group => group.OrderBy(show => show.Day).ThenBy(show => show.Hour).ThenBy(show => show.Live.Id, StringComparer.Ordinal)
+				.GroupBy(show => show.Day).Take(2).Select(day => day.First()).ToArray())
+			.Where(pair => pair.Length == 2).ToArray();
+		var observers = ObserverKeys().ToArray();
+		int total = pairs.Length * observers.Length;
+		Check(pairs.Length > 0, $"Measured {pairs.Length} unsigned act-and-town pairs on separate dates with {observers.Length} observer keys");
+		foreach (int night in new[] { 1, 2 }) for (int rank = 2; rank < PlayerDesk.InstinctPointCap; rank++) {
+			var counts = new AdviceCounts();
+			foreach (var pair in pairs) foreach (string observer in observers) {
+				var show = pair[night - 1];
+				var previous = night == 2 ? pair[0] : null;
+				var beforeRead = Hear(show, observer, rank, 3);
+				var afterRead = Hear(show, observer, rank + 1, 3);
+				var before = PlayerDesk.AdviseOnSet(rank, beforeRead, previous == null ? null : Hear(previous, observer, rank, 3));
+				var after = PlayerDesk.AdviseOnSet(rank + 1, afterRead, previous == null ? null : Hear(previous, observer, rank + 1, 3));
+				var reference = Direction(PlayerDesk.AdviseOnSet(4, show.Live, previous?.Live));
+				counts.Add(beforeRead, afterRead, before, after, reference);
+			}
+			GD.Print($"EAR_TWO_SET night={night} {rank}->{rank + 1} total={total} gradeOnly={counts.GradeOnly} direction={counts.DirectionChanged} " +
+				$"focus={counts.NewFocus} rehearsal={counts.Rehearsal} confirmation={counts.Confirmation} any={counts.AnyNew} " +
+				$"rightBefore={counts.RightBefore} rightAfter={counts.RightAfter}");
 		}
 	}
 }

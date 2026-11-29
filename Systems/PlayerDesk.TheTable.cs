@@ -93,13 +93,24 @@ public partial class PlayerDesk {
 				: $"{figure}, and the same points as the old paper.";
 		}
 		float cash = Label?.cashReserves ?? 0f;
-		string money = cash <= 0f ? "" : ask.Advance >= cash ? " That's more than you have."
+		string money = cash <= 0f ? "" : ask.Advance > cash ? " That's more than you have."
+			: ask.Advance == cash ? " That's all the cash on hand."
 			: $" That's {Math.Max(1, (int)Math.Round(ask.Advance / cash * 100f))}% of the cash on hand.";
 		string roster = renewal || Label == null ? "" : Label.HasRosterSpace
 			? $" They'd be act {Label.CurrentRosterSize + 1} of {Label.maxRosterSize}."
 			: $" The roster's full: {Label.CurrentRosterSize} of {Label.maxRosterSize}.";
 		string fights = FightsFor(act, ask, talk, prospect, manager);
-		if (verdict != null) Read(ExecutiveVoice.Suit, verdict, verdict + money + roster, verdict + money + roster + (fights == null ? "" : " " + fights));
+		string budget = Label == null ? null : ask.Advance <= 0f ? "No advance to take out of the till."
+				: ask.Advance > cash ? "That advance is more cash than you've got."
+				: ask.Advance == cash ? "That advance empties the till."
+				: ask.Advance >= cash / 2f ? "That advance takes at least half the cash on hand."
+				: "That advance takes less than half the cash on hand.";
+		if (InstinctProfile.TheSuit == 2 && budget != null) {
+			scene.Lines.Add(new CallLine { beat = RolodexSceneBeat.PassiveRead, voice = ExecutiveVoice.Suit, text = budget });
+		} else if (verdict != null) {
+			Read(ExecutiveVoice.Suit, budget == null ? verdict : verdict + " " + budget,
+				verdict + money + roster, verdict + money + roster + (fights == null ? "" : " " + fights));
+		}
 
 		if (!renewal && GuitarBandGenre(act.primaryGenre) && ConvictionScarLine(GuitarBandsId) is string scar &&
 			!IsVoicePreoccupied(ExecutiveVoice.Suit))
@@ -108,9 +119,9 @@ public partial class PlayerDesk {
 		// THE FIXER: the operator. Real paper and real asking-around, when word has reached you; otherwise whether the label
 		// they talk about is anything more than a hope.
 		int before = scene.Lines.Count;
-		FixerRivalRead(act.artistId, Read);
+		AddFixerRivalRead(act.artistId, scene.Lines);
 		bool fixerSpoke = scene.Lines.Count > before;
-		if (!fixerSpoke && stated != null && stated.Contains(RivalBeliefLine) && PendingOffer(act.artistId) == null)
+		if (!fixerSpoke && stated != null && stated.Contains(RivalBeliefLine))
 			Read(ExecutiveVoice.Fixer,
 				"Nobody's put paper in front of them that I've heard of.",
 				"That label they're talking about is a hope, not an offer. Nobody's made one that I've heard of.",

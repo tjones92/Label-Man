@@ -592,6 +592,8 @@ public partial class PlayerDesk : Node {
 	}
 
 	private float NegotiationFogBand() => Mathf.Lerp(0.30f, 0.10f, Mathf.Clamp(Label?.scoutingAbility ?? 0.5f, 0f, 1f));
+	// This is a read of the size of an objection. The offer, counter and acceptance use their own terms.
+	internal static float ContractObjectionFogBand(int suit) => Mathf.Lerp(.30f, .10f, (Math.Clamp(suit, 1, 5) - 1) / 4f);
 
 	private string ObjectionLine(ContractTalk talk, ContractTermSheet offer) {
 		ContractAxis axis = talk.objectionAxis ?? ContractAxis.Advance;
@@ -600,9 +602,9 @@ public partial class PlayerDesk : Node {
 
 		float trueGap = Mathf.Max(0f, 1f - AxisTerm(axis, offer, talk.ask));
 		float unit = StableNegotiationUnit(Label?.labelId ?? "", talk.Artist.artistId, talk.roundsPlayed);
-		float band = NegotiationFogBand() * GuitarDealNoise(talk.Artist.primaryGenre);
+		int suit = InstinctProfile.TheSuit;
+		float band = ContractObjectionFogBand(suit) * GuitarDealNoise(talk.Artist.primaryGenre);
 		float perceivedGap = Mathf.Max(0f, trueGap * (1f + (unit * 2f - 1f) * band));
-		bool sharp = (Label?.scoutingAbility ?? 0.5f) >= 0.6f;
 
 		string sizeWord = perceivedGap switch {
 			< 0.15f => "a little",
@@ -612,7 +614,7 @@ public partial class PlayerDesk : Node {
 
 		return axis switch {
 			ContractAxis.Advance => $"\"{who} {wants} more money up front -- {sizeWord} more than you're offering.\"",
-			ContractAxis.Royalty => sharp
+			ContractAxis.Royalty => suit >= 2
 				? $"\"The points are the problem. {offer.RoyaltyRate:P1} isn't going to cut it -- you're {sizeWord} off.\""
 				: "\"It's the percentage that's sticking.\"",
 			ContractAxis.Term => "\"It's the length of the deal. That's too long a leash for them.\"",

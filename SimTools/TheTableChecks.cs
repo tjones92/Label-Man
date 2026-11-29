@@ -8,8 +8,8 @@ using Godot;
 /// <summary>
 /// The Table (SigningExperienceAudit §3.4): hears a real set, makes the act free, and sits down on terms through the desk.
 /// Checks that somebody sits across the sheet (the manager when there is one, else a member), that their ask is a line
-/// carrying every term, that each manager kind says it in its own manner, that the Suit and Fixer follow the Rolodex
-/// gating (under 3 silent, the deep read built on the hint), that the Fixer calls a rival belief a hope only when no
+/// carrying every term, that each manager kind says it in its own manner, that Suit 2 reads the budget and higher tiers
+/// add deal detail, that Fixer reads use received rival news, that the Fixer calls a rival belief a hope only when no known
 /// offer stands behind it, that their objections come back as spoken lines that never name the speaker, that building
 /// the scene moves nothing, and that the A&amp;R page draws it in place of the old "Their ask" line.
 ///   --path . SimTools/TheTableChecks.tscn -- --seed=1001 --enable-genre-market-v2 --enable-artist-population-lifecycle
@@ -72,7 +72,7 @@ public partial class TheTableChecks : Node {
 			// ── Who sits across, and the ask said in full ──
 			var scenes = new Dictionary<int, TableScene>();
 			bool still = true;
-			foreach (int score in new[] { 1, 3, 4, 5 }) {
+			foreach (int score in new[] { 1, 2, 3, 4, 5 }) {
 				SetAll(score);
 				string knowledge = Hash(desk.CaptureState()), world = Hash(WorldStateService.Capture());
 				var scene = desk.BuildTableScene(talk);
@@ -89,12 +89,23 @@ public partial class TheTableChecks : Node {
 			Check(HasTerms(opening.text, ask) && opening.text.Contains("Up front means up front"), "the shark's ask carries every term, in his manner: " + opening.text);
 			Check(scenes[1].Setting.Contains(act.stageName), "the setting says who they're there for");
 			Check(scenes[1].Lines.All(l => l.voice == ExecutiveVoice.None), "every voice at 1 is silent");
+			string suit2 = scenes[2].Lines.Single(l => l.voice == ExecutiveVoice.Suit).text;
 			string suit3 = scenes[3].Lines.Single(l => l.voice == ExecutiveVoice.Suit).text;
 			string suit4 = scenes[4].Lines.Single(l => l.voice == ExecutiveVoice.Suit).text;
 			string suit5 = scenes[5].Lines.Single(l => l.voice == ExecutiveVoice.Suit).text;
-			Check(suit3.StartsWith($"${ask.Advance:N0} up front is", StringComparison.Ordinal), "Suit 3 reads the number against the room: " + suit3);
-			Check(suit4.StartsWith(suit3, StringComparison.Ordinal) && suit4.Contains("cash on hand") && suit4.Contains($"of {desk.Label.maxRosterSize}"), "Suit 4 adds your cash and roster");
+			Check(suit2.Contains("less than half"), "Suit 2 compares the advance with the cash on hand");
+			Check(suit3.StartsWith($"${ask.Advance:N0} up front is", StringComparison.Ordinal) && suit3.EndsWith(suit2), "Suit 3 adds the comparison to the room");
+			Check(suit4.StartsWith(suit3[..^suit2.Length], StringComparison.Ordinal) && suit4.Contains("% of the cash on hand") && suit4.Contains($"of {desk.Label.maxRosterSize}"), "Suit 4 gives a precise cash read and the roster");
 			Check(suit5.StartsWith(suit4, StringComparison.Ordinal) && suit5.Length > suit4.Length, "Suit 5 names what they'll fight for: " + suit5);
+			for (int score = 1; score < PlayerDesk.InstinctPointCap; score++)
+				Check(PlayerDesk.ContractObjectionFogBand(score + 1) < PlayerDesk.ContractObjectionFogBand(score), $"Suit {score + 1} narrows the contract objection read");
+			float cash = desk.Label.cashReserves;
+			SetAll(2);
+			desk.Label.cashReserves = ask.Advance;
+			Check(desk.BuildTableScene(talk).Lines.Any(l => l.voice == ExecutiveVoice.Suit && l.text.Contains("empties the till")), "Suit 2 distinguishes spending all the cash from falling short");
+			desk.Label.cashReserves = ask.Advance - 1f;
+			Check(desk.BuildTableScene(talk).Lines.Any(l => l.voice == ExecutiveVoice.Suit && l.text.Contains("more cash than")), "Suit 2 flags an unaffordable advance");
+			desk.Label.cashReserves = cash;
 
 			// ── The Fixer: a rival belief is a hope unless an offer stands behind it ──
 			Check(scenes[5].Lines.All(l => l.voice != ExecutiveVoice.Fixer) || desk.PendingRivalOffer(act.artistId) != null || talk.outlookStated.Contains(PlayerDesk.RivalBeliefLine),
@@ -156,11 +167,56 @@ public partial class TheTableChecks : Node {
 			Check(!Shows("Their ask:") && !Shows("HE COUNTERS"), "the old system lines are gone");
 			await Frame(0.4);
 			await Screenshot("negotiation");
+			CheckRivalReads(desk, easy);
 			GD.Print($"THE_TABLE_CHECKS_PASS ({checks} checks)");
 			GetTree().Quit(0);
 		} catch (Exception e) {
 			GD.PrintErr("THE_TABLE_CHECKS_FAIL: " + e.Message + "\n" + e.StackTrace);
 			GetTree().Quit(1);
 		}
+	}
+
+	private void CheckRivalReads(PlayerDesk desk, PlayerDesk.Prospect prospect) {
+		var state = desk.CaptureState();
+		int day = desk.SceneDay;
+		var offer = new RivalOffer {
+			Id = "instinct-check", PlayerLabelId = desk.Label.labelId, ArtistId = prospect.Artist.artistId,
+			RivalLabelId = "instinct-rival", RivalLabelName = "Rival Records", MadeDay = day, KnownDay = day,
+			DecisionDay = day + 4, Terms = prospect.Baseline, Disclosure = RivalOfferDisclosure.Unknown
+		};
+		state.RivalOffers = new() { offer };
+		state.RivalCourtships = new();
+		string ReadAt(int score) {
+			desk.InstinctProfile.TheFixer = score;
+			return desk.BuildTableScene(prospect).Lines.SingleOrDefault(l => l.voice == ExecutiveVoice.Fixer)?.text ?? "";
+		}
+		Check(desk.RestoreState(state, out var message), message);
+		Check(!ReadAt(5).Contains(offer.RivalLabelName), "an undisclosed offer is invisible to Fixer 5");
+		offer.Disclosure = RivalOfferDisclosure.Rumored;
+		Check(desk.RestoreState(state, out message), message);
+		Check(ReadAt(1) == "" && ReadAt(2).Contains("paper on the table"), "a received offer report gives Fixer 2 a practical lead");
+		Check(!ReadAt(2).Contains(offer.RivalLabelName) && ReadAt(4).Contains(offer.RivalLabelName), "Fixer 4 names the label and deadline");
+		string terms = PlayerDesk.RivalTermsText(offer.Terms);
+		Check(!ReadAt(5).Contains(terms), "even Fixer 5 needs the act to disclose the terms");
+		offer.Disclosure = RivalOfferDisclosure.Disclosed;
+		offer.DisclosedDay = day;
+		Check(desk.RestoreState(state, out message), message);
+		Check(ReadAt(5).Contains(terms), "Fixer 5 connects disclosed terms to the deadline");
+
+		state.RivalOffers.Clear();
+		var courtship = new RivalCourtship {
+			Id = "instinct-courtship", PlayerLabelId = offer.PlayerLabelId, ArtistId = offer.ArtistId,
+			RivalLabelId = offer.RivalLabelId, RivalLabelName = offer.RivalLabelName,
+			InquiryDay = day, MeetingDay = day, Stage = RivalCourtshipStage.Meeting,
+			Known = new() {
+				new() { Day = day, Stage = RivalCourtshipStage.Inquiry, Text = "They asked about the act.", Delivered = true },
+				new() { Day = day, Stage = RivalCourtshipStage.Meeting, Text = "They met with the act." }
+			}
+		};
+		state.RivalCourtships.Add(courtship);
+		Check(desk.RestoreState(state, out message), message);
+		Check(ReadAt(2).Contains("Somebody's looking") && ReadAt(5).Contains("No sit-down as far as anybody's said"), "a known inquiry gives a lead while an unseen meeting stays hidden");
+		courtship.Known[1].Delivered = true;
+		Check(desk.RestoreState(state, out message) && ReadAt(5).Contains("already sat down"), "the delivered meeting changes the deep read");
 	}
 }

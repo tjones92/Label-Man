@@ -511,3 +511,83 @@ with §3.1 (declutter).
    somebody who can.") without inventing a read.
 3. **Should the four-row table stay visible by default after a set,** or sit one fold under the voice reads?
    Recommendation: one fold under, for players who want the record.
+
+## 6. December instinct balance pass
+
+A December point takes one instinct up one rank. This audit looks at repeatable work first, then at the larger unlocks tied to particular scenes and holders. Rank 1 supplies the baseline read or odds wherever the score is used. The following rows describe what the next point adds. The steady effects apply on every step, even where the scene has no new line to show.
+
+| Point spent | Ear | Street | Suit | Fixer |
+|---|---|---|---|---|
+| 1 → 2 | Sharper music read and the first verdict in The Set. | Sharper crowd read and some band-room substance clues. | **New** rough advance budget at the Table and a sense of how far off a royalty offer is. | **New** a lead about rival interest or paper the player has heard about. |
+| 2 → 3 | Passive reads on the phone, plus some band-room dialogue. | First passive reads, rival pressure on eligible radio calls, plus contact and scene options. | Compare an advance with the room's going rate or a renewal with the old terms. Certain holder clues and options open. | First general passive reads and options such as payola, inflating a count, and some holder routes. |
+| 3 → 4 | Clearer voice reads, such as which part of a live performance stands out. | Clearer reads, such as regional taste moving up or down, and some deeper band-room evidence. | Exact cash share and roster context at the Table. Some holder bluffs can now land if standing is high enough. | Names the rival and any known offer deadline. Some holder bluffs can now land if standing is high enough. |
+| 4 → 5 | Deep song and performance reads when the evidence supports them. | Deep reads on courtship friction, label plans or market awareness. | Identifies the term the act values most at the Table. | Connects disclosed terms to a deadline, or received courtship news to its source and latest reported stage. |
+
+Ear and Street's base scouting error bands at ranks 1–5 are .45, .33, .22, .13 and .06. The first two steps already do substantial work. The Rolodex also adds 4.5 percentage points per Ear rank to personal pitches and flip-side pitches, 4 per Street rank to rival pressure, 3.5 per Suit rank to commercial pitches and 4 per Fixer rank to payola, before record format and other modifiers. Fixer adds one to a courtship bluff roll at each rank once those checks open after the first release. A rank 2 Fixer had little visible leverage in courtship before that point. The new rival lead puts the score to use as soon as news actually reaches the founder.
+
+Contract objections used to size the gap using the founder's fixed scouting ability. They now use Suit, with error bands of ±30%, ±25%, ±20%, ±15% and ±10% of the gap. The specific objection, actual counteroffer and signing requirements still come from the negotiation. At Suit 2 the Table also gives a coarse affordability read, a quick way to tell whether the stated advance takes less than half the till, at least half, all of it, or more than the label has.
+
+| Founder | Starting Ear / Street / Suit / Fixer | What a first December point can buy |
+|---|---|---|
+| Pawn-Shop Owner | 1 / 2 / 5 / 4 | Ear 2 improves the weakest music reads. Street 3 opens the first broad group of street options. Fixer 5 helps weigh reported offers. |
+| Ex-Musician | 5 / 4 / 1 / 2 | Suit 2 now pays off at the first advance and on royalty pushback. Fixer 3 opens several routes. Street 5 deepens reads about the act's plans. |
+| Promo Man | 2 / 4 / 2 / 5 | Ear 3 opens the first music read lines. Suit 3 adds local price and renewal comparisons. Street 5 deepens courtship and market reads. |
+| Trade Insider | 3 / 2 / 4 / 3 | Ear 4 adds more specific music reads. Street 3 opens a wide set of options. Suit 5 names the act's negotiating priority. Fixer 4 names a rival and its timing when known. |
+
+The tuning is scoped to player reads and the December spending tooltips. Starting profiles and the earn/spend rules carry forward. How often the new reads change a decision is a human playtest question.
+
+On seed 1001, the Table, Set, Talk, December spending and bluff checks passed. The fog fixture assumes a fresh founder, so it was rerun with `--disable-label-man-fatigue` and passed. Across the sampled sets, the share of music reads in the wrong word band at ranks 1–5 fell from 37% to 30%, 21%, 14% and 8%. The corresponding crowd read went from 37% to 29%, 21%, 14% and 7%.
+
+### How often one point changes a scouting grade
+
+Seeds 1001–1003 supplied 3,080 unique booked live sets from the first seven days across scene towns. Each set was read with 24 observer keys for 73,920 paired comparisons per rank step. Both ranks heard the full set in the same room, with the same keyed errors. Fatigue and Convictions were omitted, and the instinct outside the comparison stayed at 3. A grade is closer when it moves toward the grade of the underlying performance. The overall Ear grade uses the Set's average across the available axes, including the fixed Street read.
+
+| Point spent | Closer on at least one Ear detail | Closer on the overall Ear grade | Closer on Street's stage-presence grade |
+|---|---:|---:|---:|
+| 1 → 2 | 22.4% | 5.6% | 8.9% |
+| 2 → 3 | 23.5% | 5.3% | 9.1% |
+| 3 → 4 | 20.8% | 4.3% | 7.9% |
+| 4 → 5 | 17.2% | 3.2% | 6.6% |
+
+The overall Ear grade changed on 3.8–5.8% of sets and moved farther from the underlying grade on 0.2–0.6%. Errors on separate axes can partially cancel in the average before an upgrade. No individual music or stage-presence grade moved farther from its underlying grade in this sample. An Ear upgrade paid off in a detail roughly every four to six sets, while an improvement in the overall grade took about 18 to 32 sets on average. This measures grade changes. The first passive line at rank 3 and the extra details at ranks 4 and 5 can be visible even when the grade stays put.
+
+For comparison, a Challenging Fixer bluff with no modifiers succeeds at 8.3%, 16.7%, 27.8%, 41.7% and 58.3% at ranks 1–5. These are exact probabilities from the 36 dice outcomes for an eligible check. They do not measure how often a player encounters one.
+
+To reproduce the scouting sample, build Debug and run `SimTools/FogInstinctChecks.tscn` headlessly with `--measure-upgrades --seed=1001 --enable-genre-market-v2 --enable-artist-population-lifecycle` after Godot's `--` separator. Repeat for seeds 1002 and 1003 and sum the `INSTINCT_UPGRADE` counts before dividing by the combined totals.
+
+### Revised Ear verdict
+
+The Set now gives the Ear a verdict at rank 2. It grades the stored music read from singing, playing and material. For an instrumental set it averages playing and material. The notebook's old middle range now yields three distinct verdicts. Below .48 the act sounds unready, at .48 it sounds unsettled, at .56 it sounds capable, at .64 it warrants another set, and at .72 it sounds worth taking into the studio. At rank 4 the Ear identifies the contrasting strengths and weaknesses it heard. Rank 5 can add a more specific read about the lead, the material or the act's fit for the studio. The verdict reads the evidence already on file, so spending a point changes the precision of subsequent hearings.
+
+The measurement mode ran both verdicts on the same 73,920 paired comparisons. Here is how often one Ear point moved the verdict closer to the underlying performance's grade under each set of grading rules.
+
+| Point spent | Previous overall grade | Revised Ear verdict |
+|---|---:|---:|
+| 1 → 2 | 5.6% | 13.8% |
+| 2 → 3 | 5.3% | 13.1% |
+| 3 → 4 | 4.3% | 11.3% |
+| 4 → 5 | 3.2% | 8.7% |
+
+The revised verdict moved farther from the underlying grade on 0.07–0.13% of comparisons. These rates measure the frequency of a more accurate displayed verdict under the new distinctions. The base scouting error curve is the same in the two comparisons, and the grade numbers do not measure how often players take a different action. The simulation uses no fatigue or held card modifiers for this sample.
+
+### Two-set scouting playtest
+
+The Ear now gives a borderline first set a listening question at rank 3. At rank 4 it can compare two complete sets on separate dates. If they point in different directions, it recommends gathering more evidence. It calls out the music question with the biggest difference between the sets when that difference is at least .20, otherwise it follows up on the weakest read. Two sets that agree give a specific reason for talking terms or passing. The Ear names the strongest shared musical element when it recommends talking, or the weakness it heard on both nights when it recommends passing. Rank 5 suggests asking for a rehearsal with the same listening question when two sets still leave the decision open. This guidance reads retained observations and appears for active unsigned acts in The Set.
+
+The scripted playtest uses each unsigned act's first two booked sets on different dates in the same town during the first two weeks, with 24 observer keys per pairing. It compares adjacent ranks with the same performances and observer. A change in direction means moving between pass, listen again, and talk terms. Asking for a rehearsal is a more specific way to listen again. A new question, rehearsal or explicit confirmation can help even when the direction stays the same. Confirmation counts only when the same pass or talk-terms decision now has support from two nights. The probe models guidance based on music. It leaves contract work, act availability at the later date and what a person would choose open.
+
+Seeds 1001–1003 supplied 573 act-and-town pairings, for 13,752 comparisons per upgrade. The table counts the guidance at the end of the second set. The grade-only baseline maps the latest set's verdict to the same three directions.
+
+| Ear upgrade | Direction changed, grade only | Direction changed, new advice | Changed direction or added a question, rehearsal, or reason |
+|---|---:|---:|---:|
+| 2 → 3 | 5.8% | 5.8% | 23.2% |
+| 3 → 4 | 4.7% | 11.6% | 85.8% |
+| 4 → 5 | 3.6% | 4.0% | 29.5% |
+
+At 3 → 4, 70.0% of comparisons kept the same pass or talk-terms recommendation and added support from both nights. At 4 → 5, 26.9% got a rehearsal suggestion. On the first set alone, the advice changed direction or added a question 23.7%, 6.0% and 4.9% of the time, respectively. The upper-rank advice pays off mainly on a return visit. A player who spends both nights on different acts has less opportunity to see it.
+
+To reproduce the playtest, use `--measure-two-sets` in place of `--measure-upgrades` in the command above and sum the `EAR_TWO_SET` counts across seeds.
+
+### Ear detail on a first visit
+
+Rank 4 can now flag guests in the lineup, multiple lead singers, instrumental sets, a set of covers, or an original heard alongside a named cover. If the player arrived late, the Ear limits what it says about the repertoire to the part it heard. Rank 5 turns the main musical question into a more specific follow-up for an unsigned act. It can ask for a particular singer on a quieter number, a run-through with the lineup that would record, or a comparison of two songs heard that night. Noise from the room or an incomplete set can change the recommendation. A complete second set can still support a decision to talk terms, pass, or ask for a rehearsal. The new lines use the same saved observation and the same scouting scores as the verdict.

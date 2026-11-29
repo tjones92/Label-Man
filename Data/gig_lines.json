@@ -123,9 +123,9 @@
       "conditions": {
         "best_stat": "vocals",
         "worst_stat": "band",
-        "overall": "mid"
+        "ear_grade": "capable"
       },
-      "text": "Competent. Every bar in town has competent. {lead}'s voice was the best of it, and that's not saying much. The band was the worst."
+      "text": "I'd hear {lead} with a different band before I booked a room."
     },
     {
       "id": "ear_vocals_carry_strong",
@@ -133,7 +133,7 @@
       "conditions": {
         "best_stat": "vocals",
         "worst_stat": "band",
-        "overall": "strong"
+        "ear_grade": "strong"
       },
       "text": "Put {lead} in front of real session players and you have a record. Leave them with this backing band and you'll waste three hours of studio tape."
     },
@@ -142,7 +142,8 @@
       "slot": "the_ear",
       "conditions": {
         "best_stat": "band",
-        "worst_stat": "vocals"
+        "worst_stat": "vocals",
+        "strong_playing_weak_vocals": true
       },
       "text": "The rhythm section is dead tight—they could cut a B-side in two takes. Problem is {lead} disappears right behind the mic."
     },
@@ -152,13 +153,13 @@
       "conditions": {
         "standout_original": true
       },
-      "text": "Forget the rough edges for a second. '{standout_song}' has a real hook—the kind a DJ remembers after one spin. Somebody in this act can write."
+      "text": "Their own material deserves a place on a session sheet. I'd leave room for something like ‘{standout_song}’."
     },
     {
       "id": "ear_rough_but_electric",
       "slot": "the_ear",
       "conditions": {
-        "overall": "weak",
+        "ear_grade": "weak",
         "crowd_reaction": "hooked"
       },
       "text": "Sloppy enough to hear the seams. And somehow the room is still with them."
@@ -167,7 +168,7 @@
       "id": "ear_pro_but_cold",
       "slot": "the_ear",
       "conditions": {
-        "overall": "strong",
+        "ear_grade": "strong",
         "crowd_reaction": "cold"
       },
       "text": "Easy to admire the playing. Harder to picture anybody crossing town just to hear it twice."
@@ -179,36 +180,6 @@
         "chemistry": "low"
       },
       "text": "Good enough sound, bad posture. Nobody looked at {lead} between songs. Sign them and you're signing a breakup before summer."
-    },
-    {
-      "id": "ear_strong_fallback",
-      "slot": "the_ear",
-      "conditions": {
-        "overall": "strong"
-      },
-      "text": "Real chops. They know when to hold back and when to lean in. You wouldn't have to babysit them in the studio."
-    },
-    {
-      "id": "ear_mid_fallback",
-      "slot": "the_ear",
-      "conditions": {
-        "overall": "mid"
-      },
-      "text": "Steady working band. They know their parts and hit their endings, though nothing tonight made you reach for a pen."
-    },
-    {
-      "id": "ear_weak_fallback",
-      "slot": "the_ear",
-      "conditions": {
-        "overall": "weak"
-      },
-      "text": "Not ready for a microphone, let alone a pressing plant. Give them another year of Tuesday nights and maybe check back."
-    },
-    {
-      "id": "ear_generic",
-      "slot": "the_ear",
-      "conditions": {},
-      "text": "Hard to place on one set, but you've got enough to know whether you want to hear more."
     },
     {
       "id": "street_budding_following",

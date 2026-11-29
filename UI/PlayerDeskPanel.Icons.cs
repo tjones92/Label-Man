@@ -54,6 +54,16 @@ public partial class PlayerDeskPanel {
 			string why = desk.InstinctPointBlock(v);
 			b.Disabled = why != null;
 			if (why != null) { b.Text = $"THE {v.ToString().ToUpperInvariant()}  ({score})"; b.TooltipText = why; }
+			else b.TooltipText = v switch {
+				ExecutiveVoice.Ear when score == 1 => "Get an Ear verdict after a set and read the music more clearly.",
+				ExecutiveVoice.Ear => "Read the songs, singing and playing more clearly.",
+				ExecutiveVoice.Street => "Read how the crowd takes the act more clearly.",
+				ExecutiveVoice.Suit when score == 1 => "Get an advance budget read and clearer feedback on royalty objections.",
+				ExecutiveVoice.Suit => "Get a clearer read on contract objections and more detail at the table.",
+				ExecutiveVoice.Fixer when score == 1 => "Read known rival interest and improve your odds on courtship bluffs once they open.",
+				ExecutiveVoice.Fixer => "Read more into known rival interest and improve your odds on courtship bluffs.",
+				_ => ""
+			};
 			b.Pressed += () => { bool ok = desk.SpendInstinctPoint(v, out string m); Say(m, ok); Refresh(); };
 			row.AddChild(b);
 		}

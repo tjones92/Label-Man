@@ -150,7 +150,7 @@ public partial class PlayerDesk {
 			string clear = paper.Clock == null ? paper.Paper : paper.Paper + " " + paper.Clock;
 			Read(ExecutiveVoice.Street, paper.Paper, clear, clear + " " + paper.Likely);
 		}
-		FixerRivalRead(artistId, Read);
+		AddFixerRivalRead(artistId, scene.Lines);
 
 		// ── What's been said tonight ──
 		if (talkTranscripts.TryGetValue(artistId, out var said)) scene.Lines.AddRange(said);
