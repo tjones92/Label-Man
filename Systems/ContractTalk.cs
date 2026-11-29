@@ -34,6 +34,7 @@ public enum ContractCounter {
 	Walk,          // step back from the table voluntarily
 	PromisePromotion, // a half-page trade ad on their first record -- no cash now, writes an enforced commitment
 	PromiseDistribution, // a wholesale house carries their first record -- no cash now, writes an enforced commitment
+	RegionalGuitarDeal,
 }
 
 /// <summary>Where the scene sits. The UI renders one stage at a time.</summary>

@@ -39,6 +39,7 @@ public partial class UIManager {
 		AddRoomHotspot("OfficePhoneRolodex", "PHONE & ROLODEX", new Rect2(1480, 320, 440, 164), OpenOfficePhone);
 		officePhoneCamera = officeViewport?.GetCamera3D();
 		if (officePhoneCamera != null) officeWideShot = officePhoneCamera.GlobalTransform;
+		BuildConvictionDrawer();
 		if (calendarButton != null) AddRoomLabel(calendarButton, "CALENDAR");
 	}
 
@@ -101,6 +102,7 @@ public partial class UIManager {
 			roomLabels[officeDoor].Text = knocking ? "ANSWER THE DOOR" : "GO OUT";
 			officeDoor.TooltipText = roomLabels[officeDoor].Text;
 		}
+		UpdateConvictionPull(desk);
 		if (!available || PaperModal.IsOpen) officeWaitMenu?.Hide();
 		if (officeYearGoal == null) return;
 		officeYearGoal.Visible = available && desk?.Lien != null;
@@ -238,9 +240,10 @@ public partial class UIManager {
 			};
 			choices.AddChild(button);
 		}
-		AddWait("WAIT 1h", 1);
-		AddWait("WAIT 3h", 3);
-		AddWait("WAIT FOR EVENING", desk.HoursUntil(17));
+		string wait = desk.IsMullingConviction ? "MULL OVER" : "WAIT";
+		AddWait($"{wait} 1h", 1);
+		AddWait($"{wait} 3h", 3);
+		AddWait(desk.IsMullingConviction ? "MULL OVER UNTIL EVENING" : "WAIT FOR EVENING", desk.HoursUntil(17));
 		officeWaitMenu.ResetSize();
 		officeWaitMenu.Position = officeWait.Position + new Vector2((officeWait.Size.X - officeWaitMenu.Size.X) / 2, 28);
 		officeWaitMenu.Show();

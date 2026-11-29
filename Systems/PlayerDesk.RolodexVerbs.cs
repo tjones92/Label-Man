@@ -693,7 +693,7 @@ public partial class PlayerDesk : Node {
 		// ADVOCACY (this record, this station, expiring). What it does with the advocacy depends
 		// entirely on whether this man is allowed to decide anything.
 		float gain = 0.09f * Mathf.Lerp(0.4f, 1f, c.recordQuality);
-		float rapportAfter = ApplyRapport(entry, gain);
+		float rapportAfter = ApplyRapport(entry, gain * DaytimePopConvictionRapport(c));
 		entry.MaybePromoteState(rapportAfter);
 
 		float boost = PitchAdvocacyBase + c.djInfluence * PitchAdvocacyInfluenceBonus
@@ -768,7 +768,7 @@ public partial class PlayerDesk : Node {
 			speaker: entry.displayName);
 
 		float gain = 0.06f * Mathf.Lerp(0.4f, 1f, c.bSideQuality);
-		float rapportAfter = ApplyRapport(entry, gain);
+		float rapportAfter = ApplyRapport(entry, gain * DaytimePopConvictionRapport(c));
 		entry.MaybePromoteState(rapportAfter);
 
 		float boost = PitchAdvocacyBase + c.djInfluence * PitchAdvocacyInfluenceBonus

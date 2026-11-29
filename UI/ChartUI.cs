@@ -38,6 +38,7 @@ public partial class ChartUI : Control
 		{ TradeChartKind.RnB, new Color("8f2a22") },           // oxblood
 		{ TradeChartKind.Country, new Color("8a5a1c") },       // saddle brown
 		{ TradeChartKind.EasyListening, new Color("4f5c2c") }, // olive
+		{ TradeChartKind.RegionalCounter, new Color("446269") },
 		{ TradeChartKind.Regional, new Color("2f5560") },      // slate teal
 	};
 
@@ -252,7 +253,7 @@ public partial class ChartUI : Control
 			foreach (string name in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_focus_color" })
 				tab.AddThemeColorOverride(name, new Color("f6ecd0"));
 		}
-		if (regionRow != null) regionRow.Visible = kind == TradeChartKind.Regional;
+		if (regionRow != null) regionRow.Visible = kind is TradeChartKind.Regional or TradeChartKind.RegionalCounter;
 		foreach (var pair in regionButtons)
 		{
 			bool open = pair.Key == regionId;

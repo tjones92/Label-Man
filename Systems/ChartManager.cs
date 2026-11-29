@@ -2768,9 +2768,10 @@ public partial class ChartManager : Node {
 			float volumeInput = CalculateBreakoutVolumeInput(data.rawDemandThisWeek, LocalPromotion.Units(data, LocalPromotion.FeedbackGroup.Audience), regionScale);
 			float velocityInput = Mathf.Clamp((velocity + 0.10f) / 0.65f, 0f, 1f);
 			float audienceInput = Mathf.Clamp(data.awareness, 0f, 1f);
-			float breakoutRadio = StationRegionalSupport.PanelFreeBreakout
-				? Mathf.Max(0f, data.radioPlay - data.panelExcessRadio) : data.radioPlay;
-			float mediaInput = Mathf.Clamp(breakoutRadio * 0.75f + data.jukeboxPlay * 0.25f, 0f, 1f);
+			PlayerDesk.Instance?.AddSoldOperatorPlay(record, data);
+			var (radioMedia, jukeboxMedia) = PlayerDesk.WeightedBreakoutMedia(data);
+			PlayerDesk.Instance?.CaptureConvictionRegionalWeek(record, data, currentChartWeek, radioMedia, jukeboxMedia);
+			float mediaInput = Mathf.Clamp(radioMedia + jukeboxMedia, 0f, 1f);
 			float genreFit = region.GetGenreAcceptance(record.baseRecord.primaryGenre, year);
 			// Unmet demand is deliberately NOT multiplied by volumeInput. Scaling it by
 			// volume counted volume a third time and cancelled the signal for exactly the

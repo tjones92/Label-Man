@@ -1,7 +1,9 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="PackedScene" path="res://UI/Office/office.glb" id="1_office"]
 [ext_resource type="PackedScene" path="res://UI/Office/OfficeRolodex.tscn" id="2_rolodex"]
+
+[ext_resource type="PackedScene" path="res://UI/Office/conviction_drawer.glb" id="3_drawer"]
 
 [sub_resource type="ViewportTexture" id="ViewportTexture_office"]
 resource_local_to_scene = true
@@ -52,6 +54,8 @@ visible = false
 [node name="OfficeRolodex" parent="RoomViewport" instance=ExtResource("2_rolodex")]
 position = Vector3(0.8, 0.92, -2.26)
 scale = Vector3(0.83, 0.83, 0.83)
+
+[node name="ConvictionDrawerModel" parent="RoomViewport" instance=ExtResource("3_drawer")]
 
 [node name="Environment" type="WorldEnvironment" parent="RoomViewport"]
 environment = SubResource("Environment_office")

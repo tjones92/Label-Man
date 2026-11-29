@@ -270,7 +270,8 @@ public partial class PlayerDeskPanel {
 		beats.AddChild(setting);
 		Control lastReply = setting;
 		foreach (var line in talk.Lines) {
-			if (line.beat == RolodexSceneBeat.PassiveRead && line.voice != ExecutiveVoice.None && line.voice == desk.FatigueQuietVoice) continue;
+			if (line.beat == RolodexSceneBeat.PassiveRead && line.voice != ExecutiveVoice.None &&
+				(line.voice == desk.FatigueQuietVoice || desk.IsVoicePreoccupied(line.voice))) continue;
 			var turn = GigRead(line);
 			beats.AddChild(turn);
 			lastReply = turn;

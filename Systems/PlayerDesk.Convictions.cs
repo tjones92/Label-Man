@@ -3,29 +3,87 @@ using System.Collections.Generic;
 using System.Linq;
 
 public sealed record ConvictionOffer(
-	string Id, string Title, ExecutiveVoice Sponsor, GameDate OfferedOn, string SourceRecordId, string SourceRecordTitle);
+	string Id, string Title, ExecutiveVoice Sponsor, GameDate OfferedOn, string SourceRecordId, string SourceRecordTitle, string Evidence = null);
 
 public sealed record ConvictionSingleEvidence(
 	string RecordId, string Title, GameDate StreetDate, int ResolveWeek, bool ReachedMarket);
 
-public sealed class ConvictionDrawerSaveData {
+public sealed record ConvictionScar(
+	string Id, string Title, GameDate RenouncedOn, GameDate CooldownUntil, string Note);
+
+public enum ConvictionVerdict { Unproven, Vindicated, Contradicted }
+public sealed record ConvictionVerdictStamp(int Year, int Quarter, ConvictionVerdict Verdict, string Evidence);
+public sealed record ConvictionTrial(string RecordId, string Title, GameDate StreetDate, int ResolveWeek,
+	bool Lean, bool ReachedMarket = false, bool Resolved = false, bool Top40Reported = false);
+
+public class ConvictionCardSaveData {
 	public ConvictionOffer Offer { get; set; }
 	public GameDate? MullingStartedOn { get; set; }
 	public GameDate? HeldOn { get; set; }
+	public GameDate? ClearingStartedOn { get; set; }
+	public List<string> LeanPreparedRecordIds { get; set; } = new();
+	public List<ConvictionTrial> Trials { get; set; } = new();
+	public List<ConvictionVerdictStamp> Verdicts { get; set; } = new();
+	public int TrialFlops { get; set; }
+	public string QuarterHit { get; set; }
+	public string QuarterFlops { get; set; }
+	public int LastEvidenceWeek { get; set; } = -1;
 	public GameDate? WaitDate { get; set; }
 	public int WaitMinutes { get; set; }
 	public int ClosedDayWaitBonus { get; set; }
 	public GameDate? LastLegworkOn { get; set; }
 	public int LegworkPoints { get; set; }
+	public int Slot { get; set; } = -1;
+	public GameDate? AdoptedOn { get; set; }
+	public GameDate? LastDaydreamOn { get; set; }
+	public bool NeedsAttention { get; set; }
+	public bool IsClearing => ClearingStartedOn.HasValue;
+	public bool IsHeld => HeldOn.HasValue && !IsClearing;
+	public bool IsMulling => MullingStartedOn.HasValue && !HeldOn.HasValue && !IsClearing;
+	public GameDate? EarliestHeldOn => MullingStartedOn?.AddDays(PlayerDesk.EarliestMullingDays);
+	public ConvictionVerdict Verdict => Verdicts.LastOrDefault()?.Verdict ?? ConvictionVerdict.Unproven;
+
+	public int PointsOn(GameDate date) {
+		GameDate? started = ClearingStartedOn ?? MullingStartedOn;
+		if (started is not GameDate start) return 0;
+		if (IsHeld) return PlayerDesk.ConvictionMullingTarget;
+		int elapsed = (new DateTime(date.year, date.month, date.day) - new DateTime(start.year, start.month, start.day)).Days;
+		int wait = WaitMinutes / 60;
+		int unsettled = WaitDate == date ? wait : Math.Max(0, wait - 1);
+		return Math.Clamp(elapsed + ClosedDayWaitBonus + unsettled + LegworkPoints,
+			0, IsClearing ? PlayerDesk.ConvictionClearingTarget : PlayerDesk.ConvictionMullingTarget);
+	}
+
+	internal void ResetProgress() {
+		WaitDate = LastLegworkOn = LastDaydreamOn = null;
+		WaitMinutes = ClosedDayWaitBonus = LegworkPoints = 0;
+	}
+
+	internal ConvictionCardSaveData Copy() {
+		var copy = (ConvictionCardSaveData)MemberwiseClone();
+		copy.LeanPreparedRecordIds = new(LeanPreparedRecordIds ?? new());
+		copy.Trials = new(Trials ?? new());
+		copy.Verdicts = new(Verdicts ?? new());
+		return copy;
+	}
+}
+
+// The inherited fields read the original single-card save. New saves write the Cards collection.
+public sealed class ConvictionDrawerSaveData : ConvictionCardSaveData {
+	public List<ConvictionCardSaveData> Cards { get; set; } = new();
+	public List<ConvictionScar> Scars { get; set; } = new();
+	public List<string> UnreadQuarterNews { get; set; } = new();
 	public int ConsecutiveFlops { get; set; }
 	public List<ConvictionSingleEvidence> PendingSingles { get; set; } = new();
+	public ConvictionMarketEvidence Market { get; set; } = new();
 }
 
 public partial class PlayerDesk {
 	public const string ThisTimeForSureId = "this_time_for_sure";
 	private const int SingleTrialWeeks = 8;
 	public const int ConvictionMullingTarget = 24;
-	private const int EarliestMullingDays = 14;
+	public const int ConvictionClearingTarget = 6;
+	internal const int EarliestMullingDays = 14;
 	private const int DailyMullingWaitMinutes = 180;
 	private ConvictionDrawerSaveData convictionDrawer = new();
 	private static GameDate ConvictionDate => TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
@@ -37,87 +95,146 @@ public partial class PlayerDesk {
 		>= 1962 => 3,
 		_ => 2
 	};
-	public ConvictionOffer AvailableConviction => convictionDrawer.MullingStartedOn == null ? convictionDrawer.Offer : null;
-	public ConvictionOffer ActiveConviction => convictionDrawer.MullingStartedOn != null ? convictionDrawer.Offer : null;
-	public GameDate? EarliestConvictionHeldOn => convictionDrawer.MullingStartedOn?.AddDays(EarliestMullingDays);
-	public GameDate? ConvictionHeldOn => convictionDrawer.HeldOn ??
-		(convictionDrawer.MullingStartedOn is GameDate start && ConvictionDate >= start.AddDays(ConvictionMullingTarget)
-			? start.AddDays(ConvictionMullingTarget) : null);
-	public bool IsConvictionHeld => ConvictionHeldOn.HasValue;
-	public bool IsMullingConviction => ActiveConviction != null && !IsConvictionHeld;
-	public int ConvictionMullingPoints => MullingPointsOn(ConvictionDate);
 
-	private int MullingPointsOn(GameDate date) {
-		if (convictionDrawer.MullingStartedOn is not GameDate start) return 0;
-		if (convictionDrawer.HeldOn.HasValue) return ConvictionMullingTarget;
-		int elapsed = (new DateTime(date.year, date.month, date.day) - new DateTime(start.year, start.month, start.day)).Days;
-		int waitPoints = convictionDrawer.WaitMinutes / 60;
-		// A closed day already includes a point in elapsed. Only its extra wait points carry forward.
-		int unsettled = convictionDrawer.WaitDate == date ? waitPoints : Math.Max(0, waitPoints - 1);
-		return Math.Clamp(elapsed + convictionDrawer.ClosedDayWaitBonus + unsettled + convictionDrawer.LegworkPoints,
-			0, ConvictionMullingTarget);
+	public IEnumerable<ConvictionOffer> ConvictionOffers => convictionDrawer.Cards.Where(c => c.Slot < 0).Select(c => c.Offer);
+	public IEnumerable<ConvictionCardSaveData> OccupiedConvictions => convictionDrawer.Cards.Where(c => c.Slot >= 0).OrderBy(c => c.Slot);
+	public IReadOnlyList<ConvictionScar> ConvictionScars => convictionDrawer.Scars;
+	public bool IsMullingConviction => OccupiedConvictions.Any(c => c.IsMulling);
+	public bool HasConvictionNews => convictionDrawer.Cards.Any(c => c.NeedsAttention);
+	public void ReadConvictionDrawer() {
+		foreach (var card in convictionDrawer.Cards) card.NeedsAttention = false;
+	}
+	public bool IsVoicePreoccupied(ExecutiveVoice voice) => voice != ExecutiveVoice.None &&
+		OccupiedConvictions.Any(c => c.IsMulling && c.Offer.Sponsor == voice);
+	private ConvictionCardSaveData FindConviction(string id) => convictionDrawer.Cards.Find(c => c.Offer.Id == id);
+	internal ConvictionCardSaveData ThisTimeCard => FindConviction(ThisTimeForSureId);
+	private bool ThisTimeHeld => ThisTimeCard?.IsHeld == true;
+	public IReadOnlyList<ConvictionVerdictStamp> ConvictionVerdicts => ThisTimeCard?.Verdicts;
+	public ConvictionVerdict CurrentConvictionVerdict => ThisTimeCard?.Verdict ?? ConvictionVerdict.Unproven;
+	public int ConvictionPoints(ConvictionCardSaveData card) => card.PointsOn(ConvictionDate);
+	public bool CanUseConvictionCounter(string recordId, int quantity) => ThisTimeHeld &&
+		CurrentConvictionVerdict != ConvictionVerdict.Contradicted && quantity == PressMinimumOrder &&
+		!HasBeenPressed(recordId) && PressingOrderFor(recordId) == null;
+	internal static int LeanPressQueueDays(int days, ConvictionVerdict verdict = ConvictionVerdict.Unproven) =>
+		Math.Max(1, (int)Math.Ceiling(days * (verdict == ConvictionVerdict.Vindicated ? .7 : .8)));
+	internal float ConvictionPlaybackNoiseScale(string masterId) {
+		if (!ThisTimeHeld || string.IsNullOrEmpty(masterId)) return 1f;
+		Master master = masters.FirstOrDefault(item => item.Record?.masterId == masterId);
+		return master != null && ThisTimeCard.LeanPreparedRecordIds.Contains(master.Record.recordId)
+			? CurrentConvictionVerdict == ConvictionVerdict.Contradicted ? 1.375f : 1.25f : 1f;
 	}
 
 	private void AdvanceConvictionMulling(GameDate date) {
-		if (EarliestConvictionHeldOn is not GameDate earliest || convictionDrawer.HeldOn.HasValue) return;
-		if (convictionDrawer.WaitDate is GameDate waitDate && waitDate < date) {
-			convictionDrawer.ClosedDayWaitBonus += Math.Max(0, convictionDrawer.WaitMinutes / 60 - 1);
-			convictionDrawer.WaitDate = null;
-			convictionDrawer.WaitMinutes = 0;
-		}
-		if (date < earliest || MullingPointsOn(date) < ConvictionMullingTarget) return;
-		convictionDrawer.HeldOn = date;
-		Note($"Conviction held: {ActiveConviction.Title}.");
+		foreach (var card in OccupiedConvictions.ToArray()) AdvanceConviction(card, date);
 	}
+
+	private void AdvanceConviction(ConvictionCardSaveData card, GameDate date) {
+		if (!card.IsMulling && !card.IsClearing) return;
+		if (card.WaitDate is GameDate waitDate && waitDate < date) {
+			card.ClosedDayWaitBonus += Math.Max(0, card.WaitMinutes / 60 - 1);
+			card.WaitDate = null;
+			card.WaitMinutes = 0;
+		}
+		if (card.IsClearing) {
+			if (date < card.ClearingStartedOn.Value.AddDays(3) || card.PointsOn(date) < ConvictionClearingTarget) return;
+			var offer = card.Offer;
+			DateTime until = new DateTime(date.year, date.month, date.day).AddYears(1);
+			convictionDrawer.Scars.Add(new(offer.Id, offer.Title, date, new GameDate(until.Year, until.Month, until.Day),
+				ScarNote(offer)));
+			convictionDrawer.Cards.Remove(card);
+			if (offer.Id == ThisTimeForSureId) convictionDrawer.ConsecutiveFlops = 0;
+			Note($"Cleared {offer.Title} from the drawer. The lesson leaves a scar.");
+		} else if (date >= card.EarliestHeldOn.Value && card.PointsOn(date) >= ConvictionMullingTarget) {
+			card.HeldOn = date;
+			card.NeedsAttention = true;
+			Note($"Conviction held: {card.Offer.Title}.");
+		}
+	}
+
+	private static string ScarNote(ConvictionOffer offer) => offer.Id switch {
+		WurlitzerId => $"After {offer.SourceRecordTitle}, you stopped assuming the route would carry the next single.",
+		GuitarBandsId => $"You set aside the lesson from {offer.SourceRecordTitle}.",
+		_ => $"After {offer.SourceRecordTitle}, you learned to allow time for the next cut."
+	};
 
 	private void CreditConvictionWait(int minutes) {
-		if (!AtHome || !IsMullingConviction || minutes <= 0) return;
+		if (!AtHome || minutes <= 0) return;
 		GameDate today = ConvictionDate;
-		AdvanceConvictionMulling(today);
-		if (IsConvictionHeld) return;
-		convictionDrawer.WaitDate = today;
-		convictionDrawer.WaitMinutes = Math.Min(DailyMullingWaitMinutes, convictionDrawer.WaitMinutes + minutes);
-		AdvanceConvictionMulling(today);
+		foreach (var card in OccupiedConvictions.ToArray()) {
+			AdvanceConviction(card, today);
+			if (!card.IsMulling && !card.IsClearing) continue;
+			card.WaitDate = today;
+			card.WaitMinutes = Math.Min(DailyMullingWaitMinutes, card.WaitMinutes + minutes);
+			if (card.IsMulling && card.LastDaydreamOn != today) {
+				card.LastDaydreamOn = today;
+				Note(ConvictionDaydream(card.Offer.Id));
+			}
+			AdvanceConviction(card, today);
+		}
 	}
 
-	private void CreditLeanConvictionWork(int points, string description) {
+	private void CreditLeanConvictionWork(int points, string description) => CreditConvictionWork(ThisTimeForSureId, points, description);
+	private void CreditConvictionWork(string id, int points, string description) {
 		GameDate today = ConvictionDate;
-		if (!IsMullingConviction || convictionDrawer.LastLegworkOn == today) return;
-		convictionDrawer.LastLegworkOn = today;
-		convictionDrawer.LegworkPoints += points;
-		Note($"{ActiveConviction.Title}: +{points} mulling points for {description}.");
-		AdvanceConvictionMulling(today);
+		if (FindConviction(id) is not { IsMulling: true } card || card.LastLegworkOn == today) return;
+		card.LastLegworkOn = today;
+		card.LegworkPoints += points;
+		Note($"{card.Offer.Title}: +{points} mulling points for {description}.");
+		AdvanceConviction(card, today);
 	}
 
-	public bool TryMullConviction(string id) {
-		if (Label == null || IsGameOver || AvailableConviction is not ConvictionOffer offer || offer.Id != id) return false;
-		convictionDrawer.MullingStartedOn = ConvictionDate;
+	public bool TryMullConviction(string id, int slot = -1) {
+		if (Label == null || IsGameOver || FindConviction(id) is not { Slot: < 0 } card) return false;
+		var taken = OccupiedConvictions.Select(c => c.Slot).ToHashSet();
+		if (slot < 0) slot = Enumerable.Range(0, ConvictionSlotCount).FirstOrDefault(i => !taken.Contains(i), -1);
+		if (slot < 0 || slot >= ConvictionSlotCount || taken.Contains(slot)) return false;
+		card.Slot = slot;
+		card.AdoptedOn = card.MullingStartedOn = ConvictionDate;
+		card.NeedsAttention = false;
 		Changed?.Invoke();
 		return true;
 	}
 
 	public bool TryPullMullingConviction(string id) {
-		if (Label == null || IsGameOver || ActiveConviction is not ConvictionOffer active || active.Id != id || IsConvictionHeld)
-			return false;
-		convictionDrawer.MullingStartedOn = null;
-		convictionDrawer.WaitDate = null;
-		convictionDrawer.WaitMinutes = 0;
-		convictionDrawer.ClosedDayWaitBonus = 0;
-		convictionDrawer.LastLegworkOn = null;
-		convictionDrawer.LegworkPoints = 0;
+		if (Label == null || IsGameOver || FindConviction(id) is not { IsMulling: true } card) return false;
+		convictionDrawer.Cards[convictionDrawer.Cards.IndexOf(card)] = new() { Offer = card.Offer };
 		Changed?.Invoke();
 		return true;
 	}
 
+	public bool TryRenounceConviction(string id) {
+		if (Label == null || IsGameOver || FindConviction(id) is not { IsHeld: true } card) return false;
+		card.ClearingStartedOn = ConvictionDate;
+		card.ResetProgress();
+		Note($"You begin clearing {card.Offer.Title} from the drawer.");
+		Changed?.Invoke();
+		return true;
+	}
+
+	private bool CanEarnConviction(string id, GameDate date) => FindConviction(id) == null &&
+		!convictionDrawer.Scars.Any(s => s.Id == id && date < s.CooldownUntil);
+
+	private void OfferConviction(ConvictionOffer offer, string receipt) {
+		convictionDrawer.Cards.Add(new() { Offer = offer with { Evidence = receipt }, NeedsAttention = true });
+		Note(receipt);
+	}
+
 	private void TrackConvictionSingle(Record record, GameDate date, int currentWeek) {
-		if (convictionDrawer.Offer != null || record.format != ReleaseFormat.Single ||
+		if (record.format == ReleaseFormat.Single && ThisTimeCard is { Slot: >= 0, IsClearing: false } card &&
+			!card.Trials.Any(single => single.RecordId == record.recordId))
+			card.Trials.Add(new(record.recordId, record.title, date, currentWeek + SingleTrialWeeks,
+				card.LeanPreparedRecordIds.Contains(record.recordId)));
+		if (ThisTimeCard != null || record.format != ReleaseFormat.Single ||
 			convictionDrawer.PendingSingles.Any(single => single.RecordId == record.recordId)) return;
 		convictionDrawer.PendingSingles.Add(new(record.recordId, record.title, date, currentWeek + SingleTrialWeeks, false));
 	}
 
 	internal void ReadConvictionChartWeek(ChartManager charts, GameDate date) {
-		if (Label == null || IsGameOver || convictionDrawer.PendingSingles.Count == 0) return;
+		if (Label == null || IsGameOver) return;
 		int week = charts.GetCurrentChartWeek();
+		ReadConvictionMarketWeek(charts, date, week);
+		ReadConvictionTrials(week, charts.GetRecordRuntimeData);
+		if (convictionDrawer.PendingSingles.Count == 0) return;
 		var pending = convictionDrawer.PendingSingles;
 		for (int i = 0; i < pending.Count; i++) {
 			ConvictionSingleEvidence single = pending[i];
@@ -128,44 +245,101 @@ public partial class PlayerDesk {
 				pending[i] = single with { ReachedMarket = true };
 		}
 
-		foreach (ConvictionSingleEvidence single in pending.Where(single => single.ResolveWeek <= week)
-			.OrderBy(single => single.StreetDate).ThenBy(single => single.RecordId, StringComparer.Ordinal).ToArray()) {
+		foreach (ConvictionSingleEvidence single in pending.OrderBy(single => single.StreetDate).ThenBy(single => single.RecordId, StringComparer.Ordinal).ToArray()) {
+			if (single.ResolveWeek > week) break;
 			pending.Remove(single);
 			convictionDrawer.ConsecutiveFlops = single.ReachedMarket ? 0 : convictionDrawer.ConsecutiveFlops + 1;
-			if (convictionDrawer.ConsecutiveFlops < 3) continue;
-			convictionDrawer.Offer = new(ThisTimeForSureId, "This Time For Sure", ExecutiveVoice.Fixer,
-				date, single.RecordId, single.Title);
+			if (convictionDrawer.ConsecutiveFlops < 3 || !CanEarnConviction(ThisTimeForSureId, date)) continue;
+			OfferConviction(new(ThisTimeForSureId, "This Time For Sure", ExecutiveVoice.Fixer, date, single.RecordId, single.Title),
+				$"The Fixer offers a conviction: This Time For Sure. \"{single.Title}\" makes three singles in a row without a Hot 100 entry or local traction in their first eight weeks.");
 			pending.Clear();
-			Note($"The Fixer offers a conviction: This Time For Sure. \"{single.Title}\" makes three singles in a row without a Hot 100 entry or local traction in their first eight weeks.");
 			break;
 		}
 	}
 
+	internal void ReadConvictionTrials(int week, Func<string, RecordRuntimeData> lookup) {
+		if (ThisTimeCard is not { Slot: >= 0, IsClearing: false } card || week <= card.LastEvidenceWeek) return;
+		card.LastEvidenceWeek = week;
+		var trials = card.Trials;
+		for (int i = 0; i < trials.Count; i++) {
+			var trial = trials[i];
+			var record = lookup(trial.RecordId);
+			if (record == null) continue;
+			bool market = record.peakPosition is > 0 and <= 100 || (record.regionalData?.Values.Any(
+				region => region.breakoutStage >= RegionalBreakoutStage.LocalTraction) ?? false);
+			if (!trial.Resolved && week <= trial.ResolveWeek && market) trial = trial with { ReachedMarket = true };
+			if (trial.Lean && !trial.Top40Reported && record.peakPosition is > 0 and <= 40) {
+				card.QuarterHit = trial.Title;
+				trial = trial with { Top40Reported = true };
+			}
+			trials[i] = trial;
+		}
+		foreach (var trial in trials.Where(t => !t.Resolved && t.ResolveWeek <= week)
+			.OrderBy(t => t.StreetDate).ThenBy(t => t.RecordId, StringComparer.Ordinal).ToArray()) {
+			int i = trials.FindIndex(t => t.RecordId == trial.RecordId);
+			trials[i] = trial with { Resolved = true };
+			card.TrialFlops = trial.ReachedMarket ? 0 : card.TrialFlops + 1;
+			if (card.TrialFlops >= 2) card.QuarterFlops = trial.Title;
+		}
+	}
+
+	internal void CloseConvictionQuarter(GameDate newQuarter) {
+		if (newQuarter.month is not (1 or 4 or 7 or 10) || newQuarter.day != 1) return;
+		GameDate end = newQuarter.AddDays(-1);
+		int quarter = (end.month - 1) / 3 + 1;
+		foreach (var card in OccupiedConvictions.Where(c => c.IsHeld && c.HeldOn <= end &&
+			!c.Verdicts.Any(v => v.Year == end.year && v.Quarter == quarter))) {
+			if (card.Offer.Id != ThisTimeForSureId) {
+				var reading = ReadMarketVerdict(card, end);
+				StampConviction(card, end.year, quarter, reading.Verdict, reading.Evidence);
+				continue;
+			}
+			var verdict = card.QuarterFlops != null ? ConvictionVerdict.Contradicted :
+				card.QuarterHit != null ? ConvictionVerdict.Vindicated : ConvictionVerdict.Unproven;
+			int pending = card.Trials.Count(t => !t.Resolved);
+			string evidence = verdict switch {
+				ConvictionVerdict.Contradicted => $"Two consecutive singles resolved as flops since adoption, most recently \"{card.QuarterFlops}\".",
+				ConvictionVerdict.Vindicated => $"Lean-prepared \"{card.QuarterHit}\" reached the Top 40 since adoption.",
+				_ => $"No qualifying lean Top 40 or fresh two-flop streak this quarter; {pending} single(s) await their eight-week result."
+			};
+
+			StampConviction(card, end.year, quarter, verdict, evidence);
+		}
+		if (ThisTimeCard is { } thisTime) thisTime.QuarterHit = thisTime.QuarterFlops = null;
+		convictionDrawer.Market.QuarterWeeks.RemoveAll(w => w.Date <= end);
+	}
+
+	private void StampConviction(ConvictionCardSaveData card, int year, int quarter, ConvictionVerdict verdict, string evidence) {
+		card.NeedsAttention |= card.Verdict != verdict || card.Verdicts.Count == 0;
+		card.Verdicts.Add(new(year, quarter, verdict, evidence));
+		string result = $"{card.Offer.Title}: {verdict}. {evidence}";
+		convictionDrawer.UnreadQuarterNews.Add($"QUARTERLY CONVICTION — {result}");
+		Note($"The trades mark {result}");
+	}
+
 	private ConvictionDrawerSaveData CaptureConvictionDrawer() => new() {
-		Offer = convictionDrawer.Offer,
-		MullingStartedOn = convictionDrawer.MullingStartedOn,
-		HeldOn = convictionDrawer.HeldOn,
-		WaitDate = convictionDrawer.WaitDate,
-		WaitMinutes = convictionDrawer.WaitMinutes,
-		ClosedDayWaitBonus = convictionDrawer.ClosedDayWaitBonus,
-		LastLegworkOn = convictionDrawer.LastLegworkOn,
-		LegworkPoints = convictionDrawer.LegworkPoints,
+		Cards = convictionDrawer.Cards.Select(c => c.Copy()).ToList(),
+		Scars = new(convictionDrawer.Scars),
+		UnreadQuarterNews = new(convictionDrawer.UnreadQuarterNews),
 		ConsecutiveFlops = convictionDrawer.ConsecutiveFlops,
-		PendingSingles = new(convictionDrawer.PendingSingles)
+		PendingSingles = new(convictionDrawer.PendingSingles),
+		Market = convictionDrawer.Market.Copy()
 	};
 
 	private void RestoreConvictionDrawer(ConvictionDrawerSaveData saved) {
-		convictionDrawer = new() {
-			Offer = saved?.Offer,
-			MullingStartedOn = saved?.Offer != null ? saved.MullingStartedOn : null,
-			HeldOn = saved?.Offer != null ? saved.HeldOn : null,
-			WaitDate = saved?.WaitDate,
-			WaitMinutes = saved?.WaitMinutes ?? 0,
-			ClosedDayWaitBonus = saved?.ClosedDayWaitBonus ?? 0,
-			LastLegworkOn = saved?.LastLegworkOn,
-			LegworkPoints = saved?.LegworkPoints ?? 0,
-			ConsecutiveFlops = saved?.ConsecutiveFlops ?? 0,
-			PendingSingles = saved?.PendingSingles != null ? new(saved.PendingSingles) : new()
-		};
+		convictionDrawer = new();
+		if (saved == null) return;
+		convictionDrawer.Cards.AddRange((saved.Cards ?? new()).Where(c => c?.Offer != null).Select(c => c.Copy()));
+		if (saved.Offer != null && FindConviction(saved.Offer.Id) == null) {
+			ConvictionCardSaveData legacy = saved.Copy();
+			legacy.Slot = legacy.MullingStartedOn.HasValue ? 0 : -1;
+			legacy.AdoptedOn = legacy.HeldOn ?? legacy.MullingStartedOn;
+			convictionDrawer.Cards.Add(legacy);
+		}
+		convictionDrawer.Scars = new(saved.Scars ?? new());
+		convictionDrawer.UnreadQuarterNews = new(saved.UnreadQuarterNews ?? new());
+		convictionDrawer.PendingSingles = new(saved.PendingSingles ?? new());
+		convictionDrawer.ConsecutiveFlops = saved.ConsecutiveFlops;
+		convictionDrawer.Market = saved.Market?.Copy() ?? new();
 	}
 }

@@ -78,10 +78,15 @@ public partial class PlayerDesk {
 			var room = prospect.SceneRoomId != null ? SceneRoomCatalog.Get(prospect.SceneRoomId) : null;
 			string from = room != null ? "a " + SceneRoomCharacter.KindName(room.Kind) : VenueName(prospect.Venue);
 			var (low, high) = TypicalAsk(room?.Category ?? prospect.Venue);
-			float mid = (low + high) / 2f;
+			float mid = DealComparisonMidpoint(act, (low + high) / 2f);
 			verdict = ask.Advance > mid * 1.4f ? $"{figure} is rich for an act out of {from}."
 				: ask.Advance < mid * 0.7f ? $"{figure} is cheap. Acts out of {from} are usually cheap for a reason."
 				: $"{figure} is about what acts out of {from} ask.";
+			float precision = GuitarDealNoise(act.primaryGenre);
+			if (precision < 1f) {
+				float round = precision < .7f ? 5f : 25f;
+				verdict += $" The usual advance is around ${Math.Round(mid / round) * round:N0}.";
+			}
 		} else if (renewal) {
 			verdict = act.royaltyRate > 0f && Math.Abs(ask.RoyaltyRate - act.royaltyRate) >= 0.0025f
 				? $"{figure}, and {Points(ask.RoyaltyRate)} where the old paper paid {Points(act.royaltyRate)}."
@@ -95,6 +100,10 @@ public partial class PlayerDesk {
 			: $" The roster's full: {Label.CurrentRosterSize} of {Label.maxRosterSize}.";
 		string fights = FightsFor(act, ask, talk, prospect, manager);
 		if (verdict != null) Read(ExecutiveVoice.Suit, verdict, verdict + money + roster, verdict + money + roster + (fights == null ? "" : " " + fights));
+
+		if (!renewal && GuitarBandGenre(act.primaryGenre) && ConvictionScarLine(GuitarBandsId) is string scar &&
+			!IsVoicePreoccupied(ExecutiveVoice.Suit))
+			Read(ExecutiveVoice.Suit, scar + " Price this band on what they can draw today.", null, null);
 
 		// THE FIXER: the operator. Real paper and real asking-around, when word has reached you; otherwise whether the label
 		// they talk about is anything more than a hope.

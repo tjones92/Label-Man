@@ -1204,6 +1204,7 @@ public partial class PlayerDesk : Node {
 	/// </summary>
 	private void OnMonthChanged(GameDate date) {
 		if (Label == null || IsGameOver) return;
+		CloseConvictionQuarter(date);
 		// Early-game §4.3: the backer's payment comes out after the overhead and before the bank looks. It is taken from
 		// cash above zero only, so it can't turn a check red.
 		// The performing-rights statement lands that morning, before either (a quarter's radio plays, a quarter late).
@@ -2187,6 +2188,7 @@ public partial class PlayerDesk : Node {
 		if (prospect.Posture == NegotiationPosture.Pushover && Agreement(prospect.Artist)?.Hearing == true) prospect.Posture = NegotiationPosture.Firm;
 		prospect.Talk = prospect.Posture == NegotiationPosture.Pushover ? null : OpenNegotiation(prospect, outlook);
         StartScoutingBusinessDiscussion(prospect);
+		CreditPopDealReview(prospect.Artist);
         RememberScoutingNegotiation(prospect);
 
 		// The ask itself is said across the table (PlayerDesk.TheTable), not in a toast.
@@ -2903,7 +2905,7 @@ public partial class PlayerDesk : Node {
 		HasBeenPressed(recordId) ? 0
 			: Mathf.Min(MaxPromoCount(recordId, quantity), Mathf.RoundToInt(quantity * PressPromoSuggestedFraction));
 
-	public bool OrderPressing(string recordId, int quantity, int promoCount, out string message, bool confirmAdditionalRun = false) {
+	public bool OrderPressing(string recordId, int quantity, int promoCount, out string message, bool confirmAdditionalRun = false, bool convictionCounter = false) {
 		if (Label == null) { message = "You don't have a label yet."; return false; }
 		if (!RequireHome(out message)) return false;
 		if (string.IsNullOrEmpty(recordId)) { message = "No single selected."; return false; }
@@ -2933,11 +2935,26 @@ public partial class PlayerDesk : Node {
 			message = $"You're ${cost - Label.cashReserves:N0} short of a ${cost:N0} run.";
 			return false;
 		}
+		if (convictionCounter && !CanUseConvictionCounter(recordId, quantity)) {
+			message = "That argument is not available for this run."; return false;
+		}
+		if (convictionCounter && (InStudio || TimeManager.Instance == null || !TimeManager.Instance.CanAffordMinutes(CounterMinutes))) {
+			message = "There isn't time for the plant conversation today."; return false;
+		}
+		bool counterAccepted = false;
+		if (convictionCounter) {
+			SpendMinutes(CounterMinutes);
+			float chance = CurrentConvictionVerdict == ConvictionVerdict.Vindicated ? .65f : .35f;
+			counterAccepted = StableUnit($"conviction-plant|{Label.labelId}|{recordId}|{ConvictionDate}") < chance;
+		}
 
 		Label.cashReserves -= cost;
 		Label.monthlyExpenses += cost;
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
-		PressOrder order = CreatePressOrder(recordId, quantity, promoCount, cost, today);
+		bool leanConviction = ThisTimeHeld && !repress && alreadyInPlant == null && quantity == PressMinimumOrder;
+		PressOrder order = CreatePressOrder(recordId, quantity, promoCount, cost, today, leanConviction, counterAccepted);
+		if (leanConviction && !ThisTimeCard.LeanPreparedRecordIds.Contains(recordId))
+			ThisTimeCard.LeanPreparedRecordIds.Add(recordId);
 		int lead = today.CompareTo(order.Arrives) <= 0 ? new DateTime(order.Arrives.year, order.Arrives.month, order.Arrives.day).Subtract(new DateTime(today.year, today.month, today.day)).Days : 0;
 		GameDate arrives = order.Arrives;
 		pressOrders.Add(order);
@@ -2949,7 +2966,11 @@ public partial class PlayerDesk : Node {
 		string title = TitleForRecord(recordId);
 		string promoNote = promoCount > 0 ? $" ({promoCount:N0} struck as promo)" : "";
 		Note($"{(repress ? "Repressed" : "Ordered")} {quantity:N0} of \"{title}\"{promoNote} for ${cost:N0} -- the plant quotes {lead} days, in by {arrives.ToHeadlineString()}.");
-		message = $"Run ordered -- about {lead} days at the plant.";
+		string counterReply = convictionCounter ? counterAccepted
+			? " The foreman agrees to move it one day up the queue."
+			: " The foreman won't promise a quicker place in the queue." : "";
+		if (convictionCounter) Note($"Plant counter for \"{title}\": {counterReply.Trim()}");
+		message = $"Run ordered -- about {lead} days at the plant.{counterReply}";
 		Changed?.Invoke();
 		return true;
 	}
@@ -3031,7 +3052,7 @@ public partial class PlayerDesk : Node {
 		plantCredit = null;
 	}
 
-	private PressOrder CreatePressOrder(string recordId, int quantity, int promoQuantity, float cost, GameDate today) {
+	private PressOrder CreatePressOrder(string recordId, int quantity, int promoQuantity, float cost, GameDate today, bool leanConviction = false, bool counterAccepted = false) {
 		int mail = (int)GameRandom.RandRange(PressMailDaysMin, PressMailDaysMax);
 		int plating = (int)GameRandom.RandRange(PressPlatingDaysMin, PressPlatingDaysMax);
 		int queue = (int)GameRandom.RandRange(PressQueueDaysMin, PressQueueDaysMax);
@@ -3043,7 +3064,10 @@ public partial class PlayerDesk : Node {
 			: 1f;
 		GameDate mailed = today.AddDays(mail);
 		GameDate plated = mailed.AddDays(plating);
-		GameDate queued = plated.AddDays(Mathf.RoundToInt(queue * backlog));
+		int queueDays = Mathf.RoundToInt(queue * backlog);
+		int finalQueue = leanConviction ? LeanPressQueueDays(queueDays, CurrentConvictionVerdict) : queueDays;
+		if (counterAccepted) finalQueue = Math.Max(1, finalQueue - 1);
+		GameDate queued = plated.AddDays(finalQueue);
 		return new PressOrder {
 			RecordId = recordId, Quantity = quantity, PromoQuantity = promoQuantity, Cost = cost,
 			Ordered = today, Mailed = mailed, PlatingComplete = plated, QueueComplete = queued,
@@ -3361,7 +3385,7 @@ public partial class PlayerDesk : Node {
 	}
 
 	private void TouchStop(PlayerStop stop, float relationshipGain) {
-		stop.Relationship = Mathf.Clamp(stop.Relationship + relationshipGain, 0f, 1f);
+		stop.Relationship = Mathf.Clamp(stop.Relationship + relationshipGain * OperatorConvictionRapport(stop), 0f, 1f);
 		stop.LastVisitWeek = ChartManager.Instance?.GetCurrentChartWeek() ?? stop.LastVisitWeek;
 		stop.MissedCallStreak = 0; // you just showed up -- whatever streak of no-shows was building breaks here
 		MentionMissedRing(stop);
@@ -3423,7 +3447,8 @@ public partial class PlayerDesk : Node {
 		int hours = StopVisitHours(stop.Kind);
 		if (!RequireErrand(stop.StopId, hours, out message)) return false;
 		SpendErrand(stop.StopId, hours);
-		stop.LastApproachDate = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
+		stop.LastApproachDate = ConvictionDate;
+		CreditOperatorVisit(stop, recordId);
 		// You're here, so first settle up whatever this town's stops have been holding since your last pass.
 		CollectAtCity(stop.CityId);
 
@@ -3494,7 +3519,8 @@ public partial class PlayerDesk : Node {
 		int hours = StopVisitHours(stop.Kind);
 		if (!RequireErrand(stop.StopId, hours, out message)) return false;
 		SpendErrand(stop.StopId, hours);
-		stop.LastApproachDate = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
+		stop.LastApproachDate = ConvictionDate;
+		CreditOperatorVisit(stop, recordId);
 		CollectAtCity(stop.CityId);
 
 		// Same as PitchAtStop -- the account's own capacity sets the amount, not a player-chosen quantity.
@@ -3526,20 +3552,26 @@ public partial class PlayerDesk : Node {
 	/// biggest relationship tick in the game. Only makes sense once a stop already has history with the
 	/// single -- pitch or consign it there first.
 	/// </summary>
-	public bool ServiceStop(string stopId, string recordId, out string message) {
+	public bool ServiceStop(string stopId, string recordId, out string message, bool convictionCounter = false) {
 		if (!ValidateStopAction(stopId, recordId, out PlayerStop stop, out PressStock stockOnHand, out message)) return false;
 		if (!stop.OnHand.ContainsKey(recordId)) { message = $"{stop.DisplayName} has no history with that single yet -- pitch or consign it first."; return false; }
+		if (convictionCounter && OperatorConvictionArgument(stop, recordId) == null) { message = "The Street has no argument for this account."; return false; }
 		if (!CheckDailyApproach(stop, out message)) return false;
 		int hours = StopVisitHours(stop.Kind);
 		if (!RequireErrand(stop.StopId, hours, out message)) return false;
 		SpendErrand(stop.StopId, hours);
-		stop.LastApproachDate = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
+		stop.LastApproachDate = ConvictionDate;
+		CreditOperatorVisit(stop, recordId);
 
 		float owed = stop.OpenBalance;
 		CollectAtCity(stop.CityId); // this stop's balance, plus any other stop in town holding money for you
 
 		ConsignmentLot lot = LotFor(stop, recordId);
 		int target = Mathf.Max(1, SuggestedPlacement(stop, recordId));
+		string counterReply = "";
+		if (convictionCounter) target = ApplyOperatorConvictionCounter(stop, recordId, target, out counterReply);
+		else if (stop.Kind == StopKind.Op && FindConviction(WurlitzerId) == null && ConvictionScarLine(WurlitzerId) is string scar)
+			counterReply = " The Street: " + scar;
 		int topUp = Mathf.Clamp(target - lot.Remaining, 0, Mathf.Min(stockOnHand.Remaining, CarryLeft));
 		stockOnHand.Remaining -= topUp;
 		NoteCarried(topUp);
@@ -3559,7 +3591,7 @@ public partial class PlayerDesk : Node {
 
 		message = (topUp > 0
 			? $"Serviced {stop.DisplayName} -- topped up {topUp:N0}{(owed > 0.5f ? $", collected ${owed:N0}" : "")} ({hours}h)."
-			: owed > 0.5f ? $"Serviced {stop.DisplayName} -- collected ${owed:N0} ({hours}h)." : $"Serviced {stop.DisplayName} -- already stocked, nothing owed ({hours}h).") + callNote;
+			: owed > 0.5f ? $"Serviced {stop.DisplayName} -- collected ${owed:N0} ({hours}h)." : $"Serviced {stop.DisplayName} -- already stocked, nothing owed ({hours}h).") + callNote + counterReply;
 		Note(message);
 		Changed?.Invoke();
 		return true;
@@ -3716,6 +3748,7 @@ public partial class PlayerDesk : Node {
 		// differs below, mirrored on weeklyTrunkHeld's existing "earned but not yet banked" role.
 		weeklyTrunkUnits.TryGetValue(recordId, out int runningUnits);
 		weeklyTrunkUnits[recordId] = runningUnits + qty;
+		CountRegionalTrunkSale(recordId, stop, qty);
 		weeklyTrunkUnitsSold += qty;
 		weeklyTrunkGross += gross;
 		weeklyTrunkRoyalty += royalty;
@@ -5077,6 +5110,7 @@ public partial class PlayerDesk : Node {
 				// the record actually pulls -- its hook, its sound, and how many have heard of it (an unknown act
 				// with a $10 campaign has near-zero awareness and trickles out), then rolled with day-to-day,
 				// stop-to-stop luck so two accounts never sell in lockstep.
+				CountConvictionChannel(stop, lot.Remaining, 0);
 				float buzz = RegionalBuzz(rec, stop.CityId);
 				// Promo mechanic directive §9: a live window/counter card is a bounded lift on this same
 				// appeal term -- never a source of units on its own, just a reason this stop in particular
@@ -5142,6 +5176,8 @@ public partial class PlayerDesk : Node {
 		BookSale(rec, units, stop, cashNow, labelShare: 1f - RunnerCommissionRate);
 
 	private void BookSale(RecordRuntimeData rec, int units, PlayerStop stop, bool cashNow, float labelShare) {
+		CountRegionalTrunkSale(rec.baseRecord.recordId, stop, units);
+		CountConvictionChannel(stop, 0, units);
 		float gross = units * ChannelPrice(stop.Kind);
 		SimulatedArtist artist = ArtistManager.Instance?.GetArtist(rec.baseRecord.artistId);
 		float accrued = units * RoyaltyPerUnit(artist);
@@ -5691,6 +5727,7 @@ public partial class PlayerDesk : Node {
 		sale.Returned += units;
 		string title = TitleForRecord(sale.RecordId);
 		PlayerStop stop = GetStop(sale.StopId);
+		CountRegionalTrunkSale(sale.RecordId, stop, -units);
 		string cashNote = remainingCredit > 0.5f ? $", ${remainingCredit:N0} out of cash" : " -- absorbed against what they still owed";
 		Note($"{stop?.DisplayName ?? "The one-stop"} returned {units:N0} of \"{title}\" -- {backToStock:N0} back on the shelf, {scuffed:N0} scuffed{cashNote}.");
 		message = $"{units:N0} of \"{title}\" returned -- {backToStock:N0} back in stock.";

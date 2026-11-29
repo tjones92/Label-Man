@@ -45,6 +45,7 @@ public partial class PlayerDesk : Node {
 		if (TimeManager.Instance?.CanAffordMinutes(AskForReportMinutes) != true) { message = "Not enough of the day left."; return false; }
 
 		SpendMinutes(AskForReportMinutes);
+		CreditOperatorVisit(stop, recordId);
 		int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		string title = TitleForRecord(recordId);
 		var chart = ChartManager.Instance;
@@ -127,6 +128,7 @@ public partial class PlayerDesk : Node {
 		// follows them in: the label eats the full list price, so gross/royalty/net stay untouched.
 		weeklyTrunkUnits.TryGetValue(recordId, out int runningUnits);
 		weeklyTrunkUnits[recordId] = runningUnits + count;
+		CountRegionalTrunkSale(recordId, stop, count, countsAsOperatorSale: false);
 		weeklyTrunkUnitsSold += count;
 		string title = TitleForRecord(recordId);
 

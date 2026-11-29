@@ -643,6 +643,7 @@ public partial class PlayerDesk {
 		inboundCalls.RemoveAll(c => c.RecordId == recordId);
 		pendingMailings.RemoveAll(m => m.RecordId == recordId);
 		weeklyTrunkUnits.Remove(recordId);
+		ConvictionMarket.PendingRegional.RemoveAll(row => row.RecordId == recordId);
 		acetateCopies.Remove(recordId);
 		return value;
 	}

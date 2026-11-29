@@ -441,6 +441,7 @@ public partial class PlayerDesk : Node {
 			case ContractCounter.PromisePromotion: return AddPromotionPromise(talk, out message);
 			case ContractCounter.PromiseDistribution: return AddDistributionPromise(talk, out message);
 			case ContractCounter.HoldFirm: return PlayHoldFirm(talk, out message);
+			case ContractCounter.RegionalGuitarDeal: return PlayHoldFirm(talk, out message, guitarArgument: true);
 
 			case ContractCounter.Walk:
 				WalkAway(talk, forced: false, out message);
@@ -454,7 +455,9 @@ public partial class PlayerDesk : Node {
 
 	/// <summary>Re-table the same numbers and see who blinks. A patient act (at least half its rounds
 	/// left) softens a little; an impatient one walks right there -- the bluff, and it can be called.</summary>
-	private bool PlayHoldFirm(ContractTalk talk, out string message) {
+	private bool PlayHoldFirm(ContractTalk talk, out string message, bool guitarArgument = false) {
+		if (guitarArgument && GuitarConvictionArgument(talk) == null) { message = "The Suit has no case for these terms."; return false; }
+		bool grounded = guitarArgument && FindConviction(GuitarBandsId).Verdict == ConvictionVerdict.Vindicated;
 		if (FatigueSigningBlock is { } tired) { message = tired; return false; }
         if (!CurrentTalk(talk, out message)) return false;
 		if (!Label.CanAffordToSign(CurrentOffer(talk).Advance)) { message = "The label cannot afford the current offer. Change the terms before holding firm."; return false; }
@@ -463,12 +466,13 @@ public partial class PlayerDesk : Node {
 		Spend(NegotiationRoundHours);
         if (!CurrentTalk(talk, out message) || !CurrentContractCash(CurrentOffer(talk), out message)) { Changed?.Invoke(); return false; }
 
+		if (guitarArgument) Note(grounded ? "The Suit cited the Hot 100 and re-tabled the regional offer." : "The Suit bluffed and re-tabled the regional offer.");
 		bool patient = talk.patienceLeft >= Mathf.CeilToInt(talk.patienceMax * 0.5f);
 		talk.patienceLeft--;
 		AddRapport(talk.Artist, RapportSourceKind.HeldFirm, -1);   // he remembers being squeezed, win or lose
 		if (!patient) { WalkAway(talk, forced: true, out message); return true; }
 
-		talk.reservation = Mathf.Max(0.55f, talk.reservation - 0.03f);
+		talk.reservation = Mathf.Max(0.55f, talk.reservation - (grounded ? .045f : guitarArgument ? .02f : .03f));
 		bool clears = ClearsReservation(talk, CurrentOffer(talk), AcceptanceCredit(talk));
 		if (clears && BeatsRivalOffer(talk, CurrentOffer(talk))) { return FinalizeSign(talk, CurrentOffer(talk), out message); }
 		if (talk.patienceLeft <= 0) { WalkAway(talk, forced: true, out message); return true; }
@@ -555,7 +559,8 @@ public partial class PlayerDesk : Node {
 		if (talk == null) { message = "No negotiation open."; return false; }
         bool live = talk.IsRenewal ? ReferenceEquals(PendingRenewal?.Talk, talk) : ReferenceEquals(talk.prospect?.Talk, talk);
         if (!live || talk.stage == ContractTalkStage.Done) { message = "This is no longer the current discussion."; return false; }
-        // Closing a stale scene is permitted, but cannot drop or rewrite the act now owned elsewhere.
+        if (!talk.IsRenewal && CurrentTalk(talk, out _)) ConsiderGuitarConviction(talk.Artist);
+		// Closing a stale scene is permitted, but cannot drop or rewrite the act now owned elsewhere.
 		WalkAway(talk, forced: false, out message);
 		return true;
 	}
@@ -585,7 +590,7 @@ public partial class PlayerDesk : Node {
 
 		float trueGap = Mathf.Max(0f, 1f - AxisTerm(axis, offer, talk.ask));
 		float unit = StableNegotiationUnit(Label?.labelId ?? "", talk.Artist.artistId, talk.roundsPlayed);
-		float band = NegotiationFogBand();
+		float band = NegotiationFogBand() * GuitarDealNoise(talk.Artist.primaryGenre);
 		float perceivedGap = Mathf.Max(0f, trueGap * (1f + (unit * 2f - 1f) * band));
 		bool sharp = (Label?.scoutingAbility ?? 0.5f) >= 0.6f;
 

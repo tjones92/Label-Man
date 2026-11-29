@@ -156,6 +156,7 @@ public static class PolarPlayerPerception {
 			float error = Mathf.Lerp(Config.HookErrorWeak, Config.HookErrorStrong, scouting) * Config.GateScale[gate.ToString()];
 			var desk = PlayerDesk.Instance;
 			error *= 1f + .2f * desk.FatigueFogSteps;
+			if (hearing.source == PolarHearingSource.Playback) error *= desk.ConvictionPlaybackNoiseScale(printedMasterId);
 			read.hook = Read(truth, error, desk.FatigueReadKey($"{label.labelId}|{heard.subjectId}|hook|{eventId}"), "hook", $"{label.labelId}|hook|{hearing.source}");
 			read.hookText = Capitalize(DescribeHook(read.hook.Center, BandConfidence(read.hook)));
 		}
@@ -231,6 +232,11 @@ public static class PolarPlayerPerception {
 		if (kind.EndsWith(EarKind, StringComparison.Ordinal) && PlayerDesk.Instance is { } desk && ReferenceEquals(observer, desk.Label)) {
 			key = desk.FatigueReadKey(key);
 			fatigueScale += .2f * desk.FatigueFogSteps;
+			if (kind == "printed-performance" + EarKind && subject.StartsWith("master:", StringComparison.Ordinal)) {
+				float convictionScale = desk.ConvictionPlaybackNoiseScale(subject.Substring("master:".Length));
+				fatigueScale *= convictionScale;
+				if (convictionScale > 1f) key += "|lean-conviction";
+			}
 		}
 		observations.TryGetValue(key, out var prior);
 		// Keep earned evidence even when a later view asks for a weaker gate; improved staff may refine it.

@@ -1360,7 +1360,7 @@ public partial class PlayerDeskPanel : Control {
 					Refresh();
 				});
 			},
-			() => { negotiating = null; Refresh(); }, b, prospect.Artist.stageName);
+			() => { PlayerDesk.Instance.PassOnProspect(prospect); negotiating = null; Refresh(); }, b, prospect.Artist.stageName);
 	}
 
 	/// <summary>The editable grid shared by the plain contract form, every tabling round of a
@@ -1671,6 +1671,8 @@ public partial class PlayerDeskPanel : Control {
 			NegotiationCounterButton(talk, ContractCounter.PromisePromotion, "PROMISE A PUSH", PromotionPromiseHelp());
 		if (!talk.distributionPromised)
 			NegotiationCounterButton(talk, ContractCounter.PromiseDistribution, "PROMISE DISTRIBUTION", DistributionPromiseHelp());
+		if (PlayerDesk.Instance.GuitarConvictionArgument(talk) is string argument)
+			NegotiationCounterButton(talk, ContractCounter.RegionalGuitarDeal, "MAKE THE REGIONAL CASE", argument);
 		NegotiationCounterButton(talk, ContractCounter.HoldFirm,
 			$"HOLD FIRM  ({PlayerDesk.NegotiationRoundHours}h)", "Table it again unchanged and see who blinks.");
 		NegotiationCounterButton(talk, ContractCounter.Walk,
@@ -2384,8 +2386,8 @@ public partial class PlayerDeskPanel : Control {
 		promoInput.ValueChanged += _ => UpdateRunCost();
 		UpdateRunCost();
 
-		void SubmitPress(bool confirmAdditionalRun, int runQuantity, int runPromo) => Act(() => {
-			bool ordered = PlayerDesk.Instance.OrderPressing(recordId, runQuantity, runPromo, out string message, confirmAdditionalRun);
+		void SubmitPress(bool confirmAdditionalRun, int runQuantity, int runPromo, bool convictionCounter = false) => Act(() => {
+			bool ordered = PlayerDesk.Instance.OrderPressing(recordId, runQuantity, runPromo, out string message, confirmAdditionalRun, convictionCounter);
 			Say(message, ordered);
 			if (ordered) openPressForms.Remove(recordId);
 			return true;
@@ -2416,6 +2418,22 @@ public partial class PlayerDeskPanel : Control {
 			confirm.AddButton($"ORDER ANOTHER ${runPrice:N0}", () => SubmitPress(true, runQty, runPromo), PaperModal.ButtonKind.Primary).Disabled = !canAfford;
 		};
 		content.AddChild(order);
+		if (desk.CanUseConvictionCounter(recordId, (int)qtyInput.Value)) {
+			bool grounded = desk.CurrentConvictionVerdict == ConvictionVerdict.Vindicated;
+			string argument = grounded
+				? $"THE FIXER — {desk.ConvictionVerdicts.Last().Evidence} Ask the foreman for one more day off the queue."
+				: "THE FIXER — BLUFF: Say a faster turnaround will put the next record in the charts. Ask for one more day off the queue.";
+			content.AddChild(FaintLine(argument + " The foreman can refuse; the run still goes ahead."));
+			var counter = Btn(grounded ? "CITE THE TRADES · ASK THE PLANT (5m)" : "BLUFF · ASK THE PLANT (5m)");
+			counter.Pressed += () => {
+				int qty = (int)qtyInput.Value, promo = (int)promoInput.Value;
+				if (!desk.CanUseConvictionCounter(recordId, qty)) { Say("The argument needs a minimum first pressing.", false); return; }
+				float price = PlayerDesk.PressingCost(qty, false);
+				if (!WarnIfUnderOverhead($"A run of {qty:N0}", price, $"ASK THE PLANT — ${price:N0}", () => SubmitPress(false, qty, promo, true)))
+					SubmitPress(false, qty, promo, true);
+			};
+			content.AddChild(counter);
+		}
 
 		int fillDemand = desk.OpenCallDemand(recordId);
 		if (fillDemand > 0) {
@@ -3326,7 +3344,7 @@ public partial class PlayerDeskPanel : Control {
 
 		foreach (CallLine line in call.transcript) {
 			if (line.beat == RolodexSceneBeat.PassiveRead && line.voice != ExecutiveVoice.None
-				&& line.voice == PlayerDesk.Instance?.FatigueQuietVoice) continue;
+				&& (line.voice == PlayerDesk.Instance?.FatigueQuietVoice || PlayerDesk.Instance?.IsVoicePreoccupied(line.voice) == true)) continue;
 			if (line.voice != ExecutiveVoice.None) {
 				// An instinct read: a voice in your own head, not a line on the phone.
 				var read = new Label {
@@ -3597,35 +3615,11 @@ public partial class PlayerDeskPanel : Control {
 		InstinctPointButtons(desk, content);
 
 		if (!servicesOnly) {
-			ConvictionsSection(desk);
 			PaperSection(desk);
 			PhoneSection(desk);
 		}
 		ReturnsSection(desk);
 		StaffSection(desk);
-	}
-
-	private void ConvictionsSection(PlayerDesk desk) {
-		ConvictionOffer card = desk.AvailableConviction ?? desk.ActiveConviction;
-		if (card == null) return;
-		Heading("CONVICTIONS");
-		Body($"{card.Title} · The Fixer · {desk.ConvictionSlotCount} slots");
-		if (desk.AvailableConviction != null) {
-			Body($"Offered after \"{card.SourceRecordTitle}\" became your third consecutive flop.");
-			var mull = Btn("MULL OVER THIS CONVICTION");
-			mull.Pressed += () => desk.TryMullConviction(card.Id);
-			content.AddChild(mull);
-		} else if (desk.IsMullingConviction) {
-			Body($"Mulling · {desk.ConvictionMullingPoints} / {PlayerDesk.ConvictionMullingTarget} points");
-			Body("Book a budget studio or order a minimum first pressing to earn extra points once per day.");
-			if (desk.ConvictionMullingPoints == PlayerDesk.ConvictionMullingTarget && desk.EarliestConvictionHeldOn is GameDate ready)
-				Body($"Ready to hold on {ready.ToHeadlineString()}.");
-			var pull = Btn("PULL FROM DRAWER");
-			pull.Pressed += () => desk.TryPullMullingConviction(card.Id);
-			content.AddChild(pull);
-		} else if (desk.ConvictionHeldOn is GameDate held) {
-			Body($"Held since {held.ToHeadlineString()}.");
-		}
 	}
 
 	private void PageLedger() {
@@ -4359,6 +4353,12 @@ public partial class PlayerDeskPanel : Control {
 		Func<bool> service = () => { bool ok = PlayerDesk.Instance.ServiceStop(stop.StopId, RecordId(), out string m); Say(m, ok); return true; };
 		if (placed) {
 			slip.Verb("RESTOCK & SETTLE", true, ServiceTip, service);
+			if (desk.OperatorConvictionArgument(stop, RecordId()) is string argument)
+				slip.Verb("MAKE THE CASE FOR AN EARLY TOP-UP", false, argument, () => {
+					bool ok = desk.ServiceStop(stop.StopId, RecordId(), out string m, convictionCounter: true);
+					Say(m, ok);
+					return true;
+				});
 			slip.Verb("PITCH", false, PitchTip, pitch);
 		} else slip.Verb("PITCH", true, PitchTip, pitch);
 		slip.Verb("CONSIGN", false, ConsignTip, consign);

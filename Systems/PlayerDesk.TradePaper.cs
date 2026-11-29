@@ -26,8 +26,9 @@ public partial class PlayerDesk : Node {
 	/// <summary>Hands the gathered trade column to the paper and clears it, so each story prints once --
 	/// across a multi-day skip the column keeps collecting until the paper is actually opened.</summary>
 	public IReadOnlyList<string> TakeTradeNews() {
-		string[] taken = tradeNews.ToArray();
+		string[] taken = tradeNews.Concat(convictionDrawer.UnreadQuarterNews).ToArray();
 		tradeNews.Clear();
+		convictionDrawer.UnreadQuarterNews.Clear();
 		return taken;
 	}
 
