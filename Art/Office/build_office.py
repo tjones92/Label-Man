@@ -1274,6 +1274,8 @@ def export_scene(out):
         objects = [o for o in coll.objects if o.type in {"MESH", "CURVE"}]
         exports = []
         for obj in objects:
+            if obj.name == "Desk apron":  # Godot uses the fitted apron from the drawer asset.
+                continue
             evaluated = obj.evaluated_get(depsgraph)
             data = bpy.data.meshes.new_from_object(evaluated, preserve_all_data_layers=True, depsgraph=depsgraph)
             export = bpy.data.objects.new(obj.name, data)

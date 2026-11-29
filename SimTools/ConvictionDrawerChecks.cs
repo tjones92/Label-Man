@@ -196,35 +196,42 @@ public partial class ConvictionDrawerChecks : Node {
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		var pull = (Button)office.FindChild("ConvictionPull", true, false);
 		Check(pull != null && pull.Visible && office.GetViewportRect().HasPoint(pull.Position + pull.Size / 2),
-			$"the brass pull projects to a visible office hotspot ({pull?.Position}, visible={pull?.Visible}, viewport={office.GetViewportRect()})");
+			$"the desk drawer control is reachable from the office view ({pull?.Position}, visible={pull?.Visible}, viewport={office.GetViewportRect()})");
 		if (OS.GetEnvironment("CAPTURE_CONVICTION_DRAWER") == "1") {
 			await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 			GetViewport().GetTexture().GetImage().SavePng("res://tmp/conviction-office.png");
 		}
 		var model = (Node3D)office.FindChild("ConvictionDrawer", true, false);
 		Vector3 closed = model.GlobalPosition;
-		Vector2 click = pull.GetGlobalRect().GetCenter();
-		GetViewport().NotifyMouseEntered();
-		GetViewport().PushInput(new InputEventMouseMotion { Position = click, GlobalPosition = click }, true);
-		foreach (bool pressed in new[] { true, false })
-			GetViewport().PushInput(new InputEventMouseButton {
-				ButtonIndex = MouseButton.Left, Position = click, GlobalPosition = click, Pressed = pressed
-			}, true);
+		var open = (Node3D)office.FindChild("DrawerOpenPosition", true, false);
+		var eye = (Node3D)office.FindChild("DrawerCameraEye", true, false);
+		var camera = office.GetNode<SubViewport>("OfficeBackdrop/RoomViewport").GetCamera3D();
+		Transform3D wideShot = camera.GlobalTransform;
+		Check(closed.Z > -.5f && open.GlobalPosition.Z > closed.Z, "the drawer sits on the player’s side of the desk");
+		if (DisplayServer.GetName() == "headless") GetViewport().NotifyMouseEntered();
+		void Click(Control control) {
+			Vector2 click = control.GetGlobalTransform() * (control.Size / 2);
+			GetViewport().PushInput(new InputEventMouseMotion { Position = click, GlobalPosition = click }, true);
+			foreach (bool pressed in new[] { true, false })
+				GetViewport().PushInput(new InputEventMouseButton {
+					ButtonIndex = MouseButton.Left, Position = click, GlobalPosition = click, Pressed = pressed
+				}, true);
+		}
+		Click(pull);
 		var overlay = (Control)office.FindChild("ConvictionDrawerOverlay", true, false);
 		Check(!overlay.Visible && !pull.Visible, "clicking the drawer starts the pull before opening its cards");
-		await ToSignal(GetTree().CreateTimer(.22), SceneTreeTimer.SignalName.Timeout);
-		Check(!overlay.Visible && model.GlobalPosition.Z > closed.Z && model.GlobalPosition.Z < closed.Z + .26f,
+		await ToSignal(GetTree().CreateTimer(.53), SceneTreeTimer.SignalName.Timeout);
+		Check(!overlay.Visible && model.GlobalPosition.Z > closed.Z && model.GlobalPosition.Z < open.GlobalPosition.Z,
 			"the 3D drawer is visibly in transit while the office is unobscured");
 		if (OS.GetEnvironment("CAPTURE_CONVICTION_DRAWER") == "1") {
 			await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 			GetViewport().GetTexture().GetImage().SavePng("res://tmp/conviction-drawer-in-motion.png");
 		}
-		await ToSignal(GetTree().CreateTimer(.5), SceneTreeTimer.SignalName.Timeout);
-		Check(overlay.Visible && model.GlobalPosition.IsEqualApprox(closed + new Vector3(0, 0, .26f)) && !desk.HasConvictionNews,
+		await ToSignal(GetTree().CreateTimer(.53), SceneTreeTimer.SignalName.Timeout);
+		Check(overlay.Visible && model.GlobalPosition.IsEqualApprox(open.GlobalPosition) && camera.GlobalPosition.IsEqualApprox(eye.GlobalPosition) && !desk.HasConvictionNews,
 			"the fully opened drawer reveals its cards and clears the attention corner");
 		var cards = overlay.FindChildren("ConvictionIndexCard*", "Button", true, false).OfType<Button>().ToArray();
 		Check(cards.Length == 2, "the drawer renders both occupied founding slots");
-		cards[1].EmitSignal(BaseButton.SignalName.Pressed);
 		if (OS.GetEnvironment("CAPTURE_CONVICTION_DRAWER") == "1") {
 			await ToSignal(GetTree().CreateTimer(.35), SceneTreeTimer.SignalName.Timeout);
 			await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
@@ -232,7 +239,7 @@ public partial class ConvictionDrawerChecks : Node {
 		}
 		Button Action(string caption) => overlay.FindChildren("*", "Button", true, false).OfType<Button>()
 			.First(button => button.Text == caption);
-		cards[0].EmitSignal(BaseButton.SignalName.Pressed);
+		Click(cards[0]);
 		Action("PULL FROM DRAWER").EmitSignal(BaseButton.SignalName.Pressed);
 		Check(desk.ConvictionOffers.Any(o => o.Id == PlayerDesk.ThisTimeForSureId), "pulling the Fixer card returns it to the picker");
 		Action("MULL OVER Guitar Bands Are on the Way Out").EmitSignal(BaseButton.SignalName.Pressed);
@@ -240,8 +247,9 @@ public partial class ConvictionDrawerChecks : Node {
 			"the offer picker puts the guitar card into the selected slot");
 		office._Input(new InputEventKey { Pressed = true, Keycode = Key.Escape });
 		Check(!overlay.Visible && !pull.Visible && model.GlobalPosition.Z > closed.Z, "Escape reveals the drawer before it slides back");
-		await ToSignal(GetTree().CreateTimer(.45), SceneTreeTimer.SignalName.Timeout);
-		Check(pull.Visible && model.GlobalPosition.IsEqualApprox(closed), "the drawer slides shut and restores its click target");
+		await ToSignal(GetTree().CreateTimer(.65), SceneTreeTimer.SignalName.Timeout);
+		Check(pull.Visible && model.GlobalPosition.IsEqualApprox(closed) && camera.GlobalTransform.IsEqualApprox(wideShot),
+			"closing puts the drawer away and restores the seated office view");
 		pull.EmitSignal(BaseButton.SignalName.Pressed);
 		await ToSignal(GetTree().CreateTimer(.12), SceneTreeTimer.SignalName.Timeout);
 		office._Input(new InputEventKey { Pressed = true, Keycode = Key.Escape });

@@ -3,6 +3,5 @@
 [ext_resource type="Script" path="res://UI/ConvictionIndexCard.cs" id="1"]
 
 [node name="ConvictionIndexCard" type="Button"]
-custom_minimum_size = Vector2(202, 386)
 mouse_default_cursor_shape = 2
 script = ExtResource("1")
