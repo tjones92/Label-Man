@@ -201,9 +201,27 @@ public partial class ConvictionDrawerChecks : Node {
 			await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 			GetViewport().GetTexture().GetImage().SavePng("res://tmp/conviction-office.png");
 		}
-		pull.EmitSignal(BaseButton.SignalName.Pressed);
+		var model = (Node3D)office.FindChild("ConvictionDrawer", true, false);
+		Vector3 closed = model.GlobalPosition;
+		Vector2 click = pull.GetGlobalRect().GetCenter();
+		GetViewport().NotifyMouseEntered();
+		GetViewport().PushInput(new InputEventMouseMotion { Position = click, GlobalPosition = click }, true);
+		foreach (bool pressed in new[] { true, false })
+			GetViewport().PushInput(new InputEventMouseButton {
+				ButtonIndex = MouseButton.Left, Position = click, GlobalPosition = click, Pressed = pressed
+			}, true);
 		var overlay = (Control)office.FindChild("ConvictionDrawerOverlay", true, false);
-		Check(overlay.Visible && !desk.HasConvictionNews, "brass pull opens the drawer and clears the attention corner");
+		Check(!overlay.Visible && !pull.Visible, "clicking the drawer starts the pull before opening its cards");
+		await ToSignal(GetTree().CreateTimer(.22), SceneTreeTimer.SignalName.Timeout);
+		Check(!overlay.Visible && model.GlobalPosition.Z > closed.Z && model.GlobalPosition.Z < closed.Z + .26f,
+			"the 3D drawer is visibly in transit while the office is unobscured");
+		if (OS.GetEnvironment("CAPTURE_CONVICTION_DRAWER") == "1") {
+			await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+			GetViewport().GetTexture().GetImage().SavePng("res://tmp/conviction-drawer-in-motion.png");
+		}
+		await ToSignal(GetTree().CreateTimer(.5), SceneTreeTimer.SignalName.Timeout);
+		Check(overlay.Visible && model.GlobalPosition.IsEqualApprox(closed + new Vector3(0, 0, .26f)) && !desk.HasConvictionNews,
+			"the fully opened drawer reveals its cards and clears the attention corner");
 		var cards = overlay.FindChildren("ConvictionIndexCard*", "Button", true, false).OfType<Button>().ToArray();
 		Check(cards.Length == 2, "the drawer renders both occupied founding slots");
 		cards[1].EmitSignal(BaseButton.SignalName.Pressed);
@@ -221,7 +239,14 @@ public partial class ConvictionDrawerChecks : Node {
 		Check(desk.OccupiedConvictions.Single(c => c.Slot == 0).Offer.Id == PlayerDesk.GuitarBandsId,
 			"the offer picker puts the guitar card into the selected slot");
 		office._Input(new InputEventKey { Pressed = true, Keycode = Key.Escape });
-		Check(!overlay.Visible, "Escape returns to the office");
+		Check(!overlay.Visible && !pull.Visible && model.GlobalPosition.Z > closed.Z, "Escape reveals the drawer before it slides back");
+		await ToSignal(GetTree().CreateTimer(.45), SceneTreeTimer.SignalName.Timeout);
+		Check(pull.Visible && model.GlobalPosition.IsEqualApprox(closed), "the drawer slides shut and restores its click target");
+		pull.EmitSignal(BaseButton.SignalName.Pressed);
+		await ToSignal(GetTree().CreateTimer(.12), SceneTreeTimer.SignalName.Timeout);
+		office._Input(new InputEventKey { Pressed = true, Keycode = Key.Escape });
+		await ToSignal(GetTree().CreateTimer(.7), SceneTreeTimer.SignalName.Timeout);
+		Check(pull.Visible && !overlay.Visible && model.GlobalPosition.IsEqualApprox(closed), "Escape during the pull cancels the pending card overlay");
 		office.QueueFree();
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		Check(desk.RestoreState(original, out message), message);

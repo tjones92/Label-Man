@@ -466,7 +466,7 @@ public partial class UIManager : Control
 
 	private bool DeskCovered() =>
 		isUIOpen
-		|| convictionDrawerPanel?.Visible == true
+		|| ConvictionDrawerActive
 		|| officePhoneTween?.IsRunning() == true
 		|| officeIntro?.IsPlaying == true
 		|| deskPanel?.Visible == true || gameMenu?.Visible == true || studioWindow?.Visible == true
@@ -836,7 +836,7 @@ public partial class UIManager : Control
 	}
 
 	public override void _Input(InputEvent input) {
-		if (convictionDrawerPanel?.Visible == true && !PaperModal.IsOpen && input.IsActionPressed("ui_cancel")) {
+		if (ConvictionDrawerActive && !PaperModal.IsOpen && input.IsActionPressed("ui_cancel")) {
 			CloseConvictionDrawer();
 			GetViewport().SetInputAsHandled();
 			return;
@@ -1275,7 +1275,7 @@ public partial class UIManager : Control
 
 	public void OnClick_CloseAll()
 	{
-		if (convictionDrawerPanel?.Visible == true) CloseConvictionDrawer();
+		if (ConvictionDrawerActive) ResetConvictionDrawer();
 		uiOpenBeforeMenu = false;
 		officeBeforeMenu = studioBeforeMenu = officeBeforeStudio = false;
 		studioWindow?.Hide();

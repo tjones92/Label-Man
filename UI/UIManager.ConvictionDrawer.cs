@@ -12,6 +12,8 @@ public partial class UIManager {
 	private HBoxContainer convictionBay;
 	private VBoxContainer convictionDetail;
 	private Tween convictionTween;
+	private bool convictionDrawerOpen;
+	private bool ConvictionDrawerActive => convictionDrawerOpen || convictionTween != null;
 
 	private void BuildConvictionDrawer() {
 		var model = officeViewport?.GetNodeOrNull<Node3D>("ConvictionDrawerModel");
@@ -27,7 +29,7 @@ public partial class UIManager {
 		}
 		convictionPull = AddRoomHotspot("ConvictionPull", "CONVICTION DRAWER", new Rect2(850, 456, 84, 46), OpenConvictionDrawer);
 		convictionCorner = new Polygon2D {
-			Color = new Color("f0d99f"), Position = new Vector2(82, 8),
+			Color = new Color("f0d99f"), Position = new Vector2(0, 8),
 			Polygon = new[] { new Vector2(0, 7), new Vector2(17, 0), new Vector2(21, 18) }
 		};
 		convictionPull.AddChild(convictionCorner);
@@ -83,45 +85,87 @@ public partial class UIManager {
 		if (convictionPull == null) return;
 		convictionPull.Visible &= desk?.AtHome == true;
 		convictionCorner.Visible = desk?.HasConvictionNews == true;
-		if (officePhoneCamera == null || convictionPullMarker == null || officeBackdrop == null || !convictionPull.Visible) return;
-		var point = officePhoneCamera.UnprojectPosition(convictionPullMarker.GlobalPosition);
-		var origin = officeBackdrop.Position + point * officeBackdrop.Size / (Vector2)officeViewport.Size;
-		convictionPull.Position = origin - convictionPull.Size / 2;
+		if (officePhoneCamera == null || convictionDrawerModel == null || convictionPullMarker == null || officeBackdrop == null || !convictionPull.Visible) return;
+		Vector2 Project(Vector3 point) => officeBackdrop.Position +
+			officePhoneCamera.UnprojectPosition(point) * officeBackdrop.Size / (Vector2)officeViewport.Size;
+		var handle = Project(convictionPullMarker.GlobalPosition);
+		// Fit the hotspot to the front of the tray as well as the brass pull.
+		var topLeft = Project(convictionDrawerModel.ToGlobal(new Vector3(-.432f, .106f, .014f)));
+		var bottomRight = Project(convictionDrawerModel.ToGlobal(new Vector3(.432f, .002f, .014f)));
+		var bounds = new Rect2(topLeft, Vector2.Zero).Expand(bottomRight).Expand(handle).Grow(6);
+		convictionPull.Position = bounds.Position;
+		convictionPull.Size = bounds.Size;
+		convictionCorner.Position = handle - bounds.Position + new Vector2(17, -10);
 	}
 
 	private void OpenConvictionDrawer() {
+		if (PlayerDesk.Instance is not { AtHome: true } || ConvictionDrawerActive) return;
+		convictionDrawerOpen = true;
+		convictionPull.ReleaseFocus();
+		if (convictionDrawerModel == null) {
+			ShowConvictionCards();
+		} else {
+			convictionTween = CreateTween();
+			SlideConvictionDrawer(convictionOpenPosition, .48);
+			// Leave the pulled-out tray in view before the card overlay covers the office.
+			convictionTween.TweenInterval(.16);
+			convictionTween.TweenCallback(Callable.From(ShowConvictionCards));
+			convictionTween.Finished += () => convictionTween = null;
+		}
+		UpdateMainHud();
+	}
+
+	private void ShowConvictionCards() {
 		var desk = PlayerDesk.Instance;
-		if (desk?.HasLabel != true) return;
 		desk.ReadConvictionDrawer();
-		convictionDrawerPanel.Show();
 		float inset = desk.ConvictionSlotCount switch { 2 => 328f, 3 => 246f, _ => 180f };
 		convictionTray.OffsetLeft = inset;
 		convictionTray.OffsetRight = -inset;
 		DrawConvictionBay();
-		float rest = 230;
-		convictionTray.OffsetTop = rest + 144;
-		convictionTray.OffsetBottom = 78;
-		convictionTween?.Kill();
-		convictionTween = CreateTween().SetParallel().SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
-		convictionTween.TweenProperty(convictionTray, "offset_top", rest, .26);
-		convictionTween.TweenProperty(convictionTray, "offset_bottom", -66f, .26);
-		if (convictionDrawerModel != null) {
-			officeViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
-			convictionTween.TweenProperty(convictionDrawerModel, "global_position", convictionOpenPosition, .26);
-		}
+		convictionDrawerPanel.Show();
 		FocusDrawerSlot(0);
-		UpdateMainHud();
+	}
+
+	private void SlideConvictionDrawer(Vector3 destination, double seconds) {
+		Vector3 from = convictionDrawerModel.GlobalPosition;
+		convictionTween.TweenMethod(Callable.From<float>(progress =>
+			SetConvictionDrawerPosition(from.Lerp(destination, progress))), 0f, 1f, seconds)
+			.SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+	}
+
+	private void SetConvictionDrawerPosition(Vector3 position) {
+		convictionDrawerModel.GlobalPosition = position;
+		if (officeViewport.RenderTargetUpdateMode != SubViewport.UpdateMode.Always)
+			officeViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
 	}
 
 	private void CloseConvictionDrawer() {
+		if (!convictionDrawerOpen) return;
+		convictionDrawerOpen = false;
 		convictionDrawerPanel.Hide();
 		convictionTween?.Kill();
-		if (convictionDrawerModel != null) {
-			convictionDrawerModel.GlobalPosition = convictionClosedPosition;
-			officeViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+		convictionTween = null;
+		if (convictionDrawerModel == null || convictionDrawerModel.GlobalPosition.IsEqualApprox(convictionClosedPosition)) {
+			FinishClosingConvictionDrawer();
+			return;
 		}
+		convictionTween = CreateTween();
+		SlideConvictionDrawer(convictionClosedPosition, .36);
+		convictionTween.Finished += FinishClosingConvictionDrawer;
+	}
+
+	private void FinishClosingConvictionDrawer() {
+		convictionTween = null;
 		UpdateMainHud();
-		convictionPull.GrabFocus();
+		if (convictionPull.Visible) convictionPull.GrabFocus();
+	}
+
+	private void ResetConvictionDrawer() {
+		convictionTween?.Kill();
+		convictionTween = null;
+		convictionDrawerOpen = false;
+		convictionDrawerPanel.Hide();
+		if (convictionDrawerModel != null) SetConvictionDrawerPosition(convictionClosedPosition);
 	}
 
 	private static readonly PackedScene ConvictionCardScene = GD.Load<PackedScene>("res://UI/ConvictionIndexCard.tscn");
