@@ -8,7 +8,7 @@ using System.Linq;
 // The contract sheet keeps the page; this puts somebody across from it. Their manager, or the member who talks for
 // them, states the ask as a line in their own manner (a hustler wants it done tonight, a shark wants it up front, a
 // Svengali keeps the reins, a visionary keeps the publishing), and every term of the ask is in that line. The Suit
-// reads the number against what acts from that kind of room ask, your cash and your roster, and at 5 names the term
+// reads the number against what acts from that kind of room ask, the signing reserve and your roster, and at 5 names the term
 // they'll fight for. The Fixer says whether the other label they talk about has made an offer. What they say back
 // across the table, objections and counters, comes into the same transcript in their voice.
 //
@@ -92,24 +92,16 @@ public partial class PlayerDesk {
 				? $"{figure}, and {Points(ask.RoyaltyRate)} where the old paper paid {Points(act.royaltyRate)}."
 				: $"{figure}, and the same points as the old paper.";
 		}
-		float cash = Label?.cashReserves ?? 0f;
-		string money = cash <= 0f ? "" : ask.Advance > cash ? " That's more than you have."
-			: ask.Advance == cash ? " That's all the cash on hand."
-			: $" That's {Math.Max(1, (int)Math.Round(ask.Advance / cash * 100f))}% of the cash on hand.";
 		string roster = renewal || Label == null ? "" : Label.HasRosterSpace
 			? $" They'd be act {Label.CurrentRosterSize + 1} of {Label.maxRosterSize}."
 			: $" The roster's full: {Label.CurrentRosterSize} of {Label.maxRosterSize}.";
 		string fights = FightsFor(act, ask, talk, prospect, manager);
-		string budget = Label == null ? null : ask.Advance <= 0f ? "No advance to take out of the till."
-				: ask.Advance > cash ? "That advance is more cash than you've got."
-				: ask.Advance == cash ? "That advance empties the till."
-				: ask.Advance >= cash / 2f ? "That advance takes at least half the cash on hand."
-				: "That advance takes less than half the cash on hand.";
-		if (InstinctProfile.TheSuit == 2 && budget != null) {
-			scene.Lines.Add(new CallLine { beat = RolodexSceneBeat.PassiveRead, voice = ExecutiveVoice.Suit, text = budget });
-		} else if (verdict != null) {
-			Read(ExecutiveVoice.Suit, budget == null ? verdict : verdict + " " + budget,
-				verdict + money + roster, verdict + money + roster + (fights == null ? "" : " " + fights));
+		int suit = InstinctProfile.TheSuit;
+		if (suit >= 2) {
+			string budget = SigningBudgetRead(ask.Advance, talk);
+			string read = string.Join(" ", new[] { suit >= 3 ? verdict : null, budget, suit >= 4 ? roster.TrimStart() : null, suit >= 5 ? fights : null }
+				.Where(line => !string.IsNullOrEmpty(line)));
+			if (read.Length > 0) scene.Lines.Add(new CallLine { beat = RolodexSceneBeat.PassiveRead, voice = ExecutiveVoice.Suit, text = read });
 		}
 
 		if (!renewal && GuitarBandGenre(act.primaryGenre) && ConvictionScarLine(GuitarBandsId) is string scar &&
@@ -131,6 +123,32 @@ public partial class PlayerDesk {
 		if (talk != null)
 			foreach (string said in Enumerable.Reverse(talk.log)) scene.Lines.AddRange(SpokenLines(said, speaker));
 		return scene;
+	}
+
+	private string SigningBudgetRead(float askedAdvance, ContractTalk talk) {
+		if (Label == null) return null;
+		float reserve = Label.SigningReserve();
+		if (!Label.CanAffordToSign(0f))
+			return $"We need more than ${reserve:N0} in the till to sign. Raise cash before you make an offer, even if the advance is zero.";
+
+		float promised = PromisedCash(talk?.sessionPromised == true, talk?.promotionPromised == true);
+		if (!Label.CanAffordToSign(promised))
+			return "The funded promises use up the signing budget. Take one off the sheet or wait for more cash.";
+
+		// The form takes whole dollars. The cash left after signing must strictly exceed the reserve.
+		float limit = MathF.Ceiling(Label.cashReserves - promised - reserve) - 1f;
+		string budget = promised > 0f ? "With those funded promises" : $"With ${reserve:N0} set aside for overhead";
+		if (Label.CanAffordToSign(askedAdvance + promised)) {
+			if (askedAdvance == 0f) return $"{budget}, their terms leave the signing reserve intact.";
+			return $"{budget}, we can cover their ask. ${limit:N0} is the most we can put up front.";
+		}
+		if (talk != null && limit < MinimumAdvanceForAcceptance(talk)) {
+			string next = promised > 0f ? "Reconsider the promises or raise more cash." : "Wait until you've got more cash.";
+			return $"{budget}, we've got ${limit:N0} for an advance. That's below what they'll take up front. {next}";
+		}
+		string counter = $"{budget}, offer ${limit:N0} or less up front.";
+		return talk == null ? counter + " If they turn that down, wait until you can afford more."
+			: counter + " If they want more, try giving on another term or wait.";
 	}
 
 	/// <summary>The ask in the speaker's own manner. Every term is in it: the advance, the points, the years, the sides

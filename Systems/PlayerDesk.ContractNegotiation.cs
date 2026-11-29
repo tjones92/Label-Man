@@ -367,7 +367,7 @@ public partial class PlayerDesk : Node {
 		talk.draftOffer = offer;
 		if (!Require(NegotiationRoundHours, out message)) return false;
 		if (!Label.CanAffordToSign(advance)) {
-			float reserve = Label.GetMonthlyOverhead() * 2f;
+			float reserve = Label.SigningReserve();
 			float after = Label.cashReserves - advance;
 			message = $"A ${advance:N0} advance would leave ${after:N0}; signing requires more than ${reserve:N0} after the advance (two months of overhead). Lower the advance or wait for more cash.";
 			return false;
@@ -457,8 +457,28 @@ public partial class PlayerDesk : Node {
 		}
 	}
 
-	/// <summary>Re-table the same numbers and see who blinks. A patient act (at least half its rounds
-	/// left) softens a little; an impatient one walks right there -- the bluff, and it can be called.</summary>
+	private static bool WillHearHoldFirm(ContractTalk talk) =>
+		talk.patienceLeft >= Mathf.CeilToInt(talk.patienceMax * 0.5f);
+
+	private float HoldFirmConcession(ContractTalk talk, bool guitarArgument = false, bool publishingArgument = false, bool grounded = false) {
+		int suitSteps = publishingArgument ? 0 : Math.Clamp(InstinctProfile.TheSuit, 1, 6) - 1;
+		float move = (grounded ? .045f : guitarArgument || publishingArgument ? .02f : .03f) + .02f * suitSteps;
+		float floor = .55f - .02f * suitSteps;
+		return Math.Clamp(talk.reservation - floor, 0f, move);
+	}
+
+	internal string HoldFirmAdvice(ContractTalk talk) {
+		if (InstinctProfile.TheSuit < 2) return "Table the same offer again. If they're out of patience, they'll walk.";
+		if (!WillHearHoldFirm(talk)) return "The Suit sees they're ready to walk. Sweeten the deal or step back.";
+		var offer = CurrentOffer(talk);
+		if (HardLineBroken(talk, offer) == ContractAxis.Publishing) return "The Suit would give them the publishing before pressing again.";
+		if (offer.Advance < MinimumAdvanceForAcceptance(talk)) return "The Suit would raise the advance before pressing again. They need more cash up front.";
+		return HoldFirmConcession(talk) > 0f
+			? "The Suit can press them to take less without changing the offer. It will cost some goodwill."
+			: "The Suit sees little room left to press them. Consider trading a term or sweetening the offer.";
+	}
+
+	/// <summary>Re-table the offer. A patient act makes room to negotiate; an impatient one walks.</summary>
 	private bool PlayHoldFirm(ContractTalk talk, out string message, bool guitarArgument = false, bool publishingArgument = false) {
 		if (guitarArgument && GuitarConvictionArgument(talk) == null) { message = "The Suit has no case for these terms."; return false; }
 		if (publishingArgument && InkNegotiationArgument(talk) == null) { message = "The Fixer has no case for these terms."; return false; }
@@ -475,19 +495,23 @@ public partial class PlayerDesk : Node {
 		if (guitarArgument) Note(grounded ? "The Suit cited the Hot 100 and re-tabled the regional offer." : "The Suit bluffed and re-tabled the regional offer.");
 		if (publishingArgument) Note(grounded ? "The Fixer cited catalogue receipts and re-tabled the publishing terms." :
 			"The Fixer talked up the catalogue and re-tabled the publishing terms.");
-		bool patient = talk.patienceLeft >= Mathf.CeilToInt(talk.patienceMax * 0.5f);
+		bool patient = WillHearHoldFirm(talk);
 		talk.patienceLeft--;
 		AddRapport(talk.Artist, RapportSourceKind.HeldFirm, -1);   // he remembers being squeezed, win or lose
 		if (!patient) { WalkAway(talk, forced: true, out message); return true; }
 
-		talk.reservation = Mathf.Max(0.55f, talk.reservation - (grounded ? .045f : guitarArgument || publishingArgument ? .02f : .03f));
+		float concession = HoldFirmConcession(talk, guitarArgument, publishingArgument, grounded);
+		talk.reservation -= concession;
 		bool clears = ClearsReservation(talk, CurrentOffer(talk), AcceptanceCredit(talk));
 		if (clears && BeatsRivalOffer(talk, CurrentOffer(talk))) { return FinalizeSign(talk, CurrentOffer(talk), out message); }
 		if (talk.patienceLeft <= 0) { WalkAway(talk, forced: true, out message); return true; }
 
 		talk.objectionAxis = ObjectionAxisFor(talk, CurrentOffer(talk));
 		talk.capabilityObjection = clears || HardLineBroken(talk, CurrentOffer(talk)).HasValue ? null : CapabilityObjectionFor(talk, CurrentOffer(talk));
-		string holds = $"{TableSpeaker(talk.Artist, talk.ask, out _)} doesn't move much, but doesn't get up from the table either.";
+		string speaker = TableSpeaker(talk.Artist, talk.ask, out _);
+		string holds = concession <= 0f ? $"{speaker} shakes their head. They won't give any more ground."
+			: !publishingArgument && InstinctProfile.TheSuit >= 2 ? $"{speaker} thinks it over and gives a little ground."
+			: $"{speaker} doesn't move much, but doesn't get up from the table either.";
 		string line = clears ? holds + " " + RivalOfferObjectionLine(talk)
 			: talk.capabilityObjection.HasValue ? holds + " " + CapabilityObjectionLine(talk)
 			: holds;
@@ -649,6 +673,10 @@ public partial class PlayerDesk : Node {
 		prospect.Artist.signedUnderAskFraction = underAsk;
 		CompetitorManager.Instance?.RecordExpense(Label, paid);
 		ArtistManager.Instance?.SignArtist(prospect.Artist, Label.labelId, year);
+        var scoutingAppointments = ScoutingMeetings.Where(m => m.ArtistId == prospect.Artist.artistId &&
+            m.Status == SceneConversationStatus.Scheduled && m.Activity != ScoutingAppointmentActivity.Conversation).Select(m => m.Id).ToHashSet();
+        LocalSceneRoomService.RefreshConversationsForClock();
+        bool cancelledScouting = ScoutingMeetings.Any(m => scoutingAppointments.Contains(m.Id) && m.Status == SceneConversationStatus.Cancelled);
         DeclineRivalOffersFor(prospect.Artist);
         RememberFoundingAct(prospect, sheet);
         if (LocalScenes.Persisting) {
@@ -673,6 +701,7 @@ public partial class PlayerDesk : Node {
 			$"{(sheet.LabelOwnsPublishing ? "" : ", artist keeps publishing")}.");
 		message = $"Signed {prospect.Artist.stageName}." + (underAsk >= GrudgeNoticeFloor
 			? " They took the cheap deal, and they'll remember it when the paper comes up for renewal." : "");
+        if (cancelledScouting) message += " Their scouting appointment is cancelled now that they're on the label; the book has the details.";
         RememberScoutingBusinessStatement(prospect, "agreement", ScoutingBusinessStatementKind.Agreement,
             "The deal completed: " + ScoutingTermsText(ScoutingStatedTerms.From(sheet)), sheet);
         RecordSigningMoment(prospect.Artist, sheet, underAsk);
@@ -764,7 +793,7 @@ public partial class PlayerDesk : Node {
 			return false;
 		}
 		if (!Label.CanAffordToSign(advance)) {
-			float reserve = Label.GetMonthlyOverhead() * 2f;
+			float reserve = Label.SigningReserve();
 			float after = Label.cashReserves - advance;
 			message = $"A ${advance:N0} advance would leave ${after:N0}; signing requires more than ${reserve:N0} after the advance (two months of overhead). Lower the advance or wait for more cash.";
 			return false;

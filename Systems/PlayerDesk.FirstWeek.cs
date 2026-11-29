@@ -228,7 +228,7 @@ public partial class PlayerDesk {
 				: "Waiting's the job now. They'll call back inside a week, and it'll be in the morning paper. Meanwhile go hear somebody else."),
 			FirstWeekStep.Terms => (ExecutiveVoice.Suit, StrongVoice(ExecutiveVoice.Suit)
 				? "Here's the arithmetic. The advance is their money paid early: it goes out now and comes back out of their royalty, if the records sell. The royalty is their cut of every copy. What an act nobody's heard of asks for is usually near fair. Don't get clever on a first contract."
-				: "Paper isn't my strong suit, so keep it plain. The advance is cash now, and it comes back out of their royalty; the royalty is their share of each record. Give them close to what they ask and use the standard paper."),
+				: "Paper isn't my strong suit, so keep it plain. The advance is cash now, and it comes back out of their royalty; the royalty is their share of each record. Read their ask against every term before you offer."),
 			FirstWeekStep.Sign => (ExecutiveVoice.Suit, StrongVoice(ExecutiveVoice.Suit)
 				? "Put it in front of them. If they push back, give one inch at a time: a little more advance or a little less term, never both. The last twenty dollars isn't worth the act."
 				: "Put it to them. If they balk, give a little and try again. Don't fight over pocket change."),
@@ -303,6 +303,8 @@ public partial class PlayerDesk {
 			return (ExecutiveVoice.Fixer, "It's in the book. Nothing to do about it till the day. Go home.");
 		if (step == FirstWeekStep.Sign && FatigueSigningBlock != null && target is "NOT NOW" or "END THE CONVERSATION" or "END THE DAY")
 			return FatigueTableTomorrow();
+		if (target is "TALK TO THEM" or "SIT DOWN ON TERMS" or "LET THEM GO")
+			return (ExecutiveVoice.Street, "You can talk to them now, or leave their name in the notebook and hear somebody else.");
 		if (several || target is "GO & WAIT")
 			return (ExecutiveVoice.Street, step == FirstWeekStep.Hear && !scoutingKnowledge.Dossiers.Any(d => HasScoutingEvidence(d.ArtistId))
 				? "You have no clue how this all works, do you? We need to sign a fuckin' act! Pick a room. Any of them."
@@ -311,10 +313,6 @@ public partial class PlayerDesk {
 			return (ExecutiveVoice.Street, "Not the paperwork. The sets. Where the bands are.");
 		if (target == "LISTEN")
 			return (ExecutiveVoice.Ear, "Shut up and listen. That's the whole job tonight.");
-		if (target is "TALK TO THEM" or "SIT DOWN ON TERMS")
-			return (ExecutiveVoice.Street, "That one. Go and talk to them before they pack up the van.");
-		if (target == "LET THEM GO")
-			return (ExecutiveVoice.Ear, "Not them. Let them go and wait for the one we came for.");
 		if (Is("▸  Would you hear an offer"))
 			return (ExecutiveVoice.Street, "Ask them. Just ask! It's free, and a no won't kill you.");
 		if (Is("▸  I'll come to Sunday dinner") || target == "MEET THE FAMILY")
@@ -333,8 +331,8 @@ public partial class PlayerDesk {
 				: (ExecutiveVoice.Fixer, "That's the day. Go home before you do something else.");
 		if (Is("TABLE OFFER"))
 			return (ExecutiveVoice.Suit, hungover
-				? "Look at you, hungover. You can't even put a proposal together. The standard paper's fine. Don't touch anything."
-				: "That's the standard paper, and it's fine for a first deal. Put it down before you fiddle with it.");
+				? "You're hungover. Read their ask against every line before you put that paper down."
+				: "That's our standard paper. Compare every term with their ask before you put it down.");
 		if (target == "SWEETEN IT")
 			return (ExecutiveVoice.Suit, "That's a price, not a no. Give them a little. A little!");
 		if (target == "blank")

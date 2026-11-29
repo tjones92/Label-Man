@@ -1,0 +1,25 @@
+# Player character sheet and label stat view
+
+The character sheet should show how the Label Man reads a room, makes a deal, and changes over a run. The label view should show what his company can deliver today. Put both one click away in the Office, with the existing operational pages available for the details.
+
+Disco Elysium gives its skills identities and makes their effects visible in conversations. Selecting a skill also shows how its total was built. Borrow that rhythm for the four instincts: select a linocut, see what the voice does, and show where the current score came from. Use the game's existing vinyl ratings and paper forms. Convictions have their own hook here: the simulated market can vindicate or contradict what the Label Man believes. [ZA/UM on character builds](https://blog.playstation.com/?p=347616) · [Character sheet screenshot, figure 6](https://sistemas.uft.edu.br/periodicos/index.php/portodasletras/article/download/15919/22844/89765) · [Inner Life Directive](LabelManInnerLifeDirective.md)
+
+## Character sheet
+
+| Ready to use | What the sheet still needs |
+| --- | --- |
+| **Founder and instincts.** The Office already shows the founding archetype, tagline, and current Ear, Street, Suit, and Fixer scores. Founding data supplies the starting scores and backstory. | Give each instinct a selectable detail card with its founding score, current score, and one concrete use. The Ear reads the music, the Street reads the crowd, the Suit helps read objections and hold firm, and the Fixer reads rival interest and helps sell a bluff. [Founding data](../Systems/ExecutiveInstinctProfile.cs) · [Existing instinct UI](../UI/PlayerDeskPanel.Icons.cs) |
+| **Growth.** A successful December extension can award a point. The Office already spends it up to 5, and the save holds a dated ledger of score changes. | Show unspent points, why an upgrade is available or blocked, and how each score changed. Reuse the existing spend action. The directive's career feats for reaching 6 and its evolving founder portrait are later work. [Growth and ledger](../Systems/PlayerDesk.Instincts.cs) |
+| **Current condition.** Fatigue can cloud reads or quiet a voice. Convictions can preoccupy a voice and already have a drawer with evidence and verdicts. The courtship bluff has a named difficulty, real modifiers, and odds once the first record is out. | Show fatigue and preoccupation beside the relevant instinct as current conditions. Link to the drawer and use the bluff as a concrete example of Fixer in play. Show live odds in the conversation, where the act and circumstances are known. [Fatigue](../Systems/PlayerDesk.LabelManFatigue.cs) · [Convictions](../Systems/PlayerDesk.Convictions.cs) · [Bluff check](../Systems/PlayerDesk.Objections.cs) |
+
+## Label stat view
+
+| Ready to use | What the view still needs |
+| --- | --- |
+| **Identity and track record.** The branded label dossier already has Overview, Roster, and Track Record tabs, including headquarters, tier, signed acts, releases, Top 40 hits, and No. 1s. | Add a direct Office route to the player label and reuse the dossier's letterhead. Pull the headline counts into the overview and keep roster and catalog detail one click away. [Label dossier](../UI/LabelDetailPanel.cs) |
+| **Cash and obligations.** Finances already shows cash, overhead, signing reserve, wholesale receivables, last month's profit, weekly settlements, and the next solvency check. The Paper tracks the lien. | Show cash, signing reserve, and the next solvency date together. Date the last settlement and label receivables as money still owed. Link to Finances and The Paper. The corporate statements system currently excludes the player label. [Player finances](../UI/PlayerDeskPanel.cs) · [Solvency forecast](../Systems/PlayerDesk.CashPlanning.cs) · [Corporate accounts scope](../Systems/LabelCorporateModel.cs) |
+| **Reach and commitments.** `AILabel` tracks standing distribution, deal-granted coverage, and record-specific eligibility. `PlayerDesk` tracks open promises to signed acts and already summarizes roster, hits, distribution, and overhead runway in negotiations. | Show which markets the label can reach on its own and which depend on a deal. Flag record-specific restrictions and show the next open artist promise when there is one. [Label reach](../Data/AILabel.cs) · [Artist promises](../Systems/PlayerDesk.ContractCommitments.cs) · [Negotiation summary](../Systems/PlayerDesk.ContractOutlook.cs) |
+
+## First implementation
+
+Build on the Office character card and the player-owned label dossier, reading live values from `PlayerDesk` and its `Label`. Resolve player ownership from the active desk label so the same dossier can still serve as a public trade profile for rivals. Use the existing point-spend action as the character sheet's first interaction. Verify the two views on a fresh founding, after a point spend and reload, and with a label that has a distribution deal and an upcoming bill. A new label should have clear empty states for records, roster, distribution, and settlements.

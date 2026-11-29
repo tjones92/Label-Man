@@ -98,7 +98,7 @@ public partial class ChartUI : Control
 	}
 
 	private void HandleViewArtist(RecordRuntimeData record) => UIManager.Instance?.OpenArtist(record?.baseRecord?.artistId, record?.baseRecord?.isPlayerOwned ?? false);
-	private void HandleViewLabel(RecordRuntimeData record) => UIManager.Instance?.OpenLabel(record?.baseRecord?.labelId, record?.baseRecord?.isPlayerOwned ?? false);
+	private void HandleViewLabel(RecordRuntimeData record) => UIManager.Instance?.OpenLabel(record?.baseRecord?.labelId);
 
 	private void HandleEntryClicked(RecordRuntimeData record)
 	{

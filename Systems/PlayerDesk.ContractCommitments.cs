@@ -83,7 +83,7 @@ public partial class PlayerDesk {
     private bool RecordCarried(string recordId) => Label != null && (Label.AllCoveredRegions().Any() ||
         Label.RecordCoveredByActiveDeal(recordId) && (Label.activeDeal.grantedRegions?.Length ?? 0) > 0);
 
-    private float PromisedCash(ContractTalk talk, bool withSession, bool withPromotion) =>
+    private float PromisedCash(bool withSession, bool withPromotion) =>
         (withSession ? SessionPromiseQuote() : 0f) + (withPromotion ? PromotionPromiseQuote() : 0f);
 
     private bool CanAffordCommitments(ContractTalk talk, float advance, out string message) {
@@ -94,7 +94,7 @@ public partial class PlayerDesk {
 
     private bool CanAffordWithPromises(float advance, bool withSession, bool withPromotion, out string message) {
         message = "";
-        float promised = PromisedCash(null, withSession, withPromotion);
+        float promised = PromisedCash(withSession, withPromotion);
         if (Label?.CanAffordToSign(advance + promised) == true) return true;
         string what = withSession && withPromotion ? "the promised session and trade ad" : withSession ? "the promised session" : "the promised trade ad";
         message = $"The advance plus {what} (about ${promised:N0}) would leave less than two months of overhead. " +

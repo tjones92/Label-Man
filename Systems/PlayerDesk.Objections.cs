@@ -211,6 +211,19 @@ public partial class PlayerDesk {
 		RegardLevel.LetDown => -2, RegardLevel.Stranger => -1, RegardLevel.Friendly => 1, RegardLevel.TrustYou => 2, _ => 0
 	};
 
+	/// <summary>Percent chance a successful bluff is discovered, based on the Fixer when it was told.</summary>
+	public static int BluffDiscoveryPercent(int fixer) => 80 - 10 * Math.Clamp(fixer, 1, 6);
+
+	// Legacy bluffs without a saved outcome retain the original 50% draw, regardless of later instinct changes.
+	private bool BluffDiscoveryDraw(SimulatedArtist act, ScoutingApproachStep step) =>
+		CheckDice($"bluff-discovery-v1|{Label.labelId}|{act.artistId}|{step.Kind}|{step.RaisedDay}|{step.Objection}|{step.DoneDay}").D1 <= 3;
+
+	// Independent of the initial check; save the result so later upgrades cannot reroll it.
+	private bool BluffDiscoveryDraw(SimulatedArtist act, ScoutingApproachStep step, int fixer) =>
+		LocalSceneIdentityService.AssignmentUnit(LocalSceneIdentityService.KeyedSeed,
+			$"bluff-discovery-v2|{Label.labelId}|{act.artistId}|{step.Kind}|{step.RaisedDay}|{step.Objection}|{step.DoneDay}")
+			< BluffDiscoveryPercent(fixer) / 100f;
+
 	private static string RegardWhy(RegardLevel level) => level switch {
 		RegardLevel.LetDown => "you let them down", RegardLevel.Stranger => "they don't know you",
 		RegardLevel.Friendly => "they like you", RegardLevel.TrustYou => "they trust you", _ => ""
@@ -293,6 +306,7 @@ public partial class PlayerDesk {
 				string roll = $"[{d1} + {d2} + {check.Bonus} against {(int)check.Difficulty}]";
 				if (CheckPasses(d1, d2, check.Bonus, (int)check.Difficulty)) {
 					s.Done = true; s.DoneDay = today; s.Bluffed = true;
+					s.BluffWillBeFoundOut = BluffDiscoveryDraw(act, s, check.Instinct);
 					s.Said = $"You told {s.Who}: \"{g.Line}\" It wasn't true, and it held {roll}. " +
 						(holdout ? $"{s.Who}: \"All right. If you mean that, I'm in.\"" : $"{s.Who}: \"All right. Let's hear what you're offering.\"");
 					message = s.Said + " " + AfterStep(act);

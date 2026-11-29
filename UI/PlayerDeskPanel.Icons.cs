@@ -58,8 +58,8 @@ public partial class PlayerDeskPanel {
 				ExecutiveVoice.Ear when score == 1 => "Get an Ear verdict after a set and read the music more clearly.",
 				ExecutiveVoice.Ear => "Read the songs, singing and playing more clearly.",
 				ExecutiveVoice.Street => "Read how the crowd takes the act more clearly.",
-				ExecutiveVoice.Suit when score == 1 => "Get an advance budget read and clearer feedback on royalty objections.",
-				ExecutiveVoice.Suit => "Get a clearer read on contract objections and more detail at the table.",
+				ExecutiveVoice.Suit when score == 1 => "Know what you can safely offer up front and win more ground when you hold firm.",
+				ExecutiveVoice.Suit => "Win more ground when you hold firm and get a clearer read on contract objections.",
 				ExecutiveVoice.Fixer when score == 1 => "Read known rival interest and improve your odds on courtship bluffs once they open.",
 				ExecutiveVoice.Fixer => "Read more into known rival interest and improve your odds on courtship bluffs.",
 				_ => ""

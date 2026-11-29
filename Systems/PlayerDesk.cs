@@ -1272,6 +1272,7 @@ public partial class PlayerDesk : Node {
 		// The run's own copy: December points raise it (§4.3), and the archetype's table is shared static data.
 		InstinctProfile = CopyInstincts(profile.Instincts);
 		RestoreInstinctGrowth(0, null);
+		RestoreRenown(null);
 		RestoreFirstWeek(null);   // onboarding T3: a fresh first-week card
 		ashtrayDay = ashtrayBatches = 0;
 
@@ -2275,7 +2276,7 @@ public partial class PlayerDesk : Node {
 		prospect.PushoverCountered = false;
 		if (!Require(PushoverSignHours, out message)) return false;
 		if (!Label.CanAffordToSign(advance)) {
-			float reserve = Label.GetMonthlyOverhead() * 2f;
+			float reserve = Label.SigningReserve();
 			float after = Label.cashReserves - advance;
 			message = $"A ${advance:N0} advance would leave ${after:N0}; signing requires more than ${reserve:N0} after the advance (two months of overhead). Lower the advance or wait for more cash.";
 			return false;
@@ -5878,6 +5879,7 @@ public partial class PlayerDesk : Node {
 
 	private void OnWeekEnded(GameDate date) {
 		if (Label == null) return;
+		UpdateRenown();
 		LogWeeklyPlayerOutcomes();
 		// The week's radio plays of the label's songs, logged for the performing-rights statement.
 		LogPerformanceWeek();
@@ -6334,6 +6336,7 @@ public partial class PlayerDesk : Node {
 			ExecutiveInstincts = InstinctProfile,
 			InstinctPoints = InstinctPoints,
 			InstinctLedger = CaptureInstinctLedger(),
+			RenownCredits = CaptureRenown(),
 			FirstWeek = CaptureFirstWeek(),
 			AshtrayDay = ashtrayDay,
 			AshtrayBatches = AshtrayBatches,
@@ -6389,6 +6392,7 @@ public partial class PlayerDesk : Node {
 		}
 		// December points and the change ledger (§4.3). Absent in older saves: none earned.
 		RestoreInstinctGrowth(data.InstinctPoints, data.InstinctLedger);
+		RestoreRenown(data.RenownCredits);
 		// Onboarding T3: the first-week card. Absent in older saves: a fresh card that ticks itself off from the run.
 		RestoreFirstWeek(data.FirstWeek);
 		RestorePencilledErrands(data.PencilledErrands);

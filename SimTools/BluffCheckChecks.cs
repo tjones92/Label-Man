@@ -35,6 +35,9 @@ public partial class BluffCheckChecks : Node {
 			for (int i = 0; i < 6000; i++) { var (a, b) = PlayerDesk.CheckDice("fairness|" + i); counts[a]++; counts[b]++; }
 			Check(counts.Skip(1).All(c => c > 1800 && c < 2200), "The keyed dice are fair: " + string.Join(" ", counts.Skip(1)));
 			Check(PlayerDesk.CheckDice("same") == PlayerDesk.CheckDice("same"), "The same key rolls the same");
+			Check(Enumerable.Range(1, 6).Select(PlayerDesk.BluffDiscoveryPercent).SequenceEqual(new[] { 70, 60, 50, 40, 30, 20 }) &&
+				PlayerDesk.BluffDiscoveryPercent(0) == 70 && PlayerDesk.BluffDiscoveryPercent(7) == 20,
+				"Discovery risk falls from 70% to 20% across Fixer tiers and stays bounded");
 			foreach (var d in new[] { CheckDifficulty.Easy, CheckDifficulty.Medium, CheckDifficulty.Challenging, CheckDifficulty.Formidable })
 				GD.Print($"  {d} {(int)d}: Fixer 1..6 passes " + string.Join(" ", Enumerable.Range(1, 6).Select(f => PlayerDesk.CheckOdds(f, (int)d).ToString("P0"))));
 
@@ -78,6 +81,7 @@ public partial class BluffCheckChecks : Node {
 					"First record out: \"labels cheat\" can be bluffed, Challenging, on the Fixer");
 				var option = desk.BuildTalkScene(act.artistId).Options.SingleOrDefault(o => o.Verb == TalkVerb.Bluff);
 				Check(option != null && option.Bluff && option.Line == desk.GroundedAnswer(step, act).Line && option.Cost.Contains(bluff.Odds.ToString("P0")) &&
+					option.Cost.Contains($"{PlayerDesk.BluffDiscoveryPercent(bluff.Instinct)}% chance they'll find out") &&
 					option.Cost.Contains("Challenging 12"), "The Talk offers it under the true answer, with the odds: " + option?.Cost);
 				Check(desk.ObjectionBluff(step, act).Key == bluff.Key, "The same state gives the same key");
 				var keys = new HashSet<string>();
@@ -110,6 +114,32 @@ public partial class BluffCheckChecks : Node {
 					Check(desk.ObjectionBluff(step, act).Locked == null, $"A Fixer point later ({pass}), it's open again");
 					Check(desk.SayInTalk(act.artistId, TalkVerb.Bluff, out message, out _) && step.Done && step.Bluffed && desk.PendingObjection(act) == null,
 						$"Fixer {pass}: it holds, and {step.Who} is in: " + message);
+					Check(step.BluffWillBeFoundOut.HasValue, "A landed bluff has a saved discovery outcome");
+					Check(!desk.BuildTalkScene(act.artistId).Options.Any(o => o.Verb == TalkVerb.ConfrontBluff), "The lie is not discovered on the same day");
+					knowledge.ActNumbers = new() { new ScoutingActNumber { ArtistId = act.artistId, PersonId = member.personId, PersonName = member.firstName, Source = "the act" } };
+					clock.RestoreClock(LocalSceneRoomService.Date(step.DoneDay + 1), 12);
+					desk.EndTalk(act.artistId);
+					bool fate = step.BluffWillBeFoundOut.Value;
+					bool firstReveal = desk.BuildTalkScene(act.artistId).Options.Any(o => o.Verb == TalkVerb.ConfrontBluff);
+					profile.TheFixer = pass == 6 ? 1 : 6;
+					Check(firstReveal == fate && desk.BuildTalkScene(act.artistId).Options.Any(o => o.Verb == TalkVerb.ConfrontBluff) == fate,
+						"The saved outcome survives repeated conversations and a Fixer change");
+					step.BluffWillBeFoundOut = false;
+					Check(!desk.BuildTalkScene(act.artistId).Options.Any(o => o.Verb == TalkVerb.ConfrontBluff), "An undiscovered bluff stays undiscovered in a later conversation");
+					step.BluffWillBeFoundOut = true;
+					var beforeScene = JsonSerializer.Serialize(desk.CaptureState(), SaveGameService.TestJsonOptions);
+					var confrontation = desk.BuildTalkScene(act.artistId);
+					Check(confrontation.Options.Count == 1 && confrontation.Options[0].Verb == TalkVerb.ConfrontBluff &&
+						confrontation.Lines.Any(l => l.text != null && l.text.Contains("hadn't paid")), "At the next conversation they reveal the specific lie");
+					Check(beforeScene == JsonSerializer.Serialize(desk.CaptureState(), SaveGameService.TestJsonOptions), "Previewing the confrontation does not change the save");
+					int beforeDiscovery = desk.ReadRegard(act).Score;
+					Check(desk.SayInTalk(act.artistId, TalkVerb.ConfrontBluff, out message, out _) && step.BluffFoundOutDay == step.DoneDay + 1 &&
+						desk.ReadRegard(act).Score == beforeDiscovery - 2, "Confrontation costs two regard");
+					Check(!desk.SayInTalk(act.artistId, TalkVerb.ConfrontBluff, out message, out _) && desk.ReadRegard(act).Score == beforeDiscovery - 2,
+						"The same lie cannot be charged twice");
+					Check(JsonSerializer.Serialize(desk.CaptureState(), SaveGameService.TestJsonOptions).Contains("BluffFoundOutDay"), "The discovery is saved");
+					Check(desk.ReadRegard(act, step.BluffFoundOutDay.Value + PlayerDesk.RegardGrudgeDays).Score > desk.ReadRegard(act, step.BluffFoundOutDay.Value + PlayerDesk.RegardGrudgeDays - 1).Score,
+						"The discovery's cost fades after half a year");
 				}
 			} finally { desk.Label.totalReleases = releases; profile.TheFixer = fixerBefore; }
 			GD.Print($"BLUFF_CHECK_CHECKS_PASS {checks}");

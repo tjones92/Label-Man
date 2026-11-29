@@ -8,8 +8,8 @@ using Godot;
 /// <summary>
 /// The Table (SigningExperienceAudit §3.4): hears a real set, makes the act free, and sits down on terms through the desk.
 /// Checks that somebody sits across the sheet (the manager when there is one, else a member), that their ask is a line
-/// carrying every term, that each manager kind says it in its own manner, that Suit 2 reads the budget and higher tiers
-/// add deal detail, that Fixer reads use received rival news, that the Fixer calls a rival belief a hope only when no known
+/// carrying every term, that each manager kind says it in its own manner, that Suit 2 finds room to counter and gets
+/// more from holding firm, that Fixer reads use received rival news and call a rival belief a hope only when no known
 /// offer stands behind it, that their objections come back as spoken lines that never name the speaker, that building
 /// the scene moves nothing, and that the A&amp;R page draws it in place of the old "Their ask" line.
 ///   --path . SimTools/TheTableChecks.tscn -- --seed=1001 --enable-genre-market-v2 --enable-artist-population-lifecycle
@@ -93,18 +93,28 @@ public partial class TheTableChecks : Node {
 			string suit3 = scenes[3].Lines.Single(l => l.voice == ExecutiveVoice.Suit).text;
 			string suit4 = scenes[4].Lines.Single(l => l.voice == ExecutiveVoice.Suit).text;
 			string suit5 = scenes[5].Lines.Single(l => l.voice == ExecutiveVoice.Suit).text;
-			Check(suit2.Contains("less than half"), "Suit 2 compares the advance with the cash on hand");
+			Check(suit2.Contains("set aside for overhead") && suit2.Contains("we can cover their ask"), "Suit 2 budgets for the signing reserve");
 			Check(suit3.StartsWith($"${ask.Advance:N0} up front is", StringComparison.Ordinal) && suit3.EndsWith(suit2), "Suit 3 adds the comparison to the room");
-			Check(suit4.StartsWith(suit3[..^suit2.Length], StringComparison.Ordinal) && suit4.Contains("% of the cash on hand") && suit4.Contains($"of {desk.Label.maxRosterSize}"), "Suit 4 gives a precise cash read and the roster");
+			Check(suit4.StartsWith(suit3, StringComparison.Ordinal) && suit4.Contains($"of {desk.Label.maxRosterSize}"), "Suit 4 keeps the signing budget and adds roster context");
 			Check(suit5.StartsWith(suit4, StringComparison.Ordinal) && suit5.Length > suit4.Length, "Suit 5 names what they'll fight for: " + suit5);
 			for (int score = 1; score < PlayerDesk.InstinctPointCap; score++)
 				Check(PlayerDesk.ContractObjectionFogBand(score + 1) < PlayerDesk.ContractObjectionFogBand(score), $"Suit {score + 1} narrows the contract objection read");
 			float cash = desk.Label.cashReserves;
 			SetAll(2);
-			desk.Label.cashReserves = ask.Advance;
-			Check(desk.BuildTableScene(talk).Lines.Any(l => l.voice == ExecutiveVoice.Suit && l.text.Contains("empties the till")), "Suit 2 distinguishes spending all the cash from falling short");
-			desk.Label.cashReserves = ask.Advance - 1f;
-			Check(desk.BuildTableScene(talk).Lines.Any(l => l.voice == ExecutiveVoice.Suit && l.text.Contains("more cash than")), "Suit 2 flags an unaffordable advance");
+			string BudgetRead() => desk.BuildTableScene(talk).Lines.Single(l => l.voice == ExecutiveVoice.Suit).text;
+			float reserve = desk.Label.SigningReserve();
+			desk.Label.cashReserves = reserve;
+			Check(BudgetRead().Contains("even if the advance is zero") && !desk.Label.CanAffordToSign(0), "At the reserve, Suit says to wait even on a zero advance");
+			float minimum = MathF.Ceiling(PlayerDesk.MinimumAdvanceForAcceptance(talk));
+			desk.Label.cashReserves = reserve + minimum;
+			Check(BudgetRead().Contains("below what they'll take up front"), "Suit distinguishes cash for an advance from cash for an offer they can take");
+			desk.Label.cashReserves = reserve + ask.Advance;
+			Check(BudgetRead().Contains($"offer ${ask.Advance - 1:N0} or less") &&
+				desk.Label.CanAffordToSign(ask.Advance - 1) && !desk.Label.CanAffordToSign(ask.Advance), "Suit's whole-dollar counter respects the strict reserve boundary");
+			talk.sessionPromised = true;
+			desk.Label.cashReserves = reserve + desk.SessionPromiseQuote();
+			Check(BudgetRead().Contains("funded promises use up"), "Suit accounts for the funded session before recommending an advance");
+			talk.sessionPromised = false;
 			desk.Label.cashReserves = cash;
 
 			// ── The Fixer: a rival belief is a hope unless an offer stands behind it ──
@@ -149,7 +159,7 @@ public partial class TheTableChecks : Node {
 				Check(said.Lines.Where(l => l.beat == RolodexSceneBeat.Pushback).All(l => !l.text.Contains(ask.ManagerName)), "the manager never names himself");
 				if (desk.PlayNegotiationCounter(talk, ContractCounter.HoldFirm, out message) && talk.stage == ContractTalkStage.Objection) {
 					var held = desk.BuildTableScene(talk).Lines;
-					Check(held.Any(l => l.beat == RolodexSceneBeat.SituationRead && l.text.StartsWith(ask.ManagerName + " doesn't move much", StringComparison.Ordinal)),
+					Check(held.Any(l => l.beat == RolodexSceneBeat.SituationRead && l.text.StartsWith(ask.ManagerName + " ", StringComparison.Ordinal)),
 						"holding firm: the narration names who's across the table");
 				}
 			} else GD.Print("(the act walked at the first low offer; objection legs not reached)");
@@ -167,6 +177,7 @@ public partial class TheTableChecks : Node {
 			Check(!Shows("Their ask:") && !Shows("HE COUNTERS"), "the old system lines are gone");
 			await Frame(0.4);
 			await Screenshot("negotiation");
+			CheckSuitCounter(desk, p);
 			CheckRivalReads(desk, easy);
 			GD.Print($"THE_TABLE_CHECKS_PASS ({checks} checks)");
 			GetTree().Quit(0);
@@ -174,6 +185,42 @@ public partial class TheTableChecks : Node {
 			GD.PrintErr("THE_TABLE_CHECKS_FAIL: " + e.Message + "\n" + e.StackTrace);
 			GetTree().Quit(1);
 		}
+	}
+
+	private void CheckSuitCounter(PlayerDesk desk, PlayerDesk.Prospect prospect) {
+		var talk = prospect.Talk;
+		Check(talk != null, "Both Suit ranks can haggle on the same open talk");
+		var clock = TimeManager.Instance;
+		clock.RestoreClock(clock.CurrentDate, 10);
+		if (talk.stage == ContractTalkStage.Objection)
+			Check(desk.PlayNegotiationCounter(talk, ContractCounter.SweetenAxis, out _), "Return to the form for a matched offer");
+
+		var ask = talk.ask;
+		var offer = new ContractTermSheet(MathF.Ceiling(PlayerDesk.MinimumAdvanceForAcceptance(talk)),
+			Math.Max(PlayerDesk.PlayerRoyaltyFloor, ask.RoyaltyRate / 2f), ask.TermYears, ask.SinglesObligation,
+			ask.LabelOwnsPublishing, ask.ArtistCreativeControl, ask.NegotiationDifficulty, ask.Manager, ask.ManagerName, ask.DemandSummary);
+		talk.outlookCredit = 0;
+		float reservation = PlayerDesk.PackageValueOf(talk, offer) + .04f;
+		talk.reservation = reservation;
+		talk.patienceMax = talk.patienceLeft = 4;
+		desk.InstinctProfile.TheSuit = 1;
+		Check(desk.TableOffer(talk, offer.Advance, offer.RoyaltyRate, offer.TermYears, offer.SinglesObligation,
+			offer.LabelOwnsPublishing, offer.ArtistCreativeControl, out var message) && talk.stage == ContractTalkStage.Objection,
+			"The matched offer draws an objection before holding firm: " + message);
+		int patience = talk.patienceLeft;
+		float cash = desk.Label.cashReserves;
+		Check(desk.PlayNegotiationCounter(talk, ContractCounter.HoldFirm, out message) && talk.stage == ContractTalkStage.Objection &&
+			MathF.Abs(talk.reservation - (reservation - .03f)) < .001f && desk.Label.cashReserves == cash,
+			"Suit 1 gets a small concession, with the same offer still unsigned: " + message);
+
+		talk.reservation = reservation;
+		talk.patienceLeft = patience;
+		clock.RestoreClock(clock.CurrentDate, 12);
+		desk.InstinctProfile.TheSuit = 2;
+		Check(desk.HoldFirmAdvice(talk).Contains("cost some goodwill"), "Suit shows the cost of pressing before the counter");
+		Check(desk.PlayNegotiationCounter(talk, ContractCounter.HoldFirm, out message) && talk.stage == ContractTalkStage.Done &&
+			prospect.Artist.labelId == desk.Label.labelId && MathF.Abs(desk.Label.cashReserves - (cash - offer.Advance)) < .001f,
+			$"Suit 2 closes the same offer at ${offer.Advance:N0} without adding cash to it: " + message);
 	}
 
 	private void CheckRivalReads(PlayerDesk desk, PlayerDesk.Prospect prospect) {

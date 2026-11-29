@@ -261,6 +261,11 @@ public partial class PlayerDeskPanel {
 			GlowOn(closeListen);
 			return;
 		}
+		// Both paths after a set are real choices, including when the Ear warned against this act.
+		if (modal.Count == 0 && desk.FirstWeekLooking && !VenueTalkActive && stagedSet != null && setRevealed) {
+			var choices = buttons.Where(b => b.Text is "TALK TO THEM" or "SIT DOWN ON TERMS" or "LET THEM GO").Cast<Control>().ToList();
+			if (choices.Count > 0) { GlowOnAll(choices); return; }
+		}
 		// The set the player chose and walked to: its LISTEN is the next thing to press.
 		Button hit = desk.FirstWeekLooking ? buttons.FirstOrDefault(b => b.HasMeta("first_week_here")) : null;
 		if (hit != null) { GlowOn(hit); return; }

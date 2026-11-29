@@ -1,0 +1,55 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://UI/PlayerMenu/player_menu_prop.gd" id="1_prop"]
+
+[sub_resource type="Environment" id="Environment_studio"]
+background_mode = 1
+background_color = Color(0.075, 0.063, 0.058, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.73, 0.71, 0.69, 1)
+ambient_light_energy = 0.65
+
+[sub_resource type="StandardMaterial3D" id="Material_stage"]
+albedo_color = Color(0.12, 0.103, 0.092, 1)
+roughness = 0.95
+
+[sub_resource type="BoxMesh" id="BoxMesh_stage"]
+size = Vector3(26, 18, 0.25)
+material = SubResource("Material_stage")
+
+[node name="PlayerMenuProps" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_studio")
+
+[node name="Camera" type="Camera3D" parent="."]
+position = Vector3(0, 0, 11)
+projection = 1
+current = true
+size = 7.1
+
+[node name="Key" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-33, -31, 0)
+light_color = Color(1, 0.84, 0.67, 1)
+light_energy = 1.10
+
+[node name="Fill" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(18, 36, 0)
+light_color = Color(0.66, 0.78, 1, 1)
+light_energy = 0.37
+
+[node name="Stage" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -0.98)
+mesh = SubResource("BoxMesh_stage")
+
+[node name="Mirror" type="Node3D" parent="."]
+position = Vector3(-4.46, -0.31, 0)
+rotation_degrees = Vector3(1, -6, -1.5)
+scale = Vector3(0.78, 0.91, 1)
+script = ExtResource("1_prop")
+
+[node name="Notebook" type="Node3D" parent="."]
+position = Vector3(1.43, -0.31, 0)
+rotation_degrees = Vector3(-2, 5, 0.45)
+script = ExtResource("1_prop")
+prop = 1

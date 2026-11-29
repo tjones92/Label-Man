@@ -597,6 +597,7 @@ public partial class PlayerDesk {
 
 		if (offer.Released) {
 			var runtime = ReleasedRecords.First(r => r.baseRecord?.recordId == offer.RecordId);
+			CreditRenown(renownCredits, runtime);
 			CompetitorManager.Instance.TransferRecordToLabel(runtime, buyer, deal.Id);
 			StartDealTerm(deal, day);
 		} else {

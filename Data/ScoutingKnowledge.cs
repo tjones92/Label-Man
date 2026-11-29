@@ -226,6 +226,10 @@ public sealed class ScoutingApproachStep {
     public int? WaitFrom { get; set; }
     /// <summary>The objection was answered with a bluff that landed (the Fixer's check).</summary>
     public bool Bluffed { get; set; }
+    /// <summary>Whether a landed bluff will be discovered. Null on older saves.</summary>
+    public bool? BluffWillBeFoundOut { get; set; }
+    /// <summary>The day a successful bluff was confronted in a later conversation.</summary>
+    public int? BluffFoundOutDay { get; set; }
     /// <summary>A bluff they saw through: the day, and the state it was tried on. It can't be tried again on that state.</summary>
     public int? BluffFailedDay { get; set; }
     public string BluffFailedKey { get; set; }

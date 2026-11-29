@@ -102,6 +102,17 @@ public static class ScoutingAppointmentChecks {
             clock.RestoreClock(LocalSceneRoomService.Date(booked.Day), booked.StartMinute / 60, booked.StartMinute % 60);
             Check(!desk.AttendScoutingMeeting(booked.Id, out _) && desk.Label.cashReserves == cash, "external ownership blocks attendance");
             Reset(); quote = desk.PreviewScoutingInvitation(artistId, activity);
+            Check(desk.ArrangeScoutingMeeting(artistId, quote.Id, out message, activity), "own signing cancellation setup"); booked = desk.ScoutingMeetings.Single();
+            am.GetArtist(artistId).labelId = desk.Label.labelId;
+            LocalSceneRoomService.RefreshConversationsForClock();
+            Check(desk.ScoutingMeetings.Single().Status == SceneConversationStatus.Cancelled &&
+                desk.ScoutingMeetings.Single().Response.Contains("signed with your label") &&
+                desk.AppointmentBook().Any(e => e.Kind == BookEntryKind.CancelledScouting && e.ArtistId == artistId && e.What.Contains("signed with your label")),
+                "signing cancels the scouting appointment and leaves its explanation in the book");
+            string once = Json(desk.CaptureState());
+            LocalSceneRoomService.RefreshConversationsForClock();
+            Check(Json(desk.CaptureState()) == once, "rechecking the clock does not repeat the cancellation notice");
+            Reset(); quote = desk.PreviewScoutingInvitation(artistId, activity);
             Check(desk.ArrangeScoutingMeeting(artistId, quote.Id, out message, activity), "in-hour setup"); booked = desk.ScoutingMeetings.Single();
             clock.RestoreClock(LocalSceneRoomService.Date(booked.Day), booked.StartMinute / 60, booked.StartMinute % 60);
             void SignDuringHour(int hour) { am.GetArtist(artistId).labelId = "external-label"; }

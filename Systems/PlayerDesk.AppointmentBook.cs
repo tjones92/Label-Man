@@ -5,7 +5,7 @@ using System.Linq;
 /// <summary>What the book shows: one line of the Label Man's diary.</summary>
 public enum BookEntryKind {
     SitDown, SundayDinner, PickATime, Rehearsal, Demo, Meeting, DemoJob, Studio, HoldoutSet, Sitting,
-    DealerOrder, WarehouseVisit, DjListen, RecordTable, PencilledErrand
+    DealerOrder, WarehouseVisit, DjListen, RecordTable, PencilledErrand, CancelledScouting
 }
 
 /// <summary>One entry in the appointment book. A pure read of real state: nothing here is stored apart from the things it
@@ -210,6 +210,9 @@ public partial class PlayerDesk {
                 Day = m.Day, Minute = m.StartMinute, Hours = Math.Max(1, (m.EndMinute - m.StartMinute) / 60), Who = m.PersonName, ArtistId = m.ArtistId,
                 Place = m.Activity == ScoutingAppointmentActivity.Demo ? "your home studio" : SceneRoomCatalog.Get(m.RoomId)?.Name,
                 What = m.Activity switch { ScoutingAppointmentActivity.Rehearsal => $"{m.ArtistName} rehearse for you", ScoutingAppointmentActivity.Demo => $"{m.ArtistName} put a song on tape", _ => $"Meet {m.PersonName} ({m.ArtistName})" } });
+        foreach (var m in ScoutingMeetings.Where(m => m.Status == SceneConversationStatus.Cancelled && m.Day >= today))
+            list.Add(new BookEntry { Kind = BookEntryKind.CancelledScouting, Day = m.Day, ArtistId = m.ArtistId,
+                What = $"CANCELLED: {m.ArtistName} · {m.Activity.ToString().ToLowerInvariant()} originally at {ClockText(m.StartMinute)}. {m.Response}" });
         foreach (var j in DemoJobs.Where(j => j.Status == DemoStatus.Booked && j.Day >= today))
             list.Add(new BookEntry { Kind = BookEntryKind.DemoJob, Day = j.Day, Minute = j.StartHour * 60, Hours = j.Hours, ArtistId = j.ArtistId, Place = j.RoomName,
                 What = $"Demo for {j.ArtistName} (paid work)" });

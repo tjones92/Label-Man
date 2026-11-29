@@ -137,7 +137,10 @@ public static partial class LocalSceneRoomService {
         foreach (var c in state?.Conversations ?? new()) {
             if (!Pending(c)) continue;
             string reason = ConversationUnavailable(c);
-            if (reason != null) { c.Status = SceneConversationStatus.Cancelled; c.Response = reason; }
+			if (reason != null) {
+				c.Status = SceneConversationStatus.Cancelled; c.Response = reason;
+				PlayerDesk.Instance?.NoticeCancelledScoutingMeeting(c);
+			}
             else if (day > c.Day || day == c.Day && minute > c.EndMinute || c.Status == SceneConversationStatus.Scheduled && day == c.Day && minute > c.StartMinute) {
                 c.Status = c.Status == SceneConversationStatus.InProgress ? SceneConversationStatus.Cancelled : SceneConversationStatus.Missed;
                 c.Response = c.Status == SceneConversationStatus.Missed ? "The agreed start passed without a meeting. No conversation or terms were acquired." :
@@ -148,6 +151,8 @@ public static partial class LocalSceneRoomService {
     private static string ConversationUnavailable(SceneConversation c) {
         var act = ArtistManager.Instance?.GetArtist(c.ArtistId); var room = SceneRoomCatalog.Get(c.RoomId);
         if (act?.lifecycleStatus != ArtistLifecycleStatus.Active || ConversationPerson(c) == null) return "The agreed speaker is no longer available with this act.";
+        if (act.labelId == c.LabelId && c.Activity != ScoutingAppointmentActivity.Conversation)
+            return "They signed with your label, so the scouting appointment is cancelled.";
         if (room == null || !LocalScenePersistenceService.Present(act, room.PlaceId, c.Day / 7) || !SceneEcosystemService.AvailableAt(c.ArtistId, room.PlaceId, c.Day))
             return "The act is no longer available at the agreed place and date.";
         // An act off the market that agreed for itself (signing step 4) keeps its word while it stays unsigned.

@@ -472,6 +472,7 @@ public sealed class PlayerSaveData {
 	// Inner-life §4.3: unspent December points and every instinct change. Absent in older saves.
 	public int InstinctPoints { get; set; }
 	public List<InstinctChangeSaveData> InstinctLedger { get; set; }
+	public Dictionary<string, ReleaseRenownCredit> RenownCredits { get; set; }
 	// Onboarding T3: the first-week card. Absent in older saves.
 	public FirstWeekSaveData FirstWeek { get; set; }
 	public int AshtrayDay { get; set; }

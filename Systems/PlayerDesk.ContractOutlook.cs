@@ -190,7 +190,7 @@ public partial class PlayerDesk {
         outlook.Prospects = ProspectsOf(artist, outlook.Work);
         outlook.Priorities = CapabilityPriorities(artist, outlook.Prospects);
         int keptByLabel = contractCommitments.Count(c => c.LabelId == Label.labelId && c.Status == ContractCommitmentStatus.Kept);
-        outlook.Credibility = CredibilityOf(Label, keptByLabel);
+        outlook.Credibility = Mathf.Min(1f, CredibilityOf(Label, keptByLabel) + RenownCredibilityBonus());
         outlook.Player = CapabilitiesOf(Label, artist, week, SessionPromiseQuote(), outlook.Credibility);
         var independent = IndependentCapabilities(outlook.Work);
         float independentFit = Fit(outlook.Priorities, independent);

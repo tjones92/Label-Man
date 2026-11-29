@@ -125,6 +125,7 @@ public partial class UIManager : Control
 		BuildDeskProps();
 		BuildCallers();   // the ringing phone and the notes left in the door (UIManager.Callers)
 		BuildMainHud();
+		BuildPlayerMenuNavigation();
 		BuildMorningPaper();
 		WatchCover(deskPanel);
 		officeIntro = new OfficeIntro { Name = "OfficeIntro", ZIndex = 80, Room = officeViewport };
@@ -417,6 +418,7 @@ public partial class UIManager : Control
 		bool covered = DeskCovered();
 		mainHud.Visible = !covered;
 		if (deskButton != null) deskButton.Visible = !covered;
+		if (playerMenuButton != null) playerMenuButton.Visible = !covered && CanUseOfficeNavigation();
 		if (covered) { propTagTicket++; propTag.Visible = false; }
 		if (recordJacket != null) {
 			recordJacket.Refresh(PlayerDesk.Instance);
@@ -470,6 +472,7 @@ public partial class UIManager : Control
 		|| officePhoneTween?.IsRunning() == true
 		|| officeIntro?.IsPlaying == true
 		|| deskPanel?.Visible == true || gameMenu?.Visible == true || studioWindow?.Visible == true
+		|| playerMenu?.Visible == true
 		|| morningPaper?.Visible == true
 		|| ledgerPanel?.Visible == true || dialoguePanel?.Visible == true || chartPanel?.Visible == true
 		|| artistDetailPanel?.Visible == true || labelDetailPanel?.Visible == true;
@@ -858,6 +861,9 @@ public partial class UIManager : Control
 		if (input is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } || PaperModal.IsOpen) return;
 		if (officeWaitMenu?.Visible == true) { officeWaitMenu.Hide(); officeWait.GrabFocus(); }
 		else if (gameMenu?.Visible == true) gameMenu.ClosePanel();
+		else if (playerMenu?.Visible == true) ClosePlayerMenu();
+		else if (returnToCharacterFromLabel && artistDetailPanel?.Visible == true) artistDetailPanel.ClosePanel();
+		else if (returnToCharacterFromLabel && labelDetailPanel?.Visible == true) labelDetailPanel.ClosePanel();
 		else if (deskPanel?.RolodexOpen == true || (CanUseOfficeNavigation() && (deskPanel?.FilesOpen == true || deskPanel?.StreetOpen == true))) deskPanel.ClosePanel();
 		else OpenGameMenu();
 		GetViewport().SetInputAsHandled();
@@ -1076,11 +1082,11 @@ public partial class UIManager : Control
 	/// <summary>Opens an act's dossier straight to its DISCOGRAPHY page (tab index 1).</summary>
 	public void OpenDiscography(string artistId, bool isOwnedByPlayer = false) => OpenArtist(artistId, isOwnedByPlayer, 1);
 
-	public void OpenLabel(string labelId, bool isOwnedByPlayer = false)
+	public void OpenLabel(string labelId)
 	{
 		if (string.IsNullOrEmpty(labelId) || labelDetailPanel == null) return;
 		StackDossiers(labelDetailPanel, artistDetailPanel);
-		labelDetailPanel.ShowLabel(labelId, isOwnedByPlayer);
+		if (!labelDetailPanel.ShowLabel(labelId)) return;
 		isUIOpen = true;
 		UpdateMainHud();
 	}
@@ -1275,6 +1281,8 @@ public partial class UIManager : Control
 
 	public void OnClick_CloseAll()
 	{
+		returnToCharacterFromLabel = false;
+		playerMenu?.Hide();
 		if (ConvictionDrawerActive) ResetConvictionDrawer();
 		uiOpenBeforeMenu = false;
 		officeBeforeMenu = studioBeforeMenu = officeBeforeStudio = false;

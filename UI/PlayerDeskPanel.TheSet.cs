@@ -131,7 +131,7 @@ public partial class PlayerDeskPanel {
 		if (talk != null) {
 			var (opening, lastReply) = DrawGigTalk(desk, talk, beats, decisions);
 			if (shownTalkLines < 0) newBeat = opening;
-			else if (shownTalkLines != talk.Lines.Count) newBeat = lastReply;
+			else if (focusTalkReply || shownTalkLines != talk.Lines.Count) newBeat = lastReply;
 			shownTalkLines = talk.Lines.Count;
 		} else if (!setRevealed) {
 			var listen = GigButton("LISTEN CLOSELY", true);
@@ -160,7 +160,18 @@ public partial class PlayerDeskPanel {
 		Callable.From(() => {
 			if (!IsInstanceValid(scroll) || scroll.IsQueuedForDeletion()) return;
 			scroll.ScrollVertical = offset;
-			if (IsInstanceValid(newBeat)) scroll.EnsureControlVisible(newBeat);
+			if (IsInstanceValid(newBeat)) {
+				scroll.EnsureControlVisible(newBeat);
+				if (talk != null && focusTalkReply) {
+					// Container sizes settle after the deferred rebuild. Position the reply at the top once layout is complete.
+					GetTree().CreateTimer(.08).Timeout += () => {
+						if (!focusTalkReply || !IsInstanceValid(scroll) || scroll.IsQueuedForDeletion() ||
+							!IsInstanceValid(newBeat) || newBeat.IsQueuedForDeletion()) return;
+						scroll.ScrollVertical = (int)(newBeat.GlobalPosition.Y - beats.GlobalPosition.Y);
+						focusTalkReply = false;
+					};
+				}
+			}
 		}).CallDeferred();
 		return true;
 	}
@@ -219,7 +230,9 @@ public partial class PlayerDeskPanel {
 			var songName = GigLabel(song, PaperTheme.Serif, 19, GigInk);
 			songName.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 			row.AddChild(songName);
-			row.AddChild(GigLabel(original ? "ORIGINAL" : "COVER", PaperTheme.TypedBold, 12, original ? GigAmber : GigMuted));
+			var source = GigLabel(original ? "ORIGINAL" : "COVER", PaperTheme.TypedBold, 12, original ? GigAmber : GigMuted);
+			source.AutowrapMode = TextServer.AutowrapMode.Off;
+			row.AddChild(source);
 			list.AddChild(row);
 		}
 		if (scene.SongsNote != null) list.AddChild(GigLabel(scene.SongsNote, PaperTheme.SerifItalic, 17, GigMuted));

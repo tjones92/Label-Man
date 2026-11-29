@@ -23,7 +23,7 @@ public enum TalkVerb { Ask, Terms, Step, History, Rehearsal, Demo, Meeting, Numb
 	/// <summary>Say the true answer's line when it isn't true: the Fixer's check.</summary>
 	Bluff,
 	/// <summary>Pick the first or the second time their side proposed for a visit (the appointment book).</summary>
-	BookFirst, BookSecond }
+	BookFirst, BookSecond, ConfrontBluff }
 
 /// <summary>One thing you can say in The Talk, mapped onto an existing verb.</summary>
 public sealed class TalkOption {
@@ -81,6 +81,8 @@ public partial class PlayerDesk {
 			: $"You look up {with}. Nobody's in front of you tonight, so what you can ask is what doesn't need them here.";
 		if (number != null && !byPhone) scene.Setting += $" You have {number.PersonName}'s number.";
 
+		// Only a later, reachable conversation can bring a landed bluff back.
+		var discovered = (inPerson || byPhone) ? UndisclosedBluff(act, today) : null;
 		// ── Their opening line ──
 		var agreed = Agreement(act);
 		var step = NextApproachStep(act);
@@ -108,6 +110,7 @@ public partial class PlayerDesk {
 			};
 			opening = regard.Level >= RegardLevel.KnowYourFace && RegardOpener(regard, today) is { } opener ? opener + " " + manner : manner;
 		}
+		if (discovered != null) opening = BluffDiscoveryLine(discovered);
 		// The band says so when a relative manages them (§10 decision 2).
 		if (free && ManagerIdentity.Read(act, today) is { Kind: ManagerKind.Family } family)
 			opening += $" {ManagerIdentity.Introduce(family)}, handles our business.";
@@ -157,6 +160,11 @@ public partial class PlayerDesk {
 
 		// ── What you can say ──
 		var o = scene.Options;
+		if (discovered != null) {
+			o.Add(new TalkOption { Verb = TalkVerb.ConfrontBluff, Line = "You're right. I told you a story.",
+				Cost = "They remember the lie: regard falls by 2 for half a year." });
+			return scene;
+		}
 		if (free && pendingObjection != null) {
 			// Step 9: one objection, and the ways to answer it. Free: it's a line in the conversation.
 			string town = LocalScenePersistenceService.SceneIdFor(act.geography?.basePlaceId);
@@ -169,7 +177,7 @@ public partial class PlayerDesk {
 			if (ObjectionBluff(pendingObjection, act) is { } bluff)
 				o.Add(new TalkOption { Verb = TalkVerb.Bluff, Voice = ExecutiveVoice.Fixer, Bluff = true, Line = g.Line,
 					Enabled = away == null && bluff.Locked == null, Why = away ?? bluff.Locked,
-					Cost = $"It isn't true. {CheckSummary(bluff)} If they see through it, they'll remember." });
+					Cost = $"It isn't true. {CheckSummary(bluff)} If caught now, regard falls by 1. If it works, there's a {BluffDiscoveryPercent(bluff.Instinct)}% chance they'll find out later: regard falls by 2." });
 			bool holdout = pendingObjection.Kind == ScoutingApproachStepKind.Holdout;
 			o.Add(new TalkOption { Verb = TalkVerb.TakeYourTime, Line = holdout ? "Take your time. I'll be at the next one." : "I'll come back when I've more to show you.",
 				Enabled = away == null, Why = away,
@@ -253,6 +261,23 @@ public partial class PlayerDesk {
 		return scene;
 	}
 
+	private ScoutingApproachStep UndisclosedBluff(SimulatedArtist act, int today) =>
+		scoutingKnowledge.Approaches?.Where(a => a.ArtistId == act.artistId).SelectMany(a => a.Steps ?? new())
+			.Where(s => s != null && s.Bluffed && s.Done && s.DoneDay < today && s.BluffFoundOutDay == null &&
+				(s.BluffWillBeFoundOut ?? BluffDiscoveryDraw(act, s)))
+			.OrderBy(s => s.DoneDay).FirstOrDefault();
+
+	private static string BluffDiscoveryLine(ScoutingApproachStep s) => s.Objection switch {
+		CourtshipObjection.Songs when s.Kind == ScoutingApproachStepKind.Holdout => "You said you came for my songs. I found out you hadn't heard them like you said.",
+		CourtshipObjection.Songs or CourtshipObjection.Money when s.Kind != ScoutingApproachStepKind.Holdout => "You said you came for our songs. We found out you hadn't heard them like you said.",
+		CourtshipObjection.Road => "You said we'd record here. We found out where your label is.",
+		CourtshipObjection.Money => "You told me I was the best player up there. We both know that wasn't true.",
+		CourtshipObjection.School => "You said you'd spoken to my folks at their table. They say you never did.",
+		CourtshipObjection.Cheated => "We asked around. You hadn't paid your acts royalties when you told us you had.",
+		CourtshipObjection.Fun => "You promised me a record would be more fun. You couldn't have known that.",
+		_ => "You said you'd come to hear us twice. We found out you hadn't."
+	};
+
 	/// <summary>The Street's one fact about what they want, from the disposition's reason.</summary>
 	private static string StreetReason(DispositionRead r) => r.Reason switch {
 		DispositionReason.DayJob => "Day jobs, the lot of them. A record's the way out.",
@@ -285,6 +310,13 @@ public partial class PlayerDesk {
 		bool ok;
 		string answer = null;
 		switch (verb) {
+			case TalkVerb.ConfrontBluff:
+				var found = UndisclosedBluff(act, SceneDay);
+				if (found == null) return false;
+				found.BluffFoundOutDay = SceneDay;
+				message = "We believed you. That will take some mending.";
+				Talk(artistId, option.Line, new CallLine { beat = RolodexSceneBeat.Failure, speaker = scene.Speaker, text = message });
+				return true;
 			case TalkVerb.Ask:
 			case TalkVerb.Terms:
 				if (prospect == null) return false;

@@ -174,12 +174,16 @@ public partial class TheSetChecks : Node {
 			bool Shows(string text) => Nodes(panel).OfType<Label>().Any(l => l.IsVisibleInTree() && l.Text.Contains(text, StringComparison.Ordinal));
 			Button Visible(string text) => Nodes(panel).OfType<Button>().FirstOrDefault(b => b.IsVisibleInTree() && b.Text == text);
 			Check(Shows(staged.ArtistName) && !Shows(staged.OffStage) && Visible("LET THEM GO") == null, "The first beat gives the room time before the choices");
+			Check(Nodes(panel).OfType<Label>().Where(l => l.IsVisibleInTree() && l.Text is "ORIGINAL" or "COVER").All(l => l.AutowrapMode == TextServer.AutowrapMode.Off), "Setlist source labels do not wrap vertically");
 			int afterListen = desk.NowMinute;
 			Visible("LISTEN CLOSELY").EmitSignal(Button.SignalName.Pressed);
 			await Frame();
 			Check(desk.NowMinute == afterListen, "Revealing the second beat spends no simulation time");
 			Check(Shows(staged.OffStage) && Shows(staged.ArtistName), "After a listen, the page is the set: the act comes off the stand");
 			Check((Visible("TALK TO THEM") ?? Visible("SIT DOWN ON TERMS")) != null && Visible("LET THEM GO") != null, "Two things to do: talk to them or let them go");
+			await Frame(0.6);
+			Check((Visible("TALK TO THEM") ?? Visible("SIT DOWN ON TERMS")).HasMeta("first_week_glow") && Visible("LET THEM GO").HasMeta("first_week_glow"),
+				"First-week guidance presents both choices after the set");
 			Check(Visible("FIND A SET") == null, "The scene takes the page; the finder waits");
 			await Frame(0.4);
 			await Screenshot("scene");
@@ -203,6 +207,9 @@ public partial class TheSetChecks : Node {
 			await Frame();
 			var updated = desk.BuildTalkScene(staged.ArtistId);
 			Check(liveVenue.IsVisibleInTree() && updated.Lines.Count > talk.Lines.Count && Shows(updated.Lines.Last().text), "The reply appears inside the venue");
+			var replyLabel = Nodes(liveVenue).OfType<Label>().First(l => l.Text == updated.Lines.Last().text);
+			var dialogue = Nodes(liveVenue).OfType<ScrollContainer>().Single(s => s.Name == "SetDialogueTape");
+			Check(dialogue.GetGlobalRect().Intersects(replyLabel.GetGlobalRect()), "The latest answer is in view after saying a line");
 			await Screenshot("talk");
 			Visible("END THE CONVERSATION").EmitSignal(Button.SignalName.Pressed);
 			await Frame();

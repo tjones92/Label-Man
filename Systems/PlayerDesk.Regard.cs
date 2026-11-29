@@ -8,7 +8,7 @@ public enum RegardLevel { LetDown, Stranger, KnowYourFace, Friendly, TrustYou }
 /// <summary>One thing you did that the act remembers.</summary>
 public enum RegardSourceKind { HeardThem, SatDown, Session, GotThemANight, MissedTheirDemo, LetTheirYesLapse, CancelledOnThem, CaughtBluffing,
 	/// <summary>A yes ended because you never came to the sit-down or the Sunday dinner you booked (the appointment book).</summary>
-	StoodThemUp, SharedADrink }
+	StoodThemUp, SharedADrink, FoundOutBluff }
 
 public sealed class RegardContact {
 	public RegardSourceKind Kind;
@@ -104,6 +104,10 @@ public partial class PlayerDesk {
 			.Where(s => s?.BluffFailedDay != null) ?? Enumerable.Empty<ScoutingApproachStep>())
 			r.Contacts.Add(new() { Kind = RegardSourceKind.CaughtBluffing, Day = s.BluffFailedDay.Value, Points = -1 });
 
+		foreach (var s in scoutingKnowledge.Approaches?.Where(a => a.ArtistId == artist.artistId).SelectMany(a => a.Steps ?? new())
+			.Where(s => s?.BluffFoundOutDay != null) ?? Enumerable.Empty<ScoutingApproachStep>())
+			r.Contacts.Add(new() { Kind = RegardSourceKind.FoundOutBluff, Day = s.BluffFoundOutDay.Value, Points = -2 });
+
 		var good = r.Contacts.Where(c => c.Points > 0 && c.Day <= today).ToList();
 		r.LastContactDay = good.Count == 0 ? -1 : good.Max(c => c.Day);
 		int positive = good.Sum(c => c.Points);
@@ -131,6 +135,7 @@ public partial class PlayerDesk {
 			RegardSourceKind.LetTheirYesLapse => "We said yes to you once, and then we never heard from you.",
 			RegardSourceKind.StoodThemUp => "We said yes, and then you stood us up.",
 			RegardSourceKind.CaughtBluffing => "Last time you told us a story.",
+			RegardSourceKind.FoundOutBluff => "We found out what you told us wasn't true.",
 			_ => "You called off on us."
 		};
 		// Nobody says "you were here Friday" about tonight: only what happened before <paramref name="before"/> counts.

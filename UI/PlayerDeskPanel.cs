@@ -1676,7 +1676,7 @@ public partial class PlayerDeskPanel : Control {
 		if (PlayerDesk.Instance.InkNegotiationArgument(talk) is string publishing)
 			NegotiationCounterButton(talk, ContractCounter.KeepThePublishing, "MAKE THE PUBLISHING CASE", publishing);
 		NegotiationCounterButton(talk, ContractCounter.HoldFirm,
-			$"HOLD FIRM  ({PlayerDesk.NegotiationRoundHours}h)", "Table it again unchanged and see who blinks.");
+			$"HOLD FIRM  ({PlayerDesk.NegotiationRoundHours}h)", PlayerDesk.Instance.HoldFirmAdvice(talk));
 		NegotiationCounterButton(talk, ContractCounter.Walk,
 			"WALK AWAY", "Step back from the table. Nothing's burned.");
 	}
@@ -3358,7 +3358,8 @@ public partial class PlayerDeskPanel : Control {
 		}
 	}
 
-	private void RenderTranscript(RolodexCall call) {
+	private Control RenderTranscript(RolodexCall call) {
+		Control lastSpoken = null;
 		var frame = new PanelContainer();
 		frame.AddThemeStyleboxOverride("panel", new StyleBoxFlat {
 			BgColor = new Color("e7d8b4"), ContentMarginLeft = 12, ContentMarginRight = 12,
@@ -3396,7 +3397,9 @@ public partial class PlayerDeskPanel : Control {
 			body.AddThemeFontSizeOverride("font_size", 16);
 			body.AddThemeColorOverride("font_color", line.isPlayer ? new Color("4a3a6b") : Ink);
 			box.AddChild(body);
+			lastSpoken = body;
 		}
+		return lastSpoken;
 	}
 
 	private void RenderNotConnected(PlayerDesk desk, RolodexCall call) {

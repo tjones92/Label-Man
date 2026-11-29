@@ -78,6 +78,11 @@ public partial class PlayerDesk {
         var room = SceneRoomCatalog.Get(meeting.RoomId);
         RememberScoutingMeeting(meeting, "notice|" + meeting.Status, meeting.Response, room?.ContactId, room?.ContactTitle, "appointment notice");
     }
+    internal void NoticeCancelledScoutingMeeting(SceneConversation meeting) {
+        if (meeting == null || Label?.labelId != meeting.LabelId) return;
+        ObserveScoutingMeetingNotice(meeting);
+        Note($"{meeting.ArtistName}: {meeting.Activity.ToString().ToLowerInvariant()} on {WhenText(meeting.Day, meeting.StartMinute)} cancelled. {meeting.Response}");
+    }
     public bool WaitForScoutingMeeting(string id, out string message) {
         message = "This scouting appointment is unavailable.";
         if (!MeetingActionsEnabled || !Require(0, out message)) return false;

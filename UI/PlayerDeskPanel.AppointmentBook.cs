@@ -68,7 +68,7 @@ public partial class PlayerDeskPanel {
 		var row = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		row.AddThemeConstantOverride("separation", 12);
 		string time = e.Minute is { } m ? PlayerDesk.ClockText(m) + (e.Hours > 0 ? $"\n{e.Hours}h" : "")
-			: e.Window ?? (e.Kind switch { BookEntryKind.PickATime => "no time\nyet", BookEntryKind.HoldoutSet => "their\nset", _ => "any day" });
+			: e.Window ?? (e.Kind switch { BookEntryKind.PickATime => "no time\nyet", BookEntryKind.HoldoutSet => "their\nset", BookEntryKind.CancelledScouting => "cancelled", _ => "any day" });
 		if (e.Kind == BookEntryKind.RecordTable) time = time.Replace("–", "\n– ");
 		var t = new Label { Text = time, CustomMinimumSize = new Vector2(78, 0) };
 		t.AddThemeFontOverride("font", PaperTheme.TypedBold);

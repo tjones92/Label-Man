@@ -6,8 +6,11 @@ using Godot;
 public partial class LabelDetailPanel : Control
 {
 	public event Action<string> ArtistRequested;
+	public event Action CharacterRequested;
+	public event Action<string> OfficeRequested;
 	public event Action Closed;
 	private Label nameLabel, chromeLabel;
+	private Button character, close;
 	private LabelCrest crest;
 	private ColorRect letterheadRule;
 	private HBoxContainer tabs;
@@ -15,16 +18,21 @@ public partial class LabelDetailPanel : Control
 	private readonly List<FolderTabButton> tabButtons = new();
 	private AILabel label;
 	private LabelPublicProfile profile;
+	private PlayerDesk owner;
 
 	public override void _Ready() { BuildUi(); Visible = false; }
-	public void ShowLabel(string labelId, bool isOwnedByPlayer = false)
+	public bool ShowLabel(string labelId)
 	{
-		label = ChartManager.Instance?.GetLabelById(labelId) ?? LabelLifecycleManager.Instance?.GetLabelById(labelId);
-		if (label == null) { GD.PushWarning($"Label not found: {labelId}"); return; }
-		label.isPlayerOwned |= isOwnedByPlayer; profile = label.GetPublicProfile();
+		var desk = PlayerDesk.Instance;
+		owner = desk?.Label is { } ownLabel && ownLabel.labelId == labelId ? desk : null;
+		label = owner?.Label ?? ChartManager.Instance?.GetLabelById(labelId) ?? LabelLifecycleManager.Instance?.GetLabelById(labelId);
+		if (label == null) { GD.PushWarning($"Label not found: {labelId}"); return false; }
+		profile = label.GetPublicProfile();
 		ApplyBrand();
 		chromeLabel.Text = $"{Format(profile.archetype)}  •  {Format(profile.tier)}\n{profile.headquartersCity}  •  Founded {profile.foundedYear}";
-		BuildTabs(); Visible = true; MoveToFront();
+		character.Visible = owner is { IsGameOver: false, LienMorningPending: false };
+		BuildTabs(); Visible = true; MoveToFront(); close.GrabFocus();
+		return true;
 	}
 	public void ClosePanel() { Visible = false; Closed?.Invoke(); }
 	/// <summary>Dresses the header as the label's letterhead: crest, name in its lettering and ink, a rule in its accent.</summary>
@@ -41,6 +49,7 @@ public partial class LabelDetailPanel : Control
 
 	private void BuildUi()
 	{
+		Theme = PaperTheme.Build();
 		SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); MouseFilter = MouseFilterEnum.Stop;
 		var shade = new ColorRect { Color = new Color(0, 0, 0, .38f) }; shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); AddChild(shade);
 		var folder = new PanelContainer(); folder.SetAnchorsPreset(LayoutPreset.Center); folder.Position = new Vector2(-540, -380); folder.Size = new Vector2(1080, 760); AddChild(folder);
@@ -51,7 +60,8 @@ public partial class LabelDetailPanel : Control
 		var header = new HBoxContainer(); header.AddThemeConstantOverride("separation", 14); root.AddChild(header); crest = new LabelCrest(); header.AddChild(crest); nameLabel = new Label { SizeFlagsHorizontal = SizeFlags.ExpandFill, VerticalAlignment = VerticalAlignment.Center, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis }; nameLabel.AddThemeFontSizeOverride("font_size", 30); header.AddChild(nameLabel);
 		// The letterhead rule: the label's accent colour under its name.
 		letterheadRule = new ColorRect { CustomMinimumSize = new Vector2(0, 4), Color = new Color("8a7048") }; root.AddChild(letterheadRule);
-		var close = new Button { Text = "CLOSE  ×" }; close.Pressed += ClosePanel; header.AddChild(close);
+		character = new Button { Text = "←  LABEL MAN" }; character.Pressed += () => CharacterRequested?.Invoke(); header.AddChild(character);
+		close = new Button { Text = "CLOSE  ×" }; close.Pressed += ClosePanel; header.AddChild(close);
 		chromeLabel = new Label(); chromeLabel.AddThemeFontSizeOverride("font_size", 17); root.AddChild(chromeLabel);
 		tabs = new HBoxContainer(); tabs.AddThemeConstantOverride("separation", 4); root.AddChild(tabs);
 		var paper = new PanelContainer { SizeFlagsVertical = SizeFlags.ExpandFill }; paper.AddThemeStyleboxOverride("panel", PaperStyleBox.Sheet(new Color("f1e5c8"), 28, 24, 6).Decorated(clip: false, ring: false, seed: 11)); root.AddChild(paper);
@@ -62,9 +72,94 @@ public partial class LabelDetailPanel : Control
 	private void ActivateTab(int index, Action page) { for (int i = 0; i < tabButtons.Count; i++) tabButtons[i].SetActive(i == index); Clear(content); page(); }
 	private void ShowOverview()
 	{
-		AddHeading("TRADE PROFILE"); AddBody(profile.descriptionBlurb); AddBody(profile.statusImpression);
-		AddHeading("SPECIALTIES"); AddBody(profile.preferredGenres.Length == 0 ? "No particular specialty on file." : string.Join("  •  ", profile.preferredGenres.Select(GenreNameFormatter.Format)));
-		if (label.isPlayerOwned) { AddHeading("INTERNAL — FINANCIALS"); AddBody($"Cash reserves: ${label.cashReserves:N0}\nMonthly revenue: ${label.monthlyRevenue:N0}\nMonthly expenses: ${label.monthlyExpenses:N0}\nDebt: ${label.debtLevel:N0}"); }
+		AddFigures(("SIGNED ACTS", $"{label.CurrentRosterSize}", ""), ("RELEASES", $"{profile.totalReleases}", ""),
+			("TOP 40 HITS", $"{profile.top40Hits}", ""), ("NO. 1 RECORDS", $"{profile.numberOneHits}", ""));
+		VBoxContainer trade = content;
+		if (owner != null) {
+			var spread = new HBoxContainer();
+			spread.AddThemeConstantOverride("separation", 24);
+			content.AddChild(spread);
+			trade = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsStretchRatio = 1.2f };
+			spread.AddChild(trade);
+			var reach = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+			spread.AddChild(reach);
+			ShowMarketReach(reach);
+		}
+		AddHeading("TRADE PROFILE", trade); AddBody(profile.descriptionBlurb, trade); AddBody(profile.statusImpression, trade);
+		AddHeading("SPECIALTIES", trade);
+		AddBody(profile.preferredGenres.Length == 0 ? "No particular specialty on file." : string.Join("  •  ", profile.preferredGenres.Select(GenreNameFormatter.Format)), trade);
+		if (owner == null) return;
+		ShowOfficeCopy(owner);
+	}
+
+	private void ShowMarketReach(VBoxContainer page) {
+		AddHeading("MARKET REACH & DISTRIBUTION", page);
+		var standing = label.AllCoveredRegions().ToArray();
+		string Names(IEnumerable<string> markets) => string.Join("  ·  ", markets
+			.Select(id => ChartManager.Instance?.GetRegionById(id)?.regionName ?? id).OrderBy(name => name));
+		AddBody(standing.Length > 0 ? $"Standing coverage — {Names(standing)}" : "No standing distribution on file.", page);
+		if (label.activeDeal is not { } deal) return;
+		var granted = deal.grantedRegions?.Distinct().ToArray() ?? Array.Empty<string>();
+		string markets = granted.Length == 0 ? "Active distribution agreement" : $"Deal coverage — {Names(granted)}";
+		AddBody($"{markets}. Applies to records carried under the deal.", page);
+	}
+
+	private void ShowOfficeCopy(PlayerDesk desk) {
+		AddHeading("OFFICE COPY  ·  CASH & OBLIGATIONS");
+		var forecast = desk.NextSolvencyCheck(label.cashReserves);
+		var week = desk.Books.FirstOrDefault();
+		var lien = desk.Lien;
+		GameDate? deadline = lien == null ? null : lien.PendingDeadline ?? lien.Deadline;
+		AddFigures(
+			("CASH ON HAND", LedgerTable.Money(label.cashReserves), $"Signing reserve {LedgerTable.Money(label.SigningReserve())}"),
+			("NEXT SOLVENCY CHECK", forecast.Date.ToShortString(), $"{LedgerTable.Money(forecast.CashAfter)} projected after bills"),
+			("WHOLESALE RECEIVABLES", LedgerTable.Money(label.outstandingWholesaleReceivables),
+				week == null ? "No week settled yet" : $"Last settlement {week.Date.ToShortString()}"),
+			("THE PAPER", lien == null ? "—" : LedgerTable.Money(lien.Outstanding),
+				deadline.HasValue ? $"Principal · Due {deadline.Value.ToShortString()}" : "No lien on file"));
+		var promise = desk.ContractCommitments.Where(entry => entry.LabelId == label.labelId && entry.Status == ContractCommitmentStatus.Open)
+			.OrderBy(entry => entry.DueDay).FirstOrDefault();
+		if (promise != null) {
+			string work = promise.Kind switch {
+				ContractCommitmentKind.FundedSession => "Fund a session",
+				_ when !promise.ReleaseDay.HasValue => "Release a record",
+				ContractCommitmentKind.FundedPromotion => "Place a trade ad",
+				_ => "Get the record carried"
+			};
+			AddBody($"Next open promise — {promise.ArtistName}. {work} by {LocalSceneRoomService.Date(promise.DueDay).ToShortString()}.");
+		}
+		var links = new HBoxContainer();
+		links.AddThemeConstantOverride("separation", 8);
+		content.AddChild(links);
+		foreach ((string caption, string tab) in new[] { ("FINANCES  →", "FINANCES"), ("DISTRIBUTION  →", "DISTRIBUTION"), ("THE PAPER  →", "THE PAPER") }) {
+			if (tab == "THE PAPER" && lien == null) continue;
+			var button = new Button { Text = caption };
+			button.Pressed += () => OfficeRequested?.Invoke(tab);
+			links.AddChild(button);
+		}
+	}
+
+	private void AddFigures(params (string Caption, string Value, string Note)[] figures) {
+		var row = new HBoxContainer();
+		row.AddThemeConstantOverride("separation", 6);
+		content.AddChild(row);
+		foreach (var figure in figures) {
+			var cell = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(205, 0) };
+			cell.AddThemeStyleboxOverride("panel", PaperStyleBox.Sheet(PaperTheme.PaperLight, 10, 8, 2, PaperTheme.Edge));
+			row.AddChild(cell);
+			var lines = new VBoxContainer();
+			cell.AddChild(lines);
+			void Line(string text, Font font, int size, Color ink) {
+				var value = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+				value.AddThemeFontOverride("font", font);
+				value.AddThemeFontSizeOverride("font_size", size);
+				value.AddThemeColorOverride("font_color", ink);
+				lines.AddChild(value);
+			}
+			Line(figure.Caption, PaperTheme.TypedBold, 15, PaperTheme.Rust);
+			Line(figure.Value, PaperTheme.SerifBold, 23, PaperTheme.Ink);
+			if (!string.IsNullOrEmpty(figure.Note)) Line(figure.Note, PaperTheme.Serif, 16, PaperTheme.Fade);
+		}
 	}
 	private void ShowRoster()
 	{
@@ -116,14 +211,15 @@ public partial class LabelDetailPanel : Control
 		}
 		return moves.OrderBy(m => m.Year).Select(m => m.Line).TakeLast(12).ToList();
 	}
-	private void AddHeading(string text) {
+	private void AddHeading(string text, VBoxContainer page = null) {
 		// A typed rubric over a hairline, as on the Morning Paper, rather than a bigger copy of the body face.
 		var l = new Label { Text = text };
 		l.AddThemeFontOverride("font", PaperTheme.SansSemiBold); l.AddThemeFontSizeOverride("font_size", 15); l.AddThemeColorOverride("font_color", PaperTheme.Rust);
-		content.AddChild(l);
-		content.AddChild(new ColorRect { Color = new Color(PaperTheme.Rust, 0.45f), CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore });
+		page ??= content;
+		page.AddChild(l);
+		page.AddChild(new ColorRect { Color = new Color(PaperTheme.Rust, 0.45f), CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore });
 	}
-	private void AddBody(string text) { var l = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart }; l.AddThemeFontOverride("font", PaperTheme.Serif); l.AddThemeFontSizeOverride("font_size", 18); l.AddThemeColorOverride("font_color", PaperTheme.Ink); content.AddChild(l); }
+	private void AddBody(string text, VBoxContainer page = null) { var l = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart }; l.AddThemeFontOverride("font", PaperTheme.Serif); l.AddThemeFontSizeOverride("font_size", 18); l.AddThemeColorOverride("font_color", PaperTheme.Ink); (page ?? content).AddChild(l); }
 	private static string Format(object value) { var s = value?.ToString() ?? ""; return string.Concat(s.Select((c, i) => i > 0 && char.IsUpper(c) ? " " + c : c.ToString())); }
 	private static void Clear(Node node) { foreach (Node child in node.GetChildren()) { node.RemoveChild(child); child.QueueFree(); } }
 }

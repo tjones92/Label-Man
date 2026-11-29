@@ -334,8 +334,10 @@ public partial class PlayerDesk {
 				? "I can't tell you if they're any good. Ask somebody who can, or hear enough acts that you start to know."
 				: earRank == 2
 				? "One set gives you a lead. Another night tells you what they can do twice."
-				: sceneMean >= ScoutingImpressionPhrases.Middle
+				: grade == EarSetGrade.Strong
 				? "If you want them, go and talk to them now, while they're still packing up."
+				: grade is EarSetGrade.Promising or EarSetGrade.Capable
+				? "One night leaves questions. Hear them again, or talk to them if you want to know where they stand."
 				: roomHidWorst
 				? $"I can't judge {worst.Name} in a room like that. Hear them somewhere else, or hear somebody else, before you ask."
 				: spread

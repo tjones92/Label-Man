@@ -312,7 +312,9 @@ public partial class FirstWeekUiChecks : Node {
 				var queue = (List<string>)typeof(PlayerDeskPanel).GetField("theSetQueue", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(panel);
 				string onStage = queue.FirstOrDefault();
 				bool askedAlready = desk.DirectApproaches.Any(a => a.ArtistId == onStage);
-				if (!askedAlready && ear.Any(l => l.Contains("go and talk to them now"))) {
+				bool strong = ear.Any(l => l.Contains("go and talk to them now"));
+				bool borderline = heard >= 3 && ear.Any(l => l.Contains("One night leaves questions"));
+				if (!askedAlready && (strong || borderline)) {
 					var talk = Visible("TALK TO THEM") ?? Visible("SIT DOWN ON TERMS");
 					Check(talk != null, "A good verdict comes with something to do about it");
 					talk.EmitSignal(Button.SignalName.Pressed); await Frame(0.7);

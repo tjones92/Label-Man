@@ -10,14 +10,17 @@ using Godot;
 public partial class PlayerDeskPanel {
 	/// <summary>The act you're talking to, when The Talk has the page.</summary>
 	private string theTalkArtistId;
+	private bool focusTalkReply;
 
 	private void OpenTheTalk(PlayerDesk desk, ScoutingDossier dossier) {
 		theSetQueue.Clear();
+		focusTalkReply = false;
 		theTalkArtistId = dossier.ArtistId;
 		Refresh();
 	}
 
 	private void EndTheTalk(PlayerDesk desk, string artistId) {
+		focusTalkReply = false;
 		if (VenueTalkActive) DismissTheSet();
 		else {
 			desk.EndTalk(artistId);
@@ -34,6 +37,7 @@ public partial class PlayerDeskPanel {
 			EndTheTalk(desk, id);
 			negotiating = terms;
 		} else if (!ok) Say(message, false);
+		if (ok && terms == null) focusTalkReply = true;
 		Refresh();
 	}
 
@@ -72,7 +76,15 @@ public partial class PlayerDeskPanel {
 		var call = new RolodexCall();
 		call.transcript.AddRange(scene.Lines);
 		call.transcript.AddRange(FirstWeekReads(desk, FirstWeekPlace.TheTalk));
-		RenderTranscript(call);
+		var reply = RenderTranscript(call);
+		if (focusTalkReply && reply != null) {
+			var scroll = contentScroll;
+			GetTree().CreateTimer(.08).Timeout += () => {
+				if (!IsInstanceValid(reply) || reply.IsQueuedForDeletion() || !IsInstanceValid(scroll)) return;
+				scroll.EnsureControlVisible(reply);
+				focusTalkReply = false;
+			};
+		}
 
 		Heading("WHAT DO YOU SAY");
 		string id = scene.ArtistId;
