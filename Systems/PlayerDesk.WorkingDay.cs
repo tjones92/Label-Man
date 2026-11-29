@@ -52,6 +52,7 @@ public partial class PlayerDesk {
 			string title = TitleForRecord(call.RecordId);
 			bool warehouse = call.Reason == InboundCallReason.OneStopTest;
 			string buyer = RolodexDirectory.DealerName(stop);
+			string referral = OneStopReferral(call.ReferringStopId);
 			int stock = IsMasterOut(call.RecordId) ? 0 : StockFor(call.RecordId)?.Remaining ?? 0;
 			var run = PressingOrderFor(call.RecordId);
 			string availability = stock < call.RequestedQty
@@ -62,7 +63,8 @@ public partial class PlayerDesk {
 				Day = LastDay(call.ExpiresWeek), Window = "DUE BY",
 				CityId = stop.CityId, DestinationId = stop.StopId, RecordId = call.RecordId, Who = buyer,
 				Place = stop.DisplayName,
-				What = warehouse ? $"Visit {buyer} at the warehouse about “{title}” · introduction can lapse"
+				What = warehouse ? $"Visit {buyer} at the warehouse about “{title}”" +
+					(referral == null ? "" : $" · referred by {referral}") + " · introduction can lapse"
 					: $"Bring {buyer} {call.RequestedQty:N0} of “{title}” on {(call.ConsignmentTerms ? "consignment" : "COD")} terms{availability} · the order lapses after this day"
 			};
 		}
@@ -104,23 +106,27 @@ public partial class PlayerDesk {
 	}
 
 	internal (int Min, int Max, float Cost, bool Reachable) BookTrip(BookEntry entry) {
-		if (entry.Kind == BookEntryKind.RecordTable)
-			return (Math.Max(60, entry.EndMinute - Math.Max(NowMinute, entry.SetupMinute)),
-				Math.Max(60, entry.EndMinute - Math.Max(NowMinute, entry.SetupMinute)), 0f, true);
+		if (entry.Kind == BookEntryKind.RecordTable) {
+			int trip = LocalTravelMinutesTo(entry.DestinationId);
+			int work = Math.Max(60, entry.EndMinute - Math.Max(NowMinute + trip, entry.SetupMinute));
+			return (trip + work, trip + work, 0f, true);
+		}
 		var stop = GetStop(entry.DestinationId);
 		if (stop == null) return (0, 0, 0f, false);
-		var (minutes, fare) = ErrandTransit;
-		(int Min, int Max, float Cost) local = stop.Kind switch {
+		(int Min, int Max) workAtStop = stop.Kind switch {
 			StopKind.Station when entry.Kind == BookEntryKind.DjListen => AcetatesFor(entry.RecordId) > 0
-				? (60, 60, 0f) : (WaitForHimHours * 60, WaitForHimHours * 60, 0f),
-			StopKind.Station => (LeaveWithReceptionistMinutes, 60, 0f),
-			StopKind.OneStop => (OneStopVisitHours * 60, OneStopVisitHours * 60, 0f),
-			_ => (60 + minutes, (EstimatedStopHours(stop.Kind) + 1) * 60 + minutes, fare)
+				? (60, 60) : (WaitForHimHours * 60, WaitForHimHours * 60),
+			StopKind.Station => (LeaveWithReceptionistMinutes, 60),
+			StopKind.OneStop => (OneStopVisitHours * 60, OneStopVisitHours * 60),
+			_ => (60, (EstimatedStopHours(stop.Kind) + 1) * 60)
 		};
-		if (stop.CityId == CurrentCityId) return (local.Min, local.Max, local.Cost, true);
+		bool inTown = stop.CityId == CurrentCityId;
+		int minutes = QuickestFreeTrip(stop.CityId, inTown && entry.Day <= SceneDay ? TownLocation : TownOffice, stop.StopId);
+		int min = workAtStop.Min + minutes, max = workAtStop.Max + minutes;
+		if (inTown) return (min, max, 0f, true);
 		if (!CanReachCity(stop.CityId) || TravelRefusal(CurrentCityId, stop.CityId, ActiveMode) != null)
-			return (local.Min, local.Max, local.Cost, false);
+			return (min, max, 0f, false);
 		var (hours, cost) = TravelQuote(CurrentCityId, stop.CityId);
-		return (local.Min + hours * 60, local.Max + hours * 60, local.Cost + cost, true);
+		return (min + hours * 60, max + hours * 60, cost, true);
 	}
 }

@@ -33,8 +33,8 @@ public partial class PlayerDesk {
 			return false;
 		}
 		if (KnowsRecordShop(shop)) { message = "You've already met the clerk."; return false; }
-		if (!RequireErrand(1, out message)) return false;
-		SpendErrand(1);
+		if (!RequireErrand(shop.StopId, 1, out message)) return false;
+		SpendErrand(shop.StopId, 1);
 		TouchStop(shop, 0.025f);
 		workedCities.Add(shop.CityId);
 		message = $"You introduced the label at {shop.DisplayName}.";
@@ -55,9 +55,11 @@ public partial class PlayerDesk {
 	private float ShopCustomerFit(PlayerStop shop, string recordId) => shop?.Kind == StopKind.Shop && !string.IsNullOrEmpty(recordId)
 		? ShopCustomerFit(shop, GenreForRecord(recordId)) : 1f;
 
-	private string CounterPassReason(PlayerStop stop, string recordId, float access) {
+	internal string CounterPassReason(PlayerStop stop, string recordId, float access) {
+		if (stop.Kind == StopKind.Shop && access < 0.6f && MarketRegion.IsBlackAudienceGenre(GenreForRecord(recordId)))
+			return "The owner won't order records for the Black trade at this counter";
 		if (ShopCustomerFit(stop, recordId) < 0.8f) return "I don't have the customers for that one";
-		return access < 0.6f ? "that trade hasn't found its way to this side of town yet" : "come back once it's played somewhere";
+		return "come back once it's played somewhere";
 	}
 
 	private static float ShopCustomerFit(PlayerStop shop, Genre genre) {

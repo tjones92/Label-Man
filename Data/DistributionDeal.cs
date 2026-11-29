@@ -37,6 +37,7 @@ public class DistributionDeal {
 	public int signedWeek;
 	public int termWeeks;
 	public DealOrigin origin;
+	public Dictionary<string, string> offerSalesEvidence;
 
 	/// <summary>
 	/// Records this deal actually carries. A 1960s distribution agreement was struck

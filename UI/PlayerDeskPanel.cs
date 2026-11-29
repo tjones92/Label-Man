@@ -155,6 +155,7 @@ public partial class PlayerDeskPanel : Control {
 
 	public void ClosePanel() {
 		if (liveSet?.Visible == true) DismissTheSet();
+		if (!studioMode && PlanReturnToDesk()) return;
 		Visible = false;
 		LeaveRolodex();
 		if (streetPage == StreetPage.StationCall) PlayerDesk.Instance.EndCall(PlayerDesk.Instance.ActiveCall);
@@ -582,11 +583,14 @@ public partial class PlayerDeskPanel : Control {
 			(currentTab is 0 or BandRoomTab or RoadTab || desk.FirstWeekCurrent != null || desk.Calling != PlayerDesk.CallerAt.None);
 		// The idle row is built once, so the evening button has to be re-read from the clock every refresh.
 		if (waitEveningButton != null) {
+			bool mullAtDesk = desk.AtHome && desk.IsMullingConviction;
+			waitOneButton.Text = mullAtDesk ? "MULL OVER 1h" : "WAIT 1h";
+			waitThreeButton.Text = mullAtDesk ? "MULL OVER 3h" : "WAIT 3h";
 			SetWaitPreview(waitOneButton, desk, 1);
 			SetWaitPreview(waitThreeButton, desk, 3);
 			bool eveningStarted = (time?.CurrentHour ?? 9) >= 17;
 			waitEveningButton.Disabled = eveningStarted;
-			waitEveningButton.Text = eveningStarted ? "EVENING'S HERE" : "WAIT FOR EVENING";
+			waitEveningButton.Text = eveningStarted ? "EVENING'S HERE" : mullAtDesk ? "MULL OVER UNTIL EVENING" : "WAIT FOR EVENING";
 			if (eveningStarted) waitEveningButton.TooltipText = "Evening scouting hours have begun.";
 			else SetWaitPreview(waitEveningButton, desk, desk.HoursUntil(17));
 		}
@@ -2215,6 +2219,7 @@ public partial class PlayerDeskPanel : Control {
 					content.AddChild(WorkOrder.Typed("SELL-THROUGH", $"{stock?.Remaining ?? 0:N0} in the office  ·  {shelves:N0} on shop shelves  ·  " +
 						$"{sold:N0} sold  ·  {(owed >= 0.5f ? $"about ${owed:N0} owed to you" : "nothing owed")}", 0f, true));
 					if (desk.HasBeenPressed(id) && !desk.IsMasterOut(id)) DrawRepressCash(desk, id);
+					DrawRegionalChoices(desk, id);
 					PressingControls(desk, id, false);
 				}, "Repress requisition", order != null ? "ON ORDER" : null, RubberStamp.Blue);
 		}
@@ -2931,9 +2936,8 @@ public partial class PlayerDeskPanel : Control {
 		// --- P&D DISTRIBUTION DEAL (directive §9) ---
 		if (stageHouses || label.activeDeal != null || desk.PendingDistributionOffer != null) {
 			SectionHeading("pnd", "P&D DISTRIBUTION DEAL", label.activeDeal != null || desk.PendingDistributionOffer != null,
-				"A pressing-and-distribution deal covers the whole catalog for the term, not one title: an advance " +
-				"(maybe), a real cut of everything, and often the masters, in trade for a distributor's own national " +
-				"network. Only worth pitching once a record's proven itself regionally — otherwise nobody's biting.");
+				"A pressing-and-distribution deal carries the record that earned the offer and new releases during the term. " +
+				"The distributor takes a share and may ask for the masters in exchange for its network.");
 			if (label.activeDeal != null) {
 				var deal = label.activeDeal;
 				string distName = CompetitorManager.Instance?.GetLabel(deal.distributorId)?.labelName ?? deal.distributorId;
@@ -2944,6 +2948,7 @@ public partial class PlayerDeskPanel : Control {
 			} else if (desk.PendingDistributionOffer != null) {
 				var offer = desk.PendingDistributionOffer;
 				string distName = desk.PendingDistributionOfferDistributorName ?? offer.distributorId;
+				DrawDistributionOfferEvidence(desk, offer);
 				Body($"{distName} is offering: {offer.marginSkim:P0} skim, {offer.termWeeks}-week term" +
 					(offer.advance > 0f ? $", ${offer.advance:N0} advance" : ", no advance") +
 					(offer.ownsMasters ? ", and they take the masters." : ", masters stay yours.") +
@@ -3592,11 +3597,35 @@ public partial class PlayerDeskPanel : Control {
 		InstinctPointButtons(desk, content);
 
 		if (!servicesOnly) {
+			ConvictionsSection(desk);
 			PaperSection(desk);
 			PhoneSection(desk);
 		}
 		ReturnsSection(desk);
 		StaffSection(desk);
+	}
+
+	private void ConvictionsSection(PlayerDesk desk) {
+		ConvictionOffer card = desk.AvailableConviction ?? desk.ActiveConviction;
+		if (card == null) return;
+		Heading("CONVICTIONS");
+		Body($"{card.Title} · The Fixer · {desk.ConvictionSlotCount} slots");
+		if (desk.AvailableConviction != null) {
+			Body($"Offered after \"{card.SourceRecordTitle}\" became your third consecutive flop.");
+			var mull = Btn("MULL OVER THIS CONVICTION");
+			mull.Pressed += () => desk.TryMullConviction(card.Id);
+			content.AddChild(mull);
+		} else if (desk.IsMullingConviction) {
+			Body($"Mulling · {desk.ConvictionMullingPoints} / {PlayerDesk.ConvictionMullingTarget} points");
+			Body("Book a budget studio or order a minimum first pressing to earn extra points once per day.");
+			if (desk.ConvictionMullingPoints == PlayerDesk.ConvictionMullingTarget && desk.EarliestConvictionHeldOn is GameDate ready)
+				Body($"Ready to hold on {ready.ToHeadlineString()}.");
+			var pull = Btn("PULL FROM DRAWER");
+			pull.Pressed += () => desk.TryPullMullingConviction(card.Id);
+			content.AddChild(pull);
+		} else if (desk.ConvictionHeldOn is GameDate held) {
+			Body($"Held since {held.ToHeadlineString()}.");
+		}
 	}
 
 	private void PageLedger() {
@@ -3648,6 +3677,7 @@ public partial class PlayerDeskPanel : Control {
 			};
 			line.AddThemeColorOverride("font_color", Ink);
 			content.AddChild(line);
+			if (desk.OneStopReferral(call.ReferringStopId) is { } referral) Body($"Referred by {referral}.");
 			var stop = desk.StopsInCity(desk.CurrentCityId).FirstOrDefault(s => s.StopId == call.StopId);
 			if (stop?.Kind is PlayerDesk.StopKind.Shop or PlayerDesk.StopKind.Op or PlayerDesk.StopKind.OneStop)
 				SellingStopButton(stop, call.RecordId);
@@ -4309,7 +4339,22 @@ public partial class PlayerDeskPanel : Control {
 		const string ConsignTip = "Easier shelf space: they'll take it on consignment, but every sale sits on their balance until you collect.";
 		const string ServiceTip = "Collect what they owe you and restock from the single picked above.";
 		bool placed = stop.OnHand.ContainsKey(RecordId());
-		Func<bool> pitch = () => { bool ok = PlayerDesk.Instance.PitchAtStop(stop.StopId, RecordId(), out string m); Say(m, ok); return true; };
+		var disc = desk.SingleForCounter(RecordId());
+		OptionButton side = null;
+		if (kind == PlayerDesk.StopKind.Shop && disc?.format == ReleaseFormat.Single && !string.IsNullOrEmpty(disc.bSideTitle)) {
+			side = Option();
+			side.AddItem($"PLAY “{disc.title}”");
+			side.AddItem($"PLAY “{disc.bSideTitle}”");
+			slip.Note("Choose a side to play when pitching this counter.");
+			slip.Add(side);
+		}
+		Func<bool> pitch = () => {
+			bool flip = side?.Selected == 1;
+			bool ok = PlayerDesk.Instance.PitchAtStop(stop.StopId, RecordId(), out string m, flip);
+			if (ok && side != null) m = $"Played “{(flip ? disc.bSideTitle : disc.title)}.” " + m;
+			Say(m, ok);
+			return true;
+		};
 		Func<bool> consign = () => { bool ok = PlayerDesk.Instance.ConsignAtStop(stop.StopId, RecordId(), out string m); Say(m, ok); return true; };
 		Func<bool> service = () => { bool ok = PlayerDesk.Instance.ServiceStop(stop.StopId, RecordId(), out string m); Say(m, ok); return true; };
 		if (placed) {
@@ -4401,11 +4446,19 @@ public partial class PlayerDeskPanel : Control {
 	private Control OneStopSlip(PlayerDesk.PlayerStop stop, List<(string RecordId, string Title, int OnHand)> onHand,
 			OptionButton singlePick, bool hasCall) {
 			var slip = new CounterSlip(this);
+			slip.Note($"Buyer · {RolodexDirectory.DealerName(stop)}");
 			if (!stop.OneStopUnlocked) {
 				if (!hasCall) {
 					slip.Note("Not yet acquainted: one of the accounts they supply has to bring you up. When one does, they'll call, and a warehouse visit opens the door.");
 					return slip.Done();
 				}
+				var desk = PlayerDesk.Instance;
+				var lead = desk.OrdersAt(stop.StopId).FirstOrDefault(call => call.Reason == PlayerDesk.InboundCallReason.OneStopTest);
+				if (lead != null) {
+					slip.Note($"Trial carton · {lead.RequestedQty:N0} of “{desk.TitleForRecord(lead.RecordId)}”");
+					if (desk.OneStopReferral(lead.ReferringStopId) is { } referral) slip.Note($"Referred by {referral}.");
+				}
+				slip.Note(PlayerDesk.OneStopCartonTerms(stop));
 				slip.Verb("VISIT THE WAREHOUSE", true, "They've heard of you from an account they serve. Go and see them, and they'll take your cartons from then on.",
 					() => { bool ok = PlayerDesk.Instance.VisitOneStopWarehouse(stop.StopId, out string m); Say(m, ok); return true; });
 				return slip.Done();
@@ -4414,6 +4467,7 @@ public partial class PlayerDeskPanel : Control {
 				slip.Note("No sellable copies on hand. Order another pressing from the CATALOG first.");
 				return slip.Done();
 			}
+			slip.Note(PlayerDesk.OneStopCartonTerms(stop));
 			SpinBox qty = Spin(1, PlayerDesk.OneStopCartonMax, 1, PlayerDesk.OneStopCartonDefault);
 			qty.CustomMinimumSize = new Vector2(80, 34);
 			qty.TooltipText = "Copies in the carton.";

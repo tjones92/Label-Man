@@ -434,7 +434,7 @@ public partial class PlayerDeskPanel {
         var availability = FaintLine("");
         var introduce = ScoutingSmallButton("INTRODUCE YOURSELF · 15min");
         introduce.Pressed += () => Act(() => { bool ok = desk.IntroduceSceneBooker(rooms[roomChoice.Selected].Id, out string result); Say(result, ok); return ok; });
-        var goThere = ScoutingSmallButton($"GO TO THE VENUE · {PlayerDesk.CrossTownMinutes}min");
+        var goThere = ScoutingSmallButton("GO TO THE VENUE");
         goThere.Pressed += () => Act(() => { bool ok = desk.GoToSceneRoom(rooms[roomChoice.Selected].Id, out string result); Say(result, ok); return ok; });
         // Playtest 2026-11-05: a once-a-week venue was the only way to reach an act. A booker who has had them in may give a number.
         var number = ScoutingSmallButton($"ASK FOR THEIR NUMBER · {PlayerDesk.AskBookerNumberMinutes}min");
@@ -450,9 +450,10 @@ public partial class PlayerDeskPanel {
             introduce.Disabled = !desk.CanIntroduceSceneBooker(rooms[roomChoice.Selected].Id, out string reason);
             introduce.TooltipText = introduce.Disabled ? reason : "15min · no fee. Add this booker to your Rolodex.";
             var selectedRoom = rooms[roomChoice.Selected];
+            goThere.Text = $"GO TO THE VENUE · {desk.SceneRoomTravelMinutes(selectedRoom.Id)}min";
             goThere.Visible = !desk.IsAtSceneRoom(selectedRoom.Id);
             goThere.Disabled = !desk.CanGoToSceneRoom(selectedRoom.Id, out string goWhy);
-            goThere.TooltipText = goThere.Disabled ? goWhy : "Walk across town to " + selectedRoom.Name + ". Bookers talk in their own venue.";
+            goThere.TooltipText = goThere.Disabled ? goWhy : "Travel to " + selectedRoom.Name + ". Bookers talk in their own venue.";
             string numberWhy = desk.BookerNumberBlocked(selectedRoom.Id, dossier.ArtistId);
             number.Visible = desk.ActNumber(dossier.ArtistId) == null;
             number.Disabled = numberWhy != null;

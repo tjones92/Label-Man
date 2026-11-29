@@ -211,7 +211,7 @@ public partial class ScoutingUiChecks : Node {
             // Arrive three-quarters through the set: leave early by the walk when you're in another room (NEXT SETS orders by
             // leads, so which room the earlier press left you in depends on the town's talk).
             int partialStart = partialSet.StartMinute + (partialSet.EndMinute - partialSet.StartMinute) * 3 / 4 -
-                (desk.IsAtSceneRoom(partialSet.RoomId) ? 0 : PlayerDesk.CrossTownMinutes);
+                desk.SceneRoomTravelMinutes(partialSet.RoomId);
             clock.RestoreClock(LocalSceneRoomService.Date(partialSet.Day), partialStart / 60, partialStart % 60);
             Check(desk.ListenSceneAppearance(partialSet.BillId, partialSet.EventId, out message), "Actual short listen: " + message);
             var partialDossier = desk.ScoutingDossiers.Single(d => d.ArtistId == partialSet.ArtistId);

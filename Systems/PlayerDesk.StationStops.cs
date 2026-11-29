@@ -104,7 +104,8 @@ public partial class PlayerDesk : Node {
 			RolodexEntry met = EnsureStationEntry(station, discover: true);
 			met?.log.Insert(0, $"{Today()} — Wouldn't take \"{title}\" off my hands.");
 			Note($"{station.callsign} wouldn't take \"{title}\" -- {coolReason}.");
-			message = $"{station.callsign} passed on \"{title}\" -- {coolReason}. Wait him out, or leave one with the desk.";
+			GameDate date = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
+			message = StationPassDialogue(station.callsign, title, coolReason, date);
 			Changed?.Invoke();
 			return true;
 		}
@@ -134,6 +135,13 @@ public partial class PlayerDesk : Node {
 	private const float DropOffBaseChance = 0.22f;
 	private const float DropOffInterestWeight = 0.72f;
 	private const float DropOffConvictionCool = 0.45f;
+
+	internal static string StationPassDialogue(string callsign, string title, string coolReason, GameDate date) {
+		string climate = RadioEra.RegulatoryHeat(date.year, date.month) >= 0.8f
+			? " \"Since the payola hearings, the office wants every pitch aboveboard. Leave it with reception, not money with me.\""
+			: "";
+		return $"{callsign} passed on \"{title}\" -- {coolReason}.{climate} You can wait for him (3h), or leave a promo with reception (15 min).";
+	}
 
 	/// <summary>How much this station wants this record, 0-1 -- the one place the station verbs ask that
 	/// question. Built only from things that already exist: the real <see cref="ChartManager.FormatAdmittanceFor"/>
@@ -243,7 +251,12 @@ public partial class PlayerDesk : Node {
 			if (rec?.baseRecord == null) continue;
 			SpinTier tier = chart.SpinTierOf(station.stationId, rec.baseRecord.recordId);
 			if (tier == SpinTier.None) continue;
-			lines.Add($"\"{rec.baseRecord.title}\" — {TierWord(tier)} rotation");
+			var record = rec.baseRecord;
+			string sides = (HasSplitSideAirplay(record) || record.bSideIsPlugSide) && !string.IsNullOrEmpty(record.bSideTitle)
+				? HasSplitSideAirplay(record) ? $" / \"{record.bSideTitle}\" (split action across markets)"
+					: $" / \"{record.bSideTitle}\" (other side)"
+				: "";
+			lines.Add($"\"{record.title}\"{sides} — {TierWord(tier)} rotation");
 		}
 
 		// Directive §7.1: the other half of the verb -- which dealers this station compiles its survey

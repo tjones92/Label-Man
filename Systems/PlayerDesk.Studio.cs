@@ -201,6 +201,8 @@ public partial class PlayerDesk {
         if (offer.Introduction != null) session.ActionLog.Add("Introduction: " + offer.Introduction);
         CompleteStudioTrip(session);
         pendingSession = session;
+        if (tier == StudioTier.Budget) CreditLeanConvictionWork(3, "booking a budget studio");
+        MarkAtTownStop(TownStudio);
         KeepSessionPromises(artist);
         Note($"Started a {hours}h paid date at {session.Room.Name} with {artist.stageName}, {Plural.Of(choices.Count, "side")}, ${session.Cost:N0}.");
         message = "The room is set. Rehearse, give a direction, or cut the first pass.";

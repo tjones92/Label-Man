@@ -19,12 +19,13 @@ public partial class PlayerDesk {
         if (room?.PlaceId != LocalScenePersistenceService.SceneIdFor(CurrentCityId)) { message = "You need to be in this room's city."; return false; }
         if (!Require(0, out message)) return false;
         var clock = TimeManager.Instance; var date = clock.CurrentDate;
-        int walk = IsAtSceneRoom(roomId) ? 0 : CrossTownMinutes;
-        int now = NowMinute + walk;
+        if (InStudio) { message = "Finish or abandon the studio date before going to a set."; return false; }
+        int travel = SceneRoomTravelMinutes(roomId);
+        int now = NowMinute + travel;
         var bill = LocalSceneRoomService.Calendar(CurrentCityId, date).FirstOrDefault(b => b.RoomId == roomId && b.Day == LocalSceneRoomService.Day(date)
             && b.Status == SceneBillStatus.Scheduled && b.StartHour * 60 <= now && b.EndHour * 60 > now);
         if (bill == null) {
-            message = walk > 0 ? $"It's {CrossTownMinutes} minutes across town to {room.Name}, and no set will be on when you arrive."
+            message = travel > 0 ? $"It's {travel} minutes across town to {room.Name}, and no set will be on when you arrive."
                 : "No set or listening appointment is open now. Wait for an announced appearance.";
             return false;
         }
@@ -42,10 +43,10 @@ public partial class PlayerDesk {
         int end = eventId != null ? slots.Max(a => a.EndHour) * 60 : Math.Min(now + ScoutHours * 60, slots.Max(a => a.EndHour) * 60);
         int stop = VenueStopMinute(room, bill);
         if (end > stop) { message = $"This listening would run past {ClockText(stop)}. Choose an earlier set."; return false; }
-        float admission = (walk == 0 ? AdmissionForVisit(bill, room, now) : SceneLiveEconomics.Admission(room, bill.Year)) + (listener?.Admission ?? 0);
+        float admission = (travel == 0 ? AdmissionForVisit(bill, room, now) : SceneLiveEconomics.Admission(room, bill.Year)) + (listener?.Admission ?? 0);
         float postedAdmission = SceneLiveEconomics.Admission(room, bill.Year);
         int listedActs = bill.Appearances.Select(a => a.ArtistId).Distinct(StringComparer.Ordinal).Count();
-        var admittedListeners = walk == 0 && scoutingKnowledge.Visit is { } priorVisit && priorVisit.BillId == bill.Id && priorVisit.Day == bill.Day && priorVisit.EndMinute == now
+        var admittedListeners = travel == 0 && scoutingKnowledge.Visit is { } priorVisit && priorVisit.BillId == bill.Id && priorVisit.Day == bill.Day && priorVisit.EndMinute == now
             ? (priorVisit.ListenerIds ?? new()).ToList() : new System.Collections.Generic.List<string>();
         if (listener != null && !admittedListeners.Contains(listener.PersonId)) admittedListeners.Add(listener.PersonId);
         float consultation = listener?.ConsultationFee ?? 0;
@@ -110,6 +111,7 @@ public partial class PlayerDesk {
             ? 0 : SceneLiveEconomics.Admission(room, bill.Year);
     public bool WaitForSceneAppearance(string billId, string eventId, out string message) {
         if (!LocalScenes.Rooms || !Require(0, out message)) { message = "A room calendar and an active label are required."; return false; }
+        if (InStudio) { message = "Finish or abandon the studio date before going to a set."; return false; }
         var bill = LocalSceneRoomService.Bill(billId); var clock = TimeManager.Instance;
         var slot = bill?.Appearances.FirstOrDefault(a => ScenePerformanceService.EventId(bill, a) == eventId);
         if (slot == null || slot.Status != SceneBillStatus.Scheduled || bill.Status != SceneBillStatus.Scheduled) { message = "That appearance is no longer scheduled."; return false; }
@@ -125,17 +127,17 @@ public partial class PlayerDesk {
         bool staying = scoutingKnowledge.Visit?.BillId == bill.Id && scoutingKnowledge.Visit.Day == bill.Day &&
             scoutingKnowledge.Visit.EndMinute == clock.CurrentHour * 60 + clock.CurrentMinute;
         int minutes = slot.StartHour * 60 - (clock.CurrentHour * 60 + clock.CurrentMinute);
-        // Waiting for a set is waiting at the venue: the walk over comes out of the wait, or makes you late if it's longer.
+        // Waiting for a set is waiting at the venue: the trip over comes out of the wait, or makes you late if it's longer.
         bool away = !IsAtSceneRoom(bill.RoomId);
-        int spend = away ? Math.Max(minutes, CrossTownMinutes) : minutes;
+        int spend = Math.Max(minutes, SceneRoomTravelMinutes(bill.RoomId));
         if (NowMinute + spend >= slot.EndHour * 60 || !clock.SpendVenueMinutes(spend, stop)) {
             message = "You can't reach the room before the set ends."; return false;
         }
         if (away) { if (!staying) scoutingKnowledge.Visit = null; MarkAtSceneRoom(bill.RoomId); }
-        if (staying) scoutingKnowledge.Visit.EndMinute = slot.StartHour * 60;
+        if (staying) scoutingKnowledge.Visit.EndMinute = NowMinute;
         var current = LocalSceneRoomService.Bill(billId);
         message = current?.Appearances.Any(a => ScenePerformanceService.EventId(current, a) == eventId && a.Status == SceneBillStatus.Scheduled) == true
-            ? "You're in the room and they're setting up. Listen when they start." : "You waited, but the set you came for was pulled. Try another bill.";
+            ? NowMinute > slot.StartHour * 60 ? "You made it to the room. The set has already started." : "You're in the room and the set is ready to start." : "You waited, but the set you came for was pulled. Try another bill.";
         Note(message); Changed?.Invoke(); return true;
     }
     private bool FollowUpScoutingEvidence(Prospect prospect, out string message) {

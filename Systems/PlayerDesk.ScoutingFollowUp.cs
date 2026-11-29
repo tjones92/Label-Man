@@ -8,6 +8,7 @@ public sealed class ScoutingOpportunity {
     public int DaysUntil { get; init; }
     public int WaitingMinutes { get; init; }
     public int TravelMinutes { get; init; }
+    public int LocalTravelMinutes { get; init; }
     public float TravelCost { get; init; }
     public bool Affordable { get; init; }
     public string BillId { get; init; }
@@ -45,7 +46,7 @@ public partial class PlayerDesk {
         ScoutingComparison.Read(dossier, dossier.Question, "Follow-up: ");
 
     public ScoutingOpportunity NextReachableScoutingSet(string artistId) {
-        return ScoutingItinerary().FirstOrDefault(o => o.ArtistId == artistId);
+        return ScoutingItinerary().FirstOrDefault(o => o.ArtistId == artistId && o.ListeningMinutes > 0);
     }
 
     // Local choices first; circuit choices require an actual drive that fits today.
@@ -69,15 +70,16 @@ public partial class PlayerDesk {
                     int start = slot.StartHour * 60, end = slot.EndHour * 60;
                     if (end > VenueStopMinute(room, bill) || !hearable.Contains(slot.ArtistId) || HasObservedPerformance(eventId)) continue;
                     int arrival = bill.Day == day ? now + travel.Hours * 60 : clock.WorkdayStartHour * 60;
+                    int localMinutes = local ? SceneRoomTravelMinutes(room.Id, city, fromDayStart: bill.Day > day) : 0;
                     if (end <= arrival || bill.Day > day && start < arrival || !local && bill.Day == day && start < arrival) continue;
                     bool playing = local && bill.Day == day && start <= now;
                     float admission = local && bill.Day == day ? AdmissionForVisit(bill, room, now) : SceneLiveEconomics.Admission(room, bill.Year);
                     choices.Add(new() { ArtistId = slot.ArtistId, ArtistName = ArtistManager.Instance.GetArtist(slot.ArtistId)?.stageName,
-                        CityId = city, DaysUntil = bill.Day - day, WaitingMinutes = Math.Max(0, start - arrival),
-                        TravelMinutes = travel.Hours * 60, TravelCost = travel.Cost, Affordable = Label.cashReserves >= admission + travel.Cost,
+                        CityId = city, DaysUntil = bill.Day - day, WaitingMinutes = Math.Max(0, start - arrival - localMinutes),
+                        TravelMinutes = travel.Hours * 60, LocalTravelMinutes = localMinutes, TravelCost = travel.Cost, Affordable = Label.cashReserves >= admission + travel.Cost,
                         BillId = bill.Id, EventId = eventId, RoomId = room.Id, RoomName = room.Name, Day = bill.Day,
                         StartMinute = start, EndMinute = end, Playing = playing,
-                        ListeningMinutes = end - (playing ? now : start), Admission = admission });
+                        ListeningMinutes = Math.Max(0, end - Math.Max(start, arrival + localMinutes)), Admission = admission });
                 }
             }
         }

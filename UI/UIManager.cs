@@ -899,8 +899,11 @@ public partial class UIManager : Control
 	}
 
 	public void OpenStudioCatalog() {
+		bool returningThroughTown = studioWindow?.StudioReturnsToMap == true &&
+			PlayerDesk.Instance is { } desk && !desk.IsAtTownStop(PlayerDesk.TownOffice);
 		studioWindow?.Hide();
-		deskPanel?.OpenAtTab("CATALOG");
+		if (returningThroughTown) deskPanel?.ReturnFromStudioToCatalog();
+		else deskPanel?.OpenAtTab("CATALOG");
 		isUIOpen = true; UpdateMainHud();
 	}
 

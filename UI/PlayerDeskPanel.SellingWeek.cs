@@ -18,8 +18,9 @@ public partial class PlayerDeskPanel {
 		var leads = desk.SellingLeads(recordId);
 		foreach (var lead in leads) {
 			SellingStopButton(lead.Stop, recordId);
-			string duration = $"{ClockDuration(lead.MinMinutes)}–{ClockDuration(lead.MaxMinutes)}";
-			Body($"{lead.Detail}. Allow {duration}{(lead.Fare > 0f ? $" and ${lead.Fare:N2} fare" : "")}.");
+			int trip = desk.LocalTravelMinutesTo(lead.Stop.StopId);
+			string duration = $"{ClockDuration(lead.MinWorkMinutes + trip)}–{ClockDuration(lead.MaxWorkMinutes + trip)}";
+			Body($"{lead.Detail}. Allow {duration} including travel.");
 		}
 
 		var accounts = desk.StopsInCity(desk.CurrentCityId).Where(stop =>
@@ -74,18 +75,20 @@ public partial class PlayerDeskPanel {
 		Body(next != null ? $"{next.What} at {PlayerDesk.WhenText(next.Day, next.Minute.Value)} · {ClockDuration(left)} free"
 			: $"{ClockDuration(left)} before the {time.HardStopTime} hard stop");
 		int minutes = 0;
-		float fare = 0f;
+		string from = desk.TownLocation;
 		foreach (var lead in leads) {
-			if (lead.MaxMinutes > left || lead.Fare > desk.Label.cashReserves) {
-				Body($"{lead.Stop.DisplayName} · {(lead.MinMinutes > left ? "too late to start" : lead.Fare > desk.Label.cashReserves ? "fare short" : "may run over")}");
+			int trip = desk.LocalTravelMinutesTo(lead.Stop.StopId, from);
+			int max = lead.MaxWorkMinutes + trip;
+			if (minutes + max > left) {
+				Body($"{lead.Stop.DisplayName} · {(minutes + lead.MinWorkMinutes + trip > left ? "too late to start" : "may run over")}");
 				continue;
 			}
-			if (minutes + lead.MaxMinutes > Math.Min(left, 240) || fare + lead.Fare > desk.Label.cashReserves) continue;
-			minutes += lead.MaxMinutes;
-			fare += lead.Fare;
+			if (minutes + max > 240) continue;
+			minutes += max;
+			from = lead.Stop.StopId;
 			SellingStopButton(lead.Stop, recordId);
 		}
-		if (minutes > 0) Body($"Allow up to {ClockDuration(minutes)} for these stops{(fare > 0f ? $" and ${fare:N2} in fares" : "")}.");
+		if (minutes > 0) Body($"Allow up to {ClockDuration(minutes)} for these stops, including travel.");
 	}
 
 	private void DrawRepressCash(PlayerDesk desk, string recordId) {
@@ -129,7 +132,8 @@ public partial class PlayerDeskPanel {
 		if (work.Disabled) Body(desk.NowMinute < setup ? "Come back when the table opens."
 			: desk.CarryLeft <= 0 ? "You’re out of copies you can carry on this trip." : "The bill runs past today’s hard stop.");
 		work.Pressed += () => Act(() => {
-			bool ok = desk.WorkRoomTable(room.Id, singles[pick.Selected].RecordId, out string message);
+			selectedTownShopSingleId = singles[pick.Selected].RecordId;
+			bool ok = desk.WorkRoomTable(room.Id, selectedTownShopSingleId, out string message);
 			Say(message, ok);
 			return true;
 		});

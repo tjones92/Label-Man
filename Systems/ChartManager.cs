@@ -926,6 +926,8 @@ public partial class ChartManager : Node {
 		UpdateGenreMomentum();
 		SimulationPerformanceProfiler.EndGenreMomentum(momentumProfileStart);
 
+		// Read first-eight-week conviction evidence before dormant singles leave the chart pool.
+		PlayerDesk.Instance?.ReadConvictionChartWeek(this, date);
 		var cullProfileStart = SimulationPerformanceProfiler.Begin();
 		CullDeadRecords(includeChartedRecords: currentChartWeek % 4 == 0);
 		SimulationPerformanceProfiler.EndCullDeadRecords(cullProfileStart);

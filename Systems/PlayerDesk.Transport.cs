@@ -95,10 +95,12 @@ public partial class PlayerDesk {
 	public (int Minutes, float Fare) ErrandTransit => lien == null || HasCar ? (0, 0f)
 		: ActiveMode == TransportMode.Taxi ? (0, TaxiErrandFare) : (BusErrandMinutes, BusErrandFare);
 
+	internal (int Minutes, float Fare) ErrandTransitTo(string stopId) => IsAtTownStop(stopId) ? default : ErrandTransit;
+
 	/// <summary><see cref="Require"/> for an errand out of the office: the hours, the half-hour on the bus, and the fare if he can pay it.</summary>
-	private bool RequireErrand(int hours, out string message) {
+	private bool RequireErrand(string stopId, int hours, out string message) {
 		if (!Require(hours, out message)) return false;
-		var (minutes, fare) = ErrandTransit;
+		var (minutes, fare) = ErrandTransitTo(stopId);
 		if (minutes > 0 && !(TimeManager.Instance?.CanAffordMinutes(hours * 60 + minutes) ?? false)) {
 			message = $"This takes {hours}h and the bus eats another {minutes} minutes -- it won't fit before the {TimeManager.Instance.HardStopTime} hard stop. It will be available tomorrow.";
 			return false;
@@ -112,9 +114,9 @@ public partial class PlayerDesk {
 	}
 
 	/// <summary><see cref="Spend"/> for an errand: the hours, then the bus's half-hour and the fare.</summary>
-	private void SpendErrand(int hours) {
+	private void SpendErrand(string stopId, int hours) {
 		Spend(hours);
-		var (minutes, fare) = ErrandTransit;
+		var (minutes, fare) = ErrandTransitTo(stopId);
 		if (minutes > 0) SpendMinutes(minutes);
 		if (fare > 0f) { Label.cashReserves -= fare; Label.monthlyExpenses += fare; }
 	}

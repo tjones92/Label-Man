@@ -40,6 +40,7 @@ public sealed class MasterDealOffer {
 	public int MadeDay { get; set; }
 	public int ExpiresDay { get; set; }
 	public string Answer { get; set; }
+	public string SalesEvidence { get; set; }
 	/// <summary>What the buyer heard (its own read, never the hidden score); sizes its launch campaign.</summary>
 	public float Read { get; set; }
 	public List<MasterDealTerms> Terms { get; set; } = new();
@@ -347,6 +348,7 @@ public partial class PlayerDesk {
 			RecordId = recordId, Title = TitleForRecord(recordId), ArtistId = record.artistId, Released = released, Route = route,
 			MadeDay = TodayIndex(), ExpiresDay = TodayIndex() + (route == MasterRoute.Post ? MasterLetterOfferDays : MasterOfferDays), Read = read,
 			Answer = $"{buyer.labelName}: " + (s < 0.33f ? "\"There's something there.\"" : s < 0.66f ? "\"I hear a record.\"" : "\"That's a hit sound.\""),
+			SalesEvidence = released ? RegionalSalesEvidence(recordId) : null,
 		};
 		offer.Terms.Add(new MasterDealTerms {
 			Kind = MasterDealKind.Lease, Advance = lease, RoyaltyRate = rate, TermWeeks = MasterLeaseWeeks,
@@ -812,7 +814,9 @@ public partial class PlayerDesk {
 			var (pass, offer) = EvaluateMaster(best.b.Label, id, MasterRoute.Inbound);
 			if (offer == null) continue;
 			masterOffers.Add(offer);
-			Note($"PHONE: {offer.BuyerName} called about \"{offer.Title}\" -- they've seen what it's doing. {OfferSummary(offer)} Open until {LocalSceneRoomService.Date(offer.ExpiresDay).ToShortString()}.");
+			Note($"PHONE: {offer.BuyerName} called about \"{offer.Title}\". " +
+				(offer.SalesEvidence == null ? "" : $"{offer.SalesEvidence}. ") +
+				$"{OfferSummary(offer)} Open until {LocalSceneRoomService.Date(offer.ExpiresDay).ToShortString()}.");
 			FlagSkipStop($"{offer.BuyerName} wants \"{offer.Title}\"", EventType.IncomingCall, officeOnly: true);
 		}
 	}

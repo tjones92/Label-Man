@@ -181,12 +181,13 @@ public partial class PlayerDesk {
 		if (lastCallerCard == null) return;
 		PlayerStop stop = GetStop(ring.StopId);
 		string title = TitleForRecord(ring.RecordId), who = stop?.DisplayName ?? "A counter";
+		string referral = OneStopReferral(ring.ReferringStopId);
 		string said = ring.Reason switch {
 			InboundCallReason.SoldOut => $"\"We're out of '{title}' and they're still asking. Can you get us another {ring.Qty:N0}?\"",
 			InboundCallReason.Requests => $"\"Kids keep coming in for '{title}'. We don't carry it. Can you bring some by?\"",
 			InboundCallReason.StationAdded => $"\"They're playing '{title}' on the radio and people are asking for it here. We'd take some.\"",
 			InboundCallReason.AdjacentCity => $"\"We hear '{title}' is moving in the next town over. We'd take some too.\"",
-			InboundCallReason.OneStopTest => $"\"We'd like to try a carton of '{title}' and see if our stores can move it.\"",
+			InboundCallReason.OneStopTest => $"\"{(referral == null ? "" : $"{referral} put us on to you. ")}We'd like to try a carton of '{title}' and see if our stores can move it.\"",
 			InboundCallReason.PreOrder => $"\"A jock played the acetate of '{title}'. Hold me {ring.Qty:N0} when the pressing comes in.\"",
 			_ => $"\"It's about '{title}'.\""
 		};

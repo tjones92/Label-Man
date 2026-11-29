@@ -249,6 +249,7 @@ public partial class PlayerDeskPanel {
 		if (streetPage == StreetPage.Map && (step is FirstWeekStep.Record or FirstWeekStep.Cut)) {
 			var studio = buttons.FirstOrDefault(b => b.HasMeta("artist_id") && FindParentOfType<PaperModal>(b) != null)
 				?? buttons.FirstOrDefault(b => b.Text is "TAKE INTO STUDIO" or "RETURN TO STUDIO")
+				?? buttons.FirstOrDefault(b => !b.Disabled && b.HasMeta("town_travel") && b.GetMeta("town_travel").AsString() == StudioPin)
 				?? buttons.FirstOrDefault(b => b.Name == "TownPin_" + StudioPin);
 			if (desk.FirstWeekStudioTomorrow || desk.FirstWeekStudioOvernight)
 				studio = buttons.FirstOrDefault(b => b.Text == "END THE DAY");

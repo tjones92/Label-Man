@@ -9,6 +9,7 @@ public sealed class PendingRing {
 	/// booker's tip about a rival, or a manager coming by the office.</summary>
 	public PlayerDesk.RingKind Kind;
 	public string StopId, RecordId, StationId, RegionId;
+	public string ReferringStopId;
 	public int Qty;
 	public PlayerDesk.InboundCallReason Reason;
 	public int Week, ExpiresWeek;
@@ -23,6 +24,7 @@ public sealed class PendingRing {
 }
 
 public sealed class PendingRingSaveData {
+	public string ReferringStopId { get; set; }
 	public int Kind { get; set; }
 	public string StopId { get; set; }
 	public string RecordId { get; set; }
@@ -85,8 +87,8 @@ public partial class PlayerDesk {
 	internal IReadOnlyList<MissedRingSaveData> MissedRingsForChecks => missedRings;
 
 	/// <summary>Checks only: put a shop's sold-out call on the line, keyed as the weekly roll would.</summary>
-	internal void QueueRingForChecks(PlayerStop stop, string recordId, InboundCallReason reason = InboundCallReason.SoldOut) =>
-		QueueAccountRing(stop, recordId, 12, reason, ChartManager.Instance?.GetCurrentChartWeek() ?? 0, consignment: false);
+	internal void QueueRingForChecks(PlayerStop stop, string recordId, InboundCallReason reason = InboundCallReason.SoldOut, string referringStopId = null) =>
+		QueueAccountRing(stop, recordId, 12, reason, ChartManager.Instance?.GetCurrentChartWeek() ?? 0, consignment: false, referringStopId: referringStopId);
 	/// <summary>Checks only: a jock's call-back about a mailed record, on the line as a mailing would put it.</summary>
 	internal void QueueDjRingForChecks(string stationId, string regionId, string recordId) =>
 		QueueRing(new PendingRing { Kind = RingKind.DjCallback, StationId = stationId, RegionId = regionId, RecordId = recordId,
@@ -138,10 +140,11 @@ public partial class PlayerDesk {
 	/// the record and a jock calling back ring once.</summary>
 	private static bool RingsTwice(PendingRing ring) => ring.Kind == RingKind.Account && ring.Reason != InboundCallReason.StationAdded;
 
-	private void QueueAccountRing(PlayerStop stop, string recordId, int qty, InboundCallReason reason, int week, bool consignment, int expiresWeek = 0) {
+	private void QueueAccountRing(PlayerStop stop, string recordId, int qty, InboundCallReason reason, int week,
+			bool consignment, int expiresWeek = 0, string referringStopId = null) {
 		if (pendingRings.Any(r => r.Kind == RingKind.Account && r.StopId == stop.StopId && r.RecordId == recordId)) return;
 		QueueRing(new PendingRing { Kind = RingKind.Account, StopId = stop.StopId, RecordId = recordId, Qty = qty, Reason = reason,
-			Week = week, ExpiresWeek = expiresWeek, Consignment = consignment });
+			Week = week, ExpiresWeek = expiresWeek, Consignment = consignment, ReferringStopId = referringStopId });
 	}
 
 	/// <summary>Already ringing, or already open: either way the stop doesn't need another call about this title.</summary>
@@ -164,6 +167,8 @@ public partial class PlayerDesk {
 	}
 
 	private void AnswerRing(PendingRing ring) {
+		if (ring.Kind == RingKind.Account && ring.Reason == InboundCallReason.OneStopTest && GetStop(ring.StopId)?.OneStopUnlocked == true)
+			return;
 		if (ring.Kind != RingKind.Visit) RingsAnswered++;
 		if (AnswerCaller(ring)) return;
 		if (ring.Kind == RingKind.DjCallback) {
@@ -179,7 +184,7 @@ public partial class PlayerDesk {
 		}
 		PlayerStop stop = GetStop(ring.StopId);
 		if (stop == null || HasOpenCall(stop.StopId, ring.RecordId)) return;
-		AddCall(stop, ring.RecordId, ring.Qty, ring.Reason, ring.Week, ring.Consignment, ring.ExpiresWeek);
+		AddCall(stop, ring.RecordId, ring.Qty, ring.Reason, ring.Week, ring.Consignment, ring.ExpiresWeek, ring.ReferringStopId);
 		// "Inbound calls in two cities the same week" (directive §7) counts the calls he picked up, as they come in.
 		MaybeUnlockRunnerFromCalls(ring.Week);
 	}
@@ -238,6 +243,7 @@ public partial class PlayerDesk {
 
 	private static PendingRingSaveData SaveRing(PendingRing r, bool ringing) => new() {
 		Kind = (int)r.Kind, StopId = r.StopId, RecordId = r.RecordId, StationId = r.StationId, RegionId = r.RegionId, Qty = r.Qty,
+		ReferringStopId = r.ReferringStopId,
 		Reason = (int)r.Reason, Week = r.Week, ExpiresWeek = r.ExpiresWeek, Consignment = r.Consignment, Day = r.Day, Tries = r.Tries.ToList(),
 		RoomId = r.RoomId, ArtistId = r.ArtistId, LabelId = r.LabelId, BillId = r.BillId, DroppedArtistId = r.DroppedArtistId,
 		Night = r.Night, SlotHour = r.SlotHour, Ringing = ringing
@@ -249,6 +255,7 @@ public partial class PlayerDesk {
 		foreach (PendingRingSaveData s in data.PendingRings ?? new List<PendingRingSaveData>()) {
 			var ring = new PendingRing { Kind = (RingKind)s.Kind, StopId = s.StopId, RecordId = s.RecordId, StationId = s.StationId,
 				RegionId = s.RegionId, Qty = s.Qty, Reason = (InboundCallReason)s.Reason, Week = s.Week, ExpiresWeek = s.ExpiresWeek,
+				ReferringStopId = s.ReferringStopId,
 				Consignment = s.Consignment, Day = s.Day, Tries = s.Tries?.ToList() ?? new List<int>(),
 				RoomId = s.RoomId, ArtistId = s.ArtistId, LabelId = s.LabelId, BillId = s.BillId, DroppedArtistId = s.DroppedArtistId,
 				Night = s.Night, SlotHour = s.SlotHour };

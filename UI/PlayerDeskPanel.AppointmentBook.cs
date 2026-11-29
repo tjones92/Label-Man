@@ -150,10 +150,12 @@ public partial class PlayerDeskPanel {
 		var clock = TimeManager.Instance;
 		string timing = min == max ? ClockDuration(max) : $"{ClockDuration(min)}–{ClockDuration(max)}";
 		if (entry.Kind == BookEntryKind.RecordTable) {
-			int starts = System.Math.Max(entry.SetupMinute, desk.NowMinute);
+			int trip = desk.LocalTravelMinutesTo(entry.DestinationId);
+			int starts = System.Math.Max(entry.SetupMinute, desk.NowMinute + trip);
+			int finishes = starts + max - trip;
 			var clash = entries.FirstOrDefault(e => e.Day == entry.Day && e.Minute is int minute
-				&& minute >= desk.NowMinute && minute < starts + max && minute + e.Hours * 60 > starts);
-			return $"\nAllow {timing}{(starts + max > desk.NowMinute + clock.MinutesRemainingWithOvertime ? " · runs past the hard stop" : "")}" +
+				&& minute >= desk.NowMinute && minute < finishes && minute + e.Hours * 60 > starts);
+			return $"\nAllow {timing}{(finishes > desk.NowMinute + clock.MinutesRemainingWithOvertime ? " · runs past the hard stop" : "")}" +
 				(clash == null ? "" : $" · overlaps {clash.What}");
 		}
 		string travel = entry.CityId == desk.CurrentCityId ? ""

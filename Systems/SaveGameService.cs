@@ -367,6 +367,7 @@ public sealed class PlayerSaveData {
     public LienSaveData Lien { get; set; }
     /// <summary>Owed minutes and the waking state. Absent in older saves.</summary>
     public LabelManFatigueSaveData Fatigue { get; set; }
+    public ConvictionDrawerSaveData ConvictionDrawer { get; set; }
     /// <summary>Optional: paid demo bookings (held deposits, outcomes) and standing refusals. Older saves hold none.</summary>
     public DemoSaveData Demos { get; set; }
     /// <summary>Optional: master-deal offers, signed deals and their ledgers, passes, posted tapes and calls. Older saves hold none.</summary>
@@ -457,6 +458,7 @@ public sealed class PlayerSaveData {
 	public float WeeklyTrunkHeld { get; set; }
 	public List<string> WorkedCities { get; set; } = new();
 	public string CurrentCityId { get; set; }
+	public string TownStopId { get; set; }
 	public int Counter { get; set; }
 	public int MonthsInTheRed { get; set; }
 
@@ -579,13 +581,15 @@ public sealed class DistributionDealSaveData {
 	public int TermWeeks { get; set; }
 	public int Origin { get; set; }
 	public List<string> CoveredRecordIds { get; set; } = new();
+	public Dictionary<string, string> OfferSalesEvidence { get; set; }
 
 	public static DistributionDealSaveData From(DistributionDeal d) => d == null ? null : new DistributionDealSaveData {
 		DistributorId = d.distributorId, ReachGranted = d.reachGranted,
 		GrantedRegions = d.grantedRegions ?? Array.Empty<string>(),
 		MarginSkim = d.marginSkim, OwnsMasters = d.ownsMasters, Advance = d.advance,
 		UnrecoupedAdvance = d.unrecoupedAdvance, SignedWeek = d.signedWeek, TermWeeks = d.termWeeks,
-		Origin = (int)d.origin, CoveredRecordIds = d.coveredRecordIds?.ToList() ?? new List<string>()
+		Origin = (int)d.origin, CoveredRecordIds = d.coveredRecordIds?.ToList() ?? new List<string>(),
+		OfferSalesEvidence = d.offerSalesEvidence == null ? null : new Dictionary<string, string>(d.offerSalesEvidence, StringComparer.Ordinal)
 	};
 
 	public DistributionDeal ToDeal() => new() {
@@ -594,7 +598,8 @@ public sealed class DistributionDealSaveData {
 		marginSkim = MarginSkim, ownsMasters = OwnsMasters, advance = Advance,
 		unrecoupedAdvance = UnrecoupedAdvance, signedWeek = SignedWeek, termWeeks = TermWeeks,
 		origin = (DealOrigin)Origin,
-		coveredRecordIds = new HashSet<string>(CoveredRecordIds ?? new List<string>(), StringComparer.Ordinal)
+		coveredRecordIds = new HashSet<string>(CoveredRecordIds ?? new List<string>(), StringComparer.Ordinal),
+		offerSalesEvidence = OfferSalesEvidence == null ? null : new Dictionary<string, string>(OfferSalesEvidence, StringComparer.Ordinal)
 	};
 }
 
@@ -1511,6 +1516,7 @@ public sealed class TableCrowdSaveData {
 }
 
 public sealed class InboundCallSaveData {
+	public string ReferringStopId { get; set; }
 	public string StopId { get; set; }
 	public string RecordId { get; set; }
 	public int Week { get; set; }

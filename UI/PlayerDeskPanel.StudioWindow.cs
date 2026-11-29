@@ -98,6 +98,10 @@ public partial class PlayerDeskPanel {
         var back = Btn(StudioReturnsToMap ? BackToCityMap : session == null ? "‹ BACK TO ROSTER" : "‹ BACK TO THE OFFICE");
         back.TooltipText = session == null ? "" : "The date stays open. Closing the studio pauses your decisions; it does not end or refund the paid date.";
         back.Pressed += ClosePanel; top.AddChild(back);
+        if (StudioReturnsToMap && desk.IsAtTownStop(StudioPin)) {
+            int minutes = desk.LocalTravelMinutesTo(OfficePin);
+            top.AddChild(FaintLine($"{ClockDuration(minutes)} back to {desk.TownStopName(OfficePin)}"));
+        }
         bool ownDate = session != null && session.ArtistId == artist.artistId;
         int stage = !ownDate ? 0 : session.Cuts.All(c => c.KeptTake >= 0) ? 2 : 1;
         string Step(int index, string name) => (index < stage ? "✓ " : index == stage ? "● " : "") + name;

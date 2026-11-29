@@ -18,6 +18,9 @@ public partial class PlayerDeskPanel {
 		foreach (var offer in offers) {
 			Body($"{offer.Answer} On \"{offer.Title}\". Open until {LocalSceneRoomService.Date(offer.ExpiresDay).ToShortString()}." +
 				(offer.Route == MasterRoute.Inbound ? " They called you." : ""));
+			DrawMasterSalesEvidence(desk, offer);
+			DrawIndependentRunComparison(desk, offer.RecordId);
+			DrawMasterCashChoices(desk, offer);
 			var (copies, stock) = desk.MasterStockValue(offer.RecordId);
 			if (copies > 0 || stock > 0f) Body($"They take {copies:N0} pressed copies (and any run at the plant) for ${stock:N2} on signing.");
 			var row = new HFlowContainer(); row.AddThemeConstantOverride("h_separation", 8);

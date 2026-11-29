@@ -219,9 +219,18 @@ public partial class MasterDealChecks : Node {
 				$"With a breakout, a lease and a sale{(xAccess ? " and the act" : "; not the act, they don't work its scene")}: {pickPass ?? OfferText(pick)}");
 			Check(pick.Terms.All(t => t.ReleaseWithinDays == 0) && pick.Terms[1].Advance == Mathf.Round(pick.Terms[0].Advance * PlayerDesk.MasterSaleMultiple / 25f) * 25f && Near(pick.Terms[1].RoyaltyRate, 0f),
 				"Already out, so no release deadline; the sale is 2.5x the lease advance, with no royalty");
+			Check(pick.SalesEvidence?.Contains("regional breakout") == true && pick.SalesEvidence == desk.RegionalSalesEvidence("chk_strong"),
+				"A buyer's offer records the regional evidence at the time it was made");
 			desk.StageMasterOfferForChecks(pick);
 			var (copies, stockValue) = desk.MasterStockValue("chk_strong");
 			Check(copies == 170 && Near(stockValue, 170 * PlayerDesk.MasterStockPerCopy), $"170 copies (office, promo, a shop) worth ${stockValue:F2} at cost");
+			float pickupCost = pick.Terms[0].Advance + stockValue;
+			if (!X.CanAffordToSign(pickupCost)) {
+				Check(!desk.AcceptMasterOffer(pick.Id, 0, out var unfunded) && unfunded.Contains("can't find"),
+					"An unfunded pickup is refused before the stock changes hands");
+				float reserve = EconomicLabelLifecycle.Enabled ? EconomicLabelLifecycle.CommitmentReserve(X, signing: true) : X.GetMonthlyOverhead() * 2f;
+				X.cashReserves = reserve + pickupCost + 1f;
+			}
 			cash = label.cashReserves; buyerCash = X.cashReserves;
 			Check(desk.AcceptMasterOffer(pick.Id, 0, out var picked), "Sign the pickup lease: " + picked);
 			var pickup = desk.MasterDeals.Last();

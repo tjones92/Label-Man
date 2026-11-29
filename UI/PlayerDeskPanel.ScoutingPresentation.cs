@@ -98,6 +98,12 @@ public partial class PlayerDeskPanel {
                 string night = option.EndMinute > TimeManager.Instance.HardStopHour * 60 ? " · After 9 PM, fatigue builds twice as fast" : "";
                 string timing = compact && !option.Playing ? $"Wait {StudioClockStrip.DurationText(option.WaitingMinutes)}" : $"{StudioClockStrip.DurationText(option.ListeningMinutes)} listening";
                 ScoutingText($"{timing} · {CoverText(option.Admission)}" + (compact ? "" : night) + (circuit ? $" · {option.TravelMinutes / 60}h drive" : ""), 14, Heard);
+                if (!circuit && option.LocalTravelMinutes > 0) {
+                    string route = option.ListeningMinutes == 0 ? "The set ends before you'd arrive"
+                        : option.Playing ? $"Arrive at {PlayerDesk.ClockText(desk.NowMinute + option.LocalTravelMinutes)}"
+                        : $"Leave by {PlayerDesk.ClockText(Math.Max(0, option.StartMinute - option.LocalTravelMinutes))} for the start";
+                    ScoutingText($"{StudioClockStrip.DurationText(option.LocalTravelMinutes)} travel · {route}", 14, Heard);
+                }
             });
             row.AddChild(details); content.AddChild(row);
             // An act that turned you down says so before you spend the hour on them again.
@@ -118,15 +124,16 @@ public partial class PlayerDeskPanel {
             if (compact && option.Affordable && signedTo == null) action.SetMeta("first_week_map_set", true);
             // When it's over, so the first week can tell which sets fit before a visit later today.
             if (!circuit) action.SetMeta("set_ends", option.Day * 24 * 60 + option.EndMinute);
-            action.Disabled = !circuit && (option.Playing && desk.Label.cashReserves < option.Admission ||
+            action.Disabled = !circuit && (desk.InStudio || option.ListeningMinutes == 0 || option.Playing && desk.Label.cashReserves < option.Admission ||
                 SceneRoomCatalog.Get(option.RoomId)?.PlaceId != LocalScenePersistenceService.SceneIdFor(desk.CurrentCityId));
             float immediateCost = circuit ? option.TravelCost : option.Playing ? option.Admission : 0;
             string costs = circuit ? $"One-way gas: {Money(option.TravelCost)}; return trip separate. Cash after driving at today's quote: {Money(desk.Label.cashReserves - immediateCost)}."
                 : option.Playing ? $"Cash after admission at today's quote: {Money(desk.Label.cashReserves - option.Admission)}."
                 : $"Waiting charges no admission. Cash after admission at today's quote: {Money(desk.Label.cashReserves - option.Admission)}. Future expenses and income may change this amount.";
-            string walk = !circuit && !desk.IsAtSceneRoom(option.RoomId) ? $" Includes the {PlayerDesk.CrossTownMinutes}-minute walk across town to the venue." : "";
-            action.TooltipText = $"{StudioClockStrip.DurationText(option.WaitingMinutes)} wait on the set day.{walk} {costs}\nWhile you wait the month's bills keep running and other labels keep making their moves. Check the bill and price on arrival.";
-            GreyWhy(action, SceneRoomCatalog.Get(option.RoomId)?.PlaceId != LocalScenePersistenceService.SceneIdFor(desk.CurrentCityId) ? "This room is in another town: drive there first." : "Not enough cash for the admission.");
+            string trip = !circuit && option.LocalTravelMinutes > 0 ? $" Allow {option.LocalTravelMinutes} minutes to reach the venue." : "";
+            action.TooltipText = $"{StudioClockStrip.DurationText(option.WaitingMinutes)} wait on the set day.{trip} {costs}\nWhile you wait the month's bills keep running and other labels keep making their moves. Check the bill and price on arrival.";
+            GreyWhy(action, SceneRoomCatalog.Get(option.RoomId)?.PlaceId != LocalScenePersistenceService.SceneIdFor(desk.CurrentCityId) ? "This room is in another town: drive there first." : desk.InStudio ? "Finish the studio date first."
+                : option.ListeningMinutes == 0 ? "The set ends before you can reach the room." : "Not enough cash for the admission.");
             var clock = TimeManager.Instance;
             ScoutingTimeRisk(desk, action, circuit ? LocalSceneRoomService.Day(clock.CurrentDate) : option.Day,
                 circuit ? clock.CurrentHour * 60 + clock.CurrentMinute + option.TravelMinutes : option.Playing ? option.EndMinute : option.StartMinute);
@@ -140,6 +147,11 @@ public partial class PlayerDeskPanel {
                 Say(result, ok); if (ok) afterAction?.Invoke(); return ok;
             });
             row.AddChild(action);
+            if (compact && option.LocalTravelMinutes > 0 && selectedTownPin != option.RoomId) {
+                var route = ScoutingSmallButton("PLAN TRIP");
+                route.Pressed += () => OpenCityMap(option.RoomId);
+                row.AddChild(route);
+            }
         });
     }
 
@@ -179,9 +191,9 @@ public partial class PlayerDeskPanel {
         whereText.AddThemeColorOverride("font_color", here ? new Color("42624a") : ScoutingVenueInk);
         whereRow.AddChild(whereText);
         if (!here && room.PlaceId == LocalScenePersistenceService.SceneIdFor(desk.CurrentCityId)) {
-            var go = ScoutingSmallButton($"GO HERE · {PlayerDesk.CrossTownMinutes}min");
+            var go = ScoutingSmallButton($"GO HERE · {desk.SceneRoomTravelMinutes(room.Id)}min");
             go.Disabled = !desk.CanGoToSceneRoom(room.Id, out string goWhy);
-            go.TooltipText = go.Disabled ? goWhy : "Walk across town to this venue. Hearing or waiting for a set here takes you here too.";
+            go.TooltipText = go.Disabled ? goWhy : "Travel to this venue. Hearing or waiting for a set here includes the trip.";
             go.Pressed += () => Act(() => { bool ok = desk.GoToSceneRoom(room.Id, out string result); Say(result, ok); refill(); return ok; });
             whereRow.AddChild(go);
         }

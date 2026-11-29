@@ -13,7 +13,7 @@ public partial class PlayerDeskPanel {
 		}
 		else {
 			var visit = Btn("MEET THE CLERK (1h)");
-			visit.TooltipText = "Introduce the label and ask which records people come in for. Local fares and travel time apply.";
+			visit.TooltipText = "Introduce the label and ask which records people come in for. The introduction takes an hour.";
 			visit.Pressed += () => {
 				bool ok = desk.VisitRecordShop(shop.StopId, out string message);
 				if (ok) message += " " + PlayerDesk.ShopClerk(shop);
@@ -30,6 +30,7 @@ public partial class PlayerDeskPanel {
 		}
 
 		DrawCounterBusiness(desk, shop);
+		DrawCounterTradeLeads(desk, shop);
 		var (onHand, singlePick) = TownSellablePicker(desk);
 		if (onHand.Count == 0 && !desk.HasRunner) {
 			Body("No sellable copies on hand.");
@@ -41,8 +42,8 @@ public partial class PlayerDeskPanel {
 
 	private void DrawCounterBusiness(PlayerDesk desk, PlayerDesk.PlayerStop stop) {
 		foreach (var order in desk.OrdersAt(stop.StopId))
-			Body($"“{desk.TitleForRecord(order.RecordId)}” · {order.RequestedQty:N0} requested · {(order.ConsignmentTerms ? "consignment" : "COD")} · {CallReasonText(order.Reason)}");
-		var (minutes, fare) = desk.ErrandTransit;
+			Body($"“{desk.CounterRecordTitles(order.RecordId)}” · {order.RequestedQty:N0} requested · {(order.ConsignmentTerms ? "consignment" : "COD")} · {CallReasonText(order.Reason)}");
+		var (minutes, fare) = desk.ErrandTransitTo(stop.StopId);
 		string visit = $"Allow {ClockDuration(60 + minutes)}{(fare > 0f ? $" and ${fare:N2} fare" : "")}.";
 		if (stop.OpenBalance > 0f) {
 			Body($"Account balance due to you · ${stop.OpenBalance:N2}");

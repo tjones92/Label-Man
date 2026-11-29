@@ -4,7 +4,7 @@ using System.Linq;
 using Godot;
 
 public partial class PlayerDesk {
-	internal sealed record SellingLead(PlayerStop Stop, string Detail, int MinMinutes, int MaxMinutes, float Fare, bool CanVisit);
+	internal sealed record SellingLead(PlayerStop Stop, string Detail, int MinWorkMinutes, int MaxWorkMinutes, bool CanVisit);
 
 	internal string FirstDeliveredSingleId() {
 		var first = ReleasedRecords.Where(r => r.baseRecord?.format == ReleaseFormat.Single)
@@ -23,7 +23,6 @@ public partial class PlayerDesk {
 		var stock = StockFor(recordId);
 		if (Label == null || stock == null || IsMasterOut(recordId)) return leads;
 		var stopsHere = StopsInCity(CurrentCityId).ToList();
-		var (transit, fare) = ErrandTransit;
 		int available = Math.Min(stock.Remaining, CarryLeft);
 		var counters = stopsHere.Where(s => s.Kind is StopKind.Shop or StopKind.Op).ToList();
 		var orders = counters.Select(s => (Stop: s, Order: OrdersAt(s.StopId, recordId).FirstOrDefault()))
@@ -59,14 +58,14 @@ public partial class PlayerDesk {
 				.Where(x => x.Station != null)
 				.OrderByDescending(x => StationInterest(x.Station, recordId, out _, master)).FirstOrDefault();
 			if (station.Stop != null) leads.Add(new(station.Stop, "Try a DJ drop-off or leave one promo copy with the desk",
-				LeaveWithReceptionistMinutes, 60, 0f, true));
+				LeaveWithReceptionistMinutes, 60, true));
 		}
 		return leads;
 
 		SellingLead CounterLead(PlayerStop stop, string detail, bool canVisit = true) {
 			bool worked = HasWorkedStopToday(stop.StopId);
 			return new(stop, detail + (worked ? " · come back tomorrow" : ""),
-				60 + transit, (EstimatedStopHours(stop.Kind) + 1) * 60 + transit, fare, canVisit && !worked);
+				60, (EstimatedStopHours(stop.Kind) + 1) * 60, canVisit && !worked);
 		}
 	}
 
@@ -77,8 +76,8 @@ public partial class PlayerDesk {
 			return false;
 		}
 		if (stop.OpenBalance <= 0f) { message = "This account has nothing waiting for you."; return false; }
-		if (!RequireErrand(1, out message)) return false;
-		SpendErrand(1);
+		if (!RequireErrand(stop.StopId, 1, out message)) return false;
+		SpendErrand(stop.StopId, 1);
 		float collected = stop.OpenBalance;
 		stop.OpenBalance = 0f;
 		Label.cashReserves += collected;
@@ -99,8 +98,8 @@ public partial class PlayerDesk {
 			message = "Nothing's waiting to come back from there.";
 			return false;
 		}
-		if (!RequireErrand(1, out message)) return false;
-		SpendErrand(1);
+		if (!RequireErrand(stop.StopId, 1, out message)) return false;
+		SpendErrand(stop.StopId, 1);
 		return AcceptReturn(stopId, recordId, out message);
 	}
 }

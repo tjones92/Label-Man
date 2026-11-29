@@ -31,7 +31,7 @@ public partial class PlayerDesk {
 		if (IsMasterOut(recordId)) { message = $"\"{master.SongTitle}\" isn't yours to sell right now -- the master's out."; return false; }
 		if (!CheckDailyApproach(stop, out message)) return false;
 		if (stop.PassedRecordIds.Contains(recordId)) {
-			message = $"{stop.DisplayName} already passed on \"{master.SongTitle}\" -- nothing's changed since. Let it catch on somewhere first.";
+			message = $"{stop.DisplayName} already passed on \"{master.SongTitle}\" -- nothing's changed since. Let it catch on somewhere first." + CounterPassLeadLine(stop, recordId);
 			return false;
 		}
 		if (HasOpenCall(stopId, recordId)) {
@@ -39,8 +39,8 @@ public partial class PlayerDesk {
 			return false;
 		}
 		int hours = StopVisitHours(stop.Kind);
-		if (!RequireErrand(hours, out message)) return false;
-		SpendErrand(hours);
+		if (!RequireErrand(stop.StopId, hours, out message)) return false;
+		SpendErrand(stop.StopId, hours);
 		stop.LastApproachDate = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		CollectAtCity(stop.CityId);
 
@@ -51,7 +51,7 @@ public partial class PlayerDesk {
 			stop.PassedRecordIds.Add(recordId);
 			string reason = CounterPassReason(stop, recordId, access);
 			Note($"{stop.DisplayName} in {CityName(stop.CityId)} heard the acetate of \"{master.SongTitle}\" and passed: \"{reason}.\"");
-			message = $"{stop.DisplayName} heard it and passed ({hours}h). \"{reason}.\"";
+			message = $"{stop.DisplayName} heard it and passed ({hours}h). \"{reason}.\"" + CounterPassLeadLine(stop, recordId);
 			Changed?.Invoke();
 			return true;
 		}

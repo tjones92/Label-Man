@@ -882,6 +882,7 @@ public partial class PlayerDesk : Node {
 	public sealed class InboundCall {
 		public string StopId;
 		public string RecordId;
+		public string ReferringStopId;
 		public int Week;
 		public int RequestedQty;
 		public InboundCallReason Reason;
@@ -1318,6 +1319,7 @@ public partial class PlayerDesk : Node {
 		CompetitorManager.Instance?.RegisterLabel(label);
 		Label = label;
 		StartFatigue();
+		RestoreConvictionDrawer(null);
         scoutingKnowledge = new ScoutingKnowledgeSaveData { FoundingHistoryStarted = false };
 		scoutingNegotiations.Clear();
 		PendingRenewal = null;
@@ -1330,6 +1332,7 @@ public partial class PlayerDesk : Node {
         ResetRosterWatch();
 		PolarPlayerPerception.Reset();
 		currentCityId = city.cityId; // you start at your own office
+		townStopId = null;
 		activeSitting = null;
 		GameOverTitle = null;
 		FoundLien(party);
@@ -2670,6 +2673,8 @@ public partial class PlayerDesk : Node {
 			session.Cuts.Add(cut);
 		}
 		pendingSession = session;
+		MarkAtTownStop(TownStudio);
+		if (tier == StudioTier.Budget) CreditLeanConvictionWork(3, "booking a budget studio");
 
 		Note($"Booked {StudioTierName(tier)} for {hours}h with {artist.stageName}: {Plural.Of(cutting.Count, "song")}, {Plural.Of(takes, "take")} each, ${cost:N0}.");
 		message = $"{Plural.Of(takes, "take")} of {Plural.Of(cutting.Count, "song")} in the can -- keep the ones you want.";
@@ -2937,6 +2942,8 @@ public partial class PlayerDesk : Node {
 		GameDate arrives = order.Arrives;
 		pressOrders.Add(order);
 		StageHolderMove(order, today);       // inner-life §6.1: the holder circles the first single
+		if (!repress && alreadyInPlant == null && quantity == PressMinimumOrder)
+			CreditLeanConvictionWork(4, "ordering a minimum first pressing");
 		HoldPreOrdersForArrival(recordId);   // early-game §6.2: the plant's lead time doesn't void the orders
 
 		string title = TitleForRecord(recordId);
@@ -3406,16 +3413,16 @@ public partial class PlayerDesk : Node {
 	/// sells on the normal daily trickle; present-in-town units pay cash on the spot the same as before,
 	/// the terms just live on the account now, not the whole city.
 	/// </summary>
-	public bool PitchAtStop(string stopId, string recordId, out string message) {
+	public bool PitchAtStop(string stopId, string recordId, out string message, bool demonstrateFlip = false) {
 		if (!ValidateStopAction(stopId, recordId, out PlayerStop stop, out PressStock stockOnHand, out message)) return false;
 		if (!CheckDailyApproach(stop, out message)) return false;
 		if (stop.PassedRecordIds.Contains(recordId)) {
-			message = $"{stop.DisplayName} already passed on \"{TitleForRecord(recordId)}\" -- nothing's changed there since. Try consignment, or wait for it to catch on somewhere.";
+			message = $"{stop.DisplayName} already passed on \"{TitleForRecord(recordId)}\" -- nothing's changed there since. Try consignment, or wait for it to catch on somewhere." + CounterPassLeadLine(stop, recordId);
 			return false;
 		}
 		int hours = StopVisitHours(stop.Kind);
-		if (!RequireErrand(hours, out message)) return false;
-		SpendErrand(hours);
+		if (!RequireErrand(stop.StopId, hours, out message)) return false;
+		SpendErrand(stop.StopId, hours);
 		stop.LastApproachDate = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		// You're here, so first settle up whatever this town's stops have been holding since your last pass.
 		CollectAtCity(stop.CityId);
@@ -3428,6 +3435,13 @@ public partial class PlayerDesk : Node {
 		// real hook, a clean pressing and some local airplay behind it gets in the door on its own merit,
 		// and a weak one gets shown out no matter how warm the relationship is.
 		float acceptChance = CounterAcceptChance(stop, recordId, access);
+		var demonstrated = TradeRecord(recordId);
+		if (demonstrateFlip && demonstrated != null && !string.IsNullOrEmpty(demonstrated.bSideTitle)) {
+			float baseFit = ShopCustomerFit(stop, demonstrated.primaryGenre);
+			float flipFit = ShopCustomerFit(stop, demonstrated.bSidePrimaryGenre);
+			acceptChance = Mathf.Clamp(acceptChance / baseFit * flipFit +
+				(demonstrated.bSideHookStrength - demonstrated.hookStrength) * 0.1f, 0.03f, 0.97f);
+		}
 		// A pre-order is a shop that already asked for it: no cold-counter roll, and at least what it asked for.
 		int preOrder = PreOrderQty(stop, recordId);
 		if (untried && preOrder == 0 && GameRandom.Randf() > acceptChance) {
@@ -3438,7 +3452,7 @@ public partial class PlayerDesk : Node {
 			// player shouldn't mistake one for the other.
 			string passReason = CounterPassReason(stop, recordId, access);
 			Note($"{stop.DisplayName} in {CityName(stop.CityId)} passed on \"{TitleForRecord(recordId)}\" -- \"{passReason}.\"");
-			message = $"{stop.DisplayName} passed on \"{TitleForRecord(recordId)}\" ({hours}h). \"{passReason}.\"";
+			message = $"{stop.DisplayName} passed on \"{TitleForRecord(recordId)}\" ({hours}h). \"{passReason}.\"" + CounterPassLeadLine(stop, recordId);
 			Changed?.Invoke();
 			return true;
 		}
@@ -3478,8 +3492,8 @@ public partial class PlayerDesk : Node {
 		if (!ValidateStopAction(stopId, recordId, out PlayerStop stop, out PressStock stockOnHand, out message)) return false;
 		if (!CheckDailyApproach(stop, out message)) return false;
 		int hours = StopVisitHours(stop.Kind);
-		if (!RequireErrand(hours, out message)) return false;
-		SpendErrand(hours);
+		if (!RequireErrand(stop.StopId, hours, out message)) return false;
+		SpendErrand(stop.StopId, hours);
 		stop.LastApproachDate = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		CollectAtCity(stop.CityId);
 
@@ -3517,8 +3531,8 @@ public partial class PlayerDesk : Node {
 		if (!stop.OnHand.ContainsKey(recordId)) { message = $"{stop.DisplayName} has no history with that single yet -- pitch or consign it first."; return false; }
 		if (!CheckDailyApproach(stop, out message)) return false;
 		int hours = StopVisitHours(stop.Kind);
-		if (!RequireErrand(hours, out message)) return false;
-		SpendErrand(hours);
+		if (!RequireErrand(stop.StopId, hours, out message)) return false;
+		SpendErrand(stop.StopId, hours);
 		stop.LastApproachDate = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 
 		float owed = stop.OpenBalance;
@@ -3581,8 +3595,8 @@ public partial class PlayerDesk : Node {
 		RecordRuntimeData rec = ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == recordId);
 		if (rec == null) { message = "Can't sell that one here."; return false; }
 		int hours = StopVisitHours(stop.Kind);
-		if (!RequireErrand(hours, out message)) return false;
-		SpendErrand(hours);
+		if (!RequireErrand(stop.StopId, hours, out message)) return false;
+		SpendErrand(stop.StopId, hours);
 		stop.LastApproachDate = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
@@ -3629,8 +3643,12 @@ public partial class PlayerDesk : Node {
 		stop.OneStopUnlocked = true;
 		string recordId = call.RecordId;
 		TryFulfillCall(stop, recordId);
-		Note($"{stop.DisplayName} will take a carton of \"{TitleForRecord(recordId)}\" -- your first metro wholesale account.");
-		message = $"{stop.DisplayName} is open for business ({OneStopWarehouseVisitHours}h).";
+		inboundCalls.RemoveAll(c => c.StopId == stopId && c.Reason == InboundCallReason.OneStopTest);
+		pendingRings.RemoveAll(r => r.Kind == RingKind.Account && r.StopId == stopId && r.Reason == InboundCallReason.OneStopTest);
+		string referral = OneStopReferral(call.ReferringStopId);
+		message = $"{RolodexDirectory.DealerName(stop)} opened a wholesale account at {stop.DisplayName} ({OneStopWarehouseVisitHours}h)."
+			+ (referral == null ? "" : $" {referral} made the introduction.");
+		Note($"{message} They will take a carton of \"{TitleForRecord(recordId)}\".");
 		Changed?.Invoke();
 		return true;
 	}
@@ -4085,11 +4103,13 @@ public partial class PlayerDesk : Node {
 				if (demandReal) {
 					foreach (PlayerStop oneStop in stopsHere.Where(s => s.Kind == StopKind.OneStop && !s.OneStopUnlocked)) {
 						if (CallOnTheWay(oneStop.StopId, recordId)) continue;
-						bool servedByKnownAccount = allStops.Values.Any(s => s.CityId == oneStop.CityId && s.Kind != StopKind.OneStop
+						var referringStop = stopsHere.Where(s => s.CityId == oneStop.CityId && s.Kind != StopKind.OneStop
 							&& s.Relationship >= OneStopServedRelationshipFloor
-							&& s.OnHand.TryGetValue(recordId, out ConsignmentLot ownLot) && ownLot.Placed > 0);
-						if (!servedByKnownAccount || GameRandom.Randf() >= Mathf.Min(1f, StrangerCallChancePerWeek * TradeInboundCallMultiplier(recordId))) continue;
-						QueueAccountRing(oneStop, recordId, OneStopCartonDefaultQty, InboundCallReason.OneStopTest, week, consignment: false);
+							&& s.OnHand.TryGetValue(recordId, out ConsignmentLot ownLot) && ownLot.Placed > 0)
+							.OrderByDescending(s => s.Relationship).ThenBy(s => s.StopId, StringComparer.Ordinal).FirstOrDefault();
+						if (referringStop == null || GameRandom.Randf() >= Mathf.Min(1f, StrangerCallChancePerWeek * TradeInboundCallMultiplier(recordId))) continue;
+						QueueAccountRing(oneStop, recordId, OneStopCartonDefaultQty, InboundCallReason.OneStopTest, week,
+							consignment: false, referringStopId: referringStop.StopId);
 					}
 				}
 			}
@@ -4102,10 +4122,11 @@ public partial class PlayerDesk : Node {
 	private static bool IsUntriedAt(PlayerStop stop, string recordId) =>
 		!stop.OnHand.TryGetValue(recordId, out ConsignmentLot lot) || lot.Placed <= 0;
 
-	private void AddCall(PlayerStop stop, string recordId, int qty, InboundCallReason reason, int week, bool consignment, int expiresWeek = 0) {
+	private void AddCall(PlayerStop stop, string recordId, int qty, InboundCallReason reason, int week, bool consignment,
+			int expiresWeek = 0, string referringStopId = null) {
 		stop.PassedRecordIds.Remove(recordId); // a call in is the "potential success" that reopens a pass
 		inboundCalls.Add(new InboundCall {
-			StopId = stop.StopId, RecordId = recordId, Week = week, RequestedQty = Mathf.Max(1, qty),
+			StopId = stop.StopId, RecordId = recordId, ReferringStopId = referringStopId, Week = week, RequestedQty = Mathf.Max(1, qty),
 			Reason = reason, ExpiresWeek = expiresWeek > 0 ? expiresWeek : week + CallExpiryWeeks, ConsignmentTerms = consignment
 		});
 		string reasonText = reason switch {
@@ -4218,7 +4239,7 @@ public partial class PlayerDesk : Node {
 	public void DebugMarkOneStopKnown(string recordId) => oneStopKnownRecordIds.Add(recordId);
 	public void DebugSetMasterSold(string recordId) => soldMasterRecordIds.Add(recordId);
 	public void DebugSetMasterLeased(string recordId, int expiryWeek) => leasedMasterExpiryWeek[recordId] = expiryWeek;
-	public void DebugSetPendingDistributionOffer(DistributionDeal offer) => pendingDistributionOffer = offer;
+	public void DebugSetPendingDistributionOffer(DistributionDeal offer) => PutDistributionOfferOnDesk(offer);
 
 	/// <summary>Test-only seams for the promo mechanic directive's persisted state (§3.1 promo stock,
 	/// §3.2 servicing, §6.1 submissions, §6.2 ads, §7.1 who-reports knowledge). Same spirit as
@@ -4532,7 +4553,7 @@ public partial class PlayerDesk : Node {
 		// A new trip out of town starts with empty hands; walking back through the office door ends it.
 		if (lien != null && (goingHome || here?.cityId == Label.homeCityId)) lien.TripCopies = 0;
 		currentCityId = dest.cityId;
-		LeaveSceneRoom(); // a new town: you are not in any of its venues yet
+		MarkAtTownStop(TownOffice);
 		CollectAtCity(dest.cityId); // show up and the shops settle what they've been holding
 		Note($"{TravelVerb(mode)} {dest.name} ({hours}h, ${gas:N0} {TravelCostWord(mode)}).");
 		message = goingHome ? "Back at the office." : $"You're in {dest.name}.";
@@ -4863,6 +4884,7 @@ public partial class PlayerDesk : Node {
 	}
 
 	private void OnDayStarted(GameDate date) {
+		townStopId = null;
 		// You are not still holding a man on the line at nine the next morning.
 		ActiveCall = null;
 		skipStops.Clear();
@@ -4872,6 +4894,7 @@ public partial class PlayerDesk : Node {
 		}
 		// What was left of yesterday after his last move passed wherever he was: at home, by the phone. A phone left
 		// ringing when the day ended rang out.
+		AdvanceConvictionMulling(date);
 		LetItRing();
 		ResolveRings(AtHome);
 		CallersAtDawn();
@@ -5274,6 +5297,7 @@ public partial class PlayerDesk : Node {
 		bool released = CompetitorManager.Instance?.ReleasePlayerRecord(
 			Label, artist, release.Master.Record, budget, release.Master.ProductionCost, date) ?? false;
 		if (!released) { Note($"\"{release.Master.SongTitle}\" failed to ship."); return; }
+		TrackConvictionSingle(release.Master.Record, date, ChartManager.Instance.GetCurrentChartWeek());
 
 		release.Master.Released = true;
 		masters.Remove(release.Master);
@@ -5699,11 +5723,13 @@ public partial class PlayerDesk : Node {
 		if (spend <= 0) { message = "The day's already gone -- turn in for the night."; return false; }
 		int start = NowMinute;
 		if (stopForCallers && WaitUntilCaller(spend * 60, out message)) {
+			CreditConvictionWait(NowMinute - start);
 			FillAshtrayAfterWait(start);
 			TeachFirstLongWait(NowMinute - start);
 			Changed?.Invoke(); return true;
 		}
 		using (AtTheDesk()) time.SpendHours(spend, allowOvertime: true);
+		CreditConvictionWait(NowMinute - start);
 		if (stopForCallers) {
 			FillAshtrayAfterWait(start);
 			TeachFirstLongWait(NowMinute - start);
@@ -5986,7 +6012,7 @@ public partial class PlayerDesk : Node {
 			return true;
 		}
 
-		pendingDistributionOffer = offer;
+		PutDistributionOfferOnDesk(offer);
 		string distributorName = CompetitorManager.Instance?.GetLabel(offer.distributorId)?.labelName ?? "A distributor";
 		Note($"{distributorName} made an offer -- {message}");
 		Changed?.Invoke();
@@ -6052,6 +6078,7 @@ public partial class PlayerDesk : Node {
             Backer = CaptureBacker(),
             Lien = CaptureLien(),
             Fatigue = CaptureFatigue(),
+            ConvictionDrawer = CaptureConvictionDrawer(),
             Demos = CaptureDemos(),
             MasterDeals = CaptureMasterDeals(),
             SongPlacements = CaptureSongPlacements(),
@@ -6162,7 +6189,7 @@ public partial class PlayerDesk : Node {
 			InboundCalls = inboundCalls.Select(call => new InboundCallSaveData {
 				StopId = call.StopId, RecordId = call.RecordId, Week = call.Week,
 				RequestedQty = call.RequestedQty, Reason = (int)call.Reason,
-				ExpiresWeek = call.ExpiresWeek, ConsignmentTerms = call.ConsignmentTerms
+				ExpiresWeek = call.ExpiresWeek, ConsignmentTerms = call.ConsignmentTerms, ReferringStopId = call.ReferringStopId
 			}).ToList(),
 			LastCallGenWeek = lastCallGenWeek,
 			PendingRings = SavePendingRings(),
@@ -6179,6 +6206,7 @@ public partial class PlayerDesk : Node {
 			WeeklyTrunkHeld = weeklyTrunkHeld,
 			WorkedCities = workedCities.ToList(),
 			CurrentCityId = currentCityId,
+			TownStopId = townStopId,
 			Counter = counter,
 			MonthsInTheRed = monthsInTheRed,
 
@@ -6278,6 +6306,7 @@ public partial class PlayerDesk : Node {
 		ashtrayDay = data.AshtrayDay;
 		ashtrayBatches = Math.Clamp(data.AshtrayBatches, 0, AshtrayCapacity);
 		RestoreFatigue(data.Fatigue);
+		RestoreConvictionDrawer(data.ConvictionDrawer);
 
 		// Restore rolodex and phone accumulator (Phase 2). Null/missing = pre-feature save → empty rolodex.
 		phoneMinutesAccum = data.PhoneMinutesAccum;
@@ -6450,6 +6479,7 @@ public partial class PlayerDesk : Node {
 		// state a save carries. `stops = null` forces EnsureStops to rebuild rather than reuse whatever
 		// roster (if any) belonged to a previously-loaded label in this same process.
 		stops = null;
+		townLayouts.Clear();
 		Dictionary<string, PlayerStop> liveStops = EnsureStops();
 		bool hasStopState = data.StopState != null && data.StopState.Count > 0;
 		if (hasStopState) {
@@ -6518,7 +6548,7 @@ public partial class PlayerDesk : Node {
 			inboundCalls.Add(new InboundCall {
 				StopId = saved.StopId, RecordId = saved.RecordId, Week = saved.Week,
 				RequestedQty = saved.RequestedQty, Reason = (InboundCallReason)saved.Reason,
-				ExpiresWeek = saved.ExpiresWeek, ConsignmentTerms = saved.ConsignmentTerms
+				ExpiresWeek = saved.ExpiresWeek, ConsignmentTerms = saved.ConsignmentTerms, ReferringStopId = saved.ReferringStopId
 			});
 		}
 		lastCallGenWeek = data.LastCallGenWeek;
@@ -6532,6 +6562,8 @@ public partial class PlayerDesk : Node {
 		workedCities.Clear();
 		foreach (string city in data.WorkedCities ?? new List<string>()) workedCities.Add(city);
 		currentCityId = data.CurrentCityId;
+		townStopId = data.TownStopId != null && CurrentCityId != null &&
+			TownLayout(CurrentCityId).Positions.ContainsKey(data.TownStopId) ? data.TownStopId : null;
 		monthsInTheRed = data.MonthsInTheRed;
 
 		// People (directive §7).
