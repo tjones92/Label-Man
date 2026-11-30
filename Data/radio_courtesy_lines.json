@@ -1,0 +1,88 @@
+{
+  "lines": [
+    {
+      "id": "keen_phone",
+      "slot": "introduce_reply",
+      "conditions": { "taste": "keen" },
+      "text": "{genre}? Keep this number. I'd like to hear what you get on wax."
+    },
+    {
+      "id": "keen_shift",
+      "slot": "introduce_reply",
+      "conditions": { "taste": "keen" },
+      "text": "{genre}? Now you're talking to the right shift. Think of me when you've got something cut."
+    },
+    {
+      "id": "keen_turntable",
+      "slot": "introduce_reply",
+      "conditions": { "taste": "keen" },
+      "text": "{genre}? Good. Leave me a little room on the turntable in your plans."
+    },
+    {
+      "id": "open_name",
+      "slot": "introduce_reply",
+      "conditions": { "taste": "open" },
+      "text": "All right, I've got the name. Give me a ring when you've got a side with a label on it."
+    },
+    {
+      "id": "open_ear",
+      "slot": "introduce_reply",
+      "conditions": { "taste": "open" },
+      "text": "A new label. Well, that explains why I haven't got a pile of your records yet. Let me hear one when you've got it."
+    },
+    {
+      "id": "open_pencil",
+      "slot": "introduce_reply",
+      "conditions": { "taste": "open" },
+      "text": "I'll put the name down in pencil. Send me something and I'll have a reason to remember where I wrote it."
+    },
+    {
+      "id": "cool_hour",
+      "slot": "introduce_reply",
+      "conditions": { "taste": "cool" },
+      "text": "I'm glad to know the name. Frankly I don't play much of that on my shift."
+    },
+    {
+      "id": "cool_phones",
+      "slot": "introduce_reply",
+      "conditions": { "taste": "cool" },
+      "text": "I know what my phones sound like when I go off the regular stuff. Your sound would be a hard fit here."
+    },
+    {
+      "id": "cool_clock",
+      "slot": "introduce_reply",
+      "conditions": { "taste": "cool" },
+      "text": "You sound like a decent outfit. I don't have much room for that sort of record on my clock."
+    },
+    {
+      "id": "arrange_lamp",
+      "slot": "arrange_reply",
+      "conditions": { "station": true },
+      "text": "Bring it to {callsign} before the month's out. If the red light's on, have a seat."
+    },
+    {
+      "id": "arrange_booth",
+      "slot": "arrange_reply",
+      "conditions": { "station": true },
+      "text": "Get it over to {callsign} by month's end. If I'm in the booth, wait till I come out."
+    },
+    {
+      "id": "arrange_chair",
+      "slot": "arrange_reply",
+      "conditions": { "station": true },
+      "text": "Drop by {callsign} before the end of the month. We've got a chair in the hall if you catch me on the air."
+    },
+    {
+      "id": "arrange_red",
+      "slot": "arrange_reply",
+      "conditions": { "station": false },
+      "text": "Bring it by before the month's out. If we're on the air, you wait for the red light to go out."
+    },
+    {
+      "id": "arrange_wait",
+      "slot": "arrange_reply",
+      "conditions": { "station": false },
+      "text": "Come by before the end of the month. If I'm on my shift, take a chair till I'm off."
+    }
+  ]
+}

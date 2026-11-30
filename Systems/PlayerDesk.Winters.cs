@@ -78,7 +78,7 @@ public partial class PlayerDesk {
 	private void ReturnWintersBook(LienSittingLive live, LienBar bar) {
 		if (!WintersBookOut || bar != LienBar.Show || lien.BarYear < WintersBookBackFromYear) return;
 		live.Say("Weisz takes a battered address book out of his case and sets it on the desk. \"Mr. Winters asked me to return this. He says he took good care of it.\"", LienProfile.Lawyer);
-		if (InstinctProfile.TheStreet >= 3) live.Say("He took care of it all right. Call them yourself now. They'll know the difference.", "", ExecutiveVoice.Street);
+		if (EffectiveInstinct(ExecutiveVoice.Street) >= 3) live.Say("He took care of it all right. Call them yourself now. They'll know the difference.", "", ExecutiveVoice.Street);
 		foreach (string line in BookComesBack("Weisz returned it at the sitting")) live.Say(line, "", line.StartsWith("A cheque stub") ? ExecutiveVoice.Suit : ExecutiveVoice.None);
 		Note("Clyde Winters sent your address book back. The jocks he worked in your name will hear from the real you now.");
 	}
@@ -111,7 +111,7 @@ public partial class PlayerDesk {
 	public string WintersSecretaryBlock(WintersSecretaryRoute route) {
 		if (!WintersSecretaryOpen) return "There's nothing to get back.";
 		if (!AtHome) return "Clyde's office is in town. You have to be home.";
-		int score = route == WintersSecretaryRoute.Street ? InstinctProfile.TheStreet : InstinctProfile.TheFixer;
+		int score = route == WintersSecretaryRoute.Street ? EffectiveInstinct(ExecutiveVoice.Street) : EffectiveInstinct(ExecutiveVoice.Fixer);
 		if (score < WintersSecretaryScore) return $"{route} {WintersSecretaryScore} needed.";
 		if (route == WintersSecretaryRoute.Fixer && Label.cashReserves < WintersSecretaryFixerCost) return $"The envelope takes ${WintersSecretaryFixerCost:N0}.";
 		return null;
@@ -151,7 +151,7 @@ public partial class PlayerDesk {
 		int leads = AddBookLeads();
 		if (leads > 0) lines.Add($"{Plural.Of(leads, "jock")} in the home region you'd never reached {(leads == 1 ? "is" : "are")} in there, home numbers and all.");
 		lien.ChequeStub = ChequeStubStage.Found;
-		if (InstinctProfile.TheSuit >= WintersChequeStubSuit) {
+		if (EffectiveInstinct(ExecutiveVoice.Suit) >= WintersChequeStubSuit) {
 			ReadChequeStubNow();
 			lines.Add(ChequeStubReadLine);
 		} else lines.Add("Folded in the back is a cheque stub. It means nothing to you yet.");
@@ -205,7 +205,7 @@ public partial class PlayerDesk {
 	public bool ReadChequeStub(out string message) {
 		if (lien?.Holder != LienHolder.Winters || lien.ChequeStub != ChequeStubStage.Found || IsGameOver) { message = "There's no unread stub on the desk."; return false; }
 		if (!AtHome) { message = "The stub is at the office."; return false; }
-		if (InstinctProfile.TheSuit < WintersChequeStubSuit) { message = $"It's a cheque stub. The Suit needs {WintersChequeStubSuit} to see what's wrong with it."; return false; }
+		if (EffectiveInstinct(ExecutiveVoice.Suit) < WintersChequeStubSuit) { message = $"It's a cheque stub. The Suit needs {WintersChequeStubSuit} to see what's wrong with it."; return false; }
 		if (!Require(1, out message)) return false;
 		Spend(1);
 		ReadChequeStubNow();

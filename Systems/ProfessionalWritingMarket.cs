@@ -375,9 +375,9 @@ public static class ProfessionalWritingMarket {
 		return true;
 	}
 
-	public static float DemoRead(SongComposition song, AILabel label, string axis = "craft") {
+	public static float DemoRead(SongComposition song, AILabel label, string axis = "craft", float? scoutingAbility = null) {
 		float truth = axis == "hook" ? song.commercialHook : song.GetCraftScore();
-		float band = .18f - .12f * Math.Clamp(label.scoutingAbility, 0, 1);
+		float band = .18f - .12f * Math.Clamp(scoutingAbility ?? label.scoutingAbility, 0, 1);
 		return Math.Clamp(truth + (Unit(label.labelId + "|" + song.songId + "|" + axis) * 2 - 1) * band, 0, 1);
 	}
 	internal static bool NeedsFirstRecordingLicense(SongComposition song) => Enabled && State != null && song != null &&

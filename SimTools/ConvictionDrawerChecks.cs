@@ -26,6 +26,7 @@ public partial class ConvictionDrawerChecks : Node {
 				Offer = new(PlayerDesk.ThisTimeForSureId, "This Time For Sure", ExecutiveVoice.Fixer, start, "fixture", "The Long Shot")
 			};
 			Check(desk.RestoreState(state, out message), message);
+			int baseFixer = desk.BaseScore(ExecutiveVoice.Fixer);
 			var act = ArtistManager.Instance.GetAllArtists().First(artist => artist.isActive && string.IsNullOrEmpty(artist.labelId));
 			var master = desk.StageShelfMasterForChecks(act, "lean_fixture", "Fast Side", .7f, .7f);
 			Check(desk.ConvictionPlaybackNoiseScale(master.Record.masterId) == 1f, "offered card leaves playback unchanged");
@@ -41,6 +42,8 @@ public partial class ConvictionDrawerChecks : Node {
 			AdvanceTo(clock, clock.CurrentDate.AddDays(24));
 			Check((desk.ThisTimeCard?.IsHeld == true) && desk.ThisTimeCard?.HeldOn == start.AddDays(24), "calendar days hold the card");
 			Check(!desk.IsVoicePreoccupied(ExecutiveVoice.Fixer), "holding frees the sponsor");
+			Check(desk.BaseScore(ExecutiveVoice.Fixer) == baseFixer && desk.EffectiveInstinct(ExecutiveVoice.Fixer) == baseFixer + 1 &&
+				desk.InstinctLedger.Last().Temporary, "holding improves the effective score without changing the saved base");
 			Check(PlayerDesk.LeanPressQueueDays(10) == 8, "lean queue is twenty percent shorter");
 			float[] axes = Enumerable.Repeat(.5f, SongProfile.AxisCount).ToArray();
 			PolarObservation PlaybackRead() => PolarPlayerPerception.Observe(axes, .5f, .5f, .5f, .5f, desk.Label,
@@ -93,6 +96,8 @@ public partial class ConvictionDrawerChecks : Node {
 				desk.NowMinute == beforeCounter + PlayerDesk.CounterMinutes, "plant bluff orders the run and spends five minutes");
 			Check(desk.TryRenounceConviction(PlayerDesk.ThisTimeForSureId) && (desk.ThisTimeCard?.IsClearing == true) && !(desk.ThisTimeCard?.IsHeld == true),
 				"renouncing immediately ends held state");
+			Check(desk.EffectiveInstinct(ExecutiveVoice.Fixer) == baseFixer && desk.InstinctLedger.Last().Temporary &&
+				desk.InstinctLedger.Last().Why.Contains("renounced"), "renouncing restores the base read and records the shift");
 			Check(desk.ConvictionPlaybackNoiseScale(master.Record.masterId) == 1f, "renouncing immediately restores ordinary reads");
 			Check(PlaybackRead().demandError == ordinaryRead.demandError, "ordinary cached playback returns on renunciation");
 			Check(!desk.TryPullMullingConviction(PlayerDesk.ThisTimeForSureId), "clearing cannot be pulled as mulling");

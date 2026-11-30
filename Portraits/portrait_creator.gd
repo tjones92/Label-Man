@@ -15,7 +15,11 @@ var _genes := PackedInt32Array()
 var _seed_genes := PackedInt32Array()
 var _active_seed := ""
 var _angle := Booth.DEFAULT_ANGLE
+var _hair := 0
+var _outfit := 0
 var _finish := ShaderMaterial.new()
+var _canvas := SubViewport.new()
+var _paint := TextureRect.new()
 var _preview: TextureRect
 var _seed: LineEdit
 var _caption: Label
@@ -34,6 +38,13 @@ func _ready() -> void:
 	_readouts.resize(DNA.LABELS.size())
 	_build_interface()
 	add_child(_booth)
+	_canvas.size = _booth.size
+	_canvas.transparent_bg = true
+	_canvas.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(_canvas)
+	_canvas.add_child(_paint)
+	_paint.size = Vector2(_canvas.size)
+	_paint.material = _finish
 	_booth.portrait_ready.connect(_show_portrait)
 	_apply_seed(SAMPLE_SEEDS[0])
 
@@ -109,7 +120,6 @@ func _build_preview(column: VBoxContainer) -> void:
 	_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_finish.shader = FINISH_SHADER
-	_preview.material = _finish
 	plate.add_child(_preview)
 	_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
@@ -126,6 +136,24 @@ func _build_preview(column: VBoxContainer) -> void:
 		button.button_group = angles
 		button.button_pressed = option[1] == _angle
 		bar.add_child(button)
+
+	var wardrobe := HBoxContainer.new()
+	wardrobe.add_theme_constant_override("separation", 12)
+	column.add_child(wardrobe)
+	_add_style_picker(wardrobe, "Hair", ["Bald"] + Booth.Head.HAIR_NAMES, _set_hair)
+	_add_style_picker(wardrobe, "Outfit", ["None"] + Booth.Head.OUTFIT_NAMES, _set_outfit)
+
+
+func _add_style_picker(row: HBoxContainer, caption: String, choices: Array, action: Callable) -> void:
+	row.add_child(_label(caption, 20, INK))
+	var picker := OptionButton.new()
+	picker.name = caption
+	picker.tooltip_text = caption
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for choice: String in choices:
+		picker.add_item(choice)
+	picker.item_selected.connect(action)
+	row.add_child(picker)
 
 
 func _build_controls(column: VBoxContainer) -> void:
@@ -187,8 +215,8 @@ func _build_controls(column: VBoxContainer) -> void:
 	finish.text = "Vintage finish"
 	finish.toggle_mode = true
 	finish.button_pressed = true
-	finish.tooltip_text = "Apply gouache brushwork and illustration-board grain to the preview."
-	finish.toggled.connect(func(enabled: bool): _preview.material = _finish if enabled else null)
+	finish.tooltip_text = "Apply gouache brushwork and illustration-board grain to the portrait."
+	finish.toggled.connect(_set_finish)
 	export_row.add_child(finish)
 	_status = _label("", 18, MUTED)
 	_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -269,7 +297,7 @@ func _refresh_portrait() -> void:
 	for i in _samples.size():
 		_samples[i].set_pressed_no_signal(not custom and _active_seed == SAMPLE_SEEDS[i])
 	_status.text = "Apply seed to restore the original face." if custom else ""
-	_booth.request_portrait(_genes, _angle, _active_seed)
+	_booth.request_portrait(_genes, _angle, _active_seed, _hair, _outfit)
 
 
 func _set_angle(angle: int) -> void:
@@ -277,9 +305,29 @@ func _set_angle(angle: int) -> void:
 	_refresh_portrait()
 
 
+func _set_hair(index: int) -> void:
+	_hair = index
+	_refresh_portrait()
+
+
+func _set_outfit(index: int) -> void:
+	_outfit = index
+	_refresh_portrait()
+
+
 func _show_portrait(texture: ImageTexture) -> void:
-	_preview.texture = texture
+	_paint.texture = texture
+	_set_finish(_paint.material != null)
 	_save.disabled = false
+
+
+func _set_finish(enabled: bool) -> void:
+	_paint.material = _finish if enabled else null
+	if enabled:
+		_canvas.render_target_update_mode = SubViewport.UPDATE_ONCE
+		_preview.texture = _canvas.get_texture()
+	else:
+		_preview.texture = _paint.texture
 
 
 func _open_save_dialog() -> void:
@@ -319,10 +367,14 @@ func _studio_theme() -> Theme:
 	for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
 		var selected := state in ["pressed", "hover_pressed"]
 		var fill := INK if selected else (Color("#dfcba7") if state == "hover" else Color("#e9dbc0"))
-		studio.set_stylebox(state, "Button", _box(fill, Color("#b5a589"), 13, 8))
+		var style := _box(fill, Color("#b5a589"), 13, 8)
+		studio.set_stylebox(state, "Button", style)
+		studio.set_stylebox(state, "OptionButton", style)
 		var font_state := "font_color" if state == "normal" else "font_%s_color" % state
-		studio.set_color(font_state, "Button", PAPER if selected else (MUTED if state == "disabled" else INK))
-	for control in ["Button", "LineEdit", "HSlider"]:
+		var color := PAPER if selected else (MUTED if state == "disabled" else INK)
+		studio.set_color(font_state, "Button", color)
+		studio.set_color(font_state, "OptionButton", color)
+	for control in ["Button", "OptionButton", "LineEdit", "HSlider"]:
 		var focus := _box(Color.TRANSPARENT, ACCENT, 0, 0)
 		focus.set_border_width_all(2)
 		studio.set_stylebox("focus", control, focus)

@@ -157,7 +157,7 @@ public partial class PlayerDesk {
             FlowVersion = 1, StartMinute = start, ParticipantIds = people, Brief = brief, BreakdownVersion = StudioExperience.Breakdowns ? 1 : 0, RulesVersion = StudioRulesCurrent,
             SessionId = $"studio:{LocalSceneIdentityService.KeyedSeed}:{Label.labelId}:{artist.artistId}:{today}:{start}:{counter}",
             Room = room,
-            Tension = artist.RoomTension(), ProducerCraft = Label.productionQuality,
+            Tension = artist.RoomTension(), ProducerCraft = PlayerProducerCraft,
             StudioPerformance = artist.studioPerformance, LivePerformance = artist.livePerformance
         };
         for (int i = 0; i < choices.Count; i++) session.Cuts.Add(new SessionCut { Choice = choices[i], Structure = structures[i] });

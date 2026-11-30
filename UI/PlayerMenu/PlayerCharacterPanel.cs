@@ -4,8 +4,6 @@ using Godot;
 
 public partial class PlayerCharacterPanel : Control {
 	private const string PropsScene = "res://UI/PlayerMenu/PlayerMenuProps.tscn";
-	private const string RankArtFolder = "res://Art/Player Menu";
-	private const int GoldRank = 6;
 	private static readonly Vector2 StageSize = new(1920, 1080);
 	private static readonly (ExecutiveVoice Voice, InstinctKind Icon, string Title, string Line, string Use, string Example)[] Instincts = {
 		(ExecutiveVoice.Ear, InstinctKind.Ear, "The Ear", "Listen to the song under the racket.",
@@ -27,18 +25,16 @@ public partial class PlayerCharacterPanel : Control {
 	private Control stage;
 	private SubViewport propsViewport;
 	private LabelCrest crest;
-	private Label founder, tagline, company, points, condition, detailTitle, detailRank, voiceLine, use, example, circumstance, growthNote, verdict, feedback;
+	private Label founder, tagline, company, points, condition, detailTitle, voiceLine, use, example, circumstance, growthNote, verdict, feedback;
 	private Label renownTitle, renownScore, renownEvidence;
 	private PanelContainer conditionSlip, renownSlip;
 	private Button spend, convictions;
 	private ScrollContainer detailScroll;
 	private VBoxContainer history;
 	private readonly Button[] cards = new Button[Instincts.Length];
-	private readonly TextureRect[] cardRecords = new TextureRect[Instincts.Length];
-	private readonly Texture2D[] rankArt = new Texture2D[GoldRank];
-	private readonly PanelContainer[] rankMounts = new PanelContainer[GoldRank];
+	private readonly RecordTierRow[] cardRecords = new RecordTierRow[Instincts.Length];
+	private RecordTierRow detailRecords;
 	private readonly Label[] cardStatus = new Label[Instincts.Length];
-	private ShaderMaterial recordMaterial;
 	private int selection;
 
 	public override void _Ready() {
@@ -49,10 +45,10 @@ public partial class PlayerCharacterPanel : Control {
 		backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 		stage = new Control { Name = "MenuStage", MouseFilter = MouseFilterEnum.Ignore };
 		AddChild(stage);
-		recordMaterial = new ShaderMaterial { Shader = GD.Load<Shader>("res://UI/PlayerMenu/instinct_record.gdshader") };
-		for (int i = 0; i < rankArt.Length; i++) rankArt[i] = GD.Load<Texture2D>($"{RankArtFolder}/{i + 1}.png");
 		BuildStage();
 		BuildNotebook();
+		VisibilityChanged += UpdatePropViewport;
+		UpdatePropViewport();
 		Resized += FitStage;
 		FitStage();
 	}
@@ -62,8 +58,13 @@ public partial class PlayerCharacterPanel : Control {
 		feedback.Text = "";
 		Refresh();
 		Show();
-		propsViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
 		cards[selection].GrabFocus();
+	}
+
+	private void UpdatePropViewport() {
+		bool visible = IsVisibleInTree();
+		propsViewport.ProcessMode = visible ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
+		propsViewport.RenderTargetUpdateMode = visible ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Disabled;
 	}
 
 	public void Refresh() {
@@ -84,34 +85,37 @@ public partial class PlayerCharacterPanel : Control {
 
 		for (int i = 0; i < Instincts.Length; i++) {
 			var instinct = Instincts[i];
-			int rating = PlayerDesk.InstinctScore(desk.InstinctProfile, instinct.Voice);
+			int rating = desk.BaseScore(instinct.Voice);
 			cards[i].SetPressedNoSignal(i == selection);
-			cardRecords[i].Texture = rankArt[Math.Clamp(rating, 1, GoldRank) - 1];
-			string status = desk.FatigueQuietVoice == instinct.Voice ? " · Quiet"
-				: desk.IsVoicePreoccupied(instinct.Voice) ? " · Preoccupied" : "";
-			cardStatus[i].Text = $"Rank {rating}{status}";
+			cardRecords[i].SetTier(rating);
+			cardStatus[i].Text = desk.FatigueQuietVoice == instinct.Voice ? "Quiet"
+				: desk.IsVoicePreoccupied(instinct.Voice) ? "Preoccupied" : "";
+			cardStatus[i].Visible = cardStatus[i].Text.Length > 0;
 		}
 
 		var selected = Instincts[selection];
-		int current = PlayerDesk.InstinctScore(desk.InstinctProfile, selected.Voice);
+		int current = desk.BaseScore(selected.Voice);
 		detailTitle.Text = selected.Title;
-		detailRank.Text = $"RANK {current} OF {GoldRank}";
-		for (int i = 0; i < rankMounts.Length; i++) {
-			var mount = rankMounts[i];
-			mount.SelfModulate = i + 1 == current ? Colors.White : Colors.Transparent;
-			mount.GetChild<TextureRect>(0).Modulate = i < current ? Colors.White : new Color(1, 1, 1, 0.45f);
-		}
+		detailRecords.SetTier(current);
 		voiceLine.Text = $"“{selected.Line}”";
 		use.Text = selected.Use;
 		example.Text = selected.Example;
 		circumstance.Text = InstinctCondition(selected.Voice);
+		int effective = desk.EffectiveInstinct(selected.Voice);
+		if (effective != current) {
+			string influence = $"Held Convictions raise this instinct to {effective} during play.";
+			circumstance.Text = string.IsNullOrEmpty(circumstance.Text) ? influence : $"{influence}\n{circumstance.Text}";
+		}
 		circumstance.Visible = circumstance.Text.Length > 0;
-		RefreshHistory(selected.Voice, origin.Instincts, current);
+		RefreshHistory(selected.Voice, current);
 
 		string block = desk.InstinctPointBlock(selected.Voice);
 		spend.Disabled = block != null;
-		spend.Text = block == null ? $"IMPROVE {selected.Title.ToUpperInvariant()}  {current} → {current + 1}" : "SPEND DECEMBER POINT";
-		growthNote.Text = block ?? "A successful December extension earned this point.";
+		int cost = PlayerDesk.InstinctUpgradeCost(current);
+		spend.Text = block == null ? $"IMPROVE {selected.Title.ToUpperInvariant()}  {current} → {current + 1}" : "SPEND DECEMBER POINTS";
+		string evidence = desk.GoldInstinctEvidence(selected.Voice);
+		growthNote.Text = block ?? $"Costs {Plural.Of(cost, "December point")}.";
+		if (evidence != null) growthNote.Text += $"\nGold Record feat earned. {evidence}";
 		var occupied = desk.OccupiedConvictions.ToArray();
 		var conviction = occupied.FirstOrDefault(card => card.Offer?.Sponsor == selected.Voice && card.IsMulling)
 			?? occupied.FirstOrDefault(card => card.Offer?.Sponsor == selected.Voice);
@@ -249,13 +253,11 @@ public partial class PlayerCharacterPanel : Control {
 			var title = Letter(Instincts[i].Title, PaperTheme.SerifBold, 26, PaperTheme.Ink);
 			title.HorizontalAlignment = HorizontalAlignment.Center;
 			card.AddChild(title);
-			var rank = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
-			rank.AddThemeConstantOverride("separation", 8);
-			card.AddChild(rank);
-			cardRecords[i] = RecordIcon(33);
-			rank.AddChild(cardRecords[i]);
+			cardRecords[i] = new RecordTierRow(33);
+			card.AddChild(cardRecords[i]);
 			cardStatus[i] = Letter("", PaperTheme.Typed, 16, PaperTheme.Rust);
-			rank.AddChild(cardStatus[i]);
+			cardStatus[i].HorizontalAlignment = HorizontalAlignment.Center;
+			card.AddChild(cardStatus[i]);
 		}
 		BuildRenownSlip(index);
 
@@ -271,7 +273,8 @@ public partial class PlayerCharacterPanel : Control {
 		example = Letter("", PaperTheme.SerifItalic, 19, PaperTheme.Fade, wrap: true);
 		circumstance = Letter("", PaperTheme.Sans, 16, PaperTheme.Oxblood, wrap: true);
 		detail.AddChild(detailTitle);
-		BuildRankStrip(detail);
+		detailRecords = new RecordTierRow(38) { SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+		detail.AddChild(detailRecords);
 		detail.AddChild(voiceLine);
 		detail.AddChild(use);
 		detail.AddChild(example);
@@ -294,32 +297,6 @@ public partial class PlayerCharacterPanel : Control {
 		detail.AddChild(convictions);
 	}
 
-	private TextureRect RecordIcon(int size) => new() {
-		CustomMinimumSize = new Vector2(size, size), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-		StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore,
-		Material = recordMaterial, TextureFilter = TextureFilterEnum.LinearWithMipmaps
-	};
-
-	private void BuildRankStrip(VBoxContainer detail) {
-		var strip = new HBoxContainer();
-		strip.AddThemeConstantOverride("separation", 7);
-		detail.AddChild(strip);
-		for (int i = 0; i < rankMounts.Length; i++) {
-			int rank = i + 1;
-			var mount = new PanelContainer { TooltipText = rank == GoldRank ? "Rank 6 · Gold record" : $"Rank {rank}" };
-			var border = CardStyle(PaperTheme.PaperLight, PaperTheme.Oxblood, 1);
-			border.ContentMarginLeft = border.ContentMarginTop = border.ContentMarginRight = border.ContentMarginBottom = 3;
-			mount.AddThemeStyleboxOverride("panel", border);
-			var record = RecordIcon(34);
-			record.Texture = rankArt[i];
-			mount.AddChild(record);
-			strip.AddChild(mount);
-			rankMounts[i] = mount;
-		}
-		detailRank = Letter("", PaperTheme.TypedBold, 16, PaperTheme.Rust);
-		strip.AddChild(detailRank);
-	}
-
 	private void BuildRenownSlip(VBoxContainer index) {
 		renownSlip = new PanelContainer { Name = "RenownSlip" };
 		renownSlip.AddThemeStyleboxOverride("panel", PaperStyleBox.Sheet(PaperTheme.PaperLight, 13, 8, 3, PaperTheme.Edge));
@@ -340,12 +317,12 @@ public partial class PlayerCharacterPanel : Control {
 		content.AddChild(renownEvidence);
 	}
 
-	private void RefreshHistory(ExecutiveVoice voice, ExecutiveInstinctProfile founding, int current) {
+	private void RefreshHistory(ExecutiveVoice voice, int current) {
 		foreach (Node child in history.GetChildren()) { history.RemoveChild(child); child.QueueFree(); }
-		HistoryRow("At founding", PlayerDesk.InstinctScore(founding, voice).ToString());
-		foreach (var change in desk.InstinctLedger.Where(entry => entry.Voice == voice))
+		var changes = desk.InstinctLedger.Where(entry => entry.Voice == voice).ToArray();
+		HistoryRow("At founding", (changes.FirstOrDefault(change => !change.Temporary)?.From ?? current).ToString());
+		foreach (var change in changes)
 			HistoryRow($"{change.Date.ToShortString()} · {change.Why}", $"{change.From} → {change.To}");
-		HistoryRow("Current rating", current.ToString());
 	}
 
 	private void HistoryRow(string title, string value) {

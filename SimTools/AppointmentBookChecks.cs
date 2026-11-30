@@ -138,7 +138,7 @@ public partial class AppointmentBookChecks : Node {
 			Check(r1.Score == 0 && r1.Misses == 1 && r1.Entries.Any(e => e.Kind == RapportSourceKind.KeptSitDown) &&
 				Mathf.IsEqualApprox(PlayerDesk.RapportReservation(r1), PlayerDesk.SharkMissPremium) && PlayerDesk.RapportTableLine(r1, ManagerIdentity.Read(a1, Today())).Contains("You owe me"),
 				$"kept: rapport back to even ({r1.Score}), but the shark still means to bill the afternoon: {PlayerDesk.RapportTableLine(r1, ManagerIdentity.Read(a1, Today()))}");
-			Check(desk.RapportSummary(a1.artistId) is null == (PlayerDesk.InstinctScore(desk.InstinctProfile, ExecutiveVoice.Fixer) < 3),
+			Check(desk.RapportSummary(a1.artistId) is null == (PlayerDesk.InstinctScore(desk.BaseInstinctProfile, ExecutiveVoice.Fixer) < 3),
 				"the act's card names the rapport only for a Fixer of 3+: " + (desk.RapportSummary(a1.artistId) ?? "(no read)"));
 			// The table: his price is up and he says why.
 			var p1 = desk.Slate.First(x => x.Artist.artistId == a1.artistId);

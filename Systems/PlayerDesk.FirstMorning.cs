@@ -101,7 +101,7 @@ public partial class PlayerDesk {
 			}
 		}
 
-		var inst = InstinctProfile;
+		var inst = EffectiveInstinctProfile();
 		var heard = voices.Where(v => Score(inst, v.Voice) >= 3).OrderByDescending(v => Score(inst, v.Voice)).ToList();
 		if (heard.Count == 0 && voices.Count > 0) heard.Add(voices.OrderByDescending(v => Score(inst, v.Voice)).First());
 		foreach (var (voice, text) in heard.Take(3))

@@ -121,7 +121,7 @@ public partial class TheSetChecks : Node {
 			Check(heard.Count >= 2, $"Heard {heard.Count} sets on the first day");
 			Check(desk.FirstWeekCurrent == FirstWeekStep.Ask, "After a set the first-week card is on asking");
 
-			var profile = desk.InstinctProfile;
+			var profile = desk.BaseInstinctProfile;
 			var voices = new[] { ExecutiveVoice.Ear, ExecutiveVoice.Street, ExecutiveVoice.Suit, ExecutiveVoice.Fixer };
 			void SetAll(int score) { profile.TheEar = score; profile.TheStreet = score; profile.TheSuit = score; profile.TheFixer = score; }
 			foreach (string id in heard) {

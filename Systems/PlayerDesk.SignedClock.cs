@@ -190,7 +190,7 @@ public partial class PlayerDesk {
 	/// <summary>Daily: the Street's reminder as a watched deal comes up, and the end of a first call's wait.</summary>
 	private void AdvanceSignedWatches(GameDate date) {
 		if (Label == null || signedWatches.Count == 0) return;
-		int today = LocalSceneRoomService.Day(date), street = InstinctScore(InstinctProfile, ExecutiveVoice.Street);
+		int today = LocalSceneRoomService.Day(date), street = EffectiveInstinct(ExecutiveVoice.Street);
 		foreach (var w in signedWatches.ToList()) {
 			var act = ArtistManager.Instance?.GetArtist(w.ArtistId);
 			if (act == null || act.lifecycleStatus != ArtistLifecycleStatus.Active) { Drop(w); continue; }
@@ -226,7 +226,7 @@ public partial class PlayerDesk {
 		if (FirstCall(act) is { } called)
 			return $"They called when {called.LetGoBy ?? "their label"} let them go. They'll wait to hear from you until {LocalSceneRoomService.Date(called.HeldUntilDay.Value).ToHeadlineString()}.";
 		if (!w.Watching || ReadSignedElsewhere(act) is not { } read) return null;
-		bool street = InstinctScore(InstinctProfile, ExecutiveVoice.Street) >= 3;
+		bool street = EffectiveInstinct(ExecutiveVoice.Street) >= 3;
 		return $"You're keeping an eye on them at {read.LabelName}.{(read.Clock != null ? " " + read.Clock : "")}{(street ? " The Street: " + read.Likely : "")}";
 	}
 

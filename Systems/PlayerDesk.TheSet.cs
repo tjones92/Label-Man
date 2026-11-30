@@ -180,7 +180,8 @@ public partial class PlayerDesk {
 
 		// ── The voices ──
 		void Read(ExecutiveVoice voice, string hint, string clear, string deep) {
-			int score = InstinctScore(InstinctProfile, voice);
+			if (IsVoiceSilenced(voice)) return;
+			int score = EffectiveInstinct(voice);
 			string text = score >= 5 ? deep ?? clear ?? hint : score >= 4 ? clear ?? hint : score >= 3 ? hint : null;
 			if (!string.IsNullOrEmpty(text)) scene.Reads.Add(new CallLine { beat = RolodexSceneBeat.PassiveRead, voice = voice, text = text });
 		}
@@ -241,10 +242,10 @@ public partial class PlayerDesk {
 				$"{Phrase.Capitalize(best.Name)} {Was(best.Name)} the best of it. {Phrase.Capitalize(worst.Name)} {Was(worst.Name)} the worst.")
 			: earHint + " " + V("ear-thin", $"{Phrase.Capitalize(best.Name)} {Was(best.Name)} the best of it, and that's not saying much. {Phrase.Capitalize(worst.Name)} {Was(worst.Name)} the worst.",
 				$"Nothing up there was strong. {Phrase.Capitalize(worst.Name)} {Was(worst.Name)} the weakest.");
-		int earRank = InstinctProfile.TheEar;
+		int earRank = EffectiveInstinct(ExecutiveVoice.Ear);
 		if (earRank >= 4 && EarShowDetail(f) is { } detail) earClear += " " + detail;
 		string deep = f.FullCoverage ? Line("the_ear") : null;
-		if (earRank == 2) scene.Reads.Add(new CallLine { beat = RolodexSceneBeat.PassiveRead, voice = ExecutiveVoice.Ear, text = earHint });
+		if (earRank == 2 && !IsVoiceSilenced(ExecutiveVoice.Ear)) scene.Reads.Add(new CallLine { beat = RolodexSceneBeat.PassiveRead, voice = ExecutiveVoice.Ear, text = earHint });
 		else Read(ExecutiveVoice.Ear, earHint, earClear, deep == null ? null : earClear + " " + deep);
 		ScoutingQuestion detailedFollowUp = ScoutingQuestion.None;
 		if (earRank >= 3 && act?.lifecycleStatus == ArtistLifecycleStatus.Active && string.IsNullOrEmpty(act.labelId)) {
@@ -271,7 +272,7 @@ public partial class PlayerDesk {
 				EarMove.Pass when specificFollowUp != null => $"If you still want to give them a chance, {specificFollowUp}.",
 				_ => null
 			};
-			if (next != null) scene.Reads.Add(new CallLine { beat = RolodexSceneBeat.PassiveRead, voice = ExecutiveVoice.Ear, text = next });
+			if (next != null && !IsVoiceSilenced(ExecutiveVoice.Ear)) scene.Reads.Add(new CallLine { beat = RolodexSceneBeat.PassiveRead, voice = ExecutiveVoice.Ear, text = next });
 		}
 		// The room's blind spot, where it falls on a weak read: that's the read the room may have done to them.
 		var hidden = kind.HasValue ? axes.Where(a => a.Value < ScoutingImpressionPhrases.Middle && SceneRoomCharacter.Masks(kind.Value, a.Q) != null)
@@ -343,7 +344,8 @@ public partial class PlayerDesk {
 				: spread
 				? $"{Phrase.Capitalize(worst.Name)} {Was(worst.Name)} the weak link. Hear somebody else before you ask anybody anything."
 				: "Hear somebody else before you ask anybody anything.";
-			scene.Reads.Add(new CallLine { beat = RolodexSceneBeat.PassiveRead, voice = ExecutiveVoice.Ear, text = teach });
+			if (!IsVoiceSilenced(ExecutiveVoice.Ear))
+				scene.Reads.Add(new CallLine { beat = RolodexSceneBeat.PassiveRead, voice = ExecutiveVoice.Ear, text = teach });
 		}
 
 		// ── Off the stand ──
@@ -362,7 +364,8 @@ public partial class PlayerDesk {
 
 	/// <summary>The Set, Talk and Table interpret rival news the player has received.</summary>
 	private void AddFixerRivalRead(string artistId, List<CallLine> lines) {
-		int score = InstinctProfile.TheFixer;
+		if (IsVoiceSilenced(ExecutiveVoice.Fixer)) return;
+		int score = EffectiveInstinct(ExecutiveVoice.Fixer);
 		if (score < 2) return;
 		var offer = rivalOffers.Where(o => o.ArtistId == artistId && o.Status == RivalOfferStatus.Pending && o.Disclosure != RivalOfferDisclosure.Unknown)
 			.OrderBy(o => o.KnownDay).LastOrDefault();

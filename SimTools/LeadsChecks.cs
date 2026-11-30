@@ -38,7 +38,7 @@ public partial class LeadsChecks : Node {
 			string city = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--talk-city="))?.Substring("--talk-city=".Length) ?? "detroit";
 			Check(desk.FoundLabel("Leads Checks", city, out string message), message);
 			desk.DismissLienMorning();
-			var profile = desk.InstinctProfile;
+			var profile = desk.BaseInstinctProfile;
 			void Voices(int street, int fixer) { profile.TheEar = 1; profile.TheSuit = 1; profile.TheStreet = street; profile.TheFixer = fixer; }
 			for (int d = 0; d < 6; d++) {
 				clock.EndDay();

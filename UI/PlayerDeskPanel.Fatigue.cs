@@ -15,11 +15,12 @@ public partial class PlayerDeskPanel {
 		label.Visible = label.Text.Length > 0;
 	}
 
-	internal static string RentInHand(AILabel label) {
+	internal static int RentMonthsInHand(AILabel label) {
 		float overhead = label.GetMonthlyOverhead();
-		int months = overhead > 0 ? Mathf.FloorToInt(Mathf.Max(0f, label.cashReserves) / overhead) : 0;
-		return $"{Plural.Of(months, "month")} of rent in hand";
+		return overhead > 0 ? Mathf.FloorToInt(Mathf.Max(0f, label.cashReserves) / overhead) : 0;
 	}
+
+	internal static string RentInHand(AILabel label) => $"{Plural.Of(RentMonthsInHand(label), "month")} of rent in hand";
 
 	private void RefreshTimeCard(TimeManager clock, PlayerDesk desk) {
 		deskClock.Visible = timeCard.Visible = clock != null;

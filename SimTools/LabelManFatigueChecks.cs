@@ -159,7 +159,7 @@ public partial class LabelManFatigueChecks : Node {
 			return;
 		}
 		var quiet = Desk.FatigueQuietVoice;
-		Check(quiet == PlayerDesk.InstinctVoices.MinBy(v => PlayerDesk.InstinctScore(Desk.InstinctProfile, v)), "The least trusted voice goes quiet");
+		Check(quiet == PlayerDesk.InstinctVoices.MinBy(v => PlayerDesk.InstinctScore(Desk.BaseInstinctProfile, v)), "The least trusted voice goes quiet");
 		var snapshot = JsonSerializer.Deserialize<PlayerSaveData>(JsonSerializer.Serialize(Desk.CaptureState(), SaveGameService.TestJsonOptions), SaveGameService.TestJsonOptions);
 		Check(snapshot.Fatigue.QuietVoice == quiet, "The save carries the morning's quiet voice");
 		var talk = new ContractTalk { prospect = new PlayerDesk.Prospect { Artist = act }, stage = ContractTalkStage.Tabling };

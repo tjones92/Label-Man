@@ -236,7 +236,7 @@ public partial class PlayerDesk {
 		bool holdout = s.Kind == ScoutingApproachStepKind.Holdout;
 		if (GroundedAnswer(s, act).Why == null || BluffDifficulty(s.Objection, holdout) is not { } difficulty) return null;
 		var regard = ReadRegard(act);
-		int fixer = InstinctScore(InstinctProfile, ExecutiveVoice.Fixer);
+		int fixer = EffectiveInstinct(ExecutiveVoice.Fixer);
 		// The state the dice are keyed on. A caught bluff's own cost to regard is left out, or failing would reopen it.
 		int regardBefore = regard.Score - regard.Contacts.Where(c => c.Kind == RegardSourceKind.CaughtBluffing).Sum(c => c.Points);
 		string key = $"{Label.labelId}|{act.artistId}|bluff|{s.Kind}|{s.RaisedDay}|{s.Objection}|fixer{fixer}|regard{regardBefore}|nights{HeardNights(act.artistId)}";

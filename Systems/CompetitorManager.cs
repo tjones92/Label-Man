@@ -4898,6 +4898,7 @@ public partial class CompetitorManager : Node {
 			if (statement != null && LabelCorporateModel.ChangesEconomy) netCashFlow = (float)(statement.closingCash - statement.openingCash - statement.financingNet - statement.ownerTransfersNet) - distressProceeds;
 		}
 		UpdateLabelStatus(label, financials, netIncome, netCashFlow);
+		if (label.isPlayerOwned) PlayerDesk.Instance?.CloseInstinctProfitMonth(date, label.MonthlyProfit);
 		
 		label.monthlyRevenue = 0f;
 		label.monthlyExpenses = 0f;

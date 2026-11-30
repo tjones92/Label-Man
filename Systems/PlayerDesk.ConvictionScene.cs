@@ -52,6 +52,7 @@ public partial class PlayerDesk {
 		int cutDay = LocalSceneRoomService.Day(master.Cut);
 		var priorSets = HeardRoomSets(master.ArtistId).Where(o => o.AcquiredDay <= Math.Min(cutDay, day)).ToArray();
 		var breakout = priorSets.LastOrDefault(o => o.AcquiredDay >= day - 120 && LiveBreakoutSet(o) && RoomRegion(o) != null);
+		if (breakout != null) TrackGoldRoomBreakout(record.recordId, RoomRegion(breakout));
 		var folk = AcousticFolk(record.primaryGenre) ? priorSets.LastOrDefault(o => AcousticRoom(SceneRoomCatalog.Get(o.RoomId))) : null;
 		var source = breakout != null ? SceneReleaseSource.LiveBreakout : priorSets.Length == 0 && master.StudioHistory != null
 			? SceneReleaseSource.StudioLed : SceneReleaseSource.Unclassified;

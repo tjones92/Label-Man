@@ -233,7 +233,7 @@ public partial class PlayerDesk {
 			case "marriage": Queue(a, m, BandVisitKind.LifeEvent, StrainCause.Outsider, fill: v => v.lifeEvent = "marriage"); break;
 			case "affair-secret":
 				// Information asymmetry (§4.9): only an executive with a Street ear hears it first.
-				if (InstinctProfile.TheStreet >= 3) Queue(a, m, BandVisitKind.AffairSecret, StrainCause.Romance, other);
+				if (EffectiveInstinct(ExecutiveVoice.Street) >= 3) Queue(a, m, BandVisitKind.AffairSecret, StrainCause.Romance, other);
 				break;
 			case "affair-discovered": {
 				Queue(a, m, BandVisitKind.AffairDiscovered, StrainCause.Romance, other);
@@ -314,7 +314,7 @@ public partial class PlayerDesk {
 				Queue(a, m, BandVisitKind.Request, cause, fill: v => v.request = request);
 			}
 			// The Street notices someone using before anyone says it.
-			if (InstinctProfile.TheStreet >= 2)
+			if (EffectiveInstinct(ExecutiveVoice.Street) >= 2)
 				foreach (Musician m in a.members.Where(x => x.isActive && x.substanceLoad > 0.35f)) {
 					string key = "substance|" + m.personId;
 					if (requestCooldownWeek.TryGetValue(key, out int seen) && week - seen < 52) continue;
@@ -340,7 +340,8 @@ public partial class PlayerDesk {
 		string speaker = visit.kind is BandVisitKind.Death or BandVisitKind.AffairSecret or BandVisitKind.SubstanceRead
 			or BandVisitKind.Departure or BandVisitKind.LifeEvent ? null : ctx.member.FullName;
 		live.Say(RolodexSceneBeat.Opening, BandRoomFragments.Pick(RolodexSceneBeat.Opening, ctx));
-		foreach ((ExecutiveVoice voice, string line) in PassiveReads(ctx)) live.Say(RolodexSceneBeat.PassiveRead, line, voice: voice);
+		foreach ((ExecutiveVoice voice, string line) in PassiveReads(ctx))
+			if (!IsVoiceSilenced(voice)) live.Say(RolodexSceneBeat.PassiveRead, line, voice: voice);
 		live.Say(RolodexSceneBeat.SituationRead, BandRoomFragments.Pick(RolodexSceneBeat.SituationRead, ctx), speaker: LineSpeaker(visit, ctx));
 		ActiveVisit = live;
 		Changed?.Invoke();
@@ -358,7 +359,7 @@ public partial class PlayerDesk {
 		Musician m = FindPerson(a, v.personId);
 		Musician o = FindPerson(a, v.otherPersonId);
 		var c = new BandRoomContext {
-			visit = v, artist = a, member = m, other = o, instincts = InstinctProfile, year = year,
+			visit = v, artist = a, member = m, other = o, instincts = EffectiveInstinctProfile(), year = year,
 			constitution = BandLifeService.ConstitutionOf(a), cause = v.cause,
 			trust = m == null ? DefaultTrust : TrustOf(m.personId), morale = a.morale, age = m?.GetAge(year) ?? 0,
 			top40Hits = a.top40Hits, charted = a.charted, unrecoupedAdvance = a.unrecoupedAdvance,
@@ -488,7 +489,7 @@ public partial class PlayerDesk {
 						Offer(BandVerb.OffTheRoadYes, $"Take {m.firstName} off the road -- records only", "Stays in the band for the sessions. Somebody else makes the dates.");
 				}
 				if (cause == StrainCause.Reliability && o != null) {
-					if (o.substanceLoad > 0.35f && InstinctProfile.TheStreet >= 2)
+					if (o.substanceLoad > 0.35f && EffectiveInstinct(ExecutiveVoice.Street) >= 2)
 						Offer(BandVerb.DryOut, $"Dry {o.firstName} out", "Weeks off the road. The habit eases if they let it.", target: o.personId);
 					Offer(BandVerb.Fire, $"Fire {o.firstName}", $"{o.firstName}'s friends in the band won't forget it.", target: o.personId);
 				}
@@ -502,7 +503,7 @@ public partial class PlayerDesk {
 				}
 				Offer(BandVerb.Mediate, $"Get them in a room together  ({MediateHours}h)", "It can work. It can also go badly in front of you.",
 					ExecutiveVoice.Fixer, hours: MediateHours, enabled: o != null && a.members.Contains(o), why: "There's nobody to sit across from.");
-				if (InstinctProfile.TheSuit >= 2)
+				if (EffectiveInstinct(ExecutiveVoice.Suit) >= 2)
 					Offer(BandVerb.LeanOnContract, "Remind them what they signed", "Works on the loyal and the modest. On a big ego it turns grumbling into an ultimatum.", ExecutiveVoice.Suit);
 				if (v.kind == BandVisitKind.Ultimatum && memberPresent)
 					Offer(BandVerb.LetThemGo, $"Let {m.firstName} go", "Accept it now, on your terms, rather than at the end of the year on theirs.");
@@ -1418,7 +1419,7 @@ public partial class PlayerDesk {
 		var cards = new List<MemberCard>();
 		if (a == null) return cards;
 		int year = YearNow;
-		ExecutiveInstinctProfile i = InstinctProfile;
+		ExecutiveInstinctProfile i = EffectiveInstinctProfile();
 		foreach (Musician m in a.members.Where(x => x.isActive)) {
 			var card = new MemberCard { Member = m, Trust = TrustOf(m.personId) };
 			card.Line = $"{m.FullName}, {m.GetAge(year)} -- {RoleWord(m.primaryRole)}{(m.isLeadVocalist && m.primaryRole != MusicianRole.LeadVocals ? " and lead voice" : "")}{SecondRoleWords(m)}" +

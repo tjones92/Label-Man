@@ -361,7 +361,7 @@ public partial class PlayerDesk {
 	}
 
 	/// <summary>A voice that can read (3 and up, the Rolodex threshold); under that it teaches but claims nothing.</summary>
-	private bool StrongVoice(ExecutiveVoice voice) => InstinctScore(InstinctProfile, voice) >= 3;
+	private bool StrongVoice(ExecutiveVoice voice) => EffectiveInstinct(voice) >= 3;
 
 	/// <summary>A second voice on the line, when there's something it should know: what a read means once you've heard a set,
 	/// and on a Sawyer run, the singer already on the roster. Null when there's nothing to add.</summary>

@@ -66,7 +66,7 @@ public partial class TheTableChecks : Node {
 			Check(message.StartsWith("You sit down with", StringComparison.Ordinal) && !message.Contains("Hard-nosed"), "the toast says who you sit down with, not the ask");
 			var talk = p.Talk;
 
-			var profile = desk.InstinctProfile;
+			var profile = desk.BaseInstinctProfile;
 			void SetAll(int score) { profile.TheEar = score; profile.TheStreet = score; profile.TheSuit = score; profile.TheFixer = score; }
 
 			// ── Who sits across, and the ask said in full ──
@@ -203,7 +203,7 @@ public partial class TheTableChecks : Node {
 		float reservation = PlayerDesk.PackageValueOf(talk, offer) + .04f;
 		talk.reservation = reservation;
 		talk.patienceMax = talk.patienceLeft = 4;
-		desk.InstinctProfile.TheSuit = 1;
+		desk.BaseInstinctProfile.TheSuit = 1;
 		Check(desk.TableOffer(talk, offer.Advance, offer.RoyaltyRate, offer.TermYears, offer.SinglesObligation,
 			offer.LabelOwnsPublishing, offer.ArtistCreativeControl, out var message) && talk.stage == ContractTalkStage.Objection,
 			"The matched offer draws an objection before holding firm: " + message);
@@ -216,7 +216,7 @@ public partial class TheTableChecks : Node {
 		talk.reservation = reservation;
 		talk.patienceLeft = patience;
 		clock.RestoreClock(clock.CurrentDate, 12);
-		desk.InstinctProfile.TheSuit = 2;
+		desk.BaseInstinctProfile.TheSuit = 2;
 		Check(desk.HoldFirmAdvice(talk).Contains("cost some goodwill"), "Suit shows the cost of pressing before the counter");
 		Check(desk.PlayNegotiationCounter(talk, ContractCounter.HoldFirm, out message) && talk.stage == ContractTalkStage.Done &&
 			prospect.Artist.labelId == desk.Label.labelId && MathF.Abs(desk.Label.cashReserves - (cash - offer.Advance)) < .001f,
@@ -234,7 +234,7 @@ public partial class TheTableChecks : Node {
 		state.RivalOffers = new() { offer };
 		state.RivalCourtships = new();
 		string ReadAt(int score) {
-			desk.InstinctProfile.TheFixer = score;
+			desk.BaseInstinctProfile.TheFixer = score;
 			return desk.BuildTableScene(prospect).Lines.SingleOrDefault(l => l.voice == ExecutiveVoice.Fixer)?.text ?? "";
 		}
 		Check(desk.RestoreState(state, out var message), message);

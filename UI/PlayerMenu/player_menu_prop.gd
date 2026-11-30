@@ -27,7 +27,12 @@ func _build_mirror() -> void:
 	_trim("Outer bevel", frame, rounded_edge, 0.10, 0.18, _finish(Color("69482c"), 0.58))
 	_trim("Patinated moulding", rounded_edge, reveal, 0.18, 0.24, _finish(Color("735337"), 0.62, 0.24))
 	_trim("Brass lip", reveal, glass, 0.24, 0.16, _finish(Color("906639"), 0.53, 0.28))
-	_solid("Cracked glass", glass, 0.11, 0.165, _shader(GLASS))
+	var material := _shader(GLASS)
+	var reflection := get_node_or_null("Reflection") as SubViewport
+	if reflection != null:
+		material.set_shader_parameter("reflection", reflection.get_texture())
+		material.set_shader_parameter("show_reflection", true)
+	_solid("Cracked glass", glass, 0.11, 0.165, material)
 
 
 func _build_notebook() -> void:

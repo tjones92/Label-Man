@@ -29,7 +29,8 @@ public static class PolarActProfileDeriver {
 			p[SongAxis.VocalNuance] = support * (control * table.N("actorNuanceTechnical") + lead.musicalVersatility * table.N("actorNuanceVersatility") + lead.reliability * table.N("actorNuanceReliability"));
 			p[SongAxis.LyricDelivery] = support * (diction * table.N("deliveryTechnical") + lead.musicalVersatility * table.N("deliveryVersatility"));
 		}
-		float expected = label?.productionQuality ?? table.N("missingSessionCraft");
+		float expected = label != null && PlayerDesk.Instance is { } desk && ReferenceEquals(label, desk.Label)
+			? desk.PlayerProducerCraft : label?.productionQuality ?? table.N("missingSessionCraft");
 		p[SongAxis.StudioCraft] = session == null ? expected : SongProfileDeriver.Lerp(session.studioCraft, session.producerCraft, table.N("sessionProducerWeight"));
 		var prior = table.Prior(artist.primaryGenre);
 		for (int i = 0; i < SongProfile.IdentityCount; i++) p.axes[SongProfile.DemandCount + i] = prior.Identity[i];

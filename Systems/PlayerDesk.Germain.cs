@@ -95,9 +95,9 @@ public partial class PlayerDesk {
 		var station = GermainLedgerStation();
 		if (station == null) return null;
 		if (lien.GermainLedger == GermainLedgerStage.Missing && stopId == station.StopId)
-			return $"ASK ABOUT THE OLD 78s ({(InstinctProfile.TheStreet >= 3 ? 1 : 2)}h)";
+			return $"ASK ABOUT THE OLD 78s ({(EffectiveInstinct(ExecutiveVoice.Street) >= 3 ? 1 : 2)}h)";
 		if (lien.GermainLedger == GermainLedgerStage.ShopLead && stopId == GermainLedgerShop(station)?.StopId)
-			return $"LOOK THROUGH THE USED 78s ({(InstinctProfile.TheEar >= 3 ? 1 : 2)}h)";
+			return $"LOOK THROUGH THE USED 78s ({(EffectiveInstinct(ExecutiveVoice.Ear) >= 3 ? 1 : 2)}h)";
 		return null;
 	}
 
@@ -112,7 +112,7 @@ public partial class PlayerDesk {
 		}
 		var shop = atStation ? GermainLedgerShop(stop) : stop;
 		if (shop == null) { message = "The clerk can't say where the records went."; return false; }
-		int score = atStation ? InstinctProfile.TheStreet : InstinctProfile.TheEar;
+		int score = atStation ? EffectiveInstinct(ExecutiveVoice.Street) : EffectiveInstinct(ExecutiveVoice.Ear);
 		int hours = score >= 3 ? 1 : 2;
 		if (!Require(hours, out message)) return false;
 		Spend(hours);
@@ -130,7 +130,7 @@ public partial class PlayerDesk {
 			message = "There's no unread account book on the desk."; return false;
 		}
 		if (!AtHome) { message = "Take the book back to your office to read it."; return false; }
-		if (InstinctProfile.TheFixer < GermainLedgerFixer) {
+		if (EffectiveInstinct(ExecutiveVoice.Fixer) < GermainLedgerFixer) {
 			message = $"The initials and dollar amounts still don't add up. The Fixer needs {GermainLedgerFixer} to read them."; return false;
 		}
 		if (!Require(1, out message)) return false;
@@ -239,7 +239,7 @@ public partial class PlayerDesk {
 	private void GiveGermainHisName(LienSittingLive live, GameDate today) {
 		lien.CutInSongsLeft = GermainCutInSongs;
 		lien.Add(today, LienLedgerKind.GaveName, 0f, $"{GermainCutInSongs} songs");
-		var inst = InstinctProfile;
+		var inst = EffectiveInstinctProfile();
 		if (inst.TheEar >= 3) live.Say("A man who's never written a bar, on their song. They'll see it on the label copy and know what you are.", "", ExecutiveVoice.Ear);
 		if (inst.TheSuit >= 3) live.Say($"A quarter of the writer's half, on {GermainCutInSongs} songs. It's not the money. It's that the writer is paying for your year.", "", ExecutiveVoice.Suit);
 		Note($"{GermainName} will be credited on {Plural.Of(GermainCutInSongs, "original")}: {GermainCutInShare:P0} of the writing, paid to him.");
@@ -263,7 +263,7 @@ public partial class PlayerDesk {
 		lien.NetworkUses++;
 		string title = TitleForRecord(record.baseRecord.recordId);
 		lien.Add(today, LienLedgerKind.SentBoys, GermainNetworkFee, title);
-		var inst = InstinctProfile;
+		var inst = EffectiveInstinctProfile();
 		if (inst.TheStreet >= 3) live.Say($"{Plural.Of(placed.Count, "station")} will take his call. Every one took his money first.", "", ExecutiveVoice.Street);
 		if (inst.TheFixer >= 3) live.Say(discretion <= GermainDiscretionFloor + 0.001f
 			? "He's not even trying to hide it any more. Somebody's going to notice."

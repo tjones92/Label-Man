@@ -3,133 +3,250 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
-/// <summary>
-/// The record jacket: a small card in the top-right of the desk scene, opposite the OPEN THE OFFICE button,
-/// that keeps every record in the works in sight. Each row is one record's trip through Songs -> Takes ->
-/// Master -> Pressing -> Ship date, with the date it lands. It only reads <see cref="PlayerDesk"/> state the
-/// CATALOG's pipeline already shows; clicking it opens that tab.
-/// </summary>
-public partial class RecordJacketWidget : PanelContainer {
-	private static readonly string[] JacketStages = { "SONGS", "TAKES", "MASTER", "PRESSING", "SHIP DATE" };
-	// Where each rectangle's work is done, for the hover on a stage that is done or still ahead.
-	private static readonly string[] JacketSections = {
-		"Roster → Manage", "Roster → Manage", "Catalog", "Catalog", "Catalog"
-	};
+/// <summary>The office notebook previews the next record and the player's current desk reminders.</summary>
+public partial class RecordJacketWidget : VBoxContainer {
+	private static readonly string[] JacketStages = { "SONGS", "TAKES", "MASTER", "PRESS", "SHIP" };
 	private static readonly string[] JacketStageNames = { "Songs", "Takes", "Master", "Pressing", "Ship date" };
-	private const int JacketMaxRows = 3;
-	public const float JacketWidth = 580f;
+	public const float JacketWidth = 398f;
 
-	private static readonly Color Ink = new("2b2115");
-	private static readonly Color Heard = new("6b5a3a");
-	private static readonly Color JacketDone = new("6b5a3a");
-	private static readonly Color JacketNow = new("b5541c");
-	private static readonly Color JacketLater = new("d3c294");
+	private static readonly Color Cream = new("f3e6c8");
+	private static readonly Color Brass = new("c1a470");
+	private static readonly Color Ink = PaperTheme.Ink;
+	private static readonly Color Faded = PaperTheme.Fade;
+	private static readonly Color Red = PaperTheme.Oxblood;
 
-	private readonly VBoxContainer rows;
+	private readonly LabelCrest crest;
+	private readonly Label count, arrow, deadline, title, stageName, artist, ticker;
+	private readonly Label yearGoal, firstSingle, nextAction, fatigueMorning;
+	private readonly PanelContainer countPlate, page;
+	private readonly Button header, record;
+	private readonly Control recordProgress;
+	private readonly ColorRect[] stageBars = new ColorRect[JacketStages.Length];
 
-	/// <summary>Raised when the player clicks the card; the desk scene opens the Catalog.</summary>
-	public event Action Clicked;
+	public event Action CatalogRequested;
+	public event Action FilesRequested;
 
 	private sealed class JacketEntry {
-		public string Title;
-		public int Stage;          // index into JacketStages: the stage the record is in right now
-		public string Detail;      // short, after the stage name: "lands Mar 21 (19d)"
-		public string NowTip;      // what the current rectangle says on hover: the step and its ETA
+		public string Title, Artist, Detail, NowTip, Tooltip;
+		public int Stage;
 		public int SortDays = int.MaxValue;
-		public string Tooltip;
 	}
 
 	public RecordJacketWidget() {
+		MouseFilter = MouseFilterEnum.Ignore;
 		CustomMinimumSize = new Vector2(JacketWidth, 0);
-		MouseDefaultCursorShape = CursorShape.PointingHand;
-		AddThemeStyleboxOverride("panel", new StyleBoxFlat {
-			BgColor = new Color(0.91f, 0.84f, 0.65f, 0.94f), BorderColor = new Color("8a7048"),
-			BorderWidthLeft = 1, BorderWidthRight = 1, BorderWidthTop = 1, BorderWidthBottom = 1,
-			CornerRadiusTopLeft = 3, CornerRadiusTopRight = 3, CornerRadiusBottomLeft = 3, CornerRadiusBottomRight = 3,
-			ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 6, ContentMarginBottom = 8
-		});
-		rows = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-		rows.AddThemeConstantOverride("separation", 3);
-		AddChild(rows);
-	}
+		AddThemeConstantOverride("separation", 0);
 
-	public override void _GuiInput(InputEvent @event) {
-		if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) {
-			Clicked?.Invoke();
-			AcceptEvent();
+		header = NotebookButton(new Color("30251b"), new Color("513c2a"), new Color("755b3b"));
+		header.Name = "RecordsToggle";
+		header.Text = "Records";
+		foreach (string state in new[] { "color", "hover_color", "pressed_color", "focus_color", "hover_pressed_color" })
+			header.AddThemeColorOverride("font_" + state, Colors.Transparent);
+		header.CustomMinimumSize = new Vector2(0, 55);
+		AddChild(header);
+		var heading = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+		heading.AddThemeConstantOverride("separation", 10);
+		Inset(header, heading, 16, 0, 16, 0);
+		crest = new LabelCrest();
+		heading.AddChild(crest);
+		var caption = Line("R E C O R D S", PaperTheme.SansBold, 18, Cream);
+		caption.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		caption.VerticalAlignment = VerticalAlignment.Center;
+		heading.AddChild(caption);
+		countPlate = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ShrinkCenter };
+		countPlate.AddThemeStyleboxOverride("panel", Surface(new Color("532b22"), new Color("a45946"), 6, 2));
+		count = Line("", PaperTheme.TypedBold, 13, Cream);
+		countPlate.AddChild(count);
+		heading.AddChild(countPlate);
+		arrow = Line("", PaperTheme.Sans, 15, Brass);
+		arrow.VerticalAlignment = VerticalAlignment.Center;
+		heading.AddChild(arrow);
+
+		var paperMargin = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore };
+		paperMargin.AddThemeConstantOverride("margin_left", 7);
+		paperMargin.AddThemeConstantOverride("margin_right", 7);
+		AddChild(paperMargin);
+		page = new PanelContainer { Name = "RecordsPage", MouseFilter = MouseFilterEnum.Ignore };
+		var paper = PaperStyleBox.Sheet(new Color("eee4cc"), 22, 22);
+		paper.ContentMarginTop = 23;
+		paper.ContentMarginBottom = 14;
+		paper.ContentMarginLeft = 31;
+		paper.ContentMarginRight = 16;
+		paper.RuleSpacing = 24;
+		paper.HeaderRule = 5;
+		paper.Border = new Color("aa9874");
+		page.AddThemeStyleboxOverride("panel", paper);
+		var sheets = new NotebookPages(page) { Name = "NotebookPages" };
+		paperMargin.AddChild(sheets);
+		var binding = new NotebookBinding { ZIndex = 1, MouseFilter = MouseFilterEnum.Ignore };
+		paperMargin.AddChild(binding);
+
+		var content = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+		content.AddThemeConstantOverride("separation", 7);
+		page.AddChild(content);
+		var section = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+		var inWorks = Line("IN THE WORKS", PaperTheme.SansBold, 12, Faded);
+		inWorks.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		section.AddChild(inWorks);
+		deadline = Line("", PaperTheme.TypedBold, 13, Faded);
+		section.AddChild(deadline);
+		content.AddChild(section);
+
+		record = NotebookButton(new Color("f7efdc"), new Color("fff6e2"), new Color("c3b394"));
+		record.Name = "OpenCatalog";
+		record.AccessibilityName = "Open Catalog";
+		record.Pressed += () => CatalogRequested?.Invoke();
+		content.AddChild(record);
+		var card = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+		card.AddThemeConstantOverride("separation", 3);
+		Inset(record, card, 12, 8, 11, 8);
+		var recordHeading = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+		title = Line("", PaperTheme.SerifBold, 17, Ink);
+		title.ClipText = true;
+		title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+		title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		recordHeading.AddChild(title);
+		stageName = Line("", PaperTheme.TypedBold, 13, Red);
+		stageName.VerticalAlignment = VerticalAlignment.Center;
+		recordHeading.AddChild(stageName);
+		card.AddChild(recordHeading);
+		artist = Line("", PaperTheme.Typed, 14, Faded);
+		artist.ClipText = true;
+		artist.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+		card.AddChild(artist);
+		var steps = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+		steps.AddThemeConstantOverride("separation", 3);
+		for (int i = 0; i < JacketStages.Length; i++) {
+			var step = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+			step.AddThemeConstantOverride("separation", 2);
+			stageBars[i] = new ColorRect { CustomMinimumSize = new Vector2(0, 7), MouseFilter = MouseFilterEnum.Ignore };
+			step.AddChild(stageBars[i]);
+			step.AddChild(Line(JacketStages[i], PaperTheme.Typed, 11, Faded));
+			steps.AddChild(step);
 		}
+		card.AddChild(steps);
+		recordProgress = steps;
+		card.MinimumSizeChanged += () => record.CustomMinimumSize = new Vector2(0, card.GetCombinedMinimumSize().Y + 16);
+
+		content.AddChild(new HSeparator { MouseFilter = MouseFilterEnum.Ignore });
+		var remindersHeader = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+		var reminders = Line("DESK REMINDERS", PaperTheme.SansBold, 12, Faded);
+		reminders.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		reminders.VerticalAlignment = VerticalAlignment.Center;
+		remindersHeader.AddChild(reminders);
+		content.AddChild(remindersHeader);
+
+		var files = NotebookButton(new Color("423123"), new Color("634530"), new Color("9f8059"));
+		files.Name = "DeskBtn";
+		files.Text = "OPEN THE FILES";
+		files.TooltipText = "Roster, catalog, distribution and books.";
+		files.AddThemeFontOverride("font", PaperTheme.TypedBold);
+		files.AddThemeFontSizeOverride("font_size", 14);
+		files.AddThemeColorOverride("font_color", Cream);
+		files.AddThemeColorOverride("font_hover_color", Cream);
+		files.AddThemeColorOverride("font_focus_color", Cream);
+		files.AddThemeColorOverride("font_pressed_color", Cream);
+		files.CustomMinimumSize = new Vector2(146, 29);
+		files.Pressed += () => FilesRequested?.Invoke();
+		remindersHeader.AddChild(files);
+
+		yearGoal = Reminder(content, Ink);
+		firstSingle = Reminder(content, Ink);
+		nextAction = Reminder(content, Red);
+		fatigueMorning = PlayerDeskPanel.TimeMorningLabel();
+		content.AddChild(fatigueMorning);
+		content.AddChild(new HSeparator { MouseFilter = MouseFilterEnum.Ignore });
+		ticker = Line("", PaperTheme.Typed, 13, Faded);
+		ticker.ClipText = true;
+		ticker.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+		content.AddChild(ticker);
+
+		header.ToggleMode = true;
+		arrow.Text = "▾";
+		header.TooltipText = "Collapse the Records notebook";
+		header.Toggled += collapsed => {
+			arrow.Text = collapsed ? "▸" : "▾";
+			header.TooltipText = collapsed ? "Expand the Records notebook" : "Collapse the Records notebook";
+			sheets.Swing(!collapsed);
+		};
+		sheets.VisibilityChanged += ResetSize;
 	}
 
-	public void Refresh(PlayerDesk desk) {
-		Visible = desk?.HasLabel == true && !desk.IsGameOver;
-		if (!Visible) return;
-		foreach (Node child in rows.GetChildren()) { rows.RemoveChild(child); child.QueueFree(); }
-
-		// The sleeve's die-cut window shows the label's own 45 centre label.
-		var header = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-		var caption = new Label { Text = "RECORDS IN THE WORKS", MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter };
-		caption.AddThemeFontSizeOverride("font_size", 13);
-		caption.AddThemeColorOverride("font_color", Heard);
-		header.AddChild(caption);
-		header.AddChild(new LabelCrest().Set(LabelBrand.For(desk.Label), desk.Label.labelName, 40f, LabelCrest.Mode.Disc45));
-		rows.AddChild(header);
-
-		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
+	public void Refresh(PlayerDesk desk, TimeManager clock, string next) {
+		crest.Set(LabelBrand.For(desk.Label), desk.Label.labelName, 28, LabelCrest.Mode.Disc45);
+		GameDate today = clock?.CurrentDate ?? GameDate.StartDate;
 		List<JacketEntry> entries = JacketEntries(desk, today);
-		TooltipText = "Click to open the Catalog.";
-		if (entries.Count == 0) {
-			var empty = new Label {
-				Text = "Nothing in the works. Book an act's studio time to start one.",
-				AutowrapMode = TextServer.AutowrapMode.WordSmart, MouseFilter = MouseFilterEnum.Ignore
-			};
-			empty.AddThemeFontSizeOverride("font_size", 16);
-			empty.AddThemeColorOverride("font_color", Heard);
-			rows.AddChild(empty);
-			return;
-		}
-
-		foreach (JacketEntry entry in entries.Take(JacketMaxRows)) rows.AddChild(JacketRow(entry));
-		if (entries.Count > JacketMaxRows) {
-			var more = new Label { Text = $"+ {entries.Count - JacketMaxRows} more in the Catalog", MouseFilter = MouseFilterEnum.Ignore };
-			more.AddThemeFontSizeOverride("font_size", 14);
-			more.AddThemeColorOverride("font_color", Heard);
-			rows.AddChild(more);
-			TooltipText += "\n\n" + string.Join("\n", entries.Skip(JacketMaxRows).Select(item => item.Tooltip));
-		}
+		count.Text = $"{entries.Count} IN WORKS";
+		((StyleBoxFlat)countPlate.GetThemeStylebox("panel")).BgColor = entries.Count > 0 ? new Color("532b22") : new Color("3a3026");
+		JacketEntry entry = entries.FirstOrDefault();
+		deadline.Text = entry?.Detail.ToUpperInvariant() ?? "";
+		title.Text = entry == null ? "No records in the works" : entry.Title;
+		stageName.Text = entry == null ? "" : JacketStageNames[entry.Stage].ToUpperInvariant();
+		artist.Text = entry == null ? "Book studio time to get started." : entry.Artist;
+		recordProgress.Visible = entry != null;
+		record.TooltipText = entry == null ? "Open the Catalog." : entry.Tooltip +
+			(entry.NowTip != null ? "\n" + entry.NowTip : "") + "\nClick to open the Catalog.";
+		if (entries.Count > 1)
+			record.TooltipText += "\n\nAlso in the works\n" + string.Join("\n", entries.Skip(1).Select(other => other.Tooltip));
+		if (entry != null)
+			for (int i = 0; i < JacketStages.Length; i++)
+				stageBars[i].Color = i < entry.Stage ? Ink : i == entry.Stage ? Red : new Color("d5c9af");
+		yearGoal.Visible = desk.Lien != null;
+		if (yearGoal.Visible) yearGoal.Text = $"THIS YEAR  ·  {desk.LienShow().What}";
+		firstSingle.Visible = desk.FirstWeekCurrent != null;
+		firstSingle.Text = "FIRST SINGLE  ·  Sign an act and get a record out.";
+		nextAction.Visible = !string.IsNullOrEmpty(next);
+		nextAction.Text = $"TODAY  ·  {next}";
+		PlayerDeskPanel.SetTimeMorning(fatigueMorning, desk);
+		ticker.Text = desk.Log.FirstOrDefault() ?? "No office news yet.";
 	}
 
-	private static Control JacketRow(JacketEntry entry) {
-		var row = new HBoxContainer { TooltipText = entry.Tooltip, MouseFilter = MouseFilterEnum.Pass };
-		row.AddThemeConstantOverride("separation", 8);
-
-		var title = new Label {
-			Text = entry.Title, ClipText = true, CustomMinimumSize = new Vector2(176, 0),
-			MouseFilter = MouseFilterEnum.Ignore
-		};
-		title.AddThemeFontSizeOverride("font_size", 17);
-		title.AddThemeColorOverride("font_color", Ink);
-		row.AddChild(title);
-
-		var pips = new HBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore };
-		pips.AddThemeConstantOverride("separation", 2);
-		for (int stage = 0; stage < JacketStages.Length; stage++)
-			pips.AddChild(new ColorRect {
-				CustomMinimumSize = new Vector2(20, 11), MouseFilter = MouseFilterEnum.Pass,
-				Color = stage < entry.Stage ? JacketDone : stage == entry.Stage ? JacketNow : JacketLater,
-				TooltipText = stage == entry.Stage ? entry.NowTip ?? $"{JacketStageNames[stage]} — {entry.Detail}"
-					: $"{JacketStageNames[stage]}{(stage < entry.Stage ? " — done" : "")} · {JacketSections[stage]}"
-			});
-		row.AddChild(pips);
-
-		var detail = new Label {
-			Text = $"{JacketStages[entry.Stage]} · {entry.Detail}", ClipText = true,
-			SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore
-		};
-		detail.AddThemeFontSizeOverride("font_size", 15);
-		detail.AddThemeColorOverride("font_color", Heard);
-		row.AddChild(detail);
-		return row;
+	private static Button NotebookButton(Color fill, Color hover, Color edge) {
+		var button = new Button { MouseDefaultCursorShape = CursorShape.PointingHand };
+		button.AddThemeStyleboxOverride("normal", Surface(fill, edge));
+		button.AddThemeStyleboxOverride("hover", Surface(hover, edge));
+		button.AddThemeStyleboxOverride("pressed", Surface(fill.Darkened(.12f), edge));
+		button.AddThemeStyleboxOverride("hover_pressed", Surface(hover, edge));
+		var focus = Surface(Colors.Transparent, Brass);
+		focus.SetBorderWidthAll(2);
+		button.AddThemeStyleboxOverride("focus", focus);
+		return button;
 	}
+
+	private static StyleBoxFlat Surface(Color fill, Color edge, int horizontal = 0, int vertical = 0) {
+		var style = new StyleBoxFlat {
+			BgColor = fill, BorderColor = edge, ContentMarginLeft = horizontal, ContentMarginRight = horizontal,
+			ContentMarginTop = vertical, ContentMarginBottom = vertical
+		};
+		style.SetBorderWidthAll(1);
+		style.SetCornerRadiusAll(3);
+		return style;
+	}
+
+	private static void Inset(Control parent, Control child, float left, float top, float right, float bottom) {
+		parent.AddChild(child);
+		child.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+		child.OffsetLeft = left;
+		child.OffsetTop = top;
+		child.OffsetRight = -right;
+		child.OffsetBottom = -bottom;
+	}
+
+	private static Label Line(string text, Font font, int size, Color color) {
+		var label = new Label { Text = text, MouseFilter = MouseFilterEnum.Ignore };
+		label.AddThemeFontOverride("font", font);
+		label.AddThemeFontSizeOverride("font_size", size);
+		label.AddThemeColorOverride("font_color", color);
+		return label;
+	}
+
+	private static Label Reminder(VBoxContainer parent, Color color) {
+		Label label = Line("", PaperTheme.Typed, 15, color);
+		label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+		parent.AddChild(label);
+		return label;
+	}
+
 
 	/// <summary>One entry per record in the works, nearest to shipping first. A record with a plant order is
 	/// in PRESSING until the vinyl lands; after that it waits in SHIP DATE until it goes out, and then it
@@ -141,7 +258,7 @@ public partial class RecordJacketWidget : PanelContainer {
 			foreach (PlayerDesk.CoverRehearsal work in desk.RehearsalsFor(artist.artistId)) {
 				int days = DaysFrom(today, work.ReadyDate);
 				entries.Add(new JacketEntry {
-					Title = work.Title, Stage = 0, SortDays = days,
+					Title = work.Title, Artist = artist.stageName, Stage = 0, SortDays = days,
 					Detail = $"ready {ShortDay(work.ReadyDate)} ({days}d)",
 					Tooltip = $"\"{work.Title}\" for {artist.stageName}: {(work.IsCommission ? "commissioned, due" : "being learned, ready")} {work.ReadyDate.ToHeadlineString()}."
 				});
@@ -151,7 +268,7 @@ public partial class RecordJacketWidget : PanelContainer {
 			string act = ArtistManager.Instance?.GetArtist(desk.Session.ArtistId)?.stageName ?? "The act";
 			int songs = desk.Session.Cuts.Count;
 			entries.Add(new JacketEntry {
-				Title = act, Stage = 1, Detail = "pick takes, print masters",
+				Title = "Studio session", Artist = act, Stage = 1, Detail = "pick takes",
 				Tooltip = $"{act}: {songs} {(songs == 1 ? "song" : "songs")} in the can. Keep a take for each and print the masters."
 			});
 		}
@@ -165,8 +282,10 @@ public partial class RecordJacketWidget : PanelContainer {
 			bool pressed = order == null && (desk.StockFor(id)?.TotalPressed ?? 0) > 0;
 			string ships = single?.Dated == true ? $"ships {single.Date.ToHeadlineString()} ({DaysFrom(today, single.Date)}d)" : null;
 			string shipsShort = single?.Dated == true ? $"ships {ShortDay(single.Date)} ({DaysFrom(today, single.Date)}d)" : null;
-			var entry = new JacketEntry { Title = master.SongTitle };
 			string by = master.Record.artistName;
+			var entry = new JacketEntry {
+				Title = master.SongTitle, Artist = by + (single != null ? $" · {desk.Label.labelName} · 45 RPM" : "")
+			};
 
 			if (single == null) {
 				entry.Stage = 2;
@@ -201,4 +320,21 @@ public partial class RecordJacketWidget : PanelContainer {
 
 	private static int DaysFrom(GameDate today, GameDate date) =>
 		Math.Max(0, (new DateTime(date.year, date.month, date.day) - new DateTime(today.year, today.month, today.day)).Days);
+}
+
+public partial class NotebookBinding : Control {
+	public override void _Ready() => Resized += QueueRedraw;
+
+	public override void _Draw() {
+		var wire = new StyleBoxFlat { DrawCenter = false };
+		wire.SetCornerRadiusAll(7);
+		wire.SetBorderWidthAll(2);
+		for (int i = 0; i < 5; i++) {
+			float x = Mathf.Lerp(30, Size.X - 30, i / 4f);
+			wire.BorderColor = new Color("262019");
+			DrawStyleBox(wire, new Rect2(x - 5, -9, 12, 26));
+			wire.BorderColor = new Color("d5c7ab");
+			DrawStyleBox(wire, new Rect2(x - 6, -10, 11, 25));
+		}
+	}
 }

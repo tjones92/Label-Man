@@ -610,7 +610,7 @@ public partial class PlayerDesk : Node {
 	/// <summary>Who the player was before opening the label. Set at founding; gates Rolodex reads and actions.</summary>
 	public FoundingArchetype Archetype { get; private set; } = FoundingArchetype.TradeInsider;
 	/// <summary>The four Executive Instinct scores derived from <see cref="Archetype"/>. Never null after founding.</summary>
-	public ExecutiveInstinctProfile InstinctProfile { get; private set; } = FoundingArchetypeData.Get(FoundingArchetype.TradeInsider).Instincts;
+	public ExecutiveInstinctProfile BaseInstinctProfile { get; private set; } = CopyInstincts(FoundingArchetypeData.Get(FoundingArchetype.TradeInsider).Instincts);
 
 	// A 45 pressing plant's period bill: cheap vinyl by the unit over a minimum run, a one-off lacquer
 	// setup per side, and a little for sleeves, labels and getting the boxes to your office.
@@ -1212,6 +1212,7 @@ public partial class PlayerDesk : Node {
 		SettleBacker(date);
 		// Inner-life §3.2: the lien's deadline, after the backer and before the bank. Cash above zero only.
 		EnforceLien(date);
+		CloseInstinctFeatYear(date);
 		if (IsGameOver) return;
 		if (Label.cashReserves < CreditFloor) {
 			GameOver($"You ran past your ${-CreditFloor:N0} credit line. The creditors have closed {Label.labelName} down.");
@@ -1270,8 +1271,9 @@ public partial class PlayerDesk : Node {
 		FoundingArchetypeData.ArchetypeProfile profile = FoundingArchetypeData.Get(archetype);
 		Archetype = archetype;
 		// The run's own copy: December points raise it (§4.3), and the archetype's table is shared static data.
-		InstinctProfile = CopyInstincts(profile.Instincts);
+		BaseInstinctProfile = CopyInstincts(profile.Instincts);
 		RestoreInstinctGrowth(0, null);
+		instinctFeats = new() { CompleteScandalRecord = true };
 		RestoreRenown(null);
 		RestoreFirstWeek(null);   // onboarding T3: a fresh first-week card
 		ashtrayDay = ashtrayBatches = 0;
@@ -1587,8 +1589,8 @@ public partial class PlayerDesk : Node {
 			var prospect = new Prospect {
 				Artist = artist,
 				Venue = venue,
-				ReadQuality = ScoutingPerception.PerceivedQuality(artist, Label, 0, FatigueFogSteps),
-				ReadConfidence = Mathf.Clamp(Label.scoutingAbility, 0f, 1f),
+				ReadQuality = PlayerScoutingRead(artist, 0, FatigueFogSteps),
+				ReadConfidence = PlayerScoutingConfidence,
 				CityId = CurrentCityId,
 				AskingAdvance = VenueAdvanceAsk(artist, venue, AskScaleFor(CurrentCityId)),
 				Note = DescribeProspect(artist, Label, noise)
@@ -1724,8 +1726,8 @@ public partial class PlayerDesk : Node {
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		int staleDays = Mathf.Max(0, (new DateTime(today.year, today.month, today.day) -
 			new DateTime(entry.LastSeen.year, entry.LastSeen.month, entry.LastSeen.day)).Days);
-		float confidence = Mathf.Max(Mathf.Clamp(Label.scoutingAbility, 0f, 1f), entry.ReadConfidence - staleDays / 120f);
-		float freshRead = ScoutingPerception.PerceivedQuality(entry.Artist, Label,
+		float confidence = Mathf.Max(PlayerScoutingConfidence, entry.ReadConfidence - staleDays / 120f);
+		float freshRead = PlayerScoutingRead(entry.Artist,
 			Mathf.Max(0, (ChartManager.Instance?.GetCurrentChartWeek() ?? 0) / 4));
 		float readQuality = Mathf.Lerp(entry.ReadQuality, freshRead, Mathf.Clamp(staleDays / 120f, 0f, 0.55f));
 		var prospect = new Prospect {
@@ -1894,7 +1896,7 @@ public partial class PlayerDesk : Node {
 		prospect.HeardCount = prospect.LiveSet.Count;
 		// The read tightens toward the truth now that you've spent real time on them.
 		float truth = prospect.Artist.CalculateBaseQuality();
-		if (FatigueFogSteps > 0) truth = ScoutingPerception.PerceivedQuality(prospect.Artist, Label,
+		if (FatigueFogSteps > 0) truth = PlayerScoutingRead(prospect.Artist,
 			Mathf.Max(0, (ChartManager.Instance?.GetCurrentChartWeek() ?? 0) / 4), FatigueFogSteps);
 		prospect.ReadQuality = Mathf.Clamp(Mathf.Lerp(prospect.ReadQuality, truth, 0.6f), 0f, 1f);
 		prospect.ReadConfidence = Mathf.Clamp(prospect.ReadConfidence + 0.25f, 0f, 1f);
@@ -2077,7 +2079,7 @@ public partial class PlayerDesk : Node {
 		new((value ?? string.Empty).Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 
 	/// <summary>The execution read the improvement delta compares: the label's perceived quality of the act now.</summary>
-	private float ExecutionRead(SimulatedArtist artist) => ScoutingPerception.PerceivedQuality(artist, Label, 0);
+	private float ExecutionRead(SimulatedArtist artist) => PlayerScoutingRead(artist, 0);
 
 	/// <summary>Scouting the rough (§4.13): the tells from what the player heard, and from the first note if there is one.</summary>
 	private List<string> ReadRough(Prospect prospect, WatchNote noted) {
@@ -2598,7 +2600,7 @@ public partial class PlayerDesk : Node {
 	/// </summary>
 	public string PreviewMasterId(int offset = 0) => $"player_{counter + offset + 1}";
 	public PolarSessionContext PreviewSessionContext(StudioTier tier, SimulatedArtist artist) => new() {
-		producerCraft = Label.productionQuality,
+		producerCraft = PlayerProducerCraft,
 		studioCraft = Mathf.Clamp((tier == StudioTier.Budget ? .30f : tier == StudioTier.Top ? .62f : .46f) +
 			.22f * artist.studioPerformance + .12f * StudioQualityT(), 0, 1)
 	};
@@ -2676,7 +2678,7 @@ public partial class PlayerDesk : Node {
 		foreach (MaterialChoice choice in cutting) {
 			var cut = new SessionCut { Choice = choice };
 			for (int i = 1; i <= takes; i++) cut.Takes.Add(RollTake(i, artist, choice, tier, t, sessionLift, tension));
-			StudioTakeEvidence.Observe(session, cut, session.Cuts.Count, Label.productionQuality, artist.studioPerformance);
+			StudioTakeEvidence.Observe(session, cut, session.Cuts.Count, PlayerProducerCraft, artist.studioPerformance);
 			session.Cuts.Add(cut);
 		}
 		pendingSession = session;
@@ -2805,7 +2807,7 @@ public partial class PlayerDesk : Node {
 		}
 		if (material?.Song != null) {
 			PolarSongBehavior.Prepare(material, artist, record, record.primaryGenre, year, Label,
-				new PolarSessionContext { producerCraft = Label.productionQuality, studioCraft = take.Production });
+				new PolarSessionContext { producerCraft = PlayerProducerCraft, studioCraft = take.Production });
 			record.title = material.Song.title;
 			SongMaterialApplicationService.Apply(record, material, Label, artist);
 		}
@@ -6333,7 +6335,8 @@ public partial class PlayerDesk : Node {
 
 			// Player character (Phase 1 Rolodex branch).
 			ArchetypeOrdinal   = (int)Archetype,
-			ExecutiveInstincts = InstinctProfile,
+			ExecutiveInstincts = CopyInstincts(BaseInstinctProfile),
+			InstinctFeats = CaptureInstinctFeats(),
 			InstinctPoints = InstinctPoints,
 			InstinctLedger = CaptureInstinctLedger(),
 			RenownCredits = CaptureRenown(),
@@ -6383,15 +6386,16 @@ public partial class PlayerDesk : Node {
 		// default to TradeInsider rather than trusting the ArchetypeOrdinal default of 0.
 		if (data.ExecutiveInstincts == null) {
 			Archetype = FoundingArchetype.TradeInsider;
-			InstinctProfile = CopyInstincts(FoundingArchetypeData.Get(FoundingArchetype.TradeInsider).Instincts);
+			BaseInstinctProfile = CopyInstincts(FoundingArchetypeData.Get(FoundingArchetype.TradeInsider).Instincts);
 		} else {
 			Archetype = data.ArchetypeOrdinal >= 0 && data.ArchetypeOrdinal < System.Enum.GetValues(typeof(FoundingArchetype)).Length
 				? (FoundingArchetype)data.ArchetypeOrdinal
 				: FoundingArchetype.TradeInsider;
-			InstinctProfile = data.ExecutiveInstincts;
+			BaseInstinctProfile = CopyInstincts(data.ExecutiveInstincts);
 		}
 		// December points and the change ledger (§4.3). Absent in older saves: none earned.
 		RestoreInstinctGrowth(data.InstinctPoints, data.InstinctLedger);
+		instinctFeats = data.InstinctFeats ?? new();
 		RestoreRenown(data.RenownCredits);
 		// Onboarding T3: the first-week card. Absent in older saves: a fresh card that ticks itself off from the run.
 		RestoreFirstWeek(data.FirstWeek);

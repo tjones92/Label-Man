@@ -2327,7 +2327,7 @@ public partial class PlayerDeskPanel : Control {
 			var choice = new PlayerDesk.MaterialChoice { Title = master.SongTitle, SongId = master.Record.songId };
 			var scroll = ComparisonScroll(); dialog.Body.AddChild(scroll);
 			scroll.AddChild(ComparisonCard(artist, choice, PolarEvidenceGate.Playback, "master:" + master.Record.masterId,
-				new PolarSessionContext { producerCraft = desk.Label.productionQuality, studioCraft = master.Record.productionQuality }, 0, printedMasterId: master.Record.masterId,
+				new PolarSessionContext { producerCraft = desk.PlayerProducerCraft, studioCraft = master.Record.productionQuality }, 0, printedMasterId: master.Record.masterId,
 				hearing: new PolarHearing { source = PolarHearingSource.Playback }, onSheet: true));
 			dialog.AddButton("DONE", null, PaperModal.ButtonKind.Primary);
 		};
@@ -3638,7 +3638,7 @@ public partial class PlayerDeskPanel : Control {
 
 		// Character card: who you are and what you can read.
 		FoundingArchetypeData.ArchetypeProfile archProfile = FoundingArchetypeData.Get(desk.Archetype);
-		ExecutiveInstinctProfile inst = desk.InstinctProfile;
+		ExecutiveInstinctProfile inst = desk.EffectiveInstinctProfile();
 		Heading($"{archProfile.Name.ToUpperInvariant()}");
 		Body(archProfile.Tagline);
 		content.AddChild(InstinctRow(inst, true));
@@ -4406,7 +4406,7 @@ public partial class PlayerDeskPanel : Control {
 				() => { bool ok = PlayerDesk.Instance.BookInStoreAppearance(stop.StopId, RecordId(), out string m); Say(m, ok); return true; });
 			// Directive §7.3: the dishonest verb -- Fixer-gated, only at a reporting dealer, never once he's burned.
 			if ((stop.ReportsToTrades || stop.ReportsToStationIds.Count > 0) && desk.KnowsWhoReports(stop.StopId) && !stop.HypeBurned
-					&& desk.InstinctProfile.TheFixer >= PlayerDesk.HypeTheCountMinFixer) {
+					&& desk.EffectiveInstinct(ExecutiveVoice.Fixer) >= PlayerDesk.HypeTheCountMinFixer) {
 				var hypeCount = Spin(1, 25, 1, 5);
 				hypeCount.CustomMinimumSize = new Vector2(60, 34);
 				slip.Add(hypeCount);

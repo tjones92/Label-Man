@@ -196,7 +196,7 @@ public partial class PlayerDesk {
 			lines.Add(new CallLine { beat = RolodexSceneBeat.Opening, text = text, speaker = speaker, voice = voice });
 		string title = TitleForRecord(lien.MoveRecordId);
 		var p = LienProfile;
-		var inst = InstinctProfile;
+		var inst = EffectiveInstinctProfile();
 		Say(HolderMoveSetting());
 		switch (lien.Holder) {
 			case LienHolder.Sawyer:
@@ -253,7 +253,7 @@ public partial class PlayerDesk {
 			(ExecutiveVoice.Ear, m.Brag != PartyBrag.Nothing, new PartyMemory { Brag = m.Brag }),
 			(ExecutiveVoice.Street, m.Who != PartyWho.Nothing, new PartyMemory { Who = m.Who }),
 		};
-		var inst = InstinctProfile;
+		var inst = EffectiveInstinctProfile();
 		var right = fields.Where(f => f.Answered && Fits(f.Single).Contains(lien.Holder)).OrderByDescending(f => Score(inst, f.Voice)).FirstOrDefault();
 		var wrong = fields.Where(f => f.Answered && !Fits(f.Single).Contains(lien.Holder)).OrderBy(f => Score(inst, f.Voice)).FirstOrDefault();
 		if (right.Answered) yield return new CallLine { beat = RolodexSceneBeat.Opening, voice = right.Voice, text = right.Voice switch {
@@ -429,7 +429,7 @@ public partial class PlayerDesk {
 		if (HolderMoveSittingLine() is not { } line) return;
 		bool favour = HolderFavourStands;
 		live.Say(line, LienProfile.Lawyer);
-		var inst = InstinctProfile;
+		var inst = EffectiveInstinctProfile();
 		if (favour && inst.TheSuit >= 2)
 			live.Say(lien.Rate > 0f ? $"That favour was a concession, and he's counting it. Make him count it against the interest: ${HolderFavourCredit():N0}."
 				: "That favour was a concession, and he's counting it. Make him say so.", "", ExecutiveVoice.Suit);

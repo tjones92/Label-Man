@@ -103,7 +103,7 @@ public partial class PlayerDesk : Node {
 	public bool HypeTheCount(string stopId, string recordId, int count, out string message) {
 		message = null;
 		if (Label == null) { message = "You don't have a label yet."; return false; }
-		if (InstinctProfile.TheFixer < HypeTheCountMinFixer) { message = "This isn't a move you'd even think to make."; return false; }
+		if (EffectiveInstinct(ExecutiveVoice.Fixer) < HypeTheCountMinFixer) { message = "This isn't a move you'd even think to make."; return false; }
 		PlayerStop stop = GetStop(stopId);
 		if (stop == null || stop.Kind != StopKind.Shop) { message = "Not a counter you can work like that."; return false; }
 		if (stop.HypeBurned) { message = $"{stop.DisplayName} is watching you too closely for that, after last time."; return false; }

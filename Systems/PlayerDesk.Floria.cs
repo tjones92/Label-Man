@@ -94,7 +94,7 @@ public partial class PlayerDesk {
 			}
 			if (!FloriaOfferYear()) return "New York wants another year of figures before it makes an offer. The ordinary bars still apply this year.";
 		}
-		if (InstinctProfile.TheStreet >= 3 && lien.FloriaOpeningShare > 0f && share < lien.FloriaOpeningShare * .375f) {
+		if (EffectiveInstinct(ExecutiveVoice.Street) >= 3 && lien.FloriaOpeningShare > 0f && share < lien.FloriaOpeningShare * .375f) {
 			voice = ExecutiveVoice.Street;
 			return $"{major.labelName}'s share here is slipping. Floria's own job may be on the paper soon.";
 		}

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Godot;
 
 public partial class PlayerDesk {
@@ -5,14 +6,20 @@ public partial class PlayerDesk {
 
 	public static bool KnowsRecordShop(PlayerStop shop) => shop.Relationship > 0f || shop.LastVisitWeek > 0;
 
-	public static string ShopWindow(PlayerStop shop) => shop.CrowdSize switch {
-		< 0.33f => "One narrow window. The clerk can reach the whole singles rack without leaving the till.",
-		< 0.67f => "A row of new 45s in the window, and a steady succession of people at the counter.",
-		_ => "Two front windows, a listening counter, and customers waiting for the clerk to look up."
-	};
+	public static string ShopWindow(PlayerStop shop) {
+		string size = shop.CrowdSize < .33f ? "small" : shop.CrowdSize < .67f ? "medium" : "large";
+		return SceneDialogue.RecordShop.Pick(shop.StopId, "window", new Dictionary<string, string> { ["size"] = size }) ?? (size switch {
+			"small" => "One narrow window. The clerk can reach the whole singles rack without leaving the till.",
+			"medium" => "A row of new 45s in the window, and a steady succession of people at the counter.",
+			_ => "Two front windows, a listening counter, and customers waiting for the clerk to look up."
+		});
+	}
 
 	public static string ShopClerk(PlayerStop shop) {
-		string stock = shop.Repertoire switch {
+		string specialty = SceneDialogue.RecordShop.Pick(shop.StopId, "clerk", new Dictionary<string, string> {
+			["repertoire"] = shop.Repertoire.ToString()
+		});
+		string stock = specialty ?? (shop.Repertoire switch {
 			ShopRepertoire.RhythmAndBlues => "Rhythm and blues. They already know which side they want when they walk in.",
 			ShopRepertoire.Country => "Country. Someone hears a side on the radio on the way to work and asks for it at lunch.",
 			ShopRepertoire.Jazz => "Jazz. Most of my regulars come in asking who played on it.",
@@ -21,7 +28,7 @@ public partial class PlayerDesk {
 			ShopRepertoire.Latin => "Latin records. The dancers ask for an orchestra by name.",
 			ShopRepertoire.Classical => "Classical. Most of my regulars have a particular performance in mind.",
 			_ => "The hit 45s. The school crowd keeps me busy after three."
-		};
+		});
 		return shop.Specialist ? $"“Most of the people who walk in here want one thing. {stock}”"
 			: $"“A bit of everything. What do my regulars ask for? {stock}”";
 	}
@@ -44,22 +51,30 @@ public partial class PlayerDesk {
 	}
 
 	public string ShopRecordRead(PlayerStop shop, string recordId) {
-		if (!KnowsRecordShop(shop) || InstinctProfile.TheStreet < 3) return null;
-		return ShopCustomerFit(shop, recordId) switch {
-			> 1f => "The Street: That's the kind of side this crowd comes in asking for.",
-			< 0.8f => "The Street: The clerk could like it fine and still have nobody to put it in front of.",
-			_ => null
-		};
+		if (!KnowsRecordShop(shop) || EffectiveInstinct(ExecutiveVoice.Street) < 3) return null;
+		float fit = ShopCustomerFit(shop, recordId);
+		if (fit >= .8f && fit <= 1f) return null;
+		string read = SceneDialogue.RecordShop.Pick($"{shop.StopId}|{recordId}", "street_read", new Dictionary<string, string> {
+			["fit"] = fit > 1f ? "good" : "poor"
+		}) ?? (fit > 1f ? "That's the kind of side this crowd comes in asking for."
+			: "The clerk could like it fine and still have nobody to put it in front of.");
+		return "The Street: " + read;
 	}
 
 	private float ShopCustomerFit(PlayerStop shop, string recordId) => shop?.Kind == StopKind.Shop && !string.IsNullOrEmpty(recordId)
 		? ShopCustomerFit(shop, GenreForRecord(recordId)) : 1f;
 
 	internal string CounterPassReason(PlayerStop stop, string recordId, float access) {
-		if (stop.Kind == StopKind.Shop && access < 0.6f && MarketRegion.IsBlackAudienceGenre(GenreForRecord(recordId)))
-			return "The owner won't order records for the Black trade at this counter";
-		if (ShopCustomerFit(stop, recordId) < 0.8f) return "I don't have the customers for that one";
-		return "come back once it's played somewhere";
+		if (stop.Kind != StopKind.Shop) return "come back once it's played somewhere";
+		string reason = access < .6f && MarketRegion.IsBlackAudienceGenre(GenreForRecord(recordId)) ? "access"
+			: ShopCustomerFit(stop, recordId) < .8f ? "fit" : "airplay";
+		return SceneDialogue.RecordShop.Pick($"{stop.StopId}|{recordId}", "pass", new Dictionary<string, string> {
+			["reason"] = reason
+		}) ?? (reason switch {
+			"access" => "The owner won't order records for the Black trade at this counter",
+			"fit" => "I don't have the customers for that one",
+			_ => "come back once it's played somewhere"
+		});
 	}
 
 	private static float ShopCustomerFit(PlayerStop shop, Genre genre) {

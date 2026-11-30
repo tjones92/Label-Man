@@ -180,7 +180,7 @@ public partial class PlayerDesk {
 	private const int GermainManagerGoneYear = 1964;
 	public const int CarKnowledgeBar = 3;
 
-	private int InstinctOf(ExecutiveVoice voice) => Score(InstinctProfile, voice);
+	private int InstinctOf(ExecutiveVoice voice) => EffectiveInstinct(voice);
 
 	/// <summary>The months the car has sat in the pound, counted from the night it was towed.</summary>
 	private int PoundMonths() {

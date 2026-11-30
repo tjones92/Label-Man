@@ -1,6 +1,9 @@
 shader_type spatial;
 render_mode unshaded;
 
+uniform sampler2D reflection : filter_linear, repeat_disable;
+uniform bool show_reflection = false;
+
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
@@ -54,14 +57,23 @@ void fragment() {
 	float edge = smoothstep(0.27, 0.50, max(abs(uv.x - 0.5), abs(uv.y - 0.5)));
 	float shadows = smoothstep(0.33, 0.77, uv.y + uv.x * 0.16);
 	vec3 glass = mix(vec3(0.43, 0.46, 0.43), vec3(0.19, 0.24, 0.23), shadows);
-	// A broad window glint gives the empty glass a sense of depth.
+	float player_coverage = 0.0;
+	if (show_reflection) {
+		vec4 player = texture(reflection, vec2(1.0 - uv.x, uv.y));
+		vec3 reflected = player.rgb * vec3(0.83, 0.88, 0.83);
+		player_coverage = player.a;
+		glass = mix(glass, reflected + glass * 0.10, player_coverage * 0.96);
+	}
+
+	// The window glint, tarnish and fractures sit over the reflection.
 	float glint_axis = uv.x + 0.46 * uv.y;
 	float glint = smoothstep(0.24, 0.39, glint_axis) * (1.0 - smoothstep(0.51, 0.69, glint_axis));
-	glass += vec3(0.17, 0.18, 0.15) * glint * (1.0 - smoothstep(0.21, 0.84, uv.y));
+	glass += vec3(0.12, 0.13, 0.11) * glint * (1.0 - smoothstep(0.21, 0.84, uv.y));
 	float tarnish = smoothstep(0.39, 0.77, grime + 0.19 * edge);
-	glass = mix(glass, vec3(0.22, 0.185, 0.137), 0.68 * tarnish);
+	float surface_wear = mix(0.68, 0.32, player_coverage);
+	glass = mix(glass, vec3(0.22, 0.185, 0.137), surface_wear * tarnish);
 	float silver_loss = smoothstep(0.67, 0.91, grime + edge * 0.24);
-	glass = mix(glass, vec3(0.10, 0.083, 0.067), silver_loss * 0.68);
+	glass = mix(glass, vec3(0.10, 0.083, 0.067), surface_wear * silver_loss);
 	vec2 fracture_uv = uv + vec2(noise_field(uv * 154.0) - 0.5, noise_field(uv * 133.0 + 8.0) - 0.5) * 0.0022;
 	float cut = 1.0 - smoothstep(0.00065, 0.0028, cracks(fracture_uv));
 	float lip = 1.0 - smoothstep(0.0006, 0.0035, cracks(fracture_uv + vec2(0.0034, -0.0013)));

@@ -182,22 +182,28 @@ public partial class PlayerDesk {
 	public static string RapportTableLine(RapportRead r, ManagerRead m) {
 		if (r == null || m == null) return null;
 		string name = m.Name.Split(' ')[0];
+		string Say(string cause, string fallback, int? day = null) {
+			string line = SceneDialogue.Manager.Pick($"{ManagerKey(m)}|{cause}|{day}", "rapport",
+				new Dictionary<string, string> { ["cause"] = cause }) ?? fallback;
+			return $"{name}: \"{line}\"";
+		}
 		if (r.Archetype == ManagerArchetype.Shark && r.Misses > 0)
-			return $"{name}: \"You owe me for {(r.Misses == 1 ? "the afternoon I sat waiting" : "the afternoons I sat waiting")}. It's on the bill.\"";
+			return r.Misses == 1 ? Say("shark_one_miss", "You owe me for the afternoon I sat waiting. It's on the bill.")
+				: Say("shark_many_misses", "You owe me for the afternoons I sat waiting. It's on the bill.");
 		var worst = r.Entries.Where(e => e.Points < 0).OrderBy(e => e.Points).ThenByDescending(e => e.Day).FirstOrDefault();
 		var best = r.Entries.Where(e => e.Points > 0).OrderByDescending(e => e.Points).ThenByDescending(e => e.Day).FirstOrDefault();
 		return r.Level switch {
 			RapportLevel.Sour or RapportLevel.Cool when worst != null => worst.Kind switch {
-				RapportSourceKind.MissedSitDown => $"{name}: \"I kept an afternoon for you once. I won't keep this table waiting.\"",
-				RapportSourceKind.PromiseBroken => $"{name}: \"Last time you made my act a promise. Put it in writing this time.\"",
-				RapportSourceKind.HeldFirm or RapportSourceKind.TalksBrokeDown => $"{name}: \"You squeezed me last time. Don't expect me to come far.\"",
+				RapportSourceKind.MissedSitDown => Say("missed", "I kept an afternoon for you once. I won't keep this table waiting.", worst.Day),
+				RapportSourceKind.PromiseBroken => Say("promise_broken", "Last time you made my act a promise. Put it in writing this time.", worst.Day),
+				RapportSourceKind.HeldFirm or RapportSourceKind.TalksBrokeDown => Say("hard_bargain", "You squeezed me last time. Don't expect me to come far.", worst.Day),
 				_ => $"{name} isn't in a hurry to make this easy."
 			},
 			RapportLevel.Warm or RapportLevel.Close when best != null => best.Kind switch {
-				RapportSourceKind.RecordDidWell => $"{name}: \"You did right by my act's record. Let's not haggle all day.\"",
-				RapportSourceKind.PromiseKept => $"{name}: \"You keep your word. That's rare in this business.\"",
-				RapportSourceKind.PaidHisPrice => $"{name}: \"You paid fair last time. I'll be fair back.\"",
-				_ => $"{name}: \"You turned up when you said you would. That counts with me.\""
+				RapportSourceKind.RecordDidWell => Say("hit", "You did right by my act's record. Let's not haggle all day.", best.Day),
+				RapportSourceKind.PromiseKept => Say("promise_kept", "You keep your word. That's rare in this business.", best.Day),
+				RapportSourceKind.PaidHisPrice => Say("paid_fair", "You paid fair last time. I'll be fair back.", best.Day),
+				_ => Say("showed_up", "You turned up when you said you would. That counts with me.", best.Day)
 			},
 			_ => null
 		};
@@ -207,7 +213,7 @@ public partial class PlayerDesk {
 	public string RapportSummary(string artistId) {
 		var artist = ArtistManager.Instance?.GetArtist(artistId);
 		var m = artist == null ? null : ManagerIdentity.Read(artist, SceneDay);
-		if (m == null || InstinctScore(InstinctProfile, ExecutiveVoice.Fixer) < 3) return null;
+		if (m == null || EffectiveInstinct(ExecutiveVoice.Fixer) < 3) return null;
 		var r = ReadRapport(m);
 		if (r == null || r.Entries.Count == 0) return null;
 		string how = r.Level switch {

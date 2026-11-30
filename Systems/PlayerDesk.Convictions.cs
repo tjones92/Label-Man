@@ -105,8 +105,19 @@ public partial class PlayerDesk {
 	public void ReadConvictionDrawer() {
 		foreach (var card in convictionDrawer.Cards) card.NeedsAttention = false;
 	}
-	public bool IsVoicePreoccupied(ExecutiveVoice voice) => voice != ExecutiveVoice.None &&
+	public bool IsVoiceSilenced(ExecutiveVoice voice) => voice != ExecutiveVoice.None &&
 		OccupiedConvictions.Any(c => c.IsMulling && c.Offer.Sponsor == voice);
+	internal bool IsVoicePreoccupied(ExecutiveVoice voice) => IsVoiceSilenced(voice);
+	private int HeldConvictionInstinctDelta(ExecutiveVoice voice) =>
+		convictionDrawer.Cards.Count(card => card.Slot >= 0 && card.IsHeld && card.Offer.Sponsor == voice);
+
+	private void LogConvictionInstinctShift(ConvictionCardSaveData card, int from, GameDate date, string action) {
+		var voice = card.Offer.Sponsor;
+		int to = EffectiveInstinct(voice);
+		if (from != to) instinctLedger.Add(new InstinctChange {
+			Date = date, Voice = voice, From = from, To = to, Why = $"Conviction {action} · {card.Offer.Title}", Temporary = true
+		});
+	}
 	private ConvictionCardSaveData FindConviction(string id) => convictionDrawer.Cards.Find(c => c.Offer.Id == id);
 	internal ConvictionCardSaveData ThisTimeCard => FindConviction(ThisTimeForSureId);
 	private bool ThisTimeHeld => ThisTimeCard?.IsHeld == true;
@@ -149,8 +160,10 @@ public partial class PlayerDesk {
 			if (offer.Id == PaintedMicrophonesId) ConvictionRepertoire.StaffHits = 0;
 			Note($"Cleared {offer.Title} from the drawer. The lesson leaves a scar.");
 		} else if (date >= card.EarliestHeldOn.Value && card.PointsOn(date) >= ConvictionMullingTarget) {
+			int from = EffectiveInstinct(card.Offer.Sponsor);
 			card.HeldOn = date;
 			card.NeedsAttention = true;
+			LogConvictionInstinctShift(card, from, date, "held");
 			Note($"Conviction held: {card.Offer.Title}.");
 		}
 	}
@@ -221,7 +234,9 @@ public partial class PlayerDesk {
 
 	public bool TryRenounceConviction(string id) {
 		if (Label == null || IsGameOver || FindConviction(id) is not { IsHeld: true } card) return false;
+		int from = EffectiveInstinct(card.Offer.Sponsor);
 		card.ClearingStartedOn = ConvictionDate;
+		LogConvictionInstinctShift(card, from, ConvictionDate, "renounced");
 		card.ResetProgress();
 		Note($"You begin clearing {card.Offer.Title} from the drawer.");
 		Changed?.Invoke();
@@ -248,6 +263,7 @@ public partial class PlayerDesk {
 
 	internal void ReadConvictionChartWeek(ChartManager charts, GameDate date) {
 		if (Label == null || IsGameOver) return;
+		ReadGoldInstinctChartWeek(charts, date);
 		int week = charts.GetCurrentChartWeek();
 		ReadConvictionMarketWeek(charts, date, week);
 		ReadConvictionTrials(week, charts.GetRecordRuntimeData);

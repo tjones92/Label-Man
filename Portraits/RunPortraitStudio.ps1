@@ -23,9 +23,10 @@ $assets = Join-Path $repo 'Art/Characters'
 New-Item -ItemType Directory -Force -Path (Join-Path $studio 'Portraits'), (Join-Path $studio 'Art/Characters') | Out-Null
 
 Get-ChildItem -LiteralPath $PSScriptRoot -File |
-    Where-Object { $_.Extension -in '.gd', '.gdshader', '.tscn', '.uid' } |
+    Where-Object { $_.Extension -in '.gd', '.gdshader', '.tscn', '.uid', '.png', '.import' } |
     Copy-Item -Destination (Join-Path $studio 'Portraits') -Force
-Get-ChildItem -LiteralPath $assets -File -Filter 'defaultmale.glb*' |
+Get-ChildItem -LiteralPath $assets -File |
+    Where-Object { $_.Name -like 'defaultmale.glb*' -or $_.Name -like 'rnr *.glb*' } |
     Copy-Item -Destination (Join-Path $studio 'Art/Characters') -Force
 Get-ChildItem -LiteralPath $assets -Directory |
     Where-Object { $_.Name -like 'young_*_male' -or $_.Name -like 'old_*_male' } |

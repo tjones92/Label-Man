@@ -32,8 +32,8 @@ public partial class PlayerDesk {
         foreach (SimulatedArtist artist in cast) {
             float noise = EarNoise;
             var prospect = new Prospect { Artist = artist, Venue = venue, CityId = placeId,
-                ReadQuality = ScoutingPerception.PerceivedQuality(artist, Label, 0, FatigueFogSteps),
-                ReadConfidence = Mathf.Clamp(Label.scoutingAbility, 0, 1),
+                ReadQuality = PlayerScoutingRead(artist, 0, FatigueFogSteps),
+                ReadConfidence = PlayerScoutingConfidence,
                 AskingAdvance = VenueAdvanceAsk(artist, venue, AskScaleFor(placeId)),
                 Note = DescribeProspect(artist, Label, noise) };
             // Re-reading a cast cannot reroll the act's offered repertoire or consume the world's RNG.

@@ -79,8 +79,9 @@ public partial class PlayerDesk {
 	public string FatigueQuietNotice => FatigueQuietVoice == ExecutiveVoice.None ? null
 		: $"THE {(FatigueQuietVoice == ExecutiveVoice.Suit ? ExecutiveVoice.Fixer : ExecutiveVoice.Suit).ToString().ToUpperInvariant()} — The {FatigueQuietVoice} has gone quiet this morning.";
 
-	private ExecutiveVoice LeastTrustedVoice() => InstinctVoices.MinBy(voice => InstinctScore(InstinctProfile, voice));
+	private ExecutiveVoice LeastTrustedVoice() => InstinctVoices.MinBy(EffectiveInstinct);
 	internal int FatigueOwedMinutes { get; private set; }
+	internal float Freshness => 1f - (float)FatigueOwedMinutes / MaxFatigueMinutes;
 
 	private void AttachFatigueClock(TimeManager clock) {
 		fatigueEnabled = !SimulationArguments.Get().Contains(DisableFatigueSwitch, StringComparer.Ordinal);

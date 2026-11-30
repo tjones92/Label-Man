@@ -72,10 +72,15 @@ public partial class PlayerDesk {
 				entry.MaybePromoteState(after);
 				Genre[] ours = Label?.preferredGenres ?? Array.Empty<Genre>();
 				float fit = ours.Length == 0 || c.dj == null ? 1f : ours.Max(g => c.dj.GenreAffinity(g));
-				string line = fit >= 1.15f ? $"\"{GenreNameFormatter.Format(ours.OrderByDescending(g => c.dj.GenreAffinity(g)).First())}? That's my kind of thing. Keep me in mind.\""
-					: fit >= 0.85f ? "\"Good luck to you. Send me what you've got when it's real.\""
-					: "\"Nice to know you. I'll be honest: it isn't what I play much of.\"";
-				call.Say(RolodexSceneBeat.Success, line, speaker: entry.displayName);
+				string taste = fit >= 1.15f ? "keen" : fit >= 0.85f ? "open" : "cool";
+				string genre = taste == "keen" ? GenreNameFormatter.Format(ours.OrderByDescending(g => c.dj.GenreAffinity(g)).First()) : null;
+				string line = SceneDialogue.RadioCourtesy.Pick($"{entry.stationId}|{entry.djId}", "introduce_reply",
+					new Dictionary<string, string> { ["taste"] = taste }, new Dictionary<string, string> { ["genre"] = genre }) ?? (taste switch {
+						"keen" => $"{genre}? That's my kind of thing. Keep me in mind.",
+						"open" => "Good luck to you. Send me what you've got when it's real.",
+						_ => "Nice to know you. I'll be honest: it isn't what I play much of."
+					});
+				call.Say(RolodexSceneBeat.Success, $"\"{line}\"", speaker: entry.displayName);
 				message = fit >= 0.85f ? "He knows the name now." : "He knows the name; it may not be his kind of record.";
 				entry.log.Insert(0, $"{Today()} — Introduced the label. {message}");
 				break;
@@ -95,7 +100,11 @@ public partial class PlayerDesk {
 				entry.appointmentRecordId = listen.Record.recordId;
 				entry.appointmentExpiresWeek = c.week + AppointmentExpiryWeeks;
 				string where = c.station != null ? $" at {c.station.callsign}" : "";
-				call.Say(RolodexSceneBeat.Success, $"\"Bring it by{where} before the end of the month. If I'm on air you wait.\"", speaker: entry.displayName);
+				string timing = SceneDialogue.RadioCourtesy.Pick($"{entry.stationId}|{entry.djId}|{listen.Record.recordId}", "arrange_reply",
+					new Dictionary<string, string> { ["station"] = (c.station != null).ToString() },
+					new Dictionary<string, string> { ["callsign"] = c.station?.callsign })
+					?? $"Bring it by{where} before the end of the month. If I'm on air you wait.";
+				call.Say(RolodexSceneBeat.Success, $"\"{timing}\"", speaker: entry.displayName);
 				call.Say(RolodexSceneBeat.RelationshipAftermath,
 					AcetatesFor(listen.Record.recordId) > 0 ? "Hand him the acetate at the station to keep it. Standing him up costs you."
 						: "You have no acetate of it yet: cut one, or bring the pressing. Standing him up costs you.");

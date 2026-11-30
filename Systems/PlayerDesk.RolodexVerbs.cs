@@ -1227,6 +1227,7 @@ public partial class PlayerDesk : Node {
 		foreach (ScandalEvent scandal in scandals) {
 			if (scandal.labelId != Label.labelId) continue;
 			Label.cashReserves -= scandal.financialPenalty;
+			Label.monthlyExpenses += scandal.financialPenalty;
 			RolodexEntry entry = rolodex.FirstOrDefault(e => e.stationId == scandal.stationId);
 			if (entry != null) {
 				entry.payolaBurned = true;

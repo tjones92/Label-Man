@@ -51,13 +51,18 @@ public partial class PlayerDesk {
 		var scene = new TableScene { ArtistId = act.artistId, ArtistName = act.stageName, Speaker = speaker };
 
 		// ── Who sits down ──
-		string intro = manager ? ManagerIdentity.Introduce(ManagerIdentity.Today(act)) ?? speaker : speaker;
+		var managerRead = manager ? ManagerIdentity.Today(act) : null;
+		string intro = ManagerIdentity.Introduce(managerRead) ?? speaker;
 		string who = intro == speaker ? intro : intro + ",";   // "Sol Kramer, their personal manager, sits down"
 		string across = intro == act.stageName ? $"{intro} sits down across the table from you." : $"{who} sits down across the table from you, for {act.stageName}.";
 		scene.Setting = renewal ? $"{act.stageName}'s paper has run out. " + across : across;
 
 		// ── The ask, said ──
-		scene.Lines.Add(new CallLine { beat = RolodexSceneBeat.Opening, speaker = speaker, text = AskLine(ask, manager) });
+		string opening = AskLine(ask, manager);
+		if (managerRead != null && SceneDialogue.Manager.Pick($"{act.artistId}|{ManagerKey(managerRead)}|{renewal}", "opening",
+			new Dictionary<string, string> { ["kind"] = managerRead.Kind.ToString(), ["renewal"] = renewal.ToString() }) is { } greeting)
+			opening = greeting + " " + opening;
+		scene.Lines.Add(new CallLine { beat = RolodexSceneBeat.Opening, speaker = speaker, text = opening });
 		// A renewal ask can carry what they remember (a cheap signing, a promise broken): said in narration, as it was.
 		string plain = AILabel.BuildDemandSummary(ask.Manager, ask.Advance, ask.RoyaltyRate, ask.LabelOwnsPublishing, ask.ArtistCreativeControl);
 		if (!string.IsNullOrEmpty(ask.DemandSummary) && ask.DemandSummary.StartsWith(plain, StringComparison.Ordinal)
@@ -66,7 +71,8 @@ public partial class PlayerDesk {
 
 		// ── The voices ──
 		void Read(ExecutiveVoice voice, string hint, string clear, string deep) {
-			int score = InstinctScore(InstinctProfile, voice);
+			if (IsVoiceSilenced(voice)) return;
+			int score = EffectiveInstinct(voice);
 			string text = score >= 5 ? deep ?? clear ?? hint : score >= 4 ? clear ?? hint : score >= 3 ? hint : null;
 			if (!string.IsNullOrEmpty(text)) scene.Lines.Add(new CallLine { beat = RolodexSceneBeat.PassiveRead, voice = voice, text = text });
 		}
@@ -96,8 +102,8 @@ public partial class PlayerDesk {
 			? $" They'd be act {Label.CurrentRosterSize + 1} of {Label.maxRosterSize}."
 			: $" The roster's full: {Label.CurrentRosterSize} of {Label.maxRosterSize}.";
 		string fights = FightsFor(act, ask, talk, prospect, manager);
-		int suit = InstinctProfile.TheSuit;
-		if (suit >= 2) {
+		int suit = EffectiveInstinct(ExecutiveVoice.Suit);
+		if (suit >= 2 && !IsVoiceSilenced(ExecutiveVoice.Suit)) {
 			string budget = SigningBudgetRead(ask.Advance, talk);
 			string read = string.Join(" ", new[] { suit >= 3 ? verdict : null, budget, suit >= 4 ? roster.TrimStart() : null, suit >= 5 ? fights : null }
 				.Where(line => !string.IsNullOrEmpty(line)));

@@ -124,7 +124,7 @@ public partial class PlayerDesk : Node {
 		RollAttemptDay();
 		callAttemptsToday++;
 		int hour = TimeManager.Instance?.CurrentHour ?? 12;
-		int street = InstinctProfile.TheStreet;
+		int street = EffectiveInstinct(ExecutiveVoice.Street);
 		string date = TimeManager.Instance?.CurrentDate.ToShortString() ?? "?";
 
 		// Odds of getting anywhere at all. Built from things that are true:
@@ -271,7 +271,7 @@ public partial class PlayerDesk : Node {
 			dj = chart?.GetDeejay(entry.djId),
 			station = chart?.GetRadioStation(entry.stationId),
 			playerLabel = Label,
-			instincts = InstinctProfile,
+			instincts = EffectiveInstinctProfile(),
 			year = TimeManager.Instance?.CurrentDate.year ?? 1960,
 			week = chart?.GetCurrentChartWeek() ?? 0,
 			hour = TimeManager.Instance?.CurrentHour ?? 12,
@@ -566,6 +566,7 @@ public partial class PlayerDesk : Node {
 		// contact, so two DJs in the same situation do not say it in the same words (and one DJ stays consistent).
 		string V(string slot, params string[] wordings) => Phrase.Pick($"{c.entry?.djId}|{slot}", wordings);
 		void Read(ExecutiveVoice voice, int score, string hint, string clear, string deep) {
+			if (IsVoiceSilenced(voice)) return;
 			InsightStrength s = score >= 5 ? InsightStrength.DeepRead
 				: score >= 4 ? InsightStrength.ClearRead
 				: score >= 3 ? InsightStrength.Hint

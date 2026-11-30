@@ -94,7 +94,7 @@ public partial class PlayerDesk {
 		// ── The Street ──
 		// It hears what the rooms say only once he's been in one. On the first morning he's just stumbled out of the office
 		// with a hangover, so all he has is what's printed: the room's own billing of its regulars (playtest 2026-11-26).
-		int street = InstinctScore(InstinctProfile, ExecutiveVoice.Street);
+		int street = EffectiveInstinct(ExecutiveVoice.Street);
 		float band = act.CalculateBaseQuality();
 		string streetText = null;
 		bool beenOut = scoutingKnowledge.Dossiers.Any(d => HasScoutingEvidence(d.ArtistId));
@@ -110,7 +110,8 @@ public partial class PlayerDesk {
 				: said;
 		} else if (street >= 5 && band >= LeadGoodBand && rooms.Any(r => LocalSceneRoomService.ShowsAt(r.Id, artistId) > 0))
 			streetText = $"Nobody's talking about {them} yet. The people who play with them say they can.";
-		if (streetText != null) leads.Add(new SetLead { Voice = ExecutiveVoice.Street, Source = "The Street", Text = streetText });
+		if (streetText != null && !IsVoiceSilenced(ExecutiveVoice.Street))
+			leads.Add(new SetLead { Voice = ExecutiveVoice.Street, Source = "The Street", Text = streetText });
 
 		// ── A booker you've met ──
 		foreach (var room in rooms.Where(r => KnowsSceneBooker(r.Id) && LocalSceneRoomService.ShowsAt(r.Id, artistId) > 0)) {
@@ -129,7 +130,7 @@ public partial class PlayerDesk {
 		if (string.IsNullOrEmpty(act.labelId) &&
 			sceneInformation.RivalLooks?.Where(l => l.ArtistId == artistId && today - l.Day <= RivalLookDays).OrderByDescending(l => l.Day).FirstOrDefault() is { } look) {
 			string rival = ChartManager.Instance?.GetLabelName(look.LabelId) ?? "a label";
-			if (InstinctScore(InstinctProfile, ExecutiveVoice.Fixer) >= 3)
+			if (EffectiveInstinct(ExecutiveVoice.Fixer) >= 3 && !IsVoiceSilenced(ExecutiveVoice.Fixer))
 				leads.Add(new SetLead { Voice = ExecutiveVoice.Fixer, Source = "The Fixer", Text = $"Somebody from {rival} was asking about them." });
 			else if (look.ToldBy != null)
 				leads.Add(new SetLead { Voice = ExecutiveVoice.None, Source = look.ToldBy, Text = $"Somebody from {rival} was in asking about them. (He rang to tell you.)" });

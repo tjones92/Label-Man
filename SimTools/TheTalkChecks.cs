@@ -46,7 +46,7 @@ public partial class TheTalkChecks : Node {
 			string city = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--talk-city="))?.Substring("--talk-city=".Length) ?? "detroit";
 			Check(desk.FoundLabel("The Talk Checks", city, out string message), message);
 			desk.DismissLienMorning();
-			var profile = desk.InstinctProfile;
+			var profile = desk.BaseInstinctProfile;
 			void SetAll(int score) { profile.TheEar = score; profile.TheStreet = score; profile.TheSuit = score; profile.TheFixer = score; }
 
 			// The sets of the opening days, one act at a time; the talk with each is built right after its set. Most acts on a

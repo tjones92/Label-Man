@@ -1,9 +1,9 @@
 using System.Collections.Generic;
 
 /// <summary>
-/// The four lenses the player reads the world through. Set once at founding by the chosen
+/// The four lenses the player reads the world through. Base scores start with the chosen
 /// <see cref="FoundingArchetype"/>. Affects which dialogue options appear in the Rolodex, how
-/// accurately the player reads hidden DJ stats, and action success modifiers. Stats are 1–5.
+/// accurately the player reads hidden DJ stats, and action success modifiers. Scores can grow from 1–5, with rank 6 gated by a career feat.
 /// </summary>
 public sealed class ExecutiveInstinctProfile {
     public int TheEar    { get; set; }   // record quality, genre fit, DJ taste
@@ -45,7 +45,7 @@ public static class FoundingArchetypeData {
                     "You have moved goods your whole life — appliances, instruments, whatever paid. The " +
                     "records are just another line. More starting capital and a better head for margins. " +
                     "Your ear is tin though, and the acts can feel it.",
-                Instincts = new() { TheEar = 1, TheStreet = 2, TheSuit = 5, TheFixer = 4 },
+                Instincts = new() { TheEar = 1, TheStreet = 2, TheSuit = 4, TheFixer = 3 },
                 Capital = 1400f, ScoutingAbility = 0.30f, ProductionQuality = 0.30f,
                 MarketingPower = 0.50f, RiskTolerance = 0.40f,
                 ArtistLoyalty = 0.50f, PayolaWillingness = 0.15f,
@@ -57,7 +57,7 @@ public static class FoundingArchetypeData {
                     "You played the rooms. You know what it sounds like when something is real. The acts " +
                     "trust you because you were one of them. Thin capital, no credit line to speak of — " +
                     "but the music is never wrong and neither is the room.",
-                Instincts = new() { TheEar = 5, TheStreet = 4, TheSuit = 1, TheFixer = 2 },
+                Instincts = new() { TheEar = 4, TheStreet = 3, TheSuit = 1, TheFixer = 2 },
                 Capital = 800f, ScoutingAbility = 0.75f, ProductionQuality = 0.65f,
                 MarketingPower = 0.20f, RiskTolerance = 0.70f,
                 ArtistLoyalty = 0.75f, PayolaWillingness = 0.02f,
@@ -69,7 +69,7 @@ public static class FoundingArchetypeData {
                     "You know everybody and everybody owes you one. Best at turning contacts into spins. " +
                     "You also know how to make a situation disappear — for a price. You burn fast and the " +
                     "heat follows you, but sometimes that is the only door.",
-                Instincts = new() { TheEar = 2, TheStreet = 4, TheSuit = 2, TheFixer = 5 },
+                Instincts = new() { TheEar = 2, TheStreet = 3, TheSuit = 1, TheFixer = 4 },
                 Capital = 800f, ScoutingAbility = 0.40f, ProductionQuality = 0.35f,
                 MarketingPower = 0.55f, RiskTolerance = 0.65f,
                 ArtistLoyalty = 0.50f, PayolaWillingness = 0.25f,
@@ -81,7 +81,7 @@ public static class FoundingArchetypeData {
                     "You came up through the business — publisher, agent, maybe a stint at a Major. You " +
                     "know the channels, the rates, and roughly who to call. No great strengths and no blind " +
                     "spots. The measured start.",
-                Instincts = new() { TheEar = 3, TheStreet = 2, TheSuit = 4, TheFixer = 3 },
+                Instincts = new() { TheEar = 3, TheStreet = 2, TheSuit = 3, TheFixer = 2 },
                 Capital = 900f, ScoutingAbility = 0.50f, ProductionQuality = 0.45f,
                 MarketingPower = 0.40f, RiskTolerance = 0.45f,
                 ArtistLoyalty = 0.60f, PayolaWillingness = 0.08f,

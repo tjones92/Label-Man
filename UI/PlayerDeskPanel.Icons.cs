@@ -6,10 +6,10 @@ public partial class PlayerDeskPanel {
 	private static InstinctKind StrongestInstinct(ExecutiveInstinctProfile spread) {
 		int ear = spread.TheEar, street = spread.TheStreet, suit = spread.TheSuit, fixer = spread.TheFixer;
 		int top = System.Math.Max(System.Math.Max(ear, street), System.Math.Max(suit, fixer));
-		return ear == top ? InstinctKind.Ear : street == top ? InstinctKind.Street : suit == top ? InstinctKind.Suit : InstinctKind.Fixer;
+		return suit == top ? InstinctKind.Suit : ear == top ? InstinctKind.Ear : street == top ? InstinctKind.Street : InstinctKind.Fixer;
 	}
 
-	/// <summary>The four instincts side by side: each a linocut, its name and a row of five discs (pressed for what you have).</summary>
+	/// <summary>The four instincts side by side, each with its linocut and records.</summary>
 	private Control InstinctRow(ExecutiveInstinctProfile spread, bool showNumbers) {
 		var row = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		row.AddThemeConstantOverride("separation", 22);
@@ -24,7 +24,9 @@ public partial class PlayerDeskPanel {
 			label.AddThemeFontSizeOverride("font_size", 13);
 			label.AddThemeColorOverride("font_color", Ink);
 			stack.AddChild(label);
-			stack.AddChild(new VinylRating().SetOutOfFive(value, 15f));
+			var records = new RecordTierRow(16) { SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+			records.SetTier(value);
+			stack.AddChild(records);
 			cell.AddChild(stack);
 			row.AddChild(cell);
 		}
@@ -39,9 +41,7 @@ public partial class PlayerDeskPanel {
 	private void InstinctPointButtons(PlayerDesk desk, Container into) {
 		if (desk.InstinctPoints <= 0) return;
 		var note = new Label {
-			Text = desk.InstinctPoints == 1
-				? $"You've a point from the December sitting. Put it into one instinct, up to {PlayerDesk.InstinctPointCap}."
-				: $"You've {desk.InstinctPoints} points from December sittings. Each goes into one instinct, up to {PlayerDesk.InstinctPointCap}.",
+			Text = $"You have {Plural.Of(desk.InstinctPoints, "December point")} to spend on your instincts.",
 			AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill,
 		};
 		note.AddThemeColorOverride("font_color", Ink);
@@ -49,8 +49,9 @@ public partial class PlayerDeskPanel {
 		var row = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		row.AddThemeConstantOverride("h_separation", 8);
 		foreach (var v in PlayerDesk.InstinctVoices) {
-			int score = PlayerDesk.InstinctScore(desk.InstinctProfile, v);
+			int score = desk.BaseScore(v);
 			var b = new Button { Text = $"+1 THE {v.ToString().ToUpperInvariant()}  ({score} → {score + 1})", CustomMinimumSize = new Vector2(0, 36) };
+			int cost = PlayerDesk.InstinctUpgradeCost(score);
 			string why = desk.InstinctPointBlock(v);
 			b.Disabled = why != null;
 			if (why != null) { b.Text = $"THE {v.ToString().ToUpperInvariant()}  ({score})"; b.TooltipText = why; }
@@ -64,6 +65,7 @@ public partial class PlayerDeskPanel {
 				ExecutiveVoice.Fixer => "Read more into known rival interest and improve your odds on courtship bluffs.",
 				_ => ""
 			};
+			if (why == null) b.TooltipText = $"Costs {Plural.Of(cost, "December point")}. {b.TooltipText}";
 			b.Pressed += () => { bool ok = desk.SpendInstinctPoint(v, out string m); Say(m, ok); Refresh(); };
 			row.AddChild(b);
 		}
@@ -80,7 +82,9 @@ public partial class PlayerDeskPanel {
 			var label = new Label { Text = name };
 			label.AddThemeColorOverride("font_color", Ink);
 			cell.AddChild(label);
-			cell.AddChild(new VinylRating().Set(value, 14f));
+			var records = new RecordTierRow(16);
+			records.SetTier(Mathf.RoundToInt(Mathf.Clamp(value, 0f, 1f) * 5f));
+			cell.AddChild(records);
 			row.AddChild(cell);
 		}
 		return row;

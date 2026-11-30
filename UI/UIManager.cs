@@ -1,4 +1,4 @@
-﻿using Godot;
+using Godot;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -25,16 +25,14 @@ public partial class UIManager : Control
 	private PlayerDeskPanel studioWindow;
 	private bool officeBeforeStudio, officeBeforeMenu, studioBeforeMenu;
 	private bool uiOpenBeforeMenu;
-	private Button deskButton;
 	private Control paintedLayer;   // text that lives ON the painted desk; tinted with it by the office light
 	private PaintedRecordLabels paintedRecords;   // the player's label on the wall record and the top of the stack
 	private PaintedGoldRecord paintedGold;        // the gold record on the wall, once a record passes the bar
 	private PaintedStack paintedStack;            // the left-hand pile, one sleeve higher for every record the label has made
 	private MessageSlips messageSlips;            // pink WHILE YOU WERE OUT slips pinned beside the door
-	private PanelContainer mainHud;
+	private OfficePortraitHud mainHud;
 	private RecordJacketWidget recordJacket;
-	private Label hudDate, hudNextUp, hudTicker, hudFatigueMorning, sittingCountdown;
-	private TimeCard hudTimeCard;
+	private Label sittingCountdown;
 	private readonly Label[] calendarCards = new Label[4];   // month, weekday, day, year
 	private PanelContainer propTag;
 	private Label propTagText;
@@ -91,26 +89,6 @@ public partial class UIManager : Control
 		}
 
 		deskPanel = GetNodeOrNull<PlayerDeskPanel>("PlayerDeskPanel");
-		deskButton = GetNodeOrNull<Button>("DeskBtn");
-		if (deskButton != null) {
-			deskButton.Text = "OPEN THE FILES";
-			deskButton.TooltipText = "Roster, catalog, distribution and books.";
-			deskButton.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
-			deskButton.AddThemeStyleboxOverride("normal", new StyleBoxFlat {
-				BgColor = new Color("342619"), BorderColor = new Color("e4cf9b"),
-				BorderWidthLeft = 2, BorderWidthRight = 2, BorderWidthTop = 2, BorderWidthBottom = 2,
-				CornerRadiusTopLeft = 5, CornerRadiusTopRight = 5, CornerRadiusBottomLeft = 5, CornerRadiusBottomRight = 5
-			});
-			deskButton.AddThemeStyleboxOverride("hover", new StyleBoxFlat {
-				BgColor = new Color("6b3a1c"), BorderColor = new Color("f1e5c8"),
-				BorderWidthLeft = 2, BorderWidthRight = 2, BorderWidthTop = 2, BorderWidthBottom = 2,
-				CornerRadiusTopLeft = 5, CornerRadiusTopRight = 5, CornerRadiusBottomLeft = 5, CornerRadiusBottomRight = 5
-			});
-			deskButton.AddThemeColorOverride("font_color", new Color("f1e5c8"));
-			deskButton.AddThemeColorOverride("font_hover_color", Colors.White);
-			deskButton.AddThemeFontSizeOverride("font_size", 18);
-			deskButton.Pressed += OnClick_Desk;
-		}
 		billboardButton = GetNodeOrNull<TextureButton>("BillboardButton");
 		if (billboardButton != null) {
 			billboardButton.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
@@ -150,7 +128,6 @@ public partial class UIManager : Control
 	// ── Painted-desk text ───────────────────────────────────────────────────────────────────────
 	// Everything lettered on the painting (the calendar's cards) sits in one layer
 	// beneath the panels, so it takes the office light with the painting instead of glowing against it at night.
-	private static readonly Color GreaseRed = new("b3361f");
 	private static readonly Color StampRed = new("a8322a");
 
 	private void BuildPaintedLayer() {
@@ -276,46 +253,23 @@ public partial class UIManager : Control
 
 	private void BuildMainHud() {
 		BuildPropTag();
-		// The day's state sits in a paper widget under OPEN THE OFFICE: date, clock and cash, the next step, and
-		// the latest office news. (Pencilled on the ledger pad it read as part of the painting, not as a prompt.)
-		mainHud = new PanelContainer { Name = "MainHud", MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 10 };
-		mainHud.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopLeft);
-		// The desk shortcut occupies the upper corner. Keep the news underneath its hit area.
-		mainHud.Position = new Vector2(18, 110);
-		mainHud.CustomMinimumSize = new Vector2(510, 0);
-		mainHud.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new Color(0.96f, 0.91f, 0.78f, 0.91f), ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 8, ContentMarginBottom = 8 });
-		var stack = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-		Label Line(Font font, int size, Color color, bool wrap = false) {
-			var label = new Label { MouseFilter = Control.MouseFilterEnum.Ignore, ClipText = true, CustomMinimumSize = new Vector2(480, 0) };
-			if (font != null) label.AddThemeFontOverride("font", font);
-			label.AddThemeFontSizeOverride("font_size", size);
-			label.AddThemeColorOverride("font_color", color);
-			// The next step is the one line the player acts on: it wraps in full rather than trailing off in "…".
-			if (wrap) { label.ClipText = false; label.AutowrapMode = TextServer.AutowrapMode.WordSmart; }
-			return label;
-		}
-		hudDate = Line(null, 17, new Color("2b2115"), wrap: true);
-		hudNextUp = Line(PaperTheme.TypedBold, 15, GreaseRed, wrap: true);
-		hudTicker = Line(null, 15, new Color("6b3a1c"));
-		stack.AddChild(hudDate);
-		hudTimeCard = new TimeCard { Name = "OfficeTimeCard", SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin };
-		stack.AddChild(hudTimeCard);
-		hudFatigueMorning = PlayerDeskPanel.TimeMorningLabel();
-		stack.AddChild(hudFatigueMorning);
-		BuildOfficeGoals(stack);
-		stack.AddChild(hudNextUp);
-		stack.AddChild(hudTicker);
-		mainHud.AddChild(stack);
+		mainHud = new OfficePortraitHud {
+			Name = "MainHud", Position = new Vector2(20, 17), Scale = Vector2.One * 1.18f, ZIndex = 10
+		};
 		AddChild(mainHud);
 
-		// The record jacket mirrors the OPEN THE OFFICE button from the opposite corner.
-		recordJacket = new RecordJacketWidget { ZIndex = 10 };
+		recordJacket = new RecordJacketWidget { Name = "RecordsNotebook", ZIndex = 10 };
 		recordJacket.SetAnchorsPreset(Control.LayoutPreset.TopRight);
-		recordJacket.OffsetLeft = -(40 + RecordJacketWidget.JacketWidth);
-		recordJacket.OffsetRight = -40;
-		recordJacket.OffsetTop = 40;
+		recordJacket.OffsetLeft = -(30 + RecordJacketWidget.JacketWidth);
+		recordJacket.OffsetRight = -30;
+		recordJacket.OffsetTop = 15;
 		recordJacket.GrowHorizontal = Control.GrowDirection.Begin;
-		recordJacket.Clicked += () => OpenOfficeAt("CATALOG");
+		recordJacket.CatalogRequested += () => {
+			if (!DeskCovered() && !PaperModal.IsOpen) OpenOfficeAt("CATALOG");
+		};
+		recordJacket.FilesRequested += () => {
+			if (!DeskCovered() && !PaperModal.IsOpen) OnClick_Desk();
+		};
 		AddChild(recordJacket);
 
 		// A banner for moments that deserve a beat of their own (the vinyl landing). Above the morning paper's
@@ -412,18 +366,11 @@ public partial class UIManager : Control
 	}
 
 	private void UpdateMainHud() {
-		if (hudDate == null) return;
-		// Judge "covered" by what is actually on screen as well as the flag: a panel opened or restored by a path
-		// that never set isUIOpen (a load, a reopen after the menu) must still put the desk widgets away.
+		if (mainHud == null) return;
 		bool covered = DeskCovered();
-		mainHud.Visible = !covered;
-		if (deskButton != null) deskButton.Visible = !covered;
-		if (playerMenuButton != null) playerMenuButton.Visible = !covered && CanUseOfficeNavigation();
+		bool showHud = !covered && CanUseOfficeNavigation();
+		mainHud.Visible = recordJacket.Visible = showHud;
 		if (covered) { propTagTicket++; propTag.Visible = false; }
-		if (recordJacket != null) {
-			recordJacket.Refresh(PlayerDesk.Instance);
-			if (covered) recordJacket.Visible = false;
-		}
 		foreach (Button prop in deskProps) prop.Visible = !covered;
 		if (billboardButton != null) billboardButton.Visible = !covered;
 		TimeManager time = TimeManager.Instance;
@@ -441,12 +388,6 @@ public partial class UIManager : Control
 			string wentGold = paintedGold.Refresh(desk, desk?.Label != null ? LabelBrand.For(desk.Label) : null, desk?.Label?.labelName, dayKey);
 			if (wentGold != null) ShowAnnouncement($"GOLD RECORD  —  \"{wentGold}\" has passed {PaintedGoldRecord.GoldUnits:N0} copies");
 		}
-		bool overdrawn = desk?.Label != null && desk.Label.cashReserves < 0f;
-		string cash = desk?.Label == null ? "" : $"  •  {(overdrawn ? "−" : "")}${Mathf.Abs(desk.Label.cashReserves):N0} cash  ·  {PlayerDeskPanel.RentInHand(desk.Label)}";
-		hudDate.Text = time == null ? "" : $"{time.CurrentDate.ToHeadlineString()}  •  {time.GetTimeString()}{cash}";
-		hudTimeCard.Visible = time != null && desk?.HasLabel == true && !desk.IsGameOver;
-		if (hudTimeCard.Visible) hudTimeCard.Set(time, desk);
-		PlayerDeskPanel.SetTimeMorning(hudFatigueMorning, desk);
 		if (sittingCountdown != null) {
 			sittingCountdown.Visible = time != null && desk?.Lien != null && !desk.IsGameOver;
 			if (sittingCountdown.Visible) {
@@ -455,13 +396,12 @@ public partial class UIManager : Control
 				sittingCountdown.Text = days > 0 ? $"{days} DAYS TO SITTING" : "SITTING OPEN";
 			}
 		}
-		hudDate.AddThemeColorOverride("font_color", overdrawn ? StampRed : new Color("2b2115"));
-		bool hasStep = desk?.HasLabel == true && !desk.IsGameOver && desk.Label != null;
-		if (hasStep && !covered && CanUseOfficeNavigation()) FirstSessionTrace.MaybeStart(this, desk);
 		UpdateOfficeNavigation(desk, covered);
-		hudNextUp.Text = hasStep ? "TODAY  ·  " + OfficeNextAction(desk) : "";
-		hudNextUp.Visible = hasStep;
-		hudTicker.Text = desk?.Log.FirstOrDefault() ?? "No office news yet.";
+		if (showHud) {
+			mainHud.Refresh(desk, time);
+			recordJacket.Refresh(desk, time, OfficeNextAction(desk));
+			FirstSessionTrace.MaybeStart(this, desk);
+		}
 	}
 
 	public void RefreshMainHud() => UpdateMainHud();

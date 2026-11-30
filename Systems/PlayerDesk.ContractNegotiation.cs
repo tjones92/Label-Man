@@ -461,14 +461,14 @@ public partial class PlayerDesk : Node {
 		talk.patienceLeft >= Mathf.CeilToInt(talk.patienceMax * 0.5f);
 
 	private float HoldFirmConcession(ContractTalk talk, bool guitarArgument = false, bool publishingArgument = false, bool grounded = false) {
-		int suitSteps = publishingArgument ? 0 : Math.Clamp(InstinctProfile.TheSuit, 1, 6) - 1;
+		int suitSteps = publishingArgument ? 0 : Math.Clamp(EffectiveInstinct(ExecutiveVoice.Suit), 1, 6) - 1;
 		float move = (grounded ? .045f : guitarArgument || publishingArgument ? .02f : .03f) + .02f * suitSteps;
 		float floor = .55f - .02f * suitSteps;
 		return Math.Clamp(talk.reservation - floor, 0f, move);
 	}
 
 	internal string HoldFirmAdvice(ContractTalk talk) {
-		if (InstinctProfile.TheSuit < 2) return "Table the same offer again. If they're out of patience, they'll walk.";
+		if (EffectiveInstinct(ExecutiveVoice.Suit) < 2) return "Table the same offer again. If they're out of patience, they'll walk.";
 		if (!WillHearHoldFirm(talk)) return "The Suit sees they're ready to walk. Sweeten the deal or step back.";
 		var offer = CurrentOffer(talk);
 		if (HardLineBroken(talk, offer) == ContractAxis.Publishing) return "The Suit would give them the publishing before pressing again.";
@@ -510,7 +510,7 @@ public partial class PlayerDesk : Node {
 		talk.capabilityObjection = clears || HardLineBroken(talk, CurrentOffer(talk)).HasValue ? null : CapabilityObjectionFor(talk, CurrentOffer(talk));
 		string speaker = TableSpeaker(talk.Artist, talk.ask, out _);
 		string holds = concession <= 0f ? $"{speaker} shakes their head. They won't give any more ground."
-			: !publishingArgument && InstinctProfile.TheSuit >= 2 ? $"{speaker} thinks it over and gives a little ground."
+			: !publishingArgument && EffectiveInstinct(ExecutiveVoice.Suit) >= 2 ? $"{speaker} thinks it over and gives a little ground."
 			: $"{speaker} doesn't move much, but doesn't get up from the table either.";
 		string line = clears ? holds + " " + RivalOfferObjectionLine(talk)
 			: talk.capabilityObjection.HasValue ? holds + " " + CapabilityObjectionLine(talk)
@@ -615,9 +615,9 @@ public partial class PlayerDesk : Node {
 		return (hash >> 40) * (1f / 16777216f);
 	}
 
-	private float NegotiationFogBand() => Mathf.Lerp(0.30f, 0.10f, Mathf.Clamp(Label?.scoutingAbility ?? 0.5f, 0f, 1f));
+	private float NegotiationFogBand() => SuitNoise;
 	// This is a read of the size of an objection. The offer, counter and acceptance use their own terms.
-	internal static float ContractObjectionFogBand(int suit) => Mathf.Lerp(.30f, .10f, (Math.Clamp(suit, 1, 5) - 1) / 4f);
+	internal static float ContractObjectionFogBand(int suit) => suit >= 6 ? .07f : Mathf.Lerp(.30f, .10f, (Math.Clamp(suit, 1, 5) - 1) / 4f);
 
 	private string ObjectionLine(ContractTalk talk, ContractTermSheet offer) {
 		ContractAxis axis = talk.objectionAxis ?? ContractAxis.Advance;
@@ -626,8 +626,8 @@ public partial class PlayerDesk : Node {
 
 		float trueGap = Mathf.Max(0f, 1f - AxisTerm(axis, offer, talk.ask));
 		float unit = StableNegotiationUnit(Label?.labelId ?? "", talk.Artist.artistId, talk.roundsPlayed);
-		int suit = InstinctProfile.TheSuit;
-		float band = ContractObjectionFogBand(suit) * GuitarDealNoise(talk.Artist.primaryGenre);
+		int suit = EffectiveInstinct(ExecutiveVoice.Suit);
+		float band = SuitNoise * GuitarDealNoise(talk.Artist.primaryGenre);
 		float perceivedGap = Mathf.Max(0f, trueGap * (1f + (unit * 2f - 1f) * band));
 
 		string sizeWord = perceivedGap switch {

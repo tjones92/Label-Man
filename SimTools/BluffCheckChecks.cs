@@ -73,7 +73,7 @@ public partial class BluffCheckChecks : Node {
 			Check(!desk.AnswerObjection(act.artistId, ObjectionAnswer.Bluff, out message) && !step.Done, "Bluffing is refused: " + message);
 
 			int releases = desk.Label.totalReleases;
-			var profile = desk.InstinctProfile; int fixerBefore = profile.TheFixer;
+			var profile = desk.BaseInstinctProfile; int fixerBefore = profile.TheFixer;
 			try {
 				desk.Label.totalReleases = 1;   // fixture: the first record is out
 				var bluff = desk.ObjectionBluff(step, act);

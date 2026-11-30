@@ -8,7 +8,6 @@ public partial class UIManager {
 	private Button officeDoor, officeBook, officeWait;
 	private PanelContainer officeWaitMenu;
 	private readonly Node3D[] ashtrayWaste = new Node3D[PlayerDesk.AshtrayCapacity];
-	private Label officeYearGoal, officeWeekGoal;
 	private Camera3D officePhoneCamera;
 	private Transform3D officeWideShot;
 	private Tween officePhoneTween;
@@ -76,22 +75,8 @@ public partial class UIManager {
 			button.Connect(signal, Callable.From(() => UpdateOfficeNavigation(PlayerDesk.Instance, DeskCovered())));
 	}
 
-	private void BuildOfficeGoals(VBoxContainer stack) {
-		Label Line() {
-			var label = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, MouseFilter = Control.MouseFilterEnum.Ignore };
-			label.AddThemeFontOverride("font", PaperTheme.TypedBold);
-			label.AddThemeFontSizeOverride("font_size", 15);
-			label.AddThemeColorOverride("font_color", PaperTheme.Ink);
-			stack.AddChild(label);
-			return label;
-		}
-		officeYearGoal = Line();
-		officeWeekGoal = Line();
-	}
-
 	private void UpdateOfficeNavigation(PlayerDesk desk, bool covered) {
 		bool available = CanUseOfficeNavigation() && !covered;
-		bool teaching = desk?.FirstWeekCurrent != null;
 		foreach (var (prop, label) in roomLabels) {
 			prop.Visible = available;
 			label.GetParent<PanelContainer>().Visible = available && prop.IsHovered() &&
@@ -104,14 +89,6 @@ public partial class UIManager {
 		}
 		UpdateConvictionPull(desk);
 		if (!available || PaperModal.IsOpen) officeWaitMenu?.Hide();
-		if (officeYearGoal == null) return;
-		officeYearGoal.Visible = available && desk?.Lien != null;
-		if (officeYearGoal.Visible) {
-			var show = desk.LienShow();
-			officeYearGoal.Text = $"THIS YEAR  ·  {show.What}";
-		}
-		officeWeekGoal.Visible = available && teaching;
-		officeWeekGoal.Text = teaching ? "FIRST SINGLE  ·  Sign an act and get a record out." : "";
 	}
 
 	private static string OfficeNextAction(PlayerDesk desk) => desk.FirstWeekCurrent switch {

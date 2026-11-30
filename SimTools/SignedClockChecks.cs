@@ -26,7 +26,7 @@ public partial class SignedClockChecks : Node {
 			string city = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--talk-city="))?.Substring("--talk-city=".Length) ?? "detroit";
 			Check(desk.FoundLabel("Signed Clock Checks", city, out string message), message);
 			desk.DismissLienMorning();
-			var profile = desk.InstinctProfile;
+			var profile = desk.BaseInstinctProfile;
 			void Street(int score) { profile.TheEar = 1; profile.TheSuit = 1; profile.TheFixer = 1; profile.TheStreet = score; }
 
 			// A signed act heard on the opening day.

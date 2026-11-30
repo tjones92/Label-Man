@@ -40,7 +40,7 @@ public partial class PlayerDesk {
 		var date = TimeManager.Instance.CurrentDate;
 		rehearsals.Add(new CoverRehearsal { ArtistId = artist.artistId, SongId = songId, Title = song.title, Genre = song.primaryGenre,
 			SourceTag = "licensed", IsCommission = true, Started = date, ReadyDate = date.AddDays(2),
-			ReadHook = ProfessionalWritingMarket.DemoRead(song, Label, "hook"), ReadQuality = ProfessionalWritingMarket.DemoRead(song, Label) });
+			ReadHook = ProfessionalWritingMarket.DemoRead(song, Label, "hook", PlayerScoutingConfidence), ReadQuality = ProfessionalWritingMarket.DemoRead(song, Label, scoutingAbility: PlayerScoutingConfidence) });
 		Spend(1); Note(message); Changed?.Invoke(); return true;
 	}
 
@@ -55,7 +55,7 @@ public partial class PlayerDesk {
 				CreditConvictionWork(BloodGroovesId, 3, $"commissioning “{song.title}”");
 			rehearsals.Add(new CoverRehearsal { ArtistId = order.ArtistId, SongId = song.songId, Title = song.title, Genre = song.primaryGenre,
 				SourceTag = "commissioned", IsCommission = true, Started = order.DueDate, ReadyDate = date,
-				ReadHook = ProfessionalWritingMarket.DemoRead(song, Label, "hook"), ReadQuality = ProfessionalWritingMarket.DemoRead(song, Label) });
+				ReadHook = ProfessionalWritingMarket.DemoRead(song, Label, "hook", PlayerScoutingConfidence), ReadQuality = ProfessionalWritingMarket.DemoRead(song, Label, scoutingAbility: PlayerScoutingConfidence) });
 		}
 	}
 }

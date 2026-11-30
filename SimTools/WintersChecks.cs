@@ -132,7 +132,7 @@ public partial class WintersChecks : Node {
 		Check(!desk.WintersSecretaryOpen && desk.WintersBookLead() == null, $"{route}: nobody to go to before Clyde is named");
 		lien.HolderIdentified = true;
 		Check(desk.WintersSecretaryOpen && desk.WintersBookLead()?.Contains("secretary") == true, $"{route}: once he is, the paper says where the book is");
-		var inst = desk.InstinctProfile;
+		var inst = desk.BaseInstinctProfile;
 		int score = route == WintersSecretaryRoute.Street ? inst.TheStreet : inst.TheFixer;
 		if (score < WintersSecretaryScore) {
 			Check(!desk.TakeBookFromSecretary(route, out var no) && no.Contains($"{WintersSecretaryScore} needed"), $"{route} {score}: not enough: {no}");

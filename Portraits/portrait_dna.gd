@@ -6,7 +6,7 @@ enum Gene { AGE, MELANIN, UNDERTONE, FACE_LENGTH, JAW, CHEEKS, NOSE_WIDTH, NOSE_
 const LABELS := ["Age", "Melanin", "Undertone", "Face length", "Jaw width", "Cheekbones",
 	"Nose width", "Nose profile", "Eye tilt", "Lip fullness", "Ear width", "Eye color"]
 const EYE_COLOR_NAMES := ["Dark Brown", "Warm Hazel", "Blue-Gray", "Muted Green"]
-const EYE_COLORS := [Color("#75482d"), Color("#97723d"), Color("#6b8798"), Color("#6c805a")]
+const EYE_COLORS := [Color("#75482d"), Color("#97723d"), Color("#718692"), Color("#6f7c62")]
 const MIN_AGE := 18
 const MAX_AGE := 80
 const HEAD_SHAPES := ["head-diamond", "head-invertedtriangular", "head-oval",
@@ -14,6 +14,9 @@ const HEAD_SHAPES := ["head-diamond", "head-invertedtriangular", "head-oval",
 const NOSE_SHAPES := ["nose-curve-convex", "nose-greek-incr", "nose-base-up",
 	"nose-scale-vert-incr", "nose-point-up", "nose-compression-uncompress"]
 
+
+const SAFE_DETAILS := ["cheek-volume-incr", "chin-cleft-incr", "chin-prominent-incr",
+	"ear-lobe-incr", "ear-flap-incr", "forehead-temple-incr"]
 
 static func from_seed(seed_text: String) -> PackedInt32Array:
 	var bytes := ("label-man/portrait/v1/" + seed_text).sha256_buffer()
@@ -54,10 +57,10 @@ static func detail_weights(seed_text: String, keys: Dictionary[String, float]) -
 		var amount: float
 		if key in HEAD_SHAPES:
 			# A distinct silhouette needs one coherent profile.
-			amount = lerpf(0.76, 1.0, roll) if key == profile else 0.0
+			amount = lerpf(0.38, 0.64, roll) if key == profile else 0.0
 		elif key in NOSE_SHAPES:
-			amount = lerpf(0.68, 1.0, roll) if key == nose else 0.0
-		else:
+			amount = lerpf(0.34, 0.62, roll) if key == nose else 0.0
+		elif canonical in SAFE_DETAILS:
 			# Sparse details keep neighboring morphs from averaging together.
 			amount = smoothstep(0.46, 0.96, roll)
 			if key != canonical:

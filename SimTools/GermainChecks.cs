@@ -213,7 +213,7 @@ public partial class GermainChecks : Node {
 		Check(shop.Kind == StopKind.Shop && desk.FollowGermainLedgerLead(shop.StopId, out _) &&
 			desk.Lien.GermainLedger == GermainLedgerStage.Found && !desk.GermainLedgerFrozen, "The saved clue leads to an unread ledger");
 		Check(!desk.ReadGermainLedger(out var blocked) && blocked.Contains("Fixer"), "Possession alone cannot freeze Jack");
-		desk.InstinctProfile.TheFixer = GermainLedgerFixer;
+		desk.BaseInstinctProfile.TheFixer = GermainLedgerFixer;
 		desk.Lien.CutInSongsLeft = 2;
 		float pay = desk.LienPayBar();
 		var deadline = desk.Lien.Deadline;

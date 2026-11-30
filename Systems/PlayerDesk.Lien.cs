@@ -518,7 +518,7 @@ public partial class PlayerDesk {
 			PartyWho.MajorMan => "A fella who said \"we\" as if he meant a whole building. A building has lawyers. A building keeps paper.",
 			_ => "There was a woman. There's always a woman.",
 		};
-		var inst = InstinctProfile;
+		var inst = EffectiveInstinctProfile();
 		foreach (var (voice, text) in new[] { (ExecutiveVoice.Fixer, fixer), (ExecutiveVoice.Suit, suit), (ExecutiveVoice.Ear, ear), (ExecutiveVoice.Street, street) }
 			.OrderByDescending(v => Score(inst, v.Item1)))
 			list.Add(new CallLine { beat = RolodexSceneBeat.Opening, text = text, voice = voice, speaker = "" });
@@ -652,7 +652,7 @@ public partial class PlayerDesk {
 		live.Say(lien.IsReckoning ? $"\"It's the end of the decade, and the end of the paper. Mr. {p.Name.Split(' ')[^1]} wants ${LienPayBar():N0}, all of it.\"" : p.WantsLine, p.Lawyer);
 		SayHolderMoveAtSitting(live);
 		// Passive reads: each voice speaks only past its threshold, and only about a fact that is true.
-		var inst = InstinctProfile;
+		var inst = EffectiveInstinctProfile();
 		float pay = LienPayBar();
 		if (LienRefusesPay) { live.Say(p.RefusesPayLine, p.Lawyer); if (inst.TheSuit >= 2) live.Say("He won't take a dime. That's not generosity. He wants the whole thing, later.", "", ExecutiveVoice.Suit); }
 		else if (inst.TheSuit >= 3) live.Say($"He'll want ${pay:N0} to roll it. You have ${Mathf.Max(0f, Label.cashReserves):N0}.", "", ExecutiveVoice.Suit);
@@ -797,7 +797,7 @@ public partial class PlayerDesk {
 		float cash = Mathf.Max(0f, Label.cashReserves);
 		list.Add(new LienOption { verb = LienVerb.CounterInterest, label = $"Pay the interest on top (${interest:N0})", cash = interest,
 			subLabel = "The figures and the interest, in cash.", enabled = cash >= interest, disabledReason = $"You have ${cash:N0}." });
-		var inst = InstinctProfile;
+		var inst = EffectiveInstinctProfile();
 		int honestScore = Score(inst, p.HonestVoice);
 		bool honestFact = HonestFactHolds(p);
 		if (honestScore >= 3 && honestFact)
@@ -916,7 +916,7 @@ public partial class PlayerDesk {
 				Extend(live, LienBar.Show, p.ShowAccepted);
 				break;
 			case LienVerb.CounterBluff: {
-				int score = Score(InstinctProfile, p.BluffVoice);
+				int score = EffectiveInstinct(p.BluffVoice);
 				if (score >= LienBluffInstinctBar && lien.Standing >= LienBluffStandingBar) {
 					lien.Standing = Mathf.Max(0f, lien.Standing - 0.05f);
 					PayInterestIfAny(today, onlyIfCash: true);

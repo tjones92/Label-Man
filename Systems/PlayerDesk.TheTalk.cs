@@ -123,7 +123,8 @@ public partial class PlayerDesk {
 
 		// ── The voices: the Street on what they want, the Fixer on rivals ──
 		void Read(ExecutiveVoice voice, string hint, string clear, string deep) {
-			int score = InstinctScore(InstinctProfile, voice);
+			if (IsVoiceSilenced(voice)) return;
+			int score = EffectiveInstinct(voice);
 			string text = score >= 5 ? deep ?? clear ?? hint : score >= 4 ? clear ?? hint : score >= 3 ? hint : null;
 			if (!string.IsNullOrEmpty(text)) scene.Lines.Add(new CallLine { beat = RolodexSceneBeat.PassiveRead, voice = voice, text = text });
 		}

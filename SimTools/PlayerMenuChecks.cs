@@ -12,6 +12,7 @@ public partial class PlayerMenuChecks : Node {
 			PlayerDesk.AutosaveOffForChecks = true;
 			await Frame();
 			var desk = PlayerDesk.Instance;
+			await CheckFoundingPreview();
 			Check(desk.FoundLabel("Rivermere Records", "detroit", FoundingArchetype.TradeInsider, null,
 				new PlayerDesk.PartyMemory(), out string message), message);
 			desk.DismissLienMorning();
@@ -20,23 +21,56 @@ public partial class PlayerMenuChecks : Node {
 			AddChild(office);
 			await Frame();
 
-			Press(office, "LABEL MAN");
+			var notebook = office.GetNode<RecordJacketWidget>("RecordsNotebook");
+			var toggle = notebook.GetNode<Button>("RecordsToggle");
+			var files = Descendants(notebook).OfType<Button>().Single(button => button.Name == "DeskBtn");
+			var catalog = Descendants(notebook).OfType<Button>().Single(button => button.Name == "OpenCatalog");
+			var fatigue = office.GetNode<PanelContainer>("MainHud/FatiguePlate");
+			if (desk.ShowsFatigue)
+				Check(!fatigue.GetChild<Label>(0).Text.Contains('%') && fatigue.TooltipText.Contains('%'),
+					"The fatigue badge shows its percentage only in the hover tooltip");
+			await Capture("office");
+			Click(toggle);
+			Check(files.GetMouseFilterWithOverride() == Control.MouseFilterEnum.Ignore, "Moving paper cannot open Files");
+			await ToSignal(GetTree().CreateTimer(.32), SceneTreeTimer.SignalName.Timeout);
+			Check(!files.IsVisibleInTree() && !catalog.IsVisibleInTree(), "The Records header collapses the notebook shortcuts");
+			Click(toggle);
+			await ToSignal(GetTree().CreateTimer(.22), SceneTreeTimer.SignalName.Timeout);
+			await Capture("office-page-drop");
+			await ToSignal(GetTree().CreateTimer(.39), SceneTreeTimer.SignalName.Timeout);
+			Click(files);
+			Check(Descendants(office).OfType<PlayerDeskPanel>().Any(panel => panel.FilesOpen), "Open the Files works from the notebook");
+			Check(!notebook.Visible, "The notebook hides while the files are open");
+			office.OnClick_CloseAll();
+			await Frame();
+			Click(catalog);
+			Check(Descendants(office).OfType<PlayerDeskPanel>().Any(panel => panel.FilesOpen), "The record card opens the Catalog");
+			office.OnClick_CloseAll();
+			await Frame();
+			Click(Descendants(office).OfType<Button>().Single(button => button.Name == "PlayerMenuButton"));
 			await Frame();
 			var sheet = Descendants(office).OfType<PlayerCharacterPanel>().Single();
 			Check(sheet.Visible && Shows(sheet, "The Trade Insider") && Shows(sheet, "DECEMBER POINTS  1"), "Office opens the live character sheet");
 			Check(Shows(sheet, "0 RENOWN") && Shows(sheet, "Unknown"), "A fresh career starts without renown");
-			var rankArt = Descendants(sheet).OfType<TextureRect>().Where(icon => icon.Material is ShaderMaterial).ToArray();
-			for (int rank = 1; rank <= 6; rank++)
-				Check(rankArt.Any(icon => icon.Texture?.ResourcePath == $"res://Art/Player Menu/{rank}.png"), $"Rank {rank} uses the supplied record art");
+			var ear = Descendants(sheet).OfType<Button>().Single(button => button.Name == "Ear");
+			var earRecords = Descendants(ear).OfType<RecordTierRow>().Single();
+			for (int rank = 1; rank <= 6; rank++) {
+				desk.BaseInstinctProfile.TheEar = rank;
+				sheet.Refresh();
+				CheckRecords(earRecords, rank);
+			}
+			desk.BaseInstinctProfile.TheEar = FoundingArchetypeData.Get(desk.Archetype).Instincts.TheEar;
+			sheet.Refresh();
 			var street = Descendants(sheet).OfType<Button>().Single(button => button.Name == "Street");
-			GetViewport().PushInput(new InputEventMouseButton { Position = street.GetGlobalRect().GetCenter(), ButtonIndex = MouseButton.Left, Pressed = true }, true);
-			GetViewport().PushInput(new InputEventMouseButton { Position = street.GetGlobalRect().GetCenter(), ButtonIndex = MouseButton.Left }, true);
+			Click(street);
 			Check(Shows(sheet, "Read how the crowd takes an act"), "The Street card receives mouse input and updates the notebook");
 			await Capture("character");
 			Press(sheet, "IMPROVE THE STREET  2 → 3");
-			Check(desk.InstinctPoints == 0 && desk.InstinctProfile.TheStreet == 3 && Shows(sheet, "December point"),
+			Check(desk.InstinctPoints == 0 && desk.BaseInstinctProfile.TheStreet == 3 && Shows(sheet, "December point"),
 				"The existing spend action updates the run and the displayed ledger");
-			Check(Shows(sheet, "RANK 3 OF 6"), "The rank display updates with the ledger");
+			CheckRecords(Descendants(street).OfType<RecordTierRow>().Single(), 3);
+			CheckRecords(Descendants(sheet).OfType<RecordTierRow>().Single(row => row.GetParent() is VBoxContainer
+				&& row.GetParent().GetParent() is ScrollContainer), 3);
 
 			Press(sheet, "LABEL DOSSIER  →");
 			await Frame();
@@ -67,6 +101,28 @@ public partial class PlayerMenuChecks : Node {
 			GD.PushError($"PLAYER_MENU_CHECKS_FAIL: {error}");
 			GetTree().Quit(1);
 		}
+	}
+
+	private async Task CheckFoundingPreview() {
+		var preview = GD.Load<PackedScene>("res://UI/PlayerDeskPanel.tscn").Instantiate<PlayerDeskPanel>();
+		AddChild(preview);
+		preview.OpenFounding();
+		string[] answers = { PlayerDesk.PartyWhereAnswers[^1].Text, PlayerDesk.PartyWhoAnswers[^1].Text,
+			PlayerDesk.PartyBragAnswers[^1].Text, PlayerDesk.PartyEndAnswers[^1].Text };
+		for (int i = 0; i < answers.Length; i++) {
+			Press(preview, answers[i]);
+			Press(preview, i == answers.Length - 1 ? "THAT'S ALL I'VE GOT  →" : "NEXT  →");
+			await ToSignal(GetTree().CreateTimer(.5), SceneTreeTimer.SignalName.Timeout);
+		}
+		Descendants(preview).OfType<Button>().Single(button => Shows(button, "PROMO MAN")).EmitSignal(BaseButton.SignalName.Pressed);
+		await Frame();
+		int[] expected = { 2, 3, 1, 4, 2, 2, 3 };
+		var rows = Descendants(preview).OfType<RecordTierRow>().Where(row => row.IsVisibleInTree()).ToArray();
+		Check(rows.Length == expected.Length, "The founding page previews four instincts and three label stats");
+		for (int i = 0; i < rows.Length; i++) CheckRecords(rows[i], expected[i]);
+		await Capture("founding");
+		preview.QueueFree();
+		await Frame();
 	}
 
 	private static void CheckRenown(PlayerDesk desk, AILabel rival) {
@@ -112,6 +168,12 @@ public partial class PlayerMenuChecks : Node {
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 	}
 
+	private void Click(Control control) {
+		Vector2 position = control.GetGlobalRect().GetCenter();
+		GetViewport().PushInput(new InputEventMouseButton { Position = position, ButtonIndex = MouseButton.Left, Pressed = true }, true);
+		GetViewport().PushInput(new InputEventMouseButton { Position = position, ButtonIndex = MouseButton.Left }, true);
+	}
+
 	private async Task Capture(string view) {
 		if (DisplayServer.GetName() == "headless") return;
 		await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
@@ -123,6 +185,12 @@ public partial class PlayerMenuChecks : Node {
 			yield return child;
 			foreach (Node nested in Descendants(child)) yield return nested;
 		}
+	}
+
+	private static void CheckRecords(RecordTierRow row, int tier) {
+		var records = row.GetChildren().OfType<TextureRect>().Where(icon => icon.IsVisibleInTree()).ToArray();
+		Check(records.Length == tier && records.All(icon => icon.Texture?.ResourcePath == $"res://Art/Player Menu/{tier}.png"),
+			$"Tier {tier} displays {tier} records with its own skin");
 	}
 
 	private static bool Shows(Node root, string text) => Descendants(root).OfType<Label>()

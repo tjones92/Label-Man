@@ -44,7 +44,7 @@ public partial class FogInstinctChecks : Node {
 			string city = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--set-city="))?.Substring("--set-city=".Length) ?? "nashville";
 			Check(desk.FoundLabel("Fog Instinct Checks", city, out string message), message);
 			desk.DismissLienMorning();
-			var profileNow = desk.InstinctProfile;
+			var profileNow = desk.BaseInstinctProfile;
 			// Heard at Ear 2, Street 5: different on purpose, so a crossed wire shows.
 			profileNow.TheEar = 2; profileNow.TheStreet = 5;
 			var bills = LocalSceneRoomService.Calendar(city, clock.CurrentDate)

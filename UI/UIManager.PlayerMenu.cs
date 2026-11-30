@@ -6,17 +6,10 @@ public partial class UIManager {
 	private bool returnToCharacterFromLabel;
 
 	private void BuildPlayerMenuNavigation() {
-		playerMenuButton = new Button {
-			Name = "PlayerMenuButton", Text = "LABEL MAN", TooltipText = "Character sheet and label dossier",
-			Position = new Vector2(272, 40), Size = new Vector2(200, 56), ZIndex = 10,
-			MouseDefaultCursorShape = Control.CursorShape.PointingHand
-		};
-		playerMenuButton.AddThemeFontOverride("font", PaperTheme.TypedBold);
-		playerMenuButton.AddThemeFontSizeOverride("font_size", 23);
+		playerMenuButton = mainHud.PortraitButton;
 		playerMenuButton.Pressed += () => {
 			if (CanUseOfficeNavigation() && !DeskCovered() && !PaperModal.IsOpen) ShowPlayerMenu();
 		};
-		AddChild(playerMenuButton);
 
 		if (labelDetailPanel == null) return;
 		labelDetailPanel.CharacterRequested += () => { labelDetailPanel.Hide(); ShowPlayerMenu(); };

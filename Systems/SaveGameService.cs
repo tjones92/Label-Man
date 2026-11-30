@@ -472,6 +472,7 @@ public sealed class PlayerSaveData {
 	// Inner-life §4.3: unspent December points and every instinct change. Absent in older saves.
 	public int InstinctPoints { get; set; }
 	public List<InstinctChangeSaveData> InstinctLedger { get; set; }
+	public InstinctFeatSaveData InstinctFeats { get; set; }
 	public Dictionary<string, ReleaseRenownCredit> RenownCredits { get; set; }
 	// Onboarding T3: the first-week card. Absent in older saves.
 	public FirstWeekSaveData FirstWeek { get; set; }
@@ -854,7 +855,8 @@ public sealed class PendingSessionSaveData {
 			cut.FinishWork.AddRange((saved.FinishWork ?? new()).Select(w => w.Copy()));
 			if (cut.Finish != StudioFinish.House && PlayerDesk.SelectedStudioFinish(cut) == null)
 				throw new InvalidOperationException("The saved finish has no selected source.");
-			StudioTakeEvidence.Observe(session, cut, session.Cuts.Count, PlayerDesk.Instance?.Label?.productionQuality ?? .4f,
+			float craft = PlayerDesk.Instance is { Label: not null } desk ? desk.PlayerProducerCraft : .4f;
+			StudioTakeEvidence.Observe(session, cut, session.Cuts.Count, craft,
 				ArtistManager.Instance?.GetArtist(ArtistId)?.studioPerformance ?? .4f);
 			session.Cuts.Add(cut);
 		}

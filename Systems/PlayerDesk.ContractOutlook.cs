@@ -81,6 +81,7 @@ public partial class PlayerDesk {
     /// <param name="credibility">How far the act believes the label's claims (see <see cref="CredibilityOf"/>).</param>
     internal static Dictionary<CapabilityAxis, float> CapabilitiesOf(AILabel label, SimulatedArtist artist, int week, float sessionUnit, float credibility) {
         if (label == null) return IndependentCapabilities(0f);
+        var player = Instance?.Label == label && label.isPlayerOwned ? Instance : null;
         float sessions = Mathf.Max(0f, label.cashReserves) / Mathf.Max(1f, sessionUnit);
         int others = label.roster?.Count(a => a != artist) ?? 0;
         return new() {
@@ -88,10 +89,10 @@ public partial class PlayerDesk {
             [CapabilityAxis.Reach] = credibility * Mathf.Clamp(0.6f * label.effectiveNationalReach + 0.4f * label.ownedReach, 0f, 1f),
             // Achievable promotion: what it spends on marketing, what it has actually charted, and how hot it is right now --
             // records on the chart today are the pitch (the same buzz the AI's own artist choice weighs).
-            [CapabilityAxis.Promotion] = credibility * Mathf.Clamp(0.35f * label.marketingPower + 0.25f * Mathf.Min(1f, label.top40Hits / 4f) +
+            [CapabilityAxis.Promotion] = credibility * Mathf.Clamp(0.35f * (player?.PlayerPromotionAbility ?? label.marketingPower) + 0.25f * Mathf.Min(1f, label.top40Hits / 4f) +
                 0.25f * RosterManager.LabelBuzz(label) + 0.15f * label.reputation, 0f, 1f),
             // Funded recording: how many sessions its cash would pay for, and the quality of what comes out.
-            [CapabilityAxis.Recording] = credibility * Mathf.Clamp(0.5f * Mathf.Min(1f, sessions / 6f) + 0.5f * label.productionQuality, 0f, 1f),
+            [CapabilityAxis.Recording] = credibility * Mathf.Clamp(0.5f * Mathf.Min(1f, sessions / 6f) + 0.5f * (player?.PlayerProducerCraft ?? label.productionQuality), 0f, 1f),
             // Attention it can realistically give: a short roster is the small label's advantage, and the act can see it.
             [CapabilityAxis.Attention] = Mathf.Clamp(1f - others / 10f, 0.10f, 0.95f),
             [CapabilityAxis.Local] = LocalityOf(label, artist, week),
