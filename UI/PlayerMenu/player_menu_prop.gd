@@ -9,6 +9,7 @@ const CORNER_STEPS := 12
 const COVER_SIZE := Vector2(8.65, 5.61)
 
 @export var prop: Prop = Prop.MIRROR
+@export var portrait: Texture2D
 
 
 func _ready() -> void:
@@ -22,16 +23,19 @@ func _build_mirror() -> void:
 	var frame := _outline(Vector2(3.12, 5.68), 1.16, 0.23)
 	var rounded_edge := _outline(Vector2(3.04, 5.60), 1.12, 0.20)
 	var reveal := _outline(Vector2(2.86, 5.42), 1.03, 0.16)
-	var glass := _outline(Vector2(2.73, 5.29), 0.97, 0.12)
+	var glass_size := Vector2(2.73, 5.29)
+	var glass := _outline(glass_size, 0.97, 0.12)
 	_solid("Dark frame", frame, -0.18, 0.10, _finish(Color("322219"), 0.72))
 	_trim("Outer bevel", frame, rounded_edge, 0.10, 0.18, _finish(Color("69482c"), 0.58))
 	_trim("Patinated moulding", rounded_edge, reveal, 0.18, 0.24, _finish(Color("735337"), 0.62, 0.24))
 	_trim("Brass lip", reveal, glass, 0.24, 0.16, _finish(Color("906639"), 0.53, 0.28))
 	var material := _shader(GLASS)
-	var reflection := get_node_or_null("Reflection") as SubViewport
-	if reflection != null:
-		material.set_shader_parameter("reflection", reflection.get_texture())
-		material.set_shader_parameter("show_reflection", true)
+	if portrait != null:
+		var glass_aspect := (glass_size.x * scale.x) / (glass_size.y * scale.y)
+		var portrait_aspect := float(portrait.get_width()) / portrait.get_height()
+		material.set_shader_parameter("portrait", portrait)
+		material.set_shader_parameter("portrait_x_scale", glass_aspect / portrait_aspect)
+		material.set_shader_parameter("show_portrait", true)
 	_solid("Cracked glass", glass, 0.11, 0.165, material)
 
 

@@ -22,7 +22,8 @@ public partial class PlayerDesk {
 	public (GameDate Date, int Days, float Overhead, float CashAfter, bool WouldClose, string Outcome, float BackerPayment) NextSolvencyCheck(float cashNow) {
 		var today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		var first = FirstOfNextMonth(today);
-		float overhead = Label?.GetMonthlyOverhead() ?? 0f, after = cashNow - overhead;
+		float overhead = (Label?.GetMonthlyOverhead() ?? 0f) + ForecastSecretaryWagesBy(LocalSceneRoomService.Day(first) - 1, cashNow);
+		float after = cashNow - overhead;
 		// A performing-rights statement due that morning is already logged money (OnMonthChanged pays it first).
 		after += PerformanceDueBy(LocalSceneRoomService.Day(first));
 		// The backer is paid between the overhead and the check, from cash above zero only (§4.3).
@@ -45,7 +46,14 @@ public partial class PlayerDesk {
 		var check = FirstOfNextMonth(today);
 		var loan = backer != null && !backer.Repaid ? backer.Copy() : null;
 		float performanceCounted = 0f;
+		int? secretaryPayday = secretary.PaidThrough;
 		for (int i = 0; i < 6; i++, check = FirstOfNextMonth(check)) {
+			int checkDay = LocalSceneRoomService.Day(check);
+			while (secretaryPayday is int payday && payday < checkDay) {
+				if (cash < SecretaryWeeklyWage) { secretaryPayday = null; break; }
+				cash -= SecretaryWeeklyWage;
+				secretaryPayday = payday + 7;
+			}
 			cash -= overhead;
 			float performance = PerformanceDueBy(LocalSceneRoomService.Day(check));
 			cash += performance - performanceCounted;

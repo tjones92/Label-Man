@@ -86,6 +86,7 @@ public partial class TheTableChecks : Node {
 			var opening = scenes[1].Lines[0];
 			Check(scenes[1].Speaker == ask.ManagerName && opening.speaker == ask.ManagerName && opening.beat == RolodexSceneBeat.Opening,
 				$"the manager ({ask.ManagerName}) sits across and opens");
+			Check(opening.ManagerPortrait == ManagerIdentity.Today(act).Kind, "the opener carries the manager's portrait kind");
 			Check(HasTerms(opening.text, ask) && opening.text.Contains("Up front means up front"), "the shark's ask carries every term, in his manner: " + opening.text);
 			Check(scenes[1].Setting.Contains(act.stageName), "the setting says who they're there for");
 			Check(scenes[1].Lines.All(l => l.voice == ExecutiveVoice.None), "every voice at 1 is silent");
@@ -147,6 +148,10 @@ public partial class TheTableChecks : Node {
 			GD.Print("--- no manager ---\n" + Dump(easyScene));
 			Check(easyScene.Speaker != ask.ManagerName && act.members.Any(m => m.FullName.Trim() == easyScene.Speaker) && easyScene.Lines[0].text.StartsWith("We'd want"),
 				"with no manager, a member sits across and says the ask: " + easyScene.Speaker);
+			Check(easyScene.Lines.All(line => line.ManagerPortrait == ManagerKind.None), "unmanaged acts carry no manager portraits");
+			var portraitLines = PlayerDesk.SpokenLines("The manager shakes his head. \"Put it in writing.\"", opening.speaker, opening.ManagerPortrait).ToArray();
+			Check(portraitLines.Length == 2 && portraitLines[0].ManagerPortrait == ManagerKind.None &&
+				portraitLines[1].ManagerPortrait == opening.ManagerPortrait, "only spoken dialogue carries a manager portrait");
 
 			// ── Their objection comes back as a line across the table ──
 			SetAll(5);
@@ -175,8 +180,11 @@ public partial class TheTableChecks : Node {
 			var staged = p.Talk != null ? desk.BuildTableScene(p.Talk) : desk.BuildTableScene(p);
 			Check(Shows("ACROSS THE TABLE: " + staged.Speaker.ToUpperInvariant()) && Shows(staged.Lines[0].text.Substring(0, 30)), "the page shows who's across the table and their ask");
 			Check(!Shows("Their ask:") && !Shows("HE COUNTERS"), "the old system lines are gone");
+			Check(Nodes(panel).OfType<PanelContainer>().Count(plate => plate.Name == "ManagerSpeakerPortrait" && plate.IsVisibleInTree()) ==
+				staged.Lines.Count(line => line.ManagerPortrait != ManagerKind.None), "the table draws a portrait alongside each manager line");
 			await Frame(0.4);
 			await Screenshot("negotiation");
+			CheckManagerPortraits();
 			CheckSuitCounter(desk, p);
 			CheckRivalReads(desk, easy);
 			GD.Print($"THE_TABLE_CHECKS_PASS ({checks} checks)");
@@ -184,6 +192,25 @@ public partial class TheTableChecks : Node {
 		} catch (Exception e) {
 			GD.PrintErr("THE_TABLE_CHECKS_FAIL: " + e.Message + "\n" + e.StackTrace);
 			GetTree().Quit(1);
+		}
+	}
+
+	private void CheckManagerPortraits() {
+		var expected = new Dictionary<ManagerKind, string> {
+			[ManagerKind.Family] = "parent", [ManagerKind.ClubBooker] = "clubbooker", [ManagerKind.Deejay] = "deejay",
+			[ManagerKind.Songwriter] = "songwriter", [ManagerKind.Agency] = "agencyrep", [ManagerKind.JukeboxOperator] = "jukeboxop",
+			[ManagerKind.PersonalManager] = "personalmanager", [ManagerKind.Hustler] = "neighborhoodhustler"
+		};
+		var render = typeof(PlayerDeskPanel).GetMethod("ManagerSpeakerPortrait",
+			System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+		foreach (var kind in Enum.GetValues<ManagerKind>().Where(kind => kind != ManagerKind.None)) {
+			var plate = (PanelContainer)render.Invoke(null, new object[] { kind });
+			try {
+				var texture = plate?.GetChild<TextureRect>(0).Texture;
+				Check(texture?.ResourcePath == $"res://Art/Characters/Managers/{expected[kind]}.png" &&
+					plate.GetThemeStylebox("panel") is StyleBoxFlat { BgColor.A: 1f },
+					$"{kind} uses its supplied artwork on an opaque color backdrop");
+			} finally { plate?.Free(); }
 		}
 	}
 

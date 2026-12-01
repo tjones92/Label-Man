@@ -40,6 +40,7 @@ public sealed class CallerCard {
 	public string OfferId;
 	/// <summary>A manager at the door about a yes that's waiting on a time: the act, to pick a time there and then.</summary>
 	public string ArtistId;
+	public string DecisionCallId;
 }
 
 /// <summary>
@@ -100,6 +101,7 @@ public partial class PlayerDesk {
 	private PendingRing NextRingWithin(int minutes) {
 		int today = SceneDay, now = NowMinute;
 		return pendingRings.Where(r => r.Day == today && r.Tries.Count > 0 && r.Tries[0] > now && r.Tries[0] <= now + minutes)
+			.Where(r => r.Kind != RingKind.Decision || DecisionCallCanRing(r))
 			.OrderBy(r => r.Tries[0]).FirstOrDefault();
 	}
 
@@ -121,6 +123,7 @@ public partial class PlayerDesk {
 		if (ringingNow == null || pickingUp) return;
 		PendingRing ring = ringingNow;
 		ringingNow = null;
+		if (ring.Tries.Count > 0 && TrySecretaryAnswer(ring, ring.Tries[0])) return;
 		if (ring.Tries.Count > 0) ring.Tries.RemoveAt(0);
 		if (ring.Tries.Count > 0) { pendingRings.Add(ring); return; }
 		MissRing(ring);
@@ -165,6 +168,7 @@ public partial class PlayerDesk {
 			case RingKind.Visit: AnswerVisit(ring); return true;
 			case RingKind.Account: SayAccount(ring); return false;
 			case RingKind.DjCallback: SayJock(ring); return false;
+			case RingKind.Decision: AnswerDecisionCall(ring); return true;
 		}
 		return false;
 	}
@@ -173,6 +177,7 @@ public partial class PlayerDesk {
 		switch (ring.Kind) {
 			case RingKind.BookerSlot: case RingKind.RivalTip: return true;   // he rang the next name; nobody ever says
 			case RingKind.Visit: MissVisit(ring); return true;
+			case RingKind.Decision: return true;
 		}
 		return false;
 	}
@@ -183,7 +188,8 @@ public partial class PlayerDesk {
 		string title = TitleForRecord(ring.RecordId), who = stop?.DisplayName ?? "A counter";
 		string referral = OneStopReferral(ring.ReferringStopId);
 		string said = ring.Reason switch {
-			InboundCallReason.SoldOut => $"\"We're out of '{title}' and they're still asking. Can you get us another {ring.Qty:N0}?\"",
+			InboundCallReason.SoldOut when stop?.Kind == StopKind.OneStop => $"\"That carton of '{title}' moved. Can you get us another {ring.Qty:N0}?\"",
+			InboundCallReason.SoldOut => $"\"We're running out of '{title}' and they're still asking. Can you get us another {ring.Qty:N0}?\"",
 			InboundCallReason.Requests => $"\"Kids keep coming in for '{title}'. We don't carry it. Can you bring some by?\"",
 			InboundCallReason.StationAdded => $"\"They're playing '{title}' on the radio and people are asking for it here. We'd take some.\"",
 			InboundCallReason.AdjacentCity => $"\"We hear '{title}' is moving in the next town over. We'd take some too.\"",
@@ -192,7 +198,7 @@ public partial class PlayerDesk {
 			_ => $"\"It's about '{title}'.\""
 		};
 		Said($"{who}{(stop != null ? $", {CityName(stop.CityId)}" : "")}", said,
-			ring.Consignment ? "They'd want it on consignment. It's on THE PHONE in the Rolodex, and on their row." : "COD's fine with them. It's on THE PHONE in the Rolodex, and on their row.");
+			$"They want it on {IncomingOrderTerms(ring.StopId, ring.Consignment)}. The order is on THE PHONE and on their account.");
 	}
 
 	private void SayJock(PendingRing ring) {
@@ -404,6 +410,10 @@ public partial class PlayerDesk {
 	}
 
 	private void RestoreCallers(PlayerSaveData data) {
+		decisionCalls.Clear();
+		decisionCalls.AddRange(data.DecisionCalls ?? new());
+		industryJobs.Clear();
+		industryJobs.AddRange(data.IndustryJobs ?? new());
 		bookerOffers.Clear();
 		bookerOffers.AddRange(data.BookerOffers ?? new List<BookerOfferSaveData>());
 		doorNotes.Clear();

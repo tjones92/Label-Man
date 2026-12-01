@@ -1,8 +1,9 @@
 shader_type spatial;
 render_mode unshaded;
 
-uniform sampler2D reflection : filter_linear, repeat_disable;
-uniform bool show_reflection = false;
+uniform sampler2D portrait : source_color, filter_linear, repeat_disable;
+uniform float portrait_x_scale = 1.0;
+uniform bool show_portrait = false;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -57,20 +58,11 @@ void fragment() {
 	float edge = smoothstep(0.27, 0.50, max(abs(uv.x - 0.5), abs(uv.y - 0.5)));
 	float shadows = smoothstep(0.33, 0.77, uv.y + uv.x * 0.16);
 	vec3 glass = mix(vec3(0.43, 0.46, 0.43), vec3(0.19, 0.24, 0.23), shadows);
-	float player_coverage = 0.0;
-	if (show_reflection) {
-		vec4 player = texture(reflection, vec2(1.0 - uv.x, uv.y));
-		vec3 reflected = player.rgb * vec3(0.83, 0.88, 0.83);
-		player_coverage = player.a;
-		glass = mix(glass, reflected + glass * 0.10, player_coverage * 0.96);
-	}
-
-	// The window glint, tarnish and fractures sit over the reflection.
 	float glint_axis = uv.x + 0.46 * uv.y;
 	float glint = smoothstep(0.24, 0.39, glint_axis) * (1.0 - smoothstep(0.51, 0.69, glint_axis));
 	glass += vec3(0.12, 0.13, 0.11) * glint * (1.0 - smoothstep(0.21, 0.84, uv.y));
 	float tarnish = smoothstep(0.39, 0.77, grime + 0.19 * edge);
-	float surface_wear = mix(0.68, 0.32, player_coverage);
+	const float surface_wear = 0.68;
 	glass = mix(glass, vec3(0.22, 0.185, 0.137), surface_wear * tarnish);
 	float silver_loss = smoothstep(0.67, 0.91, grime + edge * 0.24);
 	glass = mix(glass, vec3(0.10, 0.083, 0.067), surface_wear * silver_loss);
@@ -80,5 +72,15 @@ void fragment() {
 	glass += lip * vec3(0.27, 0.26, 0.21);
 	glass *= 1.0 - 0.76 * cut;
 	float chip = 1.0 - smoothstep(0.003, 0.022, length((uv - vec2(0.73, 0.35)) * vec2(1.0, 1.8)));
-	ALBEDO = mix(glass, vec3(0.59, 0.58, 0.52), chip * 0.85);
+	glass = mix(glass, vec3(0.59, 0.58, 0.52), chip * 0.85);
+
+	// Composite the cutout over the finished glass so dirt and cracks leave the figure clear.
+	if (show_portrait) {
+		vec2 portrait_uv = (uv - 0.5) * vec2(portrait_x_scale, 1.0) / 0.92 + 0.5;
+		if (all(greaterThanEqual(portrait_uv, vec2(0.0))) && all(lessThanEqual(portrait_uv, vec2(1.0)))) {
+			vec4 player = texture(portrait, portrait_uv);
+			glass = mix(glass, player.rgb, player.a);
+		}
+	}
+	ALBEDO = glass;
 }

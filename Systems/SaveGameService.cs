@@ -450,6 +450,9 @@ public sealed class PlayerSaveData {
 	public List<CallKeySaveData> CallKeys { get; set; } = new();
 	public int RingsAnswered { get; set; }
 	public int RingsMissed { get; set; }
+	public SecretarySaveData Secretary { get; set; }
+	public List<DecisionCallSaveData> DecisionCalls { get; set; } = new();
+	public List<IndustryCallJob> IndustryJobs { get; set; } = new();
 	public Dictionary<string, int> WeeklyTrunkUnits { get; set; } = new();  // trunk units to fold into the chart at week end
 	// This chart-week's trunk business so far, folded into the settlement write-up at week end (mid-week save safe).
 	public long WeeklyTrunkUnitsSold { get; set; }
@@ -1450,6 +1453,7 @@ public sealed class ConsignmentLotSaveData {
 	public int Remaining { get; set; }
 	public int Placed { get; set; }
 	public int DaysSinceRestock { get; set; }
+	public bool RepeatOrderQueued { get; set; }
 	public bool ConsignmentTerms { get; set; }
 	// Directive §7: true when this lot's stock came out of the runner's carton, not the office's own --
 	// ProcessTrunkDay reads it to route the day's sell-through through BookRunnerSale (commission taken).
@@ -1474,6 +1478,7 @@ public sealed class OneStopCartonSaleSaveData {
 	public int Returned { get; set; }
 	public int ReturnableUnits { get; set; }
 	public int SoldWeek { get; set; }
+	public bool RepeatOrderQueued { get; set; }
 	public int ExpiresWeek { get; set; }
 	public bool WasCod { get; set; }
 	public float GrossTotal { get; set; }
@@ -1484,7 +1489,7 @@ public sealed class OneStopCartonSaleSaveData {
 	public static OneStopCartonSaleSaveData From(PlayerDesk.OneStopCartonSale s) => new() {
 		SaleId = s.SaleId, StopId = s.StopId, RecordId = s.RecordId, ArtistId = s.ArtistId,
 		Quantity = s.Quantity, Returned = s.Returned, ReturnableUnits = s.ReturnableUnits,
-		SoldWeek = s.SoldWeek, ExpiresWeek = s.ExpiresWeek, WasCod = s.WasCod,
+		SoldWeek = s.SoldWeek, ExpiresWeek = s.ExpiresWeek, WasCod = s.WasCod, RepeatOrderQueued = s.RepeatOrderQueued,
 		GrossTotal = s.GrossTotal, RecoupedTotal = s.RecoupedTotal,
 		RoyaltyPaidTotal = s.RoyaltyPaidTotal, MechanicalTotal = s.MechanicalTotal,
 	};
@@ -1492,7 +1497,7 @@ public sealed class OneStopCartonSaleSaveData {
 	public PlayerDesk.OneStopCartonSale ToSale() => new() {
 		SaleId = SaleId, StopId = StopId, RecordId = RecordId, ArtistId = ArtistId,
 		Quantity = Quantity, Returned = Returned, ReturnableUnits = ReturnableUnits,
-		SoldWeek = SoldWeek, ExpiresWeek = ExpiresWeek, WasCod = WasCod,
+		SoldWeek = SoldWeek, ExpiresWeek = ExpiresWeek, WasCod = WasCod, RepeatOrderQueued = RepeatOrderQueued,
 		GrossTotal = GrossTotal, RecoupedTotal = RecoupedTotal,
 		RoyaltyPaidTotal = RoyaltyPaidTotal, MechanicalTotal = MechanicalTotal,
 	};

@@ -371,7 +371,8 @@ public partial class PlayerDeskPanel {
         }
         int drive = offer?.DriveHours ?? 0;
         float gas = offer?.Gas ?? 0;
-        float RoomCost(int hours) => incremental ? desk.StudioBookingRoomCost(offer.Room, hours, Days(), Evening()) : desk.SessionCost(tier, hours);
+        bool DeadHours(int hours) => incremental && desk.UsesDeadHours(offer.Room.Id, now + drive * 60, hours, Late());
+        float RoomCost(int hours) => incremental ? desk.StudioBookingRoomCost(offer.Room, hours, Days(), Evening()) * (DeadHours(hours) ? .5f : 1f) : desk.SessionCost(tier, hours);
         bool onThisTrip = desk.ActiveStudioTrip is { } myTrip && myTrip.ArtistId == artist.artistId && myTrip.CityId == desk.CurrentCityId;
         float houseFee = incremental && offer.House?.Insists == true ? offer.House.Fee : 0;
         float BackingFee() => backingBox?.ButtonPressed == true ? backingOffer.Fee : 0;
@@ -415,6 +416,7 @@ public partial class PlayerDeskPanel {
             if (houseFee > 0) QuoteLine($"House players ({offer.House.Players.Count}), at the owner's insistence", $"${houseFee:N0}");
             if (BackingFee() > 0) QuoteLine($"Backing singers: {backingOffer.GroupName}", $"${BackingFee():N0}");
             if (ProducerFee() > 0) QuoteLine($"Producer: {producerOffer.Name}", $"${ProducerFee():N0}");
+            if (DeadHours(hours)) QuoteLine("Cancelled booking offer", "Half-price room");
             if (drive > 0) QuoteLine($"Gas for the {drive}h drive out (the drive home costs the same)", $"${gas:N0}");
             if (incremental) QuoteLine($"Setup, tape stock (about {PlayerDesk.StudioStockIncluded(Math.Max(1, songCount), hours * Days(), checks.Where(c => c.Box.ButtonPressed).Select(c => StudioSongStructures.PassMinutes(shapes[c.Choice])).DefaultIfEmpty(PlayerDesk.StudioTakeMinutes).Average())} passes), playback, house finish", "included");
             QuoteLine("Total", $"${roomCost + musicianFee + gas:N0}", true);
@@ -431,7 +433,7 @@ public partial class PlayerDeskPanel {
                 : songCount == 0 ? "Tick at least one song to book."
                 : !desk.AtHome && !onThisTrip ? "You need to be back in town, or up here with this act on a studio trip, to book a room."
                 : lateDrive ? $"The drive and a {hours}h date won't fit before the {time.HardStopTime} hard stop. Book this room early in the day."
-                : incremental && Late() && now + drive * 60 + hours * 60 > PlayerDesk.StudioLateStopMinute ? $"A late night runs to 2 a.m. at the latest. Book fewer hours."
+                : incremental && Late() && !DeadHours(hours) && now + drive * 60 + hours * 60 > PlayerDesk.StudioLateStopMinute ? $"A late night runs to 2 a.m. at the latest. Book fewer hours."
                 : incremental && Evening() && !Late() && time != null && hours * 60 > time.MinutesRemainingWithOvertime ? $"An evening date ends at the {time.HardStopTime} hard stop. Run it on past midnight, or book fewer hours."
                 : lateHere ? (hours > PlayerDesk.MinSessionHours ? $"A {hours}h date won't fit before the {time.HardStopTime} hard stop. Book fewer hours, or book it in the morning."
                     : $"A date is {PlayerDesk.MinSessionHours}h at the least, and that won't fit before the {time.HardStopTime} hard stop. Book it in the morning{(offer?.Room.EveningWork == true ? ", or tick the evening rate and run on past midnight" : "")}.")

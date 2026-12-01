@@ -84,7 +84,9 @@ public partial class PlayerDesk {
     private const string StudioMidnightLine = "Midnight came and went: the small hours tire everyone.";
     /// <summary>The clock's late stop: 2 a.m. on the day a late-night date holds the room, otherwise none.</summary>
     private int StudioLateStop() => studioLateBooking > 0 ? studioLateBooking
-        : pendingSession is { FlowVersion: > 0, Work.LateNight: true } && StudioDayIndex(pendingSession) == 0 ? StudioLateStopMinute : 0;
+        : pendingSession is { FlowVersion: > 0, Work.LateNight: true } && StudioDayIndex(pendingSession) == 0
+            ? (pendingSession.StartMinute >= DeadHoursStart ? DeadHoursEnd : StudioLateStopMinute)
+            : HeldDeadHours?.DeadlineMinute ?? 0;
 
     private bool StartStudioDate(SimulatedArtist artist, List<MaterialChoice> choices, string roomId, string engineerId, int hours, StudioBrief brief, out string message, bool backingSingers = false, StudioBookingOptions options = null) {
         if (!Enum.IsDefined(brief)) { message = "Unknown session brief."; return false; }
@@ -103,6 +105,8 @@ public partial class PlayerDesk {
         var room = offer.Room; var tier = offer.Tier;
         var clock = TimeManager.Instance;
         int now = clock.CurrentHour * 60 + clock.CurrentMinute, start = now + offer.DriveHours * 60;
+        bool deadHours = UsesDeadHours(roomId, start, hours, options.LateNight);
+        int lateStop = deadHours ? DeadHoursEnd : StudioLateStopMinute;
         if (!StudioLayoutAllowed(options.Layout, room.Tracks)) { message = $"{room.Name}'s machine can't record that way: {StudioEquipment.LayoutText(room.Tracks).ToLowerInvariant()}."; return false; }
         if (options.LateNight && !options.Evening) { message = "A late night is an evening booking that runs on past midnight."; return false; }
         if (options.Evening && options.Days > 1) { message = "An evening rate is for one evening; a lockout holds the room by the day."; return false; }
@@ -117,7 +121,7 @@ public partial class PlayerDesk {
             if (!offer.Local) message = $"The {offer.DriveHours}h drive and a {hours}h date won't fit before the {clock.HardStopTime} hard stop. Start early in the day.";
             return false;
         }
-        if (options.LateNight && start + hours * 60 > StudioLateStopMinute) { message = $"A late night runs to 2 a.m. at the latest; {hours}h from the start won't fit. Book fewer hours."; return false; }
+        if (options.LateNight && start + hours * 60 > lateStop) { message = $"The room closes at {ClockText(lateStop)}; {hours}h from the start won't fit. Book fewer hours."; return false; }
         var structures = choices.Select(c => StudioSongStructures.For(c, artist, clock.CurrentDate.year)).ToList();
         if (room.SetupMinutes + structures.Sum(s => StudioSongStructures.PassMinutes(s) + StudioFinishMinutesPerSide) > hours * 60 * options.Days) {
             message = "This plan cannot fit setup, one full pass per song and finishing. Choose fewer songs or more room time."; return false;
@@ -126,10 +130,13 @@ public partial class PlayerDesk {
         if (people.Count == 0) { message = "This act has no available performers."; return false; }
         if (!SessionPlayerArrived(artist, out message)) return false;
         var today = clock.CurrentDate;
-        if (!LocalSceneRoomService.StudioParticipantsFree(Label.labelId, people, today, now, start + hours * 60)) {
+        int end = start + hours * 60;
+        if (!LocalSceneRoomService.StudioParticipantsFree(Label.labelId, people, today, now, end) ||
+            end > 24 * 60 && !LocalSceneRoomService.StudioParticipantsFree(Label.labelId, people, today.NextDay(), 0, end - 24 * 60)) {
             message = "A performer has a show or appointment during this date. Choose another start or a shorter date."; return false;
         }
         float roomCost = StudioBookingRoomCost(room, hours, options.Days, options.Evening), playerFee = SessionPlayerFor(artist.artistId)?.Fee ?? 0;
+        if (deadHours) roomCost *= .5f;
         // A specialist owner's house players, re-read for the actual window, and backing voices if asked for.
         var house = room.Specialist ? StudioHouseBand(room, artist, today, start, start + hours * 60) : null;
         if (house?.Locked != null) { message = house.Locked; return false; }
@@ -166,10 +173,12 @@ public partial class PlayerDesk {
             LockoutDays = options.Days, DayStarts = new() { start }, DayElapsed = new() { 0 }, Night = options.Evening, LateNight = options.LateNight
         };
         // Enter a paid date now, not a future reservation. Only setup advances the player clock (past the hard stop on a late night).
-        studioLateBooking = options.LateNight ? StudioLateStopMinute : 0;
+        var reservation = deadHours ? HeldDeadHours : null;
+        studioLateBooking = options.LateNight ? lateStop : 0;
         bool setUp = SpendMinutes(room.SetupMinutes);
         studioLateBooking = 0;
         if (!setUp) { message = "Setup no longer fits today."; return false; }
+        if (reservation != null) decisionCalls.Remove(reservation);
         Label.cashReserves -= roomCost; Label.monthlyExpenses += roomCost;
         artist.unrecoupedAdvance += roomCost; // Preserve the existing room-cost recoupment owner; hired fees stay separate.
         session.SessionLift = ConsumeSessionPlayer(artist, out var booked);

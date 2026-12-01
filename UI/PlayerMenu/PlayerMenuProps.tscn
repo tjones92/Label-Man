@@ -1,8 +1,7 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://UI/PlayerMenu/player_menu_prop.gd" id="1_prop"]
-[ext_resource type="Script" path="res://UI/PlayerMenu/player_mirror_idle.gd" id="2_idle"]
-[ext_resource type="PackedScene" path="res://Art/Player Menu/player_mirror.glb" id="3_player"]
+[ext_resource type="Texture2D" path="res://Art/Player Menu/Player 2D/Default.png" id="2_portrait"]
 
 [sub_resource type="Environment" id="Environment_studio"]
 background_mode = 1
@@ -18,12 +17,6 @@ roughness = 0.95
 [sub_resource type="BoxMesh" id="BoxMesh_stage"]
 size = Vector3(26, 18, 0.25)
 material = SubResource("Material_stage")
-
-[sub_resource type="Environment" id="Environment_reflection"]
-ambient_light_source = 2
-ambient_light_color = Color(0.82, 0.77, 0.71, 1)
-ambient_light_energy = 0.65
-reflected_light_source = 2
 
 [node name="PlayerMenuProps" type="Node3D"]
 
@@ -55,39 +48,7 @@ position = Vector3(-4.46, -0.31, 0)
 rotation_degrees = Vector3(1, -6, -1.5)
 scale = Vector3(0.78, 0.91, 1)
 script = ExtResource("1_prop")
-
-[node name="Reflection" type="SubViewport" parent="Mirror"]
-own_world_3d = true
-transparent_bg = true
-gui_disable_input = true
-msaa_3d = 1
-size = Vector2i(384, 744)
-render_target_update_mode = 3
-
-[node name="Environment" type="WorldEnvironment" parent="Mirror/Reflection"]
-environment = SubResource("Environment_reflection")
-
-[node name="Camera" type="Camera3D" parent="Mirror/Reflection"]
-position = Vector3(0, 0.015, 2)
-projection = 1
-current = true
-size = 1.15
-
-[node name="Key" type="DirectionalLight3D" parent="Mirror/Reflection"]
-rotation_degrees = Vector3(-24, 29, 0)
-light_color = Color(1, 0.86, 0.71, 1)
-light_energy = 0.93
-
-[node name="Fill" type="DirectionalLight3D" parent="Mirror/Reflection"]
-rotation_degrees = Vector3(-10, -34, 0)
-light_color = Color(0.75, 0.83, 1, 1)
-light_energy = 0.28
-
-[node name="Player" type="Node3D" parent="Mirror/Reflection"]
-rotation_degrees = Vector3(0, -8, 0)
-script = ExtResource("2_idle")
-
-[node name="Model" parent="Mirror/Reflection/Player" instance=ExtResource("3_player")]
+portrait = ExtResource("2_portrait")
 
 [node name="Notebook" type="Node3D" parent="."]
 position = Vector3(1.43, -0.31, 0)

@@ -22,6 +22,23 @@ public static partial class LocalSceneRoomService {
 
     /// <summary>Called by the player desk once a booker has said yes. Validation is the desk's; this only records.</summary>
     internal static void AddBooking(SceneBooking booking) => (State.Bookings ??= new()).Add(booking);
+    internal static bool HasScheduledBooking(string labelId, string roomId, string artistId, int day) =>
+        State.Bookings.Any(b => b.LabelId == labelId && b.RoomId == roomId && b.ArtistId == artistId && b.Day == day && b.Status == SceneBillStatus.Scheduled);
+
+    internal static void CancelBooking(string labelId, string roomId, string artistId, int day, string reason) {
+        var booking = State.Bookings.FirstOrDefault(b => b.LabelId == labelId && b.RoomId == roomId && b.ArtistId == artistId && b.Day == day && b.Status == SceneBillStatus.Scheduled);
+        if (booking == null) return;
+        booking.Status = SceneBillStatus.Cancelled;
+        booking.Note = reason;
+        foreach (var slot in State.Bills.Where(b => b.RoomId == roomId && b.Day == day && b.Status == SceneBillStatus.Scheduled)
+            .SelectMany(b => b.Appearances).Where(a => a.ArtistId == artistId && a.Status == SceneBillStatus.Scheduled)) {
+            slot.Status = SceneBillStatus.Cancelled;
+            slot.CancellationReason = reason;
+        }
+        RecordPitch(new SceneBookerPitch { RoomId = roomId, ArtistId = artistId, Day = State.LastResolvedDay, Accepted = false,
+            ShowsAtPitch = ShowsAt(roomId, artistId) });
+    }
+
     internal static void RecordPitch(SceneBookerPitch pitch) {
         State.BookerPitches ??= new();
         State.BookerPitches.RemoveAll(p => p.RoomId == pitch.RoomId && p.ArtistId == pitch.ArtistId);

@@ -3384,11 +3384,26 @@ public partial class PlayerDeskPanel : Control {
 				box.AddChild(read);
 				continue;
 			}
+			var speech = box;
+			Control portraitRow = null;
+			if (!line.isPlayer && !string.IsNullOrEmpty(line.speaker) && ManagerSpeakerPortrait(line.ManagerPortrait) is { } portrait) {
+				var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+				row.AddThemeConstantOverride("separation", 12);
+				row.AddChild(portrait);
+				speech = new VBoxContainer {
+					SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter,
+					MouseFilter = MouseFilterEnum.Ignore
+				};
+				speech.AddThemeConstantOverride("separation", 4);
+				row.AddChild(speech);
+				box.AddChild(row);
+				portraitRow = row;
+			}
 			if (!string.IsNullOrEmpty(line.speaker)) {
-				var who = new Label { Text = line.speaker.ToUpperInvariant() };
+				var who = new Label { Text = line.speaker.ToUpperInvariant(), AutowrapMode = TextServer.AutowrapMode.WordSmart };
 				who.AddThemeFontSizeOverride("font_size", 13);
 				who.AddThemeColorOverride("font_color", Heard);
-				box.AddChild(who);
+				speech.AddChild(who);
 			}
 			var body = new Label {
 				Text = string.IsNullOrEmpty(line.speaker) ? line.text : $"“{line.text.Trim('“', '”', '"')}”",
@@ -3396,8 +3411,8 @@ public partial class PlayerDeskPanel : Control {
 			};
 			body.AddThemeFontSizeOverride("font_size", 16);
 			body.AddThemeColorOverride("font_color", line.isPlayer ? new Color("4a3a6b") : Ink);
-			box.AddChild(body);
-			lastSpoken = body;
+			speech.AddChild(body);
+			lastSpoken = portraitRow ?? body;
 		}
 		return lastSpoken;
 	}
@@ -3681,19 +3696,21 @@ public partial class PlayerDeskPanel : Control {
 		return "ACTS";
 	}
 
-	/// <summary>Directive §4's "office call list": the calls he picked up and hasn't answered yet. A call that rang while he
-	/// was out isn't here, because nobody took it (PlayerDesk.Phone).</summary>
+	/// <summary>The office call list, including the orders and offers taken by the secretary.</summary>
 	private void PhoneSection(PlayerDesk desk, bool inPhoneDock = false) {
 		Heading("THE PHONE");
-		if (!inPhoneDock)
-			Body("Nobody picks up when you're out. A call that rings while you're at a set, a counter or on the road is gone, " +
-				"and most callers don't leave word. These are the ones you were here for.");
+		if (desk.HasSecretary)
+			Body("Your secretary covers the office Monday through Saturday, 9 AM to 5 PM.");
+		else if (!inPhoneDock)
+			Body("The office phone goes unanswered while you're out.");
 
+		SecretaryMessages(desk);
 		BookerOffersSection(desk, inPhoneDock);
+		DecisionCallsSection(desk);
 		var calls = desk.PendingCalls().ToList();
-		if (calls.Count == 0) { if (desk.BookerOffers.Count == 0) Body("Nothing you've picked up is waiting on you."); return; }
+		if (calls.Count == 0) { if (desk.BookerOffers.Count == 0 && !desk.AnsweredDecisionCalls.Any() && desk.SecretarySlips.Count == 0) Body("Nothing is waiting on you."); return; }
 		foreach (var (call, stopName, cityName, title, expiresIn) in calls) {
-			string termsHint = call.ConsignmentTerms ? "consignment" : "COD";
+			string termsHint = desk.IncomingOrderTerms(call.StopId, call.ConsignmentTerms);
 			var line = new Label {
 				Text = $"    {stopName} ({cityName}) -- {CallReasonText(call.Reason)} on \"{title}\"  •  " +
 					$"about {call.RequestedQty:N0}, {termsHint}  •  {(expiresIn <= 0 ? "won't wait much longer" : $"{expiresIn} week{(expiresIn == 1 ? "" : "s")} before they give up")}",
@@ -3831,11 +3848,10 @@ public partial class PlayerDeskPanel : Control {
 		}
 	}
 
-	/// <summary>Directive §7: contractors, not payroll. The commission runner (route + carton) and the
-	/// project promo man (a one-off record/city radio push) both live here: a spend decision,
-	/// never a salary line.</summary>
+	/// <summary>Office payroll and the label's contractors.</summary>
 	private void StaffSection(PlayerDesk desk) {
 		Heading("THE STAFF");
+		SecretaryStaff(desk);
 
 		// --- COMMISSION RUNNER ---
 		if (!desk.HasRunner) {
@@ -4076,11 +4092,11 @@ public partial class PlayerDeskPanel : Control {
 	}
 
 
-	private void Body(string text) {
+	private void Body(string text, Control parent = null) {
 		var node = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart };
 		node.AddThemeFontSizeOverride("font_size", 16);
 		node.AddThemeColorOverride("font_color", Ink);
-		content.AddChild(node);
+		(parent ?? content).AddChild(node);
 	}
 
 	private Label FormLabel(string text) {

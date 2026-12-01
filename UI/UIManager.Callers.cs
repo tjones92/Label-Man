@@ -46,6 +46,8 @@ public partial class UIManager {
 		if (card != null) PlayerDeskPanel.ShowCallerCard(this, card); else ShowAnnouncement(message);
 	}
 
+	internal void ShowCallResult(string message) => ShowAnnouncement(message);
+
 	/// <summary>From UpdateMainHud: start or stop the ringing, and lay the notes by the door.</summary>
 	private void UpdateCallers(PlayerDesk desk) {
 		var now = desk?.HasLabel == true && !desk.IsGameOver ? desk.Calling : PlayerDesk.CallerAt.None;

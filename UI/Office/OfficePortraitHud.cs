@@ -9,9 +9,12 @@ public partial class OfficePortraitHud : Control {
 	private static readonly Color CashInk = new("2f4533");
 	private static readonly Color Mint = new("c8e7cc");
 	private static readonly Color Red = new("d46553");
+	private static readonly float FatigueStart = Mathf.DegToRad(16), FatigueEnd = Mathf.DegToRad(84);
+	private const float FatigueRadius = 113f, FatigueWidth = 15f;
 	private readonly TextureRect disc;
-	private readonly PanelContainer cashPlate, clockPlate, fatiguePlate;
-	private readonly Label cash, rent, time, date, fatigue;
+	private readonly PanelContainer cashPlate, clockPlate;
+	private readonly FatigueMeter fatigueMeter;
+	private readonly Label cash, rent, time, date;
 	private readonly Texture2D freshPortrait = GD.Load<Texture2D>(PortraitDirectory + "Fresh Main Menu Portrait.png");
 	private readonly Texture2D tiredPortrait = GD.Load<Texture2D>(PortraitDirectory + "Tired Main Menu Portrait.png");
 	private readonly Texture2D wornPortrait = GD.Load<Texture2D>(PortraitDirectory + "Worn Main Menu Portrait.png");
@@ -50,10 +53,8 @@ public partial class OfficePortraitHud : Control {
 		(cash, rent) = Figures(cashPlate, 27, 13, CashInk, HorizontalAlignment.Left);
 		clockPlate = Plate(new Vector2(17, 207), new Vector2(126, 48), new Color("2b2118"), Brass, 9);
 		(time, date) = Figures(clockPlate, 22, 12, Cream, HorizontalAlignment.Center);
-		fatiguePlate = Plate(new Vector2(193, 182), Vector2.Zero, new Color("2b2118"), Brass, 8);
-		fatiguePlate.Name = "FatiguePlate";
-		fatigue = Text(13, Cream, PaperTheme.TypedBold);
-		fatiguePlate.AddChild(fatigue);
+		fatigueMeter = new FatigueMeter { Name = "FatigueMeter", Size = Size, Visible = false };
+		AddChild(fatigueMeter);
 	}
 
 	public void Refresh(PlayerDesk desk, TimeManager clock) {
@@ -64,14 +65,9 @@ public partial class OfficePortraitHud : Control {
 			LabelManFatigueState.Worn => (tiredPortrait, new Color("e7ad66")),
 			_ => (freshPortrait, Mint)
 		} : (freshPortrait, Mint);
-		fatiguePlate.Visible = showFatigue;
-		if (showFatigue) {
-			string condition = desk.FatigueState.ToString().ToUpperInvariant();
-			fatigue.Text = $"● {condition}";
-			fatigue.AddThemeColorOverride("font_color", conditionColor);
-			((StyleBoxFlat)fatiguePlate.GetThemeStylebox("panel")).BorderColor = conditionColor;
-			fatiguePlate.TooltipText = $"Freshness {freshness:P0}\n\n{desk.FatigueStatusTip()}";
-		}
+		fatigueMeter.Visible = showFatigue;
+		fatigueMeter.TooltipText = showFatigue
+			? $"{desk.FatigueState} · Freshness {freshness:P0}\n\n{desk.FatigueStatusTip()}" : "";
 		float reserves = desk.Label.cashReserves;
 		cash.Text = $"{(reserves < 0 ? "−" : "")}${Mathf.Abs(reserves):N0}";
 		cash.AddThemeColorOverride("font_color", reserves < 0 ? PaperTheme.Oxblood : CashInk);
@@ -90,15 +86,23 @@ public partial class OfficePortraitHud : Control {
 
 	public override void _Draw() {
 		DrawCircle(Center + new Vector2(0, 4), 107, new Color(0, 0, 0, 0.36f), antialiased: true);
-		if (fatiguePlate.Visible) {
-			float start = Mathf.DegToRad(16), end = Mathf.DegToRad(84);
-			DrawArc(Center, 113, start, end, 32, new Color("292017"), 15, true);
-			DrawArc(Center, 113, start, end, 32, new Color("b8ac91"), 10, true);
+		if (fatigueMeter.Visible) {
+			DrawArc(Center, FatigueRadius, FatigueStart, FatigueEnd, 32, new Color("292017"), FatigueWidth, true);
+			DrawArc(Center, FatigueRadius, FatigueStart, FatigueEnd, 32, new Color("b8ac91"), 10, true);
 			if (freshness > 0)
-				DrawArc(Center, 113, Mathf.Lerp(end, start, freshness), end, 32, conditionColor, 10, true);
+				DrawArc(Center, FatigueRadius, Mathf.Lerp(FatigueEnd, FatigueStart, freshness), FatigueEnd, 32, conditionColor, 10, true);
 		}
 		if (PortraitButton.IsHovered() || PortraitButton.HasFocus())
 			DrawArc(Center, 107, 0, Mathf.Tau, 96, Cream, 2, true);
+	}
+
+	private partial class FatigueMeter : Control {
+		public override bool _HasPoint(Vector2 point) {
+			Vector2 fromCenter = point - Center;
+			float angle = fromCenter.Angle();
+			return angle >= FatigueStart && angle <= FatigueEnd &&
+				Mathf.Abs(fromCenter.Length() - FatigueRadius) <= FatigueWidth / 2f;
+		}
 	}
 
 	private PanelContainer Plate(Vector2 position, Vector2 minimum, Color fill, Color edge, int margin) {

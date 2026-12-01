@@ -104,6 +104,7 @@ public sealed class CallLine {
 	public string speaker;            // "" for narration / instinct reads
 	public string text;
 	public bool isPlayer;
+	internal ManagerKind ManagerPortrait { get; init; }
 }
 
 // --------------------------------------------------------------------------------------------

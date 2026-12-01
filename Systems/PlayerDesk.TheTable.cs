@@ -62,7 +62,8 @@ public partial class PlayerDesk {
 		if (managerRead != null && SceneDialogue.Manager.Pick($"{act.artistId}|{ManagerKey(managerRead)}|{renewal}", "opening",
 			new Dictionary<string, string> { ["kind"] = managerRead.Kind.ToString(), ["renewal"] = renewal.ToString() }) is { } greeting)
 			opening = greeting + " " + opening;
-		scene.Lines.Add(new CallLine { beat = RolodexSceneBeat.Opening, speaker = speaker, text = opening });
+		var portrait = managerRead?.Kind ?? ManagerKind.None;
+		scene.Lines.Add(new CallLine { beat = RolodexSceneBeat.Opening, speaker = speaker, text = opening, ManagerPortrait = portrait });
 		// A renewal ask can carry what they remember (a cheap signing, a promise broken): said in narration, as it was.
 		string plain = AILabel.BuildDemandSummary(ask.Manager, ask.Advance, ask.RoyaltyRate, ask.LabelOwnsPublishing, ask.ArtistCreativeControl);
 		if (!string.IsNullOrEmpty(ask.DemandSummary) && ask.DemandSummary.StartsWith(plain, StringComparison.Ordinal)
@@ -127,7 +128,7 @@ public partial class PlayerDesk {
 
 		// ── What's been said across the table ──
 		if (talk != null)
-			foreach (string said in Enumerable.Reverse(talk.log)) scene.Lines.AddRange(SpokenLines(said, speaker));
+			foreach (string said in Enumerable.Reverse(talk.log)) scene.Lines.AddRange(SpokenLines(said, speaker, portrait));
 		return scene;
 	}
 
@@ -204,14 +205,17 @@ public partial class PlayerDesk {
 	}
 
 	/// <summary>A line from the talk's log, split into what was said (in quotes, by the speaker) and what happened.</summary>
-	internal static IEnumerable<CallLine> SpokenLines(string said, string speaker) {
+	internal static IEnumerable<CallLine> SpokenLines(string said, string speaker, ManagerKind portrait = ManagerKind.None) {
 		if (string.IsNullOrWhiteSpace(said)) yield break;
 		string[] parts = said.Split('"');
 		for (int i = 0; i < parts.Length; i++) {
 			string text = parts[i].Trim();
 			if (text.Length == 0) continue;
 			bool spoken = i % 2 == 1;
-			yield return new CallLine { beat = spoken ? RolodexSceneBeat.Pushback : RolodexSceneBeat.SituationRead, speaker = spoken ? speaker : "", text = text };
+			yield return new CallLine {
+				beat = spoken ? RolodexSceneBeat.Pushback : RolodexSceneBeat.SituationRead,
+				speaker = spoken ? speaker : "", text = text, ManagerPortrait = spoken ? portrait : ManagerKind.None
+			};
 		}
 	}
 

@@ -65,6 +65,11 @@ public partial class PlayerDeskPanel {
 			var after = modal.AddText(card.After);
 			after.AddThemeColorOverride("font_color", new Color("6b5a3e"));
 		}
+		var decision = desk?.AnsweredDecisionCalls.FirstOrDefault(c => c.Id == card.DecisionCallId);
+		if (decision != null) {
+			AddDecisionButtons(host, modal, desk, decision, callback: false);
+			return;
+		}
 		if (card.OfferId != null && desk?.BookerOffer(card.OfferId) != null) {
 			var acts = desk.ActsForOffer(card.OfferId);
 			if (acts.Count == 0) modal.AddText("None of your acts can work it that night.");
@@ -92,6 +97,79 @@ public partial class PlayerDeskPanel {
 			return;
 		}
 		modal.AddButton(card.AtTheDoor ? "CLOSE THE DOOR" : "HANG UP", null, PaperModal.ButtonKind.Primary);
+	}
+
+	private static void AddDecisionButtons(Node host, PaperModal modal, PlayerDesk desk, DecisionCallSaveData call, bool callback) {
+		void Choose(PlayerDesk.DecisionCallChoice choice) {
+			bool ok = desk.ResolveDecisionCall(call.Id, choice, callback, out string message);
+			if (host is PlayerDeskPanel panel) { panel.Say(message, ok); panel.Refresh(); }
+			else if (host is UIManager ui) ui.ShowCallResult(message);
+		}
+		modal.AddButton(desk.DecisionAcceptText(call), () => Choose(PlayerDesk.DecisionCallChoice.Accept), PaperModal.ButtonKind.Primary);
+		if (call.Kind == PlayerDesk.DecisionCallKind.TradeAd)
+			modal.AddButton($"FULL PAGE (${PlayerDesk.TradeAdCost(TradeAdTier.FullPage):N0})", () => Choose(PlayerDesk.DecisionCallChoice.FullPage));
+		if (call.Kind == PlayerDesk.DecisionCallKind.BootlegAlert) {
+			modal.AddButton($"CALL DISTRIBUTORS (${call.Cost:N0})", () => Choose(PlayerDesk.DecisionCallChoice.ContactDistributors));
+			if (desk.BootlegMasterOffer(call) is { } offer) {
+				var terms = offer.Terms.First(t => t.Kind == MasterDealKind.Sale);
+				modal.AddText($"{offer.BuyerName} would buy the master outright for ${terms.Advance:N0}.");
+				modal.AddButton("SELL THE MASTER", () => Choose(PlayerDesk.DecisionCallChoice.TakeMasterOffer));
+			}
+		}
+		modal.AddButton(desk.DecisionDeclineText(call.Kind), () => Choose(PlayerDesk.DecisionCallChoice.Decline));
+		modal.AddButton(callback ? "HANG UP" : "I'LL CALL BACK", null);
+	}
+
+	private void DecisionCallsSection(PlayerDesk desk) {
+		foreach (var call in desk.AnsweredDecisionCalls) {
+			var card = desk.DecisionCallCard(call);
+			Body(call.RecordId == null ? $"{card.From} rang. {card.After}" : $"{card.From} rang about {desk.TitleForRecord(call.RecordId)}. {card.After}");
+			var button = Btn("CALL BACK (10m)");
+			button.Disabled = !desk.AtHome;
+			button.Pressed += () => {
+				var modal = PaperModal.Open(this, "ON THE LINE", 680);
+				modal.AddText(card.From);
+				modal.AddText(card.Said);
+				modal.AddText(card.After);
+				AddDecisionButtons(this, modal, desk, call, callback: true);
+			};
+			content.AddChild(button);
+		}
+	}
+
+	private void SecretaryMessages(PlayerDesk desk) {
+		if (desk.SecretarySlips.Count == 0) return;
+		Heading("WHILE YOU WERE OUT");
+		foreach (var slip in desk.SecretarySlips) {
+			Body($"{slip.From} · {LocalSceneRoomService.Date(slip.Day).ToHeadlineString()}\n{slip.Text}\n{slip.Deadline}");
+			var file = Btn("FILE SLIP");
+			file.Disabled = !desk.AtHome;
+			file.Pressed += () => desk.FileSecretarySlip(slip.Id);
+			content.AddChild(file);
+		}
+	}
+
+	private void SecretaryStaff(PlayerDesk desk) {
+		if (desk.RecentRepeatCalls > 0)
+			Body($"Last 14 days · {desk.RecentRepeatCalls:N0} repeat calls you know about · {desk.RecentLostRepeatCopies:N0} copies requested in missed orders.");
+		if (desk.HasSecretary) {
+			Body($"Secretary · ${PlayerDesk.SecretaryWeeklyWage:N0}/week · next payday {desk.SecretaryPayday}. Handles calls Monday–Saturday, 9 AM–5 PM.");
+			var dismiss = Btn("LET THE SECRETARY GO");
+			dismiss.Disabled = !desk.AtHome;
+			dismiss.Pressed += () => {
+				var dialog = PaperModal.Open(this, "LET THE SECRETARY GO?");
+				dialog.AddText("The desk will be empty again while you're out. This week's wages are already paid.");
+				dialog.AddButton("LET HER GO", () => desk.DismissSecretary(), PaperModal.ButtonKind.Danger);
+				dialog.AddButton("KEEP HER", null);
+			};
+			content.AddChild(dismiss);
+		} else if (desk.SecretaryUnlocked) {
+			Body("A secretary can hold your incoming orders and take messages while you work the route.");
+			var hire = Btn($"HIRE SECRETARY (${PlayerDesk.SecretaryWeeklyWage:N0}/WEEK)");
+			hire.Disabled = !desk.AtHome;
+			hire.Pressed += () => Act(() => { bool ok = desk.HireSecretary(out string message); Say(message, ok); return ok; });
+			content.AddChild(hire);
+		}
 	}
 
 	/// <summary>A note taken out of the door.</summary>

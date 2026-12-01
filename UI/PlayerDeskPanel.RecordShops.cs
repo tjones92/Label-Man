@@ -7,9 +7,22 @@ public partial class PlayerDeskPanel {
 
 	private void DrawRecordShop(PlayerDesk desk, PlayerDesk.PlayerStop shop) {
 		Body(PlayerDesk.ShopWindow(shop));
+		var clerk = content;
+		if (shop.ShopPortraitNumber > 0 && SpeakerPortrait("ShopOwnerPortrait",
+			$"res://Art/Characters/Record Store Owners/{shop.ShopPortraitNumber}.png", Ink) is { } portrait) {
+			var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+			row.AddThemeConstantOverride("separation", 12);
+			clerk = new VBoxContainer {
+				SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter,
+				MouseFilter = MouseFilterEnum.Ignore
+			};
+			row.AddChild(portrait);
+			row.AddChild(clerk);
+			content.AddChild(row);
+		}
 		if (PlayerDesk.KnowsRecordShop(shop)) {
-			Body(PlayerDesk.ShopClerk(shop));
-			Body($"Clerk relationship {shop.Relationship:P0}.");
+			Body(PlayerDesk.ShopClerk(shop), clerk);
+			Body($"Clerk relationship {shop.Relationship:P0}.", clerk);
 		}
 		else {
 			var visit = Btn("MEET THE CLERK (1h)");
@@ -20,7 +33,7 @@ public partial class PlayerDeskPanel {
 				Say(message, ok);
 				RefreshKeepingScroll();
 			};
-			content.AddChild(visit);
+			clerk.AddChild(visit);
 		}
 
 		foreach (var master in desk.Masters.Where(m => !m.Released && m.Record != null && desk.AcetatesFor(m.Record.recordId) > 0)) {

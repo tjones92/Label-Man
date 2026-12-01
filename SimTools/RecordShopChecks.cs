@@ -19,6 +19,12 @@ public partial class RecordShopChecks : Node {
 			Check(shops.Count(stop => !stop.Specialist) > shops.Count / 2 && shops.Any(stop => stop.Specialist),
 				"The seeded city has broad-stock shops and a minority of specialists");
 			Check(shops.Select(PlayerDesk.ShopWindow).Distinct().Count() > 1, "Storefront descriptions differ with shop size");
+			Check(shops.All(shop => shop.ShopPortraitNumber is >= 1 and <= 5)
+				&& shops.Select(shop => shop.ShopPortraitNumber).Distinct().Count() > 1,
+				"Shops draw from the five owner portraits");
+			for (int i = 1; i <= 5; i++)
+				Check(ResourceLoader.Load<Texture2D>($"res://Art/Characters/Record Store Owners/{i}.png") != null,
+					$"Owner portrait {i} loads as a texture");
 			Check(!desk.PressedSinglesOnHand().Any() && !desk.Masters.Any(), "The route opens before the first master or pressing");
 
 			AddChild(GD.Load<PackedScene>("res://MainMenu.tscn").Instantiate());
@@ -65,15 +71,19 @@ public partial class RecordShopChecks : Node {
 			Check(Nodes(panel).OfType<Label>().Any(label => label.Text.Equals(shop.DisplayName, StringComparison.OrdinalIgnoreCase)),
 				"Clicking the pin opens that shop’s counter");
 			Check(!Shows(panel, PlayerDesk.ShopClerk(shop)), "The clerk’s read starts undiscovered");
+			Check(panel.FindChild("ShopOwnerPortrait", true, false) == null, "A storefront preview does not reveal the owner");
 			float cash = desk.Label.cashReserves;
 			var trip = desk.TownTravelQuote(shop.StopId, PlayerDesk.TownMode.Bus);
 			await Arrive(panel, shop.StopId, PlayerDesk.TownMode.Bus);
 			Check(Mathf.IsEqualApprox(desk.Label.cashReserves, cash - trip.Fare), "The bus fare is charged on departure");
+			string portraitPath = $"res://Art/Characters/Record Store Owners/{shop.ShopPortraitNumber}.png";
+			Check(ShowsShopPortrait(panel, portraitPath), "The owner's portrait appears on arrival");
 			int atCounter = desk.NowMinute;
 			cash = desk.Label.cashReserves;
 			await Press(panel, "MEET THE CLERK");
 			Check(desk.NowMinute == atCounter + 60, "The introduction spends only the hour at the counter");
 			Check(PlayerDesk.KnowsRecordShop(shop) && Shows(panel, PlayerDesk.ShopClerk(shop)), "A visit reveals the clerk’s repertoire");
+			Check(ShowsShopPortrait(panel, portraitPath), "The same portrait stays beside the clerk's dialogue");
 			Check(Mathf.IsEqualApprox(desk.Label.cashReserves, cash) && !desk.VisitRecordShop(shop.StopId, out _), "The introduction is one-time and charges no second fare");
 			Check(desk.CaptureState().StopState.Any(saved => saved.StopId == shop.StopId && saved.Relationship > 0f),
 				"The introduction is captured by the existing stop save state");
@@ -134,6 +144,11 @@ public partial class RecordShopChecks : Node {
 			GetTree().Quit(1);
 		}
 	}
+
+	private static bool ShowsShopPortrait(PlayerDeskPanel panel, string expectedPath) =>
+		panel.FindChild("ShopOwnerPortrait", true, false) is { } frame
+		&& frame.GetChild<TextureRect>(0) is { } portrait
+		&& portrait.IsVisibleInTree() && portrait.Texture?.ResourcePath == expectedPath;
 
 	private async Task CheckTwoSidedSingle(PlayerDesk desk, PlayerDeskPanel panel, SimulatedArtist act) {
 		const string id = "two_sides_check";
@@ -222,6 +237,7 @@ public partial class RecordShopChecks : Node {
 		snapshot.CurrentCityId = "memphis";
 		Check(desk.RestoreState(snapshot, out message), message);
 		var reloadedDetroit = desk.StopsInCity("detroit").Single(s => s.StopId == detroitShop.StopId);
+		Check(reloadedDetroit.ShopPortraitNumber == detroitShop.ShopPortraitNumber, "A restored shop keeps the same owner portrait");
 		Check(desk.CounterTradeLead(reloadedDetroit, recordId)?.DestinationId == operatorLead.DestinationId,
 			"The Detroit handoff survives reload through the existing pass and table-sale state");
 		var memphisShop = desk.StopsInCity("memphis").First(s => s.Kind == PlayerDesk.StopKind.Shop);

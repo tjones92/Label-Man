@@ -25,10 +25,14 @@ public partial class PlayerMenuChecks : Node {
 			var toggle = notebook.GetNode<Button>("RecordsToggle");
 			var files = Descendants(notebook).OfType<Button>().Single(button => button.Name == "DeskBtn");
 			var catalog = Descendants(notebook).OfType<Button>().Single(button => button.Name == "OpenCatalog");
-			var fatigue = office.GetNode<PanelContainer>("MainHud/FatiguePlate");
-			if (desk.ShowsFatigue)
-				Check(!fatigue.GetChild<Label>(0).Text.Contains('%') && fatigue.TooltipText.Contains('%'),
-					"The fatigue badge shows its percentage only in the hover tooltip");
+			var fatigue = office.GetNode<Control>("MainHud/FatigueMeter");
+			if (desk.ShowsFatigue) {
+				Check(fatigue.GetChildCount() == 0 && fatigue.TooltipText.StartsWith(desk.FatigueState.ToString()) &&
+					fatigue.TooltipText.Contains('%'), "The fatigue status and percentage appear only in the meter tooltip");
+				Vector2 onArc = new Vector2(106, 106) + Vector2.FromAngle(Mathf.DegToRad(45)) * 113;
+				Check(fatigue._HasPoint(onArc) && !fatigue._HasPoint(new Vector2(106, 106)),
+					"The fatigue tooltip target follows the arc and leaves the portrait clickable");
+			}
 			await Capture("office");
 			Click(toggle);
 			Check(files.GetMouseFilterWithOverride() == Control.MouseFilterEnum.Ignore, "Moving paper cannot open Files");
