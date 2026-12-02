@@ -6,10 +6,10 @@ public partial class PlayerDeskPanel {
 	private static InstinctKind StrongestInstinct(ExecutiveInstinctProfile spread) {
 		int ear = spread.TheEar, street = spread.TheStreet, suit = spread.TheSuit, fixer = spread.TheFixer;
 		int top = System.Math.Max(System.Math.Max(ear, street), System.Math.Max(suit, fixer));
-		return ear == top ? InstinctKind.Ear : street == top ? InstinctKind.Street : suit == top ? InstinctKind.Suit : InstinctKind.Fixer;
+		return suit == top ? InstinctKind.Suit : ear == top ? InstinctKind.Ear : street == top ? InstinctKind.Street : InstinctKind.Fixer;
 	}
 
-	/// <summary>The four instincts side by side: each a linocut, its name and a row of five discs (pressed for what you have).</summary>
+	/// <summary>The four instincts side by side, each with its linocut and records.</summary>
 	private Control InstinctRow(ExecutiveInstinctProfile spread, bool showNumbers) {
 		var row = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		row.AddThemeConstantOverride("separation", 22);
@@ -24,7 +24,9 @@ public partial class PlayerDeskPanel {
 			label.AddThemeFontSizeOverride("font_size", 13);
 			label.AddThemeColorOverride("font_color", Ink);
 			stack.AddChild(label);
-			stack.AddChild(new VinylRating().SetOutOfFive(value, 15f));
+			var records = new RecordTierRow(16) { SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+			records.SetTier(value);
+			stack.AddChild(records);
 			cell.AddChild(stack);
 			row.AddChild(cell);
 		}
@@ -33,6 +35,41 @@ public partial class PlayerDeskPanel {
 		Cell(InstinctKind.Suit, "THE SUIT", spread.TheSuit, "How you carry yourself in an office and across a table.");
 		Cell(InstinctKind.Fixer, "THE FIXER", spread.TheFixer, "What you can get done off the record.");
 		return row;
+	}
+
+	/// <summary>Inner-life §4.3: an unspent December point, and one button per instinct to put it into. Nothing when there's none.</summary>
+	private void InstinctPointButtons(PlayerDesk desk, Container into) {
+		if (desk.InstinctPoints <= 0) return;
+		var note = new Label {
+			Text = $"You have {Plural.Of(desk.InstinctPoints, "December point")} to spend on your instincts.",
+			AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill,
+		};
+		note.AddThemeColorOverride("font_color", Ink);
+		into.AddChild(note);
+		var row = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+		row.AddThemeConstantOverride("h_separation", 8);
+		foreach (var v in PlayerDesk.InstinctVoices) {
+			int score = desk.BaseScore(v);
+			var b = new Button { Text = $"+1 THE {v.ToString().ToUpperInvariant()}  ({score} → {score + 1})", CustomMinimumSize = new Vector2(0, 36) };
+			int cost = PlayerDesk.InstinctUpgradeCost(score);
+			string why = desk.InstinctPointBlock(v);
+			b.Disabled = why != null;
+			if (why != null) { b.Text = $"THE {v.ToString().ToUpperInvariant()}  ({score})"; b.TooltipText = why; }
+			else b.TooltipText = v switch {
+				ExecutiveVoice.Ear when score == 1 => "Get an Ear verdict after a set and read the music more clearly.",
+				ExecutiveVoice.Ear => "Read the songs, singing and playing more clearly.",
+				ExecutiveVoice.Street => "Read how the crowd takes the act more clearly.",
+				ExecutiveVoice.Suit when score == 1 => "Know what you can safely offer up front and win more ground when you hold firm.",
+				ExecutiveVoice.Suit => "Win more ground when you hold firm and get a clearer read on contract objections.",
+				ExecutiveVoice.Fixer when score == 1 => "Read known rival interest and improve your odds on courtship bluffs once they open.",
+				ExecutiveVoice.Fixer => "Read more into known rival interest and improve your odds on courtship bluffs.",
+				_ => ""
+			};
+			if (why == null) b.TooltipText = $"Costs {Plural.Of(cost, "December point")}. {b.TooltipText}";
+			b.Pressed += () => { bool ok = desk.SpendInstinctPoint(v, out string m); Say(m, ok); Refresh(); };
+			row.AddChild(b);
+		}
+		into.AddChild(row);
 	}
 
 	/// <summary>A line of named 0..1 stats, each as discs.</summary>
@@ -45,14 +82,15 @@ public partial class PlayerDeskPanel {
 			var label = new Label { Text = name };
 			label.AddThemeColorOverride("font_color", Ink);
 			cell.AddChild(label);
-			cell.AddChild(new VinylRating().Set(value, 14f));
+			var records = new RecordTierRow(16);
+			records.SetTier(Mathf.RoundToInt(Mathf.Clamp(value, 0f, 1f) * 5f));
+			cell.AddChild(records);
 			row.AddChild(cell);
 		}
 		return row;
 	}
 
-	/// <summary>The title card the founding page opens on: the game's name set like a record sleeve's banner, a year and a row of discs.</summary>
-	private Control FoundingTitleCard() {
+	private Control StartTitleCard() {
 		var card = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		var paper = PaperStyleBox.Sheet(new Color("f3ead0"), 24, 14, 10, new Color("2b2115"));
 		paper.BorderWidth = 3; paper.Burn = 0.7f; paper.Falloff = 0.6f;
@@ -65,7 +103,7 @@ public partial class PlayerDeskPanel {
 		kicker.AddThemeFontSizeOverride("font_size", 13);
 		kicker.AddThemeColorOverride("font_color", Rust);
 		column.AddChild(kicker);
-		var title = new Label { Text = "Start a Label", HorizontalAlignment = HorizontalAlignment.Center };
+		var title = new Label { Text = "Label Man", HorizontalAlignment = HorizontalAlignment.Center };
 		title.AddThemeFontOverride("font", PaperTheme.Lettering(LetteringStyle.Didone));
 		title.AddThemeFontSizeOverride("font_size", 54);
 		title.AddThemeColorOverride("font_color", Ink);

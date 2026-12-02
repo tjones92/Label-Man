@@ -62,7 +62,7 @@ public partial class PlayerDesk {
         float unpaid = fees.Sum(m => m.Fee), after = Label.cashReserves - advance;
         float overhead = Label.GetMonthlyOverhead(), session = SessionCost(StudioTier.Budget, MinSessionHours);
         bool fits = clock?.CanAffordHours(meetingHours, allowOvertime: true) == true;
-        return new(advance, after, overhead, overhead * 2, Label.CanAffordToSign(advance),
+        return new(advance, after, overhead, Label.SigningReserve(), Label.CanAffordToSign(advance),
             Label.CurrentRosterSize, Label.maxRosterSize, Label.HasRosterSpace, renewal, unpaid, fees.Length, session,
             after - unpaid - session, AtHome, Session == null, meetingHours, fits,
             fits ? ScoutingAppointmentRiskText(day, minute + meetingHours * 60) : null,

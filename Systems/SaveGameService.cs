@@ -31,12 +31,13 @@ public static class SaveGameService {
 	// v8: contract-time geographic recruitment evidence; legacy contracts remain unannotated.
 	// v9: programs/moves; v10: source demos; v11: scouting; v12: conversations;
 	// v13: unsigned sessions, lineup reservations and paid samples.
-	public const int CurrentVersion = 37; // v37: finite professional writing supply and contracts.
+	public const int CurrentVersion = 38; // v38: --writer-song-stock books and writing clocks (only worlds that ran it).
+	// v37: finite professional writing supply and contracts.
 	// Legacy-mode worlds still use exactly the v21 schema. Only experimental RNG
 	// worlds need v22, so older executables cannot silently change their dice on load.
 	// Only a world carrying the observe-only release-judgement shadow needs v23.
 	// Keep v24 while tagged history survives, including after the experimental switch is turned off.
-	public static int WritingVersion => ProfessionalWritingMarket.Enabled || ProfessionalWritingMarket.State != null ? 37 : RetailPurchaseEnvelope.Enabled ? 36 : LpDemandCalibration.Enabled ? 35 : LpChannelExperiment.BuyerAccess ? 34 : LpChannelExperiment.Enabled ? 33 : BudgetLpChannel.Enabled || BudgetLpChannel.State != null ? 32 : LabelReleaseProgramme.ProjectJudgementEnabled || AiRepertoireService.HasPreparedState || CompetitorManager.Instance?.HasProjectJudgementState == true ? 31 : LabelReleaseProgramme.LpAssemblyEnabled || CompetitorManager.Instance?.HasLpAssemblyState == true ? 30 : LabelReleaseProgramme.MaterialSearchEnabled || CompetitorManager.Instance?.HasMaterialSearchState == true ? 29 : LabelReleaseProgramme.HasState ? 28 : RecordCampaignSpend.HasState ? 27 : PromoSynergyFeedback.HasState ? 26 : ReleaseAllInEconomics.HasState ? 25 : CareerBandedFormatMemory.HasState ? 24 : AiRepertoireService.HasState ? 23 : RegionalSalesRandom.Version == 0 ? 21 : 22;
+	public static int WritingVersion => WriterSongStock.Enabled || WriterSongStock.HasState ? 38 : ProfessionalWritingMarket.Enabled || ProfessionalWritingMarket.State != null ? 37 : RetailPurchaseEnvelope.Enabled ? 36 : LpDemandCalibration.Enabled ? 35 : LpChannelExperiment.BuyerAccess ? 34 : LpChannelExperiment.Enabled ? 33 : BudgetLpChannel.Enabled || BudgetLpChannel.State != null ? 32 : LabelReleaseProgramme.ProjectJudgementEnabled || AiRepertoireService.HasPreparedState || CompetitorManager.Instance?.HasProjectJudgementState == true ? 31 : LabelReleaseProgramme.LpAssemblyEnabled || CompetitorManager.Instance?.HasLpAssemblyState == true ? 30 : LabelReleaseProgramme.MaterialSearchEnabled || CompetitorManager.Instance?.HasMaterialSearchState == true ? 29 : LabelReleaseProgramme.HasState ? 28 : RecordCampaignSpend.HasState ? 27 : PromoSynergyFeedback.HasState ? 26 : ReleaseAllInEconomics.HasState ? 25 : CareerBandedFormatMemory.HasState ? 24 : AiRepertoireService.HasState ? 23 : RegionalSalesRandom.Version == 0 ? 21 : 22;
 	private const string SaveDir = "user://saves";
 
 	private static readonly JsonSerializerOptions JsonOptions = new() {
@@ -350,18 +351,24 @@ public sealed class SaveEnvelope {
 }
 
 public sealed class PlayerSaveData {
+    public List<PencilledErrand> PencilledErrands { get; set; }
     public RenewalDiscussionSaveData RenewalDiscussion { get; set; }
     public List<ContractCommitment> ContractCommitments { get; set; }
     /// <summary>Optional: rival offers on acts the player pursued (PlayerDesk.RivalOffers). Older saves hold none.</summary>
     public List<RivalOffer> RivalOffers { get; set; }
     /// <summary>Optional: rival courtships (inquiry, meeting, offer) and what the player heard of them (PlayerDesk.RivalCourtship).</summary>
     public List<RivalCourtship> RivalCourtships { get; set; }
+    /// <summary>Signed acts the desk is keeping an eye on, and acts that called when their label let them go (signing step 6). Null in older saves.</summary>
+    public List<SignedWatch> SignedWatches { get; set; }
     /// <summary>Optional (early-game F1): room table rights and each room's record memory. Older saves hold none.</summary>
     public List<RoomTableSaveData> RoomTables { get; set; }
     /// <summary>Optional: the early-game backer agreement, its ledger, an open offer or a standing refusal. Older saves hold none.</summary>
     public BackerSaveData Backer { get; set; }
     /// <summary>Inner-life Phase 1: the New Year's Eve lien. Null in older saves.</summary>
     public LienSaveData Lien { get; set; }
+    /// <summary>Owed minutes and the waking state. Absent in older saves.</summary>
+    public LabelManFatigueSaveData Fatigue { get; set; }
+    public ConvictionDrawerSaveData ConvictionDrawer { get; set; }
     /// <summary>Optional: paid demo bookings (held deposits, outcomes) and standing refusals. Older saves hold none.</summary>
     public DemoSaveData Demos { get; set; }
     /// <summary>Optional: master-deal offers, signed deals and their ledgers, passes, posted tapes and calls. Older saves hold none.</summary>
@@ -436,6 +443,17 @@ public sealed class PlayerSaveData {
 	// the week's calls twice.
 	public List<InboundCallSaveData> InboundCalls { get; set; } = new();
 	public int LastCallGenWeek { get; set; } = -1;
+	// The phone rings once (PlayerDesk.Phone): calls on their way, known accounts' misses not yet mentioned, and the tally.
+	public List<PendingRingSaveData> PendingRings { get; set; } = new();
+	public List<MissedRingSaveData> MissedRings { get; set; } = new();
+	public List<BookerOfferSaveData> BookerOffers { get; set; } = new();
+	public List<DoorNoteSaveData> DoorNotes { get; set; } = new();
+	public List<CallKeySaveData> CallKeys { get; set; } = new();
+	public int RingsAnswered { get; set; }
+	public int RingsMissed { get; set; }
+	public SecretarySaveData Secretary { get; set; }
+	public List<DecisionCallSaveData> DecisionCalls { get; set; } = new();
+	public List<IndustryCallJob> IndustryJobs { get; set; } = new();
 	public Dictionary<string, int> WeeklyTrunkUnits { get; set; } = new();  // trunk units to fold into the chart at week end
 	// This chart-week's trunk business so far, folded into the settlement write-up at week end (mid-week save safe).
 	public long WeeklyTrunkUnitsSold { get; set; }
@@ -444,6 +462,7 @@ public sealed class PlayerSaveData {
 	public float WeeklyTrunkHeld { get; set; }
 	public List<string> WorkedCities { get; set; } = new();
 	public string CurrentCityId { get; set; }
+	public string TownStopId { get; set; }
 	public int Counter { get; set; }
 	public int MonthsInTheRed { get; set; }
 
@@ -454,6 +473,15 @@ public sealed class PlayerSaveData {
 	// an enum converter; ExecutiveInstincts being null flags a pre-feature save (see RestoreState).
 	public int ArchetypeOrdinal      { get; set; }
 	public ExecutiveInstinctProfile ExecutiveInstincts { get; set; }
+	// Inner-life §4.3: unspent December points and every instinct change. Absent in older saves.
+	public int InstinctPoints { get; set; }
+	public List<InstinctChangeSaveData> InstinctLedger { get; set; }
+	public InstinctFeatSaveData InstinctFeats { get; set; }
+	public Dictionary<string, ReleaseRenownCredit> RenownCredits { get; set; }
+	// Onboarding T3: the first-week card. Absent in older saves.
+	public FirstWeekSaveData FirstWeek { get; set; }
+	public int AshtrayDay { get; set; }
+	public int AshtrayBatches { get; set; }
 
 	// Phase 2 Rolodex branch: contacts discovered through play.
 	public int PhoneMinutesAccum     { get; set; }
@@ -482,8 +510,9 @@ public sealed class PlayerSaveData {
 	public List<string> KnownReportingStopIds { get; set; } = new();
 
 	// People (directive §7): the commission runner's own state, plus the unlock ledger so a reload can't
-	// re-earn (or lose) an unlock already granted. Project promo leaves no state of its own to persist --
-	// it's an ephemeral PayolaLedger arrangement, same as the existing Rolodex payola calls.
+	// re-earn (or lose) an unlock already granted. Project promo, Jack Germain's boys and the Rolodex cash
+	// calls are PayolaLedger arrangements, saved with the ledger itself.
+	public PayolaLedgerSaveData Payola { get; set; }
 	public bool RunnerUnlocked { get; set; }
 	public bool FirstMeetManagerShown { get; set; }
 	public Dictionary<string, int> ServiceReorderCountByCity { get; set; } = new();
@@ -558,13 +587,15 @@ public sealed class DistributionDealSaveData {
 	public int TermWeeks { get; set; }
 	public int Origin { get; set; }
 	public List<string> CoveredRecordIds { get; set; } = new();
+	public Dictionary<string, string> OfferSalesEvidence { get; set; }
 
 	public static DistributionDealSaveData From(DistributionDeal d) => d == null ? null : new DistributionDealSaveData {
 		DistributorId = d.distributorId, ReachGranted = d.reachGranted,
 		GrantedRegions = d.grantedRegions ?? Array.Empty<string>(),
 		MarginSkim = d.marginSkim, OwnsMasters = d.ownsMasters, Advance = d.advance,
 		UnrecoupedAdvance = d.unrecoupedAdvance, SignedWeek = d.signedWeek, TermWeeks = d.termWeeks,
-		Origin = (int)d.origin, CoveredRecordIds = d.coveredRecordIds?.ToList() ?? new List<string>()
+		Origin = (int)d.origin, CoveredRecordIds = d.coveredRecordIds?.ToList() ?? new List<string>(),
+		OfferSalesEvidence = d.offerSalesEvidence == null ? null : new Dictionary<string, string>(d.offerSalesEvidence, StringComparer.Ordinal)
 	};
 
 	public DistributionDeal ToDeal() => new() {
@@ -573,7 +604,8 @@ public sealed class DistributionDealSaveData {
 		marginSkim = MarginSkim, ownsMasters = OwnsMasters, advance = Advance,
 		unrecoupedAdvance = UnrecoupedAdvance, signedWeek = SignedWeek, termWeeks = TermWeeks,
 		origin = (DealOrigin)Origin,
-		coveredRecordIds = new HashSet<string>(CoveredRecordIds ?? new List<string>(), StringComparer.Ordinal)
+		coveredRecordIds = new HashSet<string>(CoveredRecordIds ?? new List<string>(), StringComparer.Ordinal),
+		offerSalesEvidence = OfferSalesEvidence == null ? null : new Dictionary<string, string>(OfferSalesEvidence, StringComparer.Ordinal)
 	};
 }
 
@@ -644,6 +676,7 @@ public sealed class LabelSaveData {
 	public int[] preferredGenres { get; set; } = Array.Empty<int>();
 	public int[] secondaryGenres { get; set; } = Array.Empty<int>();
 	public List<string> RosterArtistIds { get; set; } = new();
+	/// <summary>Read from older saves and ignored: there is no answering service (author, 2026-11-26).</summary>
 	public bool HasAnsweringService { get; set; }
 	// Directive §9: the player's own P&D deal, if any. Excluded from the full-world save's generic
 	// AILabel capture (the player's label is excluded there by design), so it round-trips here instead.
@@ -677,7 +710,6 @@ public sealed class LabelSaveData {
 		preferredGenres = (l.preferredGenres ?? Array.Empty<Genre>()).Select(g => (int)g).ToArray(),
 		secondaryGenres = (l.secondaryGenres ?? Array.Empty<Genre>()).Select(g => (int)g).ToArray(),
 		RosterArtistIds = (l.roster ?? new List<SimulatedArtist>()).Select(a => a.artistId).ToList(),
-		HasAnsweringService = l.hasAnsweringService,
 		ActiveDeal = DistributionDealSaveData.From(l.activeDeal),
 		BrandCrest = l.brand == null ? null : (int)l.brand.Crest, BrandPalette = l.brand?.PaletteIndex ?? 0,
 		BrandLettering = l.brand == null ? 0 : (int)l.brand.Lettering, BrandMonogram = l.brand?.Monogram
@@ -708,7 +740,6 @@ public sealed class LabelSaveData {
 			l.independentDistributionRegions.Add(regionId);
 		l.preferredGenres = (preferredGenres ?? Array.Empty<int>()).Select(g => (Genre)g).ToArray();
 		l.secondaryGenres = (secondaryGenres ?? Array.Empty<int>()).Select(g => (Genre)g).ToArray();
-		l.hasAnsweringService = HasAnsweringService;
 		l.activeDeal = ActiveDeal?.ToDeal();
 		l.brand = BrandCrest.HasValue ? new LabelBrand {
 			Crest = (CrestShape)BrandCrest.Value, PaletteIndex = BrandPalette, Lettering = (LetteringStyle)BrandLettering,
@@ -828,7 +859,8 @@ public sealed class PendingSessionSaveData {
 			cut.FinishWork.AddRange((saved.FinishWork ?? new()).Select(w => w.Copy()));
 			if (cut.Finish != StudioFinish.House && PlayerDesk.SelectedStudioFinish(cut) == null)
 				throw new InvalidOperationException("The saved finish has no selected source.");
-			StudioTakeEvidence.Observe(session, cut, session.Cuts.Count, PlayerDesk.Instance?.Label?.productionQuality ?? .4f,
+			float craft = PlayerDesk.Instance is { Label: not null } desk ? desk.PlayerProducerCraft : .4f;
+			StudioTakeEvidence.Observe(session, cut, session.Cuts.Count, craft,
 				ArtistManager.Instance?.GetArtist(ArtistId)?.studioPerformance ?? .4f);
 			session.Cuts.Add(cut);
 		}
@@ -1015,6 +1047,12 @@ public sealed class RecordSaveData {
 	public float professionalPolish { get; set; }
 	// Dealer-margin-and-flip directive §3.1: the flip's own snapshotted identity.
 	public string bSideTitle { get; set; }
+	public int bSideSongSource { get; set; }
+	public int durationSeconds { get; set; }
+	public int bSideDurationSeconds { get; set; }
+	public float? monoTakeEnsemble { get; set; }
+	public float? bSideMonoTakeEnsemble { get; set; }
+	public bool hadPayola { get; set; }
 	public int bSidePrimaryGenre { get; set; }
 	public float bSideHookStrength { get; set; }
 	public float bSideProductionQuality { get; set; }
@@ -1046,7 +1084,9 @@ public sealed class RecordSaveData {
 		compositionQuality = r.compositionQuality, compositionHook = r.compositionHook, lyricQuality = r.lyricQuality,
 		songFamiliarityAtRelease = r.songFamiliarityAtRelease, standardDurability = r.standardDurability,
 		arrangementOriginality = r.arrangementOriginality, professionalPolish = r.professionalPolish,
-		bSideTitle = r.bSideTitle, bSidePrimaryGenre = (int)r.bSidePrimaryGenre,
+		bSideTitle = r.bSideTitle, bSidePrimaryGenre = (int)r.bSidePrimaryGenre, bSideSongSource = (int)r.bSideSongSource,
+		durationSeconds = r.durationSeconds, bSideDurationSeconds = r.bSideDurationSeconds,
+		monoTakeEnsemble = r.monoTakeEnsemble, bSideMonoTakeEnsemble = r.bSideMonoTakeEnsemble, hadPayola = r.hadPayola,
 		bSideHookStrength = r.bSideHookStrength, bSideProductionQuality = r.bSideProductionQuality,
 		bSideDanceability = r.bSideDanceability, bSideOriginality = r.bSideOriginality,
 		bSideIsPlugSide = r.bSideIsPlugSide, bSideSongId = r.bSideSongId,
@@ -1075,7 +1115,9 @@ public sealed class RecordSaveData {
 		compositionQuality = compositionQuality, compositionHook = compositionHook, lyricQuality = lyricQuality,
 		songFamiliarityAtRelease = songFamiliarityAtRelease, standardDurability = standardDurability,
 		arrangementOriginality = arrangementOriginality, professionalPolish = professionalPolish,
-		bSideTitle = bSideTitle, bSidePrimaryGenre = (Genre)bSidePrimaryGenre,
+		bSideTitle = bSideTitle, bSidePrimaryGenre = (Genre)bSidePrimaryGenre, bSideSongSource = (SongMaterialSource)bSideSongSource,
+		durationSeconds = durationSeconds, bSideDurationSeconds = bSideDurationSeconds,
+		monoTakeEnsemble = monoTakeEnsemble, bSideMonoTakeEnsemble = bSideMonoTakeEnsemble, hadPayola = hadPayola,
 		bSideHookStrength = bSideHookStrength, bSideProductionQuality = bSideProductionQuality,
 		bSideDanceability = bSideDanceability, bSideOriginality = bSideOriginality,
 		bSideIsPlugSide = bSideIsPlugSide, bSideSongId = bSideSongId,
@@ -1221,6 +1263,9 @@ public sealed class RuntimeRecordSaveData {
 	public int totalUnitsSold { get; set; }
 	public int peakWeeklyUnits { get; set; }
 	public int weeksSincePeakUnits { get; set; }
+	public int organicUnitsThisWeek { get; set; }
+	public int organicUnitsPreviousWeek { get; set; }
+	public int peakOrganicUnits { get; set; }
 	public float radioPanelShare { get; set; }
 	public float lifetimeLabelNet { get; set; }
 	public float sunkProductionCost { get; set; }
@@ -1279,7 +1324,7 @@ public sealed class RuntimeRecordSaveData {
 		landmarkPublished = r.landmarkPublished, artistContractSequenceAtRelease = r.artistContractSequenceAtRelease,
 		isBullet = r.isBullet, isAnchor = r.isAnchor, overallMomentum = r.overallMomentum,
 		unitsThisWeek = r.unitsThisWeek, unitsPreviousWeek = r.unitsPreviousWeek, totalUnitsSold = r.totalUnitsSold,
-		peakWeeklyUnits = r.peakWeeklyUnits, weeksSincePeakUnits = r.weeksSincePeakUnits, radioPanelShare = r.radioPanelShare,
+		peakWeeklyUnits = r.peakWeeklyUnits, weeksSincePeakUnits = r.weeksSincePeakUnits, radioPanelShare = r.radioPanelShare, organicUnitsThisWeek = r.organicUnitsThisWeek, organicUnitsPreviousWeek = r.organicUnitsPreviousWeek, peakOrganicUnits = r.peakOrganicUnits,
 		lifetimeLabelNet = r.lifetimeLabelNet, sunkProductionCost = r.sunkProductionCost, sunkMarketingCost = r.sunkMarketingCost, revenueMemoryEligible = r.revenueMemoryEligible,
 		capitalRiskExpectedContribution = r.capitalRiskExpectedContribution,
 		pressingBookOpened = r.pressingBookOpened, unitsPressed = r.unitsPressed, pressingBookSold = r.pressingBookSold,
@@ -1306,7 +1351,7 @@ public sealed class RuntimeRecordSaveData {
 			landmarkPublished = landmarkPublished, artistContractSequenceAtRelease = artistContractSequenceAtRelease,
 			isBullet = isBullet, isAnchor = isAnchor, overallMomentum = overallMomentum,
 			unitsThisWeek = unitsThisWeek, unitsPreviousWeek = unitsPreviousWeek, totalUnitsSold = totalUnitsSold,
-			peakWeeklyUnits = peakWeeklyUnits, weeksSincePeakUnits = weeksSincePeakUnits, radioPanelShare = radioPanelShare,
+			peakWeeklyUnits = peakWeeklyUnits, weeksSincePeakUnits = weeksSincePeakUnits, radioPanelShare = radioPanelShare, organicUnitsThisWeek = organicUnitsThisWeek, organicUnitsPreviousWeek = organicUnitsPreviousWeek, peakOrganicUnits = peakOrganicUnits,
 			lifetimeLabelNet = lifetimeLabelNet, sunkProductionCost = sunkProductionCost, sunkMarketingCost = sunkMarketingCost, revenueMemoryEligible = revenueMemoryEligible,
 			capitalRiskExpectedContribution = capitalRiskExpectedContribution,
 			pressingBookOpened = pressingBookOpened, unitsPressed = unitsPressed, pressingBookSold = pressingBookSold,
@@ -1412,6 +1457,7 @@ public sealed class ConsignmentLotSaveData {
 	public int Remaining { get; set; }
 	public int Placed { get; set; }
 	public int DaysSinceRestock { get; set; }
+	public bool RepeatOrderQueued { get; set; }
 	public bool ConsignmentTerms { get; set; }
 	// Directive §7: true when this lot's stock came out of the runner's carton, not the office's own --
 	// ProcessTrunkDay reads it to route the day's sell-through through BookRunnerSale (commission taken).
@@ -1436,6 +1482,7 @@ public sealed class OneStopCartonSaleSaveData {
 	public int Returned { get; set; }
 	public int ReturnableUnits { get; set; }
 	public int SoldWeek { get; set; }
+	public bool RepeatOrderQueued { get; set; }
 	public int ExpiresWeek { get; set; }
 	public bool WasCod { get; set; }
 	public float GrossTotal { get; set; }
@@ -1446,7 +1493,7 @@ public sealed class OneStopCartonSaleSaveData {
 	public static OneStopCartonSaleSaveData From(PlayerDesk.OneStopCartonSale s) => new() {
 		SaleId = s.SaleId, StopId = s.StopId, RecordId = s.RecordId, ArtistId = s.ArtistId,
 		Quantity = s.Quantity, Returned = s.Returned, ReturnableUnits = s.ReturnableUnits,
-		SoldWeek = s.SoldWeek, ExpiresWeek = s.ExpiresWeek, WasCod = s.WasCod,
+		SoldWeek = s.SoldWeek, ExpiresWeek = s.ExpiresWeek, WasCod = s.WasCod, RepeatOrderQueued = s.RepeatOrderQueued,
 		GrossTotal = s.GrossTotal, RecoupedTotal = s.RecoupedTotal,
 		RoyaltyPaidTotal = s.RoyaltyPaidTotal, MechanicalTotal = s.MechanicalTotal,
 	};
@@ -1454,7 +1501,7 @@ public sealed class OneStopCartonSaleSaveData {
 	public PlayerDesk.OneStopCartonSale ToSale() => new() {
 		SaleId = SaleId, StopId = StopId, RecordId = RecordId, ArtistId = ArtistId,
 		Quantity = Quantity, Returned = Returned, ReturnableUnits = ReturnableUnits,
-		SoldWeek = SoldWeek, ExpiresWeek = ExpiresWeek, WasCod = WasCod,
+		SoldWeek = SoldWeek, ExpiresWeek = ExpiresWeek, WasCod = WasCod, RepeatOrderQueued = RepeatOrderQueued,
 		GrossTotal = GrossTotal, RecoupedTotal = RecoupedTotal,
 		RoyaltyPaidTotal = RoyaltyPaidTotal, MechanicalTotal = MechanicalTotal,
 	};
@@ -1462,6 +1509,7 @@ public sealed class OneStopCartonSaleSaveData {
 
 public sealed class PlayerStopSaveData {
 	public string StopId { get; set; }
+	public PlayerDesk.ShopStockReport StockReport { get; set; }
 	public float Relationship { get; set; }
 	public int LastVisitWeek { get; set; }
 	public float OpenBalance { get; set; }
@@ -1491,6 +1539,7 @@ public sealed class TableCrowdSaveData {
 }
 
 public sealed class InboundCallSaveData {
+	public string ReferringStopId { get; set; }
 	public string StopId { get; set; }
 	public string RecordId { get; set; }
 	public int Week { get; set; }

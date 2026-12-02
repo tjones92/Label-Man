@@ -57,7 +57,7 @@ public partial class PlayerDesk {
             LocalSceneRoomService.Bill(scoutingKnowledge.Visit.BillId)?.RoomId == invitationRoomId;
         // A short scheduling exchange creates no simultaneous performance evidence. It may
         // remain part of the same paid visit, unlike the later substantial meeting.
-        SpendMinutes(byPhone ? PhoneCallMinutes : ScoutingInvitationMinutes);
+        if (byPhone) DeskSpendMinutes(PhoneCallMinutes); else SpendMinutes(ScoutingInvitationMinutes);
         if (continuous && !byPhone) scoutingKnowledge.Visit.EndMinute = clock.CurrentHour * 60 + clock.CurrentMinute;
         else if (!byPhone) scoutingKnowledge.Visit = null;
         RememberScoutingMeeting(reply, "invitation", reply.Response, reply.PersonId, reply.PersonName, byPhone ? "phone call" : "post-set invitation");
@@ -77,6 +77,11 @@ public partial class PlayerDesk {
         if (meeting == null || meeting.Status is SceneConversationStatus.Scheduled or SceneConversationStatus.InProgress || meeting.Status == SceneConversationStatus.Completed && meeting.Activity != ScoutingAppointmentActivity.Conversation) return;
         var room = SceneRoomCatalog.Get(meeting.RoomId);
         RememberScoutingMeeting(meeting, "notice|" + meeting.Status, meeting.Response, room?.ContactId, room?.ContactTitle, "appointment notice");
+    }
+    internal void NoticeCancelledScoutingMeeting(SceneConversation meeting) {
+        if (meeting == null || Label?.labelId != meeting.LabelId) return;
+        ObserveScoutingMeetingNotice(meeting);
+        Note($"{meeting.ArtistName}: {meeting.Activity.ToString().ToLowerInvariant()} on {WhenText(meeting.Day, meeting.StartMinute)} cancelled. {meeting.Response}");
     }
     public bool WaitForScoutingMeeting(string id, out string message) {
         message = "This scouting appointment is unavailable.";
@@ -133,7 +138,9 @@ public partial class PlayerDesk {
         meeting = OwnScoutingMeeting(id);
         if (meeting.Activity != ScoutingAppointmentActivity.Conversation) {
             var dossier = scoutingKnowledge.Dossiers.First(d => d.ArtistId == meeting.ArtistId);
-            var interpretation = ScenePerformanceService.Interpret(meeting.Sample, Label.labelId, Label.scoutingAbility, 1);
+            float roomNoise = StudioDependentNoise(meeting.ArtistId);
+            var interpretation = ScenePerformanceService.InterpretAt(meeting.Sample, Label.labelId, EarNoise * roomNoise, StreetNoise * roomNoise, 1,
+                readKey: FatigueReadKey(meeting.Sample.Id), vocalNoiseScale: MartiniVocalNoise(ArtistManager.Instance?.GetArtist(meeting.ArtistId)));
             dossier.Observations.Add(new() { Id = "session-evidence-v1|" + meeting.Id, EventId = meeting.Id, MeetingId = meeting.Id,
                 LabelId = Label.labelId, ArtistId = meeting.ArtistId, ArtistName = meeting.ArtistName,
                 Kind = meeting.Activity == ScoutingAppointmentActivity.Demo ? ScoutingEvidenceKind.DemoSample : ScoutingEvidenceKind.RehearsalSample,
@@ -143,6 +150,7 @@ public partial class PlayerDesk {
                 SourceId = meeting.PersonId, SourceName = meeting.PersonName, ConsultationFee = meeting.Fee,
                 Conditions = $"{meeting.Activity}: one agreed song with the named lineup; {(meeting.Activity == ScoutingAppointmentActivity.Demo ? "budget home studio" : "private room rehearsal")}. No audience or release evidence.",
                 Credibility = "bounded controlled sample; no future ceiling or signing commitment", Claim = "Ensemble in this sample: " + AxisDescription(interpretation.Execution).Replace("set", "sample") + ". " + (interpretation.Vocals.HasValue ? "Vocals: " + AxisDescription(interpretation.Vocals.Value).Replace("set", "sample") + "." : "No lead-vocal evidence.") });
+            SettleHoldoutAfterHearing(meeting.ArtistId);   // a member holding out can be won over at a rehearsal
             message = $"Completed the {meeting.Activity.ToString().ToLowerInvariant()}. One controlled sample retained; no master or deal created.";
             Note(message); Changed?.Invoke(); return true;
         }

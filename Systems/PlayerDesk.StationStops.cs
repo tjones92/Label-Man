@@ -17,6 +17,7 @@ public partial class PlayerDesk : Node {
 	public const int DropOffMinutes = 60;
 	public const int WaitForHimMinutes = 180;
 	public const int LeaveWithReceptionistMinutes = 15;
+	internal const int WaitForHimHours = 3;
 	public const int AskSurveyMinutes = 30;
 	/// <summary>The TOP of the range a station will keep, not the flat amount it always takes -- see
 	/// <see cref="DropOffAtStation"/>. A jock who wants a record keeps one for his own shift, one for
@@ -75,6 +76,7 @@ public partial class PlayerDesk : Node {
 		};
 		entry.log.Add($"{Today()} — {discoveryLogLine ?? $"Met him in person at {station.callsign}."}");
 		rolodex.Add(entry);
+		NoteWintersOnNewCard(entry);
 		return entry;
 	}
 
@@ -102,7 +104,8 @@ public partial class PlayerDesk : Node {
 			RolodexEntry met = EnsureStationEntry(station, discover: true);
 			met?.log.Insert(0, $"{Today()} — Wouldn't take \"{title}\" off my hands.");
 			Note($"{station.callsign} wouldn't take \"{title}\" -- {coolReason}.");
-			message = $"{station.callsign} passed on \"{title}\" -- {coolReason}. Wait him out, or leave one with the desk.";
+			GameDate date = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
+			message = StationPassDialogue(station.callsign, title, coolReason, date);
 			Changed?.Invoke();
 			return true;
 		}
@@ -133,25 +136,32 @@ public partial class PlayerDesk : Node {
 	private const float DropOffInterestWeight = 0.72f;
 	private const float DropOffConvictionCool = 0.45f;
 
+	internal static string StationPassDialogue(string callsign, string title, string coolReason, GameDate date) {
+		string climate = RadioEra.RegulatoryHeat(date.year, date.month) >= 0.8f
+			? " \"Since the payola hearings, the office wants every pitch aboveboard. Leave it with reception, not money with me.\""
+			: "";
+		return $"{callsign} passed on \"{title}\" -- {coolReason}.{climate} You can wait for him (3h), or leave a promo with reception (15 min).";
+	}
+
 	/// <summary>How much this station wants this record, 0-1 -- the one place the station verbs ask that
 	/// question. Built only from things that already exist: the real <see cref="ChartManager.FormatAdmittanceFor"/>
 	/// the weekly playlist meeting scores with, the jock's own genre affinity, the rapport the player has
 	/// actually cultivated, and the record's hook. No new station stat, and no parallel taste model.
 	/// <paramref name="coolReason"/> comes back with the biggest thing standing in the way, so a refusal
 	/// tells the player something he can act on rather than reading as a coin flip.</summary>
-	private float StationInterest(RadioStation station, string recordId, out string coolReason) {
+	private float StationInterest(RadioStation station, string recordId, out string coolReason, Record preview = null) {
 		coolReason = "he's just not interested";
-		RecordRuntimeData rec = ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == recordId);
-		if (rec?.baseRecord == null) return 0.3f;
+		var record = ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == recordId)?.baseRecord ?? preview;
+		if (record == null) return 0.3f;
 		var chart = ChartManager.Instance;
 		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
-		Genre genre = rec.baseRecord.primaryGenre;
+		Genre genre = record.primaryGenre;
 
 		float format = Mathf.Clamp(chart?.FormatAdmittanceFor(genre, station, year) ?? 0.5f, 0f, 1f);
 		Deejay dj = chart?.GetDeejay(station.leadDjId);
 		float affinity = Mathf.Clamp((dj?.GenreAffinity(genre) ?? 1f) * 0.5f, 0f, 1f);
 		float rapport = Mathf.Clamp(station.rt?.Rapport(Label?.labelId ?? "") ?? 0f, 0f, 1f);
-		float hook = Mathf.Clamp(rec.baseRecord.hookStrength, 0f, 1f);
+		float hook = Mathf.Clamp(record.hookStrength, 0f, 1f);
 
 		if (format < 0.25f) coolReason = $"a {GenreNameFormatter.Format(genre)} side isn't what {station.callsign} programmes";
 		else if (rapport < 0.10f) coolReason = "he's never heard of you and the stack's already full";
@@ -165,12 +175,13 @@ public partial class PlayerDesk : Node {
 	/// the roll, because you're standing in the lobby, not hoping the switchboard puts you through.</summary>
 	public RolodexCall WaitForHimAtStation(string stopId, string recordId, out string message) {
 		if (!ValidateStationAction(stopId, recordId, out PlayerStop stop, out RadioStation station, out PressStock stockOnHand, out message)) return null;
-		if (!Require(3, out message)) return null;
+		if (!Require(WaitForHimHours, out message)) return null;
 
-		RolodexEntry entry = EnsureStationEntry(station, discover: true);
+		RolodexEntry entry = rolodex.FirstOrDefault(e => e.stationId == station.stationId && e.appointmentRecordId == recordId)
+			?? EnsureStationEntry(station, discover: true);
 		if (entry == null) { message = "There's nobody here to wait for -- the station has no lead jock on record."; return null; }
 
-		Spend(3);
+		Spend(WaitForHimHours);
 		// No refusal roll here -- you waited him out, so he takes it and the pitch scene IS the fight.
 		// How many he keeps still reads the room, the same as a drop-off.
 		float interest = StationInterest(station, recordId, out _);
@@ -240,7 +251,12 @@ public partial class PlayerDesk : Node {
 			if (rec?.baseRecord == null) continue;
 			SpinTier tier = chart.SpinTierOf(station.stationId, rec.baseRecord.recordId);
 			if (tier == SpinTier.None) continue;
-			lines.Add($"\"{rec.baseRecord.title}\" — {TierWord(tier)} rotation");
+			var record = rec.baseRecord;
+			string sides = (HasSplitSideAirplay(record) || record.bSideIsPlugSide) && !string.IsNullOrEmpty(record.bSideTitle)
+				? HasSplitSideAirplay(record) ? $" / \"{record.bSideTitle}\" (split action across markets)"
+					: $" / \"{record.bSideTitle}\" (other side)"
+				: "";
+			lines.Add($"\"{record.title}\"{sides} — {TierWord(tier)} rotation");
 		}
 
 		// Directive §7.1: the other half of the verb -- which dealers this station compiles its survey

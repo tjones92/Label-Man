@@ -12,7 +12,7 @@ public sealed class RecordFacts {
 	public int Position;
 	public string ListName;
 	/// <summary>Hot 100 run facts (ignored when ListName is set).</summary>
-	public bool Bullet, Anchor;
+	public bool Bullet, Anchor, Fastest, Steepest;
 	public int WeeksOnChart, Peak, WeeksInTopTen;
 	/// <summary>The record's own traits, 0-1.</summary>
 	public float Hook, Production, Originality, Danceability;
@@ -104,8 +104,9 @@ public static class TradePressPhrases {
 	private static string Run(RecordFacts r, string k) {
 		if (r.ListName != null) return null;
 		return Phrase.Pick(k + "|run",
-			W(r.Bullet, "The fastest riser on the chart this week."), W(r.Bullet, "Carrying the bullet: nothing climbed faster this week."),
-			W(r.Anchor, "Slipping fast down the charts."), W(r.Anchor, "The steepest faller on the chart this week."),
+			W(r.Fastest, "The fastest riser on the chart this week."), W(r.Fastest, "Carrying the bullet: nothing climbed faster this week."),
+			W(r.Bullet && !r.Fastest, "Carrying the bullet: climbing fast this week."), W(r.Bullet && !r.Fastest, "Moving up quickly this week."),
+			W(r.Anchor, "Slipping fast down the charts."), W(r.Steepest, "The steepest faller on the chart this week."),
 			W(r.WeeksOnChart >= 20, $"A perennial favorite, now in its {Phrase.Ordinal(r.WeeksOnChart)} week."),
 			W(r.WeeksOnChart >= 20, $"{Phrase.Capitalize(Phrase.Number(r.WeeksOnChart))} weeks on the chart and still there."),
 			W(r.WeeksOnChart >= 10 && r.WeeksOnChart < 20, "Showing real staying power."),

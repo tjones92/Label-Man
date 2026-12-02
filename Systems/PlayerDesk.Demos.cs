@@ -254,6 +254,7 @@ public partial class PlayerDesk {
 		Label.cashReserves += job.Fee;
 		Label.monthlyRevenue += job.Fee;
 		DemoSample(job);
+		CreditConvictionWork(CutItMonoId, 3, $"cutting {job.ArtistName}’s demo");
 		job.Outcome = $"Produced {job.ArtistName}'s demo at {job.RoomName}. They left with an acetate of their song and paid your ${job.Fee:N0}.";
 		message = job.Outcome;
 		Note(message);
@@ -272,7 +273,9 @@ public partial class PlayerDesk {
 		var sample = new ScenePerformanceSnapshot { Id = job.Id,
 			Vocals = voices.Length == 0 ? null : Sample("vocals", voices.Average(m => m.axesVersion > 0 ? (m.vocalPower + m.vocalControl) / 2 : m.technicalSkill)),
 			Execution = Sample("execution", people.Average(m => m.studioEfficiency)) };
-		var interpretation = ScenePerformanceService.Interpret(sample, Label.labelId, Label.scoutingAbility, 1);
+		float roomNoise = StudioDependentNoise(act.artistId);
+		var interpretation = ScenePerformanceService.InterpretAt(sample, Label.labelId, EarNoise * roomNoise, StreetNoise * roomNoise, 1,
+			readKey: FatigueReadKey(sample.Id), vocalNoiseScale: MartiniVocalNoise(act));
 		var dossier = Dossier(act.artistId, act.stageName);
 		int year = LocalSceneRoomService.Date(job.Day).year;
 		dossier.Observations.Add(new() { Id = $"paid-demo-v1|{Label.labelId}|{job.Id}", EventId = job.Id, LabelId = Label.labelId,

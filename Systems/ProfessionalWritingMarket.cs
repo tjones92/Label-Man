@@ -113,15 +113,47 @@ public static class ProfessionalWritingMarket {
 			var c = Contract(s.WriterId, Week);
 			var p = Partnership(label.labelId, artist.artistId, s.WriterId);
 			float fee = Rate(s.WriterId, true, pending);
+			float convictionRate = label.isPlayerOwned ? PlayerDesk.Instance?.WriterConvictionRate(label) ?? 1f : 1f;
 			return new WritingOffer { WriterId = s.WriterId, Name = SupplierName(s.WriterId), Reputation = s.Reputation,
-				CommissionFee = c?.LabelId == label.labelId ? fee * (c.Kind == WritingContractKind.Exclusive ? .2f : .8f) : fee,
-				LicenseFee = ProfessionalSongBalance.RoyaltyLicences ? 0 : Rate(s.WriterId, false, pending), PreferredRetainer = fee * .75f, ExclusiveRetainer = fee * 2.5f,
+				CommissionFee = fee * (c?.LabelId == label.labelId ? c.Kind == WritingContractKind.Exclusive ? .2f : .8f : 1f) * convictionRate,
+				LicenseFee = ProfessionalSongBalance.RoyaltyLicences ? 0 : Rate(s.WriterId, false, pending), PreferredRetainer = fee * .75f * convictionRate,
+				ExclusiveRetainer = fee * 2.5f * convictionRate,
 				DeliveryWeeks = Members(s.WriterId).Average(w => w.reliability) >= .65f ? 2 : 3,
 				PreviousAssignments = p?.Assignments ?? 0, PreviousHits = p?.Hits ?? 0,
 				Available = s.BusyUntilWeek <= Week && (c == null || c.LabelId == label.labelId || c.Kind != WritingContractKind.Exclusive) };
 		}).OrderByDescending(o => Contract(o.WriterId, Week)?.LabelId == label.labelId)
 			.ThenByDescending(o => o.PreviousHits * .25f + o.PreviousAssignments * .025f + Fit(o.WriterId, artist.primaryGenre) * .5f + o.Reputation * .2f)
 			.ThenBy(o => o.WriterId, StringComparer.Ordinal).ToArray();
+	}
+	/// <summary>
+	/// The writer of <c>Offers(label, artist).FirstOrDefault(o => o.Available)</c>, found without pricing, naming and
+	/// sorting every supplier: the same active-supplier filter, the same availability test, the same three sort keys
+	/// (own contract first, then the partnership/fit/reputation score, then writer id) evaluated with the same
+	/// expressions. Writer ids are unique, so the first offer of that stable sort is this scan's maximum. AI shortlists
+	/// ask this once per empty professional pick; on the opening week (every act's first shortlist) the full Offers
+	/// list cost ~5 s of the first day end.
+	/// </summary>
+	internal static string FirstAvailableOfferWriter(AILabel label, SimulatedArtist artist) {
+		if (!Enabled || State == null || label == null || artist == null) return null;
+		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
+		string best = null;
+		bool bestOwn = false;
+		float bestScore = 0f;
+		foreach (var s in State.Suppliers.Values) {
+			if (!ActiveSupplier(s.WriterId, year)) continue;
+			var c = Contract(s.WriterId, Week);
+			if (!(s.BusyUntilWeek <= Week && (c == null || c.LabelId == label.labelId || c.Kind != WritingContractKind.Exclusive))) continue;
+			var p = Partnership(label.labelId, artist.artistId, s.WriterId);
+			int previousHits = p?.Hits ?? 0, previousAssignments = p?.Assignments ?? 0;
+			float reputation = s.Reputation;
+			bool own = c?.LabelId == label.labelId;
+			float score = previousHits * .25f + previousAssignments * .025f + Fit(s.WriterId, artist.primaryGenre) * .5f + reputation * .2f;
+			if (best == null || own && !bestOwn ||
+				own == bestOwn && (score > bestScore || score == bestScore && StringComparer.Ordinal.Compare(s.WriterId, best) < 0)) {
+				best = s.WriterId; bestOwn = own; bestScore = score;
+			}
+		}
+		return best;
 	}
 	private static float Fit(string writer, Genre genre) => Members(writer).Average(w => w.primaryGenre == genre ? 1f : w.secondaryGenre == genre ? .85f : .4f + .4f * w.versatility);
 
@@ -314,7 +346,7 @@ public static class ProfessionalWritingMarket {
 		return true;
 	}
 
-	public static bool TryContract(AILabel label, string writerId, WritingContractKind kind, out string message) {
+	public static bool TryContract(AILabel label, string writerId, WritingContractKind kind, out string message, bool convictionCounter = false) {
 		message = "This supplier cannot take that contract.";
 		writerId = SupplierId(writerId);
 		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
@@ -325,6 +357,13 @@ public static class ProfessionalWritingMarket {
 		if (kind == WritingContractKind.Exclusive && (State.Contracts.Any(c => c.LabelId == label.labelId && !c.Ended && c.EndWeek > Week && c.Kind == kind) ||
 			State.Contracts.Count(c => !c.Ended && c.EndWeek > Week && c.Kind == kind) >= Math.Max(1, State.Suppliers.Count / 4))) return false;
 		float fee = Rate(writerId, true) * (kind == WritingContractKind.Preferred ? .75f : 2.5f);
+		float counterRate = 1f;
+		if (label.isPlayerOwned && PlayerDesk.Instance is { } desk) {
+			fee *= desk.WriterConvictionRate(label);
+			if (convictionCounter && kind == WritingContractKind.Preferred && desk.StaffWriterArgument != null)
+				counterRate = desk.StaffWriterCounterRate(writerId);
+		}
+		fee *= counterRate;
 		if (!Affordable(label, fee)) { message = $"The retainer is ${fee:N0} every four weeks; available cash is too low."; return false; }
 		Pay(label, fee);
 		State.Suppliers[writerId].RetainerFees += fee;
@@ -332,12 +371,13 @@ public static class ProfessionalWritingMarket {
 			EndWeek = Week + ContractWeeks, NextPaymentWeek = Week + BillingWeeks, Retainer = fee });
 		message = $"{SupplierName(writerId)}: {kind} for {ContractWeeks} weeks, ${fee:N0} every four weeks. " +
 			(kind == WritingContractKind.Preferred ? "Two-week first refusal on new demos; discounted assignments." : "New writing capacity reserved; assignments still require delivery time.") + " Existing songs and publishing rights are excluded.";
+		if (convictionCounter) message += counterRate < 1f ? " They agreed to a lower retainer." : " They kept the original quote.";
 		return true;
 	}
 
-	public static float DemoRead(SongComposition song, AILabel label, string axis = "craft") {
+	public static float DemoRead(SongComposition song, AILabel label, string axis = "craft", float? scoutingAbility = null) {
 		float truth = axis == "hook" ? song.commercialHook : song.GetCraftScore();
-		float band = .18f - .12f * Math.Clamp(label.scoutingAbility, 0, 1);
+		float band = .18f - .12f * Math.Clamp(scoutingAbility ?? label.scoutingAbility, 0, 1);
 		return Math.Clamp(truth + (Unit(label.labelId + "|" + song.songId + "|" + axis) * 2 - 1) * band, 0, 1);
 	}
 	internal static bool NeedsFirstRecordingLicense(SongComposition song) => Enabled && State != null && song != null &&

@@ -87,11 +87,12 @@ public partial class PlayerDesk {
         if (prospect.LiveSet.Count == 0 && last.Coverage >= .9) {
             prospect.LiveSet.AddRange(last.Set.Select(s => new RepertoireItem { Title = s.Title, SongId = s.SongId, Genre = s.Genre,
                 IsOriginal = s.Original, ContentContext = s.ContentContext, SourceTag = s.Original ? "their own" : "standard" }));
+            AttachBookSongs(prospect.LiveSet, artist, null);
             prospect.HeardCount = prospect.LiveSet.Count;
         }
         if (!slate.Contains(prospect)) slate.Add(prospect);
         SlateDate = LocalSceneRoomService.Date(last.OccurredDay ?? last.AcquiredDay);
-        message = $"Opened {dossier.ArtistName}'s recorded evidence. No time or money spent.";
+        message = $"{dossier.ArtistName}'s notes are open.";
         Changed?.Invoke(); return true;
     }
     private static string AxisDescription(float value) => value >= .72f ? "assured in this set" : value >= .48f ? "held together, with questions" : "uneven in this set";
@@ -276,6 +277,9 @@ public partial class PlayerDesk {
         if (ScoutingListenerComparison(dossier) is { } comparison) lines.Add(comparison);
         if (ScoutingMeetingSummary(artistId) is { } meeting) lines.Add(meeting);
         lines.Add(ScoutingAudience.Summary(dossier));
+        if (RegardSummary(artistId) is { } regard) lines.Add(regard);
+        if (RapportSummary(artistId) is { } rapport) lines.Add(rapport);
+        if (SignedWatchSummary(artistId) is { } watch) lines.Add(watch);
         if (DirectApproachSummary(artistId) is { } approach) lines.Add(approach);
         lines.AddRange(ScoutingBusinessStatements(artistId));
         lines.Add(ScoutingCompetitionSummary(artistId));
@@ -313,7 +317,7 @@ public partial class PlayerDesk {
         if (next == null) return "Next: no unheard local set is announced within your working hours. Check other bills or ask a booker for a listening tip. No known rival report means only that nothing has reached you.";
         return $"Next reachable set: {next.RoomName}, {LocalSceneRoomService.Date(next.Day).ToHeadlineString()}, " +
             $"{next.StartMinute / 60:00}:{next.StartMinute % 60:00}–{next.EndMinute / 60:00}:{next.EndMinute % 60:00}. " +
-            $"{next.ListeningMinutes}min listening; ${next.Admission:0.00} admission at the current quote. Waiting advances ordinary expenses and other labels' decisions; check the bill on arrival.";
+            $"{next.ListeningMinutes}min listening; ${next.Admission:0.00} admission at the current quote. While you wait the month's bills keep running and other labels keep making their moves; check the bill on arrival.";
     }
     public IReadOnlyList<string> ScoutingProvenance(string artistId) => scoutingKnowledge.Dossiers.FirstOrDefault(d => d.ArtistId == artistId)?.Observations
         .Select(o => $"{o.Kind} · {o.SourceName ?? o.Channel} · {o.RoomName ?? SceneRoomCatalog.Get(o.RoomId)?.Name ?? ScenePlaceRegistry.Get(o.PlaceId)?.Name ?? "place unknown"} · occurred {(o.OccurredDay.HasValue ? LocalSceneRoomService.Date(o.OccurredDay.Value).ToHeadlineString() : o.OccurredWeek.HasValue ? "week beginning " + LocalSceneRoomService.Date(o.OccurredWeek.Value * 7).ToHeadlineString() : "unknown")}, acquired {LocalSceneRoomService.Date(o.AcquiredDay).ToHeadlineString()} at {(o.AcquiredMinute.HasValue ? $"{o.AcquiredMinute.Value / 60:00}:{o.AcquiredMinute.Value % 60:00}" : "unknown time")} · {o.Credibility} · {ProvenanceConditions(o)}" +

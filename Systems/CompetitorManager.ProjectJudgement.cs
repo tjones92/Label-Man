@@ -42,7 +42,9 @@ public partial class CompetitorManager {
 	internal bool ReviewProgrammeProject(AILabel label, SimulatedArtist artist, GameDate date, ReleaseSlateItem item) {
 		if (!LabelReleaseProgramme.ProjectJudgementEnabled || item.Format != ReleaseFormat.Single) return true;
 		var shortlist = AiRepertoireService.Judge(label, artist, date.year, pipelineWeek);
-		float routine = RoutineProjectRead(label, artist, date.year, out float routineBand);
+		// --self-writing-craft-gate-routine: a weak writer's routine original is weighed as the gate weighs its arrivals.
+		float routine = SelfWritingCraftGate.RoutineRead(RoutineProjectRead(label, artist, date.year, out float routineBand),
+			SongMaterialSelectionService.ArtistWriterCraft(artist));
 		float perceived = shortlist.BestPerceived;
 		// Two shortlist reads of one act share the label's bias for that act, so only their independent errors compare.
 		float independent = 1f - ReleaseJudgement.Parameters.BiasShare;

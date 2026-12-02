@@ -119,12 +119,12 @@ public partial class PlayerDesk : Node {
 			message = "There isn't enough left of the day to sit on the phone.";
 			return false;
 		}
-		SpendMinutes(minutes);
+		DeskSpendMinutes(minutes);
 
 		RollAttemptDay();
 		callAttemptsToday++;
 		int hour = TimeManager.Instance?.CurrentHour ?? 12;
-		int street = InstinctProfile.TheStreet;
+		int street = EffectiveInstinct(ExecutiveVoice.Street);
 		string date = TimeManager.Instance?.CurrentDate.ToShortString() ?? "?";
 
 		// Odds of getting anywhere at all. Built from things that are true:
@@ -190,6 +190,7 @@ public partial class PlayerDesk : Node {
 			? $"Got him on the line: {djName}, {station.callsign}."
 			: $"Got a name off somebody: {djName} at {station.callsign}. Haven't reached him yet."));
 		rolodex.Add(entry);
+		NoteWintersOnNewCard(entry);
 
 		Note($"Worked the phones ({minutes} min): {(gotThrough ? "reached" : "heard of")} " +
 			$"{djName} — {station.callsign} ({station.format}, {station.cityName}).");
@@ -270,15 +271,16 @@ public partial class PlayerDesk : Node {
 			dj = chart?.GetDeejay(entry.djId),
 			station = chart?.GetRadioStation(entry.stationId),
 			playerLabel = Label,
-			instincts = InstinctProfile,
+			instincts = EffectiveInstinctProfile(),
 			year = TimeManager.Instance?.CurrentDate.year ?? 1960,
 			week = chart?.GetCurrentChartWeek() ?? 0,
 			hour = TimeManager.Instance?.CurrentHour ?? 12,
 			labelCash = Label?.cashReserves ?? 0f,
 			theyOweYou = entry.theyOweThem,
-			youOweThem = entry.youOweThem,
+			// Clyde's calls in your name (§3.5 H3) read as the card's own debts and burns until the address book comes back.
+			youOweThem = entry.youOweThem || WintersWorked(entry),
 			payolaBurned = entry.payolaBurned,
-			professionallyBurned = entry.professionallyBurned,
+			professionallyBurned = entry.professionallyBurned || WintersBurnedCard(entry),
 		};
 		c.region = chart?.GetRegionById(c.station?.regionId ?? Label?.homeRegion ?? "");
 		c.rapport = c.station?.rt?.Rapport(Label?.labelId ?? "") ?? 0f;
@@ -427,7 +429,7 @@ public partial class PlayerDesk : Node {
 		}
 		djDialsToday[entry.djId] = dialsSoFar + 1;
 
-		SpendMinutes(DialMinutes);
+		DeskSpendMinutes(DialMinutes);
 		callAttemptsToday++;
 
 		var call = new RolodexCall { entry = entry, ctx = c, recordId = recordId, minutesSpent = DialMinutes };
@@ -564,6 +566,7 @@ public partial class PlayerDesk : Node {
 		// contact, so two DJs in the same situation do not say it in the same words (and one DJ stays consistent).
 		string V(string slot, params string[] wordings) => Phrase.Pick($"{c.entry?.djId}|{slot}", wordings);
 		void Read(ExecutiveVoice voice, int score, string hint, string clear, string deep) {
+			if (IsVoiceSilenced(voice)) return;
 			InsightStrength s = score >= 5 ? InsightStrength.DeepRead
 				: score >= 4 ? InsightStrength.ClearRead
 				: score >= 3 ? InsightStrength.Hint

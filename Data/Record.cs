@@ -79,6 +79,7 @@ public partial class Record : IFieldsOnlySave {
 	// are snapshotted here, onto the A-side, at release time. Lets MechanicalRoyaltyService charge the
 	// flip's own 2c/copy for the life of the pressing without keeping a whole second Record alive.
 	[Export] public string bSideSongId;
+	[Export] public SongMaterialSource bSideSongSource;
 	[Export] public PublishingControlType bSidePublishingControl = PublishingControlType.Unknown;
 	[Export] public string bSidePublishingControllerLabelId;
 	[Export] public string bSidePublishingControllerArtistId;
@@ -87,7 +88,13 @@ public partial class Record : IFieldsOnlySave {
 	// disc. Everything a record's performance is computed from lives on THIS Record (hookStrength etc.
 	// above), so "the sides reverse" is a field swap between these and their plug-side counterparts --
 	// nothing downstream needs to know, because every consumer already reads the live fields.
+	// Zero denotes a recording whose duration was not captured.
+	[Export] public int durationSeconds;
 	[Export] public string bSideTitle;
+	[Export] public int bSideDurationSeconds;
+	public float? monoTakeEnsemble;
+	public float? bSideMonoTakeEnsemble;
+	public bool hadPayola;
 	[Export] public Genre bSidePrimaryGenre;
 	[Export(PropertyHint.Range, "0,1")] public float bSideHookStrength;
 	[Export(PropertyHint.Range, "0,1")] public float bSideProductionQuality;

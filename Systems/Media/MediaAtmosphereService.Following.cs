@@ -53,29 +53,87 @@ public static partial class MediaAtmosphereService {
 		int today = BroadcastExposure.DayIndex(start);
 		foreach (SimulatedArtist a in ArtistManager.Instance.GetAllArtists()) {
 			if (a?.publicHistory == null || a.publicHistory.Count == 0) continue;
-			var youngByYear = new Dictionary<int, float>();
-			float adult = 0f;
-			float young = MediaFollowing.YoungBuyerShare(a.primaryGenre, ReleaseFormat.Single);
-			foreach (PublicReleaseEntry e in a.publicHistory) {
-				if (e.year < start.year - 5 || e.peakPosition <= 0) continue;
-				float units = e.peakPosition == 1 ? 1_000_000f : e.peakPosition <= 10 ? 500_000f : e.peakPosition <= 40 ? 200_000f : 50_000f;
-				float people = units * MediaFollowing.CBuy * MediaFollowing.HeatFactor(0.5f) * (float)Math.Pow(0.75, Math.Max(0, start.year - e.year));
-				if (MediaFollowing.ObserveOpeningGeography) OpeningGeographyDiagnostics.RecordRelease(a, e, people * young, people * (1f - young));
-				youngByYear[e.year] = youngByYear.GetValueOrDefault(e.year) + people * young;
-				adult += people * (1f - young);
-			}
-			if (youngByYear.Values.Sum() + adult < FollowingPruneFloor) continue;
 			var fs = new MediaFollowingState { ArtistId = a.artistId, ArtistName = a.stageName, LastActiveDay = today };
+			FollowingRegion opening = MediaFollowing.ReplayOpeningHistory
+				? ReplayOpeningFollowing(a, start, MediaFollowerDemand.ColdAdultYear, fs) : EstimateOpeningFollowing(a, start);
+			if (opening.Young.Values.Sum() + opening.Adult < FollowingPruneFloor) continue;
 			foreach (MarketRegion region in evidence.Regions) {
 				float w = (float)(region.EconomicPopulation / totalPop);
-				var fr = new FollowingRegion { Adult = adult * w };
-				foreach (var (year, n) in youngByYear) fr.Young[year] = n * w;
+				var fr = new FollowingRegion { Adult = opening.Adult * w };
+				foreach (var (year, n) in opening.Young) fr.Young[year] = n * w;
 				if (MediaFollowing.ObserveOpeningOrigin) OpeningFollowingOrigin.Seed(fr);
 				fs.Regions[region.regionId] = fr;
 			}
 			state.Following[a.artistId] = fs;
 			if (MediaFollowing.ObserveOpeningOrigin) OpeningFollowingDiagnostics.RecordSeed(a, fs, start);
 		}
+	}
+
+	private static float EstimatedOpeningJoiners(int peak) {
+		float units = peak == 1 ? 1_000_000f : peak <= 10 ? 500_000f : peak <= 40 ? 200_000f : 50_000f;
+		return units * MediaFollowing.CBuy * MediaFollowing.HeatFactor(0.5f);
+	}
+
+	private static FollowingRegion EstimateOpeningFollowing(SimulatedArtist artist, GameDate start) {
+		var opening = new FollowingRegion();
+		float young = MediaFollowing.YoungBuyerShare(artist.primaryGenre, ReleaseFormat.Single);
+		double yearRetention = OpeningCareers.IsYouthGroup(artist) ? OpeningCareers.GroupFollowingYearRetention : 0.75;
+		foreach (PublicReleaseEntry release in artist.publicHistory) {
+			if (release.year < start.year - 5 || release.peakPosition <= 0) continue;
+			float people = EstimatedOpeningJoiners(release.peakPosition) * (float)Math.Pow(yearRetention, Math.Max(0, start.year - release.year));
+			AddOpeningFollowers(artist, opening, release, people * young, people * (1f - young));
+		}
+		return opening;
+	}
+
+	internal static FollowingRegion ReplayOpeningFollowing(SimulatedArtist artist, GameDate start, float coldAdultYear, MediaFollowingState following) {
+		var opening = new FollowingRegion();
+		int today = BroadcastExposure.DayIndex(start);
+		// Public entries have years only. Use their stored order within each year, as the recognition replay does.
+		var releases = artist.publicHistory.Where(e => e.year >= start.year - 5 && e.year < start.year)
+			.GroupBy(e => e.year).OrderBy(group => group.Key).SelectMany(group => {
+				var entries = group.ToArray();
+				int january = BroadcastExposure.DayIndex(new GameDate(group.Key, 1, 1));
+				return entries.Select((entry, i) => (Entry: entry, Day: january + 7 * (i * 52 / entries.Length)));
+			}).ToArray();
+		if (releases.Length == 0) return opening;
+		int firstWeekEnd = today - 1 - (today - 1 - releases[0].Day) / 7 * 7;
+		float coldAdult = MediaFollowing.Weekly(coldAdultYear);
+		var weeks = new List<(int Day, float YoungLoss, float AdultLoss)>();
+		int next = 0;
+		for (int day = firstWeekEnd; day < today; day += 7) {
+			while (next < releases.Length && releases[next].Day <= day) {
+				var release = releases[next++];
+				following.OpeningLastReleaseDay = release.Day;
+				if (release.Entry.peakPosition is > 0 and <= 40) following.OpeningLastHitDay = release.Day;
+			}
+			bool silent = MediaFollowing.IsSilent(day, following.OpeningLastReleaseDay);
+			bool cold = coldAdult > 0f && following.OpeningLastHitDay is int hit && day - hit > MediaFollowerDemand.ColdDays;
+			var loss = MediaFollowing.StandingLoss(silent, cold, coldAdult, switching: 0f, GroupFandomDecay.Applies(artist));
+			weeks.Add((day, loss.Young, loss.Adult));
+		}
+		float youngShare = MediaFollowing.YoungBuyerShare(artist.primaryGenre, ReleaseFormat.Single);
+		foreach (var (entry, day) in releases) {
+			if (entry.peakPosition <= 0) continue;
+			float people = EstimatedOpeningJoiners(entry.peakPosition);
+			float young = people * youngShare, adult = people * (1f - youngShare);
+			int cohortDate = BroadcastExposure.DayIndex(new GameDate(entry.year, 7, 1));
+			// In the live pass, existing followers take losses before the week's new buyers join.
+			for (int i = (day - (firstWeekEnd - 6)) / 7 + 1; i < weeks.Count; i++) {
+				var week = weeks[i];
+				float aged = young * MediaFollowing.AgeOutThisWeek((week.Day - cohortDate) / 365.25);
+				young = (young - aged) * (1f - week.YoungLoss);
+				adult = adult * (1f - week.AdultLoss) + aged * MediaFollowing.AgeOutToAdult;
+			}
+			AddOpeningFollowers(artist, opening, entry, young, adult);
+		}
+		return opening;
+	}
+
+	private static void AddOpeningFollowers(SimulatedArtist artist, FollowingRegion opening, PublicReleaseEntry release, float young, float adult) {
+		if (MediaFollowing.ObserveOpeningGeography) OpeningGeographyDiagnostics.RecordRelease(artist, release, young, adult);
+		opening.Young[release.year] = opening.Young.GetValueOrDefault(release.year) + young;
+		opening.Adult += adult;
 	}
 
 	private static void FollowingWeek(Evidence evidence, GameDate weekEnd) {
@@ -288,8 +346,8 @@ public static partial class MediaAtmosphereService {
 		acts.UnionWith(buyYoung.Keys); acts.UnionWith(regYoung.Keys); acts.UnionWith(coverage.Keys); acts.UnionWith(readYoung.Keys); acts.UnionWith(serYoung.Keys); acts.UnionWith(live.Keys);
 		var releasesByAct = releases.GroupBy(x => x.baseRecord.artistId, StringComparer.Ordinal)
 			.ToDictionary(g => g.Key, g => g.OrderBy(x => BroadcastExposure.DayIndex(x.baseRecord.releaseDate)).ThenBy(x => x.baseRecord.recordId, StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
-		float driftYoung = MediaFollowing.Weekly(MediaFollowing.YoungDriftYear), driftAdult = MediaFollowing.Weekly(MediaFollowing.AdultDriftYear);
-		float silenceYoung = MediaFollowing.Weekly(MediaFollowing.SilenceYoungYear), silenceAdult = MediaFollowing.Weekly(MediaFollowing.SilenceAdultYear);
+		float driftYoungSolo = MediaFollowing.YoungWeeklyDrift, driftAdultSolo = MediaFollowing.AdultWeeklyDrift;
+		float silenceYoungSolo = MediaFollowing.YoungWeeklySilence, silenceAdultSolo = MediaFollowing.AdultWeeklySilence;
 		float coldAdult = MediaFollowerDemand.ColdAdultYear > 0f ? MediaFollowing.Weekly(MediaFollowerDemand.ColdAdultYear) : 0f;
 		bool monthRow = weekEnd.day <= 7;
 
@@ -363,12 +421,16 @@ public static partial class MediaAtmosphereService {
 			}
 
 			// The following itself: losses on the standing stock, then this week's joiners (§2.2, §2.3).
-			bool silent = fs.LastReleaseDay < 0 || today - fs.LastReleaseDay > MediaFollowing.SilenceDays;
+			bool silent = MediaFollowing.IsSilent(today, fs.LastReleaseDay >= 0 ? fs.LastReleaseDay : fs.OpeningLastReleaseDay);
 			float switching = MediaFollowing.Weekly(MediaFollowing.SwitchingPerSalienceYear * (switchingSalience - sensations.GetValueOrDefault(id)));
 			// Part A probe: a once-hit act gone cold loses adults at the cold rate instead of (not on top of) the silence rate.
-			bool cold = coldAdult > 0f && MediaFollowerDemand.ColdSinceHit(Math.Max(fs.LastTop40Day, fs.LastAlbumTop40Day), today);
-			float adultExtra = Math.Max(silent ? silenceAdult : 0f, cold ? coldAdult : 0f);
-			float youngLoss = driftYoung + (silent ? silenceYoung : 0f) + switching, adultLoss = driftAdult + adultExtra;
+			int lastLiveHit = Math.Max(fs.LastTop40Day, fs.LastAlbumTop40Day);
+			bool cold = coldAdult > 0f && (lastLiveHit >= 0 ? MediaFollowerDemand.ColdSinceHit(lastLiveHit, today)
+				: fs.OpeningLastHitDay is int openingHit && today - openingHit > MediaFollowerDemand.ColdDays);
+			bool groupClock = GroupFandomDecay.Applies(artist);
+			var (youngLoss, adultLoss, adultExtra) = MediaFollowing.StandingLoss(silent, cold, coldAdult, switching, groupClock);
+			float driftYoung = groupClock ? GroupFandomDecay.YoungWeeklyDrift : driftYoungSolo, driftAdult = groupClock ? GroupFandomDecay.AdultWeeklyDrift : driftAdultSolo;
+			float silenceYoung = groupClock ? GroupFandomDecay.YoungWeeklySilence : silenceYoungSolo, silenceAdult = groupClock ? GroupFandomDecay.AdultWeeklySilence : silenceAdultSolo;
 			double joinBuy = 0, joinTv = 0, joinPress = 0, joinSeries = 0, joinLive = 0;
 			selfYoung.TryGetValue(id, out float[] selfY); selfAdult.TryGetValue(id, out float[] selfA);
 			if (!followingSinceRow.TryGetValue(id, out double[] flow)) followingSinceRow[id] = flow = new double[FlowCount];

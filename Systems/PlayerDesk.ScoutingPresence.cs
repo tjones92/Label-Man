@@ -7,8 +7,8 @@ using System.Linq;
 ///
 /// <para><b>Presence.</b> Being in a city used to put you in every one of its venues at once: you could introduce
 /// yourself to a booker across town without going there. Now you are at one venue at a time (or elsewhere in town).
-/// Going to a venue is a short walk across town; hearing a set or waiting for one takes you there; driving to
-/// another city or starting a new day puts you nowhere. A booker is only spoken to in their own venue.</para>
+/// Hearing a set or waiting for one takes you to its venue. Driving to another city or starting a new day
+/// takes you back to the office or depot. A booker is only spoken to in their own venue.</para>
 ///
 /// <para><b>Numbers.</b> A venue that books an act once a week left the player waiting on its calendar to talk to them.
 /// You can ask a member for a number after a set, or ask a booker who has had them in the room. Neither always says
@@ -18,7 +18,6 @@ using System.Linq;
 /// <para><b>Time.</b> Quick questions cost minutes, not hours: a booker question 10, a tip 15, a number 5-10, a call 10.</para>
 /// </summary>
 public partial class PlayerDesk {
-    public const int CrossTownMinutes = 20;
     public const int BookerQuestionMinutes = 10;
     public const int BookerTipMinutes = 15;
     public const int ActHistoryMinutes = 20;
@@ -31,8 +30,8 @@ public partial class PlayerDesk {
     /// <summary>Hours you can ring an act.</summary>
     public const int PhoneFromHour = 9, PhoneToHour = 21;
 
-    private int SceneDay => LocalSceneRoomService.Day(TimeManager.Instance?.CurrentDate ?? GameDate.StartDate);
-    private int NowMinute => (TimeManager.Instance?.CurrentHour ?? 0) * 60 + (TimeManager.Instance?.CurrentMinute ?? 0);
+    public int SceneDay => LocalSceneRoomService.Day(TimeManager.Instance?.CurrentDate ?? GameDate.StartDate);
+    public int NowMinute => (TimeManager.Instance?.CurrentHour ?? 0) * 60 + (TimeManager.Instance?.CurrentMinute ?? 0);
 
     // ---- presence ---------------------------------------------------------------------------------------------------
     /// <summary>The venue you are in right now, or null.</summary>
@@ -44,43 +43,28 @@ public partial class PlayerDesk {
         }
     }
     public bool IsAtSceneRoom(string roomId) => roomId != null && PresentRoomId == roomId;
-    private void MarkAtSceneRoom(string roomId) { scoutingKnowledge.AtRoomId = roomId; scoutingKnowledge.AtRoomDay = SceneDay; }
+    private void MarkAtSceneRoom(string roomId) { townStopId = null; scoutingKnowledge.AtRoomId = roomId; scoutingKnowledge.AtRoomDay = SceneDay; }
     private void LeaveSceneRoom() { scoutingKnowledge.AtRoomId = null; scoutingKnowledge.AtRoomDay = null; }
     /// <summary>The reason a venue action needs you there first, or null when you are there.</summary>
     public string NotAtRoomReason(SceneRoomProfile room) => room == null ? "No such venue."
         : room.PlaceId != LocalScenePersistenceService.SceneIdFor(CurrentCityId) ? "This venue is in another town: drive there first."
-        : IsAtSceneRoom(room.Id) ? null : $"You're not at {room.Name}. Go there first ({CrossTownMinutes} min across town).";
+        : IsAtSceneRoom(room.Id) ? null : $"You're not at {room.Name}. Go there first ({SceneRoomTravelMinutes(room.Id)} min across town).";
 
     public bool CanGoToSceneRoom(string roomId, out string reason) {
         var room = SceneRoomCatalog.Get(roomId);
         reason = Label == null || !LocalScenes.Rooms || room == null ? "No such venue."
             : room.PlaceId != LocalScenePersistenceService.SceneIdFor(CurrentCityId) ? "This venue is in another town: drive there first."
             : IsAtSceneRoom(roomId) ? $"You're already at {room.Name}."
-            : TimeManager.Instance?.CanAffordMinutes(CrossTownMinutes) != true ? $"There isn't {CrossTownMinutes} minutes left in your day."
-            : null;
+            : TownTravelBlocked(roomId, DefaultTownMode(roomId));
         return reason == null;
     }
     public bool GoToSceneRoom(string roomId, out string message) {
         if (!CanGoToSceneRoom(roomId, out message)) return false;
         var room = SceneRoomCatalog.Get(roomId);
-        SpendMinutes(CrossTownMinutes);
-        scoutingKnowledge.Visit = null; // leaving a paid visit: coming back costs admission again
-        MarkAtSceneRoom(roomId);
+        if (!TravelInTown(roomId, DefaultTownMode(roomId), out message)) return false;
         int now = NowMinute;
-        message = $"You head across town to {room.Name}." + (now < room.OpenHour * 60 || now >= room.CloseHour * 60
-            ? $" It's shut: posted hours are {room.OpenHour:00}:00–{room.CloseHour:00}:00." : "");
-        Note(message); Changed?.Invoke(); return true;
-    }
-
-    /// <summary>Walk to a venue as part of going to hear or wait for a set there. False (nothing spent) if the walk
-    /// would not fit; <paramref name="walked"/> is the minutes it took (0 when you were already there).</summary>
-    private bool WalkToRoomFor(SceneRoomProfile room, out int walked) {
-        walked = 0;
-        if (IsAtSceneRoom(room.Id)) return true;
-        if (TimeManager.Instance?.CanAffordMinutes(CrossTownMinutes) != true) return false;
-        SpendMinutes(CrossTownMinutes); walked = CrossTownMinutes;
-        scoutingKnowledge.Visit = null;
-        MarkAtSceneRoom(room.Id);
+        if (now < room.OpenHour * 60 || now >= room.CloseHour * 60)
+            message += $" Posted hours are {room.OpenHour:00}:00–{room.CloseHour:00}:00.";
         return true;
     }
 
@@ -96,7 +80,8 @@ public partial class PlayerDesk {
             act.members.Any(m => m.personId == n.PersonId && m.isActive && m.lifeState == MemberLifeState.Active));
     }
     private ScoutingNumberRefusal Refusal(string artistId, string sourceId) =>
-        NumberRefusals.LastOrDefault(r => r.ArtistId == artistId && r.SourceId == sourceId && SceneDay < r.UntilDay);
+        // A lookup must not create the list: opening a conversation would otherwise change the save (null -> []).
+        scoutingKnowledge.NumberRefusals?.LastOrDefault(r => r.ArtistId == artistId && r.SourceId == sourceId && SceneDay < r.UntilDay);
     private int SeasonEnd => (SceneDay / DirectApproachSeasonDays + 1) * DirectApproachSeasonDays;
     private float NumberDraw(string artistId, string sourceId) =>
         StableUnit($"{SimulationSeedBootstrap.RequestedSeed ?? 0UL}|act-number|{Label.labelId}|{artistId}|{sourceId}|{SceneDay / DirectApproachSeasonDays}");

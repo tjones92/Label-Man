@@ -18,6 +18,10 @@ public partial class PlayerDeskPanel {
     private readonly Dictionary<string, string> studioEngineerAsk = new();   // room id -> engineer asked for by name
     private static string StudioSongKey(PlayerDesk.MaterialChoice choice) => $"{choice.Kind}|{choice.SongId}|{choice.Title}";
 
+    /// <summary>Songs an act has turned down at booking this session ("artistId|song key"): the first-week glow doesn't walk
+    /// the player back to them. Player-side memory only; the act's answer is asked again at every booking.</summary>
+    private readonly HashSet<string> studioRefused = new();
+
     private static readonly PlayerDesk.StudioTier[] Tiers =
         { PlayerDesk.StudioTier.Budget, PlayerDesk.StudioTier.Mid, PlayerDesk.StudioTier.Top };
 
@@ -91,9 +95,13 @@ public partial class PlayerDeskPanel {
         var session = desk.Session;
 
         var top = StudioRow(content);
-        var back = Btn(session == null ? "‹ BACK TO ROSTER" : "‹ BACK TO THE OFFICE");
+        var back = Btn(StudioReturnsToMap ? BackToCityMap : session == null ? "‹ BACK TO ROSTER" : "‹ BACK TO THE OFFICE");
         back.TooltipText = session == null ? "" : "The date stays open. Closing the studio pauses your decisions; it does not end or refund the paid date.";
         back.Pressed += ClosePanel; top.AddChild(back);
+        if (StudioReturnsToMap && desk.IsAtTownStop(StudioPin)) {
+            int minutes = desk.LocalTravelMinutesTo(OfficePin);
+            top.AddChild(FaintLine($"{ClockDuration(minutes)} back to {desk.TownStopName(OfficePin)}"));
+        }
         bool ownDate = session != null && session.ArtistId == artist.artistId;
         int stage = !ownDate ? 0 : session.Cuts.All(c => c.KeptTake >= 0) ? 2 : 1;
         string Step(int index, string name) => (index < stage ? "✓ " : index == stage ? "● " : "") + name;
@@ -115,7 +123,8 @@ public partial class PlayerDeskPanel {
             resume.Pressed += () => { studioArtistId = session.ArtistId; studioSide = 0; Refresh(); };
             content.AddChild(resume); return;
         }
-        if (ownDate) TakesView(session, artist); else BookingSheet(desk, artist);
+        if (ownDate) { FirstWeekTeaching(desk, FirstWeekPlace.Studio); TakesView(session, artist); }
+        else { FirstWeekTeaching(desk, FirstWeekPlace.Studio); BookingSheet(desk, artist); }
     }
 
     // ========================================================================
@@ -155,6 +164,8 @@ public partial class PlayerDeskPanel {
             string shape = incremental ? $"   ·   {StudioSongStructures.Length(shapes[option].DurationSeconds)}, {StudioSongStructures.FormName(shapes[option].Form)}" : "";
             var box = Check(option.Describe() + shape, studioSongs.Contains(key));
             box.Toggled += selected => { if (selected) studioSongs.Add(key); else studioSongs.Remove(key); };
+            box.SetMeta("first_week_song", true);   // the first-week card's glow walks the songs, then BOOK THE ROOM
+            box.SetMeta("first_week_refused", studioRefused.Contains(artist.artistId + "|" + key));   // ...skipping what the act turned down
             sheet.AddChild(box);
             checks.Add((box, option));
         }
@@ -360,7 +371,8 @@ public partial class PlayerDeskPanel {
         }
         int drive = offer?.DriveHours ?? 0;
         float gas = offer?.Gas ?? 0;
-        float RoomCost(int hours) => incremental ? Mathf.Round(PlayerDesk.StudioRoomCost(offer.Room, hours) * PlayerDesk.StudioLockoutFactor(Days()) * (Evening() ? PlayerDesk.StudioEveningRateFactor : 1)) : desk.SessionCost(tier, hours);
+        bool DeadHours(int hours) => incremental && desk.UsesDeadHours(offer.Room.Id, now + drive * 60, hours, Late());
+        float RoomCost(int hours) => incremental ? desk.StudioBookingRoomCost(offer.Room, hours, Days(), Evening()) * (DeadHours(hours) ? .5f : 1f) : desk.SessionCost(tier, hours);
         bool onThisTrip = desk.ActiveStudioTrip is { } myTrip && myTrip.ArtistId == artist.artistId && myTrip.CityId == desk.CurrentCityId;
         float houseFee = incremental && offer.House?.Insists == true ? offer.House.Fee : 0;
         float BackingFee() => backingBox?.ButtonPressed == true ? backingOffer.Fee : 0;
@@ -395,6 +407,8 @@ public partial class PlayerDeskPanel {
             int start = now + drive * 60;
             window.Text = $"{StudioClockStrip.ClockText(start)} to {StudioClockStrip.ClockText(start + hours * 60)}" + (drive > 0 ? $", after a {drive}h drive" : ", starting now");
             float factor = incremental ? PlayerDesk.StudioLockoutFactor(Days()) * (Evening() ? PlayerDesk.StudioEveningRateFactor : 1) : 1;
+            if (incremental && desk.CutItMonoRoomMultiplier > 1)
+                QuoteLine("Cut It Hot, Cut It Mono", Money(roomCost - Mathf.Round(PlayerDesk.StudioRoomCost(offer.Room, hours) * factor)));
             QuoteLine($"Room, {hours} h at ${rate:N0}" + (Days() > 1 ? $" a day, {Days()} days at the block rate" : "") + (Evening() ? ", evening rate" : "") +
                 (incremental && offer.Room.BaseRate > 0 && rate > offer.Room.BaseRate ? $" (was ${offer.Room.BaseRate:N0} before its records got around)" : ""), $"${Mathf.Round(rate * hours * factor):N0}");
             if (incremental && offer.Room.EngineerPremium > 0) QuoteLine($"{offer.Room.EngineerName} {(offer.Room.EngineerHomeRoomId != null ? "brought in from across town" : "asked for by name")}, {hours} h at ${offer.Room.EngineerPremium:N0}", $"${Mathf.Round(offer.Room.EngineerPremium * hours * factor):N0}");
@@ -402,6 +416,7 @@ public partial class PlayerDeskPanel {
             if (houseFee > 0) QuoteLine($"House players ({offer.House.Players.Count}), at the owner's insistence", $"${houseFee:N0}");
             if (BackingFee() > 0) QuoteLine($"Backing singers: {backingOffer.GroupName}", $"${BackingFee():N0}");
             if (ProducerFee() > 0) QuoteLine($"Producer: {producerOffer.Name}", $"${ProducerFee():N0}");
+            if (DeadHours(hours)) QuoteLine("Cancelled booking offer", "Half-price room");
             if (drive > 0) QuoteLine($"Gas for the {drive}h drive out (the drive home costs the same)", $"${gas:N0}");
             if (incremental) QuoteLine($"Setup, tape stock (about {PlayerDesk.StudioStockIncluded(Math.Max(1, songCount), hours * Days(), checks.Where(c => c.Box.ButtonPressed).Select(c => StudioSongStructures.PassMinutes(shapes[c.Choice])).DefaultIfEmpty(PlayerDesk.StudioTakeMinutes).Average())} passes), playback, house finish", "included");
             QuoteLine("Total", $"${roomCost + musicianFee + gas:N0}", true);
@@ -412,12 +427,16 @@ public partial class PlayerDeskPanel {
             int minimum = setup + passes.Sum() + songCount * PlayerDesk.StudioFinishMinutesPerSide;
             bool tooTight = incremental && minimum > hours * 60 * Days();
             bool lateDrive = drive > 0 && time != null && (drive + (incremental && Late() ? 0 : hours)) * 60 > time.MinutesRemainingWithOvertime;
+            // A date in town has to end by the hard stop too, unless it's booked to run on past midnight.
+            bool lateHere = drive == 0 && !(incremental && Late()) && time != null && hours * 60 > time.MinutesRemainingWithOvertime;
             string problem = offer?.Locked != null ? "No introduction yet: this room books its regulars and people who come recommended."
                 : songCount == 0 ? "Tick at least one song to book."
                 : !desk.AtHome && !onThisTrip ? "You need to be back in town, or up here with this act on a studio trip, to book a room."
                 : lateDrive ? $"The drive and a {hours}h date won't fit before the {time.HardStopTime} hard stop. Book this room early in the day."
-                : incremental && Late() && now + drive * 60 + hours * 60 > PlayerDesk.StudioLateStopMinute ? $"A late night runs to 2 a.m. at the latest. Book fewer hours."
+                : incremental && Late() && !DeadHours(hours) && now + drive * 60 + hours * 60 > PlayerDesk.StudioLateStopMinute ? $"A late night runs to 2 a.m. at the latest. Book fewer hours."
                 : incremental && Evening() && !Late() && time != null && hours * 60 > time.MinutesRemainingWithOvertime ? $"An evening date ends at the {time.HardStopTime} hard stop. Run it on past midnight, or book fewer hours."
+                : lateHere ? (hours > PlayerDesk.MinSessionHours ? $"A {hours}h date won't fit before the {time.HardStopTime} hard stop. Book fewer hours, or book it in the morning."
+                    : $"A date is {PlayerDesk.MinSessionHours}h at the least, and that won't fit before the {time.HardStopTime} hard stop. Book it in the morning{(offer?.Room.EveningWork == true ? ", or tick the evening rate and run on past midnight" : "")}.")
                 : after < 0 ? $"You're {Money(-after)} short of this booking."
                 : tooTight ? "Not enough time: setup, a pass per song and finishing won't fit. Add an hour or drop a song."
                 : null;
@@ -427,6 +446,9 @@ public partial class PlayerDeskPanel {
             // Early-game §4.1: say before the money goes if this date leaves the rest of the release unfunded. A warning, never a block.
             string completion = problem == null ? desk.CompletionWarning(roomCost + musicianFee + gas, PlayerDesk.CompletionStageKind.Studio) : null;
             if (completion != null) plan.Text += "\n" + completion;
+            int busDebt = drive >= 4 && desk.ActiveMode == PlayerDesk.TransportMode.Bus ? 60 : 0;
+            if (problem == null && desk.TonightFatiguePreview(start + hours * 60, busDebt) is { } tomorrow)
+                plan.Text += "\nIf you use the full date: " + tomorrow;
             plan.AddThemeColorOverride("font_color", problem == null && completion == null ? Heard : Rust);
             book.Disabled = problem != null;
             if (driveUp != null) driveUp.Disabled = offer.Locked != null || !desk.AtHome || desk.Label.cashReserves < gas + offer.BandLodging ||
@@ -711,7 +733,9 @@ public partial class PlayerDeskPanel {
             var clockHead = StudioRow(sheet);
             StudioText(clockHead, $"{StudioClockStrip.DurationText(left)} left on the clock  ·  {held}m of it held for finishing", 15, Ink, PaperTheme.SansSemiBold);
             var rest = Btn($"TAKE A BREAK  ·  {10}m");
+            rest.Disabled = left < 10 + held;
             rest.TooltipText = "Everyone gets some energy back. It doesn't fully reset a long day.";
+            AddTonightPreview(rest, desk, desk.NowMinute + 10);
             rest.Pressed += () => { bool ok = desk.BreakStudio(out string m); Say(m, ok); Refresh(); };
             clockHead.AddChild(rest);
             var log = Btn("DATE LOG…");
@@ -980,14 +1004,17 @@ public partial class PlayerDeskPanel {
         }
         int passMinutes = PlayerDesk.StudioPassMinutes(cut), rehearsalMinutes = PlayerDesk.StudioRehearsalMinutesFor(cut);
         var pass = Primary($"CUT A TAKE  ·  {passMinutes}m");
-        pass.Disabled = left < passMinutes + held;
-        pass.TooltipText = pass.Disabled ? OutOfTime : cut.Structure == null ? "Roll tape on a full pass. Earlier takes stay safe."
+        bool outOfTape = session.Work != null && PlayerDesk.StudioStockLeft(session) <= 0;
+        pass.Disabled = left < passMinutes + held || outOfTape;
+        pass.TooltipText = outOfTape ? "Buy another reel or record over a take before cutting another." : pass.Disabled ? OutOfTime : cut.Structure == null ? "Roll tape on a full pass. Earlier takes stay safe."
             : $"A {StudioSongStructures.Length(cut.Structure.DurationSeconds)} song: count-in, the pass, rewind and a listen back. Earlier takes stay safe.";
+        AddTonightPreview(pass, desk, desk.NowMinute + passMinutes);
         pass.Pressed += () => { bool ok = desk.CutStudioTake(side, out string m); if (ok) studioOpenTakes.Clear(); Say(m, ok); Refresh(); };
         work.AddChild(pass);
         var rehearse = Btn(cut.Structure == null ? $"REHEARSE  ·  {rehearsalMinutes}m" : "REHEARSE…");
         rehearse.Disabled = left < (cut.Structure == null ? rehearsalMinutes : Math.Min(rehearsalMinutes, PlayerDesk.StudioPartRehearsalMinutes)) + held;
         rehearse.TooltipText = rehearse.Disabled ? OutOfTime : "Run the song, or one part of it, without rolling tape. It tightens the band, but it is tiring.";
+        if (cut.Structure == null) AddTonightPreview(rehearse, desk, desk.NowMinute + rehearsalMinutes);
         rehearse.Pressed += () => {
             if (cut.Structure == null) { bool done = desk.RehearseStudio(side, out string said); Say(said, done); Refresh(); return; }
             var dialog = PaperModal.Open(this, "REHEARSE", 720);
@@ -995,6 +1022,7 @@ public partial class PlayerDeskPanel {
             var song = Primary($"RUN THE WHOLE SONG  ·  {rehearsalMinutes}m");
             song.Disabled = left < rehearsalMinutes + held;
             GreyWhy(song, OutOfTime);
+            AddTonightPreview(song, desk, desk.NowMinute + rehearsalMinutes);
             song.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
             song.Pressed += () => { dialog.Cancel(); bool ok = desk.RehearseStudio(side, out string m); Say(m, ok); Refresh(); };
             dialog.Body.AddChild(song);
@@ -1005,6 +1033,7 @@ public partial class PlayerDeskPanel {
                 var button = Btn($"THE {StudioSongStructures.PartName(part).ToUpperInvariant()}  ·  {PlayerDesk.StudioPartRehearsalMinutes}m" + (heard > 0 ? $"  (flagged {heard}\u00d7)" : ""));
                 button.Disabled = left < PlayerDesk.StudioPartRehearsalMinutes + held;
                 GreyWhy(button, OutOfTime);
+                AddTonightPreview(button, desk, desk.NowMinute + PlayerDesk.StudioPartRehearsalMinutes);
                 button.Pressed += () => { dialog.Cancel(); bool ok = desk.RehearseStudioPart(side, chosen, out string m); Say(m, ok); Refresh(); };
                 partRow.AddChild(button);
             }
@@ -1019,6 +1048,9 @@ public partial class PlayerDeskPanel {
             var dialog = PaperModal.Open(this, "TALKBACK", 680);
             dialog.AddText($"One direction for the next pass at \"{cut.Choice.Title}\". It helps one thing and may cost another. About 10 minutes to talk it through and run the part.");
             dialog.AddText(cut.Direction == StudioDirection.None ? "No direction given yet." : "Current direction: " + PlayerDesk.DirectionName(cut.Direction) + ".");
+            if (session.Work?.Layout == StudioLayout.Together && cut.Direction != StudioDirection.TightenEnding &&
+                desk.EarCounterArgument(PlayerDesk.CutItMonoId, "The Ear asks the band to hit the ending together.") is { } argument)
+                dialog.AddText(argument);
             foreach (StudioDirection d in Enum.GetValues<StudioDirection>()) {
                 if (d == cut.Direction) continue;
                 StudioDirection chosen = d;

@@ -369,11 +369,10 @@ public partial class AILabel : Resource {
 		return Mathf.Clamp(score, 0f, 1f);
 	}
 	
-	public bool CanAffordToSign(float advanceCost) {
-		float minReserve = EconomicLabelLifecycle.Enabled && !isPlayerOwned
-			? EconomicLabelLifecycle.CommitmentReserve(this, signing: true) : GetMonthlyOverhead() * 2f;
-		return cashReserves - advanceCost > minReserve;
-	}
+	internal float SigningReserve() => EconomicLabelLifecycle.Enabled && !isPlayerOwned
+		? EconomicLabelLifecycle.CommitmentReserve(this, signing: true) : GetMonthlyOverhead() * 2f;
+
+	public bool CanAffordToSign(float advanceCost) => cashReserves - advanceCost > SigningReserve();
 	
 	/// <summary>The label's advance for this act: the act's own going rate while it is unproven, the legacy tier price once
 	/// its record proves out (see <see cref="ContractPricing"/>).</summary>
@@ -550,7 +549,11 @@ public partial class AILabel : Resource {
 			ManagerArchetype.None => $"Standard terms. ${advance:N0}, {royalty:P1}, {pub}.",
 			ManagerArchetype.LocalHustler => $"Eager to deal. ${advance:N0}, {royalty:P1}, {pub}. Wants strong local push.",
 			ManagerArchetype.Shark => $"Hard-nosed. Demands ${advance:N0} up front, {royalty:P1}, {pub}. Short term, renegotiates fast.",
-			ManagerArchetype.Svengali => $"Wants the reins: {ctrl}, ${advance:N0}, {royalty:P1}. Long exclusive term.",
+			// The manager wants the reins, not the label; and the term is a year longer than usual, not long outright.
+			// (Playtest 2026-11-25: "Wants the reins: label creative control … Long exclusive term" beside a 2-year ask.)
+			ManagerArchetype.Svengali => artistControl
+				? $"The manager wants the reins: artist creative control, ${advance:N0}, {royalty:P1}. Asks for a year more than most."
+				: $"The manager shapes the act: ${advance:N0}, {royalty:P1}, {pub}. Asks for a year more than most.",
 			ManagerArchetype.Visionary => $"Protects the artist: {ctrl}, {pub}, {royalty:P1}. Publishing is non-negotiable.",
 			_ => $"${advance:N0}, {royalty:P1}, {pub}."
 		};
@@ -835,19 +838,12 @@ public partial class AILabel : Resource {
 	
 	/// <summary>What it costs the player each month to keep the lights on: a phone line, postage and a filing
 	/// cabinet, plus the rent for an office in the town they chose (see <see cref="CityProfiles"/>).</summary>
-	// Directive §4.3: "$5-10/mo -- trivial against the $75 overhead, so it's an early, affordable
-	// unlock" -- the real first "secretary," catching InboundCalls while the player's on the road.
-	// Explicitly exempted from invariant 5's "no new fixed cost the player can reach before the
-	// channel it serves has paid" -- this one's cheap enough to buy on day one.
-	public const float AnsweringServiceMonthlyCost = 6f;
-	public bool hasAnsweringService;
-
 	public float GetMonthlyOverhead() {
 		// The player starts out of a one-room office: a phone line, a filing cabinet and postage, plus
 		// whatever the town charges for the room. There is no per-artist line because the player's marginal
 		// cost of an act is already charged where it lands -- studio time, pressing, gas on the road.
 		// Player-only, so the AI economy's overhead schedule is untouched.
-		if (isPlayerOwned) return CityProfiles.MonthlyOverhead(homeCityId) + (hasAnsweringService ? AnsweringServiceMonthlyCost : 0f);
+		if (isPlayerOwned) return CityProfiles.MonthlyOverhead(homeCityId);
 		return LabelCorporateModel.MonthlyOverhead(this, GetLegacyMonthlyOverhead());
 	}
 

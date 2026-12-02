@@ -29,7 +29,8 @@ public static class PolarActProfileDeriver {
 			p[SongAxis.VocalNuance] = support * (control * table.N("actorNuanceTechnical") + lead.musicalVersatility * table.N("actorNuanceVersatility") + lead.reliability * table.N("actorNuanceReliability"));
 			p[SongAxis.LyricDelivery] = support * (diction * table.N("deliveryTechnical") + lead.musicalVersatility * table.N("deliveryVersatility"));
 		}
-		float expected = label?.productionQuality ?? table.N("missingSessionCraft");
+		float expected = label != null && PlayerDesk.Instance is { } desk && ReferenceEquals(label, desk.Label)
+			? desk.PlayerProducerCraft : label?.productionQuality ?? table.N("missingSessionCraft");
 		p[SongAxis.StudioCraft] = session == null ? expected : SongProfileDeriver.Lerp(session.studioCraft, session.producerCraft, table.N("sessionProducerWeight"));
 		var prior = table.Prior(artist.primaryGenre);
 		for (int i = 0; i < SongProfile.IdentityCount; i++) p.axes[SongProfile.DemandCount + i] = prior.Identity[i];
@@ -56,7 +57,9 @@ public static class PolarActProfileDeriver {
 				p.axes[axis] = SongProfileDeriver.Lerp(p.axes[axis], history.Average(h => h.Identity[i]), table.N("historyIdentityBlend"));
 			}
 		}
-		float bestCraft = members.Length == 0 ? 0 : members.Max(m => m.creativity);
+		// --group-writer-craft: the lead-weighted creativity, not the most creative member's.
+		float bestCraft = members.Length == 0 ? 0 : GroupWriterRealism.CraftEnabled
+			? GroupWriterRealism.LeadWeightedCreativity(members) : members.Max(m => m.creativity);
 		p.interpretiveReach = bestCraft * table.N("reachCraft") + (evolution?.experimentalAppetite ?? table.N("missingDisposition")) * table.N("reachExperimental") + artist.groupCohesion * table.N("reachCohesion")
 			+ MemberIdentityService.ReachBonus(artist, members);
 		p.identityRigidity = table.N("rigidityBase") + (evolution?.artisticAmbition ?? table.N("missingDisposition")) * table.N("rigidityAmbition") + (evolution?.rootsAttachment ?? table.N("missingDisposition")) * table.N("rigidityRoots");

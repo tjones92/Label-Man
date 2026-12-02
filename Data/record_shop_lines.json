@@ -1,0 +1,292 @@
+{
+  "lines": [
+    {
+      "id": "one_window",
+      "slot": "window",
+      "conditions": { "size": "small" },
+      "text": "One window, one till, one wire rack of singles. From the stool behind the counter you could run the whole establishment without getting up."
+    },
+    {
+      "id": "sun_faded",
+      "slot": "window",
+      "conditions": { "size": "small" },
+      "text": "One narrow window. The sun has bleached a stack of sleeves down to the same pale blue. Inside, the clerk gives the till a knee to close it."
+    },
+    {
+      "id": "door_bell",
+      "slot": "window",
+      "conditions": { "size": "small" },
+      "text": "The bell over the door is louder than the shop's loudspeaker. A cardboard arrow marked NEW points at three rows of 45s."
+    },
+    {
+      "id": "grease_pencil",
+      "slot": "window",
+      "conditions": { "size": "medium" },
+      "text": "The window has a dozen new 45s and the week's prices in grease pencil. A thumbprint has turned one of the nines into a six."
+    },
+    {
+      "id": "request_pad",
+      "slot": "window",
+      "conditions": { "size": "medium" },
+      "text": "There are fresh singles in the window and a pad of special orders by the till. Every other entry starts with a few words somebody remembers."
+    },
+    {
+      "id": "cardboard_band",
+      "slot": "window",
+      "conditions": { "size": "medium" },
+      "text": "In the window a cardboard band grins over the new 45s. Inside, the clerk holds a sleeve up to the light to check the price."
+    },
+    {
+      "id": "booth_glass",
+      "slot": "window",
+      "conditions": { "size": "large" },
+      "text": "The listening booths have thumbprints halfway up the glass. At the counter two customers wait with their records hugged flat against their coats."
+    },
+    {
+      "id": "department",
+      "slot": "window",
+      "conditions": { "size": "large" },
+      "text": "Two front windows, an aisle of LPs and a separate counter for singles. Someone announces a price over the loudspeaker as if a train were leaving."
+    },
+    {
+      "id": "listening_counter",
+      "slot": "window",
+      "conditions": { "size": "large" },
+      "text": "The listening counter is three stools deep. In the window, identical copies of the same 45 fan out around a cardboard crown."
+    },
+    {
+      "id": "pop_after_school",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Popular" },
+      "text": "Hit 45s. Three o'clock comes and the whole school wants the same two minutes."
+    },
+    {
+      "id": "pop_humming",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Popular" },
+      "text": "The hit singles, mostly. They come in humming the part they heard through the car radio. You get good at hearing through a bad hum."
+    },
+    {
+      "id": "pop_flip",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Popular" },
+      "text": "The hit 45s pay the rent. Every so often a kid buys one for the flip and makes me feel like I've been doing my homework wrong."
+    },
+    {
+      "id": "rb_flip",
+      "slot": "clerk",
+      "conditions": { "repertoire": "RhythmAndBlues" },
+      "text": "Rhythm and blues. Sometimes a customer turns the 45 over before they've even paid. That's how I know which side to put on."
+    },
+    {
+      "id": "rb_singer",
+      "slot": "clerk",
+      "conditions": { "repertoire": "RhythmAndBlues" },
+      "text": "Rhythm and blues. Forget the catalogue number. They want the one where the singer sounds like the rent's due."
+    },
+    {
+      "id": "rb_names",
+      "slot": "clerk",
+      "conditions": { "repertoire": "RhythmAndBlues" },
+      "text": "Rhythm and blues. Some of my regulars have the labels memorized. They can tell you who put out the first pressing and who got rich on the second."
+    },
+    {
+      "id": "country_shift",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Country" },
+      "text": "Country. They hear a side driving in to work and come back on their lunch break with the singer's first name and half the trouble."
+    },
+    {
+      "id": "country_steel",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Country" },
+      "text": "Country. When a customer asks for the one with the steel guitar, I have to make them narrow it down. When they sing the steel part, we're in business."
+    },
+    {
+      "id": "country_words",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Country" },
+      "text": "Country. If they remember one word from the chorus it tends to be ‘leaving.’ It can take us a while from there."
+    },
+    {
+      "id": "jazz_drums",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Jazz" },
+      "text": "Jazz. They ask who played drums before they ask what it costs."
+    },
+    {
+      "id": "jazz_sideman",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Jazz" },
+      "text": "Jazz. Half the time they're looking for the name in the smallest print on the back."
+    },
+    {
+      "id": "jazz_mono",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Jazz" },
+      "text": "Jazz. I get fellas who come in for a particular take, in mono, and will happily explain the whole thing to whoever's behind them."
+    },
+    {
+      "id": "folk_coffee",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Folk" },
+      "text": "Folk. They come straight from the coffeehouse. If I don't have what they heard, there's usually an argument about who sang it first."
+    },
+    {
+      "id": "folk_verses",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Folk" },
+      "text": "Folk. They'll bring in the title, then sing you three verses to make sure it's the right version."
+    },
+    {
+      "id": "folk_plain_sleeve",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Folk" },
+      "text": "Folk. Put the words on the sleeve and somebody will stand there and read the whole darn thing."
+    },
+    {
+      "id": "gospel_church",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Gospel" },
+      "text": "Gospel. The church crowd knows my stock better than I do. They tell me when I've put the wrong quartet in the window."
+    },
+    {
+      "id": "gospel_alto",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Gospel" },
+      "text": "Gospel. Somebody always knows the name of the alto. Somebody else knows her mother."
+    },
+    {
+      "id": "gospel_saturday",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Gospel" },
+      "text": "Gospel. On Saturday they ask what they've got time to learn for Sunday. I ask how good their choir is."
+    },
+    {
+      "id": "latin_orchestra",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Latin" },
+      "text": "Latin records. The dancers ask for an orchestra by name. If I give them the wrong bandleader I'm liable to hear about it at the counter all week."
+    },
+    {
+      "id": "latin_time",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Latin" },
+      "text": "Latin records. A fellow asked me for a mambo once and beat out the tempo on the glass. Saved us both some time."
+    },
+    {
+      "id": "latin_dance",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Latin" },
+      "text": "Latin records. Ask the dancers whether a side goes over and they'll tell you exactly how far across the floor it gets them."
+    },
+    {
+      "id": "classical_baton",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Classical" },
+      "text": "Classical. They give me the composer, the conductor, and sometimes the year. By then I figure they've earned the right to be cross if I'm out."
+    },
+    {
+      "id": "classical_movement",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Classical" },
+      "text": "Classical. A customer can spend a whole lunch hour deciding which orchestra takes the second movement right."
+    },
+    {
+      "id": "classical_mono",
+      "slot": "clerk",
+      "conditions": { "repertoire": "Classical" },
+      "text": "Classical. I keep a pencil by the catalogue. Some customers would sooner write the catalogue number than hear me try to say the conductor's name."
+    },
+    {
+      "id": "right_rack",
+      "slot": "street_read",
+      "conditions": { "fit": "good" },
+      "text": "You've got the right rack. These are the people who'd ask the clerk to turn it up."
+    },
+    {
+      "id": "right_customer",
+      "slot": "street_read",
+      "conditions": { "fit": "good" },
+      "text": "The clerk can picture the customer for this one. That'll get you further than your spiel."
+    },
+    {
+      "id": "right_ear",
+      "slot": "street_read",
+      "conditions": { "fit": "good" },
+      "text": "There's a customer for this side on the other end of the counter. The clerk knows how to sell to that ear."
+    },
+    {
+      "id": "wrong_rack",
+      "slot": "street_read",
+      "conditions": { "fit": "poor" },
+      "text": "The clerk might take it home and love it. Who's going to carry it out in a paper bag?"
+    },
+    {
+      "id": "wrong_customer",
+      "slot": "street_read",
+      "conditions": { "fit": "poor" },
+      "text": "You can talk the clerk into liking it. You've still got to find somebody who comes into this shop looking for that sound."
+    },
+    {
+      "id": "wrong_ear",
+      "slot": "street_read",
+      "conditions": { "fit": "poor" },
+      "text": "Picture the customer coming in for this side. Now picture them walking right past this window."
+    },
+    {
+      "id": "access_owner",
+      "slot": "pass",
+      "conditions": { "reason": "access" },
+      "text": "The owner won't stock records for the Black trade. That's the rule at this counter"
+    },
+    {
+      "id": "access_boss",
+      "slot": "pass",
+      "conditions": { "reason": "access" },
+      "text": "I don't make the rules here. The boss won't order for the Black trade"
+    },
+    {
+      "id": "access_counter",
+      "slot": "pass",
+      "conditions": { "reason": "access" },
+      "text": "The owner says we don't serve the Black trade at this counter. I can't put in your order"
+    },
+    {
+      "id": "fit_counter",
+      "slot": "pass",
+      "conditions": { "reason": "fit" },
+      "text": "I don't have anybody coming through my door for that sound"
+    },
+    {
+      "id": "fit_window",
+      "slot": "pass",
+      "conditions": { "reason": "fit" },
+      "text": "I could put that in the middle of my window and my regulars would still ask what else came in"
+    },
+    {
+      "id": "fit_regulars",
+      "slot": "pass",
+      "conditions": { "reason": "fit" },
+      "text": "I know what my regulars ask for. I'd have a hard time moving that here"
+    },
+    {
+      "id": "air_radio",
+      "slot": "pass",
+      "conditions": { "reason": "airplay" },
+      "text": "Get it played somewhere. When somebody comes in asking, I've got a reason to make room"
+    },
+    {
+      "id": "air_telephone",
+      "slot": "pass",
+      "conditions": { "reason": "airplay" },
+      "text": "Get it some spins. A customer asking over the telephone can save us both a long conversation"
+    },
+    {
+      "id": "air_name",
+      "slot": "pass",
+      "conditions": { "reason": "airplay" },
+      "text": "Come back when a station's played it and somebody might walk in knowing the title"
+    }
+  ]
+}

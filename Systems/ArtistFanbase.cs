@@ -80,9 +80,11 @@ public static class ArtistFanbase {
 		if (artist.fanbase != null) return artist.fanbase;
 		var data = new ArtistFanbaseData { lastDecayWeek = week };
 		// Explicit opening estimate, using only pre-simulation public history, never current/future chart success.
+		// --opening-group-fandom: a youth group's returning buyers thin out on a shorter half-life.
+		double halfLifeYears = OpeningCareers.IsYouthGroup(artist) ? OpeningCareers.GroupFanbaseHalfLifeYears : 3d;
 		double strength = artist.publicHistory?.Where(e => e.year < 1960 && e.peakPosition is > 0 and <= 100)
 			.Sum(e => (e.peakPosition == 1 ? .14 : e.peakPosition <= 10 ? .07 : e.peakPosition <= 40 ? .025 : .005)
-				* Math.Pow(.5, (year - e.year) / 3d)) ?? 0;
+				* Math.Pow(.5, (year - e.year) / halfLifeYears)) ?? 0;
 		strength = 1 - Math.Exp(-strength);
 		if (strength > 0) foreach (var region in regions) {
 			var heads = new Dictionary<string, double>();
@@ -97,9 +99,10 @@ public static class ArtistFanbase {
 		artist.fanbase = data; return data;
 	}
 	public static double Heads(ArtistFanbaseData data) => data?.regions?.Values.Sum(x => x.Values.Sum()) ?? 0;
-	internal static void Decay(ArtistFanbaseData data, int week) {
+	/// <param name="halfLife">Weeks; 0 = <see cref="HalfLife"/>. A youth group passes its own (--group-fandom-decay).</param>
+	internal static void Decay(ArtistFanbaseData data, int week, double halfLife = 0) {
 		if (week <= data.lastDecayWeek) return;
-		double retention = Math.Pow(.5, (week - data.lastDecayWeek) / HalfLife);
+		double retention = Math.Pow(.5, (week - data.lastDecayWeek) / (halfLife > 0 ? halfLife : HalfLife));
 		foreach (var region in data.regions.Values) foreach (string segment in region.Keys.ToArray()) {
 			double before = region[segment]; region[segment] *= retention;
 			data.departedHeads += before - region[segment];
@@ -114,7 +117,7 @@ public static class ArtistFanbase {
 		foreach (var artist in artists) {
 			if (artist == null || artist.isPlayerOwned) continue;
 			if (artist.fanbase != null || artist.publicHistory?.Any(e => e.year < 1960) == true)
-				Decay(Ensure(artist, regions, week - 1, year), week);
+				Decay(Ensure(artist, regions, week - 1, year), week, GroupFandomDecay.FanbaseHalfLife(HalfLife, artist));
 		}
 		foreach (var record in records) if (Single(record) && record.fanAudience != null && record.weeksSinceRelease <= 26)
 			attention[record.baseRecord.artistId] = attention.GetValueOrDefault(record.baseRecord.artistId) + Weight(record);
@@ -123,7 +126,7 @@ public static class ArtistFanbase {
 		if (!Enabled || !Single(record) || artist == null || artist.isPlayerOwned || week <= 0 ||
 			record.baseRecord.releaseDate <= GameDate.StartDate || record.fanAudience != null) return;
 		var audience = Ensure(artist, regions, week, year);
-		Decay(audience, week);
+		Decay(audience, week, GroupFandomDecay.FanbaseHalfLife(HalfLife, artist));
 		var snapshot = new FanReleaseAudience { launchWeek = week };
 		foreach (var region in regions) if (audience.regions.TryGetValue(region.regionId, out var heads)) {
 			var route = Route(record.baseRecord.primaryGenre, region, year);

@@ -171,6 +171,7 @@ public partial class PlayerDesk {
 		if (rec == null) { message = "Only a released single goes on a table."; return false; }
 		var clock = TimeManager.Instance;
 		if (clock == null) { message = "No clock."; return false; }
+		if (CarryLeft <= 0) { message = CarryEmptyMessage(); return false; }
 		int today = SceneToday, now = clock.CurrentHour * 60 + clock.CurrentMinute;
 		SceneBill bill = LocalSceneRoomService.Calendar(CurrentCityId, clock.CurrentDate)
 			.FirstOrDefault(b => b.RoomId == roomId && b.Day == today && b.Status == SceneBillStatus.Scheduled && b.EndHour * 60 > now);
@@ -197,7 +198,8 @@ public partial class PlayerDesk {
 		}
 		bool ownPlayed = resolved.Appearances.Any(a => a.Status == SceneBillStatus.Performed && ArtistManager.Instance?.GetArtist(a.ArtistId)?.labelId == Label.labelId);
 		GameDate date = clock.CurrentDate;
-		int qty = Math.Min(Mathf.RoundToInt(RoomTableTake(room, resolved, recordId, ownPlayed, date) * staffed), stockOnHand.Remaining);
+		int qty = Math.Min(Mathf.RoundToInt(RoomTableTake(room, resolved, recordId, ownPlayed, date) * staffed),
+			Math.Min(stockOnHand.Remaining, CarryLeft));
 		if (qty <= 0) {
 			message = $"Worked the table at {room.Name} to {Clock12(resolved.EndHour)} for {resolved.Attendance:N0} people -- nobody bought \"{TitleForRecord(recordId)}\".";
 			Note(message);
@@ -205,7 +207,9 @@ public partial class PlayerDesk {
 			return true;
 		}
 		stockOnHand.Remaining -= qty;
+		NoteCarried(qty);
 		NoteRoomTableSale(room.Id, recordId, qty, date);
+		float cashBefore = Label.cashReserves;
 		BookTrunkSale(rec, qty, new PlayerStop { StopId = room.Id, CityId = CurrentCityId, Kind = StopKind.Venue }, cashNow: true);
 		float cutRate = ownPlayed ? 0f : rights?.Cut ?? RoomTableCut(room.Kind);
 		float cut = qty * ChannelPrice(StopKind.Venue) * cutRate;
@@ -214,7 +218,8 @@ public partial class PlayerDesk {
 			Label.monthlyExpenses += cut;
 			rec.lifetimeLabelNet -= cut;
 		}
-		message = $"Sold {qty:N0} of \"{TitleForRecord(recordId)}\" at the table at {room.Name} ({resolved.Attendance:N0} in){(cut > 0f ? $"; the room took ${cut:N2}" : "")}.";
+		message = $"Sold {qty:N0} of \"{TitleForRecord(recordId)}\" at {room.Name} ({resolved.Attendance:N0} in). " +
+			$"Cash banked ${Label.cashReserves - cashBefore:N2}{(cut > 0f ? $" after the room’s ${cut:N2} cut" : "")}.";
 		Note(message);
 		Changed?.Invoke();
 		return true;

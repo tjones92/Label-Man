@@ -3,17 +3,44 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
-// The founding page as three short steps -- who you were, where the office is, what the label is called -- each
-// fitting on one screen. Feedback 2026-11-05: the old page was one long scroll with two unexplained stat systems and a
+// The founding page as four short steps -- what you remember of last night (inner-life §3.1a), who you were, where the
+// office is, what the label is called -- each fitting on one screen. The office intro hands over to the first. Feedback 2026-11-05: the old page was one long scroll with two unexplained stat systems and a
 // MONEY AND RUNWAY paragraph explaining pressing costs and overdraft rules a new player doesn't need yet. The money a
 // player does need -- what they start with and what the office costs -- now sits beside the town that sets it.
 public partial class PlayerDeskPanel {
-	private int foundingStep;   // 0 background, 1 home town, 2 name and look
-	private static readonly string[] FoundingStepNames = { "YOUR BACKGROUND", "HOME TOWN", "NAME & LOOK" };
+	private bool foundingStarted;
+	private int foundingStep;   // 0 last night, 1 background, 2 home town, 3 name and look
+	private static readonly string[] FoundingStepNames = { "LAST NIGHT", "YOUR BACKGROUND", "HOME TOWN", "NAME & LOOK" };
+	// The four hazy answers (inner-life §3.1a). Null until the player picks one; "no idea" is an answer too.
+	private PlayerDesk.PartyWhere? nightWhere;
+	private PlayerDesk.PartyWho? nightWho;
+	private PlayerDesk.PartyBrag? nightBrag;
+	private PlayerDesk.PartyEnd? nightEnd;
 	private static readonly Color CardFill = new("ead8ad"), CardEdge = new("8a7048");
 
+	private void PageStart() {
+		if (pageStain != null) pageStain.Modulate = Colors.Transparent;
+		content.AddChild(StartTitleCard());
+		SaveGameService.SaveInfo? newest = SaveGameService.NewestSave();
+		var choices = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+		choices.AddThemeConstantOverride("separation", 12);
+		var start = Primary("NEW GAME");
+		start.Name = "NewGame";
+		start.CustomMinimumSize = new Vector2(178, 44);
+		start.Pressed += () => UIManager.Instance?.StartNewGame();
+		choices.AddChild(start);
+		if (newest is { } last) {
+			var load = Btn("LOAD A SAVE");
+			load.CustomMinimumSize = new Vector2(178, 44);
+			load.Pressed += () => UIManager.Instance?.OpenGameMenu();
+			choices.AddChild(load);
+			content.AddChild(choices);
+			WelcomeBackStrip(last);
+		} else content.AddChild(choices);
+		start.CallDeferred(Control.MethodName.GrabFocus);
+	}
+
 	private void PageFounding() {
-		var desk = PlayerDesk.Instance;
 		List<MarketRegion> regions = ChartManager.Instance?.GetAllRegions() ?? new List<MarketRegion>();
 		var regionName = regions.ToDictionary(r => r.regionId, r => r.regionName);
 		List<MarketCity> cities = DistanceModel.GetCities()
@@ -25,18 +52,23 @@ public partial class PlayerDeskPanel {
 		// A fainter ring on the founding pages: it sat over the town's money figures at full strength.
 		if (pageStain != null) { pageStain.Modulate = new Color(1, 1, 1, 0.4f); pageStain.QueueRedraw(); }
 		content.AddChild(FoundingBanner());
-		if (foundingStep == 0) WelcomeBackStrip();
-		content.AddChild(FoundingStepper());
+		// The night is remembered one question at a time: no stepper until the head clears.
+		if (foundingStep == 0) NightHazeWanted();
+		else { NightStop(); content.AddChild(FoundingStepper()); }
 
 		switch (foundingStep) {
-			case 0: FoundingBackgroundStep(); break;
-			case 1: FoundingTownStep(cities, regionName); break;
+			case 0: FoundingNightStep(); break;
+			case 1: FoundingBackgroundStep(); break;
+			case 2: FoundingTownStep(cities, regionName); break;
 			default: FoundingNameStep(cities); break;
 		}
 	}
 
 	private void GoToFoundingStep(int step) {
-		foundingStep = Mathf.Clamp(step, 0, FoundingStepNames.Length - 1);
+		step = Mathf.Clamp(step, 0, FoundingStepNames.Length - 1);
+		// Back from the first practical page lands on the last thing you remembered, not the first.
+		if (step == 0 && foundingStep > 0) { nightIndex = foundingStep == 1 ? NightPrompts.Length - 1 : 0; nightEntry = NightEntry.Settled; }
+		foundingStep = step;
 		Refresh();
 		Callable.From(() => { if (contentScroll != null) contentScroll.ScrollVertical = 0; }).CallDeferred();
 	}
@@ -47,21 +79,20 @@ public partial class PlayerDeskPanel {
 	private Control FoundingBanner() {
 		var row = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		row.AddThemeConstantOverride("separation", 16);
-		var title = FoundingText("Start a Label", 40, Ink, PaperTheme.Lettering(LetteringStyle.Didone));
+		bool night = foundingStep == 0;
+		var title = FoundingText(night ? "What do you remember?" : "Start a Label", 40, Ink, PaperTheme.Lettering(LetteringStyle.Didone));
 		title.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
 		title.AutowrapMode = TextServer.AutowrapMode.Off;
 		row.AddChild(title);
-		var line = FoundingText("Find the acts. Cut the records. Keep the doors open.", 16, Heard, PaperTheme.SerifItalic);
+		var line = FoundingText(night ? "Some of last night comes back. Some of what comes back is wrong."
+			: "Find the acts. Cut the records. Keep the doors open.", 16, Heard, PaperTheme.SerifItalic);
 		line.SizeFlagsVertical = SizeFlags.ShrinkCenter;
 		row.AddChild(line);
 		return row;
 	}
 
 	/// <summary>A returning player's way back in, as one line rather than a section.</summary>
-	private void WelcomeBackStrip() {
-		SaveGameService.SaveInfo? newest = SaveGameService.NewestSave();
-		if (!newest.HasValue) return;
-		SaveGameService.SaveInfo last = newest.Value;
+	private void WelcomeBackStrip(SaveGameService.SaveInfo last) {
 		string slot = last.Slot;
 		var strip = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		strip.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new Color(CardFill, 0.6f), BorderColor = CardEdge,
@@ -76,7 +107,10 @@ public partial class PlayerDeskPanel {
 		row.AddChild(text);
 		var cont = Primary("CONTINUE");
 		cont.CustomMinimumSize = new Vector2(150, 34);
-		cont.Pressed += () => { bool ok = SaveGameService.Load(slot, out string message); Say(message, ok); Refresh(); };
+		cont.Pressed += () => {
+			if (SaveGameService.Load(slot, out string message)) UIManager.Instance?.OnClick_CloseAll();
+			else { Say(message, false); Refresh(); }
+		};
 		row.AddChild(cont);
 		content.AddChild(strip);
 	}
@@ -120,7 +154,7 @@ public partial class PlayerDeskPanel {
 		content.AddChild(row);
 	}
 
-	// ---- step 1: who you were -----------------------------------------------------------------------------------------
+	// ---- step 2: who you were -----------------------------------------------------------------------------------------
 
 	private void FoundingBackgroundStep() {
 		var cards = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -141,7 +175,7 @@ public partial class PlayerDeskPanel {
 		var label = FoundingBlock(blocks, "YOUR LABEL STARTS WITH", "These grow as the label does.");
 		label.AddChild(StatRow(("Scouting", selected.ScoutingAbility), ("Production", selected.ProductionQuality), ("Marketing", selected.MarketingPower)));
 
-		FoundingFooter("NEXT:  HOME TOWN  →", () => GoToFoundingStep(1));
+		FoundingFooter("NEXT:  HOME TOWN  →", () => GoToFoundingStep(2));
 	}
 
 	/// <summary>One background as a card: its print, its name, its line and the money it starts with.</summary>
@@ -185,7 +219,7 @@ public partial class PlayerDeskPanel {
 		return card;
 	}
 
-	// ---- step 2: the home town and the money ----------------------------------------------------------------------------
+	// ---- step 3: the home town and the money ----------------------------------------------------------------------------
 
 	private void FoundingTownStep(List<MarketCity> cities, Dictionary<string, string> regionName) {
 		if (cities.Count == 0) { Body("No towns loaded."); return; }
@@ -220,7 +254,7 @@ public partial class PlayerDeskPanel {
 		card.AddChild(MoneyBox(selected.Capital, city));
 		card.AddChild(FoundingText(TownFacts(city, includeOffice: false), 14, Ink, PaperTheme.Sans));
 
-		FoundingFooter("NEXT:  NAME THE LABEL  →", () => GoToFoundingStep(2));
+		FoundingFooter("NEXT:  NAME THE LABEL  →", () => GoToFoundingStep(3));
 	}
 
 	/// <summary>The money a new player needs, and only that: what they start with, what this town's office costs, how
@@ -258,7 +292,7 @@ public partial class PlayerDeskPanel {
 		return box;
 	}
 
-	// ---- step 3: the name and the look ----------------------------------------------------------------------------------
+	// ---- step 4: the name and the look ----------------------------------------------------------------------------------
 
 	private void FoundingNameStep(List<MarketCity> cities) {
 		var nameEdit = new LineEdit { PlaceholderText = "What's the label called?", Text = foundingLabelName, CustomMinimumSize = new Vector2(0, 46),
@@ -281,9 +315,17 @@ public partial class PlayerDeskPanel {
 				15, Rust, PaperTheme.SansSemiBold));
 		FoundingFooter("OPEN THE DOORS", () => {
 			if (city == null) { Say("No towns loaded.", false); return; }
-			bool ok = PlayerDesk.Instance.FoundLabel(nameEdit.Text, city.cityId, selectedArchetype, brandPicker.Current, out string message);
+			var party = new PlayerDesk.PartyMemory {
+				Where = nightWhere ?? PlayerDesk.PartyWhere.Nothing, Who = nightWho ?? PlayerDesk.PartyWho.Nothing,
+				Brag = nightBrag ?? PlayerDesk.PartyBrag.Nothing, End = nightEnd ?? PlayerDesk.PartyEnd.Nothing,
+			};
+			bool ok = PlayerDesk.Instance.FoundLabel(nameEdit.Text, city.cityId, selectedArchetype, brandPicker.Current, party, out string message);
 			Say(message, ok);
-			if (ok) foundingStep = 0;
+			if (ok) {
+				foundingStep = 0;
+				nightIndex = 0;
+				nightWhere = null; nightWho = null; nightBrag = null; nightEnd = null;
+			}
 			Refresh();
 		});
 		Callable.From(() => { if (IsInstanceValid(nameEdit) && string.IsNullOrEmpty(nameEdit.Text)) nameEdit.GrabFocus(); }).CallDeferred();

@@ -30,11 +30,13 @@ public static class ScoutingPerception {
 	/// Only the latent talent (CalculateBaseQuality) is fogged; an artist's observable career
 	/// record (momentum, reputation - public chart knowledge) is read without fog by callers.
 	/// </summary>
-	public static float PerceivedQuality(SimulatedArtist artist, AILabel label, int discoveryWindow) {
+	public static float PerceivedQuality(SimulatedArtist artist, AILabel label, int discoveryWindow, int fatigueSteps = 0,
+		float? scoutingAbility = null) {
 		float trueQuality = artist.CalculateBaseQuality();
-		float band = PerceptionBand(label);
+		float band = PerceptionBand(scoutingAbility ?? label.scoutingAbility) * (1f + .2f * fatigueSteps);
 		// Stable signed offset in [-band, +band], deterministic per (label, artist, window).
-		float unit = StableUnit(label.labelId, artist.artistId, discoveryWindow);   // [0,1)
+		string key = fatigueSteps == 0 ? artist.artistId : $"{artist.artistId}|fatigue:{fatigueSteps}";
+		float unit = StableUnit(label.labelId, key, discoveryWindow);   // [0,1)
 		float offset = (unit * 2f - 1f) * band;
 		return Mathf.Clamp(trueQuality + offset, 0f, 1f);
 	}
@@ -45,15 +47,15 @@ public static class ScoutingPerception {
 	/// </summary>
 	public static (float Low, float High) PerceivedRange(SimulatedArtist artist, AILabel label, int discoveryWindow) {
 		float perceived = PerceivedQuality(artist, label, discoveryWindow);
-		float band = PerceptionBand(label);
+		float band = PerceptionBand(label.scoutingAbility);
 		return (Mathf.Clamp(perceived - band, 0f, 1f), Mathf.Clamp(perceived + band, 0f, 1f));
 	}
 
 	/// <summary>How confident the label should be in its read - drives whether it "scouts deeper".</summary>
 	public static float PerceptionConfidence(AILabel label) => Mathf.Clamp(label.scoutingAbility, 0f, 1f);
 
-	private static float PerceptionBand(AILabel label) =>
-		Mathf.Lerp(NoiseMax, NoiseMin, Mathf.Clamp(label.scoutingAbility, 0f, 1f));
+	private static float PerceptionBand(float scoutingAbility) =>
+		Mathf.Lerp(NoiseMax, NoiseMin, Mathf.Clamp(scoutingAbility, 0f, 1f));
 
 	/// <summary>
 	/// FNV-1a over (label, artist, window) with a perception salt, folded to [0,1). Mirrors

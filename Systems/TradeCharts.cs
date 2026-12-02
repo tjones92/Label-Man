@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 /// <summary>The lists a 1960s trade paper actually printed.</summary>
-public enum TradeChartKind { Hot100, TopLps, RnB, Country, EasyListening, Regional }
+public enum TradeChartKind { Hot100, TopLps, RnB, Country, EasyListening, Regional, RegionalCounter }
 
 /// <summary>One printed line of a trade list. <see cref="LastRank"/> is 0 for a new entry, -1 where the list has no
 /// week-on-week memory (regional action), which prints a dash and never a NEW flag.</summary>
@@ -49,6 +49,7 @@ public static class TradeCharts {
 		TradeChartKind.RnB => "R&B",
 		TradeChartKind.Country => "COUNTRY",
 		TradeChartKind.EasyListening => "EASY LISTENING",
+		TradeChartKind.RegionalCounter => "COUNTER SALES",
 		_ => "REGIONAL",
 	};
 
@@ -87,7 +88,10 @@ public static class TradeCharts {
 				return view;
 
 			case TradeChartKind.Regional:
-				return BuildRegional(manager, regionId);
+				return BuildRegional(manager, regionId, countersOnly: false);
+
+			case TradeChartKind.RegionalCounter:
+				return BuildRegional(manager, regionId, countersOnly: true);
 
 			default:
 				return BuildGenre(manager, kind, today);
@@ -124,19 +128,29 @@ public static class TradeCharts {
 		return view;
 	}
 
-	private static TradeChartView BuildRegional(ChartManager manager, string regionId) {
+	private static int RegionalActionUnits(RecordRuntimeData record, string regionId, int week, bool countersOnly) {
+		int trunk = PlayerDesk.Instance?.SettledRegionalTrunkUnits(record.baseRecord.recordId, regionId, week, countersOnly) ?? 0;
+		return countersOnly ? trunk : trunk +
+			LocalPromotion.Units(record.regionalData.GetValueOrDefault(regionId), LocalPromotion.FeedbackGroup.Audience);
+	}
+
+	private static TradeChartView BuildRegional(ChartManager manager, string regionId, bool countersOnly) {
 		MarketRegion region = manager.GetRegionById(regionId) ?? manager.GetAllRegions().FirstOrDefault();
 		string name = region?.regionName ?? "THE REGIONS";
-		var view = new TradeChartView { Title = $"{TradeName} REGIONAL ACTION — {name.ToUpperInvariant()}", Noun = "SINGLES", ListName = name };
+		string list = countersOnly ? $"{name} Counter Sales" : name;
+		string heading = countersOnly ? "REGIONAL ACTION · COUNTER SALES" : "REGIONAL ACTION";
+		var view = new TradeChartView { Title = $"{TradeName} {heading} — {name.ToUpperInvariant()}", Noun = "SINGLES", ListName = list };
 		if (region == null) return view;
 		List<RecordRuntimeData> top = manager.GetAllRecords()
-			.Where(r => r.baseRecord != null && r.baseRecord.format != ReleaseFormat.Album
-				&& r.regionalData.TryGetValue(region.regionId, out RegionalRecordData data) && LocalPromotion.Units(data, LocalPromotion.FeedbackGroup.Audience) > 0)
-			.OrderByDescending(r => LocalPromotion.Units(r.regionalData[region.regionId], LocalPromotion.FeedbackGroup.Audience)).ThenBy(r => r.baseRecord.recordId, StringComparer.Ordinal)
+			.Where(r => r.baseRecord != null && r.baseRecord.format != ReleaseFormat.Album)
+			.Select(r => (Record: r, Units: RegionalActionUnits(r, region.regionId, manager.GetCurrentChartWeek(), countersOnly)))
+			.Where(r => r.Units > 0)
+			.OrderByDescending(r => r.Units).ThenBy(r => r.Record.baseRecord.recordId, StringComparer.Ordinal)
+			.Select(r => r.Record)
 			.Take(RegionalListSize).ToList();
 		for (int i = 0; i < top.Count; i++)
 			view.Rows.Add(new TradeChartRow { Record = top[i], Rank = i + 1, LastRank = -1 });
-		if (view.Rows.Count == 0) view.Note = "NO SALES REPORTED FROM THIS MARKET THIS WEEK.";
+		if (view.Rows.Count == 0) view.Note = countersOnly ? "NO TRUNK SALES REPORTED FROM THIS MARKET THIS WEEK." : "NO SALES REPORTED FROM THIS MARKET THIS WEEK.";
 		return view;
 	}
 }

@@ -19,6 +19,7 @@ public partial class RoomTableChecks : Node {
 			var desk = PlayerDesk.Instance; var clock = TimeManager.Instance;
 			Check(LocalScenes.Rooms, "Room calendar is on with the canonical flags");
 			Check(desk.FoundLabel("Room Table Checks", "detroit", FoundingArchetype.ExMusician, out var message), "Found: " + message);
+			desk.SetCarForChecks(PlayerDesk.CarKind.Original); // these checks are not about the bus
 			Check(PlayerDesk.RoomTablesActive("detroit"), "Detroit's rooms sell records");
 
 			// F1: the walk-up table is retired; the hall stays a hop site.
@@ -133,6 +134,9 @@ public partial class RoomTableChecks : Node {
 		Check(night != null, "A selling room has a bill within three weeks");
 		var room = SceneRoomCatalog.Get(night.RoomId);
 		desk.StageRoomTableForChecks(room.Id, true, night.Day, PlayerDesk.RoomTableCut(room.Kind), null, 0f, clock.CurrentDate);
+		var bookNight = desk.AppointmentBook().FirstOrDefault(e => e.Kind == BookEntryKind.RecordTable && e.DestinationId == room.Id);
+		Check(bookNight is { Minute: null } && bookNight.SetupMinute == (night.StartHour - 1) * 60
+			&& bookNight.EndMinute == night.EndHour * 60, "The Book shows an optional record table with setup and closing times");
 		Check(desk.PassTime(desk.HoursUntil(night.StartHour - 1), out _) && clock.CurrentHour == night.StartHour - 1, $"Wait for set-up at {room.Name}");
 		int sets = night.Appearances.Count(a => a.Status == SceneBillStatus.Scheduled);
 		Check(LocalSceneRoomService.BreakLineupsForChecks(night.Id, sets) == sets, $"All {sets} set(s) lose a member after booking");
@@ -153,6 +157,8 @@ public partial class RoomTableChecks : Node {
 		Check(desk.RoomTableCrowdForChecks(room.Id, record.recordId) < 0f, "No buyers remembered at the room");
 		Check(clock.CurrentHour == night.EndHour, $"The hours were still spent (clock {clock.CurrentHour}:00, bill end {night.EndHour}:00)");
 		Check(!desk.RoomTableNights("detroit").Any(n => n.Bill.Id == night.Id), "A cancelled night drops off the table list");
+		Check(!desk.AppointmentBook().Any(e => e.Kind == BookEntryKind.RecordTable && e.DestinationId == room.Id),
+			"A cancelled record table drops out of The Book");
 		Check(!desk.WorkRoomTable(room.Id, record.recordId, out var again) && again.Contains("no bill"), "It can't be worked again: " + again);
 
 		// 2. Control: one set of several drops; the night goes ahead on the rest and the table sells to who came.

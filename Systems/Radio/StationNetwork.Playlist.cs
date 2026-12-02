@@ -545,6 +545,8 @@ public sealed partial class StationNetwork {
 		// performed length, so every AI record reads as unknown and multiplies by exactly 1.
 		float length = f.rec?.baseRecord is { isPlayerOwned: true } own
 			? LengthFit((int)(PolarSongMetadataService.Get(own.masterId)?.taxonomy?.durationSeconds ?? 0), currentYear, station.format) : 1f;
+		if (f.rec?.baseRecord is { isPlayerOwned: true } playerSide)
+			length *= PlayerDesk.Instance?.CompactRotationMultiplier(playerSide, station.format) ?? 1f;
 
 		// cityTaste (§9b): the station's own city's audience for the genre. 1 when the switch is off.
 		float cityTaste = RegionalGenreTaste.Enabled ? RegionalGenreTaste.Station(f.canonical, station.cityName, station.regionId, currentYear) : 1f;

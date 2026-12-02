@@ -49,6 +49,11 @@ public static class CowritingService {
 		public float LabelCutInShare;
 		public string LabelName;
 		public string LabelId;
+		/// <summary>A third party's name on the song (Jack Germain's cut-in, inner-life §3.5 H5): his share, his writer id (under
+		/// <see cref="MechanicalRoyaltyService.OutsiderWriterPrefix"/>) and his name. Carved out of the team's credit like the label's.</summary>
+		public float OutsiderShare;
+		public string OutsiderId;
+		public string OutsiderName;
 		public readonly HashSet<string> CreditedPersonIds = new();
 		public Action OnApplied;
 	}
@@ -77,10 +82,13 @@ public static class CowritingService {
 		// Phase 4c layer 4: an AI label's cut-in, the AI twin of the player's demand.
 		float aiCutIn = over == null && team.Count > 0 ? TeamWritingService.AiCutInShare(artist, songKey) : 0f;
 		float cutIn = over != null && over.LabelCutInShare > 0f ? over.LabelCutInShare : aiCutIn;
-		float memberScale = cutIn > 0f && team.Count > 0 ? 1f - cutIn : 1f;
+		float outsiderCut = over != null && over.OutsiderShare > 0f && !string.IsNullOrEmpty(over.OutsiderId) ? over.OutsiderShare : 0f;
+		float memberScale = (cutIn > 0f || outsiderCut > 0f) && team.Count > 0 ? 1f - cutIn - outsiderCut : 1f;
 		if (team.Count == 0) song.credits.Add(HouseCredit(artist));
 		else foreach ((Musician member, float share) in team) song.credits.Add(MemberCredit(member, share * memberScale));
-		if (memberScale < 1f) {
+		if (outsiderCut > 0f && team.Count > 0)
+			song.credits.Add(new SongwriterCredit { writerType = WriterEntityType.HouseCredit, writerId = over.OutsiderId, writerName = over.OutsiderName, share = outsiderCut });
+		if (cutIn > 0f && team.Count > 0) {
 			string labelId = over != null ? over.LabelId : artist.labelId;
 			string labelName = over != null ? over.LabelName :
 				ChartManager.Instance?.GetAllLabels()?.FirstOrDefault(l => l.labelId == artist.labelId)?.labelName ?? "the label";
@@ -95,6 +103,33 @@ public static class CowritingService {
 		}
 		originalsByYear[year] = originalsByYear.GetValueOrDefault(year) + 1;
 		if (team.Count > 1) multiWriterByYear[year] = multiWriterByYear.GetValueOrDefault(year) + 1;
+	}
+
+	/// <summary>
+	/// --writer-song-stock: credits for a book song are its writers, fixed when it was written. An AI label's cut-in still
+	/// applies (keyed per song) when co-writing is on; a player's Band Room override does not re-pick a finished song's team.
+	/// </summary>
+	internal static void CreditBookSong(SongComposition song, SimulatedArtist artist, IReadOnlyList<string> personIds,
+		IReadOnlyList<string> names, IReadOnlyList<float> shares, string songKey, int year) {
+		if (song == null || artist == null) return;
+		var members = new List<Musician>();
+		float cutIn = BandLife.CowritingEnabled ? TeamWritingService.AiCutInShare(artist, song.songId) : 0f;
+		for (int i = 0; i < personIds.Count; i++) {
+			Musician m = artist.members?.FirstOrDefault(x => x != null && x.personId == personIds[i]);
+			if (m != null) members.Add(m);
+			song.credits.Add(new SongwriterCredit { writerType = WriterEntityType.Musician, writerId = personIds[i],
+				writerName = i < names.Count ? names[i] : null, share = (i < shares.Count ? shares[i] : 1f / personIds.Count) * (1f - cutIn),
+				isArtistMember = m != null });
+		}
+		if (cutIn > 0f) {
+			string labelName = ChartManager.Instance?.GetAllLabels()?.FirstOrDefault(l => l.labelId == artist.labelId)?.labelName ?? "the label";
+			song.credits.Add(new SongwriterCredit { writerType = WriterEntityType.HouseCredit, writerId = LabelWriterId(artist.labelId),
+				writerName = labelName, share = cutIn });
+			TeamWritingService.ApplyCutInStrain(artist, members, year);
+		}
+		CompositionCatalogService.RecordOriginalCredits(song, artist);
+		originalsByYear[year] = originalsByYear.GetValueOrDefault(year) + 1;
+		if (personIds.Count > 1) multiWriterByYear[year] = multiWriterByYear.GetValueOrDefault(year) + 1;
 	}
 
 	/// <summary>

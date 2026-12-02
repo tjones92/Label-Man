@@ -26,6 +26,7 @@ public static class BandLifeChecks {
 			FragmentsReadFacts();
 			PlayerBandRoomFlow();
 			LaterPhaseInvariants();
+			ContinuousClocks();
 		} finally {
 			BandLife.RestoreSwitches(saved);
 		}
@@ -57,6 +58,26 @@ public static class BandLifeChecks {
 			Check(lines.Count == 3 && lines[2].StartsWith("Potential: ", StringComparison.Ordinal), $"scouting rough: {act.stageName} reads [{string.Join(" | ", lines)}]");
 			Check(lines[2].Contains("much tighter"), "scouting rough: a revisit three months on reads the improvement");
 		}
+	}
+
+	/// <summary>GroupSplitsAndTeamsDirective §2.2: the weekly and daily clocks keep the annual rates and strain levels.</summary>
+	private static void ContinuousClocks() {
+		foreach (float p in new[] { 0.0004f, 0.016f, 0.3f }) {
+			Check(BandLifeService.PeriodHazard(p, 1) == p, $"clocks: one step is the annual hazard ({p})");
+			double weekly = 1 - Math.Pow(1 - (double)BandLifeService.PeriodHazard(p, 52), 52);
+			double daily = 1 - Math.Pow(1 - (double)BandLifeService.PeriodHazard(p, BandLifeService.DaysPerYear), BandLifeService.DaysPerYear);
+			Check(Math.Abs(weekly - p) < 1e-4 * Math.Max(1, p * 100) && Math.Abs(daily - p) < 1e-4 * Math.Max(1, p * 100),
+				$"clocks: 52 weekly and 364 daily draws keep the annual hazard {p} (weekly {weekly:0.######}, daily {daily:0.######})");
+		}
+		Check(BandLifeService.PeriodHazard(0f, 52) == 0f && BandLifeService.PeriodHazard(1f, 364) == 1f, "clocks: zero and certain hazards stay put");
+		// The daily pass's fine draw: 1e-4 over a million keys is about 100 hits (the plain draw's floor is 6e-8).
+		int hits = 0;
+		for (int i = 0; i < 1_000_000; i++) if (BandLife.ChanceFine($"probe|fine|{i}", 1e-4)) hits++;
+		Check(hits >= 65 && hits <= 140, $"clocks: the fine draw keeps a small probability ({hits} hits of ~100)");
+		// A constant excess E accrued daily for a year lands where one annual step puts it.
+		float s = 0f, e = 0.2f;
+		for (int d = 0; d < BandLifeService.DaysPerYear; d++) s = s * BandLifeService.DailyRetention + e * BandLifeService.DailyGain;
+		Check(Math.Abs(s - e) < 0.002f, $"clocks: a year of daily strain reaches the annual step ({s:0.####} vs {e})");
 	}
 
 	/// <summary>§8: no new code draws from the global stream. Axes and keyed draws leave GD exactly where it was.</summary>

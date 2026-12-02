@@ -145,7 +145,7 @@ public static class PolarPlayerPerception {
 		};
 
 		// The hook is the scout's ear on the tune itself. A venue read is the one the set list already showed.
-		float scouting = Math.Clamp(label.scoutingAbility, 0, 1);
+		float scouting = PlayerDesk.Instance.PlayerScoutingConfidence;
 		if (hearing.heardHook is float heardHook) {
 			float spread = PlayerDesk.ScoutingReadNoise(hearing.heardHookConfidence);
 			read.hook = new PolarBand(heardHook - spread, heardHook + spread);
@@ -154,7 +154,10 @@ public static class PolarPlayerPerception {
 			float truth = song?.commercialHook ?? 0;
 			if (printedMasterId != null) truth = PlayerDesk.Instance.Masters.FirstOrDefault(m => m.Record.masterId == printedMasterId)?.Record.hookStrength ?? truth;
 			float error = Mathf.Lerp(Config.HookErrorWeak, Config.HookErrorStrong, scouting) * Config.GateScale[gate.ToString()];
-			read.hook = Read(truth, error, $"{label.labelId}|{heard.subjectId}|hook|{eventId}", "hook", $"{label.labelId}|hook|{hearing.source}");
+			var desk = PlayerDesk.Instance;
+			error *= 1f + .2f * desk.FatigueFogSteps;
+			if (hearing.source == PolarHearingSource.Playback) error *= desk.ConvictionPlaybackNoiseScale(printedMasterId);
+			read.hook = Read(truth, error, desk.FatigueReadKey($"{label.labelId}|{heard.subjectId}|hook|{eventId}"), "hook", $"{label.labelId}|hook|{hearing.source}");
 			read.hookText = Capitalize(DescribeHook(read.hook.Center, BandConfidence(read.hook)));
 		}
 
@@ -225,15 +228,36 @@ public static class PolarPlayerPerception {
 		AILabel observer, string subject, string kind, string eventId, PolarEvidenceGate gate) {
 		string version = Hash(string.Join("|", axes.Concat(new[] { reach, rigidity, ambition, plasticity }).Select(v => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture))) + "|" + PolarSongTable.Current.ContentFingerprint);
 		string key = $"{observer.labelId}|{subject}|{kind}|{eventId}|{version}|{Config.Version}|{NoiseModel}";
+		var desk = PlayerDesk.Instance;
+		bool playerRead = ReferenceEquals(observer, desk?.Label);
+		if (playerRead) {
+			int ear = desk.EffectiveInstinct(ExecutiveVoice.Ear);
+			int fixer = desk.EffectiveInstinct(ExecutiveVoice.Fixer);
+			if (ear != desk.BaseScore(ExecutiveVoice.Ear) || kind == "market" && fixer != desk.BaseScore(ExecutiveVoice.Fixer))
+				key += $"|held-instinct:{ear}:{(kind == "market" ? fixer : 0)}";
+		}
+		float fatigueScale = 1f;
+		if (kind.EndsWith(EarKind, StringComparison.Ordinal) && playerRead) {
+			key = desk.FatigueReadKey(key);
+			fatigueScale += .2f * desk.FatigueFogSteps;
+			if (kind == "printed-performance" + EarKind && subject.StartsWith("master:", StringComparison.Ordinal)) {
+				float convictionScale = desk.ConvictionPlaybackNoiseScale(subject.Substring("master:".Length));
+				fatigueScale *= convictionScale;
+				if (convictionScale > 1f) key += "|lean-conviction";
+			}
+		}
 		observations.TryGetValue(key, out var prior);
 		// Keep earned evidence even when a later view asks for a weaker gate; improved staff may refine it.
 		if (prior != null && Config.GateScale[prior.gate.ToString()] < Config.GateScale[gate.ToString()]) gate = prior.gate;
-		float scale = Config.GateScale[gate.ToString()];
+		float scale = Config.GateScale[gate.ToString()] * fatigueScale;
 		// Away from the studio, reading what a performance demands is the scout's ear, not the producer's.
-		float demandSkill = kind.EndsWith(EarKind, StringComparison.Ordinal) ? observer.scoutingAbility : observer.productionQuality;
+		float scouting = playerRead ? desk.PlayerScoutingConfidence : observer.scoutingAbility;
+		float production = playerRead ? desk.PlayerProducerCraft : observer.productionQuality;
+		float marketing = playerRead ? desk.PlayerPromotionAbility : observer.marketingPower;
+		float demandSkill = kind.EndsWith(EarKind, StringComparison.Ordinal) ? scouting : production;
 		float demandError = Mathf.Lerp(Config.DemandErrorWeak, Config.DemandErrorStrong, Math.Clamp(demandSkill, 0, 1)) * scale;
-		float identityError = Mathf.Lerp(Config.IdentityErrorWeak, Config.IdentityErrorStrong, Math.Clamp(observer.scoutingAbility, 0, 1)) * scale;
-		if (kind == "market") identityError = Mathf.Lerp(Config.MarketErrorWeak, Config.MarketErrorStrong, Math.Clamp(observer.marketingPower, 0, 1));
+		float identityError = Mathf.Lerp(Config.IdentityErrorWeak, Config.IdentityErrorStrong, Math.Clamp(scouting, 0, 1)) * scale;
+		if (kind == "market") identityError = Mathf.Lerp(Config.MarketErrorWeak, Config.MarketErrorStrong, Math.Clamp(marketing, 0, 1));
 		if (prior != null && prior.demandError <= demandError && prior.identityError <= identityError) return prior;
 		if (prior != null) { demandError = Math.Min(demandError, prior.demandError); identityError = Math.Min(identityError, prior.identityError); }
 		var observation = new PolarObservation { key = key, observerId = observer.labelId, subjectId = subject, kind = kind, eventId = eventId,

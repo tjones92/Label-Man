@@ -213,12 +213,20 @@ public sealed class ActNaming {
 	}
 
 	public string ChooseArtistSymbol(Genre genre, int year, ArtistType artistType, NamingContext ctx) {
+		// An orchestra is one bandleader billed with the players he hires: "X and His Orchestra". The solo
+		// demographics bind the leader's name tags; the lineup is one man, so the billing makes no head-count claim.
+		if (artistType == ArtistType.Orchestra && Engine.HasNameSet(OrchestraSymbol)) {
+			RollSoloDemographics(genre, ctx);
+			return OrchestraSymbol;
+		}
 		if (ctx.Lineup?.Size == 1 && artistType is not (ArtistType.SoloMale or ArtistType.SoloFemale))
 			artistType = ctx.Lineup.Leader.Female ? ArtistType.SoloFemale : ArtistType.SoloMale;
 		return DetermineIfBand(genre, artistType, ctx.Rng)
 			? ChooseBandSymbol(genre, year, artistType, ctx)
 			: RollSoloDemographics(genre, ctx);
 	}
+
+	public const string OrchestraSymbol = "soloAct.orchestra";
 
 	private string RollSoloDemographics(Genre genre, NamingContext ctx) {
 		var rng = ctx.Rng;

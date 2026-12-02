@@ -49,7 +49,7 @@ public static class JournalisticDescriptor {
 			Band = artist != null && artist.type is ArtistType.Band or ArtistType.Duo or ArtistType.Trio or ArtistType.VocalGroup,
 			Album = r.format == ReleaseFormat.Album,
 			Position = listName != null ? listRank : record.currentPosition, ListName = listName,
-			Bullet = record.isBullet, Anchor = record.isAnchor, WeeksOnChart = record.weeksOnChart, Peak = record.peakPosition,
+			Bullet = record.isBullet, Anchor = record.isAnchor, Fastest = record.isFastestRiser, Steepest = record.isSteepestFaller, WeeksOnChart = record.weeksOnChart, Peak = record.peakPosition,
 			WeeksInTopTen = record.weeksInTopTen,
 			Hook = r.hookStrength, Production = r.productionQuality, Originality = r.originality, Danceability = r.danceability,
 			EarlierReleases = artist != null ? System.Math.Max(0, artist.totalReleases - 1) : 0,

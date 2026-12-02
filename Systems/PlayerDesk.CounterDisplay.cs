@@ -94,6 +94,7 @@ public partial class PlayerDesk : Node {
 		lot.Remaining += qty;
 		lot.Placed += qty;
 		lot.DaysSinceRestock = 0;
+		RestockedBeforeRepeatRing(stop, recordId, lot);
 		TouchStop(stop, InStoreRelationshipGain);
 		string regionId = DistanceModel.GetCityById(stop.CityId)?.parentRegionId;
 		if (!string.IsNullOrEmpty(regionId)) ChartManager.Instance?.AddAwareness(recordId, regionId, InStoreAwareness);

@@ -21,6 +21,10 @@ public partial class SaveLoadRoundTripRunner : Node {
 	public override void _Ready() {
 		try {
 			if (OS.GetCmdlineUserArgs().Contains("--opening-following-check")) { OpeningFollowingChecks.Run(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--group-fandom-decay-check")) { GroupFandomDecayChecks.Run(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--period-type-mix-check")) { PeriodTypeMixChecks.Run(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--writer-song-stock-check")) { WriterSongStockChecks.Run(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--writer-song-stock-desk-check")) { WriterSongStockChecks.RunDesk(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--stature-marketing-check")) { StatureMarketingChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--stature-career-display-check")) { StatureCareerDisplayChecks.Run(this); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--stature-game-reader-check")) { StatureGameReaderChecks.Run(); GetTree().Quit(0); return; }
@@ -630,27 +634,24 @@ public partial class SaveLoadRoundTripRunner : Node {
 			int creditDueWeek = ChartManager.Instance.GetCurrentChartWeek() + PlayerDesk.PlantCreditTermWeeks;
 			PlayerDesk.Instance.DebugSetPlantCredit(new PlayerDesk.PlantCredit { RecordId = "probe_record_5", Amount = 313f, DueWeek = creditDueWeek });
 
-			// §7 project promo is ephemeral (not persisted -- same as the existing Rolodex payola calls),
-			// so it has no CaptureState/RestoreState surface to round-trip. Smoke-test the ChartManager/
-			// PayolaLedger wiring directly instead of building a full release just to exercise it.
+			// §7 project promo is a PayolaLedger arrangement, saved with the ledger (PlayerSaveData.Payola).
+			// Place one through the ChartManager wiring directly instead of building a full release, and
+			// check below that the arrangement, its promoter and the label's paper trail come back.
 			var promoStations = ChartManager.Instance.ReporterStationsInRegion(DistanceModel.GetCityById(cityId)?.parentRegionId ?? "");
 			bool promoOk = true;
 			if (promoStations.Count > 0) {
 				var placed = ChartManager.Instance.PlaceProjectPromo("probe_record_4", PlayerDesk.Instance.Label.labelId,
 					new[] { promoStations[0].stationId }, 0.5f, 0.5f, 0.1f, ChartManager.Instance.GetCurrentChartWeek(),
-					TimeManager.Instance.CurrentDate.year, TimeManager.Instance.CurrentDate.month, 2);
+					TimeManager.Instance.CurrentDate.year, TimeManager.Instance.CurrentDate.month, 2, 50f);
 				promoOk = placed != null && placed.Count == 1;
 				GD.Print($"PROJECT_PROMO_SMOKE stations={promoStations.Count} placed={placed?.Count ?? 0} ok={promoOk}");
 			}
 
-			// Distribution-expansion §4 (inbound demand): the answering-service purchase is a real
-			// AILabel field folded into GetMonthlyOverhead (LabelSaveData.HasAnsweringService), not
-			// PlayerDesk-only state -- exercise its round-trip alongside the stop mutation above.
-			if (!PlayerDesk.Instance.PurchaseAnsweringService(out string answeringMsg)) {
-				GD.Print($"SAVELOAD_INTEGRATION_FAIL reason=answering-service:{answeringMsg}");
-				GetTree().Quit(1);
-				return;
-			}
+			// The phone rings once (PlayerDesk.Phone): a call on its way to the office has to survive the round-trip with its
+			// ring day and tries, or a reload would drop it or ring it at a different hour.
+			PlayerDesk.Instance.QueueRingForChecks(probeStop, "probe_record_ring");
+			var ringBefore = PlayerDesk.Instance.PendingRingsForChecks.First(r => r.RecordId == "probe_record_ring");
+			string ringKey0 = $"{ringBefore.StopId}|{ringBefore.Day}|{string.Join(",", ringBefore.Tries)}";
 
 			// Distribution-expansion §9 (late exits): mark one-stop exposure and stage a master
 			// sale/lease directly (same bypass spirit as DebugSetPlantCredit -- driving the real gate
@@ -817,6 +818,7 @@ public partial class SaveLoadRoundTripRunner : Node {
                 ReadEvents = new() { ["probe-news"] = 3 } };
             if (!PlayerDesk.Instance.RestoreState(infoSave, out _)) throw new InvalidOperationException("Information fixture restore failed.");
             string sceneInformation0 = JsonSerializer.Serialize(PlayerDesk.Instance.CaptureState().SceneInformation, SaveGameService.TestJsonOptions);
+			string payola0 = JsonSerializer.Serialize(ChartManager.Instance.CapturePayola(), SaveGameService.TestJsonOptions);
 			// Save-time snapshot of world + player.
 			int week0 = ChartManager.Instance.GetCurrentChartWeek();
 			int labels0 = ChartManager.Instance.GetAllLabels().Count;
@@ -837,6 +839,10 @@ public partial class SaveLoadRoundTripRunner : Node {
             if (sceneInformation0 != JsonSerializer.Serialize(PlayerDesk.Instance.CaptureState().SceneInformation, SaveGameService.TestJsonOptions))
                 throw new InvalidOperationException("Scene information gzip roundtrip differs.");
             GD.Print("SCENE_INFORMATION_GZIP_PASS");
+			string payola1 = JsonSerializer.Serialize(ChartManager.Instance.CapturePayola(), SaveGameService.TestJsonOptions);
+			bool payolaOk = payola0 == payola1 && payola0 != "null";
+			GD.Print($"PAYOLA_ROUNDTRIP actions={ChartManager.Instance.PayolaActions.Count} " +
+				$"trail={ChartManager.Instance.PayolaExposure(PlayerDesk.Instance.Label.labelId):F3} ok={payolaOk}");
 			// Verify everything is back to the save-time state.
 			int week1 = ChartManager.Instance.GetCurrentChartWeek();
 			int labels1 = ChartManager.Instance.GetAllLabels().Count;
@@ -869,8 +875,9 @@ public partial class SaveLoadRoundTripRunner : Node {
 					$"unlocked={probeOneStop1?.OneStopUnlocked} trusted={probeOneStop1?.OneStopTrusted} ok={oneStopOk}");
 			}
 
-			bool answeringServiceOk = PlayerDesk.Instance.HasAnsweringService;
-			GD.Print($"ANSWERING_SERVICE_ROUNDTRIP ok={answeringServiceOk}");
+			var ringAfter = PlayerDesk.Instance.PendingRingsForChecks.FirstOrDefault(r => r.RecordId == "probe_record_ring");
+			bool ringOk = ringAfter != null && $"{ringAfter.StopId}|{ringAfter.Day}|{string.Join(",", ringAfter.Tries)}" == ringKey0;
+			GD.Print($"PENDING_RING_ROUNDTRIP ok={ringOk}");
 
 			PlayerDesk.PlayerRunner runner1 = PlayerDesk.Instance.Runner;
 			PlayerDesk.PlayerStop routeStop1 = PlayerDesk.Instance.StopsInCity(cityId).FirstOrDefault(s => s.StopId == routeStop.StopId);
@@ -974,9 +981,10 @@ public partial class SaveLoadRoundTripRunner : Node {
 			if (Math.Abs(playerCash1 - playerCash0) > 0.01f) fails.Add($"playerCash {playerCash0}->{playerCash1}");
 			if (!stopOk) fails.Add($"stopState stopId={probeStop.StopId} found={probeStop1 != null}");
 			if (!oneStopOk) fails.Add($"oneStopState stopId={probeOneStop?.StopId}");
-			if (!answeringServiceOk) fails.Add("answeringService lost on round-trip");
+			if (!ringOk) fails.Add("pending ring lost or moved on round-trip");
 			if (!runnerOk) fails.Add($"runnerState stopId={routeStop.StopId}");
 			if (!promoOk) fails.Add("projectPromoSmoke");
+			if (!payolaOk) fails.Add("payola ledger lost or changed on round-trip");
 			if (!plantCreditOk) fails.Add("plantCreditState");
 			if (!receivableOk) fails.Add("wholesaleReceivable lost on round-trip");
 			else if (!factorOk) fails.Add("factorReceivable math");

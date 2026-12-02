@@ -81,6 +81,7 @@ public partial class PlayerDesk {
     /// <param name="credibility">How far the act believes the label's claims (see <see cref="CredibilityOf"/>).</param>
     internal static Dictionary<CapabilityAxis, float> CapabilitiesOf(AILabel label, SimulatedArtist artist, int week, float sessionUnit, float credibility) {
         if (label == null) return IndependentCapabilities(0f);
+        var player = Instance?.Label == label && label.isPlayerOwned ? Instance : null;
         float sessions = Mathf.Max(0f, label.cashReserves) / Mathf.Max(1f, sessionUnit);
         int others = label.roster?.Count(a => a != artist) ?? 0;
         return new() {
@@ -88,10 +89,10 @@ public partial class PlayerDesk {
             [CapabilityAxis.Reach] = credibility * Mathf.Clamp(0.6f * label.effectiveNationalReach + 0.4f * label.ownedReach, 0f, 1f),
             // Achievable promotion: what it spends on marketing, what it has actually charted, and how hot it is right now --
             // records on the chart today are the pitch (the same buzz the AI's own artist choice weighs).
-            [CapabilityAxis.Promotion] = credibility * Mathf.Clamp(0.35f * label.marketingPower + 0.25f * Mathf.Min(1f, label.top40Hits / 4f) +
+            [CapabilityAxis.Promotion] = credibility * Mathf.Clamp(0.35f * (player?.PlayerPromotionAbility ?? label.marketingPower) + 0.25f * Mathf.Min(1f, label.top40Hits / 4f) +
                 0.25f * RosterManager.LabelBuzz(label) + 0.15f * label.reputation, 0f, 1f),
             // Funded recording: how many sessions its cash would pay for, and the quality of what comes out.
-            [CapabilityAxis.Recording] = credibility * Mathf.Clamp(0.5f * Mathf.Min(1f, sessions / 6f) + 0.5f * label.productionQuality, 0f, 1f),
+            [CapabilityAxis.Recording] = credibility * Mathf.Clamp(0.5f * Mathf.Min(1f, sessions / 6f) + 0.5f * (player?.PlayerProducerCraft ?? label.productionQuality), 0f, 1f),
             // Attention it can realistically give: a short roster is the small label's advantage, and the act can see it.
             [CapabilityAxis.Attention] = Mathf.Clamp(1f - others / 10f, 0.10f, 0.95f),
             [CapabilityAxis.Local] = LocalityOf(label, artist, week),
@@ -190,7 +191,7 @@ public partial class PlayerDesk {
         outlook.Prospects = ProspectsOf(artist, outlook.Work);
         outlook.Priorities = CapabilityPriorities(artist, outlook.Prospects);
         int keptByLabel = contractCommitments.Count(c => c.LabelId == Label.labelId && c.Status == ContractCommitmentStatus.Kept);
-        outlook.Credibility = CredibilityOf(Label, keptByLabel);
+        outlook.Credibility = Mathf.Min(1f, CredibilityOf(Label, keptByLabel) + RenownCredibilityBonus());
         outlook.Player = CapabilitiesOf(Label, artist, week, SessionPromiseQuote(), outlook.Credibility);
         var independent = IndependentCapabilities(outlook.Work);
         float independentFit = Fit(outlook.Priorities, independent);
@@ -297,7 +298,7 @@ public partial class PlayerDesk {
         else lines.Add("They aren't working much right now.");
         if (offerLine != null) lines.Add(offerLine);
         if (believesInRival)
-            lines.Add("They believe a label with wider distribution could take an interest in them, and they'd want to hear it out. No offer has been made that you know of.");
+            lines.Add(RivalBeliefLine);
         else if (willWait)
             lines.Add("They're in no hurry. They'd sooner wait for a label with a name than sign the wrong paper.");
         if (ambition >= 0.70f) lines.Add("They care what happens to their songs.");
@@ -331,10 +332,8 @@ public partial class PlayerDesk {
 
     /// <summary>The capability objection: what they say when the terms are not the problem, the label is.</summary>
     private static string CapabilityObjectionLine(ContractTalk talk) {
-        string manager = talk.ask.ManagerName;
-        string who = string.IsNullOrEmpty(manager) ? "They" : manager;
         return talk.capabilityObjection switch {
-            CapabilityAxis.Reach => $"\"{who} need{(who == "They" ? "" : "s")} to know who gets the record into shops past this town. Nobody's heard of your distribution.\"",
+            CapabilityAxis.Reach => "\"They need to know who gets the record into shops past this town. Nobody's heard of your distribution.\"",
             CapabilityAxis.Promotion => "\"Nobody's heard of your label. Who's going to push the record once it's out?\"",
             CapabilityAxis.Recording => "\"How do they know there's money for a proper session? Paper's cheap.\"",
             CapabilityAxis.Attention => "\"They're doing all right on their own. What would you actually do for them that they can't?\"",

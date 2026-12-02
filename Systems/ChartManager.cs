@@ -127,6 +127,10 @@ public partial class ChartManager : Node {
 	private const int ChartedRelevanceHorizonWeeks = 8;
 	private const int RetirementSalesFloor = 50;
 	private readonly Dictionary<string, float> regionalDemandScaleById = new(StringComparer.Ordinal);
+	// --advance-orders-sell-through: each region's singles sell-through in its last clearing (saved). Empty when off.
+	private readonly Dictionary<string, float> regionalSingleSellThrough = new(StringComparer.Ordinal);
+	public float RegionalSingleSellThrough(string regionId) =>
+		regionId != null && regionalSingleSellThrough.TryGetValue(regionId, out float rate) ? rate : AdvanceOrderSellThrough.Fallback;
 	[ExportGroup("Album Catalog")]
 	[Export] private int albumCatalogSalesFloor = 10;
 	[Export] private int albumNeverChartedToleranceWeeks = 26;
@@ -303,6 +307,8 @@ public partial class ChartManager : Node {
 	// Optional replay diagnostic; never installed by normal simulation paths.
 	internal static Action<string, RecordRuntimeData, MarketRegion, RegionalRecordData, int> ReplayDemandObserver;
 	internal static Action<MarketClearingRegionalSummary> ReplayMarketObserver;
+	// --organic-sales-clock: each record's settled follower units this clearing, cleared at the start of each pass.
+	private readonly Dictionary<RecordRuntimeData, float> followerUnitsThisWeek = new();
 	private sealed class MarketIntent {
 		public RecordRuntimeData Record;
 		public RegionalRecordData Data;
@@ -403,8 +409,13 @@ public partial class ChartManager : Node {
 		SingleAppealDrift.Configure(SimulationArguments.Get());
 		ChartEntryFeedbackProbe.Configure(SimulationArguments.Get());
 		ChartTailProbe.Configure(SimulationArguments.Get());
+		OrganicSalesClock.Configure(SimulationArguments.Get());
+		AdvanceOrderSellThrough.Configure(SimulationArguments.Get());
 		HitActHype.Configure(SimulationArguments.Get());
 		ArtistFanbase.Configure(SimulationArguments.Get());
+		GroupFandomDecay.Configure(SimulationArguments.Get());
+		VoiceChange.Configure(SimulationArguments.Get());
+		WriterSongStock.Configure(SimulationArguments.Get());
 		LabelHoldCapacity.Configure(SimulationArguments.Get());
 		HeadScaleTemplates.Configure(SimulationArguments.Get());
 		HistoricalMajors.Configure(SimulationArguments.Get());
@@ -621,6 +632,9 @@ public partial class ChartManager : Node {
 		StartupProfile.Mark("room-calendar");
 		MediaAtmosphereService.Initialize(start, this);
 		AiRepertoireService.Reset();
+		// After the shortlist reset: the AI's opening release plan is made during setup, not on the first Friday.
+		CompetitorManager.Instance?.PlanOpeningProgrammes(start);
+		StartupProfile.Mark("opening-programmes");
 	}
 
 	public override void _ExitTree() {
@@ -910,6 +924,8 @@ public partial class ChartManager : Node {
 		// Media reads the chart this week froze and books the coming week. An explicit step, after settlement and
 		// before anything else moves, so producers always see the same chart (directive §15.1). Observe-only.
 		MediaAtmosphereService.AfterCompletedWeek(date, this);
+		// --writer-song-stock: holds for masters that never issued go back to their books before the shortlists move.
+		WriterSongStock.AfterCompletedWeek();
 		// Release Judgement Phase 1: the shadow shortlists advance from the same completed week. Observe-only.
 		AiRepertoireService.AfterCompletedWeek(date);
 
@@ -923,6 +939,8 @@ public partial class ChartManager : Node {
 		UpdateGenreMomentum();
 		SimulationPerformanceProfiler.EndGenreMomentum(momentumProfileStart);
 
+		// Read first-eight-week conviction evidence before dormant singles leave the chart pool.
+		PlayerDesk.Instance?.ReadConvictionChartWeek(this, date);
 		var cullProfileStart = SimulationPerformanceProfiler.Begin();
 		CullDeadRecords(includeChartedRecords: currentChartWeek % 4 == 0);
 		SimulationPerformanceProfiler.EndCullDeadRecords(cullProfileStart);
@@ -1033,6 +1051,8 @@ public partial class ChartManager : Node {
 	// ========================================================================
 
 	public void ReleaseRecord(Record record, AILabel releasingLabel = null) {
+		// --writer-song-stock: an issued master spends the book songs held for it. Off: no-op.
+		WriterSongStock.CommitRecord(record);
 		// Prewarm stays on its historical path. New live enabled releases acquire
 		// durable canonical identities before any market calculation sees them.
 		if (GenreMarketV2.Enabled && currentChartWeek > 0) GenreMigration.Canonicalize(record);
@@ -1532,6 +1552,7 @@ public partial class ChartManager : Node {
 				data.serviceableIntentThisWeek = serviceable;
 				ReplayDemandObserver?.Invoke("after-demand", record, region, data, serviceable);
 				data.marketDisplacedDemandThisWeek = 0;
+				data.stockBackordersThisWeek = 0;
 				MarketIntent intent;
 				if (intentCount < marketIntentScratch.Count) intent = marketIntentScratch[intentCount];
 				else marketIntentScratch.Add(intent = new MarketIntent());
@@ -1607,7 +1628,7 @@ public partial class ChartManager : Node {
 					summary.ServiceableAlbumIntent += intent.Serviceable;
 				}
 				else { summary.RawSingleDemand += intent.Data.rawDemandThisWeek; summary.ServiceableSingleIntent += intent.Serviceable; }
-				summary.PhysicalBackorders += intent.Data.unitsBackordered;
+				if (!PostRationStockClip.Reallocate || album) summary.PhysicalBackorders += intent.Data.unitsBackordered;
 			}
 			// --local-promotion moves single buyers between labels, not between formats: the split reads pre-shift intent.
 			long promotionShift = localPromotionShift.TryGetValue(region.regionId, out long shiftDelta) ? shiftDelta : 0L;
@@ -1629,8 +1650,9 @@ public partial class ChartManager : Node {
 			summary.AlbumFormatBudget = budget.Album;
 			summary.EffectiveAlbumIntent = budget.EffectiveAlbum;
 			summary.AlbumOverlapPressure = CalculateAlbumIntentOverlapPressure(albumChannelMaturity);
-			AllocateProportionalLocal(intents.Where(intent =>
-				intent.Record.baseRecord.format == ReleaseFormat.Single).ToList(), budget.Single, SinglesRationExponent.Exponent, phenomenon: true);
+			var singles = intents.Where(intent => intent.Record.baseRecord.format == ReleaseFormat.Single).ToList();
+			AllocateProportionalLocal(singles, budget.Single, SinglesRationExponent.Exponent, phenomenon: true);
+			if (PostRationStockClip.Reallocate) SettleLocalSingleStock(singles, summary);
 			AllocateProportionalLocal(intents.Where(intent =>
 				intent.Record.baseRecord.format == ReleaseFormat.Album).ToList(), budget.Album);
 			foreach (MarketIntent intent in intents) {
@@ -1652,13 +1674,14 @@ public partial class ChartManager : Node {
 			summariesByRegion[region.regionId] = summary;
 		}
 
-		// Stage B: a deterministic maximum flow over the one-hop region graph.
+		// Stage B: a deterministic maximum flow over the one-hop region graph. The reallocation probe offers only
+		// deliverable single orders here, after the local purse has already funded and recorded any physical shortfalls.
 		// Donors and recipients are disjoint after local clearing, so no capacity can
 		// be forwarded through an intermediate market in the same week.
 		ApplyBoundedRegionalSpillover(intentsByRegion, summariesByRegion);
 		// PostRationStockClip: a single's units, not its intent, are bounded by the copies on the shelves. Singles are
 		// settled once local clearing and spillover are done, so the clip runs here, before any LP step reads them.
-		if (PostRationStockClip.Enabled)
+		if (PostRationStockClip.Enabled && !PostRationStockClip.Reallocate)
 			foreach (var pair in summariesByRegion)
 				foreach (MarketIntent intent in intentsByRegion[pair.Key]) {
 					if (intent.Record.baseRecord.format == ReleaseFormat.Album) continue;
@@ -1758,8 +1781,8 @@ public partial class ChartManager : Node {
 				if (album) summary.ClearedAlbumUnits += intent.Cleared;
 				else summary.ClearedSingleUnits += intent.Cleared;
 				intent.Data.marketDisplacedDemandThisWeek = feedbackAudience && intent.FeedbackUnits >= 0
-					? Math.Max(0, (intent.PreShift >= 0 ? intent.PreShift : intent.Serviceable) - audienceUnits)
-					: intent.Serviceable - intent.Cleared;
+					? Math.Max(0, (intent.PreShift >= 0 ? intent.PreShift : intent.Serviceable) - audienceUnits - intent.Data.stockBackordersThisWeek)
+					: intent.Serviceable - intent.Cleared - intent.Data.stockBackordersThisWeek;
 				intent.Data.spilloverClearedThisWeek = intent.SpilloverCleared;
 				summary.MarketDisplacedDemand += intent.Data.marketDisplacedDemandThisWeek;
 				if (intent.Cleared > intent.Serviceable || intent.Cleared > intent.Data.unitsInStores || intent.Cleared > intent.Data.storeCapacityThisWeek)
@@ -1771,6 +1794,8 @@ public partial class ChartManager : Node {
 					intent.Data.feedbackUnitsTotalDelta += restated - reported;
 				}
 				intent.Data.settledFollowerUnits = audienceUnits * intent.FollowerPurchaseShare;
+				if (OrganicSalesClock.Enabled && intent.Data.settledFollowerUnits > 0f)
+					followerUnitsThisWeek[intent.Record] = followerUnitsThisWeek.GetValueOrDefault(intent.Record) + intent.Data.settledFollowerUnits;
 				StatureObservation.RecordFollowerLaunch(intent.Record.baseRecord, region.regionId, intent.ObservedFollowerIntent,
 					intent.ObservedFollowerGrant, audienceUnits, applyFollowerIntent);
 				ReplayDemandObserver?.Invoke("after-clearing", intent.Record, region, intent.Data, intent.Cleared);
@@ -1789,17 +1814,38 @@ public partial class ChartManager : Node {
 				summary.ReconciliationDelta != 0)
 				summary.AllocationViolationCount++;
 			lastMarketClearingSummaries.Add(summary);
+			if (AdvanceOrderSellThrough.Enabled &&
+				AdvanceOrderSellThrough.Rate(summary.ClearedSingleUnits, summary.ServiceableSingleIntent) is float sellThrough)
+				regionalSingleSellThrough[region.regionId] = sellThrough;
 			ReplayMarketObserver?.Invoke(summary);
 		}
 		// Rack jobbers sell to their own shoppers after the stores have cleared; their units bypass every summary above.
 		if (!BudgetLpChannel.Enabled) RackJobberChannel.ClearWeek(allRecords, allRegions, GetLabelById, currentChartWeek, year, month, triggerEvents);
 		foreach (RecordRuntimeData record in allRecords) {
 			int totalSales = record.regionalData.Values.Sum(data => data.unitsSoldThisWeek);
-			ChartSimulator.FinalizeWeeklySales(record, totalSales);
+			ChartSimulator.FinalizeWeeklySales(record, totalSales, followerUnitsThisWeek.GetValueOrDefault(record));
 			if (record.baseRecord.format != ReleaseFormat.Album) ChartSimulator.UpdateSaturation(record, allRegions);
 		}
+		followerUnitsThisWeek.Clear();
 		SimulationPerformanceProfiler.End(SimulationPerformanceProfiler.Phase.MarketClearing, clearingProfileStart);
 		PostRationStockClip.Report(currentChartWeek);
+	}
+
+	private static void SettleLocalSingleStock(List<MarketIntent> singles, MarketClearingRegionalSummary summary) {
+		var orders = singles.Select(intent => new PostRationStockClip.LocalOrder(intent.Record.baseRecord.recordId,
+			intent.Cleared, intent.Serviceable, intent.Data.unitsInStores, intent.Data.storeCapacityThisWeek)).ToArray();
+		var settlements = PostRationStockClip.SettleLocal(orders);
+		PostRationStockClip.RecordLocalSettlement(orders, settlements);
+		for (int i = 0; i < singles.Count; i++) {
+			MarketIntent intent = singles[i];
+			var settlement = settlements[i];
+			intent.Cleared = settlement.Cleared;
+			intent.Data.stockBackordersThisWeek = settlement.Backorders;
+			intent.Data.unitsBackordered += settlement.Backorders;
+			summary.PhysicalBackorders += settlement.Backorders;
+			if (!intent.Record.baseRecord.isPlayerOwned && intent.Record.weeksSinceRelease is >= 1 and <= 14)
+				intent.Data.breakoutBackordersBeforeRestock = settlement.Backorders;
+		}
 	}
 
 	private sealed class SpilloverFlowEdge {
@@ -1881,7 +1927,7 @@ public partial class ChartManager : Node {
 				intentsByRegion[pair.Key].Where(intent => intent.Record.baseRecord.format == ReleaseFormat.Album)
 					.Sum(intent => intent.Cleared));
 			List<MarketIntent> residualIntents = intentsByRegion[pair.Key]
-				.Where(intent => intent.Serviceable > intent.Cleared &&
+				.Where(intent => SpilloverResidual(intent) > 0 &&
 					(intent.Record.baseRecord.format != ReleaseFormat.Album || remainingAlbumBudget > 0)).ToList();
 			AllocateProportionalSpillover(residualIntents, pair.Value);
 			summary.SpilloverClearedUnits = residualIntents.Sum(intent => intent.SpilloverCleared);
@@ -1956,7 +2002,9 @@ public partial class ChartManager : Node {
 				asked |= request != 0f;
 				titles.Add(new MediaDemand.Title {
 					Key = intent.Record.baseRecord.recordId, Baseline = intent.Serviceable, Request = request,
-					PhysicalLimit = Mathf.Max(0, Mathf.Min(intent.Data.unitsInStores, intent.Data.storeCapacityThisWeek)),
+					PhysicalLimit = PostRationStockClip.Reallocate
+						? PostRationStockClip.SkipsShelfCap(true) ? int.MaxValue : intent.Data.storeCapacityThisWeek
+						: Mathf.Max(0, Mathf.Min(intent.Data.unitsInStores, intent.Data.storeCapacityThisWeek)),
 					Frenzy = request != 0f && MediaAtmosphereService.DemandFrenzy(intent.Record.baseRecord.artistId),
 				});
 			}
@@ -1972,19 +2020,28 @@ public partial class ChartManager : Node {
 		}
 	}
 
+	private static int SpilloverResidual(MarketIntent intent) {
+		int limit = PostRationStockClip.Reallocate && intent.Record.baseRecord.format == ReleaseFormat.Single
+			? PostRationStockClip.AvailableUnits(intent.Data.unitsInStores, intent.Data.storeCapacityThisWeek) : intent.Serviceable;
+		return Math.Max(0, Math.Min(intent.Serviceable, limit) - intent.Cleared);
+	}
+
 	private static void AllocateProportionalSpillover(List<MarketIntent> intents, int capacity, bool spillover = true) {
-		int total = intents.Sum(intent => intent.Serviceable - intent.Cleared);
+		int total = intents.Sum(SpilloverResidual);
 		int allocated = Mathf.Min(Mathf.Max(0, capacity), total);
 		if (allocated == 0 || total == 0) return;
 		int assigned = 0;
 		foreach (MarketIntent intent in intents) {
-			float exact = (intent.Serviceable - intent.Cleared) * (float)allocated / total;
-			int units = Mathf.FloorToInt(exact); intent.Cleared += units;
+			int residual = SpilloverResidual(intent);
+			double exact = PostRationStockClip.Reallocate ? (double)residual * allocated / total : residual * (float)allocated / total;
+			int units = (int)Math.Floor(exact); intent.Cleared += units;
 			if (spillover) intent.SpilloverCleared += units; else intent.Data.localClearedThisWeek += units;
-			intent.Fraction = exact - units; assigned += units;
+			intent.Fraction = (float)(exact - units); assigned += units;
 		}
 		int remaining = allocated - assigned;
-		foreach (MarketIntent intent in LargestRemainders(intents, remaining)) {
+		List<MarketIntent> eligible = PostRationStockClip.Reallocate && remaining > 0
+			? intents.Where(intent => SpilloverResidual(intent) > 0).ToList() : intents;
+		foreach (MarketIntent intent in LargestRemainders(eligible, remaining)) {
 			intent.Cleared++;
 			if (spillover) intent.SpilloverCleared++; else intent.Data.localClearedThisWeek++;
 		}
@@ -2077,7 +2134,7 @@ public partial class ChartManager : Node {
 		checked {
 			foreach (MarketIntent intent in intents) {
 				ReleaseFormat format = intent.Record.baseRecord.format;
-				if (format == ReleaseFormat.Single) single += intent.Serviceable - intent.Cleared;
+				if (format == ReleaseFormat.Single) single += SpilloverResidual(intent);
 				else if (format == ReleaseFormat.Album) { albumCleared += intent.Cleared; albumResidual += intent.Serviceable - intent.Cleared; }
 			}
 		}
@@ -2415,6 +2472,9 @@ public partial class ChartManager : Node {
 			? ArtistManager.Instance?.GetArtist(record.baseRecord.artistId) : null;
 		float stationDropChance = ChartSimulator.GetStationDropChance(
 			ChartSimulator.GetSalesSupportRatio(record), record.weeksSincePeakUnits);
+		var desk = record.baseRecord.isPlayerOwned ? PlayerDesk.Instance : null;
+		float bloodRisk = desk?.BloodRotationRisk(record) ?? 1f;
+		float awarenessDecay = .92f * (desk?.DanceAwarenessDecay(record) ?? 1f);
 		float carriedPanelWeight = 0f, totalPanelWeight = 0f;
 		foreach (var region in allRegions) {
 			if (!record.regionalData.TryGetValue(region.regionId, out RegionalRecordData data)) {
@@ -2439,15 +2499,16 @@ public partial class ChartManager : Node {
 			}
 
 			// Awareness decay
-			data.awareness *= 0.92f;
+			data.awareness *= awarenessDecay;
 
 			// The playlist meeting. A record only becomes a candidate once it is actually in rotation
 			// here, so the draw is not spent on the thousands of live records carrying none, and the
 			// latch means this region is never asked again.
 			if (stationDropChance > 0f && ChartSimulator.IsStationDropCandidate(data) &&
-				(float)GameRandom.RandRange(0.0, 1.0) < stationDropChance) {
+				(float)GameRandom.RandRange(0.0, 1.0) < stationDropChance * bloodRisk) {
 				data.stationsDropped = true;
 				data.stationDropAge = record.weeksSinceRelease;
+				desk?.CountBloodRotationDrop(record);
 			}
 			// Reach x population is the weighting CalculateChartPoints pays airplay on, so this is the
 			// share of the panel that still carries the record rather than a count of regions.
@@ -2763,9 +2824,10 @@ public partial class ChartManager : Node {
 			float volumeInput = CalculateBreakoutVolumeInput(data.rawDemandThisWeek, LocalPromotion.Units(data, LocalPromotion.FeedbackGroup.Audience), regionScale);
 			float velocityInput = Mathf.Clamp((velocity + 0.10f) / 0.65f, 0f, 1f);
 			float audienceInput = Mathf.Clamp(data.awareness, 0f, 1f);
-			float breakoutRadio = StationRegionalSupport.PanelFreeBreakout
-				? Mathf.Max(0f, data.radioPlay - data.panelExcessRadio) : data.radioPlay;
-			float mediaInput = Mathf.Clamp(breakoutRadio * 0.75f + data.jukeboxPlay * 0.25f, 0f, 1f);
+			PlayerDesk.Instance?.AddSoldOperatorPlay(record, data);
+			var (radioMedia, jukeboxMedia) = PlayerDesk.WeightedBreakoutMedia(data);
+			PlayerDesk.Instance?.CaptureConvictionRegionalWeek(record, data, currentChartWeek, radioMedia, jukeboxMedia);
+			float mediaInput = Mathf.Clamp(radioMedia + jukeboxMedia, 0f, 1f);
 			float genreFit = region.GetGenreAcceptance(record.baseRecord.primaryGenre, year);
 			// Unmet demand is deliberately NOT multiplied by volumeInput. Scaling it by
 			// volume counted volume a third time and cancelled the signal for exactly the
@@ -2775,7 +2837,11 @@ public partial class ChartManager : Node {
 			// 1.88% for covered ones, so the old form muted proven demand precisely where
 			// distribution was the binding constraint -- which is the signal a distributor
 			// historically acted on.
-			float unmetInput = Mathf.Clamp(data.unitsBackordered / Mathf.Max(750f * regionScale, data.rawDemandThisWeek), 0f, 1f);
+			// The reallocation probe gives discovery credit only for this week's blocked orders.
+			// Older orders stay in the replenishment ledger until they expire or are served.
+			int backorders = PostRationStockClip.Reallocate && IsGenreMarketV2Live
+				? data.stockBackordersThisWeek : data.unitsBackordered;
+			float unmetInput = Mathf.Clamp(backorders / Mathf.Max(750f * regionScale, data.rawDemandThisWeek), 0f, 1f);
 			float sustainedInput = Mathf.Clamp(data.sustainedGrowthWeeks / 3f, 0f, 1f);
 
 			float evidence = CalculateBreakoutEvidence(volumeInput, velocityInput, sustainedInput,
@@ -2808,7 +2874,7 @@ public partial class ChartManager : Node {
 			if (data.neighboringMarketTestStrength >= 0.08f) testMarkets++;
 			strongest = Mathf.Max(strongest, data.breakoutScore);
 			if (previousDemand >= demandFloor) { velocityTotal += data.salesVelocity; velocityCount++; }
-			unmetDemand += data.unitsBackordered;
+			unmetDemand += backorders;
 
 			data.breakoutVolumeInput = volumeInput;
 			data.breakoutVelocityInput = velocityInput;
@@ -2950,8 +3016,11 @@ public partial class ChartManager : Node {
 		var previousBubbling = new HashSet<RecordRuntimeData>(bubblingPositions.Keys);
 		bubblingPositions.Clear();
 
+		int bestClimb = 0, worstDrop = 0;
+		RecordRuntimeData fastestRiser = null, steepestFaller = null;
 		for (int i = 0; i < sortedRecords.Count; i++) {
 			var record = sortedRecords[i];
+			record.isFastestRiser = record.isSteepestFaller = false;
 			int newPosition = i + 1;
 			bool isPublished = newPosition <= publishedChartSize;
 
@@ -3018,6 +3087,8 @@ public partial class ChartManager : Node {
 				int movement = record.lastWeekPosition - newPosition;
 				record.isBullet = movement >= 3;
 				record.isAnchor = movement <= -3;
+				if (movement >= 3 && movement > bestClimb) { bestClimb = movement; fastestRiser = record; }
+				if (movement <= -3 && movement < worstDrop) { worstDrop = movement; steepestFaller = record; }
 			} else {
 				record.isBullet = newPosition <= 40;
 				record.isAnchor = false;
@@ -3027,6 +3098,9 @@ public partial class ChartManager : Node {
 			if (triggerEvents) OnRecordChartUpdated?.Invoke(record);
 			wasOnChart.Remove(record);
 		}
+
+		if (fastestRiser != null) fastestRiser.isFastestRiser = true;
+		if (steepestFaller != null) steepestFaller.isSteepestFaller = true;
 
 		// Records that fell off
 		foreach (var record in wasOnChart) {
@@ -3339,6 +3413,7 @@ public partial class ChartManager : Node {
 		w.CompUseCountByRecordId = new Dictionary<string, int>(compUseCountByRecordId);
 		w.RetiredTrackArchive = new Dictionary<string, AlbumTrack>(retiredTrackArchive);
 		w.RegionalDemandScaleById = new Dictionary<string, float>(regionalDemandScaleById);
+		w.RegionalSingleSellThrough = new Dictionary<string, float>(regionalSingleSellThrough);
 		w.RecordIdCounter = recordIdCounter;
 		w.CanonicalLiveIdentitiesApplied = canonicalLiveIdentitiesApplied;
 	}
@@ -3407,6 +3482,8 @@ public partial class ChartManager : Node {
 		foreach (var kv in w.RetiredTrackArchive ?? new Dictionary<string, AlbumTrack>()) retiredTrackArchive[kv.Key] = kv.Value;
 		regionalDemandScaleById.Clear();
 		foreach (var kv in w.RegionalDemandScaleById ?? new Dictionary<string, float>()) regionalDemandScaleById[kv.Key] = kv.Value;
+		regionalSingleSellThrough.Clear();
+		foreach (var kv in w.RegionalSingleSellThrough ?? new Dictionary<string, float>()) regionalSingleSellThrough[kv.Key] = kv.Value;
 
 		recordIdCounter = w.RecordIdCounter;
 		canonicalLiveIdentitiesApplied = w.CanonicalLiveIdentitiesApplied;
@@ -3613,7 +3690,16 @@ public partial class ChartManager : Node {
 	public PayolaAction PlacePayolaCash(string recordId, string labelId, string stationId, float budget) {
 		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
 		int month = TimeManager.Instance?.CurrentDate.month ?? 1;
-		return payolaLedger?.PlaceCash(recordId, labelId, stationId, budget, currentChartWeek, year, month);
+		var desk = PlayerDesk.Instance;
+		bool player = labelId != null && desk?.Label?.labelId == labelId;
+		var action = payolaLedger?.PlaceCash(recordId, labelId, stationId, budget, currentChartWeek, year, month,
+			player ? desk.PayolaConvictionLeverage : 1f, player ? desk.PayolaConvictionExposure : 1f);
+		if (action != null) {
+			var runtime = GetRecordRuntimeData(recordId);
+			desk?.MarkConvictionPayola(runtime);
+			if (player) desk.TrackConvictionCashPush(action, runtime, stationNetwork.GetStation(stationId)?.callsign ?? stationId);
+		}
+		return action;
 	}
 
 	/// <summary>Distribution-expansion directive §7's project promo: a short, project-scoped IndiePromoter
@@ -3622,15 +3708,48 @@ public partial class ChartManager : Node {
 	/// Rolodex payola calls use, so the existing scandal/detection risk model applies untouched.</summary>
 	public System.Collections.Generic.List<PayolaAction> PlaceProjectPromo(string recordId, string labelId,
 			string[] stationIds, float effectiveness, float discretion, float mobConnection,
-			int week, int year, int month, int durationWeeks) {
+			int week, int year, int month, int durationWeeks, float fee = 0f) {
 		if (payolaLedger == null || stationIds == null || stationIds.Length == 0) return null;
 		string promoterId = $"projectpromo-{labelId}-{recordId}-{week}";
 		payolaLedger.RegisterPromoter(new IndiePromoter {
 			promoterId = promoterId, name = "Project Promo", stationIds = stationIds,
 			effectiveness = effectiveness, discretion = discretion, mobConnection = mobConnection
 		});
-		return payolaLedger.PlaceIndiePromoter(recordId, labelId, promoterId, week, year, month, durationWeeks);
+		var actions = payolaLedger.PlaceIndiePromoter(recordId, labelId, promoterId, week, year, month, durationWeeks, fee);
+		if (actions.Count > 0) PlayerDesk.Instance?.MarkConvictionPayola(GetRecordRuntimeData(recordId));
+		return actions;
 	}
+	/// <summary>A standing promoter the player has a relationship with (Jack Germain's network, inner-life §3.5 H5): the same
+	/// ledger path as <see cref="PlaceProjectPromo"/>, but the promoter keeps one id and his own name, and his traits are the
+	/// caller's. Re-registering an id replaces the traits, so a promoter who has grown careless is careless from the next push on.</summary>
+	public System.Collections.Generic.List<PayolaAction> PlacePromoterNetwork(string promoterId, string name, string recordId, string labelId,
+			string[] stationIds, float effectiveness, float discretion, float mobConnection, int durationWeeks, float fee = 0f) {
+		if (payolaLedger == null || stationIds == null || stationIds.Length == 0) return null;
+		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
+		int month = TimeManager.Instance?.CurrentDate.month ?? 1;
+		payolaLedger.RegisterPromoter(new IndiePromoter {
+			promoterId = promoterId, name = name, stationIds = stationIds,
+			effectiveness = effectiveness, discretion = discretion, mobConnection = mobConnection
+		});
+		var actions = payolaLedger.PlaceIndiePromoter(recordId, labelId, promoterId, currentChartWeek, year, month, durationWeeks, fee);
+		if (actions.Count > 0) PlayerDesk.Instance?.MarkConvictionPayola(GetRecordRuntimeData(recordId));
+		return actions;
+	}
+
+	/// <summary>The payola ledger's live state for the player's save (null when nothing was ever placed).</summary>
+	internal PayolaLedgerSaveData CapturePayola() => payolaLedger?.Capture();
+	internal bool HasRecordedPayola(string recordId) => payolaLedger?.Actions.Any(action => action.recordId == recordId) == true;
+	/// <summary>Restore it onto the rebuilt panel. Runs after <see cref="RebuildRadioForLoad"/>, like advocacy.</summary>
+	internal void RestorePayola(PayolaLedgerSaveData saved) => payolaLedger?.Restore(saved);
+	/// <summary>The paper trail of payola pointing at a label (0 for every AI label: only the player places any).</summary>
+	public float PayolaExposure(string labelId) => payolaLedger?.Exposure(labelId) ?? 0f;
+	/// <summary>Add to a label's payola trail from something that is not an arrangement (a payola jock's name, his fees).</summary>
+	public void AddPayolaExposure(string labelId, float amount) => payolaLedger?.AddExposure(labelId, amount);
+	public float PayolaStationHeat(string stationId) => payolaLedger?.StationHeat(stationId) ?? 0f;
+	/// <summary>Live payola arrangements (checks and readouts).</summary>
+	public System.Collections.Generic.IReadOnlyCollection<PayolaAction> PayolaActions =>
+		payolaLedger?.Actions ?? (System.Collections.Generic.IReadOnlyCollection<PayolaAction>)System.Array.Empty<PayolaAction>();
+
 	/// <summary>Scandals adjudicated on THIS week's payolaLedger.Tick (already run earlier in SimulateWeek).
 	/// Cleared and rebuilt every tick, so a consumer must read it the same week it fires -- PlayerDesk
 	/// does this from OnWeekEnded, which the autoload order (ChartManager before PlayerDesk) guarantees

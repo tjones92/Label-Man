@@ -50,6 +50,9 @@ public enum CallCounter {
 	                    // out-of-region spin or breakout, or an explicit bluff when there isn't one
 	                    // (directive §10). The one counter that turns a win in one city into a win
 	                    // in another -- see RolodexCallContext.hasOutOfRegionProof.
+	FixerPayOohLa,
+	SuitBloodGrooves,
+	FixerTwoSteps,
 }
 
 /// <summary>One button the player can press at the current stage.</summary>
@@ -60,6 +63,8 @@ public sealed class CallOption {
 	public RolodexApproach approach = RolodexApproach.HangUp;
 	public CallCounter counter = CallCounter.None;
 	public bool isBluff;
+	/// <summary>A bluff's own small print in place of the call's "not true. He may check." (empty: the subLabel already says it).</summary>
+	public string bluffNote;
 	public bool enabled = true;
 	public string disabledReason;
 	public int minutes;
@@ -167,7 +172,7 @@ public static class RolodexShifts {
 		(int from, int to) = ReachableWindow(part);
 		// The office day ends at 9pm, so a graveyard jock can only be caught as he comes in to prep.
 		return part == Daypart.Overnight
-			? $"Works {Label(part)}. You can only catch him as he comes in to prep: roughly {Clock(from)}-{Clock(to)}."
+			? $"Works {Label(part)}. Call during show prep, roughly {Clock(from)}-{Clock(to)}."
 			: $"Works {Label(part)}. Reachable roughly {Clock(from)}-{Clock(to)}.";
 	}
 

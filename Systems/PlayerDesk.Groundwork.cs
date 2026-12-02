@@ -24,13 +24,14 @@ public partial class PlayerDesk {
 		if (stop == null) { message = "No such account."; return false; }
 		if (stop.Kind is not (StopKind.Shop or StopKind.Op)) { message = $"{stop.DisplayName} doesn't write counter orders."; return false; }
 		if (stop.CityId != CurrentCityId) { message = "You have to be in town to play it for him."; return false; }
+		if (KubiakRouteRefusal(stop) is { } kubiak) { message = kubiak; return false; }
 		Master master = masters.FirstOrDefault(m => m.Record?.recordId == recordId);
 		if (master == null || master.Released) { message = "Advance orders are for a record that isn't out yet."; return false; }
 		if (AcetatesFor(recordId) <= 0) { message = $"Cut an acetate of \"{master.SongTitle}\" first -- he has to hear it."; return false; }
 		if (IsMasterOut(recordId)) { message = $"\"{master.SongTitle}\" isn't yours to sell right now -- the master's out."; return false; }
 		if (!CheckDailyApproach(stop, out message)) return false;
 		if (stop.PassedRecordIds.Contains(recordId)) {
-			message = $"{stop.DisplayName} already passed on \"{master.SongTitle}\" -- nothing's changed since. Let it catch on somewhere first.";
+			message = $"{stop.DisplayName} already passed on \"{master.SongTitle}\" -- nothing's changed since. Let it catch on somewhere first." + CounterPassLeadLine(stop, recordId);
 			return false;
 		}
 		if (HasOpenCall(stopId, recordId)) {
@@ -38,19 +39,19 @@ public partial class PlayerDesk {
 			return false;
 		}
 		int hours = StopVisitHours(stop.Kind);
-		if (!Require(hours, out message)) return false;
-		Spend(hours);
+		if (!RequireErrand(stop.StopId, hours, out message)) return false;
+		SpendErrand(stop.StopId, hours);
 		stop.LastApproachDate = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		CollectAtCity(stop.CityId);
 
-		float acceptChance = Mathf.Clamp(
-			(PitchBaseChance + stop.Relationship * PitchRelationshipWeight + PitchEarPull(stop, recordId)) * RetailAccessFactor(stop, recordId),
-			0.03f, 0.97f);
+		float access = RetailAccessFactor(stop, recordId);
+		float acceptChance = CounterAcceptChance(stop, recordId, access);
 		if (GameRandom.Randf() > acceptChance) {
 			TouchStop(stop, 0.02f);   // a listen that ended in a no still counts as an introduction
 			stop.PassedRecordIds.Add(recordId);
-			Note($"{stop.DisplayName} in {CityName(stop.CityId)} heard the acetate of \"{master.SongTitle}\" and passed -- \"bring it back when somebody's playing it.\"");
-			message = $"{stop.DisplayName} heard it and passed ({hours}h).";
+			string reason = CounterPassReason(stop, recordId, access);
+			Note($"{stop.DisplayName} in {CityName(stop.CityId)} heard the acetate of \"{master.SongTitle}\" and passed: \"{reason}.\"");
+			message = $"{stop.DisplayName} heard it and passed ({hours}h). \"{reason}.\"" + CounterPassLeadLine(stop, recordId);
 			Changed?.Invoke();
 			return true;
 		}
@@ -88,6 +89,16 @@ public partial class PlayerDesk {
 
 	// ── §6.3 Pitch the act to a real booker ─────────────────────────────────────────────────────────────
 
+	/// <summary>An unsigned act you can put in a word for (signing step 4, regard): you've heard them and hold a number
+	/// that reaches them, so you can tell them about the night. The label takes no commission on a favour.</summary>
+	public bool CanPutInAWord(SimulatedArtist act) => Label != null && act != null && string.IsNullOrEmpty(act.labelId) &&
+		act.lifecycleStatus == ArtistLifecycleStatus.Active && HasScoutingEvidence(act.artistId) && ActNumber(act.artistId) != null;
+
+	/// <summary>Unsigned acts you could put in a word for, for the booking form.</summary>
+	public IReadOnlyList<SimulatedArtist> FavourActs() => scoutingKnowledge.ActNumbers == null ? Array.Empty<SimulatedArtist>()
+		: scoutingKnowledge.ActNumbers.Select(n => n.ArtistId).Distinct().Select(id => ArtistManager.Instance?.GetArtist(id))
+			.Where(CanPutInAWord).OrderBy(a => a.stageName, StringComparer.Ordinal).ToList();
+
 	public const int BookerPitchHours = 1;
 	/// <summary>The booker is in from mid-afternoon until his room closes.</summary>
 	public const int BookerFromHour = 14;
@@ -112,7 +123,12 @@ public partial class PlayerDesk {
 		SceneRoomProfile room = SceneRoomCatalog.Get(roomId);
 		if (room == null || !room.IsPerformance) { message = "That room doesn't book acts."; return false; }
 		SimulatedArtist act = ArtistManager.Instance?.GetArtist(artistId);
-		if (act == null || act.labelId != Label.labelId) { message = "That act isn't on your roster."; return false; }
+		bool favour = act != null && act.labelId != Label.labelId && CanPutInAWord(act);
+		if (act == null || act.labelId != Label.labelId && !favour) {
+			message = act != null && string.IsNullOrEmpty(act.labelId)
+				? $"You'd need a way to reach {act.stageName} to tell them about a night: hear them, and get a number."
+				: "That act isn't on your roster."; return false;
+		}
 		if (LocalScenePersistenceService.SceneIdFor(CurrentCityId) != room.PlaceId) { message = $"You have to be in town to see the booker at {room.Name}."; return false; }
 		var clock = TimeManager.Instance;
 		if (clock == null || clock.CurrentHour < BookerFromHour || clock.CurrentHour >= room.CloseHour) {
@@ -127,6 +143,8 @@ public partial class PlayerDesk {
 		if (!room.Families.Contains(GenreCatalog.Get(GenreCatalog.MapLegacy(act.primaryGenre, year)).Family)) {
 			message = $"{room.Name} doesn't put on {GenreNameFormatter.Format(act.primaryGenre)}; he'd say so before you sat down."; return false;
 		}
+		message = SawyerBookingRefusal(room, artistId, year);
+		if (message != null) return false;
 		if (LocalSceneRoomService.Bookings.Any(b => b.RoomId == roomId && b.ArtistId == artistId && b.Status == SceneBillStatus.Scheduled)) {
 			message = $"{act.stageName} already has a night coming at {room.Name}."; return false;
 		}
@@ -152,7 +170,10 @@ public partial class PlayerDesk {
 			return true;
 		}
 		LocalSceneRoomService.AddBooking(new SceneBooking { RoomId = roomId, ArtistId = artistId, LabelId = Label.labelId, Day = day, Status = SceneBillStatus.Scheduled, Note = "Promised; goes on the bill when the week is drawn up." });
-		message = $"{room.ContactName} pencils {act.stageName} in at {room.Name} on {night}. The door money is the band's, less your {LocalSceneRoomService.BookingCommissionRate:P0} if they play; it goes on the bill when that week's drawn up.";
+		message = favour
+			? $"{room.ContactName} pencils {act.stageName} in at {room.Name} on {night} on your word. You ring {ActNumber(artistId).PersonName} to tell them. " +
+				"It's a favour: the door money is all theirs, and it goes on the bill when that week's drawn up."
+			: $"{room.ContactName} pencils {act.stageName} in at {room.Name} on {night}. The door money is the band's, less your {LocalSceneRoomService.BookingCommissionRate:P0} if they play; it goes on the bill when that week's drawn up.";
 		Note(message);
 		Changed?.Invoke();
 		return true;

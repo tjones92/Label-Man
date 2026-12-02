@@ -8,6 +8,8 @@ using Godot;
 /// both read these; every field is a sim fact, never prose.</summary>
 public sealed class BandLifeEvent {
 	public int year;
+	/// <summary>Chart week the event was emitted (0 outside a running world).</summary>
+	public int week;
 	public string artistId, stageName, personId, personName, otherPersonId;
 	public string eventType;
 	public DepartureKind kind;
@@ -92,6 +94,8 @@ public static class BandLifeService {
 
 	// ==== departures ===================================================================================
 	public const int MemberChangeCooldownYears = 1;
+	/// <summary>--continuous-band-life: weeks a stage is held before it escalates, and the lineup-change cooldown (one annual pass).</summary>
+	public const int StageHoldWeeks = 52;
 	/// <summary>A solo debut that isn't anonymous: the member's own name has to carry a record.</summary>
 	public const float SoloLaunchBar = 0.05f;
 	public const float SoloSpotlightShare = 0.50f;
@@ -224,6 +228,10 @@ public static class BandLifeService {
 	private sealed class ActYear {
 		public SimulatedArtist artist;
 		public int year;
+		/// <summary>The chart week for the weekly pass; -1 for the annual pass.</summary>
+		public int week = -1;
+		/// <summary>The scene day for the player's daily pass; -1 otherwise.</summary>
+		public int day = -1;
 		public bool apply;
 		public LineupConstitution constitution;
 		public List<Musician> present;
@@ -257,7 +265,9 @@ public static class BandLifeService {
 		int year = newYear - 1;
 		if (year <= lastAnnualYear) return;
 		lastAnnualYear = year;
-		var summary = new BandLifeAnnualSummary { year = year };
+		// --continuous-band-life: the weekly pass has been counting this year's stages and departures.
+		var summary = BandLife.ContinuousStrain && weeklySummary?.year == year ? weeklySummary : new BandLifeAnnualSummary { year = year };
+		weeklySummary = null;
 
 		ReturnDraftees(year, summary);
 		var candidates = new List<DepartureCandidate>();
@@ -280,9 +290,127 @@ public static class BandLifeService {
 		}
 		WorkMigrationService.OnYearEnd(year);
 		ContactNetworkService.Prune();
+		if (BandLife.SustainedHitSolvent > 0f)
+			foreach (ActYear ctx in contexts) UpdateHitTenure(ctx.artist, ctx.top40Now > 0);
 		foreach (ActYear ctx in contexts) Snapshot(ctx.artist);
 		Summarize(contexts, summary);
 		OnAnnualSummary?.Invoke(summary);
+	}
+
+	// ======================================================================================================
+	// THE WEEKLY PASS (--continuous-band-life)
+	// ======================================================================================================
+
+	/// <summary>Weekly strain retention: 52 steps keep what one annual step keeps.</summary>
+	public static readonly float WeeklyRetention = Mathf.Pow(StrainRetention, 1f / 52f);
+	/// <summary>Weekly gain on a pair's excess strain. A constant excess E then reaches E after 52 weeks from nothing and
+	/// settles at E / (1 - StrainRetention), exactly as the annual step does.</summary>
+	public static readonly float WeeklyGain = (1f - WeeklyRetention) / (1f - StrainRetention);
+	public const int EvidenceSnapshotWeeks = 4;
+	private static BandLifeAnnualSummary weeklySummary;
+	private static int lastWeeklyWeek = -1;
+
+	/// <summary>
+	/// Called every chart week after the year rollover. With --continuous-band-life, every group in scope accrues one
+	/// week of pair strain from its trailing-year evidence and climbs the stage ladder, and a member whose strain crosses
+	/// the departure threshold leaves this week. Same terms, thresholds, AI policy, cooldown and breaker as the annual
+	/// pass; only the clock changes. A no-op otherwise.
+	/// </summary>
+	public static void OnWeek(int year, int week) {
+		if (!BandLife.ContinuousStrain || ArtistManager.Instance == null || week <= lastWeeklyWeek) return;
+		lastWeeklyWeek = week;
+		if (weeklySummary == null || weeklySummary.year != year) weeklySummary = new BandLifeAnnualSummary { year = year };
+		bool lifeExits = BandLife.WeeklyLifeExits;
+		if (lifeExits) ReturnAway(year, weeklySummary, m => m.lifeStateUntilWeek > 0 && m.lifeStateUntilWeek <= week);
+		var candidates = new List<DepartureCandidate>();
+		foreach (SimulatedArtist a in ArtistManager.Instance.GetAllArtists().Where(InScope).OrderBy(a => a.artistId, StringComparer.Ordinal)) {
+			bool solo = ConstitutionOf(a) == LineupConstitution.Solo;
+			if (solo && !lifeExits) continue;
+			ActYear ctx = BuildWeeklyContext(a, year, week);
+			if (PlayerDailyClock && a.isPlayerOwned) continue;   // the desk runs these every day (OnPlayerDay)
+			// --weekly-life-exits: deaths, the draft and the life exits roll this week, for solo acts too.
+			if (lifeExits) WeeklyLifeExitPass(ctx, weeklySummary, candidates);
+			if (solo || ctx.present.Count < 2) continue;
+			AccrueStrain(ctx, WeeklyRetention, WeeklyGain, emitPairs: false);
+			EvaluateStages(ctx, weeklySummary, candidates, week);
+		}
+		if (candidates.Count > 0) ResolveDepartures(candidates, weeklySummary, year, week);
+	}
+
+	// ======================================================================================================
+	// THE PLAYER'S DAILY PASS (--continuous-band-life, with the desk's clock running)
+	// ======================================================================================================
+
+	public const int DaysPerYear = 364;
+	/// <summary>Daily strain retention and gain: 364 steps keep and add what one annual step does.</summary>
+	public static readonly float DailyRetention = Mathf.Pow(StrainRetention, 1f / DaysPerYear);
+	public static readonly float DailyGain = (1f - DailyRetention) / (1f - StrainRetention);
+	/// <summary>Set by the player's desk while its day clock runs. The player's acts then accrue strain, climb the stage ladder
+	/// and (with --weekly-life-exits) roll their life exits every morning, so nothing lands on a fixed day of the week; the
+	/// weekly pass leaves them alone. Headless runs have no desk and keep every act on the weekly pass.</summary>
+	public static bool PlayerDailyClock;
+	private static int lastPlayerDay = -1;
+
+	/// <summary>
+	/// Called from the desk at the start of each day (<paramref name="day"/> is the scene day). One day of the weekly pass's
+	/// work for the player's own acts only, each hazard at its daily equivalent and keyed on the day. A no-op without
+	/// --continuous-band-life.
+	/// </summary>
+	public static void OnPlayerDay(int day, int calendarYear) {
+		if (!BandLife.ContinuousStrain || !PlayerDailyClock || ArtistManager.Instance == null || day <= lastPlayerDay) return;
+		lastPlayerDay = day;
+		// The band-life year is the one the last year-end pass opened, not the calendar's: the first days of January can
+		// arrive before the week that runs the rollover.
+		int year = lastAnnualYear >= 0 ? lastAnnualYear + 1 : calendarYear, week = CurrentWeek;
+		if (weeklySummary == null || weeklySummary.year != year) weeklySummary = new BandLifeAnnualSummary { year = year };
+		bool lifeExits = BandLife.WeeklyLifeExits;
+		var candidates = new List<DepartureCandidate>();
+		foreach (SimulatedArtist a in ArtistManager.Instance.GetAllArtists()
+			.Where(a => a != null && a.isPlayerOwned && InScope(a)).OrderBy(a => a.artistId, StringComparer.Ordinal)) {
+			bool solo = ConstitutionOf(a) == LineupConstitution.Solo;
+			if (solo && !lifeExits) continue;
+			ActYear ctx = BuildWeeklyContext(a, year, week);
+			ctx.day = day;
+			if (lifeExits) WeeklyLifeExitPass(ctx, weeklySummary, candidates);
+			if (solo || ctx.present.Count < 2) continue;
+			AccrueStrain(ctx, DailyRetention, DailyGain, emitPairs: false);
+			EvaluateStages(ctx, weeklySummary, candidates, week);
+		}
+		if (candidates.Count > 0) ResolveDepartures(candidates, weeklySummary, year, week);
+	}
+
+	/// <summary>The act's trailing-year evidence: its counters now, less the oldest snapshot inside the last 52 weeks.</summary>
+	private static ActYear BuildWeeklyContext(SimulatedArtist a, int year, int week) {
+		var now = new BandLifeEvidence { week = week, charted = a.charted, top40 = a.top40Hits, breakouts = a.regionalBreakouts,
+			releases = a.totalReleases, units = a.totalUnitsSold };
+		a.bandLifeEvidence ??= new List<BandLifeEvidence>();
+		List<BandLifeEvidence> ring = a.bandLifeEvidence;
+		if (ring.Count == 0 || week - ring[^1].week >= EvidenceSnapshotWeeks) ring.Add(now);
+		int lag = BandLife.RoyaltyLagWeeks;
+		while (ring.Count > 1 && week - ring[1].week >= 52 + lag) ring.RemoveAt(0);
+		BandLifeEvidence At(int target) => ring.LastOrDefault(s => s.week <= target);
+		BandLifeEvidence from = At(week - 52) ?? ring[0];
+		var ctx = new ActYear {
+			artist = a, year = year, week = week, apply = Applies(a), constitution = ConstitutionOf(a),
+			present = a.members.Where(m => m != null && m.isActive && m.observedGoneYear == 0 &&
+				m.lifeState is MemberLifeState.Active or MemberLifeState.StudioOnly).ToList(),
+			chartedNow = Mathf.Max(0, now.charted - from.charted),
+			top40Now = Mathf.Max(0, now.top40 - from.top40),
+			breakoutsNow = Mathf.Max(0, now.breakouts - from.breakouts),
+			releasesNow = Mathf.Max(0, now.releases - from.releases),
+			unitsNow = Mathf.Max(0, now.units - from.units),
+			everCharted = a.charted > 0,
+			restingCohesion = a.groupCohesion,
+			honeymoon = a.honeymoonUntilWeek >= week,
+		};
+		FillDerived(ctx, a);
+		if (lag > 0) {
+			// --band-life-royalty-lag: the money the members can see is the trailing year that closed `lag` weeks ago.
+			BandLifeEvidence end = At(week - lag), start = At(week - lag - 52) ?? ring[0];
+			int accounted = end == null ? 0 : Mathf.Max(0, end.units - start.units);
+			ctx.money = Mathf.Clamp(accounted / 150000f, 0f, 1f);
+		}
+		return ctx;
 	}
 
 	private static bool InScope(SimulatedArtist a) =>
@@ -292,6 +420,12 @@ public static class BandLifeService {
 
 	/// <summary>Whether this act's lineup actually changes (rather than being measured).</summary>
 	public static bool Applies(SimulatedArtist a) => a != null && (BandLife.WorldChurn || (BandLife.RosterChurn && a.isPlayerOwned));
+
+	public const float HitTenureCap = 3f, HitTenureFade = 0.5f;
+
+	/// <summary>--sustained-hit-solvent: a year with a Top 40 hit adds one to the act's tenure (cap 3); a year without halves it.</summary>
+	private static void UpdateHitTenure(SimulatedArtist a, bool hit) =>
+		a.hitTenure = hit ? Mathf.Min(HitTenureCap, a.hitTenure + 1f) : a.hitTenure * HitTenureFade;
 
 	private static void Snapshot(SimulatedArtist a) {
 		a.bandLifeYear = lastAnnualYear;
@@ -337,13 +471,18 @@ public static class BandLifeService {
 			restingCohesion = a.groupCohesion,
 			honeymoon = a.honeymoonUntilYear >= year,
 		};
+		FillDerived(ctx, a);
+		return ctx;
+	}
+
+	/// <summary>Success, money, fame and road load from the context's evidence counts (both passes).</summary>
+	private static void FillDerived(ActYear ctx, SimulatedArtist a) {
 		ctx.success = Mathf.Min(0.35f, (ctx.chartedNow > 0 ? 0.12f : 0f) + (ctx.top40Now > 0 ? 0.12f : 0f) +
 			(ctx.breakoutsNow > 0 ? 0.06f : 0f) + 0.03f * Mathf.Min(2, ctx.top40Now));
 		ctx.money = Mathf.Clamp(ctx.unitsNow / 150000f, 0f, 1f);
 		ctx.fame = Mathf.Clamp(a.publicRecognition * 2.5f, 0f, 1f);
 		ctx.roadLoad = RoadLoad(a, ctx);
 		ctx.workFactor = 0.3f + ctx.roadLoad;
-		return ctx;
 	}
 
 	/// <summary>
@@ -399,15 +538,30 @@ public static class BandLifeService {
 		UpdateMorale(ctx);
 		if (ctx.constitution != LineupConstitution.Solo) {
 			Romance(ctx, summary);
-			AccrueStrain(ctx);
+			// --continuous-band-life: strain and stages run every week (OnWeek); the annual pass keeps romance and rivalry.
+			if (!BandLife.ContinuousStrain) AccrueStrain(ctx, StrainRetention, 1f, emitPairs: true);
 			AccrueRivalry(ctx);
-			EvaluateStages(ctx, summary, candidates);
+			if (!BandLife.ContinuousStrain) EvaluateStages(ctx, summary, candidates, -1);
 		}
 		if (a.relations != null) {
 			a.relations.RemoveAll(e => e.strain < EdgeEpsilon && e.rivalry < EdgeEpsilon && !e.secret);
 			if (a.relations.Count == 0) a.relations = null;
 		}
 	}
+
+	/// <summary>The road wear a hazard reads. The annual pass reads the stocks it has just updated with the year's load. The
+	/// weekly and daily passes read what that pass would see if it ran today: the stock (or, before a person's first pass,
+	/// the seed it would give them) with one more trailing year of road load applied. Without it, nobody wore out in 1960.</summary>
+	private static float FatigueAt(ActYear ctx, Musician m) {
+		if (ctx.week < 0) return m.fatigue;
+		float load = m.lifeState == MemberLifeState.StudioOnly ? 0f : ctx.roadLoad;
+		float f = m.fatigueBaselined ? m.fatigue : m.roadYears * FatigueSeedFromRoadYears;
+		float recovery = FatigueRecovery / (1f + FatigueWear * m.roadYears) * (1f + FatigueSuccess * ctx.success);
+		return Mathf.Max(0f, f * (1f - Mathf.Clamp(recovery * (1f - load), 0f, 1f)) + load);
+	}
+
+	private static float RoadYearsAt(ActYear ctx, Musician m) =>
+		ctx.week < 0 || m.lifeState == MemberLifeState.StudioOnly ? m.roadYears : m.roadYears + ctx.roadLoad;
 
 	/// <summary>
 	/// Road fatigue (§4.16): a level with a sink, not a counter. A road year adds its load; rest is the only sink, and
@@ -459,79 +613,10 @@ public static class BandLifeService {
 				EmitPerson(ctx, m, "bust", detail: F(m.substanceLoad));
 			}
 
-			// Death (§4.8.2): four channels, rare early, the substance channel rising late. The 27 Club is an
-			// outcome of where these inputs peak together, never a term keyed on age.
-			float successTier = ctx.top40Now > 0 ? 1f : ctx.chartedNow > 0 ? 0.5f : 0f;
-			float travel = TravelDeathRate * ctx.roadLoad * (0.3f + 2f * successTier);
-			float illness = IllnessDeathRate * Mathf.Exp((age - 40) / 8f);
-			float misadventure = MisadventureDeathRate * (0.5f + personalFame);
-			float substance = m.substanceLoad > SubstanceDeathThreshold
-				? SubstanceDeathRate * (m.substanceLoad - SubstanceDeathThreshold) * (1 + m.substanceHeavyYears) * era
-				: 0f;
-			float death = travel + illness + misadventure + substance;
-			if (BandLife.Chance(k + "|death", death)) {
-				float pick = BandLife.Unit(k + "|death-channel") * death;
-				DeathChannel channel = (pick -= travel) < 0f ? DeathChannel.Travel : (pick -= illness) < 0f ? DeathChannel.Illness :
-					(pick -= misadventure) < 0f ? DeathChannel.Misadventure : DeathChannel.Substance;
-				m.lifeState = MemberLifeState.Deceased;
-				m.deathYear = year;
-				m.deathChannel = channel;
-				summary.deathsByChannel[(int)channel]++;
-				if (ctx.everCharted) summary.deathsCharting++;
-				ctx.present.Remove(m);
-				candidates.Add(new DepartureCandidate { ctx = ctx, leaver = m, kind = DepartureKind.Death, channel = channel });
-				continue;
-			}
-
-			// The draft (§4.8.1): the real induction curve, scaled by one exposure factor.
-			if (m.isMale && age >= 19 && age <= 26 && !m.hasChildren && !IsBritishAct(a)) {
-				summary.draftEligible++;
-				if (BandLife.Chance(k + "|draft", DraftActExposure * DraftCurve.Hazard(year))) {
-					m.lifeState = MemberLifeState.Drafted;
-					m.lifeStateUntilYear = year + 2;
-					summary.drafted++;
-					if (ctx.everCharted) summary.draftedCharting++;
-					ctx.present.Remove(m);
-					candidates.Add(new DepartureCandidate { ctx = ctx, leaver = m, kind = DepartureKind.Service });
-					continue;
-				}
-			}
-
-			// Busts (§16): police attention follows the habit and the name. Half the busts end in a year inside.
-			if (BandLife.LifeExits && m.substanceLoad >= BustLoadFloor &&
-				BandLife.Chance(k + "|bust", BustRate * m.substanceLoad * (0.3f + exposure) * BustClimate(a, year))) {
-				summary.busts++;
-				EmitPerson(ctx, m, "bust", detail: F(m.substanceLoad));
-				if (BandLife.Chance(k + "|jailed", BustJailShare)) {
-					summary.jailed++;
-					LifeExit(ctx, m, DepartureKind.Busted, StrainCause.Reliability, candidates, MemberLifeState.Jailed, year + 1);
-					continue;
-				}
-			}
-
-			// Exhaustion: the road wears a short fuse down. A writer or studio hand stays for the records.
-			// Phase 4f: the hazard reads the recovering fatigue level, not the lifetime counter (§4.16).
-			float wear = BandLife.RoadFatigue ? m.fatigue : m.roadYears;
-			float exhaustion = (BandLife.RoadFatigue ? FatigueExhaustionRate : ExhaustionRate) * wear * (1f - m.temperament) *
-				Mathf.Clamp((age - 18) / 16f, 0.2f, 1.3f);
-			if (m.lifeState == MemberLifeState.Active && BandLife.Chance(k + "|exhaustion", exhaustion)) {
-				summary.exhaustion++;
-				// Wealth reader 1: a member who can afford it stops touring rather than quitting (the 1966 Beatles).
-				bool studioRole = ctx.constitution != LineupConstitution.Solo && (m.isPrimaryWriter || m.studioEfficiency > 0.6f) ||
-					MemberWealthService.CanAffordStudioOnly(m);
-				if (studioRole) {
-					m.lifeState = MemberLifeState.StudioOnly;
-					EmitPerson(ctx, m, "studio-only", kind: DepartureKind.StudioOnly, cause: StrainCause.Burnout);
-					NotifyPlayer(ctx, m, "studio-only", DepartureKind.StudioOnly, StrainCause.Burnout);
-				} else {
-					m.lifeState = MemberLifeState.Retired;
-					ctx.present.Remove(m);
-					candidates.Add(new DepartureCandidate { ctx = ctx, leaver = m, kind = DepartureKind.LifeEvent, cause = StrainCause.Burnout });
-					continue;
-				}
-			}
-
-			if (BandLife.LifeExits && TryLifeExit(ctx, m, age, successTier, summary, candidates)) continue;
+			if (BandLife.WeeklyLifeExits) {
+				// The weekly pass (OnWeek) rolls the exits; the year only counts who was eligible for the draft.
+				if (DraftEligible(m, age, a)) summary.draftEligible++;
+			} else if (ExitHazards(ctx, m, k, age, personalFame, exposure, era, summary, candidates)) continue;
 
 			// Marriage and children: a partner off the road pulls toward home; a father is draft-exempt.
 			bool single = m.partner == null || m.partner.state is PartnerState.Divorced or PartnerState.Separated;
@@ -552,6 +637,128 @@ public static class BandLifeService {
 				summary.children++;
 				EmitPerson(ctx, m, "children");
 			}
+		}
+	}
+
+	private static bool DraftEligible(Musician m, int age, SimulatedArtist a) =>
+		m.isMale && age >= 19 && age <= 26 && !m.hasChildren && !IsBritishAct(a);
+
+	/// <summary>An annual hazard as one of <paramref name="steps"/> equal steps: that many draws leave the same survival as
+	/// one annual draw.</summary>
+	internal static float PeriodHazard(float annual, int steps) =>
+		annual <= 0f ? 0f : annual >= 1f ? 1f : steps <= 1 ? annual : (float)(1.0 - Math.Pow(1.0 - annual, 1.0 / steps));   // double: a daily rate is ~1e-6
+
+	/// <summary>The hazard for the pass this context belongs to: the player's daily pass (364 steps), the weekly pass (52),
+	/// or the annual pass, which gets its rate untouched.</summary>
+	private static float StepHazard(ActYear ctx, float annual) =>
+		ctx.day >= 0 ? PeriodHazard(annual, DaysPerYear) : ctx.week >= 0 ? PeriodHazard(annual, 52) : annual;
+
+	/// <summary>One keyed draw of an annual hazard at this context's clock. The annual and weekly passes use the plain keyed
+	/// draw; the daily pass uses the finer one, because a daily rate can sit below the plain draw's 2^-24 step.</summary>
+	private static bool RollHazard(ActYear ctx, string key, float annual) =>
+		ctx.day >= 0 ? BandLife.ChanceFine(key, 1.0 - Math.Pow(1.0 - Mathf.Clamp(annual, 0f, 1f), 1.0 / DaysPerYear))
+			: BandLife.Chance(key, StepHazard(ctx, annual));
+
+	/// <summary>
+	/// --weekly-life-exits: one week of deaths, the draft, busts, exhaustion and the §16 life exits for every act in scope,
+	/// solo acts included. Inputs are the act's trailing-year evidence and the person's state as the last annual pass left
+	/// it; each hazard is its annual rate converted to a week, keyed on the week.
+	/// </summary>
+	private static void WeeklyLifeExitPass(ActYear ctx, BandLifeAnnualSummary summary, List<DepartureCandidate> candidates) {
+		SimulatedArtist a = ctx.artist;
+		foreach (Musician m in ctx.present.ToList()) {
+			string k = ctx.day >= 0 ? $"{m.personId}|{ctx.year}|d{ctx.day}" : $"{m.personId}|{ctx.year}|w{ctx.week}";
+			int age = m.GetAge(ctx.year);
+			float personalFame = Mathf.Max(Mathf.Clamp(m.personalRecognition * 4f, 0f, 1f), ctx.fame * 0.6f);
+			float exposure = MemberWealthService.Readers
+				? Mathf.Max(MemberWealthService.SubstanceExposure(m, personalFame), ctx.fame * 0.6f) : personalFame;
+			ExitHazards(ctx, m, k, age, personalFame, exposure, SubstanceEra(ctx.year, a.primaryGenre), summary, candidates);
+		}
+	}
+
+	/// <summary>The exits a year (or, under --weekly-life-exits, a week) can bring: death, the draft, a bust, exhaustion and
+	/// the §16 life exits. True when the person left the lineup. The annual pass passes the annual rates untouched.</summary>
+	private static bool ExitHazards(ActYear ctx, Musician m, string k, int age, float personalFame, float exposure, float era,
+		BandLifeAnnualSummary summary, List<DepartureCandidate> candidates) {
+		SimulatedArtist a = ctx.artist;
+		int year = ctx.year;
+		bool weekly = ctx.week >= 0;
+		bool Roll(string key, float annual) => RollHazard(ctx, key, annual);
+		{
+			// Death (§4.8.2): four channels, rare early, the substance channel rising late. The 27 Club is an
+			// outcome of where these inputs peak together, never a term keyed on age.
+			float successTier = ctx.top40Now > 0 ? 1f : ctx.chartedNow > 0 ? 0.5f : 0f;
+			float travel = TravelDeathRate * ctx.roadLoad * (0.3f + 2f * successTier);
+			float illness = IllnessDeathRate * Mathf.Exp((age - 40) / 8f);
+			float misadventure = MisadventureDeathRate * (0.5f + personalFame);
+			float substance = m.substanceLoad > SubstanceDeathThreshold
+				? SubstanceDeathRate * (m.substanceLoad - SubstanceDeathThreshold) * (1 + m.substanceHeavyYears) * era
+				: 0f;
+			float death = travel + illness + misadventure + substance;
+			if (Roll(k + "|death", (death))) {
+				float pick = BandLife.Unit(k + "|death-channel") * death;
+				DeathChannel channel = (pick -= travel) < 0f ? DeathChannel.Travel : (pick -= illness) < 0f ? DeathChannel.Illness :
+					(pick -= misadventure) < 0f ? DeathChannel.Misadventure : DeathChannel.Substance;
+				m.lifeState = MemberLifeState.Deceased;
+				m.deathYear = year;
+				m.deathChannel = channel;
+				summary.deathsByChannel[(int)channel]++;
+				if (ctx.everCharted) summary.deathsCharting++;
+				ctx.present.Remove(m);
+				candidates.Add(new DepartureCandidate { ctx = ctx, leaver = m, kind = DepartureKind.Death, channel = channel });
+				return true;
+			}
+
+			// The draft (§4.8.1): the real induction curve, scaled by one exposure factor.
+			if (DraftEligible(m, age, a)) {
+				if (!weekly) summary.draftEligible++;
+				if (Roll(k + "|draft", (DraftActExposure * DraftCurve.Hazard(year)))) {
+					m.lifeState = MemberLifeState.Drafted;
+					m.lifeStateUntilYear = year + 2;
+					if (weekly) m.lifeStateUntilWeek = ctx.week + 104;
+					summary.drafted++;
+					if (ctx.everCharted) summary.draftedCharting++;
+					ctx.present.Remove(m);
+					candidates.Add(new DepartureCandidate { ctx = ctx, leaver = m, kind = DepartureKind.Service });
+					return true;
+				}
+			}
+
+			// Busts (§16): police attention follows the habit and the name. Half the busts end in a year inside.
+			if (BandLife.LifeExits && m.substanceLoad >= BustLoadFloor &&
+				Roll(k + "|bust", (BustRate * m.substanceLoad * (0.3f + exposure) * BustClimate(a, year)))) {
+				summary.busts++;
+				EmitPerson(ctx, m, "bust", detail: F(m.substanceLoad));
+				if (BandLife.Chance(k + "|jailed", BustJailShare)) {
+					summary.jailed++;
+					LifeExit(ctx, m, DepartureKind.Busted, StrainCause.Reliability, candidates, MemberLifeState.Jailed, year + 1);
+					return true;
+				}
+			}
+
+			// Exhaustion: the road wears a short fuse down. A writer or studio hand stays for the records.
+			// Phase 4f: the hazard reads the recovering fatigue level, not the lifetime counter (§4.16).
+			float wear = BandLife.RoadFatigue ? FatigueAt(ctx, m) : RoadYearsAt(ctx, m);
+			float exhaustion = (BandLife.RoadFatigue ? FatigueExhaustionRate : ExhaustionRate) * wear * (1f - m.temperament) *
+				Mathf.Clamp((age - 18) / 16f, 0.2f, 1.3f);
+			if (m.lifeState == MemberLifeState.Active && Roll(k + "|exhaustion", (exhaustion))) {
+				summary.exhaustion++;
+				// Wealth reader 1: a member who can afford it stops touring rather than quitting (the 1966 Beatles).
+				bool studioRole = ctx.constitution != LineupConstitution.Solo && (m.isPrimaryWriter || m.studioEfficiency > 0.6f) ||
+					MemberWealthService.CanAffordStudioOnly(m);
+				if (studioRole) {
+					m.lifeState = MemberLifeState.StudioOnly;
+					EmitPerson(ctx, m, "studio-only", kind: DepartureKind.StudioOnly, cause: StrainCause.Burnout);
+					NotifyPlayer(ctx, m, "studio-only", DepartureKind.StudioOnly, StrainCause.Burnout);
+				} else {
+					m.lifeState = MemberLifeState.Retired;
+					ctx.present.Remove(m);
+					candidates.Add(new DepartureCandidate { ctx = ctx, leaver = m, kind = DepartureKind.LifeEvent, cause = StrainCause.Burnout });
+					return true;
+				}
+			}
+
+			return BandLife.LifeExits && TryLifeExit(ctx, m, k, age, successTier, summary, candidates);
 		}
 	}
 
@@ -582,16 +789,16 @@ public static class BandLifeService {
 	/// work, a steady job, family, school. Each is a keyed hazard on what the sim already knows about the person; a
 	/// group-only exit doesn't apply to a solo act, whose unknown quitting is already a quiet dissolution.
 	/// </summary>
-	private static bool TryLifeExit(ActYear ctx, Musician m, int age, float successTier,
+	private static bool TryLifeExit(ActYear ctx, Musician m, string k, int age, float successTier,
 		BandLifeAnnualSummary summary, List<DepartureCandidate> candidates) {
 		SimulatedArtist a = ctx.artist;
 		int year = ctx.year;
-		string k = $"{m.personId}|{year}";
+		bool Roll(string key, float annual) => RollHazard(ctx, key, annual);
 		bool group = ctx.constitution != LineupConstitution.Solo;
 		bool active = m.lifeState == MemberLifeState.Active;
 
 		// Injury: most road crashes didn't kill anyone. Same inputs as the travel death channel.
-		if (active && BandLife.Chance(k + "|injury", InjuryRate * ctx.roadLoad * (0.3f + 2f * successTier))) {
+		if (active && Roll(k + "|injury", (InjuryRate * ctx.roadLoad * (0.3f + 2f * successTier)))) {
 			summary.injuries++;
 			if (BandLife.Chance(k + "|injury-career", InjuryCareerEndingShare))
 				LifeExit(ctx, m, DepartureKind.Injured, StrainCause.Burnout, candidates, MemberLifeState.Retired);
@@ -604,8 +811,8 @@ public static class BandLifeService {
 		// hand stays for the records (Brian Wilson, 1964); anyone else is gone (Barrett, Spence).
 		float shortFuse = (1f - m.temperament) * (1f - m.temperament);
 		float acid = 3f * Mathf.Max(0f, m.substanceLoad - 0.25f) * Psychedelia(year);
-		float pressure = Mathf.Clamp(m.fatigue / 3f, 0f, 1f) * ctx.fame;
-		if (active && BandLife.Chance(k + "|breakdown", BreakdownRate * shortFuse * (acid + pressure))) {
+		float pressure = Mathf.Clamp(FatigueAt(ctx, m) / 3f, 0f, 1f) * ctx.fame;
+		if (active && Roll(k + "|breakdown", (BreakdownRate * shortFuse * (acid + pressure)))) {
 			summary.breakdowns++;
 			if (group && (m.isPrimaryWriter || m.studioEfficiency > 0.6f)) {
 				m.lifeState = MemberLifeState.StudioOnly;
@@ -619,7 +826,7 @@ public static class BandLifeService {
 
 		// The church: a devout few, mostly from the gospel side of the street; a habit can be what sends them.
 		if (BandLife.Unit(m.personId + "|devout") < DevoutShare &&
-			BandLife.Chance(k + "|church", ChurchRate * FaithScene(a.primaryGenre) * (1f + 2f * m.substanceLoad) * (age >= 22 ? 1f : 0.5f))) {
+			Roll(k + "|church", (ChurchRate * FaithScene(a.primaryGenre) * (1f + 2f * m.substanceLoad) * (age >= 22 ? 1f : 0.5f)))) {
 			LifeExit(ctx, m, DepartureKind.Church, StrainCause.Direction, candidates, MemberLifeState.Retired);
 			return true;
 		}
@@ -631,7 +838,7 @@ public static class BandLifeService {
 			float p = SessionRate * skill * (1f - ctx.fame) * (ctx.chartedNow > 0 ? 0.3f : 1f) *
 				(1f - Mathf.Clamp(m.personalRecognition * 10f, 0f, 1f)) * (m.isLeadVocalist ? 0.3f : 1f) *
 				(ctx.constitution == LineupConstitution.LeaderAndSidemen && !m.isBandLeader ? 1.5f : 1f);
-			if (BandLife.Chance(k + "|session", p)) {
+			if (Roll(k + "|session", (p))) {
 				LifeExit(ctx, m, DepartureKind.SessionWork, StrainCause.CreditAndMoney, candidates);
 				return true;
 			}
@@ -643,7 +850,7 @@ public static class BandLifeService {
 			float jobEra = year <= 1964 ? 1f : year switch { 1965 => 0.9f, 1966 => 0.8f, _ => 0.7f };
 			float p = DayJobRate * (1f - MemberWealthService.Norm(m)) * (ctx.everCharted ? 0.3f : 1f) * ageJob *
 				(1.2f - m.ambition) * jobEra * (string.IsNullOrEmpty(a.labelId) ? 1f : 0.6f);
-			if (BandLife.Chance(k + "|day-job", p)) {
+			if (Roll(k + "|day-job", (p))) {
 				LifeExit(ctx, m, DepartureKind.DayJob, StrainCause.CreditAndMoney, candidates, MemberLifeState.Retired);
 				return true;
 			}
@@ -653,7 +860,7 @@ public static class BandLifeService {
 		bool married = m.partner?.state == PartnerState.Married;
 		float famAge = age < 22 ? 0.5f : age <= 30 ? 1f : age <= 45 ? 1.4f : 1f;
 		float home = m.hasChildren ? 1.5f : married ? 1.2f : 1f;
-		if (BandLife.Chance(k + "|family", FamilyRate * famAge * home * (ctx.everCharted ? 0.5f : 1f))) {
+		if (Roll(k + "|family", (FamilyRate * famAge * home * (ctx.everCharted ? 0.5f : 1f)))) {
 			LifeExit(ctx, m, DepartureKind.Family, StrainCause.Outsider, candidates);
 			return true;
 		}
@@ -662,7 +869,7 @@ public static class BandLifeService {
 		if (age <= 20) {
 			float deferment = m.isMale && age >= 18 && year >= 1965 && year <= 1968 && !IsBritishAct(a) ? 1.4f : 1f;
 			float p = SchoolRate * (ctx.everCharted ? 0.3f : 1f) * (1f - 0.5f * m.ambition) * deferment;
-			if (BandLife.Chance(k + "|school", p)) {
+			if (Roll(k + "|school", (p))) {
 				LifeExit(ctx, m, DepartureKind.School, StrainCause.Outsider, candidates, MemberLifeState.Retired);
 				return true;
 			}
@@ -675,7 +882,11 @@ public static class BandLifeService {
 	private static void LifeExit(ActYear ctx, Musician m, DepartureKind kind, StrainCause cause, List<DepartureCandidate> candidates,
 		MemberLifeState state = MemberLifeState.Active, int untilYear = 0) {
 		m.lifeState = state;
-		if (IsAwayState(state)) m.lifeStateUntilYear = untilYear;
+		if (IsAwayState(state)) {
+			m.lifeStateUntilYear = untilYear;
+			// Weekly exits: the same term counted from this week, not from the year-end pass.
+			if (ctx.week >= 0) m.lifeStateUntilWeek = ctx.week + 52 * (untilYear - ctx.year);
+		}
 		ctx.present.Remove(m);
 		candidates.Add(new DepartureCandidate { ctx = ctx, leaver = m, kind = kind, cause = cause });
 	}
@@ -693,15 +904,19 @@ public static class BandLifeService {
 	/// <summary>Draftees whose two years are up come home -- and, with life exits (§16), the jailed and the injured
 	/// whose year is up: back to their act if it still exists and still wants them, otherwise into the pool as a free
 	/// agent.</summary>
-	private static void ReturnDraftees(int year, BandLifeAnnualSummary summary) {
+	private static void ReturnDraftees(int year, BandLifeAnnualSummary summary) =>
+		// A term set by the weekly pass (--weekly-life-exits) ends on its week, not here.
+		ReturnAway(year, summary, m => m.lifeStateUntilWeek == 0 && m.lifeStateUntilYear <= year);
+
+	private static void ReturnAway(int year, BandLifeAnnualSummary summary, Func<Musician, bool> due) {
 		// Observe scope (or a voice the act waited for): the person never left the lineup; they simply come back to it.
 		foreach (SimulatedArtist a in ArtistManager.Instance.GetAllArtists())
 			if (a?.members != null)
 				foreach (Musician m in a.members)
-					if (IsAwayState(m.lifeState) && m.lifeStateUntilYear <= year) CountReturn(m, summary);
+					if (IsAwayState(m.lifeState) && due(m)) { CountReturn(m, summary); GroupWriterRealism.OnPresenceChanged(a); }
 		foreach (PooledPerson p in PersonPool.Ordered().ToList()) {
 			Musician m = p.person;
-			if (!IsAwayState(m.lifeState) || m.lifeStateUntilYear > year) continue;
+			if (!IsAwayState(m.lifeState) || !due(m)) continue;
 			MemberLifeState wasAway = m.lifeState;
 			CountReturn(m, summary);
 			SimulatedArtist old = ArtistManager.Instance.GetArtist(p.lastArtistId);
@@ -727,6 +942,7 @@ public static class BandLifeService {
 	private static void CountReturn(Musician m, BandLifeAnnualSummary summary) {
 		if (m.lifeState == MemberLifeState.Drafted) summary.draftReturns++; else summary.lifeReturns++;
 		m.lifeState = MemberLifeState.Active;
+		m.lifeStateUntilWeek = 0;
 	}
 
 	// ---- morale (§4.5) ------------------------------------------------------------------------------------
@@ -830,12 +1046,16 @@ public static class BandLifeService {
 
 	// ---- strain (§4.4) -------------------------------------------------------------------------------------
 
-	private static void AccrueStrain(ActYear ctx) {
+	/// <summary>One step of pair strain. The annual pass steps with (StrainRetention, 1); the weekly pass with the 52nd root of
+	/// the retention and the gain that makes 52 weeks of the same evidence land on the annual level.</summary>
+	private static void AccrueStrain(ActYear ctx, float retention, float gain, bool emitPairs) {
 		SimulatedArtist a = ctx.artist;
 		List<Musician> people = ctx.present;
 		float totalRecognition = people.Sum(m => m.personalRecognition);
 		float Spot(Musician m) => totalRecognition > 0.005f ? m.personalRecognition / totalRecognition : 1f / people.Count;
-		float solvent = (ctx.success + ctx.restingCohesion * SolventCohesionWeight) * SolventScale;
+		// --sustained-hit-solvent: prior hit years add to the success that holds the group together (exactly ctx.success when off).
+		float held = ctx.success + BandLife.SustainedHitSolvent * a.hitTenure;
+		float solvent = (held + ctx.restingCohesion * SolventCohesionWeight) * SolventScale;
 		float scale = ctx.constitution switch {
 			LineupConstitution.LeaderAndSidemen => SidemanStrainScale,
 			LineupConstitution.NameOwned => NameOwnedStrainScale,
@@ -894,10 +1114,10 @@ public static class BandLifeService {
 			for (int c = 0; c < incoming.Length; c++) { incoming[c] *= scale * ctx.workFactor * StrainScale; total += incoming[c]; }
 			// Wealth reader 1: the act's success absorbs less of a rich member's strain -- they don't need the band.
 			float pairSolvent = MemberWealthService.Readers
-				? (ctx.success * MemberWealthService.SuccessSolventFactor(x, y) + ctx.restingCohesion * SolventCohesionWeight) * SolventScale
+				? (held * MemberWealthService.SuccessSolventFactor(x, y) + ctx.restingCohesion * SolventCohesionWeight) * SolventScale
 				: solvent;
 			float excess = Mathf.Max(0f, total - pairSolvent);
-			if (OnPairTerms != null)
+			if (emitPairs && OnPairTerms != null)
 				OnPairTerms(new PairTermRow {
 					year = ctx.year, artistId = a.artistId, everCharted = ctx.everCharted, chartedNow = ctx.chartedNow, top40Now = ctx.top40Now,
 					constitution = ctx.constitution, personA = x.personId, personB = y.personId, creditRaw = creditRaw, spotlightRaw = spotlightRaw,
@@ -913,11 +1133,12 @@ public static class BandLifeService {
 				});
 			if (existing == null && excess <= 0f) continue;
 			MemberRelation e = existing ?? Edge(a, x, y);
-			e.strain *= StrainRetention;
-			for (int c = 0; c < e.causeWeight.Length; c++) e.causeWeight[c] *= StrainRetention;
+			e.strain *= retention;
+			for (int c = 0; c < e.causeWeight.Length; c++) e.causeWeight[c] *= retention;
 			if (excess > 0f) {
-				e.strain = Mathf.Clamp(e.strain + excess, 0f, 1f);
-				for (int c = 0; c < incoming.Length; c++) e.causeWeight[c] += excess * incoming[c] / total;
+				float added = excess * gain;
+				e.strain = Mathf.Clamp(e.strain + added, 0f, 1f);
+				for (int c = 0; c < incoming.Length; c++) e.causeWeight[c] += added * incoming[c] / total;
 				e.lastEventYear = ctx.year;
 			}
 		}
@@ -925,7 +1146,7 @@ public static class BandLifeService {
 		// Burnout is shared, not a grudge: it lands on the weakest relationship in the room.
 		float burnoutRaw = ctx.roadLoad * (1f - people.Min(m => m.temperament)) * (ctx.honeymoon ? 0.5f : 1f);
 		float burnout = BurnoutWeight * burnoutRaw;
-		if (OnPairTerms != null && people.Count >= 2) {
+		if (emitPairs && OnPairTerms != null && people.Count >= 2) {
 			var byTemper = people.OrderBy(m => m.temperament).ThenBy(m => m.personId, StringComparer.Ordinal).ToList();
 			OnPairTerms(new PairTermRow { year = ctx.year, artistId = a.artistId, everCharted = ctx.everCharted, chartedNow = ctx.chartedNow,
 				top40Now = ctx.top40Now, constitution = ctx.constitution, burnoutRow = true, burnoutRaw = burnoutRaw, morale = a.morale,
@@ -938,7 +1159,7 @@ public static class BandLifeService {
 				var ordered = people.OrderBy(m => m.temperament).ThenBy(m => m.personId, StringComparer.Ordinal).ToList();
 				weakest = Edge(a, ordered[0], ordered[1]);
 			}
-			AddStrain(weakest, StrainCause.Burnout, burnout, ctx.year);
+			AddStrain(weakest, StrainCause.Burnout, burnout * gain, ctx.year);
 		}
 	}
 
@@ -961,7 +1182,9 @@ public static class BandLifeService {
 
 	// ---- stages (§4.6) ---------------------------------------------------------------------------------------
 
-	private static void EvaluateStages(ActYear ctx, BandLifeAnnualSummary summary, List<DepartureCandidate> candidates) {
+	/// <summary>The stage ladder. <paramref name="week"/> &lt; 0 is the annual pass: a stage held since the last pass escalates.
+	/// The weekly pass escalates a stage once it has been held <see cref="StageHoldWeeks"/> weeks, one annual pass.</summary>
+	private static void EvaluateStages(ActYear ctx, BandLifeAnnualSummary summary, List<DepartureCandidate> candidates, int week) {
 		SimulatedArtist a = ctx.artist;
 		if (a.relations == null) { foreach (Musician m in ctx.present) ResetStage(m); return; }
 		// Each edge has one aggrieved side: the person who would complain about it. Their stage reads the
@@ -980,13 +1203,14 @@ public static class BandLifeService {
 			float s = w.Edge.strain - a.morale * MoraleStageShift;
 			DepartureStage prior = m.departureStage;
 			StrainCause cause = w.Edge.DominantCause;
-			bool depart = s >= DepartureStrain || (prior == DepartureStage.Ultimatum && s >= BrewingStrain);
+			bool held = week < 0 || week - m.stageEnteredWeek >= StageHoldWeeks;
+			bool depart = s >= DepartureStrain || (prior == DepartureStage.Ultimatum && held && s >= BrewingStrain);
 			if (depart) {
 				candidates.Add(new DepartureCandidate { ctx = ctx, complainer = m, leaver = Leaver(w.Edge, m, w.Other, a, ctx.year),
 					kind = DepartureKind.Acrimony, cause = cause, strain = w.Edge.strain, strainDriven = true });
 				continue;
 			}
-			if (s >= UltimatumStrain || (prior == DepartureStage.Brewing && s >= BrewingStrain)) {
+			if (s >= UltimatumStrain || (prior == DepartureStage.Brewing && held && s >= BrewingStrain)) {
 				if (prior != DepartureStage.Ultimatum) {
 					SetStage(m, DepartureStage.Ultimatum, cause, w.Other, ctx.year);
 					summary.ultimatums++;
@@ -1001,7 +1225,7 @@ public static class BandLifeService {
 					EmitStage(ctx, m, w.Other, "stage-brewing", cause, w.Edge.strain);
 				}
 				SetStage(m, DepartureStage.Brewing, cause, w.Other, ctx.year);
-				m.brewingYears++;
+				if (week < 0) m.brewingYears++; else m.brewingYears = (week - m.stageEnteredWeek) / StageHoldWeeks;
 				continue;
 			}
 			ResetStage(m);
@@ -1009,7 +1233,7 @@ public static class BandLifeService {
 	}
 
 	private static void SetStage(Musician m, DepartureStage stage, StrainCause cause, Musician other, int year) {
-		if (m.departureStage != stage) m.stageEnteredYear = year;
+		if (m.departureStage != stage) { m.stageEnteredYear = year; m.stageEnteredWeek = CurrentWeek; }
 		m.departureStage = stage;
 		m.stageCause = cause;
 		m.stageAgainstPersonId = other?.personId;
@@ -1110,8 +1334,12 @@ public static class BandLifeService {
 	// DEPARTURES
 	// ======================================================================================================
 
-	private static void ResolveDepartures(List<DepartureCandidate> candidates, BandLifeAnnualSummary summary) {
-		int year = lastAnnualYear;
+	private static void ResolveDepartures(List<DepartureCandidate> candidates, BandLifeAnnualSummary summary) =>
+		ResolveDepartures(candidates, summary, lastAnnualYear, -1);
+
+	/// <summary><paramref name="week"/> &lt; 0 is the annual pass. The weekly pass (--continuous-band-life) gives each act one strain
+	/// departure per <see cref="StageHoldWeeks"/> weeks and counts the breaker year to date.</summary>
+	private static void ResolveDepartures(List<DepartureCandidate> candidates, BandLifeAnnualSummary summary, int year, int week) {
 		// Life-event departures are not the strain mechanism and are never deferred.
 		var strain = candidates.Where(c => c.strainDriven).ToList();
 		var life = candidates.Where(c => !c.strainDriven).ToList();
@@ -1126,12 +1354,13 @@ public static class BandLifeService {
 		summary.breakerCap = BreakerAnnualCap;
 		changedThisYear.Clear();
 		foreach (DepartureCandidate c in life) Depart(c, summary);
-		int aiStrainDepartures = 0;
+		int priorThisYear = week >= 0 ? appliedStrainDeparturesByYear.GetValueOrDefault(year) : 0;
+		int aiStrainDepartures = priorThisYear;
 		foreach (DepartureCandidate c in ordered) {
 			SimulatedArtist a = c.ctx.artist;
 			if (!c.ctx.present.Contains(c.leaver) || (c.leaver != c.complainer && !c.ctx.present.Contains(c.complainer))) continue;
 			// The cooldown: one lineup change per act per year. A death or a draft this year already used it.
-			if (changedThisYear.Contains(a.artistId)) { summary.cooldownDeferred++; continue; }
+			if (changedThisYear.Contains(a.artistId) || week >= 0 && week - a.lastMemberChangeWeek < StageHoldWeeks) { summary.cooldownDeferred++; continue; }
 			if (!a.isPlayerOwned) {
 				aiStrainDepartures++;
 				// Observe scope counts what the breaker WOULD defer but lets the would-be departure stand, so the
@@ -1143,6 +1372,7 @@ public static class BandLifeService {
 			}
 			Depart(c, summary);
 		}
+		if (week < 0 && BandLife.ContinuousStrain) return;   // the weekly pass keeps this year's count
 		appliedStrainDeparturesByYear[year] = Math.Min(aiStrainDepartures, BreakerAnnualCap);
 	}
 
@@ -1211,6 +1441,7 @@ public static class BandLifeService {
 				MemberLifeState.Injured => $"{year}: {m.FullName} hurt on the road; the act waits",
 				_ => $"{year}: {m.FullName} drafted; the act waits for him"
 			});
+			GroupWriterRealism.OnPresenceChanged(a);
 			ShockSurvivors(ctx, c.kind, apply: true);
 			return;
 		}
@@ -1245,6 +1476,13 @@ public static class BandLifeService {
 			EndAct(a, year, c.kind == DepartureKind.Death ? $"{m.FullName} died" : $"{m.FullName} left", summary);
 			return;
 		}
+		// --voice-change: the act carries on without its only lead singer, and the public notices.
+		float retained = VoiceChange.OnVoiceLost(a, m, ctx.present, ctx.constitution);
+		if (retained < 1f)
+			Emit(new BandLifeEvent { year = year, artistId = a.artistId, stageName = a.stageName, personId = m.personId,
+				personName = m.FullName, eventType = "voice-change", kind = c.kind, cause = c.cause, constitution = ctx.constitution,
+				applied = true, everCharted = ctx.everCharted, playerOwned = a.isPlayerOwned,
+				detail = retained.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) });
 		AfterLineupChange(a, year, 0f);
 		if (a.isPlayerOwned) return;   // the player chooses whether and whom to replace (Band Room)
 		bool replace = ctx.everCharted || ctx.constitution is LineupConstitution.NameOwned or LineupConstitution.LeaderAndSidemen ||
@@ -1352,6 +1590,7 @@ public static class BandLifeService {
 		if (a.relations?.Count == 0) a.relations = null;
 		a.careerEvents.Add($"{year}: {m.FullName} left ({reason})");
 		a.lastMemberChangeYear = year;
+		a.lastMemberChangeWeek = CurrentWeek;
 	}
 
 	/// <summary>A person joins an act. Membership facts reset; person facts (traits, skills, recognition, life
@@ -1376,6 +1615,7 @@ public static class BandLifeService {
 		MemberRoleService.OnPrimaryChanged(m, oldRole, a.primaryGenre, year);
 		a.careerEvents.Add($"{year}: {m.FullName} joined ({role})");
 		a.lastMemberChangeYear = year;
+		a.lastMemberChangeWeek = CurrentWeek;
 	}
 
 	/// <summary>Stats, identity and disposition re-derive for the new lineup; the new lineup gets a honeymoon.</summary>
@@ -1394,6 +1634,7 @@ public static class BandLifeService {
 		a.RecalculateStats();
 		ArtistEvolutionService.RefreshDispositionIfLineupChanged(a);
 		a.honeymoonUntilYear = year + 1;
+		a.honeymoonUntilWeek = CurrentWeek + StageHoldWeeks;
 		a.morale = Mathf.Clamp(a.morale + moraleBump, MoraleMin, MoraleMax);
 	}
 
@@ -1708,7 +1949,12 @@ public static class BandLifeService {
 	// TELEMETRY
 	// ======================================================================================================
 
-	private static void Emit(BandLifeEvent evt) => OnEvent?.Invoke(evt);
+	private static void Emit(BandLifeEvent evt) {
+		if (evt.week == 0) evt.week = CurrentWeek;
+		OnEvent?.Invoke(evt);
+	}
+
+	private static int CurrentWeek => ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 
 	private static void EmitPerson(ActYear ctx, Musician m, string type, DepartureKind kind = DepartureKind.None,
 		StrainCause cause = StrainCause.Direction, Musician other = null, string detail = null) =>
@@ -1794,6 +2040,7 @@ public static class BandLifeService {
 	}
 
 	internal static void ResetForProbe() {
+		weeklySummary = null; lastWeeklyWeek = -1; lastPlayerDay = -1;
 		lastAnnualYear = -1; formationDebt = 0; formationCredit = 0; appliedStrainDeparturesByYear.Clear(); recombinationsThisYear = 0;
 		quietThisYear[0] = quietThisYear[1] = 0;
 		PersonPool.Reset();

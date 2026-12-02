@@ -517,6 +517,8 @@ public partial class ChartAuditRunner : Node {
 			WriteAlbumProjectSnapshots();
 			WriteDealMetrics();
 			WriteWriterCredits();
+			// --writer-song-stock: every book song (written, opening, spent) for SimTools/audit_artist_songwriting.py.
+			if (WriterSongStock.Enabled) WriterSongStock.WriteAudit(Path.Combine(ProjectSettings.GlobalizePath("res://SimLogs"), $"{runName}-writer-songs.csv"));
 			WritePublishingLedger();
 			if (forceDistributionDeal) ValidateForcedDistributionDeal();
 

@@ -22,7 +22,8 @@ public partial class PlayerDesk {
 	public (GameDate Date, int Days, float Overhead, float CashAfter, bool WouldClose, string Outcome, float BackerPayment) NextSolvencyCheck(float cashNow) {
 		var today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		var first = FirstOfNextMonth(today);
-		float overhead = Label?.GetMonthlyOverhead() ?? 0f, after = cashNow - overhead;
+		float overhead = (Label?.GetMonthlyOverhead() ?? 0f) + ForecastSecretaryWagesBy(LocalSceneRoomService.Day(first) - 1, cashNow);
+		float after = cashNow - overhead;
 		// A performing-rights statement due that morning is already logged money (OnMonthChanged pays it first).
 		after += PerformanceDueBy(LocalSceneRoomService.Day(first));
 		// The backer is paid between the overhead and the check, from cash above zero only (§4.3).
@@ -45,7 +46,14 @@ public partial class PlayerDesk {
 		var check = FirstOfNextMonth(today);
 		var loan = backer != null && !backer.Repaid ? backer.Copy() : null;
 		float performanceCounted = 0f;
+		int? secretaryPayday = secretary.PaidThrough;
 		for (int i = 0; i < 6; i++, check = FirstOfNextMonth(check)) {
+			int checkDay = LocalSceneRoomService.Day(check);
+			while (secretaryPayday is int payday && payday < checkDay) {
+				if (cash < SecretaryWeeklyWage) { secretaryPayday = null; break; }
+				cash -= SecretaryWeeklyWage;
+				secretaryPayday = payday + 7;
+			}
 			cash -= overhead;
 			float performance = PerformanceDueBy(LocalSceneRoomService.Day(check));
 			cash += performance - performanceCounted;
@@ -112,7 +120,7 @@ public partial class PlayerDesk {
 		// Assembled and not yet pressed: the cheapest legal run of any of them.
 		var unpressed = planned.Where(p => p.Master?.Record != null && !IsMasterOut(p.Master.Record.recordId) &&
 			!HasBeenPressed(p.Master.Record.recordId) && PressingOrderFor(p.Master.Record.recordId) == null)
-			.Select(p => (Id: p.Master.Record.recordId, Cost: PressingCost(MinimumPressRun(p.Master.Record.recordId))))
+			.Select(p => (Id: p.Master.Record.recordId, Cost: PlayerPressingQuote(MinimumPressRun(p.Master.Record.recordId))))
 			.OrderBy(x => x.Cost).ToList();
 		bool anyPressed = ownTitles.Any(id => HasBeenPressed(id) || PressingOrderFor(id) != null);
 		if (unpressed.Count > 0) {
@@ -130,7 +138,7 @@ public partial class PlayerDesk {
 					stages.Add(new(CompletionStageKind.Studio, "Record an A and a B side", quote.Cost, quote.Estimate, quote.Note));
 				}
 			}
-			stages.Add(new(CompletionStageKind.Pressing, "Press a first run", PressingCost(PressMinimumOrder), false,
+			stages.Add(new(CompletionStageKind.Pressing, "Press a first run", PlayerPressingQuote(PressMinimumOrder), false,
 				$"the plant's minimum of {PressMinimumOrder:N0}; assembling the single costs nothing"));
 		}
 
@@ -149,7 +157,7 @@ public partial class PlayerDesk {
 			var best = StudioRoomIds().Select(id => StudioOffer(id, act.artistId)).Where(o => o != null && o.Locked == null && o.Local)
 				.OrderBy(o => StudioRoomCost(o.Room, MinSessionHours)).FirstOrDefault();
 			if (best != null)
-				return (StudioRoomCost(best.Room, MinSessionHours), false,
+				return (StudioBookingRoomCost(best.Room, MinSessionHours, 1, false), false,
 					$"{best.Room.Name}, {MinSessionHours}h at ${best.Room.HourlyRate + best.Room.EngineerPremium:N0} an hour; players, singers and extra hours are extra");
 		}
 		return (SessionCost(StudioTier.Budget, MinSessionHours), true, $"home budget room, {MinSessionHours}h; the actual room quote may differ");
@@ -204,7 +212,7 @@ public partial class PlayerDesk {
 		string home = Label.homeCityId;
 		bool TooLate(GameDate? when) => closing.HasValue && when.HasValue && when.Value >= closing.Value;
 		string Late(GameDate? when) => TooLate(when) ? $" Too late: the {closing.Value.ToShortString()} check comes first." : "";
-		(int Hours, float Gas) Trip(string cityId) => cityId == CurrentCityId ? (0, 0f) : DriveQuote(CurrentCityId ?? home, cityId);
+		(int Hours, float Gas) Trip(string cityId) => cityId == CurrentCityId ? (0, 0f) : TravelQuote(CurrentCityId ?? home, cityId); // gas, or the fare
 
 		// Money already owed at the counters: collected by turning up in that town.
 		foreach (var town in EnsureStops().Values.Where(s => s.OpenBalance > 0.5f).GroupBy(s => s.CityId)) {
@@ -278,7 +286,7 @@ public partial class PlayerDesk {
 			if (id == null || IsMasterOut(id)) continue;
 			if (PlantCreditEligible(id))
 				list.Add(new("Plant credit run", $"\"{TitleForRecord(id)}\"", $"open calls for {OpenCallDemand(id):N0}", 0f, 0f, null, CashCertainty.Accepted, AtHome,
-					$"{PlantCreditQuantity:N0} copies with no cash down; ${PressingCost(PlantCreditQuantity, HasBeenPressed(id)):N0} is due in {PlantCreditTermWeeks} weeks. Stock, not cash."));
+					$"{PlantCreditQuantity:N0} copies with no cash down; ${PlayerPressingQuote(PlantCreditQuantity, HasBeenPressed(id)):N0} is due in {PlantCreditTermWeeks} weeks. Stock, not cash."));
 		}
 
 		// F5: nights the label booked pay its commission out of the act's fee, the morning after each set is played. Tours

@@ -64,9 +64,6 @@ public partial class PlayerDeskPanel {
         if (PlayerDesk.ScoutingRoomGap(dossier, samples) is { } gap) {
             var hint = ScoutingText("Try a different room for a clearer read", 13, ScoutingVenueInk); hint.TooltipText = gap;
         }
-        var details = ScoutingQuietLink("FULL NOTES & HISTORY");
-        details.TooltipText = "Sources, audience, recording evidence, past conversations and competition reports. Missing evidence does not imply availability.";
-        details.Pressed += () => OpenScoutingFullNotes(desk, dossier); content.AddChild(details);
     }
     private void ScoutingNote(string text) {
         int colon = text.IndexOf(':');
@@ -78,7 +75,9 @@ public partial class PlayerDeskPanel {
         note.AddThemeFontSizeOverride("normal_font_size", 15); note.AddThemeColorOverride("default_color", Ink);
         content.AddChild(note);
     }
-    private void ScoutingSetPreview(PlayerDesk desk, ScoutingOpportunity option, bool circuit = false, Action afterAction = null, bool linkVenue = true) {
+    private static string CoverText(float amount) => amount <= 0f ? "No cover" : $"${amount:0.##} cover";
+
+    private void ScoutingSetPreview(PlayerDesk desk, ScoutingOpportunity option, bool circuit = false, Action afterAction = null, bool linkVenue = true, bool compact = false) {
         var card = ScoutingPaperCard(option.Playing ? new Color("42624a") : ScoutingArtistInk);
         WithinScouting(card, () => {
             // Contract status rides on the name line, so a signed act is flagged before the hour is spent.
@@ -96,32 +95,63 @@ public partial class PlayerDeskPanel {
             WithinScouting(details, () => {
                 string date = LocalSceneRoomService.Date(option.Day).ToHeadlineString();
                 ScoutingText($"{date} · {Hour12(option.StartMinute / 60)}–{Hour12(option.EndMinute / 60)}" + (option.Playing ? " · Playing now" : ""), 16, Ink, PaperTheme.SansSemiBold);
-                ScoutingText($"{option.ListeningMinutes}min listening · {Money(option.Admission)} admission" + (circuit ? $" · {option.TravelMinutes / 60}h drive" : ""), 14, Heard);
+                string night = option.EndMinute > TimeManager.Instance.HardStopHour * 60 ? " · After 9 PM, fatigue builds twice as fast" : "";
+                string timing = compact && !option.Playing ? $"Wait {StudioClockStrip.DurationText(option.WaitingMinutes)}" : $"{StudioClockStrip.DurationText(option.ListeningMinutes)} listening";
+                ScoutingText($"{timing} · {CoverText(option.Admission)}" + (compact ? "" : night) + (circuit ? $" · {option.TravelMinutes / 60}h drive" : ""), 14, Heard);
+                if (!circuit && option.LocalTravelMinutes > 0) {
+                    string route = option.ListeningMinutes == 0 ? "The set ends before you'd arrive"
+                        : option.Playing ? $"Arrive at {PlayerDesk.ClockText(desk.NowMinute + option.LocalTravelMinutes)}"
+                        : $"Leave by {PlayerDesk.ClockText(Math.Max(0, option.StartMinute - option.LocalTravelMinutes))} for the start";
+                    ScoutingText($"{StudioClockStrip.DurationText(option.LocalTravelMinutes)} travel · {route}", 14, Heard);
+                }
             });
             row.AddChild(details); content.AddChild(row);
-            var action = ScoutingSmallButton(circuit ? "DRIVE" : option.Playing ? "LISTEN" : "WAIT");
-            action.Disabled = !circuit && (option.Playing && desk.Label.cashReserves < option.Admission ||
+            // An act that turned you down says so before you spend the hour on them again.
+            if (!compact && !circuit && ArtistManager.Instance.GetArtist(option.ArtistId) is { } asked && desk.StillDeclining(asked))
+                ScoutingText("They told you no, and nothing's changed for them since.", 14, Heard, PaperTheme.SerifItalic);
+            else if (!compact && !circuit && ArtistManager.Instance.GetArtist(option.ArtistId) is { } back && desk.WaitingToBeHeardAgain(back))
+                ScoutingText("They asked you to come and hear them again before they'd talk.", 14, Ink, PaperTheme.SerifItalic);
+            // What the town is saying about them (signing step 7), each in its source's voice.
+            if (!compact && !circuit && string.IsNullOrEmpty(ArtistManager.Instance.GetArtist(option.ArtistId)?.labelId))
+                foreach (var lead in desk.LeadsFor(option.ArtistId, option.CityId, option.Day))
+                    ScoutingText($"{lead.Source}: {lead.Text}", 14, lead.Voice == ExecutiveVoice.None ? ScoutingVenueInk : Ink, PaperTheme.Serif);
+            // "GO & WAIT", not "WAIT": the header's WAIT 1h / 3h sit on the same screen and only pass time.
+            var action = ScoutingSmallButton(circuit ? "DRIVE" : option.Playing ? "LISTEN" : "GO & WAIT");
+            // The set you chose and walked to: the first-week card points at its LISTEN, and at no other row.
+            if (!circuit && option.Playing && desk.IsAtSceneRoom(option.RoomId)) action.SetMeta("first_week_here", true);
+            // Whose set it is: an act that asked to be heard again has its own next set pointed at.
+            if (!circuit && option.ArtistId != null) action.SetMeta("scouting_artist", option.ArtistId);
+            if (compact && option.Affordable && signedTo == null) action.SetMeta("first_week_map_set", true);
+            // When it's over, so the first week can tell which sets fit before a visit later today.
+            if (!circuit) action.SetMeta("set_ends", option.Day * 24 * 60 + option.EndMinute);
+            action.Disabled = !circuit && (desk.InStudio || option.ListeningMinutes == 0 || option.Playing && desk.Label.cashReserves < option.Admission ||
                 SceneRoomCatalog.Get(option.RoomId)?.PlaceId != LocalScenePersistenceService.SceneIdFor(desk.CurrentCityId));
             float immediateCost = circuit ? option.TravelCost : option.Playing ? option.Admission : 0;
             string costs = circuit ? $"One-way gas: {Money(option.TravelCost)}; return trip separate. Cash after driving at today's quote: {Money(desk.Label.cashReserves - immediateCost)}."
                 : option.Playing ? $"Cash after admission at today's quote: {Money(desk.Label.cashReserves - option.Admission)}."
                 : $"Waiting charges no admission. Cash after admission at today's quote: {Money(desk.Label.cashReserves - option.Admission)}. Future expenses and income may change this amount.";
-            string walk = !circuit && !desk.IsAtSceneRoom(option.RoomId) ? $" Includes the {PlayerDesk.CrossTownMinutes}-minute walk across town to the venue." : "";
-            action.TooltipText = $"{option.WaitingMinutes}min wait on the set day.{walk} {costs}\nWaiting advances ordinary expenses and other labels' decisions. Check the bill and price on arrival.";
-            GreyWhy(action, SceneRoomCatalog.Get(option.RoomId)?.PlaceId != LocalScenePersistenceService.SceneIdFor(desk.CurrentCityId) ? "This room is in another town: drive there first." : "Not enough cash for the admission.");
-            card.TooltipText = action.TooltipText;
+            string trip = !circuit && option.LocalTravelMinutes > 0 ? $" Allow {option.LocalTravelMinutes} minutes to reach the venue." : "";
+            action.TooltipText = $"{StudioClockStrip.DurationText(option.WaitingMinutes)} wait on the set day.{trip} {costs}\nWhile you wait the month's bills keep running and other labels keep making their moves. Check the bill and price on arrival.";
+            GreyWhy(action, SceneRoomCatalog.Get(option.RoomId)?.PlaceId != LocalScenePersistenceService.SceneIdFor(desk.CurrentCityId) ? "This room is in another town: drive there first." : desk.InStudio ? "Finish the studio date first."
+                : option.ListeningMinutes == 0 ? "The set ends before you can reach the room." : "Not enough cash for the admission.");
             var clock = TimeManager.Instance;
             ScoutingTimeRisk(desk, action, circuit ? LocalSceneRoomService.Day(clock.CurrentDate) : option.Day,
                 circuit ? clock.CurrentHour * 60 + clock.CurrentMinute + option.TravelMinutes : option.Playing ? option.EndMinute : option.StartMinute);
-            action.Pressed += () => Act(() => {
+            card.TooltipText = action.TooltipText;
+            action.Pressed += () => ActUntilDay(circuit || option.Playing ? 0 : option.Day, () => {
                 string result;
                 bool ok = circuit ? desk.DriveTo(option.CityId, out result) : option.Playing
                     ? desk.ListenSceneAppearance(option.BillId, option.EventId, out result)
                     : desk.WaitForSceneAppearance(option.BillId, option.EventId, out result);
-                if (ok && !circuit && option.Playing) ShowLatestScoutingAct(desk);
+                if (ok && !circuit && option.Playing) OpenTheSet(desk);
                 Say(result, ok); if (ok) afterAction?.Invoke(); return ok;
             });
             row.AddChild(action);
+            if (compact && option.LocalTravelMinutes > 0 && selectedTownPin != option.RoomId) {
+                var route = ScoutingSmallButton("PLAN TRIP");
+                route.Pressed += () => OpenCityMap(option.RoomId);
+                row.AddChild(route);
+            }
         });
     }
 
@@ -136,7 +166,7 @@ public partial class PlayerDeskPanel {
         void Fill() {
             foreach (Node child in page.GetChildren()) { page.RemoveChild(child); child.QueueFree(); }
             WithinScouting(page, () => ScoutingVenueSheet(desk, room, selectedDay, day => { selectedDay = day; Fill(); },
-                () => { if (scoutingView == "ACT NOTEBOOK") modal.Close(); else Fill(); }, calendarOffsetWeeks,
+                () => { if (scoutingView == "ACT NOTEBOOK" || theSetQueue.Count > 0) modal.Close(); else Fill(); }, calendarOffsetWeeks,
                 step => { calendarOffsetWeeks += step; selectedDay = LocalSceneRoomService.Day(TimeManager.Instance.CurrentDate) + calendarOffsetWeeks * 7; Fill(); }, Fill));
         }
         Fill(); modal.AddButton("CLOSE", null);
@@ -147,7 +177,9 @@ public partial class PlayerDeskPanel {
     private void ScoutingVenueSheet(PlayerDesk desk, SceneRoomProfile room, int selectedDay, Action<int> select, Action afterAction,
         int calendarOffsetWeeks, Action<int> shift, Action refill, bool calendarFirst = false) {
         var clock = TimeManager.Instance; var date = clock.CurrentDate;
-        ScoutingText($"{SceneRoomCharacter.KindName(room.Kind)} · about {SceneLiveEconomics.Capacity(room)} people · {Hour12(room.OpenHour)}–{Hour12(room.CloseHour)}", 14, Heard);
+        string lateBills = desk.ShowsFatigue && SceneRoomCatalog.HasNightHours(room, System.DayOfWeek.Saturday)
+            ? " · See the calendar for late bills" : "";
+        ScoutingText($"{SceneRoomCharacter.KindName(room.Kind)} · about {SceneLiveEconomics.Capacity(room)} people · usual hours {Hour12(room.OpenHour)}–{Hour12(room.CloseHour)}" + lateBills, 14, Heard);
         // Where you are (playtest 2026-11-05: introducing yourself here used to work from anywhere in town).
         var whereRow = new HBoxContainer(); whereRow.AddThemeConstantOverride("separation", 12);
         var whereText = new Label { SizeFlagsHorizontal = SizeFlags.ExpandFill, VerticalAlignment = VerticalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart };
@@ -159,9 +191,9 @@ public partial class PlayerDeskPanel {
         whereText.AddThemeColorOverride("font_color", here ? new Color("42624a") : ScoutingVenueInk);
         whereRow.AddChild(whereText);
         if (!here && room.PlaceId == LocalScenePersistenceService.SceneIdFor(desk.CurrentCityId)) {
-            var go = ScoutingSmallButton($"GO HERE · {PlayerDesk.CrossTownMinutes}min");
+            var go = ScoutingSmallButton($"GO HERE · {desk.SceneRoomTravelMinutes(room.Id)}min");
             go.Disabled = !desk.CanGoToSceneRoom(room.Id, out string goWhy);
-            go.TooltipText = go.Disabled ? goWhy : "Walk across town to this venue. Hearing or waiting for a set here takes you here too.";
+            go.TooltipText = go.Disabled ? goWhy : "Travel to this venue. Hearing or waiting for a set here includes the trip.";
             go.Pressed += () => Act(() => { bool ok = desk.GoToSceneRoom(room.Id, out string result); Say(result, ok); refill(); return ok; });
             whereRow.AddChild(go);
         }
@@ -274,9 +306,10 @@ public partial class PlayerDeskPanel {
             bool playing = bill.Day == today && slot.StartHour * 60 <= now && slot.EndHour * 60 > now;
             bool future = bill.Day > today || bill.Day == today && slot.StartHour * 60 > now;
             bool scheduled = bill.Status == SceneBillStatus.Scheduled && slot.Status == SceneBillStatus.Scheduled;
-            if (!scheduled || !future && !playing || slot.EndHour > clock.HardStopHour || desk.ScoutingDossiers.Any(d => d.Observations.Any(o => o.EventId == eventId && o.Kind == ScoutingEvidenceKind.Performance))) {
+            bool outsideHours = slot.EndHour * 60 > desk.VenueStopMinute(room, bill);
+            if (!scheduled || !future && !playing || outsideHours || desk.ScoutingDossiers.Any(d => d.Observations.Any(o => o.EventId == eventId && o.Kind == ScoutingEvidenceKind.Performance))) {
                 bool cancelled = bill.Status == SceneBillStatus.Cancelled || slot.Status == SceneBillStatus.Cancelled;
-                ScoutingText($"{Hour12(slot.StartHour)} · {ArtistManager.Instance.GetArtist(slot.ArtistId)?.stageName ?? "Unavailable act"} · " + (cancelled ? "Cancelled" : slot.EndHour > clock.HardStopHour ? "Outside working hours" : "Heard / past"), 14, Heard); continue;
+                ScoutingText($"{Hour12(slot.StartHour)} · {ArtistManager.Instance.GetArtist(slot.ArtistId)?.stageName ?? "Unavailable act"} · " + (cancelled ? "Cancelled" : outsideHours ? "Outside working hours" : "Heard / past"), 14, Heard); continue;
             }
             float admission = bill.Day == today ? desk.AdmissionForVisit(bill, room, now) : SceneLiveEconomics.Admission(room, bill.Year);
             var option = new ScoutingOpportunity { BillId = bill.Id, EventId = eventId, ArtistId = slot.ArtistId, ArtistName = ArtistManager.Instance.GetArtist(slot.ArtistId)?.stageName,

@@ -21,6 +21,16 @@ public partial class PlayerDeskPanel {
 				var preferred = Btn($"FIRST REFUSAL ${offer.PreferredRetainer:N0}/4wk");
 				preferred.Pressed += () => Act(() => { bool ok = desk.ContractProfessionalWriters(offer.WriterId, WritingContractKind.Preferred, out string message); Say(message, ok); return ok; });
 				row.AddChild(preferred);
+				if (desk.StaffWriterArgument is { } argument) {
+					var counter = Btn("ASK FOR A LOWER RETAINER");
+					counter.TooltipText = argument + " If they refuse, the contract goes ahead at the quoted price.";
+					counter.Pressed += () => Act(() => {
+						bool ok = desk.ContractProfessionalWriters(offer.WriterId, WritingContractKind.Preferred, out string message, convictionCounter: true);
+						Say(message, ok);
+						return ok;
+					});
+					row.AddChild(counter);
+				}
 				var exclusive = Btn($"EXCLUSIVE ${offer.ExclusiveRetainer:N0}/4wk");
 				exclusive.Pressed += () => Act(() => { bool ok = desk.ContractProfessionalWriters(offer.WriterId, WritingContractKind.Exclusive, out string message); Say(message, ok); return ok; });
 				row.AddChild(exclusive);

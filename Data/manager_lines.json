@@ -1,0 +1,274 @@
+{
+  "lines": [
+    {
+      "id": "family_table",
+      "slot": "opening",
+      "conditions": { "kind": "Family" },
+      "text": "Set your papers where I can read them. I'm the one they'll ask at supper what all this means."
+    },
+    {
+      "id": "family_telephone",
+      "slot": "opening",
+      "conditions": { "kind": "Family" },
+      "text": "They've got people who worry when the telephone rings after midnight. I want to know who's picking it up at your end."
+    },
+    {
+      "id": "family_mail",
+      "slot": "opening",
+      "conditions": { "kind": "Family" },
+      "text": "Leave me a copy of whatever you put in front of them. I'd like a chance to read it after everybody's quit smiling."
+    },
+    {
+      "id": "booker_door",
+      "slot": "opening",
+      "conditions": { "kind": "ClubBooker" },
+      "text": "I book the nights, I watch the door. You get a fair idea what people will pay to hear twice."
+    },
+    {
+      "id": "booker_gavel",
+      "slot": "opening",
+      "conditions": { "kind": "ClubBooker" },
+      "text": "I've seen what happens when the room goes quiet for an act. There's a good quiet and there's a quiet where the bartender starts counting the drawer."
+    },
+    {
+      "id": "booker_saturday",
+      "slot": "opening",
+      "conditions": { "kind": "ClubBooker" },
+      "text": "A Saturday crowd will tell you what it thinks while the band's still playing. I've learned to listen to both."
+    },
+    {
+      "id": "dj_dead_air",
+      "slot": "opening",
+      "conditions": { "kind": "Deejay" },
+      "text": "On the air I get paid to fill the silences. Here I can let you think it over."
+    },
+    {
+      "id": "dj_request",
+      "slot": "opening",
+      "conditions": { "kind": "Deejay" },
+      "text": "People will ring a station three times for one record and swear it was their first call. I like that kind of trouble."
+    },
+    {
+      "id": "dj_needle",
+      "slot": "opening",
+      "conditions": { "kind": "Deejay" },
+      "text": "On the air you get about two minutes to make people remember a name. We can take a little longer over the paper."
+    },
+    {
+      "id": "writer_key",
+      "slot": "opening",
+      "conditions": { "kind": "Songwriter" },
+      "text": "I can show you where the song comes alive. It's usually the first place somebody wants to cut for time."
+    },
+    {
+      "id": "writer_piano",
+      "slot": "opening",
+      "conditions": { "kind": "Songwriter" },
+      "text": "I've changed a key halfway through a rehearsal and watched a song grow a spine. Give us a chance to do that before the clock starts running."
+    },
+    {
+      "id": "writer_publishing",
+      "slot": "opening",
+      "conditions": { "kind": "Songwriter" },
+      "text": "Everybody remembers the chorus. The fellow who wrote it remembers who asked him to sign what."
+    },
+    {
+      "id": "agency_carbon",
+      "slot": "opening",
+      "conditions": { "kind": "Agency" },
+      "text": "I'll want a carbon. You'd be surprised how many agreements improve in the remembering."
+    },
+    {
+      "id": "agency_calendar",
+      "slot": "opening",
+      "conditions": { "kind": "Agency" },
+      "text": "There's a calendar in my office with their name on it. Whatever we settle here has to fit on it."
+    },
+    {
+      "id": "agency_desk",
+      "slot": "opening",
+      "conditions": { "kind": "Agency" },
+      "text": "I've seen a lot of fine letterheads. What I like is an office that answers the phone when the act calls collect."
+    },
+    {
+      "id": "op_nickels",
+      "slot": "opening",
+      "conditions": { "kind": "JukeboxOperator" },
+      "text": "I empty the boxes myself. There's a kind of silence you hear when one side hasn't earned so much as a nickel."
+    },
+    {
+      "id": "op_route",
+      "slot": "opening",
+      "conditions": { "kind": "JukeboxOperator" },
+      "text": "A record can be dead on one end of my route and worn white on the other. Tell me where you'd start with this act."
+    },
+    {
+      "id": "op_glass",
+      "slot": "opening",
+      "conditions": { "kind": "JukeboxOperator" },
+      "text": "I spend all week changing those little title slips under glass. I'd like to leave this act's name in there long enough to get dusty."
+    },
+    {
+      "id": "personal_phone",
+      "slot": "opening",
+      "conditions": { "kind": "PersonalManager" },
+      "text": "When the van won't start and the money's in another town, I'm the number they dial. Who do I dial at your place?"
+    },
+    {
+      "id": "personal_receipts",
+      "slot": "opening",
+      "conditions": { "kind": "PersonalManager" },
+      "text": "The act gets the flowers. I get an envelope full of gas receipts. Between us we have a pretty good idea how the tour went."
+    },
+    {
+      "id": "personal_home",
+      "slot": "opening",
+      "conditions": { "kind": "PersonalManager" },
+      "text": "Everybody calls to congratulate them when the record hits. I'm interested in who calls the week after."
+    },
+    {
+      "id": "hustle_payphone",
+      "slot": "opening",
+      "conditions": { "kind": "Hustler" },
+      "text": "I've done business on a pay phone with somebody banging on the glass. Sitting down is an improvement already."
+    },
+    {
+      "id": "hustle_lunch",
+      "slot": "opening",
+      "conditions": { "kind": "Hustler" },
+      "text": "I've got another appointment after this. If it's good paper I'll let my lunch get cold."
+    },
+    {
+      "id": "hustle_stationery",
+      "slot": "opening",
+      "conditions": { "kind": "Hustler" },
+      "text": "I've made a living on a handshake. I've lost a living on one, too. Let's see the paper."
+    },
+    {
+      "id": "renewal_copy",
+      "slot": "opening",
+      "conditions": { "renewal": true },
+      "text": "I brought the old copy. All the places we said we'd talk about later are still underlined."
+    },
+    {
+      "id": "renewal_today",
+      "slot": "opening",
+      "conditions": { "renewal": true },
+      "text": "Last time we had to guess what working together would be like. We've got something to go on today."
+    },
+    {
+      "id": "renewal_table",
+      "slot": "opening",
+      "conditions": { "renewal": true },
+      "text": "I remember which parts of the paper we read too fast the first time."
+    },
+    {
+      "id": "shark_one_clock",
+      "slot": "rapport",
+      "conditions": { "cause": "shark_one_miss" },
+      "text": "You owe me for the afternoon you left me sitting there. I put a figure on it."
+    },
+    {
+      "id": "shark_one_bill",
+      "slot": "rapport",
+      "conditions": { "cause": "shark_one_miss" },
+      "text": "You owe me for an afternoon. I've allowed for it in the price."
+    },
+    {
+      "id": "shark_many_calendar",
+      "slot": "rapport",
+      "conditions": { "cause": "shark_many_misses" },
+      "text": "You owe me for those empty afternoons. They're on the bill in the order they happened."
+    },
+    {
+      "id": "shark_many_rows",
+      "slot": "rapport",
+      "conditions": { "cause": "shark_many_misses" },
+      "text": "You owe me for more than one afternoon now. I keep better books than I keep company."
+    },
+    {
+      "id": "missed_coffee",
+      "slot": "rapport",
+      "conditions": { "cause": "missed" },
+      "text": "I sat through a whole pot of coffee waiting for you. You'll forgive me if I get to the figures."
+    },
+    {
+      "id": "missed_clock",
+      "slot": "rapport",
+      "conditions": { "cause": "missed" },
+      "text": "I kept the last appointment all by myself. We're going to make this one quick."
+    },
+    {
+      "id": "broken_carbon",
+      "slot": "rapport",
+      "conditions": { "cause": "promise_broken" },
+      "text": "Last time your promise went home in your pocket. This time I want a carbon."
+    },
+    {
+      "id": "broken_ink",
+      "slot": "rapport",
+      "conditions": { "cause": "promise_broken" },
+      "text": "You told my act you'd see to it. I'd like to see those words in ink before we leave."
+    },
+    {
+      "id": "bargain_pencil",
+      "slot": "rapport",
+      "conditions": { "cause": "hard_bargain" },
+      "text": "I sharpened my pencil to a nub for you last time. It's staying long today."
+    },
+    {
+      "id": "bargain_room",
+      "slot": "rapport",
+      "conditions": { "cause": "hard_bargain" },
+      "text": "You gave me precious little room last time. I came with a shorter pencil today."
+    },
+    {
+      "id": "hit_chart",
+      "slot": "rapport",
+      "conditions": { "cause": "hit" },
+      "text": "I've still got the trade paper with their record in it. You got it there. I'll hear you out."
+    },
+    {
+      "id": "hit_called",
+      "slot": "rapport",
+      "conditions": { "cause": "hit" },
+      "text": "People called me about that record who hadn't called in years. That buys you a fair hearing."
+    },
+    {
+      "id": "kept_diary",
+      "slot": "rapport",
+      "conditions": { "cause": "promise_kept" },
+      "text": "What you said you'd do went in my diary. What you did went in right beside it. Same words."
+    },
+    {
+      "id": "kept_word",
+      "slot": "rapport",
+      "conditions": { "cause": "promise_kept" },
+      "text": "I told them you'd come through because you said you would. Made me look like a good judge of people for once."
+    },
+    {
+      "id": "paid_both",
+      "slot": "rapport",
+      "conditions": { "cause": "paid_fair" },
+      "text": "You dealt square with me last time. There ought to be some profit in that for both of us."
+    },
+    {
+      "id": "paid_check",
+      "slot": "rapport",
+      "conditions": { "cause": "paid_fair" },
+      "text": "Last time the check looked like the number we'd agreed on. I'll remember that when we get to your number."
+    },
+    {
+      "id": "came_clock",
+      "slot": "rapport",
+      "conditions": { "cause": "showed_up" },
+      "text": "You came when you said you would. In this business that puts you a little ahead of the clock."
+    },
+    {
+      "id": "came_chair",
+      "slot": "rapport",
+      "conditions": { "cause": "showed_up" },
+      "text": "You showed up on time. I get plenty of calls and fewer people in that chair."
+    }
+  ]
+}

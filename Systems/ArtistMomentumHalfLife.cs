@@ -51,11 +51,15 @@ public static class ArtistMomentumHalfLife {
 	/// <summary>One decay step for one act; the identity when off.</summary>
 	public static float Decay(float momentum) => Enabled && momentum > 0f ? momentum * weeklyFactor : momentum;
 
+	/// <summary>--group-fandom-decay: a youth group's heat cools on <see cref="GroupFandomDecay.MomentumHalfLifeShare"/> of the half-life.</summary>
+	public static float DecayGroup(float momentum) =>
+		Enabled && momentum > 0f ? momentum * Mathf.Pow(0.5f, 1f / (halfLifeWeeks * (float)GroupFandomDecay.MomentumHalfLifeShare)) : momentum;
+
 	/// <summary>One idempotent pass per chart week over every artist. A second call in the same week is a no-op.</summary>
 	public static void DecayRegistryForWeek(int week, IEnumerable<SimulatedArtist> artists) {
 		if (!Enabled || artists == null || week == lastDecayedWeek) return;
 		lastDecayedWeek = week;
 		foreach (SimulatedArtist artist in artists)
-			if (artist != null) artist.momentum = Decay(artist.momentum);
+			if (artist != null) artist.momentum = GroupFandomDecay.Applies(artist) ? DecayGroup(artist.momentum) : Decay(artist.momentum);
 	}
 }

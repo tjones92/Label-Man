@@ -8,6 +8,7 @@ public sealed class ScoutingOpportunity {
     public int DaysUntil { get; init; }
     public int WaitingMinutes { get; init; }
     public int TravelMinutes { get; init; }
+    public int LocalTravelMinutes { get; init; }
     public float TravelCost { get; init; }
     public bool Affordable { get; init; }
     public string BillId { get; init; }
@@ -27,6 +28,16 @@ public partial class PlayerDesk {
         if (!Enum.IsDefined(question)) return false;
         var dossier = scoutingKnowledge.Dossiers.FirstOrDefault(d => d.ArtistId == artistId);
         if (dossier == null) return false;
+        if (question == ScoutingQuestion.Vocals && dossier.Question != question &&
+            EarCounterArgument(MartiniId, "The Ear wants another set to hear whether the voices hold together.") is { } argument)
+            Note(argument);
+        if (dossier.Question != question && question == ScoutingQuestion.Material &&
+            ArtistManager.Instance?.GetArtist(artistId) is { } act && AcousticFolk(act.primaryGenre) &&
+            ConvictionSceneArgument(RealFolkId, "The Ear wants to hear those songs again in a quiet room.") is { } folkArgument)
+            Note(folkArgument);
+        if (dossier.Question != question && question == ScoutingQuestion.Stage &&
+            ConvictionSceneArgument(RoomNeverLiesId, "The Street asks you to watch how the room responds at the next set.") is { } roomArgument)
+            Note(roomArgument);
         dossier.Question = question;
         Changed?.Invoke();
         return true;
@@ -45,7 +56,7 @@ public partial class PlayerDesk {
         ScoutingComparison.Read(dossier, dossier.Question, "Follow-up: ");
 
     public ScoutingOpportunity NextReachableScoutingSet(string artistId) {
-        return ScoutingItinerary().FirstOrDefault(o => o.ArtistId == artistId);
+        return ScoutingItinerary().FirstOrDefault(o => o.ArtistId == artistId && o.ListeningMinutes > 0);
     }
 
     // Local choices first; circuit choices require an actual drive that fits today.
@@ -58,7 +69,7 @@ public partial class PlayerDesk {
         var cities = new[] { CurrentCityId }.Concat(includeCircuit ? ReachableCities().Select(c => c.cityId) : Array.Empty<string>());
         foreach (string city in cities) {
             bool local = city == CurrentCityId;
-            var travel = local ? (Hours: 0, Gas: 0f) : DriveQuote(CurrentCityId, city);
+            var travel = local ? (Hours: 0, Cost: 0f) : TravelQuote(CurrentCityId, city);
             if (travel.Hours * 60 > clock.MinutesRemainingWithOvertime) continue;
             foreach (var bill in LocalSceneRoomService.AnnouncedCalendar(city, clock.CurrentDate).Where(b => b.Status == SceneBillStatus.Scheduled)) {
                 var room = SceneRoomCatalog.Get(bill.RoomId);
@@ -67,17 +78,18 @@ public partial class PlayerDesk {
                 foreach (var slot in bill.Appearances.Where(a => a.Status == SceneBillStatus.Scheduled)) {
                     string eventId = ScenePerformanceService.EventId(bill, slot);
                     int start = slot.StartHour * 60, end = slot.EndHour * 60;
-                    if (end > clock.HardStopHour * 60 || !hearable.Contains(slot.ArtistId) || HasObservedPerformance(eventId)) continue;
+                    if (end > VenueStopMinute(room, bill) || !hearable.Contains(slot.ArtistId) || HasObservedPerformance(eventId)) continue;
                     int arrival = bill.Day == day ? now + travel.Hours * 60 : clock.WorkdayStartHour * 60;
+                    int localMinutes = local ? SceneRoomTravelMinutes(room.Id, city, fromDayStart: bill.Day > day) : 0;
                     if (end <= arrival || bill.Day > day && start < arrival || !local && bill.Day == day && start < arrival) continue;
                     bool playing = local && bill.Day == day && start <= now;
                     float admission = local && bill.Day == day ? AdmissionForVisit(bill, room, now) : SceneLiveEconomics.Admission(room, bill.Year);
                     choices.Add(new() { ArtistId = slot.ArtistId, ArtistName = ArtistManager.Instance.GetArtist(slot.ArtistId)?.stageName,
-                        CityId = city, DaysUntil = bill.Day - day, WaitingMinutes = Math.Max(0, start - arrival),
-                        TravelMinutes = travel.Hours * 60, TravelCost = travel.Gas, Affordable = Label.cashReserves >= admission + travel.Gas,
+                        CityId = city, DaysUntil = bill.Day - day, WaitingMinutes = Math.Max(0, start - arrival - localMinutes),
+                        TravelMinutes = travel.Hours * 60, LocalTravelMinutes = localMinutes, TravelCost = travel.Cost, Affordable = Label.cashReserves >= admission + travel.Cost,
                         BillId = bill.Id, EventId = eventId, RoomId = room.Id, RoomName = room.Name, Day = bill.Day,
                         StartMinute = start, EndMinute = end, Playing = playing,
-                        ListeningMinutes = end - (playing ? now : start), Admission = admission });
+                        ListeningMinutes = Math.Max(0, end - Math.Max(start, arrival + localMinutes)), Admission = admission });
                 }
             }
         }

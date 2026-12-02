@@ -127,7 +127,9 @@ namespace LabelMan.Naming {
 			return sb.ToString();
 		}
 
-		private static bool IsBand(NamingContext ctx) => ctx.ArtistType == null || !ctx.ArtistType.StartsWith("Solo", StringComparison.Ordinal);
+		// An orchestra is one bandleader with hired players: billed like a solo act, so "and His Orchestra" claims no lineup.
+		private static bool IsBand(NamingContext ctx) => ctx.ArtistType == null ||
+			(!ctx.ArtistType.StartsWith("Solo", StringComparison.Ordinal) && ctx.ArtistType != "Orchestra");
 
 		private List<Rule> AdmittedRules(List<Rule> rules, NamingContext ctx) {
 			bool band = IsBand(ctx);

@@ -403,7 +403,10 @@ public static class ChartSimulator {
 		UpdateWordOfMouth(record, quality);
 	}
 	
-	public static void FinalizeWeeklySales(RecordRuntimeData record, int totalSales) {
+	public static void FinalizeWeeklySales(RecordRuntimeData record, int totalSales) => FinalizeWeeklySales(record, totalSales, 0f);
+
+	/// <param name="followerUnits">This week's units bought by the act's followers (0 where no book is live).</param>
+	public static void FinalizeWeeklySales(RecordRuntimeData record, int totalSales, float followerUnits) {
 		// The weekly engine sells a player record where a wholesale house carries it (the house presses its
 		// own stock). The player's OWN markets are worked out of the trunk and settle daily in PlayerDesk;
 		// those units are chart sales too (records sold through shops and department stores), so they are
@@ -413,7 +416,18 @@ public static class ChartSimulator {
 		record.unitsPreviousWeek = record.unitsThisWeek;
 		record.unitsThisWeek = totalSales;
 		record.totalUnitsSold += totalSales;
-		if (totalSales > record.peakWeeklyUnits) {
+		if (OrganicSalesClock.Enabled) {
+			// --organic-sales-clock: the peak clock follows the units the followers did not buy. peakWeeklyUnits stays
+			// the total (it is a sales record, read for display and reports).
+			int organic = OrganicSalesClock.Organic(totalSales, followerUnits);
+			record.organicUnitsPreviousWeek = record.organicUnitsThisWeek;
+			record.organicUnitsThisWeek = organic;
+			if (totalSales > record.peakWeeklyUnits) record.peakWeeklyUnits = totalSales;
+			if (organic > record.peakOrganicUnits) {
+				record.peakOrganicUnits = organic;
+				record.weeksSincePeakUnits = 0;
+			} else record.weeksSincePeakUnits++;
+		} else if (totalSales > record.peakWeeklyUnits) {
 			record.peakWeeklyUnits = totalSales;
 			record.weeksSincePeakUnits = 0;
 		} else record.weeksSincePeakUnits++;
@@ -637,6 +651,8 @@ public static class ChartSimulator {
 		if (stagedLiveDemand) rawSales = BoundedAudienceProbe.Demand(record, regionalData, region, label, rawSales);
 		// --singles-phenomenon: buyers from outside the act's genre. Still clipped by stock and shelf below. Exactly 1 when off.
 		if (stagedLiveDemand && SinglesPhenomenon.Enabled) rawSales *= SinglesPhenomenon.AudienceMultiplier(record.baseRecord.artistId);
+		if (label.isPlayerOwned && PlayerDesk.Instance is { } desk)
+			rawSales *= desk.LegitimateMarketShare(record.baseRecord.recordId, region.regionId);
 		// Backorders represent recent unmet intent, not a permanent bank of future
 		// purchases. Most stale intent expires before this week's demand is added.
 		regionalData.unitsBackordered = Mathf.RoundToInt(regionalData.unitsBackordered * 0.35f);
@@ -1015,7 +1031,10 @@ public static class ChartSimulator {
 	/// record turns over. A record with no sales history yet reads as fully supported.
 	/// </summary>
 	internal static float GetSalesSupportRatio(RecordRuntimeData record) =>
-		record == null || record.peakWeeklyUnits <= 0
+		record == null ? 1f
+		: OrganicSalesClock.Enabled   // --organic-sales-clock: this week's organic units against the organic best week
+			? (record.peakOrganicUnits <= 0 ? 1f : Mathf.Clamp(record.organicUnitsThisWeek / (float)record.peakOrganicUnits, 0f, 1f))
+		: record.peakWeeklyUnits <= 0
 			? 1f
 			: Mathf.Clamp(record.unitsThisWeek / (float)record.peakWeeklyUnits, 0f, 1f);
 
@@ -1348,13 +1367,16 @@ public static class ChartSimulator {
 	
 	private static void UpdateMomentum(RecordRuntimeData record) {
 		float salesChange = 0f;
-		
-		if (record.unitsPreviousWeek > 100) {
-			salesChange = (float)(record.unitsThisWeek - record.unitsPreviousWeek) / record.unitsPreviousWeek;
-			salesChange = Mathf.Clamp(salesChange, -MOMENTUM_CLAMP, MOMENTUM_CLAMP); 
-		} else if (record.unitsThisWeek > 500) {
+		// --organic-sales-clock: the change in the units the followers did not buy. Off: total units.
+		int thisWeek = OrganicSalesClock.Enabled ? record.organicUnitsThisWeek : record.unitsThisWeek;
+		int previousWeek = OrganicSalesClock.Enabled ? record.organicUnitsPreviousWeek : record.unitsPreviousWeek;
+
+		if (previousWeek > 100) {
+			salesChange = (float)(thisWeek - previousWeek) / previousWeek;
+			salesChange = Mathf.Clamp(salesChange, -MOMENTUM_CLAMP, MOMENTUM_CLAMP);
+		} else if (thisWeek > 500) {
 			salesChange = 0.4f;
-		} else if (record.unitsThisWeek > 100) {
+		} else if (thisWeek > 100) {
 			salesChange = 0.2f;
 		}
 		

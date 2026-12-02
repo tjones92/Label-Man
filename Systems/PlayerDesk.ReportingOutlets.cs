@@ -45,6 +45,7 @@ public partial class PlayerDesk : Node {
 		if (TimeManager.Instance?.CanAffordMinutes(AskForReportMinutes) != true) { message = "Not enough of the day left."; return false; }
 
 		SpendMinutes(AskForReportMinutes);
+		CreditOperatorVisit(stop, recordId);
 		int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		string title = TitleForRecord(recordId);
 		var chart = ChartManager.Instance;
@@ -102,7 +103,7 @@ public partial class PlayerDesk : Node {
 	public bool HypeTheCount(string stopId, string recordId, int count, out string message) {
 		message = null;
 		if (Label == null) { message = "You don't have a label yet."; return false; }
-		if (InstinctProfile.TheFixer < HypeTheCountMinFixer) { message = "This isn't a move you'd even think to make."; return false; }
+		if (EffectiveInstinct(ExecutiveVoice.Fixer) < HypeTheCountMinFixer) { message = "This isn't a move you'd even think to make."; return false; }
 		PlayerStop stop = GetStop(stopId);
 		if (stop == null || stop.Kind != StopKind.Shop) { message = "Not a counter you can work like that."; return false; }
 		if (stop.HypeBurned) { message = $"{stop.DisplayName} is watching you too closely for that, after last time."; return false; }
@@ -122,11 +123,13 @@ public partial class PlayerDesk : Node {
 		Label.cashReserves -= cost;
 		Label.monthlyExpenses += cost;
 		lot.Remaining -= count; // genuinely sold, through kids and cousins -- his report is real
+		LearnShopStock(stop);
 		// The units chart same as any other trunk sale (§7.3: "the units do count, because they were
 		// bought") -- swept into the weekly chart total at settlement (TakeWeeklyTrunkUnits). No revenue
 		// follows them in: the label eats the full list price, so gross/royalty/net stay untouched.
 		weeklyTrunkUnits.TryGetValue(recordId, out int runningUnits);
 		weeklyTrunkUnits[recordId] = runningUnits + count;
+		CountRegionalTrunkSale(recordId, stop, count, countsAsOperatorSale: false);
 		weeklyTrunkUnitsSold += count;
 		string title = TitleForRecord(recordId);
 

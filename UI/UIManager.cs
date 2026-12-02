@@ -14,6 +14,9 @@ public partial class UIManager : Control
 	[Export] private LabelDetailPanel labelDetailPanel;
 	private Button calendarButton;
 	private TextureRect officeBackdrop;
+	private SubViewport officeViewport;
+	private DirectionalLight3D officeDaylight;
+	private OfficeIntro officeIntro;
 	private Tween officeLightTween;
 	private PopupPanel calendarPopup;
 	private SpinBox skipDaysInput;
@@ -22,15 +25,14 @@ public partial class UIManager : Control
 	private PlayerDeskPanel studioWindow;
 	private bool officeBeforeStudio, officeBeforeMenu, studioBeforeMenu;
 	private bool uiOpenBeforeMenu;
-	private Button deskButton;
 	private Control paintedLayer;   // text that lives ON the painted desk; tinted with it by the office light
 	private PaintedRecordLabels paintedRecords;   // the player's label on the wall record and the top of the stack
 	private PaintedGoldRecord paintedGold;        // the gold record on the wall, once a record passes the bar
 	private PaintedStack paintedStack;            // the left-hand pile, one sleeve higher for every record the label has made
 	private MessageSlips messageSlips;            // pink WHILE YOU WERE OUT slips pinned beside the door
-	private PanelContainer mainHud;
+	private OfficePortraitHud mainHud;
 	private RecordJacketWidget recordJacket;
-	private Label hudDate, hudNextUp, hudTicker;
+	private Label sittingCountdown;
 	private readonly Label[] calendarCards = new Label[4];   // month, weekday, day, year
 	private PanelContainer propTag;
 	private Label propTagText;
@@ -61,7 +63,9 @@ public partial class UIManager : Control
 		PaperTheme.Apply(GetWindow());
 		if (artistDetailPanel != null) artistDetailPanel.LabelRequested += id => OpenLabel(id);
 		if (labelDetailPanel != null) labelDetailPanel.ArtistRequested += id => OpenArtist(id);
-		officeBackdrop = GetNodeOrNull<TextureRect>("TextureRect");
+		officeBackdrop = GetNodeOrNull<TextureRect>("OfficeBackdrop");
+		officeViewport = officeBackdrop?.GetNodeOrNull<SubViewport>("RoomViewport");
+		officeDaylight = officeViewport?.GetNodeOrNull<DirectionalLight3D>("Daylight");
 		calendarButton = GetNodeOrNull<Button>("CalendarBtn");
 		BuildPaintedLayer();
 		if (calendarButton != null) {
@@ -69,13 +73,12 @@ public partial class UIManager : Control
 			// themselves (BuildCalendarCards), so nothing here is stretched to fit the prop.
 			calendarButton.Flat = true;
 			calendarButton.Text = "";
-			calendarButton.FocusMode = Control.FocusModeEnum.None;
+			calendarButton.FocusMode = Control.FocusModeEnum.All;
 			calendarButton.GuiInput += OnCalendarGuiInput;
 			calendarButton.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
 			StyleHotspot(calendarButton, 8);
 			BuildCalendarCards();
-			calendarButton.MouseEntered += () => ShowPropTag("THE CALENDAR  -  click: next day  -  right-click: skip ahead", new Vector2(1545, 470));
-			calendarButton.MouseExited += HidePropTag;
+			calendarButton.TooltipText = "Click to end the day. Right-click to skip ahead.";
 			UpdateCalendarButton(TimeManager.Instance?.CurrentDate ?? GameDate.StartDate);
 		}
 		if (TimeManager.Instance != null) {
@@ -86,26 +89,6 @@ public partial class UIManager : Control
 		}
 
 		deskPanel = GetNodeOrNull<PlayerDeskPanel>("PlayerDeskPanel");
-		deskButton = GetNodeOrNull<Button>("DeskBtn");
-		if (deskButton != null) {
-			deskButton.Text = "OPEN THE OFFICE";
-			deskButton.TooltipText = "Open your label's departments and daily work.";
-			deskButton.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
-			deskButton.AddThemeStyleboxOverride("normal", new StyleBoxFlat {
-				BgColor = new Color("342619"), BorderColor = new Color("e4cf9b"),
-				BorderWidthLeft = 2, BorderWidthRight = 2, BorderWidthTop = 2, BorderWidthBottom = 2,
-				CornerRadiusTopLeft = 5, CornerRadiusTopRight = 5, CornerRadiusBottomLeft = 5, CornerRadiusBottomRight = 5
-			});
-			deskButton.AddThemeStyleboxOverride("hover", new StyleBoxFlat {
-				BgColor = new Color("6b3a1c"), BorderColor = new Color("f1e5c8"),
-				BorderWidthLeft = 2, BorderWidthRight = 2, BorderWidthTop = 2, BorderWidthBottom = 2,
-				CornerRadiusTopLeft = 5, CornerRadiusTopRight = 5, CornerRadiusBottomLeft = 5, CornerRadiusBottomRight = 5
-			});
-			deskButton.AddThemeColorOverride("font_color", new Color("f1e5c8"));
-			deskButton.AddThemeColorOverride("font_hover_color", Colors.White);
-			deskButton.AddThemeFontSizeOverride("font_size", 18);
-			deskButton.Pressed += OnClick_Desk;
-		}
 		billboardButton = GetNodeOrNull<TextureButton>("BillboardButton");
 		if (billboardButton != null) {
 			billboardButton.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
@@ -118,9 +101,13 @@ public partial class UIManager : Control
 			billboardButton.MouseExited += () => { rim.Visible = false; HidePropTag(); };
 		}
 		BuildDeskProps();
+		BuildCallers();   // the ringing phone and the notes left in the door (UIManager.Callers)
 		BuildMainHud();
+		BuildPlayerMenuNavigation();
 		BuildMorningPaper();
 		WatchCover(deskPanel);
+		officeIntro = new OfficeIntro { Name = "OfficeIntro", ZIndex = 80, Room = officeViewport };
+		AddChild(officeIntro);
 		ScreenGrade.Install(this);
 		if (PlayerDesk.Instance != null) {
 			PlayerDesk.Instance.Changed += UpdateMainHud;
@@ -133,8 +120,7 @@ public partial class UIManager : Control
 		}
 		ApplyOfficeLight(animate: false);
 		UpdateMainHud();
-		// A new player should land on the founding card instead of having to guess that the office
-		// tab opens the game. Loaded games and an existing label stay on the desk scene as before.
+		// Show the New Game and save choices before the first label is founded.
 		if (PlayerDesk.Instance?.HasLabel != true) OnClick_Desk();
 		StartupProfile.Mark("interface-ready");
 	}
@@ -142,7 +128,6 @@ public partial class UIManager : Control
 	// ── Painted-desk text ───────────────────────────────────────────────────────────────────────
 	// Everything lettered on the painting (the calendar's cards) sits in one layer
 	// beneath the panels, so it takes the office light with the painting instead of glowing against it at night.
-	private static readonly Color GreaseRed = new("b3361f");
 	private static readonly Color StampRed = new("a8322a");
 
 	private void BuildPaintedLayer() {
@@ -152,6 +137,8 @@ public partial class UIManager : Control
 		// Just above the bare painting, below the hotspots and every panel.
 		MoveChild(paintedLayer, officeBackdrop != null ? officeBackdrop.GetIndex() + 1 : 0);
 		paintedLayer.AddChild(new DeskAtmosphere());
+		for (int i = 0; i < ashtrayWaste.Length; i++)
+			ashtrayWaste[i] = officeViewport?.GetNodeOrNull<Node3D>($"Office/OfficeAshtrayWaste{i + 1}");
 		paintedStack = new PaintedStack();
 		paintedLayer.AddChild(paintedStack);
 		paintedRecords = new PaintedRecordLabels();
@@ -197,6 +184,14 @@ public partial class UIManager : Control
 		weekday.AddThemeFontSizeOverride("font_size", 20);
 		paintedLayer.AddChild(weekday);
 		calendarCards[1] = weekday;
+		var year = CalendarCardRects[2];
+		sittingCountdown = new Label { Name = "SittingCountdown", MouseFilter = Control.MouseFilterEnum.Ignore,
+			Size = new Vector2(142, 20), HorizontalAlignment = HorizontalAlignment.Center,
+			Position = year.Centre + new Vector2(-71, 32), Rotation = year.Tilt, Visible = false };
+		sittingCountdown.AddThemeFontOverride("font", PaperTheme.TypedBold);
+		sittingCountdown.AddThemeFontSizeOverride("font_size", 11);
+		sittingCountdown.AddThemeColorOverride("font_color", PaperTheme.Oxblood);
+		paintedLayer.AddChild(sittingCountdown);
 	}
 
 	/// <summary>A transparent hotspot: nothing drawn at rest, an amber rim-light and an 8% brighten on hover.</summary>
@@ -258,39 +253,23 @@ public partial class UIManager : Control
 
 	private void BuildMainHud() {
 		BuildPropTag();
-		// The day's state sits in a paper widget under OPEN THE OFFICE: date, clock and cash, the next step, and
-		// the latest office news. (Pencilled on the ledger pad it read as part of the painting, not as a prompt.)
-		mainHud = new PanelContainer { Name = "MainHud", MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 10 };
-		mainHud.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopLeft);
-		// The desk shortcut occupies the upper corner. Keep the news underneath its hit area.
-		mainHud.Position = new Vector2(18, 110);
-		mainHud.CustomMinimumSize = new Vector2(510, 0);
-		mainHud.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new Color(0.96f, 0.91f, 0.78f, 0.91f), ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 8, ContentMarginBottom = 8 });
-		var stack = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-		Label Line(Font font, int size, Color color, bool wrap = false) {
-			var label = new Label { MouseFilter = Control.MouseFilterEnum.Ignore, ClipText = true, CustomMinimumSize = new Vector2(480, 0) };
-			if (font != null) label.AddThemeFontOverride("font", font);
-			label.AddThemeFontSizeOverride("font_size", size);
-			label.AddThemeColorOverride("font_color", color);
-			// The next step is the one line the player acts on: it wraps in full rather than trailing off in "…".
-			if (wrap) { label.ClipText = false; label.AutowrapMode = TextServer.AutowrapMode.WordSmart; }
-			return label;
-		}
-		hudDate = Line(null, 17, new Color("2b2115"));
-		hudNextUp = Line(PaperTheme.TypedBold, 15, GreaseRed, wrap: true);
-		hudTicker = Line(null, 15, new Color("6b3a1c"));
-		foreach (Label label in new[] { hudDate, hudNextUp, hudTicker }) stack.AddChild(label);
-		mainHud.AddChild(stack);
+		mainHud = new OfficePortraitHud {
+			Name = "MainHud", Position = new Vector2(20, 17), Scale = Vector2.One * 1.18f, ZIndex = 10
+		};
 		AddChild(mainHud);
 
-		// The record jacket mirrors the OPEN THE OFFICE button from the opposite corner.
-		recordJacket = new RecordJacketWidget { ZIndex = 10 };
+		recordJacket = new RecordJacketWidget { Name = "RecordsNotebook", ZIndex = 10 };
 		recordJacket.SetAnchorsPreset(Control.LayoutPreset.TopRight);
-		recordJacket.OffsetLeft = -(40 + RecordJacketWidget.JacketWidth);
-		recordJacket.OffsetRight = -40;
-		recordJacket.OffsetTop = 40;
+		recordJacket.OffsetLeft = -(30 + RecordJacketWidget.JacketWidth);
+		recordJacket.OffsetRight = -30;
+		recordJacket.OffsetTop = 15;
 		recordJacket.GrowHorizontal = Control.GrowDirection.Begin;
-		recordJacket.Clicked += () => OpenOfficeAt("CATALOG");
+		recordJacket.CatalogRequested += () => {
+			if (!DeskCovered() && !PaperModal.IsOpen) OpenOfficeAt("CATALOG");
+		};
+		recordJacket.FilesRequested += () => {
+			if (!DeskCovered() && !PaperModal.IsOpen) OnClick_Desk();
+		};
 		AddChild(recordJacket);
 
 		// A banner for moments that deserve a beat of their own (the vinyl landing). Above the morning paper's
@@ -307,6 +286,75 @@ public partial class UIManager : Control
 		announcementText.AddThemeColorOverride("font_color", new Color("2b2115"));
 		announcement.AddChild(announcementText);
 		AddChild(announcement);
+		BuildTurnCard();
+	}
+
+	// ---- the turn card: shown while the calendar turns over a week's end or several days ------------------------
+	// The day's end is synchronous and can take seconds (the opening week, a Friday's charts, the first of a month);
+	// without this the window simply froze on the last frame, which read as a hang.
+	private CanvasLayer turnCardLayer;
+	private Label turnCardTitle, turnCardDetail;
+	private bool turnPending;
+	public bool DayTurnPending => turnPending;
+
+	private void BuildTurnCard() {
+		turnCardLayer = new CanvasLayer { Name = "TurnCard", Layer = 120, Visible = false };
+		var shade = new ColorRect { Color = new Color(0.08f, 0.06f, 0.04f, 0.45f), MouseFilter = Control.MouseFilterEnum.Stop };
+		shade.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+		turnCardLayer.AddChild(shade);
+		var center = new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+		center.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+		shade.AddChild(center);
+		var card = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(420, 0) };
+		var sheet = PaperStyleBox.Sheet(new Color("f1e5c8"), 28, 18, 8, new Color("b5541c"));
+		sheet.BorderWidth = 3; sheet.Radius = 4; sheet.ShadowAlpha = 0.35f;
+		card.AddThemeStyleboxOverride("panel", sheet);
+		center.AddChild(card);
+		var lines = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+		lines.AddThemeConstantOverride("separation", 6);
+		card.AddChild(lines);
+		turnCardTitle = new Label { HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
+		turnCardTitle.AddThemeFontOverride("font", PaperTheme.SansBold);
+		turnCardTitle.AddThemeFontSizeOverride("font_size", 24);
+		turnCardTitle.AddThemeColorOverride("font_color", PaperTheme.Rust);
+		lines.AddChild(turnCardTitle);
+		turnCardDetail = new Label { HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
+		turnCardDetail.AddThemeFontSizeOverride("font_size", 17);
+		turnCardDetail.AddThemeColorOverride("font_color", new Color("2b2115"));
+		lines.AddChild(turnCardDetail);
+		AddChild(turnCardLayer);
+	}
+
+	/// <summary>Turns the calendar <paramref name="days"/> days ahead (or to the first stop) through <paramref name="turn"/>.
+	/// A turn that is one ordinary weekday runs at once, as before. One that crosses a Friday (the week's charts and the
+	/// other labels' week), a month's end or several days puts up the card first and runs once it has been drawn.</summary>
+	public void RunDayTurn(int days, System.Action turn) {
+		if (turnPending) return;
+		TimeManager clock = TimeManager.Instance;
+		if (clock == null || turnCardLayer == null) { turn(); return; }
+		GameDate from = clock.CurrentDate, to = from.AddDays(System.Math.Max(1, days));
+		bool heavy = days > 1 || from.IsFriday || to.month != from.month;
+		if (!heavy) { turn(); return; }
+		turnCardTitle.Text = days > 1 ? "THE DAYS GO BY" : "THE WEEK CLOSES";
+		turnCardDetail.Text = days > 1
+			? $"{from.ToHeadlineString()} to {to.ToHeadlineString()}."
+			: $"{from.ToHeadlineString()}: the charts are made up and the other labels settle the week.";
+		RunBehindTurnCard(turn);
+	}
+
+	private async void RunBehindTurnCard(System.Action turn) {
+		turnPending = true;
+		turnCardLayer.Show();
+		try {
+			// Pressed arrives before this frame's process step; the card is drawn at the end of this frame, and the
+			// turn runs at the start of the next.
+			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+			turn();
+		} finally {
+			turnPending = false;
+			turnCardLayer.Hide();
+		}
 	}
 
 	private void ShowAnnouncement(string text) {
@@ -318,46 +366,53 @@ public partial class UIManager : Control
 	}
 
 	private void UpdateMainHud() {
-		if (hudDate == null) return;
-		// Judge "covered" by what is actually on screen as well as the flag: a panel opened or restored by a path
-		// that never set isUIOpen (a load, a reopen after the menu) must still put the desk widgets away.
+		if (mainHud == null) return;
 		bool covered = DeskCovered();
-		mainHud.Visible = !covered;
+		bool showHud = !covered && CanUseOfficeNavigation();
+		mainHud.Visible = recordJacket.Visible = showHud;
 		if (covered) { propTagTicket++; propTag.Visible = false; }
-		if (recordJacket != null) {
-			recordJacket.Refresh(PlayerDesk.Instance);
-			if (covered) recordJacket.Visible = false;
-		}
 		foreach (Button prop in deskProps) prop.Visible = !covered;
 		if (billboardButton != null) billboardButton.Visible = !covered;
 		TimeManager time = TimeManager.Instance;
 		PlayerDesk desk = PlayerDesk.Instance;
+		UpdateAshtray(desk?.AshtrayBatches ?? 0);
 		paintedRecords?.Set(desk?.Label != null ? LabelBrand.For(desk.Label) : null, desk?.Label?.labelName);
 		// The pile grows with the catalogue: a sleeve for every record cut, pressed or out.
 		int made = desk?.HasLabel == true ? desk.ReleasedRecords.Count() + desk.Masters.Count() + desk.Planned.Count() : 0;
 		paintedStack?.Set(made);
 		paintedRecords?.SetStackLift(PaintedStack.Lift(made));
 		messageSlips?.Set(desk?.HasLabel == true && !desk.IsGameOver ? desk.DeskMessages() : new List<PlayerDesk.DeskMessage>());
+		UpdateCallers(desk);
 		if (paintedGold != null) {
 			int dayKey = time == null ? 0 : time.CurrentDate.year * 400 + time.CurrentDate.month * 32 + time.CurrentDate.day;
 			string wentGold = paintedGold.Refresh(desk, desk?.Label != null ? LabelBrand.For(desk.Label) : null, desk?.Label?.labelName, dayKey);
 			if (wentGold != null) ShowAnnouncement($"GOLD RECORD  —  \"{wentGold}\" has passed {PaintedGoldRecord.GoldUnits:N0} copies");
 		}
-		bool overdrawn = desk?.Label != null && desk.Label.cashReserves < 0f;
-		string cash = desk?.Label == null ? "" : $"  •  {(overdrawn ? "−" : "")}${Mathf.Abs(desk.Label.cashReserves):N0} cash";
-		hudDate.Text = time == null ? "" : $"{time.CurrentDate.ToHeadlineString()}  •  {time.GetTimeString()}{cash}";
-		hudDate.AddThemeColorOverride("font_color", overdrawn ? StampRed : new Color("2b2115"));
-		bool hasStep = desk?.HasLabel == true && !desk.IsGameOver && desk.Label != null;
-		hudNextUp.Text = hasStep ? "NEXT UP: " + PlayerDeskPanel.NextUpHint(desk) : "";
-		hudNextUp.Visible = hasStep;
-		hudTicker.Text = desk?.Log.FirstOrDefault() ?? "No office news yet.";
+		if (sittingCountdown != null) {
+			sittingCountdown.Visible = time != null && desk?.Lien != null && !desk.IsGameOver;
+			if (sittingCountdown.Visible) {
+				GameDate opens = (desk.Lien.PendingDeadline ?? desk.Lien.Deadline).AddDays(-PlayerDesk.LienWindowDays);
+				int days = time.DaysBetween(time.CurrentDate, opens);
+				sittingCountdown.Text = days > 0 ? $"{days} DAYS TO SITTING" : "SITTING OPEN";
+			}
+		}
+		UpdateOfficeNavigation(desk, covered);
+		if (showHud) {
+			mainHud.Refresh(desk, time);
+			recordJacket.Refresh(desk, time, OfficeNextAction(desk));
+			FirstSessionTrace.MaybeStart(this, desk);
+		}
 	}
 
 	public void RefreshMainHud() => UpdateMainHud();
 
 	private bool DeskCovered() =>
 		isUIOpen
+		|| ConvictionDrawerActive
+		|| officePhoneTween?.IsRunning() == true
+		|| officeIntro?.IsPlaying == true
 		|| deskPanel?.Visible == true || gameMenu?.Visible == true || studioWindow?.Visible == true
+		|| playerMenu?.Visible == true
 		|| morningPaper?.Visible == true
 		|| ledgerPanel?.Visible == true || dialoguePanel?.Visible == true || chartPanel?.Visible == true
 		|| artistDetailPanel?.Visible == true || labelDetailPanel?.Visible == true;
@@ -370,6 +425,7 @@ public partial class UIManager : Control
 	private void OnClockRestored(GameDate date) {
 		paintedGold?.Forget();
 		DismissMorningPaper();
+		deskPanel?.UpdateRolodexClock(TimeManager.Instance);
 		UpdateMainHud();
 	}
 
@@ -395,10 +451,12 @@ public partial class UIManager : Control
 				int end = digest.IndexOf(": ", System.StringComparison.Ordinal);
 				return end >= 0 ? digest.Substring(0, end) : digest;
 			}
-			paperDate.Text = digests.Length == 1
-				? DigestDate(digests[0]).ToUpperInvariant()
-				: $"{DigestDate(digests[0])} — {DigestDate(digests[digests.Length - 1])}".ToUpperInvariant();
-			paperHeading.Text = digests.Length == 1 ? "YESTERDAY AT THE LABEL" : "WHILE YOU WERE AWAY";
+			// The masthead carries the day the paper lands, beside its edition name; the days it covers go on the heading.
+			// (Playtest 2026-11-25: "SATURDAY EDITION · JAN 1" on Saturday Jan 2 read as a misprint.)
+			GameDate landed = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
+			paperDate.Text = landed.ToHeadlineString().ToUpperInvariant();
+			paperHeading.Text = digests.Length == 1 ? "YESTERDAY AT THE LABEL"
+				: $"WHILE YOU WERE AWAY  ·  {DigestDate(digests[0])} — {DigestDate(digests[digests.Length - 1])}".ToUpperInvariant();
 			string[] dayDigests = digests.Length > 1
 				? digests.Where(digest => !digest.EndsWith("a quiet day at the office.", System.StringComparison.Ordinal)).ToArray()
 				: digests;
@@ -679,7 +737,7 @@ public partial class UIManager : Control
 		bodyGutter.AddChild(paperBody);
 
 		// The dog-ear folds the paper away.
-		var corner = new FoldCorner { ZIndex = 2 };
+		var corner = new FoldCorner { Name = "FoldThePaper", ZIndex = 2 };
 		corner.SetAnchorsPreset(LayoutPreset.BottomRight);
 		corner.OffsetLeft = -FoldCorner.LiftedSize; corner.OffsetTop = -FoldCorner.LiftedSize;
 		corner.OffsetRight = 0; corner.OffsetBottom = 0;
@@ -721,6 +779,16 @@ public partial class UIManager : Control
 	}
 
 	public override void _Input(InputEvent input) {
+		if (ConvictionDrawerActive && !PaperModal.IsOpen && input.IsActionPressed("ui_cancel")) {
+			CloseConvictionDrawer();
+			GetViewport().SetInputAsHandled();
+			return;
+		}
+		if (officeWaitMenu?.Visible == true && input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right }) {
+			var pointer = GetGlobalMousePosition();
+			if (!officeWaitMenu.GetGlobalRect().HasPoint(pointer) && !officeWait.GetGlobalRect().HasPoint(pointer))
+				officeWaitMenu.Hide();
+		}
 		if (morningPaper?.Visible == true && input.IsActionPressed("ui_cancel")) {
 			DismissMorningPaper();
 			GetViewport().SetInputAsHandled();
@@ -728,14 +796,21 @@ public partial class UIManager : Control
 	}
 
 	public override void _UnhandledInput(InputEvent input) {
+		if (officeIntro?.Visible == true) return;
+		if (HandleOfficeShortcut(input)) return;
 		if (input is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } || PaperModal.IsOpen) return;
-		if (gameMenu?.Visible == true) gameMenu.ClosePanel();
+		if (officeWaitMenu?.Visible == true) { officeWaitMenu.Hide(); officeWait.GrabFocus(); }
+		else if (gameMenu?.Visible == true) gameMenu.ClosePanel();
+		else if (playerMenu?.Visible == true) ClosePlayerMenu();
+		else if (returnToCharacterFromLabel && artistDetailPanel?.Visible == true) artistDetailPanel.ClosePanel();
+		else if (returnToCharacterFromLabel && labelDetailPanel?.Visible == true) labelDetailPanel.ClosePanel();
+		else if (deskPanel?.RolodexOpen == true || (CanUseOfficeNavigation() && (deskPanel?.FilesOpen == true || deskPanel?.StreetOpen == true))) deskPanel.ClosePanel();
 		else OpenGameMenu();
 		GetViewport().SetInputAsHandled();
 	}
 
 	public void OpenGameMenu() {
-		if (gameMenu?.Visible == true) return;
+		if (gameMenu?.Visible == true || officeIntro?.Visible == true) return;
 		uiOpenBeforeMenu = isUIOpen;
 		officeBeforeMenu = deskPanel?.Visible == true;
 		studioBeforeMenu = studioWindow?.Visible == true;
@@ -758,6 +833,7 @@ public partial class UIManager : Control
 
 	public void OpenStudio(string artistId) {
 		if (gameMenu?.Visible == true) return;
+		bool returningToMap = studioWindow?.Visible == true ? studioWindow.StudioReturnsToMap : deskPanel?.StreetOpen == true;
 		if (studioWindow?.Visible != true) officeBeforeStudio = deskPanel?.Visible == true;
 		if (deskPanel != null) deskPanel.Hide();
 		if (studioWindow == null) {
@@ -769,13 +845,17 @@ public partial class UIManager : Control
 				isUIOpen = officeBeforeStudio; UpdateMainHud();
 			};
 		}
+		studioWindow.StudioReturnsToMap = returningToMap;
 		studioWindow.OpenStudio(artistId);
 		isUIOpen = true; UpdateMainHud();
 	}
 
 	public void OpenStudioCatalog() {
+		bool returningThroughTown = studioWindow?.StudioReturnsToMap == true &&
+			PlayerDesk.Instance is { } desk && !desk.IsAtTownStop(PlayerDesk.TownOffice);
 		studioWindow?.Hide();
-		deskPanel?.OpenAtTab("CATALOG");
+		if (returningThroughTown) deskPanel?.ReturnFromStudioToCatalog();
+		else deskPanel?.OpenAtTab("CATALOG");
 		isUIOpen = true; UpdateMainHud();
 	}
 
@@ -787,17 +867,15 @@ public partial class UIManager : Control
 	{
 		// Rects hug the painted prop; Tag is the point the paper tag hangs above.
 		var props = new (string Caption, string Tab, Rect2 Area, Vector2 Tag)[] {
-			("THE PHONE  -  the Rolodex: DJs, stations and calls", "ROLODEX", new Rect2(1480, 330, 252, 134), new Vector2(1606, 326)),
-			("THE STACKS  -  your catalog", "CATALOG", new Rect2(1740, 306, 180, 174), new Vector2(1830, 302)),
 			("THE STACKS  -  your catalog", "CATALOG", new Rect2(846, 326, 286, 112), new Vector2(989, 322)),
 			("THE TYPEWRITER  -  ledger of money, acts and records", "LEDGER", new Rect2(1165, 290, 313, 158), new Vector2(1322, 286)),
-			("THE CHECKBOOK  -  the books and finances", "FINANCES", new Rect2(18, 606, 810, 282), new Vector2(420, 602)),
-			("THE PAD  -  scout and sign acts (A&R)", "A&R", new Rect2(108, 892, 1188, 188), new Vector2(700, 888)),
+			("THE CHECKBOOK  -  the books and finances", "BOOKS", new Rect2(18, 606, 810, 282), new Vector2(420, 602)),
+			("THE PAD  -  acts on your roster", "ROSTER", new Rect2(108, 892, 1188, 188), new Vector2(700, 888)),
 		};
 		int insertAt = deskPanel != null ? deskPanel.GetIndex() : GetChildCount();
 		foreach (var (caption, tab, area, tag) in props) {
 			var button = new Button {
-				Flat = true, FocusMode = Control.FocusModeEnum.None,
+				Flat = true, FocusMode = Control.FocusModeEnum.All, TooltipText = caption,
 				MouseDefaultCursorShape = Control.CursorShape.PointingHand,
 				Position = area.Position, Size = area.Size, Name = "Prop" + tab.Replace("&", "") + insertAt
 			};
@@ -811,6 +889,7 @@ public partial class UIManager : Control
 			MoveChild(button, insertAt++);   // beneath the office panel and the paper, above the bare scene
 			deskProps.Add(button);
 		}
+		BuildOfficeNavigation();
 	}
 
 	private void OpenOfficeAt(string tab)
@@ -826,9 +905,26 @@ public partial class UIManager : Control
 		if (morningPaper?.Visible == true) return;
 		if (deskPanel == null) { GD.PushWarning("PlayerDeskPanel is missing from the scene!"); return; }
 		if (isUIOpen && !deskPanel.Visible) return;
-		deskPanel.Open();
+		if (CanUseOfficeNavigation()) deskPanel.OpenFiles();
+		else deskPanel.Open();
 		isUIOpen = true;
 		UpdateMainHud();
+	}
+
+	public void StartNewGame() {
+		if (PlayerDesk.Instance?.HasLabel != false || deskPanel?.Visible != true || officeIntro.Visible) return;
+		isUIOpen = true;
+		deskPanel.Hide();
+		paintedLayer.Hide();
+		if (!officeIntro.Play(ShowFounding)) ShowFounding();
+		else UpdateMainHud();
+	}
+
+	private void ShowFounding() {
+		paintedLayer.Show();
+		deskPanel.Modulate = new Color(1, 1, 1, 0);
+		deskPanel.OpenFounding();
+		deskPanel.CreateTween().TweenProperty(deskPanel, "modulate:a", 1f, .40f).SetTrans(Tween.TransitionType.Sine);
 	}
 
 	public override void _ExitTree()
@@ -848,14 +944,15 @@ public partial class UIManager : Control
 		}
 	}
 
-	private void OnHourChangedForHud(int _) { ApplyOfficeLight(animate: true); UpdateMainHud(); }
+	private void OnHourChangedForHud(int _) {
+		ApplyOfficeLight(animate: true);
+		deskPanel?.UpdateRolodexClock(TimeManager.Instance);
+		UpdateMainHud();
+	}
 	private void OnDayStartedForLight(GameDate _) => ApplyOfficeLight(animate: false);
 
 	// ── Office light ────────────────────────────────────────────────────────────────────────────
-	// One painted desk serves every hour, so the hour tints it: full daylight through the working day,
-	// warm toward six, a dusk blue by eight, night after nine. Modulate only darkens, and it takes the
-	// whole painted room with it, lamp included. When a real night-lit background exists, crossfade to it
-	// with the same OfficeTint(hour) deciding the blend and drop the modulate.
+	// Tint the canvas overlays with the room as the window light changes through the day.
 	private static readonly (float Hour, Color Tint)[] OfficeLightKeys = {
 		(9f,  new Color(1.00f, 1.00f, 1.00f)),
 		(15f, new Color(1.00f, 1.00f, 1.00f)),
@@ -876,13 +973,32 @@ public partial class UIManager : Control
 	}
 
 	private void ApplyOfficeLight(bool animate) {
-		if (officeBackdrop == null || TimeManager.Instance == null) return;
-		Color target = OfficeTint(TimeManager.Instance.CurrentHour + TimeManager.Instance.CurrentMinute / 60f);
+		if (officeDaylight == null || TimeManager.Instance == null) return;
+		float hour = TimeManager.Instance.CurrentHour + TimeManager.Instance.CurrentMinute / 60f;
+		float sun = DeskAtmosphere.DaylightStrength(hour);
+		float sunset = Mathf.SmoothStep(15f, 18.5f, hour);
+		float arc = Mathf.Clamp((hour - 8f) / 11f, 0f, 1f);
+		float elevation = 16f + 16f * Mathf.Sin(arc * Mathf.Pi);
+		var angle = new Vector3(-elevation, Mathf.Lerp(-47f, -16f, arc), 0f);
+		Color lightColor = new Color(1f, .91f, .78f).Lerp(new Color(1f, .68f, .43f), sunset);
+		Color overlayColor = OfficeTint(hour);
 		officeLightTween?.Kill();
-		if (!animate) { officeBackdrop.Modulate = target; if (paintedLayer != null) paintedLayer.Modulate = target; return; }
+		if (!animate) {
+			officeDaylight.LightEnergy = sun * .47f;
+			officeDaylight.LightColor = lightColor;
+			officeDaylight.RotationDegrees = angle;
+			paintedLayer.Modulate = overlayColor;
+			officeViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+			return;
+		}
+		officeViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
 		officeLightTween = CreateTween().SetParallel(true);
-		officeLightTween.TweenProperty(officeBackdrop, "modulate", target, 0.8);
-		if (paintedLayer != null) officeLightTween.TweenProperty(paintedLayer, "modulate", target, 0.8);
+		officeLightTween.TweenProperty(officeDaylight, "light_energy", sun * .47f, 0.8);
+		officeLightTween.TweenProperty(officeDaylight, "light_color", lightColor, 0.8);
+		officeLightTween.TweenProperty(officeDaylight, "rotation_degrees", angle, 0.8);
+		officeLightTween.TweenProperty(paintedLayer, "modulate", overlayColor, 0.8);
+		officeLightTween.Chain().TweenCallback(Callable.From(() =>
+			officeViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once));
 	}
 
 	public void OpenArtist(string artistId, bool isOwnedByPlayer = false, int startTab = 0)
@@ -906,11 +1022,11 @@ public partial class UIManager : Control
 	/// <summary>Opens an act's dossier straight to its DISCOGRAPHY page (tab index 1).</summary>
 	public void OpenDiscography(string artistId, bool isOwnedByPlayer = false) => OpenArtist(artistId, isOwnedByPlayer, 1);
 
-	public void OpenLabel(string labelId, bool isOwnedByPlayer = false)
+	public void OpenLabel(string labelId)
 	{
 		if (string.IsNullOrEmpty(labelId) || labelDetailPanel == null) return;
 		StackDossiers(labelDetailPanel, artistDetailPanel);
-		labelDetailPanel.ShowLabel(labelId, isOwnedByPlayer);
+		if (!labelDetailPanel.ShowLabel(labelId)) return;
 		isUIOpen = true;
 		UpdateMainHud();
 	}
@@ -961,18 +1077,18 @@ public partial class UIManager : Control
 
 	public void OnClick_Calendar()
 	{
-		if (StudioBlocksCalendar(oneDay: true)) return;
-		if (isUIOpen) return;
-		if (TimeManager.Instance == null) return;
-		TimeManager.Instance.SkipDays(1);
-		GD.Print($"Calendar advanced to {TimeManager.Instance.CurrentDate.ToLongString()}.");
+		if (!DeskCovered() && !PaperModal.IsOpen && CanUseOfficeNavigation()) AdvanceOneDayFromDesk(showTurnCard: false);
 	}
 
-	public void AdvanceOneDayFromDesk()
+	public void AdvanceOneDayFromDesk() => AdvanceOneDayFromDesk(showTurnCard: true);
+
+	private void AdvanceOneDayFromDesk(bool showTurnCard)
 	{
+		if (turnPending) return;
 		if (StudioBlocksCalendar(oneDay: true)) return;
 		if (PlayerDesk.Instance?.HasLabel != true || TimeManager.Instance == null) return;
-		TimeManager.Instance.SkipDays(1);
+		if (showTurnCard) RunDayTurn(1, () => TimeManager.Instance.SkipDays(1));
+		else TimeManager.Instance.SkipDays(1);
 	}
 
 	public void OpenCalendarSkipOptionsFromDesk() => ShowCalendarPopup();
@@ -1010,7 +1126,7 @@ public partial class UIManager : Control
 		warning.Visible = unworked > 0;
 		warning.Text = unworked <= 0 ? "" :
 			$"{unworked:N0} records are sitting in the office and nobody is working them" + (idleDays > 0 ? $" (no account worked in {idleDays} {(idleDays == 1 ? "day" : "days")})" : "") +
-			$". Skipping sells nothing from the office: take copies to the shops on the DISTRIBUTION tab first, or hire a runner. A skip stops every {PlayerDesk.UnworkedStockStopDays} days while they sit.";
+			$". Skipping sells nothing from the office: take copies to the shops through the door first, or hire a runner. A skip stops every {PlayerDesk.UnworkedStockStopDays} days while they sit.";
 		calendarPopup.PopupCentered(new Vector2I(500, unworked > 0 ? 370 : 300));
 	}
 
@@ -1047,17 +1163,19 @@ public partial class UIManager : Control
 		options.AddChild(stockWarning);
 
 		var friday = new Button { Text = "Skip to Friday" };
-		friday.Pressed += () => RunCalendarSkip(() => TimeManager.Instance.SkipToFriday());
+		friday.Pressed += () => RunCalendarSkip(TimeManager.Instance.CurrentDate.IsFriday ? 7 : TimeManager.Instance.CurrentDate.DaysUntilFriday,
+			() => TimeManager.Instance.SkipToFriday());
 		options.AddChild(friday);
 		var next = new Button { Name = "NextEvent", Text = "Skip to next event" };
-		next.Pressed += () => RunCalendarSkip(() => TimeManager.Instance.SkipToNextEvent());
+		next.Pressed += () => RunCalendarSkip(DaysToNextEvent(), () => TimeManager.Instance.SkipToNextEvent());
 		options.AddChild(next);
 
 		var daysRow = new HBoxContainer();
-		skipDaysInput = new SpinBox { MinValue = 1, MaxValue = 365, Value = 7, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+		// Three weeks at most: the label's business keeps happening while you skip, and a longer skip is a long wait.
+		skipDaysInput = new SpinBox { MinValue = 1, MaxValue = 21, Value = 7, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
 		daysRow.AddChild(skipDaysInput);
 		var skipDays = new Button { Text = "Skip days" };
-		skipDays.Pressed += () => RunCalendarSkip(() => TimeManager.Instance.SkipDays((int)skipDaysInput.Value));
+		skipDays.Pressed += () => RunCalendarSkip((int)skipDaysInput.Value, () => TimeManager.Instance.SkipDays((int)skipDaysInput.Value));
 		daysRow.AddChild(skipDays);
 		options.AddChild(daysRow);
 		var close = new Button { Text = "Close" };
@@ -1065,16 +1183,24 @@ public partial class UIManager : Control
 		options.AddChild(close);
 	}
 
-	private void RunCalendarSkip(System.Func<ScheduledEvent> skip)
+	private int DaysToNextEvent()
+	{
+		var nextEvent = TimeManager.Instance.GetNextEvent();
+		return nextEvent == null ? 1 : System.Math.Max(1, TimeManager.Instance.DaysBetween(TimeManager.Instance.CurrentDate, nextEvent.date));
+	}
+
+	private void RunCalendarSkip(int days, System.Func<ScheduledEvent> skip)
 	{
 		if (StudioBlocksCalendar()) return;
 		calendarPopup.Hide();
-		var interruptedBy = skip();
-		string reason = interruptedBy == null ? "" : $" (stopped for {interruptedBy.title})";
-		GD.Print($"Calendar advanced to {TimeManager.Instance.CurrentDate.ToLongString()}{reason}.");
-		// The vinyl landing already raises its own banner; the rest would otherwise stop the skip silently.
-		if (interruptedBy != null && interruptedBy.eventType is EventType.IncomingCall or EventType.RecordRelease or EventType.Reminder)
-			ShowAnnouncement($"SKIP STOPPED  —  {interruptedBy.title}");
+		RunDayTurn(days, () => {
+			var interruptedBy = skip();
+			string reason = interruptedBy == null ? "" : $" (stopped for {interruptedBy.title})";
+			GD.Print($"Calendar advanced to {TimeManager.Instance.CurrentDate.ToLongString()}{reason}.");
+			// The vinyl landing already raises its own banner; the rest would otherwise stop the skip silently.
+			if (interruptedBy != null && interruptedBy.eventType is EventType.IncomingCall or EventType.RecordRelease or EventType.Reminder)
+				ShowAnnouncement($"SKIP STOPPED  —  {interruptedBy.title}");
+		});
 	}
 
 	private void UpdateCalendarButton(GameDate date)
@@ -1090,11 +1216,14 @@ public partial class UIManager : Control
 		Letter(calendarCards[0], date.ShortMonthName.ToUpperInvariant(), 42);
 		Letter(calendarCards[1], date.DayName[..3].ToUpperInvariant(), 20);
 		Letter(calendarCards[2], date.day.ToString(), 62);
-		Letter(calendarCards[3], date.year.ToString(), 40);
+		Letter(calendarCards[3], date.year.ToString(), 36);
 	}
 
 	public void OnClick_CloseAll()
 	{
+		returnToCharacterFromLabel = false;
+		playerMenu?.Hide();
+		if (ConvictionDrawerActive) ResetConvictionDrawer();
 		uiOpenBeforeMenu = false;
 		officeBeforeMenu = studioBeforeMenu = officeBeforeStudio = false;
 		studioWindow?.Hide();

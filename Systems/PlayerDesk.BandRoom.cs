@@ -136,12 +136,18 @@ public partial class PlayerDesk {
 	private void InitBandRoom() {
 		BandLifeService.OnPlayerSignal += OnBandLifeSignal;
 		BandLifeService.PlayerRoadLoad = PlayerRoadLoadFor;
+		BandLifeService.PlayerDailyClock = true;
 		CowritingService.PlayerTeamOverride = TeamOverrideFor;
 	}
+
+	/// <summary>Morning: one day of band life for the roster (--continuous-band-life), so a walkout, a draft notice or a
+	/// grievance can come on any day of the week.</summary>
+	private void BandLifeAtDawn(GameDate date) => BandLifeService.OnPlayerDay(LocalSceneRoomService.Day(date), date.year);
 
 	private void TeardownBandRoom() {
 		BandLifeService.OnPlayerSignal -= OnBandLifeSignal;
 		if (BandLifeService.PlayerRoadLoad == PlayerRoadLoadFor) BandLifeService.PlayerRoadLoad = null;
+		BandLifeService.PlayerDailyClock = false;
 		CowritingService.PlayerTeamOverride = null;
 	}
 
@@ -233,7 +239,7 @@ public partial class PlayerDesk {
 			case "marriage": Queue(a, m, BandVisitKind.LifeEvent, StrainCause.Outsider, fill: v => v.lifeEvent = "marriage"); break;
 			case "affair-secret":
 				// Information asymmetry (§4.9): only an executive with a Street ear hears it first.
-				if (InstinctProfile.TheStreet >= 3) Queue(a, m, BandVisitKind.AffairSecret, StrainCause.Romance, other);
+				if (EffectiveInstinct(ExecutiveVoice.Street) >= 3) Queue(a, m, BandVisitKind.AffairSecret, StrainCause.Romance, other);
 				break;
 			case "affair-discovered": {
 				Queue(a, m, BandVisitKind.AffairDiscovered, StrainCause.Romance, other);
@@ -314,7 +320,7 @@ public partial class PlayerDesk {
 				Queue(a, m, BandVisitKind.Request, cause, fill: v => v.request = request);
 			}
 			// The Street notices someone using before anyone says it.
-			if (InstinctProfile.TheStreet >= 2)
+			if (EffectiveInstinct(ExecutiveVoice.Street) >= 2)
 				foreach (Musician m in a.members.Where(x => x.isActive && x.substanceLoad > 0.35f)) {
 					string key = "substance|" + m.personId;
 					if (requestCooldownWeek.TryGetValue(key, out int seen) && week - seen < 52) continue;
@@ -340,7 +346,8 @@ public partial class PlayerDesk {
 		string speaker = visit.kind is BandVisitKind.Death or BandVisitKind.AffairSecret or BandVisitKind.SubstanceRead
 			or BandVisitKind.Departure or BandVisitKind.LifeEvent ? null : ctx.member.FullName;
 		live.Say(RolodexSceneBeat.Opening, BandRoomFragments.Pick(RolodexSceneBeat.Opening, ctx));
-		foreach ((ExecutiveVoice voice, string line) in PassiveReads(ctx)) live.Say(RolodexSceneBeat.PassiveRead, line, voice: voice);
+		foreach ((ExecutiveVoice voice, string line) in PassiveReads(ctx))
+			if (!IsVoiceSilenced(voice)) live.Say(RolodexSceneBeat.PassiveRead, line, voice: voice);
 		live.Say(RolodexSceneBeat.SituationRead, BandRoomFragments.Pick(RolodexSceneBeat.SituationRead, ctx), speaker: LineSpeaker(visit, ctx));
 		ActiveVisit = live;
 		Changed?.Invoke();
@@ -358,7 +365,7 @@ public partial class PlayerDesk {
 		Musician m = FindPerson(a, v.personId);
 		Musician o = FindPerson(a, v.otherPersonId);
 		var c = new BandRoomContext {
-			visit = v, artist = a, member = m, other = o, instincts = InstinctProfile, year = year,
+			visit = v, artist = a, member = m, other = o, instincts = EffectiveInstinctProfile(), year = year,
 			constitution = BandLifeService.ConstitutionOf(a), cause = v.cause,
 			trust = m == null ? DefaultTrust : TrustOf(m.personId), morale = a.morale, age = m?.GetAge(year) ?? 0,
 			top40Hits = a.top40Hits, charted = a.charted, unrecoupedAdvance = a.unrecoupedAdvance,
@@ -488,7 +495,7 @@ public partial class PlayerDesk {
 						Offer(BandVerb.OffTheRoadYes, $"Take {m.firstName} off the road -- records only", "Stays in the band for the sessions. Somebody else makes the dates.");
 				}
 				if (cause == StrainCause.Reliability && o != null) {
-					if (o.substanceLoad > 0.35f && InstinctProfile.TheStreet >= 2)
+					if (o.substanceLoad > 0.35f && EffectiveInstinct(ExecutiveVoice.Street) >= 2)
 						Offer(BandVerb.DryOut, $"Dry {o.firstName} out", "Weeks off the road. The habit eases if they let it.", target: o.personId);
 					Offer(BandVerb.Fire, $"Fire {o.firstName}", $"{o.firstName}'s friends in the band won't forget it.", target: o.personId);
 				}
@@ -502,7 +509,7 @@ public partial class PlayerDesk {
 				}
 				Offer(BandVerb.Mediate, $"Get them in a room together  ({MediateHours}h)", "It can work. It can also go badly in front of you.",
 					ExecutiveVoice.Fixer, hours: MediateHours, enabled: o != null && a.members.Contains(o), why: "There's nobody to sit across from.");
-				if (InstinctProfile.TheSuit >= 2)
+				if (EffectiveInstinct(ExecutiveVoice.Suit) >= 2)
 					Offer(BandVerb.LeanOnContract, "Remind them what they signed", "Works on the loyal and the modest. On a big ego it turns grumbling into an ultimatum.", ExecutiveVoice.Suit);
 				if (v.kind == BandVisitKind.Ultimatum && memberPresent)
 					Offer(BandVerb.LetThemGo, $"Let {m.firstName} go", "Accept it now, on your terms, rather than at the end of the year on theirs.");
@@ -569,9 +576,10 @@ public partial class PlayerDesk {
 
 			case BandVisitKind.Departure: {
 				SimulatedArtist solo = v.departureKind == DepartureKind.SoloCareer ? FindSpinOut(m) : null;
+				string signingBlock = FatigueSigningBlock;
 				if (solo != null && a.contractLeavingMemberOption && string.IsNullOrEmpty(solo.labelId))
 					Offer(BandVerb.ExerciseOption, $"Exercise the leaving-member option: sign {m.FullName} as a solo act",
-						"It's in the paper they signed. You're bound by it too.", ExecutiveVoice.Suit);
+						"It's in the paper they signed. You're bound by it too.", ExecutiveVoice.Suit, enabled: signingBlock == null, why: signingBlock);
 				if (a.lifecycleStatus == ArtistLifecycleStatus.Active && a.members.Count > 0) {
 					OfferReplacements(opts, a, m, live);
 					Offer(BandVerb.CarryOn, "Carry on without a replacement", "One fewer in the van.");
@@ -838,6 +846,7 @@ public partial class PlayerDesk {
 				else {
 					if (m.ego > 0.55f && m.departureStage == DepartureStage.Brewing) {
 						m.departureStage = DepartureStage.Ultimatum; m.stageEnteredYear = year;
+						m.stageEnteredWeek = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 						after.Add($"That was the wrong thing to say to {m.firstName}. Grumbling just became an ultimatum.");
 					} else after.Add("Paper doesn't settle it.");
 					if (edge != null) BandLifeService.AddStrain(edge, edge.DominantCause, 0.05f, year);
@@ -1022,7 +1031,7 @@ public partial class PlayerDesk {
 		if (SceneEcosystemService.Moves.Any(m => m.ArtistId == a.artistId && m.Status == SceneMoveStatus.Planned)) {
 			message = "The act already has a relocation arranged."; return false;
 		}
-		RoadBooking b = BookingFor(a);
+		RoadBooking b = RoadBookingFor(a.artistId) ?? new RoadBooking { ArtistId = a.artistId, Year = YearNow };
 		// A taped series takes its diary weeks out of the road year (CelebrityFanbaseDesign.md §3.3.2).
 		int diary = MediaAtmosphereService.PlayerDiaryWeeks(a.artistId, YearNow);
 		if (diary > 0 && b.ResidencyWeeks + b.TourWeeks + residencyWeeks + tourWeeks > MediaResidencies.RoadWeeksPerYear - diary) {
@@ -1031,10 +1040,21 @@ public partial class PlayerDesk {
 			return false;
 		}
 		SceneRoomProfile room = null;
-		if (residencyWeeks > 0 && b.ResidencyRoomId == null) {
-			if (!ResidencyRoom(a, b, out room, out message)) return false;
-			if (!Require(BookerPitchHours, out message)) return false;
-			Spend(BookerPitchHours);
+		bool askForResidency = residencyWeeks > 0 && b.ResidencyRoomId == null;
+		List<int> nights = null;
+		if (askForResidency) {
+			if (!ResidencyRoom(a, b, residencyWeeks, out room, out nights, out message)) return false;
+		} else if (residencyWeeks > 0 && SceneRoomCatalog.Get(b.ResidencyRoomId) is { } bookedRoom) {
+			room = bookedRoom;
+			nights = LocalSceneRoomService.ResidencyNights(room, a.artistId, residencyWeeks, ResidencyNightsPerWeek);
+			message = SawyerResidencyRefusal(room, a.artistId, nights);
+			if (message != null) return false;
+		}
+		int hours = askForResidency ? BookerPitchHours : 1;
+		if (!Require(hours, out message)) return false;
+		roadBookings[a.artistId] = b;
+		Spend(hours);
+		if (askForResidency) {
 			int shows = LocalSceneRoomService.ShowsAt(room.Id, a.artistId);
 			if (GameRandom.Randf() >= Mathf.Max(0.05f, BookerAcceptChance(a, shows) - BackerRoomPenalty(room.Id)) * ResidencyAskFactor) {
 				b.ResidencyRefusedRoomId = room.Id; b.ResidencyRefusedDay = LocalSceneRoomService.Day(TimeManager.Instance.CurrentDate); b.ResidencyRefusedShows = shows;
@@ -1047,20 +1067,16 @@ public partial class PlayerDesk {
 			b.ResidencyRoomId = room.Id;
 			b.ResidencyWeeklyCommission = Mathf.Round(ResidencyBookingCommission * ResidencyNightsPerWeek * players
 				* SceneLiveEconomics.ExpectedPlayerNightPay(room, year, players) * 100f) / 100f;
-		} else {
-			if (!Require(1, out message)) return false;
-			Spend(1);
 		}
 		// F5: a residency is its nights, each a dated booking on the room's bill; the commission comes off each played set.
 		int firstNight = -1, nightCount = 0;
-		if (residencyWeeks > 0 && SceneRoomCatalog.Get(b.ResidencyRoomId) is { } residencyRoom) {
-			foreach (int night in LocalSceneRoomService.ResidencyNights(residencyRoom, a.artistId, residencyWeeks, ResidencyNightsPerWeek)) {
-				LocalSceneRoomService.AddBooking(new SceneBooking { RoomId = residencyRoom.Id, ArtistId = a.artistId, LabelId = Label.labelId, Day = night,
+		if (nights != null) {
+			foreach (int night in nights) {
+				LocalSceneRoomService.AddBooking(new SceneBooking { RoomId = room.Id, ArtistId = a.artistId, LabelId = Label.labelId, Day = night,
 					Status = SceneBillStatus.Scheduled, Residency = true, Note = "Residency night; goes on the bill when the week is drawn up." });
 				if (firstNight < 0) firstNight = night;
 				nightCount++;
 			}
-			room ??= residencyRoom;
 		}
 		b.ResidencyWeeks = Mathf.Clamp(b.ResidencyWeeks + residencyWeeks, 0, 40);
 		b.TourWeeks = Mathf.Clamp(b.TourWeeks + tourWeeks, 0, 40);
@@ -1078,8 +1094,13 @@ public partial class PlayerDesk {
 	/// <summary>The room a residency would be asked of: a performance room in the act's own scene, suited to its music, where
 	/// it has already played <see cref="ResidencyMinShows"/> sets and is working now. The player has to be in that town,
 	/// in the booker's hours, as for a single night (§6.3).</summary>
-	private bool ResidencyRoom(SimulatedArtist a, RoadBooking b, out SceneRoomProfile room, out string message) {
+	private string SawyerResidencyRefusal(SceneRoomProfile room, string artistId, List<int> nights) =>
+		nights.Select(night => LocalSceneRoomService.Date(night).year).Distinct()
+			.Select(year => SawyerBookingRefusal(room, artistId, year)).FirstOrDefault(refusal => refusal != null);
+
+	private bool ResidencyRoom(SimulatedArtist a, RoadBooking b, int weeks, out SceneRoomProfile room, out List<int> nights, out string message) {
 		room = null;
+		nights = null;
 		var clock = TimeManager.Instance;
 		if (clock == null) { message = "No clock."; return false; }
 		int today = LocalSceneRoomService.Day(clock.CurrentDate);
@@ -1091,9 +1112,20 @@ public partial class PlayerDesk {
 		if (known.Count == 0) {
 			message = $"No room will give {a.stageName} a standing run before it has seen them: get them {ResidencyMinShows} nights somewhere first (a booker will pencil in a night)."; return false;
 		}
-		var pick = known.FirstOrDefault(x => !(x.Room.Id == b.ResidencyRefusedRoomId && today - b.ResidencyRefusedDay < BookerRefusalDays && x.Shows <= b.ResidencyRefusedShows));
-		if (pick.Room == null) { message = $"{known[0].Room.ContactName} already said no to a run for {a.stageName}. Let them play the room again first."; return false; }
-		room = pick.Room;
+		string sawyerRefusal = null;
+		foreach (var candidate in known) {
+			if (candidate.Room.Id == b.ResidencyRefusedRoomId && today - b.ResidencyRefusedDay < BookerRefusalDays && candidate.Shows <= b.ResidencyRefusedShows) continue;
+			var availableNights = LocalSceneRoomService.ResidencyNights(candidate.Room, a.artistId, weeks, ResidencyNightsPerWeek);
+			string refusal = SawyerResidencyRefusal(candidate.Room, a.artistId, availableNights);
+			if (refusal != null) {
+				sawyerRefusal ??= refusal;
+				continue;
+			}
+			room = candidate.Room;
+			nights = availableNights;
+			break;
+		}
+		if (room == null) { message = sawyerRefusal ?? $"{known[0].Room.ContactName} already said no to a run for {a.stageName}. Let them play the room again first."; return false; }
 		if (LocalScenePersistenceService.SceneIdFor(CurrentCityId) != room.PlaceId) { message = $"You have to be in town to see the booker at {room.Name}."; return false; }
 		if (clock.CurrentHour < BookerFromHour || clock.CurrentHour >= room.CloseHour) {
 			message = $"{room.ContactName} is in from {BookerFromHour - 12} p.m. until {room.Name} closes."; return false;
@@ -1251,7 +1283,7 @@ public partial class PlayerDesk {
 		if (a == null || first == null || a.labelId != Label?.labelId) { message = "That act isn't on your roster."; return false; }
 		if (!RequireHome(out message)) return false;
 		if (!withStaffWriter && (second == null || second == first)) { message = "Pick two different writers."; return false; }
-		float fee = withStaffWriter ? CommissionFee : 0f;
+		float fee = withStaffWriter ? CommissionConvictionQuote : 0f;
 		if (Label.cashReserves < fee) { message = $"A staff writer's fee is ${fee:N0}."; return false; }
 		if (!Require(WritingSessionHours, out message)) return false;
 		Spend(WritingSessionHours);
@@ -1278,6 +1310,7 @@ public partial class PlayerDesk {
 		pending.TeamPersonIds.Add(first.personId);
 		if (second != null) pending.TeamPersonIds.Add(second.personId);
 		writingSessions.Add(pending);
+		if (withStaffWriter) CreditConvictionWork(PaintedMicrophonesId, 3, $"booking a staff writer for {a.stageName}");
 		if (second != null) {
 			MemberRelation e = BandLifeService.Edge(a, first, second);
 			if (first.ego > 0.55f && second.ego > 0.55f) {
@@ -1299,6 +1332,8 @@ public partial class PlayerDesk {
 			writingSessions.RemoveAt(i);
 			SimulatedArtist a = ArtistManager.Instance?.GetArtist(w.ArtistId);
 			if (a == null) continue;
+			// --writer-song-stock: two members write on the pair's clock, by the same draw the world uses. Off: unchanged.
+			if (WriterSongStock.Enabled && w.StaffWriterName == null) { DeliverBookWritingSession(a, w, date); continue; }
 			var song = new Song {
 				SongId = $"song_{++counter}", ArtistId = a.artistId, Genre = a.primaryGenre, Written = date,
 				Hook = w.Hook, Originality = w.Originality, Danceability = Mathf.Clamp(0.45f + 0.2f * BandLife.Normal($"dance|{counter}"), 0.2f, 0.95f),
@@ -1318,9 +1353,11 @@ public partial class PlayerDesk {
 		if (pendingTeamForCut != null && pendingTeamForCut.Count > 0) o.PersonIds.AddRange(pendingTeamForCut);
 		else if (promisedCredit.TryGetValue(a.artistId, out string promised)) { o.PersonIds.Add(promised); o.PromiseConsumed = true; }
 		if (labelCutInSongsLeft.TryGetValue(a.artistId, out int left) && left > 0) { o.LabelCutInShare = LabelCutInShare; o.LabelName = Label.labelName; o.LabelId = Label.labelId; }
-		if (o.PersonIds.Count == 0 && o.LabelCutInShare <= 0f) return null;
+		StageGermainCredit(a, o);
+		if (o.PersonIds.Count == 0 && o.LabelCutInShare <= 0f && o.OutsiderShare <= 0f) return null;
 		o.OnApplied = () => {
 			if (o.PromiseConsumed) promisedCredit.Remove(a.artistId);
+			SettleGermainCredit(a, o);
 			if (o.LabelCutInShare > 0f) {
 				labelCutInSongsLeft[a.artistId] = left - 1;
 				foreach (Musician m in a.members.Where(m => m.isActive && o.CreditedPersonIds.Contains(m.personId))) {
@@ -1358,7 +1395,8 @@ public partial class PlayerDesk {
 	/// <summary>Sign a departing member's solo act under the leaving-member clause: the paper already says so,
 	/// so it's the baseline terms with no negotiation and the label's usual advance.</summary>
 	private bool SignLeavingMember(SimulatedArtist solo, out string message) {
-		message = null;
+		message = FatigueSigningBlock;
+		if (message != null) return false;
 		if (solo == null || !string.IsNullOrEmpty(solo.labelId)) { message = "Somebody else has already signed them."; return false; }
 		ContractTermSheet sheet = Label.GenerateTermSheet(solo, YearNow);
 		if (Label.cashReserves < sheet.Advance) { message = $"The option means paying the advance -- ${sheet.Advance:N0} you don't have."; return false; }
@@ -1390,7 +1428,7 @@ public partial class PlayerDesk {
 		var cards = new List<MemberCard>();
 		if (a == null) return cards;
 		int year = YearNow;
-		ExecutiveInstinctProfile i = InstinctProfile;
+		ExecutiveInstinctProfile i = EffectiveInstinctProfile();
 		foreach (Musician m in a.members.Where(x => x.isActive)) {
 			var card = new MemberCard { Member = m, Trust = TrustOf(m.personId) };
 			card.Line = $"{m.FullName}, {m.GetAge(year)} -- {RoleWord(m.primaryRole)}{(m.isLeadVocalist && m.primaryRole != MusicianRole.LeadVocals ? " and lead voice" : "")}{SecondRoleWords(m)}" +

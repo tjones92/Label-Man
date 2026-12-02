@@ -281,7 +281,38 @@ public sealed class LaborMarketWeeklySnapshot {
 		int bands = Mathf.RoundToInt(count * 0.40f);
 		int vocalGroups = Mathf.RoundToInt(count * 0.18f);
 		int duos = count - soloMales - soloFemales - bands - vocalGroups;
-		
+		int orchestras = 0;
+		// --period-artist-type-mix: the opening pool follows the 1960 chart's type mix. Off: the fixed split above.
+		if (PeriodArtistTypeMix.Enabled)
+			(soloMales, soloFemales, duos, vocalGroups, bands, orchestras) = PeriodArtistTypeMix.OpeningCounts(count, year);
+		// --period-orchestras: same slots and one genre roll each, reweighted so the pool's genre mix is unchanged.
+		// --period-family-type-mix: same slots, one genre roll each, weighted by w_g × P(type | g) so the genre mix holds.
+		// Vocal groups read the general table too (the enabled path's own choice; the legacy vocal table is set aside).
+		if (PeriodArtistTypeMix.FamilyEnabled) {
+			var bandsTable = GenreMarketV2.Enabled ? EnabledInitial1960GenreBands : InitialGeneralGenreBands;
+			float[][] cond = PeriodArtistTypeMix.OpeningConditionals(bandsTable, year);
+			int[] counts = { soloMales, soloFemales, duos, vocalGroups, bands, orchestras };
+			for (int k = 0; k < counts.Length; k++)
+				for (int i = 0; i < counts[k]; i++)
+					unsignedArtists.Add(GenerateArtist(PeriodArtistTypeMix.Order6[k],
+						PeriodArtistTypeMix.OpeningGenreByFamily(Randf(), bandsTable, cond, k), year, null));
+			return;
+		}
+		if (PeriodArtistTypeMix.OrchestrasEnabled) {
+			var general = GenreMarketV2.Enabled ? EnabledInitial1960GenreBands : InitialGeneralGenreBands;
+			var vocal = GenreMarketV2.Enabled ? EnabledInitial1960GenreBands : InitialVocalGenreBands;
+			float q = PeriodArtistTypeMix.InGenreOrchestraShare(PeriodArtistTypeMix.OrchestraShare(year),
+				PeriodArtistTypeMix.OrchestralShareOf(general));
+			Genre Draw(IReadOnlyList<(float, Genre)> t, bool orch) => PeriodArtistTypeMix.OpeningGenre(Randf(), t, orch, q);
+			for (int i = 0; i < soloMales; i++) unsignedArtists.Add(GenerateArtist(ArtistType.SoloMale, Draw(general, false), year, null));
+			for (int i = 0; i < soloFemales; i++) unsignedArtists.Add(GenerateArtist(ArtistType.SoloFemale, Draw(general, false), year, null));
+			for (int i = 0; i < bands; i++) unsignedArtists.Add(GenerateArtist(ArtistType.Band, Draw(general, false), year, null));
+			for (int i = 0; i < vocalGroups; i++) unsignedArtists.Add(GenerateArtist(ArtistType.VocalGroup, Draw(vocal, false), year, null));
+			for (int i = 0; i < duos; i++) unsignedArtists.Add(GenerateArtist(ArtistType.Duo, Draw(general, false), year, null));
+			for (int i = 0; i < orchestras; i++) unsignedArtists.Add(GenerateArtist(ArtistType.Orchestra, Draw(general, true), year, null));
+			return;
+		}
+
 		for (int i = 0; i < soloMales; i++) unsignedArtists.Add(GenerateArtist(ArtistType.SoloMale, GetRandomGenre(), year, null));
 		for (int i = 0; i < soloFemales; i++) unsignedArtists.Add(GenerateArtist(ArtistType.SoloFemale, GetRandomGenre(), year, null));
 		for (int i = 0; i < bands; i++) unsignedArtists.Add(GenerateArtist(ArtistType.Band, GetRandomGenre(), year, null));
@@ -380,7 +411,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		return artist;
 	}
 	internal static void ConfigureEasyListeningBandleader(SimulatedArtist artist,int year) {
-		if(artist.primaryGenre!=Genre.EasyListening)return;
+		if(artist.primaryGenre!=Genre.EasyListening||artist.type==ArtistType.Orchestra)return; // An orchestra is already its own bandleader.
 		var mix=PolarRepertoireTable.Current.LiveSetMixes.GetValueOrDefault(nameof(Genre.EasyListening))?.FirstOrDefault(m=>year>=m.FromYear&&year<=m.ToYear);
 		if(mix==null||RepertoireTaxonomy.Unit($"{SimulationSeedBootstrap.RequestedSeed}|easy-instrumental-role|{artist.artistId}")>=mix.InstrumentalActShare)return;
 		// Reuse generated performers and traits. This keyed role choice consumes no population RNG.
@@ -396,7 +427,7 @@ public sealed class LaborMarketWeeklySnapshot {
 	// stay vocal; a leader-named solo or duo act is often an instrumentalist.
 	internal static bool AuditJazzInstrumentalists=true; // Fixed-world comparator only; never persisted.
 	internal static void ConfigureJazzInstrumentalist(SimulatedArtist artist) {
-		if(!AuditJazzInstrumentalists||artist.primaryGenre!=Genre.Jazz||artist.type==ArtistType.VocalGroup||artist.members.Count==0)return;
+		if(!AuditJazzInstrumentalists||artist.primaryGenre!=Genre.Jazz||artist.type is ArtistType.VocalGroup or ArtistType.Orchestra||artist.members.Count==0)return;
 		var t=PolarRepertoireTable.Current;
 		float share=artist.type==ArtistType.Band?t.N("jazzInstrumentalBandShare"):t.N("jazzInstrumentalLeaderShare");
 		if(RepertoireTaxonomy.Unit($"{SimulationSeedBootstrap.RequestedSeed}|jazz-instrumental-role|{artist.artistId}")>=share)return;
@@ -444,6 +475,7 @@ public sealed class LaborMarketWeeklySnapshot {
 			ArtistType.SoloMale or ArtistType.SoloFemale => $"Artist {fallbackNameCounter}",
 			ArtistType.Duo => $"The Duo {fallbackNameCounter}",
 			ArtistType.VocalGroup => $"The Vocals {fallbackNameCounter}",
+			ArtistType.Orchestra when artist.members.Count > 0 => $"{artist.members[0].FullName} and His Orchestra",
 			_ => $"The Band {fallbackNameCounter}"
 		};
 	}
@@ -469,7 +501,34 @@ public sealed class LaborMarketWeeklySnapshot {
 			case ArtistType.Duo: GenerateDuo(artist, genre, year); break;
 			case ArtistType.Band: GenerateBand(artist, genre, year); break;
 			case ArtistType.VocalGroup: GenerateVocalGroup(artist, genre, year); break;
+			case ArtistType.Orchestra: GenerateOrchestra(artist, genre, year); break;
 		}
+	}
+
+	/// <summary>
+	/// A bandleader-arranger and nobody else: the orchestra is hired for each session, like a solo act's
+	/// players, so it is not in the lineup and cannot break up. The leader writes and arranges, plays,
+	/// and does not sing. Leaders were men, which is what the "and His Orchestra" billing says.
+	/// </summary>
+	private void GenerateOrchestra(SimulatedArtist artist, Genre genre, int year) {
+		var leader = GenerateMusician(true, genre, year);
+		MusicianRole[] roles = genre switch {
+			Genre.Jazz => new[] { MusicianRole.Trumpet, MusicianRole.Saxophone, MusicianRole.Piano },
+			Genre.LatinPop or Genre.BossaNova => new[] { MusicianRole.Trumpet, MusicianRole.Piano, MusicianRole.Saxophone },
+			Genre.Classical => new[] { MusicianRole.Violin, MusicianRole.Piano },
+			_ => new[] { MusicianRole.Piano, MusicianRole.Violin, MusicianRole.Trumpet, MusicianRole.Saxophone }
+		};
+		leader.primaryRole = roles[RandInt(0, roles.Length - 1)];
+		leader.isLeadVocalist = false;
+		leader.isPrimaryWriter = true;
+		leader.isBandLeader = true;
+		leader.technicalSkill = Mathf.Clamp(leader.technicalSkill + 0.15f, 0f, 1f);
+		leader.creativity = Mathf.Clamp(leader.creativity + 0.1f, 0f, 1f);
+		leader.studioEfficiency = Mathf.Clamp(leader.studioEfficiency + 0.1f, 0f, 1f);
+		// Old hands: an arranger with his own orchestra had served years in someone else's.
+		leader.birthYear = Mathf.Min(leader.birthYear, year - RandInt(28, 45));
+		artist.instrumentalPerformance = true;
+		artist.AddMember(leader, year, true);
 	}
 	
 	private void GenerateSoloArtist(SimulatedArtist artist, bool isMale, Genre genre, int year) {
@@ -563,8 +622,12 @@ public sealed class LaborMarketWeeklySnapshot {
 		}
 		
 		if (Randf() > 0.7f) {
-			var smartest = artist.members.OrderByDescending(m => m.creativity).First();
-			smartest.isPrimaryWriter = true;
+			// --group-writer-realism: usually, not always, the most creative member; a passed-over one resents it.
+			if (GroupWriterRealism.Enabled) GroupWriterRealism.FlagVocalGroupWriter(artist, year);
+			else {
+				var smartest = artist.members.OrderByDescending(m => m.creativity).First();
+				smartest.isPrimaryWriter = true;
+			}
 		}
 	}
 	
@@ -836,6 +899,8 @@ public sealed class LaborMarketWeeklySnapshot {
 			// is observing or lineup churn is on; draws nothing from any stream (every chance is keyed).
 			if (rollover) BandLifeService.OnYearBoundary(date.year);
 		}
+		// --continuous-band-life: strain and departure stages every week (a no-op otherwise).
+		BandLifeService.OnWeek(date.year, week);
 		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.PopulationOwnership))
 			ReconcileLifecycleAndOwnership(date.year, week, advanceUnownedWeeks: true);
 		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.PopulationExits))
@@ -881,7 +946,7 @@ public sealed class LaborMarketWeeklySnapshot {
 				// global simulation stream before attribute generation begins.
 				Genre primary = ChooseRuntimeFormationGenre(date.year);
 				Genre secondary = ChooseRuntimeSecondaryGenre(primary, date.year);
-				ArtistType type = ChooseRuntimeArtistType();
+				ArtistType type = ChooseRuntimeArtistType(date.year, primary);
 				SimulatedArtist artist = GenerateArtist(type, primary, date.year, null);
 				artist.secondaryGenre = secondary;
 				artist.formationSecondaryGenre = secondary;
@@ -962,6 +1027,13 @@ public sealed class LaborMarketWeeklySnapshot {
 	/// <summary>Acts off the market that a label made a concrete approach to and that agreed to consider it
 	/// (PlayerDesk.DirectApproach). Read once a week by the activation pass; null without a player label.</summary>
 	public Func<IReadOnlyCollection<string>> DirectApproachProvider { get; set; }
+
+	/// <summary>The player signs an act that said yes while still off the market (PlayerDesk.DirectApproach, signing
+	/// realism step 3). It joins the free-agent pool only inside the signing call, so the AI market never sees it on
+	/// offer and the ownership seam still reads it as a free-agent contract. A no-op for anyone not latent.</summary>
+	public void ReleaseLatentForPlayerSigning(SimulatedArtist artist) {
+		if (IsLatentProspect(artist)) ReturnProspectToSearchableMarket(artist);
+	}
 
 	private void ActivateProspectsForHiringOpportunities() {
 		SimulatedArtist[] seeking = artistRegistry.Values.Where(IsSeekingProspect).ToArray();
@@ -1126,8 +1198,15 @@ public sealed class LaborMarketWeeklySnapshot {
 		populationRng.Seed = seed ^ 0x617274697374706fUL; // "artistpo", stable namespace
 	}
 
-	private ArtistType ChooseRuntimeArtistType() {
+	private ArtistType ChooseRuntimeArtistType(int year, Genre primary) {
 		float roll = Randf();
+		// --period-artist-type-mix: the same one roll, read against next year's chart mix. Off: the fixed split.
+		// --period-orchestras: in an orchestral genre the roll first reads q = O / F, where F is the orchestral
+		// genres' share of this same formation draw's supply weights (no RNG).
+		// --period-family-type-mix: the same one roll over P(type | primary), solved against this draw's supply weights.
+		if (PeriodArtistTypeMix.FamilyEnabled) return PeriodArtistTypeMix.PickByFamily(roll, year, primary, RuntimeFormationSupply(year));
+		if (PeriodArtistTypeMix.Enabled) return PeriodArtistTypeMix.Pick(roll, year, primary,
+			PeriodArtistTypeMix.OrchestrasEnabled && PeriodArtistTypeMix.IsOrchestralGenre(primary) ? RuntimeOrchestralGenreShare(year) : 0f);
 		return roll < .25f ? ArtistType.SoloMale : roll < .37f ? ArtistType.SoloFemale :
 			roll < .77f ? ArtistType.Band : roll < .95f ? ArtistType.VocalGroup : ArtistType.Duo;
 	}
@@ -1143,6 +1222,22 @@ public sealed class LaborMarketWeeklySnapshot {
 			if (target <= 0f) return genre;
 		}
 		return genres[^1];
+	}
+
+	/// <summary>The formation genre draw's own weights, as (genre, weight). No RNG.</summary>
+	private List<(Genre G, float W)> RuntimeFormationSupply(int year) =>
+		GenreSupplyService.GetAvailableGenres(year).Select(genre => (genre, GenreSupplyService.GetSupplyWeight(genre, null, null, null, year,
+			recentRuntimeFormationCounts, recentRuntimeFormationCounts))).ToList();
+
+	/// <summary>F at runtime: the orchestral genres' share of the formation supply weights (the genre draw's own table).</summary>
+	private float RuntimeOrchestralGenreShare(int year) {
+		float total = 0f, orchestral = 0f;
+		foreach (Genre genre in GenreSupplyService.GetAvailableGenres(year)) {
+			float w = GenreSupplyService.GetSupplyWeight(genre, null, null, null, year, recentRuntimeFormationCounts, recentRuntimeFormationCounts);
+			total += w;
+			if (PeriodArtistTypeMix.IsOrchestralGenre(genre)) orchestral += w;
+		}
+		return total <= 0f ? 0f : orchestral / total;
 	}
 
 	private Genre ChooseRuntimeSecondaryGenre(Genre primary, int year) {
@@ -1604,7 +1699,7 @@ public sealed class LaborMarketWeeklySnapshot {
 	private SimulatedArtist GenerateRuntimeArtistForProbeCore(int year) {
 		Genre primary = ChooseRuntimeFormationGenre(year);
 		Genre secondary = ChooseRuntimeSecondaryGenre(primary, year);
-		SimulatedArtist artist = GenerateArtist(ChooseRuntimeArtistType(), primary, year, null);
+		SimulatedArtist artist = GenerateArtist(ChooseRuntimeArtistType(year, primary), primary, year, null);
 		artist.secondaryGenre = secondary;
 		artist.formationSecondaryGenre = secondary;
 		recentRuntimeFormationCounts[primary] = recentRuntimeFormationCounts.GetValueOrDefault(primary) + 1;

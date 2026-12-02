@@ -16,6 +16,28 @@ public static class DemandStockingChecks {
 		SingleCommercialFit.SetForChecks(0f, 0f, 1f, 1001UL);
 		Check(SingleCommercialFit.Multiplier(Launch("gen_1"), "northeast", label) == 1f, "off is exactly one");
 		LaunchStocking.SetForChecks(1f, false);
+
+		// Hold the allocation and audience fixed, moving only the target's shipment around its 504 winning orders.
+		var target = new PostRationStockClip.LocalOrder("target", 504, 2071, 594, 3000);
+		var substitute = new PostRationStockClip.LocalOrder("substitute", 496, 1800, 1000, 3000);
+		var stocked = PostRationStockClip.SettleLocal(new[] { target, substitute });
+		Check(stocked[0] == new PostRationStockClip.LocalSettlement(504, 0) && stocked[1].Cleared == 496,
+			"the 90 unsold copies imply zero backorders despite excess raw intent");
+		var exact = PostRationStockClip.SettleLocal(new[] { target with { Stock = 504 }, substitute });
+		Check(exact[0] == stocked[0], "selling the last copy is not itself a backorder");
+		var shortStock = PostRationStockClip.SettleLocal(new[] { target with { Stock = 400 }, substitute });
+		Check(shortStock[0] == new PostRationStockClip.LocalSettlement(400, 104) && shortStock[1].Cleared == 600,
+			"only blocked buyers are backordered and all 104 slots are reassigned inside the purse");
+		var fullyConstrained = PostRationStockClip.SettleLocal(new[] { target with { Stock = 0 }, substitute with { Stock = 500 } });
+		Check(fullyConstrained[0] == new PostRationStockClip.LocalSettlement(0, 504) && fullyConstrained[1].Cleared == 500,
+			"unspent slots remain only after every eligible buyer is served");
+		var shelfCapped = PostRationStockClip.SettleLocal(new[] { target with { ShelfCapacity = 400 }, substitute });
+		Check(shelfCapped[0] == new PostRationStockClip.LocalSettlement(400, 0) && shelfCapped[1].Cleared == 600,
+			"shop throughput releases slots without counting a stock-out");
+		var tie = PostRationStockClip.SettleLocal(new[] {
+			target with { Stock = 503 }, substitute with { RecordId = "b" }, substitute with { RecordId = "a" }
+		});
+		Check(tie[1].Cleared == 496 && tie[2].Cleared == 497, "substitute ties break by record ID");
 		Check(!LaunchStocking.AppliesToLaunch(Launch("gen_1").baseRecord), "off leaves launch stock alone");
 		Check(!LaunchStocking.NeedsReorder(Launch("gen_1"), 500, 100f), "off adds no reorders");
 

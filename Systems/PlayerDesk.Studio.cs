@@ -84,7 +84,9 @@ public partial class PlayerDesk {
     private const string StudioMidnightLine = "Midnight came and went: the small hours tire everyone.";
     /// <summary>The clock's late stop: 2 a.m. on the day a late-night date holds the room, otherwise none.</summary>
     private int StudioLateStop() => studioLateBooking > 0 ? studioLateBooking
-        : pendingSession is { FlowVersion: > 0, Work.LateNight: true } && StudioDayIndex(pendingSession) == 0 ? StudioLateStopMinute : 0;
+        : pendingSession is { FlowVersion: > 0, Work.LateNight: true } && StudioDayIndex(pendingSession) == 0
+            ? (pendingSession.StartMinute >= DeadHoursStart ? DeadHoursEnd : StudioLateStopMinute)
+            : HeldDeadHours?.DeadlineMinute ?? 0;
 
     private bool StartStudioDate(SimulatedArtist artist, List<MaterialChoice> choices, string roomId, string engineerId, int hours, StudioBrief brief, out string message, bool backingSingers = false, StudioBookingOptions options = null) {
         if (!Enum.IsDefined(brief)) { message = "Unknown session brief."; return false; }
@@ -103,6 +105,8 @@ public partial class PlayerDesk {
         var room = offer.Room; var tier = offer.Tier;
         var clock = TimeManager.Instance;
         int now = clock.CurrentHour * 60 + clock.CurrentMinute, start = now + offer.DriveHours * 60;
+        bool deadHours = UsesDeadHours(roomId, start, hours, options.LateNight);
+        int lateStop = deadHours ? DeadHoursEnd : StudioLateStopMinute;
         if (!StudioLayoutAllowed(options.Layout, room.Tracks)) { message = $"{room.Name}'s machine can't record that way: {StudioEquipment.LayoutText(room.Tracks).ToLowerInvariant()}."; return false; }
         if (options.LateNight && !options.Evening) { message = "A late night is an evening booking that runs on past midnight."; return false; }
         if (options.Evening && options.Days > 1) { message = "An evening rate is for one evening; a lockout holds the room by the day."; return false; }
@@ -117,7 +121,7 @@ public partial class PlayerDesk {
             if (!offer.Local) message = $"The {offer.DriveHours}h drive and a {hours}h date won't fit before the {clock.HardStopTime} hard stop. Start early in the day.";
             return false;
         }
-        if (options.LateNight && start + hours * 60 > StudioLateStopMinute) { message = $"A late night runs to 2 a.m. at the latest; {hours}h from the start won't fit. Book fewer hours."; return false; }
+        if (options.LateNight && start + hours * 60 > lateStop) { message = $"The room closes at {ClockText(lateStop)}; {hours}h from the start won't fit. Book fewer hours."; return false; }
         var structures = choices.Select(c => StudioSongStructures.For(c, artist, clock.CurrentDate.year)).ToList();
         if (room.SetupMinutes + structures.Sum(s => StudioSongStructures.PassMinutes(s) + StudioFinishMinutesPerSide) > hours * 60 * options.Days) {
             message = "This plan cannot fit setup, one full pass per song and finishing. Choose fewer songs or more room time."; return false;
@@ -126,10 +130,13 @@ public partial class PlayerDesk {
         if (people.Count == 0) { message = "This act has no available performers."; return false; }
         if (!SessionPlayerArrived(artist, out message)) return false;
         var today = clock.CurrentDate;
-        if (!LocalSceneRoomService.StudioParticipantsFree(Label.labelId, people, today, now, start + hours * 60)) {
+        int end = start + hours * 60;
+        if (!LocalSceneRoomService.StudioParticipantsFree(Label.labelId, people, today, now, end) ||
+            end > 24 * 60 && !LocalSceneRoomService.StudioParticipantsFree(Label.labelId, people, today.NextDay(), 0, end - 24 * 60)) {
             message = "A performer has a show or appointment during this date. Choose another start or a shorter date."; return false;
         }
-        float roomCost = Mathf.Round(StudioRoomCost(room, hours) * StudioLockoutFactor(options.Days) * (options.Evening ? StudioEveningRateFactor : 1)), playerFee = SessionPlayerFor(artist.artistId)?.Fee ?? 0;
+        float roomCost = StudioBookingRoomCost(room, hours, options.Days, options.Evening), playerFee = SessionPlayerFor(artist.artistId)?.Fee ?? 0;
+        if (deadHours) roomCost *= .5f;
         // A specialist owner's house players, re-read for the actual window, and backing voices if asked for.
         var house = room.Specialist ? StudioHouseBand(room, artist, today, start, start + hours * 60) : null;
         if (house?.Locked != null) { message = house.Locked; return false; }
@@ -157,7 +164,7 @@ public partial class PlayerDesk {
             FlowVersion = 1, StartMinute = start, ParticipantIds = people, Brief = brief, BreakdownVersion = StudioExperience.Breakdowns ? 1 : 0, RulesVersion = StudioRulesCurrent,
             SessionId = $"studio:{LocalSceneIdentityService.KeyedSeed}:{Label.labelId}:{artist.artistId}:{today}:{start}:{counter}",
             Room = room,
-            Tension = artist.RoomTension(), ProducerCraft = Label.productionQuality,
+            Tension = artist.RoomTension(), ProducerCraft = PlayerProducerCraft,
             StudioPerformance = artist.studioPerformance, LivePerformance = artist.livePerformance
         };
         for (int i = 0; i < choices.Count; i++) session.Cuts.Add(new SessionCut { Choice = choices[i], Structure = structures[i] });
@@ -166,10 +173,12 @@ public partial class PlayerDesk {
             LockoutDays = options.Days, DayStarts = new() { start }, DayElapsed = new() { 0 }, Night = options.Evening, LateNight = options.LateNight
         };
         // Enter a paid date now, not a future reservation. Only setup advances the player clock (past the hard stop on a late night).
-        studioLateBooking = options.LateNight ? StudioLateStopMinute : 0;
+        var reservation = deadHours ? HeldDeadHours : null;
+        studioLateBooking = options.LateNight ? lateStop : 0;
         bool setUp = SpendMinutes(room.SetupMinutes);
         studioLateBooking = 0;
         if (!setUp) { message = "Setup no longer fits today."; return false; }
+        if (reservation != null) decisionCalls.Remove(reservation);
         Label.cashReserves -= roomCost; Label.monthlyExpenses += roomCost;
         artist.unrecoupedAdvance += roomCost; // Preserve the existing room-cost recoupment owner; hired fees stay separate.
         session.SessionLift = ConsumeSessionPlayer(artist, out var booked);
@@ -201,6 +210,9 @@ public partial class PlayerDesk {
         if (offer.Introduction != null) session.ActionLog.Add("Introduction: " + offer.Introduction);
         CompleteStudioTrip(session);
         pendingSession = session;
+        CreditConvictionWork(CutItMonoId, 3, $"booking {room.Name}");
+        if (tier == StudioTier.Budget) CreditLeanConvictionWork(3, "booking a budget studio");
+        MarkAtTownStop(TownStudio);
         KeepSessionPromises(artist);
         Note($"Started a {hours}h paid date at {session.Room.Name} with {artist.stageName}, {Plural.Of(choices.Count, "side")}, ${session.Cost:N0}.");
         message = "The room is set. Rehearse, give a direction, or cut the first pass.";
@@ -236,6 +248,8 @@ public partial class PlayerDesk {
         int minutes = StudioRehearsalMinutesFor(cut);
         if (!SpendStudioWork(session, minutes, $"Rehearsed {cut.Choice.Title}", out message, false)) return false;
         cut.Rehearsals++; session.WorkloadMinutes += minutes * .6f;
+        if (LeadVocalCraft(ArtistManager.Instance?.GetArtist(session.ArtistId)).HasValue)
+            CreditConvictionWork(MartiniId, 3, $"rehearsing the singers on “{cut.Choice.Title}”");
         Changed?.Invoke(); return true;
     }
 
@@ -310,11 +324,13 @@ public partial class PlayerDesk {
         float skill = session.StudioPerformance, fatigue = Math.Clamp(session.WorkloadMinutes / (180 + 120 * skill), 0, 1);
         float learning = Math.Min(.07f, cut.Rehearsals * .025f + (number - 1) * .008f);
         float baseHook = cut.Choice.WrittenSong?.Hook ?? Math.Clamp(skill * .5f + session.LivePerformance * .2f + .15f, 0, 1);
-        float vocal = Mathf.Clamp(baseHook * .75f + session.Room.Craft * .10f + .02f + .12f * Noise("vocal") * (1 + session.Tension) - fatigue * .10f, 0, 1);
+        float moraleCost = LongSideTension(cut.Structure);
+        float tension = Math.Min(1, session.Tension + moraleCost);
+        float vocal = Mathf.Clamp(baseHook * .75f + session.Room.Craft * .10f + .02f + .12f * Noise("vocal") * (1 + tension) - fatigue * .10f, 0, 1);
         // A session player standing in for a looser member tightens the band from their first pass (zero without one).
         float sessionEnsemble = Math.Min(.06f, session.Hires.Sum(h => h.EnsembleLift));   // backing voices carry none
         float ensemble = Mathf.Clamp(skill * .65f + .15f + learning + sessionEnsemble + .10f * Noise("ensemble") - fatigue * .07f, 0, 1);
-        float feel = Mathf.Clamp(baseHook * .75f + session.LivePerformance * .12f + .10f * Noise("feel") - fatigue * .08f, 0, 1);
+        float feel = Mathf.Clamp(baseHook * .75f + session.LivePerformance * .12f + .10f * Noise("feel") - fatigue * .08f - moraleCost * .5f, 0, 1);
         float captureBase = session.Tier == StudioTier.Budget ? .30f : session.Tier == StudioTier.Top ? .62f : .46f;
         float capture = Mathf.Clamp(captureBase + skill * .22f + session.Room.Craft * .12f + .01f + .09f * Noise("capture") + session.SessionLift, 0, 1);
         // The room's acoustics and the engineer on duty suit some songs more than others (zero on pre-v3 rooms).
@@ -322,7 +338,10 @@ public partial class PlayerDesk {
         vocal += roomVocal; feel += roomFeel; capture += roomCapture;
         if (cut.Direction == StudioDirection.HoldBackDrums) { capture += .035f; feel -= .025f; }
         if (cut.Direction == StudioDirection.LeanIntoLyric) { vocal += .04f; ensemble -= .02f; }
-        if (cut.Direction == StudioDirection.TightenEnding) { ensemble += .04f; feel -= .02f; }
+        if (cut.Direction == StudioDirection.TightenEnding) {
+            ensemble += .04f + (session.Work?.Layout == StudioLayout.Together ? EarCounterStrength(CutItMonoId) : 0);
+            feel -= .02f;
+        }
         // A changed part can suit this pass or disappoint. Producer craft narrows the risk;
         // clicking an alternative never awards originality or a guaranteed better performance.
         float arrangementRead = .025f * session.ProducerCraft + (.055f - .02f * Math.Clamp(session.ProducerCraft, 0, 1)) * Noise("arrangement");
@@ -347,6 +366,7 @@ public partial class PlayerDesk {
             float backing = StudioBackingVocal(StudioBackingCall(shape, cut.Choice.WrittenSong?.Genre ?? act.primaryGenre), backingVoice);
             vocal += backing; feel += Math.Max(0, backing) * .4f;
         }
+        ensemble += CutItMonoTakeLift(session);
         var take = new SessionTake {
             TakeId = key, Number = number, Vocal = Mathf.Clamp(vocal, 0, 1), Ensemble = Mathf.Clamp(ensemble, 0, 1),
 			Direction = cut.Direction,
@@ -373,7 +393,7 @@ public partial class PlayerDesk {
                 var fault = StudioFault(session, ArtistManager.Instance.GetArtist(session.ArtistId), aspect);
                 // Mostly the band as a unit, partly the one player the weak part rests on.
                 float tightness = .35f * fault.Skill + .65f * skill;
-                if (StudioTakeEvidence.Unit(key + "|breakdown") < StudioBreakdownChance(severity, tightness, session.Tension, fatigue))
+                if (StudioTakeEvidence.Unit(key + "|breakdown") < StudioBreakdownChance(severity, tightness, tension, fatigue))
                     BreakDown(take, shape, section, aspect, fault, key);
                 // Even the best band flubs now and then: a false start or a fluffed entrance early in the song.
                 else if (StudioTakeEvidence.Unit(key + "|flub") < StudioFlubChance(fatigue))

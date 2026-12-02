@@ -88,13 +88,20 @@ public static class CompositionCatalogService {
 	// with an id wins, matching FirstOrDefault over the list.
 	private static int professionalWritersVersion, professionalWriterIndexVersion = -1;
 	private static readonly Dictionary<string, ProfessionalSongwriter> professionalWriterById = new(StringComparer.Ordinal);
+	// The first writer with a null id (normally none). A writer with no team partner looks up Writer(null), which the
+	// writing market does three times per supplier per offer list; the linear scan was most of the opening week's cost.
+	private static ProfessionalSongwriter professionalWriterWithNullId;
 	internal static ProfessionalSongwriter GetProfessionalWriter(string writerId) {
-		if (writerId == null) return professionalWriters.FirstOrDefault(w => w.writerId == null);
 		if (professionalWriterIndexVersion != professionalWritersVersion) {
 			professionalWriterById.Clear();
-			foreach (var w in professionalWriters) if (w.writerId != null) professionalWriterById.TryAdd(w.writerId, w);
+			professionalWriterWithNullId = null;
+			foreach (var w in professionalWriters) {
+				if (w.writerId != null) professionalWriterById.TryAdd(w.writerId, w);
+				else professionalWriterWithNullId ??= w;
+			}
 			professionalWriterIndexVersion = professionalWritersVersion;
 		}
+		if (writerId == null) return professionalWriterWithNullId;
 		return professionalWriterById.TryGetValue(writerId, out var found) ? found : null;
 	}
 	public static int StandardCount { get { int n = 0; foreach (var kv in standardsByGenre) n += kv.Value.Count; return n; } }
@@ -739,6 +746,36 @@ public static class CompositionCatalogService {
 		AddSong(song);
 		IndexControllerLabel(song);
 		return song;
+	}
+
+	/// <summary>--writer-song-stock: a book song as a composition, authored with its fixed traits and stable id but neither
+	/// credited nor registered, so a chooser can weigh it without spending it (construct-before-choose).</summary>
+	internal static SongComposition ComposeArtistOriginal(string songId, string title, Record record, SimulatedArtist artist, AILabel label,
+		Genre genre, int year, float compositionQuality, float commercialHook, float lyricQuality, float originality) {
+		var song = new SongComposition {
+			songId = songId, title = title, primaryGenre = genre, secondaryGenre = record?.secondaryGenre ?? artist.secondaryGenre,
+			originYear = year, originKind = SongOriginKind.ArtistOriginal, compositionQuality = compositionQuality,
+			melodicStrength = compositionQuality, lyricQuality = lyricQuality, commercialHook = commercialHook,
+			rhythmicAppeal = record?.danceability ?? 0.5f, adaptability = Mathf.Clamp(originality * 0.6f + 0.2f, 0f, 1f),
+			originality = originality, standardDurability = 0f, nationalFamiliarity = 0f, isStandard = false
+		};
+		AuthorOriginalContext(song, artist);
+		if (artist.labelOwnsPublishing) {
+			song.rights.controlType = PublishingControlType.LabelAffiliate;
+			song.rights.controllerLabelId = label?.labelId;
+		} else {
+			song.rights.controlType = PublishingControlType.ArtistControlled;
+			song.rights.controllerArtistId = artist.artistId;
+		}
+		PolarSongMetadataService.EnsureComposition(song);
+		return song;
+	}
+
+	/// <summary>Registers a composed book song exactly as <see cref="CreateArtistOriginal"/> registers a minted one.</summary>
+	internal static void RegisterArtistOriginal(SongComposition song) {
+		PolarSongMetadataService.EnsureComposition(song);
+		AddSong(song);
+		IndexControllerLabel(song);
 	}
 
 	private static string NextSongId() => $"song_{++songCounter:D7}";

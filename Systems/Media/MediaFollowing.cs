@@ -47,6 +47,8 @@ public sealed class MediaFollowingState {
 	public int LastReleaseDay = -1, LastTop40Day = -1;
 	/// <summary>Day index of the act's last week with an LP in the album chart's top 40 (-1 for none).</summary>
 	public int LastAlbumTop40Day = -1;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public int? OpeningLastReleaseDay, OpeningLastHitDay;
 	/// <summary>Quality of the act's recent releases by format (newest last, at most <see cref="MediaFollowing.QualityMemory"/>).</summary>
 	public List<float> RecentSingles = new(), RecentAlbums = new();
 	/// <summary>Releases already counted for disappointment and would-be advance orders.</summary>
@@ -73,10 +75,12 @@ public sealed class MediaFollowingState {
 /// </summary>
 public static class MediaFollowing {
 	public const string ObserveSwitch = "--observe-following";
+	public const string OpeningReplaySwitch = "--opening-following-replay";
 	private static bool configured, observe;
 	public static bool Active => observe && MediaAtmosphere.Observing;
 	public static bool ObserveOpeningOrigin { get; private set; }
 	public static bool ObserveOpeningGeography { get; private set; }
+	public static bool ReplayOpeningHistory { get; private set; }
 
 	/// <summary>Per-act rows (monthly, at releases, weekly salience leaders), opened by the audit runner. Print-only.</summary>
 	public static System.IO.TextWriter Log;
@@ -86,6 +90,7 @@ public static class MediaFollowing {
 		var args = (arguments ?? Array.Empty<string>()).ToArray();
 		ObserveOpeningGeography = args.Contains("--observe-opening-geography");
 		ObserveOpeningOrigin = ObserveOpeningGeography || args.Contains("--observe-opening-following-origin");
+		ReplayOpeningHistory = args.Contains(OpeningReplaySwitch);
 		OpeningFollowingDiagnostics.Reset();
 		foreach (string argument in args)
 			if (argument == ObserveSwitch) observe = true;
@@ -197,6 +202,23 @@ public static class MediaFollowing {
 	public const float DisappointmentMin = 0.05f, DisappointmentMax = 0.20f;
 
 	public static float Weekly(float annualRate) => 1f - (float)Math.Pow(1.0 - Math.Clamp(annualRate, 0f, 0.999f), 1.0 / 52.0);
+
+	internal static readonly float YoungWeeklyDrift = Weekly(YoungDriftYear), AdultWeeklyDrift = Weekly(AdultDriftYear);
+	internal static readonly float YoungWeeklySilence = Weekly(SilenceYoungYear), AdultWeeklySilence = Weekly(SilenceAdultYear);
+
+	/// <summary>One week's losses on a standing following. <paramref name="youthGroup"/> (--group-fandom-decay) puts drift and
+	/// silence on the group clock; switching and the cold rate are unchanged.</summary>
+	internal static (float Young, float Adult, float AdultExtra) StandingLoss(bool silent, bool cold, float coldAdult, float switching,
+		bool youthGroup = false) {
+		float driftYoung = youthGroup ? GroupFandomDecay.YoungWeeklyDrift : YoungWeeklyDrift;
+		float driftAdult = youthGroup ? GroupFandomDecay.AdultWeeklyDrift : AdultWeeklyDrift;
+		float silenceYoung = youthGroup ? GroupFandomDecay.YoungWeeklySilence : YoungWeeklySilence;
+		float silenceAdult = youthGroup ? GroupFandomDecay.AdultWeeklySilence : AdultWeeklySilence;
+		float adultExtra = Math.Max(silent ? silenceAdult : 0f, cold ? coldAdult : 0f);
+		return (driftYoung + (silent ? silenceYoung : 0f) + switching, driftAdult + adultExtra, adultExtra);
+	}
+
+	internal static bool IsSilent(int today, int? lastRelease) => lastRelease is not int day || today - day > SilenceDays;
 
 	/// <summary>
 	/// The share of a young cohort that ages out this week, given the years since it joined (joined mid-year). Join ages are
