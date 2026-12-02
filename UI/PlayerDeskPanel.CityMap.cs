@@ -208,7 +208,8 @@ public partial class PlayerDeskPanel {
 				_ => MapKind.Trade
 			};
 			string note = desk.GermainLedgerStopVerb(stop.StopId) ?? (desk.OrdersAt(stop.StopId).Any() ? "Order waiting" :
-				stop.OnHand.Values.Any(lot => lot.ReturnRequested) ? "Return waiting" : stop.OpenBalance > 0f ? "Cash to collect" : null);
+				PlayerDesk.ReportedCounterStock(stop).Any(pair => pair.Value.ReturnRequested) ? "Return waiting"
+				: PlayerDesk.ReportedCounterBalance(stop) > 0f ? "Cash to collect" : null);
 			pins.Add(new(stop.StopId, stop.DisplayName, kind, Active: note != null, Note: note));
 		}
 		foreach (var venue in LocalScenes.Rooms ? Array.Empty<PlayerDesk.ScoutingVenue>() : VenueOrder) {

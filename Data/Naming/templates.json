@@ -1620,6 +1620,14 @@
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
 
+  "soloAct.orchestra": [
+    { "id": "orch_his_orchestra", "type": "solo", "pattern": "%firstName#1% %lastName#1% and His Orchestra", "weight": 6, "words": [5,6],
+      "slots": { "firstName#1": { "pos": "firstName", "filter": "$name & male", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
+    { "id": "orch_his_strings", "type": "solo", "pattern": "%firstName#1% %lastName#1% and His Strings", "weight": 1, "words": [5,6],
+      "slots": { "firstName#1": { "pos": "firstName", "filter": "$name & male", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
+    { "id": "orch_named_orchestra", "type": "solo", "pattern": "The %firstName#1% %lastName#1% Orchestra", "weight": 3, "words": [4,5],
+      "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
+  ],
   "soloAct.traditionalPop.credited": [
     { "id": "trad_bandleader_male", "type": "solo", "pattern": "%firstName#1% %lastName#1% and His Orchestra", "weight": 2, "words": [5,6],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name & male", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },

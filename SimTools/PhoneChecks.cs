@@ -51,6 +51,8 @@ public partial class PhoneChecks : Node {
 
 			// A
 			int today = Today();
+			var shelf = new PlayerDesk.ConsignmentLot { Remaining = 8, Placed = 8 };
+			known.OnHand["chk_ring_a"] = shelf;
 			desk.QueueRingForChecks(known, "chk_ring_a");
 			desk.QueueRingForChecks(known, "chk_ring_a");
 			var a = Ring("chk_ring_a");
@@ -60,6 +62,7 @@ public partial class PhoneChecks : Node {
 			Check(a.Tries.Count == 2 && a.Tries[0] >= 9 * 60 && a.Tries[0] < 12 * 60 && a.Tries[1] >= 13 * 60 && a.Tries[1] < 17 * 60,
 				$"a shop tries in the morning and again in the afternoon ({string.Join(", ", a.Tries.Select(PlayerDesk.ClockText))})");
 			Check(!desk.HasOpenCall(known.StopId, "chk_ring_a"), "nothing is open before it rings");
+			Check(!PlayerDesk.ReportedCounterStock(known).Any(), "a queued call and an existing relationship reveal no stock");
 
 			// B
 			ToRingDay(a);
@@ -70,6 +73,18 @@ public partial class PhoneChecks : Node {
 				"waiting at the desk through the ring answers it: the call is open");
 			Check(desk.Log.Take(5).Any(l => l.Contains(known.DisplayName) && l.Contains("called")), "the call is in the ledger");
 			Check(desk.DeskMessages().All(m => m.Tab != "DISTRIBUTION"), "no pink slip for a shop's call: nobody takes messages");
+			Check(PlayerDesk.ReportedCounterStock(known).Single().Value.Remaining == 8, "the answered ring reveals the shop's shelf count");
+			shelf.Remaining = 3;
+			Check(PlayerDesk.ReportedCounterStock(known).Single().Value.Remaining == 8, "shelf changes stay hidden between contacts");
+			int beforeStockCall = desk.NowMinute;
+			Check(desk.CallShopForStock(known.StopId, out message) && desk.NowMinute == beforeStockCall + PlayerDesk.ShopStockCallMinutes,
+				"calling a shop from the office spends the call time");
+			Check(PlayerDesk.ReportedCounterStock(known).Single().Value.Remaining == 3, "the outgoing call refreshes the report");
+			var savedStock = JsonSerializer.Deserialize<PlayerSaveData>(
+				JsonSerializer.Serialize(desk.CaptureState(), SaveGameService.TestJsonOptions), SaveGameService.TestJsonOptions);
+			Check(savedStock.StopState.Single(stop => stop.StopId == known.StopId).StockReport.Records["chk_ring_a"].Remaining == 3,
+				"the last reported count survives save serialization");
+			known.OnHand.Remove("chk_ring_a");
 
 			// C
 			desk.QueueRingForChecks(known2, "chk_ring_c");
@@ -84,6 +99,7 @@ public partial class PhoneChecks : Node {
 			Check(Ring("chk_ring_c") == null && !desk.HasOpenCall(known2.StopId, "chk_ring_c") && desk.RingsMissed == missed0 + 1,
 				"out at both tries: the call is gone, nothing open");
 			Check(desk.MissedRingsForChecks.Any(m => m.StopId == known2.StopId), "the shop remembers it rang");
+			Check(known2.StockReport == null, "an unanswered call reveals no shelf count");
 			NextDay();
 			int logBefore = desk.Log.Count;
 			desk.TouchStopForChecks(known2);

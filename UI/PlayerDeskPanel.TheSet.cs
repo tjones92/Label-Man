@@ -100,15 +100,6 @@ public partial class PlayerDeskPanel {
 		heading.AddChild(title);
 		title.AddChild(GigLabel(scene.ArtistName, PaperTheme.SerifBold, 34, GigInk));
 		if (genre != null) title.AddChild(GigLabel(genre.ToUpperInvariant(), PaperTheme.TypedBold, 14, GigAmber));
-		var map = GigButton("CITY MAP");
-		map.SizeFlagsVertical = SizeFlags.ShrinkBegin;
-		map.TooltipText = talk != null ? "End the conversation and open the city map."
-			: "Leave the rest of this bill and open the city map. The sets you heard are in your notebook.";
-		map.Pressed += () => {
-			DismissTheSet();
-			ShowStreetPage(StreetPage.Map);
-		};
-		heading.AddChild(map);
 		if (talk != null) title.AddChild(GigLabel("TALKING WITH " + talk.Speaker.ToUpperInvariant(), PaperTheme.TypedBold, 14, GigMuted));
 		tape.AddChild(GigRule());
 

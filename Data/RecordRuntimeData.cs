@@ -64,6 +64,9 @@ public class RecordRuntimeData {
 	// === MOMENTUM INDICATORS ===
 	public bool isBullet;
 	public bool isAnchor;
+	// Set by the weekly chart pass: the single biggest climber / faller this week. Not saved; recomputed each week.
+	public bool isFastestRiser;
+	public bool isSteepestFaller;
 	public float overallMomentum;
 	
 	// === SALES TRACKING ===
@@ -86,6 +89,9 @@ public class RecordRuntimeData {
 	// a hit before it peaked (the sales peak is now week 9) and let a marginal record that peaked at
 	// week 4 keep full rotation for five weeks after it was finished.
 	public int weeksSincePeakUnits;
+	// --organic-sales-clock: the units the act's followers did not buy, this week and last, and their best week.
+	// With the switch on, momentum, the weeksSincePeakUnits clock and the sales-support ratio read these.
+	public int organicUnitsThisWeek, organicUnitsPreviousWeek, peakOrganicUnits;
 	// Share of the national radio panel -- regions weighted by radio reach x population, the same
 	// weighting CalculateChartPoints pays airplay on -- whose stations still carry the record.
 	// Starts at 1 and only ever falls, because a station drop is latched. Derived state, recomputed
@@ -274,6 +280,7 @@ public class RecordRuntimeData {
 		totalUnitsSold = 0;
 		peakWeeklyUnits = 0;
 		weeksSincePeakUnits = 0;
+		organicUnitsThisWeek = organicUnitsPreviousWeek = peakOrganicUnits = 0;
 		radioPanelShare = 1f;
 		lifetimeLabelNet = 0f;
 		sunkProductionCost = 0f;

@@ -4089,6 +4089,14 @@ public partial class CompetitorManager : Node {
 		public bool nonRetainedEmergingProject;
 	}
 	
+	/// <summary>The creativity behind a record's originality: the most creative member, or with --group-writer-craft the
+	/// lead-weighted creativity of the active members.</summary>
+	private static float OriginalityCreativity(SimulatedArtist artist) {
+		if (!GroupWriterRealism.CraftEnabled) return artist.members.Max(m => m.creativity);
+		var active = artist.members.Where(m => m.isActive).ToList();
+		return GroupWriterRealism.LeadWeightedCreativity(active.Count > 0 ? active : artist.members);
+	}
+
 	private Record GenerateRecordFromArtist(AILabel label, SimulatedArtist artist, int year, ReleaseFormat format = ReleaseFormat.Single,
 		bool judgedOrphan = false) {
 		var record = new Record(); // Godot Resource instantiation
@@ -4122,7 +4130,7 @@ public partial class CompetitorManager : Node {
 		// --label-craft-floor / --hit-act-craft-floor: a single reads the label's craft lifted toward the Major reference. Off: the stored value.
 		// --major-newcomer-craft=C: a Major's single for a newcomer reads craft at most C. Off: unchanged.
 		record.productionQuality = Mathf.Clamp((MajorVolumeSwitches.NewcomerCraft(FootprintCraftSoftening.Craft(label.productionQuality, format, label, artist, ChartManager.Instance?.GetCurrentChartWeek() ?? 0), format, label, artist) * 0.4f) + (artist.studioPerformance * 0.3f) + (studioMod * 0.2f) + (float)GameRandom.RandRange(-0.05, 0.1), 0f, 1f);
-		record.originality = Mathf.Clamp(artist.members.Max(m => m.creativity) * 0.7f + (float)GameRandom.RandRange(0f, 0.3f), 0f, 1f);
+		record.originality = Mathf.Clamp(OriginalityCreativity(artist) * 0.7f + (float)GameRandom.RandRange(0f, 0.3f), 0f, 1f);
 		record.danceability = (float)GameRandom.RandRange(0.3, 0.95);
 		record.controversy = (float)GameRandom.RandRange(0f, 0.2f);
 		
@@ -4155,8 +4163,7 @@ public partial class CompetitorManager : Node {
 			// A reviewed project out of time for stronger material cuts the act's own original, never another source.
 			bool ownSession = LabelReleaseProgramme.ProjectJudgementEnabled && format == ReleaseFormat.Single && IsOwnSession(issuingSlateItem);
 			SelectedSongMaterial material = plannedMaterial ? BuildProgrammeMaterial(issuingSlateItem, label, artist, record, record.primaryGenre, year, pipelineWeek)
-				: ownSession ? SongMaterialSelectionService.ChooseMaterial(label, artist, record, record.primaryGenre, year, chartWeek,
-					SongMaterialSource.ArtistWritten, forcedOnly: true)
+				: ownSession ? OwnSessionMaterial(label, artist, record, year, chartWeek)
 				: judgedOrphan && format == ReleaseFormat.Single && ReleaseJudgement.Selecting
 				? AiRepertoireService.SelectMaterial(label, artist, record, record.primaryGenre, year,
 					LabelReleaseProgramme.ProjectJudgementEnabled ? SessionMinimumRead(issuingSlateItem?.ProjectReview) : -1) : null;
@@ -4187,6 +4194,26 @@ public partial class CompetitorManager : Node {
 		// Everyone who played on it now knows the song (repertoire influence).
 		RepertoireInfluenceService.OnRecordMade(record, artist, crew);
 		return record;
+	}
+
+	/// <summary>
+	/// A reviewed project's own session cuts the act's own original. With --writer-song-stock that is the best finished book
+	/// song; when the writers have nothing finished the session cannot conjure one (§4.5). It falls back in order to an
+	/// outside song (the project's searched song, else the ordinary mix, which now has no original in it), to waiting while
+	/// the window is open, or to missing the slot, and logs which as own-session-empty. Off: the forced original, unchanged.
+	/// </summary>
+	private SelectedSongMaterial OwnSessionMaterial(AILabel label, SimulatedArtist artist, Record record, int year, int chartWeek) {
+		SelectedSongMaterial own = SongMaterialSelectionService.ChooseMaterial(label, artist, record, record.primaryGenre, year, chartWeek,
+			SongMaterialSource.ArtistWritten, forcedOnly: true);
+		if (own != null || !WriterSongStock.Enabled || WriterSongStock.Best(artist) != null) return own;
+		ReleaseSlateItem item = issuingSlateItem;
+		SelectedSongMaterial outside = item?.MaterialSearch?.State == ProgrammeMaterialState.Ready
+			? BuildProgrammeMaterial(item, label, artist, record, record.primaryGenre, year, pipelineWeek) : null;
+		outside ??= SongMaterialSelectionService.ChooseMaterial(label, artist, record, record.primaryGenre, year, chartWeek);
+		if (outside != null) { WriterSongStock.LogOwnSessionEmpty(artist, label, pipelineWeek, "outside-song"); return outside; }
+		bool open = item != null && pipelineWeek + 1 < item.IntendedWeek + LabelReleaseProgramme.Horizon;
+		WriterSongStock.LogOwnSessionEmpty(artist, label, pipelineWeek, open ? "wait" : "miss");
+		return null;
 	}
 
 	private Album GenerateAlbum(AILabel label, SimulatedArtist artist, int year, string albumRecordId = null, Genre secondaryGenre = Genre.TraditionalPop) {
@@ -4287,7 +4314,7 @@ public partial class CompetitorManager : Node {
 					recordId = $"{albumRecordId}_t{attemptedSlot}",
 					primaryGenre = artist.primaryGenre, secondaryGenre = secondaryGenre, title = trackTitle,
 					hookStrength = hook, danceability = dance,
-					originality = Mathf.Clamp((artist.members.Count > 0 ? artist.members.Max(m => m.creativity) : 0.4f) * 0.7f + 0.15f, 0f, 1f)
+					originality = Mathf.Clamp((artist.members.Count > 0 ? OriginalityCreativity(artist) : 0.4f) * 0.7f + 0.15f, 0f, 1f)
 				};
 				SongMaterialSource? forcedSource = planSlots != null && attemptedSlot < planSlots.Length
 					? planSlots[attemptedSlot] : (SongMaterialSource?)null;

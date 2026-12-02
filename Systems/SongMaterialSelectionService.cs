@@ -67,7 +67,8 @@ public static class SongMaterialSelectionService {
 		// re-roll the source). Empty pool -> fall through to the normal mix so a slot is never starved.
 		if (forcedSource.HasValue) {
 			MaterialCandidate forced = BuildForSource(forcedSource.Value, label, artist, record, genre, year, chartWeek);
-			if (forced?.Material?.Song != null && !Rejected(forced.Material, artist, record, genre, year, label) && AcquireProfessional(forced.Material, label, artist)) {
+			if (forced?.Material?.Song != null && !Rejected(forced.Material, artist, record, genre, year, label) && AcquireProfessional(forced.Material, label, artist)
+				&& (!WriterSongStock.Enabled || WriterSongStock.Claim(forced.Material.Song, artist, record.recordId, year))) {
 				Observe(artist, record, forced.Material.Song, genre, year, "forced", forced.Material.Source.ToString(), forced.Material.OriginalRecordId);
 				var prepared = PolarSongBehavior.Prepare(forced.Material, artist, record, genre, year, label);
 				RepertoireInfluenceService.OnSelected(prepared, artist, record, year);
@@ -79,7 +80,8 @@ public static class SongMaterialSelectionService {
 		var candidates = new List<MaterialCandidate>();
 
 		var artistWritten = BuildArtistWritten(label, artist, record, genre, year);
-		candidates.Add(artistWritten);
+		// --writer-song-stock: an act whose writers have nothing finished brings no original to the choice.
+		if (artistWritten != null) candidates.Add(artistWritten);
 		AddIfPositive(candidates, BuildProfessional(label, artist, record, genre, year));
 		AddIfPositive(candidates, BuildStandardCover(label, artist, record, genre, year));
 		AddIfPositive(candidates, BuildRecentHitCover(label, artist, record, genre, year, chartWeek));
@@ -89,7 +91,7 @@ public static class SongMaterialSelectionService {
 			if (candidates.Count == 0) { OnRefusalAvoidance?.Invoke(artist, record, "unfilled"); return null; }
 		}
 
-		if (candidates.Count == 0) return artistWritten.Material;
+		if (candidates.Count == 0) return artistWritten?.Material;
 		foreach (var candidate in candidates) {
 			if (PolarSongBehavior.UsePolarFitSelection) {
 				PolarSongBehavior.Prepare(candidate.Material, artist, record, genre, year, label);
@@ -101,7 +103,9 @@ public static class SongMaterialSelectionService {
 			Observe(artist, record, candidate.Material.Song, genre, year, "source", candidate.Material.Source.ToString(), candidate.Material.OriginalRecordId);
 		}
 		var selected = WeightedPick(candidates, artist, record, year);
-		if (!AcquireProfessional(selected, label, artist)) selected = artistWritten.Material;
+		if (!AcquireProfessional(selected, label, artist)) selected = artistWritten?.Material;
+		// --writer-song-stock: only the chosen original is registered and held for this master; nothing is spent here.
+		if (WriterSongStock.Enabled && (selected == null || !WriterSongStock.Claim(selected.Song, artist, record.recordId, year))) return null;
 		Observe(artist, record, selected.Song, genre, year, "selected", selected.Source.ToString(), selected.OriginalRecordId);
 		RepertoireInfluenceService.OnSelected(selected, artist, record, year);
 		return selected;
@@ -231,6 +235,9 @@ public static class SongMaterialSelectionService {
 	private static MaterialCandidate BuildArtistWritten(
 		AILabel label, SimulatedArtist artist, Record record, Genre genre, int year
 	) {
+		// An LP record's own material is an identity stamp, not a track: its originals are the track slots, which do read
+		// the book (their keys are Single-format synthetic records, so this keys off the LP record itself).
+		if (WriterSongStock.Enabled && record.format != ReleaseFormat.Album) return BuildBookOriginal(label, artist, record, genre, year);
 		float eraWeight = GetArtistWrittenEraWeight(genre, year);
 		float writerCraft = ArtistWriterCraft(artist);
 		float noise = (StableUnit(artist.artistId, record.recordId, year, "artwrite") - 0.5f) * 0.10f;
@@ -254,6 +261,25 @@ public static class SongMaterialSelectionService {
 		};
 		// Source-mix prior x craft. Ambitious/roots acts tilt toward self-writing via the external
 		// penalty on the other candidates, and a self-contained band writes more competitively.
+		float score = SourceMix(SongMaterialSource.ArtistWritten, genre, year) * (0.55f + 0.45f * writerCraft);
+		return new MaterialCandidate { Material = material, Score = Mathf.Max(score, 0.001f) };
+	}
+
+	/// <summary>--writer-song-stock: the act's best finished, unspent book song with its fixed traits, unregistered until
+	/// chosen; null when its writers have nothing finished (no song on demand).</summary>
+	private static MaterialCandidate BuildBookOriginal(AILabel label, SimulatedArtist artist, Record record, Genre genre, int year) {
+		// An LP track slot (the call path says so, not the synthetic record's format) leaves the best songs for singles.
+		BookSong book = WriterSongStock.Best(artist, skip: ProfessionalSongBalance.ChoosingAlbumFiller ? WriterSongStock.LpSingleReserve : 0);
+		if (book == null) return null;
+		SongComposition song = WriterSongStock.Preview(book, record, artist, label, year);
+		float eraWeight = GetArtistWrittenEraWeight(genre, year);
+		float writerCraft = ArtistWriterCraft(artist);
+		var material = new SelectedSongMaterial {
+			Song = song, Source = SongMaterialSource.ArtistWritten, IsCover = false,
+			ExpectedHook = song.commercialHook, ExpectedCompositionQuality = song.compositionQuality, ExpectedLyricQuality = song.lyricQuality,
+			FamiliarityAtRelease = 0f, ArrangementOriginality = song.originality, ProfessionalPolish = 0f,
+			ArtistIdentityFit = Mathf.Clamp(0.45f + writerCraft * 0.40f + eraWeight * 0.15f, 0f, 1f)
+		};
 		float score = SourceMix(SongMaterialSource.ArtistWritten, genre, year) * (0.55f + 0.45f * writerCraft);
 		return new MaterialCandidate { Material = material, Score = Mathf.Max(score, 0.001f) };
 	}
@@ -583,6 +609,8 @@ public static class SongMaterialSelectionService {
 	// ---- Scoring helpers ---------------------------------------------------------------------
 
 	internal static float ArtistWriterCraft(SimulatedArtist artist) {
+		// --writer-song-stock (§4.4): the active credited writers, not the most creative of every member ever listed.
+		if (WriterSongStock.Enabled) return WriterSongStock.ActCraft(artist);
 		float best = 0f;
 		if (artist.members != null) foreach (var m in artist.members) if (m.creativity > best) best = m.creativity;
 		return Mathf.Clamp(artist.songwritingAbility * 0.6f + best * 0.4f, 0f, 1f);

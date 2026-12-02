@@ -25,6 +25,8 @@ public static partial class MediaAtmosphereService {
 				.Sum(e => e.peakPosition == 1 ? 1f : e.peakPosition is > 0 and <= 10 ? 0.6f : e.peakPosition is > 0 and <= 40 ? 0.3f : 0f);
 			float youth = 0.3f + 0.7f * MediaOutletCatalog.TeenFit(a.primaryGenre);
 			float level = Math.Min(0.32f, 0.07f * recent) * youth;
+			// --opening-group-fandom: teenagers pinned up idols; a group's fans followed the records.
+			if (OpeningCareers.IsYouthGroup(a)) level *= OpeningCareers.GroupAttachmentShare;
 			if (level < 0.01f) continue;
 			var fs = new MediaFanState { ArtistId = a.artistId, ArtistName = a.stageName, LastActiveDay = today };
 			foreach (MarketRegion region in evidence.Regions)

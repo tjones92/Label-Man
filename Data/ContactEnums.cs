@@ -48,5 +48,9 @@ public enum ArtistType {
 	Duo,
 	Trio,
 	VocalGroup,
-	Unknown
+	Unknown,
+	// Appended so saved ordinals keep their meaning. One bandleader-arranger, who writes and plays
+	// and does not sing, with hired players who are not in the lineup. It is neither a group nor a band, so it retires rather
+	// than disbands. Formed only under --period-orchestras (PeriodArtistTypeMix).
+	Orchestra
 }

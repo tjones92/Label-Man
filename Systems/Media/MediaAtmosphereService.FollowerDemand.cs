@@ -85,6 +85,9 @@ public static partial class MediaAtmosphereService {
 		foreach (var (regionId, intent) in book.Intent) {
 			if (!record.regionalData.TryGetValue(regionId, out RegionalRecordData data) || data.unitsInStores <= 0) continue;
 			float stockShare = book.Format == ReleaseFormat.Single ? MediaFollowerDemand.SingleStockShare : 1f;
+			// --advance-orders-sell-through: a single's order is what the region's singles actually sold through last week.
+			if (book.Format == ReleaseFormat.Single && AdvanceOrderSellThrough.Enabled)
+				stockShare *= ChartManager.Instance?.RegionalSingleSellThrough(regionId) ?? AdvanceOrderSellThrough.Fallback;
 			int copies = (int)MathF.Round(intent * stockShare);
 			book.StockedUnits += copies;
 			if (stockCausally) data.unitsInStores += copies;

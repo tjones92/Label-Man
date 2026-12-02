@@ -57,7 +57,9 @@ public static class PolarActProfileDeriver {
 				p.axes[axis] = SongProfileDeriver.Lerp(p.axes[axis], history.Average(h => h.Identity[i]), table.N("historyIdentityBlend"));
 			}
 		}
-		float bestCraft = members.Length == 0 ? 0 : members.Max(m => m.creativity);
+		// --group-writer-craft: the lead-weighted creativity, not the most creative member's.
+		float bestCraft = members.Length == 0 ? 0 : GroupWriterRealism.CraftEnabled
+			? GroupWriterRealism.LeadWeightedCreativity(members) : members.Max(m => m.creativity);
 		p.interpretiveReach = bestCraft * table.N("reachCraft") + (evolution?.experimentalAppetite ?? table.N("missingDisposition")) * table.N("reachExperimental") + artist.groupCohesion * table.N("reachCohesion")
 			+ MemberIdentityService.ReachBonus(artist, members);
 		p.identityRigidity = table.N("rigidityBase") + (evolution?.artisticAmbition ?? table.N("missingDisposition")) * table.N("rigidityAmbition") + (evolution?.rootsAttachment ?? table.N("missingDisposition")) * table.N("rigidityRoots");

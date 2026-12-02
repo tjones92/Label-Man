@@ -106,6 +106,33 @@ public static class CowritingService {
 	}
 
 	/// <summary>
+	/// --writer-song-stock: credits for a book song are its writers, fixed when it was written. An AI label's cut-in still
+	/// applies (keyed per song) when co-writing is on; a player's Band Room override does not re-pick a finished song's team.
+	/// </summary>
+	internal static void CreditBookSong(SongComposition song, SimulatedArtist artist, IReadOnlyList<string> personIds,
+		IReadOnlyList<string> names, IReadOnlyList<float> shares, string songKey, int year) {
+		if (song == null || artist == null) return;
+		var members = new List<Musician>();
+		float cutIn = BandLife.CowritingEnabled ? TeamWritingService.AiCutInShare(artist, song.songId) : 0f;
+		for (int i = 0; i < personIds.Count; i++) {
+			Musician m = artist.members?.FirstOrDefault(x => x != null && x.personId == personIds[i]);
+			if (m != null) members.Add(m);
+			song.credits.Add(new SongwriterCredit { writerType = WriterEntityType.Musician, writerId = personIds[i],
+				writerName = i < names.Count ? names[i] : null, share = (i < shares.Count ? shares[i] : 1f / personIds.Count) * (1f - cutIn),
+				isArtistMember = m != null });
+		}
+		if (cutIn > 0f) {
+			string labelName = ChartManager.Instance?.GetAllLabels()?.FirstOrDefault(l => l.labelId == artist.labelId)?.labelName ?? "the label";
+			song.credits.Add(new SongwriterCredit { writerType = WriterEntityType.HouseCredit, writerId = LabelWriterId(artist.labelId),
+				writerName = labelName, share = cutIn });
+			TeamWritingService.ApplyCutInStrain(artist, members, year);
+		}
+		CompositionCatalogService.RecordOriginalCredits(song, artist);
+		originalsByYear[year] = originalsByYear.GetValueOrDefault(year) + 1;
+		if (personIds.Count > 1) multiWriterByYear[year] = multiWriterByYear.GetValueOrDefault(year) + 1;
+	}
+
+	/// <summary>
 	/// The team for one song. The lead is a keyed weighted draw over the act's writers (flagged writers at
 	/// creativity x ambition, creative non-writers at a fraction -- which is how the quiet member gets the odd
 	/// whole song). A pact credits the lead's partner equally on anything either writes. Otherwise a second

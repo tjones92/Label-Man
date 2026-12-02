@@ -39,6 +39,19 @@ public static class SelfWritingCraftGate {
 	public static float Multiplier(float writerCraft) =>
 		!Enabled || !Live ? 1f : Floor + (1f - Floor) / (1f + Mathf.Exp(-(writerCraft - Pivot) / Width));
 
+	/// <summary>
+	/// --self-writing-craft-gate-routine (2026-12-01, needs the gate): a project review weighs the act's routine original by
+	/// the same multiplier, so an act whose writing the label would not trust is not held for and then handed its own session
+	/// at the deadline. A weak writer's benchmark falls and heard outside material records sooner; a strong writer's
+	/// (multiplier ~1) is unchanged. The forced own-session path otherwise skips the gate. Pure arithmetic, no draws.
+	/// </summary>
+	public const string RoutineSwitch = "--self-writing-craft-gate-routine";
+	public static readonly bool RoutineEnabled = SimulationArguments.Get().Contains(RoutineSwitch);
+
+	/// <summary>The routine-original read a project review benchmarks against: unchanged unless the routine switch is on.</summary>
+	public static float RoutineRead(float read, float writerCraft) =>
+		RoutineEnabled && read > 0f ? read * Multiplier(writerCraft) : read;
+
 	/// <summary>Gate the artist-written share and hand what it frees to the other sources in proportion.</summary>
 	public static SourceShares Apply(SourceShares s, float writerCraft) {
 		float g = Multiplier(writerCraft);

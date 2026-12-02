@@ -21,6 +21,10 @@ public partial class SaveLoadRoundTripRunner : Node {
 	public override void _Ready() {
 		try {
 			if (OS.GetCmdlineUserArgs().Contains("--opening-following-check")) { OpeningFollowingChecks.Run(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--group-fandom-decay-check")) { GroupFandomDecayChecks.Run(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--period-type-mix-check")) { PeriodTypeMixChecks.Run(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--writer-song-stock-check")) { WriterSongStockChecks.Run(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--writer-song-stock-desk-check")) { WriterSongStockChecks.RunDesk(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--stature-marketing-check")) { StatureMarketingChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--stature-career-display-check")) { StatureCareerDisplayChecks.Run(this); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--stature-game-reader-check")) { StatureGameReaderChecks.Run(); GetTree().Quit(0); return; }

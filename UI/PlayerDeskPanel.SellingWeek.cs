@@ -12,7 +12,7 @@ public partial class PlayerDeskPanel {
 		string title = desk.TitleForRecord(recordId);
 		var (shelves, sold, _) = desk.RecordSellThrough(recordId);
 		Heading("SELLING THE FIRST 45");
-		Body($"“{title}” · {stock.Remaining:N0} sellable · {stock.PromoRemaining:N0} promo · {shelves:N0} on shelves · {sold:N0} sold");
+		Body($"“{title}” · {stock.Remaining:N0} sellable · {stock.PromoRemaining:N0} promo · {shelves:N0} reported on shelves · {sold:N0} sold");
 		if (desk.CarryLimited) Body($"You can still hand out {desk.CarryLeft:N0} copies on this trip.");
 
 		var leads = desk.SellingLeads(recordId);
@@ -25,12 +25,12 @@ public partial class PlayerDeskPanel {
 
 		var accounts = desk.StopsInCity(desk.CurrentCityId).Where(stop =>
 			stop.Kind is PlayerDesk.StopKind.Shop or PlayerDesk.StopKind.Op &&
-			(stop.OnHand.ContainsKey(recordId) || stop.OpenBalance > 0f));
+			(PlayerDesk.ReportedCounterStock(stop).Any(pair => pair.Key == recordId) || PlayerDesk.ReportedCounterBalance(stop) > 0f));
 		foreach (var stop in accounts) {
-			stop.OnHand.TryGetValue(recordId, out var lot);
+			var record = PlayerDesk.ReportedCounterStock(stop).FirstOrDefault(pair => pair.Key == recordId);
 			if (!leads.Any(lead => lead.Stop == stop)) SellingStopButton(stop, recordId);
-			string shelf = lot == null ? "" : $"{lot.Remaining:N0} on shelf{(lot.ReturnRequested ? " · return requested" : "")} · ";
-			Body($"{stop.DisplayName} · {shelf}${stop.OpenBalance:N2} due across the account");
+			string shelf = record.Key == null ? "" : $"{record.Value.Remaining:N0} reported on shelf{(record.Value.ReturnRequested ? " · return requested" : "")} · ";
+			Body($"{stop.DisplayName} · {shelf}${PlayerDesk.ReportedCounterBalance(stop):N2} due across the account");
 		}
 
 		var night = desk.RoomTableNights(desk.CurrentCityId).FirstOrDefault(night => night.Bill.Day == desk.SceneDay);

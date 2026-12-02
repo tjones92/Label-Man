@@ -2,6 +2,7 @@ using Godot;
 using System.Linq;
 
 public partial class PlayerDeskPanel {
+	private string selectedShopToCall;
 	private void DrawBooksLinks() {
 		var links = new HBoxContainer();
 		links.AddChild(ChoiceButton("FINANCES", currentTab == 4, () => GoToTab(4, PageFinances)));
@@ -21,10 +22,34 @@ public partial class PlayerDeskPanel {
 			.OrderBy(stop => stop.DisplayName).ToArray();
 		if (shops.Length == 0) return;
 		SectionHeading("local-shop-summary", $"SHOP ACCOUNTS · {desk.CurrentCity?.name}", false);
-		content.AddChild(new LedgerTable().Set(null, new[] { "Shop", "On shelf", "Balance", "Clerk" },
-			shops.Select(shop => LedgerTable.Entry(shop.DisplayName, shop.OnHand.Values.Sum(lot => lot.Remaining).ToString("N0"),
-				LedgerTable.Money(shop.OpenBalance), PlayerDesk.KnowsRecordShop(shop) ? "Met" : "—"))));
+		content.AddChild(new LedgerTable().Set("Last reported counts", new[] { "Shop", "On shelf", "Balance", "Clerk" },
+			shops.Select(shop => LedgerTable.Entry(shop.DisplayName,
+				shop.StockReport?.Records.Values.Sum(lot => lot.Remaining).ToString("N0") ?? "—",
+				shop.StockReport != null ? LedgerTable.Money(shop.StockReport.Balance) : "—",
+				PlayerDesk.KnowsRecordShop(shop) ? "Met" : "—"))));
+		var row = new HBoxContainer();
+		var pick = Option();
+		foreach (var shop in shops) pick.AddItem(shop.DisplayName);
+		pick.Select(System.Math.Max(0, System.Array.FindIndex(shops, shop => shop.StopId == selectedShopToCall)));
+		var call = ShopStockCallButton(desk, () => shops[pick.Selected].StopId);
+		pick.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		row.AddChild(pick);
+		row.AddChild(call);
+		content.AddChild(row);
 		content = contentRoot;
 	}
 
+	private Button ShopStockCallButton(PlayerDesk desk, System.Func<string> shopId) {
+		var call = Btn($"CALL FOR STOCK ({PlayerDesk.ShopStockCallMinutes}m)");
+		string blocked = desk.ShopStockCallBlocked();
+		call.Disabled = blocked != null;
+		call.TooltipText = blocked ?? "Ask what's left of your records.";
+		call.Pressed += () => {
+			selectedShopToCall = shopId();
+			bool ok = desk.CallShopForStock(selectedShopToCall, out string message);
+			Say(message, ok);
+			RefreshKeepingScroll();
+		};
+		return call;
+	}
 }

@@ -11,6 +11,25 @@ public static class OpeningFollowingChecks {
 		ulong rng = GameRandom.State;
 		var original = new WorldSaveData(); MediaAtmosphereService.CaptureWorld(original);
 		try {
+			var oldHit = new PublicReleaseEntry { year = 1955, peakPosition = 1, title = "First Single" };
+			var recentRelease = new PublicReleaseEntry { year = 1959, title = "Later Single" };
+			var artist = new SimulatedArtist { publicHistory = new() { oldHit, recentRelease } };
+			var replayed = new MediaFollowingState();
+			var opening = MediaAtmosphereService.ReplayOpeningFollowing(artist, GameDate.StartDate, .25f, replayed);
+			var ordinary = MediaAtmosphereService.ReplayOpeningFollowing(artist, GameDate.StartDate, 0f, new MediaFollowingState());
+			Check(opening.Young[1955] > 0f && opening.Young[1955] < 100_000 && !opening.Young.ContainsKey(1959),
+				"Weekly drift and age-out shrink the hit's young cohort, and the uncharted release adds no buyers");
+			Check(opening.Young[1955] == ordinary.Young[1955] && opening.Adult < ordinary.Adult,
+				"The live cold rate replaces the adult silence loss even after a recent uncharted release");
+			Check(replayed.OpeningLastReleaseDay == BroadcastExposure.DayIndex(new GameDate(1959, 1, 1)) &&
+				replayed.OpeningLastHitDay == BroadcastExposure.DayIndex(new GameDate(1955, 1, 1)),
+				"Replay keeps separate release and hit clocks");
+			Check(artist.publicHistory.SequenceEqual(new[] { oldHit, recentRelease }) && oldHit.year == 1955 && recentRelease.year == 1959,
+				"Replay leaves the opening releases and hit years fixed");
+			var restoredClocks = JsonSerializer.Deserialize<MediaFollowingState>(JsonSerializer.Serialize(replayed, SaveGameService.TestJsonOptions), SaveGameService.TestJsonOptions);
+			Check(restoredClocks.OpeningLastReleaseDay == replayed.OpeningLastReleaseDay && restoredClocks.OpeningLastHitDay == replayed.OpeningLastHitDay,
+				"Opening clocks survive a save and reload");
+
 			var fr = new FollowingRegion { Young = new() { [1958] = 100 }, Adult = 40 };
 			Check(!JsonSerializer.Serialize(fr, SaveGameService.TestJsonOptions).Contains("OpeningOrigin"), "Absent origin must preserve save schema");
 			OpeningFollowingOrigin.Seed(fr);

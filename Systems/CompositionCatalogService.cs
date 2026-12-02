@@ -748,6 +748,36 @@ public static class CompositionCatalogService {
 		return song;
 	}
 
+	/// <summary>--writer-song-stock: a book song as a composition, authored with its fixed traits and stable id but neither
+	/// credited nor registered, so a chooser can weigh it without spending it (construct-before-choose).</summary>
+	internal static SongComposition ComposeArtistOriginal(string songId, string title, Record record, SimulatedArtist artist, AILabel label,
+		Genre genre, int year, float compositionQuality, float commercialHook, float lyricQuality, float originality) {
+		var song = new SongComposition {
+			songId = songId, title = title, primaryGenre = genre, secondaryGenre = record?.secondaryGenre ?? artist.secondaryGenre,
+			originYear = year, originKind = SongOriginKind.ArtistOriginal, compositionQuality = compositionQuality,
+			melodicStrength = compositionQuality, lyricQuality = lyricQuality, commercialHook = commercialHook,
+			rhythmicAppeal = record?.danceability ?? 0.5f, adaptability = Mathf.Clamp(originality * 0.6f + 0.2f, 0f, 1f),
+			originality = originality, standardDurability = 0f, nationalFamiliarity = 0f, isStandard = false
+		};
+		AuthorOriginalContext(song, artist);
+		if (artist.labelOwnsPublishing) {
+			song.rights.controlType = PublishingControlType.LabelAffiliate;
+			song.rights.controllerLabelId = label?.labelId;
+		} else {
+			song.rights.controlType = PublishingControlType.ArtistControlled;
+			song.rights.controllerArtistId = artist.artistId;
+		}
+		PolarSongMetadataService.EnsureComposition(song);
+		return song;
+	}
+
+	/// <summary>Registers a composed book song exactly as <see cref="CreateArtistOriginal"/> registers a minted one.</summary>
+	internal static void RegisterArtistOriginal(SongComposition song) {
+		PolarSongMetadataService.EnsureComposition(song);
+		AddSong(song);
+		IndexControllerLabel(song);
+	}
+
 	private static string NextSongId() => $"song_{++songCounter:D7}";
 	private static void AuthorOriginalContext(SongComposition song,SimulatedArtist artist) {
 		song.originArtistId=artist.artistId;

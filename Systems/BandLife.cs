@@ -48,6 +48,10 @@ public static class BandLife {
 	private static bool wealthReaders;
 	private static bool roadFatigue;
 	private static bool lifeExits;
+	private static bool continuousStrain;
+	private static bool weeklyLifeExits;
+	private static float sustainedHitSolvent;
+	private static int royaltyLagWeeks;
 	private static ulong? interactiveSeed;
 
 	/// <summary>Phase 1: artist originals are credited to writing teams rather than to the first writer in list order.</summary>
@@ -82,6 +86,22 @@ public static class BandLife {
 	/// <summary>§16: busts, walkouts, breakdowns, injuries, day jobs, family, school, church and session work are exits;
 	/// Jazz's substance era is flat across the decade.</summary>
 	public static bool LifeExits => lifeExits;
+	/// <summary>--continuous-band-life: strain accrues and departure stages resolve every week, so a member leaves the week their
+	/// strain crosses the threshold rather than at the year-end pass. Romance and rivalry stay annual; life exits do too
+	/// unless --weekly-life-exits. With the player's desk running, the player's own acts take this pass daily instead.</summary>
+	public static bool ContinuousStrain => continuousStrain && AnnualPassActive;
+	/// <summary>--band-life-royalty-lag[=W] (needs --continuous-band-life): the credit-and-money grievance reads the units the
+	/// members have been accounted for -- the trailing year ending W weeks ago (default 26, a semiannual statement paid late) --
+	/// not this week's sales. 0 when off.</summary>
+	public static int RoyaltyLagWeeks => ContinuousStrain ? royaltyLagWeeks : 0;
+	/// <summary>--weekly-life-exits (needs --continuous-band-life): deaths, the draft, busts, exhaustion and the §16 life exits
+	/// roll every week at the weekly equivalent of their annual hazard, and the jailed, injured and drafted come home the week
+	/// their term is up. Substance, marriage, children, romance, rivalry and morale stay annual.</summary>
+	public static bool WeeklyLifeExits => weeklyLifeExits && ContinuousStrain;
+	/// <summary>--sustained-hit-solvent[=X] (default .25): each prior year with a Top 40 hit adds X to the success that absorbs
+	/// a group's strain (the act's hitTenure, capped at 3 and halved by a year without a hit). The hit year itself is
+	/// untouched; leaving a group that keeps hitting costs more each year. 0 when off.</summary>
+	public static float SustainedHitSolvent => AnnualPassActive ? sustainedHitSolvent : 0f;
 
 	/// <summary>
 	/// The world seed every keyed band-life draw includes (directive §2.18). Ids come from counters, so a
@@ -123,6 +143,15 @@ public static class BandLife {
 	/// <summary>Keyed Bernoulli trial.</summary>
 	public static bool Chance(string key, float probability) => probability > 0f && Unit(key) < probability;
 
+	/// <summary>Keyed Bernoulli trial for very small probabilities. <see cref="Unit"/> moves in steps of 2^-24, so below
+	/// 2^-12 the trial takes two draws: the first lands in the bottom 2^-12, the second decides within it.</summary>
+	public static bool ChanceFine(string key, double probability) {
+		const double Split = 1.0 / 4096;
+		if (probability <= 0) return false;
+		if (probability >= Split) return Unit(key) < probability;
+		return Unit(key) < Split && Unit(key + "#fine") < probability / Split;
+	}
+
 	/// <summary>The world phases' shipped defaults (scene exports). Each has an --enable-X and a --disable-X flag.</summary>
 	public struct WorldPhaseDefaults {
 		public bool Wealth, RoadFatigue, TeamWriting, Growth, PolarMemberAxes, Identity, LifeExits;
@@ -137,6 +166,18 @@ public static class BandLife {
 		bool explicitAxesReader = false, explicitTeam = false;
 		LineupChurnScope? requestedScope = null;
 		foreach (string argument in arguments ?? Array.Empty<string>()) {
+			if (argument.StartsWith("--band-life-royalty-lag=", StringComparison.Ordinal)) {
+				if (!int.TryParse(argument.Substring("--band-life-royalty-lag=".Length), NumberStyles.Integer, CultureInfo.InvariantCulture, out royaltyLagWeeks) ||
+					royaltyLagWeeks < 0 || royaltyLagWeeks > 104)
+					throw new ArgumentException("--band-life-royalty-lag= takes whole weeks, 0-104.");
+				continue;
+			}
+			if (argument.StartsWith("--sustained-hit-solvent=", StringComparison.Ordinal)) {
+				if (!float.TryParse(argument.Substring("--sustained-hit-solvent=".Length), NumberStyles.Float, CultureInfo.InvariantCulture, out sustainedHitSolvent) ||
+					sustainedHitSolvent < 0f || sustainedHitSolvent > 2f)
+					throw new ArgumentException("--sustained-hit-solvent= takes a number, 0-2.");
+				continue;
+			}
 			switch (argument) {
 				case "--enable-cowriting": enableCowriting = true; break;
 				case "--disable-cowriting": disableCowriting = true; break;
@@ -159,6 +200,10 @@ public static class BandLife {
 				case "--disable-road-fatigue": disableFatigue = true; break;
 				case "--enable-life-exits": lifeExits = true; break;
 				case "--disable-life-exits": disableLifeExits = true; break;
+				case "--continuous-band-life": continuousStrain = true; break;
+				case "--weekly-life-exits": weeklyLifeExits = true; break;
+				case "--sustained-hit-solvent": sustainedHitSolvent = 0.25f; break;
+				case "--band-life-royalty-lag": royaltyLagWeeks = 26; break;
 				case "--disable-team-writing": disableTeam = true; break;
 				case "--disable-musician-growth": disableGrowth = true; break;
 				case "--disable-polar-member-axes": disablePolarAxes = true; break;
@@ -202,6 +247,10 @@ public static class BandLife {
 		if (disableWealth) { wealthObserve = false; wealthReaders = false; }
 		if (disableFatigue) roadFatigue = false;
 		if (disableLifeExits) lifeExits = false;
+		if (royaltyLagWeeks > 0 && !continuousStrain)
+			throw new ArgumentException("--band-life-royalty-lag needs --continuous-band-life.");
+		if (weeklyLifeExits && !continuousStrain)
+			throw new ArgumentException("--weekly-life-exits needs --continuous-band-life.");
 		if (teamWriting && !cowriting)
 			throw new ArgumentException("--enable-team-writing requires --enable-cowriting.");
 		configured = true;

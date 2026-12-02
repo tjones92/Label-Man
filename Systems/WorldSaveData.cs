@@ -96,6 +96,7 @@ public sealed class WorldSaveData {
 	public Dictionary<string, int> CompUseCountByRecordId { get; set; } = new();
 	public Dictionary<string, AlbumTrack> RetiredTrackArchive { get; set; } = new();
 	public Dictionary<string, float> RegionalDemandScaleById { get; set; } = new();
+	public Dictionary<string, float> RegionalSingleSellThrough { get; set; } = new();
 	public int RecordIdCounter { get; set; }
 	public bool CanonicalLiveIdentitiesApplied { get; set; }
 
@@ -123,6 +124,8 @@ public sealed class WorldSaveData {
 	public MediaSaveData Media { get; set; }
 	// Release Judgement Phase 1 shadow shortlists (AiRepertoireService, save v23). Null unless the shadow ran.
 	public AiRepertoireSaveData AiRepertoire { get; set; }
+	// --writer-song-stock books and writing clocks (WriterSongStock, save v38). Null unless the switch ran.
+	public WriterSongStockSaveData WriterSongStock { get; set; }
 }
 
 /// <summary>Band-member simulation world state that does not live on an artist or a musician.</summary>
@@ -316,6 +319,7 @@ public static class WorldStateService {
 		ContactNetworkService.CaptureWorld(world);
 		MediaAtmosphereService.CaptureWorld(world);
 		AiRepertoireService.CaptureWorld(world);
+		global::WriterSongStock.CaptureWorld(world);
 		LocalSceneIdentityService.CaptureWorld(world);
 		LocalScenePersistenceService.CaptureWorld(world);
         LocalSceneRoomService.CaptureWorld(world);
@@ -393,6 +397,7 @@ public static class WorldStateService {
 		ContactNetworkService.RehydrateWorld(world);
 		MediaAtmosphereService.RehydrateWorld(world);
 		AiRepertoireService.RehydrateWorld(world);
+		global::WriterSongStock.RehydrateWorld(world);
 		ChartManager.Instance?.RestoreChartWeek(world.ChartWeek);
 		// Restore the frozen "for week ending" date. A pre-fix save (year 0) never stored it, so recover the most
 		// recent week-ending Saturday from the restored calendar date.

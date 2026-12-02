@@ -147,6 +147,8 @@ public partial class CompetitorManager {
 			WeeklyProductionSpend += production; WeeklyProductionEvents++;
 			item.PreparedRecord = master; item.RecordId = master.recordId; item.PaidProduction = production;
 			AiRepertoireService.CommitPreparedPick(artist, master, pipelineWeek, IsOwnSession(item) ? "own-session" : "material-search");
+			// --writer-song-stock: the paid master spends its book songs (an LP's tracks included) now, not at issue.
+			WriterSongStock.CommitRecord(master);
 			if (item.LpAssembly != null && item.Format == ReleaseFormat.Album) CompleteLpAssembly(item, label);
 			if (item.MaterialSearch?.State == ProgrammeMaterialState.Ready)
 				MaterialReview(item, pipelineWeek, master.songId == item.MaterialSearch.SongId ? ProgrammeMaterialState.Consumed : ProgrammeMaterialState.Failed,

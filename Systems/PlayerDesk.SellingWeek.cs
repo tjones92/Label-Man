@@ -32,14 +32,14 @@ public partial class PlayerDesk {
 			string terms = order.ConsignmentTerms ? "consignment" : "COD";
 			string detail = $"Asked for {order.RequestedQty:N0} on {terms}" +
 				(shortfall > 0 ? $" · {shortfall:N0} short for this stop" : "");
-			bool returnPending = stop.OnHand.TryGetValue(recordId, out var lot) && lot.ReturnRequested;
+			bool returnPending = ReportedCounterStock(stop).Any(pair => pair.Key == recordId && pair.Value.ReturnRequested);
 			string refusal = KubiakRouteRefusal(stop);
 			if (returnPending) detail += " · clear the return first";
 			else if (refusal != null) detail += $" · {refusal}";
 			leads.Add(CounterLead(stop, detail, available > 0 && !returnPending && refusal == null));
 		}
 		if (orders.Count == 0 && available > 0) {
-			foreach (var stop in counters.Where(s => !s.OnHand.ContainsKey(recordId)
+			foreach (var stop in counters.Where(s => !ReportedCounterStock(s).Any(pair => pair.Key == recordId)
 					&& !HasWorkedStopToday(s.StopId) && KubiakRouteRefusal(s) == null)
 				.OrderBy(s => s.PassedRecordIds.Contains(recordId))
 				.ThenByDescending(s => CounterAcceptChance(s, recordId, RetailAccessFactor(s, recordId))).Take(2)) {
@@ -80,6 +80,7 @@ public partial class PlayerDesk {
 		SpendErrand(stop.StopId, 1);
 		float collected = stop.OpenBalance;
 		stop.OpenBalance = 0f;
+		LearnShopStock(stop);
 		Label.cashReserves += collected;
 		Label.monthlyRevenue += collected;
 		message = $"Collected ${collected:N2} from {stop.DisplayName}.";

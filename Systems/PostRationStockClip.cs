@@ -13,6 +13,8 @@ using Godot;
 /// </summary>
 public static class PostRationStockClip {
 	public const string Switch = "--post-ration-stock-clip";
+	/// <summary>Settles local stock before spillover and reassigns unfilled purchase slots to stocked singles.</summary>
+	public const string ReallocateSwitch = "--post-ration-stock-reallocate";
 	/// <summary>
 	/// §11.16: with the stock clip moved, the shelf sales cap (stores × 250 + department stores × 500, × depth, ×1.5 in
 	/// the Top 20) is the next per-region ceiling on intent. <c>--post-ration-shelf-cap</c> (needs the stock clip) moves
@@ -21,17 +23,21 @@ public static class PostRationStockClip {
 	public const string ShelfSwitch = "--post-ration-shelf-cap";
 	private static bool configured, enabled, shelfEnabled;
 	private static long clippedUnits, clippedIntents, checkedIntents;
+	private static long physicalBackorders, reassignedSlots, unspentSlots;
 	public static bool Enabled => enabled;
 	public static bool ShelfEnabled => shelfEnabled;
+	public static bool Reallocate { get; private set; }
 
 	public static void Configure(IEnumerable<string> arguments) {
 		if (configured) return;
 		configured = true;
 		var args = (arguments ?? Array.Empty<string>()).ToList();
-		enabled = args.Contains(Switch);
+		Reallocate = args.Contains(ReallocateSwitch);
+		enabled = Reallocate || args.Contains(Switch);
 		shelfEnabled = args.Contains(ShelfSwitch);
 		if (shelfEnabled && !enabled) throw new ArgumentException($"{ShelfSwitch} requires {Switch}.");
 		if (enabled) GD.Print(shelfEnabled ? "POST_RATION_STOCK_CLIP on (shelf cap after the ration)" : "POST_RATION_STOCK_CLIP on");
+		if (Reallocate) GD.Print("POST_RATION_STOCK_REALLOCATE on");
 	}
 
 	internal static void SetForChecks(bool value, bool shelf = false) { configured = true; enabled = value; shelfEnabled = value && shelf; }
@@ -44,6 +50,44 @@ public static class PostRationStockClip {
 
 	/// <summary>The units limit after the ration: stock, and with the shelf switch the shelf cap too.</summary>
 	public static int UnitLimit(int stock, int shelfCap) => shelfEnabled ? Math.Min(stock, Math.Max(0, shelfCap)) : stock;
+
+	internal static int AvailableUnits(int stock, int shelfCap) => Math.Max(0, Math.Min(stock, shelfCap));
+
+	internal readonly record struct LocalOrder(string RecordId, int Allocated, int Intent, int Stock, int ShelfCapacity);
+	internal readonly record struct LocalSettlement(int Cleared, int Backorders);
+
+	/// <summary>Honor the first allocation up to supply, then offer freed slots to titles with deliverable demand.</summary>
+	internal static LocalSettlement[] SettleLocal(IReadOnlyList<LocalOrder> orders) {
+		var settled = new LocalSettlement[orders.Count];
+		int freed = 0;
+		for (int i = 0; i < orders.Count; i++) {
+			var order = orders[i];
+			int withinShelf = Math.Min(order.Allocated, order.ShelfCapacity);
+			int cleared = Math.Min(withinShelf, order.Stock);
+			settled[i] = new LocalSettlement(cleared, withinShelf - cleared);
+			freed += order.Allocated - cleared;
+		}
+		if (freed == 0) return settled;
+
+		int Remaining(int i) => Math.Min(orders[i].Intent, AvailableUnits(orders[i].Stock, orders[i].ShelfCapacity)) - settled[i].Cleared;
+		int[] eligible = Enumerable.Range(0, orders.Count).Where(i => Remaining(i) > 0)
+			.OrderBy(i => orders[i].RecordId, StringComparer.Ordinal).ToArray();
+		int[] extra = RetailPurchaseEnvelope.Allocate(eligible.Select(i => (double)Remaining(i)).ToArray(), freed);
+		for (int i = 0; i < eligible.Length; i++) {
+			int index = eligible[i];
+			settled[index] = settled[index] with { Cleared = settled[index].Cleared + extra[i] };
+		}
+		return settled;
+	}
+
+	internal static void RecordLocalSettlement(IReadOnlyList<LocalOrder> orders, IReadOnlyList<LocalSettlement> settlements) {
+		for (int i = 0; i < orders.Count; i++) {
+			int change = settlements[i].Cleared - orders[i].Allocated;
+			physicalBackorders += settlements[i].Backorders;
+			reassignedSlots += Math.Max(0, change);
+			unspentSlots -= change;
+		}
+	}
 
 	/// <summary>Clips cleared units at stock (spillover first), books the excess as backorders; returns units removed.</summary>
 	public static int ClipCleared(ref int cleared, ref int spillover, ref int localCleared, ref int backorders, int stock) {
@@ -61,7 +105,11 @@ public static class PostRationStockClip {
 	}
 
 	public static void Report(int week) {
-		if (enabled && week > 0 && week % 26 == 0)
+		if (!enabled || week <= 0 || week % 26 != 0) return;
+		if (Reallocate)
+			GD.Print(FormattableString.Invariant(
+				$"POST_RATION_STOCK_REALLOCATE week={week} physicalBackorders={physicalBackorders} reassignedSlots={reassignedSlots} unspentLocalSlots={unspentSlots}"));
+		else
 			GD.Print(FormattableString.Invariant(
 				$"POST_RATION_STOCK_CLIP week={week} clippedIntents={clippedIntents} of {checkedIntents} clippedUnits={clippedUnits}"));
 	}

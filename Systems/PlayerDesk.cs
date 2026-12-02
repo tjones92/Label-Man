@@ -746,6 +746,7 @@ public partial class PlayerDesk : Node {
 		/// math now runs per stop instead of per town, so a hot shop and a dead one two doors down no
 		/// longer move in lockstep.</summary>
 		public readonly Dictionary<string, ConsignmentLot> OnHand = new(StringComparer.Ordinal);
+		internal ShopStockReport StockReport;
 		/// <summary>This stop's slice of what it's holding for you, wired thin and daily
 		/// (<see cref="WireOwedTrickle"/>) or collected in a lump when you show up in its city.</summary>
 		public float OpenBalance;
@@ -1784,6 +1785,8 @@ public partial class PlayerDesk : Node {
 				ReadHook = Read(hook), ReadQuality = Read(hook)
 			});
 		}
+		// --writer-song-stock: the originals they play are their writers' actual book songs. Off: no-op.
+		if (auditRandom == null) AttachBookSongs(prospect.LiveSet, artist, Read);
 		// An unpublished professional composition is new material, with its real song identity.
 		if(flexibleOriginals && (!LiveRepertoire.AuditGenreRepair||artist.primaryGenre!=Genre.Comedy) && LiveRepertoire.SetMix(artist,year)==null && prospect.LiveSet.Count<targetSize &&
 			RepertoireTaxonomy.Unit(artist.artistId+"|supplied-new")<(1-artist.songwritingAbility)*.20f) {
@@ -2311,6 +2314,8 @@ public partial class PlayerDesk : Node {
 		Spend(WriteHours);
 		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
+		// --writer-song-stock: the hours advance the writer's clock; a song arrives when it is finished, not per press.
+		if (WriterSongStock.Enabled) return WriteBookSong(artist, today, out message);
 		float creativity = artist.members.Count > 0 ? artist.members.Max(member => member.creativity) : 0.4f;
 
 		int written = GameRandom.Randf() < 0.35f ? 2 : 1;
@@ -2355,6 +2360,11 @@ public partial class PlayerDesk : Node {
 		// A number the act has already cut is spent -- it drops out of the material list so it can't be re-recorded.
 		foreach (RepertoireItem item in RepertoireFor(artist.artistId)) {
 			if (item.Recorded) continue;
+			// --writer-song-stock: a book original keeps its ID to the studio; one spent elsewhere is no longer theirs to cut.
+			if (WriterSongStock.Enabled && item.IsOriginal && WriterSongStock.IsBookSong(item.SongId)) {
+				if (WriterSongStock.Spendable(item.SongId)) options.Add(new MaterialChoice { Kind = MaterialKind.Original, Title = item.Title, SongId = item.SongId, Detail = "their own" });
+				continue;
+			}
 			options.Add(
 				item.IsOriginal && item.SongId != null && CompositionCatalogService.GetSong(item.SongId)?.originKind == SongOriginKind.ProfessionalOffice
 					? new MaterialChoice { Kind = MaterialKind.Commission, Title = item.Title, SongId = item.SongId, Detail = "supplied new song" }
@@ -2365,7 +2375,9 @@ public partial class PlayerDesk : Node {
 						: new MaterialChoice { Kind = MaterialKind.LiveCover, Title = item.Title, SongId = item.SongId, ReferenceMasterId = item.ReferenceMasterId, Detail = item.SourceTag });
 		}
 		foreach (Song song in songs.Where(s => !s.Recorded && s.ArtistId == artist.artistId))
-			options.Add(new MaterialChoice { Kind = MaterialKind.Original, Title = song.Title, WrittenSong = song, Detail = "their own" });
+			if (!WriterSongStock.Enabled || !WriterSongStock.IsBookSong(song.SongId) || WriterSongStock.Spendable(song.SongId))
+				options.Add(new MaterialChoice { Kind = MaterialKind.Original, Title = song.Title, WrittenSong = song, Detail = "their own" });
+		options.AddRange(UnlistedBookChoices(artist));
 
 		// Neither commissioning nor covering is a blind "cut something" any more: the player commissions a
 		// specific professional song (CommissionSong) or teaches a specific catalog cover (TeachCover), and
@@ -2807,6 +2819,9 @@ public partial class PlayerDesk : Node {
 		SelectedSongMaterial material;
 		try { material = ResolveMaterial(choice, artist, record, year, week); }
 		finally { pendingTeamForCut = null; }
+		if (WriterSongStock.Enabled && material == null && WriterSongStock.IsBookSong(choice.WrittenSong?.SongId ?? choice.SongId)) {
+			Note($"Could not print \"{choice.Title}\": that song has already been recorded."); return false;
+		}
 		if (ProfessionalWritingMarket.Enabled && material == null && choice.Kind is MaterialKind.Commission or MaterialKind.LiveCover) {
 			Note($"Could not print \"{choice.Title}\": recording access is no longer available."); return false;
 		}
@@ -2826,6 +2841,8 @@ public partial class PlayerDesk : Node {
 			(take.Work == null && pendingSession?.Work?.Layout == StudioLayout.Together))
 			record.monoTakeEnsemble = take.Ensemble;
 		if (structure != null && PolarSongMetadataService.Get(record.masterId)?.taxonomy is { } recorded) recorded.durationSeconds = structure.DurationSeconds;
+		// --writer-song-stock: the printed master spends its book song now. Off: no-op.
+		WriterSongStock.CommitRecord(record);
 		if (choice.WrittenSong != null) { choice.WrittenSong.Recorded = true; choice.WrittenSong.RecordedId = record.recordId; }
 		MarkRepertoireRecorded(artist.artistId, choice, record.recordId);
 
@@ -2844,6 +2861,8 @@ public partial class PlayerDesk : Node {
 		if (!repertoire.TryGetValue(artistId, out List<RepertoireItem> set)) return;
 		RepertoireItem match = choice.Kind is MaterialKind.LiveCover or MaterialKind.Commission && choice.SongId != null
 			? set.FirstOrDefault(item => !item.Recorded && (!item.IsOriginal || choice.Kind == MaterialKind.Commission) && item.SongId == choice.SongId)
+			: choice.WrittenSong == null && choice.Kind == MaterialKind.Original && WriterSongStock.Enabled && choice.SongId != null
+				? set.FirstOrDefault(item => !item.Recorded && item.IsOriginal && item.SongId == choice.SongId)
 			: choice.WrittenSong == null && choice.Kind == MaterialKind.Original
 				? set.FirstOrDefault(item => !item.Recorded && item.IsOriginal && item.Title == choice.Title)
 				: null;
@@ -2874,6 +2893,8 @@ public partial class PlayerDesk : Node {
 			case MaterialKind.FreshHit:
 				return SongMaterialSelectionService.ChooseMaterial(Label, artist, record, record.primaryGenre, year, week,
 					SongMaterialSource.CoverRecentHit);
+			case MaterialKind.Original when WriterSongStock.Enabled && WriterSongStock.IsBookSong(choice.WrittenSong?.SongId ?? choice.SongId):
+				return ResolveBookOriginal(choice.WrittenSong?.SongId ?? choice.SongId, artist, record, year);
 			default: // Original -- one of the act's own numbers (live-set original or a written song).
 				return SongMaterialSelectionService.ChooseMaterial(Label, artist, record, record.primaryGenre, year, week,
 					SongMaterialSource.ArtistWritten);
@@ -3265,7 +3286,8 @@ public partial class PlayerDesk : Node {
 	/// What the Rolodex's SHOPS &amp; OPS tab lists; a read of existing state, nothing is created.</summary>
 	public IEnumerable<PlayerStop> KnownAccounts() =>
 		EnsureStops().Values.Where(s => (s.Kind == StopKind.Shop || s.Kind == StopKind.Op || s.Kind == StopKind.OneStop)
-			&& (s.Relationship > 0f || s.LastVisitWeek > 0 || s.OnHand.Count > 0));
+			&& (s.Kind == StopKind.Shop ? s.StockReport != null || KnowsRecordShop(s)
+				: s.Relationship > 0f || s.LastVisitWeek > 0 || s.OnHand.Count > 0));
 
 	/// <summary>How many of a single a stop will comfortably hold: a cold call is a handful, a cultivated
 	/// account takes a real box, and an op's route always moves more than a shop's counter -- "one op
@@ -3412,7 +3434,8 @@ public partial class PlayerDesk : Node {
 		return lot;
 	}
 
-	private void TouchStop(PlayerStop stop, float relationshipGain) {
+	private void TouchStop(PlayerStop stop, float relationshipGain, bool runnerVisit = false) {
+		if (!runnerVisit) LearnShopStock(stop);
 		stop.Relationship = Mathf.Clamp(stop.Relationship + relationshipGain * OperatorConvictionRapport(stop), 0f, 1f);
 		stop.LastVisitWeek = ChartManager.Instance?.GetCurrentChartWeek() ?? stop.LastVisitWeek;
 		stop.MissedCallStreak = 0; // you just showed up -- whatever streak of no-shows was building breaks here
@@ -3906,10 +3929,12 @@ public partial class PlayerDesk : Node {
 	}
 
 	/// <summary>Stock on hand at each named stop, for the DISTRIBUTION readout.</summary>
-	public IEnumerable<(string CityName, string StopName, string Title, int Remaining)> StopStock() {
+	public IEnumerable<(string CityName, string StopName, string Title, int Remaining)> StopStock(bool reported = false) {
 		foreach (PlayerStop stop in EnsureStops().Values)
-			foreach (var (recordId, lot) in stop.OnHand)
-				if (lot.Remaining > 0) yield return (CityName(stop.CityId), stop.DisplayName, TitleForRecord(recordId), lot.Remaining);
+			foreach (var (recordId, remaining) in reported
+				? ReportedCounterStock(stop).Select(pair => (pair.Key, pair.Value.Remaining))
+				: stop.OnHand.Select(pair => (pair.Key, pair.Value.Remaining)))
+				if (remaining > 0) yield return (CityName(stop.CityId), stop.DisplayName, TitleForRecord(recordId), remaining);
 	}
 
 	/// <summary>One record's sell-through for its catalog card: copies on shop shelves, copies sold (settled weeks plus
@@ -3918,10 +3943,12 @@ public partial class PlayerDesk : Node {
 	public (int OnShelves, int Sold, float Owed) RecordSellThrough(string recordId) {
 		int shelves = 0; float owed = 0f;
 		foreach (PlayerStop stop in EnsureStops().Values) {
-			if (!stop.OnHand.TryGetValue(recordId, out ConsignmentLot lot)) continue;
+			var stock = ReportedCounterStock(stop);
+			var lot = stock.FirstOrDefault(pair => pair.Key == recordId).Value;
 			shelves += Math.Max(0, lot.Remaining);
-			int placedAll = stop.OnHand.Values.Sum(l => Math.Max(0, l.Placed));
-			if (stop.OpenBalance > 0f && placedAll > 0) owed += stop.OpenBalance * Math.Max(0, lot.Placed) / placedAll;
+			float balance = ReportedCounterBalance(stop);
+			if (balance > 0f && lot.Placed > 0)
+				owed += balance * lot.Placed / stock.Sum(pair => Math.Max(0, pair.Value.Placed));
 		}
 		RecordRuntimeData rec = ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == recordId);
 		return (shelves, (rec?.totalUnitsSold ?? 0) + PendingTrunkUnits(recordId), owed);
@@ -4263,11 +4290,11 @@ public partial class PlayerDesk : Node {
 	/// <summary>Answering a call is the highest-trust relationship tick in the game (directive §4.2) --
 	/// called from PitchAtStop/ConsignAtStop/ServiceStop whenever the stop being worked has an open call
 	/// for that single, on top of that verb's own relationship gain.</summary>
-	private string TryFulfillCall(PlayerStop stop, string recordId) {
+	private string TryFulfillCall(PlayerStop stop, string recordId, bool runnerVisit = false) {
 		InboundCall call = inboundCalls.FirstOrDefault(c => c.StopId == stop.StopId && c.RecordId == recordId);
 		if (call == null) return null;
 		inboundCalls.Remove(call);
-		TouchStop(stop, 0.06f);
+		TouchStop(stop, 0.06f, runnerVisit);
 		return " You got there before they gave up waiting.";
 	}
 
@@ -4475,7 +4502,8 @@ public partial class PlayerDesk : Node {
 				float acceptChance = Mathf.Clamp((RunnerAcceptBase + familiarity * RunnerAcceptSlope) * ShopCustomerFit(stop, recordId), 0.08f, 0.9f);
 				if (GameRandom.Randf() > acceptChance) {
 					stop.PassedRecordIds.Add(recordId);
-					Note($"Your runner struck out with {stop.DisplayName} in {CityName(stop.CityId)} on \"{TitleForRecord(recordId)}\".");
+					if (stop.Kind != StopKind.Shop)
+						Note($"Your runner struck out with {stop.DisplayName} in {CityName(stop.CityId)} on \"{TitleForRecord(recordId)}\".");
 					continue;
 				}
 			}
@@ -4486,7 +4514,7 @@ public partial class PlayerDesk : Node {
 			// same real target the player's own Service verb would top it up to.
 			int cap = untried ? Mathf.Max(1, Mathf.RoundToInt(target * Mathf.Lerp(0.3f, 1f, familiarity))) : target;
 			int place = Mathf.Clamp(cap - lot.Remaining, 0, runner.CartonRemaining);
-			if (place <= 0) { TryFulfillCall(stop, recordId); continue; }
+			if (place <= 0) { TryFulfillCall(stop, recordId, runnerVisit: true); continue; }
 
 			runner.CartonRemaining -= place;
 			lot.Remaining += place;
@@ -4494,10 +4522,11 @@ public partial class PlayerDesk : Node {
 			if (untried) lot.DaysSinceRestock = 0;
 			RestockedBeforeRepeatRing(stop, recordId, lot);
 			lot.RunnerSourced = true;
-			TouchStop(stop, RunnerRelationshipGain); // still your label's stock -- a small tick for you too
+			TouchStop(stop, RunnerRelationshipGain, runnerVisit: true);
 			runner.Familiarity[stopId] = Mathf.Clamp(familiarity + RunnerFamiliarityGain, 0f, 1f);
-			string callNote = TryFulfillCall(stop, recordId);
-			Note($"Your runner left {place:N0} of \"{TitleForRecord(recordId)}\" with {stop.DisplayName} in {CityName(stop.CityId)}.{callNote}");
+			string callNote = TryFulfillCall(stop, recordId, runnerVisit: true);
+			if (stop.Kind != StopKind.Shop)
+				Note($"Your runner left {place:N0} of \"{TitleForRecord(recordId)}\" with {stop.DisplayName} in {CityName(stop.CityId)}.{callNote}");
 		}
 		Changed?.Invoke();
 	}
@@ -4997,6 +5026,7 @@ public partial class PlayerDesk : Node {
 		ProcessHolderOption(date);
 		ProcessRivalCrowding(date);
 		AdvanceSignedWatches(date);
+		BandLifeAtDawn(date);
 		TrackRosterDepartures(date);
 		ProcessCallbacksAtDawn(date);
         ProcessContractCommitments(date);
@@ -5322,6 +5352,7 @@ public partial class PlayerDesk : Node {
 			if (stop.OpenBalance <= 0f) continue;
 			total += stop.OpenBalance;
 			stop.OpenBalance = 0f;
+			if (stop.StockReport != null) stop.StockReport.Balance = 0f;
 		}
 		if (total <= 0f) return;
 		Label.cashReserves += total;
@@ -5345,9 +5376,11 @@ public partial class PlayerDesk : Node {
 		recordId != null && weeklyTrunkUnits.TryGetValue(recordId, out int units) ? units : 0;
 
 	/// <summary>What each named stop is currently holding for you, for the DISTRIBUTION readout.</summary>
-	public IEnumerable<(string CityName, string StopName, float Amount)> OpenBalancesByStop() {
-		foreach (PlayerStop stop in EnsureStops().Values)
-			if (stop.OpenBalance > 0.5f) yield return (CityName(stop.CityId), stop.DisplayName, stop.OpenBalance);
+	public IEnumerable<(string CityName, string StopName, float Amount)> OpenBalancesByStop(bool reported = false) {
+		foreach (PlayerStop stop in EnsureStops().Values) {
+			float balance = reported ? ReportedCounterBalance(stop) : stop.OpenBalance;
+			if (balance > 0.5f) yield return (CityName(stop.CityId), stop.DisplayName, balance);
+		}
 	}
 
 	// Dealer-margin-and-flip directive §2.1: the period's 45 ladder. ListPrice is what the kid pays;
@@ -5677,7 +5710,7 @@ public partial class PlayerDesk : Node {
 	/// <summary>Everything currently sitting dead across the player's accounts, for the office readout.</summary>
 	public IEnumerable<(string StopId, string StopName, string CityName, string RecordId, string Title, int Remaining)> PendingReturns() {
 		foreach (PlayerStop stop in EnsureStops().Values)
-			foreach (var (recordId, lot) in stop.OnHand)
+			foreach (var (recordId, lot) in ReportedCounterStock(stop))
 				if (lot.ReturnRequested && lot.Remaining > 0)
 					yield return (stop.StopId, stop.DisplayName, CityName(stop.CityId), recordId, TitleForRecord(recordId), lot.Remaining);
 	}
@@ -5709,6 +5742,7 @@ public partial class PlayerDesk : Node {
 		lot.Placed = 0;
 		lot.DaysSinceRestock = 0;
 		lot.ReturnRequested = false;
+		LearnShopStock(stop);
 
 		Note($"Picked up {deadUnits:N0} of \"{title}\" from {stop.DisplayName} -- {returned:N0} back on the shelf at the office, {scuffed:N0} scuffed past selling.");
 		message = $"{returned:N0} of \"{title}\" back in the office, {scuffed:N0} written off.";
@@ -6272,9 +6306,14 @@ public partial class PlayerDesk : Node {
 			// only for stops that actually have any (untouched stops need no row at all).
 			StopState = EnsureStops().Values
 				.Where(stop => stop.Relationship > 0f || stop.OpenBalance > 0f || stop.LastVisitWeek > 0
-					|| stop.OnHand.Count > 0 || stop.PassedRecordIds.Count > 0 || stop.OneStopUnlocked || stop.HypeBurned || stop.TableCrowds.Count > 0)
+					|| stop.OnHand.Count > 0 || stop.StockReport != null || stop.PassedRecordIds.Count > 0
+					|| stop.OneStopUnlocked || stop.HypeBurned || stop.TableCrowds.Count > 0)
 				.Select(stop => new PlayerStopSaveData {
 					StopId = stop.StopId, Relationship = stop.Relationship, LastVisitWeek = stop.LastVisitWeek,
+					StockReport = stop.StockReport == null ? null : new ShopStockReport {
+						Records = new Dictionary<string, ShopStockCount>(stop.StockReport.Records, StringComparer.Ordinal),
+						Balance = stop.StockReport.Balance
+					},
 					OpenBalance = stop.OpenBalance, MissedCallStreak = stop.MissedCallStreak,
 					LastApproachYear = stop.LastApproachDate.year, LastApproachMonth = stop.LastApproachDate.month,
 					LastApproachDay = stop.LastApproachDate.day,
@@ -6607,6 +6646,10 @@ public partial class PlayerDesk : Node {
 				if (!liveStops.TryGetValue(saved.StopId, out PlayerStop stop)) continue;
 				stop.Relationship = saved.Relationship;
 				stop.LastVisitWeek = saved.LastVisitWeek;
+				stop.StockReport = saved.StockReport == null ? null : new ShopStockReport {
+					Records = new Dictionary<string, ShopStockCount>(saved.StockReport.Records, StringComparer.Ordinal),
+					Balance = saved.StockReport.Balance
+				};
 				stop.OpenBalance = saved.OpenBalance;
 				stop.MissedCallStreak = saved.MissedCallStreak;
 				stop.LastApproachDate = saved.LastApproachYear > 0

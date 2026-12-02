@@ -17,6 +17,8 @@ public sealed class PreparedRepertoirePick {
 /// </summary>
 public sealed class ShadowCandidate {
 	public string Id, ArtistId, SongId, Provenance;
+	/// <summary>--writer-song-stock: the writer's book song this original is. Null otherwise (and absent from saves).</summary>
+	public string BookSongId;
 	public SongMaterialSource Source;
 	public ulong TitleSeed;
 	public int ArrivalWeek, ReadyWeek, DispositionWeek = -1;
@@ -211,6 +213,11 @@ public static class AiRepertoireService {
 	private static void AdvanceReadiness(ShadowActRepertoire act, AILabel label, SimulatedArtist artist, int week, int year) {
 		foreach (ShadowCandidate c in act.Candidates) {
 			if (c.Disposition != ShadowDisposition.Active) continue;
+			// --writer-song-stock: the song went to another master (an own session, an LP) or was set aside.
+			if (c.BookSongId != null && WriterSongStock.Get(c.BookSongId)?.State != BookSongState.Unrecorded) {
+				Archive(c, act, week, "book-song-spent");
+				continue;
+			}
 			if (c.Readiness == ShadowReadiness.Offered && c.ReadyWeek <= week) MakeRecordable(c, label, artist, week, year);
 			if (c.Disposition == ShadowDisposition.Active && c.Source == SongMaterialSource.CoverRecentHit &&
 				week - c.ArrivalWeek >= ReleaseJudgement.Parameters.RecentHitWindowWeeks) Archive(c, act, week, "window-closed");
@@ -244,10 +251,16 @@ public static class AiRepertoireService {
 		float craft = SongMaterialSelectionService.ArtistWriterCraft(artist);
 		float era = SongMaterialSelectionService.GetArtistWrittenEraWeight(genre, year);
 		var c = new ShadowCandidate { Id = "programme-baseline:" + artist.artistId, ArtistId = artist.artistId, Source = SongMaterialSource.ArtistWritten };
+		if (WriterSongStock.Enabled) {
+			// §4.5: the benchmark is the act's actual best finished song; with nothing finished, there is no routine original.
+			BookSong best = WriterSongStock.Best(artist);
+			if (best != null) { c.Craft = best.Craft; c.Hook = best.Hook; c.Lyric = best.Lyric; c.Originality = best.Originality; }
+		} else {
 		c.Craft = Mathf.Clamp(craft * 0.80f + era * 0.10f, 0f, 1f);
 		c.Hook = ArtistWrittenHookScale.Hook(c.Craft, craft, 0f, MeanPerformanceHook(artist, label), 0f);
 		c.Lyric = Mathf.Clamp(craft * 0.70f + era * 0.10f, 0f, 1f);
 		c.Originality = Mathf.Clamp(artist.members.Count > 0 ? artist.members[0].creativity * 0.6f + 0.2f : 0.4f, 0f, 1f);
+		}
 		fit = null;
 		if (PolarSongBehavior.UsePolarFitSelection) {
 			var f = PolarSongBehavior.Fit(ProvisionalDemo(c, artist, year), artist, genre, year, label: label);
@@ -376,7 +389,15 @@ public static class AiRepertoireService {
 			ArtistId = artist.artistId, Source = source, Provenance = provenance, ArrivalWeek = week,
 			Readiness = ShadowReadiness.Offered, Disposition = ShadowDisposition.Active
 		};
-		if (source == SongMaterialSource.ArtistWritten) {
+		if (source == SongMaterialSource.ArtistWritten && WriterSongStock.Enabled) {
+			// §4.5: the act brings its writers' best finished song not already on the list; with none, nothing arrives.
+			var listed = new HashSet<string>(act.Candidates.Where(x => x.Disposition == ShadowDisposition.Active && x.BookSongId != null)
+				.Select(x => x.BookSongId), StringComparer.Ordinal);
+			BookSong book = WriterSongStock.Best(artist, listed);
+			if (book == null) { Count("own-arrival-empty"); WriterSongStock.Count("own-arrival-empty"); return null; }
+			c.BookSongId = book.SongId;
+			c.Craft = book.Craft; c.Hook = book.Hook; c.Lyric = book.Lyric; c.Originality = book.Originality;
+		} else if (source == SongMaterialSource.ArtistWritten) {
 			Genre genre = ProjectGenre(artist, year);
 			float craft = SongMaterialSelectionService.ArtistWriterCraft(artist);
 			float era = SongMaterialSelectionService.GetArtistWrittenEraWeight(genre, year);
@@ -596,6 +617,7 @@ public static class AiRepertoireService {
 			if (material == null) { outcome = "fallback-missing"; continue; }
 			if (PolarSongBehavior.UsePolarFitSelection && material.PolarProposal != null &&
 				PolarSongBehavior.Refuses(material.PolarProposal.fit, artist, emptySongbook: false)) {
+				if (c.BookSongId != null) WriterSongStock.Unclaim(c.BookSongId);
 				Archive(c, act, week, "refused-at-session");
 				outcome = "fallback-refused";
 				continue;
@@ -644,6 +666,13 @@ public static class AiRepertoireService {
 
 	private static SelectedSongMaterial BuildMaterial(ShadowCandidate c, AILabel label, SimulatedArtist artist, Record record, Genre genre, int year) {
 		SongComposition song = CompositionCatalogService.GetSong(c.SongId);
+		if (c.Source == SongMaterialSource.ArtistWritten && c.BookSongId != null) {
+			// The book song itself: registered once, held for this master, spent when the master is committed.
+			song = WriterSongStock.Take(c.BookSongId, record, artist, label, year, record.recordId);
+			if (song == null) return null;
+			c.SongId = song.songId;
+			return SongMaterialSelectionService.BuildArtistOriginalForSong(label, artist, record, song, genre, year);
+		}
 		if (c.Source == SongMaterialSource.ArtistWritten) {
 			if (song == null) {
 				// First recording: author the original once, with the traits it reached the act with.

@@ -34,7 +34,7 @@ public partial class ArtistDetailPanel : Control
 		portrait.Set(Portraits.ForAct(artist), new Vector2(84, 106), artist.artistId);
 		portrait.Visible = true;
 		var particulars = new List<(string, string)> {
-			("Type", Format(profile.artistType)), ("Genre", Format(profile.primaryGenre)), ("Region", profile.homeRegion?.ToString() ?? "—"),
+			("Type", TypeText()), ("Genre", Format(profile.primaryGenre)), ("Region", RegionText()),
 			("Status", Format(profile.careerState)), ("Formed", profile.formedYear.ToString()) };
 		if (profile.contractContext != null) particulars.Add(("Contract", profile.contractContext));
 		TypedFields.Fill(chromeRow, particulars.ToArray());
@@ -276,6 +276,20 @@ public partial class ArtistDetailPanel : Control
 		content.AddChild(new ColorRect { Color = new Color(PaperTheme.Rust, 0.45f), CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore });
 	}
 	private void AddBody(string text) { var l = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart }; l.AddThemeFontOverride("font", PaperTheme.Serif); l.AddThemeFontSizeOverride("font_size", 18); l.AddThemeColorOverride("font_color", new Color("2b2115")); content.AddChild(l); }
+	// A vocal group is an arrangement type; a rock act with that type reads as a band, not a "vocal group".
+	private string TypeText() {
+		if (profile.artistType == ArtistType.VocalGroup &&
+			GenreCatalog.Get(GenreCatalog.MapLegacy(profile.primaryGenre, TimeManager.Instance?.CurrentDate.year ?? 1960)).Family == GenreFamily.Rock)
+			return "Band";
+		return Format(profile.artistType);
+	}
+
+	// The region shown is the market region of the town the act is from, so "from Detroit" never reads "Deep South".
+	private string RegionText() {
+		string placeRegion = ScenePlaceRegistry.Get(profile.formationPlaceId ?? profile.basePlaceId)?.MarketRegionId;
+		return SceneRegionAdapter.ToDisplay(placeRegion) ?? profile.homeRegion?.ToString() ?? "—";
+	}
+
 	private static string Format(object value) { var s = value?.ToString() ?? ""; return string.Concat(s.Select((c, i) => i > 0 && char.IsUpper(c) ? " " + c : c.ToString())); }
 	private static void Clear(Node node) { foreach (Node child in node.GetChildren()) { node.RemoveChild(child); child.QueueFree(); } }
 }

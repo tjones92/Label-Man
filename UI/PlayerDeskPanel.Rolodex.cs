@@ -308,6 +308,7 @@ public partial class PlayerDeskPanel {
 			line.AddThemeColorOverride("font_color", warn ? Rust : Ink);
 			body.AddChild(line);
 		}
+		if (person.ShopId != null) body.AddChild(ShopStockCallButton(PlayerDesk.Instance, () => person.ShopId));
 		if (!string.IsNullOrEmpty(person.GoToTab)) {
 			string tab = person.GoToTab;
 			var go = Btn(person.GoToLabel ?? "OPEN");

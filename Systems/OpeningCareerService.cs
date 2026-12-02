@@ -346,10 +346,16 @@ public static class OpeningCareerService {
 	private static void Stamp(SimulatedArtist artist, AILabel label, Spec spec, CareerState rung, int year) {
 		var rng = new DeterministicRandom((ulong)(BandLife.Unit("opening-career|" + artist.artistId) * 9007199254740992.0));
 		int start = rng.Range(spec.StartMin, spec.StartMax);
+		// --opening-group-fandom: a youth group still on a star rung in 1960 is in its run, which began recently.
+		// An earlier draw is redrawn over the run's first two years (1957-58), so the groups do not all debut together.
+		if (OpeningCareers.IsYouthGroup(artist) && (rung is CareerState.Star or CareerState.Superstar) && start < year - OpeningCareers.GroupRunYears)
+			start = rng.Range(year - OpeningCareers.GroupRunYears, year - OpeningCareers.GroupRunYears + 1);
 		Reage(artist, rng.Range(spec.LeadAgeMin, spec.LeadAgeMax), start, year);
 
 		List<PublicReleaseEntry> history = DrawHistory(artist, label, spec, rung, start, year, rng);
 		artist.publicHistory = history;
+		// --writer-song-stock: the self-written sides of this history spent the writers' best songs. Off: no-op.
+		WriterSongStock.ReplayOpeningCareer(artist, history, start, year);
 		artist.openingArchetype = spec.Archetype;
 		artist.careerState = rung;
 		DeriveCounters(artist, history, rng);
@@ -363,7 +369,8 @@ public static class OpeningCareerService {
 		// Who holds the opening stars: the screens compare this allocation (by owner tier and studio parent) with history.
 		GD.Print($"OPENING_CAREER artist={artist.artistId} label={label.labelId} tier={label.tier} historical={label.isHistorical} " +
 			$"studio={StudioParentLabels.IsStudioLabel(label)} archetype={spec.Archetype} rung={rung} genre={artist.primaryGenre} " +
-			$"numberOnes={artist.numberOnes} top10={artist.top10Hits}");
+			$"numberOnes={artist.numberOnes} top10={artist.top10Hits} type={artist.type} formed={artist.formedYear} " +
+			$"recognition={artist.publicRecognition:F3} youthGroup={OpeningCareers.IsYouthGroup(artist)}");
 	}
 
 	/// <summary>Moves the whole lineup in time so the lead is <paramref name="leadAge"/>, keeping the band's age
@@ -396,6 +403,8 @@ public static class OpeningCareerService {
 			_ => rng.Range(Math.Min(start + 2, last), last),
 		};
 		float width = spec.Archetype == OpeningCareerArchetype.CurrentHitmaker ? 2f : spec.Archetype == OpeningCareerArchetype.AdultStandardBearer ? 8f : 5f;
+		bool youthGroup = OpeningCareers.IsYouthGroup(artist);
+		if (youthGroup) width = Math.Min(width, OpeningCareers.GroupArcWidthYears);   // a fad: hot around the peak, cold either side
 		bool regional = spec.Archetype == OpeningCareerArchetype.RegionalName;
 		var history = new List<PublicReleaseEntry>();
 		for (int y = start; y <= last; y++) {
@@ -418,6 +427,8 @@ public static class OpeningCareerService {
 
 		bool superstar = rung == CareerState.Superstar;
 		int numberOnes = superstar ? rng.Range(spec.SuperstarNumberOnesMin, spec.SuperstarNumberOnesMax) : rng.Range(spec.NumberOnesMin, spec.NumberOnesMax);
+		// A group's run is two or three years: no more #1s than an ordinary hitmaker of its archetype, even at the top rung.
+		if (youthGroup && spec.NumberOnesMax > 0) numberOnes = Math.Min(numberOnes, spec.NumberOnesMax);
 		SetNumberOnes(history, numberOnes, spec.Archetype == OpeningCareerArchetype.FormerStar ? 1954 : last, rng);
 		bool quiet = spec.Archetype == OpeningCareerArchetype.CatalogVeteran && MajorVolumeSwitches.QuietVeteranTail();
 		ShapeTail(history, rung, spec.Archetype == OpeningCareerArchetype.CriticsFavourite, rng, quiet);
@@ -532,12 +543,21 @@ public static class OpeningCareerService {
 	/// </summary>
 	private static void ReplayRecognition(SimulatedArtist a, List<PublicReleaseEntry> history, int year) {
 		if (!ArtistRecognition.Observing) return;
+		// --opening-group-fandom: a youth group's name is carried by its records, so between hits it fades on a
+		// two-year half-life rather than a solo act's five. The members' own fame keeps the ordinary rate.
+		bool youthGroup = OpeningCareers.IsYouthGroup(a);
+		void Decay(int weeks) {
+			ArtistRecognitionService.DecayActForWeeks(a, weeks);
+			if (youthGroup && weeks > 0 && a.publicRecognition > 0f)
+				a.publicRecognition *= (float)(Math.Pow(0.5, weeks / OpeningCareers.GroupRecognitionHalfLifeWeeks) /
+					Math.Pow(ArtistRecognitionService.PublicRecognitionDecay, weeks));
+		}
 		int previousWeek = -1;
 		foreach (IGrouping<int, PublicReleaseEntry> releaseYear in history.GroupBy(e => e.year)) {
 			var sides = releaseYear.ToList();
 			for (int i = 0; i < sides.Count; i++) {
 				int week = (releaseYear.Key - 1900) * 52 + i * 52 / sides.Count;
-				if (previousWeek >= 0) ArtistRecognitionService.DecayActForWeeks(a, week - previousWeek);
+				if (previousWeek >= 0) Decay(week - previousWeek);
 				previousWeek = week;
 				PublicReleaseEntry e = sides[i];
 				int p = e.peakPosition;
@@ -549,7 +569,7 @@ public static class OpeningCareerService {
 				ArtistRecognitionService.CreditChartRun(a, p, e.weeksCharted, e.weeksInTopTen, e.markets);
 			}
 		}
-		if (previousWeek >= 0) ArtistRecognitionService.DecayActForWeeks(a, Math.Max(0, (year - 1900) * 52 - previousWeek));
+		if (previousWeek >= 0) Decay(Math.Max(0, (year - 1900) * 52 - previousWeek));
 	}
 
 	/// <summary>Esteem the charts don't measure: the critics' favourites and the standard-bearers carry standing.</summary>

@@ -154,7 +154,9 @@ public static class ArtistRecognitionService {
 		foreach (SimulatedArtist artist in artists.GetAllArtists()) {
 			if (artist == null || artist.recognitionLastUpdatedWeek == week) continue;
 			artist.recognitionLastUpdatedWeek = week;
-			if (artist.publicRecognition > 0f) artist.publicRecognition *= PublicRecognitionDecay;
+			// --group-fandom-decay: a youth group's name is carried by its records; members' fame keeps the solo rate.
+			if (artist.publicRecognition > 0f)
+				artist.publicRecognition *= GroupFandomDecay.Applies(artist) ? GroupFandomDecay.GroupRecognitionRetention : PublicRecognitionDecay;
 			if (artist.culturalStanding > 0f) artist.culturalStanding *= CulturalStandingDecay;
 			if (artist.members != null)
 				foreach (Musician member in artist.members) DecayMemberRecognition(member);

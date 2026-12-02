@@ -201,7 +201,9 @@ public partial class PlayerDesk {
 			return;
 		}
 		PlayerStop stop = GetStop(ring.StopId);
-		if (stop == null || HasOpenCall(stop.StopId, ring.RecordId)) return;
+		if (stop == null) return;
+		LearnShopStock(stop);
+		if (HasOpenCall(stop.StopId, ring.RecordId)) return;
 		int week = ring.RepeatOrder ? ChartManager.Instance.GetCurrentChartWeek() : ring.Week;
 		AddCall(stop, ring.RecordId, ring.Qty, ring.Reason, week, ring.Consignment, ring.ExpiresWeek, ring.ReferringStopId);
 		if (ring.RepeatOrder) ObserveRepeatOrder(stop.StopId, ring.RecordId, ring.Day, ring.Qty, lost: false);

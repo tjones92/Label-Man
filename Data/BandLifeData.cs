@@ -116,3 +116,9 @@ public sealed class PooledPerson {
 	public int sinceYear;
 	public DepartureKind leftAs;
 }
+
+/// <summary>--continuous-band-life: an act's cumulative career counters at one chart week. The weekly strain pass reads the
+/// difference from the snapshot about a year back, the same evidence the annual pass reads from its year-start snapshot.</summary>
+public sealed class BandLifeEvidence {
+	public int week, charted, top40, breakouts, releases, units;
+}

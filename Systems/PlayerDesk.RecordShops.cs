@@ -1,8 +1,61 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 
 public partial class PlayerDesk {
 	public enum ShopRepertoire { Popular, RhythmAndBlues, Country, Jazz, Folk, Gospel, Latin, Classical }
+
+	public readonly record struct ShopStockCount(int Remaining, int Placed, bool ReturnRequested);
+
+	public sealed class ShopStockReport {
+		public Dictionary<string, ShopStockCount> Records { get; set; } = new(StringComparer.Ordinal);
+		public float Balance { get; set; }
+	}
+
+	private static void LearnShopStock(PlayerStop shop) {
+		if (shop?.Kind != StopKind.Shop) return;
+		shop.StockReport = new ShopStockReport {
+			Records = shop.OnHand.ToDictionary(pair => pair.Key,
+				pair => new ShopStockCount(pair.Value.Remaining, pair.Value.Placed, pair.Value.ReturnRequested), StringComparer.Ordinal),
+			Balance = shop.OpenBalance
+		};
+	}
+
+	internal static IEnumerable<KeyValuePair<string, ShopStockCount>> ReportedCounterStock(PlayerStop stop) =>
+		stop.Kind == StopKind.Shop
+			? stop.StockReport?.Records ?? Enumerable.Empty<KeyValuePair<string, ShopStockCount>>()
+			: stop.OnHand.Select(pair => KeyValuePair.Create(pair.Key, new ShopStockCount(pair.Value.Remaining, pair.Value.Placed, pair.Value.ReturnRequested)));
+
+	internal static float ReportedCounterBalance(PlayerStop stop) =>
+		stop.Kind == StopKind.Shop ? stop.StockReport?.Balance ?? 0f : stop.OpenBalance;
+
+	internal const int ShopStockCallMinutes = 15;
+
+	internal string ShopStockCallBlocked() {
+		if (Label == null || IsGameOver || !AtHome || !IsAtTownStop(TownOffice))
+			return "Call from your label's office.";
+		if (NowMinute < RingMorningFrom || NowMinute >= RingAfternoonFrom + RingAfternoonSpan)
+			return "The shop takes calls from 9 AM to 5 PM.";
+		return TimeManager.Instance?.CanAffordMinutes(ShopStockCallMinutes) == true ? null : "Not enough time left today.";
+	}
+
+	internal bool CallShopForStock(string stopId, out string message) {
+		var shop = GetStop(stopId);
+		if (shop?.Kind != StopKind.Shop) { message = "No such record shop."; return false; }
+		message = ShopStockCallBlocked();
+		if (message != null) return false;
+		if (!DeskSpendMinutes(ShopStockCallMinutes)) { message = "Not enough time left today."; return false; }
+		LearnShopStock(shop);
+		var titles = shop.StockReport.Records.Where(pair => pair.Value.Remaining > 0)
+			.Select(pair => $"“{TitleForRecord(pair.Key)}” × {pair.Value.Remaining:N0}");
+		string stock = string.Join(", ", titles);
+		message = stock.Length == 0 ? $"{shop.DisplayName} has none of your records on the shelf."
+			: $"{shop.DisplayName} has {stock} on the shelf.";
+		Note(message);
+		Changed?.Invoke();
+		return true;
+	}
 
 	public static bool KnowsRecordShop(PlayerStop shop) => shop.Relationship > 0f || shop.LastVisitWeek > 0;
 

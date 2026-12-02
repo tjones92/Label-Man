@@ -2220,8 +2220,8 @@ public partial class PlayerDeskPanel : Control {
 				() => {
 					// Playtest 2026-11-04: no per-record sales figure anywhere; the per-store rows were the only readout.
 					(int shelves, int sold, float owed) = desk.RecordSellThrough(id);
-					content.AddChild(WorkOrder.Typed("SELL-THROUGH", $"{stock?.Remaining ?? 0:N0} in the office  ·  {shelves:N0} on shop shelves  ·  " +
-						$"{sold:N0} sold  ·  {(owed >= 0.5f ? $"about ${owed:N0} owed to you" : "nothing owed")}", 0f, true));
+					content.AddChild(WorkOrder.Typed("SELL-THROUGH", $"{stock?.Remaining ?? 0:N0} in the office  ·  {shelves:N0} reported on shelves  ·  " +
+						$"{sold:N0} sold  ·  ${owed:N0} reported due", 0f, true));
 					if (desk.HasBeenPressed(id) && !desk.IsMasterOut(id)) DrawRepressCash(desk, id);
 					DrawRegionalChoices(desk, id);
 					PressingControls(desk, id, false);
@@ -2665,12 +2665,13 @@ public partial class PlayerDeskPanel : Control {
 		BuildAcetateCounters(desk, here);
 		// Shops and operators matter once there is stock to place, or a stop here already holds copies, owes money or has called.
 		bool showStops =onHand.Count > 0 || promoOnHand.Count > 0 ||
-			stopsHere.Any(stop => stop.OnHand.Values.Sum(lot => lot.Remaining) > 0 || stop.OpenBalance > 0.5f || stopsWithCalls.Contains(stop.StopId));
+			stopsHere.Any(stop => PlayerDesk.ReportedCounterStock(stop).Any(pair => pair.Value.Remaining > 0)
+				|| PlayerDesk.ReportedCounterBalance(stop) > 0.5f || stopsWithCalls.Contains(stop.StopId));
 		if (showStops)
 			SectionHeading("stops", $"STOPS IN {here.name.ToUpper()}", onHand.Count > 0 || promoOnHand.Count > 0,
 				"PITCH places copies on COD terms: as customers buy them, you get paid in cash while you're in that town; " +
 				"when you're away, the account holds your cut until you return (with a small daily wire). CONSIGN is easier " +
-				"shelf space, but every sale goes onto the store's balance until you collect it. Account rows show shelf stock " +
+				"shelf space, but every sale goes onto the store's balance until you collect it. Account rows show reported shelf stock " +
 				"and money owed; SERVICE collects and restocks. The pressing cost was paid up front.");
 		if (!showStops) { }
 		else if (onHand.Count == 0 && promoOnHand.Count == 0)
@@ -2952,14 +2953,14 @@ public partial class PlayerDeskPanel : Control {
 		if (stageHouses) ArtistBuyInSection(desk);
 
 		// --- STOCK OUT IN THE TOWNS ---
-		var stopStock = desk.StopStock().OrderBy(s => s.CityName).ThenBy(s => s.StopName).ToList();
-		var owedByStop = desk.OpenBalancesByStop().OrderByDescending(t => t.Amount).ToList();
+		var stopStock = desk.StopStock(reported: true).OrderBy(s => s.CityName).ThenBy(s => s.StopName).ToList();
+		var owedByStop = desk.OpenBalancesByStop(reported: true).OrderByDescending(t => t.Amount).ToList();
 		if (stopStock.Count > 0 || owedByStop.Count > 0) {
 			SectionHeading("towns", "OUT IN THE TOWNS", false,
-				"Copies sitting on shelves at accounts you've placed, and the money those accounts are holding for you.");
+				"Last reported shelf counts and balances.");
 			if (stopStock.Count > 0)
 				foreach ((string cityName, string stopName, string title, int remaining) in stopStock)
-					Body($"    {cityName} — {stopName}: {remaining:N0} of \"{title}\" left on the shelves");
+					Body($"    {cityName} — {stopName} · {remaining:N0} of \"{title}\" reported on the shelf");
 
 			if (owedByStop.Count > 0) {
 				Body("Waiting to be collected (drive back to pocket the lump; a thin wire trickles in meanwhile):");
@@ -4344,7 +4345,8 @@ public partial class PlayerDeskPanel : Control {
 	/// <summary>A record store or jukebox operator.</summary>
 	private Control StopRow(PlayerDesk desk, PlayerDesk.PlayerStop stop, PlayerDesk.StopKind kind,
 			List<(string RecordId, string Title, int OnHand)> onHand, OptionButton singlePick, HashSet<string> stopsWithCalls) {
-		int stockHere = stop.OnHand.Values.Sum(lot => lot.Remaining);
+		int stockHere = PlayerDesk.ReportedCounterStock(stop).Sum(pair => pair.Value.Remaining);
+		float balance = PlayerDesk.ReportedCounterBalance(stop);
 		bool workedToday = desk.HasWorkedStopToday(stop.StopId);
 		bool called = stopsWithCalls.Contains(stop.StopId);
 		string relWord = stop.LastVisitWeek == 0 && stop.Relationship <= 0f ? "cold"
@@ -4352,8 +4354,8 @@ public partial class PlayerDeskPanel : Control {
 			: stop.Relationship < 0.7f ? "friendly"
 			: "standing account";
 		string status = (called ? "☎ " : "") + stop.DisplayName + "  ·  " + relWord
-			+ (stockHere > 0 ? $"  ·  {stockHere:N0} on shelf" : "")
-			+ (stop.OpenBalance > 0.5f ? $"  ·  ${stop.OpenBalance:N0} owed" : "")
+			+ (stockHere > 0 ? $"  ·  {stockHere:N0} reported on shelf" : "")
+			+ (balance > 0.5f ? $"  ·  ${balance:N0} reported due" : "")
 			+ (called ? "  ·  they called" : "")
 			+ (desk.PreOrderNote(stop.StopId) is string held ? $"  ·  {held}" : "")
 			// Directive §7.1: the reporting dealers are flagged only once the player has earned that knowledge.
@@ -4368,6 +4370,14 @@ public partial class PlayerDeskPanel : Control {
 	private Control StopSlip(PlayerDesk desk, PlayerDesk.PlayerStop stop, PlayerDesk.StopKind kind,
 			List<(string RecordId, string Title, int OnHand)> onHand, OptionButton singlePick, bool workedToday) {
 		var slip = new CounterSlip(this);
+		if (kind == PlayerDesk.StopKind.Shop && !desk.IsAtTownStop(stop.StopId)) {
+			slip.Verb("VISIT SHOP", true, "Open the city map and travel to the shop.", () => {
+				OpenCityMap(stop.StopId);
+				return true;
+			});
+			RunnerVerb(slip, desk, stop);
+			return slip.Done();
+		}
 		if (onHand.Count == 0 || workedToday) {
 			slip.Note(onHand.Count == 0 ? "No sellable copies on hand. Order another pressing from the CATALOG first."
 				: "You've worked this account today. Come back tomorrow.");

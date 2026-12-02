@@ -348,6 +348,16 @@ public static class SimulationArguments {
         "--local-promotion=3",
         "--local-promotion-home-share=0.75",
         "--local-promotion-midtier=off",
+        // 2026-12-01 playtest: a group formed in 1955 walked into 1960 as a current Superstar. Youth groups' opening
+        // runs are short and their fame fades faster (OpeningCareers.GroupFandom). Control: --no-opening-group-fandom.
+        "--opening-group-fandom",
+        // 2026-12-01: momentum, the sales-peak clock and the support ratio read non-follower units, so fans' release-week
+        // buying no longer reads as a hit fading (OrganicSalesClock). Control: --no-organic-sales-clock.
+        "--organic-sales-clock",
+        // 2026-12-01: a single's advance orders are sized to the region's singles sell-through, not the fans' whole
+        // wish list, so a big following no longer stocks its record out of a climb (AdvanceOrderSellThrough).
+        // Control: --no-advance-orders-sell-through.
+        "--advance-orders-sell-through",
     };
 
     private static readonly string[] Profile = MediaAtmosphereProfile

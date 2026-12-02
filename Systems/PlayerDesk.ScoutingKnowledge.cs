@@ -87,6 +87,7 @@ public partial class PlayerDesk {
         if (prospect.LiveSet.Count == 0 && last.Coverage >= .9) {
             prospect.LiveSet.AddRange(last.Set.Select(s => new RepertoireItem { Title = s.Title, SongId = s.SongId, Genre = s.Genre,
                 IsOriginal = s.Original, ContentContext = s.ContentContext, SourceTag = s.Original ? "their own" : "standard" }));
+            AttachBookSongs(prospect.LiveSet, artist, null);
             prospect.HeardCount = prospect.LiveSet.Count;
         }
         if (!slate.Contains(prospect)) slate.Add(prospect);

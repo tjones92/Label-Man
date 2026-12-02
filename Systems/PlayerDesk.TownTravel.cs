@@ -99,6 +99,7 @@ public partial class PlayerDesk {
 		if (!spent) { message = "There isn't enough time left for this trip."; return false; }
 		if (trip.Fare > 0) { Label.cashReserves -= trip.Fare; Label.monthlyExpenses += trip.Fare; }
 		MarkAtTownStop(stopId);
+		LearnShopStock(GetStop(stopId));
 		message = $"You reach {TownStopName(stopId)} at {ClockText(NowMinute)}.";
 		Note(message);
 		Changed?.Invoke();

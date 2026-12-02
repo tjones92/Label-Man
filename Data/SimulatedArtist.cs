@@ -220,8 +220,15 @@ public class SimulatedArtist {
 	public float morale;
 	public int lastMemberChangeYear = -1;
 	public int honeymoonUntilYear = -1;
+	// --continuous-band-life: week-based honeymoon and cooldown, and the act's cumulative evidence every 4 weeks (trailing-year window).
+	public int honeymoonUntilWeek = -1;
+	public int lastMemberChangeWeek = -1000;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public List<BandLifeEvidence> bandLifeEvidence;
 	// Year-start snapshots of the lifetime counters, so the annual pass reads THIS year's evidence.
 	public int bandLifeYear = -1;
+	// --sustained-hit-solvent: prior years with a Top 40 hit, +1 a hit year (cap 3), halved a year without one.
+	public float hitTenure;
 	public int chartedAtYearStart;
 	public int top40AtYearStart;
 	public int breakoutsAtYearStart;
@@ -247,9 +254,18 @@ public class SimulatedArtist {
 
 		musicianship = activeMembers.Average(m => m.technicalSkill);
 
-		var writers = activeMembers.Where(m => m.isPrimaryWriter).ToList();
-		if (writers.Count > 0) songwritingAbility = writers.Average(m => m.creativity);
-		else songwritingAbility = activeMembers.Max(m => m.creativity) * 0.8f;
+		if (GroupWriterRealism.Enabled) {
+			// --group-writer-realism: the flagged writers who are here, else the lead singer who is here, at .8.
+			var present = GroupWriterRealism.WritingMembers(activeMembers);
+			var presentWriters = present.Where(m => m.isPrimaryWriter).ToList();
+			Musician lead = present.FirstOrDefault(m => m.isLeadVocalist);
+			songwritingAbility = presentWriters.Count > 0 ? presentWriters.Average(m => m.creativity)
+				: lead != null ? lead.creativity * 0.8f : present.Max(m => m.creativity) * 0.8f;
+		} else {
+			var writers = activeMembers.Where(m => m.isPrimaryWriter).ToList();
+			if (writers.Count > 0) songwritingAbility = writers.Average(m => m.creativity);
+			else songwritingAbility = activeMembers.Max(m => m.creativity) * 0.8f;
+		}
 
 		float avgPresence = activeMembers.Average(m => m.stagePresence);
 		float bandTightness = 1f - activeMembers.Average(m => Mathf.Abs(m.technicalSkill - musicianship));

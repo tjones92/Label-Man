@@ -31,12 +31,13 @@ public static class SaveGameService {
 	// v8: contract-time geographic recruitment evidence; legacy contracts remain unannotated.
 	// v9: programs/moves; v10: source demos; v11: scouting; v12: conversations;
 	// v13: unsigned sessions, lineup reservations and paid samples.
-	public const int CurrentVersion = 37; // v37: finite professional writing supply and contracts.
+	public const int CurrentVersion = 38; // v38: --writer-song-stock books and writing clocks (only worlds that ran it).
+	// v37: finite professional writing supply and contracts.
 	// Legacy-mode worlds still use exactly the v21 schema. Only experimental RNG
 	// worlds need v22, so older executables cannot silently change their dice on load.
 	// Only a world carrying the observe-only release-judgement shadow needs v23.
 	// Keep v24 while tagged history survives, including after the experimental switch is turned off.
-	public static int WritingVersion => ProfessionalWritingMarket.Enabled || ProfessionalWritingMarket.State != null ? 37 : RetailPurchaseEnvelope.Enabled ? 36 : LpDemandCalibration.Enabled ? 35 : LpChannelExperiment.BuyerAccess ? 34 : LpChannelExperiment.Enabled ? 33 : BudgetLpChannel.Enabled || BudgetLpChannel.State != null ? 32 : LabelReleaseProgramme.ProjectJudgementEnabled || AiRepertoireService.HasPreparedState || CompetitorManager.Instance?.HasProjectJudgementState == true ? 31 : LabelReleaseProgramme.LpAssemblyEnabled || CompetitorManager.Instance?.HasLpAssemblyState == true ? 30 : LabelReleaseProgramme.MaterialSearchEnabled || CompetitorManager.Instance?.HasMaterialSearchState == true ? 29 : LabelReleaseProgramme.HasState ? 28 : RecordCampaignSpend.HasState ? 27 : PromoSynergyFeedback.HasState ? 26 : ReleaseAllInEconomics.HasState ? 25 : CareerBandedFormatMemory.HasState ? 24 : AiRepertoireService.HasState ? 23 : RegionalSalesRandom.Version == 0 ? 21 : 22;
+	public static int WritingVersion => WriterSongStock.Enabled || WriterSongStock.HasState ? 38 : ProfessionalWritingMarket.Enabled || ProfessionalWritingMarket.State != null ? 37 : RetailPurchaseEnvelope.Enabled ? 36 : LpDemandCalibration.Enabled ? 35 : LpChannelExperiment.BuyerAccess ? 34 : LpChannelExperiment.Enabled ? 33 : BudgetLpChannel.Enabled || BudgetLpChannel.State != null ? 32 : LabelReleaseProgramme.ProjectJudgementEnabled || AiRepertoireService.HasPreparedState || CompetitorManager.Instance?.HasProjectJudgementState == true ? 31 : LabelReleaseProgramme.LpAssemblyEnabled || CompetitorManager.Instance?.HasLpAssemblyState == true ? 30 : LabelReleaseProgramme.MaterialSearchEnabled || CompetitorManager.Instance?.HasMaterialSearchState == true ? 29 : LabelReleaseProgramme.HasState ? 28 : RecordCampaignSpend.HasState ? 27 : PromoSynergyFeedback.HasState ? 26 : ReleaseAllInEconomics.HasState ? 25 : CareerBandedFormatMemory.HasState ? 24 : AiRepertoireService.HasState ? 23 : RegionalSalesRandom.Version == 0 ? 21 : 22;
 	private const string SaveDir = "user://saves";
 
 	private static readonly JsonSerializerOptions JsonOptions = new() {
@@ -1262,6 +1263,9 @@ public sealed class RuntimeRecordSaveData {
 	public int totalUnitsSold { get; set; }
 	public int peakWeeklyUnits { get; set; }
 	public int weeksSincePeakUnits { get; set; }
+	public int organicUnitsThisWeek { get; set; }
+	public int organicUnitsPreviousWeek { get; set; }
+	public int peakOrganicUnits { get; set; }
 	public float radioPanelShare { get; set; }
 	public float lifetimeLabelNet { get; set; }
 	public float sunkProductionCost { get; set; }
@@ -1320,7 +1324,7 @@ public sealed class RuntimeRecordSaveData {
 		landmarkPublished = r.landmarkPublished, artistContractSequenceAtRelease = r.artistContractSequenceAtRelease,
 		isBullet = r.isBullet, isAnchor = r.isAnchor, overallMomentum = r.overallMomentum,
 		unitsThisWeek = r.unitsThisWeek, unitsPreviousWeek = r.unitsPreviousWeek, totalUnitsSold = r.totalUnitsSold,
-		peakWeeklyUnits = r.peakWeeklyUnits, weeksSincePeakUnits = r.weeksSincePeakUnits, radioPanelShare = r.radioPanelShare,
+		peakWeeklyUnits = r.peakWeeklyUnits, weeksSincePeakUnits = r.weeksSincePeakUnits, radioPanelShare = r.radioPanelShare, organicUnitsThisWeek = r.organicUnitsThisWeek, organicUnitsPreviousWeek = r.organicUnitsPreviousWeek, peakOrganicUnits = r.peakOrganicUnits,
 		lifetimeLabelNet = r.lifetimeLabelNet, sunkProductionCost = r.sunkProductionCost, sunkMarketingCost = r.sunkMarketingCost, revenueMemoryEligible = r.revenueMemoryEligible,
 		capitalRiskExpectedContribution = r.capitalRiskExpectedContribution,
 		pressingBookOpened = r.pressingBookOpened, unitsPressed = r.unitsPressed, pressingBookSold = r.pressingBookSold,
@@ -1347,7 +1351,7 @@ public sealed class RuntimeRecordSaveData {
 			landmarkPublished = landmarkPublished, artistContractSequenceAtRelease = artistContractSequenceAtRelease,
 			isBullet = isBullet, isAnchor = isAnchor, overallMomentum = overallMomentum,
 			unitsThisWeek = unitsThisWeek, unitsPreviousWeek = unitsPreviousWeek, totalUnitsSold = totalUnitsSold,
-			peakWeeklyUnits = peakWeeklyUnits, weeksSincePeakUnits = weeksSincePeakUnits, radioPanelShare = radioPanelShare,
+			peakWeeklyUnits = peakWeeklyUnits, weeksSincePeakUnits = weeksSincePeakUnits, radioPanelShare = radioPanelShare, organicUnitsThisWeek = organicUnitsThisWeek, organicUnitsPreviousWeek = organicUnitsPreviousWeek, peakOrganicUnits = peakOrganicUnits,
 			lifetimeLabelNet = lifetimeLabelNet, sunkProductionCost = sunkProductionCost, sunkMarketingCost = sunkMarketingCost, revenueMemoryEligible = revenueMemoryEligible,
 			capitalRiskExpectedContribution = capitalRiskExpectedContribution,
 			pressingBookOpened = pressingBookOpened, unitsPressed = unitsPressed, pressingBookSold = pressingBookSold,
@@ -1505,6 +1509,7 @@ public sealed class OneStopCartonSaleSaveData {
 
 public sealed class PlayerStopSaveData {
 	public string StopId { get; set; }
+	public PlayerDesk.ShopStockReport StockReport { get; set; }
 	public float Relationship { get; set; }
 	public int LastVisitWeek { get; set; }
 	public float OpenBalance { get; set; }

@@ -173,6 +173,10 @@ public partial class PlayerDesk {
                     ReadHook = Mathf.Clamp((canonical?.commercialHook ?? artist.songwritingAbility) + readNoise, 0, 1),
                     ReadQuality = Mathf.Clamp((canonical?.GetCraftScore() ?? artist.songwritingAbility) + readNoise, 0, 1) });
         }
+        // --writer-song-stock: the room heard the writers' actual book songs. Off: no-op.
+        int bookRead = 0;
+        AttachBookSongs(set, artist, v => Mathf.Clamp(v + (float)(LocalSceneIdentityService.AssignmentUnit(LocalSceneIdentityService.KeyedSeed,
+            FatigueReadKey($"room-read-wss|{Label.labelId}|{bill.Id}|{artist.artistId}|{bookRead++}")) * 2 - 1) * noise, 0, 1));
         return set;
     }
     private void RememberRoomEncounter(string artistId, SceneRoomProfile room, SceneBill bill, GameDate date) {

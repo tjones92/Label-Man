@@ -469,6 +469,16 @@ public partial class RecordShopChecks : Node {
 		await Press(panel, "PICK UP RETURN");
 		Check(!lot.ReturnRequested && lot.Remaining == 0 && desk.StockFor(id).Remaining == usable,
 			"Return pickup clears the shelf and puts usable copies back in stock");
+
+		other.OnHand[id] = new PlayerDesk.ConsignmentLot { Remaining = 7, Placed = 7, ReturnRequested = true };
+		clock.RestoreClock(clock.CurrentDate, 9);
+		panel.OpenCityMap(other.StopId);
+		await Frame();
+		Check(!Shows(panel, "Return waiting") && !Shows(panel, "7 on shelf"), "A storefront preview hides the shop's stock and return");
+		await Arrive(panel, other.StopId);
+		Check(Shows(panel, "7 on shelf") && other.StockReport.Records[id].Remaining == 7,
+			"Arriving at the shop reveals the shelf count and records what you saw");
+		other.OnHand.Remove(id);
 	}
 
 	private async Task Arrive(PlayerDeskPanel panel, string stopId, PlayerDesk.TownMode? chosen = null) {

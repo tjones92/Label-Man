@@ -136,12 +136,18 @@ public partial class PlayerDesk {
 	private void InitBandRoom() {
 		BandLifeService.OnPlayerSignal += OnBandLifeSignal;
 		BandLifeService.PlayerRoadLoad = PlayerRoadLoadFor;
+		BandLifeService.PlayerDailyClock = true;
 		CowritingService.PlayerTeamOverride = TeamOverrideFor;
 	}
+
+	/// <summary>Morning: one day of band life for the roster (--continuous-band-life), so a walkout, a draft notice or a
+	/// grievance can come on any day of the week.</summary>
+	private void BandLifeAtDawn(GameDate date) => BandLifeService.OnPlayerDay(LocalSceneRoomService.Day(date), date.year);
 
 	private void TeardownBandRoom() {
 		BandLifeService.OnPlayerSignal -= OnBandLifeSignal;
 		if (BandLifeService.PlayerRoadLoad == PlayerRoadLoadFor) BandLifeService.PlayerRoadLoad = null;
+		BandLifeService.PlayerDailyClock = false;
 		CowritingService.PlayerTeamOverride = null;
 	}
 
@@ -840,6 +846,7 @@ public partial class PlayerDesk {
 				else {
 					if (m.ego > 0.55f && m.departureStage == DepartureStage.Brewing) {
 						m.departureStage = DepartureStage.Ultimatum; m.stageEnteredYear = year;
+						m.stageEnteredWeek = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 						after.Add($"That was the wrong thing to say to {m.firstName}. Grumbling just became an ultimatum.");
 					} else after.Add("Paper doesn't settle it.");
 					if (edge != null) BandLifeService.AddStrain(edge, edge.DominantCause, 0.05f, year);
@@ -1325,6 +1332,8 @@ public partial class PlayerDesk {
 			writingSessions.RemoveAt(i);
 			SimulatedArtist a = ArtistManager.Instance?.GetArtist(w.ArtistId);
 			if (a == null) continue;
+			// --writer-song-stock: two members write on the pair's clock, by the same draw the world uses. Off: unchanged.
+			if (WriterSongStock.Enabled && w.StaffWriterName == null) { DeliverBookWritingSession(a, w, date); continue; }
 			var song = new Song {
 				SongId = $"song_{++counter}", ArtistId = a.artistId, Genre = a.primaryGenre, Written = date,
 				Hook = w.Hook, Originality = w.Originality, Danceability = Mathf.Clamp(0.45f + 0.2f * BandLife.Normal($"dance|{counter}"), 0.2f, 0.95f),

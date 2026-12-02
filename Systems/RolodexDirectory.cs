@@ -16,6 +16,7 @@ public sealed class DirectoryCard {
 	public List<(string Text, bool Warn)> Facts = new();
 	public RolodexEntry Entry;
 	public string GoToTab, GoToLabel;
+	public string ShopId;
 	public PortraitFigure Figure;
 }
 
@@ -241,9 +242,17 @@ public static partial class RolodexDirectory {
 				Figure = Portraits.Businessman(key, female), GoToTab = "DISTRIBUTION", GoToLabel = "OPEN DISTRIBUTION"
 			};
 			card.Facts.Add((stop.Relationship >= 0.6f ? "A friend of the house." : stop.Relationship >= 0.35f ? "Knows you and takes your calls." : stop.Relationship >= 0.12f ? "Has seen you around." : "Still sizing you up.", false));
-			int onHand = stop.OnHand.Values.Sum(lot => lot.Remaining);
-			card.Facts.Add((onHand > 0 ? $"Has {onHand:N0} of your records on hand." : "Has nothing of yours on the counter.", onHand == 0));
-			card.Facts.Add((stop.LastVisitWeek > 0 ? "You have visited this account." : "You have yet to visit. The buyer came to you.", false));
+			int onHand = PlayerDesk.ReportedCounterStock(stop).Sum(pair => pair.Value.Remaining);
+			if (stop.Kind == PlayerDesk.StopKind.Shop) {
+				card.ShopId = stop.StopId;
+				card.Facts.Add((stop.StockReport == null ? "No stock report yet."
+					: $"Last report showed {onHand:N0} of your records on the shelf.", false));
+				foreach (var (recordId, lot) in PlayerDesk.ReportedCounterStock(stop).Where(pair => pair.Value.Remaining > 0))
+					card.Facts.Add(($"“{desk.TitleForRecord(recordId)}” · {lot.Remaining:N0}", false));
+			} else {
+				card.Facts.Add((onHand > 0 ? $"Has {onHand:N0} of your records on hand." : "Has nothing of yours on the counter.", onHand == 0));
+				card.Facts.Add((stop.LastVisitWeek > 0 ? "You have visited this account." : "You have yet to visit. The buyer came to you.", false));
+			}
 			cards.Add(card);
 		}
 		return cards;

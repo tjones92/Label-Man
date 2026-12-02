@@ -79,12 +79,15 @@ public class Musician {
 	public bool hasChildren;            // draft-exempt; road reluctance
 	public MemberLifeState lifeState;
 	public int lifeStateUntilYear;      // Drafted, Jailed, Injured: the year they come home
+	public int lifeStateUntilWeek;      // --weekly-life-exits: the chart week they come home (0 = the year-end pass decides)
 	public int deathYear;
 	public DeathChannel deathChannel;
 
 	// Membership facts for the CURRENT act (reset on joining a new one; see BandLifeService.JoinAct).
 	public DepartureStage departureStage;
 	public int stageEnteredYear;
+	/// <summary>--continuous-band-life: the chart week the current stage began (stages escalate after 52 weeks held).</summary>
+	public int stageEnteredWeek;
 	public int brewingYears;
 	public StrainCause stageCause;
 	public string stageAgainstPersonId; // the other side of the worst edge, when there is one
