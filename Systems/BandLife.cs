@@ -300,19 +300,21 @@ public static class BandLife {
 
 	internal readonly struct Switches {
 		public readonly bool Cowriting, MemberAxes, Observe, TeamWriting, Growth, GrowthShadow, PolarAxes, Identity;
-		public readonly bool WealthObserve, WealthReaders, RoadFatigue, LifeExits;
+		public readonly bool WealthObserve, WealthReaders, RoadFatigue, LifeExits, ContinuousStrain;
 		public readonly LineupChurnScope Scope;
 		public Switches(bool cowriting, bool memberAxes, bool observe, LineupChurnScope scope, bool teamWriting,
 			bool growth, bool growthShadow, bool polarAxes, bool identity, bool wealthObserve = false, bool wealthReaders = false,
-			bool roadFatigue = false, bool lifeExits = false) {
+			bool roadFatigue = false, bool lifeExits = false, bool continuousStrain = false) {
 			Cowriting = cowriting; MemberAxes = memberAxes; Observe = observe; Scope = scope; TeamWriting = teamWriting;
 			Growth = growth; GrowthShadow = growthShadow; PolarAxes = polarAxes; Identity = identity;
 			WealthObserve = wealthObserve; WealthReaders = wealthReaders; RoadFatigue = roadFatigue; LifeExits = lifeExits;
+			ContinuousStrain = continuousStrain;
 		}
 	}
 
 	internal static Switches CaptureSwitches() => new(cowriting, memberAxes, observe, churnScope, teamWriting,
-		musicianGrowth, growthShadow, polarMemberAxes, memberIdentity, wealthObserve, wealthReaders, roadFatigue, lifeExits);
+		musicianGrowth, growthShadow, polarMemberAxes, memberIdentity, wealthObserve, wealthReaders, roadFatigue, lifeExits,
+		continuousStrain);
 
 	/// <summary>Checks only: set the solo gate's two bars, returning the previous pair.</summary>
 	internal static (float headliner, float share) SetSoloGateForProbe(float headliner, float share) {
@@ -330,13 +332,17 @@ public static class BandLife {
 		teamWriting = s.TeamWriting; musicianGrowth = s.Growth; growthShadow = s.GrowthShadow;
 		polarMemberAxes = s.PolarAxes; memberIdentity = s.Identity;
 		wealthObserve = s.WealthObserve; wealthReaders = s.WealthReaders; roadFatigue = s.RoadFatigue; lifeExits = s.LifeExits;
+		continuousStrain = s.ContinuousStrain;
 	}
 
+	/// <summary>Checks only. Also pins the strain clock (annual unless <paramref name="continuousOn"/>): the default profile
+	/// carries --continuous-band-life, which moves stage evaluation from the year-end pass to the weekly one, so a probe that
+	/// drives OnYearBoundary must not inherit the clock from the flags it was launched with.</summary>
 	internal static void ConfigureForProbe(bool cowritingOn = false, bool axesOn = false, bool observeOn = false,
-		LineupChurnScope scope = LineupChurnScope.Off) {
+		LineupChurnScope scope = LineupChurnScope.Off, bool continuousOn = false) {
 		configured = true;
 		cowriting = cowritingOn; memberAxes = axesOn; observe = observeOn; churnScope = scope;
 		teamWriting = false; musicianGrowth = false; growthShadow = false; polarMemberAxes = false; memberIdentity = false;
-		lifeExits = false;
+		lifeExits = false; continuousStrain = continuousOn;
 	}
 }
