@@ -126,6 +126,7 @@ public partial class ChartAuditRunner : Node {
 	private StreamWriter recordWriter;
 	private StreamWriter followupCareerWriter;
 	private StreamWriter fanbaseWriter;
+	private StreamWriter fanCellWriter;
 	private StreamWriter songMaterialWriter;
 	private PolarSongShadowTelemetry polarSongShadow;
 	private readonly HashSet<string> songMaterialSeen = new(StringComparer.Ordinal);
@@ -1328,6 +1329,10 @@ public partial class ChartAuditRunner : Node {
 		if (ArtistFanbase.Enabled) {
 			fanbaseWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-artist-fanbase-weekly.csv"));
 			fanbaseWriter.WriteLine("week,year,artistId,labelId,careerState,cohort,attachedHeads,activeRegions,newHeadsThisWeek,returningPurchasesThisWeek,openingHeads,recruitedHeads,departedHeads,publicRecognition,regionalHeads");
+			// Fan cells (BandFameRedesignDirective.md §3.1, Phase 1): every 13 weeks, AI fan heads by region x segment x birth
+			// cohort, the per-act cohort capacity, and how many acts hold that cohort at its capacity.
+			fanCellWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-fan-cells.csv"));
+			fanCellWriter.WriteLine("week,year,region,segment,cohort,heads,artists,actCapacity,actsAnyCohortAtCap,share18AndUnder");
 		}
 		// Publishing & Cover-Song Phase 1: one row per single at first observation, joined to
 		// records.csv by recordId for songSource x chart-outcome analysis (self-written / professional /
@@ -2531,6 +2536,7 @@ public partial class ChartAuditRunner : Node {
 				F(artist.publicRecognition), F(artist.culturalStanding), F(artist.momentum), F(artist.reputation),
 				artist.totalReleases, artist.charted, artist.top40Hits, artist.top10Hits, artist.numberOnes));
 		}
+		if (fanCellWriter != null && week % 13 == 0) WriteFanCells(week, date.year);
 		if (fanbaseWriter != null) foreach (var artist in ArtistManager.Instance.GetAllArtists()) {
 			var fans = artist.fanbase;
 			if (fans == null || ArtistFanbase.Heads(fans) < 1) continue;
@@ -2625,6 +2631,43 @@ public partial class ChartAuditRunner : Node {
 		if (stage != "after-clearing" || record.baseRecord.format != ReleaseFormat.Single || record.weeksSinceRelease > 3) return;
 		string id = record.baseRecord.recordId;
 		followerStockAuditWriter.WriteLine(FormattableString.Invariant($"{ChartManager.Instance.GetCurrentChartWeek()},{id},{region.regionId},{data.unitsInStores},{cleared},{MediaAtmosphereService.FollowerIntent(id, region.regionId):R},{data.rawDemandThisWeek:R}"));
+	}
+
+	private void WriteFanCells(int week, int year) {
+		var heads = new Dictionary<(string Region, string Segment), (double[] Heads, int Artists, int AtCap)>();
+		var regions = (ChartManager.Instance?.GetAllRegions() ?? new List<MarketRegion>()).ToDictionary(r => r.regionId);
+		double maxError = 0, total = 0;
+		foreach (var artist in ArtistManager.Instance.GetAllArtists()) {
+			var fans = artist?.fanbase;
+			if (fans == null || artist.isPlayerOwned) continue;
+			ArtistFanbase.SyncCells(fans, year);
+			foreach (var region in fans.regions) {
+				if (!regions.TryGetValue(region.Key, out var market)) continue;
+				var caps = ArtistFanbase.Capacity(market, year);
+				foreach (var segment in region.Value) {
+					if (segment.Value <= 0) continue;
+					var v = fans.cells[region.Key][segment.Key];
+					maxError = Math.Max(maxError, Math.Abs(v.Sum() - segment.Value) / Math.Max(1, segment.Value));
+					var mix = FanCohorts.Mix(region.Key, segment.Key, year);
+					var key = (region.Key, segment.Key);
+					var row = heads.TryGetValue(key, out var r) ? r : (Heads: new double[FanCohorts.Count], Artists: 0, AtCap: 0);
+					for (int c = 0; c < v.Length; c++) row.Heads[c] += v[c];
+					bool atCap = false;
+					for (int c = 0; c < v.Length; c++) atCap |= v[c] >= .999 * caps.GetValueOrDefault(segment.Key) * mix[c] && v[c] >= 1;
+					heads[key] = (row.Heads, row.Artists + 1, row.AtCap + (atCap ? 1 : 0));
+					total += segment.Value;
+				}
+			}
+		}
+		foreach (var pair in heads.OrderBy(p => p.Key.Region, StringComparer.Ordinal).ThenBy(p => p.Key.Segment, StringComparer.Ordinal)) {
+			var caps = ArtistFanbase.Capacity(regions[pair.Key.Region], year);
+			var mix = FanCohorts.Mix(pair.Key.Region, pair.Key.Segment, year);
+			for (int c = 0; c < FanCohorts.Count; c++)
+				fanCellWriter.WriteLine(string.Join(",", week, year, pair.Key.Region, pair.Key.Segment, FanCohorts.Labels[c],
+					F((float)pair.Value.Heads[c]), pair.Value.Artists, F((float)(caps.GetValueOrDefault(pair.Key.Segment) * mix[c])),
+					pair.Value.AtCap, F((float)FanCohorts.ShareAtMost(c, pair.Key.Segment, year, 18))));
+		}
+		GD.Print($"FAN_CELLS week={week} heads={total:F0} maxBalanceError={maxError:E2}");
 	}
 
 	private void WriteSingleLaneDiagnostics(int week, int year, RecordRuntimeData record) {
@@ -4392,6 +4435,7 @@ public partial class ChartAuditRunner : Node {
 		recordWriter?.Dispose();
 		followupCareerWriter?.Dispose();
 		fanbaseWriter?.Dispose();
+		fanCellWriter?.Dispose();
 		songMaterialWriter?.Dispose();
 		polarSongShadow?.Dispose();
 		weekWriter?.Dispose();

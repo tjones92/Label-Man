@@ -513,3 +513,16 @@ their national move small. Any switch needs a decade A/B at the end of the audit
 level-kept values above and the college students per 1,000 (College count, below) in `CensusPopulation.ApplyCore`, after the authored buying population is measured, so
 `EconomicScale` holds the national buying population exactly and only its regional split moves (urbanization, income
 and youth); church strength is not part of the buying population. Checked in `RetailPurchaseEnvelopeChecks`.
+
+**104-week screen (2026-12-02, seed 1001).** `crk104-ctl-1001` against `crk104-on-1001`: both on the game profile with
+`--act-decides --solo-gate-headliner --opening-leaving-clause --spotlight-tenure-exempt`; the arm adds `--census-region-keys`.
+- The national retail envelope is identical (263,883,152 in both), so `EconomicScale` holds the buying population exactly.
+  Total units -0.25%.
+- Regional split of units: eastcoast +0.7 points, rockies and southwest +0.2 each, greatlakes -0.5, westcoast -0.6. This
+  is the direction of the urbanization and income moves.
+- Genre shares moved by up to 1.7 points (traditional-pop +1.7, soul -1.2, folk +1.0, teen-pop +1.0). Gospel fell from
+  1.8% to 0.9% in every region, the Deep South included, where church strength more than doubled. Gospel acceptance is
+  flat in both arms, so the gap comes from charting records: the control had a #2 gospel record and seven more in the
+  Top 20, while the arm's best peaked at #26. That is one hit cluster in one seed. It needs a second seed before it is
+  read as an effect of the church key.
+- Not adopted. No second seed has been run, and the decade A/B waits for the end of the branch.

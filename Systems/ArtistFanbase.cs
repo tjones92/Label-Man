@@ -53,7 +53,7 @@ public static class ArtistFanbase {
 	private static int Week => ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 	private static double Weight(RecordRuntimeData record) => Math.Pow(.5, Math.Max(0, record.weeksSinceRelease - 1) / 4d);
 
-	private static Dictionary<string, double> Capacity(MarketRegion region, int year) {
+	internal static Dictionary<string, double> Capacity(MarketRegion region, int year) {
 		var key = (region.regionId, year);
 		if (capacities.TryGetValue(key, out var result)) return result;
 		var model = region.segmentCapacities ?? SegmentCapacityModel.Create(region, year);
@@ -93,11 +93,78 @@ public static class ArtistFanbase {
 				double n = Math.Min(cap[pair.Key], region.GetRecordBuyingPopulation() * .02 * strength * pair.Value);
 				if (n >= 1) heads[pair.Key] = n;
 			}
-			if (heads.Count > 0) data.regions[region.regionId] = heads;
+			if (heads.Count > 0) {
+				data.regions[region.regionId] = heads;
+				foreach (var pair in heads) SetCell(data, region.regionId, pair.Key, pair.Value, year);
+			}
 		}
 		data.openingHeads = Heads(data);
 		artist.fanbase = data; return data;
 	}
+	// ---- fan cells (BandFameRedesignDirective.md §3.1, Phase 1, observe-only) ----------------------------------------
+
+	private static void SetCell(ArtistFanbaseData data, string region, string segment, double heads, int year) {
+		data.cells ??= new();
+		if (!data.cells.TryGetValue(region, out var bySegment)) data.cells[region] = bySegment = new(StringComparer.Ordinal);
+		var mix = FanCohorts.Mix(region, segment, year);
+		var v = new double[FanCohorts.Count];
+		for (int c = 0; c < v.Length; c++) v[c] = heads * mix[c];
+		bySegment[segment] = v;
+	}
+
+	/// <summary>The head's cohort split, rescaled to the head (decay and losses are proportional). A head with no split
+	/// yet (opening estimate, an old save) splits by the cohort capacity mix: that is the save migration.</summary>
+	internal static double[] Cell(ArtistFanbaseData data, string region, string segment, int year) {
+		double heads = data.regions.TryGetValue(region, out var r) ? r.GetValueOrDefault(segment) : 0;
+		data.cells ??= new();
+		if (data.cells.TryGetValue(region, out var bySegment) && bySegment.TryGetValue(segment, out var v) && v?.Length == FanCohorts.Count) {
+			double sum = 0; foreach (double x in v) sum += x;
+			if (sum > 0) {
+				// Idempotent within rounding: a split already summing to its head is left alone, so a save reloaded and
+				// saved again is byte-identical.
+				if (Math.Abs(sum - heads) > 1e-12 * Math.Max(1, heads)) for (int c = 0; c < v.Length; c++) v[c] *= heads / sum;
+				return v;
+			}
+		}
+		SetCell(data, region, segment, heads, year);
+		return data.cells[region][segment];
+	}
+
+	/// <summary>Rescales every cell to its head and drops cells whose head is gone. Telemetry calls it before reading.</summary>
+	public static void SyncCells(ArtistFanbaseData data, int year) {
+		if (data == null) return;
+		data.cells ??= new();
+		foreach (var region in data.cells.Keys.ToArray()) {
+			var bySegment = data.cells[region];
+			foreach (var segment in bySegment.Keys.ToArray())
+				if (!data.regions.TryGetValue(region, out var r) || !r.ContainsKey(segment)) bySegment.Remove(segment);
+			if (bySegment.Count == 0) data.cells.Remove(region);
+		}
+		foreach (var region in data.regions) foreach (var segment in region.Value.Keys) Cell(data, region.Key, segment, year);
+	}
+
+	/// <summary>
+	/// A settled change to one head: the kept part keeps its cohort split, and the gained part goes to the cohorts in
+	/// proportion to their headroom (cohort capacity less kept heads), which is where the new buyers are. The result is
+	/// rescaled to the head after its capacity trim.
+	/// </summary>
+	internal static void SettleCell(ArtistFanbaseData data, string region, string segment, double before, double kept,
+		double gained, double after, double capacity, int year) {
+		var v = Cell(data, region, segment, year); // sums to the head before this change (the caller sets it after)
+		double keptShare = before > 0 ? kept / before : 0;
+		var mix = FanCohorts.Mix(region, segment, year);
+		var room = new double[FanCohorts.Count];
+		double total = 0;
+		for (int c = 0; c < v.Length; c++) {
+			v[c] = before > 0 ? v[c] * keptShare : 0;
+			room[c] = Math.Max(0, capacity * mix[c] - v[c]); total += room[c];
+		}
+		double sum = 0;
+		for (int c = 0; c < v.Length; c++) { v[c] += gained * (total > 0 ? room[c] / total : mix[c]); sum += v[c]; }
+		if (sum > 0) for (int c = 0; c < v.Length; c++) v[c] *= after / sum;
+		else for (int c = 0; c < v.Length; c++) v[c] = after * mix[c];
+	}
+
 	public static double Heads(ArtistFanbaseData data) => data?.regions?.Values.Sum(x => x.Values.Sum()) ?? 0;
 	/// <param name="halfLife">Weeks; 0 = <see cref="HalfLife"/>. A youth group passes its own (--group-fandom-decay).</param>
 	internal static void Decay(ArtistFanbaseData data, int week, double halfLife = 0) {
@@ -220,7 +287,9 @@ public static class ArtistFanbase {
 			double cap = Capacity(markets[key.Region], year)[key.Segment];
 			double kept = Math.Max(0, before - pair.Value.Loss);
 			double gained = cap > 0 ? Math.Max(0, cap - kept) * (1 - Math.Exp(-pair.Value.Gain / cap)) : 0;
-			heads[key.Segment] = Math.Min(cap, kept + gained);
+			double after = Math.Min(cap, kept + gained);
+			SettleCell(data, key.Region, key.Segment, before, kept, gained, after, cap, year);
+			heads[key.Segment] = after;
 			data.recruitedHeads += gained; data.newHeadsThisWeek += gained;
 			data.departedHeads += before - kept + Math.Max(0, kept - cap);
 		}

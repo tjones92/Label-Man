@@ -4,6 +4,9 @@ using System.Text.Json.Serialization;
 // Audience equivalents, not identified people or cumulative units. Sparse regional/segment cohorts.
 public sealed class ArtistFanbaseData {
 	public Dictionary<string, Dictionary<string, double>> regions = new();
+	// Fan cells (BandFameRedesignDirective.md §3.1, Phase 1, observe-only): each region x segment head split by birth
+	// cohort (FanCohorts order). Always rescaled to sum to its regions entry; nothing but telemetry reads it.
+	public Dictionary<string, Dictionary<string, double[]>> cells = new();
 	public int lastDecayWeek;
 	public int lastSettlementWeek = -1;
 	public double openingHeads, recruitedHeads, departedHeads;

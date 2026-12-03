@@ -254,6 +254,23 @@ A world-level audit, run at every lineup change in checks and as telemetry in ru
    as telemetry; no store moves. A byte-compare against a control run proves nothing a reader sees has changed.
    Confirms that claims match who the public knows (leads high, sidemen low, name-owned acts' names high,
    self-contained units high).
+   **Built 2026-12-02: fan cells.**
+   - `FanCohorts` splits each region's segment capacity across ten birth bands (1956-60 ... 1915 and older). The
+     sizes are the cell table's 1960 persons by region (`Data/BuyerPopulationCells1960.csv`; it replaces the planned
+     `Data/CensusAgeCohorts.csv`). The weight is an authored buying curve by age times a segment age window, so the
+     split sums to 1 and the cohorts' capacities sum to today's.
+   - Each head in `ArtistFanbaseData.regions` carries a cohort split, `cells`, which is always rescaled to the head.
+     Opening heads and old saves take the capacity mix. Losses keep the split. Gains go to the cohorts in proportion
+     to their headroom.
+   - Telemetry: `fan-cells.csv` every 13 weeks, and a `FAN_CELLS` console audit.
+   - 104 weeks, seed 1001 (`fc104-1001` against `crk104-ctl-1001`): all 138 telemetry files byte-identical. Cell
+     balance error at most 6e-16. Save round trip passes. Checks in `ArtistFanbaseChecks`.
+   - **Read:** buyers aged 18 and under hold 48% of fan heads in 1960 and 45% in 1961, against the 54% of pop singles
+     in the 1958 Billboard study. Youth heads are 71% aged 18 and under, MainstreamAM 40%. The 1941-50 cohorts hold
+     56% of heads. The curve is authored and has not been fitted to the 54%.
+   - Media following is not keyed by birth cohort yet. Its young followers are already kept by join year (about
+     birth year + 16) and age into adults. Only its adult heads would need a split.
+   - Still to do in Phase 1: per-cell claims with seeding, accrual and migration, and the §4 audit.
 2. **Departure transfer and escrow**, opt-in (`--fame-claims`), replacing `--voice-change` under it: store classes,
    unit break, per-cell overlap, escrow and its decay, and spin-outs landing their escrow. 156-week A/B on the
    band-life bundle with `--solo-gate-headliner --opening-leaving-clause`; score §6. If Tony Williams-type lane changes
