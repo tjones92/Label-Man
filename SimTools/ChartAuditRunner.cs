@@ -2453,7 +2453,10 @@ public partial class ChartAuditRunner : Node {
 		previousChartIds = initialChart
 			.Select(record => record.baseRecord.recordId)
 			.ToHashSet(StringComparer.Ordinal);
+		// The weekly count reads singles only. A fresh run's week 1 has always counted the opening LPs as retired; a
+		// continuation reads singles here too, so its first week matches the uninterrupted run's row.
 		previousActiveIds = ChartManager.Instance.GetAllRecords()
+			.Where(record => !continueCheckpoint || record.baseRecord.format == ReleaseFormat.Single)
 			.Select(record => record.baseRecord.recordId)
 			.ToHashSet(StringComparer.Ordinal);
 	}

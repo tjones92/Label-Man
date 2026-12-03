@@ -380,6 +380,15 @@ public static class SimulationArguments {
     private static readonly string[] Profile = MediaAtmosphereProfile
         .Where(flag => !StatureFanbaseAdditions.Select(Key).Contains(Key(flag))).Concat(StatureFanbaseAdditions).ToArray();
 
+    /// <summary>True when the run writes a --save-world world (no continuation section) or loads a world without
+    /// --continue-checkpoint. Systems whose session memory lives only in a checkpoint's continuation section refuse
+    /// those; --checkpoint-world and --resume-world with --continue-checkpoint carry it.</summary>
+    public static bool InterruptsSessionState(IEnumerable<string> arguments) {
+        var args = (arguments ?? Array.Empty<string>()).ToArray();
+        return args.Any(a => a.StartsWith("--save-world", StringComparison.Ordinal)) ||
+            args.Any(a => a.StartsWith("--resume-world", StringComparison.Ordinal)) && !args.Contains("--continue-checkpoint");
+    }
+
     public static string[] Get() => effective ??= Resolve(OS.GetCmdlineUserArgs(),
         !Engine.IsEditorHint() && DisplayServer.GetName() != "headless");
 

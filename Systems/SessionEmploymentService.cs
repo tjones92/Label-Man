@@ -48,9 +48,10 @@ public static class SessionEmploymentService {
 		if (saved == null) return;
 		weekLoad.Clear(); community.Clear(); loadWeek = saved.LoadWeek; communityYear = saved.CommunityYear;
 		foreach (var p in saved.WeekLoad) weekLoad.Add(p.Key, p.Value);
-		foreach (var p in saved.Communities) community.Add(p.Key, p.Value.Select(id =>
-			ArtistManager.Instance.GetMusician(id) ?? PersonPool.Get(id)?.person ??
-			throw new InvalidOperationException("Saved session community musician is unavailable: " + id)).ToList());
+		// The list is this year's snapshot and keeps people who have since left the business; the world no longer holds
+		// them, and availability is rechecked at each date, so they are dropped. The list is rebuilt at the new year.
+		foreach (var p in saved.Communities) community.Add(p.Key, p.Value
+			.Select(id => ArtistManager.Instance.GetMusician(id) ?? PersonPool.Get(id)?.person).Where(m => m != null).ToList());
 	}
 
 	// Diagnostics, not saved.

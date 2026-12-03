@@ -14,6 +14,13 @@ using Godot;
 //                               global stream is restored rather than reseeded, the loop resumes at the saved audit
 //                               week, and --weeks is the run's total length, so CSV week numbers continue.
 //
+// A checkpoint also writes the world's continuation section (WorldStateService.CaptureContinuation): the runtime state
+// ordinary saves drop, e.g. label momentum, the station panel's runtime, local listening memory, the local retail list,
+// the act-LP-audience ledger, survey panel errors and plug-slot reads. The profile's research switches that keep such
+// state accept --continue-checkpoint and refuse other resumes and --save-world. Under --default-simulation-profile a
+// continuation reproduces the uninterrupted run byte for byte (records/weeks CSVs, seed 1001, checked 2026-12-03).
+// A system that adds runtime-only state the weekly step reads must add it to ShadowContinuationSaveData.
+//
 // Write the continuation under its own --run name, then join the two with SimTools/stitch_resumed_run.py, which keeps
 // the first segment's rows before the checkpoint and the continuation's from it on. The launcher
 // (SimLogs/<dir>/run-resumable.ps1) creates the stop file when free memory runs low and restarts later.

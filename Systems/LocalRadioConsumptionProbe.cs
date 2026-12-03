@@ -53,8 +53,8 @@ public static class LocalRadioConsumptionProbe {
 		listeners = args.Contains("--local-consumption-listeners");
 		observe = args.Contains("--local-consumption-observe");
 		if (!Enabled && !observe) return;
-		if (args.Any(a => a.StartsWith("--resume-world") || a.StartsWith("--save-world")))
-			throw new ArgumentException("Local consumption probes require fresh uninterrupted worlds; their session memory is not saved.");
+		if (SimulationArguments.InterruptsSessionState(args))
+			throw new ArgumentException("Local consumption probes keep their session memory only in --checkpoint-world worlds; resume one with --continue-checkpoint.");
 		if (args.Contains("--station-regional-support-chart=national"))
 			throw new ArgumentException("Local consumption probes cannot read shadow playlists.");
 		string run = args.FirstOrDefault(a => a.StartsWith("--run="))?.Substring(6);

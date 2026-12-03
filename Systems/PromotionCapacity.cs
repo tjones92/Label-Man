@@ -95,6 +95,28 @@ public static class PromotionCapacity {
 		return k;
 	}
 
+	/// <summary>A --checkpoint-world carries the month counters, read windows and routine issues; ordinary saves do not.</summary>
+	internal static PromotionCapacityContinuationSaveData CaptureContinuation() {
+		if (!Enabled) return null;
+		return new() {
+			UsedMonth = used.ToDictionary(p => p.Key, p => p.Value.Month, StringComparer.Ordinal),
+			Used = used.ToDictionary(p => p.Key, p => p.Value.Used, StringComparer.Ordinal),
+			Reads = reads.ToDictionary(p => p.Key, p => new List<float>(p.Value), StringComparer.Ordinal),
+			Routine = routine.OrderBy(id => id, StringComparer.Ordinal).ToList(),
+			Plugged = Plugged, RoutineCount = Routine, Bought = Bought, Held = Held
+		};
+	}
+
+	internal static void RestoreContinuation(PromotionCapacityContinuationSaveData saved) {
+		if (saved == null) return;
+		EnsureConfigured();
+		Reset();
+		foreach (var p in saved.Used ?? new()) used[p.Key] = (saved.UsedMonth.GetValueOrDefault(p.Key), p.Value);
+		foreach (var p in saved.Reads ?? new()) reads[p.Key] = new List<float>(p.Value);
+		foreach (string id in saved.Routine ?? new()) routine.Add(id);
+		Plugged = saved.Plugged; Routine = saved.RoutineCount; Bought = saved.Bought; Held = saved.Held;
+	}
+
 	private static void Reset() { used.Clear(); reads.Clear(); routine.Clear(); routineScope = 0; Plugged = Routine = Bought = Held = 0; }
 
 	private static void EnsureConfigured() { if (!configured) Configure(SimulationArguments.Get()); }

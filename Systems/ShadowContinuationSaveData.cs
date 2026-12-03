@@ -24,6 +24,26 @@ public sealed class ShadowContinuationSaveData {
 	public StationContinuationSaveData Radio { get; set; }
 	public LocalRetailContinuationSaveData Retail { get; set; }
 	public Dictionary<string, Dictionary<string, LocalListeningSaveData>> Listening { get; set; }
+	public ActLpAudienceContinuationSaveData ActLpAudience { get; set; }
+	/// <summary>--survey-panel-persistence: each record's standardised panel error, by record id.</summary>
+	public Dictionary<string, float> SurveyPanel { get; set; }
+	public PromotionCapacityContinuationSaveData PromotionCapacity { get; set; }
+}
+
+public sealed class PromotionCapacityContinuationSaveData {
+	public Dictionary<string, int> UsedMonth { get; set; }
+	public Dictionary<string, int> Used { get; set; }
+	public Dictionary<string, List<float>> Reads { get; set; }
+	public List<string> Routine { get; set; }
+	public long Plugged { get; set; }
+	public long RoutineCount { get; set; }
+	public long Bought { get; set; }
+	public long Held { get; set; }
+}
+
+public sealed class ActLpAudienceContinuationSaveData {
+	public int LastWeek { get; set; }
+	public Dictionary<string, Dictionary<string, double>> Ledger { get; set; }
 }
 
 public sealed class RoomBackingContinuationSaveData {

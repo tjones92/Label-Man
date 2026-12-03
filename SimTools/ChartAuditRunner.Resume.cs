@@ -93,7 +93,7 @@ public partial class ChartAuditRunner {
 			MemberFameShare = MusicianRecognitionService.MemberFameShare,
 			AuditWeek = auditWeek,
 			GlobalRandomState = auditWeek.HasValue ? GameRandom.State : null,
-			World = WorldStateService.Capture()
+			World = CaptureWorld(auditWeek.HasValue)
 		};
 		string path = WorldPath(name);
 		Directory.CreateDirectory(Path.GetDirectoryName(path));
@@ -108,6 +108,12 @@ public partial class ChartAuditRunner {
 			File.Move(target, path);
 		}
 		GD.Print($"CHART_AUDIT_WORLD_SAVED name={name} date={now.ToShortString()} chartWeek={file.World.ChartWeek} path={path}");
+	}
+
+	/// <summary>A checkpoint (auditWeek set) also writes the continuation section --continue-checkpoint restores.</summary>
+	private static WorldSaveData CaptureWorld(bool checkpoint) {
+		WorldStateService.CaptureContinuation = checkpoint;
+		try { return WorldStateService.Capture(); } finally { WorldStateService.CaptureContinuation = false; }
 	}
 
 	/// <summary>Loads a saved world over the freshly generated one, before any telemetry baseline is taken.</summary>

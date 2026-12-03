@@ -13,8 +13,8 @@ using Godot;
 /// sigma (from units, <see cref="ChartSimulator.GetSurveySigma"/>) is unchanged; only its timing changes.
 /// ε is the draw <see cref="ChartSimulator.DrawSurveySample"/> already makes, so the global stream keeps its count.
 /// Unnamed (or ρ = 0), <see cref="Persist"/> returns its input bit for bit and a run is byte-identical.
-/// The error lives in a weak table, not on <see cref="RecordRuntimeData"/>, so saves never carry it; a loaded game
-/// restarts each record's panel error on its next draw.
+/// The error lives in a weak table, not on <see cref="RecordRuntimeData"/>, so ordinary saves never carry it; a loaded
+/// game restarts each record's panel error on its next draw. A --checkpoint-world carries it by record id.
 /// </summary>
 public static class SurveyPanelPersistence {
 	public const string Switch = "--survey-panel-persistence=";
@@ -41,6 +41,20 @@ public static class SurveyPanelPersistence {
 
 	internal static void SetForChecks(float value) {
 		configured = true; rho = value; errors = new ConditionalWeakTable<RecordRuntimeData, PanelError>();
+	}
+
+	internal static Dictionary<string, float> CaptureContinuation() {
+		if (!Enabled) return null;
+		var result = new Dictionary<string, float>(StringComparer.Ordinal);
+		foreach (var p in errors) if (p.Key?.baseRecord?.recordId is string id) result[id] = p.Value.z;
+		return result;
+	}
+
+	internal static void RestoreContinuation(Dictionary<string, float> saved, IEnumerable<RecordRuntimeData> records) {
+		errors = new ConditionalWeakTable<RecordRuntimeData, PanelError>();
+		if (saved == null) return;
+		foreach (var r in records)
+			if (r?.baseRecord?.recordId is string id && saved.TryGetValue(id, out float z)) errors.Add(r, new PanelError { z = z });
 	}
 
 	/// <summary>This week's standardised panel error for <paramref name="record"/>, given this week's fresh standard
