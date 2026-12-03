@@ -50,6 +50,11 @@ public static class BandLife {
 	private static bool lifeExits;
 	private static bool continuousStrain;
 	private static bool weeklyLifeExits;
+	private static bool actDecides;
+	private static bool spotlightTenureExempt;
+	private static float soloGateHeadliner;
+	private static bool openingLeavingClause;
+	private static float soloGateShare = DefaultSoloGateShare;
 	private static float sustainedHitSolvent;
 	private static int royaltyLagWeeks;
 	private static ulong? interactiveSeed;
@@ -98,10 +103,29 @@ public static class BandLife {
 	/// roll every week at the weekly equivalent of their annual hazard, and the jailed, injured and drafted come home the week
 	/// their term is up. Substance, marriage, children, romance, rivalry and morale stay annual.</summary>
 	public static bool WeeklyLifeExits => weeklyLifeExits && ContinuousStrain;
+	/// <summary>--act-decides (needs --continuous-band-life): the act itself can decide to split or call it a day (Band Breakup
+	/// Expansion §1.2), weekly, from morale, how many members are unhappy, flops and being unsigned.</summary>
+	public static bool ActDecides => actDecides && ContinuousStrain;
 	/// <summary>--sustained-hit-solvent[=X] (default .25): each prior year with a Top 40 hit adds X to the success that absorbs
 	/// a group's strain (the act's hitTenure, capped at 3 and halved by a year without a hit). The hit year itself is
 	/// untouched; leaving a group that keeps hitting costs more each year. 0 when off.</summary>
 	public static float SustainedHitSolvent => AnnualPassActive ? sustainedHitSolvent : 0f;
+	/// <summary>--spotlight-tenure-exempt (needs --sustained-hit-solvent; Band Breakup Expansion §1.1): a Spotlight edge with a
+	/// solo-viable lead singer keeps only the year's success, not the hit-tenure solvent, so famous leads still leave to go solo.</summary>
+	public static bool SpotlightTenureExempt => spotlightTenureExempt && SustainedHitSolvent > 0f;
+	/// <summary>The solo gate's spotlight share as shipped: the member holds half the act's member recognition.</summary>
+	public const float DefaultSoloGateShare = 0.50f;
+	/// <summary>--solo-gate-headliner[=X] (default .10; Band Breakup Expansion §1.1): a member whose own recognition reaches X
+	/// passes the solo gate's fame test without the spotlight share -- they could headline whoever else in the band is known
+	/// (Lennon, McCartney, Jagger). .10 is the median end-of-run recognition of a solo act with a Top 40 hit (bbx156-ctl-1001,
+	/// 0.107); 14 of 89 hit-group leads and 1 of 287 other hit-group members reach it. Willingness still decides. 0 when off.</summary>
+	public static float SoloGateHeadliner => soloGateHeadliner;
+	/// <summary>--opening-leaving-clause (Band Breakup Expansion §1.1): the 1960 opening roster carries the period's standard
+	/// leaving-member clause like every later AI contract. RosterManager.InitialSignArtist never set it, so a hit group signed
+	/// before launch could not keep a lead who went solo (Dion stayed on Laurie, Ben E. King on Atco).</summary>
+	public static bool OpeningLeavingClause => openingLeavingClause;
+	/// <summary>--solo-gate-share=X (default .50): the spotlight share the solo gate asks of a member below the headliner bar.</summary>
+	public static float SoloGateShare => soloGateShare;
 
 	/// <summary>
 	/// The world seed every keyed band-life draw includes (directive §2.18). Ids come from counters, so a
@@ -172,6 +196,18 @@ public static class BandLife {
 					throw new ArgumentException("--band-life-royalty-lag= takes whole weeks, 0-104.");
 				continue;
 			}
+			if (argument.StartsWith("--solo-gate-headliner=", StringComparison.Ordinal)) {
+				if (!float.TryParse(argument.Substring("--solo-gate-headliner=".Length), NumberStyles.Float, CultureInfo.InvariantCulture, out soloGateHeadliner) ||
+					soloGateHeadliner < 0f || soloGateHeadliner > 1f)
+					throw new ArgumentException("--solo-gate-headliner= takes a recognition, 0-1.");
+				continue;
+			}
+			if (argument.StartsWith("--solo-gate-share=", StringComparison.Ordinal)) {
+				if (!float.TryParse(argument.Substring("--solo-gate-share=".Length), NumberStyles.Float, CultureInfo.InvariantCulture, out soloGateShare) ||
+					soloGateShare <= 0f || soloGateShare > 1f)
+					throw new ArgumentException("--solo-gate-share= takes a share, above 0 and at most 1.");
+				continue;
+			}
 			if (argument.StartsWith("--sustained-hit-solvent=", StringComparison.Ordinal)) {
 				if (!float.TryParse(argument.Substring("--sustained-hit-solvent=".Length), NumberStyles.Float, CultureInfo.InvariantCulture, out sustainedHitSolvent) ||
 					sustainedHitSolvent < 0f || sustainedHitSolvent > 2f)
@@ -202,6 +238,10 @@ public static class BandLife {
 				case "--disable-life-exits": disableLifeExits = true; break;
 				case "--continuous-band-life": continuousStrain = true; break;
 				case "--weekly-life-exits": weeklyLifeExits = true; break;
+				case "--act-decides": actDecides = true; break;
+				case "--spotlight-tenure-exempt": spotlightTenureExempt = true; break;
+				case "--solo-gate-headliner": soloGateHeadliner = 0.10f; break;
+				case "--opening-leaving-clause": openingLeavingClause = true; break;
 				case "--sustained-hit-solvent": sustainedHitSolvent = 0.25f; break;
 				case "--band-life-royalty-lag": royaltyLagWeeks = 26; break;
 				case "--disable-team-writing": disableTeam = true; break;
@@ -251,6 +291,8 @@ public static class BandLife {
 			throw new ArgumentException("--band-life-royalty-lag needs --continuous-band-life.");
 		if (weeklyLifeExits && !continuousStrain)
 			throw new ArgumentException("--weekly-life-exits needs --continuous-band-life.");
+		if (actDecides && !continuousStrain)
+			throw new ArgumentException("--act-decides needs --continuous-band-life.");
 		if (teamWriting && !cowriting)
 			throw new ArgumentException("--enable-team-writing requires --enable-cowriting.");
 		configured = true;
@@ -271,6 +313,16 @@ public static class BandLife {
 
 	internal static Switches CaptureSwitches() => new(cowriting, memberAxes, observe, churnScope, teamWriting,
 		musicianGrowth, growthShadow, polarMemberAxes, memberIdentity, wealthObserve, wealthReaders, roadFatigue, lifeExits);
+
+	/// <summary>Checks only: set the solo gate's two bars, returning the previous pair.</summary>
+	internal static (float headliner, float share) SetSoloGateForProbe(float headliner, float share) {
+		var before = (soloGateHeadliner, soloGateShare);
+		soloGateHeadliner = headliner; soloGateShare = share;
+		return before;
+	}
+
+	/// <summary>Checks only: set --opening-leaving-clause, returning the previous value.</summary>
+	internal static bool SetOpeningLeavingClauseForProbe(bool on) { bool before = openingLeavingClause; openingLeavingClause = on; return before; }
 
 	internal static void RestoreSwitches(Switches s) {
 		configured = true;

@@ -358,6 +358,23 @@ public static class SimulationArguments {
         // wish list, so a big following no longer stocks its record out of a climb (AdvanceOrderSellThrough).
         // Control: --no-advance-orders-sell-through.
         "--advance-orders-sell-through",
+        // 2026-12-02 (band breakup branch base, GroupSplitsAndTeamsDirective §5.2-5.4): band life runs weekly; life exits
+        // roll weekly; the money term reads the statement that closed 26 weeks ago; sustained hits absorb strain. The
+        // second-year tension split rate lands on the reference (24/22% vs 23%) and the January dissolution wall is gone.
+        // Control: --no-continuous-band-life --no-weekly-life-exits --no-band-life-royalty-lag --no-sustained-hit-solvent
+        // (weekly exits and the lag need continuous band life, so drop them together).
+        "--continuous-band-life",
+        "--weekly-life-exits",
+        "--band-life-royalty-lag=26",
+        "--sustained-hit-solvent=0.5",
+        // 2026-12-02: each writer has a finite stock of finished songs (WriterSongStockDirective.md). Every band-life
+        // and type-mix measurement since 2026-12-01 ran on it. Control: --no-writer-song-stock.
+        "--writer-song-stock",
+        // 2026-12-02: the act-type mix follows the year-end Hot 100s, by genre family, with orchestras
+        // (PeriodArtistTypeMix; WriterSongStockDirective.md §10). Sets how many bands exist to break up.
+        // Control: --no-period-artist-type-mix (the family table needs it).
+        "--period-artist-type-mix",
+        "--period-family-type-mix",
     };
 
     private static readonly string[] Profile = MediaAtmosphereProfile

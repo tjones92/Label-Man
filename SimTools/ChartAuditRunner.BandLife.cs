@@ -19,7 +19,7 @@ public partial class ChartAuditRunner {
 		string dir = ProjectSettings.GlobalizePath("res://SimLogs");
 		lineupEventWriter = CreateWriter(Path.Combine(dir, $"{runName}-lineup-events.csv"));
 		lineupEventWriter.WriteLine("year,artistId,stageName,personId,personName,otherPersonId,event,kind,cause,strain," +
-			"everCharted,chartedThisYear,constitution,channel,applied,playerOwned,age,detail,week");
+			"everCharted,chartedThisYear,constitution,channel,applied,playerOwned,age,detail,week,endCause");
 		lineupAnnualWriter = CreateWriter(Path.Combine(dir, $"{runName}-lineup-annual.csv"));
 		lineupAnnualWriter.WriteLine("year,actsInScope,groupActs,chartedGroupActs,edges,secretEdges,meanStrain,maxStrain,meanMorale," +
 			"brewing,ultimatums,aiConcessions,strainDepartures,strainDeparturesCharted,strainDeparturesNeverCharted,cooldownDeferred," +
@@ -84,7 +84,7 @@ public partial class ChartAuditRunner {
 			e.year.ToString(CultureInfo.InvariantCulture), Csv(e.artistId), Csv(e.stageName), Csv(e.personId), Csv(e.personName),
 			Csv(e.otherPersonId), Csv(e.eventType), e.kind.ToString(), e.cause.ToString(), F(e.strain),
 			e.everCharted ? "true" : "false", e.chartedThisYear ? "true" : "false", e.constitution.ToString(), e.channel.ToString(),
-			e.applied ? "true" : "false", e.playerOwned ? "true" : "false", e.age.ToString(CultureInfo.InvariantCulture), Csv(e.detail), e.week.ToString(CultureInfo.InvariantCulture)
+			e.applied ? "true" : "false", e.playerOwned ? "true" : "false", e.age.ToString(CultureInfo.InvariantCulture), Csv(e.detail), e.week.ToString(CultureInfo.InvariantCulture), Csv(e.endCause)
 		}));
 	}
 

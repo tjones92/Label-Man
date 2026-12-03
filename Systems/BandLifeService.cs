@@ -14,6 +14,8 @@ public sealed class BandLifeEvent {
 	public string eventType;
 	public DepartureKind kind;
 	public StrainCause cause;
+	/// <summary>Why a whole act ended (§1.5): feud, called-it-a-day, voice-lost, folded. Null on other events.</summary>
+	public string endCause;
 	public float strain;
 	public bool everCharted;
 	public bool chartedThisYear;
@@ -98,7 +100,7 @@ public static class BandLifeService {
 	public const int StageHoldWeeks = 52;
 	/// <summary>A solo debut that isn't anonymous: the member's own name has to carry a record.</summary>
 	public const float SoloLaunchBar = 0.05f;
-	public const float SoloSpotlightShare = 0.50f;
+	public const float SoloSpotlightShare = BandLife.DefaultSoloGateShare;
 	/// <summary>Annual cap on APPLIED strain-driven AI departures. A circuit breaker, not the rate: set at roughly
 	/// twice the would-be rate the Phase 2 observe run measured. Deaths, the draft and life events are uncapped.</summary>
 	public static int BreakerAnnualCap = 700;
@@ -333,8 +335,154 @@ public static class BandLifeService {
 			if (solo || ctx.present.Count < 2) continue;
 			AccrueStrain(ctx, WeeklyRetention, WeeklyGain, emitPairs: false);
 			EvaluateStages(ctx, weeklySummary, candidates, week);
+			if (BandLife.ActDecides && ctx.apply && !a.isPlayerOwned && !candidates.Any(c => c.ctx == ctx)) ActDecision(ctx, weeklySummary);
 		}
 		if (candidates.Count > 0) ResolveDepartures(candidates, weeklySummary, year, week);
+	}
+
+	// ======================================================================================================
+	// THE ACT DECIDES (--act-decides, Band Breakup Expansion §1.2 / §1.5)
+	// ======================================================================================================
+
+	/// <summary>Whether this group's end belongs to the act decision rather than the lifecycle's clock (§1.5): an AI group
+	/// whose lineup band life changes. Solo acts keep the lifecycle's Retired exit; the player's acts are the player's.</summary>
+	public static bool ActDecidesGroupEnd(SimulatedArtist a) =>
+		BandLife.ActDecides && a != null && !a.isPlayerOwned && ArtistManager.IsGroupAct(a) && Applies(a);
+
+	/// <summary>Weekly hazard of a feud split at full force (every member sour, no success to hold them).</summary>
+	public const float FeudWeeklyMax = 0.03f;
+	/// <summary>Weekly hazard of calling it a day at a full commercial verdict and a full will to quit.</summary>
+	public const float CalledItADayWeeklyMax = 0.008f;
+	/// <summary>Weeks without a deal that count as a full "nobody wants us" (the lifecycle's inactivity horizon).</summary>
+	public const float UnsignedVerdictWeeks = 78f;
+	/// <summary>A verdict below this never rolls: two flops in a row, or about a year unsigned after a deal.</summary>
+	public const float VerdictFloor = 0.5f;
+	/// <summary>A deal is still hope: while signed, flops count at this weight, so a signed act needs three flops in a row to
+	/// reach the verdict floor. (At full weight, 105 of 166 ends in a 104-week run came while signed, on two flops.)</summary>
+	public const float SignedFlopWeight = 0.6f;
+
+	/// <summary>
+	/// The act-level decision (§1.2): not one member leaving, the group deciding it is over. Two ends:
+	/// <list type="bullet">
+	/// <item><b>feud</b> (Band only): most of the members sour, or a founding pair that holds the voice between them
+	/// fractures. Success holds a feuding band together, as it holds a pair.</item>
+	/// <item><b>called it a day</b> (§1.5): a commercial verdict (flops, being dropped, weeks without a deal, unrecouped debt
+	/// while working) weighed against each member's outside pull (age, a family, no money, session work, a solo name, school)
+	/// and their ambition and loyalty. It can fire while signed. A name-owned act's owner retires the name on the same
+	/// verdict; a leader-and-sidemen act ends only when the leader gives up.</item>
+	/// </list>
+	/// Only acts that once held a deal reach a commercial verdict: a never-signed act is unsigned, not a flop, as in the
+	/// lifecycle's own exit. Keyed draws per act-week, like the departure ladder.
+	/// </summary>
+	private static void ActDecision(ActYear ctx, BandLifeAnnualSummary summary) {
+		SimulatedArtist a = ctx.artist;
+		if (ctx.constitution == LineupConstitution.Solo || ctx.present.Count < 2) return;
+		string key = $"{a.artistId}|{ctx.year}|{ctx.week}|act-decides";
+
+		// The feud: only co-founders can vote a band out. Sidemen revolt by being fired; a name-owned act's members quit one
+		// by one; a duo ends on a departure.
+		if (ctx.constitution == LineupConstitution.Band) {
+			float feud = FeudForce(ctx, out string feudWhy);
+			if (feud > 0f) {
+				float loyalty = ctx.present.Average(m => m.loyalty);
+				float held = Unit01(1f - ctx.success / 0.35f * 0.8f);
+				if (BandLife.Chance(key + "|feud", FeudWeeklyMax * feud * feud * (1.3f - loyalty) * held)) {
+					EndAct(a, ctx.year, $"the members fell out ({feudWhy})", summary, "feud");
+					return;
+				}
+			}
+		}
+
+		float verdict = CommercialVerdict(ctx, out string verdictWhy);
+		if (verdict < VerdictFloor) return;
+		float will;
+		string cause = "called-it-a-day", why = "the band called it a day";
+		switch (ctx.constitution) {
+			case LineupConstitution.NameOwned:
+				// The owner's call, not a mood: the name is spent when it no longer sells.
+				will = 0.5f;
+				cause = "owner-retired-the-name";
+				why = "the owner retired the name";
+				break;
+			case LineupConstitution.LeaderAndSidemen:
+				Musician leader = ctx.present.FirstOrDefault(m => m.isBandLeader);
+				if (leader == null) return;
+				will = WillToQuit(ctx, leader);
+				why = $"{leader.FullName} called it a day";
+				break;
+			default:
+				will = ctx.present.Average(m => WillToQuit(ctx, m));
+				break;
+		}
+		float hazard = CalledItADayWeeklyMax * verdict * verdict * will * (ctx.everCharted ? 0.5f : 1f);
+		if (!BandLife.Chance(key + "|day", hazard)) return;
+		EndAct(a, ctx.year, $"{why} ({verdictWhy})", summary, cause);
+	}
+
+	/// <summary>0..1: how far a band has turned on itself. Most members at Brewing or worse (the sour share, when over
+	/// half), or 0.7 when two founders who hold over half the voice weight between them sit on a Brewing edge and both are
+	/// past Content. 0 otherwise: one feud is the departure ladder's business.</summary>
+	private static float FeudForce(ActYear ctx, out string why) {
+		why = null;
+		int n = ctx.present.Count;
+		int sourCount = ctx.present.Count(m => m.departureStage != DepartureStage.Content);
+		float sour = sourCount / (float)n;
+		float force = sour > 0.5f ? sour : 0f;
+		if (force > 0f) why = $"{sourCount} of {n} unhappy";
+		var founders = ctx.present.Where(m => m.isFoundingMember && m.departureStage != DepartureStage.Content).ToList();
+		if (founders.Count < 2 || force >= 0.7f) return force;
+		float total = ctx.present.Sum(m => VoiceWeight(m, ctx.artist));
+		for (int i = 0; i < founders.Count; i++)
+			for (int j = i + 1; j < founders.Count; j++) {
+				Musician x = founders[i], y = founders[j];
+				MemberRelation e = FindEdge(ctx.artist, x, y);
+				if (e == null || e.strain < BrewingStrain) continue;
+				if ((VoiceWeight(x, ctx.artist) + VoiceWeight(y, ctx.artist)) / total <= 0.5f) continue;
+				why = $"{x.FullName} and {y.FullName} fell out";
+				return 0.7f;
+			}
+		return force;
+	}
+
+	/// <summary>0..1: the market's verdict on an act that once held a deal. The worse of the flop run and the time since
+	/// the last deal, plus unrecouped debt carried while working the road, plus low morale. A Top 40 hit in the trailing
+	/// year voids it; any chart entry halves it.</summary>
+	private static float CommercialVerdict(ActYear ctx, out string why) {
+		SimulatedArtist a = ctx.artist;
+		why = null;
+		if (a.contractSequence <= 0 || ctx.top40Now > 0) return 0f;
+		int flopRun = Mathf.Max(a.consecutiveFlops, a.contractConsecutiveFlops);
+		float flops = Unit01(flopRun / 3f) * (string.IsNullOrEmpty(a.labelId) ? 1f : SignedFlopWeight);
+		bool signed = !string.IsNullOrEmpty(a.labelId);
+		float dropped = signed ? 0f : Unit01(a.weeksContinuouslyUnowned / UnsignedVerdictWeeks);
+		// Unrecouped while working: the road and the records go on and the statement still shows nothing coming to them.
+		float owed = Mathf.Max(0f, a.unrecoupedAdvance);
+		float debt = signed && owed > 0f
+			? owed / (owed + Mathf.Max(0f, a.totalRoyaltyEarnings) + 500f) * Unit01(0.3f + ctx.roadLoad) : 0f;
+		float lowMorale = Unit01(a.morale / MoraleMin);
+		float verdict = Mathf.Max(flops, dropped) + 0.25f * debt + 0.15f * lowMorale;
+		if (ctx.chartedNow > 0) verdict *= 0.5f;
+		why = $"{flopRun} flops, {(signed ? "signed" : $"{a.weeksContinuouslyUnowned} wk unsigned")}" +
+			(debt > 0.05f ? $", ${owed:0} unrecouped" : "");
+		return Unit01(verdict);
+	}
+
+	private static float Unit01(float x) => Mathf.Clamp(x, 0f, 1f);
+
+	/// <summary>0..1: one member's readiness to give it up. Outside pull (age past 22, a family, no money, a session
+	/// player's skill, a solo name, a teenager's school) against what keeps them at it (ambition and loyalty): the bar band
+	/// that plays on for years is high ambition, high loyalty and nothing pulling it home.</summary>
+	private static float WillToQuit(ActYear ctx, Musician m) {
+		int age = m.GetAge(ctx.year);
+		float pull = 0.35f * Unit01((age - 22) / 12f);
+		if (m.hasChildren) pull += 0.35f;
+		else if (m.partner?.state == PartnerState.Married) pull += 0.2f;
+		pull += 0.3f * (1f - MemberWealthService.Norm(m));
+		if (m.technicalSkill >= SessionSkillBar) pull += 0.3f * (m.technicalSkill - SessionSkillBar) / (1f - SessionSkillBar);
+		if (IsSoloViable(m, ctx.artist, ctx.year)) pull += 0.3f;
+		if (age <= 20) pull += 0.2f;
+		float stay = 0.5f * m.ambition + 0.5f * m.loyalty;
+		return Unit01(0.5f + Unit01(pull) - stay);
 	}
 
 	// ======================================================================================================
@@ -1112,10 +1260,17 @@ public static class BandLifeService {
 
 			float total = 0f;
 			for (int c = 0; c < incoming.Length; c++) { incoming[c] *= scale * ctx.workFactor * StrainScale; total += incoming[c]; }
+			// --spotlight-tenure-exempt (Band Breakup Expansion §1.1): years of hits hold a group together, but not against a
+			// lead the public already knows by name. A Spotlight edge with a solo-viable lead keeps only this year's success.
+			float pairHeld = held, pairBase = solvent;
+			if (BandLife.SpotlightTenureExempt && a.hitTenure > 0f && IsSpotlightEdgeWithSoloLead(ctx, x, y, incoming)) {
+				pairHeld = ctx.success;
+				pairBase = (pairHeld + ctx.restingCohesion * SolventCohesionWeight) * SolventScale;
+			}
 			// Wealth reader 1: the act's success absorbs less of a rich member's strain -- they don't need the band.
 			float pairSolvent = MemberWealthService.Readers
-				? (held * MemberWealthService.SuccessSolventFactor(x, y) + ctx.restingCohesion * SolventCohesionWeight) * SolventScale
-				: solvent;
+				? (pairHeld * MemberWealthService.SuccessSolventFactor(x, y) + ctx.restingCohesion * SolventCohesionWeight) * SolventScale
+				: pairBase;
 			float excess = Mathf.Max(0f, total - pairSolvent);
 			if (emitPairs && OnPairTerms != null)
 				OnPairTerms(new PairTermRow {
@@ -1161,6 +1316,15 @@ public static class BandLifeService {
 			}
 			AddStrain(weakest, StrainCause.Burnout, burnout * gain, ctx.year);
 		}
+	}
+
+	/// <summary>A pair whose largest cause is Spotlight, with a lead singer on one side who could go solo (Ben E. King,
+	/// Tony Williams, Dion). Read before the solvent, so only the edge that becomes a solo spin-out is exempt.</summary>
+	private static bool IsSpotlightEdgeWithSoloLead(ActYear ctx, Musician x, Musician y, float[] incoming) {
+		float spot = incoming[(int)StrainCause.Spotlight];
+		if (spot <= 0f) return false;
+		for (int c = 0; c < incoming.Length; c++) if (c != (int)StrainCause.Spotlight && incoming[c] > spot) return false;
+		return x.isLeadVocalist && IsSoloViable(x, ctx.artist, ctx.year) || y.isLeadVocalist && IsSoloViable(y, ctx.artist, ctx.year);
 	}
 
 	private static void AccrueRivalry(ActYear ctx) {
@@ -1293,8 +1457,17 @@ public static class BandLifeService {
 		float spot = total > 0.005f ? own / total : 0f;
 		int yearsInGroup = Mathf.Max(0, year - m.joinedYear);
 		int hits = a.top40Hits;
-		return m.WouldConsiderSoloCareer(yearsInGroup, hits, MemberWealthService.SoloIndependence(m)) &&
-			spot >= SoloSpotlightShare && own >= SoloLaunchBar;
+		return m.WouldConsiderSoloCareer(yearsInGroup, hits, MemberWealthService.SoloIndependence(m)) && PassesSoloFame(own, spot);
+	}
+
+	/// <summary>The solo gate's fame test. A name that can carry a record (the launch bar), and either the public learned it
+	/// rather than the band's (the spotlight share: Dion, Ben E. King) or it is as known as solo acts who headline
+	/// (--solo-gate-headliner: any Beatle, Jagger), however well known the rest of the band is.</summary>
+	public static bool PassesSoloFame(float own, float spotShare) {
+		if (own < SoloLaunchBar) return false;
+		if (spotShare >= BandLife.SoloGateShare) return true;
+		float headliner = BandLife.SoloGateHeadliner;
+		return headliner > 0f && own >= headliner;
 	}
 
 	/// <summary>
@@ -1454,7 +1627,13 @@ public static class BandLifeService {
 				Emit(new BandLifeEvent { year = year, artistId = solo.artistId, stageName = solo.stageName, personId = m.personId,
 					personName = m.FullName, otherPersonId = a.artistId, eventType = "solo-spinout", kind = DepartureKind.SoloCareer,
 					cause = c.cause, applied = true, playerOwned = a.isPlayerOwned, everCharted = ctx.everCharted });
-				if (!a.isPlayerOwned && TryAiLeavingMemberOption(a, solo, year)) summary.leavingMemberOptions++;
+				if (!a.isPlayerOwned) {
+					string outcome = TryAiLeavingMemberOption(a, solo, year);
+					if (outcome == "exercised") summary.leavingMemberOptions++;
+					Emit(new BandLifeEvent { year = year, artistId = solo.artistId, stageName = solo.stageName, personId = m.personId,
+						personName = m.FullName, otherPersonId = a.artistId, eventType = "leaving-member-option", kind = DepartureKind.SoloCareer,
+						cause = c.cause, applied = true, everCharted = ctx.everCharted, detail = outcome });
+				}
 			}
 		} else if (away) {
 			// Drafted, jailed or injured: held in the pool until they come home (ReturnDraftees).
@@ -1487,7 +1666,7 @@ public static class BandLifeService {
 		if (a.isPlayerOwned) return;   // the player chooses whether and whom to replace (Band Room)
 		bool replace = ctx.everCharted || ctx.constitution is LineupConstitution.NameOwned or LineupConstitution.LeaderAndSidemen ||
 			!BandLife.Chance($"{a.artistId}|{year}|{m.personId}|fold", 0.25f + 0.6f * c.strain);
-		if (!replace) { EndAct(a, year, $"folded after {m.FullName} left", summary); return; }
+		if (!replace) { EndAct(a, year, $"folded after {m.FullName} left", summary, "folded"); return; }
 		Musician hire = HireReplacement(a, m, year, out bool fromPool);
 		summary.replacements++;
 		if (fromPool) summary.replacementsFromPool++;
@@ -1716,8 +1895,9 @@ public static class BandLifeService {
 
 	/// <summary>Ends an act through the band-life door: dissolution after a departure. The lifecycle sweep removes
 	/// it from rosters; the surviving members go to the pool if they have careers to continue.</summary>
-	private static void EndAct(SimulatedArtist a, int year, string why, BandLifeAnnualSummary summary) {
+	private static void EndAct(SimulatedArtist a, int year, string why, BandLifeAnnualSummary summary, string endCause = "voice-lost") {
 		summary.dissolutions++;
+		LineupConstitution constitution = ConstitutionOf(a);
 		// The other half of the servo seam: an act band life ends is a vacancy the formation servo refills, so the
 		// population is conserved (§7.4). World scope only -- a roster-scope split must leave the AI world untouched.
 		if (BandLife.WorldChurn) formationCredit++;
@@ -1733,7 +1913,8 @@ public static class BandLifeService {
 		}
 		ArtistManager.Instance.EndActForBandLife(a, year, why, group);
 		var evt = new BandLifeEvent { year = year, artistId = a.artistId, stageName = a.stageName, eventType = "dissolution",
-			kind = DepartureKind.Dissolution, applied = true, playerOwned = a.isPlayerOwned, everCharted = a.charted > 0, detail = why };
+			kind = DepartureKind.Dissolution, applied = true, playerOwned = a.isPlayerOwned, everCharted = a.charted > 0, detail = why, endCause = endCause,
+			constitution = constitution };
 		Emit(evt);
 		if (a.isPlayerOwned) OnPlayerSignal?.Invoke(evt);
 	}
@@ -1746,7 +1927,8 @@ public static class BandLifeService {
 	public static void OnLifecycleTerminalExit(SimulatedArtist a, int year) {
 		if (!BandLife.AnnualPassActive || a == null) return;
 		Emit(new BandLifeEvent { year = year, artistId = a.artistId, stageName = a.stageName, eventType = "quiet-dissolution",
-			everCharted = a.charted > 0, applied = Applies(a), constitution = ConstitutionOf(a), playerOwned = a.isPlayerOwned });
+			everCharted = a.charted > 0, applied = Applies(a), constitution = ConstitutionOf(a), playerOwned = a.isPlayerOwned,
+			endCause = ActDecidesGroupEnd(a) ? "backstop" : "lifecycle" });
 		quietThisYear[a.charted > 0 ? 1 : 0]++;
 		if (!Applies(a)) return;
 		foreach (Musician m in a.members.ToList()) {
@@ -1763,20 +1945,29 @@ public static class BandLifeService {
 	/// <summary>
 	/// The leaving-member clause, AI side (§4.7): the departing member's old label exercises its option when
 	/// the member's own name clears the solo bar and the label can afford the advance. Uses the ordinary AI
-	/// signing sequence, so the economy books it like any other signing.
+	/// signing sequence, so the economy books it like any other signing. Returns the outcome for telemetry:
+	/// "exercised", or why not.
 	/// </summary>
-	private static bool TryAiLeavingMemberOption(SimulatedArtist from, SimulatedArtist solo, int year) {
+	private static string TryAiLeavingMemberOption(SimulatedArtist from, SimulatedArtist solo, int year) {
+		if (string.IsNullOrEmpty(from.labelId)) return "unsigned";
 		AILabel label = ChartManager.Instance?.GetAllLabels()?.FirstOrDefault(l => l.labelId == from.labelId);
-		if (label == null || !label.IsActive || label.isPlayerOwned) return false;
+		if (label == null || !label.IsActive || label.isPlayerOwned) return "label-gone";
 		Musician person = solo.members.FirstOrDefault();
-		if (!from.contractLeavingMemberOption || person == null || person.personalRecognition < SoloLaunchBar) return false;
-		if (!label.CanAffordToSign(label.CalculateManagerAdjustedAdvance(solo))) return false;
+		if (!HasLeavingMemberClause(from)) return "no-clause";
+		if (person == null || person.personalRecognition < SoloLaunchBar) return "below-bar";
+		if (!label.CanAffordToSign(label.CalculateManagerAdjustedAdvance(solo))) return "cannot-afford";
 		float advance = label.SignArtist(solo, year);
 		CompetitorManager.Instance?.RecordExpense(label, advance, LabelCashKind.ArtistAdvances);
 		ArtistManager.Instance.SignArtist(solo, label.labelId, year);
 		solo.careerEvents.Add($"{year}: {label.labelName} exercised its leaving-member option");
-		return true;
+		return "exercised";
 	}
+
+	/// <summary>The act's contract carries the leaving-member clause. Every AI signing sets it; the opening roster does only
+	/// under --opening-leaving-clause (RosterManager.InitialSignArtist never wrote it).</summary>
+	public static bool HasLeavingMemberClause(SimulatedArtist a) =>
+		a != null && !string.IsNullOrEmpty(a.labelId) && (a.contractLeavingMemberOption || BandLife.OpeningLeavingClause && !a.isPlayerOwned);
+
 
 	// ======================================================================================================
 	// PLAYER DECISIONS (the Band Room) -- the same departure and hiring code the annual pass uses

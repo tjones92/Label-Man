@@ -1326,7 +1326,17 @@ public sealed class LaborMarketWeeklySnapshot {
 	}
 
 	private bool ShouldApplyTerminalExit(SimulatedArtist artist, int year) =>
-		HasPriorContractForInactivityExit(artist) && IsTerminalExitEarned(artist, year) && !HasLiveRecordOrPendingProject(artist);
+		HasPriorContractForInactivityExit(artist) && IsTerminalExitEarned(artist, year) && !HasLiveRecordOrPendingProject(artist) &&
+		(!BandLifeService.ActDecidesGroupEnd(artist) || IsTerminalBackstopReached(artist, year));
+
+	/// <summary>--act-decides (Band Breakup Expansion §1.5): a group whose lineup band life runs ends when its members call
+	/// it a day, not on this clock. The clock stays only as the backstop, so nothing lingers forever: the lead past the
+	/// terminal age, or twice the reservoir spells that used to end it.</summary>
+	private static bool IsTerminalBackstopReached(SimulatedArtist artist, int year) {
+		if (artist.prospectMarketSpellCount >= 2 * TerminalProspectSpellCount) return true;
+		Musician lead = artist.GetLeadSinger() ?? artist.members.FirstOrDefault(member => member.isActive);
+		return lead != null && lead.GetAge(year) >= MinimumTerminalExitAge;
+	}
 
 	private void ApplyTerminalExit(SimulatedArtist artist, int year) {
 		bool group = IsGroupAct(artist);

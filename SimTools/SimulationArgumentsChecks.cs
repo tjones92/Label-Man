@@ -11,14 +11,18 @@ public static class SimulationArgumentsChecks {
         }
         var ordinary = SimulationArguments.Resolve(Array.Empty<string>(), true);
         static string Key(string arg) => arg.Split('=')[0];
-        Check(ordinary.Length == 308 && ordinary.Distinct().Count() == 308 &&
-            ordinary.Select(Key).Distinct().Count() == 308, "Complete ordinary-game profile, one value per key");
+        Check(ordinary.Length == 315 && ordinary.Distinct().Count() == 315 &&
+            ordinary.Select(Key).Distinct().Count() == 315, "Complete ordinary-game profile, one value per key");
         Check(ordinary.Contains("--causal-media-atmosphere") && ordinary.Contains("--professional-writing-market") &&
             ordinary.Contains("--lp-assembly-gate-uncredited") && ordinary.Contains("--media-demand-press") &&
             ordinary.Contains("--response-auditions=response") && !ordinary.Contains("--dj-word-of-mouth") &&
             !ordinary.Contains("--fit-for-aware-buyers") && !ordinary.Contains("--media-demand-controversy"),
             "media-atmosphere-v3 branch set");
         Check(ordinary.Contains("--local-promotion=3") && ordinary.Contains("--local-promotion-midtier=off") && ordinary.Contains("--opening-group-fandom") && ordinary.Contains("--organic-sales-clock") && ordinary.Contains("--advance-orders-sell-through") &&
+            ordinary.Contains("--continuous-band-life") && ordinary.Contains("--weekly-life-exits") &&
+            ordinary.Contains("--band-life-royalty-lag=26") && ordinary.Contains("--sustained-hit-solvent=0.5") &&
+            ordinary.Contains("--writer-song-stock") && ordinary.Contains("--period-artist-type-mix") &&
+            ordinary.Contains("--period-family-type-mix") &&
             ordinary.Contains("--singles-ration-exponent=1.0") && ordinary.Contains("--chart-faller-report-depth=60") &&
             ordinary.Contains("--act-lp-audience-net-credit") && ordinary.Contains("--census-population") &&
             ordinary.Contains("--opening-star-tier-share=0.37") && !ordinary.Any(a => a.StartsWith("--stature-calibration")) &&

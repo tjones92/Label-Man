@@ -27,6 +27,8 @@ public static class BandLifeChecks {
 			PlayerBandRoomFlow();
 			LaterPhaseInvariants();
 			ContinuousClocks();
+			SoloGateFame();
+			OpeningLeavingClause();
 		} finally {
 			BandLife.RestoreSwitches(saved);
 		}
@@ -61,6 +63,47 @@ public static class BandLifeChecks {
 	}
 
 	/// <summary>GroupSplitsAndTeamsDirective §2.2: the weekly and daily clocks keep the annual rates and strain levels.</summary>
+	/// <summary>The solo gate's fame test (Band Breakup Expansion §1.1): a voice the public learned passes on share; with
+	/// --solo-gate-headliner a famous member of an evenly famous band passes on their own name; a sideman never does.</summary>
+	private static void SoloGateFame() {
+		var before = BandLife.SetSoloGateForProbe(0f, BandLife.DefaultSoloGateShare);
+		try {
+			Check(BandLifeService.PassesSoloFame(0.06f, 0.60f), "solo gate: the voice of the act (Dion) passes on share");
+			Check(!BandLifeService.PassesSoloFame(0.15f, 0.25f), "solo gate: off, one of four famous members (a Beatle) is held by share");
+			Check(!BandLifeService.PassesSoloFame(0.04f, 0.90f), "solo gate: no one below the launch bar passes");
+			BandLife.SetSoloGateForProbe(0.10f, BandLife.DefaultSoloGateShare);
+			Check(BandLifeService.PassesSoloFame(0.15f, 0.25f), "solo gate: headliner on, a Beatle passes on their own name");
+			Check(BandLifeService.PassesSoloFame(0.06f, 0.60f), "solo gate: headliner on, the share route still opens");
+			Check(!BandLifeService.PassesSoloFame(0.03f, 0.10f) && !BandLifeService.PassesSoloFame(0.08f, 0.40f),
+				"solo gate: headliner on, a sideman and a not-quite-star lead below half still fail");
+			BandLife.SetSoloGateForProbe(0.10f, 0.40f);
+			Check(BandLifeService.PassesSoloFame(0.08f, 0.40f), "solo gate: share .40, a lead with 40% of the act's fame passes");
+		} finally {
+			BandLife.SetSoloGateForProbe(before.headliner, before.share);
+		}
+	}
+
+	/// <summary>--opening-leaving-clause: an AI act signed before launch (no clause written) carries the period clause;
+	/// an unsigned act and a player act never gain it.</summary>
+	private static void OpeningLeavingClause() {
+		bool before = BandLife.SetOpeningLeavingClauseForProbe(false);
+		try {
+			var opening = new SimulatedArtist { artistId = "probe_opening", labelId = "label_probe", contractLeavingMemberOption = false };
+			var later = new SimulatedArtist { artistId = "probe_later", labelId = "label_probe", contractLeavingMemberOption = true };
+			var unsigned = new SimulatedArtist { artistId = "probe_unsigned" };
+			var player = new SimulatedArtist { artistId = "probe_player", labelId = "label_player", isPlayerOwned = true };
+			Check(!BandLifeService.HasLeavingMemberClause(opening) && BandLifeService.HasLeavingMemberClause(later),
+				"leaving clause: off, an opening-roster contract has none; a later AI signing has it");
+			BandLife.SetOpeningLeavingClauseForProbe(true);
+			Check(BandLifeService.HasLeavingMemberClause(opening) && BandLifeService.HasLeavingMemberClause(later),
+				"leaving clause: on, the opening roster carries it too");
+			Check(!BandLifeService.HasLeavingMemberClause(unsigned) && !BandLifeService.HasLeavingMemberClause(player),
+				"leaving clause: on, an unsigned act and a player act without the clause still have none");
+		} finally {
+			BandLife.SetOpeningLeavingClauseForProbe(before);
+		}
+	}
+
 	private static void ContinuousClocks() {
 		foreach (float p in new[] { 0.0004f, 0.016f, 0.3f }) {
 			Check(BandLifeService.PeriodHazard(p, 1) == p, $"clocks: one step is the annual hazard ({p})");
