@@ -56,6 +56,16 @@ public static class CensusPopulation {
 			["southwest"] = (.724f, .917f, .382f, .396f), ["rockies"] = (.653f, 1.043f, .386f, .089f),
 			["westcoast"] = (.817f, 1.185f, .353f, .129f),
 		};
+	/// <summary>College students per 1,000 residents, April 1960: IPUMS 1960 5%, persons 16+ enrolled with 12+ grades
+	/// completed, by residence (2.92M; Statistical Abstract 1961 No. 168 agrees within 2 per 1,000 in every region).
+	/// BuyerPopulationResearch.md §9.9.</summary>
+	internal static readonly IReadOnlyDictionary<string, float> CollegeStudentsPerThousand1960 = new Dictionary<string, float>(StringComparer.Ordinal) {
+		["eastcoast"] = 16.57f, ["greatlakes"] = 15.39f, ["greatplains"] = 17.61f, ["deepsouth"] = 12.92f,
+		["southwest"] = 16.44f, ["rockies"] = 21.75f, ["westcoast"] = 20.49f,
+	};
+	/// <summary>National students per 1,000 (same source): the CollegeFolk term is 0.12 x region / national, so the
+	/// population-weighted national term stays at the 0.12 every region had on the old saturated institution count.</summary>
+	internal const float NationalCollegeStudentsPerThousand1960 = 16.36f;
 	public static float EconomicScale { get; private set; } = 1f;
 	private static bool applied;
 
@@ -84,6 +94,7 @@ public static class CensusPopulation {
 				var k = CensusRegionKeys1960[region.regionId];
 				region.urbanization = k.urbanization; region.averageIncome = k.averageIncome;
 				region.youthPercentage = k.youthPercentage; region.churchNetworkStrength = k.churchNetworkStrength;
+				region.collegeStudentsPerThousand = CollegeStudentsPerThousand1960[region.regionId];
 			}
 		}
 		double after = live.Sum(r => (double)r.population * r.GetBuyingPopulationPercentage());

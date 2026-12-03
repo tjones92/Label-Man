@@ -128,6 +128,15 @@ public static class RetailPurchaseEnvelopeChecks {
                 Check(Math.Abs(keyed.Sum(r=>(double)r.population*r.churchNetworkStrength)/P-.25)<.002
                     && Math.Abs(keyed.Sum(r=>(double)r.population*r.averageIncome)/P-1.036)<.003
                     && Math.Abs(keyed.Sum(r=>(double)r.population*r.youthPercentage)/P-.358)<.002, "Region keys keep the authored national levels");
+                // CollegeFolk reads students per head: national term held at the old saturated 0.12, regions now differ.
+                Check(Math.Abs(keyed.Sum(r=>(double)r.population*r.collegeStudentsPerThousand)/P-CensusPopulation.NationalCollegeStudentsPerThousand1960)<.02,
+                    "College students per 1,000 average to the national figure");
+                var kw=keyed.Single(r=>r.regionId=="westcoast");
+                float Folk(MarketRegion r)=>SegmentCapacityModel.Create(r,1960).Shares[AudienceSegment.CollegeFolk];
+                Check(Folk(kw)>Folk(ks)*1.2f, "Region keys: West Coast college audience above the Deep South's");
+                var plain=R("westcoast",20.3f,.82f,1.18f,.38f); float folkBefore=Folk(plain); plain.collegeCount=300;
+                Check(plain.collegeStudentsPerThousand==0f && Math.Abs(Folk(plain)-folkBefore)<1e-7,
+                    "Switch off: CollegeFolk keeps the saturated institution-count term");
             } finally { CensusPopulation.ResetForChecks(); }
             string replay=OS.GetCmdlineUserArgs().FirstOrDefault(a=>a.StartsWith("--retail-envelope-replay="));
             if (replay!=null) RetailPurchaseEnvelopeReplay.Run(replay["--retail-envelope-replay=".Length..]);

@@ -498,9 +498,11 @@ themselves: persons 16+ enrolled with at least 12 grades completed, counted wher
 - **Institutions are a poor proxy for a college audience.** Per million they are flat (9-11 everywhere but the Plains),
   while students per 1,000 run from 12 in the Deep South to 21 on the West Coast: California's colleges were big
   public campuses and junior colleges, the South's small ones.
-- Fixing it is a design change, not a data swap: the segment would have to read students per capita (for example
-  `0.02 + 0.12 x students per 1,000 / 21`) instead of a capped institution count. Not done; `--census-region-keys`
-  leaves `collegeCount` alone.
+- **Built under `--census-region-keys` (2026-12-02):** the CollegeFolk term becomes `0.02 + 0.12 x students per
+  1,000 / 16.36` (IPUMS students, national 16.36), so the population-weighted national term stays at the 0.14 every
+  region had on the saturated count. Raw terms before the segment shares are normalised: rockies 0.180, westcoast
+  0.170, greatplains 0.149, eastcoast 0.142, southwest 0.141, greatlakes 0.133, deepsouth 0.115 (all 0.140 before).
+  `collegeCount` itself is unchanged and still read with the switch off.
 
 `CensusPopulation.ApplyCore` sets `EconomicScale` so the census-sized national buying population equals the one the
 authored populations and authored keys give. Readers that use the keys directly (segment shares, album willingness
@@ -508,6 +510,6 @@ and affinity, the retail envelope, rack and budget-LP pools) are not held by the
 their national move small. Any switch needs a decade A/B at the end of the audit; none was run.
 
 **Built: `--census-region-keys`** (opt-in, not in the game profile; requires `--census-population`). Sets the four
-level-kept values above in `CensusPopulation.ApplyCore`, after the authored buying population is measured, so
+level-kept values above and the college students per 1,000 (College count, below) in `CensusPopulation.ApplyCore`, after the authored buying population is measured, so
 `EconomicScale` holds the national buying population exactly and only its regional split moves (urbanization, income
 and youth); church strength is not part of the buying population. Checked in `RetailPurchaseEnvelopeChecks`.
