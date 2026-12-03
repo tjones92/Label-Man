@@ -375,9 +375,7 @@ Protestant. The margins in the table above are unchanged by the refile to 0.1 po
 
 ### 9.7 Open issues
 
-1. **Fit to today's region keys** (`youthPercentage`, `urbanization`, income, `churchNetworkStrength`), and decide
-   whether the table or the keys move. The table matches the census, and the authored keys are not checked against it
-   yet.
+1. **Fit to today's region keys:** compared 2026-12-02 (§9.9). Decision per key still owed.
 2. **Backcast weaknesses** that remain:
    - 1960-80 mortality and drift in self-report;
    - foreign-born parents of the backcast pool are invisible;
@@ -436,3 +434,46 @@ download page before release.
   https://webarchive.library.unt.edu/eot2008/20090115175853/http://www.census.gov/population/censusdata/urpop0090.txt
 - Billboard, 1958-09-22, p. 4 (NYU-Billboard retail study):
   https://www.worldradiohistory.com/Archive-All-Music/Billboard/50s/1958/Billboard%201958-09-22.pdf
+
+### 9.9 Region keys against the table (2026-12-02, comparison only, no code changed)
+
+Authored values are the `MarketRegion` sub-resources in `chart_manager.tscn`. `population` and `blackPopulation` are
+already replaced by census values in the game profile (`--census-population`, `--census-black-share`), and the table
+matches those (§9.3). The other keys have never been checked. "Level-kept" rescales the table's regional shape so
+the population-weighted national mean equals the authored one, so a switch moves regions against each other but not
+the national level.
+
+| Region | urbanization authored / table | averageIncome authored / table family income (level-kept) | youthPercentage authored / ages 5-24 (level-kept) | churchNetworkStrength authored / Baptist+Methodist (level-kept to 0.25) |
+|---|---|---|---|---|
+| eastcoast | 0.70 / 0.768 | 1.15 / 1.089 (1.129) | 0.32 / 0.319 (0.336) | 0.25 / 0.161 |
+| greatlakes | 0.76 / 0.708 | 1.08 / 1.066 (1.105) | 0.35 / 0.338 (0.356) | 0.25 / 0.197 |
+| greatplains | 0.56 / 0.588 | 0.98 / 0.919 (0.952) | 0.35 / 0.339 (0.357) | 0.25 / 0.197 |
+| deepsouth | 0.48 / 0.533 | 0.78 / 0.747 (0.774) | 0.40 / 0.371 (0.391) | 0.25 / 0.547 |
+| southwest | 0.62 / 0.724 | 0.90 / 0.885 (0.917) | 0.41 / 0.363 (0.382) | 0.25 / 0.396 |
+| rockies | 0.58 / 0.653 | 0.95 / 1.006 (1.043) | 0.39 / 0.366 (0.386) | 0.25 / 0.089 |
+| westcoast | 0.82 / 0.817 | 1.18 / 1.143 (1.185) | 0.38 / 0.335 (0.353) | 0.25 / 0.129 |
+
+- **urbanization** (table = 1960 census by construction). Off by up to 10 points: southwest -10.4, rockies -7.3,
+  eastcoast -6.8 too rural; greatlakes +5.2 too urban. Read by the CountryWestern and JazzHiFiClassical segment
+  shares, `GetBuyingPopulationPercentage` and the retail envelope.
+- **averageIncome.** The shape is right (correlation 0.96 with family income, 0.93 with income of persons 14+), but
+  the authored national mean is 1.036, not 1. Level-kept, the misses are rockies -0.09 (authored too poor),
+  greatplains +0.03, eastcoast +0.02; the rest within 0.03. Read by AdultMOR share, album purchase willingness,
+  rack/budget-LP pools and the buying-population share.
+- **youthPercentage.** The key has no stated age range. Its level (national 0.358) sits between ages 5-24 (0.340)
+  and under 20 (0.377); every age definition correlates 0.82-0.89 with it. The authored spread is 1.7x the census
+  spread (0.09 against 0.05). Level-kept on ages 5-24, westcoast is 0.03 too young and southwest 0.03 too young;
+  eastcoast is 0.02 too old. Read by the Youth and FamilyChildrens segment shares, album affinity and willingness, the
+  retail envelope and the buying-population share.
+- **churchNetworkStrength** is not authored: every region uses the 0.25 default. Read by the GospelChurch segment
+  share, the Gospel acceptance factor and player stops. The table has membership by denomination, not attendance or
+  network strength. Two candidate proxies, level-kept to 0.25: Baptist+Methodist share (above), or Black Protestant
+  share (eastcoast 0.21, greatlakes 0.19, greatplains 0.09, deepsouth 0.63, southwest 0.24, rockies 0.03, westcoast
+  0.11). Either makes the Deep South two to three times the default and the Rockies and West Coast a third to a half.
+- **collegeCount** (institutions) has no counterpart in the table, which holds attainment of adults 25+ (rockies and
+  westcoast 22-23% any college, deepsouth 14%), not college-age enrolment.
+
+`CensusPopulation.ApplyCore` sets `EconomicScale` so the census-sized national buying population equals the one the
+*authored* populations give under the keys in force. Changing urbanization, income or youth therefore moves the
+national buying population as well as its regional split; the level-kept values keep that move small. Any switch
+needs a decade A/B at the end of the audit; none was run.
