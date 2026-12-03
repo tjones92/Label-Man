@@ -16,7 +16,8 @@ using Godot;
 //
 // A checkpoint also writes the world's continuation section (WorldStateService.CaptureContinuation): the runtime state
 // ordinary saves drop, e.g. label momentum, the station panel's runtime, local listening memory, the local retail list,
-// the act-LP-audience ledger, survey panel errors and plug-slot reads. The profile's research switches that keep such
+// the act-LP-audience ledger, survey panel errors, plug-slot reads, the raw LP forecasts and the single-opportunity
+// cohorts. The profile's research switches that keep such
 // state accept --continue-checkpoint and refuse other resumes and --save-world. Under --default-simulation-profile a
 // continuation reproduces the uninterrupted run byte for byte (records/weeks CSVs, seed 1001, checked 2026-12-03).
 // A system that adds runtime-only state the weekly step reads must add it to ShadowContinuationSaveData.

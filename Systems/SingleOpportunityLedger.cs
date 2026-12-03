@@ -15,6 +15,22 @@ public static class SingleOpportunityLedger {
 	private static readonly Dictionary<(int Year, ProjectRecordRole Lane), Cohort> cohorts = new();
 	private static readonly Dictionary<ProjectRecordRole, Cohort> anchors = new();
 
+	/// <summary>Ordinary saves drop the ledger (a loaded game's next year reads a cold start); a --checkpoint-world carries
+	/// it so a continuation's later cohorts read the same completed years and anchors.</summary>
+	internal static SingleOpportunityContinuationSaveData CaptureContinuation() => new() {
+		Cohorts = cohorts.OrderBy(p => p.Key.Year).ThenBy(p => p.Key.Lane).Select(p => new SingleOpportunityCohortSaveData {
+			Year = p.Key.Year, Lane = (int)p.Key.Lane, Enabled = p.Value.Enabled, Accepted = p.Value.Accepted }).ToList(),
+		Anchors = anchors.OrderBy(p => p.Key).Select(p => new SingleOpportunityCohortSaveData {
+			Lane = (int)p.Key, Enabled = p.Value.Enabled, Accepted = p.Value.Accepted }).ToList()
+	};
+
+	internal static void RestoreContinuation(SingleOpportunityContinuationSaveData saved) {
+		if (saved == null) return;
+		cohorts.Clear(); anchors.Clear();
+		foreach (var c in saved.Cohorts ?? new()) cohorts[(c.Year, (ProjectRecordRole)c.Lane)] = new Cohort { Enabled = c.Enabled, Accepted = c.Accepted };
+		foreach (var c in saved.Anchors ?? new()) anchors[(ProjectRecordRole)c.Lane] = new Cohort { Enabled = c.Enabled, Accepted = c.Accepted };
+	}
+
 	public static void CaptureAtRelease(RecordRuntimeData runtime, AILabel label, IEnumerable<MarketRegion> regions, int year) {
 		if (runtime?.baseRecord?.format != ReleaseFormat.Single || runtime.projectRole is ProjectRecordRole.None or ProjectRecordRole.ExternalOrLegacy) return;
 		float enabled = 0f, accepted = 0f;

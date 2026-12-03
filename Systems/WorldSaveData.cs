@@ -353,7 +353,8 @@ public static class WorldStateService {
 				Listening = LocalRadioConsumptionProbe.CaptureContinuation(world.Records),
 				ActLpAudience = global::ActLpAudience.CaptureContinuation(),
 				SurveyPanel = SurveyPanelPersistence.CaptureContinuation(),
-				PromotionCapacity = global::PromotionCapacity.CaptureContinuation()
+				PromotionCapacity = global::PromotionCapacity.CaptureContinuation(),
+				SingleOpportunity = SingleOpportunityLedger.CaptureContinuation()
 			};
 		}
 		return world;
@@ -436,6 +437,7 @@ public static class WorldStateService {
 			global::ActLpAudience.RestoreContinuation(continuation.ActLpAudience);
 			SurveyPanelPersistence.RestoreContinuation(continuation.SurveyPanel, world.Records);
 			global::PromotionCapacity.RestoreContinuation(continuation.PromotionCapacity);
+			SingleOpportunityLedger.RestoreContinuation(continuation.SingleOpportunity);
 			GameRandom.State = continuation.GlobalRng;
 		}
 	}

@@ -3611,7 +3611,8 @@ public partial class CompetitorManager : Node {
 	}
 
 	// --earned-lp-forecast: the latest raw LP unit forecast per (label, act), read when that act's LP is released.
-	// Not saved: an LP released after a load without a fresh forecast is simply not observed.
+	// Ordinary saves drop it (an LP released after a load without a fresh forecast is simply not observed); a
+	// --checkpoint-world carries it in the economy continuation.
 	private readonly Dictionary<(string LabelId, string ArtistId), float> lastRawLpForecastUnits = new();
 	private void NoteLpForecastAtRelease(AILabel label, SimulatedArtist artist, RecordRuntimeData runtime) {
 		if (!EarnedLpForecast.Enabled || label == null || artist == null || runtime?.baseRecord?.format != ReleaseFormat.Album) return;

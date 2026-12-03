@@ -28,6 +28,19 @@ public sealed class ShadowContinuationSaveData {
 	/// <summary>--survey-panel-persistence: each record's standardised panel error, by record id.</summary>
 	public Dictionary<string, float> SurveyPanel { get; set; }
 	public PromotionCapacityContinuationSaveData PromotionCapacity { get; set; }
+	public SingleOpportunityContinuationSaveData SingleOpportunity { get; set; }
+}
+
+public sealed class SingleOpportunityContinuationSaveData {
+	public List<SingleOpportunityCohortSaveData> Cohorts { get; set; }
+	public List<SingleOpportunityCohortSaveData> Anchors { get; set; }
+}
+
+public sealed class SingleOpportunityCohortSaveData {
+	public int Year { get; set; }
+	public int Lane { get; set; }
+	public float Enabled { get; set; }
+	public float Accepted { get; set; }
 }
 
 public sealed class PromotionCapacityContinuationSaveData {
@@ -80,6 +93,8 @@ public sealed class EconomyContinuationSaveData {
 	public int AlbumProjectsScheduled { get; set; }
 	public int SoundtrackBlockbusters { get; set; }
 	public int SoundtrackOriginations { get; set; }
+	/// <summary>--earned-lp-forecast: the latest raw LP forecast per "labelId|artistId", read when the act's LP is released.</summary>
+	public System.Collections.Generic.Dictionary<string, float> LastRawLpForecastUnits { get; set; }
 }
 
 public sealed class ProjectContinuationSaveData {
