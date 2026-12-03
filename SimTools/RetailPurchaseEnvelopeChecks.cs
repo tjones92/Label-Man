@@ -110,6 +110,24 @@ public static class RetailPurchaseEnvelopeChecks {
                 double black=CensusPopulation.Census1960.Sum(p=>(double)p.Value*CensusPopulation.CensusBlackShare1960[p.Key]);
                 Check(Math.Abs(black/CensusPopulation.Census1960.Values.Sum()-.1057)<.001, "Census Black shares sum to the national 10.6%");
                 Check(!CensusPopulation.BlackShareEnabled && south.blackPopulation==0f, "Census Black share is off unless switched");
+                Check(!CensusPopulation.RegionKeysEnabled && south.urbanization==.48f && south.churchNetworkStrength==.25f, "Census region keys are off unless switched");
+            } finally { CensusPopulation.ResetForChecks(); }
+            // --census-region-keys (BuyerPopulationResearch.md §9.9): table keys, national buying population still held.
+            try {
+                var keyed=new[] { "greatlakes","greatplains","eastcoast","westcoast","deepsouth","rockies","southwest" }.Select(id=>id switch {
+                    "greatlakes"=>R(id,36.1f,.76f,1.08f,.35f), "greatplains"=>R(id,15.5f,.56f,.98f,.35f), "eastcoast"=>R(id,52.2f,.70f,1.15f,.32f),
+                    "westcoast"=>R(id,20.3f,.82f,1.18f,.38f), "deepsouth"=>R(id,15.0f,.48f,.78f,.40f), "rockies"=>R(id,4.6f,.58f,.95f,.39f),
+                    _=>R(id,14.2f,.62f,.90f,.41f) }).ToArray();
+                double keyedBefore=keyed.Sum(r=>(double)r.GetRecordBuyingPopulation());
+                CensusPopulation.ApplyCore(keyed, true);
+                var ks=keyed.Single(r=>r.regionId=="deepsouth"); var kr=keyed.Single(r=>r.regionId=="rockies");
+                Check(ks.urbanization==.533f && ks.averageIncome==.774f && ks.youthPercentage==.391f && ks.churchNetworkStrength==.547f
+                    && kr.churchNetworkStrength==.089f, "Census region keys applied");
+                Check(Math.Abs(keyed.Sum(r=>(double)r.GetRecordBuyingPopulation())/keyedBefore-1)<1e-4, "Region keys: economic scale still holds national buying population");
+                double P=keyed.Sum(r=>(double)r.population);
+                Check(Math.Abs(keyed.Sum(r=>(double)r.population*r.churchNetworkStrength)/P-.25)<.002
+                    && Math.Abs(keyed.Sum(r=>(double)r.population*r.averageIncome)/P-1.036)<.003
+                    && Math.Abs(keyed.Sum(r=>(double)r.population*r.youthPercentage)/P-.358)<.002, "Region keys keep the authored national levels");
             } finally { CensusPopulation.ResetForChecks(); }
             string replay=OS.GetCmdlineUserArgs().FirstOrDefault(a=>a.StartsWith("--retail-envelope-replay="));
             if (replay!=null) RetailPurchaseEnvelopeReplay.Run(replay["--retail-envelope-replay=".Length..]);

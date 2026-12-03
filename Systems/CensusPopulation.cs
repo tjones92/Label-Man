@@ -40,6 +40,22 @@ public static class CensusPopulation {
 		["greatlakes"] = .079f, ["greatplains"] = .036f, ["eastcoast"] = .090f, ["westcoast"] = .047f,
 		["deepsouth"] = .263f, ["rockies"] = .014f, ["southwest"] = .099f,
 	};
+	/// <summary>--census-region-keys (BuyerPopulationResearch.md §9.9, requires --census-population): urbanization,
+	/// averageIncome, youthPercentage and churchNetworkStrength from Data/BuyerPopulationCells1960.csv (IPUMS 1960 5%).
+	/// urbanization is the 1960 census urban share. The other three keep the authored population-weighted national level
+	/// and take the table's regional shape: income from mean family income (authored mean 1.036), youth from the share
+	/// aged 5-24 (authored mean 0.358), church from the Baptist + Methodist share (mean 0.25, the old flat default).
+	/// The keys are set after the authored buying population is measured, so <see cref="EconomicScale"/> still holds
+	/// the national record-buying population; only its regional split moves.</summary>
+	public const string RegionKeysSwitch = "--census-region-keys";
+	public static bool RegionKeysEnabled => Enabled && GameyAuditArguments.Has(RegionKeysSwitch);
+	internal static readonly IReadOnlyDictionary<string, (float urbanization, float averageIncome, float youthPercentage, float churchNetworkStrength)> CensusRegionKeys1960 =
+		new Dictionary<string, (float, float, float, float)>(StringComparer.Ordinal) {
+			["eastcoast"] = (.768f, 1.129f, .336f, .161f), ["greatlakes"] = (.708f, 1.105f, .356f, .197f),
+			["greatplains"] = (.588f, .952f, .357f, .197f), ["deepsouth"] = (.533f, .774f, .391f, .547f),
+			["southwest"] = (.724f, .917f, .382f, .396f), ["rockies"] = (.653f, 1.043f, .386f, .089f),
+			["westcoast"] = (.817f, 1.185f, .353f, .129f),
+		};
 	public static float EconomicScale { get; private set; } = 1f;
 	private static bool applied;
 
@@ -49,12 +65,14 @@ public static class CensusPopulation {
 		ApplyCore(regions);
 	}
 
-	internal static void ApplyCore(IReadOnlyList<MarketRegion> regions) {
+	internal static void ApplyCore(IReadOnlyList<MarketRegion> regions) => ApplyCore(regions, RegionKeysEnabled);
+
+	internal static void ApplyCore(IReadOnlyList<MarketRegion> regions, bool regionKeys) {
 		var live = regions.Where(r => r != null).ToArray();
 		foreach (var region in live)
 			if (!Census1960.ContainsKey(region.regionId ?? ""))
 				throw new InvalidOperationException(Switch + " has no census population for region " + region.regionId + ".");
-		// GetBuyingPopulationPercentage reads only youth, income and urbanisation, so it is the same before and after.
+		// Measured on the authored populations and keys; --census-region-keys changes youth, income and urbanisation below, and the scale absorbs it.
 		double before = live.Sum(r => (double)r.population * r.GetBuyingPopulationPercentage());
 		foreach (var region in live) {
 			float census = Census1960[region.regionId];
@@ -62,12 +80,17 @@ public static class CensusPopulation {
 			Scale(region, ratio);
 			region.population = census;
 			if (BlackShareEnabled) region.blackPopulation = CensusBlackShare1960[region.regionId];
+			if (regionKeys) {
+				var k = CensusRegionKeys1960[region.regionId];
+				region.urbanization = k.urbanization; region.averageIncome = k.averageIncome;
+				region.youthPercentage = k.youthPercentage; region.churchNetworkStrength = k.churchNetworkStrength;
+			}
 		}
 		double after = live.Sum(r => (double)r.population * r.GetBuyingPopulationPercentage());
 		EconomicScale = after > 0 ? (float)(before / after) : 1f;
 		applied = true;
 		GD.Print($"CensusPopulation: regions={live.Length} population={live.Sum(r => r.population):F1}M " +
-			$"economicScale={EconomicScale:F4} blackShare={(BlackShareEnabled ? "census" : "authored")}");
+			$"economicScale={EconomicScale:F4} blackShare={(BlackShareEnabled ? "census" : "authored")} regionKeys={(regionKeys ? "census" : "authored")}");
 	}
 
 	private static int S(int count, double ratio) => (int)Math.Round(Math.Max(0, count) * ratio, MidpointRounding.AwayFromZero);

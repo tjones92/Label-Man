@@ -470,10 +470,44 @@ the national level.
   network strength. Two candidate proxies, level-kept to 0.25: Baptist+Methodist share (above), or Black Protestant
   share (eastcoast 0.21, greatlakes 0.19, greatplains 0.09, deepsouth 0.63, southwest 0.24, rockies 0.03, westcoast
   0.11). Either makes the Deep South two to three times the default and the Rockies and West Coast a third to a half.
-- **collegeCount** (institutions) has no counterpart in the table, which holds attainment of adults 25+ (rockies and
-  westcoast 22-23% any college, deepsouth 14%), not college-age enrolment.
+- **collegeCount is inert.** Its only reader is the CollegeFolk segment share, `0.02 + clamp(collegesPerMillion / 25,
+  0, 0.12)`, which saturates at 3 colleges per million. Every region is authored at 7-11 per million, so every region
+  sits on the 0.12 cap and the count changes nothing. See "College count" below.
+
+**College count (researched 2026-12-02).** Source: *Statistical Abstract of the United States: 1961*, No. 168,
+"Institutions of Higher Education: Number, Faculty, and Enrollment, by States": 1958 (Office of Education, *Biennial
+Survey of Education*; resident degree-credit enrolment, first term 1957-58), read from the census.gov scan
+(`1961-03.pdf`, page 127). 1,922 institutions in the 48 states and DC (1,934 with Alaska, Hawaii and the service
+academies); the Digest of Education Statistics gives 2,004 for 1959-60. The IPUMS 1960 5% gives the students
+themselves: persons 16+ enrolled with at least 12 grades completed, counted where they lived in April 1960 (2.92M).
+
+| Region | Institutions 1958 | collegeCount authored (after census scale) | Institutions per M | Students per 1,000, No. 168 (all resident) | Students per 1,000, IPUMS 1960 | Enrolled share of ages 18-24, IPUMS |
+|---|---|---|---|---|---|---|
+| eastcoast | 604 | 480 (504) | 11.0 | 16.2 | 16.6 | 15.0% |
+| greatlakes | 366 | 260 (283) | 9.3 | 15.2 | 15.4 | 14.1% |
+| greatplains | 247 | 160 (159) | 16.0 | 17.6 | 17.6 | 16.7% |
+| deepsouth | 310 | 130 (259) | 10.4 | 12.2 | 12.9 | 10.9% |
+| southwest | 146 | 110 (110) | 10.3 | 17.9 | 16.4 | 13.5% |
+| rockies | 52 | 50 (50) | 11.3 | 19.6 | 21.7 | 18.0% |
+| westcoast | 197 | 170 (170) | 9.7 | 20.9 | 20.5 | 16.3% |
+
+- The two student measures agree region by region (within 2 per 1,000 everywhere), so the IPUMS table is a sound
+  source for a college audience.
+- The authored counts total 1,535 after the census scale against 1,922 real. Great Plains (Iowa, Missouri, Kansas
+  church colleges) and the Great Lakes are a third short.
+- **Institutions are a poor proxy for a college audience.** Per million they are flat (9-11 everywhere but the Plains),
+  while students per 1,000 run from 12 in the Deep South to 21 on the West Coast: California's colleges were big
+  public campuses and junior colleges, the South's small ones.
+- Fixing it is a design change, not a data swap: the segment would have to read students per capita (for example
+  `0.02 + 0.12 x students per 1,000 / 21`) instead of a capped institution count. Not done; `--census-region-keys`
+  leaves `collegeCount` alone.
 
 `CensusPopulation.ApplyCore` sets `EconomicScale` so the census-sized national buying population equals the one the
-*authored* populations give under the keys in force. Changing urbanization, income or youth therefore moves the
-national buying population as well as its regional split; the level-kept values keep that move small. Any switch
-needs a decade A/B at the end of the audit; none was run.
+authored populations and authored keys give. Readers that use the keys directly (segment shares, album willingness
+and affinity, the retail envelope, rack and budget-LP pools) are not held by the scale; the level-kept values keep
+their national move small. Any switch needs a decade A/B at the end of the audit; none was run.
+
+**Built: `--census-region-keys`** (opt-in, not in the game profile; requires `--census-population`). Sets the four
+level-kept values above in `CensusPopulation.ApplyCore`, after the authored buying population is measured, so
+`EconomicScale` holds the national buying population exactly and only its regional split moves (urbanization, income
+and youth); church strength is not part of the buying population. Checked in `RetailPurchaseEnvelopeChecks`.
