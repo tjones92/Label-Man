@@ -324,6 +324,7 @@ public static class BandLifeService {
 		if (weeklySummary == null || weeklySummary.year != year) weeklySummary = new BandLifeAnnualSummary { year = year };
 		bool lifeExits = BandLife.WeeklyLifeExits;
 		if (lifeExits) ReturnAway(year, weeklySummary, m => m.lifeStateUntilWeek > 0 && m.lifeStateUntilWeek <= week);
+		if (week == BandLife.ForceSoloWeek) ForceSolo(year, week);
 		var candidates = new List<DepartureCandidate>();
 		foreach (SimulatedArtist a in ArtistManager.Instance.GetAllArtists().Where(InScope).OrderBy(a => a.artistId, StringComparer.Ordinal)) {
 			bool solo = ConstitutionOf(a) == LineupConstitution.Solo;
@@ -1656,7 +1657,8 @@ public static class BandLifeService {
 			return;
 		}
 		// --voice-change: the act carries on without its only lead singer, and the public notices.
-		float retained = VoiceChange.OnVoiceLost(a, m, ctx.present, ctx.constitution);
+		// --fame-claims supersedes it: the departure has already been settled cell by cell (§3.4).
+		float retained = FameClaims.Transfer ? 1f : VoiceChange.OnVoiceLost(a, m, ctx.present, ctx.constitution);
 		if (retained < 1f)
 			Emit(new BandLifeEvent { year = year, artistId = a.artistId, stageName = a.stageName, personId = m.personId,
 				personName = m.FullName, eventType = "voice-change", kind = c.kind, cause = c.cause, constitution = ctx.constitution,
@@ -1755,6 +1757,7 @@ public static class BandLifeService {
 
 	/// <summary>Takes a person out of an act: a frozen alumni record stays behind, the Musician moves on.</summary>
 	public static void RemoveFromAct(SimulatedArtist a, Musician m, DepartureKind kind, string reason, int year) {
+		FameClaims.OnMemberLeft(a, m, kind.ToString(), year); // BandFameRedesignDirective.md §3.4; moves fans under --fame-claims
 		a.alumni ??= new List<AlumniRecord>();
 		a.alumni.Add(new AlumniRecord {
 			personId = m.personId, name = m.FullName, role = m.primaryRole, joinedYear = m.joinedYear, leftYear = year,
@@ -1795,6 +1798,7 @@ public static class BandLifeService {
 		a.careerEvents.Add($"{year}: {m.FullName} joined ({role})");
 		a.lastMemberChangeYear = year;
 		a.lastMemberChangeWeek = CurrentWeek;
+		FameClaims.OnJoined(m, a, year); // --fame-claims: escrowed fans land (§3.5-3.6)
 	}
 
 	/// <summary>Stats, identity and disposition re-derive for the new lineup; the new lineup gets a honeymoon.</summary>
@@ -1901,6 +1905,7 @@ public static class BandLifeService {
 		// The other half of the servo seam: an act band life ends is a vacancy the formation servo refills, so the
 		// population is conserved (§7.4). World scope only -- a roster-scope split must leave the AI world untouched.
 		if (BandLife.WorldChurn) formationCredit++;
+		FameClaims.OnActEnd(a, year); // --fame-claims: the end is one event (§3.7)
 		bool group = ArtistManager.IsGroupAct(a);
 		foreach (Musician m in a.members.Where(x => x.isActive).ToList()) {
 			bool career = PersonPool.HasCareerToContinue(m, year, CompositionCatalogService.HasAnyWriterCredit(m.personId));
@@ -1931,6 +1936,7 @@ public static class BandLifeService {
 			endCause = ActDecidesGroupEnd(a) ? "backstop" : "lifecycle" });
 		quietThisYear[a.charted > 0 ? 1 : 0]++;
 		if (!Applies(a)) return;
+		FameClaims.OnActEnd(a, year); // --fame-claims: the end is one event (§3.7)
 		foreach (Musician m in a.members.ToList()) {
 			if (m.lifeState is MemberLifeState.Deceased) continue;
 			if (!PersonPool.HasCareerToContinue(m, year, CompositionCatalogService.HasAnyWriterCredit(m.personId))) continue;
@@ -1985,6 +1991,39 @@ public static class BandLifeService {
 		var c = new DepartureCandidate { ctx = ctx, leaver = m, complainer = m, kind = kind, cause = cause,
 			strain = WorstEdgeOf(a, m)?.strain ?? 0f };
 		Depart(c, new BandLifeAnnualSummary { year = year });
+	}
+
+	/// <summary>
+	/// --force-solo-week=N (probe): the best-known member (personalRecognition) of any active AI group whose lineup band
+	/// life changes goes solo this week, through the ordinary departure path (spin-out, leaving-member option,
+	/// replacement or dissolution, and --fame-claims settlement). Prints FORCE_SOLO lines for the trace.
+	/// </summary>
+	private static void ForceSolo(int year, int week) {
+		var best = ArtistManager.Instance.GetAllArtists()
+			.Where(a => InScope(a) && Applies(a) && !a.isPlayerOwned && ConstitutionOf(a) != LineupConstitution.Solo)
+			.SelectMany(a => a.members.Where(m => m != null && m.isActive && m.observedGoneYear == 0 &&
+				m.lifeState is MemberLifeState.Active or MemberLifeState.StudioOnly).Select(m => (a, m)))
+			.Where(x => x.a.members.Count(m => m != null && m.isActive) >= 2)
+			.OrderByDescending(x => x.m.personalRecognition).ThenBy(x => x.m.personId, StringComparer.Ordinal)
+			.FirstOrDefault();
+		if (best.m == null) { Godot.GD.Print($"FORCE_SOLO week={week} none"); return; }
+		var (act, person) = best;
+		var inv = CultureInfo.InvariantCulture;
+		Godot.GD.Print(string.Format(inv,
+			"FORCE_SOLO week={0} person={1} personId={2} recognition={3:0.###} lead={4} writer={5} act={6} stage=\"{7}\" " +
+			"constitution={8} actRecognition={9:0.###} label={10} top40Hits={11} members={12}",
+			week, person.FullName, person.personId, person.personalRecognition, person.isLeadVocalist, person.isPrimaryWriter,
+			act.artistId, act.stageName, ConstitutionOf(act), act.publicRecognition, act.labelId ?? "-", act.top40Hits,
+			act.members.Count(m => m != null && m.isActive)));
+		ActYear ctx = BuildContext(act, year);
+		ctx.apply = true;
+		if (!ctx.present.Contains(person)) ctx.present.Add(person);
+		var c = new DepartureCandidate { ctx = ctx, leaver = person, complainer = person, kind = DepartureKind.SoloCareer,
+			cause = StrainCause.Spotlight, strain = WorstEdgeOf(act, person)?.strain ?? 0f };
+		Depart(c, weeklySummary ?? new BandLifeAnnualSummary { year = year });
+		SimulatedArtist solo = ArtistManager.Instance.GetAllArtists().LastOrDefault(x => x.members?.Contains(person) == true && x != act);
+		Godot.GD.Print(string.Format(inv, "FORCE_SOLO_RESULT solo={0} soloLabel={1} soloRecognition={2:0.###} parentStatus={3} parentRecognition={4:0.###}",
+			solo?.artistId ?? "-", solo?.labelId ?? "-", solo?.publicRecognition ?? 0f, act.lifecycleStatus, act.publicRecognition));
 	}
 
 	/// <summary>The player hires a replacement: a pooled person they chose, or a newcomer drawn from keyed values.</summary>

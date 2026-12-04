@@ -270,8 +270,121 @@ A world-level audit, run at every lineup change in checks and as telemetry in ru
      56% of heads. The curve is authored and has not been fitted to the 54%.
    - Media following is not keyed by birth cohort yet. Its young followers are already kept by join year (about
      birth year + 16) and age into adults. Only its adult heads would need a split.
-   - Still to do in Phase 1: per-cell claims with seeding, accrual and migration, and the §4 audit.
-2. **Departure transfer and escrow**, opt-in (`--fame-claims`), replacing `--voice-change` under it: store classes,
+   **Built 2026-12-02: claims.** `FameClaims` keeps, in every fan cell of an act with two or more members, the heads
+   each holder claims: the name, the unit and each member, by cohort (`ArtistFanbaseData.claims`). Claims always sum
+   to the cell.
+   - **Seeding and accrual:** a gain is split by constitution (name / unit / members: NameOwned .55/.10/.35, Band
+     .15/.40/.45, Duo .05/.45/.50, LeaderAndSidemen .10/.05/.85, with visibility squared, so the leader is high).
+     Members split their share by the same visibility as the fame read-down. The cohort tilt and billing are flat.
+   - **Migration:** heads with no claims (old saves) split their members by `personalRecognition`, once. After that,
+     claims are state.
+   - **Departure** (`BandLifeService.RemoveFromAct`, observe-only):
+     - the leaver's claim and its unit share `b` (their visibility over the lineup; 1 in a duo) are recorded;
+     - the leaver's claim and the broken unit are dropped, and the rest renormalise;
+     - a cohort the leaver held alone reseeds without them. No heads move.
+   - **Telemetry:** `fame-claims.csv` (yearly, per holder), `fame-claim-departures.csv`, and claim balance on the
+     `FAN_CELLS` line. Checks in `ArtistFanbaseChecks` cover the §4 fixtures: four-piece, duo, lead voice, co-lead,
+     name-owned, leader, migration and JSON.
+   - **104 weeks, seed 1001 (`fcl104-1001`):** all 138 telemetry files byte-identical to `crk104-ctl-1001`. Claim
+     balance error at most 9e-16. Save round trip passes; the 13-week save grows 3.4% (328.6 to 339.8 MB).
+   - **Read** (920 group acts with claims, 220 charted):
+     - Act-level claims sit on the seeding table, because two years hold few lineup changes and no joiners.
+     - Member claim share correlates .94 with member recognition share (.995 on charted acts). That agreement is
+       partly circular: both use the same visibility weights.
+     - Leads hold a median .21 of their act's fans, non-leads .07.
+     - 262 departures from acts with claims, 52 at charted acts. A Band lead leaving takes .20 and breaks .45-.56 of
+       the unit.
+   - **Found for Phase 2/4:**
+     - An act's end arrives as a run of `Dissolution` departures. The last members leave as "Duo" (b = 1) and then
+       "Solo", and the name ends up holding everything.
+     - §3.7 needs the end handled as one event (members' claims to escrow, unit lost), not as departures in sequence.
+     - The NameOwned lead's .15 leaves a Ben E. King well short of a following of his own. The seeding split is
+       authored and should be scored on the §6 targets in Phase 2.
+2. **Built 2026-12-02: departure transfer and escrow**, opt-in `--fame-claims` (`--fame-claims-k=`, `-stay=`,
+   `-follow=` scale the rates). `--voice-change` is skipped under it.
+   - **Departure** (`FameClaims.OnMemberLeft`): every fan cell settles on its two chances (§3.4). Awareness keeps
+     `1 - m_j - u b` on the act; the leaver's recognition rises to at most `m_j x R`. Media following moves by the act's
+     youth claims (young followers) and adult claims (adults). Quality stays on the act. A death escrows nothing.
+   - **Rates (σ stay, φ follow), authored:** NameOwned .50/.40, Band .20/.60, Duo .10/.70, LeaderAndSidemen .10/.75.
+   - **`k` moves only the booked loss.** What the act keeps (`p_stay`) and what follows (`p_follow`) do not depend on
+     it, so the Drifters/Ben E. King target cannot be tuned with `k`; it is tuned with σ and φ.
+   - **Escrow** (`Musician.portableFame`): decays at the fanbase half-life, lands in `BandLifeService.JoinAct`.
+     - A solo act takes all of it. Quality is `memberShare x parent` (its own audience is not modelled). A leaver whose
+       claim is .10 or more inherits the parent's hit dates, aged by the member share.
+     - A group joiner lands it as a brought claim (§3.6, ahead of Phase 4), so it leaves again with them.
+   - **Act end** (`FameClaims.OnActEnd`, from `EndAct` and the quiet dissolution): one event, ahead of Phase 4. Members'
+     claims x φ go to escrow; the name, the unit and the rest are lost. The act's stores are emptied, and the later
+     Dissolution departures move nothing.
+   - Checks: all 1,156 `--artist-fanbase-check` pass, including the Phase 2 fixtures (four-piece, voice, name-owned,
+     duo, death, escrow decay, joiner round trip, act end, JSON).
+   - **156 weeks, seed 1001: `fc2-arm-1001` against `bbx156-sghsteactlc-1001`.** The control is reused: its first 12
+     weeks of chart rows are identical to a fresh control's, and the claims code is byte-identical when off.
+     - Audit: 1,791 settlement rows; conservation error at most 1e-6 (CSV rounding), overlap never above its bound, no
+       negative loss. Claims and cells balance to 1e-15.
+     - 102 departures moved heads: the act kept .73 of them, .095 followed, .26 were lost. A Band lead keeps .63 on the
+       act and takes .13; a NameOwned lead .88/.06; a duo member leaves .24-.43.
+     - Act ends: 266, 847k heads, 216k escrowed, 631k lost. Landings 205 (15 solo, 190 joins), median 3 weeks in escrow.
+     - **Spin-outs:** 15 (13 from groups first in the Top 40 in 1960-61; control 16, 11). They bring a median 17k fan
+       heads, against about 4k before, plus their media following (Dennis White: 30k heads, 76k young and 16k adult
+       followers). 5 chart (control 3). Still only 1 reaches the Top 40 within two years: Dennis White, #7. In the
+       control the one was Graham Reid, #6. Against history's 2 of 3 this is **still low**.
+     - **After losing the lead:** 14 charted acts carried on and 1 made the Top 40 again (history: Teenagers, Crests
+       and Penguins never; the Drifters did).
+     - **Lineup fit at week 156** (recognition / best-known member): a Band that lost a member has a median of 2.37
+       (max 4.5), against 2.42 for an intact one. The 3.8x tail (up to 6.7) is gone. 2 NameOwned acts that changed sit
+       at 4.4-5.5, as §4 intends.
+   - **Screen 2026-12-03: higher φ and a bigger NameOwned member share** (156 weeks, seed 1001, same flags as
+     `fc2-arm-1001`). `--fame-claims-nameowned-members=X` (new, default .35; the name takes .90 - X) sets a NameOwned
+     act's member share of each gain.
+     - Arms: `fcf15-1001` (`--fame-claims-follow=1.5`) and `fcf15no55-1001` (the same, plus `-nameowned-members=.55`).
+     - **Spin-outs to the Top 40 within two years:** 2 of 12 hit-group spin-outs in both arms. Phase 2 had 1 of 13 and
+       the control 1 of 11. History: 2 of 3.
+     - **Fans followed:** spin-outs bring a median 29k heads (Phase 2: 17k). Departures moved .154 of heads (.095);
+       the act kept .70 (.73); loss rose .26 to .29. Act ends escrowed 472k heads (216k).
+     - **Only Dennis White hits in every arm** (#7, then #3). The second hit changes between arms: James Wolfe (#1 in
+       `fcf15`, #92 in Phase 2) and Junior Chambers (#4 in `fcf15no55`, #80 in Phase 2). That is an RNG reshuffle, so
+       1 to 2 is within noise.
+     - **NameOwned share does almost nothing here:** only 4 NameOwned leads left. Their followed share rose .076 to
+       .120. One more charted act made the Top 40 again after losing its lead (2 of 14; history: the Drifters only).
+     - **Lineup fit:** a Band that lost a member now has a median of 2.96-3.09 (Phase 2: 2.37, intact 2.37-2.43). The
+       max stays at 4.49, so the 3.8x tail has not returned. The median is drifting back toward it, though.
+     - **The binding constraint is not fan count.** Spin-outs either hit (69-95k peak units) or sell almost nothing.
+       Graham Reid launches on a Major at awareness .41 and peaks at 624 units a week. Seven of the ten misses never
+       enter the Hot 100. The next question is what the solo record lacks: its song (the writer's book stays with the
+       writer), its quality, or its lane. That is not fans. Raising φ further would only push up the lineup-fit median.
+   - **Forced spin-out probe 2026-12-03** (`--force-solo-week=N`, new; 156 weeks, seed 1001, the bundle above). At week
+     N, the best-known member of any AI group goes solo through the ordinary departure path, with `FORCE_SOLO` lines in the
+     log. At week 52 it picks Dennis White (recognition .30, lead and writer of the Divine Moons, a three-piece Band on a
+     Major with 8 Top 40 hits). His exit dissolves the act both times, and his Major exercises the option both times.
+     - **Without claims (`fs52-1001`):** three singles of quality .70-.85, launch awareness .42-.44, peak 67-333 units
+       a week, none charts. Dropped at week 142.
+     - **With `--fame-claims` (`fs52fc-1001`):** he lands 30k fan heads and 87k followers. Seven singles: #5, #6, #1, #1,
+       #87, #10, #71 (peak 62-96k units). Launch awareness climbs from .58 to 1.0.
+     - **The natural exit at week 60 (`fc2-arm-1001`)** carries the same 30k heads. Its first three DooWop singles
+       flop (716-1,502 units at awareness .43-.63) before a #7. With the same fans and similar quality, the first
+       records differ: a hit at once against three misses.
+     - **Read:** carried fans are necessary (none, no sale), but they are not sufficient. With them, an early single
+       still hits or misses, so the 2-of-12 spin-out rate is partly a first-record lottery.
+     - **Genres traced.** A record's genre is the label's project genre, rolled per release
+       (`CompetitorManager.ChooseEnabledGenreSupply` → `GenreSupplyService.ChooseGenreWithSelection`). The roll keeps
+       the act's identity with a retention set by the genre's baseline curve and the act's release count. Otherwise
+       it draws from all available genres by demand x identity fit x label fit. Cross-family genres keep a .55 fit
+       floor, so Country is always in reach.
+       - The song's own genre is not read. Dennis White's book is all DooWop ("Bedroom of Maybe" was written as
+         DooWop and released as Country, #6).
+       - This is world-wide, not a spin-out effect. In 1961, 16% of all project picks leave the act's genre, and 25-29%
+         of DooWop acts' picks do. 20.5% of all writer-book songs are recorded in a genre other than their own (15% in
+         1960, 25% in 1962). DooWop → Country is 17 of them.
+       - The natural spin-out drew DooWop each time and the forced one did not: different roll keys (week, release
+         count), not a difference in the person.
+     - **Hit or miss with the same fans.** Week-1 cleared units are about the same for hits and misses (780-1,400). The
+       fans themselves buy 300-900 a week. Hits take off in weeks 2-3, when the conversion rate compounds (x3-5 by
+       week 3, against x1-2.5 for the flops) through the chart, radio and discovery signals. Carried fans get a spin-out
+       to the starting line; without them (`fs52-1001`) the launch sells under 200 and never gets there. Ignition
+       decides the rest.
+   - φ x1.5 is not adopted: the gain is within noise and the lineup-fit median moves the wrong way. The flag stays
+     opt-in.
+   Planned scope, kept for reference: store classes,
    unit break, per-cell overlap, escrow and its decay, and spin-outs landing their escrow. 156-week A/B on the
    band-life bundle with `--solo-gate-headliner --opening-leaving-clause`; score §6. If Tony Williams-type lane changes
    still convert too well, screen a departure-time genre term (§3.8).

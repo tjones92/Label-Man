@@ -110,10 +110,10 @@ public static class VoiceChange {
 		// window, or never set, is left alone.
 		int shift = retained >= 1f ? 0 : (int)Math.Round(SingleCommercialFit.ActRecordHalfLifeWeeks * Math.Log(1d / Math.Max(retained, 0.01f), 2d));
 		if (shift > 0) {
-			if (a.hitCadenceLastTop40Week != HitActCadence.Unset) a.hitCadenceLastTop40Week -= shift;
-			if (a.hypeLastTop40Week != HitActHype.Unset) a.hypeLastTop40Week -= shift;
-			if (a.hypeLastTop10Week != HitActHype.Unset) a.hypeLastTop10Week -= shift;
-			if (a.seniorCoolingLastTop40Week != SeniorCooling.Unset) a.seniorCoolingLastTop40Week -= shift;
+			a.hitCadenceLastTop40Week = HitActHype.AgeClock(a.hitCadenceLastTop40Week, shift);
+			a.hypeLastTop40Week = HitActHype.AgeClock(a.hypeLastTop40Week, shift);
+			a.hypeLastTop10Week = HitActHype.AgeClock(a.hypeLastTop10Week, shift);
+			a.seniorCoolingLastTop40Week = HitActHype.AgeClock(a.seniorCoolingLastTop40Week, shift);
 		}
 	}
 }

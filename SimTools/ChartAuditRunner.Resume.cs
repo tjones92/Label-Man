@@ -67,7 +67,7 @@ public partial class ChartAuditRunner {
 	private static string[] SimulationFlags() => OS.GetCmdlineUserArgs()
 		.Where(a => !a.StartsWith("--run=", StringComparison.Ordinal) && !a.StartsWith("--weeks=", StringComparison.Ordinal) &&
 			!a.StartsWith("--save-world", StringComparison.Ordinal) && !a.StartsWith("--resume-world=", StringComparison.Ordinal) &&
-			!a.StartsWith("--checkpoint-world=", StringComparison.Ordinal) && a != "--continue-checkpoint" &&
+			!a.StartsWith("--checkpoint-world=", StringComparison.Ordinal) && a != "--continue-checkpoint" && a != "--checkpoint-keep" &&
 			a != "--calibration" && a != "--lean-probe" && a != "--aggregate-only" && a != "--chart-history" && a != "--profile-performance")
 		.OrderBy(a => a, StringComparer.Ordinal).ToArray();
 

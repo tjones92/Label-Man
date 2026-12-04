@@ -10,6 +10,7 @@ using Godot;
 //                               (with the audit week and the global random state), replacing the previous one.
 //                               While running, the file SimLogs/worlds/<name>.stop asks the run to stop: it finishes
 //                               the week, writes the completed years' annual rows, flushes every CSV and exits 3.
+//   --checkpoint-keep           keep every year-end checkpoint as <name>-w<auditWeek> instead of replacing one file
 //   --continue-checkpoint       with --resume-world=<name>: an exact continuation instead of a fresh window. The
 //                               global stream is restored rather than reseeded, the loop resumes at the saved audit
 //                               week, and --weeks is the run's total length, so CSV week numbers continue.
@@ -28,6 +29,7 @@ using Godot;
 public partial class ChartAuditRunner {
 	private string checkpointWorldName;
 	private bool continueCheckpoint;
+	private bool checkpointKeep;
 	private int firstAuditWeek = 1;
 
 	private sealed class AuditMemoryStop : Exception {
@@ -38,6 +40,7 @@ public partial class ChartAuditRunner {
 		foreach (string argument in OS.GetCmdlineUserArgs()) {
 			if (argument.StartsWith("--checkpoint-world=", StringComparison.Ordinal)) checkpointWorldName = argument["--checkpoint-world=".Length..];
 			else if (argument == "--continue-checkpoint") continueCheckpoint = true;
+			else if (argument == "--checkpoint-keep") checkpointKeep = true;
 		}
 		if (continueCheckpoint && resumeWorldName == null) throw new ArgumentException("--continue-checkpoint needs --resume-world.");
 		// A stale request from an earlier stop must not end this run before it starts.
@@ -58,8 +61,10 @@ public partial class ChartAuditRunner {
 		if (now.AddDays(7).year == now.year) return;
 		FlushAnnualStreams();
 		FlushAllRunnerStreams();
-		SaveAuditWorld(checkpointWorldName, auditWeek, atomic: true);
-		GD.Print($"CHART_AUDIT_CHECKPOINT name={checkpointWorldName} auditWeek={auditWeek} date={now.ToShortString()} rng={GameRandom.State}");
+		// --checkpoint-keep: every year end under its own name (<name>-w<auditWeek>), e.g. one control run seeding replay windows.
+		string name = checkpointKeep ? $"{checkpointWorldName}-w{auditWeek}" : checkpointWorldName;
+		SaveAuditWorld(name, auditWeek, atomic: true);
+		GD.Print($"CHART_AUDIT_CHECKPOINT name={name} auditWeek={auditWeek} date={now.ToShortString()} rng={GameRandom.State}");
 	}
 
 	/// <summary>

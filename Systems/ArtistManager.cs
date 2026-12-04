@@ -1458,8 +1458,9 @@ public sealed class LaborMarketWeeklySnapshot {
 			prospectMarketStatus = ProspectMarketStatus.Seeking,
 			lifecycleStatus = ArtistLifecycleStatus.Active,
 			publicRecognition = person.personalRecognition,
-			reputation = from.reputation * 0.5f,
-			momentum = from.momentum * 0.5f,
+			// --fame-claims: the solo act starts at zero and its escrow lands the parent's quality, weighted (§3.3 C).
+			reputation = FameClaims.Transfer ? 0f : from.reputation * 0.5f,
+			momentum = FameClaims.Transfer ? 0f : from.momentum * 0.5f,
 		};
 		LocalSceneIdentityService.EnsureArtist(solo, generated: true, formationPlaceId: person.geography?.basePlaceId ?? from.geography?.basePlaceId);
 		BandLifeService.JoinAct(person, solo, MusicianRole.LeadVocals, lead: true, writer: person.isPrimaryWriter, year);

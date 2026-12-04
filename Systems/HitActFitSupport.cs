@@ -47,7 +47,7 @@ public static class HitActFitSupport {
 			if (year == 0) return 0f;
 			last = (year - 1960) * 52 + 26;
 		}
-		if (last == HitActHype.Unset + 1 || last > week) return 0f;
+		if (last == HitActHype.NeverHit || last > week) return 0f;
 		long age = (long)week - last;
 		return age > WindowWeeks ? 0f : (float)Math.Pow(.5d, age / (double)HalfLifeWeeks);
 	}

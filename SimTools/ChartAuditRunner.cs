@@ -127,6 +127,7 @@ public partial class ChartAuditRunner : Node {
 	private StreamWriter followupCareerWriter;
 	private StreamWriter fanbaseWriter;
 	private StreamWriter fanCellWriter;
+	private StreamWriter fameClaimWriter, fameDepartureWriter, fameLandingWriter;
 	private StreamWriter songMaterialWriter;
 	private PolarSongShadowTelemetry polarSongShadow;
 	private readonly HashSet<string> songMaterialSeen = new(StringComparer.Ordinal);
@@ -394,6 +395,7 @@ public partial class ChartAuditRunner : Node {
 			ParseArguments();
 			ParseResumeArguments();
 			ParseCheckpointArguments();
+			ParseReplayArguments();
 			ConfigurePolarResearch();
 			if (catastrophicFailFast || catastrophicControlPreflight) LoadCatastrophicFailFastControl();
 			if (catastrophicControlPreflight) {
@@ -471,6 +473,7 @@ public partial class ChartAuditRunner : Node {
 			CheckCheckpointStop();
 			if (week == firstAuditWeek && continueCheckpoint) GD.Print($"CHART_AUDIT_LOOP_START week={week} rng={GameRandom.State}");
 			currentAuditWeek = week;
+			MaybeApplyReplay(week);
 			AdvanceOneChartWeek();
 			// The live tick has completed; run the idempotent roster ownership sweep
 			// before recording lifecycle telemetry for this week.
@@ -1168,6 +1171,7 @@ public partial class ChartAuditRunner : Node {
 		OpenProfessionalWritingOutputs(outputDirectory);
 		ArtistHeatAttribution.Open(Path.Combine(outputDirectory, runName));
 		OpenReleaseJudgementOutputs(outputDirectory);
+		OpenAudienceLedgerOutputs(outputDirectory);
 		OpenCareerLadderOutputs(outputDirectory);
 		OpenLabelPromotionOutputs(outputDirectory);
 		OpenCareerMemoryOutputs(outputDirectory);
@@ -1333,6 +1337,15 @@ public partial class ChartAuditRunner : Node {
 			// cohort, the per-act cohort capacity, and how many acts hold that cohort at its capacity.
 			fanCellWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-fan-cells.csv"));
 			fanCellWriter.WriteLine("week,year,region,segment,cohort,heads,artists,actCapacity,actsAnyCohortAtCap,share18AndUnder");
+			// Fame claims (§3.2, Phase 1): every 52 weeks one row per group act and holder; one row per departure (§3.4).
+			fameClaimWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-fame-claims.csv"));
+			fameClaimWriter.WriteLine("week,year,artistId,type,constitution,members,heads,actRecognition,everCharted,top40Hits,holder,personId,isLead,isBandLeader,isWriter,visibility,personalRecognition,claim,youthClaim,adultClaim");
+			fameDepartureWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-fame-claim-departures.csv"));
+			fameDepartureWriter.WriteLine("week,year,artistId,type,constitution,personId,kind,isLead,isBandLeader,heads,actRecognition,everCharted,leaverClaim,youthLeaverClaim,adultLeaverClaim,unitClaim,unitBreak,nameClaim,leaverRecognition,before,kept,moved,overlap,lost,escrowed,keptAwareness,actRecognitionAfter,leaverRecognitionAfter,followYoung,followAdult");
+			FameClaims.OnDeparture += WriteFameDeparture;
+			fameLandingWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-fame-claim-landings.csv"));
+			fameLandingWriter.WriteLine("week,year,personId,artistId,type,solo,fromArtistId,escrowWeeks,heads,decayLost,lost,hostHeads,claim,memberShare,qualityWeight,hitDates,followYoung,followAdult,reputation,momentum,actRecognition");
+			FameClaims.OnLanding += WriteFameLanding;
 		}
 		// Publishing & Cover-Song Phase 1: one row per single at first observation, joined to
 		// records.csv by recordId for songSource x chart-outcome analysis (self-written / professional /
@@ -2540,6 +2553,8 @@ public partial class ChartAuditRunner : Node {
 				artist.totalReleases, artist.charted, artist.top40Hits, artist.top10Hits, artist.numberOnes));
 		}
 		if (fanCellWriter != null && week % 13 == 0) WriteFanCells(week, date.year);
+		if (week % 13 == 0) WriteLedgerQuarter(week, date.year);
+		if (fameClaimWriter != null && week % 52 == 0) WriteFameClaims(week, date.year);
 		if (fanbaseWriter != null) foreach (var artist in ArtistManager.Instance.GetAllArtists()) {
 			var fans = artist.fanbase;
 			if (fans == null || ArtistFanbase.Heads(fans) < 1) continue;
@@ -2639,11 +2654,19 @@ public partial class ChartAuditRunner : Node {
 	private void WriteFanCells(int week, int year) {
 		var heads = new Dictionary<(string Region, string Segment), (double[] Heads, int Artists, int AtCap)>();
 		var regions = (ChartManager.Instance?.GetAllRegions() ?? new List<MarketRegion>()).ToDictionary(r => r.regionId);
-		double maxError = 0, total = 0;
+		double maxError = 0, maxClaimError = 0, total = 0;
 		foreach (var artist in ArtistManager.Instance.GetAllArtists()) {
 			var fans = artist?.fanbase;
 			if (fans == null || artist.isPlayerOwned) continue;
 			ArtistFanbase.SyncCells(fans, year);
+			FameClaims.Sync(artist, fans);
+			if (fans.claims != null) foreach (var bySegment in fans.claims) foreach (var holders in bySegment.Value) {
+				var cell = fans.cells[bySegment.Key][holders.Key];
+				for (int c = 0; c < cell.Length; c++) {
+					double t = 0; foreach (var h in holders.Value.Values) t += h[c];
+					maxClaimError = Math.Max(maxClaimError, Math.Abs(t - cell[c]) / Math.Max(1, cell[c]));
+				}
+			}
 			foreach (var region in fans.regions) {
 				if (!regions.TryGetValue(region.Key, out var market)) continue;
 				var caps = ArtistFanbase.Capacity(market, year);
@@ -2670,7 +2693,53 @@ public partial class ChartAuditRunner : Node {
 					F((float)pair.Value.Heads[c]), pair.Value.Artists, F((float)(caps.GetValueOrDefault(pair.Key.Segment) * mix[c])),
 					pair.Value.AtCap, F((float)FanCohorts.ShareAtMost(c, pair.Key.Segment, year, 18))));
 		}
-		GD.Print($"FAN_CELLS week={week} heads={total:F0} maxBalanceError={maxError:E2}");
+		GD.Print($"FAN_CELLS week={week} heads={total:F0} maxBalanceError={maxError:E2} maxClaimError={maxClaimError:E2}");
+	}
+
+	private void WriteFameClaims(int week, int year) {
+		foreach (var artist in ArtistManager.Instance.GetAllArtists()) {
+			var fans = artist?.fanbase;
+			if (fans == null || artist.isPlayerOwned || !FameClaims.Tracks(artist, fans)) continue;
+			ArtistFanbase.SyncCells(fans, year);
+			FameClaims.Sync(artist, fans);
+			double heads = ArtistFanbase.Heads(fans);
+			if (heads < 1) continue;
+			var all = FameClaims.ActClaims(fans);
+			var youth = FameClaims.ActClaims(fans, nameof(AudienceSegment.Youth));
+			var adult = FameClaims.ActClaims(fans, nameof(AudienceSegment.AdultMOR));
+			var members = FameClaims.Active(artist);
+			var byKey = members.ToDictionary(FameClaims.Key, m => m);
+			string constitution = BandLifeService.ConstitutionOf(artist).ToString();
+			foreach (var holder in all.Keys.Union(byKey.Keys).OrderBy(k => k, StringComparer.Ordinal)) {
+				byKey.TryGetValue(holder, out var m);
+				fameClaimWriter.WriteLine(string.Join(",", week, year, Csv(artist.artistId), artist.type, constitution, members.Count,
+					F((float)heads), F(artist.publicRecognition), artist.charted > 0 ? "true" : "false", artist.top40Hits,
+					holder.StartsWith(FameClaims.MemberPrefix) ? "member" : holder, Csv(m?.personId ?? (holder.StartsWith(FameClaims.MemberPrefix) ? holder[2..] : "")),
+					m?.isLeadVocalist == true ? "true" : "false", m?.isBandLeader == true ? "true" : "false", m?.isPrimaryWriter == true ? "true" : "false",
+					m == null ? "" : F((float)FameClaims.Visibility(m)), m == null ? "" : F(m.personalRecognition),
+					F((float)all.GetValueOrDefault(holder)), F((float)youth.GetValueOrDefault(holder)), F((float)adult.GetValueOrDefault(holder))));
+			}
+		}
+	}
+
+	private void WriteFameDeparture(FameClaims.Departure d) {
+		var a = d.Act; var m = d.Member;
+		string B(bool v) => v ? "true" : "false";
+		fameDepartureWriter?.WriteLine(string.Join(",", ChartManager.Instance?.GetCurrentChartWeek() ?? 0, d.Year, Csv(a.artistId), a.type,
+			d.Constitution, Csv(m?.personId ?? ""), d.Kind, B(m?.isLeadVocalist == true), B(m?.isBandLeader == true),
+			F((float)d.Heads), F(d.ActRecognition), B(a.charted > 0), F((float)d.LeaverClaim),
+			F((float)d.YouthLeaverClaim), F((float)d.AdultLeaverClaim), F((float)d.UnitClaim), F((float)d.UnitBreak),
+			F((float)d.NameClaim), F(d.LeaverRecognition), F((float)d.Before), F((float)d.Kept), F((float)d.Moved),
+			F((float)d.Overlap), F((float)d.Lost), F((float)(d.Moves ? d.Moved : 0)), F((float)d.KeptAwareness),
+			F(a.publicRecognition), F(m?.personalRecognition ?? 0), F((float)d.FollowYoung), F((float)d.FollowAdult)));
+	}
+
+	private void WriteFameLanding(FameClaims.Landing l) {
+		var a = l.Act;
+		fameLandingWriter?.WriteLine(string.Join(",", ChartManager.Instance?.GetCurrentChartWeek() ?? 0, l.Year, Csv(l.Person.personId),
+			Csv(a.artistId), a.type, l.Solo ? "true" : "false", Csv(l.FromArtistId ?? ""), l.Weeks, F((float)l.Heads), F((float)l.DecayLost),
+			F((float)l.Lost), F((float)l.HostHeads), F((float)l.Claim), F((float)l.MemberShare), F((float)l.Weight),
+			l.HitDates ? "true" : "false", F((float)l.FollowYoung), F((float)l.FollowAdult), F(a.reputation), F(a.momentum), F(a.publicRecognition)));
 	}
 
 	private void WriteSingleLaneDiagnostics(int week, int year, RecordRuntimeData record) {
@@ -4439,6 +4508,8 @@ public partial class ChartAuditRunner : Node {
 		followupCareerWriter?.Dispose();
 		fanbaseWriter?.Dispose();
 		fanCellWriter?.Dispose();
+		if (fameDepartureWriter != null) { FameClaims.OnDeparture -= WriteFameDeparture; FameClaims.OnLanding -= WriteFameLanding; }
+		fameClaimWriter?.Dispose(); fameDepartureWriter?.Dispose(); fameLandingWriter?.Dispose();
 		songMaterialWriter?.Dispose();
 		polarSongShadow?.Dispose();
 		weekWriter?.Dispose();

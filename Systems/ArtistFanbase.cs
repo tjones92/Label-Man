@@ -53,29 +53,35 @@ public static class ArtistFanbase {
 	private static int Week => ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 	private static double Weight(RecordRuntimeData record) => Math.Pow(.5, Math.Max(0, record.weeksSinceRelease - 1) / 4d);
 
-	internal static Dictionary<string, double> Capacity(MarketRegion region, int year) {
+	internal static Dictionary<string, double> Capacity(MarketRegion region, int year) => Capacity(region, year, store: true);
+	/// <summary>store false: a read that leaves the cache as it was (the audience ledger reads before the sim might).</summary>
+	internal static Dictionary<string, double> Capacity(MarketRegion region, int year, bool store) {
 		var key = (region.regionId, year);
 		if (capacities.TryGetValue(key, out var result)) return result;
 		var model = region.segmentCapacities ?? SegmentCapacityModel.Create(region, year);
 		double population = Math.Max(0, region.GetRecordBuyingPopulation());
 		result = new();
 		foreach (var pair in model.Shares) result[pair.Key.ToString()] = population * pair.Value * CohortCapacityShare;
-		capacities[key] = result; return result;
+		if (store) capacities[key] = result;
+		return result;
 	}
-	private static Dictionary<string, double> Route(Genre genre, MarketRegion region, int year) {
+	private static Dictionary<string, double> Route(Genre genre, MarketRegion region, int year, bool store = true) {
 		genre = GenreCatalog.MapLegacy(genre, year);
 		var key = (region.regionId, year, genre);
 		if (routes.TryGetValue(key, out var result)) return result;
 		result = new();
 		if (GenreCatalog.TryGet(genre, out GenreProfile profile)) {
-			var caps = Capacity(region, year);
+			var caps = Capacity(region, year, store);
 			foreach (var pair in profile.SegmentWeights)
 				if (pair.Value > 0 && caps.GetValueOrDefault(pair.Key) > 0) result[pair.Key] = pair.Value * caps[pair.Key];
 			double total = result.Values.Sum();
 			if (total > 0) foreach (string segment in result.Keys.ToArray()) result[segment] /= total;
 		}
-		routes[key] = result; return result;
+		if (store) routes[key] = result;
+		return result;
 	}
+	/// <summary>Read-only: a genre's segment route in a region (weights sum to 1), for the audience ledger.</summary>
+	internal static IReadOnlyDictionary<string, double> RouteFor(Genre genre, MarketRegion region, int year) => Route(genre, region, year, store: false);
 	internal static ArtistFanbaseData Ensure(SimulatedArtist artist, IEnumerable<MarketRegion> regions, int week, int year) {
 		if (artist.fanbase != null) return artist.fanbase;
 		var data = new ArtistFanbaseData { lastDecayWeek = week };
@@ -96,6 +102,12 @@ public static class ArtistFanbase {
 			if (heads.Count > 0) {
 				data.regions[region.regionId] = heads;
 				foreach (var pair in heads) SetCell(data, region.regionId, pair.Key, pair.Value, year);
+				if (FameClaims.Tracks(artist, data)) {
+					Dictionary<string, double> weights = null;
+					foreach (var pair in heads)
+						FameClaims.Reconcile(FameClaims.Holders(data, region.regionId, pair.Key), data.cells[region.regionId][pair.Key],
+							() => weights ??= FameClaims.Weights(artist));
+				}
 			}
 		}
 		data.openingHeads = Heads(data);
@@ -149,8 +161,10 @@ public static class ArtistFanbase {
 	/// rescaled to the head after its capacity trim.
 	/// </summary>
 	internal static void SettleCell(ArtistFanbaseData data, string region, string segment, double before, double kept,
-		double gained, double after, double capacity, int year) {
+		double gained, double after, double capacity, int year, SimulatedArtist artist = null, Dictionary<string, double> claimWeights = null) {
 		var v = Cell(data, region, segment, year); // sums to the head before this change (the caller sets it after)
+		if (claimWeights != null) // claims at the head before this change; heads that had none migrate by recognition
+			FameClaims.Reconcile(FameClaims.Holders(data, region, segment), v, () => FameClaims.Weights(artist, byRecognition: true));
 		double keptShare = before > 0 ? kept / before : 0;
 		var mix = FanCohorts.Mix(region, segment, year);
 		var room = new double[FanCohorts.Count];
@@ -160,9 +174,11 @@ public static class ArtistFanbase {
 			room[c] = Math.Max(0, capacity * mix[c] - v[c]); total += room[c];
 		}
 		double sum = 0;
-		for (int c = 0; c < v.Length; c++) { v[c] += gained * (total > 0 ? room[c] / total : mix[c]); sum += v[c]; }
+		var gains = new double[FanCohorts.Count];
+		for (int c = 0; c < v.Length; c++) { gains[c] = gained * (total > 0 ? room[c] / total : mix[c]); v[c] += gains[c]; sum += v[c]; }
 		if (sum > 0) for (int c = 0; c < v.Length; c++) v[c] *= after / sum;
 		else for (int c = 0; c < v.Length; c++) v[c] = after * mix[c];
+		if (claimWeights != null) FameClaims.Accrue(data, region, segment, keptShare, gains, v, artist, claimWeights);
 	}
 
 	public static double Heads(ArtistFanbaseData data) => data?.regions?.Values.Sum(x => x.Values.Sum()) ?? 0;
@@ -280,15 +296,18 @@ public static class ArtistFanbase {
 				}
 			}
 		}
+		var claimWeights = new Dictionary<SimulatedArtist, Dictionary<string, double>>();
 		foreach (var pair in gains) {
 			var key = pair.Key; var data = key.Artist.fanbase;
+			if (!claimWeights.TryGetValue(key.Artist, out var weights))
+				claimWeights[key.Artist] = weights = FameClaims.Tracks(key.Artist, data) ? FameClaims.Weights(key.Artist) : null;
 			if (!data.regions.TryGetValue(key.Region, out var heads)) data.regions[key.Region] = heads = new();
 			double before = heads.GetValueOrDefault(key.Segment);
 			double cap = Capacity(markets[key.Region], year)[key.Segment];
 			double kept = Math.Max(0, before - pair.Value.Loss);
 			double gained = cap > 0 ? Math.Max(0, cap - kept) * (1 - Math.Exp(-pair.Value.Gain / cap)) : 0;
 			double after = Math.Min(cap, kept + gained);
-			SettleCell(data, key.Region, key.Segment, before, kept, gained, after, cap, year);
+			SettleCell(data, key.Region, key.Segment, before, kept, gained, after, cap, year, key.Artist, weights);
 			heads[key.Segment] = after;
 			data.recruitedHeads += gained; data.newHeadsThisWeek += gained;
 			data.departedHeads += before - kept + Math.Max(0, kept - cap);

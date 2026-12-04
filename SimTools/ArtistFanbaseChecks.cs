@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using Godot;
@@ -65,6 +66,9 @@ public static class ArtistFanbaseChecks {
 			var act2 = JsonSerializer.Deserialize<SimulatedArtist>(JsonSerializer.Serialize(act, opts), opts);
 			Check(Near(ArtistFanbase.Heads(act2.fanbase), 500), "artist stock survives world/player JSON");
 			FanCellChecks(Check, Near, opts);
+			FameClaimChecks(Check, Near, opts);
+			FameTransferChecks(Check, Near, opts);
+				AudienceLedgerChecks(Check, opts);
 			ArtistFanbase.SetForChecks(false);
 			Check(ArtistFanbase.Demand(record, null, .7f, .5f, 123f, null) == 123f, "off ignores all saved fan state");
 			Check(GameRandom.State == rng, "no audience arithmetic consumes global RNG");
@@ -121,6 +125,224 @@ public static class ArtistFanbaseChecks {
 		var act = new SimulatedArtist { artistId = "cell-act", fanbase = full };
 		var back = JsonSerializer.Deserialize<SimulatedArtist>(JsonSerializer.Serialize(act, opts), opts);
 		Check(back.fanbase.cells["eastcoast"]["Youth"].Zip(v).All(p => p.First == p.Second), "fan cells survive world/player JSON");
+	}
+
+	// The audience ledger (GenreRollAndFameHandoff.md, F1). Observe-only: Read must leave every store as it was.
+	private static void AudienceLedgerChecks(Action<bool, string> Check, JsonSerializerOptions opts) {
+		bool Rel(double x, double y) => Math.Abs(x - y) <= 1e-6 * Math.Max(1, Math.Abs(y));
+		var region = new MarketRegion { regionId = "eastcoast", population = 40f, averageIncome = 1f, youthPercentage = .2f, urbanization = .6f };
+		var regions = new List<MarketRegion> { region };
+		Check(region.GetRecordBuyingPopulation() > 0, "ledger fixture region has buyers");
+		Check(AudienceLedger.CohortOf(1958 - (int)AudienceLedger.FollowerJoinAge) == 3 && FanCohorts.Labels[3] == "1941-45",
+			"a young follower who joined in 1958 lands in the 1941-45 cohort");
+		Check(AudienceLedger.CohortOf(1890) == FanCohorts.Count - 1, "anyone born before 1916 is in the oldest cohort");
+
+		var reach = AudienceLedger.ReachCells(regions, 1960);
+		double reachAll = 0; foreach (double x in reach) reachAll += x;
+		Check(Rel(reachAll, region.GetRecordBuyingPopulation()), "cell reach sums to the region's record-buying population");
+
+		// Followers only: the young cohort lands in one birth cohort; adults only in cohorts aged 22 and over.
+		var fs = new MediaFollowingState { ArtistId = "ledger-a" };
+		fs.Regions["eastcoast"] = new FollowingRegion { Young = new() { [1958] = 500f }, Adult = 300f };
+		var a = new SimulatedArtist { artistId = "ledger-a", primaryGenre = Genre.TeenPop, publicRecognition = 0f };
+		var v = AudienceLedger.Read(a, regions, 1960, reach, fs);
+		double young = 0, adultYoung = 0;
+		for (int s = 0; s < v.Segments.Length; s++) for (int c = 0; c < FanCohorts.Count; c++) {
+			double x = v.Rung[0, s, c, AudienceLedger.Likes];
+			if (c == 3) young += x; else if (AudienceLedger.MidAge(c, 1960) < AudienceLedger.AdultFollowerAge) adultYoung += x;
+		}
+		Check(Rel(v.Total(AudienceLedger.Likes), 800) && Rel(young, 500) && adultYoung == 0,
+			"followers are placed whole: young by join year, adults only in cohorts aged 22 and over");
+		Check(Rel(v.Total(AudienceLedger.Knows), 800) && v.Total(AudienceLedger.Fan) == 0, "without recognition, knows the name is who likes them");
+
+		// Fans with no stored split, followers and recognition: the read changes nothing and the rungs nest.
+		a.publicRecognition = .2f;
+		a.fanbase = new ArtistFanbaseData { regions = new() { ["eastcoast"] = new() { ["Youth"] = 1000 } } };
+		string before = JsonSerializer.Serialize(a, opts) + JsonSerializer.Serialize(fs, opts);
+		v = AudienceLedger.Read(a, regions, 1960, reach, fs);
+		Check(JsonSerializer.Serialize(a, opts) + JsonSerializer.Serialize(fs, opts) == before && a.fanbase.cells.Count == 0,
+			"reading the ledger writes nothing to the act, its fan cells or its following");
+		Check(Rel(v.Total(AudienceLedger.Fan), 1000), "the fan rung is the fan heads");
+		bool nested = true;
+		for (int s = 0; s < v.Segments.Length; s++) for (int c = 0; c < FanCohorts.Count; c++) {
+			double k = v.Rung[0, s, c, AudienceLedger.Knows], l = v.Rung[0, s, c, AudienceLedger.Likes], f = v.Rung[0, s, c, AudienceLedger.Fan];
+			nested &= v.Rung[0, s, c, AudienceLedger.DieHard] == 0 && f <= l + 1e-9 && l <= k + 1e-9 && k <= reach[0, s, c] * (1 + 1e-9);
+		}
+		Check(nested, "rungs nest: die-hard 0, fan <= likes <= knows <= reach");
+		Check(v.Total(AudienceLedger.Likes) >= 1000 - 1e-6 && v.Total(AudienceLedger.Likes) <= 1800 + 1e-6,
+			"likes holds at least the fans and at most fans plus followers");
+		Check(v.Total(AudienceLedger.Knows) >= .2 * reachAll * (1 - 1e-6), "with one region, knows the name is at least recognition x reach");
+		var inReach = AudienceLedger.InReach(v, regions, Genre.TeenPop, 1960, out double reachIn);
+		Check(reachIn > 0 && reachIn <= reachAll * (1 + 1e-9) && inReach[AudienceLedger.Fan] <= v.Total(AudienceLedger.Fan) + 1e-9,
+			"in-reach rungs and reach are parts of the totals");
+	}
+
+	// Fame claims (BandFameRedesignDirective.md §3.2, §3.4, §4 fixtures). Observe-only: heads never move here.
+	private static void FameClaimChecks(Action<bool, string> Check, Func<double, double, bool> Near, JsonSerializerOptions opts) {
+		Musician M(string id, bool lead = false, bool leader = false, float presence = .5f, float recognition = 0) =>
+			new() { personId = id, firstName = id, lastName = "X", isLeadVocalist = lead, isBandLeader = leader, stagePresence = presence, personalRecognition = recognition };
+		SimulatedArtist Act(ArtistType type, params Musician[] members) =>
+			new() { artistId = "claims-" + type, type = type, members = members.ToList() };
+		// Gain 1,000 heads in one empty cell so the act's claims are its accrual weights.
+		SimulatedArtist Gain(SimulatedArtist a) {
+			a.fanbase = new ArtistFanbaseData { regions = new() { ["eastcoast"] = new() { ["Youth"] = 0 } } };
+			ArtistFanbase.SettleCell(a.fanbase, "eastcoast", "Youth", 0, 0, 1000, 1000, 1e6, 1960, a, FameClaims.Weights(a));
+			a.fanbase.regions["eastcoast"]["Youth"] = 1000;
+			return a;
+		}
+		double Claim(SimulatedArtist a, string holder) => FameClaims.ActClaims(a.fanbase).GetValueOrDefault(holder);
+		double Sum(SimulatedArtist a, int c) => a.fanbase.claims["eastcoast"]["Youth"].Values.Sum(v => v[c]);
+
+		var band = Gain(Act(ArtistType.Band, M("b1"), M("b2"), M("b3"), M("b4")));
+		Check(FameClaims.Tracks(band, band.fanbase) && !FameClaims.Tracks(Act(ArtistType.SoloMale, M("s1")), null), "group acts are tracked, solo acts are not");
+		Check(Near(Claim(band, FameClaims.Unit), .40) && Near(Claim(band, "m:b1"), .1125), "a self-contained band: unit high, even members");
+		var cell = band.fanbase.cells["eastcoast"]["Youth"];
+		Check(Enumerable.Range(0, FanCohorts.Count).All(c => Math.Abs(Sum(band, c) - cell[c]) < 1e-9), "claims sum to the cell in every cohort");
+		var voice = Gain(Act(ArtistType.VocalGroup, M("v1", lead: true, presence: .9f), M("v2", presence: .2f), M("v3", presence: .2f), M("v4", presence: .2f)));
+		Check(Claim(voice, "m:v1") > 2 * Claim(voice, "m:v2"), "the voice of the act claims far more than a background singer");
+		var named = Act(ArtistType.VocalGroup, M("n1", lead: true), M("n2"), M("n3"), M("n4")); named.manager = ManagerArchetype.Svengali;
+		Gain(named);
+		Check(Claim(named, FameClaims.Name) > Claim(named, FameClaims.Unit) && Claim(named, FameClaims.Name) > Claim(named, "m:n1"), "a name-owned act's name holds the most");
+		var leader = Act(ArtistType.Band, M("l1", leader: true, lead: true), M("l2", presence: .3f), M("l3", presence: .3f)); leader.instrumentalPerformance = true;
+		Gain(leader);
+		Check(Claim(leader, "m:l1") > 4 * Claim(leader, "m:l2"), "leader-and-sidemen: the leader high, sidemen low");
+
+		// Departures (§3.4 steps 1 and 4).
+		FameClaims.Departure seen = null;
+		void Saw(FameClaims.Departure d) => seen = d;
+		FameClaims.OnDeparture += Saw;
+		try {
+			double unit = Claim(band, FameClaims.Unit), leaver = Claim(band, "m:b4");
+			FameClaims.OnMemberLeft(band, band.members[3], "Fired", 1961);
+			Check(seen != null && Near(seen.LeaverClaim, leaver) && Near(seen.UnitBreak, .25), "a four-piece's evenly visible leaver breaks a quarter of the unit");
+			Check(Claim(band, "m:b4") == 0 && Enumerable.Range(0, FanCohorts.Count).All(c => Math.Abs(Sum(band, c) - cell[c]) < 1e-9),
+				"the leaver's claim leaves; the remaining claims renormalise to the cell");
+			Check(Near(Claim(band, FameClaims.Unit), .75 * unit / (1 - leaver - .25 * unit)) && Claim(band, FameClaims.Unit) < unit,
+				"the unit keeps three quarters of its mass, renormalised: its share falls");
+			var duo = Gain(Act(ArtistType.Duo, M("d1", lead: true), M("d2", lead: true)));
+			FameClaims.OnMemberLeft(duo, duo.members[1], "Acrimony", 1961);
+			Check(seen.UnitBreak == 1 && Claim(duo, FameClaims.Unit) == 0 && seen.UnitClaim + seen.LeaverClaim > .5, "a duo's split breaks all of its unit, more than half its audience");
+			FameClaims.OnMemberLeft(voice, voice.members[0], "SoloCareer", 1961);
+			double voiceLeaver = seen.LeaverClaim, voiceBreak = seen.UnitBreak;
+			var even = Gain(Act(ArtistType.VocalGroup, M("e1", lead: true, presence: .9f), M("e2", lead: true, presence: .9f), M("e3", presence: .2f), M("e4", presence: .2f)));
+			FameClaims.OnMemberLeft(even, even.members[0], "SoloCareer", 1961);
+			Check(voiceLeaver > leaver && voiceBreak > .25 && seen.UnitBreak > .25, "a lead (or one of two co-leads) takes more than an evenly visible member");
+			// A cohort held by the leaver alone reseeds without the leaver.
+			var alone = Gain(Act(ArtistType.Band, M("a1"), M("a2"), M("a3")));
+			foreach (var v in alone.fanbase.claims["eastcoast"]["Youth"]) if (v.Key != "m:a1") Array.Clear(v.Value);
+			FameClaims.OnMemberLeft(alone, alone.members[0], "Fired", 1961);
+			Check(Claim(alone, "m:a1") == 0 && Near(FameClaims.ActClaims(alone.fanbase).Values.Sum(), 1), "a cohort the leaver held alone reseeds without them");
+		} finally { FameClaims.OnDeparture -= Saw; }
+
+		// Migration: heads with no claims (an old save) split members by their recognition.
+		var old = Act(ArtistType.Band, M("o1", recognition: .30f), M("o2", recognition: .05f), M("o3", recognition: .05f));
+		old.fanbase = new ArtistFanbaseData { regions = new() { ["eastcoast"] = new() { ["Youth"] = 500 } } };
+		ArtistFanbase.SyncCells(old.fanbase, 1960);
+		FameClaims.Sync(old, old.fanbase);
+		Check(Claim(old, "m:o1") > 4 * Claim(old, "m:o2") && Near(Claim(old, FameClaims.Unit), .40), "an old save's members split by recognition, once");
+		double before = Claim(old, "m:o1");
+		old.members[1].personalRecognition = .9f; FameClaims.Sync(old, old.fanbase);
+		Check(Claim(old, "m:o1") == before, "claims are state: later recognition does not rewrite them");
+		var back = JsonSerializer.Deserialize<SimulatedArtist>(JsonSerializer.Serialize(band, opts), opts);
+		Check(back.fanbase.claims["eastcoast"]["Youth"].Keys.SequenceEqual(band.fanbase.claims["eastcoast"]["Youth"].Keys) &&
+			Near(FameClaims.ActClaims(back.fanbase)[FameClaims.Unit], Claim(band, FameClaims.Unit)), "claims survive world/player JSON");
+		Check(!JsonSerializer.Serialize(new ArtistFanbaseData(), opts).Contains("claims"), "solo acts write no claims");
+		// Copied hit dates age without wrapping: the unset and never-hit sentinels stay put, real dates move back.
+		Check(HitActHype.AgeClock(HitActHype.Unset, 30) == HitActHype.Unset && HitActHype.AgeClock(HitActHype.NeverHit, 30) == HitActHype.NeverHit &&
+			HitActHype.AgeClock(HitActCadence.Unset, 30) == HitActCadence.Unset && HitActHype.AgeClock(SeniorCooling.Unset, 30) == SeniorCooling.Unset &&
+			HitActHype.AgeClock(40, 30) == 10 && HitActHype.AgeClock(-200, 30) == -230, "hit clocks age without wrapping their sentinels");
+	}
+
+	// --fame-claims (BandFameRedesignDirective.md §3.3-3.7, §4 conservation and fixtures). Heads move here.
+	private static void FameTransferChecks(Action<bool, string> Check, Func<double, double, bool> Near, JsonSerializerOptions opts) {
+		Musician M(string id, bool lead = false, bool leader = false, float presence = .5f) =>
+			new() { personId = id, firstName = id, lastName = "X", isLeadVocalist = lead, isBandLeader = leader, stagePresence = presence, isActive = true };
+		SimulatedArtist Act(string id, ArtistType type, params Musician[] members) =>
+			new() { artistId = id, type = type, members = members.ToList(), publicRecognition = .5f, culturalStanding = .4f, reputation = .6f, momentum = .3f };
+		SimulatedArtist Gain(SimulatedArtist a, double heads = 1000) {
+			a.fanbase = new ArtistFanbaseData { regions = new() { ["eastcoast"] = new() { ["Youth"] = 0 } } };
+			ArtistFanbase.SettleCell(a.fanbase, "eastcoast", "Youth", 0, 0, heads, heads, 1e6, 1960, a, FameClaims.Weights(a));
+			a.fanbase.regions["eastcoast"]["Youth"] = heads;
+			return a;
+		}
+		double Heads(SimulatedArtist a) => ArtistFanbase.Heads(a.fanbase);
+		var seen = new List<FameClaims.Departure>();
+		void Saw(FameClaims.Departure d) => seen.Add(d);
+		bool Conserved(FameClaims.Departure d) => Near(d.Before + d.Overlap, d.Kept + (d.Moves ? d.Moved : 0) + d.Lost) &&
+			d.Overlap <= Math.Min(d.Kept, d.Moved) + 1e-9 && d.Overlap >= Math.Max(0, d.Kept + d.Moved - d.Before) - 1e-9 && d.Lost >= -1e-9;
+		FameClaims.SetForChecks(true);
+		FameClaims.OnDeparture += Saw;
+		try {
+			// A four-piece's evenly visible member: the act keeps 1 - u b - m (1 - σ); φ m follows into escrow.
+			var band = Gain(Act("ft-band", ArtistType.Band, M("b1"), M("b2"), M("b3"), M("b4")));
+			var (stay, follow) = FameClaims.Rates(LineupConstitution.Band);
+			double m4 = FameClaims.ActClaims(band.fanbase)["m:b4"], u = FameClaims.ActClaims(band.fanbase)[FameClaims.Unit];
+			var b4 = band.members[3];
+			FameClaims.OnMemberLeft(band, b4, "SoloCareer", 1961);
+			var d = seen.Last();
+			Check(Near(Heads(band), 1000 * (1 - .25 * u - m4 * (1 - stay))) && Near(ArtistFanbase.Heads(b4.portableFame.fans), 1000 * follow * m4),
+				"transfer: the act keeps its two chances' stay share; the leaver's followers go to escrow");
+			Check(Conserved(d) && d.Lost > 0, "transfer conserves: before + overlap = kept + moved + lost, overlap inside its bounds");
+			var cell = band.fanbase.cells["eastcoast"]["Youth"];
+			Check(Near(cell.Sum(), Heads(band)) && Enumerable.Range(0, FanCohorts.Count).All(c =>
+				Math.Abs(band.fanbase.claims["eastcoast"]["Youth"].Values.Sum(v => v[c]) - cell[c]) < 1e-9), "after a transfer cells and claims still balance");
+			Check(Near(band.publicRecognition, .5 * (1 - m4 - .25 * u)) && b4.personalRecognition <= m4 * .5 + 1e-6 && b4.personalRecognition > 0 &&
+				Near(band.reputation, .6), "awareness: the act keeps its kept claims, the leaver gets at most theirs; quality is not divided");
+			// The escrow lands on a solo act: all heads, quality weighted by the leaver's member share, no hit dates below the floor.
+			var solo = Act("ft-solo", ArtistType.SoloMale, b4); solo.reputation = 0; solo.momentum = 0;
+			double share = b4.portableFame.memberShare, escrowed = ArtistFanbase.Heads(b4.portableFame.fans);
+			FameClaims.OnJoined(b4, solo, 1961);
+			Check(b4.portableFame == null && Near(Heads(solo), escrowed) && solo.fanbase.claims == null && Near(solo.reputation, .6 * share),
+				"a solo act takes all of its escrow; reputation is the audience-weighted mean");
+			// Escrow decays at the fanbase half-life while its person has no act.
+			var c2 = band.members[2];
+			FameClaims.OnMemberLeft(band, c2, "Acrimony", 1961);
+			double held = ArtistFanbase.Heads(c2.portableFame.fans);
+			c2.portableFame.sinceWeek -= 104; c2.portableFame.fans.lastDecayWeek -= 104;
+			var solo2 = Act("ft-solo2", ArtistType.SoloMale, c2);
+			FameClaims.OnJoined(c2, solo2, 1963);
+			Check(Near(Heads(solo2), held / 2), "escrow halves over one half-life of inactivity");
+			// The voice of the act takes most; a name-owned act keeps most; a duo loses all of its unit.
+			var voice = Gain(Act("ft-voice", ArtistType.VocalGroup, M("v1", lead: true, presence: .9f), M("v2", presence: .2f), M("v3", presence: .2f), M("v4", presence: .2f)));
+			FameClaims.OnMemberLeft(voice, voice.members[0], "SoloCareer", 1961);
+			double voiceMoved = seen.Last().Moved, voiceKept = Heads(voice);
+			var named = Act("ft-named", ArtistType.VocalGroup, M("n1", lead: true, presence: .9f), M("n2", presence: .2f), M("n3", presence: .2f), M("n4", presence: .2f));
+			named.manager = ManagerArchetype.Svengali; Gain(named);
+			FameClaims.OnMemberLeft(named, named.members[0], "SoloCareer", 1961);
+			Check(voiceMoved > 67.5 * 1.5 && Heads(named) > voiceKept && Heads(named) > 800 && seen.Last().Moved < voiceMoved,
+				"the voice of a self-contained group takes more than an even member; a name-owned act keeps most of it");
+			var duo = Gain(Act("ft-duo", ArtistType.Duo, M("d1", lead: true), M("d2", lead: true)));
+			FameClaims.OnMemberLeft(duo, duo.members[1], "Acrimony", 1961);
+			Check(Heads(duo) < 500 && Conserved(seen.Last()), "a duo losing one member loses more than half its audience");
+			// A death moves nothing into escrow: the leaver's followers are booked lost.
+			var dead = Gain(Act("ft-dead", ArtistType.Band, M("x1"), M("x2"), M("x3")));
+			var x1 = dead.members[0]; x1.lifeState = MemberLifeState.Deceased;
+			FameClaims.OnMemberLeft(dead, x1, "Death", 1961);
+			Check(x1.portableFame == null && !seen.Last().Moves && Conserved(seen.Last()), "a death escrows nothing; its followers are lost");
+			// A joiner with escrow takes a brought claim and takes those fans back out on leaving.
+			var host = Gain(Act("ft-host", ArtistType.Band, M("h1"), M("h2"), M("h3")));
+			var j = M("j1");
+			j.portableFame = new PortableFame { fans = new ArtistFanbaseData() };
+			j.portableFame.fans.regions["eastcoast"] = new() { ["Youth"] = 500 };
+			ArtistFanbase.SyncCells(j.portableFame.fans, 1960);
+			host.members.Add(j);
+			FameClaims.OnJoined(j, host, 1961);
+			Check(Near(Heads(host), 1500) && Near(FameClaims.ActClaims(host.fanbase)["m:j1"], 500d / 1500), "a joiner's brought fans land as their claim");
+			FameClaims.OnMemberLeft(host, j, "SoloCareer", 1962);
+			Check(Near(ArtistFanbase.Heads(j.portableFame.fans), FameClaims.Rates(LineupConstitution.Band).Follow * 500), "a joiner who leaves takes their brought fans back out");
+			// The act ends as one event: members' followers to escrow, name and unit lost, nothing orphaned.
+			seen.Clear();
+			var ends = Gain(Act("ft-end", ArtistType.Band, M("e1", lead: true), M("e2"), M("e3")));
+			FameClaims.OnActEnd(ends, 1962);
+			double escrows = ends.members.Sum(x => ArtistFanbase.Heads(x.portableFame.fans));
+			Check(Heads(ends) == 0 && ends.fanbase.endSettled && Near(seen.Sum(x => x.Before), 1000) &&
+				Near(seen.Sum(x => x.Lost) + escrows, 1000) && escrows > 0 && escrows < 1000, "an act's end moves members' followers to escrow and loses the rest, once");
+			int count = seen.Count;
+			FameClaims.OnMemberLeft(ends, ends.members[0], "Dissolution", 1962);
+			Check(seen.Count == count, "after the end, the members' dissolution departures move nothing");
+			Check(JsonSerializer.Deserialize<Musician>(JsonSerializer.Serialize(ends.members[0], opts), opts).portableFame?.fans.regions.Count > 0 &&
+				!JsonSerializer.Serialize(M("z"), opts).Contains("portableFame"), "escrow survives JSON; a person without one writes none");
+		} finally { FameClaims.OnDeparture -= Saw; FameClaims.SetForChecks(false); }
 	}
 
 	public static void CheckLiveState() {

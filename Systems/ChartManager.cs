@@ -415,6 +415,7 @@ public partial class ChartManager : Node {
 		ArtistFanbase.Configure(SimulationArguments.Get());
 		GroupFandomDecay.Configure(SimulationArguments.Get());
 		VoiceChange.Configure(SimulationArguments.Get());
+		FameClaims.Configure(SimulationArguments.Get());
 		WriterSongStock.Configure(SimulationArguments.Get());
 		LabelHoldCapacity.Configure(SimulationArguments.Get());
 		HeadScaleTemplates.Configure(SimulationArguments.Get());

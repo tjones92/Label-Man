@@ -54,6 +54,7 @@ public static class BandLife {
 	private static bool spotlightTenureExempt;
 	private static float soloGateHeadliner;
 	private static bool openingLeavingClause;
+	private static int forceSoloWeek = -1;
 	private static float soloGateShare = DefaultSoloGateShare;
 	private static float sustainedHitSolvent;
 	private static int royaltyLagWeeks;
@@ -124,6 +125,8 @@ public static class BandLife {
 	/// leaving-member clause like every later AI contract. RosterManager.InitialSignArtist never set it, so a hit group signed
 	/// before launch could not keep a lead who went solo (Dion stayed on Laurie, Ben E. King on Atco).</summary>
 	public static bool OpeningLeavingClause => openingLeavingClause;
+	/// <summary>--force-solo-week=N (probe): at chart week N the best-known member of any AI group goes solo. -1 off.</summary>
+	public static int ForceSoloWeek => forceSoloWeek;
 	/// <summary>--solo-gate-share=X (default .50): the spotlight share the solo gate asks of a member below the headliner bar.</summary>
 	public static float SoloGateShare => soloGateShare;
 
@@ -206,6 +209,12 @@ public static class BandLife {
 				if (!float.TryParse(argument.Substring("--solo-gate-share=".Length), NumberStyles.Float, CultureInfo.InvariantCulture, out soloGateShare) ||
 					soloGateShare <= 0f || soloGateShare > 1f)
 					throw new ArgumentException("--solo-gate-share= takes a share, above 0 and at most 1.");
+				continue;
+			}
+			if (argument.StartsWith("--force-solo-week=", StringComparison.Ordinal)) {
+				if (!int.TryParse(argument.Substring("--force-solo-week=".Length), NumberStyles.Integer, CultureInfo.InvariantCulture, out forceSoloWeek) ||
+					forceSoloWeek < 1)
+					throw new ArgumentException("--force-solo-week= takes a chart week, 1 or more.");
 				continue;
 			}
 			if (argument.StartsWith("--sustained-hit-solvent=", StringComparison.Ordinal)) {
