@@ -2556,6 +2556,22 @@ public partial class CompetitorManager : Node {
 		if (record == null) return false;
 		if (plan.strategy != ReleaseStrategy.AlbumExtraction && GenreMarketV2.Enabled && ChartManager.Instance?.IsGenreMarketV2Live == true)
 			ApplyProjectGenre(record, projectGenre, artistPrimary);
+		if (StationPicks.CoverSinglePenalty > 0f && plan.economicsEvaluated && plan.strategy != ReleaseStrategy.AlbumExtraction) {
+			float profit = plan.projectedOrphanSingleNet;
+			float paidProduction = programmeMaster != null ? plan.singleProductionCost : 0f;
+			float contribution = profit + plan.singleProductionCost + plan.expectedMarketingBudget;
+			if (!CoverSingleCanPay(label, record, date.year, profit + paidProduction, contribution, out float revisedIssueProfit)) {
+				if (programmeMaster != null) return RefuseProgrammeIssue("same-song-exposure");
+				AiRepertoireService.DiscardPendingPick(record.recordId);
+				if (annualGenreSupplyByLabel.TryGetValue(label.labelId, out var recent)) UndoSupplySlot(recent, projectGenre);
+				UndoSupplySlot(annualGenreSupplyGlobal, projectGenre);
+				return false;
+			}
+			float revised = revisedIssueProfit == profit + paidProduction ? profit : revisedIssueProfit - paidProduction;
+			plan.projectedOrphanSingleNet = revised;
+			plan.projectedSingleNet -= profit - revised;
+			plan.priorSingleNet -= profit - revised;
+		}
 		float realizedQuality = (record.hookStrength + record.productionQuality) / 2f;
 		float noiseRange = Mathf.Lerp(0.30f, 0.10f, label.scoutingAbility);
 		float perceivedQuality = Mathf.Clamp(realizedQuality + (float)GameRandom.RandRange(-noiseRange, noiseRange), 0f, 1f);
@@ -2781,8 +2797,11 @@ public partial class CompetitorManager : Node {
 		float promoPerceivedMult = 1f;
 
 		if (plan.strategy == ReleaseStrategy.AlbumWithPromo) {
-			promo = CreatePromoSingleFromAlbum(album, artist, label, date.year);
-			if (PolarSongBehavior.UsePolarFitSelection && promo == null) return false;
+			promo = CreatePromoSingleFromAlbum(album, artist, label, date.year, plan.promoAdvantage, plan.promoSingleContribution, out bool exposureRefusal);
+			if (exposureRefusal) plan.strategy = ReleaseStrategy.AlbumStandalone;
+			else if (PolarSongBehavior.UsePolarFitSelection && promo == null) return false;
+		}
+		if (plan.strategy == ReleaseStrategy.AlbumWithPromo) {
 			if (AlbumReleasePractice.IsLive && promo != null) promo.sourceAlbumRecordId = album.recordId;
 			if (preparedAlbum != null && promo != null) programmeAdvanceSingleId = promo.recordId;
 			gapWeeks = (int)GameRandom.RandRange(Mathf.Min(albumDropGapWeeksMin, albumDropGapWeeksMax), Mathf.Max(albumDropGapWeeksMin, albumDropGapWeeksMax));
@@ -3253,6 +3272,7 @@ public partial class CompetitorManager : Node {
 			projectedSingleNet = projectedSingle,
 			projectedAlbumNet = albumGateProjection,
 			projectedOrphanSingleNet = projectedSingle,
+			promoSingleContribution = expectedPromoSingleNet + decision.singleProductionCost + expectedMarketing,
 			projectedAlbumStandaloneNet = projectedStandaloneAlbum,
 			projectedAlbumWithPromoNet = albumWins ? projectedAlbumWithPromo : projectedAlbum,
 			confidenceSingle = confidenceSingle,
@@ -3989,6 +4009,7 @@ public partial class CompetitorManager : Node {
 		public float priorSingleNet;
 		public float priorAlbumNet;
 		public float projectedSingleNet;
+		public float promoSingleContribution;
 		public float projectedAlbumNet;
 		public float projectedOrphanSingleNet;
 		public float projectedAlbumStandaloneNet;
@@ -4397,7 +4418,9 @@ public partial class CompetitorManager : Node {
 		return null;
 	}
 
-	private Record CreatePromoSingleFromAlbum(Record albumRecord, SimulatedArtist artist, AILabel label, int year) {
+	private Record CreatePromoSingleFromAlbum(Record albumRecord, SimulatedArtist artist, AILabel label, int year,
+			float profit, float contribution, out bool exposureRefusal) {
+		exposureRefusal = false;
 		Album album = albumRecord.album ?? throw new System.InvalidOperationException("Promo project requires a generated album.");
 		// Cast/film originals are album-only. An artist's separately recorded interpretation
 		// uses normal material selection and never extracts the external-media master.
@@ -4430,6 +4453,10 @@ public partial class CompetitorManager : Node {
 			int promoChartWeek = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 			SelectedSongMaterial promoMaterial = SongMaterialSelectionService.ChooseMaterial(label, artist, promo, promo.primaryGenre, year, promoChartWeek);
 			SongMaterialApplicationService.Apply(promo, promoMaterial, label, artist);
+		}
+		if (!CoverSingleCanPay(label, promo, year, profit, contribution, out _)) {
+			exposureRefusal = true;
+			return null;
 		}
 		var remaining = album.nonSingleTracks.ToList();
 		remaining.RemoveAt(bestIndex);
@@ -4680,9 +4707,11 @@ public partial class CompetitorManager : Node {
 		ActEarnedCampaignImpact.NoteLaunch(record, label, artist);
 		
 		float quality = runtimeData.GetQuality();
-		float artistAwareness = artist.GetNewReleaseAwarenessBonus();
+		bool attachment = FanAttachment.Applies(record);
+		bool gatekeepers = FameGatekeepers.Applies(record);
+		float artistAwareness = artist.GetNewReleaseAwarenessBonus(!attachment, !gatekeepers);
 		// --hit-act-hype: a recency lift for an act with a recent Top 10 / Top 40. Off: not read.
-		if (HitActHype.Enabled && !isAlbum) artistAwareness += HitActHype.AwarenessLift(artist);
+		if (HitActHype.Enabled && !isAlbum && !gatekeepers) artistAwareness += HitActHype.AwarenessLift(artist);
 		float marketingAwareness = GetSeasonalMarketingImpact(marketingBudget, label, record.recordId, runtimeData, majorNewcomer);
 		// --label-blind-launch=promo: reference reputation for a live AI single. Off: label.reputation.
 		float labelAwareness = LabelBlindLaunch.Reputation(runtimeData, label) * 0.1f;
@@ -4722,9 +4751,9 @@ public partial class CompetitorManager : Node {
 		// the awareness lift, and it rides the same /radioDifficulty regional divide downstream.
 		// Airplay sits inside a high exponent ([[airplay-convexity-amplifies-label-push]]), so this
 		// is the smallest of the three ceilings on purpose. Off: byte-identical.
-		float recognitionRadio = ArtistRecognition.Enabled
+		float recognitionRadio = ArtistRecognition.Enabled && !attachment
 			? ArtistRecognitionService.LaunchRecognition(artist) * ArtistRecognitionService.MaxRadioLift : 0f;
-		float hypeRadio = HitActHype.Enabled && !isAlbum ? HitActHype.RadioLift(artist) : 0f;
+		float hypeRadio = HitActHype.Enabled && !isAlbum && !gatekeepers ? HitActHype.RadioLift(artist) : 0f;
 		if (share < 1f) { pushRadio *= share; recognitionRadio *= share; hypeRadio *= share; }
 		if (RecordCampaignSpend.Enabled && !isAlbum && !record.isPlayerOwned && !label.isPlayerOwned) {
 			float campaignFactor = RecordCampaignSpend.LaunchFactor(marketingBudget, label.GetStandardMarketingBudget());
@@ -4740,21 +4769,24 @@ public partial class CompetitorManager : Node {
 		// Phase C: the discrete careerState stock cliff (2.5x for the ~92 Star+ acts) is replaced
 		// by a continuous recognition multiplier capped at ~1.3x that any act climbs to over time,
 		// not a cliff five acts stand on (directive §0/§3). Off: byte-identical careerState switch.
-		float stockScale = ArtistRecognition.Enabled
+		float stockScale = attachment ? 1f : ArtistRecognition.Enabled
 			? 1f + ArtistRecognitionService.LaunchRecognition(artist) * ArtistRecognitionService.MaxStockBonus
 			: artist.careerState switch {
 				CareerState.Superstar => 2.5f, CareerState.Star => 2.0f, CareerState.Established => 1.5f,
 				CareerState.Rising => 1.2f, _ => 1.0f
 			};
 		var initialStock = new Dictionary<string, int>(System.StringComparer.Ordinal);
+		bool gatekeeperOrders = FameGatekeepers.OrdersApply(record);
 		foreach (var region in regions) {
 			if (!runtimeData.regionalData.ContainsKey(region.regionId)) {
 				runtimeData.regionalData[region.regionId] = new RegionalRecordData(region.regionId);
 			}
 			var regionalData = runtimeData.regionalData[region.regionId];
 			float regionStrength = ChartSimulator.GetRegionalLaunchFactor(label, region.regionId, runtimeData.baseRecord?.recordId);
+			float regionalStockScale = gatekeeperOrders ? stockScale * FameGatekeepers.OrderScale(artist, region.regionId,
+				ChartManager.Instance.GetCurrentChartWeek()) : stockScale;
 			int baseStock = ChartSimulator.CalculateInitialRegionalStock(label, region.regionId,
-				stockScale * (isAlbum ? 0.45f : 1f) * MajorNewcomerPackage.StockScale(majorNewcomer), perceivedQualityMult,
+				regionalStockScale * (isAlbum ? 0.45f : 1f) * MajorNewcomerPackage.StockScale(majorNewcomer), perceivedQualityMult,
 				runtimeData.baseRecord?.recordId);
 			initialStock[region.regionId] = baseStock;
 			regionalData.unitsInStores = baseStock;

@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://75muki5efiov"
+
+[deps]
+
+files=["res://Data/BuyerPopulationCells1960. weighted cells (48 states + DC; Alaska and Hawaii are not sim regions). Aggregated counts only.translation", "res://Data/BuyerPopulationCells1960. no person records..translation"]
+
+source_file="res://Data/BuyerPopulationCells1960.csv"
+dest_files=["res://Data/BuyerPopulationCells1960. weighted cells (48 states + DC; Alaska and Hawaii are not sim regions). Aggregated counts only.translation", "res://Data/BuyerPopulationCells1960. no person records..translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

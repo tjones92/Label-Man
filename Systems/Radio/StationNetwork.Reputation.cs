@@ -78,12 +78,16 @@ public sealed partial class StationNetwork {
 			rt.weeksInPlaylist.Remove(recordId);
 			rt.droppedOnWeek.Remove(recordId);
 			rt.playlist.Remove(recordId);
+			rt.activeNameTrials.Remove(recordId);
+			rt.requestContinuations.Remove(recordId);
 		}
 		foreach (StationRuntime rt in shadowRuntimes.Values) {
 			rt.breakClaims.Remove(recordId);
 			rt.weeksInPlaylist.Remove(recordId);
 			rt.droppedOnWeek.Remove(recordId);
 			rt.playlist.Remove(recordId);
+			rt.activeNameTrials.Remove(recordId);
+			rt.requestContinuations.Remove(recordId);
 		}
 	}
 }

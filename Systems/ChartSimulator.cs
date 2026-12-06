@@ -500,6 +500,8 @@ public static class ChartSimulator {
 
 		bool noAwarenessFloors = awaitingArrival || (stagedLiveDemand && RegionalAudience.ProbeNoFloors);
 		float floorlessAwareness = effectiveAwareness;
+		if (stagedLiveDemand && FanAttachment.Applies(record.baseRecord))
+			floorlessAwareness = FanAttachment.Noticing(record, region.regionId, floorlessAwareness);
 		effectiveAwareness = ApplyAwarenessFloor(floorlessAwareness, floorPosition, noAwarenessFloors, cityReach);
 		regionalData.salesRecordAwarenessThisWeek = record.awareness;
 		regionalData.salesRegionalAwarenessThisWeek = regionalData.awareness;
@@ -548,12 +550,16 @@ public static class ChartSimulator {
 		if (stagedLiveDemand && !record.baseRecord.isPlayerOwned)
 			conversionRate *= UnchartedSingleExposure.Multiplier(internalChartPosition, regionalDiscovery, record.weeksSinceRelease,
 				record.weeksSincePeakUnits);
-		if (stagedLiveDemand) conversionRate *= SingleCommercialFit.Multiplier(record, region.regionId, label);
+		float likeCommitment = 0f, fanResponse = 0f, fanCommitment = 0f;
+		double? connectedLikeShare = null;
+		(double? CapHeads, bool ApplyRamp) connectedFans = default;
+		if (stagedLiveDemand) conversionRate *= FanAttachment.BroadResponse(record, region, label,
+			out likeCommitment, out fanResponse, out fanCommitment, out connectedLikeShare, out connectedFans);
 		// --single-appeal-drift: a persistent, bounded, keyed per-record fortune. Exactly 1 (and no draw) when off.
 		if (stagedLiveDemand && SingleAppealDrift.Enabled) conversionRate *= SingleAppealDrift.Multiplier(record);
 		// === 6. RELEASE RAMP ===
-		conversionRate *= GetReleaseRampWeight(reliveAge > 0 ? reliveAge : record.weeksSinceRelease, record.currentLabelPush) *
-			RELEASE_RAMP_UNIT_RENORMALIZATION;
+		float releaseRamp = GetReleaseRampWeight(reliveAge > 0 ? reliveAge : record.weeksSinceRelease, record.currentLabelPush);
+		conversionRate *= releaseRamp * RELEASE_RAMP_UNIT_RENORMALIZATION;
 		
 		// === 7. MOMENTUM BONUS ===
 		float momentumBonus = 1f + Mathf.Clamp(record.momentum, -0.2f, 0.5f);
@@ -636,6 +642,8 @@ public static class ChartSimulator {
 			regionalData.demandBaselineAwareness = stages.BaselineAwareness;
 			regionalData.demandEarnedDiscoveryExposure = stages.EarnedDiscoveryExposure;
 			regionalData.demandAwareBuyers = stages.AwareBuyers;
+			regionalData.demandContactAwareShare = stages.PotentialAudience > 0 ? stages.AwareBuyers / stages.PotentialAudience : 0;
+			regionalData.demandListenerPanel = 0;
 			regionalData.demandIntrinsicQualityFactor = stages.IntrinsicQualityFactor;
 			regionalData.demandAcceptanceFactor = stages.AcceptanceFactor;
 			regionalData.demandFormatFactor = stages.FormatFactor;
@@ -646,8 +654,20 @@ public static class ChartSimulator {
 		}
 		float rawSales = awareBuyers * conversionRate;
 		if (stagedLiveDemand) rawSales = LocalRadioConsumptionProbe.Demand(record, regionalData, region.regionId, rawSales);
+		if (stagedLiveDemand && SongPurchaseSaturation.Enabled)
+			rawSales = SongPurchaseSaturation.Apply(record.baseRecord, region.regionId, potentialAudience, rawSales);
 		if (stagedLiveDemand && ArtistFanbase.Enabled)
-			rawSales = ArtistFanbase.Demand(record, region, quality, baselineAwareness, rawSales, label);
+			rawSales = ArtistFanbase.Demand(record, region, quality, baselineAwareness, rawSales, label, fanResponse,
+				likeCommitment, regionalData.demandContactAwareShare, fanCommitment, releaseRamp, connectedLikeShare, connectedFans);
+		if (FameGatekeepers.RequestsEnabled) {
+			// Use pre-stock intent, including ordinary Likes and Fans. Advance requests
+			// from die-hards are scheduled separately from listening contact.
+			double priority = ArtistFanbase.Enabled &&
+				record.fanAudience?.regions.TryGetValue(region.regionId, out var cohort) == true ? cohort.priorityRaw : 0;
+			regionalData.demandListenerTakerRate = stagedLiveDemand
+				? FameGatekeepers.ListenerTakerRate((float)(rawSales - priority), regionalData.demandPotentialAudience,
+					regionalData.demandContactAwareShare) : 0f;
+		}
 		if (stagedLiveDemand) rawSales = BoundedAudienceProbe.Demand(record, regionalData, region, label, rawSales);
 		// --singles-phenomenon: buyers from outside the act's genre. Still clipped by stock and shelf below. Exactly 1 when off.
 		if (stagedLiveDemand && SinglesPhenomenon.Enabled) rawSales *= SinglesPhenomenon.AudienceMultiplier(record.baseRecord.artistId);
@@ -707,13 +727,20 @@ public static class ChartSimulator {
 		}
 		
 		if (!PostRationStockClip.SkipsShelfCap(liveSingle)) rawSales = Mathf.Min(rawSales, totalCapacity);
-		rawSales *= RegionalSalesRandom.Multiplier(record, region, 0.96, 1.04);
+		float salesJitter = RegionalSalesRandom.Multiplier(record, region, 0.96, 1.04);
+		rawSales *= salesJitter;
 		if (!(GenreMarketV2.Enabled && ChartManager.Instance?.IsGenreMarketV2Live == true)) {
 			// Frozen disabled/prewarm behavior, including the historical post-jitter
 			// rounding semantics, is intentionally retained unchanged.
 			return Mathf.Max(0, Mathf.RoundToInt(rawSales));
 		}
 		regionalData.storeCapacityThisWeek = Mathf.Max(0, Mathf.FloorToInt(totalCapacity));
+		if (FanAttachment.MatchedAudit) {
+			regionalData.matchedSalesJitter = salesJitter;
+			regionalData.matchedIntentLimit = Mathf.Min(
+				PostRationStockClip.SkipsIntentClip(true) ? int.MaxValue : regionalData.unitsInStores,
+				PostRationStockClip.SkipsShelfCap(true) ? int.MaxValue : regionalData.storeCapacityThisWeek);
+		}
 		// Jitter is deliberately drawn in the legacy order.  The live caller may
 		// subsequently ration this serviceable intent against the common market.
 		regionalData.serviceableIntentThisWeek = Mathf.Clamp(Mathf.RoundToInt(rawSales), 0,
@@ -1258,7 +1285,8 @@ public static class ChartSimulator {
 		record.currentLabelPush = basePush * weekFactor;
 		record.totalLabelInvestment += record.currentLabelPush;
 		// Off unless --known-act-airplay is named: a hot act's charting single is played at a label-blind push.
-		if (KnownActAirplay.Enabled) record.knownActRadioPush = KnownActAirplay.RadioPush(record, weekFactor);
+		if (KnownActAirplay.Enabled) record.knownActRadioPush = FameGatekeepers.Applies(record.baseRecord)
+			? -1f : KnownActAirplay.RadioPush(record, weekFactor);
 	}
 	
 	// =======================================================================

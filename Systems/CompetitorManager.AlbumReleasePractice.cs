@@ -50,6 +50,7 @@ public partial class CompetitorManager {
 		bool approved = reason == "advance-approved";
 		plan.strategy = approved ? ReleaseStrategy.AlbumWithPromo : ReleaseStrategy.AlbumStandalone;
 		plan.expectedPromoSingleNet = contribution - preparation - (ReleaseAllInEconomics.IsLive ? campaign : 0f);
+		plan.promoSingleContribution = contribution;
 		plan.expectedPromoLift = lift;
 		plan.cannibalizationLoss = plan.cannibalizationCharged = cannibalization;
 		plan.promoAdvantage = net;
@@ -111,7 +112,7 @@ public partial class CompetitorManager {
 				? EconomicLabelLifecycle.CommitmentReserve(label, signing: false) : label.GetMonthlyOverhead()) +
 				LabelPressingEconomics.InitialRunReserve(label, ReleaseFormat.Single, GetPressingCostPerUnit(ReleaseFormat.Single));
 			if (label.cashReserves < reserve + preparation) continue;
-			Record single = CreatePromoSingleFromAlbum(album, artist, label, date.year);
+			Record single = CreatePromoSingleFromAlbum(album, artist, label, date.year, incrementalNet, contribution, out _);
 			if (single == null) continue;
 			single.sourceAlbumRecordId = album.recordId;
 			album.album.postAlbumSingleIds = (album.album.postAlbumSingleIds ?? Array.Empty<string>()).Append(single.recordId).ToArray();

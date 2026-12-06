@@ -50,16 +50,107 @@ public static class ArtistFanbaseChecks {
 			Check(poor.fanRaw < full.fanRaw, "fans still respond to material");
 			var late = Cohort(); ArtistFanbase.Blend(late, 1000, 10000, .7, .5, .12, 1, 8);
 			Check(Near(late.fanRaw * 2, full.fanRaw), "attention to a title cools while artist attachment can persist");
+			var familiar = Cohort();
+			var departure = Cohort();
+			FanAttachment.Demand(familiar, 1000, 10000, .7, .5, 1, .25, 1, 1);
+			FanAttachment.Demand(departure, 1000, 10000, .7, .5, .25, .25, 1, 1);
+			Check(familiar.fanRaw > departure.fanRaw && familiar.priorityRaw > departure.priorityRaw,
+				"sound continuity raises both ordinary fan and die-hard intent");
+			Check(FanAttachment.Settle(familiar, 0, 0) == 0, "unfulfilled priority leaves the cohort available");
+			Check(Near(FanAttachment.Settle(familiar, 30, 30), 30), "a priority purchase counts as one returning purchase");
+			FanAttachment.Demand(familiar, 1000, 10000, .7, .5, 1, .25, 1, 2);
+			Check(familiar.priorityRaw == 0 && familiar.priorityCleared == 0 && familiar.fanRaw > 0,
+				"older attachment snapshots end priority after release week");
+			var staggered = Cohort();
+			double Priority(int age, double commitment) {
+				FanAttachment.Demand(staggered, 1000, 10000, .7, 1, 1, .25, 1, age,
+					staggeredPriority: true, fanCommitment: commitment);
+				return staggered.priorityRaw;
+			}
+			double priorityBudget = 1000 * FanAttachment.DieHardShare / 3;
+			Check(Near(Priority(1, 0), .45 * priorityBudget) && Near(Priority(2, 1), .35 * priorityBudget)
+				&& Near(Priority(3, 1), .20 * priorityBudget), "priority follows the three tranches of the original budget");
+			Check(Near(Priority(2, .2), .07 * priorityBudget) && Priority(3, 0) == 0 && Priority(4, 1) == 0,
+				"follow-up priority is gated by fan commitment and ends in week three");
+			staggered.purchased["Youth"] = 600;
+			Check(Near(Priority(2, 1), .35 * 400 * FanAttachment.DieHardShare / 3), "priority is limited by remaining owners");
+			var attached = Cohort();
+			attached.likeHeads = 800;
+			attached.knowsOnlyHeads = 1500;
+			float DemandWithLikes(float raw, double awareness, double response = 1, int age = 2, double overlap = 1,
+				double ramp = 1, double? connectedLikeShare = null) =>
+				FanAttachment.Demand(attached, raw, 10000, .7, 1, 1, .25, 1, age, rungResponse: true,
+					likeCommitment: response, contactAwareShare: awareness, likeAttention: overlap, releaseRamp: ramp,
+					connectedLikeShare: connectedLikeShare);
+			DemandWithLikes(100, 0);
+			Check(attached.likeRaw == 0, "unreached likes generate no intent");
+			DemandWithLikes(100, .5);
+			double halfReached = attached.likeRaw;
+			float total = DemandWithLikes(0, 1);
+			double allReached = attached.likeRaw;
+			Check(Near(allReached, 2 * halfReached) && Near(total, allReached + attached.fanRaw),
+				"like intent scales with contact awareness and survives the loss of stranger intent");
+			Check(Near(allReached, 800 * .25 * Math.Pow(.7, 1.5) * Math.Pow(.5, 1d / 4)),
+				"below the public kink, Likes can use the full quality-adjusted trial rate");
+			DemandWithLikes(100, 1, connectedLikeShare: .1);
+			Check(Near(attached.likeRaw, 10), "connected Likes buy at most at the public cohort rate");
+			DemandWithLikes(100, 1, age: 6, connectedLikeShare: 1);
+			Check(Near(attached.likeRaw, allReached / 2), "the connected ceiling still allows the Likes half-life to reduce intent");
+			Check(Near(FameGatekeepers.ListenerTakerRate(70, 1000, .5f), .14)
+				&& FameGatekeepers.ListenerTakerRate(70, 1000, 0f) == 0f,
+				"listener conversion uses modeled takers per aware buyer and requires contact");
+			Check(FameGatekeepers.RequestSupportProbability(1_000_000, .007f) == 0
+				&& FameGatekeepers.RequestSupportProbability(0, .02f) == 0
+				&& FameGatekeepers.RequestSupportProbability(1000, .02f) > FameGatekeepers.RequestSupportProbability(1000, .009f),
+				"request extensions require a response above the reference rate, with better conversion more likely to qualify");
+			var cappedFans = Cohort();
+			double OrdinaryFans(float raw, (double? CapHeads, bool ApplyRamp) connected, double ramp = 1) {
+				FanAttachment.Demand(cappedFans, raw, 10000, .9, 2, 1, .25, 1, 1, rungResponse: true,
+					staggeredPriority: true, releaseRamp: ramp, connectedFans: connected);
+				return cappedFans.fanRaw;
+			}
+			double ordinary = OrdinaryFans(1000, default);
+			double priority = cappedFans.priorityRaw;
+			double capped = OrdinaryFans(100, (9000, false));
+			Check(capped < ordinary && Near(capped, (1000 - priority * 3) * (100d / 9000)) && Near(cappedFans.priorityRaw, priority),
+				"connected Fans share the public rate per remaining ordinary head, with priority intent intact");
+			Check(Near(OrdinaryFans(9000, (9000, true), .25), ordinary * .25) && Near(cappedFans.priorityRaw, priority)
+				&& Near(OrdinaryFans(1000, default, .25), ordinary),
+				"the optional release ramp applies to connected ordinary Fans without changing the other demand");
+			DemandWithLikes(100, 1, overlap: .5);
+			Check(Near(attached.likeRaw, allReached / 2), "overlapping singles share like attention");
+			DemandWithLikes(100, 1, response: .12);
+			Check(Near(attached.likeRaw, allReached * .12) && attached.anonymousRaw == 100,
+				"weak draws reduce like intent while stranger intent is carried through intact");
+			DemandWithLikes(100, 1, age: 6);
+			Check(Near(attached.likeRaw, allReached / 2), "like intent has a four-week half-life");
+			float earlyRamp = ChartSimulator.GetReleaseRampWeight(2, .5f);
+			DemandWithLikes(100, 1, ramp: earlyRamp);
+			Check(earlyRamp < 1f && Near(attached.likeRaw, allReached * earlyRamp), "like intent follows early retail availability");
+			DemandWithLikes(100, 1, age: 27);
+			Check(attached.likeRaw == 0, "like intent ends after week 26");
+			DemandWithLikes(100, 1);
+			FanAttachment.Settle(attached, (attached.likeRaw + attached.anonymousRaw + attached.fanRaw) / 2, 0);
+			Check(Near(attached.likePurchased, allReached / 2), "likes deplete only on ordinary cleared purchases");
+			attached.likePurchased = 799;
+			DemandWithLikes(100, 2);
+			Check(Near(attached.likeRaw, allReached / 800), "like intent reads remaining heads and clamps awareness");
 			var data = new ArtistFanbaseData { regions = new() { ["test"] = new() { ["Youth"] = 1000 } } };
 			ArtistFanbase.Decay(data, 104); Check(Near(ArtistFanbase.Heads(data), 500), "calendar retention uses elapsed weeks");
 			ArtistFanbase.Decay(data, 104); Check(Near(ArtistFanbase.Heads(data), 500), "duplicate calendar reads do not decay again");
 			var record = new RecordRuntimeData(new Record { recordId = "fan-check", artistId = "fan-act", format = ReleaseFormat.Single,
-				releaseDate = new GameDate(1961, 3, 1) }) { fanAudience = new() { launchWeek = 60, regions = new() { ["test"] = full } } };
+				releaseDate = new GameDate(1961, 3, 1) }) {
+				fanAudience = new() { launchWeek = 60, staggeredPriority = true, regions = new() { ["test"] = full } }
+			};
 			var opts = SaveGameService.TestJsonOptions;
+			var restoredLikes = JsonSerializer.Deserialize<FanReleaseRegion>(JsonSerializer.Serialize(attached, opts), opts);
+			Check(restoredLikes.likeHeads == 800 && restoredLikes.knowsOnlyHeads == 1500 && restoredLikes.likePurchased == 799
+				&& restoredLikes.likeRaw == 0, "the rung snapshot and depletion survive saves while weekly intent does not");
 			string json = JsonSerializer.Serialize(record, opts);
 			var restored = JsonSerializer.Deserialize<RecordRuntimeData>(json, opts);
 			Check(restored.fanAudience.regions["test"].initial["Youth"] == 600, "record launch cohort survives world JSON");
 			Check(restored.fanAudience.regions["test"].purchased.Count == full.purchased.Count, "ownership/depletion survives JSON");
+			Check(restored.fanAudience.staggeredPriority, "an in-flight release retains its priority schedule after loading");
 			Check(!json.Contains("anonymousRaw") && !json.Contains("pending"), "transient demand attribution is excluded from save state");
 			Check(RuntimeRecordSaveData.From(record).ToRuntime().fanAudience.launchWeek == 60, "transfer/player DTO preserves the optional launch pool");
 			var act = new SimulatedArtist { artistId = "fan-act", fanbase = data };
@@ -69,8 +160,9 @@ public static class ArtistFanbaseChecks {
 			FameClaimChecks(Check, Near, opts);
 			FameTransferChecks(Check, Near, opts);
 				AudienceLedgerChecks(Check, opts);
+				NamedAppealFanChecks(Check);
 			ArtistFanbase.SetForChecks(false);
-			Check(ArtistFanbase.Demand(record, null, .7f, .5f, 123f, null) == 123f, "off ignores all saved fan state");
+			Check(ArtistFanbase.Demand(record, null, .7f, .5f, 123f, null, 0f) == 123f, "off ignores all saved fan state");
 			Check(GameRandom.State == rng, "no audience arithmetic consumes global RNG");
 			GD.Print($"ARTIST_FANBASE_CHECK passed checks={n}");
 		} finally { ArtistFanbase.SetForChecks(false); }
@@ -125,6 +217,27 @@ public static class ArtistFanbaseChecks {
 		var act = new SimulatedArtist { artistId = "cell-act", fanbase = full };
 		var back = JsonSerializer.Deserialize<SimulatedArtist>(JsonSerializer.Serialize(act, opts), opts);
 		Check(back.fanbase.cells["eastcoast"]["Youth"].Zip(v).All(p => p.First == p.Second), "fan cells survive world/player JSON");
+	}
+
+	// F2 fans' style fit (--named-appeal): the floor where the genre does not reach, 1 in its strongest segment, the second
+	// genre at .6, and segment size never enters (the fit reads only the genre's own weights).
+	private static void NamedAppealFanChecks(Action<bool, string> Check) {
+		NamedAppeal.SetForChecks(true, fanFloor: .25);
+		try {
+			Check(GenreCatalog.TryGet(Genre.DooWop, out GenreProfile doo) && doo.SegmentWeights.Count > 0, "DooWop has segment weights");
+			string strongest = doo.SegmentWeights.OrderByDescending(p => p.Value).First().Key;
+			string missing = Enum.GetNames(typeof(AudienceSegment)).FirstOrDefault(g => !doo.SegmentWeights.TryGetValue(g, out float w) || w <= 0);
+			Check(Math.Abs(NamedAppeal.FanFit(Genre.DooWop, Genre.DooWop, strongest, 1961) - 1) < 1e-9, "fan fit is 1 in the genre's strongest segment");
+			if (missing != null) {
+				Check(Math.Abs(NamedAppeal.FanFit(Genre.DooWop, Genre.DooWop, missing, 1961) - .25) < 1e-9, "fan fit is the floor where the genre does not reach");
+				double second = NamedAppeal.FanFit(Genre.Country, Genre.DooWop, strongest, 1961);
+				Check(second >= .25 + .75 * .6 - 1e-9, "the second genre counts at .6");
+			}
+			foreach (var p in doo.SegmentWeights) {
+				double f = NamedAppeal.FanFit(Genre.DooWop, Genre.DooWop, p.Key, 1961);
+				Check(f >= .25 - 1e-9 && f <= 1 + 1e-9, "fan fit stays in [floor, 1]");
+			}
+		} finally { NamedAppeal.SetForChecks(false); }
 	}
 
 	// The audience ledger (GenreRollAndFameHandoff.md, F1). Observe-only: Read must leave every store as it was.

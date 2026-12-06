@@ -755,6 +755,722 @@ writers remove the cause.
 **For F2-F3.** The ledger's in-reach fans, likes and knows share can carry attachment. The fast recency needs a
 gatekeeper reading (F4), and the second-record stall needs encounter writers (F5); F3 alone would reproduce neither.
 
+### F2 design: named appeal (2026-12-03, not built)
+
+**Goal.** Give the connect draw `z` named parts, so a record's public response comes from its song, its performance and
+what no one could foresee; make the programmers' ear hear only the parts a person can hear; and make fans' response to a
+style read their taste instead of `sqrt(route / max route)`. All behind one opt-in flag, `--named-appeal`; off is
+byte-identical. F2 does not touch the act clock (F3) or any gatekeeper rule (F4).
+
+**What the code holds today.**
+
+- `z` is one keyed normal per record (`SingleCommercialFit.NationalZ`), independent of everything the record is made of:
+  `hookStrength`, `productionQuality`, `danceability` (quality, which enters conversion as `quality^4`) and the song's
+  `compositionQuality`, `commercialHook`, `melodicStrength` (`SongComposition`).
+- The record's quality already contains the song: `CompetitorManager.cs` about line 4130 builds `hookStrength` from the
+  act's songwriting and craft, and material selection then reshapes hook and originality from the chosen song.
+- **Records share songs a lot.** In `led-1001`, 4,340 of 9,081 records with a song (singles and LP cuts) use a song that
+  another record also uses: 69% of covers of recent hits (2,712 records), 61% of standards, 39% of professional songs,
+  16% of artist-written ones.
+- **The programmers' ear hears the act clock.** `FitPickScore` (`StationNetwork.Playlist.cs` about line 574) reads
+  `NationalLog`, which is `z` with the act-record threshold shift applied, plus keyed noise of .5 in log. With a
+  below-kink slope of 2.5, the ear hears a flop almost exactly and a connected record to about .5 log. So a station's
+  pick knows both the draw and the hit clock before any listener has heard the record.
+- **A persistent act draw was screened and rejected** (`--single-commercial-fit-act-share`, `LpGenreAllocationFollowup.md`
+  §93): at R .6 hit acts climbed more and fresh acts less (Top 10 per entry 11.7% -> 8.0%, history 16.7%), and closures
+  rose. Part 2 says the same: a known act's record does not go further once heard. So F2 puts no act part in `z`.
+
+**The parts.** With `--named-appeal`, a record's national draw is
+
+```
+z = sqrt(S) x song(songId) + sqrt(P) x performance(recordId) + sqrt(1 - S - P) x taste(recordId)
+```
+
+three independent keyed standard normals, so `z` stays standard normal, and the 15% connect share, the kink, the
+normalizer and total units hold by construction for every act. The regional draw (`--single-commercial-fit-regional`,
+.5) stays as it is: it is the regional part of taste.
+
+- **Song** (share `S`): keyed by `songId`, so every record of a song shares it: a cover, a re-recording, a standard cut
+  again in 1963. A record without a song id uses its record id (the part becomes performance). It is the song's appeal
+  that no one has measured yet, beside the craft scores labels already see.
+- **Performance** (share `P`): keyed by record; the voice, arrangement and production on this side.
+- **Taste** (the rest): keyed by record; the public's mood that season. Unforeseeable by anyone.
+- **Style fit is not added to `z`.** Genre already enters conversion four times (acceptance, regional taste, format,
+  specialist normalizers). Adding it to `z` would count it again and change the spread. In F2, style fit enters only
+  where it was a shortcut: fans (below).
+
+**The ear.** A programmer hears the record, not its future:
+
+```
+audible = (sqrt(S) x song + sqrt(P) x performance) / sqrt(S + P)
+ear     = sqrt(S + P) x audible + sqrt(1 - S - P) x earNoise(station, record)
+heard   = National(ear, awareness, push, actRecord = 0)
+```
+
+The ear is a standard normal whose correlation with `z` is `S + P`, read through the same curve without the act clock,
+so the fit bar keeps its meaning on the log scale. Programmers stop hearing the hit clock; a trial on name returns in F4
+as an explicit rule. More stations will pick records that then flop and miss some that hit. That is the point, and it
+moves outcomes; the screen measures how much.
+
+**Fans' style fit** (replaces capture's `sqrt(route / max route)` in `ArtistFanbase.CaptureLaunch`). A fan in segment
+`g` gives a record
+
+```
+fit(g)          = floor + (1 - floor) x max(taste(primary, g), .6 x taste(second, g))
+taste(genre, g) = SegmentWeights[genre][g] / max over segments of SegmentWeights[genre]
+```
+
+- Taste is the genre's own segment weight, not weight x segment capacity, so a fan in a small segment is not discounted
+  for its size (Part 0, correction 3).
+- The second genre counts, at .6 (a DooWop act's Country side keeps its DooWop flavour).
+- `floor` (proposed .25): fans hear a record by their act even in a style they do not like. Segments the genre does not
+  reach count `floor`, not zero.
+- Applied where the sqrt was, to the captured heads. The `.5 + .5 x cold fit` response in `Blend` stays until F3 makes
+  attachment a part of appeal.
+
+**Shares.** History work found between-act variance 23% and hook 21% of hit variance (Part 5.6). Proposed `S = .20`,
+`P = .20` (the ear then correlates .4 with `z`), taste .60. All are flags for the screen: `--named-appeal-song`,
+`--named-appeal-performance`, `--named-appeal-fan-floor`.
+
+**Risks to measure.**
+
+1. **Hit covers.** With `S = .2`, a cover shares the original's song part. Hit songs have high song parts, so a cover of
+   a song whose original connected connects about 23% of the time instead of 15%. 2,712 records in `led-1001` are hit
+   covers. History check before the screen: in `hot100_weekly.csv` 1960-64, how often did two acts chart the same title
+   within a year, and how often did the later version reach the Top 40? If history has fewer double-charting songs than
+   the screen, the song needs a competition rule (the first version takes the song's market), which is not F2.
+2. **Release choice.** Material search does not read the song part and must not (no foreknowledge). Covering a hit is
+   selection on outcome, which is real behaviour; the risk is only its size (1).
+3. **Station picks.** A noisier ear changes which records get the early plays, and fit picks feed Big-5 share (the
+   tastemaker-indie and fit-bar flags were tuned on the clairvoyant ear). Guards: Big-5 and Major Top 10 share, the flop
+   bottom.
+4. **Fans.** The floor lets fans buy more of off-genre records, and the taste read lifts fans in small segments. Fan
+   units were worth 5% of units in F0, so the effect should be small; the replay arms measure it.
+
+**Screen.** Paired 104-week runs, seeds 1001 and 2002, the F1 bundle plus `--named-appeal`, against `led-1001` and a
+2002 control, in four arms: the song/performance split only; plus the ear; plus fans' style fit; all three. Read with
+`fame_scorer.py` (Part 2 tables) and `ledger_report.py`, plus: the Top 40 rate of hit covers against history (risk 1);
+the ear's correlation with the realized `z` and the later Top 40 rate of station picks; Big-5 and Major Top 10 share; the
+flop bottom; total single units. Pass: the guards in Part 5.4 hold and the Part 2 tables do not move away from history.
+F2 is not expected to close the Part 2 targets; F3 and F4 do.
+
+**Checks.** `--single-commercial-fit-shape-check` gains: off byte-identical; `z` standard normal over many records; two
+records of one song correlate `S`, records of different songs do not; the ear correlates `S + P` with `z` and does not
+read `actChartRecordAtLaunch`. `--artist-fanbase-check` gains: fan fit is `floor` in a segment the genre does not
+reach, 1 in its strongest, and does not fall with segment size.
+
+**Open questions for the author.**
+
+1. Shares: `S = .2`, `P = .2` as a start, or a different split?
+2. Should a hit cover share the original's song part (the design), or should the song part wait for a song competition
+   rule?
+3. Fan floor .25 in a style the fans do not like: too generous, or too harsh?
+
+**Author decision (2026-12-03):** build with the defaults (S .2, P .2, hit covers share the song part, fan floor .25).
+
+### F2 built and screened (2026-12-03, `na-*`)
+
+Built: `Systems/NamedAppeal.cs` (switches, `Combine`, `Ear`, `FanFit`); `SingleCommercialFit.NationalZ` splits the draw,
+`SingleCommercialFit.EarLog` is the programmer's hearing; `StationNetwork.Playlist.cs` `FitPickScore` reads `EarLog`
+(the old `--station-picks-fit-noise` log noise stays on top); `ArtistFanbase.CaptureLaunch` uses `FanFit`.
+`--named-appeal-parts=draw,ear,fans` (default all) switches the parts for the screen. Checks: fit shape 49 pass (same-song
+correlation .2, different songs 0, standard normal, ear .4 with the draw, ear blind to the act clock, one ear per
+station), fanbase 1,184 pass (fan fit floor, 1 at the strongest segment, second genre .6). Off is byte-identical:
+`na-ctl-1001` matches `led-1001` (records and weeks). Runs take about 6 minutes each (105 weeks).
+
+History check before the screen (`hot100_weekly.csv`, by title, 1960-63): 3.6% of Top 40 songs were charted by a second
+act within 52 weeks, 1.5% reached the Top 40 again. `led-1001` already had 5.5% and 2.1%.
+
+**Guards** (`SimTools/named_appeal_screen.py`; seeds 1001 / 2002):
+
+| | ctl | draw | draw+ear | draw+fans | all |
+|---|---|---|---|---|---|
+| Top 40 % of launches | 5.5 / 5.6 | 5.7 / 5.7 | 5.7 / 5.6 | 5.7 / 5.7 | 5.6 / 5.7 |
+| Median units | 838 / 805 | 856 / 840 | 933 / 869 | 859 / 826 | 860 / 808 |
+| Under 2k % | 63.9 / 64.6 | 63.5 / 63.7 | 62.8 / 63.2 | 63.8 / 63.6 | 63.3 / 64.4 |
+| Market units M | 374 / 365 | 374 / 365 | 371 / 369 | 374 / 363 | 374 / 369 |
+| Big-5 Top 10 % | 30.0 / 28.9 | 27.1 / 22.7 | 27.0 / 23.7 | 28.4 / 29.5 | 26.4 / 31.1 |
+| Top 40 songs charted again by another act % | 5.5 / 8.4 | 8.0 / 5.9 | 10.6 / 7.5 | 8.3 / 14.7 | 13.4 / 8.4 |
+| ... and in the Top 40 again % | 2.1 / 4.4 | 5.0 / 3.8 | 4.1 / 3.8 | 3.7 / 8.2 | 6.7 / 4.4 |
+
+- Hit share, flop bottom and units hold by construction and do. Big-5 moves -6 to +2 with no sign common to both seeds
+  (Top 10 shares need about 8 seeds).
+- Hit covers: about 210 charting songs per run, so 1-2 points of noise per song. The song part raises "charted again"
+  on average (ctl 7.0, all 10.9 pooled) and puts the sim further above history (3.6). Not decisive; watch in the decade
+  run, and a song competition rule is the remedy if it holds.
+
+**Fame tables** (`fame_scorer.py`, both seeds pooled; history in brackets):
+
+| Arm | Top 10 share of Top 40 records, 0 / 1 / 2-3 / 4+ priors [44 / 30 / 35 / 30] | Hot 100 per release, 4+ [about 85] |
+|---|---|---|
+| ctl | 34.7 / 50.0 / 48.2 / 56.1 | 82.5 |
+| draw | 41.1 / 36.8 / 45.7 / 60.0 | 81.5 |
+| draw+ear | 41.5 / 43.5 / 41.3 / 55.7 | 76.2 |
+| draw+fans | 38.2 / 50.5 / 47.8 / 43.4 | 73.8 |
+| all | 38.9 / 42.3 / 36.6 / 52.5 | 67.1 |
+
+Top 40 records per band: 53-199, so each share carries about 5-7 points of error.
+
+- **New acts convert a little better in every arm** (34.7 -> 38-42), toward history's 44. Known acts mostly convert
+  a little worse. In `all` every band moves toward history, but no single band move is outside the noise.
+- **Known acts chart less per release with the ear** (4+: 82.5 -> 76 with the ear, 67 with all, history about 85).
+  The programmers no longer hear the hit clock, so a star's marginal record loses early plays. This is the trial on
+  name that F4 is meant to return as an explicit rule; until then, F2 alone moves this row away from history.
+- Debut position and weeks to peak do not move (debut in the top 60 for 4+: 5.0% ctl, 5.3% all).
+
+**Reading.** F2 does what it was built to do: the draw has named parts, the ear no longer knows the future or the clock,
+fans hear style through taste, and the guards hold. It moves the Part 2 tables slightly toward history except known-act
+charting per release, which needs F4. Recommendation: keep `--named-appeal` opt-in and carry it as the base for F3,
+whose attachment term reads the ledger and should restore known acts' hearing from their audience instead of the
+clock. Adopt with F3-F4 together, on the decade A/B.
+
+### Follow-up experiment: same-song competition on radio
+
+`--station-same-song-penalty=.8` tests competition for new station adds on top of F2. Each region and station
+format remembers completed playlist spins by song and recording, weighted by station reach and spin tier.
+Exposure retains 75% of its value each week and fades when the stations stop playing that version. The score
+discount grows with exposure to other versions of the song and caps at 80% in this screen. A new version can
+still win a slot on its merits. Incumbents continue through the ordinary retention rules. Versions arriving
+together carry no penalty from each other wherever neither has aired yet.
+
+The treatment acts on new entries through regular ranking and the programmer's pick ranking. The screen measures
+the response to a radio rule, including any resulting change in the release slate. Direct A&R decisions about
+whether to issue a cover remain a separate experiment.
+
+**105-week screen, December 4, 2026.** Full F2 with fame claims, seeds 1001 and 2002. Compare fresh
+`song-radio-v1-ctl-*` controls with `song-radio-v2-on-*` at `.8`. Both pairs match through live week one,
+before any recorded airplay can affect an add. The fresh controls match the archived `na-all-*` controls
+through week 52, so the numbers below use the fresh controls for the full run.
+
+| Measure | Control | Penalty |
+|---|---:|---:|
+| New station adds where another version aired in the same region and format in the prior eight weeks | 3,846 / 85,246 (4.51%) | 3,304 / 84,960 (3.89%) |
+| Top 40 songs charted again within 52 weeks, seed 1001 | 33 / 239 (13.8%) | 23 / 249 (9.2%) |
+| Top 40 songs charted again within 52 weeks, seed 2002 | 23 / 248 (9.3%) | 22 / 253 (8.7%) |
+| Top 40 songs reached the Top 40 again, pooled | 28 / 487 (5.7%) | 22 / 502 (4.4%) |
+| Repeat charting versions debuting 9–52 weeks later, pooled | 53 | 37 |
+
+Station adds are counted from `--station-playlists` in weeks 9–105. The eight-week lookback is a reporting
+window. The rule itself reads decaying, reach-weighted exposure. The chart rates use the F2 screen's later-debut
+definition. The combined repeat rate falls from 11.5% to 9.0%, with most of the drop in seed 1001. The historical
+title-based benchmark is 3.6% over the longer window, or 5.3% in an opening-year comparison. This is a two-seed,
+opt-in result. The first screen supports the radio mechanism and leaves a gap for additional investigation.
+
+### Follow-up experiment: discount exposed covers at single issue
+
+`--cover-single-exposure-penalty=.85` uses the same completed-playlist history independently of the station-add
+rule. The label reads its home and distribution regions. Stations count in proportion to reach and squared
+format admittance for the new record's primary genre, so a version aimed at a different format can still reach
+a relatively unexposed audience. The discount scales up to 85% of forecast single contribution at a weighted
+exposure of .18. It leaves production and campaign costs in the forecast. At issue, a paid master uses the
+incremental decision after estimated production is sunk. The gate reads the actual proposed song, after the
+release programme knows which recording it wants to issue.
+
+The check applies to standalone singles, album advances and catalogue extractions. A declined advance leaves the
+original track on the album. A declined standalone ends that issue attempt, so it does not automatically reserve
+an album slot. Album track selection does not use the discount.
+
+**Four-arm screen, December 4, 2026.** Two 105-week seeds. Use the matched `song-radio-v1-ctl-*` and
+`song-radio-v2-on-*` runs for control and radio only, and `cover-issue-v1-release-*` and `cover-issue-v1-both-*`
+for the new release gate arms. The new arms match their respective references until the first recorded issue
+refusal, in week 2 for seed 1001 and week 9 for seed 2002.
+
+| Measure (both seeds unless marked) | Control | Radio only | Release only | Both |
+|---|---:|---:|---:|---:|
+| Top 40 songs charted again, seed 1001 | 33/239 (13.8%) | 23/249 (9.2%) | 12/238 (5.0%) | 22/259 (8.5%) |
+| Top 40 songs charted again, seed 2002 | 23/248 (9.3%) | 22/253 (8.7%) | 27/250 (10.8%) | 18/244 (7.4%) |
+| Pooled charted again | 56/487 (11.5%) | 45/502 (9.0%) | 39/488 (8.0%) | 40/503 (8.0%) |
+| Pooled reached Top 40 again | 28 | 22 | 20 | 20 |
+| Repeat versions debuting 9–52 weeks later | 53 | 37 | 38 | 39 |
+| Other acts' versions debuting the same week or within 8 weeks | 10 | 12 | 7 | 8 |
+| Other acts' follow-up singles issued by week 52 of the song's first chart debut | 267 | 244 | 265 | 233 |
+| Of those issues, charted later within the same window | 59 | 44 | 42 | 44 |
+| Station adds in another format in a region recently playing another version | 1,380 | 1,212 | 1,493 | 1,349 |
+
+Release-only repeat charting fell in one seed and rose in the other. The combined arm issued the fewest follow-up
+singles and did not bring the pooled late-version count below radio alone. Quick versions were scarce in all
+arms. For the radio crossover proxy, the destination format had no other version in the preceding eight weeks,
+and another format in the same region had played one. That proxy continued to occur with both rules active.
+Across all arms and seeds, 5.6–5.8% of single launches reached the Top 40. These results leave the additional
+chart effect of the release gate uncertain at this setting.
+
+### Where the late repeat versions broke
+
+Trace all 37 repeat versions that debuted 9–52 weeks after the first charting version in the two radio-only runs.
+The leading market is the region where the cover had the highest share of cleared singles sales over a three-week
+window ending at debut where launch timing allows. Repeating the calculation with raw units gives the same leading
+region in 25/37 cases. The leading format is the largest tier-weighted playlist share in that region and window.
+Local Top 40 here means rank by cleared weekly units in the region. Recent means the eight weeks before the window.
+
+| First version's sales history in the cover's leading region | Late repeats |
+|---|---:|
+| Reached the local sales Top 40 in the preceding eight weeks | 11 |
+| Reached it earlier in the run | 19 |
+| Never reached it in the observed weeks | 7 |
+
+The first version recorded zero local units in the preceding eight weeks in 19 cases. Including other recordings
+of the same song reduces that count to 14. All five additional exposed covers peaked between #59 and #92.
+Among the 30 covers with local playlist spins, six followed recent spins for the first version in the same format,
+four followed recent spins in another format only, and 20 had no recent local spins of the first version. Counting
+other versions adds no recent same-format overlap. The raw-units definition gives 30 prior local Top 40s and
+10 recent ones, close to the market-share result of 30 and 11.
+
+For a launch-to-launch comparison, 34 charting versions and 163 uncharted versions were issued 9–52 weeks after
+the first version's chart debut. The first version had recently reached the local sales Top 40 for 11/34 winners
+and 54/163 misses. Matching within seed and song by closest release gap gives only 14 comparisons with an uncharted
+version, of which four share the same leading region. The market histories show where covers broke. They cannot
+identify overlap in individual buyers or estimate the chart effect of a purchase-side penalty.
+
+`Spacey Heartache` reached #1 in seed 2002. The first version had cleared 218,745 East Coast units and had played
+on Top 40 there, then sold zero units in the eight weeks before the cover's launch and debut. The late repeats
+include versions selling in previously served markets and versions finding a different radio audience.
+The data support a fixed-slate test of longer memory from cumulative song sales, with a separate decay rate from
+radio rotation. It should be measured against the crossover cases before moving the release gate again.
+
+### Follow-up experiment: regional song purchase memory
+
+`--song-purchase-saturation=.45` discounts anonymous weekly demand for a single by purchases of other versions
+of its song in the same region. Settled sales enter at the end of the week. They decay with a 26-week half-life,
+and a version leaves the ledger 104 weeks after its last sale. Genre overlap is 1.0 for the same primary genre,
+.65 for another genre in the same family, and .25 across families. The 45% cap is reached when weighted prior
+purchases total 20% of the new record's modeled regional potential audience. Fan purchase intent still goes
+through the existing fan formula. The ledger is stored with the world save.
+
+**Fixed-slate demand calculation.** Hold the 37 prior radio-only late repeats, airplay, sales history and
+observed stock and shelf limits fixed. In the leading region near debut, the median raw-demand reduction is
+17.6% in the 30 markets where the first version previously reached the local Top 40, and 1.1% in the seven
+others. The corresponding estimates after stock and shelf clipping are 12.7% and 0.7%. Across the 14 cases
+where no earlier version sold any local units in the preceding eight weeks, the median raw reduction is 9.4%.
+The calculation holds fan intent fixed and leaves rationing and chart feedback to the live simulation.
+
+**Live screen.** `song-purchase-v1-on-*` adds the purchase penalty to the radio-only `song-radio-v2-on-*`
+references for seeds 1001 and 2002, 105 weeks each. The opening week of records and playlists matches both
+references. The first differences occur in week two, after the first settlement.
+
+| Measure | Radio only | Radio plus purchase memory |
+|---|---:|---:|
+| Top 40 songs charted again, seed 1001 | 23/249 (9.2%) | 23/248 (9.3%) |
+| Top 40 songs charted again, seed 2002 | 22/253 (8.7%) | 14/238 (5.9%) |
+| Pooled charted again | 45/502 (9.0%) | 37/486 (7.6%) |
+| Pooled reached Top 40 again | 22/502 (4.4%) | 14/486 (2.9%) |
+| Repeat versions debuting 9–52 weeks later | 37 | 33 |
+| Of those, first version had previously reached the local Top 40 in the cover's leading region | 30 | 29 |
+| Of those, first version had recently reached the local Top 40 in that region | 11 | 11 |
+| Late versions in a different primary genre | 11 | 12 |
+
+The lower pooled repeat rate came from seed 2002. The live screen left the targeted late repeats in previously
+served markets close to the reference, despite the larger direct demand effects in those markets on the fixed
+slate. The leading market and release slate can change in the live run. The result supports keeping the rule
+opt-in. The build, 66 focused checks, the 13-week save/load roundtrip and both 105-week runs passed.
+
+### F3 attachment screen
+
+The screens below record their original configurations. The subsequent [F3/F4 chart economics audit](F3F4ChartEconomicsAudit.md) documents the current rung-response default, the revised name-audition rule and fixed-input reproduction commands.
+
+`--fan-attachment` reads the regional audience ledger at an AI single's release. Fans seek the record from
+week one and their response reads the record's appeal and continuity with the act's sound. The continuity score
+is 1 when the primary genres match, .7 when either primary matches the other's secondary, and .25 otherwise.
+Broad demand still reads regional genre taste. The regional Knows share increases noticing for eight weeks,
+with a linearly declining effect. It replaces the single's recognition launch lifts to awareness, radio and stock.
+
+The first screen treats 20% of each Fan cell as die-hard equivalents. About a third of those seek a release-week
+purchase at full continuity, with reduced intent for a departure. Their purchases are counted once against shelf
+stock and the regional singles purse. Local promotion and media transfers work on ordinary intent, leaving the
+die-hard request in its original geography and with its original title. Actual units deplete the title's launch
+cohort. The 20% share is a proxy for the missing encounter-based rung.
+
+`--fan-attachment-die-hard-share=0.04` sets the fraction of the Fan rung counted as die-hard equivalents.
+The option requires `--fan-attachment`, accepts values from 0 to 1, and defaults to 0.20. It controls both
+the ledger's die-hard rung and release-week priority demand. The screen launcher exposes it as `-DieHardShare`.
+
+`RunFanAttachmentScreen.ps1` runs the paired clock-off and attachment arms for seeds 1001 and 2002. Both use full
+F2 and the .8 radio cover rule. `--single-fit-no-chart-clock` removes the chart clock from fit odds and size in both
+arms. The other cover penalties are off. `fan_attachment_screen.py` scores first-week fulfilled units and stock
+fill, chart rates, debut rank and weeks to peak by prior Top 40s at release. The default report uses releases
+from week 53 with at least 12 later chart weeks. Each arm evolves its own release slate.
+
+**First read (2026-12-04, `f3-attachment-v3-attachment-*` against `f3-attachment-v2-clock-off-*`, seeds 1001 and
+2002, 105 weeks).** v3 reran only the attachment arms after the media-transfer clearing fix. The control is
+`--control-tag f3-attachment-v2`. All four runs completed with empty error logs. The script's audit passed: no
+priority purchase exceeds die-hard intent, opening stock or cleared units. Inventory and allocation violations are 0.
+
+Per release, both seeds pooled (clock-off -> attachment):
+
+| Priors | Releases | Week-1 median units | Week-1 stock sold | Hot 100 / release | Top 40 / release | Top 40 / Hot 100 | Median debut | Debut <= 60 | Weeks to peak | Median chart weeks |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | 5,645 / 5,809 | 30 -> 60 | 2.4 -> 6.0% | 11.1 -> 10.9% | 4.4 -> 4.0% | 39.7 -> 36.8% | 92 -> 93 | 0.2 -> 0.6% | 5 -> 4 | 7 -> 7 |
+| 1 | 902 / 816 | 629 -> 3,567 | 12.0 -> 63.5% | 24.5 -> 78.7% | 7.2 -> 9.0% | 29.4 -> 11.4% | 92 -> 82 | 0.5 -> 4.4% | 4 -> 0 | 6-8 -> 1 |
+| 2-3 | 289 / 292 | 1,195 -> 6,694 | 13.9 -> 66.7% | 42.6 -> 97.3% | 12.1 -> 9.9% | 28.5 -> 10.2% | 89 -> 69 | 2.4 -> 22.5% | 1 -> 0 | 3-4 -> 1 |
+| 4+ | 8 / 8 | 3,899 -> 11,029 | 14.2 -> 68.7% | 100 -> 100% | 37.5 -> 0% | 37.5 -> 0% | 73 -> 54 | 13 -> 75% | 4 -> 0 | 8 -> 2 |
+
+Guards hold: market units 374/365M -> 375/369M, median #1 units 99k/97k -> 106k/102k, early-single median and
+share under 2k units unchanged. Big-5 Top 10 moves 16.7/22.0 -> 21.6/20.9 (noise at two seeds).
+
+- **Die-hards are almost all of a known act's first week.** The median priority share of week-1 units is 94-95% for
+  acts with 1+ priors. In the clock-off arm, mean ordinary fan units were 614 (1 prior) and 1,232 (2-3). The die-hard
+  proxy (20% of Fan x about 1/3) clears 3.7k and 6.4k per release. It is about 5x too large.
+- **The spike charts the record for one week and stops.** Known acts' records now enter the Hot 100 almost every time,
+  at their peak (weeks to peak 0), and leave the next week (median chart run 1 week). Top 40 per release does not
+  rise (1 prior 7.2 -> 9.0, 2-3 priors 12.1 -> 9.9), and conversion from entry to Top 40 drops from about 29% to 10-11%.
+  History has 33-39%. The release-week purchase does not reach anyone beyond the fans: nothing carries it into airplay
+  or new buyers.
+- **Against the Part 2 targets it overshoots in the right direction.** Debut median 89 -> 69 and debut-in-top-60
+  22.5% for 2-3 priors, against history's 89 and 1.6%. 4+ is 54 and 75% against 85 and 4.9%. Weeks to peak 0
+  against 4.
+- **No second-record stall.** One-prior acts get the same lift as 2-3 (Hot 100 79% per release). The Fan rung
+  does not separate one-hit buyers from attached fans, which is the F5 encounter gap the 20% proxy stands in for.
+- New acts are unchanged except a small week-1 gain from fans of acts the ledger already knows.
+
+**Reading.** The clearing mechanics are correct and the guards hold, but the die-hard proxy is far too large, and with
+no gatekeeper reading (F4) a die-hard spike is a one-week chart blip rather than a faster start. Do not adopt. Next:
+(1) cut the die-hard share to bring priority to roughly the clock-off fan units (a share around 4% of Fan instead of
+20%, or calibrate against history's debut-in-top-60 of about 5% for 4+); (2) rerun the attachment arm only, against
+the same v2 control; (3) expect weeks to peak and the Top 40 conversion to need F4 (programmers and dealers reading
+week-1 sell-through) rather than more die-hard intent.
+
+**4% read (2026-12-04).** `f3-attachment-v4-4pct-attachment-*` reran seeds 1001 and 2002 for 105 weeks
+against the existing `f3-attachment-v2-clock-off-*` controls. The comparison uses launch weeks 53–93.
+
+```powershell
+./SimTools/RunFanAttachmentScreen.ps1 -RunTag f3-attachment-v4-4pct -Arms attachment -DieHardShare 0.04
+python SimTools/fan_attachment_screen.py --tag f3-attachment-v4-4pct --control-tag f3-attachment-v2
+```
+
+Per release, both seeds pooled (v2 clock-off → 4% attachment):
+
+| Priors | Releases | Week-1 median units | Hot 100 / release | Top 40 / release | Top 40 / Hot 100 | Median debut | Debut ≤ 60 | Median weeks to peak | Median chart weeks |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | 5,645 → 5,738 | 30 → 43 | 11.1 → 11.1% | 4.4 → 4.3% | 39.6 → 38.2% | 91.5 → 91 | 0.2 → 0% | 5 → 5 | 7 → 7 |
+| 1 | 902 → 844 | 629 → 1,278 | 24.5 → 30.5% | 7.2 → 7.5% | 29.4 → 24.5% | 92 → 91 | 0.5 → 0% | 4 → 1 | 7 → 3 |
+| 2–3 | 289 → 290 | 1,195 → 2,715 | 42.6 → 64.8% | 12.1 → 11.0% | 28.5 → 17.0% | 89 → 88 | 2.4 → 1.1% | 1 → 0 | 4 → 1 |
+
+The 4+ band has eight releases per arm. Its median debut was 81.5 at 4%, versus 72.5 in the control and 54 at 20%.
+For one prior and two to three priors, mean priority purchases were 826 and 1,462 units per release, close to the
+control's 614 and 1,232 ordinary fan purchases. Priority accounted for a median 58% and 54% of launch units,
+down from 94% and 95% at 20%. Ordinary fans still bought in the attachment arm, and median week-one sales for
+known acts were roughly double the control. Debut ranks were near history (90 and 89). One-prior acts got a
+smaller Hot 100 lift than the two-to-three group. The extra entries still produced little change in Top 40 per
+release, and the two-to-three group still typically peaked on debut and charted for one week. This leaves the
+sell-through response for F4 to test.
+
+Both attachment runs and both controls completed with empty error logs. Across 125,972 attachment launch-region
+rows, no priority purchase exceeded intent, opening stock or cleared sales. The intent formula recovered 4%
+on 35,525 rows with at least 100 launch fan heads and positive priority intent. Inventory and allocation
+violations were zero. Total market units rose 0.5% and 1.2%. Median #1 sales rose 3.2% and 13.6%, and the share
+of scored releases under 2,000 units moved 58.2% → 58.4% and 59.6% → 57.7%. Big-5 Top 10 share moved in opposite
+directions, 16.7% → 22.8% and 22.0% → 12.4%. The per-seed comparison is in
+`SimLogs/f3-attachment-v4-4pct-comparison.txt`.
+
+#### Audience response by rung
+
+`--fan-attachment-rung-response` extends the 4% F3 screen. In the first 26 weeks, the regional launch snapshot
+separates Likes from Fans. Casual Likes respond through existing radio, shop and chart discovery with a threshold
+of +0.10 on the national draw. Ordinary Fans seek the record as in F3, with a threshold between +0.10 and −0.25
+based on the region's fan-weighted segment taste and continuity with the act's sound. Stranger conversion keeps the existing public
+kink, and connected draws keep the same upside. The week-one die-hard request uses the same share and priority
+clearing as F3. Casual purchases clear through the ordinary singles purse and deplete the title's launch cohort.
+
+This arm also drops the recent-Top-10 fit floor and replaces the old single follower purchase grant in regions
+with a rung snapshot. Followers still inform opening stock. The changes therefore screen the replacement as a
+bundle against the archived 4% F3 run, which retained both the fit floor and the old grant. Song supply,
+same-song radio, and station pick rules use the F3 setup. The four paired cover replays below close the
+listener-request investigation. Requests remain an opt-in experiment.
+
+```powershell
+./SimTools/RunFanAttachmentScreen.ps1 -RunTag f3-rung-response-v1-screen -Arms attachment -DieHardShare 0.04 -Extra '--fan-attachment-rung-response'
+python SimTools/fan_attachment_screen.py --tag f3-rung-response-v1-screen --control-tag f3-attachment-v2
+python SimTools/fan_attachment_screen.py --tag f3-rung-response-v1-screen --control-tag f4-gatekeepers-v1 --control-arm attachment --covers
+```
+
+The `f4-gatekeepers-v1` attachment runs reproduce the archived 4% F3 chart and add song IDs, so they supply
+the repeat-cover comparison. The clock-off archive has no song ID rows.
+
+**Two-seed result (2026-12-05).** Both 105-week runs completed. Launches in weeks 53–93:
+
+| Metric | v2 clock-off | 4% F3 | Audience response |
+|---|---:|---:|---:|
+| Releases with 4+ prior Top 40s | 8 | 8 | 25 |
+| Top 40 per release, 2–3 priors | 12.1% | 11.0% | 12.5% |
+| Top 40 per release, 4+ priors | 3/8 | 2/8 | 2/25 |
+| Median chart weeks, 2–3 priors | 4 | 1 | 1 |
+| Median weeks to peak, 2–3 priors | 1 | 0 | 0 |
+| Top 10 per Top 40, zero priors | 42.6% | 40.2% | 42.6% |
+| Top 10 per Top 40, 2–3 priors | 54.3% | 59.4% | 50.0% |
+
+Median debut for the 2–3 group was 90 and 53.1% of its releases entered the Hot 100, compared with 88 and
+64.8% in the 4% arm. Mean casual Like heads, intent and cleared purchases in week one were 91,392, 241 and 21
+per 2–3-prior release. The median priority share for this group rose from 54% to 62% of launch units. The
+lower thresholds still leave most of the casual audience outside ordinary sales at launch. Repeat charting by
+another act within 52 weeks rose from 34/435 (7.8%) to 41/440 (9.3%). Repeat Top 40s rose from 13/435 (3.0%)
+to 18/440 (4.1%). Both repeat-rate increases were concentrated in seed 1001.
+
+The result leaves the chart-duration and Top 10 conversion targets unmet. Keep the switch experimental and hold
+the F4 rerun until the ordinary response can sustain follow-ups. The run changes three reads together, so the
+chart comparison cannot isolate the effect of each read. Both error logs were empty, and both clearing guards
+and the launch-cohort purchase bounds held. See `SimLogs/f3-rung-response-v1-vs-clock-off.txt`,
+`SimLogs/f3-rung-response-v1-vs-4pct.txt` and `SimLogs/f3-rung-response-v1-like-attribution.txt`.
+
+**Discovery follow-up.** The attachment screen now records stages through age six for the rung-response arm,
+including awareness after local listening and word of mouth and the local radio panel. The 73-week replay uses
+the same parameters as the original screen. Its 2–3 prior cohort includes launches in weeks 53–68 with a
+complete six-week window. Each region's estimated reached Likes are its remaining Like heads times the
+post-contact awareness share. Cleared Likes come from the weekly change in that cohort's purchases.
+
+```powershell
+./SimTools/RunFanAttachmentScreen.ps1 -RunTag f3-discovery-audit -Weeks 73 -Arms attachment -DieHardShare 0.04 -Extra '--fan-attachment-rung-response'
+```
+
+The replays matched the archived chart and launch-week clearing rows through week 73. Across 94 releases,
+ordinary discovery reached 51.3% of remaining Likes in week two. Local listening and word of mouth raised
+that to 63.7%. Of the Likes reached, 1.30% generated purchase intent, and 12.73% of that intent cleared.
+Likes accounted for 93 week-two units per release out of 1,404 ordinary cleared units.
+
+An offline calculation added contact for 10% of unreached Likes in each region with measured airplay.
+At the observed regional response and clearing rates, this added 1.7 week-two units per release
+(1.5 and 1.9 in the two seeds). Even reaching every remaining Like in every region added only 32 units
+at those rates. These calculations hold conversion and fulfillment fixed and omit sales feedback.
+The measured response offers little reason to add a radio-noticing bonus. Isolate purchase intent among
+Likes already reached before changing gatekeeper behavior. Per-age and seed results are in
+`SimLogs/f3-discovery-audit-results.txt`.
+
+**Matched purchase intent.** The shadow calculation uses each region and week's exposure, quality, ordinary
+Fan demand, die-hard request, stock and shelf capacity from the rung-response replay. It prices the same
+reached Likes under the cold curve and the lower attachment threshold. It then adds the legacy follower
+book to the cold arm, with the existing shelf headroom rule. A separate comparison restores the recent-hit
+floor on broad demand. It applies to the cold Likes and strangers in the legacy arm and to strangers in the
+rung arm. The shadow comparison ends before local promotion and media redistribute intent, before the
+purse clears and before sales feed back into other systems.
+
+```powershell
+./SimTools/RunFanAttachmentScreen.ps1 -RunTag f3-matched-intent -Weeks 73 -Arms attachment -DieHardShare 0.04 -Extra '--fan-attachment-rung-response','--fan-attachment-matched-audit'
+python SimTools/fan_attachment_matched_intent.py
+```
+
+Both seeds reproduced the discovery audit's chart and demand rows. For 94 releases with 2–3 prior Top 40s,
+the lower Likes threshold added 382 serviceable week-two requests per release over the cold curve.
+The legacy follower book added 7,829 requests to the cold arm, and the fit floor alone added 374 to the
+rung arm or 414 to the cold arm. With the floor and grant together, the legacy arm exceeded the rung arm
+by 7,610 week-two requests per release. That gap was 8,768 in seed 1001 and 6,501 in seed 2002.
+The book expired after week three. In the pooled sample the rung arm then generated more intent than
+the combined legacy arm. These are shelf-serviceable requests, before promotion and purse clearing.
+See `SimLogs/f3-matched-intent-results.txt`.
+
+### F4 gatekeeper screen
+
+`--fame-gatekeepers` is an opt-in screen for live F3 AI singles. In the first two weeks a station may use an
+existing fit pick to trial a record that missed its ear bar if at least 20% of the regional audience knows the
+act. The name score scales with that audience share. Format, availability, service, pick capacity and the
+same-song radio discount still apply. A name trial lasts one meeting. At the next meeting the record can earn
+rotation through the ordinary regional sales ranking or qualify as an ordinary ear pick. It cannot repeat the
+name trial at that station.
+
+Distributors read the act's latest completed launch week's regional sales divided by opening shelf stock.
+Multiple singles settling in the same week pool their units and stock. Above 20% sell-through, the excess
+raises the next opening order by up to 25%, with 1,000 stock units of smoothing. The evidence halves in 26
+weeks and expires after 52. This is a regional launch-stock scale applied through the existing inventory and
+distribution rules. It replaces the launch reads of hit hype, senior cooling, the hit-act fit floor and the
+known-act airplay override for these singles. The career ladder continues to cool. The programmer follow-up
+uses retail sales. Listener requests, jukebox placements and trade-review picks remain separate F4 work.
+
+The comparison holds the 4% die-hard share and the .8 same-song radio rule in both arms. Both arms log song
+IDs for charting records so repeat charting can be counted by composition. The original F3 screen kept chart
+rows but did not emit song identity.
+
+```powershell
+./SimTools/RunFanAttachmentScreen.ps1 -RunTag f4-gatekeepers-v1 -Arms attachment,gatekeepers -DieHardShare 0.04
+python SimTools/fan_attachment_screen.py --tag f4-gatekeepers-v1 --control-arm attachment --treatment-arm gatekeepers --covers
+```
+
+**Read (2026-12-04, seeds 1001 and 2002, 105 weeks).** The fresh F3 controls matched the archived 4% runs in
+weekly, chart, launch and clearing data. F4 seated 298 and 340 name trials and increased the opening stock
+scale on 5,027 and 5,153 release-region orders. All four error logs were empty. The 4% share and priority
+purchase bounds held, and there were zero inventory and allocation violations.
+
+F3 → F4 for releases in weeks 53–93, both seeds pooled:
+
+| Priors | Hot 100 / release | Top 40 / release | Top 40 / Hot 100 | Median debut | Median weeks to peak | Median chart weeks |
+|---|---|---|---|---|---|---|
+| 0 | 11.1 → 11.9% | 4.3 → 4.5% | 38.2 → 37.6% | 91 → 91 | 5 → 4 | 7 → 7 |
+| 1 | 30.5 → 30.7% | 7.5 → 8.5% | 24.5 → 27.7% | 91 → 90 | 1 → 1 | 3 → 3 |
+| 2–3 | 64.8 → 59.2% | 11.0 → 10.3% | 17.0 → 17.4% | 88 → 86 | 0 → 0 | 1 → 1 |
+| 4+ | 8/8 → 12/12 | 2/8 → 1/12 | 2/8 → 1/12 | 81.5 → 74.5 | 0.5 → 0 | 2 → 2 |
+
+Stars and superstars at launch charted on 32/35 releases in v2, 36/38 in F3 and 25/28 in F4. Their Top 40
+counts were 9, 8 and 6. The small samples leave the effect on stars uncertain. F4 improved the pooled
+one-prior conversion by three points, with most of the improvement in seed 1001. The two-to-three group
+charted less often pooled, and the typical record in that group still peaked on debut and charted for one
+week. The screen gives no clear recovery in chart performance for established acts.
+
+**Hit covers.** With the .8 same-song radio rule in both arms, 34/435 Top 40 songs charted again within
+52 weeks in F3 (7.8%) and 61/436 in F4 (14.0%). Seed 1001 moved 17/214 → 27/212 and seed 2002 moved
+17/221 → 34/224. Repeat versions reaching the Top 40 rose from 13/435 (3.0%) to 27/436 (6.2%). Both seeds
+moved away from the historical title-based opening-year benchmark of 5.3% for charting again. The package
+changes the release slate as well as radio and stock, so the comparison cannot identify which change drove
+the repeats.
+
+Market units moved +0.3% and −0.7%. Median #1 sales moved +1.4% and −4.1%. The share of releases under
+2,000 units moved by less than half a percentage point in each seed. Full per-seed results are in
+`SimLogs/f4-gatekeepers-v1-comparison.txt`.
+
+#### F4 isolation screen
+
+Use the archived 4% F3 and bundled F4 as the chart anchors. All three isolation arms retire the same
+shortcut reads as bundled F4. `retire` leaves both replacement mechanisms off, `radio` adds the existing
+name trials, and `orders` adds the existing regional sell-through opening orders. The .8 same-song radio
+rule applies in every arm. Each seed evolves its own release slate.
+
+```powershell
+./SimTools/RunFanAttachmentScreen.ps1 -RunTag f4-isolation-v2 -Arms retire,radio,orders -DieHardShare 0.04 -GatekeeperAudit
+./SimTools/RunFanAttachmentScreen.ps1 -RunTag f4-isolation-v2 -Arms attachment,gatekeepers -Seeds 1001 -DieHardShare 0.04 -GatekeeperAudit
+python SimTools/fame_gatekeeper_screen.py --detail-anchor-seeds 1001
+```
+
+The audit writes composition IDs for off-chart singles, each regional station seat with its source and
+the applied same-song score multiplier, and demand stages for the first two weeks. The seed-1001 anchor
+replays recover these measurements for both archived configurations. The report checks the replayed
+chart and market metrics against the archives. It counts versions issued after the first charting version
+reached the Top 40 and within 52 weeks of its chart debut, alongside the published repeat-charting measure.
+
+| Arm | Hot 100, 2–3 priors | Week-2 retention of week-1 entries, 2–3 priors | Hit songs charted again | Hit songs reached Top 40 again |
+|---|---:|---:|---:|---:|
+| 4% F3 | 188/290 (64.8%) | 63/162 (38.9%) | 34/435 (7.8%) | 13/435 (3.0%) |
+| Retirement only | 182/280 (65.0%) | 62/157 (39.5%) | 43/440 (9.8%) | 18/440 (4.1%) |
+| Retirement + name trials | 196/278 (70.5%) | 65/170 (38.2%) | 60/428 (14.0%) | 30/428 (7.0%) |
+| Retirement + opening orders | 195/290 (67.2%) | 64/175 (36.6%) | 48/428 (11.2%) | 20/428 (4.7%) |
+| Bundled F4 | 161/272 (59.2%) | 61/150 (40.7%) | 61/436 (14.0%) | 27/436 (6.2%) |
+
+Adding name trials produced the larger rise in repeat charting in both seeds. In the cohort of versions
+issued after the first version was a known hit, retirement-only issued 212 versions and charted 47.
+The name-trial arm issued 232 and charted 71. The extra issues came from seed 2002, while more versions
+charted in both seeds. Three of the 232 received a name trial, and one of those three charted. The
+same-song discount applied to two name-trial seats for this cohort. The specific indirect route remains
+open. With 2–3 priors, chart entry rose in both isolated arms versus retirement alone, then fell in
+the bundle. The highest pooled week-two retention among the three isolation arms was retirement alone.
+
+The seed-1001 bundled replay issued 98 versions of known hits versus 108 in F3. Of those versions, 63
+versus 78 earned station seats, and 24 versus 20 charted. Zero in this bundled cohort received a name
+trial. Both replays matched archived weekly, chart, launch and clearing data byte for byte. The six
+isolation runs and both replays completed with empty error logs, complete composition IDs for audited
+launches, and zero inventory or allocation violations. See `SimLogs/f4-isolation-v2-comparison.txt`.
+
+#### Listener request screen
+
+`--fame-listener-requests` adds one opportunity to continue a name trial on the same station. The
+previously aired tier and the station's share of regional reporter reach supply a slice of the local
+listening-contact model. That exposure and the regional conversion estimate give modeled takers.
+The screen uses an expected call rate of 10% of modeled takers, with a keyed draw for at least two
+Poisson calls. This is a response proxy, with dose chosen for the screen. A supported trial may take
+one more reserved pick seat after ordinary graduation has been decided. Its original trial clock and
+the station's capacity still apply. The meeting after the extension uses ordinary graduation.
+
+```powershell
+./SimTools/RunFanAttachmentScreen.ps1 -RunTag f4-listener-v1 -Arms requests -DieHardShare 0.04 -GatekeeperAudit
+python SimTools/fame_listener_request_screen.py
+```
+
+The control is the archived two-seed name-trial arm of `f4-isolation-v2`. The request arm records each
+observed response and resolves the same meeting inputs with the request option switched off for a
+one-meeting comparison. The full-run comparison also reads age-two Hot 100 retention, Top 40 and
+Top 10 per release, and the repeat-composition chart measures.
+
+**Read, 105 weeks per seed (1001 and 2002).** Same-station retention rose from 47/644 (7.3%) to
+245/733 (33.4%). The same-input meeting replay attributed 196 extra seats to requests. Eight of those
+196 graduated at the following meeting. Sufficient requests arrived for 200/365 auditions above their
+seed's median regional conversion (54.8%) and 29/368 at or below it (7.9%). Regional conversion is a
+modeled response measure. It reflects distribution and audience mix as well as the record's appeal.
+
+| Outcome | Name trials | Name trials + requests |
+|---|---:|---:|
+| Hot 100 per release, 2–3 prior Top 40s | 196/278 (70.5%) | 191/318 (60.1%) |
+| On the Hot 100 at age two, among age-one entries in that band | 65/170 (38.2%) | 76/171 (44.4%) |
+| Median Hot 100 weeks among entries in that band | 1 | 2 |
+| Top 40 per release in that band | 38/278 (13.7%) | 29/318 (9.1%) |
+| Top 10 per release in that band | 21/278 (7.6%) | 18/318 (5.7%) |
+| Hit songs charted again | 60/428 (14.0%) | 50/434 (11.5%) |
+| Hit songs reached Top 40 again | 30/428 (7.0%) | 22/434 (5.1%) |
+
+The age-two and cover improvements were concentrated in seed 2002. Unretained name trials fell from
+597 to 488 despite more auditions. Among versions issued after the first version was a known hit,
+eight charting versions in the control and zero in the request arm got a regular fit pick before debut
+at a station that had dropped a name trial at the previous meeting. That timing can support a churn
+hypothesis; the arm also changes the slate, so the specific path behind the lower repeat rate remains
+open. Stations gave extra meetings more readily than they granted lasting rotation. Keep this dose
+opt-in given the fall in Hot 100, Top 40 and Top 10 per release.
+
+The build and focused playlist checks passed. A 13-week switch-off replay matched archived weeks,
+charts, launches, market clearing, station seats, compositions and demand stages row for row. Both
+treatment runs finished with empty error logs, complete song IDs for the logged launches, and zero
+inventory or allocation violations. Full output is in `SimLogs/f4-listener-v1-comparison.txt`.
+
+#### Same-input request seat replay
+
+`-RequestStationDecisions` captures candidates and seats for each meeting that had a supported
+request. The replay verifies the recorded result, then turns requests off with the same candidates,
+scores, capacities and prior station state. It compares seats for every record at the meeting.
+The scorer checks the regenerated telemetry against the archived treatment runs and joins seat
+changes to the audited composition and chart records. Effects through subsequent meetings and
+release decisions require a separate comparison.
+
+| Seat outcome | Seed 2002 | Seed 1001 | Total |
+|---|---:|---:|---:|
+| Extra request holds | 96 | 100 | 196 |
+| Other seats displaced | 69 | 66 | 135 |
+| Regular fit picks displaced | 63 | 56 | 119 |
+| New name trials displaced | 6 | 10 | 16 |
+| Covers displaced from a regular fit pick | 33 | 29 | 62 |
+| Displaced covers in the known-hit repeat cohort | 2 | 2 | 4 |
+
+The other 61 holds increased the number of occupied seats. The earlier audition-only audit missed
+all 16 displaced new name trials because it tracked records coming back for a second meeting. All
+four displaced covers in the known-hit cohort went uncharted in the requests-on runs. Both seed 2002
+records still got airplay at other stations, so the lost pick was a loss of one outlet for each record.
+Direct displacement affected covers in both seeds. The four cases in the repeat cohort establish a
+route from request holds to lost cover seats. The replay leaves their counterfactual chart outcomes
+and the seed 2002 decline in repeat charting unresolved.
+
+All 227 captured meetings reproduced exactly before switching requests off. Eight telemetry files per
+seed matched the archived treatment runs byte for byte after decompression. Both runs had empty error
+logs and zero inventory and allocation violations. Seat-level results are in
+`SimLogs/f4-request-seat-audit-comparison.txt`.
+
+```powershell
+./SimTools/RunFanAttachmentScreen.ps1 -RunTag f4-request-seat-audit -Seeds 2002,1001 -Arms requests -DieHardShare 0.04 -GatekeeperAudit -RequestStationDecisions
+foreach ($seed in 2002,1001) {
+    $run = "SimLogs/f4-request-seat-audit-requests-$seed"
+    dotnet run --project SimTools/PlaylistMeetingTests -- "$run-station-decisions.jsonl.gz" --requests-off "$run-request-seat-changes.jsonl"
+}
+python SimTools/fame_request_seat_replay.py
+```
+
+#### Paired follow-up on displaced covers of known hits
+
+The four cases restart just before the affected meeting and run through four subsequent weeks.
+Both arms start with the same saved world, including its release programme. One arm switches off
+requests for the affected station meeting and requires the displaced cover to take the fit pick.
+Later meetings and release decisions follow ordinary rules. The scorer checks the actual releases
+week by week and distinguishes the weeks for which the release slate remains the same.
+
+The seed 2002 cases start after audit weeks 24 and 79. The seed 1001 cases start after weeks 37 and 67.
+Create the snapshots with `--checkpoint-world=f4-cover-<seed> --checkpoint-keep` and
+`--checkpoint-weeks=24,79` or `--checkpoint-weeks=37,67`, respectively. Use the same request-arm flags
+as above. For each paired run, add `--resume-world=f4-cover-<seed>-w<priorWeek> --continue-checkpoint`
+and `--track-single=<recordId>`. The restored-pick arm also takes
+`--fame-requests-off-at=<week>,<stationId>,<recordId>`. The scorer reads run tags of the form
+`f4-cover-followup-v2-w<week>-<on|off>-requests-<seed>`.
+
+All four picks were restored. The pick lasted through the next meeting for `gen_4345` (seed 2002,
+week 25) and one meeting for each of the other three covers. `gen_4345` reached five stations in the
+following week versus three in the control. Its week-28 chart points rose from 288 to 617, with
+1,795 points required for the Hot 100 in the restored-pick branch. None of the four covers entered
+the Hot 100 in either arm during the observed window.
+
+The release slate matched for 17 of 20 paired weeks, including each intervention week and the
+three following weeks. It diverged in the final week of three pairs as the simulation continued
+under ordinary release rules. All four controls reproduced the archived chart, station, release
+and market-clearing rows in their windows. All eight runs had empty error logs and zero inventory
+and allocation violations. These four cases show a short-lived station effect with no chart-entry
+changes. The full traces are in `SimLogs/f4-cover-followup-v2-comparison.txt`.
+
 ### 5.6 Risks
 
 - **Quality counted twice.** Quality enters conversion as `quality^4`. If the song and the performance enter appeal,
@@ -831,7 +1547,10 @@ gatekeeper reading (F4), and the second-record stall needs encounter writers (F5
 - **F1**: `Systems/AudienceLedger.cs`, `SimTools/ChartAuditRunner.AudienceLedger.cs` and its hooks
   (`ChartAuditRunner.cs`, `ChartAuditRunner.ReleaseJudgement.cs`), `ArtistFanbase.RouteFor` and the cache-free
   `Capacity`/`Route` reads, `SimTools/ledger_report.py`. Telemetry only.
-- `--artist-fanbase-check` passes (1,169 checks) with all of the above.
+- **F2** (uncommitted): `Systems/NamedAppeal.cs`, `SingleCommercialFit.cs` (`SongZ`, `PerformanceZ`, `EarLog`),
+  `Radio/StationNetwork.Playlist.cs`, `ArtistFanbase.cs`, checks in `SingleCommercialFitShapeChecks.cs` and
+  `ArtistFanbaseChecks.cs`, `SimTools/named_appeal_screen.py`. Off is byte-identical.
+- `--artist-fanbase-check` passes (1,184 checks) with all of the above.
 - These sit on top of the uncommitted Phase 1/2 fame-claims work already on the branch (see `git status`).
 - The review and the measurements in this revision changed no code. History measurements were made with throwaway
   scripts; F0's scorer will make them repeatable.

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
@@ -92,6 +93,39 @@ public static class ScoutingFoundingHistoryChecks {
         Check(desk.RestoreState(legacy, out message) && desk.FoundingAct == null && desk.FoundingActSummary().Contains("not recorded"), "legacy unknown history is explicit and not reconstructed");
         desk.OpenScoutingDossier(act.artistId, out _); SignEasy();
         Check(desk.FoundingAct == null, "legacy later signing cannot invent a founder");
+
+        Reset();
+        var partial = desk.CaptureState();
+        partial.ScoutingKnowledge.Dossiers.Single(d => d.ArtistId == act.artistId).Observations
+            .Single(o => o.Kind == ScoutingEvidenceKind.Performance).Coverage = .5f;
+        Check(desk.RestoreState(partial, out message) && desk.OpenScoutingDossier(act.artistId, out message) &&
+            Prospect().LiveSet.Count == 0 && Prospect().HeardCount == 0, "partial notebook has no fully heard set");
+        SignEasy();
+        var covers = observation.Set.Where(s => !s.Original).Select(s => s.SongId).ToArray();
+        Check(covers.Length > 0 && covers.All(id => desk.MaterialOptionsFor(act).Any(o => o.SongId == id)),
+            "signing after a partial listen makes the act's set available in the studio");
+        var emptyRepertoire = desk.CaptureState();
+        emptyRepertoire.Repertoire[act.artistId].Clear();
+        Check(desk.RestoreState(emptyRepertoire, out message) &&
+            covers.All(id => desk.MaterialOptionsFor(act).Any(o => o.SongId == id)), "older saves recover the missing studio material");
+        var studio = new PlayerDeskPanel();
+        desk.AddChild(studio);
+        IEnumerable<Node> Controls(Node node) {
+            foreach (var child in node.GetChildren()) {
+                if (child.IsQueuedForDeletion()) continue;
+                yield return child;
+                foreach (var control in Controls(child)) yield return control;
+            }
+        }
+        studio.OpenStudio(act.artistId);
+        Check(covers.All(id => Controls(studio).OfType<CheckBox>().Any(box =>
+            box.Text.StartsWith(observation.Set.First(s => s.SongId == id).Title, StringComparison.Ordinal))),
+            "the booking sheet lists the recovered songs");
+        var recorded = desk.CaptureState();
+        foreach (var song in recorded.Repertoire[act.artistId]) song.Recorded = true;
+        Check(desk.RestoreState(recorded, out message) && desk.RepertoireFor(act.artistId).All(s => s.Recorded) &&
+            !desk.MaterialOptionsFor(act).Any(o => covers.Contains(o.SongId)), "recorded repertoire stays spent on reload");
+        studio.QueueFree();
         GD.Print($"SCOUTING_FOUNDING_HISTORY_PASS checks={checks}");
     }
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using Godot;
@@ -11,6 +12,45 @@ public static class SingleCommercialFitShapeChecks {
 	public static void Run() {
 		int checks = 0;
 		void Check(bool ok, string why) { if (!ok) throw new InvalidOperationException("Commercial fit shape: " + why); checks++; }
+		var songExposure = new SameSongRadioExposure();
+		float CoverScore(SameSongRadioExposure exposure) => exposure.AddMultiplier("east", StationFormat.Top40, "song", "cover", .8f);
+		Check(CoverScore(songExposure) == 1f, "same-song radio is neutral before any spins");
+		var originalSpin = new SameSongRadioExposure.Version("east", StationFormat.Top40, "song", "original", 1f);
+		songExposure.Settle(1, new[] { originalSpin });
+		float firstPenalty = CoverScore(songExposure);
+		Check(firstPenalty < 1f && firstPenalty > .2f, "recent local spins penalize a competing version");
+		Check(songExposure.AddMultiplier("east", StationFormat.Top40, "song", "original", .8f) == 1f, "a version does not penalize itself");
+		Check(songExposure.AddMultiplier("west", StationFormat.Top40, "song", "cover", .8f) == 1f
+			&& songExposure.AddMultiplier("east", StationFormat.RnB, "song", "cover", .8f) == 1f, "other regions and formats have independent exposure");
+		songExposure.Settle(1, new[] { originalSpin });
+		Check(CoverScore(songExposure) == firstPenalty, "repeated settlement does not double count spins");
+		var replay = new SameSongRadioExposure();
+		var savedSpins = JsonSerializer.Serialize(songExposure.Capture());
+		replay.Restore(1, JsonSerializer.Deserialize<List<SameSongRadioExposure.Version>>(savedSpins));
+		Check(CoverScore(replay) == firstPenalty, "saved exposure retains the penalty");
+		replay.Settle(2, Array.Empty<SameSongRadioExposure.Version>());
+		Check(CoverScore(replay) > firstPenalty && CoverScore(replay) < 1f, "exposure fades after airplay stops");
+		replay.Settle(50, Array.Empty<SameSongRadioExposure.Version>());
+		Check(CoverScore(replay) == 1f && replay.Capture().Count == 0, "stale exposure expires");
+		Check(CompetitorManager.CoverProfitAfterExposure(20f, 100f, 0f) == 20f, "unexposed cover retains its forecast");
+		Check(CompetitorManager.CoverProfitAfterExposure(20f, 100f, .25f) == -5f, "cover exposure discounts contribution while costs stay booked");
+		Check(CompetitorManager.CoverProfitAfterExposure(60f, 100f, .25f) == 35f, "a profitable cover can still commission a single");
+		var purchases = new SongPurchaseSaturation();
+		float DemandFactor(SongPurchaseSaturation history, Genre genre = Genre.DooWop, string region = "east", string record = "cover") =>
+			history.Multiplier(region, "song", record, genre, 100000f, .45f);
+		Check(DemandFactor(purchases) == 1f, "no prior sales means full demand");
+		var sales = new[] { new SongPurchaseSaturation.Version("east", "song", "original", Genre.DooWop, 1, 20000d) };
+		purchases.Settle(1, sales);
+		Check(Math.Abs(DemandFactor(purchases) - .55f) < .0001f, "a prior version discounts local demand to the configured cap");
+		Check(DemandFactor(purchases, region: "west") == 1f && DemandFactor(purchases, record: "original") == 1f, "a record and an unserved region stay independent");
+		Check(DemandFactor(purchases, Genre.Country) > DemandFactor(purchases), "a different genre family discounts less");
+		purchases.Settle(1, sales);
+		var resumedPurchases = new SongPurchaseSaturation();
+		resumedPurchases.Restore(JsonSerializer.Deserialize<SongPurchaseSaturation.Snapshot>(JsonSerializer.Serialize(purchases.Capture())));
+		resumedPurchases.Settle(27, Array.Empty<SongPurchaseSaturation.Version>());
+		Check(Math.Abs(DemandFactor(resumedPurchases) - .775f) < .0001f, "saved exposure halves over 26 weeks and duplicate settlements are ignored");
+		resumedPurchases.Settle(105, Array.Empty<SongPurchaseSaturation.Version>());
+		Check(DemandFactor(resumedPurchases) == 1f && resumedPurchases.Capture().Versions.Count == 0, "expired versions are pruned");
 		bool Near(double a, double b, double tol = 1e-6) => Math.Abs(a - b) < tol;
 		RecordRuntimeData Launch(string id, ReleaseFormat format = ReleaseFormat.Single, bool player = false, int year = 1961) =>
 			new(new Record { recordId = id, artistId = "shape-act", format = format, isPlayerOwned = player,
@@ -36,6 +76,83 @@ public static class SingleCommercialFitShapeChecks {
 			SingleCommercialFit.CaptureActRecord(off, artist, 100);
 			Check(!off.actChartRecordAtLaunch.HasValue, "off captures nothing");
 			Check(Near(Mean(0f), 1d, 1e-3), "uncapped reference launch keeps mean one");
+			double At(double z, double? threshold = null) =>
+				SingleCommercialFit.National(z, .2f, .35f, attachmentThreshold: threshold);
+			Check(At(.2d, .1d) > At(.2d), "a middling record connects with casual likes before it connects with strangers");
+			Check(At(0d, -.25d) > At(0d, .1d), "fans tolerate records below the casual response threshold");
+			Check(At(2d, -.25d) == At(2d) && At(2d, .1d) == At(2d), "attached audiences keep the public upside");
+			const double start = .35, slope = .45;
+			const double step = 1e-5;
+			double SubPlateau(double z) => SingleCommercialFit.National(z, .2f, .35f,
+				attachmentThreshold: start, attachmentSlope: slope);
+			Check(Near((SubPlateau(start) - SubPlateau(start - step)) / step, 2.5)
+				&& Near((SubPlateau(start + step) - SubPlateau(start)) / step, slope),
+				"Stranger familiarity joins the full downside slope continuously at the shifted threshold");
+			Check(At(.6d) < SubPlateau(.6d) && SubPlateau(.6d) < At(.6d, start) && SubPlateau(2d) == At(2d),
+				"Stranger familiarity lifts borderline draws below the plateau and preserves public upside");
+			RecordRuntimeData DrawIn(double low, double high) => Enumerable.Range(0, 500)
+				.Select(i => Launch("shape-rung-" + i))
+				.First(r => {
+					double z = SingleCommercialFit.NationalZ(r.baseRecord);
+					return z > low && z < high;
+				});
+			var middling = DrawIn(.3, .5);
+			var familiar = SingleCommercialFit.AudienceResponse(middling, "east", null, 1, 1, true, true, true);
+			var departure = SingleCommercialFit.AudienceResponse(middling, "east", null, .25, .25, true, true, true);
+			Check(familiar.Knows > departure.Knows && departure.Knows > departure.Stranger,
+				"recognition softens the cold curve, more strongly for a familiar sound");
+			Check(familiar.LikeCommitment == 1f && familiar.FanCommitment == 1f, "connected attachment reaches full commitment");
+			var dud = SingleCommercialFit.AudienceResponse(DrawIn(-1.1, -.9), "east", null, 1, 1, true, true, true);
+			Check(dud.LikeCommitment < .1f && dud.FanCommitment < 1f, "weak draws cut casual and follow-up die-hard commitment");
+			var connected = DrawIn(1.1, 2.5);
+			var smash = SingleCommercialFit.AudienceResponse(connected, "east", null, 1, 1, true, true, true);
+			Check(smash.PublicConnected && smash.Knows == smash.Stranger && !familiar.PublicConnected,
+				"public smashes carry the same response in the two broad cohorts and activate the Likes ceiling");
+			Check(familiar.PublicCap == familiar.Knows && familiar.PublicCap > familiar.Stranger &&
+				dud.PublicCap > dud.Knows && smash.PublicCap == smash.Stranger,
+				"the cohort ceiling uses the public plateau below the kink and the public rate above it");
+			var borderline = DrawIn(.46, .59);
+			var publicResponse = SingleCommercialFit.AudienceResponse(borderline, "east", null, 1, 1, true, true, true);
+			var lowRecognition = SingleCommercialFit.AudienceResponse(borderline, "east", null, 1, 1, true, true, true, .05, .90);
+			var highRecognition = SingleCommercialFit.AudienceResponse(borderline, "east", null, 1, 1, true, true, true, .60, .90);
+			var genreDeparture = SingleCommercialFit.AudienceResponse(borderline, "east", null, .25, 1, true, true, true, .60, .90);
+			Check(publicResponse.Stranger < lowRecognition.Stranger && lowRecognition.Stranger < highRecognition.Stranger
+				&& highRecognition.Stranger == publicResponse.Knows && highRecognition.Knows == publicResponse.Knows
+				&& !highRecognition.PublicConnected, "recognition can bring Strangers to the existing plateau without moving the public kink");
+			Check(genreDeparture.Stranger < highRecognition.Stranger && highRecognition.LikeCommitment == publicResponse.LikeCommitment
+				&& highRecognition.Fans == publicResponse.Fans, "sound continuity controls Stranger lift and other cohorts keep their response");
+			var subPlateau = SingleCommercialFit.AudienceResponse(borderline, "east", null, 1, 1, true, true, true, .60, 1.1, .45);
+			Check(subPlateau.Stranger > publicResponse.Stranger && subPlateau.Stranger < publicResponse.Knows,
+				"the gentle familiarity slope reaches the live Stranger response below the plateau");
+			var widerBridge = DrawIn(.52, .54);
+			var revised = SingleCommercialFit.AudienceResponse(widerBridge, "east", null, 1, 1, true, true, true, .235, .95, .95, .20);
+			var coldBridge = SingleCommercialFit.AudienceResponse(widerBridge, "east", null, 1, 1, true, true, true);
+			Check(revised.Stranger > coldBridge.Stranger && revised.Stranger < revised.PublicCap &&
+				revised.PublicCap == coldBridge.PublicCap, "the revised familiarity curve cannot lift the public cohort cap");
+			Check(SingleCommercialFit.AudienceResponse(connected, "east", null, 1, 1, true, true, true, .90, .90) == smash
+				&& SingleCommercialFit.AudienceResponse(borderline, "east", null, 1, 1, true, true, true, 0, .90) == publicResponse,
+				"familiarity is inert above the public kink and for unrecognized acts");
+			var weak = DrawIn(-.8, -.1);
+			Check(SingleCommercialFit.AudienceResponse(weak, "east", null, 1, 1, true, true, true, .90, .90) ==
+				SingleCommercialFit.AudienceResponse(weak, "east", null, 1, 1, true, true, true),
+				"familiarity leaves negative draws at their original Stranger response");
+			if (RegionalFitExposure.Enabled) {
+				middling.regionalData["east"] = new RegionalRecordData("east") { fitExposureAge = RegionalFitExposure.NotExposed };
+				connected.regionalData["east"] = new RegionalRecordData("east") { fitExposureAge = RegionalFitExposure.NotExposed };
+				var held = SingleCommercialFit.AudienceResponse(middling, "east", null, 1, 1, true, true, true);
+				var heldSmash = SingleCommercialFit.AudienceResponse(connected, "east", null, 1, 1, true, true, true);
+				Check(held.Knows == held.Stranger && held.Knows < familiar.Knows && heldSmash.Knows == heldSmash.Stranger,
+					"the same local exposure cap applies on both sides of the public kink");
+				Check(held.PublicCap == held.Stranger && heldSmash.PublicCap == heldSmash.Stranger,
+					"the continuous cohort ceiling respects the local exposure limit below and above the public kink");
+				borderline.regionalData["east"] = new RegionalRecordData("east") { fitExposureAge = RegionalFitExposure.NotExposed };
+				Check(SingleCommercialFit.AudienceResponse(borderline, "east", null, 1, 1, true, true, true, .60, .90) ==
+					SingleCommercialFit.AudienceResponse(borderline, "east", null, 1, 1, true, true, true),
+					"the Stranger lift cannot bypass the regional exposure cap");
+				middling.regionalData["east"].fitExposureAge = 0;
+				Check(SingleCommercialFit.AudienceResponse(middling, "east", null, 1, 1, true, true, true).Knows == familiar.Knows,
+					"local exposure restores the familiar-sound response");
+			}
 
 			// Upside cap.
 			Set(0f, .5f);
@@ -126,6 +243,37 @@ public static class SingleCommercialFitShapeChecks {
 			double ma = sa / n, va = saa / n - ma * ma, corr = (sab / n - ma * sb / n) / Math.Sqrt(va * (sbb / n - (sb / n) * (sb / n)));
 			Check(Math.Abs(ma) < .06 && Math.Abs(va - 1d) < .08 && Math.Abs(corr - .5d) < .06,
 				$"act share .5: standard normal draws, same-act correlation .5 (mean {ma:F3}, var {va:F3}, corr {corr:F3})");
+			// --named-appeal (F2): off leaves the record draw; on, records of one song correlate at the song share, records of
+			// different songs do not, every draw stays standard normal, and the ear hears the song and performance only.
+			Record SongRec(string id, string song) => new Record { recordId = id, artistId = "na-act", songId = song };
+			SingleCommercialFit.SetForChecks(2.5f, .5f, 1f, 1001UL, hitShare: .15f, upside: 1f);
+			NamedAppeal.SetForChecks(false);
+			Check(SingleCommercialFit.NationalZ(SongRec("na-r1", "na-s1")) == SingleCommercialFit.NationalZ(SongRec("na-r1", "na-s2")),
+				"named appeal off: the song does not enter the draw");
+			NamedAppeal.SetForChecks(true, .2, .2);
+			(double Mean, double Var, double Corr) Pair(Func<int, double> fx, Func<int, double> fy) {
+				int m = 6000; double a = 0, b = 0, aa = 0, bb = 0, ab = 0;
+				for (int i = 0; i < m; i++) { double x = fx(i), y = fy(i); a += x; b += y; aa += x * x; bb += y * y; ab += x * y; }
+				double mx = a / m, vx = aa / m - mx * mx, vy = bb / m - (b / m) * (b / m);
+				return (mx, vx, (ab / m - mx * b / m) / Math.Sqrt(vx * vy));
+			}
+			var same = Pair(i => SingleCommercialFit.NationalZ(SongRec("na-x" + i, "na-song" + i)), i => SingleCommercialFit.NationalZ(SongRec("na-y" + i, "na-song" + i)));
+			Check(Math.Abs(same.Mean) < .05 && Math.Abs(same.Var - 1d) < .07 && Math.Abs(same.Corr - .2d) < .05,
+				$"named appeal: standard normal draws, same-song correlation .2 (mean {same.Mean:F3}, var {same.Var:F3}, corr {same.Corr:F3})");
+			var apart = Pair(i => SingleCommercialFit.NationalZ(SongRec("na-x" + i, "na-a" + i)), i => SingleCommercialFit.NationalZ(SongRec("na-y" + i, "na-b" + i)));
+			Check(Math.Abs(apart.Corr) < .05, $"named appeal: different songs do not correlate ({apart.Corr:F3})");
+			Check(SingleCommercialFit.NationalZ(SongRec("na-nosong", "")) == SingleCommercialFit.NationalZ(SongRec("na-nosong", null)),
+				"named appeal: a record without a song keys its song part by record");
+			var ear = Pair(i => SingleCommercialFit.NationalZ(SongRec("na-e" + i, "na-es" + i)),
+				i => { var r = SongRec("na-e" + i, "na-es" + i); return NamedAppeal.Ear(SingleCommercialFit.SongZ(r), SingleCommercialFit.PerformanceZ(r), SingleCommercialFit.NationalZ(SongRec("na-n" + i, "na-ns" + i))); });
+			Check(Math.Abs(ear.Corr - .4d) < .05, $"named appeal: the ear correlates .4 with the draw ({ear.Corr:F3})");
+			SingleCommercialFit.SetForChecks(2.5f, .5f, 1f, 1001UL, hitShare: .15f, upside: 1f, actRecordWeight: 2f, actRecordOddsOnly: true);
+			var proven = Launch("na-proven"); proven.baseRecord.songId = "na-ps"; proven.actChartRecordAtLaunch = 1f;
+			var unknown = Launch("na-proven"); unknown.baseRecord.songId = "na-ps"; unknown.actChartRecordAtLaunch = 0f;
+			Check(SingleCommercialFit.EarLog(proven, null, "st1") == SingleCommercialFit.EarLog(unknown, null, "st1")
+				&& SingleCommercialFit.NationalLog(proven, null) >= SingleCommercialFit.NationalLog(unknown, null), "named appeal: the ear does not hear the act clock");
+			Check(SingleCommercialFit.EarLog(proven, null, "st1") != SingleCommercialFit.EarLog(proven, null, "st2"), "named appeal: each station hears with its own ear");
+			NamedAppeal.SetForChecks(false);
 			Set(2f, 0f);
 			Check(SingleCommercialFit.National(2d, .2f, .35f, 1f) > SingleCommercialFit.National(2d, .2f, .35f, 0f), "full kink mode still enlarges a connected draw");
 			Set(1f, 0f);
@@ -165,6 +313,6 @@ public static class SingleCommercialFitShapeChecks {
 			}
 			Check(GameRandom.State == stateBefore, "no global random draw");
 			GD.Print($"SINGLE_COMMERCIAL_FIT_SHAPE_CHECK passed checks={checks}");
-		} finally { Set(0f, 0f, .15f); }
+		} finally { Set(0f, 0f, .15f); NamedAppeal.SetForChecks(false); }
 	}
 }

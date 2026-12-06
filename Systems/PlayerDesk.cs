@@ -6521,7 +6521,6 @@ public partial class PlayerDesk : Node {
 		repertoire.Clear();
 		foreach (var kv in data.Repertoire ?? new Dictionary<string, List<RepertoireSaveData>>())
 			repertoire[kv.Key] = (kv.Value ?? new List<RepertoireSaveData>()).Select(r => r.ToItem()).ToList();
-		RenameScenePlaceholderOriginals();
 		rehearsals.Clear();
 		rehearsals.AddRange((data.Rehearsals ?? new List<CoverRehearsalSaveData>()).Select(r => r.ToRehearsal()));
 		shippedBSideRecordIds.Clear();
@@ -6772,6 +6771,8 @@ public partial class PlayerDesk : Node {
 			: $"Loaded {label.labelName} -- {Plural.Of(missing, "roster act")} could not be re-linked.";
 		if (recovered > 0) message += $" Recovered {Plural.Of(recovered, "record")} an older save had dropped.";
 		RestoreScoutingKnowledge(data.ScoutingKnowledge);
+		RestoreMissingSignedRepertoire();
+		RenameScenePlaceholderOriginals();
         RestoreRenewalDiscussion(data.RenewalDiscussion);
         RestoreContractCommitments(data.ContractCommitments);
         RestoreRivalOffers(data.RivalOffers);

@@ -167,6 +167,8 @@ public class SimulatedArtist {
 
 	public int weeksSinceLastRelease = 999;
 	public List<string> releaseHistory = new List<string>();
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public Dictionary<string, GatekeeperSellThrough> gatekeeperSales;
 	public List<string> releasedSingleIds = new List<string>();
 
 	public float royaltyRate;
@@ -474,14 +476,15 @@ public class SimulatedArtist {
 		contractCompletedChartRuns >= RequiredPerformanceCompletedRuns &&
 		contractConsecutiveFlops >= RequiredPerformanceConsecutiveFlops;
 
-	public float GetNewReleaseAwarenessBonus() {
+	public float GetNewReleaseAwarenessBonus(bool includeFamiliarity = true, bool includeCooling = true) {
 		// momentum ("hot now") and reputation ("quality track record") are orthogonal to durable
 		// recognition and stay in both regimes. Phase B swaps the discrete careerState awareness
 		// arm for the continuous recognition stock -- a REPLACEMENT, not a stack (directive §0/§3).
 		// --senior-cooling (§17u) cools the durable fame reads, reputation and recognition, once the act has gone a
 		// year without a Top 40. The identity when off.
-		float cool = SeniorCooling.LaunchFactor(this);
-		float baseTerm = (momentum * 0.5f) + (SeniorCooling.Enabled ? reputation * cool : reputation) * 0.3f;
+		float cool = includeCooling ? SeniorCooling.LaunchFactor(this) : 1f;
+		float baseTerm = (momentum * 0.5f) + (includeCooling && SeniorCooling.Enabled ? reputation * cool : reputation) * 0.3f;
+		if (!includeFamiliarity) return baseTerm;
 		if (ArtistRecognition.Enabled)
 			return baseTerm + ArtistRecognitionService.LaunchRecognition(this) * ArtistRecognitionService.MaxAwarenessLift;
 		return baseTerm + (careerState switch {

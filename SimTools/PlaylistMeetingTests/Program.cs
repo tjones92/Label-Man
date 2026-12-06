@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
 
@@ -10,7 +12,7 @@ static class Program {
 		if (args.Length == 0) AudienceChecks.Run();
 		if (args.Length > 0) {
 			int count = 0;
-			foreach (var line in File.ReadLines(args[0])) {
+			foreach (var line in ReadCaptureLines(args[0])) {
 				var capture = JsonSerializer.Deserialize<PlaylistMeeting.Capture>(line);
 				var replay = PlaylistMeeting.Resolve(capture.Input);
 				Check(JsonSerializer.Serialize(replay) == JsonSerializer.Serialize(capture.Result), $"Replay mismatch at meeting {count}");
@@ -18,6 +20,12 @@ static class Program {
 			}
 			Check(count > 0, "Empty capture");
 			Console.WriteLine($"{count} captured meetings reproduced exactly; frozen scores and prior state, no demand forecast.");
+			if (args.Length == 3 && args[1] == "--requests-off")
+				WriteRequestSeatChanges(args[0], args[2]);
+			if (args.Length == 4 && args[1] == "--reprice-names") {
+				NameTrialReplay.Run(ReadCaptureLines(args[0]), args[2], ulong.Parse(args[3], System.Globalization.CultureInfo.InvariantCulture));
+				return;
+			}
 			// Only after the unchanged replay passes, write one-meeting policy sensitivities.
 			// Prior state and scores stay captured: these are not a multiweek simulation.
 			if (args.Length is 4 or 5) {
@@ -29,7 +37,7 @@ static class Program {
 				bool extra = args.Length == 5;
 				Check(!string.Equals(Path.GetFullPath(args[0]), Path.GetFullPath(args[1]), StringComparison.OrdinalIgnoreCase), "Output must differ from input");
 				using var output = new StreamWriter(args[1]);
-				foreach (var line in File.ReadLines(args[0])) {
+				foreach (var line in ReadCaptureLines(args[0])) {
 					var capture = JsonSerializer.Deserialize<PlaylistMeeting.Capture>(line);
 					capture.Input.TrialWeeks = duration;
 					capture.Input.ReaddMargin = margin;
@@ -41,6 +49,52 @@ static class Program {
 			return;
 		}
 		var m = new PlaylistMeeting.Input { Week = 10, Light = 2, PickTier = SpinTier.Light };
+		Check(!PlaylistMeeting.KnowsAct(1001, "act", "station", 0) && PlaylistMeeting.KnowsAct(1001, "act", "station", 1),
+			"Zero and universal recognition bound the programmer's name audition");
+		var stations = Enumerable.Range(0, 1000).Select(i => "station-" + i).ToList();
+		var familiar = stations.Where(s => PlaylistMeeting.KnowsAct(1001, "act", s, .19f)).ToList();
+		Check(familiar.Count > 0 && familiar.Count < stations.Count && familiar.All(s => PlaylistMeeting.KnowsAct(1001, "act", s, .20f)),
+			"Locally recognized acts can earn a hearing below 20 percent and keep those programmers as recognition rises");
+		Check(PlaylistMeeting.AuditionScore(-2, 0, false, true, out bool onName) == 1 && onName &&
+			PlaylistMeeting.AuditionScore(-2, 0, true, false, out onName) == 0 && !onName &&
+			PlaylistMeeting.AuditionScore(0, 0, true, true, out onName) == 1 && !onName,
+			"Unknown releases need the station's ear and clearing the bar never lowers the score");
+		Check(PlaylistMeeting.AuditionScore(.1, 0, true, true, out onName, .5) == 1 && onName &&
+			PlaylistMeeting.AuditionScore(.1, 0, true, false, out onName, .5) == Math.Exp(.1 - .5) && !onName,
+			"A weak store report can lower the ordinary bid while a recognized act retains its name audition");
+		var nameMeeting = new PlaylistMeeting.Input { Week = 10, Light = 2, PickSlots = 1, PickTier = SpinTier.Light };
+		var name = C("known", .25f);
+		name.Admit = name.NameTrial = true;
+		name.PickScore = 1;
+		nameMeeting.Candidates.AddRange(new[] { C("current", 1), name });
+		var trial = PlaylistMeeting.Resolve(nameMeeting).Seats.Single(s => s.Id == name.Id);
+		Check(trial.Source == "name-trial" && trial.TrialStart == 10, "Name trial uses a reserved pick and records admission");
+		name.Admit = name.NameTrial = false;
+		name.ActiveTrial = true;
+		name.TrialStart = trial.TrialStart;
+		nameMeeting.Week++;
+		Check(PlaylistMeeting.Resolve(nameMeeting).Seats.All(s => s.Id != name.Id), "Name trial expires without support");
+		var challenger = C("next-pick", 0);
+		challenger.Admit = true;
+		challenger.PickScore = 2;
+		nameMeeting.Candidates.Add(challenger);
+		name.ListenerRequestSupport = 3;
+		Check(PlaylistMeeting.Resolve(nameMeeting).Seats.Any(s => s.Id == challenger.Id), "Requests are opt-in");
+		nameMeeting.ListenerRequests = true;
+		var continued = PlaylistMeeting.Resolve(nameMeeting).Seats.Single(s => s.Id != "current");
+		Check(continued.Id == name.Id && continued.Source == "request-continued" && continued.TrialStart == 10,
+			"Request continuation spends an existing pick and keeps the original trial start");
+		name.Score = 2;
+		var graduated = PlaylistMeeting.Resolve(nameMeeting);
+		Check(graduated.Seats.Single(s => s.Id == name.Id).Source == "graduated" && graduated.Seats.Any(s => s.Id == challenger.Id),
+			"Ordinary graduation preserves the reserved pick for a challenger");
+		var radioRuntime = new StationRuntime();
+		radioRuntime.activeNameTrials.Add(name.Id);
+		var stationJson = new JsonSerializerOptions { IncludeFields = true };
+		var loaded = JsonSerializer.Deserialize<StationRuntime>(JsonSerializer.Serialize(radioRuntime, stationJson), stationJson);
+		Check(loaded.activeNameTrials.SetEquals(new[] { name.Id }), "Checkpoint retains which trial can receive requests");
+		Check(JsonSerializer.Deserialize<StationRuntime>("{}", stationJson).activeNameTrials.Count == 0,
+			"An older checkpoint starts with no request-eligible trials");
 		var probe = new PlaylistMeeting.Input { Week = 10, Light = 2, ResearchSlots = 1 };
 		var audition = C("audition", 1000);
 		audition.ResearchHistory = true; audition.ResearchActive = true; audition.ResearchStart = 9;
@@ -109,5 +163,33 @@ static class Program {
 		Check(JsonSerializer.Serialize(PlaylistMeeting.Resolve(roundtrip.Input)) == JsonSerializer.Serialize(roundtrip.Result), "Capture round trip");
 		Console.WriteLine("Playlist checks passed: displacement, hysteresis, cooldown, tiers, probation, graduation, capacity, replay.");
 		ExposureChecks.Run();
+	}
+
+	static IEnumerable<string> ReadCaptureLines(string path) {
+		using var file = File.OpenRead(path);
+		using var reader = new StreamReader(path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)
+			? new GZipStream(file, CompressionMode.Decompress) : file);
+		while (reader.ReadLine() is string line) yield return line;
+	}
+
+	static void WriteRequestSeatChanges(string capturePath, string outputPath) {
+		using var output = new StreamWriter(new FileStream(outputPath, FileMode.CreateNew));
+		foreach (var line in ReadCaptureLines(capturePath)) {
+			var capture = JsonSerializer.Deserialize<PlaylistMeeting.Capture>(line);
+			if (!capture.Input.ListenerRequests) continue;
+			capture.Input.ListenerRequests = false;
+			var on = capture.Result.Seats.ToDictionary(seat => seat.Id, StringComparer.Ordinal);
+			var off = PlaylistMeeting.Resolve(capture.Input).Seats.ToDictionary(seat => seat.Id, StringComparer.Ordinal);
+			foreach (string record in on.Keys.Union(off.Keys, StringComparer.Ordinal)) {
+				on.TryGetValue(record, out var withRequests);
+				off.TryGetValue(record, out var withoutRequests);
+				if (withRequests?.Source == withoutRequests?.Source && withRequests?.Tier == withoutRequests?.Tier
+					&& withRequests?.TrialStart == withoutRequests?.TrialStart) continue;
+				output.WriteLine(JsonSerializer.Serialize(new {
+					week = capture.Input.Week, stationId = capture.Input.StationId, recordId = record,
+					withRequests, withoutRequests
+				}));
+			}
+		}
 	}
 }

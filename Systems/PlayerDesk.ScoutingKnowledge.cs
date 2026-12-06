@@ -85,15 +85,35 @@ public partial class PlayerDesk {
         prospect.CityId = room?.PlaceId; prospect.Venue = room?.Category ?? prospect.Venue;
         prospect.AskingAdvance = prospect.HasBaseline ? prospect.Baseline.Advance : VenueAdvanceAsk(artist, prospect.Venue, AskScaleFor(prospect.CityId));
         if (prospect.LiveSet.Count == 0 && last.Coverage >= .9) {
-            prospect.LiveSet.AddRange(last.Set.Select(s => new RepertoireItem { Title = s.Title, SongId = s.SongId, Genre = s.Genre,
-                IsOriginal = s.Original, ContentContext = s.ContentContext, SourceTag = s.Original ? "their own" : "standard" }));
-            AttachBookSongs(prospect.LiveSet, artist, null);
+            prospect.LiveSet.AddRange(RepertoireFromSet(last, artist));
             prospect.HeardCount = prospect.LiveSet.Count;
         }
         if (!slate.Contains(prospect)) slate.Add(prospect);
         SlateDate = LocalSceneRoomService.Date(last.OccurredDay ?? last.AcquiredDay);
         message = $"{dossier.ArtistName}'s notes are open.";
         Changed?.Invoke(); return true;
+    }
+
+    private static List<RepertoireItem> RepertoireFromSet(ScoutingObservation observation, SimulatedArtist artist) {
+        var set = observation.Set.Select(s => new RepertoireItem { Title = s.Title, SongId = s.SongId, Genre = s.Genre,
+            IsOriginal = s.Original, ContentContext = s.ContentContext, SourceTag = s.Original ? "their own" : "standard" }).ToList();
+        AttachBookSongs(set, artist, null);
+        return set;
+    }
+
+    // A partial listen leaves the scout's heard list empty. The signed act can bring the songs it played on that bill.
+    private List<RepertoireItem> RepertoireFromScouting(SimulatedArtist artist) {
+        var performance = scoutingKnowledge.Dossiers.FirstOrDefault(d => d.ArtistId == artist.artistId)?.Observations
+            .LastOrDefault(o => o.Kind == ScoutingEvidenceKind.Performance && o.Set is { Count: > 0 });
+        return performance == null ? new() : RepertoireFromSet(performance, artist);
+    }
+
+    private void RestoreMissingSignedRepertoire() {
+        foreach (var artist in Roster) {
+            if (RepertoireFor(artist.artistId).Count > 0) continue;
+            var set = RepertoireFromScouting(artist);
+            if (set.Count > 0) repertoire[artist.artistId] = set;
+        }
     }
     private static string AxisDescription(float value) => value >= .72f ? "assured in this set" : value >= .48f ? "held together, with questions" : "uneven in this set";
     /// <summary>What to do next about a weak or middling read; nothing for a strong one. The read itself is worded by

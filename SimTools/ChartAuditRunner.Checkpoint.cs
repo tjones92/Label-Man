@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using Godot;
@@ -10,7 +11,8 @@ using Godot;
 //                               (with the audit week and the global random state), replacing the previous one.
 //                               While running, the file SimLogs/worlds/<name>.stop asks the run to stop: it finishes
 //                               the week, writes the completed years' annual rows, flushes every CSV and exits 3.
-//   --checkpoint-keep           keep every year-end checkpoint as <name>-w<auditWeek> instead of replacing one file
+//   --checkpoint-keep           keep each checkpoint as <name>-w<auditWeek> instead of replacing one file
+//   --checkpoint-weeks=24,79    write after these audit weeks instead of at year end
 //   --continue-checkpoint       with --resume-world=<name>: an exact continuation instead of a fresh window. The
 //                               global stream is restored rather than reseeded, the loop resumes at the saved audit
 //                               week, and --weeks is the run's total length, so CSV week numbers continue.
@@ -30,6 +32,7 @@ public partial class ChartAuditRunner {
 	private string checkpointWorldName;
 	private bool continueCheckpoint;
 	private bool checkpointKeep;
+	private readonly HashSet<int> checkpointWeeks = new();
 	private int firstAuditWeek = 1;
 
 	private sealed class AuditMemoryStop : Exception {
@@ -41,7 +44,16 @@ public partial class ChartAuditRunner {
 			if (argument.StartsWith("--checkpoint-world=", StringComparison.Ordinal)) checkpointWorldName = argument["--checkpoint-world=".Length..];
 			else if (argument == "--continue-checkpoint") continueCheckpoint = true;
 			else if (argument == "--checkpoint-keep") checkpointKeep = true;
+			else if (argument.StartsWith("--checkpoint-weeks=", StringComparison.Ordinal)) {
+				foreach (var value in argument["--checkpoint-weeks=".Length..].Split(',')) {
+					if (!int.TryParse(value, out int week) || week < 1)
+						throw new ArgumentException("--checkpoint-weeks requires positive audit weeks.");
+					checkpointWeeks.Add(week);
+				}
+			}
 		}
+		if (checkpointWeeks.Count > 0 && checkpointWorldName == null)
+			throw new ArgumentException("--checkpoint-weeks needs --checkpoint-world.");
 		if (continueCheckpoint && resumeWorldName == null) throw new ArgumentException("--continue-checkpoint needs --resume-world.");
 		// A stale request from an earlier stop must not end this run before it starts.
 		if (checkpointWorldName != null && File.Exists(StopPath)) File.Delete(StopPath);
@@ -54,11 +66,11 @@ public partial class ChartAuditRunner {
 		if (checkpointWorldName != null && File.Exists(StopPath)) throw new AuditMemoryStop();
 	}
 
-	/// <summary>After a completed week: the last week of a year writes the checkpoint, so the continuation starts on 1 January's week.</summary>
+	/// <summary>Write after a selected week, defaulting to the last week of a year.</summary>
 	private void MaybeWriteCheckpoint(int auditWeek) {
 		if (checkpointWorldName == null || auditWeek >= requestedWeeks) return;
 		GameDate now = TimeManager.Instance.CurrentDate;
-		if (now.AddDays(7).year == now.year) return;
+		if (checkpointWeeks.Count > 0 ? !checkpointWeeks.Contains(auditWeek) : now.AddDays(7).year == now.year) return;
 		FlushAnnualStreams();
 		FlushAllRunnerStreams();
 		// --checkpoint-keep: every year end under its own name (<name>-w<auditWeek>), e.g. one control run seeding replay windows.

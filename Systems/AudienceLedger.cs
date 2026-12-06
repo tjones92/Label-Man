@@ -4,10 +4,10 @@ using System.Linq;
 
 /// <summary>
 /// The audience ledger (GenreRollAndFameHandoff.md, "F1 design"), observe only: one account of who holds an act, per
-/// cell (region x audience segment x birth cohort), read from today's three stores. Nothing in the simulation reads
-/// it; <see cref="Read"/> never writes to the act, its fanbase or its following, and draws no RNG.
+/// cell (region x audience segment x birth cohort), read from today's three stores. <see cref="Read"/> never writes
+/// to the act, its fanbase or its following, and draws no RNG.
 ///
-/// Rungs are counts of people, nested: fan &lt;= likes &lt;= knows &lt;= reach. Die-hards are not modelled yet (0).
+/// Rungs are counts of people, nested: die-hard &lt;= fan &lt;= likes &lt;= knows &lt;= reach.
 ///   fan    ArtistFanbase heads (returning buyers), already in cells.
 ///   likes  media followers (the casual stock), mapped to cells: a young follower joined at about 16, so join year - 16
 ///          is the birth year; adults are spread over cohorts aged 22 and over. Segments follow the act's genre route
@@ -144,6 +144,7 @@ public static class AudienceLedger {
 					for (int k = Likes; k < Rungs; k++) v.Rung[r, s, c, k] = Math.Min(v.Rung[r, s, c, k], know);
 				}
 				v.Rung[r, s, c, Knows] = know;
+				if (FanAttachment.Enabled) v.Rung[r, s, c, DieHard] = v.Rung[r, s, c, Fan] * FanAttachment.DieHardShare;
 			}
 		}
 		return v;

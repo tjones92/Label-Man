@@ -194,6 +194,7 @@ public sealed partial class StationNetwork {
 		public float heatPull;         // 1 + radioHeat*HEAT_FOLLOW + tradePick*TRADE_WEIGHT
 		public float vitality;         // genre lifecycle acceptance scaling (PANEL_LIFECYCLE_PULL); 1 = off
 		public bool inCirculation;     // false = fading catalog; a candidate only if already on a playlist
+		public bool nameTrialEligible;
 	}
 
 	// RockAndRoll's exemption is REMOVED (radio branch, station-mix rebuild). The original reason was
@@ -290,6 +291,7 @@ public sealed partial class StationNetwork {
 				heatPull = 1f + r.radioHeat * HEAT_FOLLOW + (tradePick ? TRADE_WEIGHT : 0f),
 				vitality = GenreVitality(canon, year, vitalityLive),
 				inCirculation = circulating,
+				nameTrialEligible = r.weeksSinceRelease is >= 1 and <= 2 && FameGatekeepers.TrialsApply(r.baseRecord),
 			});
 			factorById[r.baseRecord.recordId] = factorScratch[^1];
 		}
@@ -313,6 +315,8 @@ public sealed partial class StationNetwork {
 				}
 			}
 		}
+		// Prewarm reuses chart week zero. Start the exposure clock on the first live chart week.
+		if (week > 0 && StationPicks.TracksSongExposure) SettleSameSongExposure(week);
 	}
 
 	// Per-region FormatMatch by canonical genre, keyed by (format, latin-leaning); NaN = not yet computed.
@@ -358,6 +362,10 @@ public sealed partial class StationNetwork {
 		};
 		var reserved = AdvocacyReservationLookup?.Invoke(station.stationId);
 		if (reserved != null) meeting.Advocacy.AddRange(reserved);
+		bool readsRequests = picks && FameGatekeepers.RequestsEnabled && rt.activeNameTrials.Count > 0;
+		float regionalReporterReach = readsRequests ? ReportersInRegion(station.regionId).Sum(s => s.EffectiveReach()) : 0f;
+		var requestEvidence = readsRequests && RequestAuditSink != null
+			? new List<(string Id, float Expected, bool Supported, float Conversion)>() : null;
 		float[] formatMatches = FormatMatchTable(station.format, station.latinLeaning);
 		foreach (RecordFactors f in factorScratch) {
 			SpinTier prior = rt.TierOf(f.id);
@@ -387,38 +395,80 @@ public sealed partial class StationNetwork {
 					(!everDropped || week - droppedWeek >= MIN_READD_WEEKS);
 				continue;
 			}
-			float candidacy = Candidacy(f, f.quality, formatMatch, station, dj, autonomy, rt, draws, readsRegional, picks, out float pickScore);
+			bool knowsAct = picks && f.nameTrialEligible && !incumbent && !everDropped && c.TrialStart < 0
+				&& FameGatekeepers.NameTrial(f.rec, station.regionId, station.stationId);
+			float candidacy = Candidacy(f, f.quality, formatMatch, station, dj, autonomy, rt, draws, readsRegional, picks, knowsAct,
+				out float pickScore, out bool nameTrial);
+			c.NameTrial = nameTrial;
 			float inertia = 1f + TierInertiaBase(prior) * (0.3f + autonomy * 0.7f);
 			c.Readd = !incumbent && everDropped;
 			c.Score = candidacy * (c.Readd ? 1f : inertia);
 			c.PickScore = pickScore * inertia;
+			if (week > 0 && readsRegional && !incumbent && StationPicks.SameSongPenalty > 0f) {
+				float factor = sameSongExposure.AddMultiplier(station.regionId, station.format, f.rec.baseRecord.songId, f.id, StationPicks.SameSongPenalty);
+				if (factor != 1f) c.SameSongMultiplier = factor;
+				c.Score *= factor;
+				c.PickScore *= factor;
+			}
 			c.Admit = picks && f.rec.weeksSinceRelease <= StationPicks.MaxAgeWeeks && !everDropped
 				&& (StationPicks.TrialWeeks == 0 || !incumbent && c.TrialStart < 0);
+			if (readsRequests && c.ActiveTrial && week - c.TrialStart == 1 && rt.activeNameTrials.Contains(f.id)) {
+				float panel = regionalReporterReach > 0f ? SpinWeight(prior) * station.EffectiveReach() / regionalReporterReach : 0f;
+				var evidence = FameGatekeepers.ListenerRequests(local, c.ReleaseAge, panel, f.id, station.stationId, week);
+				if (evidence.Supported) {
+					c.ListenerRequestSupport = evidence.Expected;
+					meeting.ListenerRequests = true;
+				}
+				requestEvidence?.Add((f.id, evidence.Expected, evidence.Supported, evidence.Conversion));
+			}
 			ApplyResponseAudition(station, dj, f.rec, c, formatMatch, week);
 		}
 		var decision = PlaylistMeeting.Resolve(meeting);
-		FinishResponseAuditions(station, meeting, decision);
+		decision = FameGatekeepers.ApplyRequestMeetingReplay(meeting, decision);
+		if (requestEvidence?.Count > 0 && export) {
+			var withoutRequests = decision;
+			if (meeting.ListenerRequests) {
+				meeting.ListenerRequests = false;
+				withoutRequests = PlaylistMeeting.Resolve(meeting);
+				meeting.ListenerRequests = true;
+			}
+			foreach (var evidence in requestEvidence)
+				RequestAuditSink?.Invoke(station.stationId, week, evidence.Id, evidence.Expected, evidence.Supported, evidence.Conversion,
+					decision.Seats.Find(s => s.Id == evidence.Id)?.Source,
+					withoutRequests.Seats.Find(s => s.Id == evidence.Id)?.Source);
+		}
 		var next = decision.Seats.ToDictionary(s => s.Id, s => s.Tier, StringComparer.Ordinal);
 		if (export) MeetingSink?.Invoke(new PlaylistMeeting.Capture { Input = meeting, Result = decision });
-		if (export && readsRegional && PickSignalSink != null) {
+		if (export && readsRegional && (PickSignalSink != null || SeatAuditSink != null)) {
 			// Candidates were added one per factor, in factorScratch order.
 			var seatOf = decision.Seats.ToDictionary(s => s.Id, StringComparer.Ordinal);
 			for (int i = 0; i < meeting.Candidates.Count; i++) {
 				var c = meeting.Candidates[i];
+				var seat = seatOf.GetValueOrDefault(c.Id);
+				if (seat != null) SeatAuditSink?.Invoke(station, week, c, seat);
 				if (c.ReleaseAge <= PickSignalMaxAge && c.Rejection != "format")
-					PickSignalSink(station, dj, week, currentYear, c, factorScratch[i].rec, seatOf.GetValueOrDefault(c.Id));
+					PickSignalSink?.Invoke(station, dj, week, currentYear, c, factorScratch[i].rec, seat);
 			}
 		}
+		CommitPlaylist(station, rt, next, week);
+		FinishResponseAuditions(station, meeting, decision);
 		foreach (string id in rt.sustainedWeeks.Keys.ToArray())
 			if (!next.ContainsKey(id)) rt.sustainedWeeks.Remove(id);
 		foreach (var seat in decision.Seats) {
-			if (seat.Source == "trial" || seat.Source == "research-trial") rt.sustainedWeeks.Remove(seat.Id);
+			if (seat.Source is "trial" or "name-trial" or "request-continued" or "research-trial") rt.sustainedWeeks.Remove(seat.Id);
 			else rt.sustainedWeeks[seat.Id] = rt.sustainedWeeks.GetValueOrDefault(seat.Id) + 1;
 		}
 		rt.activeTrials.Clear();
-		foreach (var seat in decision.Seats) if (seat.Source == "trial") {
+		rt.activeNameTrials.Clear();
+		rt.requestContinuations.Clear();
+		foreach (var seat in decision.Seats) if (seat.Source is "trial" or "name-trial" or "request-continued") {
 			rt.activeTrials.Add(seat.Id);
 			rt.trialStartedWeek.TryAdd(seat.Id, seat.TrialStart);
+			if (seat.Source == "request-continued") rt.requestContinuations.Add(seat.Id);
+			if (seat.Source == "name-trial") {
+				rt.activeNameTrials.Add(seat.Id);
+				if (export && readsRegional) FameGatekeepers.NoteNameTrial();
+			}
 		}
 
 		if (export && PlaylistSink != null) {
@@ -433,7 +483,6 @@ public sealed partial class StationNetwork {
 			}
 			PlaylistSink(station, week, currentYear, rankedScratch);
 		}
-		CommitPlaylist(rt, next, week);
 		StakeBreakClaims(station, rt, next, week);
 	}
 
@@ -444,6 +493,8 @@ public sealed partial class StationNetwork {
 	/// <summary>Audit hook for the pick selection study: each young candidate at a regional meeting, with the record and
 	/// the seat it got (null if unseated). Fires whether or not picks are on; reads only.</summary>
 	public static Action<RadioStation, Deejay, int, int, PlaylistMeeting.Candidate, RecordRuntimeData, PlaylistMeeting.Seat> PickSignalSink;
+	public static Action<RadioStation, int, PlaylistMeeting.Candidate, PlaylistMeeting.Seat> SeatAuditSink;
+	public static Action<string, int, string, float, bool, float, string, string> RequestAuditSink;
 	public const int PickSignalMaxAge = 4;
 	private readonly List<(string Id, SpinTier Tier)> rankedScratch = new();
 
@@ -509,7 +560,7 @@ public sealed partial class StationNetwork {
 
 	/// <summary>candidacy = formatMatch x qualityTaste x salesSupport x relationship x advocacy x payola x freshness x heatPull x vitality x chartGuard.</summary>
 	private float Candidacy(RecordFactors f, float quality, float formatMatch, RadioStation station, Deejay dj, float autonomy, StationRuntime rt,
-			PcgRandom draws, bool readsRegional, bool picks, out float pickScore) {
+			PcgRandom draws, bool readsRegional, bool picks, bool knowsAct, out float pickScore, out bool nameTrial) {
 		// qualityTaste: the DJ's ear, weighted by autonomy. Boss station (autonomy~0) -> ~1 (neutral).
 		float affinity = dj?.GenreAffinity(f.canonical) ?? 1f;
 		float tasteRead = (0.6f + quality * 0.8f) * affinity;
@@ -554,13 +605,14 @@ public sealed partial class StationNetwork {
 		// §9m pick score, from the same draw: `trial` is the national meeting's candidacy (size-blind support); `ear` is
 		// the DJ's own read of the record, with no sales or heat term.
 		pickScore = 0f;
+		nameTrial = false;
 		if (picks) {
 			float common = formatMatch * freshness * f.vitality * GenreChartGuard(f.canonical) * length * cityTaste;
 			pickScore = StationPicks.Score switch {
 				StationPicks.PickScore.Ear => common * judgment,
 				// §9x `fit`: the programmer hears the record's commercial connection, noisily (a keyed normal per station and
 				// record), and only records the label serviced to this market at release.
-				StationPicks.PickScore.Fit => FitPickScore(f, station, dj, common),
+				StationPicks.PickScore.Fit => FitPickScore(f, station, dj, common, knowsAct, out nameTrial),
 				_ => common * qualityTaste * Mathf.Pow(Mathf.Max(0f, f.support), 1f + (1f - autonomy) * 2f) * relationship * advocacy * payola * f.heatPull
 			};
 		}
@@ -572,21 +624,29 @@ public sealed partial class StationNetwork {
 	/// <summary>§9x `fit` pick: the programmer's noisy hearing of the record's commercial connection, among records the label
 	/// serviced to this market at release (and, with the unserviced switch, could not service everywhere); 0 below the bar.
 	/// With a local-rank weight, the order also reads the market's sales rank; an indie tastemaker skips Major records.</summary>
-	private static float FitPickScore(RecordFactors f, RadioStation station, Deejay dj, float common) {
-		if (!SingleCommercialFit.Applies(f.rec) || !RegionalFitExposure.LaunchExposed(f.rec, station.regionId)) return 0f;
-		if (StationPicks.FitUnserviced && !RegionalFitExposure.HeldAtLaunch(f.rec)) return 0f;
+	private static float FitPickScore(RecordFactors f, RadioStation station, Deejay dj, float common, bool knowsAct, out bool nameTrial) {
+		nameTrial = false;
+		if (!SingleCommercialFit.Applies(f.rec)) return 0f;
+		bool launchExposed = RegionalFitExposure.LaunchExposed(f.rec, station.regionId);
+		if (!launchExposed && !(knowsAct && FameGatekeepers.RequestExposureBridge)) return 0f;
+		bool earEligible = launchExposed && (!StationPicks.FitUnserviced || RegionalFitExposure.HeldAtLaunch(f.rec));
+		if (!earEligible && !knowsAct) return 0f;
 		AILabel label = ChartManager.Instance?.GetLabelById(f.labelId);
 		if (StationPicks.TastemakerIndie && dj?.archetype == DJArchetype.Tastemaker && label?.tier == LabelTier.Major) return 0f;
-		double heard = SingleCommercialFit.NationalLog(f.rec, label)
+		// --named-appeal (F2): the programmer hears the song and the performance through his own ear, not the public's taste
+		// or the act's chart clock. Off: the record's own national draw, act clock included.
+		double heard = (NamedAppeal.EarPick ? SingleCommercialFit.EarLog(f.rec, label, station.stationId) : SingleCommercialFit.NationalLog(f.rec, label))
 			+ StationPicks.FitNoise * BandLife.Normal("dj-ear|" + station.stationId + "|" + f.id);
-		if (StationPicks.FitBar.HasValue && heard - SingleCommercialFit.UnexposedCapLog < StationPicks.FitBar.Value) return 0f;
-		if (StationPicks.FitLocalRank > 0f) {
-			// The programmer's store reports: the bar reads his ear, the order reads both. No local rank, no report.
+		double logBar = SingleCommercialFit.UnexposedCapLog + (StationPicks.FitBar ?? double.NegativeInfinity);
+		double reportDiscount = 0;
+		if (earEligible && StationPicks.FitLocalRank > 0f) {
+			// Store reports affect ordinary fit bids. The programmer can still recognize the act.
 			int rank = f.rec.regionalData.TryGetValue(station.regionId, out RegionalRecordData local) ? local.localSalesRank : 0;
-			if (rank <= 0) return 0f;
-			heard -= StationPicks.FitLocalRank * Math.Log(rank);
+			earEligible = rank > 0;
+			if (earEligible) reportDiscount = StationPicks.FitLocalRank * Math.Log(rank);
 		}
-		return common * (float)Math.Exp(heard);
+		double score = PlaylistMeeting.AuditionScore(heard, logBar, earEligible, knowsAct, out nameTrial, reportDiscount);
+		return common * (float)score;
 	}
 
 	/// <summary>How a station's programmer takes a side's length. Early-sixties Top 40 wanted records under three minutes,
@@ -635,11 +695,14 @@ public sealed partial class StationNetwork {
 		return Mathf.Clamp(m, 0f, 1f);
 	}
 
-	private static void CommitPlaylist(StationRuntime rt, Dictionary<string, SpinTier> next, int week) {
-		// Drops: records that were on the playlist and no longer are -> record the drop week (hysteresis).
+	private void CommitPlaylist(RadioStation station, StationRuntime rt, Dictionary<string, SpinTier> next, int week) {
+		// Auditions have their own admission history. Only regular rotation starts a re-add cooldown.
 		foreach (var kv in rt.playlist) {
 			if (!next.ContainsKey(kv.Key)) {
-				rt.droppedOnWeek[kv.Key] = week;
+				bool audition = rt.activeNameTrials.Contains(kv.Key)
+					|| (StationPicks.TrialWeeks > 0 && rt.activeTrials.Contains(kv.Key))
+					|| (ResponseAuditionProbe.Enabled && responseTrials.GetValueOrDefault((station.stationId, kv.Key))?.Active == true);
+				if (!audition) rt.droppedOnWeek[kv.Key] = week;
 				rt.weeksInPlaylist.Remove(kv.Key);
 			}
 		}

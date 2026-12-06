@@ -21,6 +21,8 @@ public static class ArtistFanbase {
 	public static double HalfLife { get; private set; } = 104;
 	private static bool configured;
 	private static readonly Dictionary<string, double> attention = new(StringComparer.Ordinal);
+	private const int LikeOverlapWeeks = 3;
+	private static readonly Dictionary<string, int> overlappingSingles = new(StringComparer.Ordinal);
 	private static readonly Dictionary<(string, int, Genre), Dictionary<string, double>> routes = new();
 	private static readonly Dictionary<(string, int), Dictionary<string, double>> capacities = new();
 
@@ -31,6 +33,7 @@ public static class ArtistFanbase {
 		TrialRate = Read(args, TrialPrefix, 0, 0, 1);
 		Recruitment = Read(args, RecruitPrefix, .35, 0, 1);
 		HalfLife = Read(args, HalfLifePrefix, 104, 13, 520);
+		NamedAppeal.Configure(args);
 		if (!Enabled && args.Any(a => a.StartsWith(RecruitPrefix) || a.StartsWith(HalfLifePrefix)))
 			throw new ArgumentException("Fanbase recruitment/retention requires " + TrialPrefix);
 		configured = true;
@@ -45,7 +48,7 @@ public static class ArtistFanbase {
 	}
 	internal static void SetForChecks(bool enabled, double trial = .25, double recruitment = .35, double halfLife = 104) {
 		configured = true; Enabled = enabled; TrialRate = trial; Recruitment = recruitment; HalfLife = halfLife;
-		attention.Clear(); routes.Clear(); capacities.Clear();
+		attention.Clear(); overlappingSingles.Clear(); routes.Clear(); capacities.Clear();
 	}
 	private static bool Single(RecordRuntimeData record) => record?.baseRecord != null &&
 		record.baseRecord.format == ReleaseFormat.Single && !record.baseRecord.isPlayerOwned;
@@ -197,13 +200,19 @@ public static class ArtistFanbase {
 		IEnumerable<MarketRegion> regions, int week, int year) {
 		if (!Enabled) return;
 		attention.Clear();
+		overlappingSingles.Clear();
 		foreach (var artist in artists) {
 			if (artist == null || artist.isPlayerOwned) continue;
 			if (artist.fanbase != null || artist.publicHistory?.Any(e => e.year < 1960) == true)
 				Decay(Ensure(artist, regions, week - 1, year), week, GroupFandomDecay.FanbaseHalfLife(HalfLife, artist));
 		}
-		foreach (var record in records) if (Single(record) && record.fanAudience != null && record.weeksSinceRelease <= 26)
-			attention[record.baseRecord.artistId] = attention.GetValueOrDefault(record.baseRecord.artistId) + Weight(record);
+		foreach (var record in records) if (Single(record) && record.fanAudience != null && record.weeksSinceRelease <= 26) {
+			string artistId = record.baseRecord.artistId;
+			attention[artistId] = attention.GetValueOrDefault(artistId) + Weight(record);
+			// The simulator increments release age after this pass, before demand.
+			if (FanAttachment.RungResponse && record.weeksSinceRelease < LikeOverlapWeeks)
+				overlappingSingles[artistId] = overlappingSingles.GetValueOrDefault(artistId) + 1;
+		}
 	}
 	public static void CaptureLaunch(RecordRuntimeData record, SimulatedArtist artist, IEnumerable<MarketRegion> regions, int week, int year) {
 		if (!Enabled || !Single(record) || artist == null || artist.isPlayerOwned || week <= 0 ||
@@ -211,26 +220,54 @@ public static class ArtistFanbase {
 		var audience = Ensure(artist, regions, week, year);
 		Decay(audience, week, GroupFandomDecay.FanbaseHalfLife(HalfLife, artist));
 		var snapshot = new FanReleaseAudience { launchWeek = week };
+		if (FanAttachment.Applies(record.baseRecord)) {
+			FanAttachment.Capture(snapshot, artist, record.baseRecord, regions.ToArray(), year);
+			record.fanAudience = snapshot;
+			return;
+		}
 		foreach (var region in regions) if (audience.regions.TryGetValue(region.regionId, out var heads)) {
-			var route = Route(record.baseRecord.primaryGenre, region, year);
-			if (route.Count == 0) continue;
-			double max = route.Values.Max();
 			var cohort = new FanReleaseRegion();
-			foreach (var pair in heads) if (route.TryGetValue(pair.Key, out double compatibility)) {
-				double n = pair.Value * Math.Min(1, Math.Sqrt(compatibility / max));
-				if (n >= 1) cohort.initial[pair.Key] = n;
+			if (NamedAppeal.Fans) {
+				// --named-appeal (F2): every fan hears the record through their segment's taste for its two genres, with a
+				// floor; segment size does not discount them.
+				foreach (var pair in heads) {
+					double n = pair.Value * NamedAppeal.FanFit(record.baseRecord.primaryGenre, record.baseRecord.secondaryGenre, pair.Key, year);
+					if (n >= 1) cohort.initial[pair.Key] = n;
+				}
+			} else {
+				var route = Route(record.baseRecord.primaryGenre, region, year);
+				if (route.Count == 0) continue;
+				double max = route.Values.Max();
+				foreach (var pair in heads) if (route.TryGetValue(pair.Key, out double compatibility)) {
+					double n = pair.Value * Math.Min(1, Math.Sqrt(compatibility / max));
+					if (n >= 1) cohort.initial[pair.Key] = n;
+				}
 			}
 			if (cohort.initial.Count > 0) snapshot.regions[region.regionId] = cohort;
 		}
 		record.fanAudience = snapshot; // Even a cold empty snapshot cannot refresh from its own later success.
 	}
 	public static float Demand(RecordRuntimeData record, MarketRegion region, float quality, float awareness,
-		float originalRaw, AILabel label) {
+		float originalRaw, AILabel label, float fanResponse, float likeCommitment = 0f, float contactAwareShare = 0f,
+		float fanCommitment = 0f, float releaseRamp = 1f, double? connectedLikeShare = null,
+		(double? CapHeads, bool ApplyRamp) connectedFans = default) {
 		if (!Enabled || !Single(record) || record.fanAudience == null ||
 			!record.fanAudience.regions.TryGetValue(region.regionId, out var cohort)) return originalRaw;
 		if (TrialRate == 0) {
 			cohort.pending.Clear(); cohort.anonymousRaw = originalRaw; cohort.fanRaw = cohort.clearedFans = 0;
 			return originalRaw;
+		}
+		if (FanAttachment.Applies(record.baseRecord) && record.fanAudience.soundContinuity > 0) {
+			double share = Math.Min(1, Weight(record) / Math.Max(Weight(record), attention.GetValueOrDefault(record.baseRecord.artistId)));
+			int age = record.weeksSinceRelease;
+			bool rungResponse = FanAttachment.RungResponse && cohort.likeHeads.HasValue && age is >= 1 and <= 26;
+			double likeAttention = rungResponse && age <= LikeOverlapWeeks
+				? 1d / Math.Max(1, overlappingSingles.GetValueOrDefault(record.baseRecord.artistId)) : 1;
+			return FanAttachment.Demand(cohort, originalRaw, region.GetRecordBuyingPopulation(), quality,
+				rungResponse ? fanResponse : SingleCommercialFit.WithoutHitSupport(record, region.regionId, label),
+				record.fanAudience.soundContinuity, TrialRate, share, age, rungResponse, likeCommitment, contactAwareShare,
+				likeAttention, rungResponse && record.fanAudience.staggeredPriority, fanCommitment, releaseRamp,
+				connectedLikeShare, connectedFans);
 		}
 		if (record.weeksSinceRelease > 26)
 			return Blend(cohort, originalRaw, region.GetRecordBuyingPopulation(), quality, awareness, 1, 0, 0);
@@ -286,7 +323,11 @@ public static class ArtistFanbase {
 				if (cleared <= 0) continue;
 				FanReleaseRegion cohort = null;
 				record.fanAudience?.regions.TryGetValue(pair.Key, out cohort);
-				double returning = cohort != null && record.weeksSinceRelease <= 26 ? SettleCohort(cohort, cleared) : 0;
+				double returning = 0;
+				if (cohort != null && record.weeksSinceRelease <= 26)
+					returning = FanAttachment.Applies(record.baseRecord) && record.fanAudience.soundContinuity > 0
+						? FanAttachment.Settle(cohort, Math.Max(0, pair.Value.attachmentActualUnits), pair.Value.attachmentPriorityUnits)
+						: SettleCohort(cohort, cleared);
 				audience.returningPurchasesThisWeek += returning;
 				double acquire = Math.Max(0, cleared - returning) * Recruitment * Math.Clamp((q - .4) / .4, 0, 1);
 				double loss = returning * .25 * Math.Clamp((.6 - q) / .3, 0, 1);

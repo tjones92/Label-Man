@@ -98,6 +98,8 @@ public static class LocalRadioConsumptionProbe {
 		float peerPressure = d.unitsSoldThisWeek / Mathf.Max(1, audience * .01f);
 		float peerContact = 1f - Mathf.Exp(-Peer * peerPressure);
 		float nextAware = aware + (1 - aware) * (1 - (1 - contact) * (1 - peerContact));
+		d.demandContactAwareShare = nextAware;
+		d.demandListenerPanel = panel;
 		float familiar = 1 + Familiarity * (1 - Mathf.Exp(-m.Listening));
 		float after = Contact > 0 || Familiarity > 0 || Peer > 0
 			? audience * nextAware * d.demandIntrinsicConversionRate * familiar : raw;

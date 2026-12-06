@@ -44,6 +44,7 @@ public static class SingleCommercialFit {
 	/// <see cref="ActRecordWindowWeeks"/>; captured at launch and saved, so a proven hitmaker's follow-up is a safer bet
 	/// without counting label and campaign awareness a second time. Off (0) captures and reads nothing.</summary>
 	public const string ActRecordWeightPrefix = "--single-commercial-fit-act-record-weight=";
+	public const string NoChartClockSwitch = "--single-fit-no-chart-clock";
 	public const int ActRecordHalfLifeWeeks = 26;
 	public const int ActRecordWindowWeeks = 104;
 	/// <summary>With the act-record weight: the act record raises only the odds of connecting. A connected draw's size is
@@ -70,6 +71,11 @@ public static class SingleCommercialFit {
 	private const uint NationalDecision = 0x43460000U;
 	private const uint RegionalDecision = 0x43460100U;
 	private const uint ActDecision = 0x43460200U;
+	private const uint SongDecision = 0x43460300U;
+	private const uint PerformanceDecision = 0x43460400U;
+	private const uint EarDecision = 0x43460500U;
+	private const string SongKey = "song";
+	private const string PerformanceKey = "performance";
 	private const string ActKey = "act-national";
 	private const string NationalKey = "national";
 	private static bool configured;
@@ -115,16 +121,21 @@ public static class SingleCommercialFit {
 		Floor = Read(args, FloorPrefix, 0f, 0f, 1f);
 		OwnNormalization = Read(args, OwnNormalizationPrefix, 0f, 0f, 1f);
 		ActRecordWeight = Read(args, ActRecordWeightPrefix, 0f, 0f, 5f);
+		bool noChartClock = args.Contains(NoChartClockSwitch) || args.Contains(FanAttachment.Switch);
+		if (noChartClock) ActRecordWeight = 0f;
 		UpsideCap = Read(args, UpsideCapPrefix, 0f, 0f, 10f);
 		if ((ActRecordWeight > 0f || UpsideCap > 0f) && HitShare >= 1f)
 			throw new ArgumentException(ActRecordWeightPrefix + " and " + UpsideCapPrefix + " need the kinked fit (" + HitSharePrefix + ").");
-		ActRecordOddsOnly = args.Contains(ActRecordOddsOnlySwitch);
-		ActRecordSize = Read(args, ActRecordSizePrefix, 0f, 0f, 3f);
+		ActRecordOddsOnly = !noChartClock && args.Contains(ActRecordOddsOnlySwitch);
+		ActRecordSize = noChartClock ? 0f : Read(args, ActRecordSizePrefix, 0f, 0f, 3f);
 		if (ActRecordSize > 0f && !ActRecordOddsOnly)
 			throw new ArgumentException(ActRecordSizePrefix + " needs " + ActRecordOddsOnlySwitch + " (without it the whole kink already enlarges a connected draw).");
-		ActRecordSizeTaper = Read(args, ActRecordSizeTaperPrefix, 0f, 0f, 10f);
+		ActRecordSizeTaper = noChartClock ? 0f : Read(args, ActRecordSizeTaperPrefix, 0f, 0f, 10f);
 		ActShare = Read(args, ActSharePrefix, 0f, 0f, 1f);
 		if (ActShare > 0f && Sigma <= 0f) throw new ArgumentException(ActSharePrefix + " needs " + SigmaPrefix + ".");
+		NamedAppeal.Configure(args);
+		if (NamedAppeal.Enabled && Sigma <= 0f) throw new ArgumentException(NamedAppeal.Switch + " needs " + SigmaPrefix + ".");
+		if (NamedAppeal.Enabled && ActShare > 0f) throw new ArgumentException(NamedAppeal.Switch + " replaces " + ActSharePrefix + "; name one.");
 		if (ActRecordSizeTaper > 0f && (ActRecordSize <= 0f || ActRecordSize > ActRecordSizeTaper * UpsideSigma + 1e-6f))
 			throw new ArgumentException(ActRecordSizeTaperPrefix + " needs " + ActRecordSizePrefix + " with size <= taper x upside (a better draw must not sell less).");
 		if (ActRecordOddsOnly && (ActRecordWeight <= 0f || OwnNormalization > 0f))
@@ -179,9 +190,10 @@ public static class SingleCommercialFit {
 	/// reference normalizer alone moved a fifth to a third of small labels' units to Majors; own-normalization
 	/// blends the two in log space.
 	/// </summary>
-	internal static double National(double z, float launchAwareness, float push, float actRecord = 0f) {
+	internal static double National(double z, float launchAwareness, float push, float actRecord = 0f,
+		double? attachmentThreshold = null, double attachmentSlope = 0) {
 		if (HitShare >= 1f) return Lognormal(Sigma, z);
-		double k = kink - LaunchWeight * (launchAwareness - LaunchReference) - PushWeight * (push - PushReference);
+		double k = ConnectionThreshold(launchAwareness, push);
 		double sizeKink = k;
 		if (ActRecordWeight > 0f) { k -= ActRecordWeight * actRecord; if (!ActRecordOddsOnly) sizeKink = k; }
 		double normalizer = OwnNormalization > 0f ? logNormalizer + OwnNormalization * (LogMean(k) - logNormalizer) : logNormalizer;
@@ -191,9 +203,17 @@ public static class SingleCommercialFit {
 		if (ActRecordSize > 0f && z >= k)
 			above += ActRecordSize * actRecord * (ActRecordSizeTaper > 0f ? Math.Max(0d, 1d - Math.Max(0d, z - sizeKink) / ActRecordSizeTaper) : 1d);
 		if (UpsideCap > 0f) above = Math.Min(above, UpsideCap);
-		double log = (z < k ? Sigma * (z - k) : above) - normalizer;
+		double below = Sigma * (z - k);
+		if (attachmentThreshold is double threshold && z < k) {
+			double start = Math.Min(k, threshold);
+			below = attachmentSlope * (Math.Max(z, start) - k) + Sigma * Math.Min(0d, z - start);
+		}
+		double log = (z < k ? below : above) - normalizer;
 		return Floor > 0f ? Math.Max(log, Math.Log(Floor)) : log;
 	}
+
+	private static double ConnectionThreshold(float awareness, float push) =>
+		kink - LaunchWeight * (awareness - LaunchReference) - PushWeight * (push - PushReference);
 
 	// Abramowitz and Stegun 7.1.26; absolute error below 1.5e-7.
 	private static double NormalCdf(double z) {
@@ -212,6 +232,44 @@ public static class SingleCommercialFit {
 	/// <summary>Read-only attribution under the current owner/push; not a counterfactual simulation.</summary>
 	public static float WithoutHitSupport(RecordRuntimeData record, string regionId, AILabel label) =>
 		Evaluate(record, regionId, label, applyHitSupport: false);
+
+	internal static (float Stranger, float Knows, float LikeCommitment, float Fans, float FanCommitment, float FloorExtra,
+		bool PublicConnected, float PublicCap) AudienceResponse(
+		RecordRuntimeData record, string regionId, AILabel label, double continuity, double fanTaste, bool hasKnows, bool hasLikes, bool hasFans,
+		double recognition = 0, double maxStrangerShift = 0, double strangerSlope = 0, double halfSaturation = .10) {
+		if (!Applies(record)) return (1f, 1f, 1f, 1f, 1f, 0f, false, 1f);
+		var (z, push) = NationalInputs(record, label);
+		float awareness = record.initialLaunchAwareness;
+		double stranger = National(z, awareness, push);
+		double regional = Lognormal(RegionalSigma, Normal(record.baseRecord.recordId, regionId, RegionalDecision));
+		double threshold = ConnectionThreshold(awareness, push);
+		double plateau = National(threshold, awareness, push);
+		double publicCap = Math.Max(stranger, plateau);
+		double knowsThreshold = .25 + .55 * (1 - continuity);
+		double knows = hasKnows && z < threshold
+			? National(z, awareness, push, attachmentThreshold: knowsThreshold) : stranger;
+		if (maxStrangerShift > 0 && recognition > 0 && z > 0 && z < threshold) {
+			// The weakest material eases into the shift between draws of 0 and .35.
+			double familiarity = recognition * continuity;
+			double shift = maxStrangerShift * familiarity / (halfSaturation + familiarity) * Math.Min(1d, z / .35);
+			stranger = National(z, awareness, push, attachmentThreshold: Math.Max(knowsThreshold, threshold - shift),
+				attachmentSlope: strangerSlope);
+		}
+		if (!fitForAwareBuyers && RegionalFitExposure.Enabled && !RegionalFitExposure.Exposed(record, regionId)) {
+			stranger = Math.Min(stranger, UnexposedCapLog);
+			knows = Math.Min(knows, UnexposedCapLog);
+			publicCap = Math.Min(publicCap, UnexposedCapLog);
+		}
+		// Normalize within the region so its fit draw cancels out of the commitment ratio.
+		double likes = hasLikes ? National(z, awareness, push, attachmentThreshold: .1) : double.NegativeInfinity;
+		double fans = hasFans ? National(z, awareness, push, attachmentThreshold: .1 - .35 * fanTaste) : double.NegativeInfinity;
+		float cold = (float)(Scale * Math.Exp(stranger + regional));
+		float floorExtra = FanAttachment.MatchedAudit
+			? Math.Max(0, (float)(Scale * Math.Exp(HitActFitSupport.Apply(record, stranger) + regional)) - cold) : 0;
+		return (cold, (float)(Scale * Math.Exp(knows + regional)), (float)Math.Exp(Math.Min(0, likes - plateau)),
+			(float)(Scale * Math.Exp(fans + regional)), (float)Math.Exp(Math.Min(0, fans - plateau)), floorExtra,
+			z >= threshold, (float)(Scale * Math.Exp(publicCap + regional)));
+	}
 
 	/// <summary>Whether the record meets the market cold and so carries a commercial fit: a live AI release.</summary>
 	public static bool Applies(RecordRuntimeData record) => Enabled && record?.baseRecord != null &&
@@ -262,7 +320,9 @@ public static class SingleCommercialFit {
 		// §9s: the connection is realized only where the record is exposed; a hit act's floor still applies on top.
 		if (!fitForAwareBuyers && RegionalFitExposure.Enabled && !RegionalFitExposure.Exposed(record, regionId))
 			nationalLog = Math.Min(nationalLog, UnexposedCapLog);
-		if (applyHitSupport && HitActFitSupport.Enabled) nationalLog = HitActFitSupport.Apply(record, nationalLog);
+		if (applyHitSupport && HitActFitSupport.Enabled && !FameGatekeepers.Applies(record.baseRecord)
+			&& !FanAttachment.RungResponseApplies(record.baseRecord))
+			nationalLog = HitActFitSupport.Apply(record, nationalLog);
 		double log = nationalLog + Lognormal(RegionalSigma, Normal(id, regionId, RegionalDecision));
 		return (float)(Scale * Math.Exp(log));
 	}
@@ -274,8 +334,27 @@ public static class SingleCommercialFit {
 	/// <summary>The record's standard normal national draw; with the act share, part of it is the act's own keyed draw.</summary>
 	internal static double NationalZ(Record record) {
 		double z = Normal(record.recordId, NationalKey, NationalDecision);
+		// --named-appeal (F2): the song's and the performance's parts join the taste draw, still standard normal.
+		if (NamedAppeal.Draw) return NamedAppeal.Combine(SongZ(record), PerformanceZ(record), z);
 		if (ActShare <= 0f || string.IsNullOrEmpty(record.artistId)) return z;
 		return Math.Sqrt(ActShare) * Normal(record.artistId, ActKey, ActDecision) + Math.Sqrt(1d - ActShare) * z;
+	}
+
+	/// <summary>F2: the song's keyed appeal, shared by every record of the song; a record without a song id keeps its own.</summary>
+	internal static double SongZ(Record record) =>
+		Normal(string.IsNullOrEmpty(record.songId) ? record.recordId : record.songId, SongKey, SongDecision);
+
+	internal static double PerformanceZ(Record record) => Normal(record.recordId, PerformanceKey, PerformanceDecision);
+
+	/// <summary>F2: a listener's hearing of the record as a national log, through the same curve as <see cref="NationalLog"/>
+	/// but from the audible parts (song, performance) and the listener's own keyed noise, and without the act's chart
+	/// clock. 0 (the reference median) when the fit does not apply.</summary>
+	public static double EarLog(RecordRuntimeData record, AILabel label, string listenerId) {
+		if (!Applies(record)) return 0d;
+		Record r = record.baseRecord;
+		float push = ActEarnedCampaignImpact.Apply(ChartSimulator.GetCampaignImpact(label), r.recordId) * RecordCampaignSpend.PushFactor(record);
+		double ear = NamedAppeal.Ear(SongZ(r), PerformanceZ(r), Normal(r.recordId, "ear|" + listenerId, EarDecision));
+		return National(ear, record.initialLaunchAwareness, push, 0f);
 	}
 
 	private static double Normal(string recordId, string key, uint decision) {

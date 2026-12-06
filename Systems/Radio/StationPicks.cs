@@ -43,6 +43,11 @@ public static class StationPicks {
 	private const string FitLocalRankPrefix = "--station-picks-fit-local-rank=";
 	private const string TastemakerIndieFlag = "--station-picks-tastemaker-indie";
 	private const string TrialWeeksPrefix = "--station-picks-trial-weeks=";
+	private const string SameSongPrefix = "--station-same-song-penalty=";
+	private const string CoverSinglePrefix = "--cover-single-exposure-penalty=";
+	public static float SameSongPenalty { get; private set; }
+	public static float CoverSinglePenalty { get; private set; }
+	internal static bool TracksSongExposure => SameSongPenalty > 0f || CoverSinglePenalty > 0f;
 	/// <summary>Opt-in probation measured from this station's admission. Zero retains the legacy release-age gate.</summary>
 	public static int TrialWeeks { get; private set; }
 	private static bool configured;
@@ -66,7 +71,9 @@ public static class StationPicks {
 	public static void Configure(IEnumerable<string> arguments) {
 		if (configured) return;
 		foreach (string a in arguments ?? Array.Empty<string>()) {
-			if (a.StartsWith(TrialWeeksPrefix, StringComparison.Ordinal)) TrialWeeks = PositiveInt(a, TrialWeeksPrefix);
+			if (a.StartsWith(SameSongPrefix, StringComparison.Ordinal)) SameSongPenalty = Penalty(a, SameSongPrefix);
+			else if (a.StartsWith(CoverSinglePrefix, StringComparison.Ordinal)) CoverSinglePenalty = Penalty(a, CoverSinglePrefix);
+			else if (a.StartsWith(TrialWeeksPrefix, StringComparison.Ordinal)) TrialWeeks = PositiveInt(a, TrialWeeksPrefix);
 			else if (a.StartsWith(SlotsPrefix, StringComparison.Ordinal)) Slots = PositiveInt(a, SlotsPrefix);
 			else if (a.StartsWith(AgePrefix, StringComparison.Ordinal)) MaxAgeWeeks = PositiveInt(a, AgePrefix);
 			else if (a.StartsWith(TierPrefix, StringComparison.Ordinal))
@@ -105,6 +112,10 @@ public static class StationPicks {
 		if (TrialWeeks > 0 && (!Enabled || !StationRegionalSupport.Enabled))
 			throw new ArgumentException(TrialWeeksPrefix + " requires station picks and regional station support.");
 		if (TrialWeeks > 0) Godot.GD.Print($"STATION_TRIAL weeks={TrialWeeks} admissionAge={MaxAgeWeeks}");
+		if (SameSongPenalty > 0f && !StationRegionalSupport.Enabled)
+			throw new ArgumentException(SameSongPrefix + " requires regional station support.");
+		if (SameSongPenalty > 0f) Godot.GD.Print(FormattableString.Invariant($"STATION_SAME_SONG penalty={SameSongPenalty}"));
+		if (CoverSinglePenalty > 0f) Godot.GD.Print(FormattableString.Invariant($"COVER_SINGLE_EXPOSURE penalty={CoverSinglePenalty}"));
 		if (FitLocalRank > 0f && !(Enabled && Score == PickScore.Fit && StationRegionalSupport.Enabled))
 			throw new ArgumentException(FitLocalRankPrefix + " requires " + ScorePrefix + "fit and regional station support.");
 		if (TastemakerIndie && !(Enabled && Score == PickScore.Fit))
@@ -124,5 +135,12 @@ public static class StationPicks {
 		if (!int.TryParse(argument.Substring(prefix.Length), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) || value <= 0)
 			throw new ArgumentException(prefix + " takes a positive whole number.");
 		return value;
+	}
+
+	private static float Penalty(string argument, string prefix) {
+		if (!float.TryParse(argument.Substring(prefix.Length), NumberStyles.Float, CultureInfo.InvariantCulture, out float strength)
+			|| !float.IsFinite(strength) || strength < 0f || strength >= 1f)
+			throw new ArgumentException(prefix + " takes a number from 0 up to (excluding) 1.");
+		return strength;
 	}
 }

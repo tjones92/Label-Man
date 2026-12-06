@@ -86,6 +86,10 @@ public sealed partial class StationNetwork {
 			s.rt != null && s.rt.playlist.ContainsKey(recordId) && !s.rt.activeTrials.Contains(recordId)
 			&& s.rt.sustainedWeeks.GetValueOrDefault(recordId) >= 2);
 
+	internal bool HasRequestContinuation(string recordId, string regionId) =>
+		stationsByRegion.TryGetValue(regionId, out var stations) &&
+		stations.Any(s => s.rt?.requestContinuations.Contains(recordId) == true);
+
 	public IReadOnlyList<RadioStation> ReportersInRegion(string regionId) =>
 		stationsByRegion.TryGetValue(regionId, out var list) ? list : (IReadOnlyList<RadioStation>)Array.Empty<RadioStation>();
 	public RadioStation GetStation(string id) => id != null && stationsById.TryGetValue(id, out var s) ? s : null;

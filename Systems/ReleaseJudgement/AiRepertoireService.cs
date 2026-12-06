@@ -664,6 +664,8 @@ public static class AiRepertoireService {
 		if (record != null && pendingPicks.ContainsKey(record.recordId)) pendingPicks[record.recordId] = (null, "placement");
 	}
 
+	internal static void DiscardPendingPick(string recordId) => pendingPicks.Remove(recordId);
+
 	private static SelectedSongMaterial BuildMaterial(ShadowCandidate c, AILabel label, SimulatedArtist artist, Record record, Genre genre, int year) {
 		SongComposition song = CompositionCatalogService.GetSong(c.SongId);
 		if (c.Source == SongMaterialSource.ArtistWritten && c.BookSongId != null) {

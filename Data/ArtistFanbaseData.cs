@@ -40,12 +40,30 @@ public sealed class PortableFame {
 // A title can sell once to each member of its launch cohort. Its own success cannot refill that cohort.
 public sealed class FanReleaseAudience {
 	public int launchWeek;
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public double soundContinuity;
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public bool staggeredPriority;
 	public Dictionary<string, FanReleaseRegion> regions = new();
 }
 
 public sealed class FanReleaseRegion {
 	public Dictionary<string, double> initial = new();
 	public Dictionary<string, double> purchased = new();
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public float knowsShare;
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public double? likeHeads;
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public double? knowsOnlyHeads;
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public double likePurchased, fanTaste;
+	[JsonIgnore] public double likeRaw;
+	[JsonIgnore] public double coldLikeShare, floorStrangerShare, floorLikeShare;
+	[JsonIgnore] public double coldLikeRaw, floorStrangerRaw, floorColdLikeRaw;
+	[JsonIgnore] public Dictionary<string, double> priorityPending = new();
+	[JsonIgnore] public double priorityRaw;
+	[JsonIgnore] public int priorityCleared;
 	[JsonIgnore] public Dictionary<string, double> pending = new();
 	[JsonIgnore] public double anonymousRaw, fanRaw, clearedFans;
 }

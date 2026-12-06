@@ -153,9 +153,13 @@ public partial class PlayerDeskPanel {
 
         // 1. Songs
         sheet.AddChild(WorkOrder.Section("1   Songs to cut"));
-        StudioText(sheet, "Tick two for a single. You pair the sides at the release desk afterwards.", 14, Heard);
         List<PlayerDesk.MaterialChoice> options = desk.MaterialOptionsFor(artist).ToList();
-        if (options.Count <= 1) StudioText(sheet, "Need more material? Return to Manage on the roster to write a song or learn a cover.", 14, Rust);
+        if (options.Count == 0) {
+            StudioText(sheet, "No songs are ready to record. Open Manage on the roster to write a song or teach a cover.", 14, Rust);
+            return;
+        }
+        StudioText(sheet, "Tick two for a single. You pair the sides at the release desk afterwards.", 14, Heard);
+        if (options.Count == 1) StudioText(sheet, "Need more material? Return to Manage on the roster to write a song or learn a cover.", 14, Rust);
         var checks = new List<(CheckBox Box, PlayerDesk.MaterialChoice Choice)>();
         var shapes = new Dictionary<PlayerDesk.MaterialChoice, StudioSongStructure>();
         foreach (PlayerDesk.MaterialChoice option in options) {

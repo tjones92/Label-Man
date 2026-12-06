@@ -2,9 +2,26 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-/// <summary>Deterministic seating from captured scores. Shared by live meetings and static replay;
-/// contains no random draws, demand model, or access to future outcomes.</summary>
+/// <summary>Live audition scoring and fixed-input playlist decisions. Resolve seats the captured
+/// bids without drawing randomness, advancing demand or reading future outcomes.</summary>
 public static class PlaylistMeeting {
+	// Use the launch's local name recognition as the chance that this programmer knows the act.
+	// A station hears successive singles by the same act with the same familiarity draw.
+	internal static bool KnowsAct(ulong seed, string artist, string station, float recognition) =>
+		recognition > 0f && !string.IsNullOrEmpty(artist)
+		&& PhiloxCounterRandom.Unit(seed, artist, station, 0, 0x4E414D45U) < recognition;
+
+	internal static double AuditionScore(double heard, double logBar, bool earEligible, bool knowsAct, out bool onName,
+		double localReportDiscount = 0) {
+		double ranked = heard - localReportDiscount;
+		if (earEligible && heard >= logBar && (!knowsAct || ranked >= logBar)) {
+			onName = false;
+			return Math.Exp(ranked);
+		}
+		onName = knowsAct;
+		return onName ? Math.Exp(logBar) : 0d;
+	}
+
 	public sealed class Candidate {
 		public string Id { get; set; }
 		public SpinTier Prior { get; set; }
@@ -13,6 +30,12 @@ public static class PlaylistMeeting {
 		public bool Readd { get; set; }
 		public bool Admit { get; set; }
 		public bool ActiveTrial { get; set; }
+		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+		public bool NameTrial { get; set; }
+		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+		public float ListenerRequestSupport { get; set; }
+		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+		public float? SameSongMultiplier { get; set; }
 		public int TrialStart { get; set; } = -1;
 		public string Rejection { get; set; }
 		public int LocalRank { get; set; }
@@ -42,6 +65,8 @@ public static class PlaylistMeeting {
 		public SpinTier PickTier { get; set; }
 		public bool Extra { get; set; }
 		public int TrialWeeks { get; set; }
+		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+		public bool ListenerRequests { get; set; }
 		public float ReaddMargin { get; set; } = 1.2f;
 		public int AdvocacySlots { get; set; }
 		public int ResearchSlots { get; set; }
@@ -77,7 +102,7 @@ public static class PlaylistMeeting {
 			seated.Add(c.Id);
 			result.Seats.Add(new Seat { Id = c.Id, Tier = tier, Source = source,
 				TrialStart = source == "research-trial" ? (c.ResearchActive ? c.ResearchStart : input.Week)
-					: source == "trial" ? (c.ActiveTrial ? c.TrialStart : input.Week) : c.TrialStart });
+					: source is "trial" or "name-trial" ? (c.ActiveTrial ? c.TrialStart : input.Week) : c.TrialStart });
 		}
 		var eligible = input.Candidates.Where(c => c.Rejection == null).ToList();
 		int high = input.High, mid = input.Mid, light = input.Light;
@@ -113,6 +138,14 @@ public static class PlaylistMeeting {
 			if (seated.Contains(c.Id)) continue;
 			Add(c, SpinTier.Light, "research-trial"); researchSlots--;
 		}
+		if (input.ListenerRequests) {
+			foreach (var c in eligible.Where(c => c.ActiveTrial && c.ListenerRequestSupport > 0 && !c.ResearchHistory)
+				.OrderByDescending(c => c.ListenerRequestSupport).ThenBy(c => c.Id, StringComparer.Ordinal)) {
+				if (slots <= 0) break;
+				if (seated.Contains(c.Id)) continue;
+				Add(c, input.PickTier, "request-continued"); slots--;
+			}
+		}
 		// Continuing probation has priority over new admissions, after merit-based graduation.
 		var picks = eligible.Where(c => !c.ResearchHistory && (input.TrialWeeks > 0
 			? c.ActiveTrial && input.Week - c.TrialStart < input.TrialWeeks || c.Admit && c.PickScore > 0
@@ -124,7 +157,7 @@ public static class PlaylistMeeting {
 		foreach (var c in picks) {
 			if (slots <= 0) break;
 			if (seated.Contains(c.Id)) continue;
-			Add(c, input.PickTier, "trial"); slots--;
+			Add(c, input.PickTier, c.NameTrial ? "name-trial" : "trial"); slots--;
 		}
 		// Reserved and advocacy seats are protected; re-adds challenge only ordinary Light seats.
 		// Unfilled reservations remain reserved, matching the admission capacity contract.

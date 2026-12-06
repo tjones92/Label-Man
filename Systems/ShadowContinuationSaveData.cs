@@ -149,6 +149,8 @@ public sealed class StationContinuationSaveData {
 	public Dictionary<string, StationRuntime> ShadowRuntimes { get; set; }
 	public List<ResponseEvidenceSaveData> ResponseNow { get; set; }
 	public List<ResponseTrialSaveData> ResponseTrials { get; set; }
+	public int SameSongWeek { get; set; } = -1;
+	public List<SameSongRadioExposure.Version> SameSongVersions { get; set; }
 }
 
 public sealed class ResponseEvidenceSaveData {

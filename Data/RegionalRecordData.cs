@@ -12,6 +12,7 @@ public enum RegionalBreakoutStage {
 
 [Serializable]
 public class RegionalRecordData {
+	[System.Text.Json.Serialization.JsonIgnore] public int attachmentPriorityUnits, attachmentActualUnits;
 	public string regionId;
 	
 	// Awareness & Sentiment
@@ -88,6 +89,13 @@ public class RegionalRecordData {
 	// Enabled Single demand-stage audit. These values are captured before supply
 	// clearing so raw demand can be reconstructed independently.
 	public float demandPotentialAudience, demandBaselineAwareness, demandEarnedDiscoveryExposure, demandAwareBuyers;
+	[System.Text.Json.Serialization.JsonIgnore]
+	public float demandContactAwareShare, demandListenerPanel;
+	public float demandListenerTakerRate;
+	[System.Text.Json.Serialization.JsonIgnore]
+	public float matchedFollowerIntent, matchedSalesJitter;
+	[System.Text.Json.Serialization.JsonIgnore]
+	public int matchedIntentLimit, matchedGrantLimit;
 	public float demandIntrinsicQualityFactor, demandAcceptanceFactor, demandFormatFactor, demandIntrinsicConversionRate;
 	public float demandChartSignal, demandMomentumSignal, demandRadioSignal;
 	// Live common-market clearing keeps physical fulfillment distinct from demand
