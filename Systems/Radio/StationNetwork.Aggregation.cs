@@ -13,12 +13,7 @@ using System.Collections.Generic;
 public sealed partial class StationNetwork {
 
 	// Spin weight per tier, normalized so High == 1.0 (the reference the tail's 0..1 shares against).
-	private static float SpinWeight(SpinTier tier) => tier switch {
-		SpinTier.High => 1.0f,
-		SpinTier.Mid => 0.5f,
-		SpinTier.Light => 0.2f,
-		_ => 0f
-	};
+	private static float SpinWeight(SpinTier tier) => StationActMemory.SpinWeight(tier);
 
 	// ---- HOT 100 REPORTING WEIGHT ----------------------------------------------------------
 	// The roster models the whole DIAL; the Hot 100 was a POP panel. Billboard surveyed Top 40 and

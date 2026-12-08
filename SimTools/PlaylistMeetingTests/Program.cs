@@ -10,6 +10,10 @@ static class Program {
 	static PlaylistMeeting.Candidate C(string id, float score, bool readd = false) => new() { Id = id, Score = score, Readd = readd };
 	static void Main(string[] args) {
 		if (args.Length == 0) AudienceChecks.Run();
+		if (args.Length == 5 && args[1] == "--followup-airplay-exact") {
+			CapturedFollowupReplay.Run(ReadCaptureLines(args[0]), args[2], ulong.Parse(args[3]), args[4]);
+			return;
+		}
 		if (args.Length > 0) {
 			int count = 0;
 			foreach (var line in ReadCaptureLines(args[0])) {
@@ -24,6 +28,11 @@ static class Program {
 				WriteRequestSeatChanges(args[0], args[2]);
 			if (args.Length == 4 && args[1] == "--reprice-names") {
 				NameTrialReplay.Run(ReadCaptureLines(args[0]), args[2], ulong.Parse(args[3], System.Globalization.CultureInfo.InvariantCulture));
+				return;
+			}
+			if (args.Length is 5 or 6 && args[1] == "--followup-airplay") {
+				FollowupAirplayReplay.Run(ReadCaptureLines(args[0]), args[2], ulong.Parse(args[3]), args[4],
+					args.Length == 6 ? args[5] : null);
 				return;
 			}
 			// Only after the unchanged replay passes, write one-meeting policy sensitivities.
@@ -49,6 +58,21 @@ static class Program {
 			return;
 		}
 		var m = new PlaylistMeeting.Input { Week = 10, Light = 2, PickTier = SpinTier.Light };
+		var memory = new StationActMemory();
+		memory.Settle(8, 4, new[] { ("act", "previous", SpinTier.Light), ("act", "candidate", SpinTier.High) });
+		double priorSpins = memory.PriorSpins("act", "candidate", 9, 4);
+		memory.Settle(9, 4, new[] { ("act", "previous", SpinTier.High) });
+		memory.Settle(9, 4, new[] { ("act", "previous", SpinTier.High) });
+		var saveOptions = new JsonSerializerOptions { IncludeFields = true };
+		var restoredMemory = JsonSerializer.Deserialize<StationRuntime>(
+			JsonSerializer.Serialize(new StationRuntime { actMemory = memory }, saveOptions), saveOptions).actMemory;
+		Check(Math.Abs(priorSpins - .2) < 1e-7 && memory.PriorSpins("act", "candidate", 9, 4) == priorSpins &&
+			restoredMemory.PriorSpins("act", "candidate", 10, 4) == priorSpins * Math.Pow(.5, .25) + 1 &&
+			StationActMemory.Recognition(.2f, 0, 3) == .2f &&
+			StationActMemory.Recognition(.2f, priorSpins, 3) > .2f,
+			"Station memory uses previous rotations, excludes the audition, and survives repeated settlement and restore");
+		Check(JsonSerializer.Deserialize<StationRuntime>("{}", saveOptions).actMemory == null,
+			"Legacy stations start with regional recognition alone");
 		Check(!PlaylistMeeting.KnowsAct(1001, "act", "station", 0) && PlaylistMeeting.KnowsAct(1001, "act", "station", 1),
 			"Zero and universal recognition bound the programmer's name audition");
 		var stations = Enumerable.Range(0, 1000).Select(i => "station-" + i).ToList();
@@ -62,6 +86,9 @@ static class Program {
 		Check(PlaylistMeeting.AuditionScore(.1, 0, true, true, out onName, .5) == 1 && onName &&
 			PlaylistMeeting.AuditionScore(.1, 0, true, false, out onName, .5) == Math.Exp(.1 - .5) && !onName,
 			"A weak store report can lower the ordinary bid while a recognized act retains its name audition");
+		double weakNameBid = PlaylistMeeting.AuditionScore(-2, 0, false, true, out onName, rankNameTrialsByHeard: true);
+		Check(onName && PlaylistMeeting.AuditionScore(-.05, 0, false, true, out onName, rankNameTrialsByHeard: true) > weakNameBid
+			&& onName, "Heard-fit ranking gives near misses priority within name trials");
 		var nameMeeting = new PlaylistMeeting.Input { Week = 10, Light = 2, PickSlots = 1, PickTier = SpinTier.Light };
 		var name = C("known", .25f);
 		name.Admit = name.NameTrial = true;
@@ -69,6 +96,17 @@ static class Program {
 		nameMeeting.Candidates.AddRange(new[] { C("current", 1), name });
 		var trial = PlaylistMeeting.Resolve(nameMeeting).Seats.Single(s => s.Id == name.Id);
 		Check(trial.Source == "name-trial" && trial.TrialStart == 10, "Name trial uses a reserved pick and records admission");
+		var fitPick = C("fit-pick", 0);
+		fitPick.Admit = true;
+		fitPick.PickScore = .75f;
+		nameMeeting.Candidates.Add(fitPick);
+		nameMeeting.PreferFitTrials = true;
+		Check(PlaylistMeeting.Resolve(nameMeeting).Seats.Any(seat => seat.Id == fitPick.Id && seat.Source == "trial"),
+			"Protecting fit picks lets a name audition fill only an otherwise vacant trial seat");
+		nameMeeting.Candidates.Remove(fitPick);
+		Check(PlaylistMeeting.Resolve(nameMeeting).Seats.Any(seat => seat.Id == name.Id && seat.Source == "name-trial"),
+			"A name audition still fills a trial seat when no fit pick is available");
+		nameMeeting.PreferFitTrials = false;
 		name.Admit = name.NameTrial = false;
 		name.ActiveTrial = true;
 		name.TrialStart = trial.TrialStart;
@@ -84,6 +122,13 @@ static class Program {
 		var continued = PlaylistMeeting.Resolve(nameMeeting).Seats.Single(s => s.Id != "current");
 		Check(continued.Id == name.Id && continued.Source == "request-continued" && continued.TrialStart == 10,
 			"Request continuation spends an existing pick and keeps the original trial start");
+		nameMeeting.MaxRequestWeeks = 3;
+		nameMeeting.Week = 12;
+		Check(PlaylistMeeting.Resolve(nameMeeting).Seats.Any(s => s.Id == name.Id && s.Source == "request-continued"),
+			"Requests can continue a trial inside its extension window");
+		nameMeeting.Week = 13;
+		Check(PlaylistMeeting.Resolve(nameMeeting).Seats.Any(s => s.Id == challenger.Id),
+			"A trial at the extension limit releases its reserved pick");
 		name.Score = 2;
 		var graduated = PlaylistMeeting.Resolve(nameMeeting);
 		Check(graduated.Seats.Single(s => s.Id == name.Id).Source == "graduated" && graduated.Seats.Any(s => s.Id == challenger.Id),
@@ -165,7 +210,7 @@ static class Program {
 		ExposureChecks.Run();
 	}
 
-	static IEnumerable<string> ReadCaptureLines(string path) {
+	internal static IEnumerable<string> ReadCaptureLines(string path) {
 		using var file = File.OpenRead(path);
 		using var reader = new StreamReader(path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)
 			? new GZipStream(file, CompressionMode.Decompress) : file);

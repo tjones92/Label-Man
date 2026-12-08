@@ -79,6 +79,16 @@ public static class RegionalAudience {
 	// held and it has only the hearsay awareness blend, no rotation target and (optionally) finite shop stock.
 	private static bool localSignalsReadDemand, regionalArrival;
 	public static bool LocalSignalsReadDemand => localSignalsReadDemand;
+
+	internal static int LocalLifecycleUnits(RegionalRecordData data) {
+		if (FanAttachment.RegionalOrganicClock) {
+			if (localSignalsReadDemand && data.organicRawDemandThisWeek is float organicDemand)
+				return Math.Max(0, (int)Math.Round(organicDemand));
+			if (!localSignalsReadDemand && data.organicUnitsThisWeek is int organicUnits)
+				return organicUnits;
+		}
+		return LocalSignalUnits(data);
+	}
 	public static bool RegionalArrival => regionalArrival;
 	// A shop can carry a few imported copies before the regional promotion/servicing launch.
 	// Keep that finite retail allocation available; it does not open rotation or automatic restock.

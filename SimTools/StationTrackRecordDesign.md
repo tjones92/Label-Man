@@ -1,0 +1,1134 @@
+# Station track record: a proven act's new single gets a hearing
+
+Status: design for review, not built. Switch name proposed: `--station-track-record`.
+
+## The problem
+
+Established acts (2–3 prior Top 40s) rarely place a follow-up at #11–#40, and acts with three hits often never get a
+fourth. On four seeds (control vs v1 contact, 1001–4004), 15 follow-ups by third-hit acts drew above the commercial-fit
+kink and still stalled at #41–#100. Two of the 15 reached the Top 40 after the measurement window closed, which leaves
+13 true stalls. They were compared with 45 above-kink follow-ups that made the Top 40.
+
+What the traces show:
+
+- **Stations had played these acts.** In a stalled single's first two weeks, 72% of the stations considering it had
+  played the same act before, for a median of 19 weeks.
+- **They don't recognise the act.** A station "knows" an act through a single fixed draw per act and station against
+  the public's name-recognition share, about 30% here. Only 23% of those stations recognised the act. The station's own
+  playlist history is never read: `--fame-station-memory` is not in the profile, and `StationRuntime.artistLoyalty` is
+  declared but never written.
+- **Recognition buys almost nothing.** A recognised act bids exactly the trial floor (`AuditionScore` returns
+  `exp(logBar)`). It competes for two trial slots that are full 95% of the time, and these bids come in at about 24%
+  of the winning bid. Of 274 such trials for stalled singles, 11 won a seat.
+- **After launch, nothing reads the act.** The ranked playlist score has no act term, and a stalled single starts at 4%
+  of the ranked cutoff. Converters start at 9% and cross the cutoff around week 5 as their sales grow.
+- **Demand follows the chart.** From week 1 to week 6, stalls' buying rate grows ×4.1, which is the release ramp
+  alone. Converters' grows ×10.5: the ramp (×3.6) times store and jukebox exposure from chart rank (×2.9).
+
+Radio is a follower of sales. A three-hit act's new single gets the same hearing as a stranger's.
+
+Evidence files in SimLogs: `followup-cohort-diagnostics-4seed-*`, `followup-stall-trace-*`, `followup-stall-meetings-*`,
+`followup-stall-memory-rows.csv`.
+
+## Historical basis
+
+In the period, a Top 40 station set its playlist at a weekly music meeting. Inputs were local record-store and
+one-stop reports, request lines and trade-paper picks. A new single by an artist the station had recently played as a
+hit was commonly added on release, before any local sales existed. It stayed on long enough for the station's own
+survey to show whether it was selling, and was dropped if it wasn't.
+
+The trust was the station's own: what that artist's last records had done on that station. It was not the general
+public's name recognition. These are general accounts of period practice, not measured rates. Check them against
+sources before calibrating the parameters below.
+
+## Design
+
+Three parts: a per-station credit for each act, a track-record add that uses it, and a hold period, after which the
+station's own sales decide.
+
+### 1. Station credit for each act
+
+Each regional station runtime keeps, per act, decayed tier-weighted weeks of rotation. This reuses `StationActMemory`,
+which already stores this per act and record (High = 1, Mid = .5, Light = .2 per week, with a half-life).
+
+- **Credit for an act at a station and week:** the sum over the act's *other* records of their decayed spin-weeks.
+  This is `PriorSpins`.
+- **Settle the memory every week when the switch is on,** independent of `--fame-station-memory`.
+- **Weighting by tier is the "how high" part.** A record that sat 6 weeks at High and 6 at Mid gives credit 9. Eight
+  weeks of Light filler gives 1.6.
+- **Credit belongs to the act's id.** Carrying credit across band splits and fame-claim transfers is out of scope for
+  version 1 (see open questions).
+
+### 2. Track-record add
+
+A candidate qualifies at a regional meeting when all of these hold:
+
+- its release age is at most `MaxAddAge` (2), or this is the first week it becomes eligible in the region after
+  arrival;
+- it passes every existing rejection: format, not circulating, awaiting arrival, city not reached and cooldown.
+  **Format still decides;**
+- it isn't already seated, and this station has never dropped it;
+- the act's credit at this station is at least `MinCredit`.
+
+A qualifying candidate is added with probability `P = 1 − 0.5^(credit / HalfCredit)`. The draw is keyed on station and
+record (Philox), so it consumes no shared random numbers and each new single gets its own decision. With the defaults,
+an act whose last hit sat 9 credit-weeks on the station is added with P ≈ 0.88. An act with 2 credit-weeks gets
+P ≈ 0.37.
+
+**Seat.** The add takes a Light seat with source `track-record`. Up to `TrackRecordSlots` (2) are taken from Light
+before the ranked fill, the way advocacy seats are. Slots that aren't used go back to the ranked fill, so playlist size
+is unchanged. When more candidates qualify than there are slots, the highest credit wins, then record id.
+
+These seats sit outside the two trial pick slots. Name trials and listener requests are unchanged. A record seated
+through the track-record route is an incumbent, so it never also bids for a name trial.
+
+### 3. Hold, then the station's own evidence
+
+**Hold.** A `track-record` seat is protected for `HoldWeeks` (3) from its add week. `Resolve` re-seats it at Light
+before the ranked fill, as it does a continuing trial. The start week is stored in a new `StationRuntime`
+dictionary next to `trialStartedWeek`, and it must ride the continuation checkpoint, which already carries
+`ShadowRuntimes`.
+
+**After the hold.** The record is an ordinary Light incumbent with tier inertia. Its ranked score reads the station's
+regional sales through `StationRegionalSupport`, like any other record. If it places within the station's seats, it
+stays (logged as `track-record-graduated`). If not, it's dropped as regular rotation: the 4-week cooldown starts and a
+later re-add remains possible.
+
+**Why three weeks.** Converters' ranked scores reach 47% of the cutoff by week 3 and 86% by week 4. A 3-week hold ends
+about when an organic hit crosses, so a single that gets airplay but no sales response drops on schedule.
+
+### What stays the same
+
+- **The commercial-fit draw still decides how far a record goes.** The route provides some airplay, not a hit.
+- **No multiplicative loyalty term.** A ×1.3 boost on a score at 4% of the cutoff does nothing. `artistLoyalty` stays
+  unused; delete it separately if wanted.
+- **`--fame-station-memory`** (station memory raising the name-recognition chance) is not combined with this route in
+  the first screen.
+- **The player's acts get the same treatment.** Player-facing text ("WKBW added it on release") is later work.
+
+## Parameters (provisional)
+
+| Name | Default | Meaning |
+|---|---:|---|
+| `HalfLifeWeeks` | 26 | Decay of station credit; a hit from a year ago counts about a quarter |
+| `MinCredit` | 2.0 | Lowest credit that qualifies (about 4 weeks at High, or 10 at Light) |
+| `HalfCredit` | 3.0 | Credit giving a 50% add probability |
+| `TrackRecordSlots` | 2 | Most track-record adds per station meeting |
+| `HoldWeeks` | 3 | Protected weeks before the station's sales decide |
+| `MaxAddAge` | 2 | Release age limit for an add (or the first eligible week after regional arrival) |
+| Add tier | Light | A Mid add for very high credit is a later option |
+
+## Telemetry
+
+- **Seat source `track-record`** in `gatekeeper-seats`, and `track-record-graduated` when the record holds its seat
+  after the hold.
+- **New candidate fields** in the station-decisions capture: `TrackCredit`, `TrackEligible`, `TrackAdded`.
+- **A log line per run:** `STATION_TRACK_RECORD adds=… held=… graduated=… dropped=… medianCredit=…`.
+- **`station-track-record.csv`**, one row per add: week, station, region, record, act, credit, add age, outcome at
+  hold end, and ranked score against the cutoff at hold end.
+
+## Screen plan
+
+Short runs first.
+
+0. **Off must be byte-identical.** Compare chart output with `followup-stall-meetings-control-requests-1001`.
+1. **One seed, 105 weeks** (1001, control plus the switch). Mechanism ledger:
+   - adds per week;
+   - share of launches by 2–3-hit acts that get at least one add, and how many stations add them;
+   - hold survival rate;
+   - peak band of follow-ups with five or more adds.
+2. **Four seeds against the existing control runs.** Rerun Tables A and B and the draw-adjusted fourth-hit check using
+   `followup-cohort-diagnostics-4seed.py`.
+
+**Success:**
+- launches by 2–3-hit acts: #11–#40 rate up at least 2 points on four seeds;
+- the Top 10 share of their Top 40s moves toward history's 30–35% (sim is now 41–51%);
+- draw-adjusted fourth-hit rate no lower than control.
+
+**Guards:**
+- new acts' Top 40 and Top 10 share, which falls if they lose Light seats;
+- known acts' debut rank and weeks to peak against history (debut about #85, peak at about 4 weeks);
+- the second-record stall (history: 33% of entries by one-hit acts reach the Top 40, against 42% for new acts). This
+  route would weaken that stall if one-hit acts clear `MinCredit`;
+- Hot 100 slot-weeks and turnover.
+
+## Risks
+
+- **Seat displacement.** Every add takes a Light seat from someone, so new acts may lose airplay.
+- **Rich get richer.** Credit feeds more credit. The half-life limits it, and a failed add contributes only 3 Light
+  weeks, 0.6 credit.
+- **Veterans in decline keep getting adds.** That is probably historically right, but watch the weeks-on-chart of
+  late-career acts.
+
+## Open questions
+
+- Should credit follow an act across a band split or a fame-claim transfer?
+- Should a national trade-paper pick add to a station's credit for acts it hasn't played?
+- **Genre drift limits this route.** Where the follow-up's genre differs from the act's last hit, 30% of the stations
+  that had played the act reject it on format, against 2.5% when the genre matches. That is a separate fix, in the
+  project genre roll.
+
+## Screen 1 results (seed 1001, 105 weeks)
+
+Built behind `--station-track-record` (`Systems/Radio/StationTrackRecord.cs`; meeting wiring in
+`StationNetwork.Playlist.cs`; seats in `PlaylistMeeting.Resolve`). Parameters as in the table above. Credit uses its
+own `StationRuntime.trackMemory`, settled every regional meeting, so it does not interact with
+`--fame-station-memory`. The decision state per station and record (`trackRecordWeek`: add week, declined, or
+held back before arrival) is a `StationRuntime` field, so it rides `ShadowRuntimes` in the continuation checkpoint.
+A held or added record that ranks into the sheet on its own takes a ranked seat. Its reserved Light seat then
+returns to the ranked fill.
+
+Runs: `followup-track-record-off-requests-1001` and `followup-track-record-on-requests-1001`, both with the
+requests arm, `--fame-gatekeeper-audit`, and the four follow-up flags. Analysis is in
+`SimLogs/station-track-record-screen1.py`, with outputs `station-track-record-screen1-*.csv`.
+
+**Step 0.** With the switch off, `records.csv.gz` is byte-identical to `followup-stall-meetings-control-requests-1001`
+(MD5 `fdd42fbf…`).
+
+**Step 1: the mechanism works, and it sends the hits the wrong way.**
+
+Log line: `STATION_TRACK_RECORD adds=9694 held=9324 graduated=965 dropped=8359 medianCredit=5.167`.
+
+| Ledger | Value |
+|---|---|
+| Adds per week | 92 (109 in weeks 53–104), across 77 regional stations |
+| Track-record share of Light seat-weeks, weeks 53–104 | 23% (12% of all seats) |
+| Launches by 2–3-hit acts with at least one add | 154 of 166 (93%) |
+| Stations adding such a launch | median 12 (mean 12.5) |
+| Hold survival (seat kept through the hold) | 99.9% |
+| Graduated at hold end | 10% |
+| Ranked score at hold end ÷ Light cutoff | median 0.022 for dropped adds, 2.0 for graduated adds |
+| Adds by prior Top 40 count (0 / 1 / 2 / 3 / 4+) | 350 / 4205 / 1361 / 564 / 416 |
+| Launches with 5 or more adds | 450, of which 308 are by one-hit acts |
+| Peak band of those 450 | Uncharted 165, #41–#100 218, #11–#40 30, #1–#10 37 |
+
+Headline cohorts. Launches are in weeks 2–79, the peak is the best position within 26 weeks, and "prior" counts the
+act's Top 40 entries before launch.
+
+| Cohort | Arm | Launches | #11–#40 rate | Top 10 rate | Top 40 rate | Top 10 share of Top 40s |
+|---|---|---:|---:|---:|---:|---:|
+| 2–3 prior Top 40s | Control | 152 | 11.2% | 12.5% | 23.7% | 53% |
+| 2–3 prior Top 40s | Track record | 166 | 6.6% | 14.5% | 21.1% | 69% |
+| 1 prior Top 40 | Control | 677 | 6.1% | 4.9% | 10.9% | 45% |
+| 1 prior Top 40 | Track record | 680 | 5.0% | 5.4% | 10.4% | 52% |
+| New act, first single (guard) | Control | 2664 | 2.9% | 2.6% | 5.5% | 48% |
+| New act, first single (guard) | Track record | 2656 | 2.8% | 2.5% | 5.3% | 47% |
+
+How to read it:
+
+- **The add fires as designed but buys no sales.** Almost every proven act's single is added at about 12 stations
+  and kept for three weeks. At hold end the median dropped add scores 2% of the Light cutoff, which is lower than
+  the stalls' 4% at launch in the diagnosis. Three weeks of Light rotation at a dozen stations does not move
+  regional sales enough for the ranked score to notice. 90% of adds are dropped on schedule.
+- **The headline moves the wrong way on this seed.** The #11–#40 rate for 2–3-hit launches falls from 11.2% to 6.6%
+  (17 to 11 launches), and the Top 10 share of their Top 40s rises from 53% to 69%. History's target is 30–35%. One
+  seed with these counts cannot separate this from noise; the paired-seed noise note puts single-seed Top 10 shares
+  at ±several points. Still, there is no sign of the intended shift into #11–#40. The adds go to everyone, and the
+  draw still decides which records become hits. The ones that would have stalled still stall.
+- **The route is dominated by one-hit acts.** 43% of adds, and 308 of the 450 launches with five or more adds, are
+  by acts with exactly one prior Top 40. The second-record stall guard holds anyway: their Top 40 rate is 10.4%
+  against 10.9%. But `MinCredit = 2` is cleared by one hit's run, so it does not separate proven acts from
+  one-hit acts.
+- **Guards.** New acts' first-single Top 40 rate is 5.3% against 5.5%, and their Top 10 rate 2.5% against 2.6%, flat
+  despite 23% of Light seat-weeks going to holds. Hot 100 slot-weeks are full in both arms. Debut rank, weeks to
+  peak and turnover were not checked in this screen.
+
+**Not run:** step 2 (four seeds). On this seed the mechanism does not deliver the intended effect. Before spending
+four seeds, the design probably needs either a stronger add (Mid tier for high credit, or a hold long enough to
+cover the converters' ~5-week crossing) or a credit bar that one-hit acts don't clear (for example `MinCredit` ≈ 6,
+or credit counted only from records that reached High). Any of these is a parameter change on the built switch.
+
+### Why the adds did not convert (follow-up to Screen 1)
+
+The radio side did its job: the add reached the right records. The sales response downstream is what ignores the
+act. These are the 2–3-prior launches on seed 1001, split by the record's commercial-fit draw against the kink
+(z ≥ 1.036).
+
+| | Control, below kink | Control, above kink | Track record, below kink | Track record, above kink |
+|---|---:|---:|---:|---:|
+| Launches | 123 | 29 | 142 | 24 |
+| Top 10 / #11–#40 | 5 / 7 | 14 / 10 | 6 / 8 | 18 / 3 |
+| Listener panel, age 3 (median) | .007 | .039 | .035 | .060 |
+| Conversion rate, age 3 | .0015 | .030 | .0016 | .038 |
+| Raw demand, age 4 | 7.3k | 93k | 7.7k | 173k |
+| Cleared units, age 4 | 0.9k | 8.8k | 0.9k | 18.3k |
+
+- **Airplay multiplies a conversion rate that the draw sets.** Contact and familiarity (`LocalRadioConsumptionProbe`)
+  scale demand, and the broad public's conversion carries the national fit factor. Below the kink, conversion is
+  1/10 to 1/40 of a connected record's. Five times the airplay bought 6–14% more raw demand and no more
+  cleared units. Above the kink, it nearly doubled demand and made bigger Top 10s.
+- **The draw ignores the act in this screen.** `--fan-attachment` (and `--single-fit-no-chart-clock`) zero
+  `--single-commercial-fit-act-record-weight=2`. That flag is the profile's move of the kink by the act's Top 40
+  recency (a fresh hitmaker connects about 83% of the time). `--single-commercial-fit-act-share` is not on. So a
+  three-hit act's single connects at the same 15% as a stranger's. 81% of 2–3-hit follow-ups sit below the kink in
+  control.
+- **The act's following alone can't reach #11–#40.** Over six weeks, a stalled follow-up (#41–#100, below kink)
+  clears about 13k units, 9k of them to fans. The non-fan public adds about 9k raw demand, against about 300k for a
+  follow-up that reached #11–#40. A #11–#40 follow-up clears about 55k. The middle band needs the general public to
+  respond partly to the act's name. The model's broad public responds only to the song draw.
+- **Secondary:** station playlists are 8.5% of a region's `radioPlay`, which feeds awareness and chart airplay points
+  (`--station-regional-support-panel-weight=0.085`, raised to the 5th power for points). The other 91.5% is the
+  heat formula, where the act's term is 0.12 × current artist heat, and the build ramp ignores the act. So even an
+  every-station add earns a known act almost no chart airplay credit at debut.
+
+## Name-recognition floor and heard-knows (2026-12-08)
+
+### What history asks for
+
+Hot 100 entries 1961–64 by the act's prior Top 40s (`SimLogs/name-recognition-floor-screen.py`). Seed-1001
+control is entries debuting in weeks 1–79.
+
+| Entries | History Top 40 / #11–#40 / Top 10 | Control | History weeks on chart / to peak | Control |
+|---|---|---|---|---|
+| New act (no prior Top 40) | 42.1 / 23.5 / 18.6 | 39.8 / 21.9 / 17.9 | 8 / 5 | 7 / 4 |
+| Prior Top 40 ≤13 weeks before | 51.9 / 35.7 / 16.2 | 25.7 / 16.0 / 9.7 | 7 / 5 | 3 / 1 |
+| Prior Top 40 14–26 weeks before | 42.1 / 28.4 / 13.8 | 20.5 / 9.0 / 11.5 | 7 / 4 | 2.5 / 1 |
+| Prior Top 40 27+ weeks before | 26.4 / 18.7 / 7.7 | 27.7 / 16.8 / 10.9 | 6 / 4 | 3 / 1 |
+
+New acts and cold acts already match history. The whole gap is the **current** act, and most of it is in #11–#40.
+That is the "toss the new Beatles single on" effect, and it fades within about half a year. A second gap is shape:
+known acts' records run 3 weeks and peak a week after debut, against 6–7 and 4–5. They are fan-front-loaded.
+
+### Name-recognition floor (`--name-recognition-floor[=MAX[,HEARD_HALF]]`)
+
+- **The heard memory.** Each region keeps a decaying memory of how much of the act it has heard. It is built from
+  the act's singles' regional `radioPlay`, with half-life 13 weeks (`SimulatedArtist.heardAirplay`). Currency is
+  `1 − 0.5^(heard / 1.5)`.
+- **The floor.** At launch a single captures, per region, `MAX × currency × (.5 + .5 × continuity)`. This is a
+  share of the connected response. It is applied to the knows-only and likes rungs for draws below the connection
+  threshold (`SingleCommercialFit.AudienceResponse`). Connected draws, strangers and fans are unchanged.
+- **No chart dates.** By the 2026-12-03 direction, "current" is what the region heard, not weeks since a Top 40.
+- **Off is byte-identical** (`followup-name-floor-off`).
+
+Result on seed 1001: **inert**. Current acts' entries reached the Top 40 at 25.7% at MAX .5 and 25.0% at MAX 1.0,
+against 25.7% in control. Even with everyone who knows the act responding as if the record had connected, nothing
+moved. The pool is too small.
+
+### Why the pool is too small: the Knows rung is written by chart milestones
+
+`AudienceLedger` sets Knows = `publicRecognition` × reach × regional shape. `publicRecognition` is written only by
+milestone deposits:
+- chart entry .007, Top 40 .022, Top 10 .045, #1 .085, each with diminishing returns;
+- a run-complete credit of up to .07;
+- TV and landmark gains.
+
+It then decays with a 5.3-year half-life. Measured at launch (seed 1001):
+
+| Act's best prior record | Recognition | Share who know the name |
+|---|---|---|
+| #1 | .25 | .29 |
+| #2–#10 | .13 | .14 |
+| #11–#40 | .06 | .06 |
+
+| Weeks since the act's last Top 40 | Knows share (median, region rows) |
+|---|---|
+| ≤13 | .083 |
+| 14–26 | .124 |
+| 27–52 | .120 |
+| >52 | .089 |
+
+After ten weeks of a #20 record on every pop station, 6% of buyers know the act's name. After a #1, 29% do. The
+hottest acts are the least known, because new hitmakers have had one or two small deposits while opening veterans
+carry replayed pre-1960 stock. That is backwards. It is Part 5's principle 4 ("fame is earned from encounters") not
+yet built: chart milestones stand in for the people who heard the records, and they stand in at a fraction of the
+size.
+
+### Heard-knows (`--heard-knows[=L]`)
+
+This is a first encounter writer for the Knows rung (`GenreRollAndFameHandoff.md` Part 5 E, "heard → knows the name").
+
+- **Learning.** Each week, in each region, a share `1 − exp(−L × rotation)` of the people who don't yet know the act
+  learn its name. Rotation is the regional `radioPlay` of each of the act's singles.
+- **Forgetting.** The learned share fades at the recognition stock's rate (half-life 277 weeks).
+- **What the ledger reads.** Knows reads the larger of this and the milestone recognition, per cell (uniform over a
+  region's cells). Opening careers' replayed pre-1960 stock still counts.
+- **What it reaches.** The ledger feeds only the launch capture for behaviour. So the change reaches exactly the fame
+  channels: knows-only heads, the stranger familiarity shift, noticing, stations' name trials and the name floor.
+  `publicRecognition` itself, which feeds TV bookers, band life and fame claims, is untouched in this screen.
+- **Calibration (provisional, L = .4).** About 40–50% of a region should know the name after a #11–#40 run, and most
+  of it after a #1. These are assumptions to check, not measured shares. The behavioural check is the current-act
+  rows of the history table, plus the guards: new acts unchanged, cold acts unchanged, one-hit acts' second records
+  below new acts', and the Top 10 share of Top 40s toward 30–35%.
+- **Not in v1:** buyers learning the name from the label (units are small next to radio), TV and press as writers,
+  per-cell radio listening by format, and retiring the milestone gains (Part 5 retires them in the same step; this
+  screen keeps both and takes the larger).
+
+### Heard-knows results (seed 1001, 105 weeks)
+
+Runs:
+- `followup-heard-knows-off`: off arm; `records.csv.gz` is byte-identical to control.
+- `followup-heard-knows-40`: L = .4, with the floor at a heard half-credit of 1000. That logs the launch rows but
+  leaves the floor at about .001, so this arm is effectively heard-knows alone.
+- `followup-heard-knows-40-floor-50`: L = .4 with the .5 floor.
+
+Share of buyers who know the name at launch (median, region rows):
+
+| Prior Top 40s | Milestones only | Heard-knows L = .4 |
+|---|---|---|
+| 1 | .09 | .47 |
+| 2–3 | .21 | .72 |
+| 4+ | .32 | .88 |
+
+Hot 100 entries (debut weeks 1–79):
+
+| Entries | History | Control | Heard-knows | Heard-knows + floor .5 |
+|---|---|---|---|---|
+| Last Top 40 ≤13 wk: Top 40 % (#11–#40 / Top 10) | 51.9 (35.7 / 16.2) | 25.7 (16.0 / 9.7) | 26.8 (15.7 / 11.0) | 32.7 (16.3 / 16.3) |
+| ≤13 wk: weeks on chart / weeks to peak | 7 / 5 | 3 / 1 | 5 / 2 | 6 / 4 |
+| Last Top 40 27+ wk: Top 40 % | 26.4 | 27.7 | 27.3 | 19.3 |
+| 1 prior: Top 40 % / weeks on chart / to peak | 33.6 / 6 / 4 | 25.1 / 3 / 1 | 31.7 / 5 / 3 | 29.2 / 5 / 2.5 |
+| New acts: Top 40 % | 42.1 | 39.8 | 39.9 | 40.9 |
+
+What it shows:
+- **Knowing more is necessary.** With heard-knows, current acts' records run longer and peak later, much closer to
+  history's shape. The broader knowing public (the stranger familiarity shift and the knows-only rung) carries them
+  past the fans' front-loaded week. One-hit acts' entries reach the Top 40 at 31.7%, close to history's 33.6% and
+  still below new acts', so the second-record stall is kept.
+- **It is not sufficient.** Current acts' Top 40 rate reaches 32.7% with the floor, against 51.9%. The #11–#40 band is
+  unchanged at 16%. Below-median draws (z < 0, about 45% of known acts' singles) still never reach the Top 40, in
+  any arm.
+- **One seed.** A hot-act row has n ≈ 130–150, so ±4 points. The cold-act drop with the floor (27.7 → 19.3) needs a
+  second seed before it is read as displacement.
+- **Calibration is rough.** L = .4 is uniform over a region's cells. The 47–88% shares are region-wide, so a 60-year-old
+  MOR listener learns a Top 40 act's name as fast as a teenager. That is the next fix.
+
+## Design for review: fame from per-cell exposure
+
+Author direction (2026-12-08): fame comes from where a record is heard. A #1 is on every station, every jukebox and
+every store display, and in every teen's conversation. It is not a points deposit. Local live acts become known the
+same way without a chart. This is Part 5 B and E (`GenreRollAndFameHandoff.md`), built on the ledger's cells
+(region × taste segment × birth cohort, people from `BuyerPopulationCells1960.csv`). It replaces the region-level
+`--heard-knows` above. The milestone deposits retire in the same step for the Knows rung.
+
+**The cells are demographic, not taste segments.** Exposure is computed on region × cohort × sex × race × urban,
+the cells `BuyerPopulationCells1960.csv` already holds. Each such cell holds a listening preference over the taste
+segments; the segment is an output of who the people are, not the cell itself. Results are then rolled up to the
+ledger's region × segment × cohort view. The reason is in "Historical gaps" below: in 1960 who heard what depended on
+race, sex, town or country and time of day more than on taste. Keying on segments also counts youth twice, since the
+`Youth` segment and the young cohorts overlap.
+
+**Exposure per cell per week**, for each of the act's live records:
+
+| Channel | Source today | Cell exposure |
+|---|---|---|
+| Radio | Station roster per region: format, effective reach, weekly tier per record (`StationRuntime.playlist`). The segment→format membership is `StationNetwork.FormatWeightsFromSegments`; multiply it forward, don't invert it (answer 4). | Σ over the region's stations of the cell's listening share of that format × the cell's hours in each time of day (answer 1) × the station's reach share × spin weight (High 1, Mid .5, Light .2). The tail formula's rotation (91.5% of `radioPlay`) stands in for unsampled stations at its regional level, by the same weights. At night, out-of-region clear channels join (answer 6). |
+| Stores and jukeboxes | `GetChartExposureWeight(position)` (rack, jukebox, listening booth); `FanCohorts.Buying(age)` | Chart exposure × the cohort's shopping and going-out rate. Jukeboxes weight the youth and urban share. |
+| Peers | none | Within a region and cohort: people who heard the record in the last few weeks tell those who didn't, in proportion to the share who heard it and its current heat (rising rotation). Talk fades with the buzz, not with knowing the name, so an old hit stops spreading. Rule and rates in answer 2. |
+| Live | Local scene rooms: arrivals per show by city (`LocalSceneRoomService`) | The room's heads in its region's young cohorts learn the name. A share like the act, and some of their friends hear about it. Replaces the 2e-6 national deposit. |
+| Television | Media atmosphere programmes with audience reach (`MediaAtmosphereService`) | A programme's audience by cohort (Bandstand → teens, Sullivan → families) learns the name with the face; no record required. |
+
+**Learning.** Hearing becomes knowing the name with an identifiability factor:
+- higher for a back-announced Top 40 rotation, a TV face, a distinctive voice, or several records heard;
+- lower for a novelty or an instrumental.
+
+So a song heard many times by people who never learn the name is a hit for the song, not the act. That is the
+second-record stall, from mechanism. Hearing and liking (the response draw for that cell) also writes the Likes rung.
+
+**Forgetting.** The share who know the name fades with absence, by cohort (youth faster). Talk fades within weeks
+(buzz half-life 2–3 weeks). Currency, the cell's recent hearing and liking of the act, has a half-life of about 13
+weeks and drives the mid-chart pull that replaces the name floor (answer 3).
+
+### Historical gaps to build in (review, 2026-12-08)
+
+These are general accounts of period practice, not measured rates. Check each against the sources listed at the end
+before calibrating. Gaps 1–3 change the model's structure and go in from the start; most of the emergent behaviour
+comes from them. The channels in gap 4 can be added one at a time afterwards.
+
+**1. Race, sex and town or country decided listening.** The demographic cells above carry these, and each one matters:
+- **Race:** what was on the dial differed, and so did who appeared on local TV and played local venues.
+- **Sex:** teen girls drove teen-idol fame, fan magazines and fan clubs. Boys leaned to instrumentals, guitar and car
+  records.
+- **Urban/rural:** rural listeners had fewer stations, more country and more jukeboxes in bars and diners.
+
+What should come out of the mechanism rather than be tuned in: crossover (white teens hearing R&B), teen idols known
+by girls and not boys, and rural country fame without a pop chart record.
+
+**2. Time of day, and night radio crosses regions.**
+- **TV had the evening by 1960.** Radio was daytime, car and transistor listening: housewives in the daytime (MOR and
+  full-service), teens after school and late at night, men at drive time. A record reaches whoever listens at the
+  hours it plays.
+- **Clear-channel stations carried far after dark.** 50 kW stations reached across many states at night. WLAC's
+  night R&B shows reached Southern white teens; WLS, WABC and WKBW carried far too. `RadioStation.clearChannel`
+  exists but radio exposure here stays inside the region.
+- **Many small AM stations were licensed for daytime only,** including many small-town and Black-format stations.
+  Their listeners tuned to distant stations at night.
+
+Build: a small grid of time of day × listening hours per cell, plus a night pass in which clear-channel stations
+expose cells in other regions. This is how a one-city R&B record reached teens hundreds of miles away. Hours by
+time of day are in answer 1, the night pass in answer 6.
+
+**3. Heavy and light listeners within a cell, and counted plays.** `1 − exp(−L × rotation)` gives a cell one smooth
+average. A heavy listener heard a High-rotation record several times a day; a light listener almost never did.
+Split each cell into heavy and light listener shares and count plays heard as hours × plays per hour of the record's
+tier. Name learning then saturates among heavy listeners and stays near zero for light ones. A cell's exposures are
+also correlated across channels: the heavy listener is the one in the record store and at the dance show. Answer 5
+settles this as three tiers with one split for every channel.
+
+**4. Channels missing from the table.**
+
+| Channel | What it reached | Teaches |
+|---|---|---|
+| Printed station surveys | The weekly Top 40 sheet, handed out in record stores and sometimes printed in local papers; read mostly by teens in the station's region | The name in print, tied to the station's own ranking |
+| Local TV dance shows | Most markets had a Bandstand-style local show with acts lip-syncing; young cohorts in the region; many were segregated | Face and name, regionally, separate from network TV |
+| Record hops | A DJ ran a dance and brought an act to lip-sync; very local, young cohorts | Radio and a live appearance together |
+| Jukeboxes stocked by operators | Route operators bought through one-stops by venue: bars favoured adults, country and R&B; soda fountains favoured teens. Plays are chosen by the listeners, so a jukebox reinforces what its audience already likes | The song; the name weakly |
+| Touring circuits by audience | Package tours (Caravan of Stars) through many cities quickly; the chitlin' circuit (Apollo, Regal, Howard) for Black audiences; the Opry, the Hayride and barn dances for country, partly heard over clear-channel radio | Face and name for the room and its friends |
+| Fan magazines | *16* and the teen magazines; mostly girls, national | Name and face with no record playing |
+| The household | One TV (Ed Sullivan) and often one radio per family; younger children learning names from older siblings | The one exposure that crosses cohorts |
+
+The table above replaces the chart-rank-only jukebox weight (`GetChartExposureWeight`) for the jukebox share of
+exposure, and widens Live beyond local scene rooms.
+
+**5. Identifiability depends on more than the record.**
+- **Back-announcing varied by station.** Personality DJs named acts; tight Top 40 formats talked less, more so later
+  in the decade.
+- **Faceless studio groups and soundalike names** are harder to learn.
+- **Cover versions.** A song could be a hit for a different act than the one that cut it first. This is the clearest
+  case of the song being known while the act isn't.
+- **Sleeves without photos.** Some labels kept Black acts' photos off sleeves for some markets. This is a hypothesis
+  to source, not a fact yet.
+
+**6. Talk stays inside groups.** Peer talk spread within a school, not a region: dense in cities, and in the South
+separated by race, since schools were segregated. Adults talked about pop records little. Talk rates depend on
+cohort, urban density and race, not one rate per region and cohort. Rates are in answer 2.
+
+**7. Change over the decade,** as yearly keyframes like `RadioEra.FormatEraShare`:
+- **Transistor radios:** cheap sets let teens listen privately, so youth listening hours rise through the decade.
+- **Car radios** spread too.
+- **Payola, 1959–60:** after the hearings, playlist control moved from DJs to program directors. This links to
+  `BaseAutonomyForFormat`.
+- **Seasons:** school out in summer means more radio, beach and car listening, and less school talk.
+
+**Sources to find before calibrating:**
+- listening by age, sex and race: Pulse local ratings (split by age), Nielsen Radio Index, Radio Advertising Bureau
+  fact books;
+- the teen market: Eugene Gilbert's Gilbert Youth Research, Seventeen's reader surveys;
+- stations: Broadcasting Yearbook for power, daytime-only licences and formats;
+- jukeboxes: Billboard's coin-machine section and the Music Operators of America;
+- Sponsor magazine's annual "Radio Basics" and Negro-market issues, 1959–64 (archived at WorldRadioHistory.com):
+  hours by time of day, sex and age, and Black radio hours;
+- *The Radio Annual and Television Year Book*, 1960–64 (Internet Archive): RAB and Nielsen monthly and car radio
+  baselines;
+- ARMS (All-Radio Methodology Study, 1966) and RADAR (from 1967): the first national person-level radio data that
+  counted transistor and car listening;
+- Alfred Politz, *Study of New York Radio* (1966): listening by quintile;
+- James Coleman, *The Adolescent Society* (1961): high-school peer networks;
+- FCC and NARBA skywave contours and night patterns, by station (Broadcasting Yearbook).
+
+**Outputs to check against history:**
+- the tables above (current vs cold acts, #11–#40, weeks on chart and to peak, Top 10 share of Top 40s);
+- the second-record stall;
+- known-act debut rank;
+- local acts with no chart record known in their home region;
+- name knowledge by age: teens far above adults for Top 40 acts, the reverse for MOR acts;
+- R&B-to-pop crossover timing;
+- a hit starting in one city and spreading, including by night radio to other regions;
+- teen idols known mostly by girls;
+- Black-audience hits known in Black cells before white cells;
+- rural country acts known with no pop chart record.
+
+### Answers to the open questions (outside review, 2026-12-08)
+
+An outside review (Gemini) answered the six open questions this section had. The author adopted the answers. The
+figures are as the reviewer gave them and are not yet checked against the sources named. **Review notes** mark where
+this doc corrects or qualifies them.
+
+#### 1. Listening hours by age, sex, race and time of day
+
+**What the period record gives:**
+- **Household baselines, 1960–61** (*Radio Annual and Television Year Book*, citing RAB and Nielsen): in-home radio
+  ran 1 hr 44 min to 1 hr 50 min per home per day, from 1 hr 33 min in August to 1 hr 59 min in March. Car radio
+  averaged 56 minutes a day (6 hr 34 min a week) in 1961.
+- **Household meters understate youth.** The 1963 House subcommittee hearings on ratings found that Nielsen's
+  Audimeters were wired to plug-in home sets and missed transistor and car listening, which is where teen listening
+  grew. Transistor radio sales went from 5.5M in 1962 to 10M in 1963.
+- **Teenagers.** A 1960 survey reported in Billboard put the average teenage girl at 2 hr 13 min of radio a day,
+  plus 2 hr 12 min playing records. By 1963–64 teens averaged about 3 hours, girls slightly ahead of boys on music
+  radio. In the school year, teen listening is after school (3–7 PM) and in the evening (7 PM–midnight). In summer it
+  shifts: Arbitron seasonal indices put teen midday listening (10 AM–3 PM) at 177% of the annual average in
+  July–September, against 67–78% in the school year.
+- **Adults.** Daytime in-home radio belonged to housewives (1958 Pulse/Blair studies: home reach flat at 51–54%
+  across 6 AM–noon and noon–6 PM). Men concentrated in morning and afternoon drive time and the car.
+- **Black listeners listened more.** With little Black-oriented TV and strong ties to Black-appeal stations, usage
+  ran well above the white average: a 1968 Pittsburgh study cited in Walsh (2001) found 5.5 hours a day per Black
+  household. Sponsor reported in 1960 that Black-appeal stations averaged only 16 hours a day on the air, many of
+  them daytimers, which pushed night listening to clear-channel stations like WLAC.
+
+**Provisional 1960 table:** hours a day per person, and how those hours split by time of day.
+
+| Group | Hours/day, 1960 | Morning 6–10a | Midday 10a–3p | Afternoon 3–7p | Evening/night 7p–12a |
+|---|---:|---:|---:|---:|---:|
+| Teen girls (12–19) | 2.3 (3.0 by 1964) | 15% | 10% (30% Jul–Aug) | 40% | 35% |
+| Teen boys (12–19) | 1.9 (2.6 by 1964) | 15% | 10% (25% Jul–Aug) | 35% | 40% |
+| Adult women (20–49) | 2.4 | 30% | 40% | 20% | 10% |
+| Adult men (20–49) | 1.8 | 40% | 15% | 35% | 10% |
+| Older adults (50+) | 1.5 | 35% | 35% | 20% | 10% |
+| Black cells | × 1.35–1.5 | more daytime and late night, less evening lost to TV | | | |
+
+In summer the teen shares renormalise around the larger midday share.
+
+**Check, not input:** teens were about 11–13% of the 1960 population. With this table they should hold roughly
+15–20% of all radio hours but 45–60% of Top 40 hours, because adult hours spread over MOR, full-service, country, news
+and classical. That fits teens buying about 54% of pop singles.
+
+**Mapping to cells.** Rows apply by age in the current year, so a `FanCohorts` birth band moves down the table as it
+ages: in 1960 the 1941–45 band is 15–19, and by 1965 it is 20–24. Under-12s are not in the table; they hear through
+the household (gap 4). Teen hours rise to the 1964 values by keyframe (gap 7).
+
+**Review notes.** The Arbitron seasonal indices and the Pittsburgh figure are mid- to late-decade data applied to
+1960. The Black multiplier comes from household hours, not per-person hours. Check both before calibrating.
+
+#### 2. Peer contact rates
+
+**Local spread, not cross-region spread.** A regional breakout took 3–5 weeks to reach the Hot 100 and 7–10 weeks to
+peak. The reviewer's examples, dates to verify: "Louie Louie", Boston breakout 19 Oct 1963, Hot 100 2 Nov, Top 10
+7 Dec; "For What It's Worth", released 10 Dec 1966, LA breakout 14 Jan 1967, #7 on 25 Mar. That spread came from
+trade breakout lists (Billboard, Cash Box, Gavin), label promotion and distribution, national TV and night radio,
+not from teens talking across state lines. Peer rates must not be tuned to it. In the sim that spread belongs to the
+regional breakout and trade machinery and to the night pass (answer 6).
+
+Peer talk works inside a region, cohort and race, and in practice inside high schools. Coleman's *The Adolescent
+Society* (1961) describes them as dense, semi-closed status networks where pop music was currency. Talk decides two
+things: how fast a local breakout saturates a city once early listeners hear it, and how far a radio-free local act's
+name travels in its home region.
+
+**Rule.** Each week, in cell c:
+
+    new knows from talk = (1 − K_c) × (1 − exp(−β_c × B_c))
+    β_c = β0 × w_cohort × w_urban × w_season
+
+B_c is the cell's buzzing share: people recently exposed who liked the record, with a 2–3 week half-life. It is not
+the cumulative Knows share, so an old hit stops spreading.
+
+**Provisional rates** (weekly contacts per buzzing person):
+- urban and suburban teens, school year: 0.5–0.8. If 15% of urban teens are buzzing, 7–11% of the teens who don't
+  know the name learn it that week;
+- rural teens: half the urban rate (smaller schools, sparser contact);
+- summer (June–August): 0.45 × the school-year rate (no hallways, partly offset by midday radio, drive-ins and
+  beaches);
+- young adults (20–29): 0.15–0.25;
+- adults 30 and over: 0.02–0.05;
+- mixing between groups: no cross-race talk in the South (segregated schools), 5–15% mixing in the North and West.
+  Talk between the sexes runs at 50–65% of the same-sex rate, so teen-idol buzz stays mostly among the girls who
+  start it.
+
+**Guard: talk alone must die out.** R0 = β_c × p(buzz | heard from a peer) × τ_buzz, where τ_buzz is the mean buzz
+life in weeks (half-life ÷ ln 2, about 2.9–4.3 weeks). Keep R0 below 1 for an average act, around 0.4–0.7 for urban
+teens; otherwise one 300-person club show goes statewide without radio. So p(buzz | heard from a peer) is not free:
+it is R0 ÷ (β_c × τ_buzz), and at most about .3–.7 at the rates above.
+
+**Review note: what the multiplier counts.** The reviewer's word-of-mouth multiplier of 1.7–3.3× on a room's
+attendance at R0 .4–.7 is 1 ÷ (1 − R0): buzzing people per buzzing head in the room. More people learn the name than
+buzz. Each buzzer tells about β_c × τ_buzz people, so about β_c × τ_buzz ÷ (1 − R0) learn the name per buzzing head,
+about 4 at β .6, a 2.5-week half-life and R0 .5. The local-act check should use that figure.
+
+#### 3. The floor and the stranger shift become one response term
+
+Adopted: one response term per cell, with two inputs kept apart, stock knowledge and currency.
+
+**What the screen showed.** With heard-knows and the .5 floor, current acts' Top 10 rate went from 9.7% to 16.3%
+(history 16.2%), but #11–#40 stayed at 16.0–16.3% against history's 35.7%, and below-median draws still never
+reached the Top 40.
+
+**Why.** This is the mechanism already found in "Why the adds did not convert": the response has two levels,
+connected or not, with nothing between, and exposure only scales the level the draw sets. The floor pulled knowing
+heads toward the connected level, so the records it lifted became Top 10s. The fix gives the response a middle level.
+
+**The two roles:**
+1. **Stock knowledge (Knows and Likes, decaying over years) → attention only.** It decides whether a person notices
+   the record on the radio or in the rack, and it removes the stranger penalty. This is the existing stranger
+   familiarity shift, reading the cell's Knows. A cold act (last Top 40 27 or more weeks ago) keeps high Knows and
+   low currency, so its Top 40 rate stays near history's 26.4%.
+2. **Currency (the cell's recent hearing and liking of the act, half-life about 13 weeks) → a pull toward a
+   mid-chart response, capped below the Top 10.** For the cell's knows-only and likes heads:
+
+       r_eff(z, c) = r(z) + α × Currency_c × continuity × max(0, r_mid − r(z))
+
+   r_mid is the conversion rate of a #11–#40 record. Set it so that a current act's below-kink follow-up clears
+   about 55k units over six weeks, the #11–#40 figure in "Why the adds did not convert"; that is roughly #15–#35.
+   Strangers keep r(z).
+
+What it does:
+- Below-median draws by hot acts are lifted off the conversion floor toward r_mid, into #11–#40. This is the "toss
+  the new single on" effect.
+- Draws already at or above r_mid get nothing from currency, so the Top 10 isn't inflated and the Top 10 share of
+  Top 40s can fall toward 30–35%.
+- It works per cell. A teen idol has high currency in teen-girl cells, which gives a weak follow-up a #15–#30 floor
+  there, and near zero among boys and adults.
+
+This replaces `--name-recognition-floor`. A 13-week half-life roughly matches how history's current-act effect
+fades: 51.9% reach the Top 40 at ≤13 weeks since the last Top 40, 42.1% at 14–26, 26.4% at 27 or more.
+
+#### 4. A demographic cell's taste preference: priors raked to the segment capacities
+
+Neither option in the question works alone. Splitting the regional segment capacities by demographics can't produce
+Southern rural white country against Southern Black R&B. Raw listening data won't map onto the segments, and it
+would move every calibrated regional market size and control baseline.
+
+**Build:**
+1. **`Youth` is a taste, not an age.** It means contemporary pop / Top 40 taste. Cohort owns everything about age
+   (buying rate, listening hours, forgetting, talk). The taste vector owns affinity: high for teens, moderate in the
+   20s, near zero over 40. This ends the double count without changing the ledger's region × segment × cohort
+   rollup. Keep the enum name so saves and telemetry don't change; its capacity (`.10 + youthPercentage × .35`)
+   still serves as the regional column total.
+2. **A prior affinity table A[d, s]** from demographics d = (cohort, sex, race, urban) to a relative weight on each
+   segment s, from period format and buying skews: race weighting R&B and gospel; rural, white, Southern and Midwestern
+   weighting country; older cohorts weighting MOR.
+3. **Rake per region by iterative proportional fitting** (10–20 passes at startup). Start from
+   M[r, d, s] = N[r, d] × A[d, s], with N the cell's persons from `BuyerPopulationCells1960.csv`. Alternately scale
+   rows to N[r, d] and columns to the region's existing segment capacities C[r, s]. Population is kept exactly, the
+   regional genre balance is kept exactly, and the joint demographics come out realistic. When archival listening
+   totals arrive, only the column targets change.
+
+**Review notes:**
+- **Sex has no segment to act on.** The 11 segments don't split teen pop from rock or instrumentals, so A[d, s]
+  can't express the girls/boys taste difference. Sex enters the response instead: see "Sex in the response" below.
+- **IPF needs every segment reachable.** In each region, every segment with capacity needs some demographic row with
+  A[d, s] > 0, or the fit won't converge.
+- **The rollup changes ledger reach.** With the switch on, the raked cohort mix replaces `FanCohorts.Mix` in the
+  ledger. With it off, `FanCohorts.Mix` stays, so off stays byte-identical.
+
+**Formats from segments: multiply forward, don't invert.** `FormatWeightsFromSegments` is neither
+P(format | segment) nor P(segment | format). It is a membership matrix: a format's weight is the sum of its member
+segments' shares. `MainstreamAM` and `Youth` belong to both `Top40` and `FullService` at weight 1, and `AdultMOR` and
+`CollegeFolk` to `FullService` at .5. Instead:
+
+    P(format | segment, region, time of day) ∝ membership(format, segment) × the format's on-air reach there and then
+
+normalised over formats for each segment, then P(format | d) = Σ_s P(s | d) × P(format | s). This stays non-negative
+and sums to 1. When daytimers sign off at night (answer 6), a cell's listening moves to what is still on the air,
+with no extra rule.
+
+#### 5. Heavy, moderate and light listeners: one engagement split, weighted per channel
+
+**What the period gives.** Alfred Politz's 1966 study of New York radio (the top 10 stations) first split audiences
+into quintiles. On a given station, the heaviest fifth listened about 60 hours a week, the next 21, the third 11, and
+the lightest 2. Across all radio (listeners used about 2.5–3.6 stations a week) the skew is flatter, but the top
+20–25% of listeners still account for about half of all listening hours.
+
+**Review note.** The reviewer also gave a figure of 3 spots for three hearings by the heaviest fifth against 184 for
+the lightest. It is left out: at 60 hours a week out of 168, three spots can't give three hearings. Check it against
+the study.
+
+**One latent engagement tier per cell, with channel weights.** Independent splits per channel multiply the state
+(2^k buckets) and lose the correlation across channels in gap 3: the teen glued to Top 40 is the one picking up the
+survey sheet and going to the hop. One multiplier for every channel is also wrong, because Ed Sullivan reached heavy
+and light radio listeners about equally.
+
+**Three tiers, Heavy 20% / Moderate 50% / Light 30%, not two.** With two tiers (20/80) and the light tier near zero
+(0.4 hours a day), a teen averaging 2.5 hours forces the heavy tier to 10.9 hours a day, impossible on a school day.
+Three tiers stay inside waking hours and still leave the bottom 30% near zero.
+
+Each channel m has a weight c[m, tier], normalised so that 0.2 × c[Heavy] + 0.5 × c[Moderate] + 0.3 × c[Light] = 1.
+That keeps the cell's mean exact; each row below checks to 1.00.
+
+| Channel | Heavy (20%) | Moderate (50%) | Light (30%) | Behaviour |
+|---|---:|---:|---:|---|
+| Music radio (counted plays) | 2.3× (about 5.8 hr/day for a teen) | 0.92× (2.3 hr) | 0.27× (0.7 hr) | Heavy saturates in weeks 1–2; light needs a big or long hit |
+| Record stores, printed surveys, hops, local live, fan magazines | 3.2× | 0.65× | 0.12× | Concentrated in music enthusiasts |
+| Jukeboxes, and starting peer talk | 2.0× | 1.0× | 0.33× | Heavy drives buzz; moderate and light catch the spillover |
+| Local teen TV dance shows | 1.8× | 1.0× | 0.47× | Broad teen reach, mildly skewed to fans |
+| Network variety TV (Sullivan) and the household | 1.05× | 1.0× | 0.97× | Breaks out of the heavy-listener bubble |
+
+Tiers scale from the cell's own mean hours (answer 1), so a heavy listener in a Black teen cell and one in a white
+adult cell differ by their rows there.
+
+**Build concern: state size.** Knows per act, cell and tier is about 7 regions × 10 cohorts × 2 sexes × 3 races × 2
+urban × 3 tiers ≈ 2,500 values per act. Keep it only for acts with a live record or any knowledge, stored sparsely.
+
+#### 6. Night reach of clear-channel stations
+
+**The physics.** In daytime, 50 kW groundwave reaches about 50–150 miles, so it stays inside the home region. It
+goes further at low frequencies (650–890 kHz) and over conductive Midwest and Plains soil, less at 1510–1530 kHz or
+over rocky Northeast ground. At night, under FCC and NARBA rules, a 50 kW Class I-A station was protected to its
+0.5 mV/m 50%-of-nights skywave contour, about a 750-mile radius:
+- 100–500 miles: strong, routine listening on bedroom and car radios;
+- 500–850 miles: reliable most fall and winter nights and on good summer nights; used heavily in small towns once
+  the local daytimers signed off;
+- 850–1,200 miles and beyond: audible on clear winter nights, with smaller audiences;
+- seasons: stronger and earlier in fall and winter, when a 4:30–5:30 PM sunset puts skywave into after-school and
+  evening teen hours, with less summer static.
+
+**Not circles.** Class I-A stations were mostly omnidirectional; WBZ and WWL aimed inland. Class I-B stations used
+deep directional nulls at night to protect a co-channel partner across the country, and that shaped the music map.
+
+**The stations.** As the reviewer gave them; formats, dates, patterns and reach are to verify. The last column maps
+the reviewer's reach onto the sim regions in `Data/Map/UsStates.json`:
+- deepsouth: AL AR FL GA LA MS NC SC TN;
+- eastcoast: CT DE DC ME MD MA NH NJ NY PA RI VT VA WV;
+- greatlakes: IL IN KY MI OH WI;
+- greatplains: IA KS MN MO NE ND SD;
+- southwest: AZ NM OK TX;
+- rockies: CO ID MT NV UT WY;
+- westcoast: CA OR WA.
+
+| Station | Home (sim region) | 1960s music role | Night pattern | Night reach (reviewer) | Sim regions reached |
+|---|---|---|---|---|---|
+| WLS 890 | Chicago (greatlakes) | Top 40 from May 1960 | I-A omni | About 38 states: Midwest, Plains, Upper and Mid-South, Appalachia, Mountain fringe | greatlakes, greatplains, deepsouth (TN, AR); fringe eastcoast (WV, western PA) and rockies |
+| WABC 770 | New York (eastcoast) | Top 40 from Dec 1960 | I-A omni (KOB contested the West) | Eastern half: New England, Mid-Atlantic, South Atlantic coast, Ohio Valley and Midwest | eastcoast, greatlakes, deepsouth (Carolinas, GA, FL) |
+| WSM 650 | Nashville (deepsouth) | Country (the Opry) | I-A omni | Eastern two-thirds: South, Midwest, Plains, Mid-Atlantic | deepsouth, greatlakes, greatplains, eastcoast (VA, WV, MD); fringe southwest (OK, east TX) |
+| WLAC 1510 | Nashville (deepsouth) | R&B at night | I-B, aimed S/SE/Midwest; nulls NE (WMEX Boston) and W/NW (KGA Spokane) | About 28 states: Deep South, Atlantic coast, Ohio Valley, Great Lakes and Midwest | deepsouth, greatlakes; eastcoast only in the south (VA, WV); greatplains partly (MO, IA) |
+| WKBW 1520 | Buffalo (eastcoast) | Top 40 from 1958 | I-B, aimed E/NE/SE; deep null SW (KOMA) | About 17 eastern states; virtually silent west of Erie, PA | eastcoast only |
+| KOMA 1520 | Oklahoma City (southwest) | Top 40 from 1958 | I-B, aimed W/NW; null NE (WKBW) | KS, NE, CO, WY, NM, AZ, west TX | southwest, greatplains (KS, NE), rockies (CO, WY) |
+| KAAY 1090 | Little Rock (deepsouth) | Top 40 from Sep 1962 | I-B, aimed N/S/W; deep null E/NE (WBAL Baltimore) | Mid-South, Gulf Coast to FL, Plains, Upper Midwest (IL, WI, MN), Mountain West | deepsouth, southwest, greatplains, greatlakes (IL, WI), rockies |
+| WWVA 1170 | Wheeling (eastcoast) | Country (the Jamboree) | I-B, aimed E/NE; null W (KVOO Tulsa) | 18 eastern states, Maine to North Carolina | eastcoast; fringe deepsouth (NC) |
+| WBZ 1030 | Boston (eastcoast) | Pop, Top 40/MOR | I-A, aimed W/SW (inland) | New England, NY, PA, into the Ohio Valley and Great Lakes | eastcoast; fringe greatlakes |
+| WWL 870 | New Orleans (deepsouth) | Full-service, country, R&B at night | I-A, aimed N/inland (reviewer; verify the pattern) | Deep South, Mid-South, east TX, north into the Midwest | deepsouth, southwest (east TX); fringe greatlakes and greatplains |
+| WCKY 1530 | Cincinnati (greatlakes) | Country, R&B at night | I-B, aimed E/SE; null W (KFBK Sacramento) | Ohio Valley, Appalachia, Mid-Atlantic, Southeast | greatlakes, eastcoast, deepsouth |
+| CKLW 800 | Windsor/Detroit (greatlakes) | Top 40 from 1963–64 per the reviewer; verify, since the "Big 8" format dates from 1967 | Class B 50 kW, directional (protects XEROK Juárez) | MI, OH, IN, western PA, upstate NY | greatlakes, eastcoast (western PA, upstate NY) |
+| KFI 640, KNX 1070 | Los Angeles (westcoast) | MOR, full-service; few Western Top 40 clear channels | Omni | Pacific Coast, Southwest, Mountain West, western Plains | westcoast, rockies, southwest; fringe greatplains |
+| KOA 850, KSL 1160 | Denver, Salt Lake City (rockies) | MOR, full-service | Omni | Mountain West, Southwest, western Plains | rockies, southwest, westcoast; fringe greatplains |
+| XERF 1570 | Ciudad Acuña, Mexico (off the map) | Border blaster: R&B, rock, country; Wolfman Jack | 100–250 kW | Southwest, South, Plains, Midwest | southwest, deepsouth, greatplains, greatlakes |
+| XERB 1090 | Tijuana, Mexico (off the map) | Border blaster | 50 kW, aimed north | California and the Pacific Northwest | westcoast |
+
+**The night pass.** For each demographic cell d in region r', in the evening/night slot:
+1. Local daytime-only stations weigh 0.
+2. Every audible station is scored. Local full-time stations get signal weight 1.0. Out-of-region clear channels get
+   g(station → r') × skywave friction. g is 1.0 within 400 miles in the main lobe, .45 at 400–750 miles, .15 at
+   750–1,100 miles and 0 in a null, times 1.25 in winter and .75 in summer. Skywave friction, about .25–.35, stands
+   for fading and the effort of tuning a distant station.
+3. Each cell's night listening by format is normalised over the weighted pool offering that format (answer 4's
+   forward rule), with a modest spillover to an adjacent format, such as R&B when no local Top 40 is on.
+
+Under that rule, urban teens in New York or Chicago stay on their strong local stations. A rural Southern teen whose
+250 W station signed off at 6 PM moves much of the evening to WLAC, WSM, WABC or WLS. Regional R&B crossover, rural
+country fame and small-town Plains Top 40 reach then come from the dial itself.
+
+**Wiring into the sim:**
+- **Real stations go in an authored night table, not the panel.** The station panel is generated: callsigns are made
+  up, and `clearChannel` is a random draw (40% of flagships, 8% of others, `StationNetwork.CreateStation`) that only
+  tilts `regionReachShare`. The real clear channels go in an authored table: frequency, home region, format by year,
+  pattern, and g for each sim region.
+- **g per sim region is built from states.** Compute g per state from the distance and bearing to the transmitter
+  (main lobe or null). Roll it up to sim regions by persons, weighting rural listeners first, since they are the ones
+  who lose their daytimers. State persons and urban counts are in `SimTools/BuyerPopulationBuild/urban1960.json`. The
+  "Sim regions reached" column above is the expected shape to check against, not the input.
+- **What a skywave station plays:** its home region's rotation for its format, from the home region's panel stations
+  of that format, or from the tail where there are none.
+- **Daytime-only share.** The roster has no daytime licences. Add a daytime-only share of each region's local reach
+  by format, higher for R&B, gospel, country and small towns, which drops out of the night pool. The reviewer's "over
+  half of AM stations were daytime-only" needs checking in Broadcasting Yearbook.
+- **Exposure only in version 1.** Night listening writes cells' hearing, Knows and currency. It doesn't feed the
+  receiving region's chart airplay points.
+- **The panel's `clearChannel` draws don't change,** so off stays byte-identical.
+
+### Sex in the response (author direction, 2026-12-08)
+
+Sex needs to reach the response draw, not only hours, channels and talk. Teen-girl fads have to be possible, above
+all the British Invasion: a mass response by teen girls to young male groups, carried by radio, Sullivan, fan
+magazines and girls' talk. A fad must come out of the mechanism. It is not a target, and Beatles-scale outcomes
+should stay rare.
+
+**Two parts, both read per demographic cell:**
+1. **Taste by genre and sex.** A shift in the record's draw for the cell, δ_sex(genre), largest in the youngest
+   cohorts and fading with age. Provisional direction, values to calibrate:
+   - toward girls: `TeenPop`, records with the `GirlGroup` tag, `BritishBeat`, ballad-leaning `DooWop`, later
+     `Bubblegum` and `SunshinePop`;
+   - toward boys: `SurfRock` and other instrumentals, hot-rod records, `GarageRock`, later `HardRock`,
+     `BluesRock` and `BritishBlues`;
+   - about even: `RockAndRoll`, `Motown`/`Soul`, `Country`, `Folk`.
+2. **Act appeal by sex, from who is in the act.** Derived from existing `Musician` fields, not a new rolled trait:
+   the front members' `isMale`, age from `birthYear` and `stagePresence` (lead vocalists weighted most). Young men
+   with high stage presence raise girls' response in cohorts near their own age: the teen idol and the
+   Beatles-style group. Female front members give girls a smaller lift through identification (girl groups).
+   Appeal also raises identifiability in the face channels (TV, fan magazines, local dance shows), so girls learn
+   the name and face faster.
+
+**Where it acts:**
+- **The draw is shifted per cell, not multiplied.** z_cell = z + δ_sex(genre) + δ_appeal(act), applied in the cell's
+  response. A shift can put teen-girl cells above the kink while boys' cells stay below it, so a record can be a
+  girls' hit. A multiplier on a below-kink rate cannot do that.
+- **Buzz follows liking.** p(buzz | heard from a peer) rises with the cell's response, so girls' talk about a
+  high-appeal act runs faster than boys'. Talk between the sexes at 50–65% of the same-sex rate (answer 2) keeps it
+  mostly among girls.
+- **The fad.** Answer 2's guard keeps R0 below 1 for an average act. In the core cell of a high-appeal act, R0 may
+  reach or pass 1: talk then saturates the teen-girl cells, bounded by (1 − K), and ends as buzz and currency decay.
+  That is the fad, and how far R0 can go there sets how rare fads are. Start with a cap of about 1.2–1.5 and tune
+  so that only a small share of act-and-cell pairs ever pass 1.
+
+**Checks against history:**
+- girls' share of buyers by genre: high for teen idols, girl groups and British beat; low for surf instrumentals and
+  garage;
+- a girls' fad saturates teen-girl cells within weeks and fades within months;
+- fads are rare, and an act's girls' fad doesn't carry boys or adults unless the record also connects there;
+- source to find: buyers and fan-club membership by sex (Gilbert Youth Research, Seventeen surveys, period fan-club
+  figures).
+
+### Still open
+
+- Verify the reviewer's figures against the sources before calibrating: the hours table and Black multiplier, peer
+  rates, Politz's quintiles, station formats, dates and patterns (CKLW and WWL in particular), and the daytime-only
+  share.
+- Whether the generated panel's `clearChannel` flags should follow the real list. The random draw would still have to
+  be taken to keep the RNG stream.
+- The values of δ_sex by genre and δ_appeal, and the fad cap on R0.
+- Heritage: where it changes listening, such as Spanish-language radio in the southwest (`RegionalLatin`) and ethnic
+  programming hours, and whether it belongs in the exposure cell.
+
+## Per-cell exposure, slice 1: radio → Knows (built 2026-12-08)
+
+Switch `--cell-exposure[=L]` (`Systems/CellExposure.cs`, `Systems/DemographicCells.cs`). It can't be combined with
+`--heard-knows`, which it replaces.
+
+**Built:**
+- **Cells.** Region × cohort × sex × race × urban, 840 cells, from `BuyerPopulationCells1960.csv` summed over heritage.
+  The table is embedded as `Systems/DemographicCells1960.Data.cs`, generated by
+  `SimTools/CellExposureBuild/build_demo_cells.py`. Each cell also carries its Latin-heritage share (Mexican or
+  Caribbean Latin heritage, or a Spanish surname).
+- **Taste (answer 4).** An authored prior A[d, s], raked per region and year by 20 IPF passes. Rows are the cell's
+  persons; columns are the region's segment capacity shares × its persons. Ledger reach is unchanged:
+  `FanCohorts.Mix` still sets it, and the raked matrix only weights cells when knowledge rolls up to
+  region × segment × cohort.
+- **Listening.** P(f | d) = Σ_s P(s | d) × P(f | s), forward from the membership matrix (`FormatMembership`, a copy of
+  `FormatWeightsFromSegments`; keep the two in step) × the region's dial share (`TailFormatReach`). Hours follow
+  answer 1's table by age in the current year (teens ramp to the 1964 values), with Black cells × 1.4. Under-12s hear
+  nothing until the household channel exists.
+- **Rotation per format.** For each of the act's singles on the air in the region:
+  rotation on f = panel weight × the reach-weighted spin weight of the region's panel stations of f, plus
+  (1 − panel weight) × the tail rotation × `FormatFitForGenre`. With no panel station of f, the tail alone counts.
+- **Learning.** Plays heard a week = 7 × hours × .6 plays per hour × Σ_f P(f | d) × rotation_f. In each of three tiers
+  (answer 5's radio weights 2.3 / .92 / .27), a share 1 − exp(−L × plays × tier weight) of those who don't know the
+  name learn it. L defaults to .05. Knowledge fades with a half-life of 156 weeks for cohorts under 20 and 277 weeks
+  otherwise.
+- **Knows rung.** max(opening stock × reach × shape, cell share × reach), then the existing likes and reach bounds.
+  The milestone deposits are retired for this rung. The opening stock is the act's `publicRecognition` the first
+  week exposure sees it (opening careers' replayed stock), decaying over 277 weeks. `publicRecognition` itself is
+  untouched.
+- **State and telemetry.** `SimulatedArtist.cellKnows` holds 360 floats per region the act was heard in, and rides
+  saves and checkpoints. Telemetry: `CELL_EXPOSURE` log line, and `*-cell-knows-launch.csv` with each launch's
+  national knows share by age group × sex × race.
+
+**Not in slice 1:** time of day, daytimers and the night pass; peers; stores and jukeboxes; live; TV;
+identifiability; currency and the mid-chart response term (answer 3); sex in the response. A known approximation: the
+tail has no format, so it is spread by the genre's format fit.
+
+### Slice 1 results (seed 1001, 105 weeks, L = .05)
+
+Runs: `followup-cell-exposure-off-requests-1001` and `followup-cell-exposure-05-requests-1001`. Both use the requests
+arm, `-GatekeeperAudit` and the four common flags of `RunRecognitionFamiliarityScreen.ps1`, the same setup as the
+heard-knows runs.
+
+**Step 0.** With the switch off, `records.csv.gz` is byte-identical to control (MD5 `fdd42fbf…`).
+
+Log line: `CELL_EXPOSURE learnRate=0.05 playsPerHour=0.6 actRegionWeeks=531843 cellUpdates=51056928 meanPlaysHeard=0.182`.
+
+Share of buyers who know the name at launch (median region rows), by weeks since the act's last Top 40:
+
+| | Never | ≤13 | 14–26 | 27–52 | >52 |
+|---|---:|---:|---:|---:|---:|
+| Control (milestones) | .000 | .085 | .126 | .113 | .103 |
+| Cell exposure | .026 | .296 | .370 | .352 | .254 |
+
+Hot acts are now known more than cold ones, so the old inversion is gone. Region-wide shares sit below heard-knows
+(about .45–.72 by prior Top 40s).
+
+National share who know the name at launch, acts with a Top 40 in the last 13 weeks:
+
+| Age | Women, Black | Women, white | Men, Black | Men, white |
+|---|---:|---:|---:|---:|
+| 12–19 | .355 | .305 | .318 | .270 |
+| 20–29 | .401 | .345 | .343 | .289 |
+| 30+ | .256 | .233 | .229 | .209 |
+
+Hot 100 entries (debut weeks 1–79):
+
+| Entries | History | Control | Heard-knows L .4 | Cell exposure |
+|---|---|---|---|---|
+| Last Top 40 ≤13 wk: Top 40 % (#11–#40 / Top 10) | 51.9 (35.7 / 16.2) | 25.7 (16.0 / 9.7) | 26.8 (15.7 / 11.0) | 31.5 (14.2 / 17.3) |
+| ≤13 wk: weeks on chart / to peak | 7 / 5 | 3 / 1 | 5 / 2 | 5 / 2 |
+| Last Top 40 27+ wk: Top 40 % (Top 10) | 26.4 (7.7) | 27.7 (10.9) | 27.3 (10.9) | 22.2 (5.1) |
+| 1 prior: Top 40 % / weeks / to peak | 33.6 / 6 / 4 | 25.1 / 3 / 1 | 31.7 / 5 / 3 | 28.3 / 5 / 2 |
+| New acts: Top 40 % | 42.1 | 39.8 | 39.9 | 37.7 |
+
+How to read it:
+- **The chart pattern is heard-knows plus the floor again.** Current acts run longer and reach the Top 10 more often
+  (17.3% against history's 16.2%). #11–#40 doesn't move. That is expected: currency and the mid-chart term
+  (answer 3), which aim at that band, aren't built. Knowing alone pushes records up only when the draw connects.
+- **Age barely separates.** Teens know a hot act's name only about 1.3× as often as adults over 30, and people in
+  their 20s know it more often than teens. History asks for teens far above adults for Top 40 acts. There are three
+  causes:
+  - MainstreamAM is the largest segment, with an age-flat prior, and its members listen to Top 40 and Full Service
+    like the Youth segment's;
+  - the tail is spread by genre fit onto Full Service and MOR, which adults hear;
+  - teen and adult hours are about equal (2.3 against 2.4).
+  The fix is time of day, which puts Top 40 in teen hours, and a Top 40 / Full Service split within MainstreamAM by
+  age.
+- **Race runs the wrong way for pop acts.** Black cells know every act's name best, because the 1.4 hours multiplier
+  applies whatever the format. The tail's spread onto R&B stations by genre fit then lets those extra hours hear pop
+  records. Check after the age fix; it may need the tail restricted to formats with a panel station playing the
+  record.
+- **Cold acts.** The Top 40 rate falls 27.7 → 22.2 and the Top 10 rate 10.9 → 5.1. Retiring the milestones lowered
+  cold acts' knowledge relative to hot acts', as intended, but n ≈ 117 on one seed is ±4 points.
+- **New acts** 37.7 against 39.8: within one-seed noise, but watch it.
+
+## Per-cell exposure, slice 2: currency and the mid-chart pull (built 2026-12-08)
+
+Switch `--cell-currency[=ALPHA[,MID[,HEARD_HALF]]]`, defaults 1, .3, 3. It requires `--cell-exposure` and
+`--fan-attachment-rung-response`.
+
+**Built:**
+- **Hearing memory.** Each cell keeps the plays it heard of the act (`CellKnows.h`), with a 13-week half-life. A
+  cell's currency is 1 − 0.5^(heard / HEARD_HALF).
+- **Capture.** At launch, each region captures the currency of the people who know the name (persons × knows-weighted)
+  into `FanReleaseRegion.cellCurrency`.
+- **Response.** In `SingleCommercialFit.AudienceResponse`, for draws below the kink, the knows-only and likes responses
+  become r + ALPHA × currency × continuity × max(0, MID × plateau − r), where plateau is the connected response.
+  Strangers, fans and connected draws are unchanged.
+- **Not in this slice.** Liking doesn't feed currency yet; currency is hearing only. The pull is applied per region,
+  not per cell.
+
+### Slice 2 results (seed 1001, 105 weeks, cell exposure L .05)
+
+| Hot acts (last Top 40 ≤13 wk) | Top 40 % | #11–#40 | Top 10 | Weeks on chart / to peak |
+|---|---:|---:|---:|---|
+| History | 51.9 | 35.7 | 16.2 | 7 / 5 |
+| Cell exposure, no currency | 31.5 | 14.2 | 17.3 | 5 / 2 |
+| + currency 1, .3, 3 (median currency .22) | 26.7 | 14.1 | 12.6 | 4 / 1 |
+| + currency 1, .5, 3 | 27.1 | 9.3 | 17.9 | 4.5 / 1 |
+| + currency 1, 1, 1: ceiling (median currency .52) | 34.4 | 18.5 | 15.9 | 7 / 4 |
+
+How to read it:
+- **At plausible settings the term is inert.** Below-median draws (z < 0) still reach the Top 40 essentially never
+  (2 of about 385 at the ceiling). The extra demand becomes #41–#100 entries.
+- **The ceiling fixes the shape, not the band.** With the full connected response for everyone current, hot acts'
+  records run 7 weeks and peak in week 4, history's shape. #11–#40 reaches only 18.5% against 35.7%.
+- **The pool binds, not the term.** The pull reaches people who know the name × their currency: about .30 × .22
+  ≈ 7% of a region at the defaults, and about 16% at the ceiling. History's hot-act effect needs most of the act's
+  likely buyers to respond to the name. Knowledge is spread almost evenly over ages (slice 1), so the teens who buy
+  singles are not where it concentrates. The pull is also averaged over the region, not applied in buying-weighted
+  cells.
+- **Next.** The age split (time of day, and Top 40 against Full Service within MainstreamAM) should concentrate
+  knowledge and currency among teen buyers. After that, apply the pull per cell, weighted by buying. Re-screen the
+  currency term after both; don't tune ALPHA or MID before then.
+
+## Per-cell exposure, slice 3: age split (built 2026-12-08)
+
+Switch `--cell-age-split` (requires `--cell-exposure`).
+
+**Built:**
+- **Dayparts.** A cell's hours split over morning, midday, afternoon and evening by answer 1's table, with the teen
+  midday rise in July and August.
+- **Block programming.** On Full Service and MOR stations, a record's youth share (its genre's Youth weight over
+  Youth + MainstreamAM + AdultMOR) plays ×.4 in the morning and midday and ×1.6 after school and in the evening.
+- **Mainstream by age.** A MainstreamAM listener picks Top 40 against Full Service (at 1) with a weight of 1 to age
+  19, falling to .5 by 30 and .2 by 45, times the dial shares.
+
+A re-run of `--cell-exposure` alone is byte-identical to the slice-1 run, so the currency and age-split code leaves
+slice 1 unchanged when those switches are off.
+
+### Slice 3 results (seed 1001, 105 weeks)
+
+National share who know a hot act's name at launch (last Top 40 ≤13 weeks), white cells:
+
+| | Girls 12–19 | Women 20–29 | 30+ women | Boys 12–19 | Men 20–29 | 30+ men |
+|---|---:|---:|---:|---:|---:|---:|
+| Slice 1 | .305 | .345 | .233 | .270 | .289 | .209 |
+| Age split | .334 | .333 | .231 | .300 | .296 | .215 |
+
+| Hot acts (last Top 40 ≤13 wk) | Top 40 % | #11–#40 | Top 10 | Weeks / to peak |
+|---|---:|---:|---:|---|
+| History | 51.9 | 35.7 | 16.2 | 7 / 5 |
+| Slice 1 | 31.5 | 14.2 | 17.3 | 5 / 2 |
+| Age split | 32.3 | 13.4 | 18.9 | 5 / 1 |
+| Age split + currency 1, .3, 3 | 22.5 | 8.5 | 14.1 | 5 / 1 |
+
+How to read it:
+- **The age split works in the right direction but is weak.** Teens now draw level with people in their 20s. Adults
+  over 30 stay at about two-thirds of teens. Two reasons:
+  - **Saturation.** The heavy tier (20% of a cell) learns the name in every cell that listens at all, so cell shares
+    compress toward .2 + whatever the moderate tier adds. Age differences show only in the moderate and light tiers.
+  - **Adult music hours.** Adults' radio hours match teens' (2.4 against 2.3), and 30% of adult women's hours and
+    45% of adult men's are after 3 PM, when the youth blocks play. Answer 1 counts radio hours, not music hours.
+    Full-service daytime was largely talk, news and MOR, and drive time was news-heavy.
+- **Currency keeps lowering hot acts' #11–#40.** Across four arms it falls from 14.2 to 14.1, 9.3, 18.5 (ceiling) and
+  8.5. With n ≈ 130, a 5-point drop is about 7 entries, so the direction isn't settled. But it fell in every arm
+  except the ceiling. Before more tuning, check whether the pull on the likes rung moves demand from the knows-only
+  pool to the likes pool rather than adding to it.
+- **The pool still binds.** Knowledge among the teen buyers who matter is about .33, so the currency pull reaches
+  about a tenth of a region's teen buyers at most.
+
+### Why currency lowered the hot-act #11–#40 rate (check, 2026-12-08)
+
+**The code.** The pull adds to demand; it doesn't move it between groups. In `FanAttachment.Demand`, a region's demand
+is anonymous (the stranger and knows response) + likes + fans + priority. The pull raises the knows response
+(anonymous) and the likes commitment (likes), and nothing is subtracted elsewhere. The smooth cohort cap, peak week
+and clean requests, which rescale likes against the broad response, are all off in these runs.
+
+**The runs.** Launches by acts with a Top 40 ≤13 weeks before (weeks 2–79, peak within 26 weeks), and all units:
+
+| Arm | Hot launches | Top 10 | #11–#40 | #41–#100 | Below-kink → #11–#40 | Below-kink → #41–#100 | Hot share of units | All units |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cell exposure | 328 | 25 | 19 | 105 | 10 | 91 | .097 | 228.2M |
+| + currency .3 | 348 | 22 | 24 | 114 | 10 | 99 | .095 | 228.0M |
+| + currency .5 | 332 | 29 | 17 | 117 | 10 | 101 | .115 | 228.7M |
+| + currency ceiling | 340 | 30 | 32 | 110 | 22 | 93 | .116 | 224.6M |
+| Age split | 332 | 29 | 19 | 99 | 9 | 89 | .109 | 227.5M |
+| Age split + currency .3 | 341 | 25 | 19 | 121 | 9 | 103 | .105 | 228.8M |
+
+- **The falling rate is a denominator effect.** Currency moves below-kink hot singles from uncharted into #41–#100
+  (+8 to +14 launches). That adds Hot 100 entries below #40, so the #11–#40 share of entries falls. The absolute
+  #11–#40 count is flat at 17–24 and not lower.
+- **The demand is real but small.** Hot acts' share of all units rises from .097 to .105–.116. Total units stay at
+  228M in every arm (the fixed purse), so the gain comes from other records.
+- **Only the ceiling crosses #40.** Below-kink hot singles reach #11–#40 10 times at the defaults and 22 at the
+  ceiling. The lift is real but too small to clear the line, which is the pool limit found earlier.
+- **Read entries tables with counts beside rates** when an arm changes how many records chart.
+
+## Per-cell exposure, slice 4: music hours (built 2026-12-08)
+
+Switch `--cell-music-hours` (requires `--cell-age-split`). A cell hears records only in the music share of its hours
+on each format and daypart (`DemographicCells.MusicShare`, provisional):
+
+| Format | Morning | Midday | Afternoon | Evening |
+|---|---:|---:|---:|---:|
+| Top 40 | .75 | .75 | .75 | .75 |
+| Full Service | .30 | .45 | .55 | .40 |
+| MOR | .55 | .65 | .65 | .65 |
+| Country | .50 | .60 | .60 | .60 |
+| R&B / Jazz | .70 | .70 | .70 | .70 |
+| Gospel | .50 | .50 | .50 | .50 |
+
+Two arms: L = .05, and L = .067 (.05 ÷ .75, which keeps teens' Top 40 plays at their earlier level).
+
+### Slice 4 results (seed 1001, 105 weeks)
+
+Share who know a hot act's name at launch (last Top 40 ≤13 weeks), white cells, and teens ÷ adults over 30:
+
+| | Girls 12–19 | Women 20–29 | 30+ women | Boys 12–19 | 30+ men | Girls ÷ 30+ women |
+|---|---:|---:|---:|---:|---:|---:|
+| Age split | .334 | .333 | .231 | .300 | .215 | 1.45 |
+| + music hours, L .05 | .219 | .206 | .130 | .190 | .119 | 1.68 |
+| + music hours, L .067 | .271 | .256 | .165 | .238 | .153 | 1.64 |
+
+Launches by acts with a Top 40 ≤13 weeks before, and the entries table:
+
+| Arm | #11–#40 launches | Below-kink → #11–#40 | Hot share of units | Hot entries: Top 40 % (#11–#40 / Top 10) | Weeks / to peak |
+|---|---:|---:|---:|---|---|
+| History | | | | 51.9 (35.7 / 16.2) | 7 / 5 |
+| Age split | 19 | 9 | .109 | 32.3 (13.4 / 18.9) | 5 / 1 |
+| + music hours, L .05 | 25 | 14 | .101 | 26.1 (15.5 / 10.6) | 4 / 1 |
+| + music hours, L .067 | 28 | 17 | .125 | 32.6 (17.0 / 15.6) | 5 / 3 |
+
+How to read it:
+- **The age gap widens but stays modest.** Teens know hot acts' names 1.6–1.7 times as often as adults over 30,
+  against 1.45 before. People in their 20s still match teens: they keep a Top 40 pick of .5–1 and 2.4 hours a day,
+  and answer 1 gives them adult dayparts but not adult tastes.
+- **L .067 is the first arm to move the middle band without currency.** Below-kink hot singles reach #11–#40 17 times
+  against 9, and hot acts' Top 10 rate falls to history's level (15.6 against 16.2). Knowledge is lower overall
+  (.24 against .30) but sits more in the teen buyers.
+- **One seed.** 28 against 19 launches is within reach of noise (about ±5). Before building on it, run a paired second
+  seed: age split against music hours at L .067.
+
+### Music hours at L .067: second seed (2002)
+
+| Seed | Arm | Hot #11–#40 launches | Below-kink → #11–#40 | Hot entries: Top 40 % (#11–#40 / Top 10) | Weeks / to peak |
+|---|---|---:|---:|---|---|
+| 1001 | Age split | 19 | 9 | 32.3 (13.4 / 18.9) | 5 / 1 |
+| 1001 | Music hours .067 | 28 | 17 | 32.6 (17.0 / 15.6) | 5 / 3 |
+| 2002 | Age split | 24 | 18 | 28.5 (12.4 / 16.1) | 4 / 1 |
+| 2002 | Music hours .067 | 35 | 22 | 39.7 (22.0 / 17.7) | 8 / 5 |
+
+**The gain holds on both seeds.** Hot acts' #11–#40 launches rise by 9 and 11, and on 2002 the hot-act shape reaches
+history's (8 weeks on chart, peak in week 5). The #11–#40 entry rate is 17.0 and 22.0, against 35.7 in history, so
+half the gap is still open. Cold acts (27+ weeks) on 2002: Top 40 28.7%, Top 10 18.8% (history 7.7%), on n ≈ 101;
+watch it.

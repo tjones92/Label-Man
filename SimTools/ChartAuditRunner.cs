@@ -160,11 +160,16 @@ public partial class ChartAuditRunner : Node {
 	private StreamWriter stationPlaylistWriter;
 	private bool stationPlaylists;
 	private bool stationDecisions;
+	private bool followupAirplayCapture;
+	private StreamWriter followupRecognitionWriter;
 	private bool requestStationDecisionsOnly;
 	private StreamWriter stationDecisionWriter;
 	private bool stationPickSignals;
 	private StreamWriter stationPickSignalWriter;
 	private StreamWriter gatekeeperSeatWriter;
+	private StreamWriter stationTrackRecordWriter;
+	private StreamWriter nameFloorWriter;
+	private StreamWriter cellKnowsWriter;
 	private StreamWriter listenerRequestWriter;
 	private StreamWriter singleDemandStagesWriter;
 	private StreamWriter followerStockAuditWriter;
@@ -541,6 +546,9 @@ public partial class ChartAuditRunner : Node {
 			if (scoutingReport) WriteScoutingReport();
 			CloseGzipTelemetry();
 			FameGatekeepers.Report();
+			StationTrackRecord.Report();
+			NameRecognitionFloor.Report();
+			CellExposure.Report();
 			GD.Print($"CHART_AUDIT_COMPLETE run={runName} weeks={requestedWeeks}");
 			GetTree().Quit(0);
 		} catch (AuditMemoryStop) {
@@ -630,6 +638,8 @@ public partial class ChartAuditRunner : Node {
 				attachmentScreen = true;
 			} else if (argument == "--fame-gatekeeper-audit") {
 				gatekeeperAudit = true;
+			} else if (argument == FollowupRecognitionCapture.Switch) {
+				followupAirplayCapture = stationDecisions = gatekeeperAudit = true;
 			} else if (argument == "--newcomer-connect-trace") {
 				newcomerConnectTrace = true;
 			} else if (argument == "--follower-stock-audit") {
@@ -1241,10 +1251,16 @@ public partial class ChartAuditRunner : Node {
 				"unitsInStores,unitsBackordered,awareness,radioPlay,awareBuyers,rawDemand,serviceable,cleared,breakoutScore,breakoutStage,position,launchAwareness");
 		}
 		revenueMemoryWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-revenue-memory.csv"));
+		if (followupAirplayCapture) {
+			if (ArtistRecognition.WeeklyChartCredit || FameGatekeepers.StationMemoryHalfLife > 0 || !ArtistRecognition.Observing)
+				throw new InvalidOperationException(FollowupRecognitionCapture.Switch + " requires recognition observation and the current F4 control.");
+			followupRecognitionWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-followup-recognition.jsonl"));
+			FollowupRecognitionCapture.Sink = entry => followupRecognitionWriter.WriteLine(System.Text.Json.JsonSerializer.Serialize(entry));
+		}
 		if (stationDecisions) {
 			stationDecisionWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-station-decisions.jsonl"));
 			StationNetwork.MeetingSink = capture => {
-				if (!requestStationDecisionsOnly || capture.Input.ListenerRequests)
+				if (followupAirplayCapture || !requestStationDecisionsOnly || capture.Input.ListenerRequests)
 					stationDecisionWriter.WriteLine(System.Text.Json.JsonSerializer.Serialize(capture));
 			};
 		}
@@ -1267,6 +1283,28 @@ public partial class ChartAuditRunner : Node {
 					listenerRequestWriter.WriteLine(string.Join(",", week, Csv(station), Csv(record), F(expected),
 						supported ? "1" : "0", conversion.ToString("R", CultureInfo.InvariantCulture), Csv(seat), Csv(baseline)));
 			}
+		}
+		if (OS.GetCmdlineUserArgs().Contains(StationTrackRecord.Switch)) {
+			stationTrackRecordWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-station-track-record.csv"));
+			stationTrackRecordWriter.WriteLine("week,stationId,regionId,recordId,artistId,credit,addAge,outcome,outcomeWeek,score,cutoff");
+			StationTrackRecord.OutcomeSink = (station, week, record, artist, credit, age, outcome, outcomeWeek, score, cutoff) =>
+				stationTrackRecordWriter.WriteLine(string.Join(",", week, Csv(station.stationId), Csv(station.regionId), Csv(record),
+					Csv(artist), F((float)credit), age, outcome, outcomeWeek, F(score), F(cutoff)));
+		}
+		if (OS.GetCmdlineUserArgs().Any(a => a == NameRecognitionFloor.Switch || a.StartsWith(NameRecognitionFloor.Switch + "=", StringComparison.Ordinal))) {
+			nameFloorWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-name-recognition-floor.csv"));
+			nameFloorWriter.WriteLine("week,recordId,artistId,regionId,heard,currency,continuity,knowsShare,floor");
+			NameRecognitionFloor.LaunchSink = (week, record, artist, region, heard, currency, continuity, knows, floor) =>
+				nameFloorWriter.WriteLine(string.Join(",", week, Csv(record), Csv(artist), Csv(region), F(heard), F(currency),
+					F(continuity), F(knows), F(floor)));
+		}
+		if (OS.GetCmdlineUserArgs().Any(a => a == CellExposure.Switch || a.StartsWith(CellExposure.Switch + "=", StringComparison.Ordinal))) {
+			cellKnowsWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-cell-knows-launch.csv"));
+			cellKnowsWriter.WriteLine("week,recordId,artistId,ageGroup,sex,race,persons,knowsShare");
+			string[] ageGroups = { "under12", "12-19", "20-29", "30plus" };
+			CellExposure.LaunchSink = (week, record, artist, age, sex, race, persons, knows) =>
+				cellKnowsWriter.WriteLine(string.Join(",", week, Csv(record), Csv(artist), ageGroups[age], DemographicCells.SexKeys[sex],
+					DemographicCells.RaceKeys[race], F(persons), F(knows)));
 		}
 		if (stationPlaylists) {
 			stationPlaylistWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-station-playlists.csv"));
@@ -4608,9 +4646,17 @@ public partial class ChartAuditRunner : Node {
 		StationNetwork.PlaylistSink = null;
 		stationDecisionWriter?.Dispose();
 		StationNetwork.MeetingSink = null;
+		FollowupRecognitionCapture.Sink = null;
+		followupRecognitionWriter?.Dispose();
 		stationPickSignalWriter?.Dispose();
 		StationNetwork.SeatAuditSink = null;
 		gatekeeperSeatWriter?.Dispose();
+		StationTrackRecord.OutcomeSink = null;
+		stationTrackRecordWriter?.Dispose();
+		NameRecognitionFloor.LaunchSink = null;
+		CellExposure.LaunchSink = null;
+		cellKnowsWriter?.Dispose();
+		nameFloorWriter?.Dispose();
 		StationNetwork.RequestAuditSink = null;
 		listenerRequestWriter?.Dispose();
 		StationNetwork.PickSignalSink = null;

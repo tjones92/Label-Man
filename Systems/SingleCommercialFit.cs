@@ -234,10 +234,11 @@ public static class SingleCommercialFit {
 		Evaluate(record, regionId, label, applyHitSupport: false);
 
 	internal static (float Stranger, float Knows, float LikeCommitment, float Fans, float FanCommitment, float FloorExtra,
-		bool PublicConnected, float PublicCap) AudienceResponse(
+		bool PublicConnected, float PublicCap, float ListenerStranger, float ListenerKnows, float ListenerPublicCap, float RequestFanCommitment) AudienceResponse(
 		RecordRuntimeData record, string regionId, AILabel label, double continuity, double fanTaste, bool hasKnows, bool hasLikes, bool hasFans,
-		double recognition = 0, double maxStrangerShift = 0, double strangerSlope = 0, double halfSaturation = .10) {
-		if (!Applies(record)) return (1f, 1f, 1f, 1f, 1f, 0f, false, 1f);
+		double recognition = 0, double maxStrangerShift = 0, double strangerSlope = 0, double halfSaturation = .10,
+		double nameFloor = 0, double cellCurrency = 0) {
+		if (!Applies(record)) return (1f, 1f, 1f, 1f, 1f, 0f, false, 1f, 1f, 1f, 1f, 0f);
 		var (z, push) = NationalInputs(record, label);
 		float awareness = record.initialLaunchAwareness;
 		double stranger = National(z, awareness, push);
@@ -245,30 +246,48 @@ public static class SingleCommercialFit {
 		double threshold = ConnectionThreshold(awareness, push);
 		double plateau = National(threshold, awareness, push);
 		double publicCap = Math.Max(stranger, plateau);
+		double familiarity = recognition * continuity;
 		double knowsThreshold = .25 + .55 * (1 - continuity);
-		double knows = hasKnows && z < threshold
-			? National(z, awareness, push, attachmentThreshold: knowsThreshold) : stranger;
+		if (FanAttachment.FollowupBalance)
+			knowsThreshold -= .25 * familiarity / (halfSaturation + familiarity) * continuity;
+		double knows = (hasKnows || FanAttachment.PeakWeek || FameGatekeepers.CleanRequests) && z < threshold
+			? National(z, awareness, push, attachmentThreshold: knowsThreshold,
+				attachmentSlope: FanAttachment.FollowupBalance ? .5 * strangerSlope : 0) : stranger;
 		if (maxStrangerShift > 0 && recognition > 0 && z > 0 && z < threshold) {
 			// The weakest material eases into the shift between draws of 0 and .35.
-			double familiarity = recognition * continuity;
 			double shift = maxStrangerShift * familiarity / (halfSaturation + familiarity) * Math.Min(1d, z / .35);
 			stranger = National(z, awareness, push, attachmentThreshold: Math.Max(knowsThreshold, threshold - shift),
 				attachmentSlope: strangerSlope);
 		}
+		// --name-recognition-floor: people who know an act they have been hearing try its weak single on the name.
+		double nameLog = nameFloor > 0 && z < threshold ? plateau + Math.Log(nameFloor) : double.NegativeInfinity;
+		if (hasKnows) knows = Math.Max(knows, nameLog);
+		// --cell-currency: people who know a current act pull a below-kink draw toward a mid-chart response.
+		double currencyPull = cellCurrency > 0 && z < threshold ? CellExposure.Alpha * cellCurrency * continuity : 0;
+		if (hasKnows) knows = CellExposure.PullTowardMid(knows, plateau, currencyPull);
+		double listenerStranger = stranger, listenerKnows = knows, listenerPublicCap = publicCap;
+		if (FameGatekeepers.ContactFullKnows && !hasKnows && z < threshold)
+			listenerKnows = Math.Max(nameLog, National(z, awareness, push, attachmentThreshold: knowsThreshold,
+				attachmentSlope: FanAttachment.FollowupBalance ? .5 * strangerSlope : 0));
 		if (!fitForAwareBuyers && RegionalFitExposure.Enabled && !RegionalFitExposure.Exposed(record, regionId)) {
 			stranger = Math.Min(stranger, UnexposedCapLog);
 			knows = Math.Min(knows, UnexposedCapLog);
-			publicCap = Math.Min(publicCap, UnexposedCapLog);
+			if (!FanAttachment.FollowupBalance && !FanAttachment.PeakWeek) publicCap = Math.Min(publicCap, UnexposedCapLog);
 		}
 		// Normalize within the region so its fit draw cancels out of the commitment ratio.
-		double likes = hasLikes ? National(z, awareness, push, attachmentThreshold: .1) : double.NegativeInfinity;
+		double likes = hasLikes ? CellExposure.PullTowardMid(Math.Max(nameLog, National(z, awareness, push, attachmentThreshold: .1)), plateau, currencyPull)
+			: double.NegativeInfinity;
 		double fans = hasFans ? National(z, awareness, push, attachmentThreshold: .1 - .35 * fanTaste) : double.NegativeInfinity;
+		float requestFanCommitment = FameGatekeepers.CleanRequests && hasFans
+			? (float)Math.Exp(Math.Min(0, National(z, awareness, push, attachmentThreshold: .25) - plateau)) : 0f;
 		float cold = (float)(Scale * Math.Exp(stranger + regional));
 		float floorExtra = FanAttachment.MatchedAudit
 			? Math.Max(0, (float)(Scale * Math.Exp(HitActFitSupport.Apply(record, stranger) + regional)) - cold) : 0;
 		return (cold, (float)(Scale * Math.Exp(knows + regional)), (float)Math.Exp(Math.Min(0, likes - plateau)),
 			(float)(Scale * Math.Exp(fans + regional)), (float)Math.Exp(Math.Min(0, fans - plateau)), floorExtra,
-			z >= threshold, (float)(Scale * Math.Exp(publicCap + regional)));
+			z >= threshold, (float)(Scale * Math.Exp(publicCap + regional)),
+			(float)(Scale * Math.Exp(listenerStranger + regional)), (float)(Scale * Math.Exp(listenerKnows + regional)),
+			(float)(Scale * Math.Exp(listenerPublicCap + regional)), requestFanCommitment);
 	}
 
 	/// <summary>Whether the record meets the market cold and so carries a commercial fit: a live AI release.</summary>
@@ -286,12 +305,12 @@ public static class SingleCommercialFit {
 	/// <summary>Audit read: the latent national draw and launch push that <see cref="NationalLog"/> combines with launch
 	/// awareness. Keyed, so reading it draws nothing.</summary>
 	public static (double Z, float Push) NationalInputs(RecordRuntimeData record, AILabel label) =>
-		(NationalZ(record.baseRecord),
+		(NationalZ(record.baseRecord, record.recentCoverAtLaunch),
 			ActEarnedCampaignImpact.Apply(ChartSimulator.GetCampaignImpact(label), record.baseRecord.recordId) * RecordCampaignSpend.PushFactor(record));
 
 	private static double RawNationalLog(RecordRuntimeData record, AILabel label) {
 		float push = ActEarnedCampaignImpact.Apply(ChartSimulator.GetCampaignImpact(label), record.baseRecord.recordId) * RecordCampaignSpend.PushFactor(record);
-		return National(NationalZ(record.baseRecord), record.initialLaunchAwareness, push,
+		return National(NationalZ(record.baseRecord, record.recentCoverAtLaunch), record.initialLaunchAwareness, push,
 			record.actChartRecordAtLaunch ?? 0f);
 	}
 
@@ -311,14 +330,17 @@ public static class SingleCommercialFit {
 		record.actChartRecordAtLaunch = ActRecord(artist, week);
 	}
 
-	private static float Evaluate(RecordRuntimeData record, string regionId, AILabel label, bool applyHitSupport) {
+	internal static float ListenerFit(RecordRuntimeData record, string regionId, AILabel label) =>
+		Evaluate(record, regionId, label, applyHitSupport: true, ignoreExposure: true);
+
+	private static float Evaluate(RecordRuntimeData record, string regionId, AILabel label, bool applyHitSupport, bool ignoreExposure = false) {
 		if (!Applies(record)) return 1f;
 		string id = record.baseRecord.recordId;
 		if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(regionId))
 			throw new InvalidOperationException("Commercial fit requires persistent record and region IDs.");
 		double nationalLog = RawNationalLog(record, label);
 		// §9s: the connection is realized only where the record is exposed; a hit act's floor still applies on top.
-		if (!fitForAwareBuyers && RegionalFitExposure.Enabled && !RegionalFitExposure.Exposed(record, regionId))
+		if (!ignoreExposure && !fitForAwareBuyers && RegionalFitExposure.Enabled && !RegionalFitExposure.Exposed(record, regionId))
 			nationalLog = Math.Min(nationalLog, UnexposedCapLog);
 		if (applyHitSupport && HitActFitSupport.Enabled && !FameGatekeepers.Applies(record.baseRecord)
 			&& !FanAttachment.RungResponseApplies(record.baseRecord))
@@ -332,17 +354,19 @@ public static class SingleCommercialFit {
 
 	/// <summary>Box-Muller over two counter draws; week 0 because the response never changes.</summary>
 	/// <summary>The record's standard normal national draw; with the act share, part of it is the act's own keyed draw.</summary>
-	internal static double NationalZ(Record record) {
+	internal static double NationalZ(Record record, bool recentCoverAtLaunch = false) {
 		double z = Normal(record.recordId, NationalKey, NationalDecision);
 		// --named-appeal (F2): the song's and the performance's parts join the taste draw, still standard normal.
-		if (NamedAppeal.Draw) return NamedAppeal.Combine(SongZ(record), PerformanceZ(record), z);
+		if (NamedAppeal.Draw) return NamedAppeal.Combine(SongZ(record, recentCoverAtLaunch), PerformanceZ(record), z);
 		if (ActShare <= 0f || string.IsNullOrEmpty(record.artistId)) return z;
 		return Math.Sqrt(ActShare) * Normal(record.artistId, ActKey, ActDecision) + Math.Sqrt(1d - ActShare) * z;
 	}
 
 	/// <summary>F2: the song's keyed appeal, shared by every record of the song; a record without a song id keeps its own.</summary>
-	internal static double SongZ(Record record) =>
-		Normal(string.IsNullOrEmpty(record.songId) ? record.recordId : record.songId, SongKey, SongDecision);
+	internal static double SongZ(Record record, bool recentCoverAtLaunch = false) {
+		double z = Normal(string.IsNullOrEmpty(record.songId) ? record.recordId : record.songId, SongKey, SongDecision);
+		return recentCoverAtLaunch && SongPurchaseSaturation.RecentCoverNovelty && z > 0d ? .25 * z : z;
+	}
 
 	internal static double PerformanceZ(Record record) => Normal(record.recordId, PerformanceKey, PerformanceDecision);
 
@@ -353,7 +377,7 @@ public static class SingleCommercialFit {
 		if (!Applies(record)) return 0d;
 		Record r = record.baseRecord;
 		float push = ActEarnedCampaignImpact.Apply(ChartSimulator.GetCampaignImpact(label), r.recordId) * RecordCampaignSpend.PushFactor(record);
-		double ear = NamedAppeal.Ear(SongZ(r), PerformanceZ(r), Normal(r.recordId, "ear|" + listenerId, EarDecision));
+		double ear = NamedAppeal.Ear(SongZ(r, record.recentCoverAtLaunch), PerformanceZ(r), Normal(r.recordId, "ear|" + listenerId, EarDecision));
 		return National(ear, record.initialLaunchAwareness, push, 0f);
 	}
 

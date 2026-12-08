@@ -1246,6 +1246,13 @@ public sealed class RuntimeRecordSaveData {
 	public int lastChartedAge { get; set; }
 	public int lastSalesAboveRetirementFloorAge { get; set; }
 	public int weeksInTopTen { get; set; }
+	public int? recognitionTopTenWeeks { get; set; }
+	public HashSet<string> recognitionBreakoutRegions { get; set; }
+	public float? chartRecognitionRawCredited { get; set; }
+	public int chartRecognitionLastSettledWeek { get; set; } = -1;
+	public float? chartRecognitionRetainedCredit { get; set; }
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public bool recentCoverAtLaunch { get; set; }
 	public int albumCareerPeak { get; set; }
 	public bool artistChartEntryCredited { get; set; }
 	public bool artistTop40Credited { get; set; }
@@ -1318,6 +1325,10 @@ public sealed class RuntimeRecordSaveData {
 		currentPosition = r.currentPosition, lastWeekPosition = r.lastWeekPosition, peakPosition = r.peakPosition,
 		weeksOnChart = r.weeksOnChart, weeksSinceRelease = r.weeksSinceRelease, lastChartedAge = r.lastChartedAge,
 		lastSalesAboveRetirementFloorAge = r.lastSalesAboveRetirementFloorAge, weeksInTopTen = r.weeksInTopTen, albumCareerPeak = r.albumCareerPeak,
+		recognitionTopTenWeeks = r.recognitionTopTenWeeks, recognitionBreakoutRegions = r.recognitionBreakoutRegions,
+		chartRecognitionRawCredited = r.chartRecognitionRawCredited, chartRecognitionLastSettledWeek = r.chartRecognitionLastSettledWeek,
+		chartRecognitionRetainedCredit = r.chartRecognitionRetainedCredit,
+		recentCoverAtLaunch = r.recentCoverAtLaunch,
 		artistChartEntryCredited = r.artistChartEntryCredited, artistTop40Credited = r.artistTop40Credited,
 		artistTop10Credited = r.artistTop10Credited, artistNumberOneCredited = r.artistNumberOneCredited,
 		artistChartRunCompleted = r.artistChartRunCompleted, culturalRunCompleted = r.culturalRunCompleted,
@@ -1345,6 +1356,10 @@ public sealed class RuntimeRecordSaveData {
 			currentPosition = currentPosition, lastWeekPosition = lastWeekPosition, peakPosition = peakPosition,
 			weeksOnChart = weeksOnChart, weeksSinceRelease = weeksSinceRelease, lastChartedAge = lastChartedAge,
 			lastSalesAboveRetirementFloorAge = lastSalesAboveRetirementFloorAge, weeksInTopTen = weeksInTopTen, albumCareerPeak = albumCareerPeak,
+			recognitionTopTenWeeks = recognitionTopTenWeeks, recognitionBreakoutRegions = recognitionBreakoutRegions,
+			chartRecognitionRawCredited = chartRecognitionRawCredited, chartRecognitionLastSettledWeek = chartRecognitionLastSettledWeek,
+			chartRecognitionRetainedCredit = chartRecognitionRetainedCredit,
+			recentCoverAtLaunch = recentCoverAtLaunch,
 			artistChartEntryCredited = artistChartEntryCredited, artistTop40Credited = artistTop40Credited,
 			artistTop10Credited = artistTop10Credited, artistNumberOneCredited = artistNumberOneCredited,
 			artistChartRunCompleted = artistChartRunCompleted, culturalRunCompleted = culturalRunCompleted,

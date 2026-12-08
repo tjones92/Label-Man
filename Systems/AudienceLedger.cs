@@ -29,6 +29,7 @@ public static class AudienceLedger {
 		public string[] Segments;
 		public double[,,,] Rung;     // [region, segment, cohort, rung]
 		public double[,,] Reach;     // [region, segment, cohort]
+		public double[] RecognitionShape;
 		/// <summary>Cells where the followers mapped below the fans (likes raised to fans).</summary>
 		public int LikesRaised;
 		/// <summary>Cells where recognition x reach x shape fell below likes (knows raised to likes).</summary>
@@ -75,13 +76,14 @@ public static class AudienceLedger {
 	/// <summary>The act's ledger. regions must be the market's regions in a fixed order (callers sort by id); reach may be
 	/// passed in when reading many acts in one week.</summary>
 	public static View Read(SimulatedArtist artist, IReadOnlyList<MarketRegion> regions, int year, double[,,] reach = null,
-		MediaFollowingState following = null) {
+		MediaFollowingState following = null, bool captureRecognition = false) {
 		var segs = SegmentKeys;
 		reach ??= ReachCells(regions, year);
 		following ??= MediaAtmosphereService.FollowingFor(artist?.artistId);
 		int nr = regions.Count, ns = segs.Length, nc = FanCohorts.Count;
 		var v = new View { Regions = regions.Select(r => r.regionId).ToArray(), Segments = segs, Rung = new double[nr, ns, nc, Rungs], Reach = reach,
 			Recognition = artist?.publicRecognition ?? 0, Standing = artist?.culturalStanding ?? 0 };
+		if (captureRecognition) v.RecognitionShape = new double[nr];
 		var fans = artist?.fanbase;
 
 		for (int r = 0; r < nr; r++) {
@@ -133,8 +135,16 @@ public static class AudienceLedger {
 		for (int r = 0; r < nr; r++) {
 			double shape = 1;
 			if (likesAll > 0 && regionReach[r] > 0) shape = .5 * (regionLikes[r] / likesAll) / (regionReach[r] / reachAll) + .5;
+			if (captureRecognition) v.RecognitionShape[r] = shape;
+			// --heard-knows: people who heard the act's records learned the name; 0 when off.
+			double heardKnows = NameRecognitionFloor.HeardKnowsShare(artist, v.Regions[r]);
+			// --cell-exposure: knowledge per cell from what each demographic cell heard; the milestone deposits are
+			// retired for this rung, leaving only the opening stock. Off: null, and recognition reads as before.
+			var cellKnows = CellExposure.Enabled ? CellExposure.LedgerShares(artist, regions[r], year) : null;
+			double stock = CellExposure.Enabled ? CellExposure.OpeningRecognition(artist) : v.Recognition;
 			for (int s = 0; s < ns; s++) for (int c = 0; c < nc; c++) {
-				double know = v.Recognition * reach[r, s, c] * shape;
+				double know = Math.Max(stock * reach[r, s, c] * shape, heardKnows * reach[r, s, c]);
+				if (cellKnows != null) know = Math.Max(know, cellKnows[s, c] * reach[r, s, c]);
 				double likes = v.Rung[r, s, c, Likes];
 				if (know < likes) { if (likes - know > 1e-9) v.KnowsRaised++; know = likes; }
 				if (know > reach[r, s, c]) {

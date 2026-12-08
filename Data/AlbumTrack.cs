@@ -20,6 +20,8 @@ public partial class AlbumTrack : IFieldsOnlySave {
 	// Read-only source metadata used by deterministic release priors. A value of 0
 	// means the Single had not charted when this snapshot was taken.
 	[Export] public int peakPosition;
+	public string sourceArtistId;
+	public int? lastChartedWeek;
 
 	// Publishing & Cover-Song layer (Phase 0). Mirror the song identity so a retired single keeps its
 	// song biography when it lands on a later compilation/album.

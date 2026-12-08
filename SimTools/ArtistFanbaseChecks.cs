@@ -12,6 +12,7 @@ public static class ArtistFanbaseChecks {
 		FanReleaseRegion Cohort() => new() { initial = new() { ["Youth"] = 600, ["AdultMOR"] = 400 } };
 		var rng = GameRandom.State;
 		try {
+			CheckWeeklyRecognition(Check);
 			Check(Near(HitActRenewalFinance.Reserve(500, 300, 100), 300), "renewal reserve preserves non-tax operating/slate holds and near-term tax");
 			Check(HitActRenewalFinance.Eligible(true, false, true, 0, 1, 52), "profitable recent-hit renewal at boundary is eligible");
 			Check(!HitActRenewalFinance.Eligible(true, false, true, -1, 1, 10), "distressed cash flow gets no renewal relaxation");
@@ -99,6 +100,19 @@ public static class ArtistFanbaseChecks {
 			Check(Near(FameGatekeepers.ListenerTakerRate(70, 1000, .5f), .14)
 				&& FameGatekeepers.ListenerTakerRate(70, 1000, 0f) == 0f,
 				"listener conversion uses modeled takers per aware buyer and requires contact");
+			Check(Near(FameGatekeepers.ListenerTakerRate(70, 1000, .5f, 20), .16)
+				&& Near(FameGatekeepers.ListenerTakerRate(35, 1000, .25f, 20), .16)
+				&& Near(FameGatekeepers.ListenerTakerRate(0, 1000, 0f, 20), .02)
+				&& FameGatekeepers.ListenerTakerRate(70, 0, .5f, 20) == 0f
+				&& FameGatekeepers.ListenerTakerRate(500, 1000, .5f, 20) == 1f,
+				"ordinary Fans use population weight and the combined listener rate stays bounded");
+			Check(Near(ChartManager.OffChartHitHeat(10, 26, 26), .075)
+				&& Near(ChartManager.OffChartHitHeat(40, 52, 26), .025)
+				&& ChartManager.OffChartHitHeat(41, 0, 26) == 0f
+				&& ChartManager.OffChartHitHeat(10, -1, 26) == 0f
+				&& ChartManager.OffChartHitHeat(10, 130, 26) == 0f,
+				"retired heat decays from the last chart week and requires a recent Top 40 single");
+			CheckRecentCoverLaunchLift(Check);
 			Check(FameGatekeepers.RequestSupportProbability(1_000_000, .007f) == 0
 				&& FameGatekeepers.RequestSupportProbability(0, .02f) == 0
 				&& FameGatekeepers.RequestSupportProbability(1000, .02f) > FameGatekeepers.RequestSupportProbability(1000, .009f),
@@ -117,6 +131,22 @@ public static class ArtistFanbaseChecks {
 			Check(Near(OrdinaryFans(9000, (9000, true), .25), ordinary * .25) && Near(cappedFans.priorityRaw, priority)
 				&& Near(OrdinaryFans(1000, default, .25), ordinary),
 				"the optional release ramp applies to connected ordinary Fans without changing the other demand");
+			var cover = Cohort();
+			cover.likeHeads = 800;
+			float coverIntent = FanAttachment.Demand(cover, 140, 10000, .9, 2, 1, .25, 1, 1,
+				rungResponse: true, likeCommitment: 1, contactAwareShare: .5, staggeredPriority: true);
+			double coverFans = cover.fanRaw, coverLikes = cover.likeRaw, coverPriority = cover.priorityRaw;
+			Check(Near(FanAttachment.Saturate(cover, .5f), coverIntent / 2)
+				&& Near(cover.likeRaw, coverLikes / 2) && Near(cover.pending.Values.Sum(), coverFans / 2)
+				&& Near(cover.priorityPending.Values.Sum(), coverPriority / 2),
+				"song saturation scales ordinary demand and priority intent before either is settled");
+			int clearedPriority = (int)cover.priorityRaw;
+			int cleared = clearedPriority + 20;
+			double before = cover.likePurchased;
+			float attributedClock = FanAttachment.SettledAttachmentUnits(cover, cleared, clearedPriority);
+			double settled = FanAttachment.Settle(cover, cleared, clearedPriority) + cover.likePurchased - before;
+			Check(Near(attributedClock, settled) && settled < cleared,
+				"organic clock exclusion equals cleared Likes, ordinary Fans and priority under rationing");
 			DemandWithLikes(100, 1, overlap: .5);
 			Check(Near(attached.likeRaw, allReached / 2), "overlapping singles share like attention");
 			DemandWithLikes(100, 1, response: .12);
@@ -161,11 +191,137 @@ public static class ArtistFanbaseChecks {
 			FameTransferChecks(Check, Near, opts);
 				AudienceLedgerChecks(Check, opts);
 				NamedAppealFanChecks(Check);
+			CheckFollowupCohorts(Check, Near);
 			ArtistFanbase.SetForChecks(false);
 			Check(ArtistFanbase.Demand(record, null, .7f, .5f, 123f, null, 0f) == 123f, "off ignores all saved fan state");
 			Check(GameRandom.State == rng, "no audience arithmetic consumes global RNG");
 			GD.Print($"ARTIST_FANBASE_CHECK passed checks={n}");
 		} finally { ArtistFanbase.SetForChecks(false); }
+	}
+
+	private static void CheckFollowupCohorts(Action<bool, string> check, Func<double, double, bool> near) {
+		GenreMarketV2.Configure(true, Array.Empty<string>());
+		NamedAppeal.SetForChecks(true);
+		SingleCommercialFit.SetForChecks(2, 0, 1, 1001, hitShare: .2f);
+		FanAttachment.Configure(new[] { FanAttachment.Switch, FanAttachment.RungResponseSwitch, FanAttachment.PeakWeekSwitch });
+		SongPurchaseSaturation.Configure(new[] { SongPurchaseSaturation.LongCoverMemorySwitch, SongPurchaseSaturation.RecentCoverNoveltySwitch });
+		try {
+			var place = new MarketRegion { regionId = "test" };
+			var cohort = new FanReleaseRegion { initial = new() { ["Youth"] = 1000 }, likeHeads = 800 };
+			var single = new RecordRuntimeData(new Record { recordId = "single", artistId = "act", format = ReleaseFormat.Single,
+				releaseDate = new GameDate(1960, 1, 1) }) {
+				fanAudience = new() { soundContinuity = 1, regions = new() { ["test"] = cohort } }
+			};
+			for (int age = 1; age <= 26; age++) {
+				single.weeksSinceRelease = age - 1;
+				ArtistFanbase.PrepareWeek(Array.Empty<SimulatedArtist>(), new[] { single }, new[] { place }, age, 1960);
+				single.weeksSinceRelease = age;
+				ArtistFanbase.Demand(single, place, 1f, 0f, 0f, null, 1f);
+				double expected = (1000 - cohort.priorityRaw) * ArtistFanbase.TrialRate * (2d / 3) * Math.Pow(.5, (age - 1) / 4d);
+				check(near(cohort.fanRaw, expected), $"an artist's only single has full attention in week {age}");
+			}
+			FanAttachment.Demand(cohort, 100, 10000, 1, 0, 1, .25, 1, 1, rungResponse: true,
+				staggeredPriority: true, connectedLikeShare: 0, connectedFans: (double.PositiveInfinity, false),
+				rates: new(KnowsPerHeadFactor: .0001, 0, 0, 0), fitNeutralRaw: 1000);
+			check(near(cohort.likeRaw, 80) && near(cohort.fanRaw, .1 * (1000 - cohort.priorityRaw)),
+				"the Knows floor reaches all remaining Likes and Fans after reserving actual priority intent");
+
+			var radio = new SameSongRadioExposure();
+			radio.Settle(1, new[] { new SameSongRadioExposure.Version("test", StationFormat.Top40, "song", "original", 1f) });
+			radio.Settle(53, Array.Empty<SameSongRadioExposure.Version>());
+			float sameFormat = radio.OtherVersionExposure("test", StationFormat.Top40, "song", "cover");
+			check(SongPurchaseSaturation.CoverAttachment && sameFormat > 0f
+				&& near(radio.OtherVersionExposure("test", StationFormat.RnB, "song", "cover"), .5 * sameFormat)
+				&& radio.OtherVersionExposure("test", StationFormat.Top40, "song", "original") == 0f,
+				"cover memory retains a year's cross-format exposure from other versions and enables attachment saturation");
+
+			var cover = new Record { recordId = "cover", format = ReleaseFormat.Single, isCover = true };
+			var song = CompositionCatalogService.AllSongs.First(s =>
+				SingleCommercialFit.SongZ(new Record { songId = s.songId }) > 0d);
+			cover.songId = song.songId;
+			int? previousChartWeek = song.lastHot100Week;
+			try {
+				SongPurchaseSaturation.NoteHot100(cover, 10);
+				check(SongPurchaseSaturation.RecentCoverAtLaunch(cover, 62) && !SongPurchaseSaturation.RecentCoverAtLaunch(cover, 63),
+					"the cover novelty window ends 52 weeks after another recording charted");
+				double inherited = SingleCommercialFit.SongZ(cover);
+				check(near(SingleCommercialFit.SongZ(cover, recentCoverAtLaunch: true), .25 * inherited),
+					"recent covers have less inherited positive song fit for listeners and programmers");
+			} finally { song.lastHot100Week = previousChartWeek; }
+		} finally {
+			SongPurchaseSaturation.Configure(Array.Empty<string>());
+			FanAttachment.Configure(Array.Empty<string>());
+			NamedAppeal.SetForChecks(false);
+		}
+	}
+
+	private static void CheckRecentCoverLaunchLift(Action<bool, string> check) {
+		var recent = new Record { songSource = SongMaterialSource.CoverRecentHit, songFamiliarityAtRelease = .7f };
+		var standard = new Record { songSource = SongMaterialSource.CoverStandard, songFamiliarityAtRelease = .7f,
+			standardDurability = .5f };
+		var original = new Record { songSource = SongMaterialSource.ExternalProfessional, professionalPolish = .5f };
+		(float Awareness, float Radio) Lift(Record record) =>
+			(SongLaunchService.GetSongAwarenessLift(record, 1960), SongLaunchService.GetRadioLift(record));
+		try {
+			SongLaunchService.Configure(Array.Empty<string>());
+			var normal = Lift(recent);
+			var standardLift = Lift(standard);
+			var originalLift = Lift(original);
+			SongLaunchService.Configure(new[] { SongLaunchService.RecentCoverNoLaunchLiftSwitch });
+			check(normal.Awareness > 0f && normal.Radio > 0f && Lift(recent) == (0f, 0f)
+				&& Lift(standard) == standardLift && Lift(original) == originalLift,
+				"the recent-cover arm removes both launch lifts only for recent-hit covers");
+		} finally {
+			SongLaunchService.Configure(SimulationArguments.Get());
+		}
+	}
+
+	private static void CheckWeeklyRecognition(Action<bool, string> check) {
+		var switches = ArtistRecognition.CaptureSwitches();
+		try {
+			ArtistRecognition.ConfigureForProbe(false, true);
+			var artist = new SimulatedArtist();
+			var record = new RecordRuntimeData(new Record { recordId = "recognition-check", format = ReleaseFormat.Single }) {
+				peakPosition = 5, weeksOnChart = 1, weeksInTopTen = 1
+			};
+			ArtistRecognitionService.SettleWeeklyChartCredit(artist, record, 1);
+			float before = artist.publicRecognition;
+			ArtistRecognitionService.SettleWeeklyChartCredit(artist, record, 1);
+			check(before > 0 && artist.publicRecognition == before, "weekly recognition pays once per completed week");
+
+			var options = SaveGameService.TestJsonOptions;
+			record.chartRecognitionRetainedCredit = .01f;
+			var restored = JsonSerializer.Deserialize<RuntimeRecordSaveData>(
+				JsonSerializer.Serialize(RuntimeRecordSaveData.From(record), options), options).ToRuntime();
+			check(restored.chartRecognitionRetainedCredit == .01f,
+				"weekly recognition carried to chart exit survives a save and load");
+			var archivedHit = new AlbumTrack { sourceArtistId = "act", lastChartedWeek = 42, peakPosition = 8 };
+			var restoredHit = JsonSerializer.Deserialize<AlbumTrack>(JsonSerializer.Serialize(archivedHit, options), options);
+			check(restoredHit.sourceArtistId == "act" && restoredHit.lastChartedWeek == 42 &&
+				JsonSerializer.Deserialize<AlbumTrack>("{}", options).lastChartedWeek == null,
+				"retired hits preserve artist and chart week while older archives can omit them");
+			var restoredArtist = new SimulatedArtist { publicRecognition = before };
+			foreach (var pair in new[] { (artist, record), (restoredArtist, restored) }) {
+				pair.Item2.artistChartRunCompleted = true;
+				pair.Item2.weeksOnChart = 2;
+				pair.Item2.recognitionTopTenWeeks = 2;
+				pair.Item2.recognitionBreakoutRegions.Add("westcoast");
+				ArtistRecognitionService.SettleWeeklyChartCredit(pair.Item1, pair.Item2, 3);
+			}
+			check(artist.publicRecognition > before && artist.publicRecognition == restoredArtist.publicRecognition &&
+				restored.chartRecognitionLastSettledWeek == 3, "re-entry resumes paid progress identically after player save/restore");
+			var legacy = new RecordRuntimeData { peakPosition = 5, weeksOnChart = 3, weeksInTopTen = 2, artistChartRunCompleted = true };
+			before = artist.publicRecognition;
+			ArtistRecognitionService.SettleWeeklyChartCredit(artist, legacy, 4);
+			check(artist.publicRecognition == before, "a legacy paid run does not pay again");
+			legacy.artistChartRunCompleted = false;
+			legacy.chartRecognitionRawCredited = null;
+			ArtistRecognitionService.SettleWeeklyChartCredit(artist, legacy, 5);
+			check(artist.publicRecognition > before, "a legacy unpaid run can settle its surviving evidence");
+		}
+		finally {
+			ArtistRecognition.RestoreSwitches(switches);
+		}
 	}
 	// Fan cells (BandFameRedesignDirective.md §3.1, Phase 1). Relational fixtures; the split is observe-only.
 	private static void FanCellChecks(Action<bool, string> Check, Func<double, double, bool> Near, JsonSerializerOptions opts) {

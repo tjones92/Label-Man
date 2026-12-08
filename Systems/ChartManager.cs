@@ -520,9 +520,14 @@ public partial class ChartManager : Node {
 		RegionalFitExposure.Configure(SimulationArguments.Get());
 		FootprintCraftSoftening.Validate();
 		LocalRetailExposure.Configure(SimulationArguments.Get());
+		SongLaunchService.Configure(SimulationArguments.Get());
 		SongPurchaseSaturation.Configure(SimulationArguments.Get());
 		LocalRadioConsumptionProbe.Configure(SimulationArguments.Get());
 		FameGatekeepers.Configure(SimulationArguments.Get());
+		StationTrackRecord.Configure(SimulationArguments.Get());
+		NameRecognitionFloor.Configure(SimulationArguments.Get());
+		CellExposure.Configure(SimulationArguments.Get());
+		retainedArtistHeat = SimulationArguments.Get().Contains("--retained-artist-heat");
 		BoundedAudienceProbe.Configure(SimulationArguments.Get());
 		HitActFitSupport.Configure(SimulationArguments.Get());
 		ProvenActChartAdd.Configure(SimulationArguments.Get());
@@ -764,6 +769,28 @@ public partial class ChartManager : Node {
 
 	// --self-excluded-artist-heat: each act's heat before the hit bonus, and its hit count (audit C4).
 	private readonly Dictionary<string, (float Sum, int Hits)> artistHeatParts = new(System.StringComparer.Ordinal);
+	private readonly List<AlbumTrack> recentRetiredHits = new();
+	private readonly Dictionary<string, float> retiredHitHeat = new(StringComparer.Ordinal);
+	private bool retainedArtistHeat;
+	private bool TracksRetiredHitHeat => FanAttachment.FollowupBalance || retainedArtistHeat;
+	private int HitHeatHalfLife => retainedArtistHeat ? 26 : 13;
+	private int HitHeatHistoryWeeks => 5 * HitHeatHalfLife;
+
+	internal static float OffChartHitHeat(int peak, int weeksSinceChart, int halfLife) =>
+		weeksSinceChart >= 0 && weeksSinceChart < 5 * halfLife && peak is >= 1 and <= 40
+			? (peak <= 10 ? .15f : .10f) * MathF.Pow(.5f, (float)weeksSinceChart / halfLife) : 0;
+
+	private static bool UsesDecayingHitHeat(RecordRuntimeData record) =>
+		FanAttachment.FollowupBalance && !record.baseRecord.isPlayerOwned &&
+		record.baseRecord.format == ReleaseFormat.Single && record.currentPosition == 0 &&
+		record.peakPosition is >= 1 and <= 40 && record.lastChartedAge >= 0;
+
+	private float RecentHitHeat(string artistId, RecordRuntimeData self) {
+		float heat = retiredHitHeat.GetValueOrDefault(artistId);
+		if (self != null && SelfExcludedArtistHeat.Enabled && IsGenreMarketV2Live && UsesDecayingHitHeat(self))
+			heat -= OffChartHitHeat(self.peakPosition, GetWeeksSinceLastCharted(self), HitHeatHalfLife);
+		return Math.Max(0f, heat);
+	}
 
 	private float CalculateArtistHeat(string artistId, ReleaseFormat format, RecordRuntimeData self = null) {
 		if (artistHeatCacheWeek != currentChartWeek) {
@@ -771,6 +798,13 @@ public partial class ChartManager : Node {
 			artistHeatAttributionCache.Clear();
 			artistHeatParts.Clear();
 			artistHeatCacheWeek = currentChartWeek;
+			retiredHitHeat.Clear();
+			if (TracksRetiredHitHeat) {
+				recentRetiredHits.RemoveAll(hit => currentChartWeek - hit.lastChartedWeek.Value >= HitHeatHistoryWeeks);
+				foreach (var hit in recentRetiredHits)
+					retiredHitHeat[hit.sourceArtistId] = retiredHitHeat.GetValueOrDefault(hit.sourceArtistId) +
+						OffChartHitHeat(hit.peakPosition, currentChartWeek - hit.lastChartedWeek.Value, HitHeatHalfLife);
+			}
 
 			var artistRecords = allRecords
 				.Where(r => r.currentPosition > 0 || r.peakPosition > 0)
@@ -781,6 +815,11 @@ public partial class ChartManager : Node {
 				int hitCount = 0;
 
 				foreach (var record in group) {
+					if (UsesDecayingHitHeat(record)) {
+						retiredHitHeat[group.Key] = retiredHitHeat.GetValueOrDefault(group.Key) +
+							OffChartHitHeat(record.peakPosition, GetWeeksSinceLastCharted(record), HitHeatHalfLife);
+						continue;
+					}
 					if (record.currentPosition > 0 && record.currentPosition <= 10) {
 						heat += 0.3f;
 					} else if (record.currentPosition > 0 && record.currentPosition <= 40) {
@@ -802,7 +841,7 @@ public partial class ChartManager : Node {
 				heat += Mathf.Min(hitCount * 0.05f, 0.3f);
 				artistHeatCache[group.Key] = Mathf.Clamp(heat, 0f, 1f);
 				if ((ArtistHeatAttribution.AdjustsSingles && IsGenreMarketV2Live) || ArtistHeatAttribution.TraceWeek(currentChartWeek)) {
-					var split = ArtistHeatAttribution.Describe(group, heat);
+					var split = ArtistHeatAttribution.Describe(group.Where(record => !UsesDecayingHitHeat(record)), heat);
 					artistHeatAttributionCache[group.Key] = split;
 					ArtistHeatAttribution.CaptureHeat(currentChartWeek, TimeManager.Instance?.CurrentDate.year ?? 1960, group.Key, split);
 				}
@@ -810,23 +849,34 @@ public partial class ChartManager : Node {
 		}
 
 		float baseHeat = artistHeatCache.TryGetValue(artistId, out float cachedHeat) ? cachedHeat : 0f;
-		if (self != null && SelfExcludedArtistHeat.Enabled && IsGenreMarketV2Live && artistHeatParts.TryGetValue(artistId, out var heatParts))
+		if (self != null && SelfExcludedArtistHeat.Enabled && IsGenreMarketV2Live && !UsesDecayingHitHeat(self) &&
+			artistHeatParts.TryGetValue(artistId, out var heatParts))
 			baseHeat = SelfExcludedArtistHeat.Excluding(heatParts.Sum, heatParts.Hits, self.currentPosition, self.peakPosition);
 		artistHeatAttributionCache.TryGetValue(artistId, out var attribution);
 		baseHeat = ArtistHeatAttribution.SelectHeat(format, baseHeat,
 			attribution.SinglesOnly, attribution.CurrentAlbums, IsGenreMarketV2Live);
+		if (FanAttachment.FollowupBalance)
+			baseHeat = Mathf.Clamp(baseHeat + RecentHitHeat(artistId, self), 0f, 1f);
 		return ApplyArtistHeatAura(artistId, baseHeat);
 	}
 
 	private float SinglesRadioArtistHeat(RecordRuntimeData record, float artistHeat) {
 		string artistId = record.baseRecord.artistId;
-		if (!ArtistHeatAttribution.SinglesRadioWithoutRetainedLpHeat || !IsGenreMarketV2Live ||
-			!artistHeatAttributionCache.TryGetValue(artistId, out var attribution) || attribution.AlbumHits == 0)
-			return artistHeat;
-		float radioHeat = SelfExcludedArtistHeat.Enabled
-			? attribution.CurrentAlbumsExcluding(record.currentPosition, record.peakPosition)
-			: attribution.CurrentAlbums;
-		return ApplyArtistHeatAura(artistId, radioHeat);
+		float radioHeat = artistHeat;
+		if (ArtistHeatAttribution.SinglesRadioWithoutRetainedLpHeat && IsGenreMarketV2Live &&
+			artistHeatAttributionCache.TryGetValue(artistId, out var attribution) && attribution.AlbumHits > 0) {
+			radioHeat = SelfExcludedArtistHeat.Enabled && !UsesDecayingHitHeat(record)
+				? attribution.CurrentAlbumsExcluding(record.currentPosition, record.peakPosition)
+				: attribution.CurrentAlbums;
+			if (FanAttachment.FollowupBalance)
+				radioHeat = Mathf.Clamp(radioHeat + RecentHitHeat(artistId, record), 0f, 1f);
+			radioHeat = ApplyArtistHeatAura(artistId, radioHeat);
+		}
+		// Active hits already contribute to normal artist heat. The isolated arm
+		// adds archived hits only to the single's radio input.
+		if (retainedArtistHeat && !FanAttachment.FollowupBalance && IsGenreMarketV2Live)
+			radioHeat = Mathf.Clamp(radioHeat + RecentHitHeat(artistId, record), 0f, 1f);
+		return radioHeat;
 	}
 
 	private static float ApplyArtistHeatAura(string artistId, float baseHeat) {
@@ -1063,6 +1113,8 @@ public partial class ChartManager : Node {
 		if (GenreMarketV2.Enabled && currentChartWeek > 0) GenreMigration.Canonicalize(record);
 		RockHitOfficePlacement.PlacedAtOpening(record);
 		var runtimeData = new RecordRuntimeData(record);
+		if (SongPurchaseSaturation.RecentCoverNovelty)
+			runtimeData.recentCoverAtLaunch = SongPurchaseSaturation.RecentCoverAtLaunch(record, currentChartWeek);
 		if (HitActFitSupport.Enabled) HitActFitSupport.CaptureLaunch(runtimeData,
 			ArtistManager.Instance?.GetArtist(record.artistId), currentChartWeek);
 		if (SingleCommercialFit.ActRecordWeight > 0f) SingleCommercialFit.CaptureActRecord(runtimeData,
@@ -1127,6 +1179,12 @@ public partial class ChartManager : Node {
 			? 0.035f + campaignImpact * (0.06f + launchReach * 0.06f)
 			: 0.06f + (campaignImpact * (0.10f + launchReach * 0.10f));
 		record.awareness = Mathf.Max(broadLaunch, record.awareness);
+		bool balanceFollowup = genreMarketLive && FanAttachment.FollowupBalance && FanAttachment.Applies(record.baseRecord);
+		if (balanceFollowup && record.fanAudience?.regions.Count > 0) {
+			float recognition = allRegions.Length > 0
+				? record.fanAudience.regions.Values.Sum(audience => audience.knowsShare) / allRegions.Length : 0;
+			record.awareness += recognition * ArtistRecognitionService.MaxAwarenessLift;
+		}
 		record.awareness = Mathf.Clamp(record.awareness, 0f, 1f);
 
 		record.radioHeat = isAlbum ? 0f : Mathf.Max(0.1f, record.radioHeat);
@@ -1162,9 +1220,14 @@ public partial class ChartManager : Node {
 			// the RNG draws above so the stream is unchanged (kill-switch: SongLaunchService.LaunchInputEnabled).
 			if (!isAlbum) {
 				int launchYear = TimeManager.Instance?.CurrentDate.year ?? 1960;
-				data.awareness += SongLaunchService.GetSongAwarenessLift(record.baseRecord, launchYear);
+				float songLift = balanceFollowup && NamedAppeal.Draw &&
+					record.baseRecord.songSource == SongMaterialSource.CoverRecentHit ? .5f : 1f;
+				data.awareness += songLift * SongLaunchService.GetSongAwarenessLift(record.baseRecord, launchYear);
+				if (balanceFollowup)
+					data.awareness += FameGatekeepers.RegionalNameRecognition(record, region.regionId) *
+						ArtistRecognitionService.MaxAwarenessLift;
 				data.awareness = Mathf.Clamp(data.awareness, 0f, 1f);
-				data.radioPlay += SongLaunchService.GetRadioLift(record.baseRecord)
+				data.radioPlay += songLift * SongLaunchService.GetRadioLift(record.baseRecord)
 					* campaignImpact / radioDifficulty * genreRadio * launchRadioBuild;
 				data.radioPlay = Mathf.Clamp(data.radioPlay, 0f, 1f);
 			}
@@ -1378,6 +1441,8 @@ public partial class ChartManager : Node {
 				ApplyBreakoutDiscovery(record);
 			}
 		}
+		// --cell-exposure: the week's hearing goes into each act's demographic cells. Off: nothing.
+		CellExposure.Settle(currentChartWeek, year, allRegions, stationNetwork, ArtistManager.Instance);
 
 		// === STEP 4: Calculate chart points ===
 		RegionalRadioBuildObserve.Flush();
@@ -1820,6 +1885,16 @@ public partial class ChartManager : Node {
 				intent.Data.settledFollowerUnits = audienceUnits * intent.FollowerPurchaseShare;
 				float nonOrganicFollowerUnits = intent.Data.settledFollowerUnits
 					+ (!album && FanAttachment.Enabled ? intent.Data.attachmentPriorityUnits : 0);
+				if (!album && ((OrganicSalesClock.Enabled && FanAttachment.OrganicClock) || FanAttachment.RegionalOrganicClock) &&
+					intent.Record.weeksSinceRelease is >= 1 and <= 26 && intent.Record.fanAudience?.soundContinuity > 0 &&
+					intent.Record.fanAudience.regions.TryGetValue(region.regionId, out var cohort) && cohort.likeHeads.HasValue) {
+					float attachmentUnits = FanAttachment.SettledAttachmentUnits(cohort, intent.Cleared, intent.Data.attachmentPriorityUnits);
+					if (FanAttachment.OrganicClock) nonOrganicFollowerUnits = intent.Data.settledFollowerUnits + attachmentUnits;
+					if (FanAttachment.RegionalOrganicClock)
+						intent.Data.organicUnitsThisWeek = OrganicSalesClock.Organic(reported, attachmentUnits);
+				} else if (FanAttachment.RegionalOrganicClock) {
+					intent.Data.organicUnitsThisWeek = null;
+				}
 				if (OrganicSalesClock.Enabled && nonOrganicFollowerUnits > 0f)
 					followerUnitsThisWeek[intent.Record] = followerUnitsThisWeek.GetValueOrDefault(intent.Record) + nonOrganicFollowerUnits;
 				StatureObservation.RecordFollowerLaunch(intent.Record.baseRecord, region.regionId, intent.ObservedFollowerIntent,
@@ -2539,6 +2614,8 @@ public partial class ChartManager : Node {
 		float bloodRisk = desk?.BloodRotationRisk(record) ?? 1f;
 		float awarenessDecay = .92f * (desk?.DanceAwarenessDecay(record) ?? 1f);
 		float carriedPanelWeight = 0f, totalPanelWeight = 0f;
+		SimulatedArtist heardArtist = (NameRecognitionFloor.Tracking || CellExposure.Enabled) && currentChartWeek > 0
+			&& record.baseRecord.format == ReleaseFormat.Single ? ArtistManager.Instance?.GetArtist(record.baseRecord.artistId) : null;
 		foreach (var region in allRegions) {
 			if (!record.regionalData.TryGetValue(region.regionId, out RegionalRecordData data)) {
 				data = new RegionalRecordData(region.regionId);
@@ -2550,7 +2627,7 @@ public partial class ChartManager : Node {
 			float regionHeat = record.radioHeat;
 			if (localRadio) {
 				int weeksSinceLocalPeak = data.WeeksSinceLocalPeak(record.weeksSinceRelease);
-				int localUnits = RegionalAudience.LocalSignalUnits(data);
+				int localUnits = RegionalAudience.LocalLifecycleUnits(data);
 				float localSupport = data.localPeakUnits > 0
 					? Mathf.Clamp(localUnits / (float)data.localPeakUnits, 0f, 1f) : 1f;
 				stationDropChance = ChartSimulator.GetStationDropChance(localSupport, weeksSinceLocalPeak);
@@ -2642,6 +2719,10 @@ public partial class ChartManager : Node {
 			} else {
 				data.radioPlay = tail;
 			}
+			if (heardArtist != null && NameRecognitionFloor.Tracking) NameRecognitionFloor.Hear(heardArtist, region.regionId, currentChartWeek, data.radioPlay);
+			if (heardArtist != null && CellExposure.Enabled)
+				CellExposure.Hear(heardArtist, record.baseRecord, region.regionId, tail,
+					reporterPanelWeight > 0f && stationNetwork != null ? reporterPanelWeight : 0f);
 			if (RegionalRadioBuildObserve.Wants(record, data))
 				RegionalRadioBuildObserve.Row(currentChartWeek, year, record, region, data, obsBuildAge, obsBuild, obsHeat, obsReach,
 					obsTarget, obsStart, tail, reporterPanelWeight > 0f && stationNetwork != null ? reporterPanelWeight : 0f, obsReporter);
@@ -2801,7 +2882,7 @@ public partial class ChartManager : Node {
 			// Regional sync 5a: a region still waiting for the record has not had it in play; TryArrive sets
 			// the intro age the week it lands. 5d: local volume is demand, not restock-bound cleared units.
 			if (data.awaitingArrival) continue;
-			int localUnits = RegionalAudience.LocalSignalUnits(data);
+			int localUnits = RegionalAudience.LocalLifecycleUnits(data);
 			if (data.localIntroAge < 0 && (data.awareness >= LocalIntroAwareness ||
 				localUnits >= 150f * GetRegionalDemandScale(region)))
 				data.localIntroAge = age;
@@ -2848,6 +2929,8 @@ public partial class ChartManager : Node {
 	private void UpdateRegionalBreakoutState(RecordRuntimeData record, int year) {
 		AILabel label = GetLabelById(record.baseRecord.labelId);
 		if (label == null) return;
+		bool tracksRecognition = ArtistRecognitionService.TracksWeeklyChartCredit && ArtistRecognition.Observing;
+		if (tracksRecognition) ArtistRecognitionService.BeginWeeklyChartCredit(record);
 
 		float quality = record.GetQuality();
 		int breakoutMarkets = 0;
@@ -2876,9 +2959,11 @@ public partial class ChartManager : Node {
 			// structurally locked out of the national chart.
 			float regionScale = GetRegionalDemandScale(region);
 			float demandFloor = 150f * regionScale;
+			float lifecycleDemand = FanAttachment.RegionalOrganicClock
+				? data.organicRawDemandThisWeek ?? data.rawDemandThisWeek : data.rawDemandThisWeek;
 			float previousDemand = data.previousRawDemand;
 			float velocity = previousDemand >= demandFloor
-				? (data.rawDemandThisWeek - previousDemand) / previousDemand
+				? (lifecycleDemand - previousDemand) / previousDemand
 				: 0f;
 			data.salesVelocity = Mathf.Clamp(velocity, -1f, 2f);
 			if (previousDemand >= demandFloor && velocity > 0.04f) data.sustainedGrowthWeeks++;
@@ -2919,7 +3004,7 @@ public partial class ChartManager : Node {
 			} else {
 				data.tractionWeeks = Mathf.Max(0, data.tractionWeeks - 1);
 			}
-			if (evidence < 0.18f || (velocity < -0.35f && data.rawDemandThisWeek < 1500f * regionScale)) data.collapseWeeks++;
+			if (evidence < 0.18f || (velocity < -0.35f && lifecycleDemand < 1500f * regionScale)) data.collapseWeeks++;
 			else data.collapseWeeks = 0;
 
 			if (data.breakoutScore >= 0.40f && data.tractionWeeks >= 2) {
@@ -2933,7 +3018,10 @@ public partial class ChartManager : Node {
 				data.breakoutStage = RegionalBreakoutStage.LocalTraction;
 			}
 
-			if (data.breakoutStage >= RegionalBreakoutStage.RegionalBreakout) breakoutMarkets++;
+			if (data.breakoutStage >= RegionalBreakoutStage.RegionalBreakout) {
+				breakoutMarkets++;
+				if (tracksRecognition) record.recognitionBreakoutRegions.Add(region.regionId);
+			}
 			if (data.neighboringMarketTestStrength >= 0.08f) testMarkets++;
 			strongest = Mathf.Max(strongest, data.breakoutScore);
 			if (previousDemand >= demandFloor) { velocityTotal += data.salesVelocity; velocityCount++; }
@@ -2949,7 +3037,7 @@ public partial class ChartManager : Node {
 			data.breakoutAwarenessGain = 0f;
 			data.breakoutRadioGain = 0f;
 			data.breakoutWordOfMouthGain = 0f;
-			data.previousRawDemand = data.rawDemandThisWeek;
+			data.previousRawDemand = lifecycleDemand;
 		}
 
 		record.regionalBreakoutCount = breakoutMarkets;
@@ -3104,7 +3192,14 @@ public partial class ChartManager : Node {
 				? record.currentPosition
 				: (previousBubbling.Contains(record) ? publishedChartSize + 1 : 0);
 			record.lastWeekPosition = internalPreviousPosition <= publishedChartSize ? internalPreviousPosition : 0;
+			if (SongPurchaseSaturation.RecentCoverNovelty && triggerEvents && format == ReleaseFormat.Single && newPosition <= 100)
+				SongPurchaseSaturation.NoteHot100(record.baseRecord, currentChartWeek);
 
+			if (ArtistRecognitionService.TracksWeeklyChartCredit && ArtistRecognition.Observing) {
+				ArtistRecognitionService.BeginWeeklyChartCredit(record);
+				if (newPosition <= 10 && (!triggerEvents || record.chartRecognitionLastSettledWeek < currentChartWeek))
+					record.recognitionTopTenWeeks = Math.Min(12, record.recognitionTopTenWeeks.GetValueOrDefault() + 1);
+			}
 			if (record.currentPosition == 0) {
 				if (record.weeksOnChart == 0) record.weeksOnChart = 1;
 				else record.weeksOnChart++;
@@ -3338,7 +3433,14 @@ public partial class ChartManager : Node {
 			if (entry != null) entry.RetiredAfterSettlement = true;
 		}
 		if (record.baseRecord.format == ReleaseFormat.Single) {
-			retiredTrackArchive[record.baseRecord.recordId] = CreateTrackSnapshot(record);
+			AlbumTrack track = CreateTrackSnapshot(record);
+			if (record.peakPosition is >= 1 and <= 40 && record.lastChartedAge >= 0) {
+				track.sourceArtistId = record.baseRecord.artistId;
+				track.lastChartedWeek = currentChartWeek - GetWeeksSinceLastCharted(record);
+				if (TracksRetiredHitHeat && !string.IsNullOrEmpty(track.sourceArtistId))
+					recentRetiredHits.Add(track);
+			}
+			retiredTrackArchive[record.baseRecord.recordId] = track;
 		}
 		OnRecordRetired?.Invoke(record);
 		// Prune the retired record from the reporter stations' per-record dictionaries (radio doc c).
@@ -3346,6 +3448,8 @@ public partial class ChartManager : Node {
 
 		var artist = ArtistManager.Instance?.GetArtist(record.baseRecord.artistId);
 		if (artist != null) {
+			if (ArtistRecognitionService.TracksWeeklyChartCredit && !AlbumCareerCreditProbe.Withholds(record))
+				ArtistRecognitionService.SettleWeeklyChartCredit(artist, record, currentChartWeek, ArtistRecognition.WeeklyChartCredit);
 			RosterManager.Instance?.RecordChartRunComplete(artist, record);
 		}
 
@@ -3365,13 +3469,15 @@ public partial class ChartManager : Node {
 	/// </summary>
 	private void SettlePlayerRecordRun(RecordRuntimeData record) {
 		if (record?.baseRecord == null) return;
+		var artist = ArtistManager.Instance?.GetArtist(record.baseRecord.artistId);
+		if (ArtistRecognitionService.TracksWeeklyChartCredit && !AlbumCareerCreditProbe.Withholds(record))
+			ArtistRecognitionService.SettleWeeklyChartCredit(artist, record, currentChartWeek, ArtistRecognition.WeeklyChartCredit);
 		if (record.artistChartRunCompleted && record.culturalRunCompleted) return;
 		if (record.baseRecord.format == ReleaseFormat.Single) {
 			// Insurance only: recordById still resolves this record, so TryResolveTrackSnapshot never
 			// reaches the archive for it. It is what lets a save damaged by the old cull be repaired.
 			retiredTrackArchive[record.baseRecord.recordId] = CreateTrackSnapshot(record);
 		}
-		var artist = ArtistManager.Instance?.GetArtist(record.baseRecord.artistId);
 		if (artist != null) RosterManager.Instance?.RecordChartRunComplete(artist, record);
 	}
 
@@ -3543,6 +3649,10 @@ public partial class ChartManager : Node {
 		foreach (var kv in w.CompUseCountByRecordId ?? new Dictionary<string, int>()) compUseCountByRecordId[kv.Key] = kv.Value;
 		retiredTrackArchive.Clear();
 		foreach (var kv in w.RetiredTrackArchive ?? new Dictionary<string, AlbumTrack>()) retiredTrackArchive[kv.Key] = kv.Value;
+		recentRetiredHits.Clear();
+		if (TracksRetiredHitHeat)
+			recentRetiredHits.AddRange(retiredTrackArchive.Values.Where(hit => !string.IsNullOrEmpty(hit.sourceArtistId) &&
+				hit.lastChartedWeek is int week && w.ChartWeek - week >= 0 && w.ChartWeek - week < HitHeatHistoryWeeks));
 		regionalDemandScaleById.Clear();
 		foreach (var kv in w.RegionalDemandScaleById ?? new Dictionary<string, float>()) regionalDemandScaleById[kv.Key] = kv.Value;
 		regionalSingleSellThrough.Clear();

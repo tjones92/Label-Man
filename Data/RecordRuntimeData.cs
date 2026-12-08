@@ -21,6 +21,12 @@ public class RecordRuntimeData {
 	public int lastChartedAge = -1;
 	public int lastSalesAboveRetirementFloorAge = -1;
 	public int weeksInTopTen;
+	// Recognition tracks completed Top 10 weeks independently of the momentum counter.
+	public int? recognitionTopTenWeeks;
+	public HashSet<string> recognitionBreakoutRegions;
+	public float? chartRecognitionRawCredited;
+	public int chartRecognitionLastSettledWeek = -1;
+	public float? chartRecognitionRetainedCredit;
 	// Regional sync §9u (--regional-fit-exposure-relive): the chart position demand read at each age (index = weeks since
 	// release), so a region exposed late can relive the record's rise. Null when off.
 	public List<int> fitRelivePositions;
@@ -211,6 +217,8 @@ public class RecordRuntimeData {
 
 	// === AUDIT TELEMETRY (write-only from launch paths) ===
 	public float initialLaunchAwareness;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public bool recentCoverAtLaunch;
 	public int initialLaunchStock;
 	public CareerState launchCareerState;
 	public float perceivedQualityMultiplier = 1f;

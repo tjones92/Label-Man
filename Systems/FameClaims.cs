@@ -306,7 +306,7 @@ public static class FameClaims {
 		double leaverClaim = claims.GetValueOrDefault(key), unitClaim = claims.GetValueOrDefault(Unit);
 		d.KeptAwareness = Math.Clamp(1 - leaverClaim - unitClaim * b, 0, 1);
 		if (carries) m.personalRecognition = Math.Max(m.personalRecognition, (float)(leaverClaim * a.publicRecognition));
-		a.publicRecognition = (float)(a.publicRecognition * d.KeptAwareness);
+		ArtistRecognitionService.RetainPublicRecognition(a, d.KeptAwareness);
 		a.culturalStanding = (float)(a.culturalStanding * d.KeptAwareness);
 		// A. The media following, by the act's youth claims (young followers) and adult claims (adult followers).
 		if (MediaAtmosphereService.FollowingFor(a.artistId) is MediaFollowingState fs) {

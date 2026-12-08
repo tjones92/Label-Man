@@ -3,20 +3,37 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 
-/// <summary>Decaying regional purchases of other versions, used by anonymous weekly single demand.</summary>
+/// <summary>Decaying regional purchases of other versions of a single.</summary>
 public sealed class SongPurchaseSaturation {
 	private const string Prefix = "--song-purchase-saturation=";
+	internal const string LongCoverMemorySwitch = "--long-cover-memory";
+	internal const string RecentCoverNoveltySwitch = "--recent-cover-novelty";
+	internal const string CoverAttachmentSwitch = "--song-purchase-saturation-cover-attachment";
 	internal const int HalfLife = 26;
 	internal const int HistoryWeeks = 104;
 	internal const float SaturatedAudienceShare = .20f;
 	private static readonly SongPurchaseSaturation live = new();
 	private static float strength;
+	private static bool coversOnly;
 	internal static bool Enabled => strength > 0f;
+	internal static bool CoverAttachment { get; private set; }
+	internal static bool LongCoverMemory { get; private set; }
+	internal static bool RecentCoverNovelty { get; private set; }
 	private int settledWeek;
 	private readonly Dictionary<(string Region, string Song), Dictionary<string, Version>> sales = new();
 
 	internal static void Configure(IEnumerable<string> args) {
 		var options = args.Where(a => a.StartsWith(Prefix, StringComparison.Ordinal)).ToArray();
+		LongCoverMemory = args.Contains(LongCoverMemorySwitch);
+		RecentCoverNovelty = args.Contains(RecentCoverNoveltySwitch);
+		if (RecentCoverNovelty && !LongCoverMemory)
+			throw new ArgumentException(RecentCoverNoveltySwitch + " requires " + LongCoverMemorySwitch + ".");
+		bool coverAttachment = LongCoverMemory || args.Contains(CoverAttachmentSwitch);
+		if (coverAttachment && !FanAttachment.RungResponse)
+			throw new ArgumentException(CoverAttachmentSwitch + " requires " + FanAttachment.RungResponseSwitch + ".");
+		CoverAttachment = FanAttachment.FollowupBalance || coverAttachment;
+		strength = CoverAttachment ? .50f : 0f;
+		coversOnly = options.Length == 0;
 		if (options.Length == 0) return;
 		if (options.Length != 1 || !float.TryParse(options[0][Prefix.Length..], NumberStyles.Float, CultureInfo.InvariantCulture, out strength)
 			|| !float.IsFinite(strength) || strength < 0f || strength >= 1f)
@@ -24,9 +41,19 @@ public sealed class SongPurchaseSaturation {
 		if (Enabled) Godot.GD.Print(FormattableString.Invariant($"SONG_PURCHASE_SATURATION strength={strength} halfLife={HalfLife}"));
 	}
 
-	internal static float Apply(Record record, string region, float audience, float raw) =>
-		!Enabled || record.format != ReleaseFormat.Single || string.IsNullOrEmpty(record.songId) ? raw :
-		raw * live.Multiplier(region, record.songId, record.recordId, record.primaryGenre, audience, strength);
+	internal static float DemandMultiplier(Record record, string region, float audience) =>
+		!Enabled || record.format != ReleaseFormat.Single || coversOnly && !record.isCover || string.IsNullOrEmpty(record.songId) ? 1f :
+		live.Multiplier(region, record.songId, record.recordId, record.primaryGenre, audience, strength);
+
+	internal static void NoteHot100(Record record, int week) {
+		if (CompositionCatalogService.GetSong(record.songId) is { } song)
+			song.lastHot100Week = week;
+	}
+
+	internal static bool RecentCoverAtLaunch(Record record, int week) =>
+		record is { isCover: true, isPlayerOwned: false, format: ReleaseFormat.Single }
+		&& CompositionCatalogService.GetSong(record.songId)?.lastHot100Week is int lastWeek
+		&& week - lastWeek is >= 0 and <= 52;
 
 	internal float Multiplier(string region, string song, string record, Genre genre, float audience, float cap) {
 		if (!sales.TryGetValue((region, song), out var versions) || audience <= 0f) return 1f;

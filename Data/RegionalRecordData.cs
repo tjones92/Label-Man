@@ -84,6 +84,10 @@ public class RegionalRecordData {
 	public float salesRegionalRadioPlayThisWeek;
 	// Derived before the live demand pass; the national campaign's unserved audience allocated to this market.
 	public float campaignAwarenessThisWeek;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public int? organicUnitsThisWeek;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public float? organicRawDemandThisWeek;
 	public float previousRawDemand;
 	public float rawDemandThisWeek;
 	// Enabled Single demand-stage audit. These values are captured before supply
@@ -225,6 +229,8 @@ public class RegionalRecordData {
 		unitsInStores = 0;
 		unitsBackordered = 0;
 		unitsSoldThisWeek = 0;
+		organicUnitsThisWeek = null;
+		organicRawDemandThisWeek = null;
 		unitsSoldTotal = 0;
 		breakoutStage = RegionalBreakoutStage.None;
 	}

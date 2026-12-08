@@ -11,15 +11,18 @@ public static class PlaylistMeeting {
 		recognition > 0f && !string.IsNullOrEmpty(artist)
 		&& PhiloxCounterRandom.Unit(seed, artist, station, 0, 0x4E414D45U) < recognition;
 
+	public sealed record NameAudition(string Artist, string Title, string Song, float RegionalShare, float Threshold,
+		float UnknownBid, float KnownBid, bool KnownOnName);
+
 	internal static double AuditionScore(double heard, double logBar, bool earEligible, bool knowsAct, out bool onName,
-		double localReportDiscount = 0) {
+		double localReportDiscount = 0, bool rankNameTrialsByHeard = false) {
 		double ranked = heard - localReportDiscount;
 		if (earEligible && heard >= logBar && (!knowsAct || ranked >= logBar)) {
 			onName = false;
 			return Math.Exp(ranked);
 		}
 		onName = knowsAct;
-		return onName ? Math.Exp(logBar) : 0d;
+		return onName ? Math.Exp(rankNameTrialsByHeard ? Math.Min(logBar, heard) : logBar) : 0d;
 	}
 
 	public sealed class Candidate {
@@ -32,6 +35,8 @@ public static class PlaylistMeeting {
 		public bool ActiveTrial { get; set; }
 		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
 		public bool NameTrial { get; set; }
+		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+		public NameAudition Audition { get; set; }
 		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
 		public float ListenerRequestSupport { get; set; }
 		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -50,6 +55,15 @@ public static class PlaylistMeeting {
 		public bool ResearchAccepted { get; set; }
 		public int ResearchStart { get; set; } = -1;
 		public float ResearchScore { get; set; }
+		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+		public float TrackCredit { get; set; }
+		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+		public bool TrackEligible { get; set; }
+		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+		public bool TrackAdded { get; set; }
+		// Week of this station's track-record add while the record is still seated; null otherwise.
+		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+		public int? TrackHoldStart { get; set; }
 	}
 	public sealed class Input {
 		public int Week { get; set; }
@@ -66,11 +80,19 @@ public static class PlaylistMeeting {
 		public bool Extra { get; set; }
 		public int TrialWeeks { get; set; }
 		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+		public bool PreferFitTrials { get; set; }
+		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
 		public bool ListenerRequests { get; set; }
+		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+		public int MaxRequestWeeks { get; set; }
 		public float ReaddMargin { get; set; } = 1.2f;
 		public int AdvocacySlots { get; set; }
 		public int ResearchSlots { get; set; }
 		public int ResearchWeeks { get; set; } = 3;
+		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+		public int TrackRecordSlots { get; set; }
+		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+		public int TrackHoldWeeks { get; set; }
 		public List<string> Advocacy { get; set; } = new();
 		public List<Candidate> Candidates { get; set; } = new();
 	}
@@ -122,15 +144,41 @@ public static class PlaylistMeeting {
 			if (c == null || seated.Contains(id)) continue;
 			Add(c, SpinTier.Light, "advocacy"); light--; advocacy--;
 		}
+		// Station track record: continuing holds and new adds reserve Light seats before the ranked fill.
+		// A held or added record that ranks into the sheet on its own takes a ranked seat instead.
+		List<Candidate> track = null;
+		int trackReserve = 0;
+		if (input.TrackRecordSlots > 0) {
+			track = eligible.Where(c => c.Prior != SpinTier.None && c.TrackHoldStart is int start && input.Week - start < input.TrackHoldWeeks)
+				.OrderBy(c => c.Id, StringComparer.Ordinal).ToList();
+			track.AddRange(eligible.Where(c => c.TrackAdded && c.Prior == SpinTier.None)
+				.OrderByDescending(c => c.TrackCredit).ThenBy(c => c.Id, StringComparer.Ordinal).Take(input.TrackRecordSlots));
+			trackReserve = Math.Min(track.Count, light);
+			light -= trackReserve;
+		}
+		string RankedSource(Candidate c) => c.ResearchActive ? "research-graduated" : c.ActiveTrial ? "graduated"
+			: c.TrackHoldStart is int start && input.Week - start == input.TrackHoldWeeks ? "track-record-graduated" : "ranked";
 		var primary = eligible.Where(c => !c.Readd && c.Score > 0 && (!c.ResearchHistory || c.ResearchAccepted)).ToList();
 		primary.Sort((a, b) => b.Score.CompareTo(a.Score));
 		int filled = 0;
 		foreach (var c in primary) {
 			if (seated.Contains(c.Id)) continue;
 			if (filled >= high + mid + light) break;
-			Add(c, filled < high ? SpinTier.High : filled < high + mid ? SpinTier.Mid : SpinTier.Light,
-				c.ResearchActive ? "research-graduated" : c.ActiveTrial ? "graduated" : "ranked");
+			Add(c, filled < high ? SpinTier.High : filled < high + mid ? SpinTier.Mid : SpinTier.Light, RankedSource(c));
 			filled++;
+		}
+		if (trackReserve > 0) {
+			foreach (var c in track) {
+				if (trackReserve <= 0) break;
+				if (seated.Contains(c.Id)) continue;
+				Add(c, SpinTier.Light, "track-record"); trackReserve--;
+			}
+			// Unused reservations return to the ranked fill.
+			foreach (var c in primary) {
+				if (trackReserve <= 0) break;
+				if (seated.Contains(c.Id)) continue;
+				Add(c, SpinTier.Light, RankedSource(c)); trackReserve--;
+			}
 		}
 		foreach (var c in input.Candidates.Where(c => CanTakeResearchSeat(c, input))
 			.OrderByDescending(c => c.ResearchActive).ThenByDescending(c => c.ResearchScore).ThenBy(c => c.Id, StringComparer.Ordinal)) {
@@ -139,7 +187,8 @@ public static class PlaylistMeeting {
 			Add(c, SpinTier.Light, "research-trial"); researchSlots--;
 		}
 		if (input.ListenerRequests) {
-			foreach (var c in eligible.Where(c => c.ActiveTrial && c.ListenerRequestSupport > 0 && !c.ResearchHistory)
+			foreach (var c in eligible.Where(c => c.ActiveTrial && c.ListenerRequestSupport > 0 && !c.ResearchHistory
+				&& (input.MaxRequestWeeks <= 0 || c.TrialStart >= 0 && input.Week - c.TrialStart < input.MaxRequestWeeks))
 				.OrderByDescending(c => c.ListenerRequestSupport).ThenBy(c => c.Id, StringComparer.Ordinal)) {
 				if (slots <= 0) break;
 				if (seated.Contains(c.Id)) continue;
@@ -152,6 +201,7 @@ public static class PlaylistMeeting {
 			: c.Admit && c.PickScore > 0)).ToList();
 		picks.Sort((a, b) => {
 			if (input.TrialWeeks > 0 && a.ActiveTrial != b.ActiveTrial) return a.ActiveTrial ? -1 : 1;
+			if (input.PreferFitTrials && a.NameTrial != b.NameTrial) return a.NameTrial ? 1 : -1;
 			return b.PickScore.CompareTo(a.PickScore);
 		});
 		foreach (var c in picks) {
@@ -161,7 +211,7 @@ public static class PlaylistMeeting {
 		}
 		// Reserved and advocacy seats are protected; re-adds challenge only ordinary Light seats.
 		// Unfilled reservations remain reserved, matching the admission capacity contract.
-		var lightSeats = result.Seats.Where(s => s.Tier == SpinTier.Light && (s.Source == "ranked" || s.Source == "graduated" || s.Source == "research-graduated")).ToList();
+		var lightSeats = result.Seats.Where(s => s.Tier == SpinTier.Light && (s.Source == "ranked" || s.Source == "graduated" || s.Source == "research-graduated" || s.Source == "track-record-graduated")).ToList();
 		int free = light - lightSeats.Count;
 		var scores = eligible.ToDictionary(c => c.Id, c => c.Score, StringComparer.Ordinal);
 		float Cutoff() => Math.Max(.05f, lightSeats.Count == 0 ? .05f : lightSeats.Min(s => scores[s.Id]) * input.ReaddMargin);

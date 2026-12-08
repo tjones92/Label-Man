@@ -17,6 +17,7 @@ public static class ArtistRecognition {
 	private static bool configured;
 	private static bool enabled;
 	private static bool observeOnly;
+	internal static bool WeeklyChartCredit { get; private set; }
 
 	/// <summary>Stock is written AND consumed at launch.</summary>
 	public static bool Enabled => enabled;
@@ -39,6 +40,7 @@ public static class ArtistRecognition {
 			if (argument == "--enable-artist-recognition") enable = true;
 			if (argument == "--disable-artist-recognition") disable = true;
 			if (argument == "--observe-artist-recognition") observe = true;
+			if (argument == "--weekly-chart-recognition") WeeklyChartCredit = true;
 		}
 		if (enable && disable)
 			throw new ArgumentException("--enable-artist-recognition and --disable-artist-recognition cannot be used together.");
@@ -74,5 +76,6 @@ public static class ArtistRecognition {
 
 	internal static void ResetForProbe() {
 		configured = false; enabled = false; observeOnly = false;
+		WeeklyChartCredit = false;
 	}
 }

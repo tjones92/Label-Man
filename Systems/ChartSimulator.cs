@@ -553,8 +553,14 @@ public static class ChartSimulator {
 		float likeCommitment = 0f, fanResponse = 0f, fanCommitment = 0f;
 		double? connectedLikeShare = null;
 		(double? CapHeads, bool ApplyRamp) connectedFans = default;
-		if (stagedLiveDemand) conversionRate *= FanAttachment.BroadResponse(record, region, label,
-			out likeCommitment, out fanResponse, out fanCommitment, out connectedLikeShare, out connectedFans);
+		float broadFit = 1f, listenerFit = 1f;
+		FanAttachment.CohortRates cohortRates = default;
+		bool separateCohortRates = FanAttachment.PeakWeek || FameGatekeepers.CleanRequests;
+		if (stagedLiveDemand) {
+			broadFit = FanAttachment.BroadResponse(record, region, label, out likeCommitment, out fanResponse,
+				out fanCommitment, out connectedLikeShare, out connectedFans, out listenerFit, out cohortRates);
+			if (broadFit != 0f || !separateCohortRates) conversionRate *= broadFit;
+		}
 		// --single-appeal-drift: a persistent, bounded, keyed per-record fortune. Exactly 1 (and no draw) when off.
 		if (stagedLiveDemand && SingleAppealDrift.Enabled) conversionRate *= SingleAppealDrift.Multiplier(record);
 		// === 6. RELEASE RAMP ===
@@ -654,19 +660,52 @@ public static class ChartSimulator {
 		}
 		float rawSales = awareBuyers * conversionRate;
 		if (stagedLiveDemand) rawSales = LocalRadioConsumptionProbe.Demand(record, regionalData, region.regionId, rawSales);
+		float listenerFitRatio = FameGatekeepers.ContactRequestResponse && broadFit > 0f ? listenerFit / broadFit : 0f;
+		float listenerBroadIntent = listenerFitRatio > 0f ? rawSales * listenerFitRatio : 0f;
+		double fitNeutralRaw = separateCohortRates ? (broadFit > 0f ? (double)rawSales / broadFit : rawSales) : 0;
+		if (FameGatekeepers.CleanRequests) listenerBroadIntent = (float)(fitNeutralRaw * listenerFit);
+		if (separateCohortRates && broadFit == 0f) rawSales = 0f;
+		bool saturateAttachment = stagedLiveDemand && SongPurchaseSaturation.CoverAttachment && FanAttachment.Applies(record.baseRecord)
+			&& record.baseRecord.isCover;
+		float songSaturation = 1f;
 		if (stagedLiveDemand && SongPurchaseSaturation.Enabled)
-			rawSales = SongPurchaseSaturation.Apply(record.baseRecord, region.regionId, potentialAudience, rawSales);
+			songSaturation = SongPurchaseSaturation.DemandMultiplier(record.baseRecord, region.regionId, potentialAudience);
+		if (!saturateAttachment && songSaturation != 1f) {
+			rawSales *= songSaturation;
+			fitNeutralRaw *= songSaturation;
+		}
 		if (stagedLiveDemand && ArtistFanbase.Enabled)
 			rawSales = ArtistFanbase.Demand(record, region, quality, baselineAwareness, rawSales, label, fanResponse,
-				likeCommitment, regionalData.demandContactAwareShare, fanCommitment, releaseRamp, connectedLikeShare, connectedFans);
+				likeCommitment, regionalData.demandContactAwareShare, fanCommitment, releaseRamp, connectedLikeShare, connectedFans, cohortRates, fitNeutralRaw);
+		FanReleaseRegion cohort = null;
+		if (ArtistFanbase.Enabled && (saturateAttachment || FameGatekeepers.RequestsEnabled || FanAttachment.RegionalOrganicClock))
+			record.fanAudience?.regions.TryGetValue(region.regionId, out cohort);
+		if (saturateAttachment && songSaturation != 1f)
+			rawSales = cohort != null && record.fanAudience.soundContinuity > 0
+				? FanAttachment.Saturate(cohort, songSaturation) : rawSales * songSaturation;
 		if (FameGatekeepers.RequestsEnabled) {
-			// Use pre-stock intent, including ordinary Likes and Fans. Advance requests
-			// from die-hards are scheduled separately from listening contact.
-			double priority = ArtistFanbase.Enabled &&
-				record.fanAudience?.regions.TryGetValue(region.regionId, out var cohort) == true ? cohort.priorityRaw : 0;
+			// Contact response uses listener fit for the broad cohort. The exact arm also
+			// counts ordinary Fans at population weight. Priority purchases stay out.
+			listenerBroadIntent *= songSaturation;
+			float listenerFanIntent = 0f;
+			if (FameGatekeepers.CleanRequests && cohort != null && FanAttachment.RungResponseApplies(record.baseRecord)) {
+				if (!cohort.likeHeads.HasValue && broadFit > 0f)
+					listenerBroadIntent = (float)cohort.anonymousRaw * listenerFitRatio;
+				listenerFanIntent = (float)(cohort.fanRaw * cohortRates.RequestFanCommitment);
+			} else if (FameGatekeepers.ContactExactFans && cohort != null && FanAttachment.Applies(record.baseRecord)) {
+				// Use the disjoint broad cohort even for older snapshots whose fan share
+				// was removed in ArtistFanbase.Demand rather than in BroadResponse.
+				listenerBroadIntent = (float)cohort.anonymousRaw * listenerFitRatio;
+				listenerFanIntent = (float)cohort.fanRaw;
+			}
+			float listenerIntent = FameGatekeepers.ContactRequestResponse
+				? listenerBroadIntent
+				: (float)(rawSales - (cohort?.priorityRaw ?? 0d));
+			if (FameGatekeepers.ContactRequestResponse && !FameGatekeepers.ContactFullKnows)
+				listenerIntent += (float)((FameGatekeepers.CleanRequests ? cohort?.listenerLikeRaw : cohort?.likeRaw) ?? 0d);
 			regionalData.demandListenerTakerRate = stagedLiveDemand
-				? FameGatekeepers.ListenerTakerRate((float)(rawSales - priority), regionalData.demandPotentialAudience,
-					regionalData.demandContactAwareShare) : 0f;
+				? FameGatekeepers.ListenerTakerRate(listenerIntent, regionalData.demandPotentialAudience,
+					regionalData.demandContactAwareShare, listenerFanIntent) : 0f;
 		}
 		if (stagedLiveDemand) rawSales = BoundedAudienceProbe.Demand(record, regionalData, region, label, rawSales);
 		// --singles-phenomenon: buyers from outside the act's genre. Still clipped by stock and shelf below. Exactly 1 when off.
@@ -677,6 +716,10 @@ public static class ChartSimulator {
 		// purchases. Most stale intent expires before this week's demand is added.
 		regionalData.unitsBackordered = Mathf.RoundToInt(regionalData.unitsBackordered * 0.35f);
 		regionalData.rawDemandThisWeek = rawSales;
+		if (FanAttachment.RegionalOrganicClock)
+			regionalData.organicRawDemandThisWeek = FanAttachment.RungResponseApplies(record.baseRecord)
+				&& record.weeksSinceRelease is >= 1 and <= 26 && record.fanAudience?.soundContinuity > 0
+				&& cohort?.likeHeads.HasValue == true ? (float)cohort.anonymousRaw : null;
 		bool captureBreakoutDiagnostic = !record.baseRecord.isPlayerOwned &&
 			record.weeksSinceRelease >= 1 &&
 			record.weeksSinceRelease <= 14;

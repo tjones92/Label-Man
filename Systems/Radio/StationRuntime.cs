@@ -22,6 +22,9 @@ public sealed class StationRuntime {
 
 	// Trial history prevents restarting an expired or graduated audition.
 	public readonly Dictionary<string, int> trialStartedWeek = new(System.StringComparer.Ordinal);
+	// --station-track-record: recordId -> week of this station's track-record add (the hold start), or
+	// StationTrackRecord.Declined / BlockedBeforeArrival. Absent until the station first weighs the record.
+	public readonly Dictionary<string, int> trackRecordWeek = new(System.StringComparer.Ordinal);
 	public readonly HashSet<string> activeTrials = new(System.StringComparer.Ordinal);
 	public readonly HashSet<string> activeNameTrials = new(System.StringComparer.Ordinal);
 	public readonly HashSet<string> requestContinuations = new(System.StringComparer.Ordinal);
@@ -32,6 +35,9 @@ public sealed class StationRuntime {
 	// Relationships (the cultivation surface).
 	public readonly Dictionary<string, float> labelRapport = new(System.StringComparer.Ordinal);
 	public readonly Dictionary<string, float> artistLoyalty = new(System.StringComparer.Ordinal);
+	public StationActMemory actMemory;
+	// --station-track-record credit: this station's own decayed, tier-weighted rotation per act.
+	public StationActMemory trackMemory;
 
 	// Break-claims (design doc c): records this station committed to (High tier) while they were
 	// still nationally un-validated, with the evidence to judge prescience retroactively. Settled at

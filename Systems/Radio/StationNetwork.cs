@@ -574,6 +574,10 @@ public sealed partial class StationNetwork {
 	}
 
 	// ---- tail format reach: mapped segment shares by format, normalized; FM scaled by station share ----
+	/// <summary>The region's dial share by format (the tail's format reach); null for an unknown region.</summary>
+	internal IReadOnlyDictionary<StationFormat, float> TailFormatReach(string regionId) =>
+		regionId != null && tailFormatReachByRegion.TryGetValue(regionId, out var map) ? map : null;
+
 	private void RebuildTailFormatReach(MarketRegion region, int year) {
 		var weight = FormatWeightsFromSegments(region, year);
 		// The FM tail's physical presence grows across the decade independent of the audience mix.

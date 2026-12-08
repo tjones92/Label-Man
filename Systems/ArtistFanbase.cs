@@ -206,9 +206,10 @@ public static class ArtistFanbase {
 			if (artist.fanbase != null || artist.publicHistory?.Any(e => e.year < 1960) == true)
 				Decay(Ensure(artist, regions, week - 1, year), week, GroupFandomDecay.FanbaseHalfLife(HalfLife, artist));
 		}
-		foreach (var record in records) if (Single(record) && record.fanAudience != null && record.weeksSinceRelease <= 26) {
+		foreach (var record in records) if (Single(record) && record.fanAudience != null && record.weeksSinceRelease < (FanAttachment.PeakWeek ? 26 : 27)) {
 			string artistId = record.baseRecord.artistId;
-			attention[artistId] = attention.GetValueOrDefault(artistId) + Weight(record);
+			double weight = FanAttachment.PeakWeek ? Math.Pow(.5, Math.Max(0, record.weeksSinceRelease) / 4d) : Weight(record);
+			attention[artistId] = attention.GetValueOrDefault(artistId) + weight;
 			// The simulator increments release age after this pass, before demand.
 			if (FanAttachment.RungResponse && record.weeksSinceRelease < LikeOverlapWeeks)
 				overlappingSingles[artistId] = overlappingSingles.GetValueOrDefault(artistId) + 1;
@@ -250,7 +251,14 @@ public static class ArtistFanbase {
 	public static float Demand(RecordRuntimeData record, MarketRegion region, float quality, float awareness,
 		float originalRaw, AILabel label, float fanResponse, float likeCommitment = 0f, float contactAwareShare = 0f,
 		float fanCommitment = 0f, float releaseRamp = 1f, double? connectedLikeShare = null,
-		(double? CapHeads, bool ApplyRamp) connectedFans = default) {
+		(double? CapHeads, bool ApplyRamp) connectedFans = default) =>
+		Demand(record, region, quality, awareness, originalRaw, label, fanResponse, likeCommitment, contactAwareShare,
+			fanCommitment, releaseRamp, connectedLikeShare, connectedFans, default, 0);
+
+	internal static float Demand(RecordRuntimeData record, MarketRegion region, float quality, float awareness,
+		float originalRaw, AILabel label, float fanResponse, float likeCommitment, float contactAwareShare,
+		float fanCommitment, float releaseRamp, double? connectedLikeShare,
+		(double? CapHeads, bool ApplyRamp) connectedFans, FanAttachment.CohortRates rates, double fitNeutralRaw) {
 		if (!Enabled || !Single(record) || record.fanAudience == null ||
 			!record.fanAudience.regions.TryGetValue(region.regionId, out var cohort)) return originalRaw;
 		if (TrialRate == 0) {
@@ -267,7 +275,7 @@ public static class ArtistFanbase {
 				rungResponse ? fanResponse : SingleCommercialFit.WithoutHitSupport(record, region.regionId, label),
 				record.fanAudience.soundContinuity, TrialRate, share, age, rungResponse, likeCommitment, contactAwareShare,
 				likeAttention, rungResponse && record.fanAudience.staggeredPriority, fanCommitment, releaseRamp,
-				connectedLikeShare, connectedFans);
+				connectedLikeShare, connectedFans, rates, fitNeutralRaw);
 		}
 		if (record.weeksSinceRelease > 26)
 			return Blend(cohort, originalRaw, region.GetRecordBuyingPopulation(), quality, awareness, 1, 0, 0);

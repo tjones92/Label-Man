@@ -1,3 +1,4 @@
+using System;
 using Godot;
 
 /// <summary>
@@ -81,13 +82,26 @@ public static class ArtistRecognitionService {
 	public static double RealizedGainTotal { get; private set; }
 
 	public static void AddPublicRecognition(SimulatedArtist artist, float rawGain) {
+		AddPublicRecognition(artist, rawGain, "deposit", null);
+	}
+
+	private static void AddPublicRecognition(SimulatedArtist artist, float rawGain, string kind, string record) {
 		if (!ArtistRecognition.Observing || artist == null || rawGain <= 0f) return;
 		float before = artist.publicRecognition;
 		artist.publicRecognition = Mathf.Clamp(before + rawGain * (1f - before), 0f, 1f);
+		if (FollowupRecognitionCapture.Enabled) FollowupRecognitionCapture.WriteStock(kind, artist, record, before, rawGain);
 		RealizedGainTotal += artist.publicRecognition - before;
 		// Phase E-lite: the act's realized gain reads down to the current lineup.
 		MusicianRecognitionService.ShareArtistRecognitionGain(artist, artist.publicRecognition - before);
 	}
+
+	internal static void RetainPublicRecognition(SimulatedArtist artist, double retention) {
+		float before = artist.publicRecognition;
+		artist.publicRecognition = (float)(before * retention);
+		if (FollowupRecognitionCapture.Enabled) FollowupRecognitionCapture.WriteStock("retention", artist, null, before, retention);
+	}
+
+	internal static bool TracksWeeklyChartCredit => ArtistRecognition.WeeklyChartCredit || FollowupRecognitionCapture.Enabled;
 
 	public static void AddCulturalStanding(SimulatedArtist artist, float rawGain) {
 		if (!ArtistRecognition.Observing || artist == null || rawGain <= 0f) return;
@@ -114,19 +128,68 @@ public static class ArtistRecognitionService {
 		if (!ArtistRecognition.Observing || artist == null || record == null) return;
 		// The raw peak unless --album-scale-career-milestones scores an album on its own chart's scale.
 		// --album-career-importance: an album run's peak and sustain credit read through the year's album weight.
-		CreditChartRun(artist, AlbumScaleCareerMilestones.ActCareerPeak(record), record.weeksOnChart, record.weeksInTopTen, record.regionalBreakoutCount,
-			AlbumScaleCareerMilestones.ActCreditScale(record));
+		float raw = EarnedChartCredit(record, record.weeksInTopTen, record.regionalBreakoutCount);
+		float previouslyPaid = FollowupRecognitionCapture.Enabled ? 0 : record.chartRecognitionRawCredited.GetValueOrDefault();
+		AddPublicRecognition(artist, raw - previouslyPaid, "exit", record.baseRecord.recordId);
 	}
 
 	/// <summary>The run-complete credit from its facts alone, so a pre-1960 history (OpeningCareerService) is replayed
 	/// through exactly the rule a live record pays.</summary>
 	internal static void CreditChartRun(SimulatedArtist artist, int peakPosition, int weeksOnChart, int weeksInTopTen, int regionalBreakouts,
 		float scale = 1f) {
-		if (peakPosition <= 0 || peakPosition > 100) return;   // never charted -> no sustain to reward
+		AddPublicRecognition(artist, RawChartRunCredit(peakPosition, weeksOnChart, weeksInTopTen, regionalBreakouts, scale));
+	}
+
+	internal static float RawChartRunCredit(int peakPosition, int weeksOnChart, int weeksInTopTen, int regionalBreakouts, float scale) {
+		if (peakPosition <= 0 || peakPosition > 100) return 0f;
 		float sustain = 0.020f * Mathf.Clamp(weeksOnChart / 40f, 0f, 1f);
 		float topTen  = 0.030f * Mathf.Clamp(weeksInTopTen / 12f, 0f, 1f);
 		float breadth = 0.020f * Mathf.Clamp(regionalBreakouts / 6f, 0f, 1f);
-		AddPublicRecognition(artist, scale >= 1f ? sustain + topTen + breadth : (sustain + topTen + breadth) * scale);
+		return (sustain + topTen + breadth) * Mathf.Clamp(scale, 0f, 1f);
+	}
+
+	private static float EarnedChartCredit(RecordRuntimeData record, int topTenWeeks, int breakoutRegions) =>
+		RawChartRunCredit(AlbumScaleCareerMilestones.ActCareerPeak(record), record.weeksOnChart, topTenWeeks, breakoutRegions,
+			AlbumScaleCareerMilestones.ActCreditScale(record));
+
+	internal static void BeginWeeklyChartCredit(RecordRuntimeData record) {
+		if (record.chartRecognitionRawCredited.HasValue) return;
+		// Old saves retain the exit latch, but the exact components at that exit may have since changed.
+		// Use the surviving observations as the starting baseline for a record already paid.
+		record.chartRecognitionRawCredited = record.artistChartRunCompleted
+			? EarnedChartCredit(record, record.weeksInTopTen, record.regionalBreakoutCount) : 0f;
+		record.recognitionTopTenWeeks = record.weeksInTopTen;
+		record.recognitionBreakoutRegions = new(System.StringComparer.Ordinal);
+		foreach (var (region, data) in record.regionalData)
+			if (data.breakoutStage >= RegionalBreakoutStage.RegionalBreakout) record.recognitionBreakoutRegions.Add(region);
+	}
+
+	internal static void SettleWeeklyChartCredit(SimulatedArtist artist, RecordRuntimeData record, int week, bool pay = true) {
+		if (!ArtistRecognition.Observing || artist == null || record.chartRecognitionLastSettledWeek >= week) return;
+		BeginWeeklyChartCredit(record);
+		float raw = EarnedChartCredit(record, record.recognitionTopTenWeeks.GetValueOrDefault(),
+			record.recognitionBreakoutRegions?.Count ?? record.regionalBreakoutCount);
+		float credited = record.chartRecognitionRawCredited.GetValueOrDefault();
+		if (pay && FanAttachment.FollowupBalance && FanAttachment.Applies(record.baseRecord) && !record.artistChartRunCompleted) {
+			// Track the contribution as though this run were the only source of recognition.
+			float retained = record.chartRecognitionRetainedCredit ?? credited;
+			if (record.chartRecognitionLastSettledWeek >= 0)
+				retained *= MathF.Pow(PublicRecognitionDecay, week - record.chartRecognitionLastSettledWeek);
+			record.chartRecognitionRetainedCredit = retained + Math.Max(0f, raw - credited) * (1 - retained);
+		}
+		record.chartRecognitionLastSettledWeek = week;
+		if (raw <= credited) return;
+		if (pay) AddPublicRecognition(artist, raw - credited);
+		else if (FollowupRecognitionCapture.Enabled)
+			FollowupRecognitionCapture.WriteStock("weekly", artist, record.baseRecord.recordId, artist.publicRecognition, raw - credited);
+		record.chartRecognitionRawCredited = raw;
+	}
+
+	internal static void ReconcileWeeklyChartCreditAtExit(SimulatedArtist artist, RecordRuntimeData record) {
+		if (!FanAttachment.FollowupBalance || !FanAttachment.Applies(record.baseRecord) ||
+			record.chartRecognitionRetainedCredit is not float retained || retained >= 1f) return;
+		float earned = record.chartRecognitionRawCredited.GetValueOrDefault();
+		AddPublicRecognition(artist, (earned - retained) / (1 - retained));
 	}
 
 	/// <summary>The weekly calendar decay applied <paramref name="weeks"/> times to one act and its members, for the
@@ -155,8 +218,8 @@ public static class ArtistRecognitionService {
 			if (artist == null || artist.recognitionLastUpdatedWeek == week) continue;
 			artist.recognitionLastUpdatedWeek = week;
 			// --group-fandom-decay: a youth group's name is carried by its records; members' fame keeps the solo rate.
-			if (artist.publicRecognition > 0f)
-				artist.publicRecognition *= GroupFandomDecay.Applies(artist) ? GroupFandomDecay.GroupRecognitionRetention : PublicRecognitionDecay;
+			if (artist.publicRecognition > 0f || FollowupRecognitionCapture.Enabled)
+				RetainPublicRecognition(artist, GroupFandomDecay.Applies(artist) ? GroupFandomDecay.GroupRecognitionRetention : PublicRecognitionDecay);
 			if (artist.culturalStanding > 0f) artist.culturalStanding *= CulturalStandingDecay;
 			if (artist.members != null)
 				foreach (Musician member in artist.members) DecayMemberRecognition(member);

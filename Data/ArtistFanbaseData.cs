@@ -58,7 +58,15 @@ public sealed class FanReleaseRegion {
 	public double? knowsOnlyHeads;
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
 	public double likePurchased, fanTaste;
+	/// <summary>--name-recognition-floor: the knows and likes rungs' response floor captured at launch, as a share of
+	/// the connected response.</summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public double nameFloor;
+	/// <summary>--cell-currency: the region's currency among people who know the act's name, captured at launch.</summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public double cellCurrency;
 	[JsonIgnore] public double likeRaw;
+	[JsonIgnore] public double listenerLikeRaw;
 	[JsonIgnore] public double coldLikeShare, floorStrangerShare, floorLikeShare;
 	[JsonIgnore] public double coldLikeRaw, floorStrangerRaw, floorColdLikeRaw;
 	[JsonIgnore] public Dictionary<string, double> priorityPending = new();

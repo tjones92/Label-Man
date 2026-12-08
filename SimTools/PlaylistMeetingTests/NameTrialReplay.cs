@@ -10,7 +10,7 @@ using Microsoft.VisualBasic.FileIO;
 internal static class NameTrialReplay {
 	// The old captures store the final bid, including geography, format and competing
 	// versions. Only a positive named bid can be repriced without inventing inputs.
-	private static IEnumerable<string[]> Columns(string path, params string[] names) {
+	internal static IEnumerable<string[]> Columns(string path, params string[] names) {
 		using var file = File.OpenRead(path);
 		using var stream = new GZipStream(file, CompressionMode.Decompress);
 		using var csv = new TextFieldParser(stream);

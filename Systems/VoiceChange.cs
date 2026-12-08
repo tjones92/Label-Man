@@ -87,7 +87,7 @@ public static class VoiceChange {
 	}
 
 	internal static void Apply(SimulatedArtist a, float retained) {
-		a.publicRecognition *= retained;
+		ArtistRecognitionService.RetainPublicRecognition(a, retained);
 		a.momentum *= retained;
 		if (a.fanbase?.regions != null) {
 			foreach (string region in a.fanbase.regions.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList()) {

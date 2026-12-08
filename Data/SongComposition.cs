@@ -186,6 +186,8 @@ public sealed class SongComposition {
 	public bool isPublicDomain;
 	public bool isStandard;
 	public bool isCoverable = true;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public int? lastHot100Week;
 	public SongRightsProfile rights = new();
 	public List<SongwriterCredit> credits = new();
 	public List<SongRecordingMemory> recordings = new();

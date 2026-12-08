@@ -8,7 +8,12 @@ using Godot;
 internal static class FameGatekeepers {
 	internal const string Switch = "--fame-gatekeepers";
 	internal const string RequestsSwitch = "--fame-listener-requests";
+	internal const string ContactRequestResponseSwitch = "--fame-contact-request-response";
+	internal const string CleanRequestsSwitch = "--fame-clean-listener-requests";
+	internal const string ContactExactFansSwitch = "--fame-contact-exact-fans";
+	internal const string ContactFullKnowsSwitch = "--fame-contact-full-knows";
 	internal const string NameThresholdPrefix = "--fame-name-threshold=";
+	internal const string StationMemoryPrefix = "--fame-station-memory=";
 	internal const string NoRequestBridgeSwitch = "--fame-no-request-exposure-bridge";
 	// Median conversion in the archived v2 request arm. Only calls attributable
 	// to conversion above this rate count toward an extension.
@@ -18,7 +23,13 @@ internal static class FameGatekeepers {
 	private static bool enabled;
 	private static bool nameTrialsEnabled, ordersEnabled;
 	private static float nameThreshold;
+	internal static double StationMemoryHalfLife { get; private set; }
+	private static double stationMemoryHalfStrength;
 	internal static bool RequestsEnabled { get; private set; }
+	internal static bool ContactRequestResponse { get; private set; }
+	internal static bool ContactExactFans { get; private set; }
+	internal static bool ContactFullKnows { get; private set; }
+	internal static bool CleanRequests { get; private set; }
 	internal static bool RequestExposureBridge { get; private set; }
 	private static (int Week, string Station, string RestoredRecord)? requestOffMeeting;
 	private static int nameTrials, orderRegions;
@@ -32,14 +43,36 @@ internal static class FameGatekeepers {
 		enabled = mode != null;
 		nameTrialsEnabled = mode == Switch || mode == Switch + "=radio";
 		ordersEnabled = mode == Switch || mode == Switch + "=orders";
+		StationMemoryHalfLife = 0;
+		stationMemoryHalfStrength = 0;
+		string memory = args.SingleOrDefault(arg => arg.StartsWith(StationMemoryPrefix, StringComparison.Ordinal));
+		if (memory != null) {
+			string[] parts = memory[StationMemoryPrefix.Length..].Split(',');
+			if (!nameTrialsEnabled || parts.Length != 2 || !PositiveFinite(parts[0], out double halfLife)
+				|| !PositiveFinite(parts[1], out stationMemoryHalfStrength))
+				throw new ArgumentException(StationMemoryPrefix + " requires name trials and positive half-life weeks,half-strength spins.");
+			StationMemoryHalfLife = halfLife;
+		}
 		// An explicit minimum is available to reproduce threshold experiments.
-		nameThreshold = 0f;
+		nameThreshold = FanAttachment.FollowupBalance && nameTrialsEnabled ? .10f : 0f;
 		string threshold = args.SingleOrDefault(arg => arg.StartsWith(NameThresholdPrefix, StringComparison.Ordinal));
 		if (threshold != null && (!nameTrialsEnabled ||
 			!float.TryParse(threshold[NameThresholdPrefix.Length..], NumberStyles.Float, CultureInfo.InvariantCulture, out nameThreshold) ||
 			!(nameThreshold > 0f && nameThreshold <= 1f)))
 			throw new ArgumentException(NameThresholdPrefix + " requires name trials and a share in (0, 1].");
 		RequestsEnabled = args.Contains(RequestsSwitch);
+		CleanRequests = args.Contains(CleanRequestsSwitch);
+		if (CleanRequests && (!RequestsEnabled || !FanAttachment.RungResponse))
+			throw new ArgumentException(CleanRequestsSwitch + " requires listener requests and rung response.");
+		bool contactResponse = args.Contains(ContactRequestResponseSwitch);
+		ContactExactFans = args.Contains(ContactExactFansSwitch);
+		ContactFullKnows = args.Contains(ContactFullKnowsSwitch);
+		if (ContactFullKnows && (!RequestsEnabled || !contactResponse || !FanAttachment.RungResponse || CleanRequests || ContactExactFans))
+			throw new ArgumentException(ContactFullKnowsSwitch + " requires rung response and the v1 contact request response.");
+		if ((contactResponse || ContactExactFans) && !RequestsEnabled)
+			throw new ArgumentException((ContactExactFans ? ContactExactFansSwitch : ContactRequestResponseSwitch)
+				+ " requires " + RequestsSwitch + ".");
+		ContactRequestResponse = RequestsEnabled && (FanAttachment.FollowupBalance || contactResponse || ContactExactFans || CleanRequests);
 		bool noRequestBridge = args.Contains(NoRequestBridgeSwitch);
 		if (noRequestBridge && (!RequestsEnabled || !RegionalFitExposure.StationSupport))
 			throw new ArgumentException(NoRequestBridgeSwitch + " requires listener requests and station fit exposure.");
@@ -64,6 +97,9 @@ internal static class FameGatekeepers {
 			StationPicks.Score != StationPicks.PickScore.Fit || !StationPicks.FitBar.HasValue || StationPicks.TrialWeeks > 1))
 			throw new ArgumentException(Switch + " name trials require regional fit picks with an ear bar and at most one trial week.");
 	}
+
+	private static bool PositiveFinite(string value, out double parsed) =>
+		double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) && double.IsFinite(parsed) && parsed > 0;
 
 	internal static bool Applies(Record record) => enabled && FanAttachment.Applies(record) &&
 		ChartManager.Instance?.IsGenreMarketV2Live == true;
@@ -98,20 +134,34 @@ internal static class FameGatekeepers {
 	}
 
 	internal static double RequestSupportProbability(float contacted, float conversion) {
-		double actionableCalls = .10 * contacted * Math.Max(0f, conversion - ReferenceRequestConversion);
+		double actionableRate = ContactRequestResponse
+			? conversion * (conversion / (conversion + ReferenceRequestConversion))
+			: Math.Max(0f, conversion - ReferenceRequestConversion);
+		if (CleanRequests) actionableRate *= conversion / (conversion + ReferenceRequestConversion);
+		double actionableCalls = .10 * contacted * actionableRate;
 		return 1d - (1d + actionableCalls) * Math.Exp(-actionableCalls);
 	}
 
-	internal static float ListenerTakerRate(float demand, float potentialAudience, float contactAwareShare) {
+	internal static float ListenerTakerRate(float demand, float potentialAudience, float contactAwareShare, float fanDemand = 0f) {
+		if (potentialAudience <= 0f) return 0f;
 		float aware = potentialAudience * contactAwareShare;
-		return aware > 0f ? Math.Clamp(demand / aware, 0f, 1f) : 0f;
+		float awareTakers = aware > 0f ? demand / aware : 0f;
+		// Ordinary Fans seek the release. Their intent already spans the whole audience,
+		// so only broad and Like intent needs the contact-awareness divisor.
+		return Math.Clamp(awareTakers + fanDemand / potentialAudience, 0f, 1f);
 	}
 
-	internal static bool NameTrial(RecordRuntimeData record, string regionId, string stationId) {
-		if (record.weeksSinceRelease is < 1 or > 2 || record.fanAudience == null ||
-			!record.fanAudience.regions.TryGetValue(regionId, out var audience) || audience.knowsShare < nameThreshold)
-			return false;
-		return PlaylistMeeting.KnowsAct(BandLife.WorldSeed, record.baseRecord.artistId, stationId, audience.knowsShare);
+	internal static float NameThreshold => nameThreshold;
+	internal static float RegionalNameRecognition(RecordRuntimeData record, string regionId) =>
+		record.fanAudience?.regions.GetValueOrDefault(regionId)?.knowsShare ?? 0f;
+
+	internal static bool NameTrial(RecordRuntimeData record, string stationId, float probability, StationActMemory memory, int week) {
+		if (probability < nameThreshold) return false;
+		string artist = record.baseRecord.artistId;
+		if (memory != null && StationMemoryHalfLife > 0)
+			probability = StationActMemory.Recognition(probability,
+				memory.PriorSpins(artist, record.baseRecord.recordId, week, StationMemoryHalfLife), stationMemoryHalfStrength);
+		return PlaylistMeeting.KnowsAct(BandLife.WorldSeed, artist, stationId, probability);
 	}
 
 	internal static void Observe(SimulatedArtist artist, string region, int week, int stock, int units) {

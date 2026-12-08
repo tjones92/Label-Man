@@ -14,6 +14,10 @@ public static class FanAttachment {
 	public const string SmoothCohortCapSwitch = "--fan-attachment-smooth-cohort-cap";
 	public const string CapConnectedFansSwitch = "--fan-attachment-cap-connected-fans";
 	public const string RampConnectedFansSwitch = "--fan-attachment-ramp-connected-fans";
+	public const string FollowupBalanceSwitch = "--followup-balance";
+	internal const string PeakWeekSwitch = "--fan-attachment-peak-week";
+	internal const string RegionalOrganicClockSwitch = "--fan-attachment-regional-organic-clock";
+	public const string OrganicClockSwitch = "--fan-attachment-organic-clock";
 	private const double DefaultDieHardShare = .20;
 	private const double LikeTrialRate = .25;
 	private const double LikeHalfLifeWeeks = 4;
@@ -23,10 +27,27 @@ public static class FanAttachment {
 	public static bool Enabled { get; private set; }
 	internal static bool RungResponse { get; private set; }
 	internal static bool MatchedAudit { get; private set; }
+	internal static bool FollowupBalance { get; private set; }
+	internal static bool OrganicClock { get; private set; }
+	internal static bool PeakWeek { get; private set; }
+	internal static bool RegionalOrganicClock { get; private set; }
+
+	internal readonly record struct CohortRates(double KnowsPerHeadFactor, double ListenerLikeFactor,
+		double ListenerLikeCapFactor, double RequestFanCommitment);
 
 	public static void Configure(string[] args) {
 		bool enabled = args.Contains(Switch);
 		bool rungResponse = args.Contains(RungResponseSwitch);
+		FollowupBalance = args.Contains(FollowupBalanceSwitch);
+		if (FollowupBalance && !rungResponse)
+			throw new ArgumentException(FollowupBalanceSwitch + " requires " + RungResponseSwitch + ".");
+		PeakWeek = args.Contains(PeakWeekSwitch);
+		RegionalOrganicClock = args.Contains(RegionalOrganicClockSwitch);
+		if ((PeakWeek || RegionalOrganicClock) && !rungResponse)
+			throw new ArgumentException("Peak-week demand and regional organic clocks require " + RungResponseSwitch + ".");
+		OrganicClock = FollowupBalance || args.Contains(OrganicClockSwitch) || (RegionalOrganicClock && OrganicSalesClock.Enabled);
+		if (args.Contains(OrganicClockSwitch) && (!rungResponse || !OrganicSalesClock.Enabled))
+			throw new ArgumentException(OrganicClockSwitch + " requires " + RungResponseSwitch + " and " + OrganicSalesClock.Switch + ".");
 		MatchedAudit = args.Contains("--fan-attachment-matched-audit");
 		if (MatchedAudit && !rungResponse)
 			throw new ArgumentException("The matched attachment audit requires " + RungResponseSwitch + ".");
@@ -41,20 +62,20 @@ public static class FanAttachment {
 			!(familiarity >= 0 && familiarity <= 1.25)))
 			throw new ArgumentException(StrangerFamiliarityPrefix + " requires rung response and a maximum threshold shift from 0 to 1.25.");
 		string slopeArg = args.SingleOrDefault(arg => arg.StartsWith(StrangerSlopePrefix, StringComparison.Ordinal));
-		double slope = 0;
+		double slope = FollowupBalance ? .45 * SingleCommercialFit.Sigma : 0;
 		if (slopeArg != null && (familiarity <= 0 ||
 			!double.TryParse(slopeArg[StrangerSlopePrefix.Length..], NumberStyles.Float, CultureInfo.InvariantCulture, out slope) ||
 			!(slope >= 0 && slope <= SingleCommercialFit.Sigma)))
 			throw new ArgumentException(StrangerSlopePrefix + " requires Stranger familiarity and a slope between 0 and the public downside slope.");
 		string halfSaturationArg = args.SingleOrDefault(arg => arg.StartsWith(StrangerHalfSaturationPrefix, StringComparison.Ordinal));
-		double halfSaturation = .10;
+		double halfSaturation = FollowupBalance ? .30 : .10;
 		if (halfSaturationArg != null && (familiarity <= 0 ||
 			!double.TryParse(halfSaturationArg[StrangerHalfSaturationPrefix.Length..], NumberStyles.Float, CultureInfo.InvariantCulture, out halfSaturation) ||
 			!(halfSaturation > 0 && halfSaturation <= 1)))
 			throw new ArgumentException(StrangerHalfSaturationPrefix + " requires Stranger familiarity and a recognition share in (0, 1].");
 		bool capFans = args.Contains(CapConnectedFansSwitch);
 		bool rampFans = args.Contains(RampConnectedFansSwitch);
-		bool smoothCap = args.Contains(SmoothCohortCapSwitch);
+		bool smoothCap = args.Contains(SmoothCohortCapSwitch) || FollowupBalance;
 		if ((capFans || rampFans || smoothCap) && !rungResponse)
 			throw new ArgumentException("Cohort caps and Fan ramps require " + RungResponseSwitch + ".");
 		if (smoothCap && rampFans)
@@ -98,9 +119,12 @@ public static class FanAttachment {
 	internal static void Capture(FanReleaseAudience snapshot, SimulatedArtist artist, Record record, MarketRegion[] regions, int year) {
 		snapshot.soundContinuity = Continuity(artist, record, year);
 		snapshot.staggeredPriority = RungResponse;
-		var ledger = AudienceLedger.Read(artist, regions, year);
+		bool capture = FollowupRecognitionCapture.Enabled;
+		var ledger = AudienceLedger.Read(artist, regions, year, captureRecognition: capture);
+		var launchRegions = capture ? new List<FollowupRecognitionCapture.Region>(regions.Length) : null;
 		for (int r = 0; r < regions.Length; r++) {
 			var audience = new FanReleaseRegion();
+			var cells = capture ? new List<FollowupRecognitionCapture.Cell>() : null;
 			double knows = 0, reach = 0, likes = 0, fans = 0, fanTaste = 0;
 			for (int s = 0; s < ledger.Segments.Length; s++) {
 				double heads = 0;
@@ -109,6 +133,8 @@ public static class FanAttachment {
 					if (RungResponse) likes += ledger.Rung[r, s, c, AudienceLedger.Likes] - ledger.Rung[r, s, c, AudienceLedger.Fan];
 					knows += ledger.Rung[r, s, c, AudienceLedger.Knows];
 					reach += ledger.Reach[r, s, c];
+					if (capture && ledger.Reach[r, s, c] > 0)
+						cells.Add(new(ledger.Reach[r, s, c], ledger.Rung[r, s, c, AudienceLedger.Likes]));
 				}
 				if (heads <= 0) continue;
 				string segment = ledger.Segments[s];
@@ -124,20 +150,33 @@ public static class FanAttachment {
 				audience.fanTaste = fans > 0 ? fanTaste / fans * snapshot.soundContinuity : 0;
 			}
 			audience.knowsShare = reach > 0 ? (float)Math.Clamp(knows / reach, 0, 1) : 0;
+			if (NameRecognitionFloor.Enabled && RungResponse)
+				audience.nameFloor = NameRecognitionFloor.LaunchFloor(artist, record.recordId, regions[r].regionId,
+					snapshot.soundContinuity, audience.knowsShare);
+			if (CellExposure.Currency && RungResponse) audience.cellCurrency = CellExposure.LaunchCurrency(artist, regions[r], year);
+			if (capture) launchRegions.Add(new(regions[r].regionId, ledger.RecognitionShape[r], audience.knowsShare, cells));
 			if (knows > 0 || audience.initial.Count > 0) snapshot.regions[regions[r].regionId] = audience;
 		}
+		if (capture) FollowupRecognitionCapture.WriteLaunch(artist, record, ledger, launchRegions);
+		CellExposure.NoteLaunch(artist, record, regions, year);
+		if (NameRecognitionFloor.Enabled && RungResponse) NameRecognitionFloor.NoteLaunch();
 	}
 
 	internal static float BroadResponse(RecordRuntimeData record, MarketRegion region, AILabel label,
 		out float likeCommitment, out float fanResponse, out float fanCommitment, out double? connectedLikeShare,
-		out (double? CapHeads, bool ApplyRamp) connectedFans) {
+		out (double? CapHeads, bool ApplyRamp) connectedFans, out float listenerFit, out CohortRates rates) {
 		likeCommitment = fanResponse = fanCommitment = 0f;
 		connectedLikeShare = null;
 		connectedFans = default;
+		listenerFit = 1f;
+		rates = default;
 		if (!RungResponseApplies(record.baseRecord) || record.weeksSinceRelease is < 1 or > 26
 			|| record.fanAudience?.regions.TryGetValue(region.regionId, out var cohort) != true
-			|| cohort.likeHeads is not double likes)
+			|| cohort.likeHeads is not double likes) {
+			if (FameGatekeepers.ContactRequestResponse)
+				listenerFit = SingleCommercialFit.ListenerFit(record, region.regionId, label);
 			return SingleCommercialFit.Multiplier(record, region.regionId, label);
+		}
 
 		double population = Math.Max(1, region.GetRecordBuyingPopulation());
 		double fanShare = Math.Clamp(cohort.initial.Values.Sum() / population, 0, 1);
@@ -148,16 +187,28 @@ public static class FanAttachment {
 		double strangerShare = broadShare - knowsShare;
 		var response = SingleCommercialFit.AudienceResponse(record, region.regionId, label, record.fanAudience.soundContinuity,
 			cohort.fanTaste, knowsShare > 0, remainingLikes > 0, fanShare > 0, cohort.knowsShare, strangerFamiliarity, strangerSlope,
-			strangerHalfSaturation);
+			strangerHalfSaturation, cohort.nameFloor, cohort.cellCurrency);
 		likeCommitment = response.LikeCommitment;
 		fanResponse = response.Fans;
 		fanCommitment = response.FanCommitment;
 		float broad = (float)(strangerShare * response.Stranger + knowsShare * response.Knows);
-		if (smoothCohortCap) {
+		double listenerKnowsShare = FameGatekeepers.ContactFullKnows ? 1 - strangerShare : knowsShare;
+		listenerFit = (float)(strangerShare * response.ListenerStranger + listenerKnowsShare * response.ListenerKnows);
+		if (PeakWeek) {
+			rates = rates with { KnowsPerHeadFactor = response.Knows / population };
+		}
+		if (FameGatekeepers.CleanRequests) {
+			rates = rates with {
+				ListenerLikeFactor = remainingLikes * response.ListenerKnows,
+				ListenerLikeCapFactor = remainingLikes * response.ListenerPublicCap,
+				RequestFanCommitment = response.RequestFanCommitment
+			};
+		}
+		if (smoothCohortCap || (PeakWeek && response.PublicConnected)) {
 			// Scale the existing demand by the ratio of public-cap fit to the
 			// combined Stranger/Knows fit. This carries the area's retail ramp.
 			connectedLikeShare = broad > 0 ? remainingLikes * response.PublicCap / broad : 0;
-			connectedFans = (response.PublicCap > 0 ? population * broad / response.PublicCap : 0, false);
+			connectedFans = (response.PublicCap > 0 ? population * broad / response.PublicCap : 0, FollowupBalance || rampConnectedFans);
 		} else if (response.PublicConnected) {
 			connectedLikeShare = broadShare > 0 ? remainingLikes / broadShare : 0;
 			connectedFans = (capConnectedFans ? broadShare * population : null, rampConnectedFans);
@@ -184,16 +235,24 @@ public static class FanAttachment {
 		double continuity, double trialRate, double attention, int age, bool rungResponse = false,
 		double likeCommitment = 0, double contactAwareShare = 0, double likeAttention = 1,
 		bool staggeredPriority = false, double fanCommitment = 0, double releaseRamp = 1, double? connectedLikeShare = null,
-		(double? CapHeads, bool ApplyRamp) connectedFans = default) {
+		(double? CapHeads, bool ApplyRamp) connectedFans = default, CohortRates rates = default, double fitNeutralRaw = 0) {
 		cohort.pending.Clear();
 		cohort.priorityPending.Clear();
 		cohort.fanRaw = cohort.priorityRaw = cohort.clearedFans = cohort.priorityCleared = 0;
 		cohort.likeRaw = 0;
+		cohort.listenerLikeRaw = 0;
+		double knowsPerHead = Math.Clamp(fitNeutralRaw * rates.KnowsPerHeadFactor, 0d, 1d);
 		if (rungResponse) {
 			double remainingLikes = Math.Max(0, cohort.likeHeads.GetValueOrDefault() - cohort.likePurchased);
 			cohort.likeRaw = LikeDemand(remainingLikes, contactAwareShare, quality, likeCommitment, continuity, trialRate,
 				likeAttention, age, releaseRamp);
+			if (FameGatekeepers.CleanRequests) {
+				double listenerFloor = fitNeutralRaw * rates.ListenerLikeFactor;
+				double listenerCap = fitNeutralRaw * rates.ListenerLikeCapFactor;
+				cohort.listenerLikeRaw = Math.Min(remainingLikes, Math.Min(Math.Max(cohort.likeRaw, listenerFloor), listenerCap));
+			}
 			if (connectedLikeShare is double share) cohort.likeRaw = Math.Min(cohort.likeRaw, raw * share);
+			if (PeakWeek) cohort.likeRaw = Math.Max(cohort.likeRaw, remainingLikes * knowsPerHead);
 			if (MatchedAudit) {
 				cohort.coldLikeRaw = Math.Min(raw * cohort.coldLikeShare, remainingLikes);
 				cohort.floorStrangerRaw = raw * cohort.floorStrangerShare;
@@ -209,9 +268,10 @@ public static class FanAttachment {
 				* (.5 + .5 * continuity) * attention * Math.Pow(.5, (age - 1) / 4d)
 			: 0;
 		if (rungResponse) {
-			if (connectedFans.ApplyRamp) probability *= releaseRamp;
+			if (connectedFans.ApplyRamp || PeakWeek) probability *= releaseRamp;
 			if (connectedFans.CapHeads is double broadHeads)
 				probability = Math.Min(probability, broadHeads > 0 ? raw / broadHeads : 0);
+			if (PeakWeek) probability = Math.Clamp(Math.Max(probability, knowsPerHead), 0d, 1d);
 		}
 		double scheduledShare = staggeredPriority ? age switch {
 			1 => .45,
@@ -226,7 +286,7 @@ public static class FanAttachment {
 				double priority = dieHards * (.5 + .5 * continuity) / 3;
 				cohort.priorityPending[pair.Key] = priority;
 				cohort.priorityRaw += priority;
-				remaining -= dieHards;
+				remaining -= PeakWeek && rungResponse ? priority : dieHards;
 			}
 			double demand = remaining * probability;
 			cohort.pending[pair.Key] = demand;
@@ -262,5 +322,25 @@ public static class FanAttachment {
 			cohort.clearedFans += units;
 		}
 		return cohort.clearedFans;
+	}
+
+	internal static float SettledAttachmentUnits(FanReleaseRegion cohort, int cleared, int priority) {
+		double total = cohort.anonymousRaw + cohort.likeRaw + cohort.fanRaw;
+		double ordinaryFraction = total > 0 ? Math.Clamp((cleared - priority) / total, 0d, 1d) : 0d;
+		return priority + (float)((cohort.likeRaw + cohort.fanRaw) * ordinaryFraction);
+	}
+
+	internal static float Saturate(FanReleaseRegion cohort, float multiplier) {
+		cohort.anonymousRaw *= multiplier;
+		cohort.likeRaw *= multiplier;
+		cohort.listenerLikeRaw *= multiplier;
+		cohort.fanRaw *= multiplier;
+		cohort.priorityRaw *= multiplier;
+		foreach (string segment in cohort.pending.Keys.ToArray()) cohort.pending[segment] *= multiplier;
+		foreach (string segment in cohort.priorityPending.Keys.ToArray()) cohort.priorityPending[segment] *= multiplier;
+		cohort.coldLikeRaw *= multiplier;
+		cohort.floorStrangerRaw *= multiplier;
+		cohort.floorColdLikeRaw *= multiplier;
+		return (float)(cohort.anonymousRaw + cohort.likeRaw + cohort.fanRaw + cohort.priorityRaw);
 	}
 }

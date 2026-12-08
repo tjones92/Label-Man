@@ -209,6 +209,8 @@ private void OnRecordChartUpdated(RecordRuntimeData record) {
 		ArtistRecognitionService.OnNumberOne(artist);
 		record.artistNumberOneCredited = true;
 	}
+	if (ArtistRecognitionService.TracksWeeklyChartCredit && record.currentPosition > 0)
+		ArtistRecognitionService.SettleWeeklyChartCredit(artist, record, ChartManager.Instance.GetCurrentChartWeek(), ArtistRecognition.WeeklyChartCredit);
 }
 
 /// <summary>Enabled-only aggregate stock/flow accounting captured at the weekly population boundary.</summary>
@@ -250,13 +252,19 @@ public sealed class LaborMarketWeeklySnapshot {
 		var artist = GetArtist(record.baseRecord.artistId);
 		if (artist == null) return;
 
+		bool weeklyRecognition = ArtistRecognition.WeeklyChartCredit;
+		if (ArtistRecognitionService.TracksWeeklyChartCredit && !AlbumCareerCreditProbe.Withholds(record))
+			ArtistRecognitionService.SettleWeeklyChartCredit(artist, record, ChartManager.Instance.GetCurrentChartWeek(), weeklyRecognition);
 		if (record.artistChartRunCompleted) return;
 		// --album-career-credit-off (probe): no career or recognition credit for an LP's run. Off: not read.
 		if (!AlbumCareerCreditProbe.Withholds(record)) {
 			artist.CompleteChartRun(AlbumScaleCareerMilestones.ActCareerPeak(record), record.weeksOnChart, record.totalUnitsSold,
 				CreditsCurrentContract(record, artist), record.regionalBreakoutCount,
 				AlbumScaleCareerMilestones.PenalizesNeverCharted(record));
-			ArtistRecognitionService.OnChartRunComplete(artist, record);
+			if (!weeklyRecognition)
+				ArtistRecognitionService.OnChartRunComplete(artist, record);
+			else
+				ArtistRecognitionService.ReconcileWeeklyChartCreditAtExit(artist, record);
 		}
 		record.artistChartRunCompleted = true;
 		if (GenreMarketV2.Enabled && ChartManager.Instance?.IsGenreMarketV2Live == true)

@@ -169,6 +169,20 @@ public class SimulatedArtist {
 	public List<string> releaseHistory = new List<string>();
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
 	public Dictionary<string, GatekeeperSellThrough> gatekeeperSales;
+	/// <summary>--name-recognition-floor: each region's decaying memory of the act's radio rotation.</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public Dictionary<string, HeardAirplay> heardAirplay;
+	/// <summary>--cell-exposure: share who know the act's name, per region, demographic cell and engagement tier.</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public Dictionary<string, CellKnows> cellKnows;
+	/// <summary>--cell-exposure: the recognition the act carried when exposure first saw it (the opening stock the Knows
+	/// rung keeps in place of the retired milestone deposits), and that week.</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public bool cellOpeningSet;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float cellOpeningRecognition;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public int cellOpeningWeek;
 	public List<string> releasedSingleIds = new List<string>();
 
 	public float royaltyRate;

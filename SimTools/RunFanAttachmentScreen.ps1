@@ -7,6 +7,7 @@ param(
     [ValidateRange(0.0, 1.0)][double]$DieHardShare = 0.20,
     [switch]$GatekeeperAudit,
     [switch]$RequestStationDecisions,
+    [switch]$FollowupBalance,
     [string[]]$Extra = @()
 )
 $ErrorActionPreference = 'Stop'
@@ -33,6 +34,9 @@ $screenRuns = try {
             $env:APPDATA = Join-Path $screenRoot "tmp/$name-userdata"
             New-Item -ItemType Directory -Force -Path $env:APPDATA | Out-Null
             $armFlags = if ($arm -ne 'clock-off') { '--fan-attachment', "--fan-attachment-die-hard-share=$screenDieHardShare" }
+            if ($FollowupBalance -and $arm -ne 'clock-off') {
+                $armFlags += '--fan-attachment-rung-response', '--followup-balance'
+            }
             if ($arm -eq 'gatekeepers') { $armFlags += '--fame-gatekeepers' }
             if ($arm -in @('retire', 'radio', 'orders')) { $armFlags += "--fame-gatekeepers=$arm" }
             if ($arm -eq 'requests') { $armFlags += '--fame-gatekeepers=radio', '--fame-listener-requests' }

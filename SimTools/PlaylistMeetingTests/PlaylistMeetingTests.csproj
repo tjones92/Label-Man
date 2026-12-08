@@ -9,6 +9,7 @@
     <Compile Include="../../Systems/Radio/PlaylistMeeting.cs" Link="PlaylistMeeting.cs" />
     <Compile Include="../../Systems/PhiloxCounterRandom.cs" Link="PhiloxCounterRandom.cs" />
     <Compile Include="../../Systems/Radio/StationRuntime.cs" Link="StationRuntime.cs" />
+    <Compile Include="../../Systems/Radio/StationActMemory.cs" Link="StationActMemory.cs" />
     <Compile Include="../../Systems/RegionalFitExposure.cs" Link="RegionalFitExposure.cs" />
   </ItemGroup>
 </Project>
