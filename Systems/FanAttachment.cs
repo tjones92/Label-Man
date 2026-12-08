@@ -153,7 +153,7 @@ public static class FanAttachment {
 			if (NameRecognitionFloor.Enabled && RungResponse)
 				audience.nameFloor = NameRecognitionFloor.LaunchFloor(artist, record.recordId, regions[r].regionId,
 					snapshot.soundContinuity, audience.knowsShare);
-			if (CellExposure.Currency && RungResponse) audience.cellCurrency = CellExposure.LaunchCurrency(artist, regions[r], year);
+			if (CellExposure.Currency && RungResponse) audience.cellCurrency = CellExposure.LaunchCurrency(artist, regions[r], year, ledger, r);
 			if (capture) launchRegions.Add(new(regions[r].regionId, ledger.RecognitionShape[r], audience.knowsShare, cells));
 			if (knows > 0 || audience.initial.Count > 0) snapshot.regions[regions[r].regionId] = audience;
 		}
@@ -192,6 +192,9 @@ public static class FanAttachment {
 		fanResponse = response.Fans;
 		fanCommitment = response.FanCommitment;
 		float broad = (float)(strangerShare * response.Stranger + knowsShare * response.Knows);
+		if (FameMonotonicityProbe.Enabled && knowsShare > 0)
+			FameMonotonicityProbe.Observe(record, region.regionId, label, record.fanAudience.soundContinuity, cohort, broadShare, knowsShare, broad,
+				strangerFamiliarity, strangerSlope, strangerHalfSaturation);
 		double listenerKnowsShare = FameGatekeepers.ContactFullKnows ? 1 - strangerShare : knowsShare;
 		listenerFit = (float)(strangerShare * response.ListenerStranger + listenerKnowsShare * response.ListenerKnows);
 		if (PeakWeek) {

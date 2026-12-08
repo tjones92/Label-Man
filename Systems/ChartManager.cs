@@ -527,6 +527,7 @@ public partial class ChartManager : Node {
 		StationTrackRecord.Configure(SimulationArguments.Get());
 		NameRecognitionFloor.Configure(SimulationArguments.Get());
 		CellExposure.Configure(SimulationArguments.Get());
+		FameMonotonicityProbe.Configure(SimulationArguments.Get());
 		retainedArtistHeat = SimulationArguments.Get().Contains("--retained-artist-heat");
 		BoundedAudienceProbe.Configure(SimulationArguments.Get());
 		HitActFitSupport.Configure(SimulationArguments.Get());
@@ -2722,7 +2723,9 @@ public partial class ChartManager : Node {
 			if (heardArtist != null && NameRecognitionFloor.Tracking) NameRecognitionFloor.Hear(heardArtist, region.regionId, currentChartWeek, data.radioPlay);
 			if (heardArtist != null && CellExposure.Enabled)
 				CellExposure.Hear(heardArtist, record.baseRecord, region.regionId, tail,
-					reporterPanelWeight > 0f && stationNetwork != null ? reporterPanelWeight : 0f);
+					reporterPanelWeight > 0f && stationNetwork != null ? reporterPanelWeight : 0f, data.jukeboxPlay,
+					CellExposure.BuzzLiking && SingleCommercialFit.Applies(record)
+						? SingleCommercialFit.Multiplier(record, region.regionId, GetLabelById(record.baseRecord.labelId)) / SingleCommercialFit.Scale : 1f);
 			if (RegionalRadioBuildObserve.Wants(record, data))
 				RegionalRadioBuildObserve.Row(currentChartWeek, year, record, region, data, obsBuildAge, obsBuild, obsHeat, obsReach,
 					obsTarget, obsStart, tail, reporterPanelWeight > 0f && stationNetwork != null ? reporterPanelWeight : 0f, obsReporter);

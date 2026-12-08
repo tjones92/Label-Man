@@ -1132,3 +1132,291 @@ How to read it:
 history's (8 weeks on chart, peak in week 5). The #11–#40 entry rate is 17.0 and 22.0, against 35.7 in history, so
 half the gap is still open. Cold acts (27+ weeks) on 2002: Top 40 28.7%, Top 10 18.8% (history 7.7%), on n ≈ 101;
 watch it.
+
+## Per-cell exposure, slice 5: currency weighted by buyers (built 2026-12-08)
+
+Switch `--cell-currency-buyers` (requires `--cell-currency`).
+
+**Why.** The ledger's knows pool is weighted by buyers: a ledger cell's reach is the region's buying population ×
+the segment's share × `FanCohorts.Mix`, and the mix carries `FanCohorts.Buying(age)`. Slice 2 averaged currency over
+*persons* who know the name, so a 50-year-old counted five times as much in currency as in the demand the currency
+pulls on, and the low currency of older cells diluted the teen buyers' currency.
+
+**Built.** At launch, each demographic cell's currency is weighted by what the cell adds to the ledger's knows heads:
+share who know × Σ_s raked m[d, s] × reach[s, c] ÷ raked people[s, c]. Below MID, r_eff is linear in currency, so
+this weighted mean gives exactly the per-cell pull summed over the region's knows-only and likes demand. Applying the
+pull cell by cell would add nothing to it. The `CELL_CURRENCY` log line now carries `buyers=`.
+
+**Screen.** `SimTools/RunCellCurrencyBuyersScreen.ps1`: music hours at L .067 + currency 1, .3, 3, by persons and by
+buyers, seeds 1001 and 2002. The control is `followup-cell-music-hours-067-requests-{1001,2002}`.
+
+### Slice 5 results (music hours at L .067, two seeds, 105 weeks)
+
+Median launch currency (region rows): by persons .122 / .128, by buyers .147 / .149 (seeds 1001 / 2002).
+
+Hot acts (last Top 40 ≤13 weeks), Hot 100 entries:
+
+| Seed | Arm | n | Top 40 % | #11–#40 | Top 10 | Weeks / to peak |
+|---|---|---:|---:|---:|---:|---|
+| | History | | 51.9 | 35.7 | 16.2 | 7 / 5 |
+| 1001 | Music hours (control) | 141 | 32.6 | 17.0 | 15.6 | 5 / 3 |
+| 1001 | + currency 1, .3, 3, persons | 128 | 25.0 | 13.3 | 11.7 | 3.5 / 1 |
+| 1001 | + currency, buyers | 148 | 31.8 | 20.3 | 11.5 | 4.5 / 1 |
+| 2002 | Music hours (control) | 141 | 39.7 | 22.0 | 17.7 | 8 / 5 |
+| 2002 | + currency, persons | 129 | 28.7 | 14.0 | 14.7 | 4 / 1 |
+| 2002 | + currency, buyers | 141 | 19.1 | 10.6 | 8.5 | 3 / 1 |
+
+Prior 1, draws z < 0 (n ≈ 320–400 a run): #11–#40 is 0 in every arm. #41–#100 is 48 / 50 in the control, 45 / 81 by
+persons and 59 / 98 by buyers.
+
+How to read it:
+- **Currency is still not adoptable, by persons or by buyers.** The hot-act Top 40 rate falls in three of the four
+  arm runs, and the shape shortens to a peak in week 1. The only gain, buyers on 1001 (#11–#40 17.0 → 20.3), reverses
+  on 2002 (22.0 → 10.6).
+- **The mechanism is the same as in slice 2.** Below-median draws never reach #40. The pull moves them from uncharted
+  into #41–#100, more so with buyer weights (+11 and +48), which adds short, low entries.
+- **Buyer weights do what they should, but it isn't enough.** They raise the currency that reaches the demand by about
+  a fifth, and the pull stays far below what it takes to put a below-median draw over #40. The term's ceiling is
+  MID × the connected plateau, so this is the MID / plateau shape found in slice 2, not the weighting. Leave
+  `--cell-currency` off. If it returns, it should be as a shift of the draw (as in "Sex in the response") rather than
+  a pull toward a fixed share of the plateau.
+
+## Per-cell exposure, slice 6: peer talk and jukeboxes (built 2026-12-08)
+
+**`--cell-peer-talk[=R0]` (answer 2), requires `--cell-exposure`.**
+- Each cell keeps a buzz share (`CellKnows.b`, half-life 2.5 weeks). Radio, jukebox and talk learners enter buzz at
+  p × their tier's talk weight (2.0 / 1.0 / .33, mean 1), with p = R0 ÷ (urban-teen β × τ_buzz). R0 (default .5)
+  is the urban-teen reproduction number of the guard; liking doesn't enter yet, so p is the same for every act.
+- Each week, after the radio pass, a cell learns at (1 − K) × (1 − exp(−β × P)) in every tier. P is the buzzing share
+  of its contacts: the same cohort and urban status, the other sex at .55, other races at 0 in the deepsouth and .1
+  elsewhere.
+- β: urban teens .65, rural teens .325, 20–29 .2, 30 and over .035, under 12 none; × .45 June–August.
+- Acts with buzz keep talking in weeks without airplay. The buzzing set isn't saved; it is rebuilt from the cells
+  after a load.
+- `CELL_PEER_TALK` log line: persons who learned the name by radio and by talk, and talk's share.
+
+**`--cell-jukebox` (answer 5's jukebox row), requires `--cell-exposure`.**
+- ChartManager passes the record's regional `jukeboxPlay` (0–.55, decaying 5% a week) with the radio note.
+- A cell hears jukeboxPlay ÷ .55 × J plays a week. J (provisional): 12–19 2.0, 20–29 1.5, 30 and over .3, under 12
+  none; rural × .6; Black cells × 1.3. Tier weights 2.0 / 1.0 / .33.
+- Jukebox plays add to currency's heard plays and feed buzz. `CELL_EXPOSURE` now logs `meanJuke`.
+
+**Screen.** `SimTools/RunCellChannelScreen.ps1`: talk at R0 .5 and jukeboxes, each over music hours at L .067 with no
+currency, seeds 1001 and 2002; the `off` arm reruns the control on seed 1001 for byte identity.
+
+## Per-cell exposure, slice 7: night pass and TV (built 2026-12-08)
+
+**`--cell-night` (answer 6), requires `--cell-age-split`** (`Systems/CellExposure.Night.cs`).
+- **Authored station table**: WLS, WABC, WSM, WLAC, WKBW, KOMA, KAAY, WWVA, WBZ, WWL, WCKY, CKLW, KFI/KNX, KOA/KSL,
+  and the border stations XERF and XERB. Each has a home region, a format by year (WLS Top 40 from May 1960, WABC
+  from December 1960, KAAY from September 1962, CKLW taken as 1963), and g per sim region.
+- **g.** Read off the review's "sim regions reached" column: .45 for main reach, .15 for fringe. The home region
+  also gets .45, because a sim region spans states beyond groundwave and its rural listeners lose their daytimers
+  too. This is a stand-in for the per-state distance and bearing roll-up the design asks for.
+- **Evening daypart only.** Each format's local reach loses a daytime-only share (authored: Top 40 .25, Full Service
+  .15, MOR .3, country .5, R&B .6, gospel .7; rural × 1.4, urban × .8, at most .9). The lost listening splits
+  between the local full-time pool (weight 1 urban, .5 rural) and the stations reaching the region. Each station
+  weighs g × .3 friction × season (1.25 November–February, .75 June–August) × the cell's listening share of its
+  format + .05 spillover. The local full-time formats keep the rest, in proportion.
+- **What a night station plays.** Its home region's rotation for its format (panel stations of that format, else the
+  tail), × the evening music share. The border stations stand in for the southwest's and the west coast's R&B rotation.
+- **Exposure only.** Chart airplay is unchanged. Not modelled: winter sunsets before 7 PM, which take daytimers off
+  in the afternoon daypart, and the panel's random `clearChannel` flags, which are untouched.
+- `CELL_NIGHT` log line: the persons-weighted mean share of evening listening that goes to skywave.
+
+**`--cell-tv`, requires `--cell-exposure`** (`Systems/CellExposure.Tv.cs`).
+- Each airing's fresh audience (the tally's `fresh`) is split over regions by `ReachByRegion`. Within a region it is
+  split over cells by viewer group: the audience's `AverageByGroup` share over the group's persons, with groups
+  child under 13, teen 13–17, young adult 18–34, adult 35 and over. Black cells × .85 for TV access.
+- A share .6 of viewers who don't know the name learn it. Tier weights 1.05 / 1.0 / .97 (answer 5: TV reaches heavy
+  and light radio listeners alike). Viewers count one hearing toward currency and enter buzz for peer talk.
+- Children see it and learn nothing here, as for radio. Sex isn't split, because the audience estimate has no sex
+  dimension.
+- `CELL_TV` log line: airings, persons who saw, persons who learned.
+
+### Slices 6–7 results (music hours at L .067, no currency, two seeds, 105 weeks)
+
+**Step 0.** The `off` arm, rerun under the slice-6 build and again under the slice-7 build, gives `records.csv.gz`
+byte-identical to the control both times (MD5 `131d53ff…`).
+
+Log lines: talk supplies 14.4–14.5% of all name learning (R0 .5, p = .213). Mean jukebox presence is .029 of the .55
+ceiling, so the jukebox channel is nearly empty. The night pass sends 6.3% of evening listening (persons-weighted) to
+skywave. TV: about 8,300–8,900 airings, 11.2–11.4 billion person-sightings, and 4.8–4.9 billion names learned
+(radio about 47 billion).
+
+Hot acts (last Top 40 ≤13 weeks), Hot 100 entries; # = absolute #11–#40 entries:
+
+| Arm | 1001: n / Top 40 % (#11–#40 / Top 10) / # | 2002: n / Top 40 % (#11–#40 / Top 10) / # | Prior 1, z < 0 → #41–#100 |
+|---|---|---|---|
+| History | 51.9 (35.7 / 16.2) | | |
+| Control (music hours) | 141 / 32.6 (17.0 / 15.6) / 24 | 141 / 39.7 (22.0 / 17.7) / 31 | 48 / 50 |
+| + peer talk .5 | 128 / 25.0 (10.9 / 14.1) / 14 | 147 / 30.6 (14.3 / 16.3) / 21 | 73 / 65 |
+| + jukebox | 159 / 25.8 (11.3 / 14.5) / 18 | 133 / 21.8 (11.3 / 10.5) / 15 | 72 / 72 |
+| + night pass | 135 / 25.2 (11.1 / 14.1) / 15 | 155 / 35.5 (18.7 / 16.8) / 29 | 73 / 48 |
+| + TV | 128 / 28.1 (12.5 / 15.6) / 16 | 125 / 29.6 (17.6 / 12.0) / 22 | 73 / 73 |
+
+Below-median draws by prior-1 acts still never reach #40 in any arm.
+
+**Every channel lowers hot acts' #11–#40 against this control:** 8 of 8 arm runs, as did 3 of the 4 currency runs in
+slice 5. Each channel adds knowledge, and each moves more below-median draws into #41–#100.
+
+### Does fame weaken an act? (`--fame-monotonicity-probe`, 2026-12-08)
+
+The pattern looked like a bug, so it was tested directly. The probe (`Systems/FameMonotonicityProbe.cs`, observe only)
+takes every broad-response read with knows-only heads and recomputes it (A) with those heads answering as strangers,
+the same familiarity shift applied, and (B) with no fame at all (no knows heads, recognition 0).
+
+Seed 1001, 52 weeks, talk on: 177,220 reads. Actual demand fell below A **0 times** and below B **0 times**. Mean
+actual ÷ A is 1.110 and actual ÷ B is 1.362. The code agrees: for a below-kink draw, knows − shifted stranger =
+σ(s − t_k) + 1.125(k − s) ≥ 0, and the other readers of the knows share (launch awareness, station name trials, Like
+demand) all rise with it.
+
+**So a record's own demand never falls as more people know the act.** Two explanations remain:
+1. **The fixed purse.** Each channel raises knowledge for every act heard, cold and new acts included. Total units
+   stay fixed (slice 2: 228M in every arm), so lifting everyone's demand re-ranks records without adding sales, and
+   the extra demand lands mostly on weak draws in #41–#100.
+2. **The control drew high.** Any change reshuffles the world, so the control's 24 and 31 are one draw each. Slice
+   4's age split, the arm before this control, gave 19 and 24 on the launch measure.
+
+**Next.** Run the control and one channel arm (talk) on six more seeds before reading any channel's effect on the
+middle band, per the eight-seed rule for Top 10 shares. Also compute hot acts' share of units per arm: under the purse
+explanation it should hold or rise while their #11–#40 count falls.
+
+### Hot acts' share of sales, and a third seed for talk (2026-12-08)
+
+`SimLogs/hot-act-unit-share.py`: launches in weeks 2–79, each counted over its first 26 weeks. A launch is hot when
+its act's last Top 40 entry came 1–13 weeks before it. "Hot share" is hot launches' units ÷ all launches' units.
+
+| Seed | Arm | Hot launches | Hot #11–#40 | Hot Top 10 | Hot share of units | Hot units / launch | Others' units / launch |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1001 | Control | 334 | 28 | 26 | .163 | 84.3k | 22.3k |
+| 1001 | Talk | 331 | 18 | 22 | .118 | 62.2k | 23.3k |
+| 1001 | Jukebox | 362 | 24 | 27 | .142 | 67.8k | 22.8k |
+| 1001 | Night | 336 | 20 | 24 | .115 | 59.3k | 23.7k |
+| 1001 | TV | 344 | 17 | 26 | .135 | 66.8k | 22.8k |
+| 2002 | Control | 331 | 35 | 26 | .145 | 74.5k | 21.8k |
+| 2002 | Talk | 342 | 27 | 26 | .144 | 72.0k | 22.0k |
+| 2002 | Jukebox | 339 | 19 | 17 | .101 | 51.5k | 23.2k |
+| 2002 | Night | 348 | 34 | 28 | .168 | 83.5k | 21.8k |
+| 2002 | TV | 316 | 26 | 17 | .113 | 61.3k | 22.4k |
+| 3003 | Control | 353 | 29 | 27 | .154 | 76.7k | 21.7k |
+| 3003 | Talk | 334 | 24 | 22 | .125 | 63.7k | 21.2k |
+
+**The fixed purse as stated is rejected.** It predicted hot acts' share of sales would hold or rise while their
+#11–#40 count fell. Instead the two move together: where the count holds (night on 2002: 34, share .168), the share
+holds; where it falls, the share falls with it. Hot acts lose sales, not just chart slots.
+
+**The lucky control is unlikely for talk.** Seed 3003's control (29) sits with the other two (28, 35), and talk
+lowers both measures on all three seeds: #11–#40 by 10, 8 and 5, and share by .045, .001 and .029.
+
+**Talk levels name knowledge toward new acts** (`SimLogs/knows-leveling.py`; share of 12–29-year-olds who know the
+act at launch, persons-weighted):
+
+| Run | Hot | Cold (last Top 40 > 13 wk) | New (no Top 40) | Hot ÷ new |
+|---|---:|---:|---:|---:|
+| 3003 control | .249 | .301 | .042 | 5.9 |
+| 3003 talk | .290 | .354 | .056 | 5.1 |
+| 1001 control | .251 | .304 | .040 | 6.3 |
+| 1001 talk | .291 | .363 | .052 | 5.5 |
+| 1001 TV | .278 | .338 | .041 | 6.8 |
+| 1001 night | .240 | .300 | .041 | 5.9 |
+
+Talk raises new acts' knowledge by about 30% and hot acts' by about 16%. Total units are fixed, so a channel that
+helps the little-known more than the well-known moves sales away from hot acts. Talk spreads from whoever just learned
+a name, and the (1 − K) factor gives less-known acts more room to grow. New acts' Top 40 rate rises on two of three
+seeds (35.1 → 39.4, 36.0 → 39.3; 38.7 → 37.6 on 1001).
+
+**Not explained.** TV and the night pass don't level this way (hot ÷ new 6.8 and 5.9), yet they also lower hot acts'
+share on 1001. Each has one or two seeds, so these may be world draws. Cold acts are better known than hot acts in
+every run (.30 against .25), which is worth a look: hot acts are mostly early-career acts, and cold ones include
+veterans.
+
+**Implication.** Under a fixed purse, any channel that teaches names broadly flattens the field. For talk to help
+current acts it has to be selective, as the design intends: buzz should follow liking (p(buzz) rising with the
+cell's response, "Sex in the response"), not every learner equally. As built, p is the same for every act.
+
+### Buzz follows liking, two seeds (2026-12-08)
+
+`--cell-buzz-liking[=CAP]` (requires `--cell-peer-talk`): radio, jukebox, talk and TV learners enter buzz at
+p × the record's regional response, read as the commercial fit's stranger factor ÷ its scale (`SingleCommercialFit.Multiplier`,
+mean one at the reference launch). The act's R0 in a region is R0 × response, capped at CAP (default 1.5, the fad cap,
+so the weight tops out at 3). With several records on the air the best-liked counts; talk and TV in weeks without
+airplay use the act's last response there (`CellKnows.l`). Sex in the response isn't built, so every cell in a region
+gets the same weight. Runs: `followup-cell-mh067-talk5-like15-requests-{1001,3003}` (`RunCellChannelScreen.ps1 -Arms talklike`).
+
+| Seed | Arm | Hot Top 10 | Hot #11–#40 | Hot share of units | Hot units / launch | Hot ÷ new knows | Cold knows | Hot entries' Top 40 % | New acts' Top 40 % |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1001 | Control | 26 | 28 | .163 | 84.3k | 6.3 | .304 | 32.6 | 38.7 |
+| 1001 | Talk | 22 | 18 | .118 | 62.2k | 5.5 | .363 | 25.0 | 37.6 |
+| 1001 | Talk + liking | 28 | 16 | .144 | 69.8k | 6.5 | .428 | 24.2 | 40.4 |
+| 3003 | Control | 27 | 29 | .154 | 76.7k | 5.9 | .301 | 30.9 | 36.0 |
+| 3003 | Talk | 22 | 24 | .125 | 63.7k | 5.1 | .354 | 27.6 | 39.3 |
+| 3003 | Talk + liking | 27 | 21 | .141 | 68.1k | 6.3 | .419 | 27.6 | 37.7 |
+
+- **The leveling is gone.** Hot ÷ new knowledge returns to the control's level or above (6.5 and 6.3).
+- **Hot acts get back about half their lost sales** (.118 → .144 and .125 → .141, against .163 and .154), all of it
+  in the Top 10, which returns to the control's count (28 and 27, against 26 and 27).
+- **The middle band does not come back; it falls further.** Hot #11–#40 goes 18 → 16 and 24 → 21, against 28 and 29
+  in the control, and hot entries' Top 40 rate doesn't recover (24.2 and 27.6, against 32.6 and 30.9). The stranger
+  factor is kinked: below the kink it is small, above it large and here capped. Weighting buzz by it gives connected
+  records more talk and below-kink records almost none, so talk now enlarges hits that were already connecting. That's
+  the same convexity as track-record airplay ("Airplay multiplies an act-blind fit draw").
+- **Talk volume rose.** Mean weight 1.10–1.12 over radio act-region-weeks, 17–18% at the cap; talk's share of
+  learners went from .144 to .168–.172. Total knowledge rose for every class, and cold acts gained most (.43 against
+  hot acts' .34). So this arm isn't volume-matched to plain talk.
+- New acts' Top 40 rate: 40.4 and 37.7, mixed against both control and plain talk; noise at this n.
+
+**Reading.** Making buzz follow liking fixes the dilution (talk no longer favours little-known acts) but doesn't give
+hot acts their #11–#40 records back. Those are below-kink draws, and a kinked liking measure gives them no buzz. If
+talk is meant to carry a hot act's middling record, liking has to rise smoothly through the region below the kink. The
+knows response with currency pull (`AudienceResponse`'s `Knows`), or the log draw without the kink, would do that. A
+volume-matched version (weight normalized to mean 1 over act-region-weeks) is needed before reading the share effect
+against plain talk.
+
+## Source check of the hours and music-share tables (2026-12-08)
+
+Web search only; the primary issues on worldradiohistory.com are image scans with no text layer and need OCR.
+
+**Hours (answer 1):**
+- **Teen girls 2 hr 13 min: confirmed, with a different source.** *U.S. Radio*, June 1961, reports the Eugene Gilbert
+  study for *Seventeen*: 4,532 teenage girls, a *median* of 2 hr 13 min of radio a day. The reviewer's Billboard
+  attribution is wrong, the fielding year (1960 or 1961) isn't stated in the snippet, and the 2 hr 12 min "playing
+  records" figure wasn't found. A median below a skewed mean means the mean is probably higher, which fits the heavy
+  tier.
+- **Adult morning concentration: supported.** Nielsen, March 1960: 31% of a week's in-home radio listening falls in
+  weekday 6 AM–noon (*U.S. Radio*, 1960). That covers 30 of the week's 126 waking hours, so morning listening runs
+  about 1.3× its share of hours. This fits the adult rows' 30–40% morning shares. In-home meters miss teens' transistor
+  and car listening, so they say nothing about the teen rows.
+- **Black multiplier: supported in direction, not in size.** There is no 1960s per-person comparison. What exists:
+  - Pittsburgh 1968, 5.5 hours a day per Black *household* (no white figure in the same study);
+  - a 1969 Negro Market study, radio as 39% of Black leisure media time against 15% for whites, a share of media
+    time, not hours;
+  - Jackson, MS, 1959 (*Sponsor*), 600 Black families: 51.3% listen 1–3 hours a day, 21% 4–6 hours;
+  - mid-1950s *Sponsor*: 60.3% of Black Southerners over 12 tuned in on an average day.
+
+  The Jackson split gives a median of 1–3 hours, near the white adult rows. Applied to everyone and every format,
+  the ×1.4 isn't sourced. Keep it as an upper bound and check it against slice 1's race skew (Black cells know every
+  act best), which says it is too high, or should apply only to Black-appeal formats.
+
+**Music share (slice 4):**
+- **Top 40 .75 is high.** A mid-1960s study of a typical Top 40 hour found about 12 songs, about 20 ad spots, about
+  3 minutes of news, plus weather, time and contest announcements. At 2.5–3 minutes a song that is 30–36 minutes, a
+  music share of .50–.60. A DJ's account of a mid-1960s station gives 5-minute newscasts at :00 and :30, 18 minutes
+  of ads, and about 32 minutes left for music and patter: about .5.
+- **Full Service .30–.55: plausible, not sourced.** CBS Radio promised affiliates "at least 10 minutes of hourly news
+  weekdays" in 1965, so network full-service stations carried more talk than Top 40. No national figure turned up.
+- **What changes if Top 40 goes to .55.** A uniform cut is undone by L (L .067 was set as .05 ÷ .75). Only the ratio
+  between formats matters. At .55 the Top 40 / Full Service ratio drops from 1.4–2.5 to 1.0–1.8, and the teen/adult
+  gap from slice 4 narrows. Don't change the table until the other rows have sources too: *Broadcasting* program
+  logs, or the Routt–McGrath–Weiss *Radio Format Conundrum* (1978), which has format clock data for later years.
+
+**Still unverified:** the teen daypart shares, Arbitron's summer midday index, the sex split for adults, peer rates,
+Politz's quintiles, and the night-station table.
+
+Sources: [U.S. Radio, June 1961](https://www.worldradiohistory.com/Archive-US-Radio/61/U-S-Radio-1961-Jun.pdf);
+[U.S. Radio, 1960 volume (text)](https://archive.org/stream/usradio4196usra/usradio4196usra_djvu.txt);
+[Waves of Empowerment (Yale)](https://economics.yale.edu/sites/default/files/black_radio_paper_april2021_ada-ns.pdf);
+[U.S. Radio, Dec 1959](https://www.worldradiohistory.com/Archive-US-Radio/59/U-S-Radio-1959-Dec.pdf);
+[Media & Culture: Top 40 format](http://digfir-published.macmillanusa.com/mediaculture9eupdate/mediaculture9eupdate_ch5_17.html);
+[A 1960s DJ show](https://1547blog.blogspot.com/2016/01/a-1960s-dj-show.html);
+[The Radio Format Conundrum (1978)](https://www.worldradiohistory.com/BOOKSHELF-ARH/Business/The-Radio-Format-Conundrum-Routt-McGrath-Weiss-1978.pdf).

@@ -549,6 +549,7 @@ public partial class ChartAuditRunner : Node {
 			StationTrackRecord.Report();
 			NameRecognitionFloor.Report();
 			CellExposure.Report();
+			FameMonotonicityProbe.Report();
 			GD.Print($"CHART_AUDIT_COMPLETE run={runName} weeks={requestedWeeks}");
 			GetTree().Quit(0);
 		} catch (AuditMemoryStop) {
