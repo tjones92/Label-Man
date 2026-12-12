@@ -1,7 +1,7 @@
 [gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://UI/PlayerMenu/player_menu_prop.gd" id="1_prop"]
-[ext_resource type="Texture2D" path="res://Art/Player Menu/Player 2D/Default.png" id="2_portrait"]
+[ext_resource type="PackedScene" path="res://UI/PlayerMenu/label_man.glb" id="2_player"]
 
 [sub_resource type="Environment" id="Environment_studio"]
 background_mode = 1
@@ -48,7 +48,10 @@ position = Vector3(-4.46, -0.31, 0)
 rotation_degrees = Vector3(1, -6, -1.5)
 scale = Vector3(0.78, 0.91, 1)
 script = ExtResource("1_prop")
-portrait = ExtResource("2_portrait")
+
+[node name="LabelMan" parent="Mirror" instance=ExtResource("2_player")]
+position = Vector3(0.09, -2.35, 0.79)
+scale = Vector3(3.12, 2.67, 2.43)
 
 [node name="Notebook" type="Node3D" parent="."]
 position = Vector3(1.43, -0.31, 0)

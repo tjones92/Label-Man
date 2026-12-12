@@ -55,6 +55,15 @@ public partial class PlayerMenuChecks : Node {
 			await Frame();
 			var sheet = Descendants(office).OfType<PlayerCharacterPanel>().Single();
 			Check(sheet.Visible && Shows(sheet, "The Trade Insider") && Shows(sheet, "DECEMBER POINTS  1"), "Office opens the live character sheet");
+			var mirror = sheet.GetNode<Node3D>("PlayerMenuPropViewport/PlayerMenuProps/Mirror/LabelMan");
+			var idle = mirror.GetNode<AnimationPlayer>("AnimationPlayer");
+			Check(idle.IsPlaying() && idle.CurrentAnimation == "Idle" &&
+				idle.GetAnimation("Idle").LoopMode == Animation.LoopModeEnum.Linear &&
+				Descendants(mirror).OfType<MeshInstance3D>().Any(mesh => mesh.Skin != null),
+				"The mirror shows a skinned character with a looping idle");
+			double start = idle.CurrentAnimationPosition;
+			await Frame();
+			Check(idle.CurrentAnimationPosition != start, "The mirror idle advances while visible");
 			Check(Shows(sheet, "0 RENOWN") && Shows(sheet, "Unknown"), "A fresh career starts without renown");
 			var ear = Descendants(sheet).OfType<Button>().Single(button => button.Name == "Ear");
 			var earRecords = Descendants(ear).OfType<RecordTierRow>().Single();
@@ -78,6 +87,7 @@ public partial class PlayerMenuChecks : Node {
 
 			Press(sheet, "LABEL DOSSIER  →");
 			await Frame();
+			Check(!idle.CanProcess(), "The hidden mirror pauses behind the dossier");
 			var dossier = Descendants(office).OfType<LabelDetailPanel>().Single();
 			Check(!sheet.Visible && dossier.Visible && Shows(dossier, "OFFICE COPY") && Shows(dossier, "No standing distribution"),
 				"A fresh player label gets the private copy and distribution empty state");

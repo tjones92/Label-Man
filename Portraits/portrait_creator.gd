@@ -2,7 +2,7 @@ extends Control
 
 const DNA = preload("res://Portraits/portrait_dna.gd")
 const Booth = preload("res://Portraits/portrait_booth.gd")
-const FINISH_SHADER = preload("res://Portraits/portrait_finish.gdshader")
+const Renderer = preload("res://Portraits/portrait_renderer.gd")
 const SAMPLE_SEEDS := ["studio-0329", "studio-2459", "studio-2919", "studio-0439",
 	"studio-0386", "studio-3384", "studio-2868", "studio-1487"]
 const PAPER := Color("#f0e4cd")
@@ -10,16 +10,13 @@ const INK := Color("#202c2b")
 const MUTED := Color("#596561")
 const ACCENT := Color("#9d4a35")
 
-var _booth := Booth.new()
+var _renderer := Renderer.new()
 var _genes := PackedInt32Array()
 var _seed_genes := PackedInt32Array()
 var _active_seed := ""
 var _angle := Booth.DEFAULT_ANGLE
-var _hair := 0
-var _outfit := 0
-var _finish := ShaderMaterial.new()
-var _canvas := SubViewport.new()
-var _paint := TextureRect.new()
+var _hair := -1
+var _outfit := -1
 var _preview: TextureRect
 var _seed: LineEdit
 var _caption: Label
@@ -37,15 +34,8 @@ func _ready() -> void:
 	_sliders.resize(DNA.LABELS.size())
 	_readouts.resize(DNA.LABELS.size())
 	_build_interface()
-	add_child(_booth)
-	_canvas.size = _booth.size
-	_canvas.transparent_bg = true
-	_canvas.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	add_child(_canvas)
-	_canvas.add_child(_paint)
-	_paint.size = Vector2(_canvas.size)
-	_paint.material = _finish
-	_booth.portrait_ready.connect(_show_portrait)
+	add_child(_renderer)
+	_renderer.portrait_ready.connect(_show_portrait)
 	_apply_seed(SAMPLE_SEEDS[0])
 
 
@@ -102,7 +92,7 @@ func _build_preview(column: VBoxContainer) -> void:
 	var plate := TextureRect.new()
 	var gradient := Gradient.new()
 	gradient.offsets = PackedFloat32Array([0.0, 0.58, 1.0])
-	gradient.colors = PackedColorArray([Color("#58736a"), Color("#364b48"), Color("#253735")])
+	gradient.colors = PackedColorArray([Color("#fffaf0"), Color("#f9efd9"), Color("#e3d4b9")])
 	var backdrop := GradientTexture2D.new()
 	backdrop.gradient = gradient
 	backdrop.width = 512
@@ -119,7 +109,6 @@ func _build_preview(column: VBoxContainer) -> void:
 	_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_finish.shader = FINISH_SHADER
 	plate.add_child(_preview)
 	_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
@@ -130,7 +119,7 @@ func _build_preview(column: VBoxContainer) -> void:
 	_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(_caption)
 	var angles := ButtonGroup.new()
-	for option in [["Front", 0], ["Portrait (12°)", Booth.DEFAULT_ANGLE], ["Three-quarter", 26]]:
+	for option in [["Front", 0], ["Candid", Booth.DEFAULT_ANGLE], ["Three-quarter", 26]]:
 		var button := _button(option[0], _set_angle.bind(option[1]))
 		button.toggle_mode = true
 		button.button_group = angles
@@ -140,8 +129,8 @@ func _build_preview(column: VBoxContainer) -> void:
 	var wardrobe := HBoxContainer.new()
 	wardrobe.add_theme_constant_override("separation", 12)
 	column.add_child(wardrobe)
-	_add_style_picker(wardrobe, "Hair", ["Bald"] + Booth.Head.HAIR_NAMES, _set_hair)
-	_add_style_picker(wardrobe, "Outfit", ["None"] + Booth.Head.OUTFIT_NAMES, _set_outfit)
+	_add_style_picker(wardrobe, "Hair", ["From seed", "Bald"] + Booth.Head.HAIR_NAMES, _set_hair)
+	_add_style_picker(wardrobe, "Outfit", ["From seed", "None"] + Booth.Head.OUTFIT_NAMES, _set_outfit)
 
 
 func _add_style_picker(row: HBoxContainer, caption: String, choices: Array, action: Callable) -> void:
@@ -297,7 +286,8 @@ func _refresh_portrait() -> void:
 	for i in _samples.size():
 		_samples[i].set_pressed_no_signal(not custom and _active_seed == SAMPLE_SEEDS[i])
 	_status.text = "Apply seed to restore the original face." if custom else ""
-	_booth.request_portrait(_genes, _angle, _active_seed, _hair, _outfit)
+	_save.disabled = true
+	_renderer.request_portrait(_genes, _angle, _active_seed, _hair, _outfit)
 
 
 func _set_angle(angle: int) -> void:
@@ -306,28 +296,23 @@ func _set_angle(angle: int) -> void:
 
 
 func _set_hair(index: int) -> void:
-	_hair = index
+	_hair = index - 1
 	_refresh_portrait()
 
 
 func _set_outfit(index: int) -> void:
-	_outfit = index
+	_outfit = index - 1
 	_refresh_portrait()
 
 
-func _show_portrait(texture: ImageTexture) -> void:
-	_paint.texture = texture
-	_set_finish(_paint.material != null)
+func _show_portrait(texture: Texture2D) -> void:
+	_preview.texture = texture
 	_save.disabled = false
 
 
 func _set_finish(enabled: bool) -> void:
-	_paint.material = _finish if enabled else null
-	if enabled:
-		_canvas.render_target_update_mode = SubViewport.UPDATE_ONCE
-		_preview.texture = _canvas.get_texture()
-	else:
-		_preview.texture = _paint.texture
+	_renderer.set_finish(enabled)
+	_refresh_portrait()
 
 
 func _open_save_dialog() -> void:

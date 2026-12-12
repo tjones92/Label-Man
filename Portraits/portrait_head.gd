@@ -3,14 +3,21 @@ extends Node3D
 
 const DNA = preload("res://Portraits/portrait_dna.gd")
 const MODEL = preload("res://Art/Characters/defaultmale.glb")
+const Locks = preload("res://Portraits/portrait_locks.gd")
+const FEATURE_LAYER := 2
+const FEATURE_SHADER = preload("res://Portraits/portrait_features.gdshader")
 const SKIN_SHADER = preload("res://Portraits/portrait_skin.gdshader")
 const EYE_SHADER = preload("res://Portraits/portrait_eyes.gdshader")
 const BROW_SHADER = preload("res://Portraits/portrait_brows.gdshader")
 const LIGHT_SKIN = preload("res://Art/Characters/young_caucasian_male/young_lightskinned_male_diffuse.png")
 const MIDDLE_SKIN = preload("res://Art/Characters/young_asian_male/young_lightskinned_male_diffuse3.png")
 const DEEP_SKIN = preload("res://Art/Characters/young_african_male/young_darkskinned_male_diffuse.png")
+# Display-space paint shared by hair, loose locks and brows, even when bald.
+const HAIR_COLORS := [Color(0.40, 0.27, 0.20), Color(0.65, 0.36, 0.20),
+	Color(0.29, 0.24, 0.22), Color(0.75, 0.51, 0.27)]
+const SILVER := Color(0.84, 0.77, 0.67)
 const HAIR_NAMES := ["Pompadour", "Side Part", "Waves", "Slick Back"]
-const OUTFIT_NAMES := ["Leather Jacket", "Gold Stage Jacket"]
+const OUTFIT_NAMES := ["Leather Jacket", "Stage Jacket"]
 const HAIR_SCENES := [
 	preload("res://Art/Characters/rnr hair1.glb"),
 	preload("res://Art/Characters/rnr hair2.glb"),
@@ -24,17 +31,18 @@ const OUTFIT_SCENES := [
 
 # Each slider blends a set of authored targets. Paired targets keep the seeded face symmetric.
 const FACE_MORPHS := {
-	DNA.Gene.AGE: {"l-eye-bag-incr": 0.8, "r-eye-bag-incr": 0.8,
-		"mouth-laugh-lines-out": 0.32, "neck-double-incr": 0.18},
-	DNA.Gene.FACE_LENGTH: {"chin-height-incr": 0.32},
-	DNA.Gene.JAW: {"chin-width-incr": 0.45, "head-fat-incr": 0.10},
+	DNA.Gene.AGE: {"l-eye-bag-incr": 0.23, "r-eye-bag-incr": 0.23,
+		"mouth-laugh-lines-out": 0.12, "neck-double-incr": 0.10},
+	DNA.Gene.FACE_LENGTH: {"chin-height-incr": 0.59},
+	DNA.Gene.JAW: {"chin-width-incr": 0.66, "head-fat-incr": 0.25},
 	DNA.Gene.CHEEKS: {"l-cheek-bones-incr": 0.52, "r-cheek-bones-incr": 0.52,
 		"l-cheek-trans-up": 0.26, "r-cheek-trans-up": 0.26},
-	DNA.Gene.NOSE_WIDTH: {"nose-scale-horiz-incr": 0.76, "nose-width3-incr": 0.40},
+	DNA.Gene.NOSE_WIDTH: {"nose-scale-horiz-incr": 0.76, "nose-width3-incr": 0.40,
+		"nose-nostrils-width-incr": 0.36},
 	DNA.Gene.NOSE_DEPTH: {"nose-scale-depth-incr": 0.85, "nose-hump-incr": 0.45},
 	DNA.Gene.EYE_TILT: {"l-eye-corner1-up": 0.85, "r-eye-corner1-up": 0.85},
-	DNA.Gene.LIPS: {"mouth-upperlip-width-incr": 0.18, "mouth-lowerlip-height-incr": 0.12,
-		"mouth-lowerlip-volume-incr": 0.20},
+	DNA.Gene.LIPS: {"mouth-upperlip-height-incr": 0.16, "mouth-lowerlip-height-incr": 0.15,
+		"mouth-lowerlip-volume-incr": 0.11},
 	DNA.Gene.EARS: {"l-ear-wing-incr": 0.50, "r-ear-wing-incr": 0.50},
 }
 
@@ -50,9 +58,12 @@ const SKIN_MATERIAL := "Human.body"
 const SKIN_DETAILS := ["Human.eyebrow001", "Human.eyelashes01"]
 const ATTACHMENT_RADIUS_SQUARED := 0.0065 * 0.0065
 const EYE_CENTERS := [Vector3(-0.02942, 1.62050, 0.13033), Vector3(0.02942, 1.62050, 0.13033)]
+const EXPRESSION_KEYS := ["mouth-angles-up", "eyebrows-trans-up", "eyebrows-angle-up",
+	"l-cheek-trans-up", "r-cheek-trans-up", "mouth-dimples-out"]
 const NEUTRAL_DETAILS := {"l-eye-height1-incr": -0.14, "r-eye-height1-incr": -0.14,
 	"mouth-scale-horiz-incr": 0.10, "mouth-lowerlip-middle-up": 0.32, "mouth-lowerlip-ext-up": 0.22}
 
+var _teeth: MeshInstance3D
 var _skin := ShaderMaterial.new()
 var _eyes := ShaderMaterial.new()
 var _brows := ShaderMaterial.new()
@@ -64,6 +75,7 @@ var _detail_caps: Dictionary[String, float] = {}
 var _morph_parts: Dictionary[MeshInstance3D, PackedInt32Array] = {}
 var _eye_offsets: Dictionary[int, PackedVector3Array] = {}
 var _eye_centers := PackedVector3Array(EYE_CENTERS)
+var _wardrobe_materials: Array[ShaderMaterial] = []
 var _hair: Array[Node3D] = []
 var _outfits: Array[Node3D] = []
 
@@ -109,6 +121,7 @@ func _ready() -> void:
 
 	var rest := _blend_surface(base, base, exported, defaults)
 	# Close the narrow gap in the exported neutral pose before layering expressions.
+	var open_vertices: PackedVector3Array = rest[Mesh.ARRAY_VERTEX].duplicate()
 	var rest_vertices: PackedVector3Array = rest[Mesh.ARRAY_VERTEX]
 	for i in rest_vertices.size():
 		var point := rest_vertices[i]
@@ -118,6 +131,13 @@ func _ready() -> void:
 		point.y -= clampf(height, -0.0012, 0.0012) * lip
 		rest_vertices[i] = point
 	rest[Mesh.ARRAY_VERTEX] = rest_vertices
+	# Keep paint landmarks in neutral-face millimeters as the vertices move.
+	var landmarks := PackedVector2Array()
+	landmarks.resize(rest_vertices.size())
+	for i in rest_vertices.size():
+		var point := rest_vertices[i]
+		landmarks[i] = Vector2(point.x, point.y - EYE_CENTERS[0].y) * 1000.0
+	rest[Mesh.ARRAY_TEX_UV2] = landmarks
 	var face_targets: Array[Array] = []
 	var slider_keys := {}
 	for gene: DNA.Gene in FACE_MORPHS:
@@ -145,8 +165,9 @@ func _ready() -> void:
 
 	for key: String in key_indices:
 		var feature := key.trim_prefix("l-").trim_prefix("r-")
-		if slider_keys.has(key) or not (key in NEUTRAL_DETAILS or key == "mouth-angles-up" or
-				key in DNA.HEAD_SHAPES or key in DNA.NOSE_SHAPES or feature in DNA.SAFE_DETAILS):
+		# The cheeks need an independent lift for smiling even when the slider is neutral.
+		if key not in EXPRESSION_KEYS and (slider_keys.has(key) or not (key in NEUTRAL_DETAILS or
+				key in DNA.HEAD_SHAPES or key in DNA.NOSE_SHAPES or feature in DNA.SAFE_DETAILS)):
 			continue
 		var index: int = key_indices[key]
 		_detail_indices[key] = face_targets.size()
@@ -162,6 +183,10 @@ func _ready() -> void:
 		var corner := Vector2((absf(point.x) - 0.023) / 0.017, (point.y - 1.549) / 0.019)
 		var lift := exp(-corner.length_squared()) * smoothstep(0.128, 0.147, point.z)
 		smile_vertices[i] += Vector3(signf(point.x) * 0.0026, 0.0052, 0.0008) * lift
+		# Lift the lower lid with the cheek, without lowering the upper lash line.
+		var lid := Vector2((absf(point.x) - 0.033) / 0.014, (point.y - 1.613) / 0.0048)
+		var squint := exp(-lid.length_squared()) * smoothstep(0.128, 0.138, point.z)
+		smile_vertices[i] += Vector3(0.0, 0.00105, 0.0006) * squint
 	smile[Mesh.ARRAY_VERTEX] = smile_vertices
 	var smirk := smile.duplicate(true)
 	for i in rest[Mesh.ARRAY_VERTEX].size():
@@ -174,27 +199,74 @@ func _ready() -> void:
 	_shape_names.append("Smirk")
 	face_targets.append(smirk)
 
+	# Use the original lip seam, before the neutral pose closes it. The upper lip
+	# lifts to show the teeth, while the jaw drops slightly under the lower lip.
+	for i in open_vertices.size():
+		var point := open_vertices[i]
+		var t := absf(point.x)
+		var center := (1.0 - smoothstep(0.008, 0.028, t)) * smoothstep(0.124, 0.147, point.z)
+		var upper := smoothstep(1.5481, 1.5487, point.y)
+		var lift := lerpf(-0.003, 0.0055, upper) * (1.0 - smoothstep(0.006, 0.020, absf(point.y - 1.5484)))
+		open_vertices[i] = smile_vertices[i] + Vector3.UP * lift * center
+	_detail_indices["grin"] = face_targets.size()
+	_shape_names.append("Grin")
+	face_targets.append(_with_vertices(smile, open_vertices))
+
 	_add_part(body, rest, face_targets, _skin)
 	for source: MeshInstance3D in parts:
 		if source == body:
 			continue
 		var material := source.get_active_material(0) as StandardMaterial3D
 		var arrays := source.mesh.surface_get_arrays(0)
+		if material.resource_name == "Human.teeth_base":
+			# A curved painted row behind the lips follows the same rigid anchors.
+			var row := QuadMesh.new()
+			row.size = Vector2(0.052, 0.018)
+			row.subdivide_width = 20
+			row.subdivide_depth = 7
+			arrays = row.get_mesh_arrays()
+			var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			for i in points.size():
+				# Recede into the mouth below the cutting edge, even with thin lips.
+				var inset := smoothstep(0.001, 0.006, -points[i].y) * 0.009
+				points[i] += Vector3(0.0, 1.548, 0.155 - inset - 17.0 * points[i].x * points[i].x)
+			arrays[Mesh.ARRAY_VERTEX] = points
 		var targets: Array[Array] = []
 		if material.resource_name in SKIN_DETAILS:
-			targets = _fit_skin_details(arrays, rest[Mesh.ARRAY_VERTEX], face_targets)
+			targets = _fit_skin_details(arrays, rest_vertices, face_targets,
+				material.resource_name == "Human.eyelashes01")
 		elif material.resource_name in ["Human.low-poly", "Human.teeth_base"]:
 			targets = _fit_rigid_details(arrays, rest[Mesh.ARRAY_VERTEX], face_targets,
 				material.resource_name == "Human.low-poly")
-		_add_part(source, arrays, targets, _detail_material(material))
+		var part := _add_part(source, arrays, targets, _detail_material(material))
+		if material.resource_name == "Human.teeth_base":
+			_teeth = part
 	model.free()
-	_add_wardrobe(HAIR_SCENES, _hair)
-	_add_wardrobe(OUTFIT_SCENES, _outfits)
+	_add_wardrobe(HAIR_SCENES, _hair, true)
+	_add_wardrobe(OUTFIT_SCENES, _outfits, false)
 
 
-func _add_wardrobe(scenes: Array, wardrobe: Array[Node3D]) -> void:
+func _add_wardrobe(scenes: Array, wardrobe: Array[Node3D], is_hair: bool) -> void:
 	for scene: PackedScene in scenes:
 		var item := scene.instantiate() as Node3D
+		for mesh: MeshInstance3D in item.find_children("*", "MeshInstance3D", true, false):
+			var source := mesh.get_active_material(0) as StandardMaterial3D
+			var paint := ShaderMaterial.new()
+			paint.shader = preload("res://Portraits/portrait_wardrobe.gdshader")
+			paint.set_shader_parameter("atlas", source.albedo_texture)
+			paint.set_shader_parameter("hair", is_hair)
+			mesh.material_override = paint
+			_add_feature_mesh(mesh, false, is_hair, not is_hair)
+			_wardrobe_materials.append(paint)
+			if is_hair:
+				var curls := MeshInstance3D.new()
+				curls.mesh = Locks.build(mesh.mesh, wardrobe.size() + 1)
+				var tint := paint.duplicate() as ShaderMaterial
+				tint.set_shader_parameter("curl", true)
+				curls.material_override = tint
+				mesh.add_child(curls)
+				_add_feature_mesh(curls, false, true)
+				_wardrobe_materials.append(tint)
 		item.hide()
 		add_child(item)
 		wardrobe.append(item)
@@ -213,8 +285,17 @@ func apply_dna(genes: PackedInt32Array, seed_text := "") -> void:
 	_skin.set_shader_parameter("undertone", genes[DNA.Gene.UNDERTONE] / 100.0)
 	var age := DNA.age_amount(genes)
 	_skin.set_shader_parameter("age", age)
-	_brows.set_shader_parameter("age", age)
-	_brows.set_shader_parameter("melanin", genes[DNA.Gene.MELANIN] / 100.0)
+	_skin.set_shader_parameter("fullness", genes[DNA.Gene.LIPS] * 0.01)
+	var palette := (seed_text + "/palette").sha256_buffer()
+	var color: Color = HAIR_COLORS[palette[0] % HAIR_COLORS.size()].lerp(SILVER, age * 0.85)
+	var pigment := Vector3(color.r, color.g, color.b)
+	for paint in _wardrobe_materials:
+		if paint.get_shader_parameter("hair"):
+			paint.set_shader_parameter("hair_color", pigment)
+			paint.set_shader_parameter("age", age)
+		else:
+			paint.set_shader_parameter("swatch", palette[1] % 4)
+	_brows.set_shader_parameter("hair_color", pigment)
 	_brows.set_shader_parameter("style", (seed_text + "/brows").sha256_buffer()[0] % 4)
 	var eye_color := 0
 	if genes.size() > DNA.Gene.EYE_COLOR:
@@ -223,7 +304,11 @@ func apply_dna(genes: PackedInt32Array, seed_text := "") -> void:
 	var weights := PackedFloat32Array()
 	weights.resize(_shape_names.size())
 	for gene: DNA.Gene in _increase_indices:
-		weights[_increase_indices[gene]] = DNA.morph_amount(genes, gene)
+		var amount := DNA.morph_amount(genes, gene)
+		if gene != DNA.Gene.AGE and not _decrease_indices.has(gene):
+			# The GLB only supplies positive deltas for most features.
+			amount -= 0.62 * DNA.morph_amount(genes, gene, true)
+		weights[_increase_indices[gene]] = amount
 	for gene: DNA.Gene in _decrease_indices:
 		weights[_decrease_indices[gene]] = DNA.morph_amount(genes, gene, true)
 	var details := DNA.detail_weights(seed_text, _detail_caps)
@@ -232,10 +317,25 @@ func apply_dna(genes: PackedInt32Array, seed_text := "") -> void:
 	for key in NEUTRAL_DETAILS:
 		if _detail_indices.has(key):
 			weights[_detail_indices[key]] += NEUTRAL_DETAILS[key]
-	# Calm, relaxed smile, or a one-sided smirk. Slider edits retain the expression.
-	match (seed_text + "/expression").sha256_buffer()[0] % 3:
-		1: weights[_detail_indices["mouth-angles-up"]] = 0.46
-		2: weights[_detail_indices["smirk"]] = 0.60
+	var pose := (seed_text + "/expression").sha256_buffer()
+	var expression := pose[0] % 4
+	_teeth.visible = expression == 3
+	var smile := [0.0, 0.92, 0.55, 1.0][expression] as float
+	_skin.set_shader_parameter("smile", smile)
+	_skin.set_shader_parameter("crease_seed", pose[4] / 255.0)
+	if expression != 0:
+		var mouth: String = ["", "mouth-angles-up", "smirk", "grin"][expression]
+		weights[_detail_indices[mouth]] = 0.98
+	weights[_detail_indices["mouth-scale-horiz-incr"]] += smile * 0.36 + (pose[1] / 255.0 - 0.5) * 0.48
+	weights[_detail_indices["mouth-dimples-out"]] = 0.45 * smile
+	weights[_detail_indices["eyebrows-trans-up"]] = (pose[2] / 255.0 - 0.5) * 0.65
+	weights[_detail_indices["eyebrows-angle-up"]] = (pose[3] / 255.0 - 0.5) * 0.64
+	for side in ["l-", "r-"]:
+		# Retain the character's cheekbones while losing some soft tissue with age.
+		var cheek := _detail_indices[side + "cheek-volume-incr"]
+		weights[cheek] = weights[cheek] * 0.64 - age * 0.50
+		weights[_detail_indices[side + "cheek-trans-up"]] = smile * 0.52
+		weights[_detail_indices[side + "eye-height1-incr"]] -= smile * 0.30
 	_eye_centers = PackedVector3Array(EYE_CENTERS)
 	for i in _eye_offsets:
 		_eye_centers[0] += _eye_offsets[i][0] * weights[i]
@@ -308,13 +408,13 @@ func _detail_material(material: StandardMaterial3D) -> Material:
 	detail.clearcoat_enabled = false
 	match material.resource_name:
 		"Human.teeth_base":
-			# The closed lips leave the teeth entirely in cavity shadow.
-			detail.albedo_color = Color(0.24, 0.16, 0.15)
-			detail.roughness = 1.0
-			detail.metallic_specular = 0.0
+			var teeth := ShaderMaterial.new()
+			teeth.shader = preload("res://Portraits/portrait_smile.gdshader")
+			return teeth
 		"Human.eyelashes01":
 			detail.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			detail.albedo_color = Color(1.0, 1.0, 1.0, 0.30)
+			detail.cull_mode = BaseMaterial3D.CULL_DISABLED
+			detail.albedo_color = Color(0.30, 0.21, 0.18, 0.85)
 		_:
 			detail.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 	return detail
@@ -362,11 +462,22 @@ func _blend_surface(base: Array, rest: Array, exported: Array[Array], weights: D
 	return blended
 
 
-func _fit_skin_details(arrays: Array, skin: PackedVector3Array, targets: Array[Array]) -> Array[Array]:
+func _fit_skin_details(arrays: Array, skin: PackedVector3Array, targets: Array[Array],
+		lashes: bool) -> Array[Array]:
 	var details: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	# The GLB exports the brows and lashes separately. Fit them to the closest
 	# part of the moving lid or brow.
 	var influences := _skin_influences(details, skin)
+	if lashes:
+		# Lift the upper tips clear of the lid, retaining the original root anchors.
+		for i in details.size():
+			var p := details[i]
+			var u := (absf(p.x) - 0.031) / 0.014
+			var arch := 1.622 - 0.0047 * u * u + 0.0007 * u
+			var lift := smoothstep(arch - 0.0005, arch + 0.003, p.y)
+			var outer := smoothstep(0.023, 0.041, absf(p.x))
+			details[i] += Vector3(signf(p.x) * outer * 0.0008, 0.0011, 0.00060) * lift
+		arrays[Mesh.ARRAY_VERTEX] = details
 	var fitted: Array[Array] = []
 	for target in targets:
 		var skin_target: PackedVector3Array = target[Mesh.ARRAY_VERTEX]
@@ -450,7 +561,7 @@ func _with_vertices(arrays: Array, vertices: PackedVector3Array) -> Array:
 	return shape
 
 
-func _add_part(source: MeshInstance3D, arrays: Array, targets: Array[Array], material: Material) -> void:
+func _add_part(source: MeshInstance3D, arrays: Array, targets: Array[Array], material: Material) -> MeshInstance3D:
 	var mesh := ArrayMesh.new()
 	mesh.blend_shape_mode = Mesh.BLEND_SHAPE_MODE_NORMALIZED
 	var shapes: Array[Array] = []
@@ -474,8 +585,28 @@ func _add_part(source: MeshInstance3D, arrays: Array, targets: Array[Array], mat
 	var part := MeshInstance3D.new()
 	part.name = source.name
 	part.mesh = mesh
-	if material == _brows:
+	if material == _brows or source.name == "Human_eyelashes01":
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(part)
 	if not shapes.is_empty():
 		_morph_parts[part] = indices
+	if material == _skin or material == _eyes or source.name == "Human_teeth_base":
+		var mask := _add_feature_mesh(part, material == _skin)
+		if not shapes.is_empty():
+			_morph_parts[mask] = indices
+	return part
+
+
+func _add_feature_mesh(part: MeshInstance3D, skin: bool, hair := false, garment := false) -> MeshInstance3D:
+	var mask := MeshInstance3D.new()
+	mask.mesh = part.mesh
+	mask.layers = FEATURE_LAYER
+	mask.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var paint := ShaderMaterial.new()
+	paint.shader = FEATURE_SHADER
+	paint.set_shader_parameter("skin", skin)
+	paint.set_shader_parameter("hair", hair)
+	paint.set_shader_parameter("garment", garment)
+	mask.material_override = paint
+	part.add_child(mask)
+	return mask

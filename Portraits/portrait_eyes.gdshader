@@ -34,11 +34,11 @@ void fragment() {
 	float luminance = dot(pigment, vec3(0.2126, 0.7152, 0.0722));
 	float mask = within_iris * smoothstep(0.033, 0.043, radius) *
 		smoothstep(0.018, 0.12, chroma) * (1.0 - smoothstep(0.40, 0.60, luminance));
-	vec3 iris = iris_color.rgb * mix(0.26, 1.15, smoothstep(0.05, 0.57, peak));
+	vec3 iris = mix(iris_color.rgb, vec3(dot(iris_color.rgb, vec3(0.30, 0.55, 0.15))), 0.32) * mix(0.27, 0.87, smoothstep(0.05, 0.57, peak));
 	float ring = smoothstep(0.087, 0.105, radius) * within_iris;
-	float lid = smoothstep(-0.002, 0.0035, eye_height);
-	vec3 sclera = eye * vec3(0.70, 0.67, 0.64);
-	ALBEDO = mix(sclera, iris, mask) * (1.0 - 0.56 * lid) * (1.0 - 0.43 * ring);
+	float lid = smoothstep(-0.0017, 0.00025, eye_height);
+	vec3 sclera = eye * vec3(0.57, 0.49, 0.40);
+	ALBEDO = mix(sclera, iris, mask) * (1.0 - 0.69 * lid) * (1.0 - 0.43 * ring);
 	ROUGHNESS = 0.06;
 	METALLIC = 0.0;
 	SPECULAR = 0.0;
@@ -47,5 +47,5 @@ void fragment() {
 
 	// The studio softbox is painted into both irises in matching anatomical coordinates.
 	float glint = distance(iris_uv, vec2(-0.036, -0.022));
-	EMISSION = vec3(2.0) * (1.0 - smoothstep(0.015, 0.025, glint));
+	EMISSION = ALBEDO * 0.32 + vec3(1.75, 1.56, 1.32) * (1.0 - smoothstep(0.010, 0.019, glint));
 }

@@ -1,10 +1,6 @@
 shader_type spatial;
 render_mode unshaded;
 
-uniform sampler2D portrait : source_color, filter_linear, repeat_disable;
-uniform float portrait_x_scale = 1.0;
-uniform bool show_portrait = false;
-
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
@@ -74,13 +70,5 @@ void fragment() {
 	float chip = 1.0 - smoothstep(0.003, 0.022, length((uv - vec2(0.73, 0.35)) * vec2(1.0, 1.8)));
 	glass = mix(glass, vec3(0.59, 0.58, 0.52), chip * 0.85);
 
-	// Composite the cutout over the finished glass so dirt and cracks leave the figure clear.
-	if (show_portrait) {
-		vec2 portrait_uv = (uv - 0.5) * vec2(portrait_x_scale, 1.0) / 0.92 + 0.5;
-		if (all(greaterThanEqual(portrait_uv, vec2(0.0))) && all(lessThanEqual(portrait_uv, vec2(1.0)))) {
-			vec4 player = texture(portrait, portrait_uv);
-			glass = mix(glass, player.rgb, player.a);
-		}
-	}
 	ALBEDO = glass;
 }

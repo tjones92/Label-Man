@@ -4,12 +4,12 @@ extends Node3D
 enum Prop { MIRROR, NOTEBOOK }
 
 const GLASS = preload("res://UI/PlayerMenu/mirror_glass.gdshader")
+const PLAYER = preload("res://UI/PlayerMenu/mirror_player.gdshader")
 const LEATHER = preload("res://UI/PlayerMenu/notebook_leather.gdshader")
 const CORNER_STEPS := 12
 const COVER_SIZE := Vector2(8.65, 5.61)
 
 @export var prop: Prop = Prop.MIRROR
-@export var portrait: Texture2D
 
 
 func _ready() -> void:
@@ -29,14 +29,13 @@ func _build_mirror() -> void:
 	_trim("Outer bevel", frame, rounded_edge, 0.10, 0.18, _finish(Color("69482c"), 0.58))
 	_trim("Patinated moulding", rounded_edge, reveal, 0.18, 0.24, _finish(Color("735337"), 0.62, 0.24))
 	_trim("Brass lip", reveal, glass, 0.24, 0.16, _finish(Color("906639"), 0.53, 0.28))
-	var material := _shader(GLASS)
-	if portrait != null:
-		var glass_aspect := (glass_size.x * scale.x) / (glass_size.y * scale.y)
-		var portrait_aspect := float(portrait.get_width()) / portrait.get_height()
-		material.set_shader_parameter("portrait", portrait)
-		material.set_shader_parameter("portrait_x_scale", glass_aspect / portrait_aspect)
-		material.set_shader_parameter("show_portrait", true)
-	_solid("Cracked glass", glass, 0.11, 0.165, material)
+	_solid("Cracked glass", glass, 0.11, 0.165, _shader(GLASS))
+	# The GLB stores the baked fabric and skin colors on the vertices.
+	var figure: MeshInstance3D = $LabelMan/Skeleton/Skeleton3D/LabelMan
+	figure.material_override = _shader(PLAYER)
+	var animator: AnimationPlayer = $LabelMan/AnimationPlayer
+	animator.get_animation("Idle").loop_mode = Animation.LOOP_LINEAR
+	animator.play("Idle")
 
 
 func _build_notebook() -> void:
