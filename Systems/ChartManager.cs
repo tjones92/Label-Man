@@ -1936,7 +1936,8 @@ public partial class ChartManager : Node {
 	private static int AttachmentRequest(MarketIntent intent) {
 		var record = intent.Record;
 		var audience = record.fanAudience;
-		if (record.weeksSinceRelease is < 1 or > 3 || audience == null || audience.soundContinuity <= 0
+		if (record.weeksSinceRelease < 1 || record.weeksSinceRelease > (FandomExperiment.Purchases ? 6 : 3)
+			|| audience == null || audience.soundContinuity <= 0
 			|| !audience.regions.TryGetValue(intent.Data.regionId, out var fans)) return 0;
 		int stock = PostRationStockClip.AvailableUnits(intent.Data.unitsInStores, intent.Data.storeCapacityThisWeek);
 		return (int)Math.Min(Math.Floor(fans.priorityRaw), Math.Min(intent.Serviceable, stock));
@@ -2725,7 +2726,11 @@ public partial class ChartManager : Node {
 				CellExposure.Hear(heardArtist, record.baseRecord, region.regionId, tail,
 					reporterPanelWeight > 0f && stationNetwork != null ? reporterPanelWeight : 0f, data.jukeboxPlay,
 					CellExposure.BuzzLiking && SingleCommercialFit.Applies(record)
-						? SingleCommercialFit.Multiplier(record, region.regionId, GetLabelById(record.baseRecord.labelId)) / SingleCommercialFit.Scale : 1f);
+						? CellExposure.BuzzSmooth ? SingleCommercialFit.SmoothBuzz(record, region.regionId)
+							: SingleCommercialFit.Multiplier(record, region.regionId, GetLabelById(record.baseRecord.labelId)) / SingleCommercialFit.Scale
+						: 1f, CellExposure.DemographicResponse && CellExposure.BuzzLiking
+							? SingleCommercialFit.GroupBuzz(record, region.regionId, GetLabelById(record.baseRecord.labelId)) : null,
+					CellExposure.ActAffinity ? record.fanAudience?.drawShifts : null);
 			if (RegionalRadioBuildObserve.Wants(record, data))
 				RegionalRadioBuildObserve.Row(currentChartWeek, year, record, region, data, obsBuildAge, obsBuild, obsHeat, obsReach,
 					obsTarget, obsStart, tail, reporterPanelWeight > 0f && stationNetwork != null ? reporterPanelWeight : 0f, obsReporter);

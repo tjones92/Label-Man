@@ -229,6 +229,59 @@ public static class SingleCommercialFit {
 		return Evaluate(record, regionId, label, applyHitSupport: true);
 	}
 
+	// A gentler, continuous national slope for word of mouth only. Keep the same regional taste draw.
+	internal static float SmoothBuzz(RecordRuntimeData record, string regionId) =>
+		(float)Math.Exp(Lognormal(.5f, NationalZ(record.baseRecord, record.recentCoverAtLaunch))
+			+ Lognormal(RegionalSigma, Normal(record.baseRecord.recordId, regionId, RegionalDecision)));
+
+	// Reallocate residual taste variance, preserving the shared song and performance.
+	internal static void AddGroupTaste(Record record, float[] shifts, bool uniform = false) {
+		string id = record.recordId;
+		double residual = Math.Max(0, 1 - NamedAppeal.AudibleShare);
+		double variance = CellExposure.GroupVariance;
+		if (CellExposure.GenreVariance && !uniform) variance = CellExposure.VarianceFor(record, variance, residual);
+		double shared = (Math.Sqrt(residual - variance) - Math.Sqrt(residual)) * Normal(id, NationalKey, NationalDecision);
+		for (int i = 0; i < shifts.Length; i++)
+			shifts[i] += (float)(shared + Math.Sqrt(variance) * Normal(id, "group-taste", 0x43460600U + 2U * (uint)i));
+	}
+
+	// Request propensity per contact. No inventory, retail ramp, purchase rate or purchased-to-date.
+	internal static float EnthusiasmRate(RecordRuntimeData record, string region, float quality, FanReleaseRegion cohort) {
+		if (!Applies(record) || cohort?.buyerMix is not { } mix || record.fanAudience.drawShifts is not { } shifts) return 0;
+		double z = NationalZ(record.baseRecord, record.recentCoverAtLaunch);
+		double regional = Lognormal(RegionalSigma, Normal(record.baseRecord.recordId, region, RegionalDecision));
+		double fans = cohort.initial.Values.Sum(), likes = cohort.likeHeads ?? 0, knows = cohort.knowsOnlyHeads ?? 0;
+		double scale = cohort.knowsShare / Math.Max(1, fans + likes + knows);
+		double rate = 0;
+		for (int i = 0; i < mix.Length; i++) {
+			var m = cohort.relationshipMix;
+			double weight = (1 - cohort.knowsShare) * (m?[0][i] ?? mix[i]) + scale *
+				(knows * (m?[1][i] ?? mix[i]) + 1.5 * likes * (m?[2][i] ?? mix[i]) + 2 * fans * (m?[3][i] ?? mix[i]));
+			if (FandomExperiment.Requests && cohort.commitment != null)
+				weight += scale * fans * m[3][i] * 8 * cohort.commitment[i];
+			rate += weight * Math.Exp(Lognormal(.5f, z + shifts[i] + (cohort.affinity?[i] ?? 0)) + regional);
+		}
+		return (float)Math.Clamp(.0072 * quality / .7 * rate, 0, 1);
+	}
+
+	internal static float[] GroupBuzz(RecordRuntimeData record, string regionId, AILabel label) {
+		if (!CellExposure.DemographicResponse || !CellExposure.BuzzLiking || !Applies(record)
+			|| record.fanAudience?.drawShifts is not { } shifts) return null;
+		var (z, push) = NationalInputs(record, label);
+		double regional = Lognormal(RegionalSigma, Normal(record.baseRecord.recordId, regionId, RegionalDecision));
+		bool capped = !fitForAwareBuyers && RegionalFitExposure.Enabled && !RegionalFitExposure.Exposed(record, regionId);
+		var weights = new float[shifts.Length];
+		var affinity = record.fanAudience.regions.GetValueOrDefault(regionId)?.affinity;
+		for (int i = 0; i < shifts.Length; i++) {
+			double draw = z + shifts[i] + (affinity?[i] ?? 0);
+			double log = CellExposure.BuzzSmooth ? Lognormal(.5f, draw)
+				: National(draw, record.initialLaunchAwareness, push, record.actChartRecordAtLaunch ?? 0f);
+			if (capped && !CellExposure.BuzzSmooth) log = Math.Min(log, UnexposedCapLog);
+			weights[i] = (float)Math.Exp(log + regional);
+		}
+		return weights;
+	}
+
 	/// <summary>Read-only attribution under the current owner/push; not a counterfactual simulation.</summary>
 	public static float WithoutHitSupport(RecordRuntimeData record, string regionId, AILabel label) =>
 		Evaluate(record, regionId, label, applyHitSupport: false);
@@ -237,57 +290,145 @@ public static class SingleCommercialFit {
 		bool PublicConnected, float PublicCap, float ListenerStranger, float ListenerKnows, float ListenerPublicCap, float RequestFanCommitment) AudienceResponse(
 		RecordRuntimeData record, string regionId, AILabel label, double continuity, double fanTaste, bool hasKnows, bool hasLikes, bool hasFans,
 		double recognition = 0, double maxStrangerShift = 0, double strangerSlope = 0, double halfSaturation = .10,
-		double nameFloor = 0, double cellCurrency = 0) {
+		double nameFloor = 0, double cellCurrency = 0,
+		(double Stranger, double Knows, double ListenerKnows)? replayShares = null) {
 		if (!Applies(record)) return (1f, 1f, 1f, 1f, 1f, 0f, false, 1f, 1f, 1f, 1f, 0f);
-		var (z, push) = NationalInputs(record, label);
+		var (baseZ, push) = NationalInputs(record, label);
 		float awareness = record.initialLaunchAwareness;
-		double stranger = National(z, awareness, push);
 		double regional = Lognormal(RegionalSigma, Normal(record.baseRecord.recordId, regionId, RegionalDecision));
 		double threshold = ConnectionThreshold(awareness, push);
 		double plateau = National(threshold, awareness, push);
-		double publicCap = Math.Max(stranger, plateau);
-		double familiarity = recognition * continuity;
-		double knowsThreshold = .25 + .55 * (1 - continuity);
-		if (FanAttachment.FollowupBalance)
-			knowsThreshold -= .25 * familiarity / (halfSaturation + familiarity) * continuity;
-		double knows = (hasKnows || FanAttachment.PeakWeek || FameGatekeepers.CleanRequests) && z < threshold
-			? National(z, awareness, push, attachmentThreshold: knowsThreshold,
-				attachmentSlope: FanAttachment.FollowupBalance ? .5 * strangerSlope : 0) : stranger;
-		if (maxStrangerShift > 0 && recognition > 0 && z > 0 && z < threshold) {
-			// The weakest material eases into the shift between draws of 0 and .35.
-			double shift = maxStrangerShift * familiarity / (halfSaturation + familiarity) * Math.Min(1d, z / .35);
-			stranger = National(z, awareness, push, attachmentThreshold: Math.Max(knowsThreshold, threshold - shift),
-				attachmentSlope: strangerSlope);
+		if (!CellExposure.DemographicResponse || record.fanAudience?.drawShifts is not { } shifts
+			|| !record.fanAudience.regions.TryGetValue(regionId, out var audience) || audience.buyerMix is not { } mix)
+			return At(baseZ);
+
+		// Average conversion rates, never the draws. The national flag still governs the title-wide purchase caps.
+		var weights = audience.relationshipMix;
+		var strangers = weights?[0] ?? mix;
+		var acquaintances = weights?[1] ?? mix;
+		var admirers = weights?[2] ?? mix;
+		var followers = weights?[3] ?? mix;
+		// Paired week-one diagnostic. Hold the launch, exposure, population and keyed draws fixed.
+		if (CellExposure.LaunchSink != null && record.weeksSinceRelease == 1 && replayShares is { } launch
+				&& (CellExposure.GenreVariance || CellExposure.ActAffinity) && !audience.profileReported) {
+			audience.profileReported = true;
+			var uniform = record.fanAudience.uniformShifts ?? shifts;
+			double plain = 0, styled = 0, live = 0, absolute = 0, fanShift = 0;
+			for (int i = 0; i < mix.Length; i++) {
+				if (mix[i] <= 0) continue;
+				double Broad(double shift) {
+					var response = At(baseZ + shift);
+					return launch.Stranger * strangers[i] * response.Stranger + launch.Knows * acquaintances[i] * response.Knows;
+				}
+				double memory = audience.affinity?[i] ?? 0;
+				double current = Broad(shifts[i]);
+				plain += uniform[i] == shifts[i] ? current : Broad(uniform[i]);
+				styled += current;
+				live += memory == 0 ? current : Broad(shifts[i] + memory);
+				absolute += mix[i] * Math.Abs(memory);
+				fanShift += followers[i] * memory;
+			}
+			Godot.GD.Print(FormattableString.Invariant(
+				$"FAME_PAIR {record.baseRecord.recordId},{regionId},{record.baseRecord.primaryGenre},{baseZ:R},{plain:R},{styled:R},{live:R},{absolute:R},{fanShift:R}"));
 		}
-		// --name-recognition-floor: people who know an act they have been hearing try its weak single on the name.
-		double nameLog = nameFloor > 0 && z < threshold ? plateau + Math.Log(nameFloor) : double.NegativeInfinity;
-		if (hasKnows) knows = Math.Max(knows, nameLog);
-		// --cell-currency: people who know a current act pull a below-kink draw toward a mid-chart response.
-		double currencyPull = cellCurrency > 0 && z < threshold ? CellExposure.Alpha * cellCurrency * continuity : 0;
-		if (hasKnows) knows = CellExposure.PullTowardMid(knows, plateau, currencyPull);
-		double listenerStranger = stranger, listenerKnows = knows, listenerPublicCap = publicCap;
-		if (FameGatekeepers.ContactFullKnows && !hasKnows && z < threshold)
-			listenerKnows = Math.Max(nameLog, National(z, awareness, push, attachmentThreshold: knowsThreshold,
-				attachmentSlope: FanAttachment.FollowupBalance ? .5 * strangerSlope : 0));
-		if (!fitForAwareBuyers && RegionalFitExposure.Enabled && !RegionalFitExposure.Exposed(record, regionId)) {
-			stranger = Math.Min(stranger, UnexposedCapLog);
-			knows = Math.Min(knows, UnexposedCapLog);
-			if (!FanAttachment.FollowupBalance && !FanAttachment.PeakWeek) publicCap = Math.Min(publicCap, UnexposedCapLog);
+		if (CellExposure.Replay && record.weeksSinceRelease == 1 && replayShares is { } shares
+			&& record.fanAudience.replay is { } replay && replay.Begin(regionId)) {
+			for (int arm = 0; arm < 4; arm++) {
+				double conversion = 0, listener = 0, connected = 0;
+				for (int i = 0; i < mix.Length; i++) {
+					if (mix[i] <= 0) continue;
+					var v = At(baseZ + (arm == 3 ? shifts : arm == 1 ? replay.Genre : arm == 2 ? replay.Performer : replay.Control)[i] + (audience.affinity?[i] ?? 0));
+					conversion += strangers[i] * shares.Stranger * v.Stranger + acquaintances[i] * shares.Knows * v.Knows;
+					listener += strangers[i] * shares.Stranger * v.ListenerStranger + acquaintances[i] * shares.ListenerKnows * v.ListenerKnows;
+					if (v.PublicConnected) connected += mix[i];
+				}
+				replay.Add(arm, conversion, listener, connected);
+			}
+			replay.Write(record.baseRecord, regionId, baseZ, threshold);
+			if (CellExposure.GroupDraws) {
+				var values = new List<string>();
+				for (int i = 0; i < mix.Length; i++)
+					values.Add(FormattableString.Invariant($"{mix[i]:R},{replay.Deterministic[i] + (audience.affinity?[i] ?? 0):R},{followers[i]:R}"));
+				Godot.GD.Print($"GROUP_REPLAY {record.baseRecord.recordId},{regionId},{string.Join(",", values)}");
+			}
 		}
-		// Normalize within the region so its fit draw cancels out of the commitment ratio.
-		double likes = hasLikes ? CellExposure.PullTowardMid(Math.Max(nameLog, National(z, awareness, push, attachmentThreshold: .1)), plateau, currencyPull)
-			: double.NegativeInfinity;
-		double fans = hasFans ? National(z, awareness, push, attachmentThreshold: .1 - .35 * fanTaste) : double.NegativeInfinity;
-		float requestFanCommitment = FameGatekeepers.CleanRequests && hasFans
-			? (float)Math.Exp(Math.Min(0, National(z, awareness, push, attachmentThreshold: .25) - plateau)) : 0f;
-		float cold = (float)(Scale * Math.Exp(stranger + regional));
-		float floorExtra = FanAttachment.MatchedAudit
-			? Math.Max(0, (float)(Scale * Math.Exp(HitActFitSupport.Apply(record, stranger) + regional)) - cold) : 0;
-		return (cold, (float)(Scale * Math.Exp(knows + regional)), (float)Math.Exp(Math.Min(0, likes - plateau)),
-			(float)(Scale * Math.Exp(fans + regional)), (float)Math.Exp(Math.Min(0, fans - plateau)), floorExtra,
-			z >= threshold, (float)(Scale * Math.Exp(publicCap + regional)),
-			(float)(Scale * Math.Exp(listenerStranger + regional)), (float)(Scale * Math.Exp(listenerKnows + regional)),
-			(float)(Scale * Math.Exp(listenerPublicCap + regional)), requestFanCommitment);
+		double coldSum = 0, knownSum = 0, likeSum = 0, fanSum = 0, commitment = 0, extra = 0, cap = 0;
+		double listenerCold = 0, listenerKnown = 0, listenerCap = 0, request = 0;
+		bool recruit = CellExposure.Relationships && replayShares.HasValue;
+		if (recruit) audience.recruitmentWeights ??= new double[mix.Length];
+		for (int i = 0; i < mix.Length; i++) {
+			double w = mix[i];
+			if (w <= 0) continue;
+			var v = At(baseZ + shifts[i] + (audience.affinity?[i] ?? 0));
+			if (recruit) {
+				var buyers = replayShares.Value;
+				audience.recruitmentWeights[i] = buyers.Stranger * strangers[i] * v.Stranger
+					+ buyers.Knows * acquaintances[i] * v.Knows;
+			}
+			coldSum += strangers[i] * v.Stranger;
+			knownSum += acquaintances[i] * v.Knows;
+			likeSum += admirers[i] * v.LikeCommitment;
+			fanSum += followers[i] * v.Fans;
+			commitment += followers[i] * v.FanCommitment;
+			extra += strangers[i] * v.FloorExtra;
+			cap += w * v.PublicCap;
+			listenerCold += strangers[i] * v.ListenerStranger;
+			listenerKnown += acquaintances[i] * v.ListenerKnows;
+			listenerCap += w * v.ListenerPublicCap;
+			request += followers[i] * v.RequestFanCommitment;
+			if (record.weeksSinceRelease == 1)
+				CellExposure.NoteResponse(record.baseRecord, i, w, v.Stranger, v.PublicConnected, baseZ >= threshold);
+		}
+		return ((float)coldSum, (float)knownSum, (float)likeSum, (float)fanSum, (float)commitment, (float)extra,
+			baseZ >= threshold, (float)cap, (float)listenerCold, (float)listenerKnown, (float)listenerCap, (float)request);
+
+		(float Stranger, float Knows, float LikeCommitment, float Fans, float FanCommitment, float FloorExtra,
+			bool PublicConnected, float PublicCap, float ListenerStranger, float ListenerKnows, float ListenerPublicCap, float RequestFanCommitment) At(double z) {
+			double stranger = National(z, awareness, push);
+			double publicCap = Math.Max(stranger, plateau);
+			double familiarity = recognition * continuity;
+			double knowsThreshold = .25 + .55 * (1 - continuity);
+			if (FanAttachment.FollowupBalance)
+				knowsThreshold -= .25 * familiarity / (halfSaturation + familiarity) * continuity;
+			double knows = (hasKnows || FanAttachment.PeakWeek || FameGatekeepers.CleanRequests) && z < threshold
+				? National(z, awareness, push, attachmentThreshold: knowsThreshold,
+					attachmentSlope: FanAttachment.FollowupBalance ? .5 * strangerSlope : 0) : stranger;
+			if (maxStrangerShift > 0 && recognition > 0 && z > 0 && z < threshold) {
+				// The weakest material eases into the shift between draws of 0 and .35.
+				double shift = maxStrangerShift * familiarity / (halfSaturation + familiarity) * Math.Min(1d, z / .35);
+				stranger = National(z, awareness, push, attachmentThreshold: Math.Max(knowsThreshold, threshold - shift),
+					attachmentSlope: strangerSlope);
+			}
+			// --name-recognition-floor: people who know an act they have been hearing try its weak single on the name.
+			double nameLog = nameFloor > 0 && z < threshold ? plateau + Math.Log(nameFloor) : double.NegativeInfinity;
+			if (hasKnows) knows = Math.Max(knows, nameLog);
+			// --cell-currency: people who know a current act pull a below-kink draw toward a mid-chart response.
+			double currencyPull = cellCurrency > 0 && z < threshold ? CellExposure.Alpha * cellCurrency * continuity : 0;
+			if (hasKnows) knows = CellExposure.PullTowardMid(knows, plateau, currencyPull);
+			double listenerStranger = stranger, listenerKnows = knows, listenerPublicCap = publicCap;
+			if (FameGatekeepers.ContactFullKnows && !hasKnows && z < threshold)
+				listenerKnows = Math.Max(nameLog, National(z, awareness, push, attachmentThreshold: knowsThreshold,
+					attachmentSlope: FanAttachment.FollowupBalance ? .5 * strangerSlope : 0));
+			if (!fitForAwareBuyers && RegionalFitExposure.Enabled && !RegionalFitExposure.Exposed(record, regionId)) {
+				stranger = Math.Min(stranger, UnexposedCapLog);
+				knows = Math.Min(knows, UnexposedCapLog);
+				if (!FanAttachment.FollowupBalance && !FanAttachment.PeakWeek) publicCap = Math.Min(publicCap, UnexposedCapLog);
+			}
+			// Normalize within the region so its fit draw cancels out of the commitment ratio.
+			double likes = hasLikes ? CellExposure.PullTowardMid(Math.Max(nameLog, National(z, awareness, push, attachmentThreshold: .1)), plateau, currencyPull)
+				: double.NegativeInfinity;
+			double fans = hasFans ? National(z, awareness, push, attachmentThreshold: .1 - .35 * fanTaste) : double.NegativeInfinity;
+			float requestFanCommitment = FameGatekeepers.CleanRequests && hasFans
+				? (float)Math.Exp(Math.Min(0, National(z, awareness, push, attachmentThreshold: .25) - plateau)) : 0f;
+			float cold = (float)(Scale * Math.Exp(stranger + regional));
+			float floorExtra = FanAttachment.MatchedAudit
+				? Math.Max(0, (float)(Scale * Math.Exp(HitActFitSupport.Apply(record, stranger) + regional)) - cold) : 0;
+			return (cold, (float)(Scale * Math.Exp(knows + regional)), (float)Math.Exp(Math.Min(0, likes - plateau)),
+				(float)(Scale * Math.Exp(fans + regional)), (float)Math.Exp(Math.Min(0, fans - plateau)), floorExtra,
+				z >= threshold, (float)(Scale * Math.Exp(publicCap + regional)),
+				(float)(Scale * Math.Exp(listenerStranger + regional)), (float)(Scale * Math.Exp(listenerKnows + regional)),
+				(float)(Scale * Math.Exp(listenerPublicCap + regional)), requestFanCommitment);
+		}
 	}
 
 	/// <summary>Whether the record meets the market cold and so carries a commercial fit: a live AI release.</summary>

@@ -130,11 +130,13 @@ internal static class FameGatekeepers {
 		double atLeastTwo = RequestSupportProbability(local.demandPotentialAudience * contact, conversion);
 		double draw = PhiloxCounterRandom.Unit(SimulationSeedBootstrap.RequestedSeed ?? 1UL, recordId,
 			"listener-requests|" + stationId, week, 0);
+		if (CellExposure.Replay && !CellExposure.Enthusiasm && local.replayEnthusiasm is float enthusiasm)
+			GD.Print(FormattableString.Invariant($"REQUEST_REPLAY {week},{stationId},{recordId},{local.demandPotentialAudience * contact:R},{conversion:R},{enthusiasm:R},{draw:R},{atLeastTwo:R}"));
 		return (expected, draw < atLeastTwo, conversion);
 	}
 
 	internal static double RequestSupportProbability(float contacted, float conversion) {
-		double actionableRate = ContactRequestResponse
+		double actionableRate = ContactRequestResponse || (CellExposure.Enthusiasm && !CellExposure.RequestCutoff)
 			? conversion * (conversion / (conversion + ReferenceRequestConversion))
 			: Math.Max(0f, conversion - ReferenceRequestConversion);
 		if (CleanRequests) actionableRate *= conversion / (conversion + ReferenceRequestConversion);

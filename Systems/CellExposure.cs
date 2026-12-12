@@ -75,6 +75,10 @@ internal static partial class CellExposure {
 	/// best-liked counts; talk and TV in weeks without airplay use the act's last response in the region. Requires
 	/// --cell-peer-talk.</summary>
 	internal const string BuzzLikingSwitch = "--cell-buzz-liking";
+	internal const string BuzzMatchSwitch = "--cell-buzz-match";
+	internal const string BuzzSmoothSwitch = "--cell-buzz-smooth";
+	internal static bool BuzzMatch { get; private set; }
+	internal static bool BuzzSmooth { get; private set; }
 	internal const double DefaultLikeCapR0 = 1.5;
 	internal static bool BuzzLiking { get; private set; }
 	internal static double LikeCapR0 { get; private set; } = DefaultLikeCapR0;
@@ -100,6 +104,8 @@ internal static partial class CellExposure {
 	private static readonly List<double> launchCurrencies = new();
 
 	private readonly struct Note {
+		public float[] Response { get; init; }
+		public float[] GroupLikes { get; init; }
 		public readonly string RecordId;
 		public readonly Genre Genre;
 		public readonly float Tail, PanelWeight, Juke, Like;
@@ -126,6 +132,39 @@ internal static partial class CellExposure {
 		var named = args.Where(a => a == Switch || a.StartsWith(Switch + "=", StringComparison.Ordinal)).ToArray();
 		if (named.Length > 1) throw new ArgumentException("Name " + Switch + " once.");
 		Enabled = named.Length == 1;
+		DemographicResponse = args.Contains(ResponseSwitch);
+		Replay = args.Contains(ReplaySwitch);
+		Relationships = args.Contains("--cell-relationships");
+		GroupDraws = args.Contains("--cell-group-draws");
+		GenreVariance = args.Contains("--cell-genre-variance");
+		ActAffinity = args.Contains("--cell-act-affinity");
+		if ((GenreVariance || ActAffinity) && !GroupDraws)
+			throw new ArgumentException("Genre variance and act affinity require --cell-group-draws.");
+		affinityLaunches = affinityGroups = 0;
+		absoluteAffinity = 0;
+		Enthusiasm = args.Contains("--cell-enthusiasm");
+		RequestCutoff = args.Contains("--cell-request-cutoff");
+		FandomExperiment.Configure(args);
+		if (RequestCutoff && !Enthusiasm) throw new ArgumentException("--cell-request-cutoff requires --cell-enthusiasm.");
+		const string variancePrefix = "--cell-group-variance=";
+		var variance = args.SingleOrDefault(a => a.StartsWith(variancePrefix, StringComparison.Ordinal));
+		double residual = Math.Max(0, 1 - NamedAppeal.AudibleShare);
+		GroupVariance = residual / 3;
+		if (variance != null && (!GroupDraws || !double.TryParse(variance[variancePrefix.Length..],
+			System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out GroupVariance)
+			|| !double.IsFinite(GroupVariance) || GroupVariance < 0 || GroupVariance > residual))
+			throw new ArgumentException("Group variance requires group draws and cannot exceed residual taste variance.");
+		if ((Relationships || GroupDraws || Enthusiasm) && !DemographicResponse)
+			throw new ArgumentException("Audience experiments require " + ResponseSwitch);
+		if (GroupDraws && !NamedAppeal.Draw)
+			throw new ArgumentException("--cell-group-draws requires named appeal draws.");
+		if (Enthusiasm && (!FameGatekeepers.RequestsEnabled || FameGatekeepers.ContactRequestResponse))
+			throw new ArgumentException("--cell-enthusiasm requires ordinary listener requests.");
+		if (Replay && !DemographicResponse)
+			throw new ArgumentException(ReplaySwitch + " requires " + ResponseSwitch + ".");
+		responseStats.Clear();
+		if (DemographicResponse && (!Enabled || !FanAttachment.RungResponse))
+			throw new ArgumentException(ResponseSwitch + " requires " + Switch + " and " + FanAttachment.RungResponseSwitch + ".");
 		LearnRate = DefaultLearnRate;
 		notes.Clear(); listening.Clear(); dayparts.Clear();
 		settles = cellUpdates = 0; playsSum = 0; playsCount = 0;
@@ -176,6 +215,11 @@ internal static partial class CellExposure {
 				LikeCapR0 = cap;
 			}
 		}
+		BuzzMatch = args.Contains(BuzzMatchSwitch);
+		BuzzSmooth = args.Contains(BuzzSmoothSwitch);
+		if (BuzzSmooth && !BuzzMatch) throw new ArgumentException(BuzzSmoothSwitch + " requires " + BuzzMatchSwitch + ".");
+		if (BuzzMatch && (!BuzzLiking || LikeCapR0 < TalkR0))
+			throw new ArgumentException(BuzzMatchSwitch + " requires " + BuzzLikingSwitch + " with CAP >= R0.");
 		if (CurrencyBuyers && currencyNamed.Length == 0) throw new ArgumentException(CurrencyBuyersSwitch + " requires " + CurrencySwitch + ".");
 		if (MusicHours && !AgeSplit) throw new ArgumentException(MusicHoursSwitch + " requires " + AgeSplitSwitch + ".");
 		if (Currency) {
@@ -205,13 +249,13 @@ internal static partial class CellExposure {
 
 	/// <summary>One single's week in one region, after its rotation is set.</summary>
 	/// <paramref name="like"/>: --cell-buzz-liking's regional response (1 when off or not applicable).
-	internal static void Hear(SimulatedArtist artist, Record record, string regionId, float tail, float panelWeight, float jukebox = 0f, float like = 1f) {
+	internal static void Hear(SimulatedArtist artist, Record record, string regionId, float tail, float panelWeight, float jukebox = 0f, float like = 1f, float[] groupLikes = null, float[] response = null) {
 		if (!Enabled || artist?.artistId == null || record == null || regionId == null) return;
 		if (!Jukebox || !(jukebox > 0f)) jukebox = 0f;
 		if (!(tail > 0f) && !(panelWeight > 0f) && jukebox <= 0f) return;
 		var key = (artist.artistId, regionId);
 		if (!notes.TryGetValue(key, out var list)) notes[key] = list = new List<Note>(2);
-		list.Add(new Note(record.recordId, record.primaryGenre, Math.Max(0f, tail), panelWeight, jukebox, float.IsFinite(like) ? Math.Max(0f, like) : 1f));
+		list.Add(new Note(record.recordId, record.primaryGenre, Math.Max(0f, tail), panelWeight, jukebox, float.IsFinite(like) ? Math.Max(0f, like) : 1f) { GroupLikes = groupLikes, Response = response });
 	}
 
 	/// <summary>Writes the week's hearing into each act's cells. Call once a week after every region's rotation is set.</summary>
@@ -233,6 +277,8 @@ internal static partial class CellExposure {
 		var keys = new List<(string Artist, string Region)>(notes.Keys);
 		if (sky != null) keys.AddRange(SkyKeys(sky, byId.Keys).Where(k => !notes.ContainsKey(k)));
 		var noNotes = new List<Note>();
+		// Defer just the buzz deposits until the week's actual set of audible act-region pairs is known.
+		var pending = BuzzMatch ? new List<(CellKnows State, double[] Gains)>(keys.Count) : null;
 		foreach (var key in keys.OrderBy(k => k.Artist, StringComparer.Ordinal).ThenBy(k => k.Region, StringComparer.Ordinal)) {
 			var heardNotes = notes.TryGetValue(key, out var noted) ? noted : noNotes;
 			if (!byId.TryGetValue(key.Region, out var region)) continue;
@@ -266,8 +312,18 @@ internal static partial class CellExposure {
 			var listen = Listening(region, year, network);
 			var night = Night ? NightFor(region, year, month, listen) : null;
 			var state = KnowsIn(artist, region.regionId, week, year, create: true);
+			if (ActAffinity) LearnAffinity(state, heardNotes, cs, roster, listen, region.regionId, year);
 			if (BuzzLiking && heardNotes.Count > 0) state.l = heardNotes.Max(x => x.Like);
-			double entry = BuzzEntry * LikeWeight(state, count: state.b != null);
+			if (DemographicResponse && BuzzLiking && heardNotes.Count > 0) {
+				state.groupLikes ??= new float[Groups];
+				Array.Clear(state.groupLikes);
+				foreach (var note in heardNotes)
+					for (int g = 0; g < Groups; g++)
+						state.groupLikes[g] = Math.Max(state.groupLikes[g], note.GroupLikes?[g] ?? note.Like);
+			}
+			var gains = pending != null && state.b != null && heardNotes.Count > 0 ? new double[DemographicCells.PerRegion] : null;
+			if (gains != null) pending.Add((state, gains));
+			double entry = gains == null ? BuzzEntry * LikeWeight(state, count: state.b != null && !BuzzMatch) : 0;
 			for (int d = 0; d < DemographicCells.PerRegion; d++) {
 				double heardRate = 0;
 				if (byDaypart != null) {
@@ -298,7 +354,8 @@ internal static partial class CellExposure {
 					buzzIn += DemographicCells.TierShare[t] * TalkTierWeight[t] * gain;
 				}
 				if (state.b != null) {
-					state.b[d] = (float)Math.Min(1, state.b[d] + entry * buzzIn);
+					if (gains != null) gains[d] = buzzIn;
+					else state.b[d] = (float)Math.Min(1, state.b[d] + GroupEntry(state, d, entry) * buzzIn);
 					radioLearnedPersons += cs[d].Persons * newKnows;
 				}
 				cellUpdates++;
@@ -306,8 +363,45 @@ internal static partial class CellExposure {
 			settles++;
 			if (state.b != null) buzzing.Add(key);
 		}
+		if (pending is { Count: > 0 }) {
+			int stride = DemographicResponse ? Groups : 1;
+			var weights = new double[pending.Count * stride];
+			for (int i = 0; i < pending.Count; i++)
+				for (int g = 0; g < stride; g++)
+					weights[i * stride + g] = DemographicResponse ? pending[i].State.groupLikes[g] : pending[i].State.l.Value;
+			MatchBuzzWeights(weights, LikeCapR0 / TalkR0);
+			for (int i = 0; i < pending.Count; i++) {
+				var (state, gains) = pending[i];
+				if (DemographicResponse) {
+					for (int g = 0; g < stride; g++) {
+						double w = weights[i * stride + g];
+						state.groupLikes[g] = (float)w;
+						likeWeightSum += w; likeCount++;
+						if (w >= LikeCapR0 / TalkR0) likeCappedCount++;
+					}
+				} else state.l = (float)weights[i];
+				double entry = BuzzEntry * LikeWeight(state, count: !DemographicResponse);
+				for (int d = 0; d < gains.Length; d++)
+					state.b[d] = (float)Math.Min(1, state.b[d] + GroupEntry(state, d, entry) * gains[d]);
+			}
+		}
 		notes.Clear();
 		if (PeerTalk) Talk(week, year, byId, artists);
+	}
+
+	// Scale to mean one after clipping. Peel off capped weights largest first, then distribute
+	// the remaining budget proportionally. If only zeros remain they split the residual equally.
+	internal static void MatchBuzzWeights(double[] weights, double cap) {
+		var order = Enumerable.Range(0, weights.Length).OrderBy(i => weights[i]).ToArray();
+		double[] sums = new double[weights.Length];
+		for (int i = 0; i < order.Length; i++) sums[i] = (i == 0 ? 0 : sums[i - 1]) + weights[order[i]];
+		double budget = weights.Length;
+		for (int i = order.Length - 1; i >= 0; i--) {
+			int index = order[i];
+			double share = sums[i] > 0 ? budget * weights[index] / sums[i] : budget / (i + 1);
+			weights[index] = Math.Min(cap, share);
+			budget -= weights[index];
+		}
 	}
 
 	/// <summary>--cell-peer-talk: one week of talk for every act with buzz in a region, after the radio pass.</summary>
@@ -355,13 +449,18 @@ internal static partial class CellExposure {
 					newKnows += DemographicCells.TierShare[t] * gain;
 					buzzIn += DemographicCells.TierShare[t] * TalkTierWeight[t] * gain;
 				}
-				state.b[d] = (float)Math.Min(1, state.b[d] + entry * buzzIn);
+				state.b[d] = (float)Math.Min(1, state.b[d] + GroupEntry(state, d, entry) * buzzIn);
 				talkLearnedPersons += cs[d].Persons * newKnows;
 				talkUpdates++;
 			}
 		}
 		foreach (var key in done) buzzing.Remove(key);
 	}
+
+	internal static double GroupEntry(CellKnows state, int cell, double fallback) =>
+		DemographicResponse && BuzzLiking && state.groupLikes != null
+			? BuzzEntry * Math.Min(LikeCapR0 / TalkR0, state.groupLikes[cell / (DemographicCells.Races * DemographicCells.Urbans)])
+			: fallback;
 
 	/// <summary>--cell-buzz-liking: the multiplier on buzz entry, the act's last regional response capped so R0 stays at
 	/// most <see cref="LikeCapR0"/>; 1 when off or never set.</summary>
@@ -449,6 +548,10 @@ internal static partial class CellExposure {
 			var cs = DemographicCells.For(regionId);
 			float heardKeep = (float)Math.Pow(.5, (week - state.week) / CurrencyHalfLifeWeeks);
 			float buzzKeep = (float)Math.Pow(.5, (week - state.week) / BuzzHalfLifeWeeks);
+			if (state.affinity != null) {
+				float retain = AffinityRetention(week - state.week);
+				for (int i = 0; i < state.affinity.Length; i++) state.affinity[i] *= retain;
+			}
 			for (int d = 0; d < DemographicCells.PerRegion; d++) {
 				double keep = Math.Pow(.5, (week - state.week) / DemographicCells.ForgetHalfLife(cs[d], year));
 				for (int t = 0; t < DemographicCells.Tiers; t++) state.k[d * DemographicCells.Tiers + t] *= (float)keep;
@@ -573,10 +676,17 @@ internal static partial class CellExposure {
 
 	internal static void Report() {
 		if (!Enabled) return;
+		if (DemographicResponse) ReportResponse();
+		if (GenreVariance || ActAffinity)
+			GD.Print(FormattableString.Invariant($"CELL_FAME genreVariance={GenreVariance} affinity={ActAffinity} regionLaunches={affinityLaunches} meanAbsoluteShift={absoluteAffinity / Math.Max(1, affinityGroups):R}"));
+		if (Relationships || GroupDraws || Enthusiasm)
+			GD.Print(FormattableString.Invariant($"CELL_EXPERIMENT relationships={Relationships} groupDraws={GroupDraws} enthusiasm={Enthusiasm} requestCutoff={RequestCutoff} variance={GroupVariance:R}"));
 		GD.Print(FormattableString.Invariant(
 			$"CELL_EXPOSURE learnRate={LearnRate:0.###} playsPerHour={PlaysPerHour} ageSplit={AgeSplit} musicHours={MusicHours} jukebox={Jukebox} meanJuke={(jukeCount > 0 ? jukeSum / jukeCount : 0):0.###} actRegionWeeks={settles} cellUpdates={cellUpdates} meanPlaysHeard={(playsCount > 0 ? playsSum / playsCount : 0):0.###}"));
 		if (PeerTalk) GD.Print(FormattableString.Invariant(
 			$"CELL_PEER_TALK r0={TalkR0:0.###} buzzEntry={BuzzEntry:0.###} talkUpdates={talkUpdates} radioLearnedPersons={radioLearnedPersons:0} talkLearnedPersons={talkLearnedPersons:0} talkShare={(radioLearnedPersons + talkLearnedPersons > 0 ? talkLearnedPersons / (radioLearnedPersons + talkLearnedPersons) : 0):0.###} buzzLiking={BuzzLiking} likeCapR0={LikeCapR0:0.###} meanLikeWeight={(likeCount > 0 ? likeWeightSum / likeCount : 1):0.###} cappedShare={(likeCount > 0 ? likeCappedCount / likeCount : 0):0.###} likeWeeks={likeCount}"));
+		if (BuzzMatch) GD.Print(FormattableString.Invariant(
+			$"CELL_BUZZ_MATCH smooth={BuzzSmooth} pairs={likeCount} meanWeight={(likeCount > 0 ? likeWeightSum / likeCount : 0):0.########}"));
 		if (Night) GD.Print(FormattableString.Invariant(
 			$"CELL_NIGHT stations={NightStations.Length} meanEveningSkyShare={(nightSkyCount > 0 ? nightSkySum / Math.Max(1, nightPersons) : 0):0.###} plans={nightPlans.Count}"));
 		if (Tv) GD.Print(FormattableString.Invariant(
@@ -592,6 +702,10 @@ internal static partial class CellExposure {
 /// <summary>An act's per-cell knowledge of its name in one region (<see cref="CellExposure"/>): share who know it, by
 /// demographic cell x engagement tier, as of <see cref="week"/>.</summary>
 public sealed class CellKnows {
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public float[] affinity;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public float[] groupLikes;
 	public float[] k;
 	/// <summary>--cell-currency: plays heard per person per cell, decaying with a 13-week half-life.</summary>
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

@@ -706,6 +706,12 @@ public static class ChartSimulator {
 			regionalData.demandListenerTakerRate = stagedLiveDemand
 				? FameGatekeepers.ListenerTakerRate(listenerIntent, regionalData.demandPotentialAudience,
 					regionalData.demandContactAwareShare, listenerFanIntent) : 0f;
+			if (CellExposure.Replay) regionalData.replayEnthusiasm = null;
+			if ((CellExposure.Enthusiasm || CellExposure.Replay) && stagedLiveDemand && cohort?.buyerMix != null) {
+				float enthusiasm = SingleCommercialFit.EnthusiasmRate(record, region.regionId, quality, cohort);
+				if (CellExposure.Replay) regionalData.replayEnthusiasm = enthusiasm;
+				if (CellExposure.Enthusiasm) regionalData.demandListenerTakerRate = enthusiasm;
+			}
 		}
 		if (stagedLiveDemand) rawSales = BoundedAudienceProbe.Demand(record, regionalData, region, label, rawSales);
 		// --singles-phenomenon: buyers from outside the act's genre. Still clipped by stock and shelf below. Exactly 1 when off.

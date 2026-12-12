@@ -41,6 +41,11 @@ internal static partial class CellExposure {
 		double freshShare = Math.Clamp(fresh / exposure.UniqueReach, 0, 1);
 		int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		tvAirings++;
+		double[] face = null;
+		if (DemographicResponse) {
+			face = new double[FanCohorts.Count];
+			for (int c = 0; c < face.Length; c++) face[c] = Appeal(artist, year, AudienceLedger.MidAge(c, year));
+		}
 		foreach (var (regionId, reach) in exposure.ReachByRegion) {
 			var cs = DemographicCells.For(regionId);
 			if (cs == null || reach <= 0) continue;
@@ -63,16 +68,17 @@ internal static partial class CellExposure {
 				tvSeenPersons += seen * cs[d].Persons;
 				if (state.h != null) state.h[d] += (float)seen;
 				double buzzIn = 0, newKnows = 0;
+				double learn = TvLearn * (1 + (face != null && cs[d].Sex == 0 ? face[cs[d].Cohort] : 0));
 				for (int t = 0; t < DemographicCells.Tiers; t++) {
 					int i = d * DemographicCells.Tiers + t;
-					double gain = (1 - state.k[i]) * Math.Min(1, seen * TvLearn * TvTierWeight[t]);
+					double gain = (1 - state.k[i]) * Math.Min(1, seen * learn * TvTierWeight[t]);
 					state.k[i] = (float)(state.k[i] + gain);
 					newKnows += DemographicCells.TierShare[t] * gain;
 					buzzIn += DemographicCells.TierShare[t] * TalkTierWeight[t] * gain;
 				}
 				tvLearnedPersons += newKnows * cs[d].Persons;
 				if (state.b != null) {
-					state.b[d] = (float)Math.Min(1, state.b[d] + entry * buzzIn);
+					state.b[d] = (float)Math.Min(1, state.b[d] + GroupEntry(state, d, entry) * buzzIn);
 					buzzing.Add((artist.artistId, regionId));
 				}
 			}

@@ -12,6 +12,14 @@ public static class SingleCommercialFitShapeChecks {
 	public static void Run() {
 		int checks = 0;
 		void Check(bool ok, string why) { if (!ok) throw new InvalidOperationException("Commercial fit shape: " + why); checks++; }
+		double[] buzz = { 100, 1, 3, 0 };
+		CellExposure.MatchBuzzWeights(buzz, 2);
+		Check(buzz.SequenceEqual(new[] { 2d, .5, 1.5, 0 }), "cap before sharing residual buzz in taste order");
+		CellExposure.MatchBuzzWeights(buzz, 1);
+		Check(buzz.All(w => w == 1), "a cap at baseline leaves only plain talk");
+		double[] silent = { 0, 0, 0 };
+		CellExposure.MatchBuzzWeights(silent, 3);
+		Check(silent.All(w => w == 1), "zero response has a neutral fallback");
 		var songExposure = new SameSongRadioExposure();
 		float CoverScore(SameSongRadioExposure exposure) => exposure.AddMultiplier("east", StationFormat.Top40, "song", "cover", .8f);
 		Check(CoverScore(songExposure) == 1f, "same-song radio is neutral before any spins");
@@ -72,6 +80,47 @@ public static class SingleCommercialFitShapeChecks {
 			foreach (double z in new[] { -2d, 0d, 1.2d, 3d })
 				Check(SingleCommercialFit.National(z, .5f, .35f, 1f) == SingleCommercialFit.National(z, .5f, .35f), "off ignores the act record");
 			var artist = new SimulatedArtist { artistId = "shape-act", hitCadenceLastTop40Week = 100 };
+			var sexData = new ArtistFanbaseData();
+			var incoming = Enumerable.Repeat(.8, FanCohorts.Count).ToArray();
+			var empty = new double[FanCohorts.Count];
+			var added = Enumerable.Repeat(10d, FanCohorts.Count).ToArray();
+			ArtistFanbase.MergeSex(sexData, "r", "s", empty, added, incoming);
+			Check(ArtistFanbase.FemaleShares(sexData, "r", "s").All(x => Near(x, .8)), "first recruitment stores sex");
+			ArtistFanbase.MergeSex(sexData, "r", "s", added, added, Enumerable.Repeat(.4, FanCohorts.Count).ToArray());
+			Check(ArtistFanbase.FemaleShares(sexData, "r", "s").All(x => Near(x, .6)), "transfer weights sex by heads");
+			var pop = new Record { primaryGenre = Genre.TeenPop };
+			Check(Near(CellExposure.VarianceFor(pop, .25, .6), .35), "youth genre variance");
+			Check(Near(CellExposure.VarianceFor(new Record { primaryGenre = Genre.EasyListening }, .25, .6), .15),
+				"broad genre variance");
+			Check(Near(CellExposure.VarianceFor(pop, .55, .6), .6), "preserve song and performance variance");
+			Check(Near(CellExposure.AffinityRetention(52), .5), "one year halves unrefreshed affinity");
+			Check(Near(CellExposure.UpdateAffinity(.2, 1, 0), .2), "unheard material cannot change affinity");
+			Check(Near(CellExposure.UpdateAffinity(0, 1, 8), .5), "heard response earns affinity");
+			Check(Near(CellExposure.UpdateAffinity(.5, -.5, 8), 0), "new responses can reverse affinity");
+			var remembered = new CellKnows { week = 10, affinity = new float[CellExposure.Groups] };
+			remembered.affinity[6] = 1;
+			var rememberedAct = new SimulatedArtist { cellKnows = new() { ["local"] = remembered } };
+			var repeat = CellExposure.LaunchAffinity(rememberedAct, "local", 62, 1);
+			remembered.affinity[6] = 0;
+			Check(Near(repeat[6], .175) && repeat[7] == 0, "launch freezes each sex independently");
+			Check(CellExposure.LaunchAffinity(rememberedAct, "away", 62, 1) == null, "no spill between regions");
+			var taste = CellExposure.DrawShifts(artist, pop, 1960);
+			Check(taste[6] > 0 && taste[7] == -taste[6] && taste[8] < taste[6] && taste[12] == 0, "teen pop taste fades with age");
+			var singer = new Musician { birthYear = 1940, isLeadVocalist = true, isMale = true, stagePresence = 1 };
+			artist.members.Add(singer);
+			var idol = CellExposure.DrawShifts(artist, pop, 1960);
+			Check(idol[6] > taste[6] && idol[7] == taste[7], "lead appeal lifts the nearby female cohort");
+			singer.isMale = false;
+			var identification = CellExposure.DrawShifts(artist, pop, 1960);
+			Check(identification[6] > taste[6] && identification[6] < idol[6], "identification gives a smaller lift");
+			singer.isActive = false;
+			Check(CellExposure.DrawShifts(artist, pop, 1960).SequenceEqual(taste), "inactive members have no effect");
+			artist.members.Clear();
+			var surf = CellExposure.DrawShifts(artist, new Record { primaryGenre = Genre.SurfRock }, 1960);
+			Check(surf[6] < 0 && surf[7] > 0, "surf taste points toward boys");
+			Check(SingleCommercialFit.National(.7 + idol[6], .2f, .35f) > SingleCommercialFit.National(1.04, .2f, .35f)
+				&& SingleCommercialFit.National(.7 + idol[7], .2f, .35f) < SingleCommercialFit.National(1, .2f, .35f),
+				"one launch can clear the kink in just one cohort");
 			var off = Launch("shape-off");
 			SingleCommercialFit.CaptureActRecord(off, artist, 100);
 			Check(!off.actChartRecordAtLaunch.HasValue, "off captures nothing");

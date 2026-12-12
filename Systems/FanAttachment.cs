@@ -121,9 +121,18 @@ public static class FanAttachment {
 		snapshot.staggeredPriority = RungResponse;
 		bool capture = FollowupRecognitionCapture.Enabled;
 		var ledger = AudienceLedger.Read(artist, regions, year, captureRecognition: capture);
+		if (CellExposure.DemographicResponse) snapshot.drawShifts = CellExposure.DrawShifts(artist, record, year);
+		if (CellExposure.GenreVariance && CellExposure.LaunchSink != null) {
+			snapshot.uniformShifts = (float[])snapshot.drawShifts.Clone();
+			SingleCommercialFit.AddGroupTaste(record, snapshot.uniformShifts, uniform: true);
+		}
+		if (CellExposure.GroupDraws) SingleCommercialFit.AddGroupTaste(record, snapshot.drawShifts);
+		if (CellExposure.Replay) snapshot.replay = new(artist, record, year);
 		var launchRegions = capture ? new List<FollowupRecognitionCapture.Region>(regions.Length) : null;
 		for (int r = 0; r < regions.Length; r++) {
 			var audience = new FanReleaseRegion();
+			if (CellExposure.ActAffinity)
+				audience.affinity = CellExposure.LaunchAffinity(artist, regions[r].regionId, snapshot.launchWeek, snapshot.soundContinuity);
 			var cells = capture ? new List<FollowupRecognitionCapture.Cell>() : null;
 			double knows = 0, reach = 0, likes = 0, fans = 0, fanTaste = 0;
 			for (int s = 0; s < ledger.Segments.Length; s++) {
@@ -155,7 +164,12 @@ public static class FanAttachment {
 					snapshot.soundContinuity, audience.knowsShare);
 			if (CellExposure.Currency && RungResponse) audience.cellCurrency = CellExposure.LaunchCurrency(artist, regions[r], year, ledger, r);
 			if (capture) launchRegions.Add(new(regions[r].regionId, ledger.RecognitionShape[r], audience.knowsShare, cells));
-			if (knows > 0 || audience.initial.Count > 0) snapshot.regions[regions[r].regionId] = audience;
+			if (snapshot.drawShifts != null) audience.buyerMix = CellExposure.BuyerMix(regions[r], year, ledger, r);
+			if (CellExposure.Relationships && audience.buyerMix != null)
+				audience.relationshipMix = CellExposure.RelationshipsAtLaunch(artist, regions[r], year, ledger, r, audience.buyerMix);
+			if (FandomExperiment.Enabled)
+				FandomExperiment.Capture(artist, regions[r].regionId, snapshot, audience, reach, knows);
+			if (knows > 0 || audience.initial.Count > 0 || audience.buyerMix != null) snapshot.regions[regions[r].regionId] = audience;
 		}
 		if (capture) FollowupRecognitionCapture.WriteLaunch(artist, record, ledger, launchRegions);
 		CellExposure.NoteLaunch(artist, record, regions, year);
@@ -185,9 +199,11 @@ public static class FanAttachment {
 		double broadShare = 1 - fanShare - likeShare;
 		double knowsShare = Math.Clamp(cohort.knowsOnlyHeads.GetValueOrDefault() / population, 0, broadShare);
 		double strangerShare = broadShare - knowsShare;
+		double listenerKnowsShare = FameGatekeepers.ContactFullKnows ? 1 - strangerShare : knowsShare;
 		var response = SingleCommercialFit.AudienceResponse(record, region.regionId, label, record.fanAudience.soundContinuity,
 			cohort.fanTaste, knowsShare > 0, remainingLikes > 0, fanShare > 0, cohort.knowsShare, strangerFamiliarity, strangerSlope,
-			strangerHalfSaturation, cohort.nameFloor, cohort.cellCurrency);
+			strangerHalfSaturation, cohort.nameFloor, cohort.cellCurrency,
+			replayShares: (strangerShare, knowsShare, listenerKnowsShare));
 		likeCommitment = response.LikeCommitment;
 		fanResponse = response.Fans;
 		fanCommitment = response.FanCommitment;
@@ -195,7 +211,6 @@ public static class FanAttachment {
 		if (FameMonotonicityProbe.Enabled && knowsShare > 0)
 			FameMonotonicityProbe.Observe(record, region.regionId, label, record.fanAudience.soundContinuity, cohort, broadShare, knowsShare, broad,
 				strangerFamiliarity, strangerSlope, strangerHalfSaturation);
-		double listenerKnowsShare = FameGatekeepers.ContactFullKnows ? 1 - strangerShare : knowsShare;
 		listenerFit = (float)(strangerShare * response.ListenerStranger + listenerKnowsShare * response.ListenerKnows);
 		if (PeakWeek) {
 			rates = rates with { KnowsPerHeadFactor = response.Knows / population };
@@ -282,6 +297,8 @@ public static class FanAttachment {
 			3 => .20 * fanCommitment,
 			_ => 0
 		} : age == 1 ? 1 : 0;
+		if (staggeredPriority && FandomExperiment.Purchases && cohort.committedShare > 0)
+			scheduledShare += cohort.committedShare * (age switch { 1 => -.36, 4 or 5 or 6 => .12, _ => 0 });
 		foreach (var pair in cohort.initial) {
 			double remaining = Math.Max(0, pair.Value - cohort.purchased.GetValueOrDefault(pair.Key));
 			if (scheduledShare > 0) {

@@ -1,6 +1,7 @@
 # Station track record: a proven act's new single gets a hearing
 
-Status: design for review, not built. Switch name proposed: `--station-track-record`.
+Status: built behind `--station-track-record`. Screen 1 did not support enabling it by default.
+The follow-up experiments below are opt-in. The latest tests demographic shifts in purchase response and peer talk.
 
 ## The problem
 
@@ -1372,6 +1373,555 @@ talk is meant to carry a hot act's middling record, liking has to rise smoothly 
 knows response with currency pull (`AudienceResponse`'s `Knows`), or the log draw without the kink, would do that. A
 volume-matched version (weight normalized to mean 1 over act-region-weeks) is needed before reading the share effect
 against plain talk.
+
+### Matching average buzz weight and smoothing the draw (2026-12-12)
+
+The previous experiment changed both the distribution of buzz and its average weight. Two new arms in
+`RunCellChannelScreen.ps1` separate those effects. Both use the same default R0 of .5 and cap of 1.5.
+
+- `matched` adds `--cell-buzz-match` to `talklike`. Each week, take the best regional response per act with
+  local notes and audible rotation or jukebox exposure. Scale these weights proportionally to mean one, holding
+  capped weights fixed and distributing the balance among the others. CAP must be at least R0.
+- `smooth` also sets `--cell-buzz-smooth`. For buzz only, replace the national commercial response with
+  `exp(.5 × z − .125)`, using the existing national draw and retaining the regional lognormal factor.
+  The .5 slope is provisional. This removes the launch and campaign shifts along with the kink.
+  The sales calculation is unchanged.
+
+Talk, TV and skywave-only weeks reuse the last stored weight, initially one. Matching weights gives each
+act-region pair equal importance. Actual numbers of learners can still differ with audience size and prior knowledge.
+
+Seed 1001, five-week smoke test, 17,291 act-region observations per arm. The original `talklike` run reproduced
+all 600 chart rows from weeks 0–5 of the saved run. Mean weights were .964 originally, 1.00000001 matched and
+.99999999 smooth. The capped shares were 2.0%, 2.1% and .6%, respectively. This tests the mechanism only.
+
+### Matched and smooth buzz, 105 weeks (2026-12-12)
+
+Ran `./SimTools/RunCellChannelScreen.ps1 -Arms matched,smooth -Seeds 1001,3003`. All four runs completed
+with empty error logs. Scored these and the six saved runs with the same launch and chart-entry measures
+as above (`SimLogs/buzz-match-105-summary.csv`). Hot launches follow the act's last Top 40 entry by 1–13 weeks.
+Counts and unit shares cover launches in weeks 2–79 over their first 26 weeks. Units here cover chart rows only.
+The last two columns use Hot 100 debuts in weeks 1–79, classified at debut.
+
+| Seed | Arm | Hot launches | Hot #11–#40 | Hot Top 10 | Hot unit share | Hot entries reaching Top 40 | New acts' entries reaching Top 40 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1001 | No talk | 334 | 28 | 26 | 16.3% | 32.6% | 38.7% |
+| 1001 | Plain talk | 331 | 18 | 22 | 11.8% | 25.0% | 37.6% |
+| 1001 | Liking | 356 | 16 | 28 | 14.4% | 24.2% | 40.4% |
+| 1001 | Matched | 336 | 26 | 28 | 14.7% | 30.1% | 39.2% |
+| 1001 | Smooth | 341 | 26 | 26 | 15.3% | 27.7% | 39.1% |
+| 3003 | No talk | 353 | 29 | 27 | 15.4% | 30.9% | 36.0% |
+| 3003 | Plain talk | 334 | 24 | 22 | 12.5% | 27.6% | 39.3% |
+| 3003 | Liking | 353 | 21 | 27 | 14.1% | 27.6% | 37.7% |
+| 3003 | Matched | 359 | 22 | 16 | 10.2% | 23.2% | 40.9% |
+| 3003 | Smooth | 335 | 21 | 23 | 13.0% | 32.1% | 39.2% |
+
+All four runs logged mean weight 1. Smoothing cut the fraction at the cap from 14.1% and 13.9% to
+2.3% and 2.2%. Talk supplied 15.1% of learners on both smooth runs, versus 16.1% and 15.9% matched.
+Equal average weights still allow different numbers of people to learn through talk.
+
+Across both seeds the matched arm put 48 of 695 hot launches (6.9%) in #11–#40 and smooth put 47 of 676
+(7.0%) there. Liking gave 37 of 709 (5.2%), plain talk 42 of 665 (6.3%) and no talk 57 of 687 (8.3%).
+Most of the gain over liking came from seed 1001. Smooth raised hot unit share over matched on both seeds,
+but both stayed below no talk. Two seeds give little evidence that smoothing itself helps the middle band.
+Keep these arms experimental.
+
+### Demographic response experiment (2026-12-12)
+
+`--cell-demographic-response` requires cell exposure and the fan attachment rung response. The two screen arms
+are `demo` (compare with `off`) and `demotalk` (compare with `matched`). Both use the same provisional shifts.
+
+- At launch, store the shift for each of the ten birth cohorts and each sex. The female genre shift is +.2 for
+  teen pop, British beat, bubblegum and sunshine pop, +.15 for romantic or ballad-tagged doo-wop, and −.2 for
+  surf, garage, hard rock, blues rock and British blues. Girl-group tags give +.25 and instrumental or hot-rod
+  tags give −.2. Other genres give zero. The male shift has the opposite sign. No title matching is used.
+- Active performers contribute in proportion to stage presence above .4, reaching full strength at 1. Lead
+  singers have weight 4, other leaders 2 and other members 1. The female audience gets up to +.45 for a male
+  performer or +.18 for a female performer. This peaks when the performer is about three years older than
+  the audience and fades with age distance and performer age. The combined shift applies at cohort mid-ages
+  12–19 and fades to zero by 30. These are test values, with no historical calibration yet.
+- The commercial response runs separately at each shifted draw for the first 26 weeks of a live AI single.
+  The regional result averages conversion rates using the launch ledger's buyer reach. Race and urban status
+  contribute to those weights. Each fan rung currently uses the same buyer mix. National purchase caps retain
+  the original draw. Older snapshots without the launch fields fall back to the original response.
+- With liking enabled, the best response among local records is retained separately for each cohort and sex.
+  Matched talk holds the mean at one over act × region × cohort × sex observations, including groups that
+  do not talk. The cap stays at R0 1.5. When TV is enabled, performer appeal also raises name learning for
+  female viewers. Neither 105-week arm includes TV.
+- `CELL_RESPONSE` reports buyer-weighted teen responses to unfamiliar acts at age one week by genre and sex.
+  Crossings compare each group's draw with the unshifted threshold. They measure simulated response, not
+  individual purchases. A high crossing rate alone does not establish that a fad saturated a cohort.
+
+For missing seeds, run `./SimTools/RunCellChannelScreen.ps1 -Arms off,matched,demo,demotalk -Seeds 2002,4004`
+with the desired seed list. The runner refuses to overwrite existing runs. Then run
+`python SimTools/cell_response_screen.py` for seeds 1001, 2002, 3003 and 4004. The screen writes
+`cell-response-summary.csv`, `cell-response-draws.csv` and `cell-response-teens.csv` in SimLogs.
+Launch and debut windows follow the preceding comparison.
+
+#### Results over 105 weeks
+
+| Seed | Arm | Hot launches | Hot #11–#40 | Hot Top 10 | Hot unit share | Hot entries reaching Top 40 | New acts' entries reaching Top 40 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1001 | No talk | 334 | 28 | 26 | 16.3% | 32.6% | 38.7% |
+| 1001 | Demographic | 345 | 24 | 22 | 12.6% | 29.1% | 41.0% |
+| 1001 | Matched talk | 336 | 26 | 28 | 14.7% | 30.1% | 39.2% |
+| 1001 | Demographic + matched talk | 345 | 27 | 24 | 13.1% | 31.7% | 41.0% |
+| 3003 | No talk | 353 | 29 | 27 | 15.4% | 30.9% | 36.0% |
+| 3003 | Demographic | 359 | 28 | 25 | 13.8% | 28.8% | 38.6% |
+| 3003 | Matched talk | 359 | 22 | 16 | 10.2% | 23.2% | 40.9% |
+| 3003 | Demographic + matched talk | 354 | 34 | 28 | 16.1% | 34.7% | 37.8% |
+
+Without peer talk the demographic shifts lowered the hot #11–#40 rate from 57/687 (8.3%) to 52/704 (7.4%).
+With matched talk they raised it from 48/695 (6.9%) to 61/699 (8.7%). Seed 3003 contributed 12 of the
+13 additional middle hits. Seed 1001 lost hot unit share and four Top 10s. Both demographic talk runs
+averaged weight 1 and talk supplied 16.3% and 15.8% of learners. Keep the switch experimental pending
+more paired seeds. The gain over the no-talk control is only 0.4 percentage points.
+
+Across the four runs the mean week-one stranger response for teen pop was 1.69–1.79 times as high among
+teen girls as boys. For surf rock the ratio was 1.41–1.54 in the other direction. The shifts moved 6.1–7.6%
+of weighted teen-girl observations for teen pop above the connection threshold. No British Invasion period
+was simulated in this window. The results do not measure fad duration or historical buyer shares.
+
+All four runs had empty error logs. The five-week matched replay with the switch off reproduced the previous
+compressed chart file byte for byte. A separate five-week TV check covered 369 airings. The commercial-fit
+shape suite passed 91 checks.
+
+#### Four-seed follow-up (2026-12-12)
+
+All eight additional 105-week runs finished with empty error logs. The seed 2002 no-talk chart file matched
+the archived music-hours control byte for byte. The two added seeds did not reproduce the first pair's gain.
+
+| Seed | Arm | Hot launches | Hot #11–#40 | Hot Top 10 | Hot unit share |
+|---|---|---:|---:|---:|---:|
+| 2002 | No talk | 331 | 35 | 26 | 14.5% |
+| 2002 | Demographic | 311 | 21 | 18 | 9.3% |
+| 2002 | Matched talk | 331 | 23 | 20 | 10.7% |
+| 2002 | Demographic + matched talk | 341 | 23 | 25 | 13.6% |
+| 4004 | No talk | 336 | 20 | 26 | 13.7% |
+| 4004 | Demographic | 333 | 26 | 21 | 12.2% |
+| 4004 | Matched talk | 324 | 27 | 18 | 11.5% |
+| 4004 | Demographic + matched talk | 326 | 26 | 22 | 11.2% |
+
+Pooled rates use summed counts across all four seeds.
+
+| Arm | Hot launches | Hot #11–#40 | Rate | Hot Top 10 | Hot unit share | Hot entries reaching Top 40 |
+|---|---:|---:|---:|---:|---:|---:|
+| No talk | 1,354 | 112 | 8.27% | 105 | 14.98% | 32.17% |
+| Demographic | 1,348 | 99 | 7.34% | 86 | 11.98% | 27.61% |
+| Matched talk | 1,350 | 98 | 7.26% | 82 | 11.79% | 27.36% |
+| Demographic + matched talk | 1,366 | 110 | 8.05% | 99 | 13.50% | 32.35% |
+
+The net gain of 12 middle hits over matched talk equals the gain on seed 3003 alone. The combined arm had
+233 hot launches at or above the unshifted commercial threshold versus 190 with matched talk. Those records
+accounted for 59 versus 41 middle hits. Below the threshold the count fell to 51 from 57. No below-median
+draw reached #40 in any arm. The releases differ between simulations, so these counts cannot identify individual
+records moving between bands.
+
+As a sensitivity check, multiply each arm's #11–#40 rate within each of the four draw bands by that band's
+mean launch count across arms, then sum. This gives 105.6 middle hits for demographic talk versus 103.6
+for matched talk and 108.5 for no talk. The adjustment is descriptive. Keep the feature experimental.
+Next, hold the launch slate, region, buyer mix and exposure fixed and replay the same records with genre
+taste and performer appeal toggled separately. Check conversion and listener response just below the threshold
+before changing coefficients or running a larger simulation.
+
+#### Identical-release replay (2026-12-12)
+
+Run from the project root with a fresh tag for each run.
+
+```powershell
+SimTools/RunCellChannelScreen.ps1 -Arms demo -Seeds 1001 -Weeks 8 -TagSuffix '-check8' -Replay
+python SimTools/cell_response_replay.py SimLogs/followup-cell-mh067-demo-check8-replay-requests-1001.log
+```
+
+The live path uses both shifts. At the first week-one broad response in each region, score neither,
+genre alone, performer alone and both against the same launch draw, exposure, buyer mix and familiarity.
+Only the live path feeds subsequent weeks. The regional CSV reports broad purchase and listener fit
+multipliers and the share of buyer weight above the connection threshold. The title-wide cap still uses
+the unshifted draw. Average regions equally per release, then releases equally. Interaction is both minus
+the two isolated scores plus neither. The replay measures immediate response, not realized sales or chart moves.
+
+The no-talk pilot covered 653 launches in weeks 2–8 across seven regions. Both error logs were empty and
+the compressed records file matched the same run without replay byte for byte. Among the 33 releases
+starting more than zero and at most .20 standard deviations below their threshold, the means were
+
+| Shifts | Broad conversion | Listener fit | Connected buyer weight |
+|---|---:|---:|---:|
+| Neither | 1.21762 | 1.90424 | 0% |
+| Genre | 1.21794 | 1.90466 | 4.35% |
+| Performer | 1.27132 | 1.98846 | 9.53% |
+| Both | 1.26996 | 1.98453 | 11.90% |
+
+Genre taste moved some groups across the threshold while its opposing shifts largely cancelled in
+average fit. This is one short seed across all acts, with no restriction to recent hitmakers.
+
+#### Follow-ups below the median (2026-12-12)
+
+Run `python SimTools/cell_followup_threshold.py --arm talk5-like15-demotalk` on the four archived
+105-week runs. Repeat with `off`, `demo` and `talk5-like15-matched`. This uses the same recent-hit
+definition and reconstruction of the national draw as `cell_response_screen.py`. A previous record
+first reached the Top 40 in the preceding 13 weeks. Launches run from week 2 through 79. Peaks
+cover the first 26 weeks. Each arm has its own slate, with some records shared between runs.
+
+| Below-median follow-ups | Launches | Hot 100 | Best rank | Week one tied or set peak units |
+|---|---:|---:|---:|---:|
+| No talk | 657 | 186 | 58 | 639 |
+| Demographic | 673 | 195 | 54 | 646 |
+| Matched talk | 696 | 205 | 52 | 666 |
+| Demographic + matched talk | 661 | 181 | 53 | 639 |
+
+Among the 767 chart entries, the highest ratio of chart points to that week's #40 was .680.
+The 2,590 opening peaks out of 2,687 launches refer to units, not rank. In the combined arm
+139 below-median singles launched with at least 100,000 fans, 103 charted and 133 peaked in
+units in week one (ties included).
+
+The following comparison uses the combined arm. Each row is a separate median except counts.
+Broad intent includes strangers and people who know only the name. Attached intent includes
+likes, ordinary fans and priority demand. Request support counts releases receiving at least
+one supported result among releases with a logged request evaluation.
+
+| Measure | −.35 ≤ z < 0 | 0 ≤ z < .36 |
+|---|---:|---:|
+| Releases | 183 | 215 |
+| Launch fans | 53,701 | 54,001 |
+| Buyer share knowing name | 31.4% | 30.0% |
+| Regions exposed in week one | 7 | 7 |
+| Week-one broad intent | 304 | 763 |
+| Week-one units | 2,054 | 2,098 |
+| Week-four broad intent | 1,269 | 4,450 |
+| Week-four attached intent | 2,292 | 2,435 |
+| Week-four units | 522 | 954 |
+| Request support | 13/70 | 50/97 |
+| Top 40 | 0 | 12 |
+
+These are different records. They locate the divergence without measuring the causal effect of
+changing any switch. In seed 3003, Shining Loneliness (gen_3968, z = −.058) followed a #1 and
+peaked at #53. Demand rose from 34,154 to 44,168 between weeks one and four. Priority units fell
+from 5,582 to zero and total units from 9,653 to 5,817. Only 35 of 661 below-median follow-ups
+had both rising demand and falling sales over that interval. Most failures start earlier in demand.
+
+The public threshold is +1.036. Even the most favorable demographic offset is at most +.70.
+The stranger familiarity adjustment starts only above a group's zero draw, while recognized
+listeners already respond on a lower threshold. A single regional buyer mix weights every
+relationship to the act. A useful next replay would retain each group's share of the people
+who know the act, like it or follow it, and separately test the request formula. Compare weeks
+one through six through retail clearing, holding launch inputs and competing intent fixed.
+
+#### Audience experiments (2026-12-12)
+
+Use `SimTools/RunCellChannelScreen.ps1 -Arms demo -Seeds 1001 -Weeks 8 -TagSuffix '-aud8' -Replay`
+and add these switches cumulatively. All three default off. Each changes the run name.
+
+* `-Relationships` preserves the ledger's separate strangers, knows-only, likes-only and fans by
+  segment and birth cohort, then normalizes each distribution over cohort and sex. Sex within a
+  segment and cohort is estimated from exposure. Knowledge in excess of measured hearing spreads
+  over the remaining population. Likes and fans inherit the known sex mix within that segment
+  and cohort. These are launch snapshots. The ledger does not track the sex of actual fan recruits.
+* `-GroupDraws` keeps the song and performance and replaces one third of the residual national taste
+  variance with a record-specific cohort and sex draw shared across regions. At default settings
+  variance shares are .2 song, .2 performance, .4 shared taste and .2 group taste. Pairwise
+  correlation is .8 before deterministic taste and performer shifts. All four replay combinations
+  share the group draws. The national draw still determines title-wide caps.
+* `-Enthusiasm` computes a separate station response per contact from quality, regional taste,
+  group response and launch attachment. It uses .0072 at quality .7 and unit response, weights
+  likes by 1.5 and fans by 2, and uses the smooth request probability. These are provisional.
+  The replay's listener column remains the broad fit multiplier. Use listener-requests for actual
+  request evaluations. Old snapshots without buyer weights keep the purchase-based rate.
+
+Seed 1001, eight weeks, no talk. Counts cover all post-opening launches. A crossing means
+positive buyer weight above the threshold in at least one region with both deterministic shifts.
+
+| Cumulative experiment | Releases | Below-median releases crossing | Supported station evaluations |
+|---|---:|---:|---:|
+| Original demographic | 653 | 0/331 | 5/45 |
+| Add relationships | 655 | 0/322 | 6/44 |
+| Add group draws | 659 | 9/332 | 4/49 |
+| Add enthusiasm | 659 | 9/334 | 27/47 |
+
+In the last run the mean connected buyer weight across below-median records was only 0.168%.
+Releases and station trials diverge between runs. The jump in request support warrants separate
+calibration of the rate and smoothing. These pilots do not establish changes in follow-up chart peaks.
+
+**Budget sensitivity.** After the default follow-up threshold analysis, run
+`python SimTools/cell_budget_probe.py`. Within each region and week, estimate ordinary attached
+purchases proportionally, then redirect a fraction of broad purchases to remaining likes and
+fans in proportion to unmet intent. Limit increases by starting stock and serviceable demand.
+Hold priority units and total cleared singles fixed. This estimates a relationship-based reserve.
+Actual age and sex of buyers are unavailable in the archive. No chart or inventory feedback is simulated.
+
+| Broad purchases offered | Mean peak units, 661 below-median follow-ups | Units displaced across four runs |
+|---|---:|---:|
+| 0% | 2,298 | 0 |
+| 5% | 2,490 | 5,611,005 |
+| 10% | 2,657 | 10,518,611 |
+| 20% | 2,935 | 19,630,685 |
+
+#### Persistent fan composition and paired response tests (2026-12-12)
+
+With relationships enabled, fan composition now persists by artist, region, segment and birth
+cohort. Store the female fraction and derive the male complement. At first launch, existing
+fans without a split inherit the known mix. New fans use each cohort's relative stranger and
+knows-only purchase intent by sex, shared across the record's routed segments. Without usable
+response data the recruitment prior is 50/50. These are modeled shares, not identified buyers.
+Proportional losses preserve the fraction. Member departures and landings transfer cohort shares
+weighted by heads. At launch the split is bounded by each sex's reach. Likes-only and knows-only
+share the remaining recognized audience.
+
+Run the paired test from the project root with a fresh tag.
+
+```powershell
+SimTools/RunCellChannelScreen.ps1 -Arms demo -Seeds 1001 -Weeks 16 -TagSuffix '-fan16' -Replay -Relationships -GroupDraws
+python SimTools/cell_disagreement.py SimLogs/followup-cell-mh067-demo-fan16-relationships-groups-replay-requests-1001.log
+```
+
+The test holds station contacts, random numbers and releases fixed. It reproduces the live request
+probabilities and group crossings before comparing alternatives. The shared song and performance
+retain 40% of variance together. Group variance comes out of the other 60%.
+
+| Group variance | Any crossing among 672 below median | Mean connected buyer weight below median | Mean connected weight among 219 originally above threshold | Recent-hit follow-ups crossing below median |
+|---|---:|---:|---:|---:|
+| 0% | 0 | 0% | 99.05% | 0/39 |
+| 20% | 19 | 0.17% | 69.83% | 2/39 |
+| 30% | 73 | 0.79% | 62.12% | 7/39 |
+| 40% | 148 | 1.89% | 54.75% | 9/39 |
+| 60% | 371 | 8.16% | 31.32% | 22/39 |
+
+Only one of the 39 recent follow-ups connected with at least 10% of buyer weight at 30% variance.
+Raising disagreement also fragments audiences for strong records. All regions have equal weight.
+
+| Request signal | Original cutoff | Smooth response |
+|---|---:|---:|
+| Purchase intent | 20/115 | 44/115 |
+| Enthusiasm | 19/115 | 63/115 |
+
+With the cutoff, enthusiasm retained 10 of the original 20 supported trials and added 9.
+Use `-GroupDraws -GroupVariance .3` and `-Enthusiasm -RequestCutoff` for a live candidate.
+Omitting the cutoff keeps the earlier smooth experiment. One seed and fixed inputs cannot
+establish the effect on subsequent station decisions or 26-week peaks.
+
+#### Four-seed live comparison, 105 weeks (2026-12-12)
+
+The candidate adds persistent relationship mixes, 30% group variance, enthusiasm and the
+original request cutoff to the archived demographic control. Both omit peer talk.
+All eight logs had completion markers, empty error logs and complete charts.
+
+```powershell
+SimTools/RunCellChannelScreen.ps1 -Arms demo -Seeds 1001,2002,3003,4004 -Weeks 105 -Relationships -GroupDraws -GroupVariance .3 -Enthusiasm -RequestCutoff
+python SimTools/cell_candidate_screen.py
+```
+
+Use launches in weeks 2–79, follow each for 26 weeks and count a recent hit when a prior
+single first reached the Top 40 in the preceding 13 weeks. Units cover Hot 100 weeks only.
+New signings use launch career state. Radio counts cover the full simulation.
+
+| Seed | Recent Top 40, control | Recent Top 40, candidate | Candidate below median reaching #40 or better |
+|---|---:|---:|---:|
+| 1001 | 46/345 | 38/317 | 2 |
+| 2002 | 39/311 | 40/331 | 1 |
+| 3003 | 53/359 | 61/346 | 2 |
+| 4004 | 47/333 | 52/340 | 2 |
+
+| Measure | Control | Candidate |
+|---|---:|---:|
+| Recent follow-ups reaching Top 40 | 185/1,348 (13.72%) | 191/1,334 (14.32%) |
+| Recent peaks #11–40 | 99 (7.34%) | 87 (6.52%) |
+| Recent peaks #1–10 | 86 (6.38%) | 104 (7.80%) |
+| Recent follow-ups' share of chart units | 11.98% | 13.30% |
+| Below-median recent Top 40 | 0/673 | 7/677 |
+| New signing Top 40 | 955/23,030 (4.15%) | 963/24,167 (3.98%) |
+| New signing Top 10 | 414 | 402 |
+| Mean of seed medians, peak weekly units of Top 10 singles | 63,125 | 61,706 |
+| Supported station trials | 1,444/6,987 | 1,406/6,761 |
+
+The seven national draws ranged from −.342 to −.016. Peaks were #40 and #22 on 1001, #30
+on 2002, #35 and #29 on 3003, #27 and #9 on 4004. All spent 2–7 weeks in the Top 40.
+At or above the national threshold the #11–40 count fell from 54/205 to 30/184. Below
+that threshold it rose from 45 to 57. At common pooled weights for the four draw bands,
+recent Top 40 rates were 13.46% and 14.55%, and #11–40 rates were 7.23% and 6.58%.
+The launch slates differ. The combined experiment cannot attribute changes to individual switches.
+Keep experimental and isolate the effect of group variance on stronger follow-ups.
+
+#### Demographic disagreement and earned affinity (2026-12-12)
+
+All six models use persistent fan demographics, separate relationship mixes, independent
+enthusiasm, the original request cutoff and no peer talk. Each has four completed 105-week
+runs with empty error logs. Reuse the 30% runs above. For each other setting run the same
+command with `-GroupVariance .15`, `.20` or `.25`. Repeat .25 twice, adding only
+`-GenreVariance` or only `-ActAffinity`. Score with
+`python SimTools/cell_fame_screen.py --profiles genre affinity`. The comparison uses the
+same launch window and recent-hit definition as above. Files in SimLogs have prefix cell-fame.
+
+| Model | Recent launches | Top 40 | #11–40 | Top 10 | Top 40 below median | Top 40 weeks | New signing Top 40 rate |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 15% | 1,367 | 175 (12.80%) | 87 | 88 | 2/704 | 1,399 | 3.90% |
+| 20% | 1,374 | 195 (14.19%) | 91 | 104 | 2/670 | 1,637 | 3.98% |
+| 25% | 1,392 | 192 (13.79%) | 97 | 95 | 7/702 | 1,535 | 4.04% |
+| 30% | 1,334 | 191 (14.32%) | 87 | 104 | 7/677 | 1,586 | 3.98% |
+| Genre | 1,321 | 199 (15.06%) | 91 | 108 | 4/646 | 1,726 | 3.84% |
+| Affinity | 1,371 | 209 (15.24%) | 113 | 96 | 6/669 | 1,661 | 3.95% |
+
+The 25% setting retained seven below-median hits while producing more #11–40 hits than
+the other uniform settings. The 30% setting led the uniform arms on overall follow-up hit rate.
+There is no clear optimum. New signing rates include uncharted releases.
+
+**Genre experiment.** Raise group variance to 35% for Teen Pop, girl groups (including the
+tag), British Beat, British Invasion and Bubblegum. Lower it to 15% for Easy Listening and
+Traditional Pop. Keep 25% elsewhere. The variance comes out of shared taste, preserving
+song and performance variance. Genre is a coarse proxy for musical style. Style reports group
+by primary genre. The paired result for all recent follow-ups was +0.046% in mean launch
+broad response. On separate live slates, youth follow-ups had 20 middle hits versus 11 at
+uniform 25%, but other styles outside the two targeted sets had 58 versus 74. Keep optional.
+
+**Act profile.** Store affinity alongside recognition in the artist's regional CellKnows data.
+Each birth cohort and sex learns from local radio plays per person, weighted by format and
+daypart. The signal is the group's launch shift minus the unweighted group mean for that title,
+clipped to ±1. This captures relative preference even for a weak record. Eight plays move
+the profile halfway to the signal. Unrefreshed affinity halves over 52 weeks. Freeze up to
+±.35 standard deviations times sound continuity for the next single. This affects purchase
+response, listener enthusiasm and group buzz where enabled. The learned signal excludes
+previous affinity so it cannot directly reinforce itself. Chart rank gives no direct bonus.
+These settings are provisional. The profile belongs to the act, and regional exposure and
+birth cohorts determine where it persists. It does not transfer with a departing member.
+
+For each profile run FAME_PAIR compares the same first-week record and regional audience
+with and without the treatment, before market clearing. Across recent follow-ups affinity
+raised average broad fit by 0.363% and by 0.832% for youth styles. It raised fit on 697
+releases and lowered it on 466, using a 1e-7 tolerance. Full chart outcomes also incorporate
+different releases and feedback. The 16 extra middle hits break down as +14, +4, +1, −3
+by seed. Of the net 16, 13 came from above-threshold launches. Adjusted to common national
+draw-band weights across the six settings, middle-hit rates were 7.89% with affinity and
+6.92% at uniform 25%. Treat the result as exploratory pending new seeds and a run covering
+British Invasion-era releases. These runs span 1960–61.
+
+#### Where established acts lose follow-ups (2026-12-12)
+
+Run `py SimTools/cell_fandom_screen.py` against the four 25% affinity runs above and
+the recovered Hot 100. Outputs are SimLogs/cell-fandom-entries.csv and
+SimLogs/cell-fandom-launches.csv. No changes to simulation behaviour.
+
+**Chart entries.** Count earlier distinct Top 40s strictly before debut, starting with
+the first chart, including opening inventory. Compare debuts in weeks 53–93 of each
+series and score their first 13 weeks. History uses printed artist and title, simulation
+uses IDs. These are observed histories with a common time limit, not lifetime hit counts.
+
+| Earlier hits | Historical Top 40 | Sim Top 40 | Historical #11–40 | Sim #11–40 |
+|---|---:|---:|---:|---:|
+| 2 | 25/58 | 73/293 | 16/58 | 39/293 |
+| 3 | 8/34 | 30/133 | 4/34 | 14/133 |
+| 4+ | 66/100 | 21/73 | 46/100 | 5/73 |
+
+At 4+ both median debuts are #79. Top 10 rates are 20% and 22%. Even excluding all
+same-act same-week multiple debuts leaves 54/80 historical hits. Sim conversion by seed
+is 6/22, 5/14, 4/20, 6/17. There are also far fewer opportunities at this career stage
+per run (18.25 entries versus 100). Earlier conversion, release cadence, paired sides
+and persistence of successful acts all warrant checking. The weak result at two priors
+and small sample at three argue against coding a threshold at four. Entries from one
+act are correlated and history covers only one period.
+
+**Launch evidence.** Separately use weeks 2–79, 26 weeks of follow-up, priors counted
+at release and no recency requirement. At 4+ priors 39/40 entered and 11/40 hit.
+Medians across releases follow. Retention is calculated per release first.
+
+| Measure | 29 misses | 11 hits |
+|---|---:|---:|
+| Recognise act | 56.7% | 55.8% |
+| Aware of record at launch | 35.9% | 34.9% |
+| Fans | 150,080 | 161,152 |
+| Paired broad response change from affinity | +1.01% | +1.18% |
+| Opening priority sales | 4,498 | 4,830 |
+| Opening total sales | 5,281 | 5,545 |
+| Week 4 attached intent | 8,593 | 13,859 |
+| Week 4 broad intent | 11,936 | 87,251 |
+| Week 4 sales | 2,380 | 13,669 |
+| Week 4 sales / opening sales | 43% | 199% |
+
+20 misses and no hits peaked in units at launch. Only one miss reached 80% of
+the #40 points cutoff. All 16 negative national draws missed. Only 10 of the 40
+launches were youth styles, with three hits. Early request support appeared on
+4/29 misses and 1/11 hits. Only 15 records had a logged test in weeks 1–4.
+These are associations. Week-four broad demand already includes feedback.
+
+**What the fame profile remembers.** Median recognition rises from 23.5% at one
+prior to 56.4% at 4+, and fans from 48k to 151k. The fan-weighted affinity shift
+averaged across regions is still small (median +.016 at three and +.014 at 4+).
+ArtistFanbase recruits from new purchases scaled by quality and capacity. Returning
+buyers can leave after weak records but repeat buying earns no extra commitment.
+FanAttachment sets 20% die-hards everywhere in this screen. At full continuity
+45% of that pool divided by three gives opening priority intent of 3% of fans.
+Weeks two and three depend on this record's fan commitment, then priority ends.
+SingleCommercialFit.EnthusiasmRate weights fans twice and likes 1.5 times per
+contact. It shares the national draw with purchase response. ChartManager allocates
+priority first, then ordinary demand competes for the remaining regional budget.
+
+**Proposed test.** Keep all six settings above fixed. First log act × region × birth
+cohort × sex exposure, signed affinity, fan density, returning purchases and unfilled
+fan intent by distinct single. Current fan-cells aggregates acts, so these archives
+cannot establish whether the same teenage audience repeatedly buys. Estimate a
+committed subset of existing fans from repeated above-average local response on
+different singles and returning demand per exposed fan. Shrink sparse estimates,
+decay with inactivity and dilute with new recruits. Keep preference and commitment
+separate so a well-liked flop can retain a following. Avoid using chart rank as input.
+
+Compare the current arm with (1) redistributing the same expected priority purchases
+across cohorts and weeks 1–6 by earned commitment, (2) letting concentrated committed
+fans generate more requests per contact at the original cutoff, and (3) both. Track
+unfilled demand, displaced sales and unique buyers to detect rationing or double
+counting. Compare with a recognition-only arm on the same launch snapshots. Then
+run fresh seeds over longer careers, including the British Invasion. Look for more
+#11–40 outcomes and sustained sales on middling draws without inflating Top 10s,
+crowding out debuts or requiring all youth acts to develop intense followings.
+
+#### Fandom and recognition experiments (2026-12-12)
+
+Run `SimTools/RunFandomScreen.ps1` then `py SimTools/cell_fandom_arms.py`.
+The launcher reuses completed batches. The scorer uses the four archived affinity controls
+and four 105-week runs per treatment (1001, 2002, 3003, 4004). All 20 scored runs have
+empty error logs and complete charts. The first sustain batch was invalid because retail
+stopped accepting priority at week three. Use sustain-fixed. The interrupted calls batch
+is excluded in favour of calls-retry. Outputs use the SimLogs/cell-fandom-arms prefix.
+
+**Implementation.** These are opt-in sensitivity tests. At week four of each release
+the regional share of launch fans who have bought the single, capped at 15% and divided
+by .15, supplies evidence for each birth cohort and sex. Weight by relative taste plus
+affinity, local fan concentration and heads/(heads+50). Retain 80% of prior strength and
+add .45 × remaining capacity × evidence. Decay with a 52-week half-life and dilute
+when the group grows. This estimates group commitment from regional purchases. It cannot
+identify individual repeat buyers. Fan-weighted mean commitment among regional launches
+with memory was about 14% in each learning arm.
+
+* A (sustain) shifts .36 × committed share out of the opening .45 schedule weight,
+  adding .12 × committed share to each of weeks 4–6. The schedule sums to the same
+  weight before inventory, rounding, depletion and feedback.
+* B (calls) increases request weight for committed fans from 2 to 10 per contact.
+* C (both) combines A and B. The request cutoff stays fixed throughout.
+* D (known) increases regional recognition p to p + .5p(1−p) at launch, drawing from
+  strangers without directly changing likes or fans. No new commitment mechanism.
+
+**Entries.** Same weeks 53–93 and 13-week observation as above. Last three columns
+are restricted to entries with four or more previous hits.
+
+| Arm | Top 40, 3+ | Top 40, 4+ | #11–40, 4+ | Top 10, 4+ |
+|---|---:|---:|---:|---:|
+| Control | 51/206 | 21/73 | 5/73 | 16/73 |
+| A | 38/161 | 12/59 | 5/59 | 7/59 |
+| B | 43/187 | 12/66 | 5/66 | 7/66 |
+| C | 41/177 | 14/60 | 6/60 | 8/60 |
+| D | 58/200 | 28/62 | 12/62 | 16/62 |
+| Historical | 74/134 | 66/100 | 46/100 | 20/100 |
+
+D improved 4+ conversion in all four seeds (5/9, 7/13, 12/27, 4/13 versus 6/22,
+5/14, 4/20, 6/17). At exactly three priors D had 30/138 versus 30/133. The 4+
+opportunity count remained low. New signing Top 40 rates ranged from 3.95% to 4.01%.
+
+**Launches.** Weeks 2–79 with 26 weeks of follow-up, including uncharted singles.
+For 3+ priors median week-four/opening units were 37%, 58%, 42%, 49% and 52%
+in control/A/B/C/D order. A sustained demand but conversion did not improve.
+D raised median 4+ recognition from 56.4% to 69.6%, with median opening units
+5,324 versus 5,326. D had 22/54 hits versus 11/40. However, 30/54 draws were at
+least .36 versus 16/40. Weighting the four national draw bands by control frequencies
+reduces the D advantage from 40.7% versus 27.5% to 29.8% versus 27.5%. At 3+,
+adjusted rates were 23.6% versus 21.1%. No negative draw hit among D's 87 launches
+with 3+ priors. Broader recent follow-ups had 203/1,377 hits in D versus 209/1,371
+in control. These are different release slates, with small samples and repeated acts.
+Keep the control and test recognition on identical release snapshots before adopting D.
 
 ## Source check of the hours and music-share tables (2026-12-08)
 

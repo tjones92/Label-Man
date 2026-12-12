@@ -297,7 +297,7 @@ public static class FameClaims {
 					sum += cell[c];
 				}
 				data.regions[region][segment] = sum;
-				if (moved != null) AddHeads(escrow.fans, region, segment, moved);
+				if (moved != null) AddHeads(escrow.fans, region, segment, moved, data);
 			}
 			data.departedHeads += d.Before - d.Kept;
 		}
@@ -382,11 +382,12 @@ public static class FameClaims {
 		return before - ArtistFanbase.Heads(p.fans);
 	}
 
-	private static void AddHeads(ArtistFanbaseData data, string region, string segment, double[] v) {
+	private static void AddHeads(ArtistFanbaseData data, string region, string segment, double[] v, ArtistFanbaseData source) {
 		if (!data.regions.TryGetValue(region, out var heads)) data.regions[region] = heads = new();
 		data.cells ??= new();
 		if (!data.cells.TryGetValue(region, out var bySegment)) data.cells[region] = bySegment = new(StringComparer.Ordinal);
 		if (!bySegment.TryGetValue(segment, out var cell)) bySegment[segment] = cell = new double[FanCohorts.Count];
+		ArtistFanbase.MergeSex(data, region, segment, cell, v, ArtistFanbase.FemaleShares(source, region, segment));
 		double sum = 0;
 		for (int c = 0; c < cell.Length; c++) { cell[c] += v[c]; sum += cell[c]; }
 		heads[segment] = sum;
@@ -424,6 +425,7 @@ public static class FameClaims {
 		foreach (string region in p.fans.cells.Keys.OrderBy(k => k, StringComparer.Ordinal))
 		foreach (var pair in p.fans.cells[region].OrderBy(x => x.Key, StringComparer.Ordinal)) {
 			var cell = ArtistFanbase.Cell(data, region, pair.Key, year);
+			ArtistFanbase.MergeSex(data, region, pair.Key, cell, pair.Value, ArtistFanbase.FemaleShares(p.fans, region, pair.Key));
 			double[] mine = tracked ? Vector(Holders(data, region, pair.Key), Key(m)) : null;
 			double old = 0, added = 0;
 			for (int c = 0; c < cell.Length; c++) {
@@ -498,7 +500,7 @@ public static class FameClaims {
 				if (!pair.Value.TryGetValue(key, out var mine)) continue;
 				var v = new double[FanCohorts.Count];
 				for (int c = 0; c < v.Length; c++) { d.Before += mine[c]; v[c] = follow * mine[c]; d.Moved += v[c]; }
-				if (escrow != null) AddHeads(escrow.fans, region, pair.Key, v);
+				if (escrow != null) AddHeads(escrow.fans, region, pair.Key, v, data);
 			}
 			d.Lost = d.Before - (carries ? d.Moved : 0);
 			if (carries) moved += d.Moved;
@@ -530,7 +532,7 @@ public static class FameClaims {
 			ActRecognition = a.publicRecognition, KeptAwareness = 0, Before = total - heldByMembers, Lost = total - heldByMembers });
 		if (data != null) {
 			data.departedHeads += total;
-			data.regions.Clear(); data.cells?.Clear(); data.claims = null;
+			data.regions.Clear(); data.cells?.Clear(); data.claims = null; data.femaleShares = null;
 			data.endSettled = true;
 		}
 		if (fs != null) foreach (var fr in fs.Regions.Values) {

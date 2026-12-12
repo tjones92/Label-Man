@@ -158,13 +158,27 @@ public static class ArtistFanbase {
 		foreach (var region in data.regions) foreach (var segment in region.Value.Keys) Cell(data, region.Key, segment, year);
 	}
 
-	/// <summary>
-	/// A settled change to one head: the kept part keeps its cohort split, and the gained part goes to the cohorts in
-	/// proportion to their headroom (cohort capacity less kept heads), which is where the new buyers are. The result is
-	/// rescaled to the head after its capacity trim.
-	/// </summary>
+	internal static double[] FemaleShares(ArtistFanbaseData data, string region, string segment, bool create = false) {
+		if (data?.femaleShares?.GetValueOrDefault(region)?.GetValueOrDefault(segment) is { Length: FanCohorts.Count } split)
+			return split;
+		if (!create || data == null) return null;
+		data.femaleShares ??= new();
+		if (!data.femaleShares.TryGetValue(region, out var map)) data.femaleShares[region] = map = new();
+		return map[segment] = Enumerable.Repeat(.5, FanCohorts.Count).ToArray();
+	}
+
+	internal static void MergeSex(ArtistFanbaseData data, string region, string segment, double[] retained,
+			double[] added, double[] incoming) {
+		if (incoming == null && FemaleShares(data, region, segment) == null) return;
+		var split = FemaleShares(data, region, segment, true);
+		for (int c = 0; c < split.Length; c++)
+			if (added[c] > 0) split[c] += ((incoming?[c] ?? .5) - split[c]) * added[c] / (retained[c] + added[c]);
+	}
+
+	/// <summary>Keep retained cohort proportions and distribute recruitment by remaining cohort capacity.</summary>
 	internal static void SettleCell(ArtistFanbaseData data, string region, string segment, double before, double kept,
-		double gained, double after, double capacity, int year, SimulatedArtist artist = null, Dictionary<string, double> claimWeights = null) {
+		double gained, double after, double capacity, int year, SimulatedArtist artist = null, Dictionary<string, double> claimWeights = null,
+		double[] recruitedFemale = null) {
 		var v = Cell(data, region, segment, year); // sums to the head before this change (the caller sets it after)
 		if (claimWeights != null) // claims at the head before this change; heads that had none migrate by recognition
 			FameClaims.Reconcile(FameClaims.Holders(data, region, segment), v, () => FameClaims.Weights(artist, byRecognition: true));
@@ -178,7 +192,9 @@ public static class ArtistFanbase {
 		}
 		double sum = 0;
 		var gains = new double[FanCohorts.Count];
-		for (int c = 0; c < v.Length; c++) { gains[c] = gained * (total > 0 ? room[c] / total : mix[c]); v[c] += gains[c]; sum += v[c]; }
+		for (int c = 0; c < v.Length; c++) gains[c] = gained * (total > 0 ? room[c] / total : mix[c]);
+		MergeSex(data, region, segment, v, gains, recruitedFemale);
+		for (int c = 0; c < v.Length; c++) { v[c] += gains[c]; sum += v[c]; }
 		if (sum > 0) for (int c = 0; c < v.Length; c++) v[c] *= after / sum;
 		else for (int c = 0; c < v.Length; c++) v[c] = after * mix[c];
 		if (claimWeights != null) FameClaims.Accrue(data, region, segment, keptShare, gains, v, artist, claimWeights);
@@ -316,7 +332,7 @@ public static class ArtistFanbase {
 	public static void SettleWeek(IEnumerable<RecordRuntimeData> records, IEnumerable<MarketRegion> regions, int week, int year) {
 		if (!Enabled) return;
 		var markets = regions.ToDictionary(r => r.regionId);
-		var gains = new Dictionary<(SimulatedArtist Artist, string Region, string Segment), (double Gain, double Loss)>();
+		var gains = new Dictionary<(SimulatedArtist Artist, string Region, string Segment), (double Gain, double Loss, double[] Female)>();
 		var touched = new HashSet<SimulatedArtist>();
 		foreach (var record in records) {
 			if (!Single(record)) continue;
@@ -328,20 +344,32 @@ public static class ArtistFanbase {
 			foreach (var pair in record.regionalData) {
 				if (!markets.TryGetValue(pair.Key, out var region)) continue;
 				double cleared = Math.Max(0, LocalPromotion.Units(pair.Value, LocalPromotion.FeedbackGroup.Audience));
-				if (cleared <= 0) continue;
+				if (cleared <= 0 && !(FandomExperiment.Learn && record.weeksSinceRelease == 4)) continue;
 				FanReleaseRegion cohort = null;
 				record.fanAudience?.regions.TryGetValue(pair.Key, out cohort);
 				double returning = 0;
-				if (cohort != null && record.weeksSinceRelease <= 26)
+				if (cleared > 0 && cohort != null && record.weeksSinceRelease <= 26)
 					returning = FanAttachment.Applies(record.baseRecord) && record.fanAudience.soundContinuity > 0
 						? FanAttachment.Settle(cohort, Math.Max(0, pair.Value.attachmentActualUnits), pair.Value.attachmentPriorityUnits)
 						: SettleCohort(cohort, cleared);
+				if (FandomExperiment.Learn && record.weeksSinceRelease == 4 && cohort?.relationshipMix != null)
+					FandomExperiment.Update(audience, pair.Key, week, record.fanAudience, cohort);
+				if (cleared <= 0) continue;
 				audience.returningPurchasesThisWeek += returning;
 				double acquire = Math.Max(0, cleared - returning) * Recruitment * Math.Clamp((q - .4) / .4, 0, 1);
 				double loss = returning * .25 * Math.Clamp((.6 - q) / .3, 0, 1);
 				foreach (var route in Route(record.baseRecord.primaryGenre, region, year)) {
 					var key = (artist, pair.Key, route.Key); var old = gains.GetValueOrDefault(key);
-					gains[key] = (old.Gain + acquire * route.Value, old.Loss + loss * route.Value);
+					double gain = acquire * route.Value;
+					if (CellExposure.Relationships && gain > 0) {
+						old.Female ??= new double[FanCohorts.Count];
+						var w = record.weeksSinceRelease <= 26 ? cohort?.recruitmentWeights : null;
+						for (int c = 0; c < old.Female.Length; c++) {
+							double sum = w == null ? 0 : w[2*c] + w[2*c+1];
+							old.Female[c] += gain * (sum > 0 ? w[2*c] / sum : .5);
+						}
+					}
+					gains[key] = (old.Gain + gain, old.Loss + loss * route.Value, old.Female);
 				}
 			}
 		}
@@ -356,7 +384,9 @@ public static class ArtistFanbase {
 			double kept = Math.Max(0, before - pair.Value.Loss);
 			double gained = cap > 0 ? Math.Max(0, cap - kept) * (1 - Math.Exp(-pair.Value.Gain / cap)) : 0;
 			double after = Math.Min(cap, kept + gained);
-			SettleCell(data, key.Region, key.Segment, before, kept, gained, after, cap, year, key.Artist, weights);
+			var female = pair.Value.Female;
+			if (female != null) for (int c = 0; c < female.Length; c++) female[c] /= pair.Value.Gain;
+			SettleCell(data, key.Region, key.Segment, before, kept, gained, after, cap, year, key.Artist, weights, female);
 			heads[key.Segment] = after;
 			data.recruitedHeads += gained; data.newHeadsThisWeek += gained;
 			data.departedHeads += before - kept + Math.Max(0, kept - cap);

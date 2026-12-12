@@ -3,10 +3,15 @@ using System.Text.Json.Serialization;
 
 // Audience equivalents, not identified people or cumulative units. Sparse regional/segment cohorts.
 public sealed class ArtistFanbaseData {
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public Dictionary<string, FandomMemory> fandom;
 	public Dictionary<string, Dictionary<string, double>> regions = new();
 	// Fan cells (BandFameRedesignDirective.md §3.1, Phase 1, observe-only): each region x segment head split by birth
 	// cohort (FanCohorts order). Always rescaled to sum to its regions entry; nothing but telemetry reads it.
 	public Dictionary<string, Dictionary<string, double[]>> cells = new();
+	// Female fraction of each birth cohort. Proportional attrition leaves fractions unchanged.
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public Dictionary<string, Dictionary<string, double[]>> femaleShares;
 	// Fame claims (BandFameRedesignDirective.md §3.2, Phase 1, observe-only): region -> segment -> holder ("name", "unit",
 	// "m:<personId>") -> head mass by cohort, summing to the cell. Group acts only. See FameClaims.
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -39,6 +44,10 @@ public sealed class PortableFame {
 
 // A title can sell once to each member of its launch cohort. Its own success cannot refill that cohort.
 public sealed class FanReleaseAudience {
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public float[] drawShifts;
+	[JsonIgnore] internal CellExposure.ReleaseReplay replay;
+	[JsonIgnore] internal float[] uniformShifts;
 	public int launchWeek;
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
 	public double soundContinuity;
@@ -48,6 +57,19 @@ public sealed class FanReleaseAudience {
 }
 
 public sealed class FanReleaseRegion {
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public double[] commitment;
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public double committedShare;
+	// The act's earned regional affinity frozen before this release can change it.
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public float[] affinity;
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public double[] buyerMix;
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public double[][] relationshipMix;
+	[JsonIgnore] internal double[] recruitmentWeights;
+	[JsonIgnore] internal bool profileReported;
 	public Dictionary<string, double> initial = new();
 	public Dictionary<string, double> purchased = new();
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

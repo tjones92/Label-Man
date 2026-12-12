@@ -96,6 +96,7 @@ public class RegionalRecordData {
 	[System.Text.Json.Serialization.JsonIgnore]
 	public float demandContactAwareShare, demandListenerPanel;
 	public float demandListenerTakerRate;
+	[System.Text.Json.Serialization.JsonIgnore] public float? replayEnthusiasm;
 	[System.Text.Json.Serialization.JsonIgnore]
 	public float matchedFollowerIntent, matchedSalesJitter;
 	[System.Text.Json.Serialization.JsonIgnore]
