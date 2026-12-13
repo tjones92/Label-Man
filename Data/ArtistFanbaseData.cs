@@ -61,6 +61,11 @@ public sealed class FanReleaseRegion {
 	public double[] commitment;
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
 	public double committedShare;
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public double circleShare;
+	[JsonIgnore] public double rushPending;
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public double rushPurchased;
 	// The act's earned regional affinity frozen before this release can change it.
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 	public float[] affinity;

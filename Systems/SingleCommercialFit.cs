@@ -291,7 +291,7 @@ public static class SingleCommercialFit {
 		RecordRuntimeData record, string regionId, AILabel label, double continuity, double fanTaste, bool hasKnows, bool hasLikes, bool hasFans,
 		double recognition = 0, double maxStrangerShift = 0, double strangerSlope = 0, double halfSaturation = .10,
 		double nameFloor = 0, double cellCurrency = 0,
-		(double Stranger, double Knows, double ListenerKnows)? replayShares = null) {
+		(double Stranger, double Knows, double ListenerKnows)? replayShares = null, double regionPopulation = 0) {
 		if (!Applies(record)) return (1f, 1f, 1f, 1f, 1f, 0f, false, 1f, 1f, 1f, 1f, 0f);
 		var (baseZ, push) = NationalInputs(record, label);
 		float awareness = record.initialLaunchAwareness;
@@ -308,6 +308,30 @@ public static class SingleCommercialFit {
 		var acquaintances = weights?[1] ?? mix;
 		var admirers = weights?[2] ?? mix;
 		var followers = weights?[3] ?? mix;
+		// Shadow prices only. Keep contact, exposure, likes, fans and the actual hearing fixed.
+		if (FandomExperiment.Audit && record.weeksSinceRelease <= 6 && recognition > 0
+				&& replayShares is { } sharesAtSale && CellExposure.LaunchSink != null) {
+			double p = recognition, raised = p + .5 * p * (1 - p);
+			double s = sharesAtSale.Stranger, k = sharesAtSale.Knows;
+			double heads = audience.initial.Values.Sum() + (audience.likeHeads ?? 0) + (audience.knowsOnlyHeads ?? 0);
+			double addedShare = Math.Min(s, .5 * (1 - p) * heads / Math.Max(1, regionPopulation));
+			double cold = 0, actual = 0, wider = 0, mild = 0, strong = 0, all = 0;
+			for (int i = 0; i < mix.Length; i++) {
+				if (mix[i] <= 0) continue;
+				double z = baseZ + shifts[i] + (audience.affinity?[i] ?? 0);
+				var v = At(z);
+				double a = s * strangers[i], b = k * acquaintances[i], move = addedShare * strangers[i];
+				cold += (a + b) * At(z, 0).Stranger;
+				actual += a * v.Stranger + b * v.Knows;
+				var familiar = At(z, raised);
+				wider += (a - move) * familiar.Stranger + (b + move) * familiar.Knows;
+				mild += a * v.Stranger + b * At(z, p, .25).Knows;
+				strong += a * v.Stranger + b * At(z, p, .50).Knows;
+				all += (a + b) * familiar.Knows;
+			}
+			Godot.GD.Print(FormattableString.Invariant(
+				$"FANDOM_PRICE {record.baseRecord.recordId},{regionId},{record.weeksSinceRelease},{audience.committedShare:R},{cold:R},{actual:R},{wider:R},{mild:R},{strong:R},{all:R}"));
+		}
 		// Paired week-one diagnostic. Hold the launch, exposure, population and keyed draws fixed.
 		if (CellExposure.LaunchSink != null && record.weeksSinceRelease == 1 && replayShares is { } launch
 				&& (CellExposure.GenreVariance || CellExposure.ActAffinity) && !audience.profileReported) {
@@ -383,17 +407,17 @@ public static class SingleCommercialFit {
 			baseZ >= threshold, (float)cap, (float)listenerCold, (float)listenerKnown, (float)listenerCap, (float)request);
 
 		(float Stranger, float Knows, float LikeCommitment, float Fans, float FanCommitment, float FloorExtra,
-			bool PublicConnected, float PublicCap, float ListenerStranger, float ListenerKnows, float ListenerPublicCap, float RequestFanCommitment) At(double z) {
+			bool PublicConnected, float PublicCap, float ListenerStranger, float ListenerKnows, float ListenerPublicCap, float RequestFanCommitment) At(double z, double? known = null, double discount = 0) {
 			double stranger = National(z, awareness, push);
 			double publicCap = Math.Max(stranger, plateau);
-			double familiarity = recognition * continuity;
+			double familiarity = (known ?? recognition) * continuity;
 			double knowsThreshold = .25 + .55 * (1 - continuity);
 			if (FanAttachment.FollowupBalance)
 				knowsThreshold -= .25 * familiarity / (halfSaturation + familiarity) * continuity;
-			double knows = (hasKnows || FanAttachment.PeakWeek || FameGatekeepers.CleanRequests) && z < threshold
-				? National(z, awareness, push, attachmentThreshold: knowsThreshold,
+			double knows = (hasKnows || known.HasValue || FanAttachment.PeakWeek || FameGatekeepers.CleanRequests) && z < threshold
+				? National(z, awareness, push, attachmentThreshold: knowsThreshold - discount * continuity,
 					attachmentSlope: FanAttachment.FollowupBalance ? .5 * strangerSlope : 0) : stranger;
-			if (maxStrangerShift > 0 && recognition > 0 && z > 0 && z < threshold) {
+			if (maxStrangerShift > 0 && (known ?? recognition) > 0 && z > 0 && z < threshold) {
 				// The weakest material eases into the shift between draws of 0 and .35.
 				double shift = maxStrangerShift * familiarity / (halfSaturation + familiarity) * Math.Min(1d, z / .35);
 				stranger = National(z, awareness, push, attachmentThreshold: Math.Max(knowsThreshold, threshold - shift),

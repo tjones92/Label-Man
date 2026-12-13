@@ -203,7 +203,7 @@ public static class FanAttachment {
 		var response = SingleCommercialFit.AudienceResponse(record, region.regionId, label, record.fanAudience.soundContinuity,
 			cohort.fanTaste, knowsShare > 0, remainingLikes > 0, fanShare > 0, cohort.knowsShare, strangerFamiliarity, strangerSlope,
 			strangerHalfSaturation, cohort.nameFloor, cohort.cellCurrency,
-			replayShares: (strangerShare, knowsShare, listenerKnowsShare));
+			replayShares: (strangerShare, knowsShare, listenerKnowsShare), regionPopulation: population);
 		likeCommitment = response.LikeCommitment;
 		fanResponse = response.Fans;
 		fanCommitment = response.FanCommitment;
@@ -299,6 +299,14 @@ public static class FanAttachment {
 		} : age == 1 ? 1 : 0;
 		if (staggeredPriority && FandomExperiment.Purchases && cohort.committedShare > 0)
 			scheduledShare += cohort.committedShare * (age switch { 1 => -.36, 4 or 5 or 6 => .12, _ => 0 });
+		double rush = 0;
+		if (staggeredPriority && FandomExperiment.Rush && cohort.committedShare > 0)
+			rush = FandomExperiment.Wave
+				? FandomExperiment.WaveShare(age, FandomExperiment.Circle ? cohort.circleShare : .80 * cohort.committedShare,
+					fanCommitment, continuity, likeAttention,
+					contactAwareShare, cohort.rushPurchased, cohort.initial.Values.Sum())
+				: FandomExperiment.RushShare(age, cohort.committedShare, fanCommitment, continuity, likeAttention);
+		cohort.rushPending = 0;
 		foreach (var pair in cohort.initial) {
 			double remaining = Math.Max(0, pair.Value - cohort.purchased.GetValueOrDefault(pair.Key));
 			if (scheduledShare > 0) {
@@ -307,6 +315,13 @@ public static class FanAttachment {
 				cohort.priorityPending[pair.Key] = priority;
 				cohort.priorityRaw += priority;
 				remaining -= PeakWeek && rungResponse ? priority : dieHards;
+			}
+			if (rush > 0 && remaining > 0) {
+				double extra = Math.Min(remaining, pair.Value * rush);
+				cohort.priorityPending[pair.Key] = cohort.priorityPending.GetValueOrDefault(pair.Key) + extra;
+				cohort.priorityRaw += extra;
+				cohort.rushPending += extra;
+				remaining -= extra;
 			}
 			double demand = remaining * probability;
 			cohort.pending[pair.Key] = demand;
@@ -331,6 +346,7 @@ public static class FanAttachment {
 		double total = cohort.anonymousRaw + cohort.likeRaw + cohort.fanRaw;
 		double ordinaryFraction = total > 0 ? Math.Min(1, residual / total) : 0;
 		double priorityFraction = cohort.priorityRaw > 0 ? priority / cohort.priorityRaw : 0;
+		cohort.rushPurchased += cohort.rushPending * priorityFraction;
 		if (cohort.likeRaw > 0 && cohort.likeHeads is double likes)
 			cohort.likePurchased = Math.Min(likes, cohort.likePurchased + cohort.likeRaw * ordinaryFraction);
 		cohort.clearedFans = 0;
@@ -356,6 +372,7 @@ public static class FanAttachment {
 		cohort.listenerLikeRaw *= multiplier;
 		cohort.fanRaw *= multiplier;
 		cohort.priorityRaw *= multiplier;
+		cohort.rushPending *= multiplier;
 		foreach (string segment in cohort.pending.Keys.ToArray()) cohort.pending[segment] *= multiplier;
 		foreach (string segment in cohort.priorityPending.Keys.ToArray()) cohort.priorityPending[segment] *= multiplier;
 		cohort.coldLikeRaw *= multiplier;

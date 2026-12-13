@@ -60,6 +60,42 @@ public static class SingleCommercialFitShapeChecks {
 		resumedPurchases.Settle(105, Array.Empty<SongPurchaseSaturation.Version>());
 		Check(DemandFactor(resumedPurchases) == 1f && resumedPurchases.Capture().Versions.Count == 0, "expired versions are pruned");
 		bool Near(double a, double b, double tol = 1e-6) => Math.Abs(a - b) < tol;
+		double Rush(int age, double regulars = .25, double response = 1, double attention = 1) =>
+			FandomExperiment.RushShare(age, regulars, response, 1, attention);
+		Check(Rush(1) == 0 && Rush(7) == 0 && Rush(2, 0) == 0 && Rush(2, response: 0) == 0,
+			"extra purchases require an active window, a following and a receptive audience");
+		Check(Near(Rush(2), .1) && Near(Rush(3), Rush(2, attention: .5))
+			&& Near(Enumerable.Range(1, 7).Sum(age => Rush(age)), .19375),
+			"interested fans arrive over successive weeks and share attention between releases");
+		var reservation = new FanReleaseRegion { rushPending = 60, priorityRaw = 80, fanRaw = 10 };
+		reservation.initial["segment"] = 100;
+		reservation.priorityPending["segment"] = 80;
+		reservation.pending["segment"] = 10;
+		FanAttachment.Settle(reservation, 45, 40);
+		Check(Near(reservation.rushPurchased, 30) && Near(reservation.purchased["segment"], 45),
+			"count only filled reservations and settle each fan once");
+		double Wave(double aware, double bought) =>
+			FandomExperiment.WaveShare(3, .20, 1, 1, 1, aware, bought, 100);
+		Check(Wave(0, 0) == 0 && Wave(1, 20) == 0 && Wave(0, 5) > Wave(.5, 0)
+			&& Wave(1, 19) < .01, "local diffusion needs a seed and cannot refill the interested group");
+		Check(FandomExperiment.CircleChance(1, 100) == 0 && FandomExperiment.CircleChance(2, 2) == 1
+			&& FandomExperiment.CircleChance(20, 1000) > FandomExperiment.CircleChance(20, 2000),
+			"regulars cannot meet themselves and meet more often in a denser audience");
+		double first = FandomExperiment.AddEvidence(0, 2);
+		double second = FandomExperiment.AddEvidence(first, 1);
+		Check(first == 1 && FandomExperiment.RepeatWeight(first) == .75
+			&& FandomExperiment.RepeatWeight(second) == 1 && FandomExperiment.AddEvidence(second, 0) == second
+			&& FandomExperiment.RepeatWeight(0) == .5 && FandomExperiment.AddEvidence(3, 1) == 3,
+			"one strong release cannot earn full circle eligibility and weak uptake earns no credit");
+		int once = FandomExperiment.Confirmations(0, 2);
+		int twice = FandomExperiment.Confirmations(once, .15);
+		Check(once == 1 && FandomExperiment.ConfirmWeight(once) == .5
+			&& FandomExperiment.Confirmations(once, .149) == once
+			&& FandomExperiment.Confirmations(0, .15) == 1,
+			"a single response cannot confirm a group, and subthreshold evidence does not advance it");
+		Check(twice == 2 && FandomExperiment.ConfirmWeight(twice) == 1
+			&& FandomExperiment.Confirmations(twice, 0) == twice && FandomExperiment.Confirmations(twice, 1) == twice,
+			"confirmation restores Circle and never amplifies it");
 		RecordRuntimeData Launch(string id, ReleaseFormat format = ReleaseFormat.Single, bool player = false, int year = 1961) =>
 			new(new Record { recordId = id, artistId = "shape-act", format = format, isPlayerOwned = player,
 				releaseDate = new GameDate(year, 3, 1) }) { initialLaunchAwareness = .2f };

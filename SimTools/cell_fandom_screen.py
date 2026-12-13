@@ -12,6 +12,11 @@ def benchmark(chart, source):
     e = e[e.debut_week.between(53, 93)].set_index("rec")
     span = chart[(chart.week - chart.rec.map(e.debut_week)).between(0, 12)]
     e["best"] = span.groupby("rec").position.min()
+    e["weeks40in13"] = span.position.le(40).groupby(span.rec).sum()
+    peaks = span[span.position.eq(span.rec.map(e.best))]
+    e["peakAge"] = peaks.groupby("rec").week.min() - e.debut_week + 1
+    first = span[span.position.le(40)].groupby("rec").week.min()
+    e["hitAge"] = first - e.debut_week + 1
     e["source"] = source
     e["hit"] = e.best.le(40)
     e["middle"] = e.best.between(11, 40)
@@ -50,8 +55,18 @@ def diagnose(seed, arm="control"):
     d["ratio"] = (span.chartPoints / span.week.map(cutoff)).groupby(span.rec).max()
     cols = ("potentialAudience fanLaunchHeads likeLaunchHeads dieHardIntent dieHardCleared "
             "fanRaw likeRaw fanAnonymousRaw rawDemand serviceableDemand clearedUnits weekStartStock awareBuyers").split()
-    data = read(run, "single-demand-stages", ["recordId", "age", "knowsShare", "soundContinuity", *cols])
+    data = read(run, "single-demand-stages", ["recordId", "age", "knowsShare", "soundContinuity",
+                                            "region", "fanPurchasedToDate", "clearedFanUnits", *cols])
     data = data[data.recordId.isin(d.index) & data.age.between(1, 26)].copy()
+    if (data.fanPurchasedToDate.gt(data.fanLaunchHeads + .01).any() or
+            data.dieHardCleared.gt(data.clearedUnits).any() or data.clearedUnits.gt(data.weekStartStock).any()):
+        raise ValueError("Fan or stock limit exceeded")
+    bought = data.sort_values("age").groupby(["recordId", "region"]).clearedFanUnits.cumsum()
+    if (data.fanPurchasedToDate - bought).abs().max() > .05:
+        raise ValueError("Regional fan settlement did not reconcile")
+    d["fanUptake"] = data.groupby("recordId").clearedFanUnits.sum() / data[data.age.eq(1)].groupby("recordId").fanLaunchHeads.sum()
+    after = span[span.week.ge(span.rec.map(d.week) + 6) & span.position.le(40)]
+    d["hitAfterSix"] = d.index.isin(after.rec)
     data["known"] = data.knowsShare * data.potentialAudience
     d["continuity"] = data.groupby("recordId").soundContinuity.first()
     weekly = data.groupby(["recordId", "age"])[cols + ["known"]].sum().reset_index()

@@ -1,7 +1,9 @@
-param([int[]]$Seeds = @(1001,2002,3003,4004), [ValidateRange(1,4)][int]$BatchSize = 2)
+param([int[]]$Seeds = @(1001,2002,3003,4004), [ValidateRange(1,4)][int]$BatchSize = 2,
+    [ValidateSet('sustain','calls','both','known','audit','rush','wave','circle','repeat','confirm')]
+    [string[]]$Arms = @('sustain','calls','both','known'))
 $ErrorActionPreference = 'Stop'
 $logs = Join-Path $PSScriptRoot '../SimLogs'
-foreach ($arm in 'sustain','calls','both','known') {
+foreach ($arm in $Arms) {
     $suffix = switch ($arm) { 'sustain' { 'sustain-fixed' } 'calls' { 'calls-retry' } default { $arm } }
     $pending = @()
     foreach ($seed in $Seeds) {

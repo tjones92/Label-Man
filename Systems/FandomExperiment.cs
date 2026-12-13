@@ -4,6 +4,8 @@ using System.Linq;
 
 public sealed class FandomMemory {
 	public int week;
+	public double[] depth;
+	public int[] confirmations;
 	public double[] strength = new double[CellExposure.Groups];
 	public double[] heads = new double[CellExposure.Groups];
 }
@@ -15,7 +17,11 @@ internal static class FandomExperiment {
 	internal static bool Enabled => arm != null;
 	internal static bool Purchases => arm is "sustain" or "both";
 	internal static bool Requests => arm is "calls" or "both";
-	internal static bool Learn => Purchases || Requests;
+	internal static bool Audit => arm == "audit";
+	internal static bool Rush => arm == "rush" || Wave;
+	internal static bool Wave => arm == "wave" || Circle;
+	internal static bool Circle => arm is "circle" or "repeat" or "confirm";
+	internal static bool Learn => Purchases || Requests || Audit || Rush;
 
 	internal static void Configure(string[] args) {
 		const string prefix = "--cell-fandom=";
@@ -23,12 +29,53 @@ internal static class FandomExperiment {
 		if (!Enabled) return;
 		if (arm != "known" && !Learn || !CellExposure.ActAffinity || !CellExposure.Relationships ||
 			!CellExposure.Enthusiasm || !CellExposure.RequestCutoff)
-			throw new ArgumentException("Fandom screen requires sustain/calls/both/known and the affinity screen settings.");
+			throw new ArgumentException("Fandom screen requires sustain/calls/both/known/audit/rush/wave/circle/repeat/confirm and the affinity screen settings.");
 		Godot.GD.Print($"FANDOM_ARM {arm}");
 	}
 
-	private static double Retained(FandomMemory memory, int i, double fans, int week) =>
-		memory.strength[i] * CellExposure.AffinityRetention(week - memory.week)
+	// First-week collectors already have priority. After a hearing, half of the
+	// interested regulars still waiting seek a copy each week. The remainder lapses.
+	internal static double RushShare(int age, double committed, double response, double continuity, double attention) =>
+		age is >= 2 and <= 6
+			? .80 * committed * response * (.5 + .5 * continuity) * attention * Math.Pow(.5, age - 1)
+			: 0;
+
+	// Chance of meeting another regular in a local circle of 60 buyers of
+	// the same cohort and sex. The circle size is a sensitivity assumption.
+	internal static double CircleChance(double regulars, double buyers) {
+		if (regulars <= 1 || buyers <= 1) return 0;
+		double share = Math.Clamp((regulars - 1) / (buyers - 1), 0, 1);
+		return 1 - Math.Pow(1 - share, Math.Min(60, buyers - 1));
+	}
+
+	// Evidence is regional uptake attributed to a cohort, not identified buyers.
+	// Cap each release at one credit. Keep a small buffer against decay at depth two.
+	internal static double AddEvidence(double retained, double evidence) =>
+		Math.Min(3, retained + Math.Clamp(evidence, 0, 1));
+
+	internal static double RepeatWeight(double depth) => .5 + .5 * Math.Clamp(depth / 2, 0, 1);
+
+	// Count distinct week-four responses in this region and group. The threshold
+	// is a pilot assumption on attributed evidence, not a fraction of buyers.
+	internal static int Confirmations(int count, double evidence) =>
+		evidence >= .15 ? Math.Min(2, count + 1) : count;
+
+	internal static double ConfirmWeight(int count) => count >= 2 ? 1 : .5;
+
+	// Alternative diffusion curve. Record awareness starts the process, filled
+	// orders spread the word locally. Stockouts leave potential buyers waiting.
+	internal static double WaveShare(int age, double activeShare, double response, double continuity, double attention,
+			double aware, double bought, double fans) {
+		if (age is < 2 or > 6 || fans <= 0) return 0;
+		double pool = activeShare * response * (.5 + .5 * continuity);
+		double taken = bought / fans;
+		if (taken >= pool) return 0;
+		double chance = 1 - Math.Exp(-(.10 * aware + 3.5 * taken / pool));
+		return (pool - taken) * chance * attention;
+	}
+
+	private static double Retained(FandomMemory memory, int i, double fans, int week, double[] values) =>
+		values[i] * CellExposure.AffinityRetention(week - memory.week)
 			* Math.Min(1, memory.heads[i] / Math.Max(1, fans));
 
 	internal static void Capture(SimulatedArtist artist, string region, FanReleaseAudience release,
@@ -52,8 +99,17 @@ internal static class FandomExperiment {
 		local.commitment = new double[CellExposure.Groups];
 		for (int i = 0; i < local.commitment.Length; i++) {
 			double share = local.relationshipMix[3][i];
-			local.commitment[i] = Retained(memory, i, fans * share, release.launchWeek);
+			local.commitment[i] = Retained(memory, i, fans * share, release.launchWeek, memory.strength);
+			if (arm == "repeat")
+				local.commitment[i] *= RepeatWeight(memory.depth == null ? 0 :
+					Retained(memory, i, fans * share, release.launchWeek, memory.depth));
+			if (arm == "confirm")
+				local.commitment[i] *= ConfirmWeight(memory.confirmations?[i] ?? 0);
 			local.committedShare += share * local.commitment[i];
+			if (Circle) {
+				double regulars = fans * share * local.commitment[i];
+				local.circleShare += regulars / fans * CircleChance(regulars, reach * local.buyerMix[i]);
+			}
 		}
 		if (CellExposure.LaunchSink != null)
 			Godot.GD.Print(FormattableString.Invariant($"FANDOM_CAPTURE {fans:R},{local.committedShare:R}"));
@@ -66,15 +122,22 @@ internal static class FandomExperiment {
 		if (fans <= 0 || release.drawShifts == null) return;
 		artist.fandom ??= new();
 		if (!artist.fandom.TryGetValue(region, out var memory)) artist.fandom[region] = memory = new();
-		double uptake = Math.Clamp(local.purchased.Values.Sum() / fans / .15, 0, 1);
+		if (arm == "repeat") memory.depth ??= new double[CellExposure.Groups];
+		if (arm == "confirm") memory.confirmations ??= new int[CellExposure.Groups];
+		// A reserved sale cannot, by itself, earn another reservation next time.
+		double uptake = Math.Clamp((local.purchased.Values.Sum() - local.rushPurchased) / fans / .15, 0, 1);
 		double center = release.drawShifts.Average();
 		for (int i = 0; i < memory.strength.Length; i++) {
 			double share = local.relationshipMix[3][i], heads = fans * share;
-			double prior = Retained(memory, i, heads, week);
+			double prior = Retained(memory, i, heads, week, memory.strength);
 			double preference = Math.Clamp(.5 + release.drawShifts[i] - center + (local.affinity?[i] ?? 0), 0, 1);
 			double density = Math.Clamp(share / Math.Max(.001, local.buyerMix[i]), 0, 2);
 			double evidence = uptake * preference * density * heads / (heads + 50);
 			memory.strength[i] = Math.Clamp(.8 * prior + .45 * (1 - prior) * evidence, 0, 1);
+			if (arm == "repeat")
+				memory.depth[i] = AddEvidence(Retained(memory, i, heads, week, memory.depth), evidence);
+			if (arm == "confirm")
+				memory.confirmations[i] = heads > 0 ? Confirmations(memory.confirmations[i], evidence) : 0;
 			memory.heads[i] = heads;
 		}
 		memory.week = week;

@@ -13,7 +13,7 @@ param(
     [switch]$GroupDraws,
     [switch]$GenreVariance,
     [switch]$ActAffinity,
-    [ValidateSet('sustain','calls','both','known')][string]$Fandom,
+    [ValidateSet('sustain','calls','both','known','audit','rush','wave','circle','repeat','confirm')][string]$Fandom,
     [switch]$Enthusiasm,
     [switch]$RequestCutoff,
     [ValidateRange(0, 0.6)][double]$GroupVariance,

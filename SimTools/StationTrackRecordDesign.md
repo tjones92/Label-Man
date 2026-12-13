@@ -1923,6 +1923,440 @@ with 3+ priors. Broader recent follow-ups had 203/1,377 hits in D versus 209/1,3
 in control. These are different release slates, with small samples and repeated acts.
 Keep the control and test recognition on identical release snapshots before adopting D.
 
+#### Following the same acts and repricing the same singles (2026-12-12)
+
+**Recognition spreads beyond the first audience.** Run `py SimTools/cell_recognition_path.py`
+on the four archived affinity controls. Use weeks 2–79, including uncharted launches.
+For each act within a seed, fix its core as the age × sex group with highest recognition
+at its first observed post-hit launch. This is a proxy for reach. The archive has no
+individual fan identities. Weight by persons across races and, outside the core, across
+the other five groups. The percentages here measure exposure memory among people 12+.
+The buyer ledger includes opening recognition, likes and fans and weights people by
+their buying population. The two percentages answer different questions.
+
+| Prior Top 40s | Launches | Acts | Core | Other groups | Age 30+ | Buyer ledger |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 2,683 | 1,072 | 26.9% | 17.5% | 15.2% | 23.5% |
+| 2 | 585 | 262 | 43.1% | 29.8% | 26.4% | 38.2% |
+| 3 | 164 | 76 | 53.8% | 37.9% | 33.4% | 47.7% |
+| 4+ | 40 | 21 | 63.8% | 46.4% | 40.9% | 56.4% |
+
+Medians across releases. Among the 19 acts observed at both one and four hits,
+every act gained outside its initial core. The median paired increase from the first
+observation at each stage was 35.5 percentage points outside and 32.0 points at
+age 30+. The fixed age comparison avoids choosing the strongest group on a noisy
+first observation. At four or more priors, the ten youth-style releases from five
+acts had median 42.9% recognition among people 30+.
+
+Compare consecutive release weeks for the same act, collapsing simultaneous singles.
+When exactly one additional title reached the Top 40 between observations, median
+outside gains were 9.4, 7.8 and 6.6 points from one, two and three prior hits
+(252, 75 and 20 transitions). With no new hit, gains were 3.3, 1.9 and 1.1 points
+(1,609, 323 and 88 transitions). Restricting gaps to 5–13 weeks gives 8.1 vs 3.1,
+6.7 vs 1.9 and 6.5 vs 1.3 points. Airplay can produce both familiarity and hits.
+The data show broad growth with diminishing gains. They give no external target
+for how many people should recognize any one act.
+
+**Fixed-release experiment.** From PowerShell in the project root, after building,
+
+```powershell
+$screen = @{ Arms = 'demo'; Seeds = 1001,2002,3003,4004; Weeks = 105
+    Relationships = $true; GroupDraws = $true; GroupVariance = .25
+    Enthusiasm = $true; RequestCutoff = $true; ActAffinity = $true }
+& .\SimTools\RunCellChannelScreen.ps1 @screen -Fandom audit
+py SimTools/cell_purchase_replay.py
+```
+
+Reuse completed runs. Audit learns commitment but spends none. For each region and
+each of the first six weeks, price the same audience and song with the actual
+demographic draws, exposure cap, affinity and hearing. Keep record awareness and
+the like and fan response fixed in the broad purchase tests. Cold removes both
+the knows-only advantage and familiarity spillover to strangers. Wider repeats D's
+recognition increment for purchase conversion alone. Everyone gives the whole
+broad audience the knows-only hearing. Mild and strong lower the knows-only
+threshold by .25 or .50 times sound continuity, leaving strangers unchanged.
+
+The replay keeps deliveries, withdrawals, the weekly regional singles purse and
+the original media adjustment in units. Reapply jitter and physical limits, carry
+stock changes forward and settle priority before rationing ordinary sales. Deduct
+extra seekers from ordinary fans and carry actual fan purchases forward. Older
+releases share the residual budget as a block. They lack individual demand rows.
+Hold airplay, survey samples and chart cutoffs fixed. Only observed chart weeks
+have scores. A crossing means enough extra sales to clear the original cutoff
+in a scored week. It cannot establish a new peak, debut or subsequent chart run.
+
+**Replay results.** In all four seeds the compressed chart, demand, recognition,
+launch and market files matched the originals byte for byte. Reconstructing
+ordinary allocation from the regional totals gave a mean absolute error of
+0.165–0.171 units by seed, maximum 1.066 across seeds. Keeping the recorded
+rounding residual made all baseline six-week sales totals exact.
+
+Define an ordinary record as a national commercial draw from −.35 inclusive
+to .36 exclusive, regardless of quality. Of 63 such releases with at least
+three earlier Top 40s, two hit in the control. All 63 had six weeks of demand
+and 48 had a chart score in that window. The other 15 remain unscored for
+crossings. Median launch figures were 131,286 fans, 22.3% committed and
+48.7% buyer recognition. Median six-week sales were 19,193. Each change below
+is a median of paired changes, so columns need not divide into one another.
+
+| Treatment | Broad intent change | Extra sales | Sales change | Week 4 / opening | New #40 crossings |
+|---|---:|---:|---:|---:|---:|
+| Control | — | — | — | 43% | 0 |
+| Cold | −62.6% | −1,803 | −12.3% | 29% | 0 |
+| Wider | +5.5% | +160 | +0.9% | 44% | 0 |
+| Everyone familiar | +20.9% | +605 | +3.0% | 46% | 0 |
+| Mild | +11.9% | +455 | +2.3% | 45% | 0 |
+| Strong | +23.8% | +862 | +4.2% | 47% | 0 |
+| Extra 25%, ordinary allocation | — | +583 | +3.2% | 45% | 0 |
+| Extra 10%, priority | — | +2,473 | +13.2% | 48% | 0 |
+| Extra 25%, priority | — | +6,071 | +32.8% | 54% | 0 |
+| Strong + extra 25% priority | +23.8% | +7,117 | +38.3% | 56% | 0 |
+| Rush, half strength | — | +7,697 | +41.2% | 60% | 2 |
+| Rush | — | +13,836 | +82.0% | 79% | 9 |
+| Slow diffusion | — | +15,188 | +84.8% | 149% | 4 |
+| Faster diffusion (wave) | — | +15,149 | +86.6% | 213% | 4 |
+
+The 10% and 25% treatments add that fraction of committed fans as seekers,
+scaled by (.5 + .5 × sound continuity) and spread evenly over six weeks.
+Existing recognition matters, but the next increment buys little. Strong
+added median 9,268 broad requests for copies, of which 7,416 extra units
+were serviceable, with just 862 additional sales. Raising ordinary intent
+alone leaves most of it competing for a small remaining share of purchases.
+The 25% comparison isolates how much first claim on that purse matters.
+
+**Two models of anticipation.** Both leave opening collectors untouched.
+From weeks 2–6 the interested pool equals 80% of committed launch fans times
+this record's regional fan response and the same continuity weight. In weeks
+2–3 divide attention across overlapping singles. This is an intentionally
+strong sensitivity test. The 80% rate and diffusion parameters have no
+independent historical calibration. No prior-hit count or chart rank enters
+the rule. Settled extra purchases count toward depletion and are excluded
+from the uptake evidence used to learn commitment.
+
+* Rush schedules half the interested pool in week two, then a quarter, an
+  eighth and so on. The half-strength replay uses a 40% pool. Unfilled
+  attempts do not automatically roll forward.
+* Wave uses the remaining interested pool times
+  `1 − exp(−.10 × local record awareness − q × fraction of the pool already served)`.
+  Only completed extra orders spread interest. The slow replay uses q = 2.
+  The live candidate uses q = 3.5 to test a faster buildup through weeks
+  three to five. Both stop after week six.
+
+The 46 historical #11–40 entries with 4+ priors first made the Top 40 in
+median chart week three, peaked in week 5.5 and spent four weeks in the Top
+40 within the 13-week window. Just one peaked by week two. Rush gave more
+fixed crossings but concentrated gains in week two. Wave's median gains
+in weeks 2–6 were 1,009, 3,688, 7,486, 3,194 and −18 copies. Its four new
+ordinary crossings were in two seeds, all on positive draws. The 44 later
+ordinary releases in weeks 80–100 gave just one more wave crossing, versus
+five for rush. Neither model crossed #40 for any of the 66 weaker draws
+with 3+ priors in weeks 2–79. Neither produced a new #10 crossing there or
+in the ordinary group.
+
+There is a cost. Across the four 105-week markets, wave moved 23.34 million
+copies, about 2.3% of total singles sales. Other observed rows gave up 2.82
+million and the residual block gave up 20.52 million. These are gross weekly
+transfers, so the same title can gain one week and lose another. Median
+six-week sales on new signings fell 1.25%. Check actual new hits and chart
+trajectories in the live model before drawing a balance conclusion.
+
+**One round of recommendations.** The replay-only `relay` treatment lets each
+filled wave purchase reach one other fan the next week. Divide by two for the
+chance of acting on a recommendation, then apply the share outside the committed
+group, response, continuity and available attention. Cap at the remaining fan
+pool. These secondary buyers cannot recruit anyone. This added just one more
+ordinary crossing in weeks 2–79 and two in weeks 80–100 compared with wave.
+Gross transfers rose from 23.34 to 29.36 million. Keep the simpler mechanism
+for the live test.
+
+#### Live fandom tests (2026-12-12)
+
+```powershell
+& .\SimTools\RunFandomScreen.ps1 -Arms wave,circle -BatchSize 2
+py SimTools/cell_fandom_arms.py --arms control wave circle
+```
+
+The launcher skips complete batches. The scorer writes `SimLogs/cell-fandom-hype-*`
+including the ordinary-release and trajectory tables. Control uses the four
+original affinity seeds. Each treatment lets sales affect the rest of the
+simulation, including competing releases. These are different slates. Record
+IDs are unsuitable for matching across live runs.
+
+**Wave** uses the faster diffusion rule above. **Circle** replaces the flat 80%
+eligibility rate with the estimated probability of encountering another regular.
+Within each local birth cohort and sex, let f be committed fans, b be estimated
+buyers. Use zero for f or b at most one. Otherwise take
+`1 − (1 − clamp((f−1)/(b−1), 0, 1))^min(60,b−1)`. Weight by regulars and
+sum across groups at launch. This tests whether local concentration can
+spare new acts some competitive pressure. The 60 contacts are a scenario
+assumption. The simulation does not observe friendships.
+
+**Four-seed results.** The release comparison gives every launch in weeks
+2–79 a 26-week window. The first five rows describe ordinary releases with
+three or more prior hits. Week four retention is the median of the ratio
+to opening units for each title. Uptake is the median fraction of launch
+fans who bought by week six.
+
+| Measure | Control | Wave | Circle |
+|---|---:|---:|---:|
+| Ordinary Top 40 | 2/63 | 12/59 | 12/56 |
+| Ordinary #11–40 | 1/63 | 12/59 | 11/56 |
+| Ordinary Top 40 for at least three weeks | 1/63 | 7/59 | 8/56 |
+| Ordinary week four retention | 43% | 214% | 220% |
+| Ordinary fan uptake | 9.3% | 22.3% | 21.8% |
+| Weaker draws, 3+ priors, Top 40 | 0/66 | 1/71 | 0/72 |
+| All draws, 3+ priors, Top 40 | 43/204 | 67/227 | 56/197 |
+| All draws, 3+ priors, Top 40 at control draw weights | 21.1% | 28.1% | 29.6% |
+| New signing Hot 100 | 10.20% | 9.39% | 9.89% |
+| New signing Top 40 | 3.95% | 3.77% | 3.83% |
+| New signing Top 10 | 1.67% | 1.56% | 1.56% |
+
+Standardization uses the earlier four bands split at zero, .36 and the
+public threshold. Circle's ordinary hits by seed were 2/18, 3/8, 5/17 and
+2/13 against 1/21, 0/15, 1/10 and 0/17. Eight of the twelve circle hits
+were in the Top 40 after the six-week boost expired. Three lasted only
+one week. The new-signing Top 40 decline was present in all four seeds
+for both treatments. Across the broader recent-hit sample, circle had
+99 middle hits and 107 Top 10s on 1,341 launches versus 113 and 96 on
+1,371 in control. The benefit is concentrated in established careers.
+
+**Second-year entries with 4+ priors.** These count priors at chart debut
+in weeks 53–93 and use the next 13 chart weeks including debut. As above,
+timings and duration are for titles peaking at #11–40.
+
+| Source | Top 40 | #11–40 | Top 10 | Median debut | First Top 40 week | Peak week | Weeks in Top 40 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| History | 66/100 | 46/100 | 20/100 | 79 | 3 | 5.5 | 4 |
+| Control | 21/73 | 5/73 | 16/73 | 79 | 7 | 10 | 6 |
+| Wave | 34/105 | 23/105 | 11/105 | 81 | 4 | 8 | 7 |
+| Circle | 35/79 | 23/79 | 12/79 | 75 | 4 | 7 | 5 |
+
+Both treatments produced 23 middle hits. Wave created more opportunities.
+Circle came closer to historical duration and conversion and left more
+room for new signings. Circle's 4+ middle counts increased in each seed,
+from 2/22, 1/14, 0/20 and 2/17 to 7/19, 4/21, 5/26 and 7/13. At exactly
+three priors it produced just 11/124 versus 14/133 in control. At two
+priors it produced 38/306 versus 39/293. The shortfall in opportunities
+remains large. History has 100 entries with 4+ priors in one period,
+versus 19.75 per circle world.
+
+#### Circle on fresh seeds (2026-12-13)
+
+Freeze the circle settings after the four-seed comparison. Run two new
+105-week controls and two circle worlds with seeds 5005 and 6006. To
+reproduce from scratch use the same `$screen` settings above, set
+`$screen.Seeds = 5005,6006`, then run the channel screen once without
+`-Fandom` and once with `-Fandom circle`. To reuse the completed logs run
+`py SimTools/cell_fandom_arms.py --arms control circle --seeds 5005 6006`.
+
+| Fresh-seed measure | Control | Circle |
+|---|---:|---:|
+| Ordinary Top 40, 3+ priors, seed 5005 | 1/17 | 5/24 |
+| Ordinary Top 40, 3+ priors, seed 6006 | 1/12 | 5/22 |
+| Ordinary #11–40, 3+ priors | 1/29 | 8/46 |
+| Ordinary in Top 40 at least three weeks, 3+ priors | 1/29 | 7/46 |
+| Ordinary median six-week units, 3+ priors | 20,372 | 41,376 |
+| Ordinary fan uptake, 3+ priors | 9.5% | 21.7% |
+| All 3+ Top 40 at control draw weights | 17.7% | 27.8% |
+| Second-year #11–40 entries, 4+ priors | 3/28 | 16/59 |
+| New signing Top 40 | 468/12,007 | 445/12,007 |
+
+Circle's 16 middle hits in the last entry comparison first reached the Top
+40 in median chart week four, peaked in week five and spent four weeks in
+the Top 40. Five lasted only one week. One weak launch with 3+ priors hit
+in each arm. All four runs completed with clean error logs and no recorded
+inventory, allocation or settlement violations.
+
+**Decision.** Keep circle as the leading opt-in experiment. Across six seeds
+it produced 22 ordinary hits on 102 launches from 70 acts, including 19
+middle hits and three Top 10s. Control had four hits on 92 launches from
+65 acts, split two and two. Hits came from 19 distinct acts with circle.
+Circle improved ordinary conversion in every seed, though the samples are
+small, acts repeat and live feedback changes the release pool. The gain
+is strongest in the upper half of the ordinary band (18/60 vs 2/47).
+Below zero within that band the comparison is 4/42 vs 2/45. A song still
+needs a receptive audience.
+
+Across the six second-year entry samples with 4+ priors, middle hits rose
+from 8/101 to 39/138, still short of 46/100 historically. Across all launches
+in weeks 2–79 the total number of Top 10s barely changed (1,010 to 1,007),
+but fewer went to new signings (591 to 546). New signing Top 40 rates fell
+from 1,415/35,959 (3.94%) to 1,360/35,922 (3.79%). Treat the displacement,
+brief peaks and remaining shortfall in repeat-hit opportunities as open
+balance issues. Before enabling by default, test longer careers and vary
+the circle size against these outcomes. The inferred regulars and contact
+rates are modeling assumptions, not measured repeat purchases.
+
+#### Repeat attachment screen (2026-12-13)
+
+```powershell
+& .\SimTools\RunFandomScreen.ps1 -Arms repeat -Seeds 1001,2002,3003,4004,5005,6006 -BatchSize 3
+py SimTools/cell_fandom_arms.py --arms control circle repeat --seeds 1001 2002 3003 4004 5005 6006
+```
+
+Repeat keeps Circle's 60 contacts. For each regional audience group, track
+depth separately from the original commitment estimate. At week four add
+the existing uptake evidence clipped to [0,1], capping accumulated depth
+at three. The existing retention rule halves depth over 52 weeks and
+dilutes it when the group grows. At launch multiply retained commitment by
+`0.5 + 0.5 * min(1, depth / 2)` before counting regulars. One release
+can earn at most 75% of Circle's commitment. Two retained credits restore
+full weight. The discount does not feed back directly into stored strength.
+The thresholds are assumptions. Uptake excludes rush purchases and is
+attributed to groups from regional data. Individual buyers are unobserved.
+
+Six paired seeds, 105 weeks each. Control and Circle reuse the archived
+runs. Launch and debut windows match the Circle screen above.
+
+| Outcome | Control | Circle | Repeat |
+|---|---:|---:|---:|
+| New signing launches | 35,959 | 35,922 | 35,896 |
+| New signing Hot 100 | 3,649 | 3,468 | 3,546 |
+| New signing Top 40 | 1,415 | 1,360 | 1,396 |
+| New signing Top 10 | 591 | 546 | 605 |
+| New signing Top 40 weeks | 13,311 | 12,572 | 13,010 |
+| Ordinary Top 40 with 3+ priors | 4/92 | 22/102 | 7/87 |
+| Ordinary Top 40 for 3+ weeks with 3+ priors | 2/92 | 15/102 | 6/87 |
+| All 3+ Top 40 at control draw weights | 20.0% | 29.2% | 23.3% |
+| Second-year #11–40 with 4+ priors | 8/101 | 39/138 | 13/105 |
+
+Repeat gained 78 newcomer entries and 36 newcomer hits versus Circle.
+New signing Top 40 counts rose on four seeds, tied on one and fell on one.
+The 4+ middle rate fell on all six. For the first four it fell from 23/79
+to 9/70, and for 5005 and 6006 from 16/59 to 4/35. History is 46/100.
+The worlds generate different slates, so these are aggregate differences.
+
+Among launches with at least one prior Top 40, weeks 4–6 priority units
+per 1,000 launch fans fell from 3.12 to 1.18 after one earlier observed
+single, 23.40 to 11.34 after two, 40.54 to 22.28 after three and 62.67
+to 44.28 after four or more. Count all strictly earlier single launches
+from week one, excluding opening stock. Release count is a proxy for
+opportunities to learn. It does not measure depth directly.
+
+**Decision.** Retain Circle as the leading opt-in candidate. The penalty
+still costs 29% of late priority units in the longest release histories.
+The same evidence affects both strength and depth, and reducing regulars
+also lowers their chance of meeting. A narrower follow-up could discount
+only the first unconfirmed response and restore Circle once a second
+release confirms uptake in that group. No chart rank enters the rule.
+
+All six Repeat runs completed with empty error logs and passed the market
+and fan settlement checks. The commercial fit suite passed 108 checks.
+
+#### Confirm pilot (2026-12-13)
+
+```powershell
+& .\SimTools\RunFandomScreen.ps1 -Arms confirm -Seeds 1001,2002 -BatchSize 2
+py SimTools/cell_fandom_arms.py --arms control circle repeat confirm --seeds 1001 2002
+```
+
+Confirm halves retained commitment at launch until two releases each earn
+at least 0.15 on the existing week-four evidence measure in the same region,
+cohort and sex. The cutoff and half weight are pilot assumptions. Evidence
+is attributed from regional uptake, not observed repeat buyers or a 15%
+purchase rate. Below-threshold releases do not advance the count. A group
+with zero heads at update loses its count. Otherwise confirmation persists
+while underlying strength still decays and dilutes with audience growth.
+Circle's 60 contacts and ordinary learning rule are unchanged.
+
+Only Confirm ran new worlds. Both completed 105 weeks with clean error logs
+and passed the existing market and fan settlement checks. The commercial
+fit suite passed 110 checks. Same windows as the six-seed Repeat screen.
+
+| Outcome | Control | Circle | Repeat | Confirm |
+|---|---:|---:|---:|---:|
+| New signing launches | 11,859 | 11,902 | 11,858 | 11,794 |
+| New signing Hot 100 | 1,239 | 1,202 | 1,214 | 1,174 |
+| New signing Top 40 | 485 | 465 | 458 | 478 |
+| New signing Top 10 | 206 | 195 | 194 | 205 |
+| Ordinary Top 40 with 3+ prior hits | 1/36 | 5/26 | 2/24 | 5/22 |
+| Second-year #11–40 with 4+ prior hits | 3/36 | 11/40 | 1/36 | 8/39 |
+
+Priority purchases in weeks 4–6 per 1,000 launch fans among acts with a
+prior hit went from 2.69 under Circle to 0.85 under Confirm after one
+earlier single, 23.81 to 13.75 after two, 40.94 to 35.49 after three and
+57.69 to 58.56 after four or more. The early discount largely disappeared
+in longer release histories. The live release pools differ.
+
+| Seed | New Hot 100, Circle → Confirm | New Top 40 | New Top 10 | 4+ middle |
+|---|---:|---:|---:|---:|
+| 1001 | 610 → 576 | 232 → 244 | 98 → 106 | 7/19 → 3/18 |
+| 2002 | 592 → 598 | 233 → 234 | 97 → 99 | 4/21 → 5/21 |
+
+**Decision.** Keep Confirm opt-in. Pooled newcomer entry fell from 10.10%
+to 9.95% even as Top 40 conversion among entrants rose from 38.69% to
+40.72%. Seed 1001 accounts for 12 of 13 extra newcomer Top 40 hits.
+The 4+ middle rate fell from 27.5% to 20.5%, below the historical 46%.
+Two seeds give mixed evidence. Retain Circle as the reference and freeze
+these settings for any wider comparison.
+
+#### Confirm on four additional seeds (2026-12-13)
+
+**The newcomer gain held up. The cost was fewer durable ordinary
+established-act hits and fewer middle hits overall among 4+ entries.**
+Keep Confirm as an opt-in compromise for further career testing. Retain
+Circle as the comparison for established acts. No default changed.
+
+The pilot build ran four more 105-week worlds with the same half weight,
+0.15 evidence cutoff, two qualifying releases per local group and 60
+contacts. The comparison reuses the two pilot worlds and archived Control,
+Circle and Repeat worlds. All four new worlds completed with empty error
+logs. All 24 runs passed the scorer's chart, market and fan checks.
+
+```powershell
+& .\SimTools\RunFandomScreen.ps1 -Arms confirm -Seeds 3003,4004,5005,6006 -BatchSize 4
+py SimTools/cell_fandom_arms.py --arms control circle repeat confirm --seeds 1001 2002 3003 4004 5005 6006
+```
+
+**Additional seeds only.** New signing counts are for releases in weeks
+2–79 followed for 26 weeks. Middle conversion uses entries in weeks 53–93
+with 4+ earlier Top 40s at debut and best rank #11–40 over 13 weeks.
+
+| Seed | New Hot 100, Circle → Confirm | New Top 40 | New Top 10 | 4+ middle |
+|---|---:|---:|---:|---:|
+| 3003 | 575 → 576 | 231 → 231 | 82 → 90 | 5/26 → 7/23 |
+| 4004 | 589 → 572 | 219 → 233 | 96 → 95 | 7/13 → 3/14 |
+| 5005 | 545 → 582 | 217 → 222 | 85 → 92 | 11/42 → 7/30 |
+| 6006 | 557 → 584 | 228 → 231 | 88 → 97 | 5/17 → 7/27 |
+| Pooled | 2,266 → 2,314 | 895 → 917 | 351 → 374 | 28/98 → 24/94 |
+
+New signing Top 40 rates rose from 3.73% to 3.80% on 24,020 and 24,103
+launches. Seed 4004 accounted for 14 of 22 additional hits. Ordinary
+singles with 3+ priors at launch fell from 17/76 to 10/61 hits, including
+12/76 versus 5/61 lasting three or more weeks. In the pilot both variants
+had five ordinary hits and three lasting at least three weeks.
+
+**Six seeds pooled**
+
+| Outcome | Control | Circle | Repeat | Confirm |
+|---|---:|---:|---:|---:|
+| New signing launches | 35,959 | 35,922 | 35,896 | 35,897 |
+| New signing Hot 100 | 3,649 | 3,468 | 3,546 | 3,488 |
+| New signing Top 40 | 1,415 | 1,360 | 1,396 | 1,395 |
+| New signing Top 10 | 591 | 546 | 605 | 579 |
+| New signing Top 40 weeks | 13,311 | 12,572 | 13,010 | 12,803 |
+| Ordinary Top 40 with 3+ priors | 4/92 | 22/102 | 7/87 | 15/83 |
+| Ordinary Top 40 for 3+ weeks | 2/92 | 15/102 | 6/87 | 8/83 |
+| All 3+ Top 40 at control draw weights | 20.00% | 29.15% | 23.33% | 28.80% |
+| Second-year #11–40 with 4+ priors | 8/101 | 39/138 | 13/105 | 32/133 |
+
+Confirm raised newcomer Top 40 rates on five seeds. The pooled count
+recovered 35 of the 55 hits lost under Circle relative to control. Of the
+35 extra hits, 33 peaked in the Top 10 and two at #11–40. Hot 100 access
+still lagged control (9.72% versus 10.15%). Live release pools differ, so
+these are aggregate changes. Total Top 10 titles also rose from 1,007 to
+1,028 across all career states.
+
+Priority units in weeks 4–6 per 1,000 launch fans among acts with a prior
+hit went from 3.12 to 0.89 after one earlier single, 23.40 to 13.21 after
+two, 40.54 to 34.31 after three and 62.67 to 59.49 after four or more.
+Confirm preserved about 95% of Circle's late purchase rate in the longest
+histories. Middle conversion still slipped from 28.3% to 24.1% versus
+46% historically. Ten middle hits lasted only one Top 40 week in each
+variant. Small samples and repeated acts limit the precision of the
+comparison. A longer career test should track discovery and hit duration
+separately before any default change.
+
 ## Source check of the hours and music-share tables (2026-12-08)
 
 Web search only; the primary issues on worldradiohistory.com are image scans with no text layer and need OCR.

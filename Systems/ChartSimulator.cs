@@ -784,6 +784,8 @@ public static class ChartSimulator {
 			return Mathf.Max(0, Mathf.RoundToInt(rawSales));
 		}
 		regionalData.storeCapacityThisWeek = Mathf.Max(0, Mathf.FloorToInt(totalCapacity));
+		if (FandomExperiment.Audit && record.weeksSinceRelease <= 6 && cohort?.knowsShare > 0 && CellExposure.LaunchSink != null)
+			GD.Print(System.FormattableString.Invariant($"FANDOM_SUPPLY {record.baseRecord.recordId},{region.regionId},{record.weeksSinceRelease},{salesJitter:R},{regionalData.storeCapacityThisWeek}"));
 		if (FanAttachment.MatchedAudit) {
 			regionalData.matchedSalesJitter = salesJitter;
 			regionalData.matchedIntentLimit = Mathf.Min(

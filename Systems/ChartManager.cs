@@ -1936,7 +1936,7 @@ public partial class ChartManager : Node {
 	private static int AttachmentRequest(MarketIntent intent) {
 		var record = intent.Record;
 		var audience = record.fanAudience;
-		if (record.weeksSinceRelease < 1 || record.weeksSinceRelease > (FandomExperiment.Purchases ? 6 : 3)
+		if (record.weeksSinceRelease < 1 || record.weeksSinceRelease > (FandomExperiment.Purchases || FandomExperiment.Rush ? 6 : 3)
 			|| audience == null || audience.soundContinuity <= 0
 			|| !audience.regions.TryGetValue(intent.Data.regionId, out var fans)) return 0;
 		int stock = PostRationStockClip.AvailableUnits(intent.Data.unitsInStores, intent.Data.storeCapacityThisWeek);
