@@ -653,6 +653,8 @@ public static class ChartSimulator {
 			regionalData.demandIntrinsicQualityFactor = stages.IntrinsicQualityFactor;
 			regionalData.demandAcceptanceFactor = stages.AcceptanceFactor;
 			regionalData.demandFormatFactor = stages.FormatFactor;
+			regionalData.demandPurchaseExposure = purchaseExposure;
+			regionalData.demandExhaustion = exhaustionFactor;
 			regionalData.demandIntrinsicConversionRate = stages.IntrinsicConversionRate;
 			regionalData.demandChartSignal = chartSignal;
 			regionalData.demandMomentumSignal = Mathf.Max(.01f, momentumBonus);
@@ -712,6 +714,14 @@ public static class ChartSimulator {
 				if (CellExposure.Replay) regionalData.replayEnthusiasm = enthusiasm;
 				if (CellExposure.Enthusiasm) regionalData.demandListenerTakerRate = enthusiasm;
 			}
+		}
+		double buyerLimit = double.PositiveInfinity;
+		if (FanAttachment.AnonymousOwnerOverlap > 0 && stagedLiveDemand && cohort != null
+			&& FanAttachment.RungResponseApplies(record.baseRecord) && record.fanAudience.soundContinuity > 0) {
+			double other = cohort.likeRaw + cohort.fanRaw + cohort.priorityRaw;
+			buyerLimit = other + FanAttachment.BoundAnonymous(cohort, regionalData.demandAwareBuyers,
+				regionalData.unitsSoldTotal, FanAttachment.AnonymousOwnerOverlap);
+			rawSales = (float)(other + cohort.anonymousRaw);
 		}
 		if (stagedLiveDemand) rawSales = BoundedAudienceProbe.Demand(record, regionalData, region, label, rawSales);
 		// --singles-phenomenon: buyers from outside the act's genre. Still clipped by stock and shelf below. Exactly 1 when off.
@@ -798,6 +808,9 @@ public static class ChartSimulator {
 			PostRationStockClip.SkipsShelfCap(true) ? int.MaxValue
 			: PostRationStockClip.SkipsIntentClip(true) ? regionalData.storeCapacityThisWeek
 				: Mathf.Min(regionalData.unitsInStores, regionalData.storeCapacityThisWeek));
+		// Jitter and rounding cannot create buyers beyond the remaining pool.
+		if (regionalData.serviceableIntentThisWeek > buyerLimit)
+			regionalData.serviceableIntentThisWeek = (int)buyerLimit;
 		return regionalData.serviceableIntentThisWeek;
 	}
 		

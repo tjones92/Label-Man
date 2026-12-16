@@ -24,6 +24,10 @@ public static class RegionalFitExposure {
 	public const string StationsFlag = "--regional-fit-exposure-stations";
 	public static bool StationSupport { get; private set; }
 	public const string Flag = "--regional-fit-exposure";
+	// Test whether the existing chart, station and local sales evidence is
+	// sufficient for spread. Leave launch footprint and buyer caps alone.
+	public const string EvidenceFlag = "--regional-fit-exposure-evidence";
+	internal static bool EvidenceSpread { get; private set; }
 	/// <summary>
 	/// §9u: a region exposed late relives the record's rise. Its chart exposure weight (rack space, jukebox slots) reads
 	/// the national position the record held at the region's local age, and the release ramp runs on that age. Without
@@ -52,6 +56,8 @@ public static class RegionalFitExposure {
 		if (configured) return;
 		var args = (arguments ?? Array.Empty<string>()).ToArray();
 		Enabled = args.Contains(Flag);
+		EvidenceSpread = args.Contains(EvidenceFlag);
+		if (EvidenceSpread && !Enabled) throw new ArgumentException(EvidenceFlag + " requires " + Flag + ".");
 		StationSupport = args.Contains(StationsFlag);
 		if (StationSupport && (!Enabled || StationRegionalSupport.ChartReadsNational))
 			throw new ArgumentException(StationsFlag + " requires live regional exposure and cannot use shadow playlists.");
@@ -72,6 +78,7 @@ public static class RegionalFitExposure {
 		if (Enabled && !RegionalAudience.LocalLifecycleClock)
 			throw new ArgumentException(Flag + " requires the local lifecycle clock (3b), which runs a late region from its exposure.");
 		if (Enabled) Godot.GD.Print($"REGIONAL_FIT_EXPOSURE on capLog={SingleCommercialFit.UnexposedCapLog:F3} launchBase={LaunchBase:F2} relive={Relive} reliveAwareness={ReliveAwareness}");
+		if (EvidenceSpread) Godot.GD.Print("REGIONAL_FIT_EVIDENCE on");
 		configured = true;
 	}
 
@@ -169,18 +176,18 @@ public static class RegionalFitExposure {
 			bool pending = false;
 			foreach (var data in record.regionalData.Values) pending |= data.fitExposureAge > age;
 			if (!pending) continue;
-			bool connected = SingleCommercialFit.Connected(record, labelOf(record.baseRecord.labelId));
-			if (!connected && requestContinuation == null) continue;
-			if (connected && record.currentPosition >= 1 && record.currentPosition <= LabelFootprintParity.FitExposureNationalRank)
+			bool eligible = EvidenceSpread || SingleCommercialFit.Connected(record, labelOf(record.baseRecord.labelId));
+			if (!eligible && requestContinuation == null) continue;
+			if (eligible && record.currentPosition >= 1 && record.currentPosition <= LabelFootprintParity.FitExposureNationalRank)
 				foreach (var data in record.regionalData.Values) Schedule(data, age + NationalLag, "national-chart");
 			foreach (var pair in record.regionalData) {
 				RegionalRecordData source = pair.Value;
-				bool station = connected && StationSupport && sustainedSupport?.Invoke(record.baseRecord.recordId, pair.Key) == true;
+				bool station = eligible && StationSupport && sustainedSupport?.Invoke(record.baseRecord.recordId, pair.Key) == true;
 				bool requests = StationSupport && requestContinuation?.Invoke(record.baseRecord.recordId, pair.Key) == true;
 				if (station) Schedule(source, age + 1, "station-sustained");
 				else if (requests) Schedule(source, age + 1, "station-requests");
 				if (source.fitExposureAge > age) continue;
-				bool sales = connected && source.localSalesRank >= 1 && source.localSalesRank <= NeighbourRank;
+				bool sales = eligible && source.localSalesRank >= 1 && source.localSalesRank <= NeighbourRank;
 				if (!sales && !station && !requests) continue;
 				string cause = sales ? "neighbour-sales" : station ? "neighbour-station" : "neighbour-requests";
 				foreach (string neighbourId in ChartManager.GetNeighborRegionIds(pair.Key))

@@ -304,7 +304,7 @@ public static class FanAttachment {
 			rush = FandomExperiment.Wave
 				? FandomExperiment.WaveShare(age, FandomExperiment.Circle ? cohort.circleShare : .80 * cohort.committedShare,
 					fanCommitment, continuity, likeAttention,
-					contactAwareShare, cohort.rushPurchased, cohort.initial.Values.Sum())
+					contactAwareShare, cohort.rushPurchased, cohort.initial.Values.Sum(), FandomExperiment.AdvanceWave)
 				: FandomExperiment.RushShare(age, cohort.committedShare, fanCommitment, continuity, likeAttention);
 		cohort.rushPending = 0;
 		foreach (var pair in cohort.initial) {
@@ -338,6 +338,18 @@ public static class FanAttachment {
 		double probability = Math.Min(LikeTrialRate, fanTrialRate) * Math.Pow(Math.Clamp(quality, 0, 1), 1.5)
 			* commitment * continuityWeight * attention * releaseRamp * Math.Pow(.5, (age - 1) / LikeHalfLifeWeeks);
 		return Math.Min(remaining, reached * probability);
+	}
+
+	internal static double AnonymousOwnerOverlap { get; set; }
+
+	// Fresh Circle audit only. Estimate anonymous owners from settled units so
+	// lost orders never consume heads. Keep the existing soft exhaustion factor.
+	internal static double BoundAnonymous(FanReleaseRegion cohort, double aware, int sold, double overlap = 1) {
+		double owners = Math.Max(0, sold - cohort.purchased.Values.Sum() - cohort.likePurchased);
+		// Only owners still in the current aware audience reduce its available heads.
+		double remaining = Math.Max(0, aware - owners * overlap);
+		cohort.anonymousRaw = aware > 0 ? Math.Min(remaining, cohort.anonymousRaw * (remaining / aware)) : 0;
+		return remaining;
 	}
 
 	internal static double Settle(FanReleaseRegion cohort, double cleared, int priority) {

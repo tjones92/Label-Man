@@ -297,6 +297,7 @@ public partial class ChartAuditRunner : Node {
 	private bool aggregateOnly;
 	private bool leanProbe;
 	private bool attachmentScreen;
+	private bool demandTrace26;
 	private bool gatekeeperAudit;
 	// Read-only chart history, including opening carryovers, in aggregate/calibration runs.
 	private bool chartHistory;
@@ -637,6 +638,12 @@ public partial class ChartAuditRunner : Node {
 				trackedSingleId = argument["--track-single=".Length..];
 			} else if (argument == "--fan-attachment-screen") {
 				attachmentScreen = true;
+			} else if (argument == "--demand-trace-26") {
+				demandTrace26 = true;
+			} else if (argument == "--bound-anonymous-buyers") {
+				FanAttachment.AnonymousOwnerOverlap = 1;
+			} else if (argument == "--bound-anonymous-buyers=half") {
+				FanAttachment.AnonymousOwnerOverlap = .5;
 			} else if (argument == "--fame-gatekeeper-audit") {
 				gatekeeperAudit = true;
 			} else if (argument == FollowupRecognitionCapture.Switch) {
@@ -1465,6 +1472,7 @@ public partial class ChartAuditRunner : Node {
 			(followupChartTrace ? ",commercialFitAtCapture" +
 				(HitActFitSupport.Enabled ? ",commercialFitWithoutSupportAtCapture,hitActFitFloorAtLaunch" : "") : "") +
 			(ArtistFanbase.Enabled ? ",fanAnonymousRaw,fanRaw,clearedFanUnits,fanLaunchHeads,fanPurchasedToDate" : "") +
+			(demandTrace26 ? ",purchaseExposure,exhaustion" : "") +
 			(attachmentScreen ? ",weekStartStock" : "") +
 			(gatekeeperAudit ? ",fitExposureAge,fitExposureCause" : "") +
 			(FanAttachment.Enabled ? ",soundContinuity,knowsShare,dieHardIntent,dieHardCleared" : "") +
@@ -2831,7 +2839,8 @@ public partial class ChartAuditRunner : Node {
 			F(record.acceptedOpportunityMass), F(record.cohortOpportunityNormalizer), Csv(record.cohortOpportunityNormalizerSource), record.cohortOpportunityColdStartFallback ? "true" : "false" }));
 		if (singleDemandStagesWriter != null && (!attachmentScreen || record.weeksSinceRelease == 1 ||
 			gatekeeperAudit && record.weeksSinceRelease == 2 ||
-			FanAttachment.RungResponse && record.weeksSinceRelease is >= 2 and <= 6))
+			FanAttachment.RungResponse && record.weeksSinceRelease is >= 2 and <= 6 ||
+			demandTrace26 && record.weeksSinceRelease is >= 1 and <= 26))
 		foreach (MarketRegion region in regions) if (record.regionalData.TryGetValue(region.regionId, out RegionalRecordData data)) {
 			float inventoryRate = data.rawDemandThisWeek > 0f ? Mathf.Clamp(data.serviceableIntentThisWeek / data.rawDemandThisWeek, 0f, 1f) : 1f;
 			float marketRate = data.serviceableIntentThisWeek > 0 ? Mathf.Clamp((float)(data.localClearedThisWeek + data.spilloverClearedThisWeek) / data.serviceableIntentThisWeek, 0f, 1f) : 1f;
@@ -2851,7 +2860,10 @@ public partial class ChartAuditRunner : Node {
 				(ArtistFanbase.Enabled ? "," + F((float)(fans != null && ArtistFanbase.TrialRate > 0 && record.weeksSinceRelease <= 26 ? fans.anonymousRaw : data.rawDemandThisWeek)) +
 					"," + F((float)(fans?.fanRaw ?? 0)) + "," + F((float)(fans?.clearedFans ?? 0)) +
 					"," + F((float)(fans?.initial.Values.Sum() ?? 0)) + "," + F((float)(fans?.purchased.Values.Sum() ?? 0)) : "") +
-				(attachmentScreen ? "," + data.breakoutWeekStartStock.ToString(CultureInfo.InvariantCulture) : "") +
+				(demandTrace26 ? "," + F(data.demandPurchaseExposure) + "," + F(data.demandExhaustion) : "") +
+				// Breakout stock is only captured through age 14. Never repeat the last observation in longer traces.
+				(attachmentScreen ? "," + (demandTrace26 && record.weeksSinceRelease > 14 ? "" :
+					data.breakoutWeekStartStock.ToString(CultureInfo.InvariantCulture)) : "") +
 				(gatekeeperAudit ? "," + data.fitExposureAge.ToString(CultureInfo.InvariantCulture) + "," + Csv(data.fitExposureCause) : "") +
 				(FanAttachment.Enabled ? "," + F((float)(record.fanAudience?.soundContinuity ?? 0)) +
 					"," + F(fans?.knowsShare ?? 0) + "," + F((float)(fans?.priorityRaw ?? 0)) +

@@ -2357,6 +2357,304 @@ variant. Small samples and repeated acts limit the precision of the
 comparison. A longer career test should track discovery and hit duration
 separately before any default change.
 
+#### Five-year regional spread, conversion and priority timing (2026-12-13)
+
+**Keep the defaults. Test spread independently of demand.** A draw just
+above zero unlocks regional spread. Even with all seven regions already
+open, strangers respond more strongly to changes in the draw than
+acquaintances do. Flattening the purchase quality curve cuts demand for
+most of these established acts. Moving purchases earlier produces many
+one-week crossings but does little for sustained hits.
+
+Run `python SimTools/cell_career_conversion.py` on the archived 260-week
+Circle and Confirm replays for seeds 1001, 2002 and 3003. The scorer
+writes launch observations and summary CSVs under `SimLogs/cell-conversion-*`.
+All six charts, market ledgers and recorded quality factors passed checks.
+Each launch in weeks 2–235 has 26 weeks of chart follow-up. Count distinct
+earlier Top 40 singles strictly before launch, including opening inventory.
+The 124,610 launches include 820 ordinary singles (−.35 ≤ national draw
+< .36) with at least three priors. The results below use these 820 unless
+specified. Pooling describes the six worlds. Releases can share an act,
+and the two arms develop different slates.
+
+**1. Separate the launch footprint, spread and purchase cap.** In this
+profile the launch and push weights and chart clock are off. The raw
+national log factor exceeds the unexposed cap precisely above zero.
+The public conversion kink is much higher, at 1.0364. Launch exposure
+comes from home markets, reach and promotion. After launch, the national
+chart, local sales and sustained station support require the first test.
+Confirmed requests can spread on either side. Count arrivals observed
+through age six, excluding scheduled future arrivals. Records withdrawn
+early contribute only observed weeks.
+
+| National draw within .10 of zero | Held regions opened at or below zero | Held regions opened above zero |
+|---|---:|---:|
+| All career stages | 85/12,721 (0.7%) | 1,994/12,565 (15.9%) |
+| At least three priors | 6/180 (3.3%) | 80/141 (56.7%) |
+
+Every below-zero arrival came through requests. For the 392 ordinary
+launches with some region held, applying the logged uncapped listener
+response to the same opening broad demand adds a median 116–254 intended
+purchases across the four arm/sign groups. This isolates the direct cap
+and leaves future clocks, contact, supply and competition unchanged.
+
+**2. Already national at launch.** The other 428 ordinary releases had
+all seven regions open from day one. Broad intent counts strangers and
+people who know the act without liking or following it. Rates use total
+aware buyer-weeks during ages 1–4. Fill measures nonpriority units sold
+as a fraction of nonpriority serviceable demand, including ordinary fans.
+
+| Measure | Draw ≤ 0 | Draw > 0 |
+|---|---:|---:|
+| Circle Top 40 | 12/84 | 30/104 |
+| Confirm Top 40 | 13/108 | 29/132 |
+| Three or more Top 40 weeks, pooled | 12/192 | 41/236 |
+| Median launch quality | .753 | .756 |
+| Median opening broad fit, equal regional weights | .679 | 1.096 |
+| Median broad intent per 1,000 aware buyer-weeks | 8.40 | 15.45 |
+| Median ordinary fill | 11.0% | 11.0% |
+
+The positive side had a higher Top 40 rate in all six runs. These are
+comparisons across the ordinary band. They do not demonstrate a jump in
+buyer response at zero. At the group level, Stranger familiarity starts
+continuously at zero and reaches full strength at .35. At full sound
+continuity, acquaintances reach the plateau at .25. Both curves retain
+the same upside beyond the public kink.
+
+**Within-act check.** For each act with fully exposed ordinary singles
+on both sides of zero in one world, take the pair closest in quality.
+Break ties by the smaller release interval and then by record ID. No
+chart outcomes enter selection. Of 56 pairs, 33 differ by at most .05
+in quality. In those 33, the positive draw has higher opening fit in
+27 pairs and more broad intent per aware buyer in 26. Mean intent per
+1,000 rises from 12.45 to 22.70 with both ordinary fill rates near 11%.
+The nonpositive side has 5 Top 40s and 2 durable hits versus 12 and 11
+on the positive side. Tightening the quality gap to .025 leaves 15 pairs
+and 1 versus 4 durable hits. Week-four priority also rises on average.
+The records differ in release date, promotion and other inputs, so these
+pairs cannot isolate the effect of the broad purchase curve alone.
+
+For a paired comparison, reconstruct the group draws and verify their
+connected weights against the live replay. Price the same buyer mix in
+each region at national draws −.15 and +.15 with the same group residuals,
+affinity, recognition and sound continuity. The median increase is 82.8%
+with no familiarity, 72.6% for strangers and 41.0% for acquaintances.
+Starting the Stranger ramp at −.20 and ending at .35 reduces its increase
+to 68.1%. Lowering the acquaintance threshold by .25 times continuity
+reduces its increase to 27.1%. These are per-buyer curve sensitivities.
+The archive lacks separate group weights for strangers and acquaintances.
+The larger acquaintance discount can put them ahead of the Likes threshold,
+and the earlier purchase replay found little sales benefit from it.
+
+**3. Quality and commercial fit multiply.** At fixed exposure and fit,
+changing the broad purchase exponent from four to K multiplies intent by
+`(quality / .68)^(K - 4)`. This leaves the relative fit gap unchanged at
+equal quality. The absolute change grows with broad demand. For example,
+among fully exposed Circle singles at quality .75 or above, exponent three
+removes a median 4,655 intended purchases below zero and 11,582 above it
+over weeks 1–4. The other quality effects, attached purchases, inventory,
+chart and radio feedback are frozen. These are changes in intent before
+market clearing.
+
+| Fully exposed | Launches | Median total intent change at 3 | At 2 |
+|---|---:|---:|---:|
+| Quality below .68 | 75 | +1.3% | +2.6% |
+| Quality at least .68 | 353 | −3.9% | −7.3% |
+
+**4. Timing and duration.** The normal collector schedule ends at age
+three. Move half of each region's filled wave purchases in weeks 5 and 6
+one week earlier, limited by unused stock, or half in weeks 4 and 5 one
+week later with their copies. Round down by region and preserve each
+title's six-week sales there. Reprice existing chart observations with
+the recorded survey multiplier and #40 cutoff. Of 820 releases, 599 have
+at least one score in weeks 4–6. Off-chart weeks stay unscored. The
+calculation holds other records, airplay, reorders and later chart paths
+fixed. It cannot predict new chart entries or market displacement.
+
+| Treatment | New crossings among misses | Existing hits lost | Hits lasting 3+ weeks |
+|---|---:|---:|---:|
+| Observed | — | — | 68 |
+| Earlier | 50 | 0 | 65 |
+| Later | 17 | 9 | 67 |
+
+All 50 earlier crossings last one week. Among fully exposed releases,
+23 of the 33 new crossings are on positive draws. Of the observed 109 hits, 67
+still reached the Top 40 after week six. Track duration separately from
+entry when screening a live change.
+
+**Reproduction and opt-in probes.** The command below runs one new
+five-year evidence test. Omit `-Probe` and `--probe` to reproduce the
+reference configuration. Existing runs are protected from overwrite.
+
+```powershell
+$screen = @{ Arms='demo'; Weeks=260; TagSuffix='-career5'; Seeds=1001
+    Relationships=$true; GroupDraws=$true; GroupVariance=.25; Enthusiasm=$true
+    RequestCutoff=$true; ActAffinity=$true; Fandom='circle'; Replay=$true }
+& .\SimTools\RunCellChannelScreen.ps1 @screen -Probe evidence
+python SimTools/cell_career_conversion.py --arms circle --seeds 1001 --probe evidence
+```
+
+* `evidence` allows the existing sales, chart and station signals to
+  schedule spread regardless of national draw. It preserves the initial
+  footprint, delays, request route and regional cap until arrival.
+* `q3` and `q2` select the existing purchase exponent probe.
+* `advance` gives a wave with prior filled purchases a second chance in
+  week four. For weekly chance p the combined chance is p + (1−p)p.
+  It reads only prior settlements and retains the pool limit. Six-week
+  volume can change in a live world. The fixed-volume calculation above
+  only measures sensitivity to timing.
+
+**Live verification, Circle seed 1001.** The nine-week control matched
+all 26,530 demand rows in the five-year archive. The evidence run opened
+93 below-zero regions across all career stages in that window (59 through
+neighbouring stations, 33 through local stations and one through the
+national chart). Control opened none. The advance run matched the first
+nine weeks, then changed week-four intent in simulation week ten. In
+weeks 11–13 the first substantial wave shifted from 53, 54 and 9 filled
+orders at ages 4–6 to 85, 32 and 2. The test ran through week 18. All
+short runs passed market, stock and fan limits. Both regional settings
+passed 126 commercial fit checks. These runs verify the mechanisms only.
+They are too short to evaluate career outcomes or newcomer displacement.
+
+#### Can a different conversion curve sustain ordinary singles? (2026-12-13)
+
+**A large direct increase in broad demand mainly extends existing hits.**
+Run `python SimTools/cell_conversion_threshold.py` on the six five-year
+archives above. The 428 fully exposed ordinary singles with three or more
+priors include 84 hits, 53 of which lasted at least three Top 40 weeks.
+The scorer writes `SimLogs/cell-conversion-thresholds.csv` and a summary.
+
+For each title independently, increase stranger and acquaintance demand
+by the same percentage across its first six weeks. Keep other intent,
+priority purchases, weekly stock, survey weights, airplay and #40 points
+fixed. Each additional order uses one copy of unused serviceable capacity
+up to week-start stock. Recompute the title's share of the regional
+nonpriority singles budget, including competing launches outside the
+study window. Add the difference to recorded units to preserve rounding.
+The largest absolute baseline allocation error was 0.56 units.
+
+Find the smallest percentage that clears each scored week's gap. Credit
+all observed Top 40 weeks in the 26-week window. For a single with one
+Top 40 week, for instance, the second cheapest additional crossing gives
+its three-week threshold. Of 344 misses, 31 lack a score in weeks 1–6.
+Of the 313 scored misses, 272 cannot reach #40 even with enough orders to
+use all available stock under this allocation. These limits apply to the
+fixed path only. The calculation ignores shelf limits and jitter on new
+orders, freezes later inventory instead of carrying extra sales forward,
+and cannot create new chart entries, reorders or chart feedback.
+
+| Additional broad intent | New Top 40s | Additional titles with 3+ weeks | Of those, previously misses |
+|---|---:|---:|---:|
+| 10% | 12 | 3 | 0 |
+| 25% | 16 | 4 | 0 |
+| 50% | 24 | 7 | 0 |
+| 100% | 31 | 13 | 1 |
+| 200% | 36 | 17 | 2 |
+
+**Curve sizes.** Compare each relationship on the same replayed buyer
+mix. Start Stranger familiarity at −.20 instead of zero, keeping .35 as
+the endpoint. For acquaintances, reduce the threshold by .15 times sound
+continuity, reaching the Likes threshold of .10 at full continuity.
+The median Stranger lift is 8.6% on nonpositive draws and 5.2% on positive
+ones. The corresponding acquaintance lifts are 18.8% and 11.2%. Applying
+each title's standardized percentage to its entire broad audience as a
+sensitivity check gives 9 and 12 new crossings respectively, but just 2
+and 3 additional durable titles. All five durability results come from
+seed 2002 across the two arms and all involve existing hits. The scenarios
+overlap. Neither estimates the true relationship mix.
+
+**Which limit matters?** Repeat the 50% stress test with one constraint
+relaxed at a time. Supplying enough copies for the extra orders while
+keeping the budget fixed gives 19 additional durable titles, including
+five former misses. Keeping actual stock but filling every incremental
+serviceable order gives 71, including 43 former misses. Both relaxations
+are deliberately optimistic. In particular, the latter spends money
+outside the observed budget. It measures how much ordinary rationing
+suppresses the response. Before changing either curve, trace how much
+of the remaining purchase budget goes to competing titles by release age
+and how the normal and priority pools interact. Check displacement of
+new signings under a fixed total budget.
+
+#### Who gets the ordinary singles budget? (2026-12-13)
+
+**The market has roughly nine serviceable orders per purchase.** Priority
+changes who wins those purchases, especially in the first three weeks.
+Most of the competing demand comes from singles already past week six.
+
+Run `python SimTools/cell_market_clearing.py` after the threshold screen.
+Outputs use the `SimLogs/cell-clearing-*` prefix. The six 260-week worlds
+cover all 10,920 region-weeks. Use years 2–5 for the estimates below to
+exclude opening inventory buildup. Pool units before dividing. This is a
+market-wide rate, whereas the earlier 11% was a median across titles.
+
+**Weekly national means.** ChartManager sets base capacity from regional
+economic population × buying fraction × 1.34. In these runs the separate
+album channel leaves the base available to singles. The off-chart Major
+reserve divides the budget by 1.12 and the retail envelope scales the
+remainder by .95, with rounding in each region. All 8,736 region-weeks
+in years 2–5 exhausted this ceiling. No region had spare singles capacity
+for spillover. Unused LP capacity stays in its own channel.
+
+| Stage | Units |
+|---|---:|
+| Raw singles demand | 29,256,152 |
+| Serviceable singles demand | 22,033,388 |
+| Base capacity | 2,901,430 |
+| After off-chart reserve | 2,590,562 |
+| Cleared singles after retail scaling | 2,461,030 |
+| Priority units within those sales | 157,945 |
+| Remaining ordinary budget | 2,303,085 |
+| Remaining ordinary orders | 21,875,443 |
+
+Subtract priority from both sales and orders. Ordinary fill is **10.53%**.
+It falls from 11.21% in year two to 9.94% in year five as serviceable
+demand rises from 20.85M to 23.19M per week against the same capacity.
+The East Coast fills 8.75% and the Rockies 20.84%. Priority takes roughly
+6–7% of sales in every region.
+
+**Competition by age.** Release ages 1–3 get 7.01% of all singles sales,
+ages 4–6 get 14.13%, and older releases get 78.85% on 83.60% of orders.
+The archive only identifies regional title demand through week six.
+Subtract those rows from regional totals for the older pool. Use national
+chart sales for the independent breakdown below. Rank is measured after
+settlement, so these shares do not identify a causal effect of rank.
+
+| Charting age | #1–10 | #11–40 | #41–100 | Share of all singles sales |
+|---|---:|---:|---:|---:|
+| 7–12 | 18.08% | 16.93% | 7.96% | 42.97% |
+| 13–26 | 5.41% | 13.92% | 3.64% | 22.96% |
+| 27+ | 0.01% | 0.03% | 0.05% | 0.09% |
+
+**The value of priority.** Keep each serviceable order in its region
+and week. Let it compete proportionally instead of buying first. Fill
+would be 11.17% with equal treatment. In the observed allocation the
+priority buyers gain 139,463 purchases per week over their proportional
+share. Older releases absorb 117,399 of the displaced units. A title
+with priority can still lose sales on its ordinary orders.
+
+| Group in weeks 1–6 | Net effect of all priority as % of observed sales | Effect of priority at ages 4–6 alone |
+|---|---:|---:|
+| New signings | −0.71% | −1.40% |
+| Established career state | +35.66% | +15.67% |
+| Fully exposed ordinary singles with 3+ priors | +45.35% | +22.27% |
+
+The late comparison leaves weeks 1–3 priority intact. The two columns
+are separate experiments. New signings with no recorded priority lose
+6.08% of observed sales under the full rule. Those receiving priority
+gain 1.80%. The small pooled loss masks that difference. These figures
+cover settlement weeks in years 2–5, including partial runs at the edges.
+
+**Sensitivity.** Reducing the allocation weight of all serviceable orders
+past week six by 10% while retaining priority moves 32,959 purchases per
+week to younger releases. First-six-week sales rise 8.59% for new signings
+and 4.14% for the fully exposed ordinary cohort. Every transfer balances
+within a region-week. The proportional reconstruction differs from recorded
+sales by at most 0.69 units per recent title-region-week in years 2–5.
+These fractional comparisons hold demand, inventory and future chart
+paths fixed. They cannot establish whether the older sales are excessive.
+Before adopting an age penalty, examine repeat demand and the rank-driven
+retail multiplier during weeks 7–12 and check the cost to chart longevity.
+
 ## Source check of the hours and music-share tables (2026-12-08)
 
 Web search only; the primary issues on worldradiohistory.com are image scans with no text layer and need OCR.

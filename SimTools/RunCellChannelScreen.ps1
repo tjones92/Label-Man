@@ -16,6 +16,7 @@ param(
     [ValidateSet('sustain','calls','both','known','audit','rush','wave','circle','repeat','confirm')][string]$Fandom,
     [switch]$Enthusiasm,
     [switch]$RequestCutoff,
+    [ValidateSet('evidence','q3','q2','advance')][string]$Probe,
     [ValidateRange(0, 0.6)][double]$GroupVariance,
     [string]$TagSuffix = '',
     [string]$Godot = (Join-Path $PSScriptRoot '../SimLogs/followup-godot/Godot_v4.7-stable_mono_win64_console.exe')
@@ -55,6 +56,16 @@ if ($Fandom) {
     $TagSuffix += "-$Fandom"
     if ($Fandom -eq 'sustain') { $TagSuffix += '-fixed' }
     if ($Fandom -eq 'calls') { $TagSuffix += '-retry' }
+}
+if ($Probe) {
+    if ($Fandom -notin @('circle','confirm')) { throw 'Conversion probes require Circle or Confirm.' }
+    $common += switch ($Probe) {
+        'evidence' { '--regional-fit-exposure-evidence' }
+        'q3' { '--purchase-quality-exponent=3' }
+        'q2' { '--purchase-quality-exponent=2' }
+        'advance' { '--cell-wave-advance' }
+    }
+    $TagSuffix += "-$Probe"
 }
 if ($Replay) {
     if ($Arms | Where-Object { $_ -notin @('demo','demotalk') }) { throw 'Replay requires demo or demotalk.' }

@@ -101,6 +101,8 @@ public class RegionalRecordData {
 	public float matchedFollowerIntent, matchedSalesJitter;
 	[System.Text.Json.Serialization.JsonIgnore]
 	public int matchedIntentLimit, matchedGrantLimit;
+	[System.Text.Json.Serialization.JsonIgnore]
+	public float demandPurchaseExposure, demandExhaustion;
 	public float demandIntrinsicQualityFactor, demandAcceptanceFactor, demandFormatFactor, demandIntrinsicConversionRate;
 	public float demandChartSignal, demandMomentumSignal, demandRadioSignal;
 	// Live common-market clearing keeps physical fulfillment distinct from demand

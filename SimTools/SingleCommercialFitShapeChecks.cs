@@ -74,10 +74,31 @@ public static class SingleCommercialFitShapeChecks {
 		FanAttachment.Settle(reservation, 45, 40);
 		Check(Near(reservation.rushPurchased, 30) && Near(reservation.purchased["segment"], 45),
 			"count only filled reservations and settle each fan once");
+		reservation.likePurchased = 5;
+		reservation.anonymousRaw = 40;
+		Check(Near(FanAttachment.BoundAnonymous(reservation, 100, 75), 75)
+			&& Near(reservation.anonymousRaw, 30), "exclude settled Fans and Likes from anonymous owners");
+		reservation.anonymousRaw = 500;
+		Check(Near(FanAttachment.BoundAnonymous(reservation, 100, 75), 75)
+			&& Near(reservation.anonymousRaw, 75), "unfilled intent can retry up to the remaining audience");
+		Check(FanAttachment.BoundAnonymous(reservation, 20, 75) == 0 && reservation.anonymousRaw == 0,
+			"anonymous demand stops when prior purchases exceed current awareness");
+		reservation.anonymousRaw = 40;
+		Check(Near(FanAttachment.BoundAnonymous(reservation, 100, 75, .5), 87.5)
+			&& Near(reservation.anonymousRaw, 35), "half overlap discounts only prior anonymous owners");
+		reservation.anonymousRaw = 500;
+		Check(Near(FanAttachment.BoundAnonymous(reservation, 20, 75, .5), 7.5)
+			&& Near(reservation.anonymousRaw, 7.5), "half overlap retains a hard limit as awareness shrinks");
 		double Wave(double aware, double bought) =>
 			FandomExperiment.WaveShare(3, .20, 1, 1, 1, aware, bought, 100);
 		Check(Wave(0, 0) == 0 && Wave(1, 20) == 0 && Wave(0, 5) > Wave(.5, 0)
 			&& Wave(1, 19) < .01, "local diffusion needs a seed and cannot refill the interested group");
+		double Advance(int age, double bought, bool enabled = true) =>
+			FandomExperiment.WaveShare(age, .20, 1, 1, 1, .5, bought, 100, enabled);
+		Check(Enumerable.Range(1, 7).Where(age => age != 4).All(age => Advance(age, 5) == Advance(age, 5, false))
+			&& Advance(4, 0) == Advance(4, 0, false), "only a seeded week-four wave gets another chance");
+		Check(Advance(4, 5) > Wave(.5, 5) && Advance(4, 5) <= .15 && Advance(4, 20) == 0,
+			"advancing the wave cannot sell beyond its remaining pool");
 		Check(FandomExperiment.CircleChance(1, 100) == 0 && FandomExperiment.CircleChance(2, 2) == 1
 			&& FandomExperiment.CircleChance(20, 1000) > FandomExperiment.CircleChance(20, 2000),
 			"regulars cannot meet themselves and meet more often in a denser audience");
@@ -222,6 +243,36 @@ public static class SingleCommercialFitShapeChecks {
 				SingleCommercialFit.AudienceResponse(weak, "east", null, 1, 1, true, true, true),
 				"familiarity leaves negative draws at their original Stranger response");
 			if (RegionalFitExposure.Enabled) {
+				Check(At(-step) < SingleCommercialFit.UnexposedCapLog && At(0) == SingleCommercialFit.UnexposedCapLog
+					&& At(step) > SingleCommercialFit.UnexposedCapLog, "zero is the no-clock regional gate");
+				weak.weeksSinceRelease = 1;
+				var home = new RegionalRecordData("eastcoast");
+				var away = new RegionalRecordData("greatlakes") { fitExposureAge = RegionalFitExposure.NotExposed };
+				weak.regionalData["eastcoast"] = home;
+				weak.regionalData["greatlakes"] = away;
+				void Spread() => RegionalFitExposure.UpdateWeek(new[] { weak }, _ => null);
+				Spread();
+				Check(away.fitExposureAge == RegionalFitExposure.NotExposed, "no spread without evidence");
+				home.localSalesRank = RegionalFitExposure.NeighbourRank;
+				Spread();
+				Check(away.fitExposureAge == (RegionalFitExposure.EvidenceSpread ? 3 : RegionalFitExposure.NotExposed)
+					&& !RegionalFitExposure.Exposed(weak, "greatlakes"), "local evidence preserves the neighbour delay");
+				weak.currentPosition = 1;
+				Spread();
+				Check(away.fitExposureAge == (RegionalFitExposure.EvidenceSpread ? 2 : RegionalFitExposure.NotExposed)
+					&& (!RegionalFitExposure.EvidenceSpread || away.localIntroAge == 2),
+					"national evidence can advance a scheduled arrival and restart its clock");
+				if (RegionalFitExposure.StationSupport) {
+					weak.currentPosition = home.localSalesRank = 0;
+					away.fitExposureAge = RegionalFitExposure.NotExposed;
+					RegionalFitExposure.UpdateWeek(new[] { weak }, _ => null, (_, r) => r == "greatlakes");
+					Check(away.fitExposureAge == (RegionalFitExposure.EvidenceSpread ? 2 : RegionalFitExposure.NotExposed),
+						"sustained support opens a weak draw only in the evidence screen");
+					away.fitExposureAge = RegionalFitExposure.NotExposed;
+					RegionalFitExposure.UpdateWeek(new[] { weak }, _ => null, null, (_, r) => r == "greatlakes");
+					Check(away.fitExposureAge == 2 && away.fitExposureCause == "station-requests",
+						"requests retain their existing independent route");
+				}
 				middling.regionalData["east"] = new RegionalRecordData("east") { fitExposureAge = RegionalFitExposure.NotExposed };
 				connected.regionalData["east"] = new RegionalRecordData("east") { fitExposureAge = RegionalFitExposure.NotExposed };
 				var held = SingleCommercialFit.AudienceResponse(middling, "east", null, 1, 1, true, true, true);
@@ -231,9 +282,13 @@ public static class SingleCommercialFitShapeChecks {
 				Check(held.PublicCap == held.Stranger && heldSmash.PublicCap == heldSmash.Stranger,
 					"the continuous cohort ceiling respects the local exposure limit below and above the public kink");
 				borderline.regionalData["east"] = new RegionalRecordData("east") { fitExposureAge = RegionalFitExposure.NotExposed };
-				Check(SingleCommercialFit.AudienceResponse(borderline, "east", null, 1, 1, true, true, true, .60, .90) ==
-					SingleCommercialFit.AudienceResponse(borderline, "east", null, 1, 1, true, true, true),
-					"the Stranger lift cannot bypass the regional exposure cap");
+				var heldKnown = SingleCommercialFit.AudienceResponse(borderline, "east", null, 1, 1, true, true, true, .60, .90);
+				var heldCold = SingleCommercialFit.AudienceResponse(borderline, "east", null, 1, 1, true, true, true);
+				Check(heldKnown.Stranger == heldCold.Stranger && heldKnown.Knows == heldCold.Knows
+					&& heldKnown.PublicCap == heldCold.PublicCap && heldKnown.Stranger < highRecognition.Stranger,
+					"the Stranger lift cannot bypass the regional purchase cap");
+				Check(heldKnown.ListenerStranger == highRecognition.Stranger && heldCold.ListenerStranger == publicResponse.Stranger
+					&& heldKnown.ListenerStranger > heldCold.ListenerStranger, "listeners keep the uncapped familiarity response");
 				middling.regionalData["east"].fitExposureAge = 0;
 				Check(SingleCommercialFit.AudienceResponse(middling, "east", null, 1, 1, true, true, true).Knows == familiar.Knows,
 					"local exposure restores the familiar-sound response");

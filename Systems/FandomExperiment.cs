@@ -20,17 +20,21 @@ internal static class FandomExperiment {
 	internal static bool Audit => arm == "audit";
 	internal static bool Rush => arm == "rush" || Wave;
 	internal static bool Wave => arm == "wave" || Circle;
+	internal static bool AdvanceWave { get; private set; }
 	internal static bool Circle => arm is "circle" or "repeat" or "confirm";
 	internal static bool Learn => Purchases || Requests || Audit || Rush;
 
 	internal static void Configure(string[] args) {
 		const string prefix = "--cell-fandom=";
 		arm = args.SingleOrDefault(a => a.StartsWith(prefix, StringComparison.Ordinal))?[prefix.Length..];
+		AdvanceWave = args.Contains("--cell-wave-advance");
+		if (AdvanceWave && !Wave) throw new ArgumentException("--cell-wave-advance requires a wave or circle variant.");
 		if (!Enabled) return;
 		if (arm != "known" && !Learn || !CellExposure.ActAffinity || !CellExposure.Relationships ||
 			!CellExposure.Enthusiasm || !CellExposure.RequestCutoff)
 			throw new ArgumentException("Fandom screen requires sustain/calls/both/known/audit/rush/wave/circle/repeat/confirm and the affinity screen settings.");
 		Godot.GD.Print($"FANDOM_ARM {arm}");
+		if (AdvanceWave) Godot.GD.Print("CELL_WAVE_ADVANCE on");
 	}
 
 	// First-week collectors already have priority. After a hearing, half of the
@@ -65,12 +69,15 @@ internal static class FandomExperiment {
 	// Alternative diffusion curve. Record awareness starts the process, filled
 	// orders spread the word locally. Stockouts leave potential buyers waiting.
 	internal static double WaveShare(int age, double activeShare, double response, double continuity, double attention,
-			double aware, double bought, double fans) {
+			double aware, double bought, double fans, bool advance = false) {
 		if (age is < 2 or > 6 || fans <= 0) return 0;
 		double pool = activeShare * response * (.5 + .5 * continuity);
 		double taken = bought / fans;
 		if (taken >= pool) return 0;
 		double chance = 1 - Math.Exp(-(.10 * aware + 3.5 * taken / pool));
+		// A second opportunity in week four for a circle already in motion.
+		// Only those still waiting can respond. Future sales are never read.
+		if (advance && age == 4 && bought > 0) chance += (1 - chance) * chance;
 		return (pool - taken) * chance * attention;
 	}
 
