@@ -90,6 +90,10 @@ public partial class CompetitorManager {
 		if (state == ReleaseSlateState.Cancelled) item.ReservedProduction = item.ReservedMarketing = item.ReservedPressing = 0f;
 		if (state == ReleaseSlateState.Cancelled) ShelveExpiredMaster(item);
 		if (state == ReleaseSlateState.Cancelled) AiRepertoireService.CancelPreparedPick(item.RecordId, pipelineWeek);
+		if (state is ReleaseSlateState.Cancelled or ReleaseSlateState.Issued && DevelopmentFor(item) is { } plan) {
+			OnDevelopment?.Invoke(plan, pipelineWeek, reason, item, 0, 0);
+			ProgrammeState.Development.Remove(plan.Artist);
+		}
 		OnReleaseSlateReview?.Invoke(item, pipelineWeek);
 		if (state is ReleaseSlateState.Issued or ReleaseSlateState.Cancelled) item.PreparedRecord = null;
 	}
@@ -160,6 +164,7 @@ public partial class CompetitorManager {
 			item.ReservedProduction = 0;
 			item.ReservedPressing = InitialRunReserve(label, master);
 			ReviewSlate(item, ReleaseSlateState.Ready, "master-recorded-and-production-paid");
+			ReviewDevelopmentMaster(label, artist, item);
 			return true;
 		} finally { issuingSlateItem = null; }
 	}
@@ -181,6 +186,8 @@ public partial class CompetitorManager {
 
 	private float ProgrammePromotionPool(AILabel label) => label.GetStandardMarketingBudget() * Math.Max(1f, Math.Min(4f, label.releasesPerMonth));
 
+	internal int PromotionAuditWeek => pipelineWeek;
+	internal float PromotionAuditRoom(AILabel label) => AvailableProgrammeCampaign(label, pipelineWeek + 1);
 	private float AvailableProgrammeCampaign(AILabel label, int week, ReleaseSlateItem exclude = null) {
 		if (!LabelReleaseProgramme.CapacityEnabled) return float.PositiveInfinity;
 		float remaining = ProgrammePromotionPool(label);
@@ -217,7 +224,8 @@ public partial class CompetitorManager {
 	internal void RescheduleProgrammeItem(ReleaseSlateItem item, int week, ReleaseSlateState state, string reason) {
 		item.DueWeek = week;
 		// Only unspent holds move. Keep the recorded master and its already paid production cost.
-		item.ReservedProduction = item.ReservedMarketing = item.ReservedPressing = 0;
+		if (DevelopmentFor(item) == null) item.ReservedProduction = 0;
+		item.ReservedMarketing = item.ReservedPressing = 0;
 		item.MissedFollowUp |= item.Source == "hit-follow-up" && pipelineWeek >= item.IntendedWeek && week > item.IntendedWeek;
 		ReviewSlate(item, state, reason);
 	}
@@ -259,9 +267,11 @@ public partial class CompetitorManager {
 	private bool CanProgrammeArtist(AILabel label, SimulatedArtist artist, ReleaseFormat format, int week) {
 		if (!GenreSupplyService.IsEligibleExistingArtistForEnabledRelease(artist) || artist.labelId != label.labelId || artist.members?.Count is not > 0) return false;
 		ProgrammeClock clock = ProgrammeClockFor(artist);
-		return week - (format == ReleaseFormat.Single ? clock.SingleWeek : clock.AlbumWeek) >=
-			(format == ReleaseFormat.Single ? LabelReleaseProgramme.SingleGapWeeks(artist, pipelineWeek, label) : LabelReleaseProgramme.AlbumFloor) &&
-			(format != ReleaseFormat.Album || !HasPendingProjectForArtist(artist.artistId));
+		int last = format == ReleaseFormat.Single ? clock.SingleWeek : clock.AlbumWeek;
+		int gap = format == ReleaseFormat.Single ? LabelReleaseProgramme.SingleGapWeeks(artist, pipelineWeek, label) : LabelReleaseProgramme.AlbumFloor;
+		if (week - last < gap && !(LabelReleaseProgramme.DebutClockEnabled &&
+			LabelReleaseProgramme.IsFormatDebut(artist, format, last))) return false;
+		return format != ReleaseFormat.Album || !HasPendingProjectForArtist(artist.artistId);
 	}
 
 	// An act may hold several open single intentions when they are spaced by the single floor; one open LP at most.
@@ -284,12 +294,14 @@ public partial class CompetitorManager {
 					bool financed = slot >= slots;
 					string id = $"{ProgrammeLabelKey(label)}|{intended.year:D4}-{intended.month:D2}-{intended.day:D2}|{format}|{slot}";
 					var audit = OnProgrammeChoiceReview == null ? null : new List<ProgrammeCandidateAudit>();
+					var bids = LabelReleaseProgramme.DevelopmentEnabled ? new Dictionary<string,float>() : null;
 					IEnumerable<SimulatedArtist> eligible = label.roster.Where(a => {
 						// Preserve the original short circuit and its clock reads. Audit exclusions
 						// without evaluating a rejected artist's forecast or drawing anything new.
 						string reason = !CanProgrammeArtist(label, a, format, week) ? "artist-or-spacing-ineligible" :
 							HasConflictingIntention(a, format, week, label) ? "conflicting-intention" :
-							financed && !IsHotProgrammeAct(a, week) ? "not-eligible-for-financed-slot" : null;
+							financed && !IsHotProgrammeAct(a, week) ? "not-eligible-for-financed-slot" :
+							bids == null ? null : DevelopmentBid(label, a, format, intended, financed, bids);
 						if (reason == null) return true;
 						audit?.Add(new ProgrammeCandidateAudit { ArtistId = a?.artistId, CareerState = a?.careerState.ToString(), Reason = reason });
 						return false;
@@ -356,11 +368,62 @@ public partial class CompetitorManager {
 							return (Artist: a, Score: score, Due: due, Age: age, Obligations: obligations, Net: net, Audit: read,
 								WaitingPriority: waitingPriority, AudienceOrders: audienceOrders);
 						}).OrderByDescending(c => c.Score).ThenBy(c => c.Artist.artistId, StringComparer.Ordinal).ToList();
+					// Override only the assignment. Keep score order, slot identity, and all later gates.
+					int winner = 0, blocked = -1;
+					bool memory = LabelReleaseProgramme.LabelMemory && !financed && !label.isPlayerOwned &&
+						label.tier is LabelTier.Major or LabelTier.MidTier;
+					if (memory && candidates.Count > 0) {
+						var slate = candidates.Select(c => {
+							var a = c.Artist;
+							int signed = bids.ContainsKey(a.artistId) ? ProgrammeState.Development[a.artistId].Signed : -1;
+							float orders = signed >= 0 && MediaFollowerDemand.Causal ?
+								ProgrammeFollowUpScheduling.AudienceOrders(MediaAtmosphereService.FollowingFor(a.artistId)) : 0;
+							bool booked = ProgrammeState.ItemsForArtist(a.artistId).Any(i => i.LabelId == label.labelId &&
+								i.ContractSequence == a.contractSequence && LabelReleaseProgramme.IsOpen(i));
+							float liveDraw = signed >= 0 && format == ReleaseFormat.Single && LabelReleaseProgramme.LiveBuzz ?
+								LocalSceneRoomService.RecentDraw(a.artistId, LocalSceneRoomService.Day(date)) : 0;
+							var read = LabelMemoryRead.Read(a, pipelineWeek, week, signed, booked, orders, liveDraw,
+								rightsPenalty: LabelReleaseProgramme.RightsPenalty && format == ReleaseFormat.Single,
+								rightsRetention: LabelReleaseProgramme.RightsRetention && format == ReleaseFormat.Single,
+								coolHits: LabelReleaseProgramme.CoolHits);
+							if (c.Audit != null) {
+								c.Audit.Memory = read; c.Audit.LiveDraw = liveDraw;
+								c.Audit.TermWeek = a.contractExpiresWeek; c.Audit.Flops = a.consecutiveFlops;
+							}
+							return (c.Score, read);
+						}).ToList();
+						winner = LabelMemoryRead.Choose(slate, candidates[0].Due, format == ReleaseFormat.Album, LabelReleaseProgramme.SecondPass);
+					} else if (bids?.Count > 0 && candidates.Count > 0 && !candidates[0].Due) {
+						int first = candidates.FindIndex(c => bids.ContainsKey(c.Artist.artistId));
+						if (first >= 0) winner = first;
+					}
+					bool funded = candidates.Count > 0 && bids?.ContainsKey(candidates[winner].Artist.artistId) == true;
+					bool trackSingle = LabelReleaseProgramme.NewcomerPriority && format == ReleaseFormat.Single && candidates.Count > 0;
+					if (trackSingle && label.tier == LabelTier.MidTier && !label.isPlayerOwned && !financed && !candidates[0].Due) {
+						int first = candidates.FindIndex(c =>
+							LabelReleaseProgramme.FirstSingleCandidate(c.Artist, ProgrammeClockFor(c.Artist), pipelineWeek) &&
+							!ProgrammeState.ItemsForArtist(c.Artist.artistId).Any(LabelReleaseProgramme.IsOpen) &&
+							!HasPendingProjectForArtist(c.Artist.artistId));
+						if (first > 0) {
+							var original = candidates[0].Artist;
+							if (LabelReleaseProgramme.RepeatProtection &&
+								ProgrammeClockFor(original).ProtectOrRecordLoss(label.labelId, original.contractSequence))
+								blocked = first;
+							else winner = first;
+						}
+					}
 					if (audit != null) {
 						for (int rank = 0; rank < candidates.Count; rank++) {
 							var read = candidates[rank].Audit;
-							read.Rank = rank + 1; read.Selected = rank == 0;
-							read.Reason = read.Selected ? "selected-best-score" : "passed-over-lower-score";
+							read.Rank = rank + 1; read.Selected = rank == winner;
+							read.Reason = rank == blocked ? "newcomer-blocked-by-protection" :
+								funded && read.Selected ? "funded-first-session" :
+								funded && rank == 0 ? "displaced-by-session" :
+								memory && winner > 0 && read.Selected ? "selected-label-memory" :
+								memory && winner > 0 && rank == 0 ? "passed-label-memory" :
+								read.Selected && blocked >= 0 ? "protected-repeat-winner" :
+								read.Selected ? (winner == 0 ? "selected-best-score" : "selected-newcomer-priority") :
+								rank == 0 ? "displaced-by-newcomer" : "passed-over-lower-score";
 							audit.Add(read);
 						}
 						OnProgrammeChoiceReview?.Invoke(new ProgrammeChoiceAudit { LabelId = label.labelId, Tier = label.tier.ToString(),
@@ -368,7 +431,8 @@ public partial class CompetitorManager {
 							IntendedWeek = week, IntendedYear = intended.year, Financed = financed, Candidates = audit });
 					}
 					if (candidates.Count == 0) continue;
-					var chosen = candidates[0];
+					var chosen = candidates[winner];
+					if (trackSingle) ProgrammeClockFor(chosen.Artist).RecordSingleChoice();
 					var decision = BuildDecisionContext(label, chosen.Artist, intended.year, intended.month);
 					// Cash and promotion are held from the start of the preparation lead, not for the whole horizon:
 					// a label funds its next few weeks of work, not eight weeks of launches at once.
@@ -379,6 +443,13 @@ public partial class CompetitorManager {
 						Score = chosen.Score, ProposedWeek = pipelineWeek, IntendedWeek = week, DueWeek = week, ReadyWeek = week - 1,
 						IntendedDate = intended, ContractSequence = chosen.Artist.contractSequence };
 					ProgrammeState.Items.Add(item);
+					if (funded) {
+						var plan = ProgrammeState.Development[item.ArtistId];
+						plan.Slot = id;
+						plan.Attempts++;
+						item.ReservedProduction = bids[item.ArtistId];
+						OnDevelopment?.Invoke(plan, pipelineWeek, "funded", item, 0, 0);
+					}
 					ReviewSlate(item, ReleaseSlateState.Proposed, "programme-review");
 				}
 			}
@@ -392,17 +463,23 @@ public partial class CompetitorManager {
 	}
 
 	private List<ReleaseSlateItem> ProgrammeWorkQueue(AILabel label, IEnumerable<ReleaseSlateItem> dated, bool idle = false) {
-		if (!ProgrammeFollowUpScheduling.DeliveryEnabled) return dated.ToList();
-		float national = ProgrammeNationalAudienceOrders();
+		bool rescue = idle && LabelReleaseProgramme.RightsIdle && !label.isPlayerOwned &&
+			label.tier is LabelTier.Major or LabelTier.MidTier;
+		if (!ProgrammeFollowUpScheduling.DeliveryEnabled && !rescue) return dated.ToList();
+		float national = ProgrammeFollowUpScheduling.DeliveryEnabled ? ProgrammeNationalAudienceOrders() : 0;
 		return ProgrammeFollowUpScheduling.OrderWork(dated, pipelineWeek, item => {
 			var artist = label.roster.FirstOrDefault(a => a.artistId == item.ArtistId);
 			if (artist == null || artist.contractSequence != item.ContractSequence ||
 				!CanProgrammeArtist(label, artist, ReleaseFormat.Single, pipelineWeek)) return 0f;
+			// Use only spare work. Re-read the term after delays or renewal and keep the ordinary issue gates.
+			float urgency = rescue && LabelReleaseProgramme.CanRescueSingle(item, pipelineWeek, artist.contractExpiresWeek,
+				LabelReleaseProgramme.RightsMastersOnly) ? 1f : 0f;
+			if (!ProgrammeFollowUpScheduling.DeliveryEnabled) return urgency;
 			int gap = pipelineWeek - ProgrammeClockFor(artist).SingleWeek;
 			bool hot = HitActCadence.WeeksSinceTop40(artist, pipelineWeek) <= HitActCadence.HotWindowWeeks;
 			float audience = MediaFollowerDemand.Causal ? ProgrammeFollowUpScheduling.AudienceStrength(
 				ProgrammeFollowUpScheduling.AudienceOrders(MediaAtmosphereService.FollowingFor(artist.artistId)), national) : 0f;
-			return ProgrammeFollowUpScheduling.WorkPriority(gap, hot, audience, HitActCadence.DueWeeksFor(label));
+			return urgency + ProgrammeFollowUpScheduling.WorkPriority(gap, hot, audience, HitActCadence.DueWeeksFor(label));
 		}, idle);
 	}
 
@@ -477,6 +554,8 @@ public partial class CompetitorManager {
 			preparationSlots[format] += HitFollowUpSlots(label, pipelineWeek + 1);
 		}
 		foreach (var item in ProgrammeWorkQueue(label, ProgrammeState.ItemsForLabel(label.labelId).Where(i => LabelReleaseProgramme.IsOpen(i) && i.State != ReleaseSlateState.AwaitingDelivery).OrderBy(i => i.IntendedWeek).ThenByDescending(i => i.Score))) {
+			// A preceding LP advance can have closed another item in this materialized queue.
+			if (!LabelReleaseProgramme.IsOpen(item)) continue;
 			var artist = label.roster.FirstOrDefault(a => a.artistId == item.ArtistId);
 			if (artist == null || artist.contractSequence != item.ContractSequence || !GenreSupplyService.IsEligibleExistingArtistForEnabledRelease(artist)) {
 				ReviewSlate(item, ReleaseSlateState.Cancelled, "rights-or-artist-unavailable"); continue;
@@ -511,6 +590,7 @@ public partial class CompetitorManager {
 					continue;
 				}
 				if (!opening) preparationSlots[item.Format]--;
+				if (!LabelReleaseProgramme.IsOpen(item)) continue;
 				preparedNow.Add(item);
 			}
 			if (item.State == ReleaseSlateState.Ready) ReviewSlate(item, ReleaseSlateState.Scheduled, "dated-issue-slot");
@@ -533,6 +613,7 @@ public partial class CompetitorManager {
 		// and a master is never recorded and issued in the same week. A work-budget label has no idle dated work.
 		if (!budget) foreach (var item in ProgrammeWorkQueue(label, ProgrammeState.ItemsForLabel(label.labelId).Where(i => LabelReleaseProgramme.CanUseIdleSlot(i, pipelineWeek) && !preparedNow.Contains(i))
 			.OrderBy(i => i.DueWeek).ThenByDescending(i => i.Score), idle: true)) {
+			if (!LabelReleaseProgramme.IsOpen(item)) continue;
 			if (preparationSlots[item.Format] <= 0 && remainingSlots[item.Format] <= 0) continue;
 			var artist = label.roster.FirstOrDefault(a => a.artistId == item.ArtistId);
 			if (artist == null || artist.contractSequence != item.ContractSequence || !GenreSupplyService.IsEligibleExistingArtistForEnabledRelease(artist)) continue;
@@ -546,6 +627,7 @@ public partial class CompetitorManager {
 					RescheduleProgrammeItem(item, item.DueWeek, ReleaseSlateState.Postponed, item.ProjectReview?.Action is "hold-for-stronger-material" or "await-material-delivery" ? item.ProjectReview.Action : "idle-preparation-material-economics-or-funding"); continue;
 				}
 				preparationSlots[item.Format]--;
+				if (!LabelReleaseProgramme.IsOpen(item)) continue;
 				ReviewSlate(item, ReleaseSlateState.Scheduled, "worked-ahead-into-idle-preparation");
 				continue;
 			}
@@ -643,7 +725,10 @@ public partial class CompetitorManager {
 		var issued = ChartManager.Instance.GetRecordRuntimeData(item.RecordId);
 		if (issued != null && issued.baseRecord.labelId == item.LabelId && Math.Abs(issued.sunkProductionCost - item.PaidProduction) > .01f)
 			throw new InvalidOperationException("Programme production must enter the issued record exactly once.");
-		if (programmeAdvanceSingleId != null) AwaitProgrammeDelivery(item);
+		if (programmeAdvanceSingleId != null) {
+			if (LabelReleaseProgramme.LinkAdvance) FulfilViaAdvance(item, programmeAdvanceSingleId);
+			AwaitProgrammeDelivery(item);
+		}
 		else {
 			item.ActualWeek = pipelineWeek; item.ActualDate = date;
 			ReviewSlate(item, ReleaseSlateState.Issued, "issued-through-existing-finance-and-catalogue");
@@ -683,6 +768,7 @@ public partial class CompetitorManager {
 
 	private void MaintainProgramme() {
 		ProgrammeState ??= new();
+		MaintainDevelopment();
 		if (LabelReleaseProgramme.CapacityEnabled && !ProgrammeState.CampaignsInitialized) {
 			foreach (var group in ChartManager.Instance.GetAllRecords().GroupBy(r => r.baseRecord.labelId)) {
 				var label = GetLabel(group.Key);

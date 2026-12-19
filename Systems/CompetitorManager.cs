@@ -962,26 +962,39 @@ public partial class CompetitorManager : Node {
 			foreach (string recordId in recordIds) {
 				RecordRuntimeData record = ChartManager.Instance?.GetRecordRuntimeData(recordId);
 				if (record?.campaignPushFactor is not float factor || record.campaignTranches is not int tranches || tranches < 0) continue;
-				if (RecordCampaignSpend.FollowUps && RecordCampaignSpend.IsBreaking(record) && tranches < RecordCampaignSpend.MaxTranches) {
+				// Fresh audit only. Buy another four weeks once the previous booking has run out.
+				var renewal = RecordCampaignSpend.RenewClimbers && RecordCampaignSpend.IsClimbing(record)
+					? ProgrammeState?.CampaignForRecord(recordId) : null;
+				if (renewal != null && (renewal.LabelId != label.labelId ||
+					pipelineWeek < renewal.Week + LabelReleaseProgramme.CampaignWeeks)) renewal = null;
+				if (RecordCampaignSpend.FollowUps && (renewal != null || RecordCampaignSpend.IsBreaking(record)) && tranches < RecordCampaignSpend.MaxTranches) {
 					SimulatedArtist artist = ArtistManager.Instance?.GetArtist(record.baseRecord.artistId);
 					float spend = (artist != null ? label.GetReleaseMarketingBudget(artist, "follow-up-tranche") : label.GetStandardMarketingBudget()) * RecordCampaignSpend.TrancheShare;
+					float requested = spend;
 					if (LabelReleaseProgramme.CapacityEnabled) spend = CapExternalProgrammeMarketing(label, spend);
-					if (LabelReleaseProgramme.CapacityEnabled && ProgrammeState?.CampaignForRecord(recordId) is { } oldCampaign &&
+					if (renewal == null && LabelReleaseProgramme.CapacityEnabled && ProgrammeState?.CampaignForRecord(recordId) is { } oldCampaign &&
 						pipelineWeek >= oldCampaign.Week + LabelReleaseProgramme.CampaignWeeks) continue;
 					float reserve = label.GetMonthlyOverhead() * RecordCampaignSpend.ReserveMonths
 						+ (float)LabelCorporateModel.TaxAndServiceReserve(label);
+					if (renewal != null) {
+						string result = spend < requested * .5f || spend <= 0f ? "capacity" : label.cashReserves - spend < reserve ? "cash" : "funded";
+						GD.Print($"CLIMBER_REVIEW week={week} record={recordId} rank={record.currentPosition} previous={record.lastWeekPosition} result={result}");
+						if (result != "funded") continue;
+					}
 					if (spend <= 0f || label.cashReserves - spend < reserve) continue;
 					LabelCompanyAccounts.ChangeCash(label, -spend, LabelCashKind.Campaign);
 					label.monthlyExpenses += spend;
 					if (labelFinancials.TryGetValue(label.labelId, out LabelFinancialHistory financials)) financials.lastMonthExpenses += spend;
 					if (record.sunkMarketingCost.HasValue) record.sunkMarketingCost += spend;
-					if (LabelReleaseProgramme.CapacityEnabled) {
+					if (renewal != null) {
+						RecordCampaignSpend.Renew(renewal, pipelineWeek, spend, label.GetStandardMarketingBudget());
+					} else if (LabelReleaseProgramme.CapacityEnabled) {
 						var booking = ProgrammeState?.CampaignForRecord(recordId);
 						if (booking != null) { booking.Spend += spend; booking.Share = Mathf.Min(1f, booking.Share + spend / Mathf.Max(1f, label.GetStandardMarketingBudget())); }
 					}
 					record.campaignPushFactor = Mathf.Min(RecordCampaignSpend.MaxFactor, factor * RecordCampaignSpend.TrancheLift);
 					record.campaignTranches = tranches + 1;
-					EmitRecordCampaign("FollowUp", week, label, record, spend, factor);
+					EmitRecordCampaign(renewal != null ? "Renewal" : "FollowUp", week, label, record, spend, factor);
 				} else if (RecordCampaignSpend.Cuts && RecordCampaignSpend.IsDead(record)) {
 					record.campaignPushFactor = factor * RecordCampaignSpend.CutFactor;
 					record.campaignTranches = -1;
@@ -5868,6 +5881,8 @@ public partial class CompetitorManager : Node {
 		RecordClubChannel.Restore(c.RecordClubs);
 		BudgetLpChannel.Restore(c.BudgetLps);
 		ProgrammeState = c.ReleaseProgramme;
+		if (!LabelReleaseProgramme.DevelopmentEnabled && ProgrammeState?.Development?.Count > 0)
+			throw new System.InvalidOperationException("Resume signing plans with " + LabelReleaseProgramme.DevelopmentSwitch);
 		if (!LabelReleaseProgramme.MaterialSearchEnabled && ProgrammeState?.Items.Any(i => i.MaterialSearch?.State is
 			ProgrammeMaterialState.Pending or ProgrammeMaterialState.Ready) == true)
 			throw new System.InvalidOperationException("Resume outstanding material work with --anticipatory-material-search enabled.");

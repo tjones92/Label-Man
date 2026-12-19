@@ -18,7 +18,8 @@ public static class ChartSimulator {
 	
 	private const float RADIO_QUALITY_WEIGHT = 0.7f;
 	private const float RADIO_MOMENTUM_WEIGHT = 0.25f;
-	private const float RADIO_LABEL_WEIGHT = 0.4f;
+	internal const float RADIO_LABEL_WEIGHT = 0.4f;
+	internal static System.Action<RecordRuntimeData, float, float> RadioTargetProbe;
 	// AIRPLAY WAS MIS-PHASED AGAINST SALES AT BOTH ENDS OF A RECORD'S LIFE, and it was the release
 	// ramp that did it: the ramp put a six-week build on sales and left airplay on its old, faster
 	// onset. Measured on d7-survey-decade-522-1001, airplay's share of a top-ten record's chart points
@@ -1074,6 +1075,7 @@ public static class ChartSimulator {
 
 		targetHeat += GetRadioPositionBonus(record.currentPosition, record.unitsThisWeek);
 		targetHeat *= GetRadioFatigue(record.weeksSincePeakUnits);
+		RadioTargetProbe?.Invoke(record, targetHeat, genreAcceptance);
 
 		float lerpRate = (targetHeat > record.radioHeat) ? 0.28f :
 						(record.weeksSinceRelease > 12) ? 0.22f : 0.10f;
@@ -1317,6 +1319,7 @@ public static class ChartSimulator {
 		_ => 0.1f
 	};
 
+	internal static System.Func<RecordRuntimeData, float, float, float> ExpiryProbe;
 	internal static void UpdateLabelPushForChecks(RecordRuntimeData record, AILabel label) => UpdateLabelPush(record, label);
 
 	private static void UpdateLabelPush(RecordRuntimeData record, AILabel label) {
@@ -1346,6 +1349,7 @@ public static class ChartSimulator {
 			weekFactor = Mathf.Max(weekFactor, 0.7f);
 		}
 		
+		if (ExpiryProbe != null) basePush = ExpiryProbe(record, basePush, weekFactor);
 		record.currentLabelPush = basePush * weekFactor;
 		record.totalLabelInvestment += record.currentLabelPush;
 		// Off unless --known-act-airplay is named: a hot act's charting single is played at a label-blind push.

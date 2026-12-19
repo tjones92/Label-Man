@@ -768,6 +768,8 @@ public partial class RosterManager : Node {
 		float advance = buyer.SignArtist(artist, date.year, terms);
 		CompetitorManager.Instance?.RecordExpense(buyer, advance, LabelCashKind.ArtistAdvances);
 		ArtistManager.SigningTransition transition = ArtistManager.Instance.SignArtist(artist, buyer.labelId, date.year);
+		if (LabelReleaseProgramme.DevelopmentEnabled)
+			CompetitorManager.Instance?.AssignDevelopment(artist, week, finishedMaster: true);
 		SceneRecruitmentService.RecordSigning(buyer, artist, ChartManager.Instance?.GetCurrentChartWeek() ?? 0, date.year, "MasterBuyer");
 		WeeklySignings++; RecordSigning(buyer.tier, artist, transition.IsReSigning);
 		return true;

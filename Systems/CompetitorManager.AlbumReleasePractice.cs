@@ -45,9 +45,16 @@ public partial class CompetitorManager {
 			? AlbumReleasePractice.SinglesProgrammeProbability(album.primaryGenre, date.year) * Mathf.Max(0f,
 				plan.projectedOrphanSingleNet - (ReleaseAllInEconomics.IsLive ? 0f : campaign)) : 0f;
 		float net = AlbumReleasePractice.IncrementalContribution(contribution, preparation, campaign, lift, cannibalization, delay, opportunity);
+		// An outstanding, unrecorded launch supplies a reason to hear the side. Never override
+		// a paid session's choice of material, the market restrictions or the incremental test.
+		bool hearing = programme && LabelReleaseProgramme.HearAdvance && roll >= probability &&
+			LinkedSingle(issuingSlateItem) is { PreparedRecord: null, PaidProduction: 0 } booking &&
+			pipelineWeek <= booking.IntendedWeek + LabelReleaseProgramme.Horizon &&
+			CanProgrammeArtist(label, artist, ReleaseFormat.Single, pipelineWeek);
 		string reason = !AlbumReleasePractice.CanAdvance(album.primaryGenre, album.album.albumFormat, date.year) ? "format-or-market" :
-			track == null ? "no-unissued-master" : roll >= probability ? "no-advance-commission" : net <= 0f ? "incremental-economics" : "advance-approved";
-		bool approved = reason == "advance-approved";
+			track == null ? "no-unissued-master" : roll >= probability && !hearing ? "no-advance-commission" :
+			net <= 0f ? "incremental-economics" : hearing ? "development-advance-approved" : "advance-approved";
+		bool approved = reason is "advance-approved" or "development-advance-approved";
 		plan.strategy = approved ? ReleaseStrategy.AlbumWithPromo : ReleaseStrategy.AlbumStandalone;
 		plan.expectedPromoSingleNet = contribution - preparation - (ReleaseAllInEconomics.IsLive ? campaign : 0f);
 		plan.promoSingleContribution = contribution;

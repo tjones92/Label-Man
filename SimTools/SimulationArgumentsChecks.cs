@@ -30,6 +30,11 @@ public static class SimulationArgumentsChecks {
             "stature-fanbase-v1 candidate set, no telemetry");
         var previous = SimulationArguments.Resolve(new[] { SimulationArguments.PreviousSwitch }, false)
             .Except(new[] { SimulationArguments.PreviousSwitch }).ToArray();
+        Check(ordinary.Contains("--chart-exposure-plateau-rank=30") &&
+            !ordinary.Any(arg => arg.StartsWith("--bound-anonymous-buyers", StringComparison.Ordinal)) &&
+            previous.Contains("--chart-exposure-plateau-rank=20") &&
+            !SimulationArguments.Resolve(new[] { "--chart-exposure-plateau-rank=20" }, true)
+                .Contains("--chart-exposure-plateau-rank=30"), "Retail plateau and explicit controls");
         Check(previous.Length == 58 && !previous.Contains("--causal-media-atmosphere") &&
             previous.Contains("--lp-demand-scale=0.98") && previous.Contains("--slate-work-budget=0.67"),
             "Previous switch reproduces lp-retail-v2");
@@ -82,6 +87,22 @@ public static class SimulationArgumentsChecks {
             Check(MediaAtmosphere.Causal && ResponseAuditionProbe.Enabled && !ResponseAuditionProbe.DjTips && ResponseAuditionProbe.Writer == null,
                 "Branch systems active; audition log needs a run name");
         }
+        try {
+            var memory = ordinary.Append(LabelReleaseProgramme.DevelopmentSwitch).Append(LabelReleaseProgramme.MemorySwitch);
+            (bool idle, bool penalty, bool retention) Rights(params string[] flags) {
+                LabelReleaseProgramme.Configure(memory.Concat(flags));
+                return (LabelReleaseProgramme.RightsIdle, LabelReleaseProgramme.RightsPenalty, LabelReleaseProgramme.RightsRetention);
+            }
+            Check(Rights("--development-rights-masters") == (true, false, false) && LabelReleaseProgramme.RightsMastersOnly,
+                "Finished masters get idle priority without booking adjustments");
+            Check(Rights("--development-rights") == (true, true, true) && !LabelReleaseProgramme.RightsMastersOnly, "Legacy rights experiment");
+            Check(Rights("--development-rights-idle") == (true, false, false) && !LabelReleaseProgramme.RightsMastersOnly &&
+                !LabelReleaseProgramme.LinkAdvance && !LabelReleaseProgramme.HearAdvance &&
+                !LabelReleaseProgramme.SecondPass && !LabelReleaseProgramme.CoolHits, "Isolated idle work priority");
+            Check(Rights("--development-rights-penalty") == (false, true, false), "Isolated booking penalty");
+            Check(Rights("--development-rights-retention") == (false, false, true), "Isolated retention reduction");
+            Check(Rights() == (false, false, false), "Memory alone resets all rights options");
+        } finally { LabelReleaseProgramme.Configure(SimulationArguments.Get()); }
         GD.Print($"SIMULATION_ARGUMENTS_CHECKS_OK {checks} profile={SimulationArguments.ProfileName} saveVersion={SaveGameService.WritingVersion}");
     }
 }

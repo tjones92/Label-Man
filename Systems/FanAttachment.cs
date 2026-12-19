@@ -132,7 +132,7 @@ public static class FanAttachment {
 		for (int r = 0; r < regions.Length; r++) {
 			var audience = new FanReleaseRegion();
 			if (CellExposure.ActAffinity)
-				audience.affinity = CellExposure.LaunchAffinity(artist, regions[r].regionId, snapshot.launchWeek, snapshot.soundContinuity);
+				audience.affinity = CellExposure.LaunchAffinity(artist, regions[r].regionId, snapshot.launchWeek, snapshot.soundContinuity, CellExposure.StrongAffinity);
 			var cells = capture ? new List<FollowupRecognitionCapture.Cell>() : null;
 			double knows = 0, reach = 0, likes = 0, fans = 0, fanTaste = 0;
 			for (int s = 0; s < ledger.Segments.Length; s++) {
@@ -303,7 +303,7 @@ public static class FanAttachment {
 		if (staggeredPriority && FandomExperiment.Rush && cohort.committedShare > 0)
 			rush = FandomExperiment.Wave
 				? FandomExperiment.WaveShare(age, FandomExperiment.Circle ? cohort.circleShare : .80 * cohort.committedShare,
-					fanCommitment, continuity, likeAttention,
+					FandomExperiment.RegularResponse(fanCommitment, FandomExperiment.ResilientCircle), continuity, likeAttention,
 					contactAwareShare, cohort.rushPurchased, cohort.initial.Values.Sum(), FandomExperiment.AdvanceWave)
 				: FandomExperiment.RushShare(age, cohort.committedShare, fanCommitment, continuity, likeAttention);
 		cohort.rushPending = 0;

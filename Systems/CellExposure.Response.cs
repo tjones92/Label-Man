@@ -11,6 +11,7 @@ internal static partial class CellExposure {
 	internal static bool RequestCutoff;
 	internal static double GroupVariance;
 	internal static bool GenreVariance, ActAffinity;
+	internal static bool StrongAffinity;
 	private static int affinityLaunches, affinityGroups;
 	private static double absoluteAffinity;
 
@@ -71,12 +72,12 @@ internal static partial class CellExposure {
 	internal static float UpdateAffinity(double prior, double preference, double plays) =>
 		(float)(prior + (Math.Clamp(preference, -1, 1) - prior) * (1 - Math.Pow(.5, plays / 8)));
 
-	internal static float[] LaunchAffinity(SimulatedArtist artist, string region, int week, double continuity) {
+	internal static float[] LaunchAffinity(SimulatedArtist artist, string region, int week, double continuity, bool strong = false) {
 		affinityLaunches++;
 		affinityGroups += Groups;
 		if (artist.cellKnows?.GetValueOrDefault(region) is not { affinity: { } learned } state) return null;
 		var shifts = new float[Groups];
-		double strength = .35 * continuity * AffinityRetention(week - state.week);
+		double strength = (strong ? .70 : .35) * continuity * AffinityRetention(week - state.week);
 		for (int i = 0; i < Groups; i++) {
 			shifts[i] = (float)(strength * learned[i]);
 			absoluteAffinity += Math.Abs(shifts[i]);

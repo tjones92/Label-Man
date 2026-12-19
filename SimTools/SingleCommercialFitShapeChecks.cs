@@ -21,6 +21,99 @@ public static class SingleCommercialFitShapeChecks {
 		CellExposure.MatchBuzzWeights(silent, 3);
 		Check(silent.All(w => w == 1), "zero response has a neutral fallback");
 		var songExposure = new SameSongRadioExposure();
+		var rep = new PlaylistMeeting.Candidate { PickScore = 1, ReleaseAge = 4 };
+		var reports = new PromotionVisits.Report[] {
+			new(1,"a",10,100,0,true),new(2,"a",20,100,0,true),new(3,"a",30,100,0,true)
+		};
+		double Margin(PromotionVisits.Report last) => PromotionVisits.Increment(new[] { reports[0],reports[1],last },4,"a");
+		Check(Near(Margin(reports[2]),1.6), "stocked growth can earn a visit");
+		Check(Margin(reports[2] with { Stock=80 }) == 0 && Margin(reports[2] with { Inbound=5 }) == 0,
+			"no headroom or outstanding supply defers a visit");
+		Check(Margin(reports[2] with { Week=2 }) == 0 && Margin(reports[2] with { Label="b" }) == 0 &&
+			Margin(reports[2] with { Ready=false }) == 0 && Margin(reports[2] with { Sold=20 }) == 0,
+			"require consecutive covered reports for one owner with rising sales");
+		var visitOptions = new (string StationId, float Fit, bool Recent, float Reach)[] {
+			("r-stn-02", 0.5f, true, 0.1f),
+			("r-stn-00", 1.0f, true, 0.2f),
+			("r-stn-01", 1.0f, true, 0.1f),
+			("r-stn-03", 1.0f, false, 0.4f),
+		};
+		var visitReversed = visitOptions.Reverse().ToArray();
+		Check(PromotionVisits.ParseTargeting("alpha") == PromotionVisits.TargetingMode.Alpha &&
+			PromotionVisits.ParseTargeting("tie") == PromotionVisits.TargetingMode.Tie &&
+			PromotionVisits.ParseTargeting("recent") == PromotionVisits.TargetingMode.Recent &&
+			PromotionVisits.ParseTargeting("fit-reach") == PromotionVisits.TargetingMode.FitReach,
+			"parse all visit targeting modes");
+		Check(PromotionVisits.SelectTarget(visitOptions, PromotionVisits.TargetingMode.Alpha, 0.99f) == "r-stn-00" &&
+			PromotionVisits.SelectTarget(visitReversed, PromotionVisits.TargetingMode.Alpha, 0.99f) == "r-stn-00",
+			"alpha keeps alphabetical tie break regardless of draw or order");
+		Check(PromotionVisits.SelectTarget(visitOptions, PromotionVisits.TargetingMode.Tie, 0.1f) == "r-stn-00" &&
+			PromotionVisits.SelectTarget(visitReversed, PromotionVisits.TargetingMode.Tie, 0.9f) == "r-stn-01",
+			"tie selects across exact top fit recent ties only");
+		Check(PromotionVisits.SelectTarget(visitOptions, PromotionVisits.TargetingMode.Recent, 0.1f) == "r-stn-00" &&
+			PromotionVisits.SelectTarget(visitOptions, PromotionVisits.TargetingMode.Recent, 0.5f) == "r-stn-01" &&
+			PromotionVisits.SelectTarget(visitOptions, PromotionVisits.TargetingMode.Recent, 0.9f) == "r-stn-02",
+			"recent selects uniformly across recent compatible stations");
+		Check(PromotionVisits.SelectTarget(visitOptions, PromotionVisits.TargetingMode.FitReach, 0.1f) == "r-stn-00" &&
+			PromotionVisits.SelectTarget(visitOptions, PromotionVisits.TargetingMode.FitReach, 0.6f) == "r-stn-01" &&
+			PromotionVisits.SelectTarget(visitOptions, PromotionVisits.TargetingMode.FitReach, 0.9f) == "r-stn-02",
+			"fit-reach weights recent compatible stations by fit times reach");
+		Check(PromotionVisits.SelectTarget(new[] { ("a", 0.5f, false, 0f), ("b", 0.5f, false, 0f) },
+			PromotionVisits.TargetingMode.FitReach, 0.9f) == "b",
+			"fit-reach falls back to uniform when weights are zero");
+		Check(PromotionVisits.SelectTarget(Array.Empty<(string, float, bool, float)>(), PromotionVisits.TargetingMode.Recent, 0.5f) == null,
+			"empty option set returns null");
+		bool badTargeting = false;
+		try { PromotionVisits.ParseTargeting("bogus"); } catch (ArgumentException) { badTargeting = true; }
+		Check(badTargeting, "reject unknown visit targeting mode");
+		Check(StationRegionalSupport.ParseStandingMode("exp") == StationRegionalSupport.StandingMode.Exp &&
+			StationRegionalSupport.ParseStandingMode("power") == StationRegionalSupport.StandingMode.Power &&
+			StationRegionalSupport.ParseStandingMode("volume-sqrt") == StationRegionalSupport.StandingMode.VolumeSqrt,
+			"parse all standing modes");
+		Check(Near(StationRegionalSupport.ComputeStanding(StationRegionalSupport.StandingMode.Exp, 100f, 500f, 10000, 0f, 25f, 0, 0.02f, 1f), 0.02f) &&
+			Near(StationRegionalSupport.ComputeStanding(StationRegionalSupport.StandingMode.Exp, 51f, 500f, 10000, 0f, 50f, 0, 0.02f, 1f), Math.Exp(-1d)),
+			"exp standing preserves floor and scale");
+		Check(Near(StationRegionalSupport.ComputeStanding(StationRegionalSupport.StandingMode.Power, 100f, 500f, 10000, 0f, 25f, 0, 0.02f, 1f), 0.10f) &&
+			StationRegionalSupport.ComputeStanding(StationRegionalSupport.StandingMode.Power, 100f, 500f, 10000, 0f, 25f, 0, 0.02f, 1f) >
+			StationRegionalSupport.ComputeStanding(StationRegionalSupport.StandingMode.Power, 500f, 25f, 10000, 0f, 25f, 0, 0.02f, 1f),
+			"power standing removes rank-99 cliff and separates 100 from 500");
+		Check(Near(StationRegionalSupport.ComputeStanding(StationRegionalSupport.StandingMode.VolumeSqrt, 999f, 2500f, 10000, 0f, 25f, 0, 0.02f, 1f), 0.50f) &&
+			Near(StationRegionalSupport.ComputeStanding(StationRegionalSupport.StandingMode.VolumeSqrt, 1f, 0f, 10000, 0f, 25f, 0, 0.02f, 1f), 0.02f) &&
+			Near(StationRegionalSupport.ComputeStanding(StationRegionalSupport.StandingMode.VolumeSqrt, 1f, 500f, 0, 0f, 25f, 0, 0.02f, 1f), 0.02f),
+			"volume-sqrt scales by square root of local share and respects floor");
+		bool badStanding = false;
+		try { StationRegionalSupport.ParseStandingMode("bogus"); } catch (ArgumentException) { badStanding = true; }
+		Check(badStanding, "reject unknown standing mode");
+		Check(Near(StationPicks.EarNoiseScale(0.5f), 1.0) &&
+			StationPicks.EarNoiseScale(0.85f) < StationPicks.EarNoiseScale(0.5f) &&
+			StationPicks.EarNoiseScale(0.30f) > StationPicks.EarNoiseScale(0.5f),
+			"ear taste noise scale rewards tastemakers and penalizes hustlers around 0.5");
+		Check(Near(StationPicks.EarCarryMultiplier(0d, 1, 1f), 1.0) &&
+			StationPicks.EarCarryMultiplier(1d, 0, 1f) == 2f &&
+			StationPicks.EarCarryMultiplier(-1d, 0, 1f) == 0.5f &&
+			StationPicks.EarCarryMultiplier(1d, 4, 1f) < 2f &&
+			StationPicks.EarCarryMultiplier(1d, 4, 1f) > 1.3f &&
+			Near(StationPicks.EarCarryMultiplier(1d, 0, 0f), 1.0),
+			"ear carry bounds, decays toward 1.0, and scales with autonomy");
+		var testDj = new Deejay { djId = "eastcoast-stn-00-dj" };
+		StationNetwork.PopulateDjGenreAffinity(testDj, 5101UL);
+		var firstAff = new Dictionary<Genre, float>(testDj.genreAffinity);
+		StationNetwork.PopulateDjGenreAffinity(testDj, 5101UL);
+		Check(firstAff.Count > 10 &&
+			firstAff.Values.All(v => v >= 0.70f && v <= 1.35f) &&
+			firstAff.Values.Any(v => v > 1.15f) &&
+			firstAff.Values.Any(v => v < 0.85f) &&
+			firstAff.All(kv => testDj.genreAffinity.TryGetValue(kv.Key, out float v) && v == kv.Value),
+			"dj genre affinity is deterministic, bounded, and spans soft-spot and blind-spot thresholds");
+		Check(ChartAuditRunner.RepReason(rep) == "audition", "an unused bid can enter a rep audition");
+		rep.Rejection = "format";
+		Check(ChartAuditRunner.RepReason(rep) == "format", "a rep cannot override format");
+		rep.Rejection = null;
+		rep.TrialStart = 1;
+		Check(ChartAuditRunner.RepReason(rep) == "previous-play", "no repeat trial");
+		rep.TrialStart = -1;
+		rep.PickScore = 0;
+		Check(ChartAuditRunner.RepReason(rep) == "no-bid", "a rep cannot supply a bid");
 		float CoverScore(SameSongRadioExposure exposure) => exposure.AddMultiplier("east", StationFormat.Top40, "song", "cover", .8f);
 		Check(CoverScore(songExposure) == 1f, "same-song radio is neutral before any spins");
 		var originalSpin = new SameSongRadioExposure.Version("east", StationFormat.Top40, "song", "original", 1f);
@@ -89,6 +182,21 @@ public static class SingleCommercialFitShapeChecks {
 		reservation.anonymousRaw = 500;
 		Check(Near(FanAttachment.BoundAnonymous(reservation, 20, 75, .5), 7.5)
 			&& Near(reservation.anonymousRaw, 7.5), "half overlap retains a hard limit as awareness shrinks");
+		Check(FandomExperiment.RegularResponse(.2, false) == .2 &&
+			Near(FandomExperiment.RegularResponse(.2, true), .6) &&
+			FandomExperiment.RegularResponse(1, true) == 1, "regulars retain half the shortfall only in the resilience screen");
+		Check(FandomExperiment.FamiliarLog(-3, -1, 1) == -2 && FandomExperiment.FamiliarLog(-3, -1, 0) == -3
+			&& FandomExperiment.FamiliarLog(0, -1, 1) == 0, "familiar trial preserves upside and needs continuity");
+		var climber = new RecordRuntimeData { currentPosition = 60, lastWeekPosition = 65, weeksSinceRelease = 5 };
+		Check(RecordCampaignSpend.IsClimbing(climber), "rising at 60 qualifies");
+		climber.lastWeekPosition = 60;
+		Check(!RecordCampaignSpend.IsClimbing(climber), "a flat record does not qualify");
+		climber.currentPosition = 40;
+		Check(!RecordCampaignSpend.IsClimbing(climber), "the existing Top 40 rule is separate");
+		var renewed = new ProgrammeCampaign { Week = 1, Spend = 300, Share = 1 };
+		RecordCampaignSpend.Renew(renewed, 5, 75, 300);
+		Check(renewed.Week == 5 && renewed.Spend == 75 && renewed.Share == .25f,
+			"renewal reserves only the newly paid amount");
 		double Wave(double aware, double bought) =>
 			FandomExperiment.WaveShare(3, .20, 1, 1, 1, aware, bought, 100);
 		Check(Wave(0, 0) == 0 && Wave(1, 20) == 0 && Wave(0, 5) > Wave(.5, 0)
@@ -158,6 +266,13 @@ public static class SingleCommercialFitShapeChecks {
 			remembered.affinity[6] = 1;
 			var rememberedAct = new SimulatedArtist { cellKnows = new() { ["local"] = remembered } };
 			var repeat = CellExposure.LaunchAffinity(rememberedAct, "local", 62, 1);
+			remembered.affinity[7] = -1;
+			var stronger = CellExposure.LaunchAffinity(rememberedAct, "local", 62, 1, true);
+			Check(Near(stronger[6], .35) && Near(stronger[7], -.35) && stronger[8] == 0,
+				"stronger memory carries learned likes and dislikes only");
+			Check(CellExposure.LaunchAffinity(rememberedAct, "local", 10, 0, true)[6] == 0,
+				"unrelated sound carries no affinity");
+			remembered.affinity[7] = 0;
 			remembered.affinity[6] = 0;
 			Check(Near(repeat[6], .175) && repeat[7] == 0, "launch freezes each sex independently");
 			Check(CellExposure.LaunchAffinity(rememberedAct, "away", 62, 1) == null, "no spill between regions");

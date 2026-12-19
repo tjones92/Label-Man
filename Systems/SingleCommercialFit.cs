@@ -430,6 +430,8 @@ public static class SingleCommercialFit {
 			double currencyPull = cellCurrency > 0 && z < threshold ? CellExposure.Alpha * cellCurrency * continuity : 0;
 			if (hasKnows) knows = CellExposure.PullTowardMid(knows, plateau, currencyPull);
 			double listenerStranger = stranger, listenerKnows = knows, listenerPublicCap = publicCap;
+			if (FandomExperiment.FamiliarTrial && hasKnows)
+				knows = FandomExperiment.FamiliarLog(knows, plateau, continuity);
 			if (FameGatekeepers.ContactFullKnows && !hasKnows && z < threshold)
 				listenerKnows = Math.Max(nameLog, National(z, awareness, push, attachmentThreshold: knowsThreshold,
 					attachmentSlope: FanAttachment.FollowupBalance ? .5 * strangerSlope : 0));
@@ -441,6 +443,8 @@ public static class SingleCommercialFit {
 			// Normalize within the region so its fit draw cancels out of the commitment ratio.
 			double likes = hasLikes ? CellExposure.PullTowardMid(Math.Max(nameLog, National(z, awareness, push, attachmentThreshold: .1)), plateau, currencyPull)
 				: double.NegativeInfinity;
+			if (FandomExperiment.FamiliarTrial && hasLikes)
+				likes = FandomExperiment.FamiliarLog(likes, plateau, continuity);
 			double fans = hasFans ? National(z, awareness, push, attachmentThreshold: .1 - .35 * fanTaste) : double.NegativeInfinity;
 			float requestFanCommitment = FameGatekeepers.CleanRequests && hasFans
 				? (float)Math.Exp(Math.Min(0, National(z, awareness, push, attachmentThreshold: .25) - plateau)) : 0f;

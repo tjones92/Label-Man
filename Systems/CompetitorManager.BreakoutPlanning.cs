@@ -23,7 +23,7 @@ public partial class CompetitorManager {
 			// Retried cash/material failures must not be perpetually re-dated, re-reserved or duplicated.
 			if (own?.Evidence?.Contains(";breakoutPlanning=1", StringComparison.Ordinal) == true) continue;
 			var item = own ?? singles.Where(i => i.IntendedWeek >= target && i.PreparedRecord == null && i.PaidProduction == 0 &&
-				i.RecordId == null && i.MaterialSearch == null && i.Source != "hit-follow-up" &&
+				i.RecordId == null && i.MaterialSearch == null && i.Source != "hit-follow-up" && DevelopmentFor(i) == null &&
 				i.Evidence?.Contains(";breakoutPlanning=1", StringComparison.Ordinal) != true)
 				.OrderBy(i => i.IntendedWeek).ThenBy(i => i.Score).ThenBy(i => i.Id, StringComparer.Ordinal).FirstOrDefault();
 			if (item == null) continue; // No existing work to allocate; retry against the rolling horizon next week.

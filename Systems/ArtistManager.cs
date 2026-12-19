@@ -1778,6 +1778,8 @@ public sealed class LaborMarketWeeklySnapshot {
 	public SigningTransition SignArtist(SimulatedArtist artist, string labelId, int year) {
 		int chartWeek = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		SigningTransition transition = ReconcileSignedArtist(artist, unsignedArtists, labelId, year, chartWeek);
+		if (LabelReleaseProgramme.DevelopmentEnabled && !transition.IsReSigning && chartWeek > 0)
+			CompetitorManager.Instance?.AssignDevelopment(artist, chartWeek);
 		EmitPopulationEvent(transition.IsReSigning ? "re-signing" : "signing", artist);
 		return transition;
 	}

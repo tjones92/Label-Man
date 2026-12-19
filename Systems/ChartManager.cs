@@ -2400,6 +2400,7 @@ public partial class ChartManager : Node {
 		}
 	}
 
+	internal event System.Action<RegionalRecordData, bool, int, int, int> RestockReported;
 	private void RestockHotRecords() {
 		foreach (var record in allRecords) {
 			AILabel label = GetLabelById(record.baseRecord.labelId);
@@ -2517,6 +2518,7 @@ public partial class ChartManager : Node {
 						obsShipped = restockAmount;
 					}
 				}
+				RestockReported?.Invoke(data, isCovered, obsStockBefore, obsRequested, obsShipped);
 				if (RestockObserve.Wants(record, data))
 					RestockObserve.Row(currentChartWeek, TimeManager.Instance?.CurrentDate.year ?? 1960, record, region, data,
 						isCovered, label.distributionStrength, needsRestock, livePhysicalBackorder, obsStockBefore, obsBackorders,

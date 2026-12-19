@@ -138,6 +138,10 @@ internal static partial class CellExposure {
 		GroupDraws = args.Contains("--cell-group-draws");
 		GenreVariance = args.Contains("--cell-genre-variance");
 		ActAffinity = args.Contains("--cell-act-affinity");
+		StrongAffinity = args.Contains("--cell-strong-affinity");
+		if (StrongAffinity && !ActAffinity)
+			throw new ArgumentException("--cell-strong-affinity requires --cell-act-affinity.");
+		if (StrongAffinity) GD.Print("CELL_STRONG_AFFINITY on");
 		if ((GenreVariance || ActAffinity) && !GroupDraws)
 			throw new ArgumentException("Genre variance and act affinity require --cell-group-draws.");
 		affinityLaunches = affinityGroups = 0;

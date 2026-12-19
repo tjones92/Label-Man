@@ -252,6 +252,8 @@ public static class SimulationArguments {
     // stay on from media-atmosphere-v3 although the candidate ran without them.
     // Evidence: SimTools/Top10TurnoverFindings.md, LpDemandCalibration.md and the genre/Big-5 sections on the branch.
     private static readonly string[] StatureFanbaseAdditions = {
+        // Keep older profiles at #20. The retail-only screen is in SimTools/SingleDemandAge.md.
+        "--chart-exposure-plateau-rank=30",
         "--single-artist-heat-current-albums",
         "--follower-recruit-from-new-buyers",
         "--follower-cold-adult-year=0.25",

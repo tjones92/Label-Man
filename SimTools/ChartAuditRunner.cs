@@ -492,6 +492,7 @@ public partial class ChartAuditRunner : Node {
 			RosterManager.Instance?.ReconcileEnabledLifecycleForCurrentWeek();
 			var captureProfileStart = SimulationPerformanceProfiler.Begin();
 				CaptureWeek(week);
+				CapturePromotionClose(week);
 				CapturePhysicalInventoryWeek();
 				CaptureReleaseJudgementWeek(week);
 				CapturePolarFinalWeek(week);
@@ -1219,6 +1220,7 @@ public partial class ChartAuditRunner : Node {
 		OpenAlbumPracticeOutputs(outputDirectory);
 		OpenMediaDemandOutputs(outputDirectory);
 		OpenReleaseProgrammeOutputs(outputDirectory);
+		OpenPromotionAudit(outputDirectory);
 		recordWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-records.csv"));
 		songMaterialWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-song-material.csv"));
 		if (OS.GetCmdlineUserArgs().Contains("--polar-song-shadow")) polarSongShadow = new PolarSongShadowTelemetry(outputDirectory, runName);
@@ -4574,6 +4576,7 @@ public partial class ChartAuditRunner : Node {
 		CloseAlbumPracticeOutputs();
 		CloseMediaDemandOutputs();
 		CloseReleaseProgrammeOutputs();
+		ClosePromotionAudit();
 		ClosePolarFinalAudit();
 		if (ChartManager.Instance != null) {
 			ChartManager.Instance.OnRecordRetired -= OnRecordRetired;

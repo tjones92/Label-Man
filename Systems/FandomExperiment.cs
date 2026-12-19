@@ -21,6 +21,8 @@ internal static class FandomExperiment {
 	internal static bool Rush => arm == "rush" || Wave;
 	internal static bool Wave => arm == "wave" || Circle;
 	internal static bool AdvanceWave { get; private set; }
+	internal static bool ResilientCircle { get; private set; }
+	internal static bool FamiliarTrial { get; private set; }
 	internal static bool Circle => arm is "circle" or "repeat" or "confirm";
 	internal static bool Learn => Purchases || Requests || Audit || Rush;
 
@@ -28,6 +30,11 @@ internal static class FandomExperiment {
 		const string prefix = "--cell-fandom=";
 		arm = args.SingleOrDefault(a => a.StartsWith(prefix, StringComparison.Ordinal))?[prefix.Length..];
 		AdvanceWave = args.Contains("--cell-wave-advance");
+		ResilientCircle = args.Contains("--cell-circle-resilience");
+		FamiliarTrial = args.Contains("--cell-familiar-trial");
+		if (FamiliarTrial && arm != "circle") throw new ArgumentException("Familiar trial requires --cell-fandom=circle.");
+		if (FamiliarTrial) Godot.GD.Print("CELL_FAMILIAR_TRIAL on");
+		if (ResilientCircle && arm != "circle") throw new ArgumentException("Circle resilience requires --cell-fandom=circle.");
 		if (AdvanceWave && !Wave) throw new ArgumentException("--cell-wave-advance requires a wave or circle variant.");
 		if (!Enabled) return;
 		if (arm != "known" && !Learn || !CellExposure.ActAffinity || !CellExposure.Relationships ||
@@ -35,6 +42,7 @@ internal static class FandomExperiment {
 			throw new ArgumentException("Fandom screen requires sustain/calls/both/known/audit/rush/wave/circle/repeat/confirm and the affinity screen settings.");
 		Godot.GD.Print($"FANDOM_ARM {arm}");
 		if (AdvanceWave) Godot.GD.Print("CELL_WAVE_ADVANCE on");
+		if (ResilientCircle) Godot.GD.Print("CELL_CIRCLE_RESILIENCE on");
 	}
 
 	// First-week collectors already have priority. After a hearing, half of the
@@ -65,6 +73,14 @@ internal static class FandomExperiment {
 		evidence >= .15 ? Math.Min(2, count + 1) : count;
 
 	internal static double ConfirmWeight(int count) => count >= 2 ? 1 : .5;
+
+	// Sensitivity test: halve the shortfall from full commitment among regulars only.
+	internal static double RegularResponse(double response, bool resilient) =>
+		resilient ? .5 + .5 * response : response;
+
+	// Halve the log shortfall for familiar buyers of a stylistically continuous record.
+	internal static double FamiliarLog(double value, double plateau, double continuity) =>
+		value < plateau && double.IsFinite(value) ? value + .5 * Math.Clamp(continuity, 0, 1) * (plateau - value) : value;
 
 	// Alternative diffusion curve. Record awareness starts the process, filled
 	// orders spread the word locally. Stockouts leave potential buyers waiting.

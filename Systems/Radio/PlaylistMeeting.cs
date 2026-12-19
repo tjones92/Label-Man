@@ -117,6 +117,30 @@ public static class PlaylistMeeting {
 			return newOffer && candidate.TipMayAudition && candidate.Rejection is ("awaiting-arrival" or "city-not-reached");
 		return newOffer || (candidate.ResearchActive && meeting.Week - candidate.ResearchStart < meeting.ResearchWeeks);
 	}
+	// Audit only. Find the first representable score that survives the entire meeting,
+	// including late re-add challenges. Keep admission bids and all rivals fixed.
+	internal static float? GraduationThreshold(Input input, Candidate candidate) {
+		if (!candidate.ActiveTrial || candidate.Rejection != null || candidate.Readd) return null;
+		float original = candidate.Score;
+		bool Graduates(float score) {
+			candidate.Score = score;
+			return Resolve(input).Seats.Any(s => s.Id == candidate.Id && s.Source == "graduated");
+		}
+		try {
+			if (!Graduates(float.MaxValue)) return null;
+			int low = 0, high = BitConverter.SingleToInt32Bits(float.MaxValue);
+			// Nonnegative IEEE floats sort in the same order as their integer bits.
+			while (high - low > 1) {
+				int mid = low + (high - low) / 2;
+				if (Graduates(BitConverter.Int32BitsToSingle(mid))) high = mid;
+				else low = mid;
+			}
+			return BitConverter.Int32BitsToSingle(high);
+		} finally {
+			candidate.Score = original;
+		}
+	}
+
 	public static Result Resolve(Input input) {
 		var result = new Result();
 		var seated = new HashSet<string>(StringComparer.Ordinal);

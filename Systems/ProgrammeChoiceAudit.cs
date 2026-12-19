@@ -11,6 +11,9 @@ public sealed class ProgrammeCandidateAudit {
 	public bool FollowUpScheduling;
 	public float WaitingPriority, AudienceOrders, NationalAudienceOrders;
 	public float? AppliedAlbumPriorMultiplier;
+	internal LabelMemoryRead? Memory;
+	internal float LiveDraw;
+	internal int TermWeek, Flops;
 }
 
 public sealed class ProgrammeChoiceAudit {

@@ -45,8 +45,17 @@ public static class StationPicks {
 	private const string TrialWeeksPrefix = "--station-picks-trial-weeks=";
 	private const string SameSongPrefix = "--station-same-song-penalty=";
 	private const string CoverSinglePrefix = "--cover-single-exposure-penalty=";
+	private const string EarTasteFlag = "--station-ear-taste";
+	private const string EarCarryFlag = "--station-ear-carry";
+	private const string DjGenreAffinityFlag = "--station-dj-genre-affinity";
 	public static float SameSongPenalty { get; private set; }
 	public static float CoverSinglePenalty { get; private set; }
+	/// <summary>Opt-in: scale audition FitNoise by 1 - dj.taste (Tastemaker sharper, Hustler noisier).</summary>
+	public static bool EarTaste { get; private set; }
+	/// <summary>Opt-in: carry a bounded, decaying audition ear conviction into regular rotation Candidacy.</summary>
+	public static bool EarCarry { get; private set; }
+	/// <summary>Opt-in: populate Deejay.genreAffinity deterministically and apply it in audition scoring.</summary>
+	public static bool DjGenreAffinity { get; private set; }
 	internal static bool TracksSongExposure => SameSongPenalty > 0f || CoverSinglePenalty > 0f;
 	/// <summary>Opt-in probation measured from this station's admission. Zero retains the legacy release-age gate.</summary>
 	public static int TrialWeeks { get; private set; }
@@ -108,6 +117,9 @@ public static class StationPicks {
 			else if (a == FitUnservicedFlag) FitUnserviced = true;
 			else if (a == TastemakerIndieFlag) TastemakerIndie = true;
 			else if (a == ExtraFlag) Extra = true;
+			else if (a == EarTasteFlag) EarTaste = true;
+			else if (a == EarCarryFlag) EarCarry = true;
+			else if (a == DjGenreAffinityFlag) DjGenreAffinity = true;
 		}
 		if (TrialWeeks > 0 && (!Enabled || !StationRegionalSupport.Enabled))
 			throw new ArgumentException(TrialWeeksPrefix + " requires station picks and regional station support.");
@@ -129,6 +141,16 @@ public static class StationPicks {
 		}
 		ResponseAuditionProbe.Configure(arguments ?? Array.Empty<string>());
 		configured = true;
+	}
+
+	internal static double EarNoiseScale(float djTaste) =>
+		Math.Clamp(2.0 * (1.0 - Math.Clamp(djTaste, 0f, 1f)), 0.15, 1.8);
+
+	internal static float EarCarryMultiplier(double earAboveBar, int weeksInPlaylist, float autonomy, float halfLifeWeeks = 4f) {
+		double bounded = Math.Clamp(earAboveBar, -1d, 1d);
+		float decay = weeksInPlaylist > 0 && halfLifeWeeks > 0f ? MathF.Pow(0.5f, weeksInPlaylist / halfLifeWeeks) : 1f;
+		float raw = (float)Math.Pow(2d, bounded * decay);
+		return 1f + (raw - 1f) * Math.Clamp(autonomy, 0f, 1f);
 	}
 
 	private static int PositiveInt(string argument, string prefix) {

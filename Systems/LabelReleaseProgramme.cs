@@ -9,6 +9,36 @@ public static class LabelReleaseProgramme {
 	public const string AllocationSwitch = "--label-release-slate";
 	public const string CapacitySwitch = "--label-release-capacity";
 	public static bool AllocationEnabled { get; private set; }
+	public static bool DebutClockEnabled { get; private set; }
+	public const string NewcomerSwitch = "--midtier-newcomer-priority";
+	public static bool NewcomerPriority { get; private set; }
+	public const string ProtectionSwitch = "--midtier-repeat-protection";
+	public static bool RepeatProtection { get; private set; }
+	public const string DevelopmentSwitch = "--funded-first-session";
+	public static bool DevelopmentEnabled { get; private set; }
+	public const string ParallelLpSwitch = "--development-parallel-lp";
+	public const string MemorySwitch = "--development-label-memory";
+	public const string LiveBuzzSwitch = "--development-live-buzz";
+	public const string LinkAdvanceSwitch = "--development-link-advance";
+	public const string HearAdvanceSwitch = "--development-hear-advance";
+	public const string RightsSwitch = "--development-rights";
+	public const string RightsIdleSwitch = "--development-rights-idle";
+	public const string RightsMastersSwitch = "--development-rights-masters";
+	public const string RightsPenaltySwitch = "--development-rights-penalty";
+	public const string RightsRetentionSwitch = "--development-rights-retention";
+	public const string SecondPassSwitch = "--development-second-pass";
+	public const string CoolHitsSwitch = "--development-cool-hits";
+	public static bool LinkAdvance { get; private set; }
+	public static bool HearAdvance { get; private set; }
+	public static bool RightsIdle { get; private set; }
+	public static bool RightsMastersOnly { get; private set; }
+	public static bool RightsPenalty { get; private set; }
+	public static bool RightsRetention { get; private set; }
+	public static bool SecondPass { get; private set; }
+	public static bool CoolHits { get; private set; }
+	public static bool LiveBuzz { get; private set; }
+	public static bool ParallelLp { get; private set; }
+	public static bool LabelMemory { get; private set; }
 	public static bool CapacityEnabled { get; private set; }
 	public static bool MaterialSearchEnabled { get; private set; }
 	public const string ProjectJudgementSwitch = "--label-project-judgement";
@@ -23,6 +53,38 @@ public static class LabelReleaseProgramme {
 	public static void Configure(IEnumerable<string> arguments) {
 		var args = arguments.ToArray();
 		AllocationEnabled = args.Contains(AllocationSwitch);
+		NewcomerPriority = args.Contains(NewcomerSwitch);
+		DevelopmentEnabled = args.Contains(DevelopmentSwitch);
+		ParallelLp = args.Contains(ParallelLpSwitch);
+		LabelMemory = args.Contains(MemorySwitch);
+		LiveBuzz = args.Contains(LiveBuzzSwitch);
+		LinkAdvance = args.Contains(LinkAdvanceSwitch);
+		HearAdvance = args.Contains(HearAdvanceSwitch);
+		bool allRights = args.Contains(RightsSwitch);
+		RightsMastersOnly = args.Contains(RightsMastersSwitch);
+		RightsIdle = allRights || args.Contains(RightsIdleSwitch) || RightsMastersOnly;
+		RightsPenalty = allRights || args.Contains(RightsPenaltySwitch);
+		RightsRetention = allRights || args.Contains(RightsRetentionSwitch);
+		SecondPass = args.Contains(SecondPassSwitch);
+		CoolHits = args.Contains(CoolHitsSwitch);
+		if (HearAdvance && !LinkAdvance) throw new ArgumentException(HearAdvanceSwitch + " requires " + LinkAdvanceSwitch);
+		if (LinkAdvance && !ParallelLp) throw new ArgumentException(LinkAdvanceSwitch + " requires " + ParallelLpSwitch);
+		if ((RightsIdle || RightsPenalty || RightsRetention || SecondPass || CoolHits) && !LabelMemory)
+			throw new ArgumentException("Development ranking options require " + MemorySwitch);
+		if (LiveBuzz && !LabelMemory)
+			throw new ArgumentException(LiveBuzzSwitch + " requires " + MemorySwitch);
+		if ((ParallelLp || LabelMemory) && !DevelopmentEnabled)
+			throw new ArgumentException("Development scheduling requires " + DevelopmentSwitch);
+		if (DevelopmentEnabled && (NewcomerPriority || !AllocationEnabled || !args.Contains(ProjectJudgementSwitch)))
+			throw new ArgumentException(DevelopmentSwitch + " requires the judged slate without newcomer priority.");
+		RepeatProtection = args.Contains(ProtectionSwitch);
+		if (RepeatProtection && !NewcomerPriority)
+			throw new ArgumentException(ProtectionSwitch + " requires " + NewcomerSwitch);
+		if (NewcomerPriority && !AllocationEnabled)
+			throw new ArgumentException(NewcomerSwitch + " requires " + AllocationSwitch);
+		DebutClockEnabled = args.Contains("--programme-debut-clock");
+		if (DebutClockEnabled && !AllocationEnabled)
+			throw new ArgumentException("--programme-debut-clock requires " + AllocationSwitch);
 		CapacityEnabled = args.Contains(CapacitySwitch);
 		ProgrammeFollowUpScheduling.Configure(args);
 		ProjectJudgementEnabled = args.Contains(ProjectJudgementSwitch);
@@ -87,6 +149,20 @@ public static class LabelReleaseProgramme {
 		if (BreakoutPlanningEnabled && HitFollowUpFinanceEnabled)
 			throw new ArgumentException(BreakoutPlanningSwitch + " uses existing work only; drop " + HitFollowUpFinanceSwitch);
 	}
+	internal static bool FirstSingleCandidate(SimulatedArtist artist, ProgrammeClock clock, int week) =>
+		!artist.isPlayerOwned && artist.contractSequence == 1 && artist.contractStartWeek > 0 &&
+		week - artist.contractStartWeek is >= 0 and < 52 && !clock.SingleOpportunityUsed &&
+		artist.releaseHistory.Count == 0 && artist.releasedSingleIds.Count == 0 && artist.publicHistory.Count == 0;
+
+	// Only relax spacing. Keep the real age for ranking, material reviews and follow-up urgency.
+	internal static bool IsFormatDebut(SimulatedArtist artist, ReleaseFormat format, int lastWeek) {
+		if (artist.isPlayerOwned || artist.contractSequence != 1 || artist.contractStartWeek <= 0 ||
+			lastWeek != artist.contractStartWeek || artist.publicHistory.Any(r => r?.format == format)) return false;
+		// Check history too: a genuine release can share the signing week.
+		return format == ReleaseFormat.Single ? artist.releasedSingleIds.Count == 0 :
+			format == ReleaseFormat.Album && artist.releaseHistory.All(artist.releasedSingleIds.Contains);
+	}
+
 	// --slate-cold-act-gap=W: an AI act with no Top 40 entry in the last ColdActRecentWeeks waits W weeks between singles;
 	// an act with a recent Top 40 keeps SingleFloor. Tier-blind. Under the work budget a non-Major label has ~5 eligible
 	// acts per single slot, so any act past the 6-week floor is issued and Established acts there release 3.4-5.7
@@ -218,6 +294,11 @@ public static class LabelReleaseProgramme {
 	internal static int ReleaseEligibleActs(AILabel label) =>
 		label.roster?.Count(GenreSupplyService.IsEligibleExistingArtistForEnabledRelease) ?? 0;
 	internal static bool IsOpen(ReleaseSlateItem item) => item.State is not (ReleaseSlateState.Issued or ReleaseSlateState.Cancelled);
+	// An idle session still needs a later issue week. Rights end before the expiry week's release pass.
+	internal static bool CanRescueSingle(ReleaseSlateItem item, int week, int expires, bool mastersOnly = false) =>
+		item.Format == ReleaseFormat.Single && item.DueWeek >= expires &&
+		(!mastersOnly || (item.PreparedRecord != null && EarliestIssueWeek(item) <= week)) &&
+		week + (item.PreparedRecord == null ? 1 : 0) < expires;
 	internal static bool CanUseIdleSlot(ReleaseSlateItem item, int week) =>
 		IsOpen(item) && item.State != ReleaseSlateState.AwaitingDelivery && item.IntendedWeek > week && item.DueWeek > week &&
 		!(item.State == ReleaseSlateState.Postponed && item.LastReviewWeek == week);
@@ -245,6 +326,8 @@ public sealed class ReleaseSlateItem {
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
 	public LpAssemblyPlan LpAssembly;
 	public string Id, LabelId, ArtistId, Source, Evidence, Reason, RecordId;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public string AdvanceIssueId;
 	public ReleaseFormat Format;
 	public ReleaseSlateState State;
 	public GameDate IntendedDate, ActualDate;
@@ -259,6 +342,27 @@ public sealed class ReleaseSlateItem {
 }
 public sealed class ProgrammeClock {
 	public string Identity; public int SingleWeek, AlbumWeek;
+	// A normal win also consumes the opportunity, even if the project later fails.
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public bool SingleOpportunityUsed;
+	// Scope protection to this label and signing, even if a transfer occurs between weekly cleanups.
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public string ProtectedLabel;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public int ProtectedSequence;
+
+	internal bool ProtectOrRecordLoss(string label, int sequence) {
+		if (ProtectedLabel == label && ProtectedSequence == sequence) return true;
+		ProtectedLabel = label;
+		ProtectedSequence = sequence;
+		return false;
+	}
+
+	internal void RecordSingleChoice() {
+		SingleOpportunityUsed = true;
+		ProtectedLabel = null;
+		ProtectedSequence = 0;
+	}
 	// LP assembly: the act's last greatest-hits package (seeded for opening acts); absent otherwise.
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
 	public int? PackageWeek;
@@ -305,6 +409,8 @@ public sealed class ProgrammeCampaignList : List<ProgrammeCampaign> {
 }
 
 public sealed class ReleaseProgrammeState {
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public Dictionary<string, ArtistDevelopmentPlan> Development;
 	public bool CampaignsInitialized;
 	public SlateItemList Items = new();
 

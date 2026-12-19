@@ -122,6 +122,41 @@ static class Program {
 		var continued = PlaylistMeeting.Resolve(nameMeeting).Seats.Single(s => s.Id != "current");
 		Check(continued.Id == name.Id && continued.Source == "request-continued" && continued.TrialStart == 10,
 			"Request continuation spends an existing pick and keeps the original trial start");
+		var visit = C("visit", .1f);
+		visit.ActiveTrial = true;
+		visit.TrialStart = 10;
+		visit.ReleaseAge = 5;
+		visit.ListenerRequestSupport = 2;
+		nameMeeting.Candidates.Add(visit);
+		float cutoff = PlaylistMeeting.GraduationThreshold(nameMeeting, visit).Value;
+		Check((cutoff == 1f || cutoff == MathF.BitIncrement(1f)) && visit.Score == .1f,
+			"Graduation audit measures the ranked seat, restores the bid and ignores request support");
+		visit.Score = MathF.BitDecrement(cutoff);
+		Check(!PlaylistMeeting.Resolve(nameMeeting).Seats.Any(s => s.Id == visit.Id && s.Source == "graduated"),
+			"The score immediately below the graduation threshold loses");
+		visit.Score = cutoff;
+		Check(PlaylistMeeting.Resolve(nameMeeting).Seats.Any(s => s.Id == visit.Id && s.Source == "graduated"),
+			"The measured score wins regular rotation");
+		visit.Score = .1f;
+		var returning = C("returning", 2.4f, true);
+		nameMeeting.Candidates.Add(returning);
+		var challenged = PlaylistMeeting.GraduationThreshold(nameMeeting, visit).Value;
+		Check(challenged >= 2f && challenged < 2.001f && visit.Score == .1f,
+			"Threshold includes re-add challenges after primary ranking");
+		nameMeeting.Candidates.Remove(returning);
+		visit.Rejection = "format";
+		Check(PlaylistMeeting.GraduationThreshold(nameMeeting, visit) == null, "Rejection has no score threshold");
+		visit.Rejection = null;
+		Check(PlaylistMeeting.Resolve(nameMeeting).Seats.Single(s => s.Id != "current").Id == name.Id,
+			"A stronger name request retains the contested slot");
+		visit.ListenerRequestSupport = 4;
+		var withVisit = PlaylistMeeting.Resolve(nameMeeting);
+		Check(withVisit.Seats.Count == 2 && withVisit.Seats.Any(s => s.Id == visit.Id &&
+			s.Source == "request-continued" && s.TrialStart == 10), "Visit continuation uses the same request ranking and capacity");
+		visit.ListenerRequestSupport = 0;
+		Check(PlaylistMeeting.Resolve(nameMeeting).Seats.Single(s => s.Id != "current").Id == name.Id,
+			"Removing only visit support restores the displaced name request");
+		nameMeeting.Candidates.Remove(visit);
 		nameMeeting.MaxRequestWeeks = 3;
 		nameMeeting.Week = 12;
 		Check(PlaylistMeeting.Resolve(nameMeeting).Seats.Any(s => s.Id == name.Id && s.Source == "request-continued"),

@@ -36,6 +36,7 @@ public static class RecordCampaignSpend {
 	public static bool Enabled => enabled;
 	public static bool FollowUps => followUpsOn;
 	public static bool Cuts => cutsOn;
+	internal static bool RenewClimbers { get; private set; }
 	public static bool HasState => enabled || ChartManager.Instance?.GetAllRecords().Any(r => r.campaignPushFactor.HasValue) == true;
 
 	public static void Configure(IEnumerable<string> arguments) {
@@ -47,6 +48,12 @@ public static class RecordCampaignSpend {
 		if (part != null && part != "launch" && part != "followups" && part != "cuts")
 			throw new ArgumentException(PartPrefix + " takes launch, followups or cuts.");
 		launchOn = part is null or "launch"; followUpsOn = part is null or "followups"; cutsOn = part is null or "cuts";
+		RenewClimbers = args.Contains("--campaign-renew-climbers");
+		if (RenewClimbers) {
+			if (!enabled || !followUpsOn || !LabelReleaseProgramme.CapacityEnabled)
+				throw new ArgumentException("Campaign renewal requires campaign follow-ups and slate capacity.");
+			Godot.GD.Print("CAMPAIGN_RENEW_CLIMBERS on");
+		}
 		configured = true;
 	}
 
@@ -62,6 +69,16 @@ public static class RecordCampaignSpend {
 		r.weeksSinceRelease >= FirstFollowUpWeek && r.weeksSinceRelease <= LastFollowUpWeek &&
 		r.currentPosition >= 1 && r.currentPosition <= 40 &&
 		(r.lastWeekPosition == 0 || r.currentPosition <= r.lastWeekPosition);
+
+	internal static bool IsClimbing(RecordRuntimeData r) =>
+		r.weeksSinceRelease >= FirstFollowUpWeek && r.weeksSinceRelease <= LastFollowUpWeek &&
+		r.currentPosition is >= 41 and <= 60 && r.lastWeekPosition > r.currentPosition;
+
+	internal static void Renew(ProgrammeCampaign booking, int week, float spend, float standard) {
+		booking.Week = week;
+		booking.Spend = spend;
+		booking.Share = Math.Clamp(spend / Math.Max(1f, standard), 0f, 1f);
+	}
 
 	internal static bool IsDead(RecordRuntimeData r) => r.weeksSinceRelease >= CutWeek && r.peakPosition == 0;
 }

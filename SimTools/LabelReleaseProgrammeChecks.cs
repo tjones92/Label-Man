@@ -40,6 +40,143 @@ public static class LabelReleaseProgrammeChecks {
 		bool allocation = LabelReleaseProgramme.AllocationEnabled, capacity = LabelReleaseProgramme.CapacityEnabled;
 		var previous = manager.ProgrammeState;
 		try {
+			var prospect = new SimulatedArtist { contractSequence = 1, contractStartWeek = 4 };
+			var singlePlan = new ArtistDevelopmentPlan { Purpose = SigningPurpose.ImmediateSingle, Slot = "held" };
+			Check(singlePlan.OrdinaryLp(ReleaseFormat.Album, true) && !singlePlan.OrdinaryLp(ReleaseFormat.Single, true)
+				&& !singlePlan.OrdinaryLp(ReleaseFormat.Album, false), "ordinary LP alongside a booked single");
+			Check(!new ArtistDevelopmentPlan { Purpose = SigningPurpose.LpArtist }.OrdinaryLp(ReleaseFormat.Album, true),
+				"LP purposes still have to fund their project");
+			var veteran = new SimulatedArtist { top40Hits = 3, top10Hits = 1, weeksSinceLastRelease = 26, contractExpiresWeek = 30 };
+			var senior = LabelMemoryRead.Read(veteran, 20, 28, -1, false, 0);
+			var fresh = LabelMemoryRead.Read(prospect, 20, 28, 20, false, MediaFollowerDemand.BookFloor);
+			var older = LabelMemoryRead.Read(prospect, 20, 28, 4, false, MediaFollowerDemand.BookFloor);
+			Check(fresh.Buzz == 1 && older.Buzz == 0 && older.Commitment > fresh.Commitment, "buzz fades as a promise ages");
+			Check(senior.Retention > 0 && senior.Hits == 1 && LabelMemoryRead.Read(veteran, 20, 31, -1, false, 0).Retention == 0 &&
+				LabelMemoryRead.Read(veteran, 20, 28, -1, true, 0).Retention == 0, "retention urgency requires a useful unbooked date");
+			Check(LabelMemoryRead.Choose(new[] { (5f, fresh), (1f, older) }, false, false) == 1, "oldest eligible plan first");
+			Check(LabelMemoryRead.Choose(new[] { (3f, senior), (1f, fresh) }, false, false) == 0, "veteran can keep the slot");
+			Check(LabelMemoryRead.Choose(new[] { (2f, senior), (2f, older) }, false, false) == 1, "long wait can beat veteran");
+			Check(LabelMemoryRead.Choose(new[] { (2f, senior), (2f, older) }, true, false) == 0, "due leader keeps date");
+			Check(LabelMemoryRead.Choose(new[] { (3f, senior), (1f, older) }, false, true) == 1, "existing LP development priority");
+			var incumbent = new LabelMemoryRead(-1, 0, 0, 0, 0);
+			var bids = new[] { (4f, incumbent), (3f, fresh), (0f, older) };
+			Check(LabelMemoryRead.Choose(bids, false, false) == 0 && LabelMemoryRead.Choose(bids, false, false, true) == 1,
+				"younger bid gets a hearing only after an ordinary win");
+			Check(LabelMemoryRead.Choose(bids, true, false, true) == 0 && LabelMemoryRead.Choose(bids, false, true, true) == 2,
+				"second hearing protects due leader and LP precedence");
+			Check(LabelMemoryRead.Choose(new[] { (4f, incumbent), (3f, fresh), (1f, older) }, false, false, true) == 2,
+				"older winning plan keeps the slot");
+			Check(LabelMemoryRead.Choose(new[] { (4f, incumbent), (4f - fresh.Bonus, fresh), (0f, older) }, false, false, true) == 0,
+				"second pass needs strict improvement");
+			LabelMemoryRead RiskAt(int date) => LabelMemoryRead.Read(veteran, 20, date, -1, false, 0, rightsPenalty: true, rightsRetention: true, coolHits: true);
+			Check(RiskAt(26).RightsRisk == 0 && RiskAt(29).RightsRisk == .75f && RiskAt(30).RightsRisk == 1 &&
+				RiskAt(30).Retention == 0 && RiskAt(31).RightsRisk == 1, "expiry boundary and preparation margin");
+			var penalty = LabelMemoryRead.Read(veteran, 20, 28, -1, false, 0, rightsPenalty: true);
+			var reduced = LabelMemoryRead.Read(veteran, 20, 28, -1, false, 0, rightsRetention: true);
+			Check(penalty == (senior with { RightsRisk = .5f }) && reduced == (senior with { Retention = senior.Retention / 2 }),
+				"booking penalty and retention reduction apply independently");
+			Check(RiskAt(28) == (reduced with { RightsRisk = .5f }), "legacy rights score combines both adjustments once");
+			veteran.consecutiveFlops = 3;
+			Check(RiskAt(26).Hits == .5f && LabelMemoryRead.Read(veteran,20,26,-1,false,0).Hits == 1, "cool only the history premium");
+			veteran.consecutiveFlops = 2;
+			Check(RiskAt(26).Hits == 1, "keep premium through second miss");
+			var room = new SceneRoomStanding { LastDay = 10, DrawSets = 2, DrawTotal = 28 };
+			Check(LocalSceneRoomService.DrawStrength(room, 100, 10) == 1 && LocalSceneRoomService.DrawStrength(room, 200, 10) == .5f,
+				"venue evidence uses average attributed arrivals and capacity");
+			Check(LocalSceneRoomService.DrawStrength(room, 100, 9) == 0 && LocalSceneRoomService.DrawStrength(room, 100, 101) == 0,
+				"no future or stale bills");
+			Check(LabelMemoryRead.Read(prospect, 20, 28, 20, false, MediaFollowerDemand.BookFloor, .7f).Buzz == 1 &&
+				LabelMemoryRead.Read(prospect, 20, 28, 20, false, 0, .7f).Buzz == .7f, "use strongest audience signal once");
+			var sessionAct = new SimulatedArtist { artistId = "ar-test", studioPerformance = .8f, musicianship = .8f, songwritingAbility = .8f };
+			Check(ArtistDevelopmentPlan.Classify(sessionAct, true, true) == SigningPurpose.FinishedMaster, "master deal takes precedence");
+			Check(ArtistDevelopmentPlan.Classify(sessionAct, false, true) == SigningPurpose.LpArtist, "LP purpose");
+			Check(ArtistDevelopmentPlan.Classify(sessionAct, false, false) == SigningPurpose.ImmediateSingle, "singles-only label");
+			sessionAct.studioPerformance = .3f;
+			sessionAct.momentum = 0;
+			Check(ArtistDevelopmentPlan.Classify(sessionAct, false, false) == SigningPurpose.DevelopingPerformer, "development lead");
+			Check(ArtistDevelopmentPlan.Verdict(.6f,.65f,1,ReleaseFormat.Single) == "approve", "approval band");
+			Check(ArtistDevelopmentPlan.Verdict(.5f,.65f,1,ReleaseFormat.Single) == "recut", "one recut allowed");
+			Check(ArtistDevelopmentPlan.Verdict(.5f,.65f,2,ReleaseFormat.Single) == "shelve", "no third session");
+			Check(ArtistDevelopmentPlan.Verdict(.5f,.65f,1,ReleaseFormat.Album) == "shelve", "no whole LP recut");
+			var arState = new ReleaseProgrammeState { Development = new() {
+				["ar-test"] = new ArtistDevelopmentPlan { Slot = "booked", Label = "house", Artist = "ar-test", Desk = 2, Sequence = 1 }
+			} };
+			arState.Items.Add(new ReleaseSlateItem { ArtistId = "ar-test", Id = "booked", LabelId = "house", ContractSequence = 1,
+				ReservedProduction = 2000, ReservedMarketing = 500 });
+			arState = JsonSerializer.Deserialize<ReleaseProgrammeState>(JsonSerializer.Serialize(arState, SaveGameService.TestJsonOptions), SaveGameService.TestJsonOptions);
+			manager.SetProgrammeForChecks(arState);
+			manager.RescheduleProgrammeItem(arState.Items[0], 8, ReleaseSlateState.Postponed, "waiting");
+			Check(arState.Development["ar-test"].Desk == 2 && manager.ProgrammeCashReserved("house") == 2000, "saved production commitment survives delay");
+			arState.Items[0].ContractSequence++;
+			manager.RescheduleProgrammeItem(arState.Items[0], 9, ReleaseSlateState.Postponed, "changed");
+			Check(manager.ProgrammeCashReserved("house") == 0, "new contract cannot inherit old cash");
+			var advanceLp = new ReleaseSlateItem { Format = ReleaseFormat.Album, LabelId = "house", ArtistId = "ar-test", ContractSequence = 1 };
+			var linked = arState.Items[0];
+			linked.Format = ReleaseFormat.Single;
+			Check(manager.LinkedSingle(advanceLp) == null, "a changed deal cannot satisfy the original plan");
+			linked.ContractSequence = 1;
+			linked.ReservedProduction = 2000;
+			manager.FulfilViaAdvance(advanceLp, null);
+			Check(manager.LinkedSingle(advanceLp) == linked, "an LP without an issued advance leaves the booking intact");
+			manager.FulfilViaAdvance(advanceLp, "advance-id");
+			manager.FulfilViaAdvance(advanceLp, "duplicate");
+			Check(linked.State == ReleaseSlateState.Cancelled && linked.AdvanceIssueId == "advance-id" &&
+				linked.ReservedProduction == 0 && arState.Development.Count == 0 && LabelReleaseProgramme.IsOpen(advanceLp),
+				"one advance frees the desk and cash without closing the LP");
+			manager.SetProgrammeForChecks(previous);
+			var opportunity = new ProgrammeClock();
+			var protection = new ProgrammeClock();
+			Check(!protection.ProtectOrRecordLoss("a",1), "the first loss is allowed");
+			protection = JsonSerializer.Deserialize<ProgrammeClock>(
+				JsonSerializer.Serialize(protection, SaveGameService.TestJsonOptions), SaveGameService.TestJsonOptions);
+			Check(protection.ProtectOrRecordLoss("a",1), "protection survives a save after displacement");
+			protection.RecordSingleChoice();
+			Check(protection.SingleOpportunityUsed && protection.ProtectedLabel == null && protection.ProtectedSequence == 0,
+				"any single selection clears protection");
+			Check(!protection.ProtectOrRecordLoss("a",1), "displacement is possible again after selection");
+			Check(!protection.ProtectOrRecordLoss("b",1), "a transfer does not carry protection");
+			Check(!protection.ProtectOrRecordLoss("b",2), "a new signing does not inherit protection");
+			Check(protection.ProtectOrRecordLoss("b",2), "the new loss protects this signing");
+			Check(!JsonSerializer.Serialize(new ProgrammeClock(), SaveGameService.TestJsonOptions).Contains("Protected"),
+				"no extra fields in saved control clocks");
+			bool Eligible(int week = 5) => LabelReleaseProgramme.FirstSingleCandidate(prospect, opportunity, week);
+			Check(Eligible(4) && Eligible(55) && !Eligible(56) && !Eligible(3), "priority uses the first 52 signing weeks");
+			opportunity.SingleOpportunityUsed = true;
+			Check(!Eligible(), "a previous single choice consumes priority even after cancellation");
+			string opportunitySave = JsonSerializer.Serialize(opportunity, SaveGameService.TestJsonOptions);
+			Check(JsonSerializer.Deserialize<ProgrammeClock>(opportunitySave, SaveGameService.TestJsonOptions).SingleOpportunityUsed,
+				"the opportunity stays consumed on resume");
+			opportunity.SingleOpportunityUsed = false;
+			Check(!JsonSerializer.Serialize(opportunity, SaveGameService.TestJsonOptions).Contains("SingleOpportunityUsed"),
+				"control clocks have no priority save field");
+			prospect.contractSequence = 2;
+			Check(!Eligible(), "no priority after a re-signing");
+			prospect.contractSequence = 1; prospect.contractStartWeek = 0;
+			Check(!Eligible(), "opening roster cannot consume newcomer work");
+			prospect.contractStartWeek = 4; prospect.isPlayerOwned = true;
+			Check(!Eligible(), "player artists cannot claim AI priority");
+			prospect.isPlayerOwned = false; prospect.releaseHistory.Add("lp");
+			Check(!Eligible(), "an LP counts as a first release");
+			prospect.releaseHistory.Clear(); prospect.releasedSingleIds.Add("single");
+			Check(!Eligible(), "a known single precludes priority");
+			prospect.releasedSingleIds.Clear(); prospect.publicHistory.Add(new PublicReleaseEntry());
+			Check(!Eligible(), "archived releases preclude priority");
+			var debut = new SimulatedArtist { contractSequence = 1, contractStartWeek = 10 };
+			bool First(ReleaseFormat format, int last = 10) => LabelReleaseProgramme.IsFormatDebut(debut, format, last);
+			Check(First(ReleaseFormat.Single) && First(ReleaseFormat.Album), "both formats start clear on a first live deal");
+			Check(!First(ReleaseFormat.Single, 11), "a later live clock prevents a debut bypass");
+			debut.releaseHistory.Add("single"); debut.releasedSingleIds.Add("single");
+			Check(!First(ReleaseFormat.Single) && First(ReleaseFormat.Album), "same-week single starts only single spacing");
+			debut.releaseHistory.Clear(); debut.releasedSingleIds.Clear(); debut.releaseHistory.Add("lp");
+			Check(First(ReleaseFormat.Single) && !First(ReleaseFormat.Album), "same-week LP starts only LP spacing");
+			debut.releaseHistory.Clear(); debut.publicHistory.Add(new PublicReleaseEntry { format = ReleaseFormat.Album });
+			Check(!First(ReleaseFormat.Album), "public discography survives a retired master");
+			debut.contractSequence = 2;
+			Check(!First(ReleaseFormat.Single), "re-signings keep normal clocks");
+			debut.contractSequence = 1; debut.contractStartWeek = 0;
+			Check(!First(ReleaseFormat.Single, 0), "opening roster keeps its clocks");
+			debut.contractStartWeek = 10; debut.isPlayerOwned = true;
+			Check(!First(ReleaseFormat.Single), "player clocks are unchanged");
 			LabelReleaseProgramme.SetForChecks(false, false); manager.SetProgrammeForChecks(null);
 			Check(!LabelReleaseProgramme.HasState, "off path has no state");
 			var clean = new CompetitorSaveData();
@@ -64,6 +201,24 @@ public static class LabelReleaseProgrammeChecks {
 			var workLp = new ReleaseSlateItem { Id = "workLp", Format = ReleaseFormat.Album, ReadyWeek = 9 };
 			var followUp = new ReleaseSlateItem { Id = "follow-up", Format = ReleaseFormat.Single, ReadyWeek = 9 };
 			var futureWork = new ReleaseSlateItem { Id = "futureWork", Format = ReleaseFormat.Single, ReadyWeek = 20 };
+			var atRisk = new ReleaseSlateItem { Format = ReleaseFormat.Single, IntendedWeek = 14, DueWeek = 14 };
+			Check(LabelReleaseProgramme.CanRescueSingle(atRisk, 12, 14) &&
+				!LabelReleaseProgramme.CanRescueSingle(atRisk, 13, 14) &&
+				!LabelReleaseProgramme.CanRescueSingle(atRisk, 12, 15), "idle preparation needs time to issue before expiry and stops after renewal");
+			var idleWork = ProgrammeFollowUpScheduling.OrderWork(new[] { futureWork, workLp, atRisk }, 12,
+				i => LabelReleaseProgramme.CanRescueSingle(i, 12, 14) ? 1 : 0, idle: true);
+			Check(idleWork.SequenceEqual(new[] { atRisk, workLp, futureWork }), "idle rescue leaves LP positions intact");
+			Check(!LabelReleaseProgramme.CanRescueSingle(atRisk, 12, 14, mastersOnly: true),
+				"two weeks left on the deal cannot accelerate studio work in masters-only mode");
+			atRisk.PreparedRecord = new Record();
+			atRisk.PreparedWeek = 12;
+			Check(!LabelReleaseProgramme.CanRescueSingle(atRisk, 12, 14, mastersOnly: true) &&
+				LabelReleaseProgramme.CanRescueSingle(atRisk, 13, 14, mastersOnly: true) &&
+				!LabelReleaseProgramme.CanRescueSingle(atRisk, 14, 14, mastersOnly: true) &&
+				!LabelReleaseProgramme.CanRescueSingle(atRisk, 13, 15, mastersOnly: true),
+				"finished master respects lead time, expiry and renewal");
+			Check(LabelReleaseProgramme.CanRescueSingle(atRisk, 13, 14) && !LabelReleaseProgramme.CanRescueSingle(atRisk, 14, 14),
+				"prepared single can use the last week before expiry");
 			var work = ProgrammeFollowUpScheduling.OrderWork(new[] { ordinary, workLp, followUp, futureWork }, 10,
 				i => i == futureWork ? 100 : i == followUp ? 2 : 0);
 			Check(work.SequenceEqual(new[] { followUp, workLp, ordinary, futureWork }),
