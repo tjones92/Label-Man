@@ -1027,11 +1027,12 @@ public static class ChartSimulator {
 
 	private static float GetChartVisibilityMultiplier(int position) {
 		if (position <= 0) return 0.4f;
-		if (position <= 5) return TOP_5_VISIBILITY_MULT;
-		if (position <= 10) return TOP_10_VISIBILITY_MULT;
-		if (position <= 20) return TOP_20_VISIBILITY_MULT;
-		if (position <= 40) return TOP_40_VISIBILITY_MULT;
-		return TOP_100_VISIBILITY_MULT;
+		float authored = position <= 5 ? TOP_5_VISIBILITY_MULT
+			: position <= 10 ? TOP_10_VISIBILITY_MULT
+			: position <= 20 ? TOP_20_VISIBILITY_MULT
+			: position <= 40 ? TOP_40_VISIBILITY_MULT
+			: TOP_100_VISIBILITY_MULT;
+		return ChartEntryFeedbackProbe.ApplyVisibility(position, authored);
 	}
 
 	// Returns the furthest position an established record may fall this week.

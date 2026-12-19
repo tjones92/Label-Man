@@ -24,12 +24,14 @@ public static class ChartEntryFeedbackProbe {
 	public const string PlateauPrefix = "--chart-exposure-plateau-rank=";
 	public const string RadioBonusPrefix = "--radio-position-bonus-scale=";
 	public const string TailPrefix = "--chart-exposure-tail-rank=";
+	public const string VisibilityExpPrefix = "--chart-visibility-exponent=";
 	private static bool configured;
 	private static int plateauRank = -1, tailRank = -1;
 	public static bool TailEnabled => tailRank > 0;
-	private static float radioBonusScale = -1f;
+	private static float radioBonusScale = -1f, visibilityExponent = -1f;
 	public static bool PlateauEnabled => plateauRank > 0;
 	public static bool RadioBonusEnabled => radioBonusScale >= 0f;
+	public static bool VisibilityExpEnabled => visibilityExponent >= 0f;
 
 	public static void Configure(IEnumerable<string> arguments) {
 		if (configured) return;
@@ -52,6 +54,13 @@ public static class ChartEntryFeedbackProbe {
 				throw new ArgumentException(TailPrefix + " needs an integer rank in [11, 99].");
 			tailRank = rank;
 			Godot.GD.Print($"CHART_EXPOSURE_TAIL rank={rank}");
+		}
+		string visExp = Single(args, VisibilityExpPrefix);
+		if (visExp != null) {
+			if (!float.TryParse(visExp, NumberStyles.Float, CultureInfo.InvariantCulture, out float exp) || !(exp >= 0f && exp <= 1f))
+				throw new ArgumentException(VisibilityExpPrefix + " needs a value in [0, 1].");
+			visibilityExponent = exp;
+			Godot.GD.Print($"CHART_VISIBILITY_EXPONENT exp={exp}");
 		}
 		configured = true;
 		ChartSimulator.ResetChartExposureMean();
@@ -77,4 +86,7 @@ public static class ChartEntryFeedbackProbe {
 	/// </summary>
 	public static int ApplyTail(int chartedRank) => tailRank > 0 && chartedRank > tailRank ? tailRank : chartedRank;
 	public static float ApplyRadioBonus(float authored) => radioBonusScale < 0f ? authored : authored * radioBonusScale;
+	/// <summary>Scales charted (#1-100) visibility multiplier by Pow(authored, exp). Uncharted (&lt;= 0) and off are exact.</summary>
+	public static float ApplyVisibility(int position, float authored) =>
+		visibilityExponent < 0f || position <= 0 ? authored : MathF.Pow(authored, visibilityExponent);
 }

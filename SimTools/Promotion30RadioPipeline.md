@@ -298,6 +298,43 @@ Tracing the `p42r` `2 → 3` misses (`166` acts, RFC-4180 quote-safe CSV) uncove
 
 **Decision:** **`p47csc`** (`p45dg + --cell-currency-shift=1.0 --cell-currency-shift-cap`) is promoted as the **new experimental reference** (flags remain opt-in while we investigate variance and career-depth shape against history). It lifted `2 → 3` (`29.6% → 32.1%` all-win; `30.6% → 34.8%` `lw ≥ 1`, with tighter per-seed spread `30.2–35.2%`), pushed `ALL-WIN ≥5 / ≥6` to **`37 / 19`** (though heavily skewed toward seed `5101`: `[12, 4, 3]`), nudged `hot ≤13 wk` up to `35.1%` (`19.0% / 16.1%`), held `new`/`cold` guards and `≥1.04` tail flat (`65% → 62%`), and set a new industry pretax high (`$162.25M`). Note to watch: `ALL-WIN ≥2` (`357 → 319`), `warm` (`30.9% → 25.7%`), and `p47csc`'s `5101` spike (`12` `≥6` acts vs `4` and `3`).
 
+## Diagnosing and testing the bimodal `#11–40` returning-act deficit (`p48t50`, `p48v0`, `p48t50v0`)
+
+Comparing `p47csc` against three pre-1964 105-week windows of `SimLogs/historical-hot100-1960-64/hot100_weekly.csv` (`H60-61`, `H61-62`, `H62-63`) showed that **`new` (`p=0`) acts match history cleanly** (`41.8%` vs `40.1%`, `medPk 51` vs `54`), release cadence is already right (`94–97%` of 1-hit acts launch a follow-up within 26 wk; `medNextEntry = 13–14 wk` vs `13.0 wk`), and returning acts actually **do** beat newcomers at every `baseZ` (`z ∈ [0.35, 0.7)`: `4% → 14% → 20% → 44%` Top 40 across `p=0..3+`). Instead, the `#11–40` gap came from:
+
+1. **Fan-carried Hot 100 selection:** `p=0` enters only on extreme `z` (`meanZ = +1.151`, `6.9%` `z < 0`), while returning acts enter on weak draws (`p=1: +0.517`, `p=2: +0.318`, `p=3+: +0.185`, `45.1%` `z < 0`). All launches still draw i.i.d. `baseZ` (`meanZ ≈ 0` at every `p`).
+2. **A sharp `#21–60` peak-rank crater** (reproduced across `p42r`, `p45dg`, `p46cs10`, `p47csc`): in `p47csc`, `p=1,2` peak only `3.5–6.9%` per 10-rank bin across `#31–60` vs `10–15%` in `H60-61`, piling up at `#61–100` (`59%`). Both the un-flattened `#50–100` purchase-exposure tail (`GetChartExposureWeight` drops `1.377 → 1.152 → 0.514` from `#30 → #40 → #100`) and the five-step `GetChartVisibilityMultiplier` ladder (`1.0 / 1.4 / 2.0 / 3.0 / 4.5`) amplify this cliff inside a 100%-rationed market (`ordFill = 12%`).
+
+Added opt-in `--chart-visibility-exponent=E` ([ChartEntryFeedbackProbe.cs](../Systems/ChartEntryFeedbackProbe.cs), [ChartSimulator.cs](../Systems/ChartSimulator.cs), [RunPromotion30.ps1](../SimTools/RunPromotion30.ps1); exact identity when omitted, uncharted `0.4×` untouched) and screened a clean **2×2 factorial** on top of `p47csc` (seeds `5101, 5202, 5303`, 105 weeks; `errors.log = 0` bytes on all 12 runs):
+
+| Metric (3-seed pooled/mean, 105 wk) | **`p47csc`** (ref) | **`p48t50`** (`tail=50`) | **`p48v0`** (`visExp=0`) | `p48t50v0` (`both`) | History (`3-win avg`) |
+|---|---:|---:|---:|---:|---:|
+| `T40 / run` (`T10/T40`) | `578.3` (`39.3%`) | **`596.7` (`38.5%`)** | `577.7` (`38.8%`) | `586.7` (**`36.1%`**) | `622.7` (`35.4%`) |
+| `Major T40 / T10 share` | `20.81% / 25.11%` | **`23.41% / 25.69%`** | **`23.31% / 25.41%`** | `21.42% / 22.33%` | — |
+| `ALL ≥2 / ≥3 / ≥4 / ≥5 / ≥6` | `319/133/69/37/19` `[12,4,3]` | **`352/143/72`** `/26/11` `[0,5,6]` | **`359/139`** `/66/28/15` **`[5,4,6]`** | `348/134/64/33/11` `[4,2,5]` | `339/190/123/81/63` |
+| `IN ≥2 / ≥3 / ≥4 / ≥5 / ≥6` | `276/112/57/31/14` | **`309/127/63`** `/18/9` | **`313/122`** `/52/22/12` | `308/119/47/26/9` | `316/168/109/73/57` |
+| `1→2 / 2→3 / 3→4` (26 wk) | `18.5% / 32.1% / 45.7%` | **`20.4%`** `/ 30.9% /` **`52.1%`** | `19.6% / 29.6% / 42.0%` | `18.9% / 30.3% / 39.6%` | `31.6% / 55.2% / 69.4%` |
+| `new` (`p=0`) T40% (`n`, `medPk`) | `41.8%` (`2,316`, `51`) | `35.8%` (`2,811`, `60`) | **`40.2%` (`2,361`, `54`)** | `35.7%` (`2,797`, `61`) | `40.1%` (`1,930`, `54`) |
+| `p=1` T40% (`#11–40 / T10`, `medPk`) | `30.5%` (`17.8/12.8`, `68`) | **`35.9%` (`21.6/14.4`, `58`)** | **`35.9%` (`19.8/16.2`, `65`)** | `34.4%` (`21.0/13.4`, `58`) | `36.1%` (`23.9/12.2`, `55`) |
+| `p=2` T40% (`#11–40 / T10`, `medPk`) | `26.7%` (`14.6/12.2`, `69`) | **`32.3%` (`17.0/15.3`, `61`)** | `26.7%` (`17.5/9.2`, `67`) | `31.3%` (`18.6/12.7`, `62`) | `46.4%` (`30.5/16.0`, `45`) |
+| `p=3+` T40% (`#11–40 / T10`, `medPk`) | `35.9%` (`18.2/17.7`, `53`) | `34.6%` (**`21.0/13.5`**, `55`) | `34.4%` (`18.9/15.6`, `55`) | `33.3%` (`19.7/13.7`, `56`) | `54%` (`37/17`, `36`) |
+| `hot ≤13` T40% (`#11–40 / T10`, `medPk`) | `35.4%` (`19.8/15.6`, `62`) | **`39.6%` (`23.2/16.4`, `53`)** | `35.1%` (`19.6/15.4`, `60`) | `38.8%` (**`24.3/14.5`**, `54`) | `50.1%` (`33.5/16.6`) |
+| `warm 14–26` T40% (`medPk`) | `27.3%` (`64`) | `31.8%` (`62`) | **`35.0%` (`60`)** | `31.2%` (`60`) | `33.0%` |
+| `cold 27+` T40% (`#11–40 / T10`, `medPk`) | `25.5%` (`14.6/10.9`, `71`) | **`29.6%` (`19.3/10.3`, `61`)** | `28.1%` (`17.5/10.6`, `70`) | `27.3%` (`16.5/10.7`, `63`) | `29.8%` (`22.9/6.8`) |
+| `Peak hist p=1,2 (#31–60)` | `3.5 / 4.7 / 6.9` | **`6.0 / 6.8 / 9.3`** | `4.4 / 4.8 / 7.1` | `5.1 / 6.6 / 10.5` | `~9 / ~8.5 / ~9.5` |
+| `Peak hist p=1,2 (#81–100)` | `16.5 / 18.0` | **`11.3 / 11.1`** | `17.1 / 15.8` | `11.9 / 10.6` | `~12 / ~9` |
+| `Pass-through 31–35 → ≤20` | `68.3%` | `65.3%` | `65.0%` | **`62.8%`** | `52.8%` |
+| `Chart units / write-offs` | `192.26M / $3.40M` | `186.88M / $3.64M` | **`192.82M`** `/ $3.45M` | `188.16M / $3.65M` | — |
+| `Industry pretax mean/seed` | `$162.25M` | `$161.45M` | `$161.63M` | `$162.06M` | — |
+
+**Pooled 3-seed pretax by tier (`$M`, `initialTier`):** `p48t50`: Major `278.16`, Independent `93.69`, MidTier `57.22`, Boutique `32.27`, Small `23.02`; `p48v0`: Major `283.04`, Independent `91.16`, MidTier `50.68`, Boutique `35.73`, Small `24.27`; `p48t50v0`: Major `283.40`, Independent `93.90`, MidTier `50.04`, Boutique `35.76`, Small `23.07`.
+
+**Decision & promotion:** Both **`p48t50`** (`--chart-exposure-tail-rank=50`) and **`p48v0`** (`--chart-visibility-exponent=0`) are promoted as opt-in experimental references (superseding `p47csc` as the dual baseline; live defaults in `SimulationArguments.cs` remain unchanged):
+- **`p48t50`** is the primary returning-act `#11–40` shelf reference (`p=1` `35.9%` / `medPk 58`, `p=2` `32.3%`, `hot` `39.6%`, `warm` `31.8%`, `cold` `29.6%`, `ALL ≥2..4 = 352/143/72`, `#31–60` crater filled, `#81–100` wall cleared; `≥6` rose on both non-outlier seeds `4→5`, `3→6`). Tradeoff: `+495` extra bottom-chart `new` entries (`new` `41.8% → 35.8%`) and `−5.38M` chart units (total market units rose `372.11M → 373.27M`).
+- **`p48v0`** is the breadth/stability reference (`ALL ≥2 = 359`, `IN ≥2 = 313`, `≥6 = [5, 4, 6]`, `new` dead-on history at `40.2%` / `medPk 54`, chart units `192.82M`, Major pretax `$283.04M`).
+- **`p48t50v0`** nailed `T10/T40` (`36.1%` vs history `35.4%`) and restored pretax (`$162.06M`), but did not beat `p48t50` on returning-act depth or `p48v0` on `new`/`≥6`.
+- **Remaining gap to `p=2: 46.4%`, `p=3+: 54%`, `≥6: ~21/run`:** because `baseZ` draws are still i.i.d. across singles by the same artist (`meanZ ≈ 0` at every `p`), ~48% of returning-act launches still land at `z < 0`, and capped `CurrencyShift` barely moves `baseZ ≥ 0.25`. Next levers to screen: **per-act commercial-fit correlation** (checking `NamedAppeal` vs `--single-commercial-fit-act-share` in `SingleCommercialFit.cs`) and a **renormalized** `tail-rank=50` so `#51–100` does not dilute `new` entries or chart share.
+
 ## Reproduction
 
 ```powershell
@@ -313,6 +350,10 @@ powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p41
 # Previous experimental reference (p42r): Combo A + capped forecast + excess realization
 powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p42r -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess
 
-# Current experimental reference (p47csc): p45dg (ren + dg live by default) + capped currency draw-shift
+# Previous experimental reference (p47csc): p45dg (ren + dg live by default) + capped currency draw-shift
 powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p47csc -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.0 -CellCurrencyShiftCap
+
+# Current experimental references (p48t50: returning-act #11-40 shelf; p48v0: breadth/stability & new guard)
+powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p48t50 -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.0 -CellCurrencyShiftCap -ChartExposureTailRank 50
+powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p48v0 -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.0 -CellCurrencyShiftCap -ChartVisibilityExponent 0
 ```
