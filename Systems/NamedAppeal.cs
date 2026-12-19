@@ -15,6 +15,7 @@ public static class NamedAppeal {
 	public const string Switch = "--named-appeal";
 	public const string SongPrefix = "--named-appeal-song=";
 	public const string PerformancePrefix = "--named-appeal-performance=";
+	public const string ActSharePrefix = "--named-appeal-act-share=";
 	public const string FanFloorPrefix = "--named-appeal-fan-floor=";
 	/// <summary>Which parts are on, for the screen: <c>draw</c> (the split national draw), <c>ear</c> (programmers' fit pick),
 	/// <c>fans</c> (fans' style fit at capture). Default all three.</summary>
@@ -27,6 +28,7 @@ public static class NamedAppeal {
 	public static bool Fans { get; private set; }
 	public static double SongShare { get; private set; } = .2;
 	public static double PerformanceShare { get; private set; } = .2;
+	public static double ActShare { get; private set; }
 	public static double FanFloor { get; private set; } = .25;
 	public static double AudibleShare => SongShare + PerformanceShare;
 	private static bool configured;
@@ -37,15 +39,16 @@ public static class NamedAppeal {
 		Enabled = args.Contains(Switch);
 		SongShare = Read(args, SongPrefix, .2, 0, 1);
 		PerformanceShare = Read(args, PerformancePrefix, .2, 0, 1);
+		ActShare = Read(args, ActSharePrefix, 0, 0, 1);
 		FanFloor = Read(args, FanFloorPrefix, .25, 0, 1);
 		string parts = args.FirstOrDefault(a => a.StartsWith(PartsPrefix, StringComparison.Ordinal))?.Substring(PartsPrefix.Length) ?? "draw,ear,fans";
 		var named = parts.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 		if (named.Length == 0 || named.Any(p => p != "draw" && p != "ear" && p != "fans"))
 			throw new ArgumentException(PartsPrefix + " takes draw, ear and fans, comma separated.");
 		Draw = Enabled && named.Contains("draw"); EarPick = Enabled && named.Contains("ear"); Fans = Enabled && named.Contains("fans");
-		if (SongShare + PerformanceShare > 1 + 1e-9) throw new ArgumentException(SongPrefix + " and " + PerformancePrefix + " must sum to at most 1.");
+		if (SongShare + PerformanceShare + ActShare > 1 + 1e-9) throw new ArgumentException(SongPrefix + ", " + PerformancePrefix + " and " + ActSharePrefix + " must sum to at most 1.");
 		if (!Enabled && args.Any(a => a.StartsWith(SongPrefix, StringComparison.Ordinal) || a.StartsWith(PerformancePrefix, StringComparison.Ordinal)
-			|| a.StartsWith(FanFloorPrefix, StringComparison.Ordinal) || a.StartsWith(PartsPrefix, StringComparison.Ordinal)))
+			|| a.StartsWith(ActSharePrefix, StringComparison.Ordinal) || a.StartsWith(FanFloorPrefix, StringComparison.Ordinal) || a.StartsWith(PartsPrefix, StringComparison.Ordinal)))
 			throw new ArgumentException("The named-appeal shares and fan floor need " + Switch + ".");
 		configured = true;
 	}
@@ -54,10 +57,11 @@ public static class NamedAppeal {
 		configured = true; Enabled = Draw = EarPick = Fans = enabled; SongShare = song; PerformanceShare = performance; FanFloor = fanFloor;
 	}
 
-	/// <summary>The national draw from its parts. All three are standard normals.</summary>
-	internal static double Combine(double song, double performance, double taste) =>
+	/// <summary>The national draw from its parts. All inputs are standard normals; variance stays exactly 1.</summary>
+	internal static double Combine(double song, double performance, double taste, double act = 0d) =>
 		Math.Sqrt(SongShare) * song + Math.Sqrt(PerformanceShare) * performance
-		+ Math.Sqrt(Math.Max(0, 1 - SongShare - PerformanceShare)) * taste;
+		+ (ActShare > 0d ? Math.Sqrt(ActShare) * act : 0d)
+		+ Math.Sqrt(Math.Max(0, 1 - SongShare - PerformanceShare - ActShare)) * taste;
 
 	/// <summary>A listener's hearing of the record: correlated <see cref="AudibleShare"/> with the true draw, through the
 	/// song and the performance; <paramref name="earNoise"/> is the listener's own standard normal.</summary>

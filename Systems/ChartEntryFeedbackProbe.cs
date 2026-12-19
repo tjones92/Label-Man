@@ -24,10 +24,12 @@ public static class ChartEntryFeedbackProbe {
 	public const string PlateauPrefix = "--chart-exposure-plateau-rank=";
 	public const string RadioBonusPrefix = "--radio-position-bonus-scale=";
 	public const string TailPrefix = "--chart-exposure-tail-rank=";
+	public const string TailRenormSwitch = "--chart-exposure-tail-renorm";
 	public const string VisibilityExpPrefix = "--chart-visibility-exponent=";
-	private static bool configured;
+	private static bool configured, tailRenorm;
 	private static int plateauRank = -1, tailRank = -1;
 	public static bool TailEnabled => tailRank > 0;
+	public static bool TailRenormEnabled => tailRenorm;
 	private static float radioBonusScale = -1f, visibilityExponent = -1f;
 	public static bool PlateauEnabled => plateauRank > 0;
 	public static bool RadioBonusEnabled => radioBonusScale >= 0f;
@@ -54,6 +56,11 @@ public static class ChartEntryFeedbackProbe {
 				throw new ArgumentException(TailPrefix + " needs an integer rank in [11, 99].");
 			tailRank = rank;
 			Godot.GD.Print($"CHART_EXPOSURE_TAIL rank={rank}");
+		}
+		tailRenorm = args.Contains(TailRenormSwitch);
+		if (tailRenorm) {
+			if (tailRank <= 0) throw new ArgumentException(TailRenormSwitch + " requires " + TailPrefix + ".");
+			Godot.GD.Print($"CHART_EXPOSURE_TAIL_RENORM on rank={tailRank}");
 		}
 		string visExp = Single(args, VisibilityExpPrefix);
 		if (visExp != null) {
@@ -85,6 +92,8 @@ public static class ChartEntryFeedbackProbe {
 	/// Bubbling-under positions (101+) are not charted and must not reach this: they keep the authored #100 weight.
 	/// </summary>
 	public static int ApplyTail(int chartedRank) => tailRank > 0 && chartedRank > tailRank ? tailRank : chartedRank;
+	/// <summary>When --chart-exposure-tail-renorm is set, ComputeChartExposureMean includes the flattened tail.</summary>
+	public static int ApplyTailForMean(int chartedRank) => tailRenorm ? ApplyTail(chartedRank) : chartedRank;
 	public static float ApplyRadioBonus(float authored) => radioBonusScale < 0f ? authored : authored * radioBonusScale;
 	/// <summary>Scales charted (#1-100) visibility multiplier by Pow(authored, exp). Uncharted (&lt;= 0) and off are exact.</summary>
 	public static float ApplyVisibility(int position, float authored) =>

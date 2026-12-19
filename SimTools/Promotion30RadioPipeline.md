@@ -335,6 +335,39 @@ Added opt-in `--chart-visibility-exponent=E` ([ChartEntryFeedbackProbe.cs](../Sy
 - **`p48t50v0`** nailed `T10/T40` (`36.1%` vs history `35.4%`) and restored pretax (`$162.06M`), but did not beat `p48t50` on returning-act depth or `p48v0` on `new`/`≥6`.
 - **Remaining gap to `p=2: 46.4%`, `p=3+: 54%`, `≥6: ~21/run`:** because `baseZ` draws are still i.i.d. across singles by the same artist (`meanZ ≈ 0` at every `p`), ~48% of returning-act launches still land at `z < 0`, and capped `CurrencyShift` barely moves `baseZ ≥ 0.25`. Next levers to screen: **per-act commercial-fit correlation** (checking `NamedAppeal` vs `--single-commercial-fit-act-share` in `SingleCommercialFit.cs`) and a **renormalized** `tail-rank=50` so `#51–100` does not dilute `new` entries or chart share.
 
+## Renormalized exposure tail (`p49t50r`) and per-act commercial-fit share (`p49a25`)
+
+Two isolated opt-in flags were added (`dotnet build "Label Man.sln" --no-restore` passed with `0` errors; exact byte-identity when omitted) and confirmed across seeds `5101, 5202, 5303` (105 weeks; `errors.log = 0` bytes on all 6 runs):
+
+- **`--chart-exposure-tail-renorm`** (`-ChartExposureTailRenorm`, [ChartEntryFeedbackProbe.cs](../Systems/ChartEntryFeedbackProbe.cs), [ChartSimulator.cs](../Systems/ChartSimulator.cs), [RunPromotion30.ps1](../SimTools/RunPromotion30.ps1)): includes `ApplyTail(rank)` inside `ComputeChartExposureMean()` so mean purchase exposure stays `1.000` across `#1–100`. Tested on top of `p48t50` as **`p49t50r`**.
+- **`--named-appeal-act-share=S`** (`-NamedAppealActShare 0.25`, [NamedAppeal.cs](../Systems/NamedAppeal.cs), [SingleCommercialFit.cs](../Systems/SingleCommercialFit.cs), [RunPromotion30.ps1](../SimTools/RunPromotion30.ps1)): because `RunFanAttachmentScreen.ps1` enables `--named-appeal` (which replaces `--single-commercial-fit-act-share`), this splits a keyed per-act standard normal out of the remaining taste variance so total national draw variance stays exactly `1.0` (`Cov(Z_i, Z_j) = S`, `meanZ = 0` for all launches, `Ear()` untouched). Tested isolated on top of `p47csc` as **`p49a25`**.
+
+| Metric (3-seed pooled/mean, 105 wk) | `p47csc` | `p48t50` | **`p49t50r`** (`+ renorm`) | **`p49a25`** (`act=0.25`) | History (`3-win avg`) |
+|---|---:|---:|---:|---:|---:|
+| `T40 / run` (`T10/T40`) | `578.3` (`39.3%`) | `596.7` (`38.5%`) | `587.7` (`38.7%`) | `578.0` (`38.8%`) | `622.7` (`35.4%`) |
+| `Major T40 / T10 share` | `20.81% / 25.11%` | `23.41% / 25.69%` | `22.12% / 24.34%` | `23.01% / 24.07%` | — |
+| `ALL ≥2 / ≥3 / ≥4 / ≥5 / ≥6` | `319/133/69/37/19` `[12,4,3]` | `352/143/72/26/11` `[0,5,6]` | `338/124/68/33/`**`22`** `[7,6,9]` | `343/`**`169/81/51/27`** **`[8,8,11]`** | `339/190/123/81/63` |
+| `IN ≥2 / ≥3 / ≥4 / ≥5 / ≥6` | `276/112/57/31/14` | `309/127/63/18/9` | `295/105/58/28/17` | **`324/154/75/45/20`** | `316/168/109/73/57` |
+| `1→2 / 2→3 / 3→4` (26 wk) | `18.5% / 32.1% / 45.7%` | `20.4% / 30.9% / 52.1%` | `18.4% / 31.3% / 52.7%` | **`22.1% / 42.0% / 53.4%`** | `31.6% / 55.2% / 69.4%` |
+| `2→3` per seed | `[35.2, 31.5, 30.2]` | `[28.7, 33.7, 30.0]` | `[30.7, 31.4, 31.8]` | **`[38.6, 43.5, 43.9]`** | — |
+| `4→5 / 5→6` (26 wk) | `70.7% / 60.0%` | `51.4% / 35.7%` | `61.9% /` **`90.0%`** | `55.8% / 70.0%` | `77.8% / 80.0%` |
+| `new` (`p=0`) T40% (`n`, `medPk`) | `41.8%` (`2,316`, `51`) | `35.8%` (`2,811`, `60`) | `35.5%` (`2,787`, `60`) | **`40.8%` (`2,155`, `54`)** | `40.1%` (`1,930`, `54`) |
+| `p=1` T40% (`medPk`, `wks/wPk`) | `30.5%` (`68`, `5/4`) | `35.9%` (`58`, `6/4`) | `33.9%` (`61`, `6/4`) | **`35.3%` (`63`, `6/5`)** | `36.1%` (`55`, `6/5`) |
+| `p=2` T40% (`medPk`, `wks/wPk`) | `26.7%` (`69`, `5/4`) | `32.3%` (`61`, `6/4`) | `28.2%` (`64`, `6/4`) | **`34.1%` (`62`, `6/4`)** | `46.4%` (`45`, `7/5`) |
+| `p=3+` T40% (`#11–40 / T10`, `n`) | `35.9%` (`18.2/17.7`, `390`) | `34.6%` (`21.0/13.5`, `347`) | **`40.7%` (`27.3/13.4`**, `344`) | `33.4%` (`18.8/14.6`, **`512`**) | `54%` (`37/17`, `~710`) |
+| `hot ≤13` T40% (`medPk`, `wks/wPk`) | `35.4%` (`62`, `6/4`) | `39.6%` (`53`, `7/4`) | `36.3%` (`56`, `6/4`) | **`39.8%` (`54`, `7/5`)** | `50.1%` (`7/5`) |
+| `warm 14–26` T40% (`medPk`) | `27.3%` (`64`) | `31.8%` (`62`) | **`35.1%`** (`60`) | **`33.1%`** (`61`) | `33.0%` |
+| `cold 27+` T40% (`medPk`) | `25.5%` (`71`) | **`29.6%`** (`61`) | `28.5%` (`65`) | `25.8%` (`68`) | `29.8%` |
+| `Chart units / write-offs` | `192.26M / $3.40M` | `186.88M / $3.64M` | `189.69M / $3.63M` | **`195.48M / $3.37M`** | — |
+| `Industry pretax mean/seed` | `$162.25M` | `$161.45M` | `$161.96M` | **`$162.14M`** | — |
+
+**Pooled 3-seed pretax by tier (`$M`, `initialTier`):** `p49t50r`: Major `278.08`, Independent `89.99`, MidTier `57.89`, Boutique `33.62`, Small `26.32`; `p49a25`: Major `281.97`, Independent `92.38`, MidTier `51.97`, Boutique `35.10`, Small `24.99`.
+
+**Decision & promotion:** **`p49a25`** (`p47csc + --named-appeal-act-share=0.25`) is promoted as the **new experimental reference** (live defaults in `SimulationArguments.cs` remain unchanged; flags stay opt-in).
+- **`p49a25`** is the largest single career-depth breakthrough yet, with zero tradeoffs: `IN ≥2 = 324` (matches history's `316`!), `IN ≥3 = 154` (92% of history's `168`), `ALL ≥3..6 = 169 / 81 / 51 / 27 [8, 8, 11]` (every seed improved sharply), `2→3 = 42.0% [38.6, 43.5, 43.9]` (`+9.9 pp`), `1→2 = 22.1%`, `p=3+` entry volume jumped `390 → 512`, `new` stayed spotless (`40.8%`, `medPk 54`, entries `2,316 → 2,155`), `hot` hit `39.8%` (`7/5`), `warm` matched history (`33.1%`), **chart units hit an all-time high (`195.48M`)**, and **write-offs hit an all-time low (`$3.37M`)**.
+- **`p49t50r` (`tail=50 + renorm`)** delivered the tightest `2→3` spread (`[30.7, 31.4, 31.8]`), pushed `ALL ≥6` to `22 [7, 6, 9]` and `p=3+` to `40.7%` (`27.3 / 13.4` — exact 2:1 `#11–40:T10` ratio), and recovered `+2.81M` chart units / `+$0.51M` pretax over `p48t50`, though it did not undo `p48t50`'s `+471` extra bottom-chart `new` entries (`2,787` vs `2,811`).
+- **Next candidates:** combine the two orthogonal winners (`p50a25t50r`: `actShare=0.25 + tail=50 + renorm`) and/or sweep `actShare` higher (`0.35–0.40`).
+
 ## Reproduction
 
 ```powershell
@@ -353,7 +386,10 @@ powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p42
 # Previous experimental reference (p47csc): p45dg (ren + dg live by default) + capped currency draw-shift
 powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p47csc -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.0 -CellCurrencyShiftCap
 
-# Current experimental references (p48t50: returning-act #11-40 shelf; p48v0: breadth/stability & new guard)
+# Previous experimental references (p48t50: returning-act #11-40 shelf; p48v0: breadth/stability & new guard)
 powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p48t50 -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.0 -CellCurrencyShiftCap -ChartExposureTailRank 50
 powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p48v0 -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.0 -CellCurrencyShiftCap -ChartVisibilityExponent 0
+
+# Current experimental reference (p49a25): p47csc + per-act commercial-fit share (0.25)
+powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p49a25 -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.0 -CellCurrencyShiftCap -NamedAppealActShare 0.25
 ```

@@ -34,7 +34,9 @@ param(
     [double]$CellCurrencyShift,
     [switch]$CellCurrencyShiftCap,
     [int]$ChartExposureTailRank,
-    [double]$ChartVisibilityExponent
+    [switch]$ChartExposureTailRenorm,
+    [double]$ChartVisibilityExponent,
+    [double]$NamedAppealActShare
 )
 $ErrorActionPreference = 'Stop'
 if (($PSBoundParameters.ContainsKey('GroupVariance') -or $EvidenceSpread -or $StrongAffinity) -and $Arm -ne 'live') {
@@ -102,7 +104,9 @@ if ($DropGuardInFlight) { $extra += '--drop-guard-inflight' }
 if ($PSBoundParameters.ContainsKey('CellCurrencyShift')) { $extra += "--cell-currency-shift=$($CellCurrencyShift.ToString([System.Globalization.CultureInfo]::InvariantCulture))" }
 if ($CellCurrencyShiftCap) { $extra += '--cell-currency-shift-cap' }
 if ($PSBoundParameters.ContainsKey('ChartExposureTailRank')) { $extra += "--chart-exposure-tail-rank=$ChartExposureTailRank" }
+if ($ChartExposureTailRenorm) { $extra += '--chart-exposure-tail-renorm' }
 if ($PSBoundParameters.ContainsKey('ChartVisibilityExponent')) { $extra += "--chart-visibility-exponent=$($ChartVisibilityExponent.ToString([System.Globalization.CultureInfo]::InvariantCulture))" }
+if ($PSBoundParameters.ContainsKey('NamedAppealActShare')) { $extra += "--named-appeal-act-share=$($NamedAppealActShare.ToString([System.Globalization.CultureInfo]::InvariantCulture))" }
 if ($VisitTargeting) {
     if (!$Visits) { throw 'Visit targeting requires visits.' }
     $extra += "--promotion30-visit-targeting=$VisitTargeting"

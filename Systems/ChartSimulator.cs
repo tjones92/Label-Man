@@ -979,7 +979,7 @@ public static class ChartSimulator {
 
 	private static float ComputeChartExposureMean() {
 		float total = 0f;
-		for (int rank = 1; rank <= 100; rank++) total += RawChartExposure(rank);
+		for (int rank = 1; rank <= 100; rank++) total += RawChartExposure(ChartEntryFeedbackProbe.ApplyTailForMean(rank));
 		return total / 100f;
 	}
 

@@ -534,7 +534,11 @@ public static class SingleCommercialFit {
 	internal static double NationalZ(Record record, bool recentCoverAtLaunch = false) {
 		double z = Normal(record.recordId, NationalKey, NationalDecision);
 		// --named-appeal (F2): the song's and the performance's parts join the taste draw, still standard normal.
-		if (NamedAppeal.Draw) return NamedAppeal.Combine(SongZ(record, recentCoverAtLaunch), PerformanceZ(record), z);
+		if (NamedAppeal.Draw) {
+			double act = NamedAppeal.ActShare > 0d && !string.IsNullOrEmpty(record.artistId)
+				? Normal(record.artistId, ActKey, ActDecision) : 0d;
+			return NamedAppeal.Combine(SongZ(record, recentCoverAtLaunch), PerformanceZ(record), z, act);
+		}
 		if (ActShare <= 0f || string.IsNullOrEmpty(record.artistId)) return z;
 		return Math.Sqrt(ActShare) * Normal(record.artistId, ActKey, ActDecision) + Math.Sqrt(1d - ActShare) * z;
 	}
