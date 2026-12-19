@@ -381,6 +381,10 @@ public static class SimulationArguments {
         // membership in RosterManager.ShouldResignArtist and AILabel.GetMinimumReleaseCooldown so Declining acts
         // no longer auto-renew on the ordinal shortcut. Control: --no-renewal-declining-fix.
         "--renewal-declining-fix",
+        // 2026-12-19 (Promotion30 Stage 5): do not drop an act for performance while another single by the same
+        // act is still unresolved (on the Hot 100 or <= 12 weeks old). Slashed mid-flight hits after drop 48 -> 2
+        // and doubled in-window 6+ hit acts (5 -> 11) with +$1.11M/seed pretax. Control: --no-drop-guard-inflight.
+        "--drop-guard-inflight",
     };
 
     private static readonly string[] Profile = MediaAtmosphereProfile

@@ -260,7 +260,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		if (!AlbumCareerCreditProbe.Withholds(record)) {
 			artist.CompleteChartRun(AlbumScaleCareerMilestones.ActCareerPeak(record), record.weeksOnChart, record.totalUnitsSold,
 				CreditsCurrentContract(record, artist), record.regionalBreakoutCount,
-				AlbumScaleCareerMilestones.PenalizesNeverCharted(record));
+				AlbumScaleCareerMilestones.PenalizesNeverCharted(record), record.baseRecord.recordId);
 			if (!weeklyRecognition)
 				ArtistRecognitionService.OnChartRunComplete(artist, record);
 			else

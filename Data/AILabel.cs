@@ -826,6 +826,8 @@ public partial class AILabel : Resource {
 		if (HitActCadence.RetentionEnabled && HitActCadence.ProtectsFromDrop(artist)) return false;
 		// --major-catalog-veterans-retained: not let go inside the opening term. Off: false, nothing drawn either way.
 		if (MajorVolumeSwitches.RetainsVeteran(artist)) return false;
+		// --drop-guard-inflight: do not drop while another single by the same act is unresolved. Off: false.
+		if (InFlightDropGuard.Enabled && InFlightDropGuard.HasUnresolvedSingle(artist)) return false;
 		// Contract probation excludes stale history only while it is unresolved.
 		// Once a current-contract Top 40 clears probation, ordinary career-state
 		// review is again authoritative.

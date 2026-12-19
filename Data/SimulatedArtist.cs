@@ -322,13 +322,13 @@ public class SimulatedArtist {
 	}
 
 	public void UpdateAfterChartRun(int peakPosition, int weeksOnChart, int unitsSold, bool creditCurrentContract = true,
-		int regionalBreakoutMarkets = 0, bool penalizeNeverCharted = false) {
+		int regionalBreakoutMarkets = 0, bool penalizeNeverCharted = false, string completingRecordId = null) {
 		if (peakPosition > 0 && peakPosition <= 100) RegisterChartEntry();
 		if (peakPosition > 0 && peakPosition <= 40) RegisterTop40Hit(creditCurrentContract);
 		if (peakPosition > 0 && peakPosition <= 10) RegisterTop10Hit();
 		if (peakPosition == 1) RegisterNumberOne();
 		CompleteChartRun(peakPosition, weeksOnChart, unitsSold, creditCurrentContract, regionalBreakoutMarkets,
-			penalizeNeverCharted);
+			penalizeNeverCharted, completingRecordId);
 	}
 
 	public void RegisterChartEntry() {
@@ -369,7 +369,7 @@ public class SimulatedArtist {
 	/// <param name="penalizeNeverCharted">--album-scale-career-milestones (audit B2): a never-charted single takes the
 	/// schedule's worst bucket. False when off, so peak 0 costs nothing as before.</param>
 	public void CompleteChartRun(int peakPosition, int weeksOnChart, int unitsSold, bool creditCurrentContract = true,
-		int regionalBreakoutMarkets = 0, bool penalizeNeverCharted = false) {
+		int regionalBreakoutMarkets = 0, bool penalizeNeverCharted = false, string completingRecordId = null) {
 		totalUnitsSold += unitsSold;
 		bool charted = peakPosition > 0 && peakPosition <= 100;
 		lastRunPeak = charted ? peakPosition : 0;
@@ -397,10 +397,10 @@ public class SimulatedArtist {
 			momentum = Mathf.Clamp(momentum + AlbumScaleCareerMilestones.NeverChartedPenaltySize, 0f, 1f);
 		}
 		reputation = Mathf.Clamp(reputation - 0.005f, 0f, 1f);
-		UpdateCareerState();
+		UpdateCareerState(completingRecordId);
 	}
 
-	private void UpdateCareerState() {
+	private void UpdateCareerState(string completingRecordId = null) {
 		CareerState priorState = careerState;
 		CareerState nextState;
 		if (ArtistPopulationLifecycle.Enabled && ShouldDepartForCurrentContractPerformance()) {
@@ -429,6 +429,9 @@ public class SimulatedArtist {
 			HitActCadence.ProtectsFromDrop(this)) nextState = priorState;
 		// --major-catalog-veterans-retained: not dropped inside the opening term. Off: false.
 		if (nextState == CareerState.Dropped && priorState != CareerState.Dropped && MajorVolumeSwitches.RetainsVeteran(this)) nextState = priorState;
+		// --drop-guard-inflight: do not drop while another single by the same act is unresolved. Off: false.
+		if (InFlightDropGuard.Enabled && nextState == CareerState.Dropped && priorState != CareerState.Dropped &&
+			InFlightDropGuard.HasUnresolvedSingle(this, completingRecordId)) nextState = priorState;
 		if (nextState == CareerState.Dropped && priorState != CareerState.Dropped) {
 			if (ArtistPopulationLifecycle.Enabled) {
 				lastPerformanceEvaluationMode = GetPerformanceEvaluationMode();

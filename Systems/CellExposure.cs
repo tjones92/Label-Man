@@ -40,9 +40,15 @@ internal static partial class CellExposure {
 	/// toward MID, a share of the connected response: r + ALPHA x currency x continuity x max(0, MID - r).
 	/// Strangers and draws at or above MID are unchanged.</summary>
 	internal const string CurrencySwitch = "--cell-currency";
+	internal const string CurrencyShiftSwitch = "--cell-currency-shift=";
 	internal const double CurrencyHalfLifeWeeks = 13;
 	internal const double DefaultAlpha = 1, DefaultMid = .3, DefaultHeardHalf = 3;
 	internal static bool Currency { get; private set; }
+	/// <summary>--cell-currency-shift=ALPHA: shifts the commercial-fit draw z for knows-only and likes rungs
+	/// by ALPHA x currency x continuity (using the same 13-week heard memory as --cell-currency), instead of
+	/// pulling toward a fixed MID share of the plateau. Zero when off.</summary>
+	internal static double CurrencyShift { get; private set; }
+	internal static bool TrackHeard => Currency || CurrencyShift > 0;
 	/// <summary>--cell-age-split: listening by daypart with block programming on Full Service and MOR, and the
 	/// mainstream audience's pick between Top 40 and Full Service by age (DemographicCells).</summary>
 	internal const string AgeSplitSwitch = "--cell-age-split";
@@ -177,6 +183,17 @@ internal static partial class CellExposure {
 		if (currencyNamed.Length > 1) throw new ArgumentException("Name " + CurrencySwitch + " once.");
 		Currency = currencyNamed.Length == 1;
 		Alpha = DefaultAlpha; Mid = DefaultMid; HeardHalf = DefaultHeardHalf;
+		var shiftNamed = args.Where(a => a.StartsWith(CurrencyShiftSwitch, StringComparison.Ordinal)).ToArray();
+		if (shiftNamed.Length > 1) throw new ArgumentException("Name " + CurrencyShiftSwitch + " once.");
+		CurrencyShift = 0;
+		if (shiftNamed.Length == 1) {
+			if (named.Length == 0) throw new ArgumentException(CurrencyShiftSwitch + " requires " + Switch + ".");
+			if (!FanAttachment.RungResponse) throw new ArgumentException(CurrencyShiftSwitch + " requires " + FanAttachment.RungResponseSwitch + ".");
+			if (!double.TryParse(shiftNamed[0][CurrencyShiftSwitch.Length..], NumberStyles.Float, CultureInfo.InvariantCulture, out double shift)
+				|| !double.IsFinite(shift) || shift <= 0 || shift > 1.5)
+				throw new ArgumentException(CurrencyShiftSwitch + "ALPHA takes a draw shift in (0, 1.5].");
+			CurrencyShift = shift;
+		}
 		AgeSplit = args.Contains(AgeSplitSwitch);
 		if (AgeSplit && named.Length == 0) throw new ArgumentException(AgeSplitSwitch + " requires " + Switch + ".");
 		MusicHours = args.Contains(MusicHoursSwitch);
@@ -542,11 +559,11 @@ internal static partial class CellExposure {
 		if (!map.TryGetValue(regionId, out var state)) {
 			if (!create) return null;
 			map[regionId] = state = new CellKnows { k = new float[DemographicCells.PerRegion * DemographicCells.Tiers], week = week };
-			if (Currency) state.h = new float[DemographicCells.PerRegion];
+			if (TrackHeard) state.h = new float[DemographicCells.PerRegion];
 			if (PeerTalk) state.b = new float[DemographicCells.PerRegion];
 			return state;
 		}
-		if (Currency && state.h == null) state.h = new float[DemographicCells.PerRegion];
+		if (TrackHeard && state.h == null) state.h = new float[DemographicCells.PerRegion];
 		if (PeerTalk && state.b == null) state.b = new float[DemographicCells.PerRegion];
 		if (week > state.week) {
 			var cs = DemographicCells.For(regionId);
@@ -606,7 +623,7 @@ internal static partial class CellExposure {
 	/// <summary>--cell-currency: at launch, the region's currency among the people who know the act's name (persons x
 	/// knows-weighted mean of each cell's <c>1 - 0.5^(heard / HEARD_HALF)</c>); 0 when off or never heard.</summary>
 	internal static double LaunchCurrency(SimulatedArtist artist, MarketRegion region, int year, AudienceLedger.View ledger = null, int r = -1) {
-		if (!Currency || artist?.cellKnows == null || !artist.cellKnows.TryGetValue(region.regionId, out var state) || state.h == null) return 0;
+		if (!TrackHeard || artist?.cellKnows == null || !artist.cellKnows.TryGetValue(region.regionId, out var state) || state.h == null) return 0;
 		int week = ChartManager.Instance?.GetCurrentChartWeek() ?? state.week;
 		var share = CellShares(artist, region.regionId, week, year);
 		var cs = DemographicCells.For(region.regionId);
@@ -695,11 +712,11 @@ internal static partial class CellExposure {
 			$"CELL_NIGHT stations={NightStations.Length} meanEveningSkyShare={(nightSkyCount > 0 ? nightSkySum / Math.Max(1, nightPersons) : 0):0.###} plans={nightPlans.Count}"));
 		if (Tv) GD.Print(FormattableString.Invariant(
 			$"CELL_TV learn={TvLearn} airings={tvAirings} seenPersons={tvSeenPersons:0} learnedPersons={tvLearnedPersons:0}"));
-		if (!Currency) return;
+		if (!TrackHeard) return;
 		var sorted = launchCurrencies.OrderBy(c => c).ToList();
 		double median = sorted.Count == 0 ? 0 : sorted[sorted.Count / 2];
 		GD.Print(FormattableString.Invariant(
-			$"CELL_CURRENCY buyers={CurrencyBuyers} alpha={Alpha:0.###} mid={Mid:0.###} heardHalf={HeardHalf:0.###} regionLaunches={sorted.Count} medianCurrency={median:0.###} above25={(sorted.Count == 0 ? 0 : sorted.Count(c => c > .25) / (double)sorted.Count):0.###}"));
+			$"CELL_CURRENCY buyers={CurrencyBuyers} alpha={Alpha:0.###} mid={Mid:0.###} heardHalf={HeardHalf:0.###} shift={CurrencyShift:0.###} regionLaunches={sorted.Count} medianCurrency={median:0.###} above25={(sorted.Count == 0 ? 0 : sorted.Count(c => c > .25) / (double)sorted.Count):0.###}"));
 	}
 }
 

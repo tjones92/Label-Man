@@ -1538,7 +1538,7 @@ public partial class RosterManager : Node {
 		}
 		artist.UpdateAfterChartRun(AlbumScaleCareerMilestones.ActCareerPeak(record), record.weeksOnChart, record.totalUnitsSold,
 			ArtistManager.CreditsCurrentContract(record, artist), record.regionalBreakoutCount,
-			AlbumScaleCareerMilestones.PenalizesNeverCharted(record));
+			AlbumScaleCareerMilestones.PenalizesNeverCharted(record), record.baseRecord.recordId);
 		record.artistChartRunCompleted = true;
 		var label = GetLabelById(artist.labelId);
 		RunCulturalReads(artist, record, label, year);

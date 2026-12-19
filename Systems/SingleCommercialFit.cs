@@ -414,8 +414,11 @@ public static class SingleCommercialFit {
 			double knowsThreshold = .25 + .55 * (1 - continuity);
 			if (FanAttachment.FollowupBalance)
 				knowsThreshold -= .25 * familiarity / (halfSaturation + familiarity) * continuity;
-			double knows = (hasKnows || known.HasValue || FanAttachment.PeakWeek || FameGatekeepers.CleanRequests) && z < threshold
-				? National(z, awareness, push, attachmentThreshold: knowsThreshold - discount * continuity,
+			double currencyShift = CellExposure.CurrencyShift > 0 && cellCurrency > 0
+				? CellExposure.CurrencyShift * cellCurrency * continuity : 0;
+			double knowsZ = hasKnows && currencyShift > 0 ? z + currencyShift : z;
+			double knows = (hasKnows || known.HasValue || FanAttachment.PeakWeek || FameGatekeepers.CleanRequests) && (z < threshold || (hasKnows && currencyShift > 0))
+				? National(knowsZ, awareness, push, attachmentThreshold: knowsThreshold - discount * continuity,
 					attachmentSlope: FanAttachment.FollowupBalance ? .5 * strangerSlope : 0) : stranger;
 			if (maxStrangerShift > 0 && (known ?? recognition) > 0 && z > 0 && z < threshold) {
 				// The weakest material eases into the shift between draws of 0 and .35.
@@ -427,7 +430,7 @@ public static class SingleCommercialFit {
 			double nameLog = nameFloor > 0 && z < threshold ? plateau + Math.Log(nameFloor) : double.NegativeInfinity;
 			if (hasKnows) knows = Math.Max(knows, nameLog);
 			// --cell-currency: people who know a current act pull a below-kink draw toward a mid-chart response.
-			double currencyPull = cellCurrency > 0 && z < threshold ? CellExposure.Alpha * cellCurrency * continuity : 0;
+			double currencyPull = CellExposure.Currency && cellCurrency > 0 && z < threshold ? CellExposure.Alpha * cellCurrency * continuity : 0;
 			if (hasKnows) knows = CellExposure.PullTowardMid(knows, plateau, currencyPull);
 			double listenerStranger = stranger, listenerKnows = knows, listenerPublicCap = publicCap;
 			if (FandomExperiment.FamiliarTrial && hasKnows)
@@ -441,7 +444,8 @@ public static class SingleCommercialFit {
 				if (!FanAttachment.FollowupBalance && !FanAttachment.PeakWeek) publicCap = Math.Min(publicCap, UnexposedCapLog);
 			}
 			// Normalize within the region so its fit draw cancels out of the commitment ratio.
-			double likes = hasLikes ? CellExposure.PullTowardMid(Math.Max(nameLog, National(z, awareness, push, attachmentThreshold: .1)), plateau, currencyPull)
+			double likesZ = hasLikes && currencyShift > 0 ? z + currencyShift : z;
+			double likes = hasLikes ? CellExposure.PullTowardMid(Math.Max(nameLog, National(likesZ, awareness, push, attachmentThreshold: .1)), plateau, currencyPull)
 				: double.NegativeInfinity;
 			if (FandomExperiment.FamiliarTrial && hasLikes)
 				likes = FandomExperiment.FamiliarLog(likes, plateau, continuity);

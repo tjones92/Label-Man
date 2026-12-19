@@ -231,6 +231,29 @@ public static class SingleCommercialFitShapeChecks {
 			&& !RenewalEligibilityFix.IsRejectedBeforeRenewal(new SimulatedArtist { careerState = CareerState.Declining, lifecycleStatus = ArtistLifecycleStatus.Active })
 			&& !RenewalEligibilityFix.IsRejectedBeforeRenewal(new SimulatedArtist { careerState = CareerState.Star, lifecycleStatus = ArtistLifecycleStatus.Active }),
 			"terminal or inactive acts are rejected before renewal");
+		var inflight = new RecordRuntimeData {
+			baseRecord = new Record { recordId = "s2", artistId = "art1", format = ReleaseFormat.Single },
+			currentPosition = 55, weeksSinceRelease = 4, artistChartRunCompleted = false
+		};
+		var youngOffChart = new RecordRuntimeData {
+			baseRecord = new Record { recordId = "s3", artistId = "art1", format = ReleaseFormat.Single },
+			currentPosition = 0, weeksSinceRelease = 6, artistChartRunCompleted = false
+		};
+		var oldOffChart = new RecordRuntimeData {
+			baseRecord = new Record { recordId = "s4", artistId = "art1", format = ReleaseFormat.Single },
+			currentPosition = 0, weeksSinceRelease = 15, artistChartRunCompleted = false
+		};
+		var albumRec = new RecordRuntimeData {
+			baseRecord = new Record { recordId = "a1", artistId = "art1", format = ReleaseFormat.Album },
+			currentPosition = 12, weeksSinceRelease = 4, artistChartRunCompleted = false
+		};
+		Check(InFlightDropGuard.IsUnresolvedSingle(inflight, "art1", "s1")
+			&& !InFlightDropGuard.IsUnresolvedSingle(inflight, "art1", "s2")
+			&& InFlightDropGuard.IsUnresolvedSingle(youngOffChart, "art1", "s1")
+			&& !InFlightDropGuard.IsUnresolvedSingle(oldOffChart, "art1", "s1")
+			&& !InFlightDropGuard.IsUnresolvedSingle(albumRec, "art1", "s1")
+			&& !InFlightDropGuard.IsUnresolvedSingle(inflight, "art2", "s1"),
+			"in-flight drop guard protects only unresolved non-completing singles by the same act");
 		var laneObs = new List<FormatMemoryObservation> {
 			new() { releaseId = "a1", releaseWeek = 10, expectedNet = 1000f, estimatedOutcomeNet = 3000f, opportunityScale = 1000f, maturityWeight = 1f, allInEconomics = true, careerBand = 2 },
 			new() { releaseId = "a2", releaseWeek = 10, expectedNet = 1000f, estimatedOutcomeNet = 100f, opportunityScale = 1000f, maturityWeight = 1f, allInEconomics = false, careerBand = 2 },

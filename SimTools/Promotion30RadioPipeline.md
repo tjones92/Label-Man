@@ -189,6 +189,39 @@ Two independent opt-in flags were implemented and screened bundled on top of `p4
 - **`--renewal-declining-fix` works cleanly and is now permanent in `SimulationArguments.cs`:** it eliminated all `25/31` hitless-term `Declining` renewals (`0/33` now; `33` `not-wanted`, split `0:1, 1:16, 2+:16` by lifetime Top 40s) while keeping all `65` earned-retention renewals. Zero `p44rl` `2 → 3` misses had a `Declining` non-renewal inside their 26-week window, so it did **not** cause the `2 → 3` drop.
 - **`--lp-promo-forecast-excess` stays opt-in (keep `p42r` as reference):** it drove a major upper-tail jump (**`≥6 = 12 [4,4,4]` vs `7 [2,2,3]`**, `+71%` and up on every seed; `≥5` `20 → 26`; Major T40 `+2.17 pp` / T10 `+3.56 pp`), **but** cut `2 → 3` on all three seeds (`35.9% → 29.2%` all-win; `36.4% → 31.0%` `lw ≥ 1`). That tradeoff is why `p42r` stays the reference while we trace the `2 → 3` follow-up bottleneck.
 
+## In-flight single drop guard (`p45dg`) and stalled `#41–100` follow-up audit
+
+Tracing the `p42r` `2 → 3` misses (`166` acts, RFC-4180 quote-safe CSV) uncovered a live Stage 5 bug inside the `15` `zeroSingles` acts: **`5` acts were dropped for `performance-departure` 2–6 weeks *before* their 2nd Top 40 hit landed** (plus `2` band dissolutions). Meanwhile, the bulk of the `2 → 3` gap sits in **already-released follow-ups stalling below `#40`**: `41` peaked `#81–100`, `36` `#61–80`, `28` `#41–60`, `34` uncharted, `12` hit Top 40 after week 26, and `15` had no single.
+
+- `--drop-guard-inflight` (`-DropGuardInFlight`, [InFlightDropGuard.cs](../Systems/InFlightDropGuard.cs), [SimulatedArtist.cs](../Data/SimulatedArtist.cs), [AILabel.cs](../Data/AILabel.cs)): blocks performance drops while another single by the same act is unresolved (`#1–100` or `weeksSinceRelease ≤ 12`). **Adopted permanently** in `SimulationArguments.cs` (`stature-fanbase-v1`; opt-out `--no-drop-guard-inflight`).
+- Screened across seeds `5101, 5202, 5303` (105 wk) as `p45dg` (`p42r + --renewal-declining-fix + --drop-guard-inflight`; `--renewal-declining-fix` was picked up automatically from `SimulationArguments.cs`).
+
+| Metric (3-seed mean/pooled, 105 wk) | **`p42r`** | `p44rl` (`ren` + `lp`) | **`p45dg`** (`ren` + `dg`) |
+|---|---:|---:|---:|
+| `performance-departure` total | `2,921` | `2,861` | **`2,561`** (`−360`) |
+| Hit within 12 wk after drop (any / 2nd hit) | `48 / 6` | `35 / 14` | **`2 / 1`** (`−96%`) |
+| `Declining` zero-hit renewals (excl. bidder) | `25 / 31` | `0 / 33` | **`0 / 41`** |
+| Major `OrphanSingle` fail (Y1 / Y2) | `32.6% / 39.7%` | `35.4% / 35.6%` | `32.3% / 31.6%` |
+| Major `AlbumStandalone` fail (Y1 / Y2) | `46.0% / 23.9%` | `46.6% / 26.0%` | `43.7% / 34.9%` |
+| Major single releases (Y1 / Y2) | `1,475 / 1,556` | `1,491 / 1,645` | `1,481 / 1,617` |
+| All-win Major T40 / T10 share | `21.25% / 21.55%` | `23.42% / 25.11%` | `21.46% / 23.43%` |
+| `≥2 / ≥3 / ≥4 / ≥5 / ≥6` T40 acts (all-win) | `325 / 151 / 67 / 20 / 7` `[2,2,3]` | `352 / 130 / 62 / 26 / 12` `[4,4,4]` | `332 / 136 / 59 /` **`26 / 12`** `[2,6,4]` |
+| `≥2 / ≥3 / ≥4 / ≥5 / ≥6` T40 acts (`lw ≥ 1`) | `294 / 133 / 56 / 16 / 5` `[1,1,3]` | `317 / 115 / 49 / 21 / 9` `[4,2,3]` | `289 / 116 / 46 /` **`20 / 11`** `[2,5,4]` |
+| `2 → 3` in 26 wk (all-win) | **`93/259` (`35.9%`)** | `73/250` (`29.2%`) | `75/258` (`29.1%`) |
+| `2 → 3` in 26 wk (`lw ≥ 1`) | **`82/225` (`36.4%`)** | `67/216` (`31.0%`) | `71/212` (`33.5%`) |
+| Y2 `2+`-prior `#11–40` / T10 (13 wk) | `109 / 69` (668) | `105 / 68` (642) | `102 /` **`81`** (647) |
+| Rep wins/seed (`eligWin %`) / `revGrads` | `31.0` (`19.0%`) / `4.0` | `29.3` (`18.2%`) / `2.0` | **`32.0` (`20.1%`)** / `2.7` |
+| Chart units/seed / write-offs | `192.85M / $3.44M` | `193.38M / $3.46M` | `192.71M /` **`$3.39M`** |
+| Industry pretax mean/seed (`$M`) | `$160.91M` | `$160.59M` | **`$162.02M`** (`+$1.11M`) |
+
+**Pooled 3-seed pretax by tier (`$M`, `initialTier`):** `p45dg`: Major `274.47`, Independent `97.92`, MidTier `53.54`, Boutique `35.72`, Small `24.41`.
+
+**Cross-run attribution:**
+
+- **`--drop-guard-inflight` cleanly eliminated premature mid-flight drops** (`48 → 2` hits within 12 wk after drop; `6 → 1` second hits; `−360` total `performance-departure` events), doubled `lw ≥ 1` `≥6` acts (`5 → 11`, up on every seed), lifted Y2 `2+`-prior T10 (`69 → 81`), and raised industry pretax to `$162.02M` (`−$0.05M` write-offs).
+- **Shared shift comes from `--renewal-declining-fix`, not `--lp-promo-forecast-excess`:** both `p44rl` (`ren + lp`) and `p45dg` (`ren + dg`, no `lp`) reached `≥6 = 12` / `≥5 = 26` and `2 → 3 = 29.1–29.2%`.
+- **Next lever built (opt-in):** `--cell-currency-shift=ALPHA` ([CellExposure.cs](../Systems/CellExposure.cs), [SingleCommercialFit.cs](../Systems/SingleCommercialFit.cs), [FanAttachment.cs](../Systems/FanAttachment.cs)) shifts `z` by `ALPHA × currency × continuity` for `knows` and `likes` only (following `StationTrackRecordDesign.md` L1182 instead of pulling toward a fixed `MID = 0.30` plateau share).
+
 ## Reproduction
 
 ```powershell

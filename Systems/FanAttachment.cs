@@ -162,7 +162,7 @@ public static class FanAttachment {
 			if (NameRecognitionFloor.Enabled && RungResponse)
 				audience.nameFloor = NameRecognitionFloor.LaunchFloor(artist, record.recordId, regions[r].regionId,
 					snapshot.soundContinuity, audience.knowsShare);
-			if (CellExposure.Currency && RungResponse) audience.cellCurrency = CellExposure.LaunchCurrency(artist, regions[r], year, ledger, r);
+			if (CellExposure.TrackHeard && RungResponse) audience.cellCurrency = CellExposure.LaunchCurrency(artist, regions[r], year, ledger, r);
 			if (capture) launchRegions.Add(new(regions[r].regionId, ledger.RecognitionShape[r], audience.knowsShare, cells));
 			if (snapshot.drawShifts != null) audience.buyerMix = CellExposure.BuyerMix(regions[r], year, ledger, r);
 			if (CellExposure.Relationships && audience.buyerMix != null)
