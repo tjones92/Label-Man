@@ -16,6 +16,7 @@ public static class NamedAppeal {
 	public const string SongPrefix = "--named-appeal-song=";
 	public const string PerformancePrefix = "--named-appeal-performance=";
 	public const string ActSharePrefix = "--named-appeal-act-share=";
+	public const string EarActSwitch = "--named-appeal-ear-act";
 	public const string FanFloorPrefix = "--named-appeal-fan-floor=";
 	/// <summary>Which parts are on, for the screen: <c>draw</c> (the split national draw), <c>ear</c> (programmers' fit pick),
 	/// <c>fans</c> (fans' style fit at capture). Default all three.</summary>
@@ -25,6 +26,7 @@ public static class NamedAppeal {
 	public static bool Enabled { get; private set; }
 	public static bool Draw { get; private set; }
 	public static bool EarPick { get; private set; }
+	public static bool EarAct { get; private set; }
 	public static bool Fans { get; private set; }
 	public static double SongShare { get; private set; } = .2;
 	public static double PerformanceShare { get; private set; } = .2;
@@ -46,6 +48,9 @@ public static class NamedAppeal {
 		if (named.Length == 0 || named.Any(p => p != "draw" && p != "ear" && p != "fans"))
 			throw new ArgumentException(PartsPrefix + " takes draw, ear and fans, comma separated.");
 		Draw = Enabled && named.Contains("draw"); EarPick = Enabled && named.Contains("ear"); Fans = Enabled && named.Contains("fans");
+		EarAct = args.Contains(EarActSwitch);
+		if (EarAct && (!EarPick || ActShare <= 0d))
+			throw new ArgumentException(EarActSwitch + " requires " + Switch + " ear and positive " + ActSharePrefix + ".");
 		if (SongShare + PerformanceShare + ActShare > 1 + 1e-9) throw new ArgumentException(SongPrefix + ", " + PerformancePrefix + " and " + ActSharePrefix + " must sum to at most 1.");
 		if (!Enabled && args.Any(a => a.StartsWith(SongPrefix, StringComparison.Ordinal) || a.StartsWith(PerformancePrefix, StringComparison.Ordinal)
 			|| a.StartsWith(ActSharePrefix, StringComparison.Ordinal) || a.StartsWith(FanFloorPrefix, StringComparison.Ordinal) || a.StartsWith(PartsPrefix, StringComparison.Ordinal)))
@@ -63,11 +68,14 @@ public static class NamedAppeal {
 		+ (ActShare > 0d ? Math.Sqrt(ActShare) * act : 0d)
 		+ Math.Sqrt(Math.Max(0, 1 - SongShare - PerformanceShare - ActShare)) * taste;
 
-	/// <summary>A listener's hearing of the record: correlated <see cref="AudibleShare"/> with the true draw, through the
-	/// song and the performance; <paramref name="earNoise"/> is the listener's own standard normal.</summary>
-	internal static double Ear(double song, double performance, double earNoise) =>
-		Math.Sqrt(SongShare) * song + Math.Sqrt(PerformanceShare) * performance
-		+ Math.Sqrt(Math.Max(0, 1 - AudibleShare)) * earNoise;
+	/// <summary>A listener's hearing of the record: correlated with the true draw through song, performance, and
+	/// (when --named-appeal-ear-act is on) the act's persistent share; variance stays exactly 1.</summary>
+	internal static double Ear(double song, double performance, double earNoise, double act = 0d) =>
+		EarAct && ActShare > 0d
+			? Math.Sqrt(SongShare) * song + Math.Sqrt(PerformanceShare) * performance
+				+ Math.Sqrt(ActShare) * act + Math.Sqrt(Math.Max(0, 1 - SongShare - PerformanceShare - ActShare)) * earNoise
+			: Math.Sqrt(SongShare) * song + Math.Sqrt(PerformanceShare) * performance
+				+ Math.Sqrt(Math.Max(0, 1 - AudibleShare)) * earNoise;
 
 	/// <summary>A fan in <paramref name="segment"/> hears a record of these genres: the floor, plus the rest scaled by the
 	/// segment's taste for the primary genre or (at <see cref="SecondGenreWeight"/>) the second, each against the genre's

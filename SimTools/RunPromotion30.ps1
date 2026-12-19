@@ -36,7 +36,9 @@ param(
     [int]$ChartExposureTailRank,
     [switch]$ChartExposureTailRenorm,
     [double]$ChartVisibilityExponent,
-    [double]$NamedAppealActShare
+    [double]$NamedAppealActShare,
+    [switch]$NamedAppealEarAct,
+    [switch]$WomQualityOnce
 )
 $ErrorActionPreference = 'Stop'
 if (($PSBoundParameters.ContainsKey('GroupVariance') -or $EvidenceSpread -or $StrongAffinity) -and $Arm -ne 'live') {
@@ -107,6 +109,8 @@ if ($PSBoundParameters.ContainsKey('ChartExposureTailRank')) { $extra += "--char
 if ($ChartExposureTailRenorm) { $extra += '--chart-exposure-tail-renorm' }
 if ($PSBoundParameters.ContainsKey('ChartVisibilityExponent')) { $extra += "--chart-visibility-exponent=$($ChartVisibilityExponent.ToString([System.Globalization.CultureInfo]::InvariantCulture))" }
 if ($PSBoundParameters.ContainsKey('NamedAppealActShare')) { $extra += "--named-appeal-act-share=$($NamedAppealActShare.ToString([System.Globalization.CultureInfo]::InvariantCulture))" }
+if ($NamedAppealEarAct) { $extra += '--named-appeal-ear-act' }
+if ($WomQualityOnce) { $extra += '--wom-quality-once' }
 if ($VisitTargeting) {
     if (!$Visits) { throw 'Visit targeting requires visits.' }
     $extra += "--promotion30-visit-targeting=$VisitTargeting"

@@ -368,6 +368,98 @@ Two isolated opt-in flags were added (`dotnet build "Label Man.sln" --no-restore
 - **`p49t50r` (`tail=50 + renorm`)** delivered the tightest `2→3` spread (`[30.7, 31.4, 31.8]`), pushed `ALL ≥6` to `22 [7, 6, 9]` and `p=3+` to `40.7%` (`27.3 / 13.4` — exact 2:1 `#11–40:T10` ratio), and recovered `+2.81M` chart units / `+$0.51M` pretax over `p48t50`, though it did not undo `p48t50`'s `+471` extra bottom-chart `new` entries (`2,787` vs `2,811`).
 - **Next candidates:** combine the two orthogonal winners (`p50a25t50r`: `actShare=0.25 + tail=50 + renorm`) and/or sweep `actShare` higher (`0.35–0.40`).
 
+## `p49a25` `p=3+` audit and combined `p50a25t50r` confirmation
+
+Auditing `p49a25`'s `p=3+` charted entries (`n = 512`, 3 seeds pooled) pinpointed why `p=3+` stayed at `33.4%` despite `meanZ = +0.622`: `171` (`33.4%`) hit Top 40, **`127` (`24.8%`) stalled at `#41–60`**, and `214` (`41.8%`) stalled at `#61–100` (`42.9%` in `#41–70`). Tier (`Major 35.7%`, `MidTier 34.2%`, `Independent 33.5%`), `knows` (`0.542 / 0.532 / 0.513`), `cov`, `fmt`, `acc`, and `cont` were all flat. Two structural gaps separated hits from `#41–60` near-misses:
+
+- **Radio graduations (`Ear()` blind to `ActZ`):** `T40` averaged `3.30` trials → **`2.01` grads (`61%`)**, `#41–60` `2.75 → 0.93 (34%)`, `#61–100` `1.94 → 0.31 (16%)`. With `ActShare = 0.25`, `NamedAppeal.Ear()` still hears only `SongZ + PerformanceZ` (`R² = 0.40` vs `0.65` with `ActZ`).
+- **Stacked quality cliff (confirmed at matched `z ∈ [0.35, 1.04)`, `n = 152`):** `T40` (`n=45`) had `meanZ = +0.745, q = 0.772, grads = 1.40 (51%)`; `#41–60` (`n=48`) had `meanZ = +0.675, q = 0.715, grads = 0.88 (33%)`; `#61–100` (`n=59`) had `meanZ = +0.598, q = 0.690, grads = 0.22 (13%)`. Splitting the same `z` band on `q = 0.72` produced a **3.15× cliff**: `q < 0.72` (`n=72`) **`T40 = 13.9%`, `medPk = 61`, `grads = 0.51 (25%)`** vs `q ≥ 0.72` (`n=80`) **`T40 = 43.8%`, `medPk = 42`, `grads = 1.01 (40%)`** (note: `runtimeQuality` already persists at `ICC = 0.302`; `p=0: 0.677 → p=3+: 0.726`). `--wom-quality-once` is already implemented in [QualityResponseProbe.cs](../Systems/QualityResponseProbe.cs) (currently off).
+
+Combined `p50a25t50r` (`p49a25 + --chart-exposure-tail-rank=50 --chart-exposure-tail-renorm`) ran across seeds `5101, 5202, 5303` (105 weeks; `errors.log = 0` bytes on all three):
+
+| Metric (3-seed pooled/mean, 105 wk) | `p47csc` | `p49t50r` | `p49a25` (ref) | **`p50a25t50r`** | History (`3-win avg`) |
+|---|---:|---:|---:|---:|---:|
+| `T40 / run` (`T10/T40`) | `578.3` (`39.3%`) | `587.7` (`38.7%`) | `578.0` (`38.8%`) | `581.0` (**`38.1%`**) | `622.7` (`35.4%`) |
+| `Major T40 / T10 share` | `20.81% / 25.11%` | `22.12% / 24.34%` | `23.01% / 24.07%` | `20.88% / 21.54%` | — |
+| **`ALL ≥2 / ≥3 / ≥4 / ≥5 / ≥6`** | `319/133/69/37/19` | `338/124/68/33/22` | `343/169/81/51/27` `[8,8,11]` | **`360/173/92/52`**`/26` **`[8,10,8]`** | `339/190/123/81/63` |
+| **`IN ≥2 / ≥3 / ≥4 / ≥5 / ≥6`** | `276/112/57/31/14` | `295/105/58/28/17` | `324/154/75/45/20` | **`327/160/86/46/22`** | `316/168/109/73/57` |
+| `1→2 / 2→3 / 3→4` (26 wk) | `18.5%/32.1%/45.7%` | `18.4%/31.3%/52.7%` | `22.1%/`**`42.0%`**`/53.4%` | **`23.6%`**`/36.9%/`**`58.7%`** | `31.6%/55.2%/69.4%` |
+| `4→5 / 5→6` (26 wk) | `70.7% / 60.0%` | `61.9% / 90.0%` | `55.8% / 70.0%` | **`61.1% / 75.0%`** | `77.8% / 80.0%` |
+| `new` (`p=0`) T40% (`n`, `medPk`) | `41.8%` (`2,316`, `51`) | `35.5%` (`2,787`, `60`) | **`40.8%` (`2,155`, `54`)** | `34.7%` (`2,429`, `61`) | `40.1%` (`1,930`, `54`) |
+| `p=1` T40% (`medPk`) | `30.5%` (`68`) | `33.9%` (`61`) | `35.3%` (`63`) | **`36.1%` (`58`)** | `36.1%` (`55`) |
+| `p=2` T40% (`medPk`) | `26.7%` (`69`) | `28.2%` (`64`) | **`34.1%`** (`62`) | `31.5%` (`60`) | `46.4%` (`45`) |
+| `p=3+` T40% (`#11–40/T10`, `medPk`) | `35.9%` (`18.2/17.7`, `53`) | `40.7%` (`27.3/13.4`, `53`) | `33.4%` (`18.8/14.6`, `55`) | **`43.8%` (`28.0/15.9`, `46`)** | `54%` (`37/17`, `36`) |
+| `hot ≤13 / warm / cold` T40% | `35.4%/27.3%/25.5%` | `36.3%/35.1%/28.5%` | `39.8%/33.1%/25.8%` | **`41.0%/33.9%/31.1%`** | `50.1%/33.0%/29.8%` |
+| `Peak hist p=1,2 (#41–60 / #81–100)` | `4.7,6.9 / 16.5,18.0` | `6.8,8.5 / 13.3,13.2` | `5.1,7.9 / 14.0,14.3` | **`7.4,10.3 / 11.6,8.8`** | `~8.5,9.5 / ~12,9` |
+| `Chart units / write-offs` | `192.26M / $3.40M` | `189.69M / $3.63M` | **`195.48M / $3.37M`** | `193.59M / $3.49M` | — |
+| `Industry pretax mean/seed` | `$162.25M` | `$161.96M` | `$162.14M` | **`$162.70M`** (new high) | — |
+
+**Pooled 3-seed pretax by tier (`$M`, `initialTier`):** `p50a25t50r`: Major `275.66`, Independent `97.09`, MidTier `52.82`, Boutique `33.70`, Small `28.84`.
+
+**Decision & promotion:** **`p50a25t50r`** (`p49a25 + --chart-exposure-tail-rank=50 --chart-exposure-tail-renorm`) is promoted as the **new experimental reference** (live defaults in `SimulationArguments.cs` remain unchanged; flags stay opt-in). It set **all-time highs on `IN ≥2..6` (`327/160/86/46/22`), `ALL ≥2..5` (`360/173/92/52`), `p=3+` (`43.8%`, `medPk 46`), `p=1` (`36.1%`), `hot` (`41.0%`), `cold` (`31.1%`), `1→2` (`23.6%`), `3→4` (`58.7%`), and industry pretax (`$162.70M`)** — with only the expected `tail=50` tradeoff on `new` (`40.8% → 34.7%`, `2,155 → 2,429`). Next isolated tests on top of `p49a25` (no `tail=50` dilution): **`--wom-quality-once`** (`p51a25wom`, already implemented) and **`--named-appeal-ear-act`** (`p51a25ear`, exposing `ActZ` to `NamedAppeal.Ear()`).
+
+## Isolated structural repairs on `p49a25`: `--wom-quality-once` (`p51a25wom`) and `--named-appeal-ear-act` (`p51a25ear`)
+
+Added opt-in `--named-appeal-ear-act` ([NamedAppeal.cs](../Systems/NamedAppeal.cs), [SingleCommercialFit.cs](../Systems/SingleCommercialFit.cs), [RunPromotion30.ps1](../SimTools/RunPromotion30.ps1); exact identity when omitted; `dotnet build "Label Man.sln" --no-restore` passed with `0` errors) and wired `-WomQualityOnce` in `RunPromotion30.ps1`. Both ran isolated on top of `p49a25` (no `tail=50`) across seeds `5101, 5202, 5303` (105 weeks; `errors.log = 0` bytes on all 6 runs):
+
+| Metric (3-seed pooled/mean, 105 wk) | `p49a25` | `p50a25t50r` (ref) | **`p51a25wom`** (`+ womOnce`) | **`p51a25ear`** (`+ earAct`) | History (`3-win avg`) |
+|---|---:|---:|---:|---:|---:|
+| `T40 / run` (`T10/T40`) | `578.0` (`38.8%`) | `581.0` (`38.1%`) | `579.3` (**`37.7%`**) | `584.0` (`38.8%`) | `622.7` (`35.4%`) |
+| `Major T40 / T10 share` | `23.01% / 24.07%` | `20.88% / 21.54%` | `20.89% / 21.65%` | `21.12% / 22.21%` | — |
+| **`ALL ≥2 / ≥3 / ≥4 / ≥5 / ≥6`** | `343/169/81/51/27` | **`360`**`/173/92/52/26` | `342/175/95/48/28` `[10,8,10]` | `351/`**`183/98/55/29`** `[8,13,8]` | `339/190/123/81/63` |
+| **`IN ≥2 / ≥3 / ≥4 / ≥5 / ≥6`** | `324/154/75/45/20` | **`327`**`/160/86/46/22` | `319/158/86/45/`**`26`** | `324/`**`172/89/47`**`/25` | `316/168/109/73/57` |
+| `1→2 / 2→3 / 3→4` (26 wk) | `22.1%/42.0%/53.4%` | `23.6%/36.9%/`**`58.7%`** | `22.6%/`**`43.0%`**`/48.5%` | **`25.1%`**`/39.8%/45.9%` | `31.6%/55.2%/69.4%` |
+| `2→3` per seed | `[38.6, 43.5, 43.9]` | `[35.5, 35.8, 39.4]` | **`[42.4, 47.7, 39.1]`** | `[39.1, 41.1, 39.1]` | — |
+| `4→5 / 5→6` (26 wk) | `55.8% / 70.0%` | `61.1% / 75.0%` | `63.8% /` **`90.0%`** | `63.5% / 70.8%` | `77.8% / 80.0%` |
+| `new` (`p=0`) T40% (`n`, `medPk`) | `40.8%` (`2,155`, `54`) | `34.7%` (`2,429`, `61`) | **`40.4%` (`2,056`, `54`)** | `39.0%` (`2,163`, `55`) | `40.1%` (`1,930`, `54`) |
+| `p=1` T40% (`medPk`, `wks/wPk`) | `35.3%` (`63`, `6/5`) | `36.1%` (`58`, `6/4`) | `36.3%` (`63`, `7/5`) | **`38.1%`** (`62`, `6/5`) | `36.1%` (`55`, `6/5`) |
+| `p=2` T40% (`medPk`) | **`34.1%`** (`62`) | `31.5%` (`60`) | `31.0%` (`62`) | `33.6%` (`62`) | `46.4%` (`45`) |
+| `p=3+` T40% (`#11–40/T10`, `n`, `medPk`) | `33.4%` (`18.8/14.6`, `512`) | **`43.8%` (`28.0/15.9`, `447`, `46`)** | `40.7%` (`24.0/16.7`, **`538`**, `50`) | `39.3%` (`21.8/17.4`, `522`, `52`) | `54%` (`37/17`, `~710`) |
+| `hot ≤13 / warm / cold` T40% | `39.8%/33.1%/25.8%` | `41.0%/33.9%/`**`31.1%`** | `40.1%/36.3%/27.7%` | **`42.1%/38.1%`**`/26.5%` | `50.1%/33.0%/29.8%` |
+| `Chart units / write-offs` | `195.48M / $3.37M` | `193.59M / $3.49M` | **`197.19M`** `/ $3.51M` | `195.79M / $3.43M` | — |
+| `Industry pretax mean/seed` | `$162.14M` | **`$162.70M`** | `$161.96M` | `$161.10M` | — |
+
+**Pooled 3-seed pretax by tier (`$M`, `initialTier`):** `p51a25wom`: Major `278.53`, Independent `94.72`, MidTier `53.84`, Boutique `32.95`, Small `25.85`; `p51a25ear`: Major `274.61`, Independent `94.53`, MidTier `54.36`, Boutique `32.83`, Small `26.96`.
+
+**Matched-`z` verification of `--wom-quality-once` (`p=3+`, `z ∈ [0.35, 1.04)`):** `p49a25 → p51a25wom` lifted `q < 0.72` from **`13.9% → 23.2%`** (`+9.3 pp`, `grads 0.51 → 0.71`), left `q ≥ 0.72` flat (`43.8% → 44.0%`), narrowed the quality cliff from **`3.15× → 1.90×`**, and cut `#41–60` near-misses from `48 → 38`.
+
+**Takeaway:** Both principled fixes hit cleanly with **zero `tail=50` dilution on `new`**:
+- **`p51a25ear`** set all-time highs on **`ALL ≥3..6` (`183 / 98 / 55 / 29` `[8, 13, 8]`)**, **`IN ≥3` (`172`, matching/exceeding history's `168`!)**, `IN ≥4` (`89`), `IN ≥5` (`47`), `1→2` (`25.1%`), `p=1` (`38.1%`), `hot` (`42.1%`), and `warm` (`38.1%`).
+- **`p51a25wom`** set all-time highs on **`IN ≥6` (`26`)**, **`2→3` (`43.0%` `[42.4, 47.7, 39.1]`)**, **`5→6` (`90.0%`)**, **`p=3+` volume (`538`)**, and **chart units (`197.19M`)**, while holding **`ALL ≥6 = 28 [10, 8, 10]`** (tightest spread yet) and **`new` dead-on history (`40.4%`, `2,056` entries, `medPk 54`, `7/5`)**.
+- **Obvious next combination:** stack both clean fixes (`p52a25womear`: `p49a25 + --wom-quality-once + --named-appeal-ear-act`, no `tail=50`) and compare with and without `tail=50 + renorm` (`p52a25womeart50r`).
+
+## Holdout seed `5707` screen: stacked `p52a25womear` vs `p52a25womeart50r`
+
+Both clean fixes (`--wom-quality-once` and `--named-appeal-ear-act`) were stacked on top of `p49a25` and run in parallel alongside same-seed baseline `p49a25` and full combo `p52a25womeart50r` (`+ --chart-exposure-tail-rank=50 --chart-exposure-tail-renorm`) on clean holdout seed `5707` (105 weeks; `errors.log = 0` bytes on all three; `CELL_CURRENCY`: `medianCurrency = 0.133 / 0.133 / 0.138`, `above25 = 0.308 / 0.315 / 0.319`):
+
+| Metric (single holdout seed `5707`, 105 wk) | `p49a25` | **`p52a25womear`** (`+ womOnce + earAct`) | **`p52a25womeart50r`** (`+ tail=50 + renorm`) |
+|---|---:|---:|---:|
+| `T40` (`T10/T40`) | `580` (`36.7%`) | `580` (`39.1%`) | **`591`** (`38.4%`) |
+| `Major T40 / T10 share` | **`22.07% / 22.54%`** | `21.72% / 25.99%` | `18.78% / 17.62%` |
+| **`ALL ≥2 / ≥3 / ≥4 / ≥5 / ≥6`** | `120/59/29/18/`**`14`** | `119/`**`64/34/25`**`/13` | **`131`**`/62/30/17/11` |
+| **`IN ≥2 / ≥3 / ≥4 / ≥5 / ≥6`** | `107/52/27/17/`**`11`** | `109/`**`59/32/21`**`/9` | **`120`**`/55/27/16/10` |
+| `1→2 / 2→3 / 3→4` (26 wk) | `26.1%/39.2%/`**`56.1%`** | `27.2%/`**`40.2%`**`/53.5%` | **`29.5%`**`/37.4%/42.5%` |
+| `4→5 / 5→6` (26 wk) | `81.2% /` **`90.0%`** | **`81.8%`** `/ 64.3%` | `61.1% / 71.4%` |
+| `new` (`p=0`) T40% (`n`, `medPk`, `wks/wPk`) | **`39.9%` (`671`, `55`, `6/5`)** | `37.4%` (`684`, `58`, `6/5`) | `35.3%` (`780`, `62`, `5/4`) |
+| `p=1` T40% (`n`, `medPk`, `wks/wPk`) | `37.1%` (`321`, `61`, `6/5`) | **`42.4%` (`283`, `54`, `7/5`)** | `40.4%` (`317`, `56`, `7/5`) |
+| `p=2` T40% (`n`, `medPk`) | `30.2%` (`192`, `64`) | `31.6%` (`193`, `66`) | **`33.0%`** (`191`, **`58`**) |
+| `p=3+` T40% (`#11–40/T10`, `n`, `medPk`) | **`44.8%`** (`26.4/18.4`, `174`, `45`) | `44.7%` (`24.9/19.8`, **`197`**, `47`) | `39.0%` (`23.2/15.8`, `177`, `50`) |
+| `hot ≤13 / warm 14–26 / cold >26` T40%\* | `52.3%/33.1%/21.8%` | `47.2%/37.0%/`**`30.4%`** | `48.7%/`**`38.2%`**`/24.9%` |
+| `Peak hist p=1,2 (#41–60 / #81–100)` | `41,30 / 97,51` | `30,21 / 83,57` | **`39,37 / 64,36`** |
+| `p=3+ q < 0.72 / q ≥ 0.72` (unmatched `z`) | `28.8% (59) / 53.0% (115)` (`1.84×`) | `33.3% (78) / 52.1% (119)` (`1.56×`) | **`34.2% (76) / 42.6% (101)` (`1.24×`)** |
+| `p=3+ research-trial / research-graduated` | `496 / 115` | **`601 / 135`** | `448 / 98` |
+| `Chart units / write-offs` | `198.85M / $3.73M` | **`199.41M / $3.56M`** | `193.16M / $3.76M` |
+| `Industry pretax` | `$165.10M` | `$164.10M` | **`$167.39M`** |
+
+*\*Single-seed `hot/warm/cold` computed consistently across all three `5707` arms as `first_wk − max(prior first_t40)` for `first_wk > 1`.*
+
+**Pretax by tier (`$M`, `initialTier`, seed `5707`):** `p49a25`: Major `102.43`, Independent `25.30`, MidTier `17.45`, Boutique `11.01`, Small `8.91`; `p52a25womear`: Major `98.17`, Independent `26.44`, MidTier `17.13`, Boutique `12.14`, Small `10.22`; `p52a25womeart50r`: Major `100.63`, Independent `25.93`, MidTier `16.29`, Boutique `13.44`, Small `11.09`.
+
+**Takeaway (single hot holdout seed — directional only):** `5707` is a hot baseline (`p49a25` already hit `ALL ≥6 = 14`, `p=3+ = 44.8%`, pretax `$165.10M`), so treat these deltas as directional until a 3-seed `5101, 5202, 5303` confirmation:
+- **`p52a25womear` (no `tail=50`)** stacked cleanly on the holdout seed: it lifted `ALL ≥3..5` (`59/29/18 → 64/34/25`), `IN ≥2..5` (`107/52/27/17 → 109/59/32/21`), `1→2 / 2→3` (`26.1/39.2% → 27.2/40.2%`), `p=1` (`37.1% → 42.4%`, `medPk 61 → 54`), `p=3+` volume (`174 → 197` at flat `44.7%` T40%; `research-graduated 115 → 135`), `cold` (`21.8% → 30.4%`), and chart units (`199.41M`, lowest write-offs `$3.56M`), while narrowing the `p=3+` quality cliff (`1.84× → 1.56×`) with **no `tail=50` flood on `new`** (`671 → 684`).
+- **`p52a25womeart50r` (with `tail=50 + renorm`)** pushed `ALL/IN ≥2` (`131 / 120`), `1→2` (`29.5%`), `#81–100` suppression (`64, 36`), and industry pretax (`$167.39M`), **but** flooded `new` (`684 → 780`, `35.3%`, `medPk 62`), cut Major share (`18.78% / 17.62%`), lowered chart units (`193.16M`), and pulled back `ALL ≥3..6` (`62/30/17/11`), `IN ≥3..5` (`55/27/16`), `2→3 / 3→4 / 4→5`, and `p=3+` (`39.0%`, `research-graduated 98`).
+- **Reference unchanged:** keep `p50a25t50r` as the documented reference until `p52a25womear` is confirmed across `5101, 5202, 5303`.
+
 ## Reproduction
 
 ```powershell
@@ -390,6 +482,13 @@ powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p47
 powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p48t50 -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.0 -CellCurrencyShiftCap -ChartExposureTailRank 50
 powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p48v0 -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.0 -CellCurrencyShiftCap -ChartVisibilityExponent 0
 
-# Current experimental reference (p49a25): p47csc + per-act commercial-fit share (0.25)
+# Previous experimental reference (p49a25): p47csc + per-act commercial-fit share (0.25)
 powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p49a25 -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.0 -CellCurrencyShiftCap -NamedAppealActShare 0.25
+
+# Current experimental reference (p50a25t50r): p49a25 + renormalized tail-rank 50
+powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p50a25t50r -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.0 -CellCurrencyShiftCap -NamedAppealActShare 0.25 -ChartExposureTailRank 50 -ChartExposureTailRenorm
+
+# Candidate stacked clean fixes on holdout seed 5707 (no tail=50; with tail=50 + renorm)
+powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p52a25womear -Arm live -Weeks 105 -Seeds 5707 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.0 -CellCurrencyShiftCap -NamedAppealActShare 0.25 -NamedAppealEarAct -WomQualityOnce
+powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p52a25womeart50r -Arm live -Weeks 105 -Seeds 5707 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.0 -CellCurrencyShiftCap -NamedAppealActShare 0.25 -NamedAppealEarAct -WomQualityOnce -ChartExposureTailRank 50 -ChartExposureTailRenorm
 ```

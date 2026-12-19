@@ -558,7 +558,9 @@ public static class SingleCommercialFit {
 		if (!Applies(record)) return 0d;
 		Record r = record.baseRecord;
 		float push = ActEarnedCampaignImpact.Apply(ChartSimulator.GetCampaignImpact(label), r.recordId) * RecordCampaignSpend.PushFactor(record);
-		double ear = NamedAppeal.Ear(SongZ(r, record.recentCoverAtLaunch), PerformanceZ(r), Normal(r.recordId, "ear|" + listenerId, EarDecision));
+		double act = NamedAppeal.EarAct && NamedAppeal.ActShare > 0d && !string.IsNullOrEmpty(r.artistId)
+			? Normal(r.artistId, ActKey, ActDecision) : 0d;
+		double ear = NamedAppeal.Ear(SongZ(r, record.recentCoverAtLaunch), PerformanceZ(r), Normal(r.recordId, "ear|" + listenerId, EarDecision), act);
 		return National(ear, record.initialLaunchAwareness, push, 0f);
 	}
 
