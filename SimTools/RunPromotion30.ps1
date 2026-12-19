@@ -31,7 +31,8 @@ param(
     [switch]$RenewalDecliningFix,
     [switch]$LpPromoForecastExcess,
     [switch]$DropGuardInFlight,
-    [double]$CellCurrencyShift
+    [double]$CellCurrencyShift,
+    [switch]$CellCurrencyShiftCap
 )
 $ErrorActionPreference = 'Stop'
 if (($PSBoundParameters.ContainsKey('GroupVariance') -or $EvidenceSpread -or $StrongAffinity) -and $Arm -ne 'live') {
@@ -97,6 +98,7 @@ if ($RenewalDecliningFix) { $extra += '--renewal-declining-fix' }
 if ($LpPromoForecastExcess) { $extra += '--lp-promo-forecast-excess' }
 if ($DropGuardInFlight) { $extra += '--drop-guard-inflight' }
 if ($PSBoundParameters.ContainsKey('CellCurrencyShift')) { $extra += "--cell-currency-shift=$($CellCurrencyShift.ToString([System.Globalization.CultureInfo]::InvariantCulture))" }
+if ($CellCurrencyShiftCap) { $extra += '--cell-currency-shift-cap' }
 if ($VisitTargeting) {
     if (!$Visits) { throw 'Visit targeting requires visits.' }
     $extra += "--promotion30-visit-targeting=$VisitTargeting"

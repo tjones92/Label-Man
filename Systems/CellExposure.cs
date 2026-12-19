@@ -41,6 +41,7 @@ internal static partial class CellExposure {
 	/// Strangers and draws at or above MID are unchanged.</summary>
 	internal const string CurrencySwitch = "--cell-currency";
 	internal const string CurrencyShiftSwitch = "--cell-currency-shift=";
+	internal const string CurrencyShiftCapSwitch = "--cell-currency-shift-cap";
 	internal const double CurrencyHalfLifeWeeks = 13;
 	internal const double DefaultAlpha = 1, DefaultMid = .3, DefaultHeardHalf = 3;
 	internal static bool Currency { get; private set; }
@@ -48,6 +49,9 @@ internal static partial class CellExposure {
 	/// by ALPHA x currency x continuity (using the same 13-week heard memory as --cell-currency), instead of
 	/// pulling toward a fixed MID share of the plateau. Zero when off.</summary>
 	internal static double CurrencyShift { get; private set; }
+	/// <summary>--cell-currency-shift-cap: clamps the shifted knows/likes draw to the connection threshold
+	/// so already-connected hits (z >= threshold) and crossing draws do not enter the UpsideSigma tail.</summary>
+	internal static bool CurrencyShiftCap { get; private set; }
 	internal static bool TrackHeard => Currency || CurrencyShift > 0;
 	/// <summary>--cell-age-split: listening by daypart with block programming on Full Service and MOR, and the
 	/// mainstream audience's pick between Top 40 and Full Service by age (DemographicCells).</summary>
@@ -194,6 +198,9 @@ internal static partial class CellExposure {
 				throw new ArgumentException(CurrencyShiftSwitch + "ALPHA takes a draw shift in (0, 1.5].");
 			CurrencyShift = shift;
 		}
+		CurrencyShiftCap = args.Contains(CurrencyShiftCapSwitch);
+		if (CurrencyShiftCap && CurrencyShift <= 0)
+			throw new ArgumentException(CurrencyShiftCapSwitch + " requires " + CurrencyShiftSwitch + ".");
 		AgeSplit = args.Contains(AgeSplitSwitch);
 		if (AgeSplit && named.Length == 0) throw new ArgumentException(AgeSplitSwitch + " requires " + Switch + ".");
 		MusicHours = args.Contains(MusicHoursSwitch);
@@ -716,7 +723,7 @@ internal static partial class CellExposure {
 		var sorted = launchCurrencies.OrderBy(c => c).ToList();
 		double median = sorted.Count == 0 ? 0 : sorted[sorted.Count / 2];
 		GD.Print(FormattableString.Invariant(
-			$"CELL_CURRENCY buyers={CurrencyBuyers} alpha={Alpha:0.###} mid={Mid:0.###} heardHalf={HeardHalf:0.###} shift={CurrencyShift:0.###} regionLaunches={sorted.Count} medianCurrency={median:0.###} above25={(sorted.Count == 0 ? 0 : sorted.Count(c => c > .25) / (double)sorted.Count):0.###}"));
+			$"CELL_CURRENCY buyers={CurrencyBuyers} alpha={Alpha:0.###} mid={Mid:0.###} heardHalf={HeardHalf:0.###} shift={CurrencyShift:0.###} shiftCap={CurrencyShiftCap} regionLaunches={sorted.Count} medianCurrency={median:0.###} above25={(sorted.Count == 0 ? 0 : sorted.Count(c => c > .25) / (double)sorted.Count):0.###}"));
 	}
 }
 

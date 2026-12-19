@@ -222,6 +222,82 @@ Tracing the `p42r` `2 → 3` misses (`166` acts, RFC-4180 quote-safe CSV) uncove
 - **Shared shift comes from `--renewal-declining-fix`, not `--lp-promo-forecast-excess`:** both `p44rl` (`ren + lp`) and `p45dg` (`ren + dg`, no `lp`) reached `≥6 = 12` / `≥5 = 26` and `2 → 3 = 29.1–29.2%`.
 - **Next lever built (opt-in):** `--cell-currency-shift=ALPHA` ([CellExposure.cs](../Systems/CellExposure.cs), [SingleCommercialFit.cs](../Systems/SingleCommercialFit.cs), [FanAttachment.cs](../Systems/FanAttachment.cs)) shifts `z` by `ALPHA × currency × continuity` for `knows` and `likes` only (following `StationTrackRecordDesign.md` L1182 instead of pulling toward a fixed `MID = 0.30` plateau share).
 
+## Draw-shift currency confirmation (`p46cs10`, `ALPHA = 1.0`)
+
+`--cell-currency-shift=1.0` (`-CellCurrencyShift 1.0`) was run on top of `p45dg` (`--renewal-declining-fix` and `--drop-guard-inflight` both active via `SimulationArguments.cs`) across seeds `5101, 5202, 5303` (105 weeks; `errors.log` = `0` bytes on all three; `5101`: `medianCurrency = 0.142`, `above25 = 0.317`).
+
+| Metric (3-seed pooled/mean, 105 wk) | `p42r` | **`p45dg`** (base) | **`p46cs10`** (`shift=1.0`) | `p46cs10` vs `p45dg` |
+|---|---:|---:|---:|---:|
+| Major T40 / T10 share | `21.25% / 21.55%` | `21.46% / 23.43%` | **`23.09% / 26.17%`** | `+1.63 / +2.74 pp` |
+| Mean T40 wks / hit | `7.34` | `7.26` | `7.27` | `+0.01` |
+| `ALL-WIN ≥2 / ≥3 / ≥4 / ≥5 / ≥6` | `325 / 151 / 67 / 20 / 7` `[2,2,3]` | `332 / 136 / 59 / 26 / 12` `[2,6,4]` | **`357 / 139 / 71 / 27 / 16`** `[5,5,6]` | `+25 / +3 / +12 / +1 /` **`+4`** |
+| `IN-WIN ≥2 / ≥3 / ≥4 / ≥5 / ≥6` | `294 / 133 / 56 / 16 / 5` `[1,1,3]` | `289 / 116 / 46 / 20 / 11` `[2,5,4]` | **`310`** `/ 115 /` **`59 / 21 / 11`** `[3,3,5]` | `+21 / −1 / +13 / +1 / 0` |
+| `2 → 3` in 26 wk (all-win) | `93/259` (`35.9%`) | `75/258` (`29.1%`) | **`82/277` (`29.6%`)** | `+7` hits (`+0.5 pp`) |
+| — per seed (`5101 / 5202 / 5303`) | `32.6% / 40.8% / 35.1%` | `19.5% / 33.3% / 34.5%` | `26.2% / 36.2% / 26.3%` | up on 2 of 3 seeds |
+| — Major / Non-Major `2 → 3` | `39.7% / 34.7%` | `27.8% / 29.6%` | **`32.4%`** `/ 28.6%` | `+4.6 / −1.0 pp` |
+| `2 → 3` in 26 wk (`lw ≥ 1`) | `82/225` (`36.4%`) | `71/212` (`33.5%`) | `70/229` (`30.6%`) | `−2.9 pp` |
+| Y2 `2+`-prior `#11–40` / T10 (13 wk) | `109 / 69` (668) | `102 / 81` (647) | `97 /` **`96`** (648) | `−5 / +15` |
+| `PerfDep` (`hit ≤ 12 wk` after drop) | `2,921` (`48`) | `2,561` (`2`) | `2,577` (**`1`**) | `−1` |
+| Rep wins/seed (`eligWin %`) / `revGrads` | `31.0` (`19.0%`) / `4.0` | `32.0` (`20.1%`) / `2.7` | `29.0` (`17.5%`) / **`4.0`** | `−3.0 / +1.3` |
+| GK pairs grads/seed (`%`) / T40% | `2,102.3` (`17.8%`) / `59.5%` | `2,108.3` (`17.7%`) / `59.2%` | `2,116.0` (`17.8%`) / **`59.7%`** | `+7.7 / +0.5 pp` |
+| Chart units/seed / write-offs | `192.85M / $3.44M` | `192.71M / $3.39M` | **`193.89M`** `/ $3.45M` | `+1.18M / +$0.06M` |
+| Industry pretax mean/seed (`$M`) | `$160.91M` | `$162.02M` | **`$162.00M`** | `−$0.02M` |
+
+**Pooled 3-seed pretax by tier (`$M`, `initialTier`):** `p46cs10`: Major `279.84`, Independent `92.09`, MidTier `55.96`, Boutique `33.25`, Small `24.86`.
+
+**Hot 100 entries by last Top 40 recency (3-seed pooled):**
+
+| Group | History | `p45dg` | **`p46cs10`** |
+|---|---|---|---|
+| `new` (`T40`, `#11–40 / T10`, `wks / wPk`) | `42.1%` (`23.5 / 18.6`), `8 / 5` | `43.1%` (`27.8 / 15.3`), `7 / 4` | **`41.6%` (`27.4 / 14.2`), `7 / 4`** |
+| `hot ≤13 wk` | `51.9%` (`35.7 / 16.2`), `7 / 5` | `34.3%` (`17.1 / 17.3`), `7 / 3` | **`38.0%` (`19.1 / 18.9`), `7 / 4`** |
+| `warm 14–26 wk` | `42.1%` (`28.4 / 13.8`), `7 / 4` | `34.5%` (`19.3 / 15.2`), `6 / 3` | `34.6%` (`18.3 / 16.3`), **`6.5 / 3`** |
+| `cold 27+ wk` | `26.4%` (`18.7 / 7.7`), `6 / 4` | `26.5%` (`12.9 / 13.6`), `5 / 3` | **`29.1%` (`17.1 / 12.0`), `6 / 3`** |
+
+**`2+-prior` Top 40 rate by commercial-fit `z`-bin (`p45dg → p46cs10`):** `< −0.5`: `3% → 2%`, `[−0.5, 0)`: `9% → 9%`, `[0, 0.5)`: `19% → 22%`, `[0.5, 1.04)`: **`36% → 46%`**, `≥ 1.04`: `61% → 64%`.
+
+**Takeaway:** `p46cs10` brought **`ALL-WIN ≥6` to `16 [5,5,6]`** (vs history's `17`), `≥5 = 27`, `≥4 = 71`, `≥2 = 357`, record chart units (`193.89M`), tied-record pretax (`$162.00M`), and preserved `new`/`cold` guards with longer builds (`hot ≤13 wk` `7 / 4` vs old `--cell-currency`'s `3 / 1`). Remaining gap: `#11–40` vs `Top 10` tilt (`hot ≤13 wk` `19.1% / 18.9%` and `Y2 2+`-prior `97 / 96` vs history's `35.7% / 16.2%`) and `2 → 3` (`82/277 = 29.6%`). Keep `--cell-currency-shift` opt-in while diagnosing the `#11–40` vs `Top 10` split.
+
+## Capped draw-shift currency (`p47csc`, new experimental reference)
+
+`--cell-currency-shift=1.0 --cell-currency-shift-cap` (`-CellCurrencyShift 1.0 -CellCurrencyShiftCap`, [CellExposure.cs](../Systems/CellExposure.cs), [SingleCommercialFit.cs](../Systems/SingleCommercialFit.cs)) clamps the shifted `knows`/`likes` draw to the connection threshold (`baseVal < threshold ? Math.Min(baseVal + currencyShift, threshold) : baseVal`) so already-connected hits (`z >= threshold`) and crossing draws do not enter the `UpsideSigma` tail. Run on top of `p45dg` (`--renewal-declining-fix` and `--drop-guard-inflight` active via `SimulationArguments.cs`) across seeds `5101, 5202, 5303` (105 weeks; `errors.log` = `0` bytes on all three; `CELL_CURRENCY`: `5101` `medianCurrency=0.143, above25=0.317`; `5202` `0.138, 0.315`; `5303` `0.150, 0.326`).
+
+| Metric (3-seed pooled/mean, 105 wk) | **`p45dg`** (base) | `p46cs10` (`shift=1.0`) | **`p47csc`** (`+ cap`, ref) | `p47csc` vs `p46cs10` |
+|---|---:|---:|---:|---:|
+| Major `OrphanSingle` fail (Y1 / Y2) | `32.3% / 31.6%` | `32.8% / 35.5%` | `39.0% / 42.0%` | `+6.2 / +6.5 pp` |
+| Major `AlbumStandalone` fail (Y1 / Y2) | `43.7% / 34.9%` | `42.4% / 27.0%` | `44.4% / 34.1%` | `+2.0 / +7.1 pp` |
+| Major T40 / T10 share | `21.46% / 23.43%` | `23.09% / 26.17%` | `20.81% / 25.11%` | `−2.28 / −1.06 pp` |
+| Mean T40 wks / hit | `7.26` | `7.27` | **`7.33`** | `+0.06` |
+| `ALL-WIN ≥2 / ≥3 / ≥4 / ≥5 / ≥6` | `332 / 136 / 59 / 26 / 12` `[2,6,4]` | `357 / 139 / 71 / 27 / 16` `[5,5,6]` | `319 / 133 / 69 /` **`37 / 19`** `[12,4,3]` | `−38 / −6 / −2 /` **`+10 / +3`** |
+| `IN-WIN ≥2 / ≥3 / ≥4 / ≥5 / ≥6` | `289 / 116 / 46 / 20 / 11` `[2,5,4]` | `310 / 115 / 59 / 21 / 11` `[3,3,5]` | `276 / 112 / 57 /` **`31 / 14`** `[10,3,1]` | `−34 / −3 / −2 /` **`+10 / +3`** |
+| `2 → 3` in 26 wk (all-win) | `75/258` (`29.1%`) | `82/277` (`29.6%`) | **`80/249` (`32.1%`)** | **`+2.5 pp`** |
+| — per seed (`5101 / 5202 / 5303`) | `19.5% / 33.3% / 34.5%` | `26.2% / 36.2% / 26.3%` | **`35.2% / 31.5% / 30.2%`** | tighter spread |
+| — Major / Non-Major `2 → 3` | `27.8% / 29.6%` | `32.4% / 28.6%` | **`38.6% / 29.6%`** | `+6.2 / +1.0 pp` |
+| `2 → 3` in 26 wk (`lw ≥ 1`) | `71/212` (`33.5%`) | `70/229` (`30.6%`) | **`70/201` (`34.8%`)** | **`+4.2 pp`** |
+| Y2 `2+`-prior `#11–40` / T10 (`all Y2`) | `102 / 81` (647) | `95 / 98` (648) | **`103`** `/ 95` (669) | `+8 / −3` |
+| `PerfDep` (`hit ≤ 12 wk` after drop) | `2,561` (`2`) | `2,577` (`1`) | `2,526` (`3`) | `+2` |
+| Rep wins/seed (`eligWin %`) / `revGrads` | `32.7` (`19.0%`) / `2.7` | `32.0` (`17.7%`) / `4.0` | `33.0` (`17.4%`) / `1.7` | `+1.0 / −2.3` |
+| GK pairs grads/seed (`%`) / T40% | `2,108.3` (`17.7%`) / `59.2%` | `2,116.0` (`17.8%`) / `59.7%` | **`2,162.7` (`18.2%`)** `/ 59.4%` | `+46.7 / −0.3 pp` |
+| Chart units/seed / write-offs | `192.71M / $3.39M` | `193.89M / $3.45M` | `192.26M /` **`$3.40M`** | `−1.63M / −$0.05M` |
+| Industry pretax mean/seed (`$M`) | `$162.02M` | `$162.00M` | **`$162.25M`** | `+$0.25M` (new high) |
+
+**Per-seed career depth (`p47csc`):** `5101`: `ALL=[100, 38, 27, 18, 12]`, `IN=[86, 32, 26, 17, 10]`, `maxHits=12`, pretax `$165.71M`; `5202`: `ALL=[115, 45, 20, 10, 4]`, `IN=[100, 37, 17, 7, 3]`, `maxHits=9`, pretax `$161.99M`; `5303`: `ALL=[104, 50, 22, 9, 3]`, `IN=[90, 43, 14, 7, 1]`, `maxHits=10`, pretax `$159.05M`.
+
+**Pooled 3-seed pretax by tier (`$M`, `initialTier`):** `p47csc`: Major `278.82`, Independent `96.91`, MidTier `54.07`, Boutique `33.34`, Small `23.62`.
+
+**Hot 100 entries by last Top 40 recency (apples-to-apples, 3-seed pooled, `launchWk ≥ 1`, prior `firstT40 < entry firstWk`, gap to `lastT40`):**
+
+| Group | `p45dg` | `p46cs10` | **`p47csc`** |
+|---|---|---|---|
+| `new` (`T40`, `#11–40 / T10`, `wks / wPk`) | `43.8%` (`27.8 / 16.0`), `7 / 5` | `43.0%` (`28.1 / 14.8`), `7 / 5` | **`43.3%` (`26.8 / 16.5`), `7 / 5`** |
+| `hot ≤13 wk` | `31.6%` (`17.0 / 14.5`), `6 / 4` | `33.9%` (`17.2 / 16.7`), `6 / 4` | **`35.1%` (`19.0 / 16.1`), `6 / 4`** |
+| `warm 14–26 wk` | `32.8%` (`16.5 / 16.3`), `6 / 4` | `30.9%` (`17.0 / 13.9`), `6 / 4` | `25.7%` (`14.0 / 11.6`), `5 / 4` |
+| `cold 27+ wk` | `24.8%` (`14.0 / 10.8`), `4 / 3` | `29.8%` (`18.8 / 11.0`), `5 / 4` | `25.5%` (`15.5 / 10.0`), `4 / 3` |
+
+**`2+-prior` Top 40 rate by mean `FAME_PAIR` `baseZ`-bin (`p45dg → p46cs10 → p47csc`):** `< −0.5`: `6% → 4% → 4%`, `[−0.5, 0)`: `9% → 14% → 15%`, `[0, 0.5)`: `23% → 26% → 25%`, `[0.5, 1.04)`: `40% → 48% → 47%`, `≥ 1.04`: `65% → 64% → 62%`.
+
+**Decision:** **`p47csc`** (`p45dg + --cell-currency-shift=1.0 --cell-currency-shift-cap`) is promoted as the **new experimental reference** (flags remain opt-in while we investigate variance and career-depth shape against history). It lifted `2 → 3` (`29.6% → 32.1%` all-win; `30.6% → 34.8%` `lw ≥ 1`, with tighter per-seed spread `30.2–35.2%`), pushed `ALL-WIN ≥5 / ≥6` to **`37 / 19`** (though heavily skewed toward seed `5101`: `[12, 4, 3]`), nudged `hot ≤13 wk` up to `35.1%` (`19.0% / 16.1%`), held `new`/`cold` guards and `≥1.04` tail flat (`65% → 62%`), and set a new industry pretax high (`$162.25M`). Note to watch: `ALL-WIN ≥2` (`357 → 319`), `warm` (`30.9% → 25.7%`), and `p47csc`'s `5101` spike (`12` `≥6` acts vs `4` and `3`).
+
 ## Reproduction
 
 ```powershell
@@ -234,6 +310,9 @@ powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag fre
 # Experimental Combo A + capped campaign forecast (p41a)
 powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p41a -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast
 
-# Current experimental reference (p42r): Combo A + capped forecast + excess realization
+# Previous experimental reference (p42r): Combo A + capped forecast + excess realization
 powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p42r -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess
+
+# Current experimental reference (p47csc): p45dg (ren + dg live by default) + capped currency draw-shift
+powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p47csc -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.0 -CellCurrencyShiftCap
 ```

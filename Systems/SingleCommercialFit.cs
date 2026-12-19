@@ -416,8 +416,12 @@ public static class SingleCommercialFit {
 				knowsThreshold -= .25 * familiarity / (halfSaturation + familiarity) * continuity;
 			double currencyShift = CellExposure.CurrencyShift > 0 && cellCurrency > 0
 				? CellExposure.CurrencyShift * cellCurrency * continuity : 0;
-			double knowsZ = hasKnows && currencyShift > 0 ? z + currencyShift : z;
-			double knows = (hasKnows || known.HasValue || FanAttachment.PeakWeek || FameGatekeepers.CleanRequests) && (z < threshold || (hasKnows && currencyShift > 0))
+			double ApplyShift(double baseVal) => currencyShift <= 0 ? baseVal
+				: CellExposure.CurrencyShiftCap ? (baseVal < threshold ? Math.Min(baseVal + currencyShift, threshold) : baseVal)
+				: baseVal + currencyShift;
+			double knowsZ = hasKnows ? ApplyShift(z) : z;
+			double knows = (hasKnows || known.HasValue || FanAttachment.PeakWeek || FameGatekeepers.CleanRequests)
+				&& (z < threshold || (hasKnows && currencyShift > 0 && !CellExposure.CurrencyShiftCap))
 				? National(knowsZ, awareness, push, attachmentThreshold: knowsThreshold - discount * continuity,
 					attachmentSlope: FanAttachment.FollowupBalance ? .5 * strangerSlope : 0) : stranger;
 			if (maxStrangerShift > 0 && (known ?? recognition) > 0 && z > 0 && z < threshold) {
@@ -444,7 +448,7 @@ public static class SingleCommercialFit {
 				if (!FanAttachment.FollowupBalance && !FanAttachment.PeakWeek) publicCap = Math.Min(publicCap, UnexposedCapLog);
 			}
 			// Normalize within the region so its fit draw cancels out of the commitment ratio.
-			double likesZ = hasLikes && currencyShift > 0 ? z + currencyShift : z;
+			double likesZ = hasLikes ? ApplyShift(z) : z;
 			double likes = hasLikes ? CellExposure.PullTowardMid(Math.Max(nameLog, National(likesZ, awareness, push, attachmentThreshold: .1)), plateau, currencyPull)
 				: double.NegativeInfinity;
 			if (FandomExperiment.FamiliarTrial && hasLikes)
