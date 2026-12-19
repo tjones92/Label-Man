@@ -58,6 +58,8 @@ public partial class ChartAuditRunner {
             string scope = visitArg[visitPrefix.Length..];
             bool reference = args.Contains("--promotion30-reference");
             bool wholeSlate = args.Contains("--promotion30-visits-whole-slate");
+            bool useActPrior = args.Contains("--promotion30-visit-act-prior");
+            bool bestWeekOnce = args.Contains("--promotion30-visits-best-week");
             var targeting = targetingArg != null
                 ? PromotionVisits.ParseTargeting(targetingArg[targetingPrefix.Length..])
                 : PromotionVisits.TargetingMode.Alpha;
@@ -66,14 +68,14 @@ public partial class ChartAuditRunner {
                 visitReviewLog = Open("reviews","week,station,record,support,seat,without,displaced,source");
                 GD.Print("PROMOTION_VISIT_REQUESTS enabled");
             }
-            PromotionVisits.Current = new(scope,reference,visitLog,visitReviewLog,targeting,wholeSlate);
+            PromotionVisits.Current = new(scope,reference,visitLog,visitReviewLog,targeting,wholeSlate,useActPrior,bestWeekOnce);
             if (visitReviewLog != null && args.Contains("--promotion30-visit-margins")) {
                 visitMarginLog = Open("margins","week,station,record,stage,score,threshold,localRank,seat,rejection");
                 PromotionVisits.Current.Margins = visitMarginLog;
                 if (args.Contains("--promotion30-visit-mechanisms"))
                     PromotionVisits.Current.Audit = new VisitMechanismAudit(Open);
             }
-            GD.Print($"PROMOTION_VISITS scope={scope} reference={reference} targeting={targeting} wholeSlate={wholeSlate}");
+            GD.Print($"PROMOTION_VISITS scope={scope} reference={reference} targeting={targeting} wholeSlate={wholeSlate} actPrior={useActPrior} bestWeek={bestWeekOnce}");
         } else if (targetingArg != null) {
             throw new ArgumentException("Visit targeting requires --promotion30-visits=.");
         }

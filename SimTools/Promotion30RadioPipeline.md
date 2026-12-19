@@ -116,6 +116,42 @@ Two separate opt-in flags were added and tested on top of `p41a` (3 seeds `5101,
 
 **Decision:** **`p42r`** (`-ComboA -CappedCampaignForecast -SingleForecastExcess`) is the new experimental reference: `2 → 3` improved on all three seeds (`+4.5 pp`), `≥3`/`≥4` acts and Y2 `2+`-prior `#11–40` peaks all hit series highs, and rep precision improved. Do **not** adopt `p42w` as written: dropping `r.currentLabelPush > 0` turned post-expiry singles into `5.3×` more free weekly rep pitches (`1,177 → 6,249`), lifting Major/6-hit concentration while displacing middle-band follow-ups (`2 → 3` fell `31.4% → 24.0%` on all 3 seeds). Future whole-slate tests must stay budget-neutral and isolate `actPrior` from `ages 4–12`.
 
+## Isolated `actPrior` (`p43p`) and once-per-record best-week (`p43b`) follow-ups
+
+Two opt-in flags were added in [PromotionVisits.cs](../Systems/Radio/PromotionVisits.cs) (plus `ChartAuditRunner.Promotion30.cs` and `RunPromotion30.ps1`) to separate the two halves of `p42w` on top of `p42r` (3 seeds `5101, 5202, 5303`, 105 weeks):
+
+- `--promotion30-visit-act-prior` (`-VisitActPrior`, **`p43p`**): applies `ActPriorMultiplier` (`1.5× → 1.0×` over 52 weeks since last Top 40) inside the existing age-4, `currentLabelPush > 0` visit rule.
+- `--promotion30-visits-best-week` (`-VisitsBestWeek`, **`p43b`**): allows at most one visit per record across ages `4–12` (including `knownActRadioPush >= 0` and post-expiry `paid != null` singles), without `actPrior`.
+
+*(Apples-to-apples rerun of `p42r`, `p43p`, and `p43b` from `SimLogs/*-live-requests-{5101,5202,5303}-*.csv.gz`; career metrics here include all `currentPosition ∈ [1, 100]` chart entries, `firstT40`-anchored `2 → 3` within 26 weeks for `firstT40 ≤ 79`, and `initialTier` from `label-directory.csv.gz`.)*
+
+| Metric (3-seed mean/pooled, 105 wk) | **`p42r` (ref)** | `p43p` (`+ ActPrior`) | `p43b` (`+ BestWeek`) |
+|---|---:|---:|---:|
+| Major gate fail (Y1 / Y2) | 32.6% / 39.7% | 32.6% / 39.7% | 35.7% / 38.9% |
+| Major single releases (Y1 / Y2) | `1,475 / 1,556` | `1,475 / 1,556` | `1,484 / 1,565` |
+| All-win Major T40 / T10 share | `19.00% / 16.51%` | `19.00% / 16.51%` | `19.35% / 16.42%` |
+| Mean T40 wks / hit (`lw ≥ 1`) | `7.69` | `7.69` | `7.73` |
+| `≥2 / ≥3 / ≥4 / ≥5 / ≥6` T40 acts (all-win) | `337 / 156 / 64 / 16 / 7` `[2,2,3]` | `337 / 156 / 64 / 16 / 7` `[2,2,3]` | `362 / 135 / 54 / 17 / 8` `[1,5,2]` |
+| `≥2 / ≥3 / ≥4 / ≥5 / ≥6` T40 acts (`lw ≥ 1`) | `305 / 134 / 52 / 13 / 5` `[1,1,3]` | `305 / 134 / 52 / 13 / 5` `[1,1,3]` | `321 / 113 / 38 / 13 / 7` `[1,4,2]` |
+| `2 → 3` in 26 wk (`firstT40 ≤ 79`, all-win) | **`95/269` (`35.3%`)** | **`95/269` (`35.3%`)** | `66/272` (`24.3%`) |
+| — per seed (`5101 / 5202 / 5303`) | `30.3% / 42.7% / 33.7%` | `30.3% / 42.7% / 33.7%` | `24.2% / 25.3% / 23.3%` |
+| — Major / Non-Major `2 → 3` (all-win) | `40.3% / 33.8%` | `40.3% / 33.8%` | `30.8% / 22.2%` |
+| `2 → 3` in 26 wk (`lw ≥ 1`) | **`79/232` (`34.1%`)** | **`79/232` (`34.1%`)** | `57/226` (`25.2%`) |
+| Y2 `2+`-prior `#11–40` / T10 (13 wk) | `107 / 71` (638) | `107 / 71` (638) | `91 / 76` (602) |
+| Visits/seed: moves (`distSt`, `-00%`) | `1,167.7` (`69.0`, `12.5%`) | `1,168.0` (`69.0`, `12.5%`) | `2,020.7` (`71.3`, `12.4%`) |
+| Capacity passes/seed (`p30-visits` `outcome=capacity`) | `64.7` (`66 / 67 / 61`) | `64.7` (`66 / 67 / 61`) | `378.0` (`424 / 316 / 394`) |
+| Rep wins/seed (`eligWin %`) / `revGrads` | `31.0` (`19.0%`) / `4.0` | `31.0` (`19.0%`) / `4.0` | **`68.0` (`21.4%`) / `10.7`** |
+| Gatekeeper pairs grads/seed (`%`) / T40% | `2,102.3` (`17.8%`) / `60.4%` | `2,102.3` (`17.8%`) / `60.4%` | `2,160.3` (`18.3%`) / `60.0%` |
+| Industry pretax mean/seed (`$M`) | `$160.91M` | `$160.91M` | `$160.28M` |
+
+**Pooled 3-seed pretax by tier (`$M`, `initialTier`):** `p42r` and `p43p`: Major `278.96`, Independent `96.97`, MidTier `50.13`, Boutique `32.75`, Small `23.90`; `p43b`: Major `274.39`, Independent `96.33`, MidTier `53.74`, Boutique `33.12`, Small `21.90`.
+
+**Diagnosis & decision:**
+
+- **`p43p` is a no-op under age-4-only competition:** only `64.7` `capacity` passes/seed occur when visits are restricted to `weeksSinceRelease == 4` and `currentLabelPush > 0`. `actPrior` swapped literally **one** winner across all three seeds (`5101`: `0`, `5202`: `1` swap at wk 8 `label_0004` `gen_1449` → `gen_932`, `5303`: `0`), leaving every chart, career, and pretax metric unchanged.
+- **`p43b` still reproduces the `p42w` displacement signature:** capping each record to a single visit across ages `4–12` still widened the eligible pool (`moves` `1.73×`, `capacity` passes `5.8×`) and raised rep wins (`31.0 → 68.0`, `eligWin 19.0% → 21.4%`) and `revGrads` (`4.0 → 10.7`), yet dropped `2 → 3` on **all three seeds** (`35.3% → 24.3%` all-win; `34.1% → 25.2%` `lw ≥ 1`), `≥3` (`156 → 135`), and `Non-Major 2 → 3` (`33.8% → 22.2%`).
+- **Keep `p42r` as the experimental reference.** Neither `p43p` nor `p43b` improves career depth; the remaining `2 → 3` / `≥6` gap is no longer a rep-visit timing question. Next levers to inspect from `Promotion30.md`: `±3.0`-clamped `normalizedResidual` on LP/promo lanes, Stage 5 (`Declining` renewal eligibility, term-scoped hit credit, opportunity review before drops/penalties), and station track-record / `actMemory` / credibility.
+
 ## Reproduction
 
 ```powershell

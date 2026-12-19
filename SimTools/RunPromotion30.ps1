@@ -25,7 +25,9 @@ param(
     [switch]$ComboA,
     [switch]$CappedCampaignForecast,
     [switch]$SingleForecastExcess,
-    [switch]$VisitsWholeSlate
+    [switch]$VisitsWholeSlate,
+    [switch]$VisitActPrior,
+    [switch]$VisitsBestWeek
 )
 $ErrorActionPreference = 'Stop'
 if (($PSBoundParameters.ContainsKey('GroupVariance') -or $EvidenceSpread -or $StrongAffinity) -and $Arm -ne 'live') {
@@ -78,6 +80,14 @@ if ($SingleForecastExcess) { $extra += '--single-forecast-realization-excess' }
 if ($VisitsWholeSlate) {
     if (!$Visits) { throw 'Whole-slate visits require visits.' }
     $extra += '--promotion30-visits-whole-slate'
+}
+if ($VisitActPrior) {
+    if (!$Visits) { throw 'Visit act prior requires visits.' }
+    $extra += '--promotion30-visit-act-prior'
+}
+if ($VisitsBestWeek) {
+    if (!$Visits) { throw 'Best-week visits require visits.' }
+    $extra += '--promotion30-visits-best-week'
 }
 if ($VisitTargeting) {
     if (!$Visits) { throw 'Visit targeting requires visits.' }
