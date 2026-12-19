@@ -27,7 +27,9 @@ param(
     [switch]$SingleForecastExcess,
     [switch]$VisitsWholeSlate,
     [switch]$VisitActPrior,
-    [switch]$VisitsBestWeek
+    [switch]$VisitsBestWeek,
+    [switch]$RenewalDecliningFix,
+    [switch]$LpPromoForecastExcess
 )
 $ErrorActionPreference = 'Stop'
 if (($PSBoundParameters.ContainsKey('GroupVariance') -or $EvidenceSpread -or $StrongAffinity) -and $Arm -ne 'live') {
@@ -89,6 +91,8 @@ if ($VisitsBestWeek) {
     if (!$Visits) { throw 'Best-week visits require visits.' }
     $extra += '--promotion30-visits-best-week'
 }
+if ($RenewalDecliningFix) { $extra += '--renewal-declining-fix' }
+if ($LpPromoForecastExcess) { $extra += '--lp-promo-forecast-excess' }
 if ($VisitTargeting) {
     if (!$Visits) { throw 'Visit targeting requires visits.' }
     $extra += "--promotion30-visit-targeting=$VisitTargeting"

@@ -377,6 +377,10 @@ public static class SimulationArguments {
         // Control: --no-period-artist-type-mix (the family table needs it).
         "--period-artist-type-mix",
         "--period-family-type-mix",
+        // 2026-12-19 (Promotion30 Stage 5): reject terminal/inactive acts first and use explicit Star/Superstar
+        // membership in RosterManager.ShouldResignArtist and AILabel.GetMinimumReleaseCooldown so Declining acts
+        // no longer auto-renew on the ordinal shortcut. Control: --no-renewal-declining-fix.
+        "--renewal-declining-fix",
     };
 
     private static readonly string[] Profile = MediaAtmosphereProfile

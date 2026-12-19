@@ -1472,7 +1472,12 @@ public partial class RosterManager : Node {
 	}
 
 	private bool ShouldResignArtist(AILabel label, SimulatedArtist artist) {
-		if (artist.careerState >= CareerState.Star) return true;
+		if (RenewalEligibilityFix.Enabled) {
+			if (RenewalEligibilityFix.IsRejectedBeforeRenewal(artist)) return false;
+			if (RenewalEligibilityFix.IsExplicitStar(artist.careerState)) return true;
+		} else {
+			if (artist.careerState >= CareerState.Star) return true;
+		}
 		// --hit-act-retention (§17x): any Top 40 under this contract earns the renewal. Off: never read.
 		if (HitActCadence.RetentionEnabled && HitActCadence.ShouldRenew(artist)) return true;
 		if (artist.careerState == CareerState.Rising && artist.momentum > 0.2f) return true;

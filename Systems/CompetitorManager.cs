@@ -2217,7 +2217,9 @@ public partial class CompetitorManager : Node {
 		observation.allInEconomics = runtimeData.sunkMarketingCost.HasValue ? true : null;
 		observation.normalizedResidual = residual;
 		observation.maturityWeight = maturity;
-		if ((SingleForecastRealization.Enabled || SingleCapitalRisk.Enabled) && lane == RevenueEstimatorLane.OrphanSingle) observation.estimatedOutcomeNet = estimatedOutcome;
+		if (((SingleForecastRealization.Enabled || SingleCapitalRisk.Enabled) && lane == RevenueEstimatorLane.OrphanSingle)
+			|| (SingleForecastRealization.LpPromoExcess && lane is RevenueEstimatorLane.AlbumComponent or RevenueEstimatorLane.StandaloneAlbum or RevenueEstimatorLane.PromoSingle))
+			observation.estimatedOutcomeNet = estimatedOutcome;
 		if (SingleCapitalRisk.Enabled && finalized && lane == RevenueEstimatorLane.OrphanSingle && runtimeData.capitalRiskExpectedContribution.HasValue) {
 			observation.capitalRiskExpectedContribution = runtimeData.capitalRiskExpectedContribution;
 			observation.capitalRiskContribution = runtimeData.lifetimeLabelNet;
@@ -2393,8 +2395,9 @@ public partial class CompetitorManager : Node {
 		observation.allInEconomics = project.allInEconomics;
 		observation.normalizedResidual = residual;
 		observation.maturityWeight = finalized ? 1f : Mathf.Clamp((promoMaturity + albumMaturity) * .5f, .05f, 1f);
+		if (SingleForecastRealization.LpPromoExcess) observation.estimatedOutcomeNet = estimatedProject;
 		InvalidateResponsiveMemory(memory);
-		UpdatePooledAlbumWithPromoObservation(project, projectAge, finalized, residual, observation.maturityWeight);
+		UpdatePooledAlbumWithPromoObservation(project, projectAge, finalized, residual, observation.maturityWeight, estimatedProject);
 		OnFormatMemoryRevision?.Invoke(new FormatMemoryRevisionTelemetry {
 			releaseId = project.projectId, projectId = project.projectId, labelId = project.currentLabelId,
 			format = ReleaseFormat.Album, releaseLane = ProjectRecordRole.LinkedAlbum,
@@ -2431,7 +2434,7 @@ public partial class CompetitorManager : Node {
 	}
 
 	private void UpdatePooledAlbumWithPromoObservation(AlbumProject project, int projectAge, bool finalized,
-		float residual, float maturityWeight) {
+		float residual, float maturityWeight, float estimatedOutcome = float.NaN) {
 		FormatMemoryObservation observation = FindObservation(pooledAlbumWithPromoMemory.observations, project.projectId);
 		if (observation == null) {
 			observation = new FormatMemoryObservation {
@@ -2447,6 +2450,7 @@ public partial class CompetitorManager : Node {
 		observation.allInEconomics = project.allInEconomics;
 		observation.normalizedResidual = residual;
 		observation.maturityWeight = maturityWeight;
+		if (SingleForecastRealization.LpPromoExcess && float.IsFinite(estimatedOutcome)) observation.estimatedOutcomeNet = estimatedOutcome;
 		InvalidateResponsiveMemory(pooledAlbumWithPromoMemory);
 	}
 
@@ -3122,11 +3126,23 @@ public partial class CompetitorManager : Node {
 				? SingleForecastRealization.Forecast(priorSingle, SingleForecastRealization.Ratio(singleMemory.observations, currentWeek))
 				: priorSingle + confidenceSingle * singleResponsive.Residual * Mathf.Max(1f, Mathf.Abs(priorSingle))
 			: Mathf.Lerp(priorSingle, singleMemory.emaNetPerRelease, confidenceSingle);
+		bool lpPromoExcess = useResponsiveMemory && SingleForecastRealization.LpPromoExcess;
+		bool allInMemory = ReleaseAllInEconomics.IsLive;
 		float projectedAlbum = useResponsiveMemory
-			? priorAlbum + confidenceAlbum * albumResponsive.Residual * Mathf.Max(1f, Mathf.Abs(priorAlbum))
+			? lpPromoExcess
+				? SingleForecastRealization.Forecast(priorAlbum,
+					SingleForecastRealization.RatioForLane(albumMemory.observations, currentWeek, allInMemory, memoryCareerBand, out _))
+				: priorAlbum + confidenceAlbum * albumResponsive.Residual * Mathf.Max(1f, Mathf.Abs(priorAlbum))
 			: Mathf.Lerp(priorAlbum, albumMemory.emaNetPerRelease, confidenceAlbum);
+		float standaloneExcessWeight = 0f;
+		float standaloneExcessRatio = lpPromoExcess
+			? SingleForecastRealization.RatioForLane(standaloneMemory.observations, currentWeek, allInMemory, memoryCareerBand, out standaloneExcessWeight)
+			: 1f;
+		bool hasStandaloneExcess = lpPromoExcess && standaloneExcessWeight > 0f;
 		float projectedStandaloneAlbum = useResponsiveMemory && confidenceStandalone > 0f
-			? priorAlbum + confidenceStandalone * standaloneResponsive.Residual * Mathf.Max(1f, Mathf.Abs(priorAlbum))
+			? lpPromoExcess
+				? hasStandaloneExcess ? SingleForecastRealization.Forecast(priorAlbum, standaloneExcessRatio) : projectedAlbum
+				: priorAlbum + confidenceStandalone * standaloneResponsive.Residual * Mathf.Max(1f, Mathf.Abs(priorAlbum))
 			: projectedAlbum;
 
 		float noiseRange = Mathf.Lerp(0.50f, 0.15f, Mathf.Clamp(label.scoutingAbility, 0f, 1f));
@@ -3167,7 +3183,14 @@ public partial class CompetitorManager : Node {
 		float expectedPromoSingleNet = SinglePriorNetAtBookedPrice(decision);
 		if (ReleaseAllInEconomics.IsLive) expectedPromoSingleNet -= expectedMarketing;
 		float promoConfidence = useResponsiveMemory ? promoResponsive.Confidence : confidenceSingle;
-		if (useResponsiveMemory) expectedPromoSingleNet += promoConfidence * promoResponsive.Residual * Mathf.Max(1f, Mathf.Abs(expectedPromoSingleNet));
+		if (useResponsiveMemory) {
+			if (lpPromoExcess) {
+				float promoRatio = SingleForecastRealization.RatioForLane(promoMemory.observations, currentWeek, allInMemory, memoryCareerBand, out _);
+				expectedPromoSingleNet = SingleForecastRealization.Forecast(expectedPromoSingleNet, promoRatio);
+			} else {
+				expectedPromoSingleNet += promoConfidence * promoResponsive.Residual * Mathf.Max(1f, Mathf.Abs(expectedPromoSingleNet));
+			}
+		}
 		float promoUnitMargin = ReleaseAllInEconomics.IsLive
 			? LabelPressingEconomics.LabelPrice(ReleaseFormat.Single, GetPricePerUnit(ReleaseFormat.Single))
 				- GetPressingCostPerUnit(ReleaseFormat.Single) - (LabelPressingEconomics.PeriodSingleCosts ? LabelPressingEconomics.SingleCompositionCost : 0f) - GetPricePerUnit(ReleaseFormat.Single) * .05f
@@ -3229,8 +3252,19 @@ public partial class CompetitorManager : Node {
 			: expectedPromoLift + promoSynergyGain + expectedPromoSingleNet - chargedCannibalizationLoss;
 		float componentProjectedAlbumWithPromo = projectedAlbum + promoAdvantage;
 		float projectedAlbumWithPromo = componentProjectedAlbumWithPromo;
-		if (useResponsiveMemory) projectedAlbumWithPromo += projectResponsive.Confidence * projectResponsive.Residual *
-			Mathf.Max(1f, Mathf.Abs(projectedAlbumWithPromo));
+		if (useResponsiveMemory) {
+			if (lpPromoExcess) {
+				float labelProjRatio = SingleForecastRealization.RatioForLane(projectMemory.observations, currentWeek, allInMemory, memoryCareerBand, out _);
+				float pooledProjRatio = SingleForecastRealization.RatioForLane(pooledAlbumWithPromoMemory.observations, currentWeek, allInMemory, memoryCareerBand, out _);
+				float blendedProjRatio = pooledProjectResponsive.Confidence > 0f
+					? Mathf.Lerp(pooledProjRatio, labelProjRatio, projectLocalBlend)
+					: labelProjRatio;
+				projectedAlbumWithPromo = SingleForecastRealization.Forecast(projectedAlbumWithPromo, blendedProjRatio);
+			} else {
+				projectedAlbumWithPromo += projectResponsive.Confidence * projectResponsive.Residual *
+					Mathf.Max(1f, Mathf.Abs(projectedAlbumWithPromo));
+			}
+		}
 		float promoProjectDelayPremium = meanAlbumDropGapWeeks / 52f;
 		// Commit the physical LP on its own proposition. A future campaign cannot
 		// manufacture eligibility before any album material has been recorded.

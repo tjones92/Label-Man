@@ -218,6 +218,38 @@ public static class SingleCommercialFitShapeChecks {
 			&& Near(PromotionVisits.ActPriorMultiplier(53), 1.0)
 			&& Near(PromotionVisits.ActPriorMultiplier(-1), 1.0),
 			"act prior decays smoothly from 1.5x to 1.0x past 52 weeks");
+		Check(RenewalEligibilityFix.IsExplicitStar(CareerState.Star)
+			&& RenewalEligibilityFix.IsExplicitStar(CareerState.Superstar)
+			&& !RenewalEligibilityFix.IsExplicitStar(CareerState.Declining)
+			&& !RenewalEligibilityFix.IsExplicitStar(CareerState.Dropped)
+			&& !RenewalEligibilityFix.IsExplicitStar(CareerState.Disbanded)
+			&& !RenewalEligibilityFix.IsExplicitStar(CareerState.Retired)
+			&& !RenewalEligibilityFix.IsExplicitStar(CareerState.Established),
+			"explicit star check excludes Declining and terminal career states");
+		Check(RenewalEligibilityFix.IsRejectedBeforeRenewal(new SimulatedArtist { careerState = CareerState.Dropped, lifecycleStatus = ArtistLifecycleStatus.Active })
+			&& RenewalEligibilityFix.IsRejectedBeforeRenewal(new SimulatedArtist { careerState = CareerState.Star, lifecycleStatus = ArtistLifecycleStatus.Retired })
+			&& !RenewalEligibilityFix.IsRejectedBeforeRenewal(new SimulatedArtist { careerState = CareerState.Declining, lifecycleStatus = ArtistLifecycleStatus.Active })
+			&& !RenewalEligibilityFix.IsRejectedBeforeRenewal(new SimulatedArtist { careerState = CareerState.Star, lifecycleStatus = ArtistLifecycleStatus.Active }),
+			"terminal or inactive acts are rejected before renewal");
+		var laneObs = new List<FormatMemoryObservation> {
+			new() { releaseId = "a1", releaseWeek = 10, expectedNet = 1000f, estimatedOutcomeNet = 3000f, opportunityScale = 1000f, maturityWeight = 1f, allInEconomics = true, careerBand = 2 },
+			new() { releaseId = "a2", releaseWeek = 10, expectedNet = 1000f, estimatedOutcomeNet = 100f, opportunityScale = 1000f, maturityWeight = 1f, allInEconomics = false, careerBand = 2 },
+			new() { releaseId = "a3", releaseWeek = 10, expectedNet = 1000f, estimatedOutcomeNet = 5000f, opportunityScale = 1000f, maturityWeight = 1f, allInEconomics = true, careerBand = 3 }
+		};
+		float savedK = SingleForecastRealization.PseudoReleases;
+		bool savedEx = SingleForecastRealization.UseExcess;
+		bool savedLp = SingleForecastRealization.LpPromoExcess;
+		try {
+			SingleForecastRealization.SetForChecks(12f, excess: true, lpPromo: true);
+			float rBand2 = SingleForecastRealization.RatioForLane(laneObs, 10, allIn: true, careerBand: 2, out float wBand2);
+			Check(Near(wBand2, 1f) && rBand2 > 1f && Near(rBand2, SingleForecastRealization.ShrunkExcess(1, 1000, 3000, 1000, 12)),
+				"RatioForLane filters allInEconomics and careerBand with ShrunkExcess");
+			float rBand0 = SingleForecastRealization.RatioForLane(laneObs, 10, allIn: true, careerBand: 0, out float wBand0);
+			Check(wBand0 == 0f && Near(rBand0, 1f),
+				"RatioForLane returns 1.0 with zero weight when no observations match");
+		} finally {
+			SingleForecastRealization.SetForChecks(savedK, savedEx, savedLp);
+		}
 		double Wave(double aware, double bought) =>
 			FandomExperiment.WaveShare(3, .20, 1, 1, 1, aware, bought, 100);
 		Check(Wave(0, 0) == 0 && Wave(1, 20) == 0 && Wave(0, 5) > Wave(.5, 0)

@@ -123,25 +123,25 @@ Two opt-in flags were added in [PromotionVisits.cs](../Systems/Radio/PromotionVi
 - `--promotion30-visit-act-prior` (`-VisitActPrior`, **`p43p`**): applies `ActPriorMultiplier` (`1.5× → 1.0×` over 52 weeks since last Top 40) inside the existing age-4, `currentLabelPush > 0` visit rule.
 - `--promotion30-visits-best-week` (`-VisitsBestWeek`, **`p43b`**): allows at most one visit per record across ages `4–12` (including `knownActRadioPush >= 0` and post-expiry `paid != null` singles), without `actPrior`.
 
-*(Apples-to-apples rerun of `p42r`, `p43p`, and `p43b` from `SimLogs/*-live-requests-{5101,5202,5303}-*.csv.gz`; career metrics here include all `currentPosition ∈ [1, 100]` chart entries, `firstT40`-anchored `2 → 3` within 26 weeks for `firstT40 ≤ 79`, and `initialTier` from `label-directory.csv.gz`.)*
+*(Apples-to-apples RFC-4180 quote-safe CSV analysis of `p42r`, `p43p`, and `p43b` from `SimLogs/*-live-requests-{5101,5202,5303}-*.csv.gz`; career metrics match the `p41a/p42r/p42w` table above identically: `currentPosition ∈ [1, 100]`, `firstT40`-anchored `2 → 3` within 26 weeks for `firstT40 ≤ 79`, and `initialTier` from `label-directory.csv.gz`.)*
 
 | Metric (3-seed mean/pooled, 105 wk) | **`p42r` (ref)** | `p43p` (`+ ActPrior`) | `p43b` (`+ BestWeek`) |
 |---|---:|---:|---:|
 | Major gate fail (Y1 / Y2) | 32.6% / 39.7% | 32.6% / 39.7% | 35.7% / 38.9% |
 | Major single releases (Y1 / Y2) | `1,475 / 1,556` | `1,475 / 1,556` | `1,484 / 1,565` |
-| All-win Major T40 / T10 share | `19.00% / 16.51%` | `19.00% / 16.51%` | `19.35% / 16.42%` |
-| Mean T40 wks / hit (`lw ≥ 1`) | `7.69` | `7.69` | `7.73` |
-| `≥2 / ≥3 / ≥4 / ≥5 / ≥6` T40 acts (all-win) | `337 / 156 / 64 / 16 / 7` `[2,2,3]` | `337 / 156 / 64 / 16 / 7` `[2,2,3]` | `362 / 135 / 54 / 17 / 8` `[1,5,2]` |
-| `≥2 / ≥3 / ≥4 / ≥5 / ≥6` T40 acts (`lw ≥ 1`) | `305 / 134 / 52 / 13 / 5` `[1,1,3]` | `305 / 134 / 52 / 13 / 5` `[1,1,3]` | `321 / 113 / 38 / 13 / 7` `[1,4,2]` |
-| `2 → 3` in 26 wk (`firstT40 ≤ 79`, all-win) | **`95/269` (`35.3%`)** | **`95/269` (`35.3%`)** | `66/272` (`24.3%`) |
-| — per seed (`5101 / 5202 / 5303`) | `30.3% / 42.7% / 33.7%` | `30.3% / 42.7% / 33.7%` | `24.2% / 25.3% / 23.3%` |
-| — Major / Non-Major `2 → 3` (all-win) | `40.3% / 33.8%` | `40.3% / 33.8%` | `30.8% / 22.2%` |
-| `2 → 3` in 26 wk (`lw ≥ 1`) | **`79/232` (`34.1%`)** | **`79/232` (`34.1%`)** | `57/226` (`25.2%`) |
-| Y2 `2+`-prior `#11–40` / T10 (13 wk) | `107 / 71` (638) | `107 / 71` (638) | `91 / 76` (602) |
+| All-win Major T40 / T10 share | `21.25% / 21.55%` | `21.25% / 21.55%` | `22.05% / 22.37%` |
+| Mean T40 wks / hit | `7.34` | `7.34` | `7.40` |
+| `≥2 / ≥3 / ≥4 / ≥5 / ≥6` T40 acts (all-win) | `325 / 151 / 67 / 20 / 7` `[2,2,3]` | `325 / 151 / 67 / 20 / 7` `[2,2,3]` | `342 / 133 / 54 / 20 / 9` `[2,4,3]` |
+| `≥2 / ≥3 / ≥4 / ≥5 / ≥6` T40 acts (`lw ≥ 1`) | `294 / 133 / 56 / 16 / 5` `[1,1,3]` | `294 / 133 / 56 / 16 / 5` `[1,1,3]` | `302 / 111 / 40 / 15 / 8` `[2,3,3]` |
+| `2 → 3` in 26 wk (`firstT40 ≤ 79`, all-win) | **`93/259` (`35.9%`)** | **`93/259` (`35.9%`)** | `65/261` (`24.9%`) |
+| — per seed (`5101 / 5202 / 5303`) | `32.6% / 40.8% / 35.1%` | `32.6% / 40.8% / 35.1%` | `26.5% / 23.6% / 24.7%` |
+| — Major / Non-Major `2 → 3` (all-win) | `39.7% / 34.7%` | `39.7% / 34.7%` | `29.9% / 23.2%` |
+| `2 → 3` in 26 wk (`lw ≥ 1`) | **`82/225` (`36.4%`)** | **`82/225` (`36.4%`)** | `55/217` (`25.3%`) |
+| Y2 `2+`-prior `#11–40` / T10 (13 wk) | `109 / 69` (668) | `109 / 69` (668) | `97 / 72` (655) |
 | Visits/seed: moves (`distSt`, `-00%`) | `1,167.7` (`69.0`, `12.5%`) | `1,168.0` (`69.0`, `12.5%`) | `2,020.7` (`71.3`, `12.4%`) |
 | Capacity passes/seed (`p30-visits` `outcome=capacity`) | `64.7` (`66 / 67 / 61`) | `64.7` (`66 / 67 / 61`) | `378.0` (`424 / 316 / 394`) |
 | Rep wins/seed (`eligWin %`) / `revGrads` | `31.0` (`19.0%`) / `4.0` | `31.0` (`19.0%`) / `4.0` | **`68.0` (`21.4%`) / `10.7`** |
-| Gatekeeper pairs grads/seed (`%`) / T40% | `2,102.3` (`17.8%`) / `60.4%` | `2,102.3` (`17.8%`) / `60.4%` | `2,160.3` (`18.3%`) / `60.0%` |
+| Gatekeeper pairs grads/seed (`%`) / T40% | `2,102.3` (`17.8%`) / `59.5%` | `2,102.3` (`17.8%`) / `59.5%` | `2,160.3` (`18.3%`) / `58.7%` |
 | Industry pretax mean/seed (`$M`) | `$160.91M` | `$160.91M` | `$160.28M` |
 
 **Pooled 3-seed pretax by tier (`$M`, `initialTier`):** `p42r` and `p43p`: Major `278.96`, Independent `96.97`, MidTier `50.13`, Boutique `32.75`, Small `23.90`; `p43b`: Major `274.39`, Independent `96.33`, MidTier `53.74`, Boutique `33.12`, Small `21.90`.
@@ -149,8 +149,45 @@ Two opt-in flags were added in [PromotionVisits.cs](../Systems/Radio/PromotionVi
 **Diagnosis & decision:**
 
 - **`p43p` is a no-op under age-4-only competition:** only `64.7` `capacity` passes/seed occur when visits are restricted to `weeksSinceRelease == 4` and `currentLabelPush > 0`. `actPrior` swapped literally **one** winner across all three seeds (`5101`: `0`, `5202`: `1` swap at wk 8 `label_0004` `gen_1449` → `gen_932`, `5303`: `0`), leaving every chart, career, and pretax metric unchanged.
-- **`p43b` still reproduces the `p42w` displacement signature:** capping each record to a single visit across ages `4–12` still widened the eligible pool (`moves` `1.73×`, `capacity` passes `5.8×`) and raised rep wins (`31.0 → 68.0`, `eligWin 19.0% → 21.4%`) and `revGrads` (`4.0 → 10.7`), yet dropped `2 → 3` on **all three seeds** (`35.3% → 24.3%` all-win; `34.1% → 25.2%` `lw ≥ 1`), `≥3` (`156 → 135`), and `Non-Major 2 → 3` (`33.8% → 22.2%`).
+- **`p43b` still reproduces the `p42w` displacement signature:** capping each record to a single visit across ages `4–12` still widened the eligible pool (`moves` `1.73×`, `capacity` passes `5.8×`) and raised rep wins (`31.0 → 68.0`, `eligWin 19.0% → 21.4%`) and `revGrads` (`4.0 → 10.7`), yet dropped `2 → 3` on **all three seeds** (`35.9% → 24.9%` all-win; `36.4% → 25.3%` `lw ≥ 1`), `≥3` (`151 → 133`), and `Non-Major 2 → 3` (`34.7% → 23.2%`).
 - **Keep `p42r` as the experimental reference.** Neither `p43p` nor `p43b` improves career depth; the remaining `2 → 3` / `≥6` gap is no longer a rep-visit timing question. Next levers to inspect from `Promotion30.md`: `±3.0`-clamped `normalizedResidual` on LP/promo lanes, Stage 5 (`Declining` renewal eligibility, term-scoped hit credit, opportunity review before drops/penalties), and station track-record / `actMemory` / credibility.
+
+## Stage 5 `Declining` renewal fix + LP/promo excess realization (`p44rl`)
+
+Two independent opt-in flags were implemented and screened bundled on top of `p42r` (3 seeds `5101, 5202, 5303`, 105 weeks):
+
+- `--renewal-declining-fix` (`-RenewalDecliningFix`, [RenewalEligibilityFix.cs](../Systems/RenewalEligibilityFix.cs), [RosterManager.cs](../Systems/RosterManager.cs), [AILabel.cs](../Data/AILabel.cs)): rejects terminal/inactive acts first, uses explicit `Star`/`Superstar` membership in `ShouldResignArtist` and `GetMinimumReleaseCooldown` (fixing the `careerState >= CareerState.Star` shortcut that auto-renewed `106/106` `Declining` acts in `p42r`), and preserves separate earned-retention (`HitActCadence.ShouldRenew`) and affordability checks. **Adopted permanently** in `SimulationArguments.cs` (`stature-fanbase-v1`; opt-out `--no-renewal-declining-fix`).
+- `--lp-promo-forecast-excess` (`-LpPromoForecastExcess`, [SingleForecastRealization.cs](../Systems/SingleForecastRealization.cs), [CompetitorManager.cs](../Systems/CompetitorManager.cs)): extends scale-normalized `ShrunkExcess` (`allInEconomics` and `careerBand` filtered, `K = 12`) to `AlbumComponent`, `StandaloneAlbum`, `PromoSingle`, and `AlbumWithPromo` (label + pooled). Kept **opt-in**.
+
+| Metric (3-seed mean/pooled, 105 wk) | **`p42r` (ref)** | **`p44rl`** | Delta |
+|---|---:|---:|---:|
+| `Declining` zero-hit renewals (excl. bidder) | `25 / 31` (`0` `not-wanted`) | **`0 / 33`** (`33` `not-wanted`) | bug fixed |
+| Major `OrphanSingle` gate fail (Y1 / Y2) | `32.6% / 39.7%` | `35.4% / 35.6%` | `+2.8 / −4.1 pp` |
+| Major `AlbumStandalone` gate fail (Y1 / Y2) | `46.0% / 23.9%` | `46.6% / 26.0%` | `+0.6 / +2.1 pp` |
+| Non-Major `AlbumStandalone` fail (Y1 / Y2) | `37.7% / 32.4%` | `37.3% / 32.6%` | `−0.4 / +0.2 pp` |
+| Major single releases (Y1 / Y2) | `1,475 / 1,556` | `1,491 / 1,645` | `+16 / +89` |
+| Total album projects (pooled) | `17,315` | `17,359` | `+44` |
+| All-win Major T40 / T10 share | `21.25% / 21.55%` | **`23.42% / 25.11%`** | `+2.17 / +3.56 pp` |
+| Mean T40 wks / hit | `7.34` | `7.29` | `−0.05` |
+| `≥2 / ≥3 / ≥4 / ≥5 / ≥6` T40 acts (all-win) | `325 / 151 / 67 / 20 / 7` `[2,2,3]` | **`352`** `/ 130 / 62 /` **`26 / 12`** `[4,4,4]` | `+27 / −21 / −5 / +6 / +5` |
+| `≥2 / ≥3 / ≥4 / ≥5 / ≥6` T40 acts (`lw ≥ 1`) | `294 / 133 / 56 / 16 / 5` `[1,1,3]` | **`317`** `/ 115 / 49 /` **`21 / 9`** `[4,2,3]` | `+23 / −18 / −7 / +5 / +4` |
+| `2 → 3` in 26 wk (all-win) | **`93/259` (`35.9%`)** | `73/250` (`29.2%`) | `−6.7 pp` |
+| — per seed (`5101 / 5202 / 5303`) | `32.6% / 40.8% / 35.1%` | `28.9% / 37.3% / 22.8%` | down all 3 seeds |
+| — Major / Non-Major `2 → 3` | `39.7% / 34.7%` | `30.4% / 28.7%` | `−9.3 / −6.0 pp` |
+| `2 → 3` in 26 wk (`lw ≥ 1`) | **`82/225` (`36.4%`)** | `67/216` (`31.0%`) | `−5.4 pp` |
+| Y2 `2+`-prior `#11–40` / T10 (13 wk) | `109 / 69` (668) | `105 / 68` (642) | `−4 / −1` |
+| Visits/seed: moves (`distSt`, `-00%`, `cap`) | `1,167.7` (`69.0`, `12.5%`, `64.7`) | `1,173.0` (`68.3`, `12.5%`, `71.3`) | `+5.3` moves |
+| Rep wins/seed (`eligWin %`) / `revGrads` | `31.0` (`19.0%`) / `4.0` | `29.3` (`18.2%`) / `2.0` | `−1.7 / −2.0` |
+| GK pairs grads/seed (`%`) / T40% | `2,102.3` (`17.8%`) / `59.5%` | `2,109.7` (`17.8%`) / `58.0%` | `+7.4 / −1.5 pp` |
+| Chart units/seed / write-offs | `192.85M / $3.44M` | `193.38M / $3.46M` | `+$0.53M / +$0.02M` |
+| Industry pretax mean/seed (`$M`) | `$160.91M` | `$160.59M` | `−$0.32M` |
+
+**Pooled 3-seed pretax by tier (`$M`, `initialTier`):** `p44rl`: Major `279.80`, Independent `92.72`, MidTier `52.67`, Boutique `32.54`, Small `24.06`.
+
+**Diagnosis & decision:**
+
+- **`--renewal-declining-fix` works cleanly and is now permanent in `SimulationArguments.cs`:** it eliminated all `25/31` hitless-term `Declining` renewals (`0/33` now; `33` `not-wanted`, split `0:1, 1:16, 2+:16` by lifetime Top 40s) while keeping all `65` earned-retention renewals. Zero `p44rl` `2 → 3` misses had a `Declining` non-renewal inside their 26-week window, so it did **not** cause the `2 → 3` drop.
+- **`--lp-promo-forecast-excess` stays opt-in (keep `p42r` as reference):** it drove a major upper-tail jump (**`≥6 = 12 [4,4,4]` vs `7 [2,2,3]`**, `+71%` and up on every seed; `≥5` `20 → 26`; Major T40 `+2.17 pp` / T10 `+3.56 pp`), **but** cut `2 → 3` on all three seeds (`35.9% → 29.2%` all-win; `36.4% → 31.0%` `lw ≥ 1`). That tradeoff is why `p42r` stays the reference while we trace the `2 → 3` follow-up bottleneck.
 
 ## Reproduction
 

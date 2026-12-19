@@ -446,6 +446,7 @@ public partial class ChartManager : Node {
 		WorkloadStaffing.Configure(SimulationArguments.Get());
 		EarnedRosterCapacity.Configure(SimulationArguments.Get());
 		SingleForecastRealization.Configure(SimulationArguments.Get());
+		RenewalEligibilityFix.Configure(SimulationArguments.Get());
 		SingleCapitalRisk.Configure(SimulationArguments.Get());
 		LpCapacityScreen.Configure(SimulationArguments.Get());
 		LpDemandProbe.Configure(SimulationArguments.Get());
