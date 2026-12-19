@@ -422,7 +422,8 @@ public sealed partial class StationNetwork {
 			float regionalShare = canKnowAct ? FameGatekeepers.RegionalNameRecognition(f.rec, station.regionId) : 0f;
 			bool knowsAct = canKnowAct && FameGatekeepers.NameTrial(f.rec, station.stationId, regionalShare, rt.actMemory, week);
 			bool captureAudition = canKnowAct && export && FollowupRecognitionCapture.Enabled && MeetingSink != null;
-			bool service = picks && !incumbent && !everDropped && c.TrialStart < 0 && f.rec.weeksSinceRelease == 4
+			bool service = picks && !incumbent && !everDropped && c.TrialStart < 0
+				&& PromotionVisits.AllowsServiceAge(f.rec.weeksSinceRelease)
 				&& PromotionVisits.Current?.Targets(station.stationId, f.id) == true;
 			float candidacy = Candidacy(f, f.quality, formatMatch, station, dj, autonomy, rt, draws, readsRegional, picks, knowsAct,
 				captureAudition, service, regionLeaderUnits, out float pickScore, out bool nameTrial, out var alternate, visitAudit);

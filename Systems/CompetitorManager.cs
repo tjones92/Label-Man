@@ -3065,6 +3065,17 @@ public partial class CompetitorManager : Node {
 		float priorAlbum = CalculateAlbumPriorNet(label, artist, year, decision, compCostWeight, hitInventory, out AlbumPriorDiagnostics albumPrior);
 		float expectedMarketing = ReleaseAllInEconomics.IsLive
 			? ReleaseAllInEconomics.ExpectedCampaign(label.GetReleaseMarketingBudget(artist, "release-forecast"), decision.qualityEstimate) : 0f;
+		if (ReleaseAllInEconomics.IsLive && ReleaseAllInEconomics.CappedCampaignForecast && LabelReleaseProgramme.CapacityEnabled && !label.isPlayerOwned) {
+			float reserved = issuingSlateItem != null && issuingSlateItem.ReservedMarketing > 0f ? issuingSlateItem.ReservedMarketing : 0f;
+			float available = 0f, poolShare = 0f, statusFactor = 1f;
+			if (reserved <= 0f) {
+				var rates = LabelReleaseProgramme.MonthlyCapacity(label);
+				available = AvailableProgrammeCampaign(label, pipelineWeek, issuingSlateItem);
+				poolShare = ProgrammePromotionPool(label) / System.Math.Max(1, rates.Singles + rates.Albums);
+				statusFactor = LabelReleaseProgramme.CampaignStatusFactor(label);
+			}
+			expectedMarketing = ReleaseAllInEconomics.CapForecastCampaign(expectedMarketing, reserved, available, poolShare, statusFactor);
+		}
 		if (ReleaseAllInEconomics.IsLive) { priorSingle -= expectedMarketing; priorAlbum -= expectedMarketing; }
 		bool useResponsiveMemory = GenreMarketV2.Enabled && ChartManager.Instance?.IsGenreMarketV2Live == true;
 		// Live choices read only the estimator that answers that exact decision.

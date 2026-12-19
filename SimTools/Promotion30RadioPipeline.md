@@ -60,6 +60,62 @@ Combining `power` with full `EarCarry` over-graduated marginal records (`Grad To
 
 **Caveat before flipping global defaults:** Every core bottleneck fixed cleanly with zero precision loss across `+50%` more graduated records and higher industry pretax on all three seeds. The tradeoff is a real second-year tilt toward non-Major acts (`Major` Top 40 `−3.8 pp`, Top 10 `−5.3 pp`) and fewer in-window repeat-hit acts (`≥3` Top 40s `45.7 → 38.3`, `≥6` Top 40s `10 → 4` pooled). Combo A is therefore promoted as the opt-in `-ComboA` preset in `RunPromotion30.ps1` rather than modifying `SimulationArguments.cs`.
 
+## Diagnosis and fix of the Year-2 Major caveat (`--release-forecast-capped-campaign`)
+
+Tracing the Year-2 Major drop inside `PrepareSlateMasterCore` (`CompetitorManager.ReleaseProgramme.cs`) showed that cash (`0` label-weeks under `$20k`), `material-search`, and `ReviewProgrammeProject` were **not** the blocker. The stall came from `PassesReleaseProfitGate`:
+
+- **7× phantom marketing cost in `DecideRelease`:** `ReleaseAllInEconomics.ExpectedCampaign` read uncapped `GetReleaseMarketingBudget(artist, "release-forecast")` (Major Y2 median **`$2,188–$2,242`**) instead of the `ProgrammePromotionPool`-clamped launch budget (actual `release-campaign-costs` seed `5101` median **`$325`**, `p90 = $419`). Non-Majors saw only `1.7×` (`$142` vs `$83`) and failed `<0.5%` of the time.
+- **Absorbing Year-2 lock-out:** With ~$1,900 of phantom cost subtracted before `selectedProfit > 0`, Majors depended on non-negative `OrphanSingle` memory residuals. Under Combo A, individual label-seed Y1 residuals tipped negative (e.g. seed `5101`: `RCA Victor` `−0.158 → −0.347`, Y2 fail `8% → 92%`; `Capitol` `−0.344 → −0.633`, `14% → 73%`; `Mercury` `+0.122 → −0.306`, `0% → 60%`), pushing Major Y2 gate refusals from `31.7%` → `63.3%` and cutting Major Y2 standalone `OrphanSingle` releases **`−20.5%`** (`1,503 → 1,195`).
+- **Opt-in fix:** `--release-forecast-capped-campaign` (`-CappedCampaignForecast` in `RunPromotion30.ps1`) clamps `DecideRelease`'s `expectedMarketing` via `ReleaseAllInEconomics.CapForecastCampaign` to `ReservedMarketing` (if already reserved) or `min(available, poolShare) × statusFactor`.
+
+| Metric (3-seed `5101, 5202, 5303`, 105 weeks) | Control (`p40c`) | Combo A (`p40a`) | **Combo A + Capped (`p41a`)** | `p41a` vs `p40c` |
+|---|---:|---:|---:|---:|
+| Major `OrphanSingle` gate fail (Y1 / Y2) | 81.4% / 31.7% | 82.0% / 63.3% | **35.3% / 20.2%** | `−46.1 / −11.5 pp` |
+| Major Y2 `medCamp` in gate | `$2,242` | `$2,188` | **`$293`** | matches actual `$325` |
+| Major single releases (Y1 / Y2) | `981` / `1,640` | `986` / `1,334` | **`1,498` / `1,657`** | `+517 / +17` |
+| All-window Major T40 / T10 share | `21.35% / 24.36%` | `17.53% / 19.18%` | **`22.06% / 24.23%`** | `+0.71 / −0.13 pp` |
+| Y2 Major T40 / T10 share | `25.03% / 29.14%` | `17.59% / 20.00%` | **`22.32% / 26.38%`** | `−2.71 / −2.76 pp` |
+| Acts with `≥2` / `≥3` / `≥6` T40s (pooled) | `323 / 137 / 10` | `341 / 115 / 4` | **`351 / 128 / 10`** | `+28 / −9 / 0` |
+| `2 → 3` within 26 wk (`wk ≤ 79`) | `82/247` (`33.2%`) | `57/250` (`22.8%`) | **`80/255` (`31.4%`)** | `−1.8 pp` |
+| Y2 `2+`-prior `#11–40` / T10 (13 wk) | `82 / 63` (of 444) | `77 / 51` (of 453) | `71 / 60` (of 455) | `−11 / −3` |
+| Mean T40 wks (`2+`-prior `#11–40`) | `4.99` | `5.43` | **`5.24`** | `+0.25 wks` |
+| Distinct stations / `-00` share | `39.7 / 91.5%` | `69.3 / 12.9%` | **`70.0 / 11.8%`** | `+30.3 / −79.7 pp` |
+| Rep-visit wins (`eligWin %`) | `23.0` (`13.3%`) | `29.7` (`18.4%`) | **`28.3` (`18.2%`)** | `+5.3` (`+4.8 pp`) |
+| Unique trial grads/seed (`%`, `gatekeeper-seats`) | `1,782` (`15.29%`) | `2,170` (`18.26%`) | **`2,068` (`17.44%`)** | `+286` (`+2.15 pp`) |
+| Unique grad T40 rate (`gatekeeper-seats`) | `62.51%` | `60.37%` | `58.78%` | `−3.73 pp` |
+| Industry pretax mean/seed (`$M`) | `$161.75M` | `$163.77M` | **`$161.81M`** | `+$0.06M` |
+
+**Pooled 3-seed pretax by tier (`$M`), `p40c → p41a`:** Major `279.57 → 280.23`, Independent `94.12 → 95.53`, MidTier `52.72 → 50.66`, Boutique `35.16 → 32.34`, Small `23.70 → 26.66`. Note: `p41a` lowers Y1 Major gate refusals (`81.4% → 35.3%`), letting `+517` more Y1 Major singles enter the funnel, which slightly trims `gatekeeper-seats` graduation precision (`62.51% → 58.78%`) and returns industry pretax to parity with `p40c`.
+
+## Excess realization (`p42r`, new experimental reference) vs uncapped whole-slate visits (`p42w`)
+
+Inspecting `format-memory-revisions.csv.gz` showed why `normalizedResidual` reads strongly negative even when portfolios beat forecast (`p41a` Major `2.35×` actual/expected, `avgRes = −0.348`; Non-Major `1.61×`, `avgRes = −0.540`): the symmetric `±3.0` clamp clips power-law upside hits (e.g. `Mercury` `5101` `gen_3811`: `$639` expected vs `$175,867` actual, clamped to `+3.000`). While `OrphanSingle` already uses `SingleForecastRealization` (`--single-forecast-realization=12` in `SimulationArguments.cs`), its `Shrunk` formula had a cliff at `expected ≤ 0` (`Mercury` `5101` `p40a`: `wk=52` `3.00` → `wk=75` `1.00` when `E` dipped to `−$4,804` despite `A = +$232,522` → `wk=100` `3.00`).
+
+Two separate opt-in flags were added and tested on top of `p41a` (3 seeds `5101, 5202, 5303`, 105 weeks):
+
+- `--single-forecast-realization-excess` (`-SingleForecastExcess`, `SingleForecastRealization.cs`): smooth scale-normalized excess ratio `1 + (realized − expected) / (scaleSum + K × meanScale)` bounded `[0, 3.0]`, eliminating the `E ≤ 0` cliff and vanishing pseudo-mass.
+- `--promotion30-visits-whole-slate` (`-VisitsWholeSlate`, `PromotionVisits.cs`): extended visit eligibility to ages `4–12` (including `knownActRadioPush ≥ 0` and **post-expiry** `paid != null` singles) with a decayed Top-40 act prior (`1.5× → 1.0×` past 52 weeks).
+
+| Metric (3-seed mean/pooled, 105 wk) | `p41a` (baseline) | **`p42r` (`+ Excess`, ref)** | `p42w` (`+ WholeSlate`) |
+|---|---:|---:|---:|
+| Major gate fail (Y1 / Y2) | 35.3% / 20.2% | 32.6% / 39.7% | 31.6% / 17.8% |
+| Major releases (Y1 / Y2) | `1,498 / 1,657` | `1,475 / 1,556` | `1,553 / 1,735` |
+| All-win Major T40 / T10 share | `22.06% / 24.23%` | `21.25% / 21.55%` | `23.98% / 26.58%` |
+| Mean T40 wks / hit | `7.23` | **`7.34`** | `7.39` |
+| `≥2` / `≥3` / `≥4` T40 acts (pooled) | `351 / 128 / 60` | `325 /` **`151 / 67`** | `324 / 111 / 48` |
+| `≥5` / `≥6` T40 acts (pooled) | `23 / 10` `[4,1,5]` | `20 / 7` `[2,2,3]` | `25 /` **`12`** `[3,6,3]` |
+| `2 → 3` in 26 wk (`wk ≤ 79`) | `80/255` (`31.4%`) | **`93/259` (`35.9%`)** | `59/246` (`24.0%`) |
+| — Major / Non-Major `2 → 3` | `30.1% / 31.9%` | **`39.7% / 34.7%`** | `21.8% / 25.2%` |
+| Y2 `2+`-prior `#11–40` / T10 (13 wk) | `71 / 60` (455) | **`90`** `/ 57` (505) | `62 / 50` (434) |
+| Visits/seed: moves (`distSt`, `-00%`) | `1,177` (`70.0`, `11.8%`) | `1,168` (`69.0`, `12.5%`) | **`6,249`** (`74.0`, `12.3%`) |
+| Rep wins (`eligWin %`) / `revGrads` | `28.3` (`18.1%`) / `1.7` | **`31.0` (`19.3%`) / `4.0`** | `171.3` (`17.6%`) / `25.0` |
+| Gatekeeper grads/seed (`%`) / T40% | `2,068` (`17.4%`) / `58.8%` | `2,102` (`17.8%`) / `59.5%` | `2,112` (`17.8%`) / `59.8%` |
+| Industry pretax mean/seed (`$M`) | `$161.81M` | `$160.91M` | `$160.87M` |
+
+**Pooled 3-seed pretax by tier (`$M`):** `p42r`: Major `278.96`, Independent `96.97`, MidTier `50.13`, Boutique `32.75`, Small `23.90`; `p42w`: Major `281.06`, Independent `91.38`, MidTier `54.73`, Boutique `31.67`, Small `23.77`.
+
+**Decision:** **`p42r`** (`-ComboA -CappedCampaignForecast -SingleForecastExcess`) is the new experimental reference: `2 → 3` improved on all three seeds (`+4.5 pp`), `≥3`/`≥4` acts and Y2 `2+`-prior `#11–40` peaks all hit series highs, and rep precision improved. Do **not** adopt `p42w` as written: dropping `r.currentLabelPush > 0` turned post-expiry singles into `5.3×` more free weekly rep pitches (`1,177 → 6,249`), lifting Major/6-hit concentration while displacing middle-band follow-ups (`2 → 3` fell `31.4% → 24.0%` on all 3 seeds). Future whole-slate tests must stay budget-neutral and isolate `actPrior` from `ages 4–12`.
+
 ## Reproduction
 
 ```powershell
@@ -68,4 +124,10 @@ powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p36
 
 # Experimental Combo A preset (run one seed per invocation via powershell -File)
 powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag fresh -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA
+
+# Experimental Combo A + capped campaign forecast (p41a)
+powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p41a -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast
+
+# Current experimental reference (p42r): Combo A + capped forecast + excess realization
+powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p42r -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess
 ```

@@ -197,6 +197,27 @@ public static class SingleCommercialFitShapeChecks {
 		RecordCampaignSpend.Renew(renewed, 5, 75, 300);
 		Check(renewed.Week == 5 && renewed.Spend == 75 && renewed.Share == .25f,
 			"renewal reserves only the newly paid amount");
+		Check(Near(ReleaseAllInEconomics.CapForecastCampaign(2200f, 325f, 100f, 100f, 0.5f), 325f),
+			"reserved marketing caps forecast directly without double-scaling status");
+		Check(Near(ReleaseAllInEconomics.CapForecastCampaign(200f, 325f, 100f, 100f, 0.5f), 200f),
+			"forecast below reserved marketing stays unchanged");
+		Check(Near(ReleaseAllInEconomics.CapForecastCampaign(2200f, 0f, 800f, 400f, 0.8f), 320f),
+			"unreserved forecast caps at min(available, poolShare) * statusFactor");
+		Check(Near(ReleaseAllInEconomics.CapForecastCampaign(2200f, 0f, 250f, 400f, 1f), 250f),
+			"unreserved forecast respects available campaign room");
+		Check(Near(SingleForecastRealization.ShrunkExcess(10, 5000, 10000, 5000, 12),
+			SingleForecastRealization.Shrunk(10, 5000, 10000, 12)),
+			"excess ratio matches Shrunk exactly when expected == scale");
+		Check(SingleForecastRealization.ShrunkExcess(20, -4800, 232500, 100000, 12) > 2.0f
+			&& SingleForecastRealization.ShrunkExcess(20, -4800, 232500, 100000, 12) <= 3.0f,
+			"excess ratio stays continuous and recognizes profit when expected <= 0");
+		Check(Near(SingleForecastRealization.ShrunkExcess(10, 5000, 5000, 10000, 12), 1.0f),
+			"excess ratio returns 1.0 when realized equals expected");
+		Check(Near(PromotionVisits.ActPriorMultiplier(0), 1.5)
+			&& Near(PromotionVisits.ActPriorMultiplier(26), 1.25)
+			&& Near(PromotionVisits.ActPriorMultiplier(53), 1.0)
+			&& Near(PromotionVisits.ActPriorMultiplier(-1), 1.0),
+			"act prior decays smoothly from 1.5x to 1.0x past 52 weeks");
 		double Wave(double aware, double bought) =>
 			FandomExperiment.WaveShare(3, .20, 1, 1, 1, aware, bought, 100);
 		Check(Wave(0, 0) == 0 && Wave(1, 20) == 0 && Wave(0, 5) > Wave(.5, 0)

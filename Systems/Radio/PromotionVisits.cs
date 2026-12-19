@@ -19,6 +19,15 @@ internal sealed class PromotionVisits {
     private readonly string scope;
     private readonly bool reference;
     private readonly TargetingMode targeting;
+    private readonly bool wholeSlate;
+    internal static bool WholeSlateEnabled => Current?.wholeSlate == true;
+    internal static bool AllowsServiceAge(int age) => WholeSlateEnabled ? age is >= 4 and <= 12 : age == 4;
+    /// <summary>Opt-in (--promotion30-visits-whole-slate): decayed prior on likely response from recent Top 40
+    /// history (Promotion30.md L278-281). Max 1.5x at wk 0, 1.25x at wk 26, 1.0x past wk 52. No tier script.</summary>
+    internal static double ActPriorMultiplier(int weeksSinceTop40) {
+        if (weeksSinceTop40 < 0 || weeksSinceTop40 > 52) return 1.0;
+        return 1.0 + 0.5 * Math.Pow(0.5, weeksSinceTop40 / 26.0);
+    }
     private readonly StreamWriter log;
     private readonly Dictionary<(string,string), Queue<Report>> reports = new();
     private readonly HashSet<(string,string)> heard = new();
@@ -40,11 +49,12 @@ internal sealed class PromotionVisits {
         reviews != null && reviewWeek.TryGetValue((station,id),out int due) && due == week;
 
     internal PromotionVisits(string scope, bool reference, StreamWriter log, StreamWriter reviews = null,
-        TargetingMode targeting = TargetingMode.Alpha) {
+        TargetingMode targeting = TargetingMode.Alpha, bool wholeSlate = false) {
         this.reviews = reviews;
         this.scope = scope;
         this.reference = reference;
         this.targeting = targeting;
+        this.wholeSlate = wholeSlate;
         this.log = log;
         log.WriteLine("week,label,record,artist,origin,original,destination,target,share,sales,stock,inbound,value,reason,arm,station,outcome,won,displaced");
     }
@@ -85,11 +95,13 @@ internal sealed class PromotionVisits {
 
     internal void Close(int week, RecordRuntimeData r, string region, RegionalRecordData d, bool covered) {
         var b = r.baseRecord;
-        if (r.weeksSinceRelease is < 1 or > 3 || (scope != "all" && scope != b.labelId)) return;
+        int maxAge = wholeSlate ? 11 : 3;
+        if (r.weeksSinceRelease < 1 || r.weeksSinceRelease > maxAge || (scope != "all" && scope != b.labelId)) return;
         var key = (b.recordId,region);
         if (!reports.TryGetValue(key,out var q)) reports[key] = q = new();
         q.Enqueue(new(week,b.labelId,d.unitsSoldThisWeek,d.unitsInStores,d.restockInTransit,
             covered && !d.awaitingArrival && d.breakoutWeekStartStock > 0));
+        if (wholeSlate) while (q.Count > 3) q.Dequeue();
     }
 
     internal static double Increment(Report[] a, int week, string label) {
@@ -124,10 +136,24 @@ internal sealed class PromotionVisits {
             var b = r.baseRecord;
             if (b.format != ReleaseFormat.Single) continue;
             genres[b.recordId] = b.primaryGenre;
-            if (week < 4 || r.weeksSinceRelease != 4 || b.isPlayerOwned || (scope != "all" && scope != b.labelId)
-                || r.knownActRadioPush >= 0 || r.currentLabelPush <= 0) continue;
+            if (wholeSlate) {
+                if (week < 4 || r.weeksSinceRelease is < 4 or > 12 || b.isPlayerOwned || (scope != "all" && scope != b.labelId)) continue;
+            } else {
+                if (week < 4 || r.weeksSinceRelease != 4 || b.isPlayerOwned || (scope != "all" && scope != b.labelId)
+                    || r.knownActRadioPush >= 0 || r.currentLabelPush <= 0) continue;
+            }
             var paid = manager.ProgrammeState?.CampaignForRecord(b.recordId);
-            if (paid == null || paid.Week != week-3 || paid.Share <= 0 || paid.LabelId != b.labelId) continue;
+            if (wholeSlate) {
+                if (paid == null || paid.LabelId != b.labelId || paid.Share <= 0) continue;
+            } else {
+                if (paid == null || paid.Week != week-3 || paid.Share <= 0 || paid.LabelId != b.labelId) continue;
+            }
+            double actPrior = 1.0;
+            if (wholeSlate) {
+                var actOwner = chart.GetLabelById(b.labelId);
+                var act = actOwner?.roster?.Find(a => a.artistId == b.artistId);
+                if (act != null) actPrior = ActPriorMultiplier(HitActCadence.WeeksSinceTop40(act, week));
+            }
             uint hash = 0;
             foreach (char ch in b.recordId) hash = unchecked(hash * 31 + ch);
             string from = regions[((int)(hash % (uint)regions.Length) + (hash % 2 == 0 ? 0 : 3)) % regions.Length];
@@ -137,14 +163,14 @@ internal sealed class PromotionVisits {
             var original = roster[(hash / (uint)regions.Length) % (uint)roster.Length];
             bool saturated = heard.Contains((b.recordId,from));
             bool mismatch = chart.FormatAdmittanceFor(b.primaryGenre,original,year) <= 0;
-            bool stocked = reports.TryGetValue((b.recordId,from),out var home) &&
+            bool stocked = reports.TryGetValue((b.recordId,from),out var home) && home.Count > 0 &&
                 home.Last() is { Ready:true, Stock: > 0 } prior && prior.Week == week-1 && prior.Label == b.labelId;
             string reason = saturated ? "played" : mismatch ? "format" : !stocked ? "supply" : "protect";
             var best = new Offer(b.labelId,b.recordId,b.artistId,from,original.stationId,"","",paid.Share,
                 0,0,0,0,reason);
             if (reason != "protect") foreach (var region in regions) {
                 if (heard.Contains((b.recordId,region)) || !reports.TryGetValue((b.recordId,region),out var q)) continue;
-                double value = Increment(q.ToArray(),week,b.labelId);
+                double value = Increment(q.ToArray(),week,b.labelId) * actPrior;
                 if (value <= best.Value) continue;
                 var options = chart.ReporterStationsInRegion(region)
                     .Select(s => (StationId: s.stationId, Fit: chart.FormatAdmittanceFor(b.primaryGenre, s, year),
@@ -187,8 +213,13 @@ internal sealed class PromotionVisits {
                     }
             }
         }
-        foreach (var key in reports.Where(x => x.Value.Count >= 3 || x.Value.Last().Week < week-1).Select(x => x.Key).ToArray())
-            reports.Remove(key);
+        if (wholeSlate) {
+            foreach (var key in reports.Where(x => x.Value.Count == 0 || x.Value.Last().Week < week-1).Select(x => x.Key).ToArray())
+                reports.Remove(key);
+        } else {
+            foreach (var key in reports.Where(x => x.Value.Count >= 3 || x.Value.Last().Week < week-1).Select(x => x.Key).ToArray())
+                reports.Remove(key);
+        }
     }
 
     internal bool Targets(string station,string id) => visits.TryGetValue(id,out var v) && v.Station == station;

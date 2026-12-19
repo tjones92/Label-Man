@@ -22,7 +22,10 @@ param(
     [switch]$EarTaste,
     [switch]$EarCarry,
     [switch]$DjGenreAffinity,
-    [switch]$ComboA
+    [switch]$ComboA,
+    [switch]$CappedCampaignForecast,
+    [switch]$SingleForecastExcess,
+    [switch]$VisitsWholeSlate
 )
 $ErrorActionPreference = 'Stop'
 if (($PSBoundParameters.ContainsKey('GroupVariance') -or $EvidenceSpread -or $StrongAffinity) -and $Arm -ne 'live') {
@@ -70,6 +73,12 @@ if ($PSBoundParameters.ContainsKey('RankNoise')) { $extra += "--station-regional
 if ($EarTaste) { $extra += '--station-ear-taste' }
 if ($EarCarry) { $extra += '--station-ear-carry' }
 if ($DjGenreAffinity) { $extra += '--station-dj-genre-affinity' }
+if ($CappedCampaignForecast) { $extra += '--release-forecast-capped-campaign' }
+if ($SingleForecastExcess) { $extra += '--single-forecast-realization-excess' }
+if ($VisitsWholeSlate) {
+    if (!$Visits) { throw 'Whole-slate visits require visits.' }
+    $extra += '--promotion30-visits-whole-slate'
+}
 if ($VisitTargeting) {
     if (!$Visits) { throw 'Visit targeting requires visits.' }
     $extra += "--promotion30-visit-targeting=$VisitTargeting"
