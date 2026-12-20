@@ -40,7 +40,7 @@ public static class MemberGrowthService {
 	public const float DispositionStep = 0.05f;
 
 	public sealed class GrowthRow {
-		public float hours, weightedHours, technicalNow, technicalGrown, vocalPowerGrown, instrumentalGrown, creativityGrown;
+		public float hours, weightedHours, technicalNow, technicalGrown, vocalPowerGrown, vocalControlGrown, instrumentalGrown, creativityGrown;
 		internal float rawTechnicalShift, rawCreativityShift; // grown minus formation, before the population centring
 	}
 
@@ -182,16 +182,19 @@ public static class MemberGrowthService {
 		float creativityShift = -Mathf.Min(CreativityDeclineCap, CreativityDeclinePerYear * DeclineYears(m, year, CreativityDeclineStartAge));
 		float creativityBase = m.formationCreativity > 0f ? m.formationCreativity : m.creativity;
 		// The shadow reports against last pass's centre; a live write is re-centred at the end of the pass.
-		return new GrowthRow { technicalNow = m.technicalSkill, vocalPowerGrown = vp, instrumentalGrown = inst,
+		return new GrowthRow { technicalNow = m.technicalSkill, vocalPowerGrown = vp, vocalControlGrown = vc, instrumentalGrown = inst,
 			technicalGrown = Mathf.Clamp(m.formationTechnical + techShift - technicalCentre, 0f, 1f),
 			creativityGrown = Mathf.Clamp(creativityBase + creativityShift - creativityCentre, 0f, 1f),
 			rawTechnicalShift = techShift, rawCreativityShift = creativityShift };
 	}
 
+	private static bool IsPracticingSinger(Musician m) => MemberAxesService.IsSinger(m) && (m.effectiveHours > 0 || m.roadYears > 0);
+
 	private static bool Write(Musician m, GrowthRow row) {
 		bool moved = Math.Abs(m.technicalSkill - row.technicalGrown) > 0.0005f || Math.Abs(m.creativity - row.creativityGrown) > 0.0005f;
 		m.instrumentalSkill = row.instrumentalGrown;
 		m.vocalPower = row.vocalPowerGrown;
+		if (ActCareerArcs.Enabled && IsPracticingSinger(m)) m.vocalControl = row.vocalControlGrown;
 		m.technicalSkill = row.technicalGrown;
 		m.creativity = row.creativityGrown;
 		return moved;

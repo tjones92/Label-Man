@@ -219,6 +219,8 @@ public partial class ChartAuditRunner : Node {
 	private StreamWriter artistLaborMarketWeeklyWriter;
 	private StreamWriter artistCohortAnnualWriter;
 	private StreamWriter artistProjectIdentityWriter;
+	private StreamWriter personaWriter;
+	private StreamWriter arcWriter;
 	private StreamWriter artistEvolutionWriter;
 	private StreamWriter culturalEventWriter;
 	private StreamWriter labelOperatingTargetEventWriter;
@@ -1294,7 +1296,7 @@ public partial class ChartAuditRunner : Node {
 						supported ? "1" : "0", conversion.ToString("R", CultureInfo.InvariantCulture), Csv(seat), Csv(baseline)));
 			}
 		}
-		if (OS.GetCmdlineUserArgs().Contains(StationTrackRecord.Switch)) {
+		if (ActExpectations.Enabled || OS.GetCmdlineUserArgs().Contains(StationTrackRecord.Switch)) {
 			stationTrackRecordWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-station-track-record.csv"));
 			stationTrackRecordWriter.WriteLine("week,stationId,regionId,recordId,artistId,credit,addAge,outcome,outcomeWeek,score,cutoff");
 			StationTrackRecord.OutcomeSink = (station, week, record, artist, credit, age, outcome, outcomeWeek, score, cutoff) =>
@@ -1378,6 +1380,17 @@ public partial class ChartAuditRunner : Node {
 			artistLaborMarketWeeklyWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-artist-labor-market-weekly.csv"));
 			artistCohortAnnualWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-artist-cohort-annual.csv"));
 			artistProjectIdentityWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-artist-project-identity.csv"));
+			if (ActCareerArcs.Enabled) {
+				arcWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-act-arcs.csv"));
+				arcWriter.WriteLine("week,artistId,genre,era,phase,chapterWeek,reason,source,openingHits,newHits,projects,weakRuns,resting,lineupChange");
+			}
+			if (ActPersona.Enabled) {
+				personaWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-act-persona-audit.csv"));
+				personaWriter.WriteLine("week,artistId,recordId,format,genre,intent,groove,tempo,polish,edge,danceability,controversy,originality,source,production,albumFormat,cohesion,ambition,concept,auteur,livePerformance,reference" +
+					(ActExpectations.Enabled ? ",previousSimilarity,formula,observedMarkets,meanContinuityShift" : "") +
+					(ActCollaborators.Enabled ? ",producer,producerName,previousProducer,arranger,coProducer,selfProduced,crew,crewRoles,repeatCrew,withoutTies,writers,repeatWriters,project" : "") +
+					(ActHistory.Enabled ? ",recorded,issued,historyMaster,recordedLead" : ""));
+			}
 			// Written whenever evolution is observing, including the counterfactual run where
 			// ratification is disabled: the question "how often WOULD this act have converted,
 			// and to what" is what sizes the channel before it is allowed to carry anything.
@@ -1503,7 +1516,9 @@ public partial class ChartAuditRunner : Node {
 		formatDecisionExplanationWriter.WriteLine("week,year,recordId,labelId,artistId,genre,rawSecondaryGenre,careerState,careerBand,chosenFormat,singlePreTiltContribution,albumPreTiltContribution,albumAffinity,activeAlbumOpportunity,singleFormatTilt,albumFormatTilt,singleProductionCost,albumProductionCost,singleMemoryEma,albumMemoryEma,confidenceSingle,confidenceAlbum,singleMemoryBlend,albumMemoryBlend,singleNoise,albumNoise,finalSingleMargin,finalAlbumMargin,albumChoiceProbability,formatChoiceRoll,memoryScope,memoryScopeGenre");
 		formatDecisionCohortWriter.WriteLine("year,genre,format,decisions,realizedUnits,realizedUnitsPerDecision");
 		formatDecisionCohortDetailWriter.WriteLine("year,recordId,rawPrimaryGenre,rawSecondaryGenre,format,realizedUnits");
-			supplySelectionWriter.WriteLine("week,year,labelId,artistId,artistIdentity,chosenProjectGenre,artistIdentityAvailableForNewSupply,annualFloorRequested,annualFloorReroutedToNormalCandidates,selectionMode");
+			supplySelectionWriter.WriteLine("week,year,labelId,artistId,artistIdentity,chosenProjectGenre,artistIdentityAvailableForNewSupply,annualFloorRequested,annualFloorReroutedToNormalCandidates,selectionMode" +
+				(ActGenreAnchor.OrderProjects ? ",proposalId,proposalWeek,anchorGenre,anchorEvidence,anchorPull,flopsSinceHit" : "") +
+				(ActExpectations.Enabled ? ",arProfile,proposedGenre,priorRepertoire,creativeControl,exposure,available,appetite" : ""));
 			traditionalPopFallbackWriter.WriteLine("week,year,source,requestedGenre");
 		// marketUnitsShare is whole-market commercial weight; chartWeekShare is chart presence;
 		// chartWeekShareMinusMarketShare is the divergence between them.
@@ -2015,12 +2030,19 @@ public partial class ChartAuditRunner : Node {
 
 	private void OnSupplySelection(SupplySelectionTelemetry selection) {
 		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
-		supplySelectionWriter.WriteLine(string.Join(",", new[] {
+		string row = string.Join(",", new[] {
 			currentAuditWeek.ToString(CultureInfo.InvariantCulture), year.ToString(CultureInfo.InvariantCulture), Csv(selection.labelId),
 			Csv(selection.artistId), Csv(selection.artistIdentity.ToString()), Csv(selection.chosenProjectGenre.ToString()),
 			selection.artistIdentityAvailableForNewSupply ? "true" : "false", selection.annualFloorRequested ? "true" : "false",
 			selection.annualFloorReroutedToNormalCandidates ? "true" : "false", Csv(selection.selectionMode.ToString())
-		}));
+		});
+		if (ActGenreAnchor.OrderProjects) {
+			var b = selection.brief;
+			row += b == null ? ",,,,,," : FormattableString.Invariant($",{Csv(b.id)},{b.week},{b.anchor},{b.evidence:R},{b.pull:R},{b.misses}");
+		}
+		if (ActExpectations.Enabled) row += selection.brief?.pitch is { } p ?
+			FormattableString.Invariant($",{p.profile},{p.proposed},{p.familiar},{p.control},{p.exposure},{p.available},{p.appetite}") : ",,,,,,,";
+		supplySelectionWriter.WriteLine(row);
 	}
 
 	private void OnCulturalEventPublished(CulturalEvent culturalEvent) {
@@ -3185,6 +3207,11 @@ public partial class ChartAuditRunner : Node {
 			deferredLaborMarketRows.Add((week, string.Join(",", fields.Take(17)), string.Join(",", fields.Skip(17))));
 		}
 		SimulatedArtist[] artists = manager.GetAllArtists().OrderBy(artist => artist.artistId, StringComparer.Ordinal).ToArray();
+		if (arcWriter != null) foreach (var a in artists) {
+			if (a.arc is not { } h || h.chapters.LastOrDefault() is not { } c ||
+				h.DistinctHits == 0 && h.projects.Count == 0 && c.phase == ArtistArcPhase.Formative) continue;
+			arcWriter.WriteLine(FormattableString.Invariant($"{week},{Csv(a.artistId)},{a.primaryGenre},{c.era},{c.phase},{c.week},{Csv(c.reason)},{Csv(c.record ?? "")},{h.openingHits},{h.hits.Count},{h.projects.Count},{h.weakRuns},{ActCareerArcs.Resting(a)},{h.lineupChange}"));
+		}
 		AILabel[] labels = ChartManager.Instance.GetAllLabels().Where(label => label != null).ToArray();
 		var memberships = labels.SelectMany(label => label.roster ?? new List<SimulatedArtist>())
 			.Where(artist => artist != null).GroupBy(artist => artist).ToDictionary(group => group.Key, group => group.Count());
@@ -3230,6 +3257,30 @@ public partial class ChartAuditRunner : Node {
 			int projectContractSequence = project?.contractSequenceAtSchedule ?? artist.contractSequence;
 			int projectContractStartWeek = project?.contractStartWeekAtSchedule ?? artist.contractStartWeek;
 			int projectWeek = project?.scheduledWeek ?? week;
+			if (personaWriter != null && record.baseRecord.creativePlan is { } plan) {
+				var r = record.baseRecord;
+				var sound = plan.sound;
+				var t = ActPersona.Taxonomy(r);
+				string personaRow = FormattableString.Invariant($"{week},{Csv(artist.artistId)},{Csv(r.recordId)},{r.format},{r.primaryGenre},{plan.intent},{sound.groove},{sound.tempo},{sound.polish},{sound.edge},{r.danceability},{r.controversy},{r.originality},{r.songSource},{t?.production},{r.album?.albumFormat},{r.album?.thematicCohesion},{plan.ambition},{plan.concept},{plan.auteur},{artist.livePerformance},{Csv(plan.reference?.master ?? "")}");
+				if (ActExpectations.Enabled) {
+					var shifts = record.fanAudience?.regions.Values.Where(x => x.expectedContinuity.HasValue)
+						.Select(x => x.expectedContinuity.Value-record.fanAudience.soundContinuity).ToArray() ?? Array.Empty<double>();
+					personaRow += FormattableString.Invariant($",{r.performance?.previousSimilarity},{r.performance?.formula},{shifts.Length},{shifts.DefaultIfEmpty().Average()}");
+				}
+				if (ActCollaborators.Enabled) {
+					var c = plan.credits;
+					personaRow += c == null ? new string(',',13) : "," + string.Join(",", new[] {
+						Csv(c.producer?.id ?? ""), Csv(c.producer?.name ?? ""), Csv(c.previousProducer ?? ""),
+						Csv(c.arranger ?? ""), Csv(c.coProducer ?? ""), c.selfProduced.ToString(),
+						Csv(string.Join("|",c.crew)), Csv(string.Join("|",c.roles)), c.repeatCrew.ToString(),
+						c.alternativeRepeats.ToString(), Csv(string.Join("|",c.writers)), c.repeatWriters.ToString(), Csv(c.project) });
+				}
+				if (ActHistory.Enabled) {
+					var item = artist.publicIssues?.GetValueOrDefault(r.recordId);
+					personaRow += item == null ? ",,,," : $",{item.session?.date.ToShortString()},{item.issued.ToShortString()},{Csv(item.masterId ?? "")},{Csv(item.session?.leadId ?? "")}";
+				}
+				personaWriter.WriteLine(personaRow);
+			}
 			artistProjectIdentityWriter.WriteLine(string.Join(",", new[] { week.ToString(CultureInfo.InvariantCulture), year.ToString(CultureInfo.InvariantCulture), Csv(record.baseRecord.recordId), Csv(record.albumProjectId), Csv(artist.artistId), artist.formedYear.ToString(CultureInfo.InvariantCulture), Csv(artist.cohort.ToString()), Csv(artist.formationPrimaryGenre.ToString()), Csv(artist.primaryGenre.ToString()), Csv(record.baseRecord.primaryGenre.ToString()), native ? "true" : "false", native ? "false" : "true", Csv(record.baseRecord.labelId), Csv(label?.tier.ToString() ?? ""), Csv(record.baseRecord.format.ToString()), Csv(projectCareerState.ToString()), Csv(projectPreDropState.ToString()), Csv(projectEntryState.ToString()), projectContractSequence.ToString(CultureInfo.InvariantCulture), projectContractStartWeek.ToString(CultureInfo.InvariantCulture), (projectContractStartWeek < 0 ? -1 : projectWeek - projectContractStartWeek).ToString(CultureInfo.InvariantCulture), projectContractSequence > 1 ? "true" : "false" }));
 		}
 		if (week % 52 != 0) return;
@@ -4721,6 +4772,10 @@ public partial class ChartAuditRunner : Node {
 		artistPopulationWeeklyWriter?.Dispose();
 		artistLaborMarketWeeklyWriter?.Dispose();
 		artistCohortAnnualWriter?.Dispose();
+		arcWriter?.Dispose();
+		arcWriter = null;
+		personaWriter?.Dispose();
+		personaWriter = null;
 		artistProjectIdentityWriter?.Dispose();
 		artistEvolutionWriter?.Dispose();
 		culturalEventWriter?.Dispose();

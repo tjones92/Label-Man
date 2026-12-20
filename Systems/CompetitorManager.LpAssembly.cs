@@ -125,6 +125,7 @@ public partial class CompetitorManager {
 			.OrderByDescending(s => MasterQuality(s.Record)).ThenBy(s => s.Record.recordId, StringComparer.Ordinal).ToList();
 		static int Peak(ControlledSingle s) => s.Track.peakPosition is >= 1 and <= 100 ? s.Track.peakPosition : 101;
 		int trackCount = 9 + Math.Min(3, (int)(ProgrammeRoll(label, artist, item.Id + "|lp-length", item.ProposedWeek, 40) * 4));
+		if (item.GenreBrief?.creative is { } sound) trackCount = ActPersona.Tracks(sound, item.GenreBrief.genre, year, trackCount);
 		// A new cut's expected quality, from GenerateAlbum's standard-LP formula at its mean draw.
 		float spread = AlbumModel.GetTrackSpreadMultiplier(GenreCatalog.Get(artist.primaryGenre).Family, year);
 		float newCut = Mathf.Clamp(artist.CalculateBaseQuality() * .88f + label.productionQuality * .12f - .02f * spread, .12f, .95f);

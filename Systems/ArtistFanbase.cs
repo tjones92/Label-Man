@@ -289,7 +289,7 @@ public static class ArtistFanbase {
 				? 1d / Math.Max(1, overlappingSingles.GetValueOrDefault(record.baseRecord.artistId)) : 1;
 			return FanAttachment.Demand(cohort, originalRaw, region.GetRecordBuyingPopulation(), quality,
 				rungResponse ? fanResponse : SingleCommercialFit.WithoutHitSupport(record, region.regionId, label),
-				record.fanAudience.soundContinuity, TrialRate, share, age, rungResponse, likeCommitment, contactAwareShare,
+				cohort.expectedContinuity ?? record.fanAudience.soundContinuity, TrialRate, share, age, rungResponse, likeCommitment, contactAwareShare,
 				likeAttention, rungResponse && record.fanAudience.staggeredPriority, fanCommitment, releaseRamp,
 				connectedLikeShare, connectedFans, rates, fitNeutralRaw);
 		}
@@ -355,6 +355,7 @@ public static class ArtistFanbase {
 				if (FandomExperiment.Learn && record.weeksSinceRelease == 4 && cohort?.relationshipMix != null)
 					FandomExperiment.Update(audience, pair.Key, week, record.fanAudience, cohort);
 				if (cleared <= 0) continue;
+				if (ActExpectations.Enabled) ActExpectations.Observe(artist, record.baseRecord.performance, pair.Key, week, returning);
 				audience.returningPurchasesThisWeek += returning;
 				double acquire = Math.Max(0, cleared - returning) * Recruitment * Math.Clamp((q - .4) / .4, 0, 1);
 				double loss = returning * .25 * Math.Clamp((.6 - q) / .3, 0, 1);

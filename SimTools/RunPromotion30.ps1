@@ -5,7 +5,7 @@ param(
     [int[]]$Seeds = @(1001,2002),
     [int]$CheckpointWeek,
     [string]$ResumeFrom,
-    [string]$Godot = (Resolve-Path SimLogs/followup-godot/*console.exe).Path,
+    [string]$Godot,
     [ValidateRange(0.0,0.60)][double]$GroupVariance,
     [switch]$EvidenceSpread,
     [switch]$RepAudition,
@@ -39,9 +39,23 @@ param(
     [double]$NamedAppealActShare,
     [switch]$NamedAppealEarAct,
     [switch]$WomQualityOnce,
-    [double]$PostPeakDemandDecay
+    [double]$PostPeakDemandDecay,
+    [ValidateSet('control','weekly','realism','craft','roll','both','combined')]
+    [string]$ActExperiment = 'control',
+    [switch]$GenreAnchor,
+    [switch]$History,
+    [switch]$Collaborators,
+    [switch]$Expectations,
+    [switch]$Arcs,
+    [switch]$Persona,
+    [switch]$OrderProjects,
+    [switch]$LpIdentity,
+    [switch]$ArgumentsOnly
 )
 $ErrorActionPreference = 'Stop'
+if (!$ArgumentsOnly -and !$PSBoundParameters.ContainsKey('Godot')) {
+    $Godot = (Resolve-Path SimLogs/followup-godot/*console.exe).Path
+}
 if (($PSBoundParameters.ContainsKey('GroupVariance') -or $EvidenceSpread -or $StrongAffinity) -and $Arm -ne 'live') {
     throw 'Use the live arm for custom variance, affinity or evidence spread.'
 }
@@ -59,6 +73,18 @@ $extra = @(
     '--cell-act-affinity', '--cell-fandom=circle', '--cell-demographic-response', '--demand-trace-26'
 )
 if ($EvidenceSpread) { $extra += '--regional-fit-exposure-evidence' }
+if ($ActExperiment -in 'weekly','combined') { $extra += '--weekly-chart-recognition' }
+if ($ActExperiment -in 'realism','craft','roll','both','combined') { $extra += '--group-writer-realism' }
+if ($ActExperiment -in 'craft','both','combined') { $extra += '--group-writer-craft' }
+if ($ActExperiment -in 'roll','both','combined') { $extra += '--group-writer-roll' }
+if ($History) { $Collaborators = $true; $extra += '--act-history' }
+if ($Collaborators) { $Expectations = $true; $extra += '--act-collaborators' }
+if ($Expectations) { $Arcs = $true; $extra += '--act-expectations' }
+if ($Arcs) { $Persona = $true; $extra += '--act-arcs-v2' }
+if ($Persona) { $OrderProjects = $true; $extra += '--act-persona' }
+if ($GenreAnchor -or $OrderProjects) { $extra += '--act-genre-anchor' }
+if ($OrderProjects) { $extra += '--act-genre-anchor-material' }
+if ($LpIdentity) { $extra += '--lp-act-genre' }
 if ($StrongAffinity) { $extra += '--cell-strong-affinity' }
 if ($Reference -and !$Visits) { throw 'Choose a visit scope.' }
 if ($VisitMechanisms) {
@@ -163,4 +189,4 @@ if ($CheckpointWeek -or $ResumeFrom) {
         $extra += "--resume-world=$ResumeFrom", '--continue-checkpoint'
     }
 }
-& "$PSScriptRoot/RunFanAttachmentScreen.ps1" -RunTag "$RunTag-$Arm" -Weeks $Weeks -Seeds $Seeds -Arms requests -GatekeeperAudit -Godot $Godot -Extra ($extra + '--chart-exposure-plateau-rank=30' + $flag)
+& "$PSScriptRoot/RunFanAttachmentScreen.ps1" -RunTag "$RunTag-$Arm" -Weeks $Weeks -Seeds $Seeds -Arms requests -GatekeeperAudit -Godot $Godot -Extra ($extra + '--chart-exposure-plateau-rank=30' + $flag) -ArgumentsOnly:$ArgumentsOnly

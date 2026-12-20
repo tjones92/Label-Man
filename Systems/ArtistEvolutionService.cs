@@ -363,7 +363,7 @@ public static class ArtistEvolutionService {
 		profile.artisticCenter = to;
 		profile.lastIdentityChangeYear = year;
 		profile.projectsSinceIdentityChange = 0;
-		profile.phase = DerivePhase(artist, trigger);
+		if (!ActCareerArcs.Enabled) profile.phase = DerivePhase(artist, trigger);
 		profile.ResetWindow();
 		var opening = new ArtistEraRecord {
 			eraIndex = profile.eras.Count,

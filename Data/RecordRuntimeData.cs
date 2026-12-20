@@ -16,6 +16,8 @@ public class RecordRuntimeData {
 	public int currentPosition;
 	public int lastWeekPosition;
 	public int peakPosition;
+	// Restored from the raw peak. The act's master ledger also covers separate reissues.
+	internal int anchorTierCredited;
 	public int weeksOnChart;
 	public int weeksSinceRelease;
 	public int lastChartedAge = -1;

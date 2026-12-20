@@ -46,6 +46,7 @@ public static class ArtistEraSummaryComposer {
 			ArtistArcPhase.RootsReturn => $"back to {genre}",
 			ArtistArcPhase.CommercialPivot => $"{genre} pivot",
 			ArtistArcPhase.Declining => $"{genre} late period",
+			ArtistArcPhase.Comeback => $"{genre} comeback",
 			ArtistArcPhase.Legacy => $"{genre} legacy",
 			_ => genre
 		};

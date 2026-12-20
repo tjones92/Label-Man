@@ -11,8 +11,18 @@ public static class SimulationArgumentsChecks {
         }
         var ordinary = SimulationArguments.Resolve(Array.Empty<string>(), true);
         static string Key(string arg) => arg.Split('=')[0];
-        Check(ordinary.Length == 317 && ordinary.Distinct().Count() == 317 &&
-            ordinary.Select(Key).Distinct().Count() == 317, "Complete ordinary-game profile, one value per key");
+        Check(ordinary.Length == 364 && ordinary.Select(Key).Distinct().Count() == ordinary.Length,
+            "Complete ordinary-game profile, one value per key");
+        var stature = SimulationArguments.Resolve(new[] { SimulationArguments.StatureFanbaseSwitch }, false)
+            .Where(arg => arg != SimulationArguments.StatureFanbaseSwitch).ToArray();
+        Check(stature.Length == 317 && stature.Contains("--post-peak-demand-decay=0.8") &&
+            !stature.Contains("--fame-claims") && !stature.Contains("--weekly-chart-recognition") && !stature.Contains("--act-history"),
+            "Archived stature-fanbase controls retain their original settings");
+        Check(ordinary.Contains("--post-peak-demand-decay=0.72") && ordinary.Contains("--named-appeal-act-share=0.45") &&
+            ordinary.Contains("--cell-currency-shift=1.5") && ordinary.Contains("--weekly-chart-recognition") &&
+            ordinary.Contains("--group-writer-roll") && ordinary.Contains("--act-history") && ordinary.Contains("--lp-act-genre") &&
+            !ordinary.Contains("--voice-change") && !ordinary.Any(arg => arg.StartsWith("--promotion30", StringComparison.Ordinal)),
+            "Adopted act development and p55 settings");
         Check(ordinary.Contains("--causal-media-atmosphere") && ordinary.Contains("--professional-writing-market") &&
             ordinary.Contains("--lp-assembly-gate-uncredited") && ordinary.Contains("--media-demand-press") &&
             ordinary.Contains("--response-auditions=response") && !ordinary.Contains("--dj-word-of-mouth") &&
@@ -70,7 +80,16 @@ public static class SimulationArgumentsChecks {
         try { SimulationArguments.Resolve(new[] { SimulationArguments.DefaultSwitch, SimulationArguments.MediaAtmosphereSwitch }, true); }
         catch (ArgumentException) { rejected = true; }
         Check(rejected, "Default and media-atmosphere-v3 profiles rejected together");
+        rejected = false;
+        try { SimulationArguments.Resolve(new[] { SimulationArguments.DefaultSwitch, SimulationArguments.StatureFanbaseSwitch }, true); }
+        catch (ArgumentException) { rejected = true; }
+        Check(rejected, "Default and archived stature-fanbase profiles rejected together");
         if (OS.GetCmdlineUserArgs().Contains(SimulationArguments.DefaultSwitch)) {
+            Check(FameClaims.Transfer && CellExposure.Enabled && ArtistRecognition.WeeklyChartCredit &&
+                GroupWriterRealism.CraftEnabled && GroupWriterRealism.RollEnabled && ActHistory.Enabled &&
+                ActCollaborators.Enabled && ActExpectations.Enabled && ActCareerArcs.Enabled && ActPersona.Enabled &&
+                ActGenreAnchor.Enabled && ActGenreAnchor.OrderProjects && LpActGenre.Enabled,
+                "Act development dependencies active before world startup");
             Check(Math.Abs(LpDemandCalibration.Scale - 2.65) < 1e-9, "Default demand configured before world startup");
             Check(RackJobberChannel.Enabled && Math.Abs(RackJobberChannel.ShopperScale - .030) < 1e-8 &&
                 RackJobberChannel.Turnover == 45, "Default rack capacity and shoppers active");

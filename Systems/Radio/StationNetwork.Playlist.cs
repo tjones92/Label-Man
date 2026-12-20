@@ -377,14 +377,16 @@ public sealed partial class StationNetwork {
 		};
 		bool trackRecord = StationTrackRecord.Enabled && readsRegional;
 		if (trackRecord) {
-			meeting.TrackRecordSlots = StationTrackRecord.Slots;
+			meeting.TrackRecordSlots = ActExpectations.Enabled ? Math.Min(1,station.lightSlots) : StationTrackRecord.Slots;
 			meeting.TrackHoldWeeks = StationTrackRecord.HoldWeeks;
+			meeting.LimitTrackHolds = ActExpectations.Enabled;
 		}
 		var reserved = AdvocacyReservationLookup?.Invoke(station.stationId);
 		if (reserved != null) meeting.Advocacy.AddRange(reserved);
 		bool VisitReview(string id) => PromotionVisits.Current?.Review(station.stationId, id, week) == true;
 		bool readsRequests = picks && FameGatekeepers.RequestsEnabled &&
-			(rt.activeNameTrials.Count > 0 || rt.activeTrials.Any(VisitReview));
+			(rt.activeNameTrials.Count > 0 || rt.activeTrials.Any(VisitReview) ||
+				ActExpectations.Enabled && trackRecord && rt.preference?.holds.Count > 0);
 		float regionalReporterReach = readsRequests ? ReportersInRegion(station.regionId).Sum(s => s.EffectiveReach()) : 0f;
 		var requestEvidence = readsRequests && RequestAuditSink != null
 			? new List<(string Id, float Expected, bool Supported, float Conversion)>() : null;
@@ -410,7 +412,7 @@ public sealed partial class StationNetwork {
 			else if (!incumbent && local?.awaitingArrival == true) c.Rejection = "awaiting-arrival";
 			else if (!incumbent && CityReach.Enabled && !CityReach.CityReached(f.rec, station.cityName, station.regionId)) c.Rejection = "city-not-reached";
 			else if (!incumbent && everDropped && week - droppedWeek < MIN_READD_WEEKS) c.Rejection = "cooldown";
-			if (trackRecord) WeighTrackRecord(station, rt, f, c, incumbent, everDropped, week);
+			if (trackRecord) WeighTrackRecord(station, rt, f, c, incumbent, everDropped, week, formatMatch);
 			if (c.Rejection != null) {
 				ApplyResponseAudition(station, dj, f.rec, c, formatMatch, week);
 				c.TipMayAudition = ResponseAuditionProbe.TipsAcrossGeography && c.ResearchOffer &&
@@ -446,11 +448,16 @@ public sealed partial class StationNetwork {
 			}
 			c.Admit = picks && f.rec.weeksSinceRelease <= StationPicks.MaxAgeWeeks && !everDropped
 				&& (StationPicks.TrialWeeks == 0 || !incumbent && c.TrialStart < 0);
-			if (readsRequests && c.ActiveTrial && week - c.TrialStart == 1 &&
-				(rt.activeNameTrials.Contains(f.id) || VisitReview(f.id))) {
+			bool localReview = c.LocalHoldWeeks is 1 or 2 && week - c.TrackHoldStart == c.LocalHoldWeeks;
+			if (readsRequests && (localReview || c.ActiveTrial && week - c.TrialStart == 1 &&
+				(rt.activeNameTrials.Contains(f.id) || VisitReview(f.id)))) {
 				float panel = regionalReporterReach > 0f ? SpinWeight(prior) * station.EffectiveReach() / regionalReporterReach : 0f;
 				var evidence = FameGatekeepers.ListenerRequests(local, c.ReleaseAge, panel, f.id, station.stationId, week);
-				if (evidence.Supported) {
+				if (localReview) {
+					c.RequestedExtension = StationPreference.ReviewLength(c.LocalHoldWeeks.Value,
+						week-c.TrackHoldStart.Value,evidence.Supported) > c.LocalHoldWeeks.Value;
+					if (c.RequestedExtension) meeting.ListenerRequests = true;
+				} else if (evidence.Supported) {
 					c.ListenerRequestSupport = evidence.Expected;
 					meeting.ListenerRequests = true;
 				}
@@ -489,7 +496,17 @@ public sealed partial class StationNetwork {
 		}
 		if (trackRecord) SettleTrackRecord(station, rt, meeting, decision, week, export);
 		CommitPlaylist(station, rt, next, week);
-		if (trackRecord && week > 0)
+		if (trackRecord && week > 0 && ActExpectations.Enabled) {
+			var memory = rt.preference ??= new();
+			if (memory.settled < week) {
+				foreach (var (id,tier) in next) {
+					var run = factorById[id].rec;
+					if (run.regionalData.TryGetValue(station.regionId,out var market))
+						memory.Observe(run.baseRecord, station.format, tier, market.localSalesRank, week);
+				}
+				memory.Refresh(rt, station.format, week);
+			}
+		} else if (trackRecord && week > 0)
 			(rt.trackMemory ??= new()).Settle(week, StationTrackRecord.HalfLifeWeeks,
 				next.Select(pair => (factorById[pair.Key].artistId, pair.Key, pair.Value)));
 		if (week > 0 && FameGatekeepers.StationMemoryHalfLife > 0)
@@ -534,24 +551,32 @@ public sealed partial class StationNetwork {
 	/// rotated. One keyed decision per station and record, at release age MaxAddAge or less, or in the first week
 	/// it clears the arrival rejections after being held back by them.</summary>
 	private static void WeighTrackRecord(RadioStation station, StationRuntime rt, RecordFactors f, PlaylistMeeting.Candidate c,
-			bool incumbent, bool everDropped, int week) {
+			bool incumbent, bool everDropped, int week, float fit) {
 		bool known = rt.trackRecordWeek.TryGetValue(f.id, out int state);
 		if (incumbent) {
-			if (known && state >= 0) c.TrackHoldStart = state;
+			if (known && state >= 0) {
+				c.TrackHoldStart = state;
+				if (ActExpectations.Enabled && rt.preference?.holds.TryGetValue(f.id,out int length) == true)
+					c.LocalHoldWeeks = fit >= .4f ? length : 0;
+			}
 			return;
 		}
 		if (everDropped || known && state != StationTrackRecord.BlockedBeforeArrival) return;
 		bool young = c.ReleaseAge <= StationTrackRecord.MaxAddAge;
+		double minimum = ActExpectations.Enabled ? StationPreference.Minimum : StationTrackRecord.MinCredit;
+		double Prior() => ActExpectations.Enabled
+			? Math.Min(16*rt.Loyalty(f.artistId), rt.preference?.Credit(f.rec.baseRecord,station.format,week,fit) ?? 0)
+			: rt.trackMemory?.PriorSpins(f.artistId,f.id,week,StationTrackRecord.HalfLifeWeeks) ?? 0;
 		if (c.Rejection is "awaiting-arrival" or "city-not-reached") {
 			if (!young || known) return;
-			double waiting = rt.trackMemory?.PriorSpins(f.artistId, f.id, week, StationTrackRecord.HalfLifeWeeks) ?? 0;
-			if (waiting >= StationTrackRecord.MinCredit) rt.trackRecordWeek[f.id] = StationTrackRecord.BlockedBeforeArrival;
+			double waiting = Prior();
+			if (waiting >= minimum) rt.trackRecordWeek[f.id] = StationTrackRecord.BlockedBeforeArrival;
 			return;
 		}
 		if (c.Rejection != null || !young && !known) return;
-		double credit = rt.trackMemory?.PriorSpins(f.artistId, f.id, week, StationTrackRecord.HalfLifeWeeks) ?? 0;
+		double credit = Prior();
 		c.TrackCredit = (float)credit;
-		if (credit < StationTrackRecord.MinCredit) {
+		if (credit < minimum) {
 			if (known) rt.trackRecordWeek[f.id] = StationTrackRecord.Declined;
 			return;
 		}
@@ -569,14 +594,22 @@ public sealed partial class StationNetwork {
 			if (c.TrackEligible) {
 				bool added = seat?.Source == "track-record";
 				rt.trackRecordWeek[c.Id] = added ? week : StationTrackRecord.Declined;
+				if (added && ActExpectations.Enabled) rt.preference.holds[c.Id] = StationPreference.Weeks(c.TrackCredit);
 				if (added && export) StationTrackRecord.NoteAdd(station.stationId, c.Id, c.TrackCredit, c.ReleaseAge);
 				continue;
 			}
 			if (c.TrackHoldStart is not int start) continue;
 			int age = week - start;
-			string outcome = age == meeting.TrackHoldWeeks ? (seat != null ? "graduated" : "dropped")
-				: age < meeting.TrackHoldWeeks && seat == null ? "lost-in-hold" : null;
-			if (outcome == null || !export) continue;
+			int length = c.HoldLength(meeting);
+			if (c.RequestedExtension) rt.preference.holds[c.Id] = length;
+			string outcome = age == length ? (seat != null ? "graduated" : "dropped")
+				: age < length && seat == null ? "lost-in-hold" : null;
+			if (outcome == null) continue;
+			if (ActExpectations.Enabled && rt.preference != null) {
+				rt.preference.holds.Remove(c.Id);
+				rt.trackRecordWeek[c.Id] = StationTrackRecord.Declined;
+			}
+			if (!export) continue;
 			var (credit, addAge) = StationTrackRecord.NoteOutcome(station.stationId, c.Id, outcome);
 			if (StationTrackRecord.OutcomeSink == null) continue;
 			if (float.IsNaN(cutoff)) {
@@ -678,7 +711,7 @@ public sealed partial class StationNetwork {
 		float salesSupport = Mathf.Pow(Mathf.Max(0f, support), 1f + (1f - autonomy) * 2f);
 
 		// relationship: cultivation edge (Phase 4 cultivation writes these; 0 until then).
-		float relationship = 1f + rt.Rapport(f.labelId) * REL_WEIGHT + rt.Loyalty(f.artistId) * LOYALTY_WEIGHT;
+		float relationship = 1f + rt.Rapport(f.labelId) * REL_WEIGHT + (ActExpectations.Enabled ? 0 : rt.Loyalty(f.artistId) * LOYALTY_WEIGHT);
 
 		// payola (doc d): the player's active bribes on this (record, station), read via the ledger
 		// lookup. Player-only, so this is 0 (neutral) in headless audits -- payola never perturbs the

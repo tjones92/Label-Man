@@ -973,6 +973,8 @@ public partial class ChartManager : Node {
 			SongPurchaseSaturation.Settle(lastCompletedWeekSettlement);
 			if (ArtistFanbase.Enabled) ArtistFanbase.SettleWeek(allRecords, allRegions, currentChartWeek, date.year);
 			BoundedAudienceProbe.SettleWeek(allRecords);
+			if (ActCareerArcs.Enabled && ArtistPopulationLifecycle.IsLive)
+				ActCareerArcs.Settle(ArtistManager.Instance.GetAllArtists(), currentChartWeek, date.year);
 			var auditEventProfileStart = SimulationPerformanceProfiler.Begin();
 			OnWeekSettlement?.Invoke(lastCompletedWeekSettlement);
 			SimulationPerformanceProfiler.EndSettlementAuditEvent(auditEventProfileStart);
@@ -1122,6 +1124,8 @@ public partial class ChartManager : Node {
 			ArtistManager.Instance?.GetArtist(record.artistId), currentChartWeek);
 		if (SingleCommercialFit.ActRecordWeight > 0f) SingleCommercialFit.CaptureActRecord(runtimeData,
 			ArtistManager.Instance?.GetArtist(record.artistId), currentChartWeek);
+		if (ActExpectations.Enabled && ArtistPopulationLifecycle.IsLive && record.artistId != null)
+			ActExpectations.Publish(ArtistManager.Instance?.GetArtist(record.artistId), record, currentChartWeek);
 		if (ArtistFanbase.Enabled) ArtistFanbase.CaptureLaunch(runtimeData,
 			ArtistManager.Instance?.GetArtist(record.artistId), allRegions, currentChartWeek, record.releaseDate.year);
 		if (ArtistPopulationLifecycle.Enabled) {
@@ -1160,6 +1164,12 @@ public partial class ChartManager : Node {
 		allRecords.Add(runtimeData);
 		recordsVersion++;
 		recordById[runtimeData.baseRecord.recordId] = runtimeData;
+		if (ActHistory.Enabled && record.artistId != null && (record.isPlayerOwned || IsGenreMarketV2Live))
+			ActHistory.Issue(ArtistManager.Instance?.GetArtist(record.artistId), record);
+		if (ActCareerArcs.Enabled && ArtistPopulationLifecycle.IsLive && record.artistId != null)
+			ActCareerArcs.Issue(ArtistManager.Instance?.GetArtist(record.artistId), record, currentChartWeek, record.releaseDate.year);
+		if (ActPersona.Enabled && record.creativePlan != null && record.artistId != null)
+			ActPersona.Issue(ArtistManager.Instance?.GetArtist(record.artistId), record);
 		CompositionCatalogService.OnRecordReleased(record);
 
 		if (releasingLabel != null && !record.isPlayerOwned) {
@@ -3032,6 +3042,9 @@ public partial class ChartManager : Node {
 
 			if (data.breakoutStage >= RegionalBreakoutStage.RegionalBreakout) {
 				breakoutMarkets++;
+				if (ActHistory.Enabled && covered && record.baseRecord.artistId != null)
+					ActHistory.Breakout(ArtistManager.Instance?.GetArtist(record.baseRecord.artistId),
+						record.baseRecord.recordId, region.regionId, covered, chartWeekEndingDate);
 				if (tracksRecognition) record.recognitionBreakoutRegions.Add(region.regionId);
 			}
 			if (data.neighboringMarketTestStrength >= 0.08f) testMarkets++;
@@ -3265,6 +3278,9 @@ public partial class ChartManager : Node {
 			}
 
 			record.currentPosition = newPosition;
+			if (triggerEvents && ActHistory.Enabled && record.baseRecord.artistId != null)
+				ActHistory.Chart(ArtistManager.Instance?.GetArtist(record.baseRecord.artistId),
+					record.baseRecord.recordId, newPosition, chartWeekEndingDate);
 			if (triggerEvents) OnRecordChartUpdated?.Invoke(record);
 			wasOnChart.Remove(record);
 		}

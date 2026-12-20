@@ -24,6 +24,7 @@ public static class BandLifeChecks {
 			KeyedDrawsTouchNoStream();
 			CowritingShapes();
 			FragmentsReadFacts();
+			SignificantMemberDepartures();
 			PlayerBandRoomFlow();
 			LaterPhaseInvariants();
 			ContinuousClocks();
@@ -296,6 +297,71 @@ public static class BandLifeChecks {
 		Check(a1 == a2, $"the world save round-trips byte-identically with band-life state ({a1.Length / 1024} KB)");
 		Check(a1.Contains("\"BandLife\"") && (!pooled || a1.Contains(leaver.personId)),
 			"the snapshot carries the band-life section and the pooled person (player acts ride in the player save)");
+	}
+
+	private static void SignificantMemberDepartures() {
+		int year = TimeManager.Instance.CurrentDate.year;
+		var namesake = ProbeBand("probe_depart_frontman", writers: 1);
+		namesake.stageName = namesake.members[0].FullName + " and the Probes";
+		namesake.isPlayerOwned = true;
+		var frontman = namesake.members[0];
+		CompositionCatalogService.RecordOriginalCredits(new SongComposition {
+			credits = new List<SongwriterCredit> {
+				new() { writerId = frontman.personId, writerName = frontman.FullName, share = 1f, isArtistMember = true }
+			}
+		}, namesake);
+		BandLifeService.PlayerDepart(namesake, frontman, DepartureKind.WalkedOut, StrainCause.Direction, year);
+		Check(namesake.lifecycleStatus == ArtistLifecycleStatus.Disbanded && namesake.members.Count == 0 &&
+			namesake.alumni.Count == 4 && namesake.disbandReason.Contains(frontman.FullName),
+			"departure: the namesake lead singer and sole credited writer disbands the four-piece");
+
+		var leaderAct = ProbeBand("probe_depart_leader", writers: 0);
+		leaderAct.instrumentalPerformance = true;
+		leaderAct.isPlayerOwned = true;
+		var leader = leaderAct.members[0];
+		leader.isLeadVocalist = false;
+		leader.isBandLeader = true;
+		BandLifeService.PlayerDepart(leaderAct, leader, DepartureKind.WalkedOut, StrainCause.Direction, year);
+		Check(leaderAct.lifecycleStatus == ArtistLifecycleStatus.Disbanded,
+			"departure: an instrumental leader-and-sidemen act ends when the leader leaves");
+
+		var writerAct = ProbeBand("probe_depart_writer", writers: 0);
+		writerAct.isPlayerOwned = true;
+		var writer = writerAct.members[1];
+		writer.isPrimaryWriter = true;
+		writer.creativity = 0.85f;
+		writerAct.RecalculateStats();
+		float writingBefore = writerAct.songwritingAbility;
+		int creditsBefore = CowritingService.PickTeam(writerAct, "after-exit", year, record: false).Count;
+		var bookBefore = WriterSongStock.ActBook(writerAct);
+		BandLifeService.PlayerDepart(writerAct, writer, DepartureKind.WalkedOut, StrainCause.Direction, year);
+		Check(writerAct.lifecycleStatus == ArtistLifecycleStatus.Active && writerAct.members.Count == 3 &&
+			writerAct.alumni.Single().wasWriter && writerAct.morale < 0f,
+			"departure: the sole non-singing writer leaves a surviving lineup, an alumni entry and lower morale");
+		Check(creditsBefore > 0 && CowritingService.PickTeam(writerAct, "after-exit", year, record: false).Count == 0 &&
+			writerAct.songwritingAbility < writingBefore,
+			$"departure: the former writer supplied the member credits and writing ability drops from {writingBefore:0.00} to {writerAct.songwritingAbility:0.00}");
+		if (WriterSongStock.Enabled) {
+			var bookAfter = WriterSongStock.ActBook(writerAct);
+			Check(bookBefore.Count > 0 && !bookAfter.Select(song => song.SongId).Intersect(bookBefore.Select(song => song.SongId)).Any() &&
+				bookBefore.All(song => WriterSongStock.Spendable(song.SongId)),
+				$"departure: {bookBefore.Count} unrecorded songs leave the act's available book and remain unspent");
+		}
+
+		var billingAct = ProbeBand("probe_depart_billing", writers: 0);
+		billingAct.isPlayerOwned = true;
+		billingAct.momentum = 0.5f;
+		var singer = billingAct.members[0];
+		string billing = billingAct.stageName = singer.FullName + " and the Probes";
+		BandLifeService.PlayerDepart(billingAct, singer, DepartureKind.WalkedOut, StrainCause.Direction, year);
+		Check(billingAct.lifecycleStatus == ArtistLifecycleStatus.Active && billingAct.members.Count == 3 &&
+			billingAct.stageName == billing && billingAct.members.Any(m => m.isLeadVocalist),
+			"departure: the namesake singer without writing credits leaves, the billing stays and a survivor takes lead");
+		if (VoiceChange.Enabled && !FameClaims.Transfer) {
+			float expectedMomentum = 0.5f * (1f - VoiceChange.Strength * VoiceChange.LeadFloor);
+			Check(Math.Abs(billingAct.momentum - expectedMomentum) < 1e-6f,
+				$"departure: voice change takes momentum from 0.50 to {billingAct.momentum:0.00}");
+		}
 	}
 
 	private static SimulatedArtist ProbeBand(string id, int writers) {

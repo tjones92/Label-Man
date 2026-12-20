@@ -89,8 +89,12 @@ public static class MediaCritics {
 	};
 
 	/// <summary>One critic's departure from the record's craft, keyed as the printed tone is, so the two agree.</summary>
-	public static float Taste(string outletId, string recordId) =>
-		TasteSpread * (MediaAtmosphere.Unit("critic|" + outletId + "|" + recordId) - 0.5f);
+	public static float Taste(string outletId, string recordId) {
+		float taste = TasteSpread * (MediaAtmosphere.Unit("critic|" + outletId + "|" + recordId) - 0.5f);
+		if (!ActExpectations.Enabled || MediaOutletCatalog.GetPress(outletId) is not { } outlet) return taste;
+		var cut = ChartManager.Instance?.GetRecordRuntimeData(recordId)?.baseRecord.performance;
+		return taste + ActExpectations.Review(cut, outlet.Family);
+	}
 
 	/// <summary>
 	/// What the reviewers heard: coverage 1 − (1 − floor) ∏(1 − a), and the authority-weighted verdict, with the trades'

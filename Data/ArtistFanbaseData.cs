@@ -85,6 +85,8 @@ public sealed class FanReleaseRegion {
 	public double? knowsOnlyHeads;
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
 	public double likePurchased, fanTaste;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public double? expectedContinuity;
 	/// <summary>--name-recognition-floor: the knows and likes rungs' response floor captured at launch, as a share of
 	/// the connected response.</summary>
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

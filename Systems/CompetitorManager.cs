@@ -2505,6 +2505,7 @@ public partial class CompetitorManager : Node {
 			lastReleaseAttemptFailedArtistSelection = true;
 			return false;
 		}
+		if (issuingSlateItem == null && ActCareerArcs.Resting(artist)) return false;
 		// World lineup churn keeps an act whose only (or last) member is in the service on ice rather than ending it
 		// (BandLifeService.WouldDissolve). Nobody is there to record until they come home. Never true without churn.
 		if (artist.members == null || artist.members.Count == 0) {
@@ -2514,12 +2515,13 @@ public partial class CompetitorManager : Node {
 		Genre artistPrimary = artist.primaryGenre;
 		Genre artistSecondary = artist.secondaryGenre;
 		Record programmeMaster = issuingSlateItem?.PreparedRecord;
-		GenreSupplyService.GenreSelection projectSelection = programmeMaster == null ? ChooseEnabledGenreSupply(label, artist, date.year) :
+		var brief = programmeMaster == null ? PlanGenre(label, artist, date.year, issuingSlateItem, albumsOnly) : null;
+		GenreSupplyService.GenreSelection projectSelection = programmeMaster == null ? brief?.Selection ?? ChooseEnabledGenreSupply(label, artist, date.year) :
 			new GenreSupplyService.GenreSelection(programmeMaster.primaryGenre, issuingSlateItem.PreparedRetainedIdentity);
 		Genre projectGenre = projectSelection.Genre;
 		bool explicitProjectIdentity = ArtistPopulationLifecycle.IsLive;
 		SimulatedArtist decisionArtist = explicitProjectIdentity
-			? CreateProjectDecisionArtist(artist, projectGenre, artistPrimary)
+			? brief?.creative != null ? artist.ProjectView(brief) : CreateProjectDecisionArtist(artist, projectGenre, artistPrimary)
 			: artist;
 		if (!explicitProjectIdentity) {
 			if (projectGenre != GenreCatalog.MapLegacy(artistPrimary, date.year)) artist.secondaryGenre = GenreCatalog.MapLegacy(artistPrimary, date.year);
@@ -2531,7 +2533,8 @@ public partial class CompetitorManager : Node {
 		DecisionContext decision = BuildDecisionContext(label, decisionArtist, date.year, date.month);
 		decision.nonRetainedEmergingProject = IsNonRetainedEmergingProjectForFormatMemory(projectGenre,
 			projectSelection.RetainedIdentity, date.year, GenreMarketV2.Enabled && ChartManager.Instance?.IsGenreMarketV2Live == true);
-		ReleasePlan plan = DecideRelease(label, decisionArtist, date.year, decision, singleProgrammeOnly: singlesOnly);
+		var lpArtist = brief?.albumOption is Genre option && !singlesOnly ? artist.ProjectView(option, brief.creative) : decisionArtist;
+		ReleasePlan plan = DecideRelease(label, decisionArtist, date.year, decision, singleProgrammeOnly: singlesOnly, albumArtist: lpArtist);
 		if (albumsOnly) {
 			if (!enableAlbums || HasPendingProjectForArtist(artist.artistId) || !CanScheduleAnnualAlbumProject(
 				annualAlbumProjectsByArtist.GetValueOrDefault((artist.artistId, date.year)), false)) return false;
@@ -2556,22 +2559,28 @@ public partial class CompetitorManager : Node {
 			artist.secondaryGenre = artistSecondary;
 		}
 		if (plan.format == ReleaseFormat.Album) {
-			if (!PassesReleaseProfitGate(label, artist, date.year, projectGenre, plan, undoSupplyOnFailure: programmeMaster == null)) return false;
-			// --lp-act-genre: an LP is the act's record, filed under the act's identity. The gate above releases the supply
-			// slot under the genre it was booked as, so the swap comes after it. Off: not read.
-			if (LpActGenre.Enabled) projectGenre = GenreCatalog.MapLegacy(artistPrimary, date.year);
-			return TryInitiateAlbumProject(label, artist, date, decision, plan, projectGenre);
+			if (brief != null) projectGenre = lpArtist.primaryGenre;
+			if (!PassesReleaseProfitGate(label, artist, date.year, projectGenre, plan, undoSupplyOnFailure: programmeMaster == null && brief == null)) return false;
+			// Preserve the historical LP experiment when ordered proposals are disabled.
+			if (!OrderedGenres && LpActGenre.Enabled) projectGenre = GenreCatalog.MapLegacy(artistPrimary, date.year);
+			bool scheduled = TryInitiateAlbumProject(label, artist, date, decision, plan, projectGenre, brief);
+			if (scheduled && brief != null) {
+				brief.genre = projectGenre;
+				BookGenre(label, artist, date.year, brief);
+			}
+			return scheduled;
 		}
 		if (programmeMaster != null && !PassesReleaseProfitGate(label, artist, date.year, projectGenre, plan, undoSupplyOnFailure: false)) return RefuseProgrammeIssue("all-in-profit-gate");
 		// A catalogue extraction already has its own incremental-profit and funding checks.
 		// Evaluate that cheaper option before rejecting a newly recorded single.
 		var record = programmeMaster ?? TryExtractSuccessfulAlbumSingle(label, artist, date, decision, ref plan);
 		if (record == null) {
-			if (!PassesReleaseProfitGate(label, artist, date.year, projectGenre, plan)) return false;
-			record = GenerateRecordFromArtist(label, artist, date.year, plan.format, judgedOrphan: true);
+			if (!PassesReleaseProfitGate(label, artist, date.year, projectGenre, plan, undoSupplyOnFailure: brief == null)) return false;
+			record = GenerateRecordFromArtist(label, brief == null ? artist : decisionArtist, date.year, plan.format, judgedOrphan: true);
+			if (record != null && brief != null) record.anchorProposalWeek = brief.week;
 		}
 		if (record == null) return false;
-		if (plan.strategy != ReleaseStrategy.AlbumExtraction && GenreMarketV2.Enabled && ChartManager.Instance?.IsGenreMarketV2Live == true)
+		if (!OrderedGenres && plan.strategy != ReleaseStrategy.AlbumExtraction && GenreMarketV2.Enabled && ChartManager.Instance?.IsGenreMarketV2Live == true)
 			ApplyProjectGenre(record, projectGenre, artistPrimary);
 		if (StationPicks.CoverSinglePenalty > 0f && plan.economicsEvaluated && plan.strategy != ReleaseStrategy.AlbumExtraction) {
 			float profit = plan.projectedOrphanSingleNet;
@@ -2580,8 +2589,10 @@ public partial class CompetitorManager : Node {
 			if (!CoverSingleCanPay(label, record, date.year, profit + paidProduction, contribution, out float revisedIssueProfit)) {
 				if (programmeMaster != null) return RefuseProgrammeIssue("same-song-exposure");
 				AiRepertoireService.DiscardPendingPick(record.recordId);
-				if (annualGenreSupplyByLabel.TryGetValue(label.labelId, out var recent)) UndoSupplySlot(recent, projectGenre);
-				UndoSupplySlot(annualGenreSupplyGlobal, projectGenre);
+				if (brief == null) {
+					if (annualGenreSupplyByLabel.TryGetValue(label.labelId, out var recent)) UndoSupplySlot(recent, projectGenre);
+					UndoSupplySlot(annualGenreSupplyGlobal, projectGenre);
+				}
 				return false;
 			}
 			float revised = revisedIssueProfit == profit + paidProduction ? profit : revisedIssueProfit - paidProduction;
@@ -2629,6 +2640,8 @@ public partial class CompetitorManager : Node {
 		
 		record.releaseDate = date;
 		record.projectRole = plan.strategy == ReleaseStrategy.AlbumExtraction ? ProjectRecordRole.AlbumExtraction : ProjectRecordRole.OrphanSingle;
+		if (brief?.creative != null && plan.strategy != ReleaseStrategy.AlbumExtraction) ActPersona.Complete(artist, record);
+		if (brief != null && plan.strategy != ReleaseStrategy.AlbumExtraction) BookGenre(label, artist, date.year, brief);
 		record.albumProjectId = string.Empty;
 		ChartManager.Instance.ReleaseRecord(record);
 		var runtimeData = ChartManager.Instance.GetRecordRuntimeData(record.recordId);
@@ -2722,7 +2735,8 @@ public partial class CompetitorManager : Node {
 		return true;
 	}
 
-	private static SimulatedArtist CreateProjectDecisionArtist(SimulatedArtist source, Genre projectGenre, Genre identityGenre) => new() {
+	private static SimulatedArtist CreateProjectDecisionArtist(SimulatedArtist source, Genre projectGenre, Genre identityGenre) =>
+		OrderedGenres ? source.ProjectView(projectGenre) : new() {
 		artistId = source.artistId, stageName = source.stageName, type = source.type, members = source.members,
 		primaryGenre = projectGenre, secondaryGenre = projectGenre == identityGenre ? source.secondaryGenre : identityGenre,
 		formedYear = source.formedYear, vocalPower = source.vocalPower, musicianship = source.musicianship,
@@ -2735,9 +2749,9 @@ public partial class CompetitorManager : Node {
 	internal static SimulatedArtist CreateProjectDecisionArtistForProbe(SimulatedArtist source, Genre projectGenre) =>
 		CreateProjectDecisionArtist(source, projectGenre, source.primaryGenre);
 
-	private GenreSupplyService.GenreSelection ChooseEnabledGenreSupply(AILabel label, SimulatedArtist artist, int year) {
-		if (!GenreMarketV2.Enabled || ChartManager.Instance?.IsGenreMarketV2Live != true)
-			return new GenreSupplyService.GenreSelection(artist.primaryGenre, retainedIdentity: true);
+	private static bool OrderedGenres => ActGenreAnchor.OrderProjects && ArtistPopulationLifecycle.IsLive;
+
+	private Dictionary<Genre, int> SupplyFor(AILabel label, int year) {
 		if (genreSupplyYear != year) {
 			genreSupplyYear = year;
 			annualGenreSupplyByLabel.Clear();
@@ -2747,22 +2761,78 @@ public partial class CompetitorManager : Node {
 			recent = new Dictionary<Genre, int>();
 			annualGenreSupplyByLabel[label.labelId] = recent;
 		}
+		return recent;
+	}
+
+	internal ActProjectBrief PlanGenre(AILabel label, SimulatedArtist artist, int year, ReleaseSlateItem item, bool album = false) {
+		if (!OrderedGenres) return null;
+		if (item?.GenreBrief != null) return item.GenreBrief;
+		string id = item?.Id ?? $"direct:{label.labelId}:{artist.artistId}:{artist.contractSequence}:{artist.totalReleases}:{album}";
+		if (item == null && artist.pendingDirectProject?.id == id) return artist.pendingDirectProject;
+		var brief = new ActProjectBrief { id = id, year = year, week = ChartManager.Instance.GetCurrentChartWeek() };
+		if (ActPersona.Enabled) brief.creative = ActPersona.Propose(artist, brief, item?.Format == ReleaseFormat.Album || album);
+		if (ActExpectations.Enabled && item?.Format == ReleaseFormat.Album)
+			brief.pitch = LabelAr.Pitch(label, artist, brief, item.ReservedProduction + item.ReservedMarketing + item.ReservedPressing,
+				label.cashReserves - ProgrammeCommitmentReserve(label) + (item == issuingSlateItem ? 0 :
+					item.ReservedProduction + item.ReservedMarketing + item.ReservedPressing));
+		if (LpActGenre.Enabled && item == null) brief.albumOption = GenreCatalog.MapLegacy(artist.primaryGenre, year);
+		ChooseEnabledGenreSupply(label, artist, year, brief, item?.Format == ReleaseFormat.Album || album);
+		if (item != null) item.GenreBrief = brief;
+		else artist.pendingDirectProject = brief;
+		return brief;
+	}
+
+	private void BookGenre(AILabel label, SimulatedArtist artist, int year, ActProjectBrief brief) {
+		var recent = SupplyFor(label, year);
+		var chosen = brief.genre;
+		recent[chosen] = recent.GetValueOrDefault(chosen) + 1;
+		annualGenreSupplyGlobal[chosen] = annualGenreSupplyGlobal.GetValueOrDefault(chosen) + 1;
+		if (artist.pendingDirectProject == brief) artist.pendingDirectProject = null;
+	}
+
+	private GenreSupplyService.GenreSelection ChooseEnabledGenreSupply(AILabel label, SimulatedArtist artist, int year,
+		ActProjectBrief brief = null, bool album = false) {
+		if (!GenreMarketV2.Enabled || ChartManager.Instance?.IsGenreMarketV2Live != true)
+			return new GenreSupplyService.GenreSelection(artist.primaryGenre, retainedIdentity: true);
+		var recent = SupplyFor(label, year);
 		MarketRegion region = ChartManager.Instance?.GetRegionById(label.homeRegion);
 		Genre[] required = GenreSupplyService.GetAvailableGenres(year)
 			.Where(genre => annualGenreSupplyGlobal.GetValueOrDefault(genre) < 3).ToArray();
+		if (brief != null) required = ActProjectBrief.Outstanding(required, ProgrammeState?.Items, annualGenreSupplyGlobal, year);
 		bool annualFloor = required.Length > 0;
-		GenreSupplyService.GenreSelection selection = GenreSupplyService.ChooseGenreWithSelection(label, artist, region, year, recent,
-			GetDeterministicSupplyRoll(label.labelId, artist.artistId, year, pipelineWeek, recent.Values.Sum()),
-			annualFloor ? required : null, annualGenreSupplyGlobal, applyPsychedelicTransitionCompatibility: true);
+		var selection = album && brief?.pitch is { } pitch
+			? new GenreSupplyService.GenreSelection(pitch.agreed, pitch.agreed == GenreCatalog.MapLegacy(artist.primaryGenre, year))
+			: album && LpActGenre.Enabled
+			? new GenreSupplyService.GenreSelection(GenreCatalog.MapLegacy(artist.primaryGenre, year), true)
+			: GenreSupplyService.ChooseGenreWithSelection(label, artist, region, year, recent,
+			brief == null ? GetDeterministicSupplyRoll(label.labelId, artist.artistId, year, pipelineWeek, recent.Values.Sum())
+				: (float)BandLife.Unit($"genre|{label.labelId}|{artist.artistId}|{brief.id}"),
+			annualFloor ? required : null, annualGenreSupplyGlobal, applyPsychedelicTransitionCompatibility: true,
+			chartWeek: ChartManager.Instance.GetCurrentChartWeek(), creative: brief?.creative);
 		Genre chosen = selection.Genre;
+		if (brief != null) {
+			var signal = ActPersona.Signal(artist, brief.week, year, brief.creative);
+			brief.genre = chosen;
+			brief.retainedIdentity = selection.RetainedIdentity;
+			brief.retainedAnchor = selection.RetainedAnchor;
+			brief.annualFloor = annualFloor;
+			brief.usedFloor = selection.UsedCandidateOverride;
+			brief.anchor = signal.Evidence > 0 ? signal.Genre : null;
+			brief.evidence = signal.Evidence;
+			brief.pull = signal.Pull;
+			brief.misses = signal.Misses;
+		}
 		OnSupplySelection?.Invoke(new SupplySelectionTelemetry {
+			brief = brief,
 			labelId = label.labelId, artistId = artist.artistId, artistIdentity = artist.primaryGenre, chosenProjectGenre = chosen,
 			artistIdentityAvailableForNewSupply = GenreSupplyService.IsAvailableForNewSupply(artist.primaryGenre, year),
 			annualFloorRequested = annualFloor,
 			annualFloorReroutedToNormalCandidates = annualFloor && !selection.RetainedIdentity && !selection.UsedCandidateOverride,
-			selectionMode = selection.UsedCandidateOverride ? SupplySelectionMode.AnnualFloor :
+			selectionMode = selection.RetainedAnchor ? SupplySelectionMode.RetainedAnchor :
+				selection.UsedCandidateOverride ? SupplySelectionMode.AnnualFloor :
 				selection.RetainedIdentity ? SupplySelectionMode.Retained : SupplySelectionMode.WeightedTransition
 		});
+		if (brief != null) return selection;
 		recent[chosen] = recent.GetValueOrDefault(chosen) + 1;
 		annualGenreSupplyGlobal[chosen] = annualGenreSupplyGlobal.GetValueOrDefault(chosen) + 1;
 		return selection;
@@ -2793,11 +2863,12 @@ public partial class CompetitorManager : Node {
 		return (hash & 0x00ffffffu) / 16777216f;
 	}
 
-	private bool TryInitiateAlbumProject(AILabel label, SimulatedArtist artist, GameDate date, DecisionContext decision, ReleasePlan plan, Genre projectGenre) {
+	private bool TryInitiateAlbumProject(AILabel label, SimulatedArtist artist, GameDate date, DecisionContext decision, ReleasePlan plan, Genre projectGenre, ActProjectBrief brief) {
 		Record preparedAlbum = issuingSlateItem?.PreparedRecord;
-		Record album = preparedAlbum ?? GenerateRecordFromArtist(label, artist, date.year, ReleaseFormat.Album);
+		Record album = preparedAlbum ?? GenerateRecordFromArtist(label, brief == null ? artist : artist.ProjectView(projectGenre, brief.creative), date.year, ReleaseFormat.Album);
 		if (album == null) return false;
-		if (GenreMarketV2.Enabled && ChartManager.Instance?.IsGenreMarketV2Live == true)
+		if (brief != null) album.anchorProposalWeek = brief.week;
+		if (!OrderedGenres && GenreMarketV2.Enabled && ChartManager.Instance?.IsGenreMarketV2Live == true)
 			ApplyProjectGenre(album, projectGenre, artist.primaryGenre);
 		if (preparedAlbum == null) plan = ResolveRecordedAlbumCampaign(label, artist, date, decision, plan, album);
 		// A slate LP may commission an advance single under the researched prior (see IssueSlate).
@@ -2841,6 +2912,15 @@ public partial class CompetitorManager : Node {
 		if (plan.strategy == ReleaseStrategy.AlbumStandalone) albumMarketingPlanned = firstMarketing;
 		else promoMarketingBudget = firstMarketing;
 		ChargeProjectCost(label, artist, productionTotal + firstMarketing, productionTotal);
+		if (preparedAlbum == null) ActPersona.Complete(artist, album);
+		if (promo != null) {
+			if (ActCollaborators.Enabled) ActCollaborators.Reuse(album, promo);
+			else promo.creativePlan = album.creativePlan;
+			if (ActExpectations.Enabled) {
+				ActExpectations.Stamp(artist,promo);
+				if (album.performance != null) promo.performance.lead = album.performance.lead;
+			}
+		}
 		WeeklyProductionSpend += productionTotal;
 		if (preparedAlbum == null) WeeklyProductionEvents += promo == null ? 1 : 2;
 		else if (promo != null) WeeklyProductionEvents++;
@@ -3055,7 +3135,8 @@ public partial class CompetitorManager : Node {
 		albumCapacityReroute = plan.albumCapacityReroute
 	};
 
-	private ReleasePlan DecideRelease(AILabel label, SimulatedArtist artist, int year, DecisionContext decision, bool singleProgrammeOnly = false) {
+	private ReleasePlan DecideRelease(AILabel label, SimulatedArtist artist, int year, DecisionContext decision, bool singleProgrammeOnly = false, SimulatedArtist albumArtist = null) {
+		albumArtist ??= artist;
 		using var profile = SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.ReleaseDecisions);
 		if (!enableAlbums && !ReleaseAllInEconomics.IsLive) return new() { format = ReleaseFormat.Single, strategy = ReleaseStrategy.OrphanSingle };
 		singleProgrammeOnly |= !enableAlbums;
@@ -3063,10 +3144,10 @@ public partial class CompetitorManager : Node {
 		decision.qualityQuartile = GetQualityQuartile(decision.qualityEstimate);
 		decision.careerBand = GetCareerBandIndex(artist.careerState, out bool unexpectedCareerState);
 		decision.unexpectedCareerState = unexpectedCareerState;
-		float compCostWeight = CalculateCompilationCostWeight(artist.primaryGenre, year);
+		float compCostWeight = CalculateCompilationCostWeight(albumArtist.primaryGenre, year);
 		HitInventory hitInventory = ResolveHitInventory(artist);
 		float priorSingle = SinglePriorNetAtBookedPrice(decision);
-		float priorAlbum = CalculateAlbumPriorNet(label, artist, year, decision, compCostWeight, hitInventory, out AlbumPriorDiagnostics albumPrior);
+		float priorAlbum = CalculateAlbumPriorNet(label, albumArtist, year, decision, compCostWeight, hitInventory, out AlbumPriorDiagnostics albumPrior);
 		float expectedMarketing = ReleaseAllInEconomics.IsLive
 			? ReleaseAllInEconomics.ExpectedCampaign(label.GetReleaseMarketingBudget(artist, "release-forecast"), decision.qualityEstimate) : 0f;
 		if (ReleaseAllInEconomics.IsLive && ReleaseAllInEconomics.CappedCampaignForecast && LabelReleaseProgramme.CapacityEnabled && !label.isPlayerOwned) {
@@ -3180,7 +3261,10 @@ public partial class CompetitorManager : Node {
 		float meanAlbumDropGapWeeks = (albumDropGapWeeksMin + albumDropGapWeeksMax) * 0.5f;
 		float expectedOverlapFraction = Mathf.Clamp(
 			(expectedOverlapWeeks - meanAlbumDropGapWeeks) / Mathf.Max(1f, expectedOverlapWeeks), 0f, 1f);
-		float expectedPromoSingleNet = SinglePriorNetAtBookedPrice(decision);
+		var promoDecision = decision;
+		if (albumArtist.primaryGenre != artist.primaryGenre)
+			promoDecision.genreSinglesMarketFactor = CalculateSingleGenreMarketFactor(albumArtist.primaryGenre, year);
+		float expectedPromoSingleNet = SinglePriorNetAtBookedPrice(promoDecision);
 		if (ReleaseAllInEconomics.IsLive) expectedPromoSingleNet -= expectedMarketing;
 		float promoConfidence = useResponsiveMemory ? promoResponsive.Confidence : confidenceSingle;
 		if (useResponsiveMemory) {
@@ -3198,7 +3282,7 @@ public partial class CompetitorManager : Node {
 		promoUnitMargin -= decision.companySingleUnitCost;
 		float expectedSingleUnits = Mathf.Max(0f,
 			(expectedPromoSingleNet + decision.singleProductionCost + expectedMarketing) / Mathf.Max(promoUnitMargin, 0.000001f));
-		float albumDemandFactor = CalculateAlbumDemandFactor(artist.primaryGenre, year);
+		float albumDemandFactor = CalculateAlbumDemandFactor(albumArtist.primaryGenre, year);
 		float substitutionPropensity = Mathf.Clamp(substitutionK * albumDemandFactor, 0f, substitutionCap);
 		float divertedUnits = substitutionPropensity * expectedOverlapFraction * expectedSingleUnits;
 		float cannibalizationLoss = divertedUnits * albumPrior.marginPerUnit;
@@ -3305,7 +3389,7 @@ public partial class CompetitorManager : Node {
 		// A regional/specialist single need not enter the national pop chart to
 		// establish that programme. Actual hits still inform the economic prior.
 		if (albumWins && AlbumReleasePractice.IsLive && AlbumReleasePractice.HitLedAlbums &&
-			AlbumReleasePractice.NeedsSingleAudience(artist.primaryGenre, year, hitInventory.resolvedSingles,
+			AlbumReleasePractice.NeedsSingleAudience(albumArtist.primaryGenre, year, hitInventory.resolvedSingles,
 				AlbumReleasePractice.Roll("lp-programme", label.labelId, artist.artistId, "", pipelineWeek))) {
 			albumWins = false; promoPreferred = false;
 			OnAlbumPracticeDecision?.Invoke(new AlbumPracticeTelemetry {
@@ -4179,9 +4263,11 @@ public partial class CompetitorManager : Node {
 
 	private Record GenerateRecordFromArtist(AILabel label, SimulatedArtist artist, int year, ReleaseFormat format = ReleaseFormat.Single,
 		bool judgedOrphan = false) {
-		var record = new Record(); // Godot Resource instantiation
+		var record = new Record { creativePlan = artist.projectSound };
 		generatedRecordCounter++;
 		record.recordId = $"gen_{generatedRecordCounter}";
+		if (ActGenreAnchor.Enabled && !ActGenreAnchor.OrderProjects && ArtistPopulationLifecycle.IsLive)
+			record.anchorProposalWeek = ChartManager.Instance.GetCurrentChartWeek();
 		record.labelId = label.labelId;
 		record.format = format;
 		record.isPlayerOwned = false;
@@ -4189,6 +4275,8 @@ public partial class CompetitorManager : Node {
 		record.artistId = artist.artistId;
 		record.primaryGenre = artist.primaryGenre;
 		record.secondaryGenre = artist.secondaryGenre;
+		if (ActCollaborators.Enabled && artist.projectSound != null)
+			artist = ActCollaborators.Book(label, artist, record, ChartManager.Instance.GetCurrentChartWeek());
 		
 		if (NameGenerator.Instance != null) {
 			record.title = NameGenerator.Instance.GenerateSongTitle(record.primaryGenre, year, record.artistId);
@@ -4273,6 +4361,10 @@ public partial class CompetitorManager : Node {
 		var crew = SessionEmploymentService.OnRecordMade(record, label, artist);
 		// Everyone who played on it now knows the song (repertoire influence).
 		RepertoireInfluenceService.OnRecordMade(record, artist, crew);
+		ActCollaborators.Finish(record, artist, crew);
+		ActPersona.Realize(record, year);
+		ActExpectations.Stamp(artist, record);
+		if (ActHistory.Enabled) ActHistory.Stamp(artist, record, TimeManager.Instance.CurrentDate);
 		return record;
 	}
 
@@ -4303,19 +4395,29 @@ public partial class CompetitorManager : Node {
 		float cohesionCeiling = AlbumModel.GetMaximumAchievableCohesion(year, artistTalent, label.productionQuality, luckyRoll);
 		float thematicCohesion = Mathf.Clamp((float)GameRandom.RandRange(0.10, cohesionCeiling), 0f, cohesionCeiling);
 
+		var sound = artist.projectSound;
+		float conceptChance = .24f, liveChance = .12f;
+		float stereoChance = Mathf.Lerp(0.12f, 0.75f, Mathf.Clamp((year - 1960f) / 8f, 0f, 1f));
+		if (sound != null) {
+			thematicCohesion = ActPersona.Cohesion(sound, cohesionCeiling, (thematicCohesion-.1f)/Mathf.Max(.001f,cohesionCeiling-.1f));
+			conceptChance = ActPersona.ConceptChance(sound, artist, label.productionQuality);
+			float draw = TimeManager.Instance == null ? 0 : LocalSceneRoomService.RecentDraw(artist.artistId, LocalSceneRoomService.Day(TimeManager.Instance.CurrentDate));
+			liveChance = ActPersona.LiveChance(sound, artist, draw);
+			stereoChance = ActPersona.Stereo(sound, artist, label, stereoChance);
+		}
 		AlbumFormat albumFormat;
 		bool statementViable = cohesionCeiling >= 0.72f && thematicCohesion >= 0.62f;
 		// LP assembly (5A): the proposition is already chosen. A hits package is a compilation; statement and live
 		// projects remain ordinary-LP outcomes; the compilation lottery is retired. The legacy draws still advance.
 		LpAssemblyPlan assembly = LabelReleaseProgramme.LpAssemblyEnabled ? issuingSlateItem?.LpAssembly : null;
 		if (assembly != null) {
-			bool statement = statementViable && year >= AlbumModel.EarlyStatementYear && GameRandom.Randf() < 0.24f;
+			bool statement = statementViable && year >= AlbumModel.EarlyStatementYear && GameRandom.Randf() < conceptChance;
 			float typeRoll = GameRandom.Randf();
 			albumFormat = assembly.Kind == LpProposalKind.GreatestHits ? AlbumFormat.Compilation
 				: assembly.Kind == LpProposalKind.Ordinary && statement ? AlbumFormat.Concept
-				: assembly.Kind == LpProposalKind.Ordinary && typeRoll < 0.12f ? AlbumFormat.Live : AlbumFormat.Standard;
+				: assembly.Kind == LpProposalKind.Ordinary && typeRoll < liveChance ? AlbumFormat.Live : AlbumFormat.Standard;
 			if (albumFormat == AlbumFormat.Concept) thematicCohesion = Mathf.Max(thematicCohesion, 0.68f);
-		} else if (statementViable && year >= AlbumModel.EarlyStatementYear && GameRandom.Randf() < 0.24f) {
+		} else if (statementViable && year >= AlbumModel.EarlyStatementYear && GameRandom.Randf() < conceptChance) {
 			albumFormat = AlbumFormat.Concept;
 			thematicCohesion = Mathf.Max(thematicCohesion, 0.68f);
 		} else if (GameRandom.Randf() < AlbumModel.GetCompilationChance(artist.primaryGenre, year)) {
@@ -4328,7 +4430,7 @@ public partial class CompetitorManager : Node {
 			// former 12% Soundtrack band folds into Standard; Live keeps its ~12% band. Real
 			// soundtracks are minted by ExternalMediaService (see D7SoundtrackCastAlbumHandoff.md).
 			float typeRoll = GameRandom.Randf();
-			albumFormat = typeRoll < 0.12f ? AlbumFormat.Live : AlbumFormat.Standard;
+			albumFormat = typeRoll < liveChance ? AlbumFormat.Live : AlbumFormat.Standard;
 		}
 
 		var referencedSingles = new List<AlbumTrack>();
@@ -4346,6 +4448,7 @@ public partial class CompetitorManager : Node {
 
 		int targetTracks = (int)GameRandom.RandRange(9, 13);
 		if (assembly != null) targetTracks = assembly.TrackCount;
+		else if (sound != null) targetTracks = ActPersona.Tracks(sound, artist.primaryGenre, year, targetTracks, albumFormat == AlbumFormat.Concept);
 		float originalMaterialScale = albumFormat == AlbumFormat.Compilation ? 0.68f : albumFormat == AlbumFormat.Live ? 0.80f : 0.88f;
 		// How unevenly this family's albums are put together in this year. A jazz LP in 1960 is
 		// already a body of work; a pop LP in 1960 is a hit with filler around it, and rock
@@ -4405,6 +4508,8 @@ public partial class CompetitorManager : Node {
 						label, artist, trackKey, artist.primaryGenre, year, albumChartWeek, forcedSource);
 				} finally { ProfessionalSongBalance.ChoosingAlbumFiller = false; }
 				if (PolarSongBehavior.UsePolarFitSelection && trackMaterial == null) continue;
+				if (sound != null) track.danceability = ActPersona.Dance(sound, (float)BandLife.Unit(trackKey.recordId+"|dance"),
+					trackMaterial?.PolarProposal?.taxonomy ?? trackMaterial?.Song?.demoTaxonomy);
 				SongMaterialApplicationService.ApplyIdentityToAlbumTrack(track, trackMaterial);
 				PolarSongMetadataService.RegisterTrack(track, trackMaterial?.Song, trackKey.recordId, artist.artistId,
 					TimeManager.Instance?.CurrentDate ?? default, proposal: PolarSongBehavior.UsePolarFitSelection ? trackMaterial?.PolarProposal : null);
@@ -4415,6 +4520,10 @@ public partial class CompetitorManager : Node {
 		if (assembly != null) targetTracks = referencedSingles.Count + nonSingleTracks.Count;
 
 		float avgTrackMinutes = (float)GameRandom.RandRange(2.45, year >= 1967 ? 4.10 : 3.35);
+		if (sound != null) {
+			targetTracks = referencedSingles.Count + nonSingleTracks.Count;
+			avgTrackMinutes = Mathf.Min(avgTrackMinutes, 44f/Mathf.Max(1,targetTracks));
+		}
 		float[] referencedFreshness = referencedSingles
 			.Select(track => GetSourceHitFreshness(track.sourceRecordId, track)).ToArray();
 		int[] referencedCompUses = referencedSingles
@@ -4433,7 +4542,7 @@ public partial class CompetitorManager : Node {
 			cohesionCeiling = cohesionCeiling,
 			statementExcellence = AlbumModel.GetStatementExcellence(artistTalent, label.productionQuality),
 			packaging = Mathf.Clamp(label.productionQuality * Mathf.Lerp(0.35f, 0.85f, AlbumModel.GetAlbumEraWeight(year)) + (float)GameRandom.RandRange(-0.10, 0.12), 0.05f, 1f),
-			isStereo = year >= 1968 || GameRandom.Randf() < Mathf.Lerp(0.12f, 0.75f, Mathf.Clamp((year - 1960f) / 8f, 0f, 1f))
+			isStereo = year >= 1968 || GameRandom.Randf() < stereoChance
 		};
 		IEnumerable<float> qualities = referencedSingles.Select((track, index) => track.quality * referencedFreshness[index])
 			.Concat(nonSingleTracks.Select(track => track.quality));
@@ -6526,9 +6635,10 @@ public sealed class CalibrationDecisionTelemetry {
 	public ReleaseFormat chosenFormat;
 }
 
-public enum SupplySelectionMode { Retained, AnnualFloor, WeightedTransition }
+public enum SupplySelectionMode { Retained, AnnualFloor, WeightedTransition, RetainedAnchor }
 
 public sealed class SupplySelectionTelemetry {
+	public ActProjectBrief brief;
 	public string labelId;
 	public string artistId;
 	public Genre artistIdentity;

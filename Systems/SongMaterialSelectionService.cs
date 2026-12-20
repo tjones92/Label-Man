@@ -97,6 +97,9 @@ public static class SongMaterialSelectionService {
 				PolarSongBehavior.Prepare(candidate.Material, artist, record, genre, year, label);
 				candidate.Score = SourceMix(candidate.Material.Source, genre, year, artist.primaryGenre) * PolarSongBehavior.SelectionScore(candidate.Material.PolarProposal.fit);
 			}
+			if (artist.projectSound != null) candidate.Score *= ActCollaborators.Preference(artist, candidate.Material.Song) * ActPersona.Preference(artist.projectSound,
+				candidate.Material.PolarProposal?.taxonomy ?? candidate.Material.Song.demoTaxonomy,
+				candidate.Material.Source, candidate.Material.Song.commercialHook);
 			// --self-writing-craft-gate: a weak writer is handed songs. Off: multiplier 1.
 			if (candidate.Material.Source == SongMaterialSource.ArtistWritten && record.format != ReleaseFormat.Album && label?.isPlayerOwned != true)
 				candidate.Score *= SelfWritingCraftGate.Multiplier(ArtistWriterCraft(artist));
@@ -248,7 +251,7 @@ public static class SongMaterialSelectionService {
 		float hook = ArtistWrittenHookScale.Hook(compositionQuality, writerCraft, noise, record.hookStrength,
 			TeamWritingService.TeamCraftWeight * team.Hook);
 		float lyric = Mathf.Clamp(writerCraft * 0.70f + eraWeight * 0.10f + TeamWritingService.TeamCraftWeight * team.Lyric, 0f, 1f);
-		float originality = Mathf.Clamp(artist.members.Count > 0 ? artist.members[0].creativity * 0.6f + 0.2f : 0.4f, 0f, 1f);
+		float originality = Mathf.Clamp(artist.members.Count > 0 ? (ActPersona.Enabled ? ActPersona.WriterCreativity(artist) : artist.members[0].creativity) * 0.6f + 0.2f : 0.4f, 0f, 1f);
 
 		SongComposition song = CompositionCatalogService.CreateArtistOriginal(
 			record, artist, label, genre, year, compositionQuality, hook, lyric, originality);
@@ -652,7 +655,7 @@ public static class SongMaterialSelectionService {
 		Mathf.Clamp(artist.CalculateBaseQuality() * 0.55f + GenreFit(song, genre) * 0.30f + song.adaptability * 0.15f, 0f, 1f);
 
 	private static float ArrangementOriginality(SimulatedArtist artist, Record record, int year, string salt) {
-		float baseVal = record.originality * 0.5f + (artist.members.Count > 0 ? artist.members[0].creativity * 0.3f : 0.15f);
+		float baseVal = record.originality * 0.5f + (artist.members.Count > 0 ? (ActPersona.Enabled ? ActPersona.WriterCreativity(artist) : artist.members[0].creativity) * 0.3f : 0.15f);
 		float noise = (StableUnit(artist.artistId, record.recordId, year, salt) - 0.5f) * 0.2f;
 		return Mathf.Clamp(baseVal + noise, 0f, 1f);
 	}
@@ -1109,6 +1112,7 @@ public static class SongMaterialSelectionService {
 #pragma warning restore CS0618 // legacy path, reached only when polar selection is off
 			if (salt == "pro" && ProfessionalWritingMarket.Enabled && ChartManager.Instance?.GetLabelById(artist.labelId) is AILabel reader)
 				score = ProfessionalWritingMarket.DemoRead(s, reader) * (PolarSongBehavior.UsePolarFitSelection ? score : 1);
+			if (salt == "pro" && ActCollaborators.Enabled) score *= ActCollaborators.Preference(artist, s);
 			if (score > bestScore || (PolarSongBehavior.UsePolarFitSelection && score == bestScore && (best == null || GenreFit(s, record.primaryGenre) > GenreFit(best, record.primaryGenre)))) { bestScore = score; best = s; }
 		}
 		return best;

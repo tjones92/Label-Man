@@ -804,7 +804,7 @@ public sealed class PendingSessionSaveData {
 			Takes = cut.Takes.Select(t => new PlayerDesk.SessionTake { Number = t.Number, Hook = t.Hook, Production = t.Production,
 				TroubleSection = t.TroubleSection, ProducerDetail = t.ProducerDetail, EngineerDetail = t.EngineerDetail, Minutes = t.Minutes,
 				EngineerNote = t.EngineerNote, PerformerNote = t.PerformerNote, ProducerNote = t.ProducerNote,
-				TakeId = t.TakeId, Vocal = t.Vocal, Ensemble = t.Ensemble, Feel = t.Feel, Capture = t.Capture,
+				sessionFacts = t.sessionFacts, TakeId = t.TakeId, Vocal = t.Vocal, Ensemble = t.Ensemble, Feel = t.Feel, Capture = t.Capture,
 				Direction = t.Direction, BandNote = t.BandNote, Arrangement = t.Arrangement, ArrangementRevision = t.ArrangementRevision,
 				Incomplete = t.Incomplete, FalseStart = t.FalseStart, FaultPersonId = t.FaultPersonId, SessionPersonIds = t.SessionPersonIds?.ToList(), Work = t.Work?.Copy() }).ToList(),
 			Work = cut.Work?.Copy()
@@ -1000,6 +1000,14 @@ public sealed class WeekBookSaveData {
 /// <summary>The durable identity + audio + composition fields of a <see cref="Record"/>. Week-local
 /// simulation state lives on the runtime wrapper, not here.</summary>
 public sealed class RecordSaveData {
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public int? anchorProposalWeek { get; set; }
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public ActCreativePlan creativePlan { get; set; }
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public PublicPerformance performance { get; set; }
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public RecordedSession sessionFacts { get; set; }
 	public string recordId { get; set; }
 	public string title { get; set; }
 	public string artistName { get; set; }
@@ -1074,6 +1082,7 @@ public sealed class RecordSaveData {
 		hookStrength = r.hookStrength, productionQuality = r.productionQuality, originality = r.originality,
 		danceability = r.danceability, controversy = r.controversy,
 		Year = r.releaseDate.year, Month = r.releaseDate.month, Day = r.releaseDate.day,
+		sessionFacts = r.sessionFacts, performance = r.performance, creativePlan = r.creativePlan, anchorProposalWeek = r.anchorProposalWeek,
 		songId = r.songId, masterId = r.masterId, bSideMasterId = r.bSideMasterId, songSource = (int)r.songSource, isCover = r.isCover,
 		originalRecordId = r.originalRecordId, originalArtistId = r.originalArtistId, publisherId = r.publisherId,
 		publishingControllerLabelId = r.publishingControllerLabelId, publishingControllerArtistId = r.publishingControllerArtistId,
@@ -1105,6 +1114,7 @@ public sealed class RecordSaveData {
 		hookStrength = hookStrength, productionQuality = productionQuality, originality = originality,
 		danceability = danceability, controversy = controversy,
 		releaseDate = new GameDate(Year, Month, Day),
+		sessionFacts = sessionFacts, performance = performance, creativePlan = creativePlan, anchorProposalWeek = anchorProposalWeek,
 		songId = songId, masterId = masterId, bSideMasterId = bSideMasterId, songSource = (SongMaterialSource)songSource, isCover = isCover,
 		originalRecordId = originalRecordId, originalArtistId = originalArtistId, publisherId = publisherId,
 		publishingControllerLabelId = publishingControllerLabelId, publishingControllerArtistId = publishingControllerArtistId,
@@ -1353,6 +1363,7 @@ public sealed class RuntimeRecordSaveData {
 
 	public RecordRuntimeData ToRuntime() {
 		var runtime = new RecordRuntimeData(Record.ToRecord()) {
+			anchorTierCredited = ActGenreAnchor.Tier(peakPosition, (ReleaseFormat)Record.format),
 			currentPosition = currentPosition, lastWeekPosition = lastWeekPosition, peakPosition = peakPosition,
 			weeksOnChart = weeksOnChart, weeksSinceRelease = weeksSinceRelease, lastChartedAge = lastChartedAge,
 			lastSalesAboveRetirementFloorAge = lastSalesAboveRetirementFloorAge, weeksInTopTen = weeksInTopTen, albumCareerPeak = albumCareerPeak,

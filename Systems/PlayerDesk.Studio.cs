@@ -374,6 +374,11 @@ public partial class PlayerDesk {
             Feel = Mathf.Clamp(feel, 0, 1), Capture = Mathf.Clamp(capture, 0, 1),
             Hook = Mathf.Clamp(vocal * .55f + feel * .30f + ensemble * .15f + session.SessionLift * .3f, 0, 1), Production = Mathf.Clamp(capture, 0, 1)
         };
+        if (ActHistory.Enabled) {
+            var lead = act?.instrumentalPerformance == false ? act.GetLeadSinger() : null;
+            take.sessionFacts = RecordedSession.Capture(TimeManager.Instance.CurrentDate,
+                lead != null && session.ParticipantIds.Contains(lead.personId) ? lead : null);
+        }
         take.Minutes = passMinutes;
         take.SessionPersonIds = session.Hires.Count == 0 ? null : session.Hires.Select(h => h.PersonId).ToList();
         if (StudioRulesV2(session)) take.Work = new StudioTakeWork {

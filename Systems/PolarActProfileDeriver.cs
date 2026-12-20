@@ -11,6 +11,8 @@ public static class PolarActProfileDeriver {
 		lead ??= members.FirstOrDefault(m => m.primaryRole == MusicianRole.BackingVocals);
 		// Solo acts without an explicit lead flag still have a known solo performer.
 		if (lead == null && !artist.instrumentalPerformance && (artist.type is ArtistType.SoloMale or ArtistType.SoloFemale)) lead = members.FirstOrDefault();
+		if (session == null && ActCollaborators.Enabled && artist.projectSound?.credits?.producer is { } producer)
+			session = new PolarSessionContext { studioCraft = label?.productionQuality ?? artist.studioPerformance, producerCraft = producer.studioCraft };
 		var p = new ActProfile { mappingVersion = table.Version, hasVocalist = lead != null, hasKnownPerformers = members.Length > 0, inferredSession = session == null };
 		// Phase 5b (--polar-member-axes): read the split axes where a person has them -- the players' hands for
 		// Musicianship, the lead's power, control and diction for the vocal axes -- instead of one technicalSkill.
@@ -21,7 +23,7 @@ public static class PolarActProfileDeriver {
 		p[SongAxis.Ensemble] = members.Length == 0 ? 0 : artist.groupCohesion * table.N("ensembleCohesion") + averageSkill * table.N("ensembleSkill");
 		if (lead != null) {
 			float support = backup && artist.type is not ArtistType.SoloMale and not ArtistType.SoloFemale ? table.N("backupVocalFactor") : 1;
-			bool split = axes && lead.axesVersion > 0;
+			bool split = (axes || ActCareerArcs.Enabled && BandLife.GrowthEnabled) && lead.axesVersion > 0;
 			float power = split ? lead.vocalPower * 0.6f + lead.stagePresence * 0.4f : artist.vocalPower;
 			float control = split ? lead.vocalControl : lead.technicalSkill;
 			float diction = split ? lead.diction : lead.technicalSkill;

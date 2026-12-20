@@ -111,9 +111,12 @@ public static class FanAttachment {
 		var primary = GenreCatalog.MapLegacy(record.primaryGenre, year);
 		var second = GenreCatalog.MapLegacy(record.secondaryGenre, year);
 		var actSecond = GenreCatalog.MapLegacy(artist.secondaryGenre, year);
-		if (primary == act) return 1;
-		if (primary == actSecond || second == act) return .7;
-		return .25;
+		double identity = primary == act ? 1 : primary == actSecond || second == act ? .7 : .25;
+		if (!ActGenreAnchor.Enabled || artist.hitHistory == null) return identity;
+		var anchor = ActGenreAnchor.Read(artist, ChartManager.Instance?.GetCurrentChartWeek() ?? 0, year);
+		if (anchor.Genre == act) return identity;
+		double match = primary == anchor.Genre ? 1 : second == anchor.Genre || primary == act ? .7 : .25;
+		return identity + (match - identity) * anchor.Confidence;
 	}
 
 	internal static void Capture(FanReleaseAudience snapshot, SimulatedArtist artist, Record record, MarketRegion[] regions, int year) {
@@ -131,6 +134,8 @@ public static class FanAttachment {
 		var launchRegions = capture ? new List<FollowupRecognitionCapture.Region>(regions.Length) : null;
 		for (int r = 0; r < regions.Length; r++) {
 			var audience = new FanReleaseRegion();
+			if (ActExpectations.Enabled) audience.expectedContinuity = ActExpectations.Continuity(artist, record.performance,
+				regions[r].regionId, snapshot.launchWeek, snapshot.soundContinuity);
 			if (CellExposure.ActAffinity)
 				audience.affinity = CellExposure.LaunchAffinity(artist, regions[r].regionId, snapshot.launchWeek, snapshot.soundContinuity, CellExposure.StrongAffinity);
 			var cells = capture ? new List<FollowupRecognitionCapture.Cell>() : null;

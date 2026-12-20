@@ -122,6 +122,7 @@ public partial class CompetitorManager {
 			Record single = CreatePromoSingleFromAlbum(album, artist, label, date.year, incrementalNet, contribution, out _);
 			if (single == null) continue;
 			single.sourceAlbumRecordId = album.recordId;
+			ActCollaborators.Reuse(album, single);
 			album.album.postAlbumSingleIds = (album.album.postAlbumSingleIds ?? Array.Empty<string>()).Append(single.recordId).ToArray();
 			plan.strategy = ReleaseStrategy.AlbumExtraction;
 			plan.priorSingleNet = contribution - preparation - (ReleaseAllInEconomics.IsLive ? campaign : 0f);

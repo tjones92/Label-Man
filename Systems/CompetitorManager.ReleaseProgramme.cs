@@ -105,23 +105,25 @@ public partial class CompetitorManager {
 		finally { preparingSlateItem = null; }
 	}
 	private bool PrepareSlateMasterCore(AILabel label, SimulatedArtist artist, GameDate date, ReleaseSlateItem item) {
+		var brief = PlanGenre(label, artist, date.year, item);
+		var planningArtist = brief == null ? artist : artist.ProjectView(brief);
 		bool trace = StatureReplayDiagnostics.Observer != null && label.labelId == "label_0001";
 		if (trace) StatureReplayDiagnostics.Mark("prepare:begin:" + item.Id + ":" + artist.artistId);
 		if (LabelReleaseProgramme.MaterialSearchEnabled) {
-			AdvanceProgrammeMaterial(item, label, artist, date, pipelineWeek);
+			AdvanceProgrammeMaterial(item, label, planningArtist, date, pipelineWeek);
 			if (trace) StatureReplayDiagnostics.Mark("prepare:material:" + item.Id + ":" + item.MaterialSearch?.State);
 			if (item.MaterialSearch?.State == ProgrammeMaterialState.Pending && !LabelReleaseProgramme.ProjectJudgementEnabled) return false;
 		}
-		bool projectApproved = ReviewProgrammeProject(label, artist, date, item);
+		bool projectApproved = ReviewProgrammeProject(label, planningArtist, date, item);
 		if (trace) StatureReplayDiagnostics.Mark("prepare:review:" + item.Id + ":" + projectApproved + ":" + item.ProjectReview?.Action);
 		if (!projectApproved) return false;
 		issuingSlateItem = item;
 		try {
 			float reserve = ProgrammeCommitmentReserve(label);
 			if (label.cashReserves - reserve < item.ReservedProduction + item.ReservedMarketing) return false;
-			var selection = ChooseEnabledGenreSupply(label, artist, date.year);
+			var selection = brief?.Selection ?? ChooseEnabledGenreSupply(label, artist, date.year);
 			if (trace) StatureReplayDiagnostics.Mark("prepare:genre:" + item.Id + ":" + selection.Genre);
-			var decisionArtist = CreateProjectDecisionArtist(artist, selection.Genre, artist.primaryGenre);
+			var decisionArtist = ActExpectations.Enabled ? planningArtist : CreateProjectDecisionArtist(artist, selection.Genre, artist.primaryGenre);
 			var decision = BuildDecisionContext(label, decisionArtist, date.year, date.month);
 			PrepareAnnualFormatCapacity(date.year);
 			var plan = DecideRelease(label, decisionArtist, date.year, decision, singleProgrammeOnly: item.Format == ReleaseFormat.Single);
@@ -140,14 +142,19 @@ public partial class CompetitorManager {
 				}
 			}
 			if (item.Format == ReleaseFormat.Album) plan.projectedAlbumNet = plan.projectedAlbumStandaloneNet;
-			if (!PassesReleaseProfitGate(label, artist, date.year, selection.Genre, plan)) return false;
-			Record master = GenerateRecordFromArtist(label, artist, date.year, item.Format, judgedOrphan: item.Format == ReleaseFormat.Single);
+			if (!PassesReleaseProfitGate(label, artist, date.year, selection.Genre, plan, undoSupplyOnFailure: brief == null)) return false;
+			Record master = GenerateRecordFromArtist(label, planningArtist, date.year, item.Format, judgedOrphan: item.Format == ReleaseFormat.Single);
 			if (trace) StatureReplayDiagnostics.Mark("prepare:record:" + item.Id + ":" + master?.recordId);
 			if (master == null) return false;
-			ApplyProjectGenre(master, selection.Genre, artist.primaryGenre);
+			if (brief == null) ApplyProjectGenre(master, selection.Genre, artist.primaryGenre);
+			else {
+				master.anchorProposalWeek = brief.week;
+				BookGenre(label, artist, date.year, brief);
+			}
 			float production = CalculateProductionCost(label, master, date);
 			// The existing session/master path has now incurred this cost, even if later issue is cancelled.
 			ChargeProjectCost(label, artist, production, production);
+			ActPersona.Complete(artist, master);
 			WeeklyProductionSpend += production; WeeklyProductionEvents++;
 			item.PreparedRecord = master; item.RecordId = master.recordId; item.PaidProduction = production;
 			AiRepertoireService.CommitPreparedPick(artist, master, pipelineWeek, IsOwnSession(item) ? "own-session" : "material-search");
@@ -266,6 +273,7 @@ public partial class CompetitorManager {
 
 	private bool CanProgrammeArtist(AILabel label, SimulatedArtist artist, ReleaseFormat format, int week) {
 		if (!GenreSupplyService.IsEligibleExistingArtistForEnabledRelease(artist) || artist.labelId != label.labelId || artist.members?.Count is not > 0) return false;
+		if (ActCareerArcs.Resting(artist)) return false;
 		ProgrammeClock clock = ProgrammeClockFor(artist);
 		int last = format == ReleaseFormat.Single ? clock.SingleWeek : clock.AlbumWeek;
 		int gap = format == ReleaseFormat.Single ? LabelReleaseProgramme.SingleGapWeeks(artist, pipelineWeek, label) : LabelReleaseProgramme.AlbumFloor;
@@ -356,6 +364,7 @@ public partial class CompetitorManager {
 							float waitingPriority = followUpScheduling ? ProgrammeFollowUpScheduling.WaitingPriority(format, age, hot, audienceStrength, HitActCadence.DueWeeksFor(label)) : 0f;
 							float score = attention + waitingPriority + a.GetCareerPriority() + a.momentum + a.contractRegionalBreakouts * .1f + contribution +
 								Math.Min(1f, age / 52f) + obligations * .1f + (float)ProgrammeRoll(label, a, id, week, 1) * (.5f - label.scoutingAbility * .25f);
+							if (ActExpectations.Enabled) score += LabelAr.Priority(label, a, format);
 							var read = audit == null ? null : new ProgrammeCandidateAudit {
 								ArtistId = a.artistId, CareerState = a.careerState.ToString(), Eligible = true, Reason = "scored",
 								Score = score, Hot = hot, Due = due, Gap = age, ExpectedNet = net, Contribution = contribution,

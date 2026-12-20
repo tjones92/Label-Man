@@ -149,6 +149,7 @@ public static class AiMasterDeals {
 			if (!StudioParentLabels.CanFund(buyer, advance)) continue;
 			LabelCompanyAccounts.PayProject(seller, productionCost, productionCost);
 			manager.NoteProductionSpend(seller, productionCost);
+			if (productionCost > 0) ActPersona.Complete(artist, record);
 			artist.unrecoupedAdvance += productionCost;
 			StudioParentLabels.FundAcquisition(buyer, advance, "master-shop", date);
 			manager.PayMasterAdvance(buyer, seller, advance);

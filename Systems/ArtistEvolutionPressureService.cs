@@ -111,7 +111,7 @@ public static class ArtistEvolutionPressureService {
 			profile.commercialPressure >= profile.peerPressure;
 		profile.confidence = Mathf.Clamp(.5f + .5f * artist.momentum - .4f * profile.commercialPressure, 0f, 1f);
 		profile.frustration = Mathf.Clamp(profile.commercialPressure * .6f + profile.internalPressure * .4f, 0f, 1f);
-		profile.lastReleaseIntent = Intent(profile);
+		if (!ActPersona.Enabled) profile.lastReleaseIntent = Intent(profile);
 		profile.acclaimAtLastProject = Mathf.Clamp(artist.criticalAcclaim, 0f, 1f);
 	}
 
@@ -291,7 +291,7 @@ public static class ArtistEvolutionPressureService {
 	/// gets made. It is flavor with a paper trail; promoting it to a causal input is a
 	/// separate question with its own gate.
 	/// </summary>
-	private static ReleaseCreativeIntent Intent(ArtistEvolutionProfile profile) {
+	internal static ReleaseCreativeIntent Intent(ArtistEvolutionProfile profile) {
 		if (profile.rootsMode) return ReleaseCreativeIntent.ReturnToRoots;
 		return profile.dominantTrigger switch {
 			ArtistEvolutionTrigger.CommercialFailure or ArtistEvolutionTrigger.LabelPressure => ReleaseCreativeIntent.ChaseHit,

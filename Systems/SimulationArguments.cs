@@ -7,7 +7,8 @@ using Godot;
 public static class SimulationArguments {
     public const string DefaultSwitch = "--default-simulation-profile";
     public const string LegacySwitch = "--legacy-simulation-profile";
-    public const string ProfileName = "stature-fanbase-v1";
+    public const string ProfileName = "act-development-v1";
+    public const string StatureFanbaseSwitch = "--stature-fanbase-v1-profile";
     /// <summary>Applies lp-retail-v2 alone, so controls recorded under it (the stature-fanbase candidate requests among them) still reproduce.</summary>
     public const string PreviousSwitch = "--lp-retail-v2-profile";
     public const string PreviousProfileName = "lp-retail-v2";
@@ -387,8 +388,64 @@ public static class SimulationArguments {
         "--drop-guard-inflight",
     };
 
-    private static readonly string[] Profile = MediaAtmosphereProfile
+    private static readonly string[] StatureFanbaseProfile = MediaAtmosphereProfile
         .Where(flag => !StatureFanbaseAdditions.Select(Key).Contains(Key(flag))).Concat(StatureFanbaseAdditions).ToArray();
+
+    // The p55 gameplay settings and combined artist checks. Promotion visits are still owned
+    // by the audit runner. Act history enables the genre, persona, arc, expectation and collaborator layers.
+    private static readonly string[] ActDevelopmentAdditions = {
+        "--act-decides",
+        "--solo-gate-headliner",
+        "--spotlight-tenure-exempt",
+        "--opening-leaving-clause",
+        "--fame-claims",
+        "--named-appeal",
+        "--named-appeal-act-share=0.45",
+        "--named-appeal-ear-act",
+        "--single-fit-no-chart-clock",
+        "--fan-attachment",
+        "--fan-attachment-die-hard-share=0.2",
+        "--fan-attachment-rung-response",
+        "--fan-attachment-stranger-familiarity=.90",
+        "--fan-attachment-stranger-half-saturation=.10",
+        "--fame-gatekeepers=radio",
+        "--fame-listener-requests",
+        "--station-same-song-penalty=.8",
+        "--station-regional-support-standing-mode=volume-sqrt",
+        "--station-ear-taste",
+        "--station-ear-carry",
+        "--station-dj-genre-affinity",
+        "--cell-exposure=.067",
+        "--cell-age-split",
+        "--cell-music-hours",
+        "--cell-relationships",
+        "--cell-group-draws",
+        "--cell-enthusiasm",
+        "--cell-request-cutoff",
+        "--cell-group-variance=0.5",
+        "--cell-act-affinity",
+        "--cell-fandom=circle",
+        "--cell-demographic-response",
+        "--cell-currency-shift=1.5",
+        "--cell-currency-shift-cap",
+        "--funded-first-session",
+        "--development-parallel-lp",
+        "--development-label-memory",
+        "--development-live-buzz",
+        "--release-forecast-capped-campaign",
+        "--single-forecast-realization-excess",
+        "--wom-quality-once",
+        "--post-peak-demand-decay=0.72",
+        "--weekly-chart-recognition",
+        "--group-writer-realism",
+        "--group-writer-craft",
+        "--group-writer-roll",
+        "--act-history",
+        "--lp-act-genre",
+    };
+
+    private static readonly string[] Profile = StatureFanbaseProfile
+        .Where(flag => !ActDevelopmentAdditions.Select(Key).Contains(Key(flag))).Concat(ActDevelopmentAdditions).ToArray();
 
     /// <summary>True when the run writes a --save-world world (no continuation section) or loads a world without
     /// --continue-checkpoint. Systems whose session memory lives only in a checkpoint's continuation section refuse
@@ -411,12 +468,18 @@ public static class SimulationArguments {
 
     internal static string[] Resolve(IEnumerable<string> arguments, bool ordinaryGame) {
         var args = (arguments ?? Array.Empty<string>()).ToArray();
-        bool force = args.Contains(DefaultSwitch), legacy = args.Contains(LegacySwitch), previous = args.Contains(PreviousSwitch),
-            media = args.Contains(MediaAtmosphereSwitch);
-        if ((force ? 1 : 0) + (legacy ? 1 : 0) + (previous ? 1 : 0) + (media ? 1 : 0) > 1)
-            throw new ArgumentException("Choose one of the default, media-atmosphere-v3, lp-retail-v2 or legacy simulation profiles.");
-        if (legacy || !ordinaryGame && !force && !previous && !media) return args;
-        string[] profile = previous ? PreviousProfile : media ? MediaAtmosphereProfile : Profile;
+        string[] switches = { DefaultSwitch, LegacySwitch, PreviousSwitch, MediaAtmosphereSwitch, StatureFanbaseSwitch };
+        string[] selected = switches.Where(args.Contains).ToArray();
+        if (selected.Length > 1)
+            throw new ArgumentException("Choose one simulation profile.");
+        string[] profile = selected.SingleOrDefault() switch {
+            LegacySwitch => Array.Empty<string>(),
+            PreviousSwitch => PreviousProfile,
+            MediaAtmosphereSwitch => MediaAtmosphereProfile,
+            StatureFanbaseSwitch => StatureFanbaseProfile,
+            DefaultSwitch => Profile,
+            _ => ordinaryGame ? Profile : Array.Empty<string>(),
+        };
         // An explicit parameter replaces its profile value. Preserve duplicate explicit parameters
         // so the owning parser can reject them rather than silently choosing one.
         var explicitKeys = args.Select(Key).ToHashSet(StringComparer.Ordinal);

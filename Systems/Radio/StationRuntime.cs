@@ -38,6 +38,8 @@ public sealed class StationRuntime {
 	public StationActMemory actMemory;
 	// --station-track-record credit: this station's own decayed, tier-weighted rotation per act.
 	public StationActMemory trackMemory;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public StationPreference preference;
 
 	// Break-claims (design doc c): records this station committed to (High tier) while they were
 	// still nationally un-validated, with the evidence to judge prescience retroactively. Settled at

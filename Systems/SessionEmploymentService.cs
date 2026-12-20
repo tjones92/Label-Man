@@ -54,6 +54,12 @@ public static class SessionEmploymentService {
 			.Select(id => ArtistManager.Instance.GetMusician(id) ?? PersonPool.Get(id)?.person).Where(m => m != null).ToList());
 	}
 
+	internal static int Load(string id, int week) => week == loadWeek ? weekLoad.GetValueOrDefault(id) : 0;
+	internal static void Reserve(string id, int week, int count) {
+		if (week != loadWeek) { weekLoad.Clear(); loadWeek = week; }
+		weekLoad[id] = Load(id, week) + count;
+	}
+
 	// Diagnostics, not saved.
 	public static int RecordsCrewed { get; private set; }
 	public static int RecordsUncrewed { get; private set; }
@@ -104,14 +110,26 @@ public static class SessionEmploymentService {
 		int sessions = record.format == ReleaseFormat.Album ? SessionsPerAlbum : SessionsPerSingle;
 		GenreFamily family = GenreCatalog.Get(GenreCatalog.MapLegacy(act.primaryGenre, year)).Family;
 		int size = family == GenreFamily.Folk ? FolkCrewSize : CrewSize;
-		var crew = Community(place, year)
+		var candidates = Community(place, year)
 			.Where(m => m.isActive || PersonPool.Contains(m.personId))
 			.Where(m => m.lifeState == MemberLifeState.Active && !act.members.Contains(m) &&
 				weekLoad.GetValueOrDefault(m.personId) + sessions <= MaxSessionsPerWeek)
 			.Select(m => (m, score: m.sightReading + m.technicalSkill + RegularScore(label.labelId, m.personId)
-				+ 0.1f * BandLife.Unit($"session|{record.recordId}|{m.personId}")))
-			.OrderByDescending(x => x.score).ThenBy(x => x.m.personId, StringComparer.Ordinal)
-			.Take(size).Select(x => x.m).ToList();
+				+ 0.1f * BandLife.Unit($"session|{record.recordId}|{m.personId}")));
+		List<Musician> crew;
+		if (ActCollaborators.Enabled && record.creativePlan?.credits is { } credits) {
+			// Same room, roles, pay, availability, label regulars and draw. Remove only personal ties.
+			var pool = candidates.ToArray();
+			List<Musician> Book(bool personal) => ActCollaborators.Seat(act, pool
+				.OrderByDescending(x => x.score + (personal ? ActCollaborators.CrewPreference(act, record, x.m, week) : 0))
+				.ThenBy(x => x.m.personId, StringComparer.Ordinal).Select(x => x.m), size);
+			crew = Book(true);
+			if (act.collaborators != null)
+				credits.alternativeRepeats = Book(false).Count(m => act.collaborators.bonds.ContainsKey("player:"+m.personId));
+		} else {
+			crew = candidates.OrderByDescending(x => x.score).ThenBy(x => x.m.personId, StringComparer.Ordinal)
+				.Take(size).Select(x => x.m).ToList();
+		}
 		if (crew.Count == 0) { RecordsUncrewed++; return crew; }
 		RecordsCrewed++;
 		float score = CrewScore(crew);

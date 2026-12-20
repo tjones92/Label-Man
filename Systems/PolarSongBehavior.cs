@@ -172,9 +172,10 @@ public static class PolarSongBehavior {
 		int week = (ChartManager.Instance?.GetCurrentChartWeek() ?? 0) + 1;
 		var key = (material.Song, reference, act, genre, year, week, record.recordId);
 		PolarArrangementProposal proposal;
-		if (activeEvaluation == null || !activeEvaluation.Proposals.TryGetValue(key, out proposal)) {
-			proposal = PolarCoverResolver.Propose(material.Song, reference, act, genre, year, week, record.recordId, TasteFor(genre, table), table);
-			if (activeEvaluation != null) activeEvaluation.Proposals.Add(key, proposal);
+		if (artist.projectSound != null || activeEvaluation == null || !activeEvaluation.Proposals.TryGetValue(key, out proposal)) {
+			proposal = PolarCoverResolver.Propose(material.Song, reference, act, genre, year, week, record.recordId, TasteFor(genre, table), table,
+				artist.projectSound, label?.productionQuality ?? artist.studioPerformance);
+			if (artist.projectSound == null && activeEvaluation != null) activeEvaluation.Proposals.Add(key, proposal);
 		}
 		material.PolarProposal = proposal;
 		material.ReferenceSubjectId = reference?.masterId ?? "demo:" + material.Song.songId;

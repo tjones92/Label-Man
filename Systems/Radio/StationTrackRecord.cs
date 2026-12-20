@@ -28,7 +28,7 @@ internal static class StationTrackRecord {
 	internal static Action<RadioStation, int, string, string, double, int, string, int, float, float> OutcomeSink;
 
 	internal static void Configure(string[] args) {
-		Enabled = args.Contains(Switch);
+		Enabled = args.Contains(Switch) || args.Contains("--act-expectations") || args.Contains("--act-collaborators") || args.Contains("--act-history");
 		adds = held = graduated = dropped = 0;
 		addCredits.Clear();
 		openAdds.Clear();

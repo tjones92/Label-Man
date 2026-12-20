@@ -188,13 +188,21 @@ private void OnRecordChartUpdated(RecordRuntimeData record) {
 	int peak = AlbumScaleCareerMilestones.ObserveActCareerPeak(record);
 	// --album-career-credit-off (probe): an LP's chart run credits nothing to the act. Off: not read.
 	if (AlbumCareerCreditProbe.Withholds(record)) return;
+	if (ActGenreAnchor.Enabled)
+		ActGenreAnchor.Observe(artist, record, ChartManager.Instance.GetCurrentChartWeek(), TimeManager.Instance?.CurrentDate.year ?? 1960);
 
+	if (ActCareerArcs.Enabled && ArtistPopulationLifecycle.IsLive && record.baseRecord.format == ReleaseFormat.Single &&
+		record.currentPosition is >= 1 and <= 40)
+		ActCareerArcs.NationalWeek(artist, ChartManager.Instance.GetCurrentChartWeek(), TimeManager.Instance.CurrentDate.year);
 	if (peak > 0 && !record.artistChartEntryCredited) {
 		artist.RegisterChartEntry();
 		ArtistRecognitionService.OnChartEntry(artist);
 		record.artistChartEntryCredited = true;
 	}
 	if (peak > 0 && peak <= 40 && !record.artistTop40Credited) {
+		if (ActCareerArcs.Enabled && ArtistPopulationLifecycle.IsLive)
+			ActCareerArcs.Hit(artist, record.baseRecord, ChartManager.Instance.GetCurrentChartWeek(), TimeManager.Instance.CurrentDate.year);
+		ActCollaborators.Hit(artist, record.baseRecord);
 		artist.RegisterTop40Hit(CreditsCurrentContract(record, artist));
 		ArtistRecognitionService.OnTop40(artist);
 		record.artistTop40Credited = true;
@@ -258,6 +266,9 @@ public sealed class LaborMarketWeeklySnapshot {
 		if (record.artistChartRunCompleted) return;
 		// --album-career-credit-off (probe): no career or recognition credit for an LP's run. Off: not read.
 		if (!AlbumCareerCreditProbe.Withholds(record)) {
+			if (ActGenreAnchor.Enabled) ActGenreAnchor.Complete(artist, record);
+			if (ActCareerArcs.Enabled && ArtistPopulationLifecycle.IsLive)
+				ActCareerArcs.Exit(artist, record, ChartManager.Instance.GetCurrentChartWeek(), TimeManager.Instance.CurrentDate.year);
 			artist.CompleteChartRun(AlbumScaleCareerMilestones.ActCareerPeak(record), record.weeksOnChart, record.totalUnitsSold,
 				CreditsCurrentContract(record, artist), record.regionalBreakoutCount,
 				AlbumScaleCareerMilestones.PenalizesNeverCharted(record), record.baseRecord.recordId);
@@ -388,6 +399,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		AlignFoundersWithFormation(artist);
 		ConfigureEasyListeningBandleader(artist,year);
 		ConfigureJazzInstrumentalist(artist);
+		if (ActPersona.Enabled) ActPersona.Practice(artist);
 		// Band-member Phase 1b: split axes, keyed on the world seed and person id and anchored on the roles
 		// just configured. Consumes nothing from the population or global stream; nothing reads them yet.
 		MemberAxesService.EnsureAxes(artist, year);
@@ -416,6 +428,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		ArtistEvolutionService.Initialize(artist, year);
 		artistRegistry[id] = artist;
 		LocalSceneIdentityService.EnsureArtist(artist, generated: true, formationPlaceId: formationPlace?.Id);
+		if (ActPersona.Enabled) ActPersona.Ensure(artist);
 		return artist;
 	}
 	internal static void ConfigureEasyListeningBandleader(SimulatedArtist artist,int year) {
@@ -953,9 +966,11 @@ public sealed class LaborMarketWeeklySnapshot {
 				// particular, genre and artist-type selection must not consume the
 				// global simulation stream before attribute generation begins.
 				Genre primary = ChooseRuntimeFormationGenre(date.year);
-				Genre secondary = ChooseRuntimeSecondaryGenre(primary, date.year);
+				float secondaryDraw = ActPersona.Enabled ? Randf() : 0;
+				Genre secondary = ActPersona.Enabled ? primary : ChooseRuntimeSecondaryGenre(primary, date.year);
 				ArtistType type = ChooseRuntimeArtistType(date.year, primary);
 				SimulatedArtist artist = GenerateArtist(type, primary, date.year, null);
+				if (ActPersona.Enabled) secondary = ChooseRuntimeSecondaryGenre(primary, date.year, artist, secondaryDraw);
 				artist.secondaryGenre = secondary;
 				artist.formationSecondaryGenre = secondary;
 				artist.formedYear = date.year;
@@ -1248,11 +1263,21 @@ public sealed class LaborMarketWeeklySnapshot {
 		return total <= 0f ? 0f : orchestral / total;
 	}
 
-	private Genre ChooseRuntimeSecondaryGenre(Genre primary, int year) {
+	private Genre ChooseRuntimeSecondaryGenre(Genre primary, int year, SimulatedArtist act = null, float? savedRoll = null) {
 		IReadOnlyList<Genre> available = GenreSupplyService.GetAvailableGenres(year);
 		Genre[] related = available.Where(candidate => candidate != primary &&
 			GenreMarketMomentumService.GetAdjacency(primary, candidate) > 0f).ToArray();
 		if (related.Length == 0) related = available.Where(candidate => candidate != primary).ToArray();
+		if (ActPersona.Enabled && related.Length > 0) {
+			var contacts = SceneSourceService.Institutions.Where(i => i.PlaceId == act?.geography?.basePlaceId ||
+				act?.sceneParticipations?.Any(s => s.placeId == i.PlaceId && s.endWeek == null) == true)
+				.SelectMany(i => i.Families).ToHashSet();
+			float Weight(Genre g) => .15f + GenreMarketMomentumService.GetAdjacency(primary, g) +
+				(contacts.Contains(GenreCatalog.Get(g).Family) ? .3f : 0);
+			float draw = (savedRoll ?? Randf()) * related.Sum(Weight);
+			foreach (var g in related) if ((draw -= Weight(g)) <= 0) return g;
+			return related[^1];
+		}
 		return related.Length == 0 ? primary : related[RandInt(0, related.Length - 1)];
 	}
 

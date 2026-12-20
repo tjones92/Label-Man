@@ -128,10 +128,10 @@ public static class LpEarnedLaunch {
 /// --lp-act-genre (genre follow-up §10). The genre-supply picker gives about a quarter of all projects a genre other than
 /// the act's (CompetitorManager.ChooseEnabledGenreSupply), and an LP project is filed, demanded and charted under it: a
 /// teen act's LP as Easy Listening, a country act's as Folk or Comedy. With the switch on an LP project takes the act's
-/// identity genre (legacy-mapped for the year) once the format is decided, before its profit gate. Identity is where a
+/// identity genre (legacy-mapped for the year). Legacy routing swaps it after the profit gate. With
+/// --act-genre-anchor-material the LP is priced in its own genre before the gate. Identity is where a
 /// pivot lands, so a pivoted act's LPs follow the pivot. An LP's promo single is cut from its tracks and follows it;
-/// other singles keep the picker's genre. The format decision and the plan's profits were still made on the picker's
-/// genre. Off: never read.
+/// other singles keep the picker's genre. Off: never read.
 /// </summary>
 public static class LpActGenre {
 	public const string Switch = "--lp-act-genre";

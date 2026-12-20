@@ -8,6 +8,33 @@ public class SimulatedArtist {
 	public string artistId;
 	public string stageName;
 	public ActRepertoireState repertoireState;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public ActHitHistory hitHistory;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public ActProjectBrief pendingDirectProject;
+
+	// Planning view only. Members, fanbase and career history are shared.
+	internal ActCreativePlan projectSound;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public ArtistSonicPersona persona;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public ActCareerHistory arc;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public ActReception reception;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public CreativeHistory collaborators;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public Dictionary<string,ActRelease> publicIssues;
+
+	internal SimulatedArtist ProjectView(ActProjectBrief brief) => ProjectView(brief.genre, brief.creative);
+	internal SimulatedArtist ProjectView(Genre genre, ActCreativePlan plan = null) {
+		if (primaryGenre == genre && plan == null) return this;
+		var view = (SimulatedArtist)MemberwiseClone();
+		view.projectSound = plan;
+		if (primaryGenre != genre) view.secondaryGenre = primaryGenre;
+		view.primaryGenre = genre;
+		return view;
+	}
 	// Explicit performance-role authoring; absent in older saves preserves the solo-vocal fallback.
 	public bool instrumentalPerformance;
 	public ArtistType type;

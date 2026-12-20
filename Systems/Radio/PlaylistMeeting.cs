@@ -64,6 +64,10 @@ public static class PlaylistMeeting {
 		// Week of this station's track-record add while the record is still seated; null otherwise.
 		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
 		public int? TrackHoldStart { get; set; }
+		public int? LocalHoldWeeks { get; set; }
+		public bool RequestedExtension { get; set; }
+		internal int HoldLength(Input input) => (LocalHoldWeeks ?? input.TrackHoldWeeks) +
+			(input.ListenerRequests && RequestedExtension ? 1 : 0);
 	}
 	public sealed class Input {
 		public int Week { get; set; }
@@ -93,6 +97,7 @@ public static class PlaylistMeeting {
 		public int TrackRecordSlots { get; set; }
 		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
 		public int TrackHoldWeeks { get; set; }
+		public bool LimitTrackHolds { get; set; }
 		public List<string> Advocacy { get; set; } = new();
 		public List<Candidate> Candidates { get; set; } = new();
 	}
@@ -173,15 +178,16 @@ public static class PlaylistMeeting {
 		List<Candidate> track = null;
 		int trackReserve = 0;
 		if (input.TrackRecordSlots > 0) {
-			track = eligible.Where(c => c.Prior != SpinTier.None && c.TrackHoldStart is int start && input.Week - start < input.TrackHoldWeeks)
+			track = eligible.Where(c => c.Prior != SpinTier.None && c.TrackHoldStart is int start && input.Week - start < c.HoldLength(input))
 				.OrderBy(c => c.Id, StringComparer.Ordinal).ToList();
 			track.AddRange(eligible.Where(c => c.TrackAdded && c.Prior == SpinTier.None)
 				.OrderByDescending(c => c.TrackCredit).ThenBy(c => c.Id, StringComparer.Ordinal).Take(input.TrackRecordSlots));
 			trackReserve = Math.Min(track.Count, light);
+			if (input.LimitTrackHolds) trackReserve = Math.Min(trackReserve, input.TrackRecordSlots);
 			light -= trackReserve;
 		}
 		string RankedSource(Candidate c) => c.ResearchActive ? "research-graduated" : c.ActiveTrial ? "graduated"
-			: c.TrackHoldStart is int start && input.Week - start == input.TrackHoldWeeks ? "track-record-graduated" : "ranked";
+			: c.TrackHoldStart is int start && input.Week - start == c.HoldLength(input) ? "track-record-graduated" : "ranked";
 		var primary = eligible.Where(c => !c.Readd && c.Score > 0 && (!c.ResearchHistory || c.ResearchAccepted)).ToList();
 		primary.Sort((a, b) => b.Score.CompareTo(a.Score));
 		int filled = 0;
