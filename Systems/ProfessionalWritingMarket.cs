@@ -122,7 +122,7 @@ public static class ProfessionalWritingMarket {
 				PreviousAssignments = p?.Assignments ?? 0, PreviousHits = p?.Hits ?? 0,
 				Available = s.BusyUntilWeek <= Week && (c == null || c.LabelId == label.labelId || c.Kind != WritingContractKind.Exclusive) };
 		}).OrderByDescending(o => Contract(o.WriterId, Week)?.LabelId == label.labelId)
-			.ThenByDescending(o => o.PreviousHits * .25f + o.PreviousAssignments * .025f + Fit(o.WriterId, artist.primaryGenre) * .5f + o.Reputation * .2f)
+			.ThenByDescending(o => o.PreviousHits * .25f + o.PreviousAssignments * .025f + Fit(o.WriterId, artist.primaryGenre) * .5f + o.Reputation * .2f + ActCollaborators.SupplierPreference(artist, o.WriterId, Week))
 			.ThenBy(o => o.WriterId, StringComparer.Ordinal).ToArray();
 	}
 	/// <summary>
@@ -147,7 +147,7 @@ public static class ProfessionalWritingMarket {
 			int previousHits = p?.Hits ?? 0, previousAssignments = p?.Assignments ?? 0;
 			float reputation = s.Reputation;
 			bool own = c?.LabelId == label.labelId;
-			float score = previousHits * .25f + previousAssignments * .025f + Fit(s.WriterId, artist.primaryGenre) * .5f + reputation * .2f;
+			float score = previousHits * .25f + previousAssignments * .025f + Fit(s.WriterId, artist.primaryGenre) * .5f + reputation * .2f + ActCollaborators.SupplierPreference(artist, s.WriterId, Week);
 			if (best == null || own && !bestOwn ||
 				own == bestOwn && (score > bestScore || score == bestScore && StringComparer.Ordinal.Compare(s.WriterId, best) < 0)) {
 				best = s.WriterId; bestOwn = own; bestScore = score;
@@ -288,6 +288,8 @@ public static class ProfessionalWritingMarket {
 			if (plan == null) continue;
 			State.Reminders.Remove(reminder);
 			plan.WritingReminderAttempted = true;
+			if (CompetitorManager.Instance.PlanGenre(label, artist, date.year, plan) is { } proposal)
+				artist = artist.ProjectView(proposal);
 			string reason;
 			string orderId = null;
 			if (!AiRepertoireService.Acts.TryGetValue(artist.artistId, out var act)) reason = "untracked-repertoire";
@@ -339,6 +341,8 @@ public static class ProfessionalWritingMarket {
 		var plan = PlannedAssignmentsEnabled ? CommissionPlan(label, artist, offer.DeliveryWeeks) : null;
 		reason = "no-plan-delivery-time";
 		if (PlannedAssignmentsEnabled && plan == null) return false;
+		if (plan != null && CompetitorManager.Instance.PlanGenre(label, artist, date.year, plan) is { } proposal)
+			artist = artist.ProjectView(proposal);
 		reason = "booking-refused";
 		if (!TryCommission(label, artist, writerId, date, out var order, out _)) return false;
 		order.ReleasePlanId = plan?.Id;

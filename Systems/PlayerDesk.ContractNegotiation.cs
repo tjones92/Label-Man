@@ -690,7 +690,10 @@ public partial class PlayerDesk : Node {
                 Explanation = "Player signed a heard act after the canonical ownership and affordability checks." });
         }
 		Label.SetOperatingRosterTarget(Label.CurrentRosterSize, LabelOperatingTargetReason.OrganicGrowth, week);
-		repertoire[prospect.Artist.artistId] = new List<RepertoireItem>(prospect.LiveSet);
+		if (prospect.LiveSet.Count > 0)
+			repertoire[prospect.Artist.artistId] = new List<RepertoireItem>(prospect.LiveSet);
+		else if (RepertoireFor(prospect.Artist.artistId).Count == 0)
+			repertoire[prospect.Artist.artistId] = RepertoireFromScouting(prospect.Artist);
 		generatedProspectIds.Remove(prospect.Artist.artistId);
 		slate.Remove(prospect);
 		prospect.Draft = null;

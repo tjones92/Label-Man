@@ -609,7 +609,10 @@ public static class AiRepertoireService {
 			.Where(c => c.Disposition == ShadowDisposition.Active && c.Readiness == ShadowReadiness.Recordable)
 			.Select(c => (Candidate: c, Score: SelectionScore(c, label, artist, mode)))
 			.Where(x => x.Score >= minimumRead)
-			.OrderByDescending(x => x.Score).ThenBy(x => x.Candidate.Id, StringComparer.Ordinal)
+			.OrderByDescending(x => artist.projectSound == null ? x.Score : x.Score *
+				(ActCollaborators.Enabled ? ActCollaborators.Preference(artist, CompositionCatalogService.GetSong(x.Candidate.SongId)) : 1) * ActPersona.Preference(artist.projectSound,
+				string.IsNullOrEmpty(x.Candidate.SongId) ? null : CompositionCatalogService.GetSong(x.Candidate.SongId)?.demoTaxonomy,
+				x.Candidate.Source, x.Candidate.Hook)).ThenBy(x => x.Candidate.Id, StringComparer.Ordinal)
 			.Select(x => x.Candidate).Take(3).ToList();
 		string outcome = "fallback-empty";
 		foreach (ShadowCandidate c in ranked) {
@@ -663,6 +666,8 @@ public static class AiRepertoireService {
 	internal static void ReleasePick(Record record) {
 		if (record != null && pendingPicks.ContainsKey(record.recordId)) pendingPicks[record.recordId] = (null, "placement");
 	}
+
+	internal static void DiscardPendingPick(string recordId) => pendingPicks.Remove(recordId);
 
 	private static SelectedSongMaterial BuildMaterial(ShadowCandidate c, AILabel label, SimulatedArtist artist, Record record, Genre genre, int year) {
 		SongComposition song = CompositionCatalogService.GetSong(c.SongId);

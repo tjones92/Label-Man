@@ -21,6 +21,8 @@ public static class ArtistFanbase {
 	public static double HalfLife { get; private set; } = 104;
 	private static bool configured;
 	private static readonly Dictionary<string, double> attention = new(StringComparer.Ordinal);
+	private const int LikeOverlapWeeks = 3;
+	private static readonly Dictionary<string, int> overlappingSingles = new(StringComparer.Ordinal);
 	private static readonly Dictionary<(string, int, Genre), Dictionary<string, double>> routes = new();
 	private static readonly Dictionary<(string, int), Dictionary<string, double>> capacities = new();
 
@@ -31,6 +33,7 @@ public static class ArtistFanbase {
 		TrialRate = Read(args, TrialPrefix, 0, 0, 1);
 		Recruitment = Read(args, RecruitPrefix, .35, 0, 1);
 		HalfLife = Read(args, HalfLifePrefix, 104, 13, 520);
+		NamedAppeal.Configure(args);
 		if (!Enabled && args.Any(a => a.StartsWith(RecruitPrefix) || a.StartsWith(HalfLifePrefix)))
 			throw new ArgumentException("Fanbase recruitment/retention requires " + TrialPrefix);
 		configured = true;
@@ -45,7 +48,7 @@ public static class ArtistFanbase {
 	}
 	internal static void SetForChecks(bool enabled, double trial = .25, double recruitment = .35, double halfLife = 104) {
 		configured = true; Enabled = enabled; TrialRate = trial; Recruitment = recruitment; HalfLife = halfLife;
-		attention.Clear(); routes.Clear(); capacities.Clear();
+		attention.Clear(); overlappingSingles.Clear(); routes.Clear(); capacities.Clear();
 	}
 	private static bool Single(RecordRuntimeData record) => record?.baseRecord != null &&
 		record.baseRecord.format == ReleaseFormat.Single && !record.baseRecord.isPlayerOwned;
@@ -53,29 +56,35 @@ public static class ArtistFanbase {
 	private static int Week => ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 	private static double Weight(RecordRuntimeData record) => Math.Pow(.5, Math.Max(0, record.weeksSinceRelease - 1) / 4d);
 
-	private static Dictionary<string, double> Capacity(MarketRegion region, int year) {
+	internal static Dictionary<string, double> Capacity(MarketRegion region, int year) => Capacity(region, year, store: true);
+	/// <summary>store false: a read that leaves the cache as it was (the audience ledger reads before the sim might).</summary>
+	internal static Dictionary<string, double> Capacity(MarketRegion region, int year, bool store) {
 		var key = (region.regionId, year);
 		if (capacities.TryGetValue(key, out var result)) return result;
 		var model = region.segmentCapacities ?? SegmentCapacityModel.Create(region, year);
 		double population = Math.Max(0, region.GetRecordBuyingPopulation());
 		result = new();
 		foreach (var pair in model.Shares) result[pair.Key.ToString()] = population * pair.Value * CohortCapacityShare;
-		capacities[key] = result; return result;
+		if (store) capacities[key] = result;
+		return result;
 	}
-	private static Dictionary<string, double> Route(Genre genre, MarketRegion region, int year) {
+	private static Dictionary<string, double> Route(Genre genre, MarketRegion region, int year, bool store = true) {
 		genre = GenreCatalog.MapLegacy(genre, year);
 		var key = (region.regionId, year, genre);
 		if (routes.TryGetValue(key, out var result)) return result;
 		result = new();
 		if (GenreCatalog.TryGet(genre, out GenreProfile profile)) {
-			var caps = Capacity(region, year);
+			var caps = Capacity(region, year, store);
 			foreach (var pair in profile.SegmentWeights)
 				if (pair.Value > 0 && caps.GetValueOrDefault(pair.Key) > 0) result[pair.Key] = pair.Value * caps[pair.Key];
 			double total = result.Values.Sum();
 			if (total > 0) foreach (string segment in result.Keys.ToArray()) result[segment] /= total;
 		}
-		routes[key] = result; return result;
+		if (store) routes[key] = result;
+		return result;
 	}
+	/// <summary>Read-only: a genre's segment route in a region (weights sum to 1), for the audience ledger.</summary>
+	internal static IReadOnlyDictionary<string, double> RouteFor(Genre genre, MarketRegion region, int year) => Route(genre, region, year, store: false);
 	internal static ArtistFanbaseData Ensure(SimulatedArtist artist, IEnumerable<MarketRegion> regions, int week, int year) {
 		if (artist.fanbase != null) return artist.fanbase;
 		var data = new ArtistFanbaseData { lastDecayWeek = week };
@@ -93,11 +102,104 @@ public static class ArtistFanbase {
 				double n = Math.Min(cap[pair.Key], region.GetRecordBuyingPopulation() * .02 * strength * pair.Value);
 				if (n >= 1) heads[pair.Key] = n;
 			}
-			if (heads.Count > 0) data.regions[region.regionId] = heads;
+			if (heads.Count > 0) {
+				data.regions[region.regionId] = heads;
+				foreach (var pair in heads) SetCell(data, region.regionId, pair.Key, pair.Value, year);
+				if (FameClaims.Tracks(artist, data)) {
+					Dictionary<string, double> weights = null;
+					foreach (var pair in heads)
+						FameClaims.Reconcile(FameClaims.Holders(data, region.regionId, pair.Key), data.cells[region.regionId][pair.Key],
+							() => weights ??= FameClaims.Weights(artist));
+				}
+			}
 		}
 		data.openingHeads = Heads(data);
 		artist.fanbase = data; return data;
 	}
+	// ---- fan cells (BandFameRedesignDirective.md §3.1, Phase 1, observe-only) ----------------------------------------
+
+	private static void SetCell(ArtistFanbaseData data, string region, string segment, double heads, int year) {
+		data.cells ??= new();
+		if (!data.cells.TryGetValue(region, out var bySegment)) data.cells[region] = bySegment = new(StringComparer.Ordinal);
+		var mix = FanCohorts.Mix(region, segment, year);
+		var v = new double[FanCohorts.Count];
+		for (int c = 0; c < v.Length; c++) v[c] = heads * mix[c];
+		bySegment[segment] = v;
+	}
+
+	/// <summary>The head's cohort split, rescaled to the head (decay and losses are proportional). A head with no split
+	/// yet (opening estimate, an old save) splits by the cohort capacity mix: that is the save migration.</summary>
+	internal static double[] Cell(ArtistFanbaseData data, string region, string segment, int year) {
+		double heads = data.regions.TryGetValue(region, out var r) ? r.GetValueOrDefault(segment) : 0;
+		data.cells ??= new();
+		if (data.cells.TryGetValue(region, out var bySegment) && bySegment.TryGetValue(segment, out var v) && v?.Length == FanCohorts.Count) {
+			double sum = 0; foreach (double x in v) sum += x;
+			if (sum > 0) {
+				// Idempotent within rounding: a split already summing to its head is left alone, so a save reloaded and
+				// saved again is byte-identical.
+				if (Math.Abs(sum - heads) > 1e-12 * Math.Max(1, heads)) for (int c = 0; c < v.Length; c++) v[c] *= heads / sum;
+				return v;
+			}
+		}
+		SetCell(data, region, segment, heads, year);
+		return data.cells[region][segment];
+	}
+
+	/// <summary>Rescales every cell to its head and drops cells whose head is gone. Telemetry calls it before reading.</summary>
+	public static void SyncCells(ArtistFanbaseData data, int year) {
+		if (data == null) return;
+		data.cells ??= new();
+		foreach (var region in data.cells.Keys.ToArray()) {
+			var bySegment = data.cells[region];
+			foreach (var segment in bySegment.Keys.ToArray())
+				if (!data.regions.TryGetValue(region, out var r) || !r.ContainsKey(segment)) bySegment.Remove(segment);
+			if (bySegment.Count == 0) data.cells.Remove(region);
+		}
+		foreach (var region in data.regions) foreach (var segment in region.Value.Keys) Cell(data, region.Key, segment, year);
+	}
+
+	internal static double[] FemaleShares(ArtistFanbaseData data, string region, string segment, bool create = false) {
+		if (data?.femaleShares?.GetValueOrDefault(region)?.GetValueOrDefault(segment) is { Length: FanCohorts.Count } split)
+			return split;
+		if (!create || data == null) return null;
+		data.femaleShares ??= new();
+		if (!data.femaleShares.TryGetValue(region, out var map)) data.femaleShares[region] = map = new();
+		return map[segment] = Enumerable.Repeat(.5, FanCohorts.Count).ToArray();
+	}
+
+	internal static void MergeSex(ArtistFanbaseData data, string region, string segment, double[] retained,
+			double[] added, double[] incoming) {
+		if (incoming == null && FemaleShares(data, region, segment) == null) return;
+		var split = FemaleShares(data, region, segment, true);
+		for (int c = 0; c < split.Length; c++)
+			if (added[c] > 0) split[c] += ((incoming?[c] ?? .5) - split[c]) * added[c] / (retained[c] + added[c]);
+	}
+
+	/// <summary>Keep retained cohort proportions and distribute recruitment by remaining cohort capacity.</summary>
+	internal static void SettleCell(ArtistFanbaseData data, string region, string segment, double before, double kept,
+		double gained, double after, double capacity, int year, SimulatedArtist artist = null, Dictionary<string, double> claimWeights = null,
+		double[] recruitedFemale = null) {
+		var v = Cell(data, region, segment, year); // sums to the head before this change (the caller sets it after)
+		if (claimWeights != null) // claims at the head before this change; heads that had none migrate by recognition
+			FameClaims.Reconcile(FameClaims.Holders(data, region, segment), v, () => FameClaims.Weights(artist, byRecognition: true));
+		double keptShare = before > 0 ? kept / before : 0;
+		var mix = FanCohorts.Mix(region, segment, year);
+		var room = new double[FanCohorts.Count];
+		double total = 0;
+		for (int c = 0; c < v.Length; c++) {
+			v[c] = before > 0 ? v[c] * keptShare : 0;
+			room[c] = Math.Max(0, capacity * mix[c] - v[c]); total += room[c];
+		}
+		double sum = 0;
+		var gains = new double[FanCohorts.Count];
+		for (int c = 0; c < v.Length; c++) gains[c] = gained * (total > 0 ? room[c] / total : mix[c]);
+		MergeSex(data, region, segment, v, gains, recruitedFemale);
+		for (int c = 0; c < v.Length; c++) { v[c] += gains[c]; sum += v[c]; }
+		if (sum > 0) for (int c = 0; c < v.Length; c++) v[c] *= after / sum;
+		else for (int c = 0; c < v.Length; c++) v[c] = after * mix[c];
+		if (claimWeights != null) FameClaims.Accrue(data, region, segment, keptShare, gains, v, artist, claimWeights);
+	}
+
 	public static double Heads(ArtistFanbaseData data) => data?.regions?.Values.Sum(x => x.Values.Sum()) ?? 0;
 	/// <param name="halfLife">Weeks; 0 = <see cref="HalfLife"/>. A youth group passes its own (--group-fandom-decay).</param>
 	internal static void Decay(ArtistFanbaseData data, int week, double halfLife = 0) {
@@ -114,13 +216,20 @@ public static class ArtistFanbase {
 		IEnumerable<MarketRegion> regions, int week, int year) {
 		if (!Enabled) return;
 		attention.Clear();
+		overlappingSingles.Clear();
 		foreach (var artist in artists) {
 			if (artist == null || artist.isPlayerOwned) continue;
 			if (artist.fanbase != null || artist.publicHistory?.Any(e => e.year < 1960) == true)
 				Decay(Ensure(artist, regions, week - 1, year), week, GroupFandomDecay.FanbaseHalfLife(HalfLife, artist));
 		}
-		foreach (var record in records) if (Single(record) && record.fanAudience != null && record.weeksSinceRelease <= 26)
-			attention[record.baseRecord.artistId] = attention.GetValueOrDefault(record.baseRecord.artistId) + Weight(record);
+		foreach (var record in records) if (Single(record) && record.fanAudience != null && record.weeksSinceRelease < (FanAttachment.PeakWeek ? 26 : 27)) {
+			string artistId = record.baseRecord.artistId;
+			double weight = FanAttachment.PeakWeek ? Math.Pow(.5, Math.Max(0, record.weeksSinceRelease) / 4d) : Weight(record);
+			attention[artistId] = attention.GetValueOrDefault(artistId) + weight;
+			// The simulator increments release age after this pass, before demand.
+			if (FanAttachment.RungResponse && record.weeksSinceRelease < LikeOverlapWeeks)
+				overlappingSingles[artistId] = overlappingSingles.GetValueOrDefault(artistId) + 1;
+		}
 	}
 	public static void CaptureLaunch(RecordRuntimeData record, SimulatedArtist artist, IEnumerable<MarketRegion> regions, int week, int year) {
 		if (!Enabled || !Single(record) || artist == null || artist.isPlayerOwned || week <= 0 ||
@@ -128,26 +237,61 @@ public static class ArtistFanbase {
 		var audience = Ensure(artist, regions, week, year);
 		Decay(audience, week, GroupFandomDecay.FanbaseHalfLife(HalfLife, artist));
 		var snapshot = new FanReleaseAudience { launchWeek = week };
+		if (FanAttachment.Applies(record.baseRecord)) {
+			FanAttachment.Capture(snapshot, artist, record.baseRecord, regions.ToArray(), year);
+			record.fanAudience = snapshot;
+			return;
+		}
 		foreach (var region in regions) if (audience.regions.TryGetValue(region.regionId, out var heads)) {
-			var route = Route(record.baseRecord.primaryGenre, region, year);
-			if (route.Count == 0) continue;
-			double max = route.Values.Max();
 			var cohort = new FanReleaseRegion();
-			foreach (var pair in heads) if (route.TryGetValue(pair.Key, out double compatibility)) {
-				double n = pair.Value * Math.Min(1, Math.Sqrt(compatibility / max));
-				if (n >= 1) cohort.initial[pair.Key] = n;
+			if (NamedAppeal.Fans) {
+				// --named-appeal (F2): every fan hears the record through their segment's taste for its two genres, with a
+				// floor; segment size does not discount them.
+				foreach (var pair in heads) {
+					double n = pair.Value * NamedAppeal.FanFit(record.baseRecord.primaryGenre, record.baseRecord.secondaryGenre, pair.Key, year);
+					if (n >= 1) cohort.initial[pair.Key] = n;
+				}
+			} else {
+				var route = Route(record.baseRecord.primaryGenre, region, year);
+				if (route.Count == 0) continue;
+				double max = route.Values.Max();
+				foreach (var pair in heads) if (route.TryGetValue(pair.Key, out double compatibility)) {
+					double n = pair.Value * Math.Min(1, Math.Sqrt(compatibility / max));
+					if (n >= 1) cohort.initial[pair.Key] = n;
+				}
 			}
 			if (cohort.initial.Count > 0) snapshot.regions[region.regionId] = cohort;
 		}
 		record.fanAudience = snapshot; // Even a cold empty snapshot cannot refresh from its own later success.
 	}
 	public static float Demand(RecordRuntimeData record, MarketRegion region, float quality, float awareness,
-		float originalRaw, AILabel label) {
+		float originalRaw, AILabel label, float fanResponse, float likeCommitment = 0f, float contactAwareShare = 0f,
+		float fanCommitment = 0f, float releaseRamp = 1f, double? connectedLikeShare = null,
+		(double? CapHeads, bool ApplyRamp) connectedFans = default) =>
+		Demand(record, region, quality, awareness, originalRaw, label, fanResponse, likeCommitment, contactAwareShare,
+			fanCommitment, releaseRamp, connectedLikeShare, connectedFans, default, 0);
+
+	internal static float Demand(RecordRuntimeData record, MarketRegion region, float quality, float awareness,
+		float originalRaw, AILabel label, float fanResponse, float likeCommitment, float contactAwareShare,
+		float fanCommitment, float releaseRamp, double? connectedLikeShare,
+		(double? CapHeads, bool ApplyRamp) connectedFans, FanAttachment.CohortRates rates, double fitNeutralRaw) {
 		if (!Enabled || !Single(record) || record.fanAudience == null ||
 			!record.fanAudience.regions.TryGetValue(region.regionId, out var cohort)) return originalRaw;
 		if (TrialRate == 0) {
 			cohort.pending.Clear(); cohort.anonymousRaw = originalRaw; cohort.fanRaw = cohort.clearedFans = 0;
 			return originalRaw;
+		}
+		if (FanAttachment.Applies(record.baseRecord) && record.fanAudience.soundContinuity > 0) {
+			double share = Math.Min(1, Weight(record) / Math.Max(Weight(record), attention.GetValueOrDefault(record.baseRecord.artistId)));
+			int age = record.weeksSinceRelease;
+			bool rungResponse = FanAttachment.RungResponse && cohort.likeHeads.HasValue && age is >= 1 and <= 26;
+			double likeAttention = rungResponse && age <= LikeOverlapWeeks
+				? 1d / Math.Max(1, overlappingSingles.GetValueOrDefault(record.baseRecord.artistId)) : 1;
+			return FanAttachment.Demand(cohort, originalRaw, region.GetRecordBuyingPopulation(), quality,
+				rungResponse ? fanResponse : SingleCommercialFit.WithoutHitSupport(record, region.regionId, label),
+				cohort.expectedContinuity ?? record.fanAudience.soundContinuity, TrialRate, share, age, rungResponse, likeCommitment, contactAwareShare,
+				likeAttention, rungResponse && record.fanAudience.staggeredPriority, fanCommitment, releaseRamp,
+				connectedLikeShare, connectedFans, rates, fitNeutralRaw);
 		}
 		if (record.weeksSinceRelease > 26)
 			return Blend(cohort, originalRaw, region.GetRecordBuyingPopulation(), quality, awareness, 1, 0, 0);
@@ -188,7 +332,7 @@ public static class ArtistFanbase {
 	public static void SettleWeek(IEnumerable<RecordRuntimeData> records, IEnumerable<MarketRegion> regions, int week, int year) {
 		if (!Enabled) return;
 		var markets = regions.ToDictionary(r => r.regionId);
-		var gains = new Dictionary<(SimulatedArtist Artist, string Region, string Segment), (double Gain, double Loss)>();
+		var gains = new Dictionary<(SimulatedArtist Artist, string Region, string Segment), (double Gain, double Loss, double[] Female)>();
 		var touched = new HashSet<SimulatedArtist>();
 		foreach (var record in records) {
 			if (!Single(record)) continue;
@@ -200,27 +344,51 @@ public static class ArtistFanbase {
 			foreach (var pair in record.regionalData) {
 				if (!markets.TryGetValue(pair.Key, out var region)) continue;
 				double cleared = Math.Max(0, LocalPromotion.Units(pair.Value, LocalPromotion.FeedbackGroup.Audience));
-				if (cleared <= 0) continue;
+				if (cleared <= 0 && !(FandomExperiment.Learn && record.weeksSinceRelease == 4)) continue;
 				FanReleaseRegion cohort = null;
 				record.fanAudience?.regions.TryGetValue(pair.Key, out cohort);
-				double returning = cohort != null && record.weeksSinceRelease <= 26 ? SettleCohort(cohort, cleared) : 0;
+				double returning = 0;
+				if (cleared > 0 && cohort != null && record.weeksSinceRelease <= 26)
+					returning = FanAttachment.Applies(record.baseRecord) && record.fanAudience.soundContinuity > 0
+						? FanAttachment.Settle(cohort, Math.Max(0, pair.Value.attachmentActualUnits), pair.Value.attachmentPriorityUnits)
+						: SettleCohort(cohort, cleared);
+				if (FandomExperiment.Learn && record.weeksSinceRelease == 4 && cohort?.relationshipMix != null)
+					FandomExperiment.Update(audience, pair.Key, week, record.fanAudience, cohort);
+				if (cleared <= 0) continue;
+				if (ActExpectations.Enabled) ActExpectations.Observe(artist, record.baseRecord.performance, pair.Key, week, returning);
 				audience.returningPurchasesThisWeek += returning;
 				double acquire = Math.Max(0, cleared - returning) * Recruitment * Math.Clamp((q - .4) / .4, 0, 1);
 				double loss = returning * .25 * Math.Clamp((.6 - q) / .3, 0, 1);
 				foreach (var route in Route(record.baseRecord.primaryGenre, region, year)) {
 					var key = (artist, pair.Key, route.Key); var old = gains.GetValueOrDefault(key);
-					gains[key] = (old.Gain + acquire * route.Value, old.Loss + loss * route.Value);
+					double gain = acquire * route.Value;
+					if (CellExposure.Relationships && gain > 0) {
+						old.Female ??= new double[FanCohorts.Count];
+						var w = record.weeksSinceRelease <= 26 ? cohort?.recruitmentWeights : null;
+						for (int c = 0; c < old.Female.Length; c++) {
+							double sum = w == null ? 0 : w[2*c] + w[2*c+1];
+							old.Female[c] += gain * (sum > 0 ? w[2*c] / sum : .5);
+						}
+					}
+					gains[key] = (old.Gain + gain, old.Loss + loss * route.Value, old.Female);
 				}
 			}
 		}
+		var claimWeights = new Dictionary<SimulatedArtist, Dictionary<string, double>>();
 		foreach (var pair in gains) {
 			var key = pair.Key; var data = key.Artist.fanbase;
+			if (!claimWeights.TryGetValue(key.Artist, out var weights))
+				claimWeights[key.Artist] = weights = FameClaims.Tracks(key.Artist, data) ? FameClaims.Weights(key.Artist) : null;
 			if (!data.regions.TryGetValue(key.Region, out var heads)) data.regions[key.Region] = heads = new();
 			double before = heads.GetValueOrDefault(key.Segment);
 			double cap = Capacity(markets[key.Region], year)[key.Segment];
 			double kept = Math.Max(0, before - pair.Value.Loss);
 			double gained = cap > 0 ? Math.Max(0, cap - kept) * (1 - Math.Exp(-pair.Value.Gain / cap)) : 0;
-			heads[key.Segment] = Math.Min(cap, kept + gained);
+			double after = Math.Min(cap, kept + gained);
+			var female = pair.Value.Female;
+			if (female != null) for (int c = 0; c < female.Length; c++) female[c] /= pair.Value.Gain;
+			SettleCell(data, key.Region, key.Segment, before, kept, gained, after, cap, year, key.Artist, weights, female);
+			heads[key.Segment] = after;
 			data.recruitedHeads += gained; data.newHeadsThisWeek += gained;
 			data.departedHeads += before - kept + Math.Max(0, kept - cap);
 		}

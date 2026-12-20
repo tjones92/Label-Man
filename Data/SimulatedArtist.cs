@@ -8,6 +8,33 @@ public class SimulatedArtist {
 	public string artistId;
 	public string stageName;
 	public ActRepertoireState repertoireState;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public ActHitHistory hitHistory;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public ActProjectBrief pendingDirectProject;
+
+	// Planning view only. Members, fanbase and career history are shared.
+	internal ActCreativePlan projectSound;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public ArtistSonicPersona persona;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public ActCareerHistory arc;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public ActReception reception;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public CreativeHistory collaborators;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public Dictionary<string,ActRelease> publicIssues;
+
+	internal SimulatedArtist ProjectView(ActProjectBrief brief) => ProjectView(brief.genre, brief.creative);
+	internal SimulatedArtist ProjectView(Genre genre, ActCreativePlan plan = null) {
+		if (primaryGenre == genre && plan == null) return this;
+		var view = (SimulatedArtist)MemberwiseClone();
+		view.projectSound = plan;
+		if (primaryGenre != genre) view.secondaryGenre = primaryGenre;
+		view.primaryGenre = genre;
+		return view;
+	}
 	// Explicit performance-role authoring; absent in older saves preserves the solo-vocal fallback.
 	public bool instrumentalPerformance;
 	public ArtistType type;
@@ -167,6 +194,22 @@ public class SimulatedArtist {
 
 	public int weeksSinceLastRelease = 999;
 	public List<string> releaseHistory = new List<string>();
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public Dictionary<string, GatekeeperSellThrough> gatekeeperSales;
+	/// <summary>--name-recognition-floor: each region's decaying memory of the act's radio rotation.</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public Dictionary<string, HeardAirplay> heardAirplay;
+	/// <summary>--cell-exposure: share who know the act's name, per region, demographic cell and engagement tier.</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public Dictionary<string, CellKnows> cellKnows;
+	/// <summary>--cell-exposure: the recognition the act carried when exposure first saw it (the opening stock the Knows
+	/// rung keeps in place of the retired milestone deposits), and that week.</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public bool cellOpeningSet;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float cellOpeningRecognition;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public int cellOpeningWeek;
 	public List<string> releasedSingleIds = new List<string>();
 
 	public float royaltyRate;
@@ -306,13 +349,13 @@ public class SimulatedArtist {
 	}
 
 	public void UpdateAfterChartRun(int peakPosition, int weeksOnChart, int unitsSold, bool creditCurrentContract = true,
-		int regionalBreakoutMarkets = 0, bool penalizeNeverCharted = false) {
+		int regionalBreakoutMarkets = 0, bool penalizeNeverCharted = false, string completingRecordId = null) {
 		if (peakPosition > 0 && peakPosition <= 100) RegisterChartEntry();
 		if (peakPosition > 0 && peakPosition <= 40) RegisterTop40Hit(creditCurrentContract);
 		if (peakPosition > 0 && peakPosition <= 10) RegisterTop10Hit();
 		if (peakPosition == 1) RegisterNumberOne();
 		CompleteChartRun(peakPosition, weeksOnChart, unitsSold, creditCurrentContract, regionalBreakoutMarkets,
-			penalizeNeverCharted);
+			penalizeNeverCharted, completingRecordId);
 	}
 
 	public void RegisterChartEntry() {
@@ -353,7 +396,7 @@ public class SimulatedArtist {
 	/// <param name="penalizeNeverCharted">--album-scale-career-milestones (audit B2): a never-charted single takes the
 	/// schedule's worst bucket. False when off, so peak 0 costs nothing as before.</param>
 	public void CompleteChartRun(int peakPosition, int weeksOnChart, int unitsSold, bool creditCurrentContract = true,
-		int regionalBreakoutMarkets = 0, bool penalizeNeverCharted = false) {
+		int regionalBreakoutMarkets = 0, bool penalizeNeverCharted = false, string completingRecordId = null) {
 		totalUnitsSold += unitsSold;
 		bool charted = peakPosition > 0 && peakPosition <= 100;
 		lastRunPeak = charted ? peakPosition : 0;
@@ -381,10 +424,10 @@ public class SimulatedArtist {
 			momentum = Mathf.Clamp(momentum + AlbumScaleCareerMilestones.NeverChartedPenaltySize, 0f, 1f);
 		}
 		reputation = Mathf.Clamp(reputation - 0.005f, 0f, 1f);
-		UpdateCareerState();
+		UpdateCareerState(completingRecordId);
 	}
 
-	private void UpdateCareerState() {
+	private void UpdateCareerState(string completingRecordId = null) {
 		CareerState priorState = careerState;
 		CareerState nextState;
 		if (ArtistPopulationLifecycle.Enabled && ShouldDepartForCurrentContractPerformance()) {
@@ -413,6 +456,9 @@ public class SimulatedArtist {
 			HitActCadence.ProtectsFromDrop(this)) nextState = priorState;
 		// --major-catalog-veterans-retained: not dropped inside the opening term. Off: false.
 		if (nextState == CareerState.Dropped && priorState != CareerState.Dropped && MajorVolumeSwitches.RetainsVeteran(this)) nextState = priorState;
+		// --drop-guard-inflight: do not drop while another single by the same act is unresolved. Off: false.
+		if (InFlightDropGuard.Enabled && nextState == CareerState.Dropped && priorState != CareerState.Dropped &&
+			InFlightDropGuard.HasUnresolvedSingle(this, completingRecordId)) nextState = priorState;
 		if (nextState == CareerState.Dropped && priorState != CareerState.Dropped) {
 			if (ArtistPopulationLifecycle.Enabled) {
 				lastPerformanceEvaluationMode = GetPerformanceEvaluationMode();
@@ -474,14 +520,15 @@ public class SimulatedArtist {
 		contractCompletedChartRuns >= RequiredPerformanceCompletedRuns &&
 		contractConsecutiveFlops >= RequiredPerformanceConsecutiveFlops;
 
-	public float GetNewReleaseAwarenessBonus() {
+	public float GetNewReleaseAwarenessBonus(bool includeFamiliarity = true, bool includeCooling = true) {
 		// momentum ("hot now") and reputation ("quality track record") are orthogonal to durable
 		// recognition and stay in both regimes. Phase B swaps the discrete careerState awareness
 		// arm for the continuous recognition stock -- a REPLACEMENT, not a stack (directive §0/§3).
 		// --senior-cooling (§17u) cools the durable fame reads, reputation and recognition, once the act has gone a
 		// year without a Top 40. The identity when off.
-		float cool = SeniorCooling.LaunchFactor(this);
-		float baseTerm = (momentum * 0.5f) + (SeniorCooling.Enabled ? reputation * cool : reputation) * 0.3f;
+		float cool = includeCooling ? SeniorCooling.LaunchFactor(this) : 1f;
+		float baseTerm = (momentum * 0.5f) + (includeCooling && SeniorCooling.Enabled ? reputation * cool : reputation) * 0.3f;
+		if (!includeFamiliarity) return baseTerm;
 		if (ArtistRecognition.Enabled)
 			return baseTerm + ArtistRecognitionService.LaunchRecognition(this) * ArtistRecognitionService.MaxAwarenessLift;
 		return baseTerm + (careerState switch {

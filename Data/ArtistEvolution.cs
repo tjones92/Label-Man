@@ -99,7 +99,7 @@ public sealed class ArtistEvolutionProfile {
 
 public enum ArtistArcPhase {
 	Formative, HitSeeking, Breakthrough, Consolidation,
-	Experimental, Conceptual, RootsReturn, CommercialPivot, Declining, Legacy
+	Experimental, Conceptual, RootsReturn, CommercialPivot, Declining, Legacy, Comeback
 }
 
 public enum ArtistEvolutionTrigger {
@@ -149,9 +149,8 @@ public struct ArtistInfluenceMemory {
 public enum ArtistInfluenceType { HitSingle, CohesiveAlbum, GenreBreakthrough }
 
 /// <summary>
-/// A derived label for what a release was reaching for, computed at release time
-/// from pressure and outcome history and written to telemetry. It is flavor with a
-/// paper trail: nothing downstream reads it to decide what gets made.
+/// A pressure-based proposal under --act-persona, held through the session and recorded
+/// at issue. Without the experiment this remains retrospective telemetry.
 /// </summary>
 public enum ReleaseCreativeIntent {
 	Unknown, Consolidate, ChaseHit, Experiment, Statement, ReturnToRoots, FollowPeer

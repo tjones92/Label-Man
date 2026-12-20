@@ -21,6 +21,14 @@ public static partial class MediaAtmosphereService {
 	public static IReadOnlyDictionary<string, MediaFollowingState> Following => state.Following;
 	public static MediaFollowingState FollowingFor(string artistId) => artistId != null && state.Following.TryGetValue(artistId, out var f) ? f : null;
 
+	/// <summary>An act's following, opened empty if it has none (--fame-claims lands a leaver's followers on it).</summary>
+	internal static MediaFollowingState EnsureFollowing(SimulatedArtist a) {
+		if (a?.artistId == null || !MediaFollowing.Active) return null;
+		if (state.Following.TryGetValue(a.artistId, out var fs)) return fs;
+		int today = TimeManager.Instance != null ? BroadcastExposure.DayIndex(TimeManager.Instance.CurrentDate) : 0;
+		return state.Following[a.artistId] = new MediaFollowingState { ArtistId = a.artistId, ArtistName = a.stageName, LastActiveDay = today };
+	}
+
 	/// <summary>Year ledger for MEDIA_FOLLOWING (people), print-only and cleared each year end.</summary>
 	private static readonly Dictionary<string, double> followingLedger = new(StringComparer.Ordinal);
 	private static void FollowingLedger(string key, double amount) => followingLedger[key] = followingLedger.GetValueOrDefault(key) + amount;

@@ -12,6 +12,7 @@ public enum RegionalBreakoutStage {
 
 [Serializable]
 public class RegionalRecordData {
+	[System.Text.Json.Serialization.JsonIgnore] public int attachmentPriorityUnits, attachmentActualUnits;
 	public string regionId;
 	
 	// Awareness & Sentiment
@@ -83,11 +84,25 @@ public class RegionalRecordData {
 	public float salesRegionalRadioPlayThisWeek;
 	// Derived before the live demand pass; the national campaign's unserved audience allocated to this market.
 	public float campaignAwarenessThisWeek;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public int? organicUnitsThisWeek;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public float? organicRawDemandThisWeek;
 	public float previousRawDemand;
 	public float rawDemandThisWeek;
 	// Enabled Single demand-stage audit. These values are captured before supply
 	// clearing so raw demand can be reconstructed independently.
 	public float demandPotentialAudience, demandBaselineAwareness, demandEarnedDiscoveryExposure, demandAwareBuyers;
+	[System.Text.Json.Serialization.JsonIgnore]
+	public float demandContactAwareShare, demandListenerPanel;
+	public float demandListenerTakerRate;
+	[System.Text.Json.Serialization.JsonIgnore] public float? replayEnthusiasm;
+	[System.Text.Json.Serialization.JsonIgnore]
+	public float matchedFollowerIntent, matchedSalesJitter;
+	[System.Text.Json.Serialization.JsonIgnore]
+	public int matchedIntentLimit, matchedGrantLimit;
+	[System.Text.Json.Serialization.JsonIgnore]
+	public float demandPurchaseExposure, demandExhaustion;
 	public float demandIntrinsicQualityFactor, demandAcceptanceFactor, demandFormatFactor, demandIntrinsicConversionRate;
 	public float demandChartSignal, demandMomentumSignal, demandRadioSignal;
 	// Live common-market clearing keeps physical fulfillment distinct from demand
@@ -217,6 +232,8 @@ public class RegionalRecordData {
 		unitsInStores = 0;
 		unitsBackordered = 0;
 		unitsSoldThisWeek = 0;
+		organicUnitsThisWeek = null;
+		organicRawDemandThisWeek = null;
 		unitsSoldTotal = 0;
 		breakoutStage = RegionalBreakoutStage.None;
 	}

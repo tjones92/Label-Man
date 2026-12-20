@@ -74,6 +74,7 @@ public partial class CompetitorManager {
             candidate.Capability = fit.Capability; candidate.Identity = fit.Identity; candidate.Moment = fit.Moment;
             selection = PolarSongBehavior.SelectionScore(fit);
         }
+        selection *= ActCollaborators.Preference(artist, song) * ActPersona.Preference(artist.projectSound, song.demoTaxonomy, candidate.Source, song.commercialHook);
         return AiRepertoireService.ExpectedRecording(candidate, artist, label, out _, out _, out _);
     }
 
@@ -165,6 +166,9 @@ public partial class CompetitorManager {
             // A reminder has already bought work for this intention. Do not start a competing search while it is pending.
             if (ProfessionalWritingMarket.AwaitingReminderCommission(item)) continue;
             var artist = label.roster.FirstOrDefault(a => a.artistId == item.ArtistId);
+            if (OrderedGenres && artist != null && artist.contractSequence == item.ContractSequence &&
+                GenreSupplyService.IsEligibleExistingArtistForEnabledRelease(artist))
+                artist = artist.ProjectView(PlanGenre(label, artist, date.year, item));
             AdvanceProgrammeMaterial(item, label, artist, date, pipelineWeek);
             if (item.MaterialSearch != null || artist == null || artist.contractSequence != item.ContractSequence ||
                 !GenreSupplyService.IsEligibleExistingArtistForEnabledRelease(artist) || item.ReadyWeek <= pipelineWeek) continue;
@@ -220,7 +224,8 @@ public partial class CompetitorManager {
                     else { audit.BestCoverNet = Math.Max(audit.BestCoverNet, benefit - fee); if (benefit > fee) audit.PositiveCover++; }
                 }
             }
-            var best = proposals.OrderByDescending(p => p.Net).ThenBy(p => p.Song.songId, StringComparer.Ordinal).FirstOrDefault();
+            var best = proposals.OrderByDescending(p => p.Net * ActCollaborators.Preference(artist, p.Song) * ActPersona.Preference(artist.projectSound, p.Song.demoTaxonomy,
+                p.Professional ? SongMaterialSource.ExternalProfessional : SongMaterialSource.CoverStandard, p.Song.commercialHook)).ThenBy(p => p.Song.songId, StringComparer.Ordinal).FirstOrDefault();
             if (audit != null) { audit.Baseline = baseline; audit.Selected = best.Song == null || best.Net <= 0 ? "none" : best.Professional ? "professional" : "cover"; }
             if (best.Song != null && best.Net > 0) {
                 // Capacity or cash can defer this same fixed proposal, without a new sample or a payment.

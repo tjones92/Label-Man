@@ -67,7 +67,9 @@ public partial class ChartAuditRunner {
 	private static string[] SimulationFlags() => OS.GetCmdlineUserArgs()
 		.Where(a => !a.StartsWith("--run=", StringComparison.Ordinal) && !a.StartsWith("--weeks=", StringComparison.Ordinal) &&
 			!a.StartsWith("--save-world", StringComparison.Ordinal) && !a.StartsWith("--resume-world=", StringComparison.Ordinal) &&
-			!a.StartsWith("--checkpoint-world=", StringComparison.Ordinal) && a != "--continue-checkpoint" &&
+			!a.StartsWith("--checkpoint-world=", StringComparison.Ordinal) && !a.StartsWith("--checkpoint-weeks=", StringComparison.Ordinal) &&
+			!a.StartsWith("--fame-requests-off-at=", StringComparison.Ordinal) && !a.StartsWith("--track-single=", StringComparison.Ordinal) &&
+			a != "--continue-checkpoint" && a != "--checkpoint-keep" &&
 			a != "--calibration" && a != "--lean-probe" && a != "--aggregate-only" && a != "--chart-history" && a != "--profile-performance")
 		.OrderBy(a => a, StringComparer.Ordinal).ToArray();
 
@@ -93,7 +95,7 @@ public partial class ChartAuditRunner {
 			MemberFameShare = MusicianRecognitionService.MemberFameShare,
 			AuditWeek = auditWeek,
 			GlobalRandomState = auditWeek.HasValue ? GameRandom.State : null,
-			World = WorldStateService.Capture()
+			World = CaptureWorld(auditWeek.HasValue)
 		};
 		string path = WorldPath(name);
 		Directory.CreateDirectory(Path.GetDirectoryName(path));
@@ -108,6 +110,12 @@ public partial class ChartAuditRunner {
 			File.Move(target, path);
 		}
 		GD.Print($"CHART_AUDIT_WORLD_SAVED name={name} date={now.ToShortString()} chartWeek={file.World.ChartWeek} path={path}");
+	}
+
+	/// <summary>A checkpoint (auditWeek set) also writes the continuation section --continue-checkpoint restores.</summary>
+	private static WorldSaveData CaptureWorld(bool checkpoint) {
+		WorldStateService.CaptureContinuation = checkpoint;
+		try { return WorldStateService.Capture(); } finally { WorldStateService.CaptureContinuation = false; }
 	}
 
 	/// <summary>Loads a saved world over the freshly generated one, before any telemetry baseline is taken.</summary>

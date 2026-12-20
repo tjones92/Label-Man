@@ -31,6 +31,8 @@ public sealed class WorldSaveData {
 	// Ordinary saves keep the existing reload behavior and omit this section.
 	public ShadowContinuationSaveData ShadowContinuation { get; set; }
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public SongPurchaseSaturation.Snapshot SongPurchases { get; set; }
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
 	public double? LpDemandScale { get; set; }
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
 	public bool? LpDemandScaleStoresOnly { get; set; }
@@ -291,10 +293,15 @@ public static class WorldJsonContracts {
 
 /// <summary>Captures and rehydrates the AI world in place against the live autoload singletons.</summary>
 public static class WorldStateService {
+	/// <summary>Set by the audit runner while it writes a --checkpoint-world: the checkpoint carries the continuation
+	/// section (session memory, label momentum, the station panel's runtime, research ledgers) so --continue-checkpoint
+	/// picks the world up where it stopped. Ordinary saves leave it off and keep their reload behaviour.</summary>
+	internal static bool CaptureContinuation;
 	/// <summary>Snapshots the live AI world into a serializable DTO. Null-safe if a subsystem isn't ready.</summary>
 	public static WorldSaveData Capture() {
 		GameDate ending = ChartManager.Instance?.ChartWeekEndingDate ?? default;
 		var world = new WorldSaveData {
+			SongPurchases = SongPurchaseSaturation.CaptureWorld(),
 			LpDemandScale = LpDemandCalibration.SavedScale,
 			LpDemandScaleStoresOnly = LpDemandCalibration.SavedStoresOnly,
 			LpDemandScaleKnown = LpDemandCalibration.SavedKnownWeighted,
@@ -324,7 +331,7 @@ public static class WorldStateService {
 		LocalScenePersistenceService.CaptureWorld(world);
         LocalSceneRoomService.CaptureWorld(world);
         SceneEcosystemService.CaptureWorld(world);
-		if (MediaAtmosphereService.PersistExperimentalStature) {
+		if (MediaAtmosphereService.PersistExperimentalStature || CaptureContinuation) {
 			world.ShadowContinuation = new ShadowContinuationSaveData {
 				GlobalRng = GameRandom.State,
 				PlayerLabelIndex = ChartManager.Instance?.CapturePlayerLabelIndex(),
@@ -346,7 +353,11 @@ public static class WorldStateService {
 				RecordClubMomentum = RecordClubChannel.CaptureMomentum(),
 				Radio = ChartManager.Instance?.CaptureShadowRadio(),
 				Retail = LocalRetailExposure.CaptureContinuation(),
-				Listening = LocalRadioConsumptionProbe.CaptureContinuation(world.Records)
+				Listening = LocalRadioConsumptionProbe.CaptureContinuation(world.Records),
+				ActLpAudience = global::ActLpAudience.CaptureContinuation(),
+				SurveyPanel = SurveyPanelPersistence.CaptureContinuation(),
+				PromotionCapacity = global::PromotionCapacity.CaptureContinuation(),
+				SingleOpportunity = SingleOpportunityLedger.CaptureContinuation()
 			};
 		}
 		return world;
@@ -363,6 +374,7 @@ public static class WorldStateService {
 		RetailPurchaseEnvelope.RequireSaved(world?.RetailPurchasePolicy);
 		ProfessionalWritingMarket.RequireSaved(world?.Composition?.WritingMarket);
         SceneAttentionFeedback.Reset(); // derived prior-week cache must not survive a load/rollback
+		SongPurchaseSaturation.RestoreWorld(world?.SongPurchases);
 		if (world == null) {
 			if (deferSceneRelink) {
                 LocalScenePersistenceService.BeginRestore(null);
@@ -426,6 +438,10 @@ public static class WorldStateService {
 			ChartManager.Instance?.RestoreShadowRadio(continuation.Radio);
 			LocalRetailExposure.RestoreContinuation(continuation.Retail);
 			LocalRadioConsumptionProbe.RestoreContinuation(continuation.Listening, world.Records);
+			global::ActLpAudience.RestoreContinuation(continuation.ActLpAudience);
+			SurveyPanelPersistence.RestoreContinuation(continuation.SurveyPanel, world.Records);
+			global::PromotionCapacity.RestoreContinuation(continuation.PromotionCapacity);
+			SingleOpportunityLedger.RestoreContinuation(continuation.SingleOpportunity);
 			GameRandom.State = continuation.GlobalRng;
 		}
 	}

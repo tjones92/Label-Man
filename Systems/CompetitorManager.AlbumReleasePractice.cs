@@ -45,11 +45,19 @@ public partial class CompetitorManager {
 			? AlbumReleasePractice.SinglesProgrammeProbability(album.primaryGenre, date.year) * Mathf.Max(0f,
 				plan.projectedOrphanSingleNet - (ReleaseAllInEconomics.IsLive ? 0f : campaign)) : 0f;
 		float net = AlbumReleasePractice.IncrementalContribution(contribution, preparation, campaign, lift, cannibalization, delay, opportunity);
+		// An outstanding, unrecorded launch supplies a reason to hear the side. Never override
+		// a paid session's choice of material, the market restrictions or the incremental test.
+		bool hearing = programme && LabelReleaseProgramme.HearAdvance && roll >= probability &&
+			LinkedSingle(issuingSlateItem) is { PreparedRecord: null, PaidProduction: 0 } booking &&
+			pipelineWeek <= booking.IntendedWeek + LabelReleaseProgramme.Horizon &&
+			CanProgrammeArtist(label, artist, ReleaseFormat.Single, pipelineWeek);
 		string reason = !AlbumReleasePractice.CanAdvance(album.primaryGenre, album.album.albumFormat, date.year) ? "format-or-market" :
-			track == null ? "no-unissued-master" : roll >= probability ? "no-advance-commission" : net <= 0f ? "incremental-economics" : "advance-approved";
-		bool approved = reason == "advance-approved";
+			track == null ? "no-unissued-master" : roll >= probability && !hearing ? "no-advance-commission" :
+			net <= 0f ? "incremental-economics" : hearing ? "development-advance-approved" : "advance-approved";
+		bool approved = reason is "advance-approved" or "development-advance-approved";
 		plan.strategy = approved ? ReleaseStrategy.AlbumWithPromo : ReleaseStrategy.AlbumStandalone;
 		plan.expectedPromoSingleNet = contribution - preparation - (ReleaseAllInEconomics.IsLive ? campaign : 0f);
+		plan.promoSingleContribution = contribution;
 		plan.expectedPromoLift = lift;
 		plan.cannibalizationLoss = plan.cannibalizationCharged = cannibalization;
 		plan.promoAdvantage = net;
@@ -111,9 +119,10 @@ public partial class CompetitorManager {
 				? EconomicLabelLifecycle.CommitmentReserve(label, signing: false) : label.GetMonthlyOverhead()) +
 				LabelPressingEconomics.InitialRunReserve(label, ReleaseFormat.Single, GetPressingCostPerUnit(ReleaseFormat.Single));
 			if (label.cashReserves < reserve + preparation) continue;
-			Record single = CreatePromoSingleFromAlbum(album, artist, label, date.year);
+			Record single = CreatePromoSingleFromAlbum(album, artist, label, date.year, incrementalNet, contribution, out _);
 			if (single == null) continue;
 			single.sourceAlbumRecordId = album.recordId;
+			ActCollaborators.Reuse(album, single);
 			album.album.postAlbumSingleIds = (album.album.postAlbumSingleIds ?? Array.Empty<string>()).Append(single.recordId).ToArray();
 			plan.strategy = ReleaseStrategy.AlbumExtraction;
 			plan.priorSingleNet = contribution - preparation - (ReleaseAllInEconomics.IsLive ? campaign : 0f);

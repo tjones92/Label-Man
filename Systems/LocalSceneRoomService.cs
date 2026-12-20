@@ -547,6 +547,8 @@ public static partial class LocalSceneRoomService {
         return Copy(State.Bills.FirstOrDefault(b => b.RoomId == roomId && b.Day == Day(date) && b.StartHour <= hour && b.EndHour > hour && b.Status == SceneBillStatus.Scheduled));
     }
     /// <summary>Every appearance the room remembers for the act, including pre-rolled history.</summary>
+    internal static string PublicRoomHistory(string artistId) =>
+        ActDecisionContext.RoomHistory(artistId, standing.Values, id => SceneRoomCatalog.Get(id)?.Name);
     public static int ShowsAt(string roomId, string artistId) => standing.GetValueOrDefault(StandingKey(roomId, artistId)) is { } s ? s.Shows + s.PriorShows : 0;
     // A source may consult retained past bills, unlike the forward-only itinerary.
     public static SceneBill LastCompletedBill(string roomId, string artistId, int day, int minute) => Copy(State.Bills

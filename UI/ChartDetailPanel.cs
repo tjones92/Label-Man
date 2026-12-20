@@ -402,9 +402,14 @@ public partial class ChartDetailPanel : Control
 	private void PopulateNarrativeDescriptions(RecordRuntimeData record)
 	{
 		if (recordDescriptionText != null)
+		{
 			recordDescriptionText.Text = OnList
 				? JournalisticDescriptor.DescribeRecord(record, listName, listRow.Rank)
 				: JournalisticDescriptor.DescribeRecord(record);
+
+			recordDescriptionText.TooltipText = ArtistDetailPanel.SessionByline(record.baseRecord).Trim();
+			recordDescriptionText.MouseFilter = recordDescriptionText.TooltipText.Length > 0 ? MouseFilterEnum.Pass : MouseFilterEnum.Ignore;
+		}
 
 		if (chartCommentaryText != null)
 		{

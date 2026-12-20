@@ -44,6 +44,7 @@ public static class SingleCommercialFit {
 	/// <see cref="ActRecordWindowWeeks"/>; captured at launch and saved, so a proven hitmaker's follow-up is a safer bet
 	/// without counting label and campaign awareness a second time. Off (0) captures and reads nothing.</summary>
 	public const string ActRecordWeightPrefix = "--single-commercial-fit-act-record-weight=";
+	public const string NoChartClockSwitch = "--single-fit-no-chart-clock";
 	public const int ActRecordHalfLifeWeeks = 26;
 	public const int ActRecordWindowWeeks = 104;
 	/// <summary>With the act-record weight: the act record raises only the odds of connecting. A connected draw's size is
@@ -70,6 +71,11 @@ public static class SingleCommercialFit {
 	private const uint NationalDecision = 0x43460000U;
 	private const uint RegionalDecision = 0x43460100U;
 	private const uint ActDecision = 0x43460200U;
+	private const uint SongDecision = 0x43460300U;
+	private const uint PerformanceDecision = 0x43460400U;
+	private const uint EarDecision = 0x43460500U;
+	private const string SongKey = "song";
+	private const string PerformanceKey = "performance";
 	private const string ActKey = "act-national";
 	private const string NationalKey = "national";
 	private static bool configured;
@@ -115,16 +121,21 @@ public static class SingleCommercialFit {
 		Floor = Read(args, FloorPrefix, 0f, 0f, 1f);
 		OwnNormalization = Read(args, OwnNormalizationPrefix, 0f, 0f, 1f);
 		ActRecordWeight = Read(args, ActRecordWeightPrefix, 0f, 0f, 5f);
+		bool noChartClock = args.Contains(NoChartClockSwitch) || args.Contains(FanAttachment.Switch);
+		if (noChartClock) ActRecordWeight = 0f;
 		UpsideCap = Read(args, UpsideCapPrefix, 0f, 0f, 10f);
 		if ((ActRecordWeight > 0f || UpsideCap > 0f) && HitShare >= 1f)
 			throw new ArgumentException(ActRecordWeightPrefix + " and " + UpsideCapPrefix + " need the kinked fit (" + HitSharePrefix + ").");
-		ActRecordOddsOnly = args.Contains(ActRecordOddsOnlySwitch);
-		ActRecordSize = Read(args, ActRecordSizePrefix, 0f, 0f, 3f);
+		ActRecordOddsOnly = !noChartClock && args.Contains(ActRecordOddsOnlySwitch);
+		ActRecordSize = noChartClock ? 0f : Read(args, ActRecordSizePrefix, 0f, 0f, 3f);
 		if (ActRecordSize > 0f && !ActRecordOddsOnly)
 			throw new ArgumentException(ActRecordSizePrefix + " needs " + ActRecordOddsOnlySwitch + " (without it the whole kink already enlarges a connected draw).");
-		ActRecordSizeTaper = Read(args, ActRecordSizeTaperPrefix, 0f, 0f, 10f);
+		ActRecordSizeTaper = noChartClock ? 0f : Read(args, ActRecordSizeTaperPrefix, 0f, 0f, 10f);
 		ActShare = Read(args, ActSharePrefix, 0f, 0f, 1f);
 		if (ActShare > 0f && Sigma <= 0f) throw new ArgumentException(ActSharePrefix + " needs " + SigmaPrefix + ".");
+		NamedAppeal.Configure(args);
+		if (NamedAppeal.Enabled && Sigma <= 0f) throw new ArgumentException(NamedAppeal.Switch + " needs " + SigmaPrefix + ".");
+		if (NamedAppeal.Enabled && ActShare > 0f) throw new ArgumentException(NamedAppeal.Switch + " replaces " + ActSharePrefix + "; name one.");
 		if (ActRecordSizeTaper > 0f && (ActRecordSize <= 0f || ActRecordSize > ActRecordSizeTaper * UpsideSigma + 1e-6f))
 			throw new ArgumentException(ActRecordSizeTaperPrefix + " needs " + ActRecordSizePrefix + " with size <= taper x upside (a better draw must not sell less).");
 		if (ActRecordOddsOnly && (ActRecordWeight <= 0f || OwnNormalization > 0f))
@@ -179,9 +190,10 @@ public static class SingleCommercialFit {
 	/// reference normalizer alone moved a fifth to a third of small labels' units to Majors; own-normalization
 	/// blends the two in log space.
 	/// </summary>
-	internal static double National(double z, float launchAwareness, float push, float actRecord = 0f) {
+	internal static double National(double z, float launchAwareness, float push, float actRecord = 0f,
+		double? attachmentThreshold = null, double attachmentSlope = 0) {
 		if (HitShare >= 1f) return Lognormal(Sigma, z);
-		double k = kink - LaunchWeight * (launchAwareness - LaunchReference) - PushWeight * (push - PushReference);
+		double k = ConnectionThreshold(launchAwareness, push);
 		double sizeKink = k;
 		if (ActRecordWeight > 0f) { k -= ActRecordWeight * actRecord; if (!ActRecordOddsOnly) sizeKink = k; }
 		double normalizer = OwnNormalization > 0f ? logNormalizer + OwnNormalization * (LogMean(k) - logNormalizer) : logNormalizer;
@@ -191,9 +203,17 @@ public static class SingleCommercialFit {
 		if (ActRecordSize > 0f && z >= k)
 			above += ActRecordSize * actRecord * (ActRecordSizeTaper > 0f ? Math.Max(0d, 1d - Math.Max(0d, z - sizeKink) / ActRecordSizeTaper) : 1d);
 		if (UpsideCap > 0f) above = Math.Min(above, UpsideCap);
-		double log = (z < k ? Sigma * (z - k) : above) - normalizer;
+		double below = Sigma * (z - k);
+		if (attachmentThreshold is double threshold && z < k) {
+			double start = Math.Min(k, threshold);
+			below = attachmentSlope * (Math.Max(z, start) - k) + Sigma * Math.Min(0d, z - start);
+		}
+		double log = (z < k ? below : above) - normalizer;
 		return Floor > 0f ? Math.Max(log, Math.Log(Floor)) : log;
 	}
+
+	private static double ConnectionThreshold(float awareness, float push) =>
+		kink - LaunchWeight * (awareness - LaunchReference) - PushWeight * (push - PushReference);
 
 	// Abramowitz and Stegun 7.1.26; absolute error below 1.5e-7.
 	private static double NormalCdf(double z) {
@@ -209,9 +229,243 @@ public static class SingleCommercialFit {
 		return Evaluate(record, regionId, label, applyHitSupport: true);
 	}
 
+	// A gentler, continuous national slope for word of mouth only. Keep the same regional taste draw.
+	internal static float SmoothBuzz(RecordRuntimeData record, string regionId) =>
+		(float)Math.Exp(Lognormal(.5f, NationalZ(record.baseRecord, record.recentCoverAtLaunch))
+			+ Lognormal(RegionalSigma, Normal(record.baseRecord.recordId, regionId, RegionalDecision)));
+
+	// Reallocate residual taste variance, preserving the shared song and performance.
+	internal static void AddGroupTaste(Record record, float[] shifts, bool uniform = false) {
+		string id = record.recordId;
+		double residual = Math.Max(0, 1 - NamedAppeal.AudibleShare);
+		double variance = CellExposure.GroupVariance;
+		if (CellExposure.GenreVariance && !uniform) variance = CellExposure.VarianceFor(record, variance, residual);
+		double shared = (Math.Sqrt(residual - variance) - Math.Sqrt(residual)) * Normal(id, NationalKey, NationalDecision);
+		for (int i = 0; i < shifts.Length; i++)
+			shifts[i] += (float)(shared + Math.Sqrt(variance) * Normal(id, "group-taste", 0x43460600U + 2U * (uint)i));
+	}
+
+	// Request propensity per contact. No inventory, retail ramp, purchase rate or purchased-to-date.
+	internal static float EnthusiasmRate(RecordRuntimeData record, string region, float quality, FanReleaseRegion cohort) {
+		if (!Applies(record) || cohort?.buyerMix is not { } mix || record.fanAudience.drawShifts is not { } shifts) return 0;
+		double z = NationalZ(record.baseRecord, record.recentCoverAtLaunch);
+		double regional = Lognormal(RegionalSigma, Normal(record.baseRecord.recordId, region, RegionalDecision));
+		double fans = cohort.initial.Values.Sum(), likes = cohort.likeHeads ?? 0, knows = cohort.knowsOnlyHeads ?? 0;
+		double scale = cohort.knowsShare / Math.Max(1, fans + likes + knows);
+		double rate = 0;
+		for (int i = 0; i < mix.Length; i++) {
+			var m = cohort.relationshipMix;
+			double weight = (1 - cohort.knowsShare) * (m?[0][i] ?? mix[i]) + scale *
+				(knows * (m?[1][i] ?? mix[i]) + 1.5 * likes * (m?[2][i] ?? mix[i]) + 2 * fans * (m?[3][i] ?? mix[i]));
+			if (FandomExperiment.Requests && cohort.commitment != null)
+				weight += scale * fans * m[3][i] * 8 * cohort.commitment[i];
+			rate += weight * Math.Exp(Lognormal(.5f, z + shifts[i] + (cohort.affinity?[i] ?? 0)) + regional);
+		}
+		return (float)Math.Clamp(.0072 * quality / .7 * rate, 0, 1);
+	}
+
+	internal static float[] GroupBuzz(RecordRuntimeData record, string regionId, AILabel label) {
+		if (!CellExposure.DemographicResponse || !CellExposure.BuzzLiking || !Applies(record)
+			|| record.fanAudience?.drawShifts is not { } shifts) return null;
+		var (z, push) = NationalInputs(record, label);
+		double regional = Lognormal(RegionalSigma, Normal(record.baseRecord.recordId, regionId, RegionalDecision));
+		bool capped = !fitForAwareBuyers && RegionalFitExposure.Enabled && !RegionalFitExposure.Exposed(record, regionId);
+		var weights = new float[shifts.Length];
+		var affinity = record.fanAudience.regions.GetValueOrDefault(regionId)?.affinity;
+		for (int i = 0; i < shifts.Length; i++) {
+			double draw = z + shifts[i] + (affinity?[i] ?? 0);
+			double log = CellExposure.BuzzSmooth ? Lognormal(.5f, draw)
+				: National(draw, record.initialLaunchAwareness, push, record.actChartRecordAtLaunch ?? 0f);
+			if (capped && !CellExposure.BuzzSmooth) log = Math.Min(log, UnexposedCapLog);
+			weights[i] = (float)Math.Exp(log + regional);
+		}
+		return weights;
+	}
+
 	/// <summary>Read-only attribution under the current owner/push; not a counterfactual simulation.</summary>
 	public static float WithoutHitSupport(RecordRuntimeData record, string regionId, AILabel label) =>
 		Evaluate(record, regionId, label, applyHitSupport: false);
+
+	internal static (float Stranger, float Knows, float LikeCommitment, float Fans, float FanCommitment, float FloorExtra,
+		bool PublicConnected, float PublicCap, float ListenerStranger, float ListenerKnows, float ListenerPublicCap, float RequestFanCommitment) AudienceResponse(
+		RecordRuntimeData record, string regionId, AILabel label, double continuity, double fanTaste, bool hasKnows, bool hasLikes, bool hasFans,
+		double recognition = 0, double maxStrangerShift = 0, double strangerSlope = 0, double halfSaturation = .10,
+		double nameFloor = 0, double cellCurrency = 0,
+		(double Stranger, double Knows, double ListenerKnows)? replayShares = null, double regionPopulation = 0) {
+		if (!Applies(record)) return (1f, 1f, 1f, 1f, 1f, 0f, false, 1f, 1f, 1f, 1f, 0f);
+		var (baseZ, push) = NationalInputs(record, label);
+		float awareness = record.initialLaunchAwareness;
+		double regional = Lognormal(RegionalSigma, Normal(record.baseRecord.recordId, regionId, RegionalDecision));
+		double threshold = ConnectionThreshold(awareness, push);
+		double plateau = National(threshold, awareness, push);
+		if (!CellExposure.DemographicResponse || record.fanAudience?.drawShifts is not { } shifts
+			|| !record.fanAudience.regions.TryGetValue(regionId, out var audience) || audience.buyerMix is not { } mix)
+			return At(baseZ);
+
+		// Average conversion rates, never the draws. The national flag still governs the title-wide purchase caps.
+		var weights = audience.relationshipMix;
+		var strangers = weights?[0] ?? mix;
+		var acquaintances = weights?[1] ?? mix;
+		var admirers = weights?[2] ?? mix;
+		var followers = weights?[3] ?? mix;
+		// Shadow prices only. Keep contact, exposure, likes, fans and the actual hearing fixed.
+		if (FandomExperiment.Audit && record.weeksSinceRelease <= 6 && recognition > 0
+				&& replayShares is { } sharesAtSale && CellExposure.LaunchSink != null) {
+			double p = recognition, raised = p + .5 * p * (1 - p);
+			double s = sharesAtSale.Stranger, k = sharesAtSale.Knows;
+			double heads = audience.initial.Values.Sum() + (audience.likeHeads ?? 0) + (audience.knowsOnlyHeads ?? 0);
+			double addedShare = Math.Min(s, .5 * (1 - p) * heads / Math.Max(1, regionPopulation));
+			double cold = 0, actual = 0, wider = 0, mild = 0, strong = 0, all = 0;
+			for (int i = 0; i < mix.Length; i++) {
+				if (mix[i] <= 0) continue;
+				double z = baseZ + shifts[i] + (audience.affinity?[i] ?? 0);
+				var v = At(z);
+				double a = s * strangers[i], b = k * acquaintances[i], move = addedShare * strangers[i];
+				cold += (a + b) * At(z, 0).Stranger;
+				actual += a * v.Stranger + b * v.Knows;
+				var familiar = At(z, raised);
+				wider += (a - move) * familiar.Stranger + (b + move) * familiar.Knows;
+				mild += a * v.Stranger + b * At(z, p, .25).Knows;
+				strong += a * v.Stranger + b * At(z, p, .50).Knows;
+				all += (a + b) * familiar.Knows;
+			}
+			Godot.GD.Print(FormattableString.Invariant(
+				$"FANDOM_PRICE {record.baseRecord.recordId},{regionId},{record.weeksSinceRelease},{audience.committedShare:R},{cold:R},{actual:R},{wider:R},{mild:R},{strong:R},{all:R}"));
+		}
+		// Paired week-one diagnostic. Hold the launch, exposure, population and keyed draws fixed.
+		if (CellExposure.LaunchSink != null && record.weeksSinceRelease == 1 && replayShares is { } launch
+				&& (CellExposure.GenreVariance || CellExposure.ActAffinity) && !audience.profileReported) {
+			audience.profileReported = true;
+			var uniform = record.fanAudience.uniformShifts ?? shifts;
+			double plain = 0, styled = 0, live = 0, absolute = 0, fanShift = 0;
+			for (int i = 0; i < mix.Length; i++) {
+				if (mix[i] <= 0) continue;
+				double Broad(double shift) {
+					var response = At(baseZ + shift);
+					return launch.Stranger * strangers[i] * response.Stranger + launch.Knows * acquaintances[i] * response.Knows;
+				}
+				double memory = audience.affinity?[i] ?? 0;
+				double current = Broad(shifts[i]);
+				plain += uniform[i] == shifts[i] ? current : Broad(uniform[i]);
+				styled += current;
+				live += memory == 0 ? current : Broad(shifts[i] + memory);
+				absolute += mix[i] * Math.Abs(memory);
+				fanShift += followers[i] * memory;
+			}
+			Godot.GD.Print(FormattableString.Invariant(
+				$"FAME_PAIR {record.baseRecord.recordId},{regionId},{record.baseRecord.primaryGenre},{baseZ:R},{plain:R},{styled:R},{live:R},{absolute:R},{fanShift:R}"));
+		}
+		if (CellExposure.Replay && record.weeksSinceRelease == 1 && replayShares is { } shares
+			&& record.fanAudience.replay is { } replay && replay.Begin(regionId)) {
+			for (int arm = 0; arm < 4; arm++) {
+				double conversion = 0, listener = 0, connected = 0;
+				for (int i = 0; i < mix.Length; i++) {
+					if (mix[i] <= 0) continue;
+					var v = At(baseZ + (arm == 3 ? shifts : arm == 1 ? replay.Genre : arm == 2 ? replay.Performer : replay.Control)[i] + (audience.affinity?[i] ?? 0));
+					conversion += strangers[i] * shares.Stranger * v.Stranger + acquaintances[i] * shares.Knows * v.Knows;
+					listener += strangers[i] * shares.Stranger * v.ListenerStranger + acquaintances[i] * shares.ListenerKnows * v.ListenerKnows;
+					if (v.PublicConnected) connected += mix[i];
+				}
+				replay.Add(arm, conversion, listener, connected);
+			}
+			replay.Write(record.baseRecord, regionId, baseZ, threshold);
+			if (CellExposure.GroupDraws) {
+				var values = new List<string>();
+				for (int i = 0; i < mix.Length; i++)
+					values.Add(FormattableString.Invariant($"{mix[i]:R},{replay.Deterministic[i] + (audience.affinity?[i] ?? 0):R},{followers[i]:R}"));
+				Godot.GD.Print($"GROUP_REPLAY {record.baseRecord.recordId},{regionId},{string.Join(",", values)}");
+			}
+		}
+		double coldSum = 0, knownSum = 0, likeSum = 0, fanSum = 0, commitment = 0, extra = 0, cap = 0;
+		double listenerCold = 0, listenerKnown = 0, listenerCap = 0, request = 0;
+		bool recruit = CellExposure.Relationships && replayShares.HasValue;
+		if (recruit) audience.recruitmentWeights ??= new double[mix.Length];
+		for (int i = 0; i < mix.Length; i++) {
+			double w = mix[i];
+			if (w <= 0) continue;
+			var v = At(baseZ + shifts[i] + (audience.affinity?[i] ?? 0));
+			if (recruit) {
+				var buyers = replayShares.Value;
+				audience.recruitmentWeights[i] = buyers.Stranger * strangers[i] * v.Stranger
+					+ buyers.Knows * acquaintances[i] * v.Knows;
+			}
+			coldSum += strangers[i] * v.Stranger;
+			knownSum += acquaintances[i] * v.Knows;
+			likeSum += admirers[i] * v.LikeCommitment;
+			fanSum += followers[i] * v.Fans;
+			commitment += followers[i] * v.FanCommitment;
+			extra += strangers[i] * v.FloorExtra;
+			cap += w * v.PublicCap;
+			listenerCold += strangers[i] * v.ListenerStranger;
+			listenerKnown += acquaintances[i] * v.ListenerKnows;
+			listenerCap += w * v.ListenerPublicCap;
+			request += followers[i] * v.RequestFanCommitment;
+			if (record.weeksSinceRelease == 1)
+				CellExposure.NoteResponse(record.baseRecord, i, w, v.Stranger, v.PublicConnected, baseZ >= threshold);
+		}
+		return ((float)coldSum, (float)knownSum, (float)likeSum, (float)fanSum, (float)commitment, (float)extra,
+			baseZ >= threshold, (float)cap, (float)listenerCold, (float)listenerKnown, (float)listenerCap, (float)request);
+
+		(float Stranger, float Knows, float LikeCommitment, float Fans, float FanCommitment, float FloorExtra,
+			bool PublicConnected, float PublicCap, float ListenerStranger, float ListenerKnows, float ListenerPublicCap, float RequestFanCommitment) At(double z, double? known = null, double discount = 0) {
+			double stranger = National(z, awareness, push);
+			double publicCap = Math.Max(stranger, plateau);
+			double familiarity = (known ?? recognition) * continuity;
+			double knowsThreshold = .25 + .55 * (1 - continuity);
+			if (FanAttachment.FollowupBalance)
+				knowsThreshold -= .25 * familiarity / (halfSaturation + familiarity) * continuity;
+			double currencyShift = CellExposure.CurrencyShift > 0 && cellCurrency > 0
+				? CellExposure.CurrencyShift * cellCurrency * continuity : 0;
+			double ApplyShift(double baseVal) => currencyShift <= 0 ? baseVal
+				: CellExposure.CurrencyShiftCap ? (baseVal < threshold ? Math.Min(baseVal + currencyShift, threshold) : baseVal)
+				: baseVal + currencyShift;
+			double knowsZ = hasKnows ? ApplyShift(z) : z;
+			double knows = (hasKnows || known.HasValue || FanAttachment.PeakWeek || FameGatekeepers.CleanRequests)
+				&& (z < threshold || (hasKnows && currencyShift > 0 && !CellExposure.CurrencyShiftCap))
+				? National(knowsZ, awareness, push, attachmentThreshold: knowsThreshold - discount * continuity,
+					attachmentSlope: FanAttachment.FollowupBalance ? .5 * strangerSlope : 0) : stranger;
+			if (maxStrangerShift > 0 && (known ?? recognition) > 0 && z > 0 && z < threshold) {
+				// The weakest material eases into the shift between draws of 0 and .35.
+				double shift = maxStrangerShift * familiarity / (halfSaturation + familiarity) * Math.Min(1d, z / .35);
+				stranger = National(z, awareness, push, attachmentThreshold: Math.Max(knowsThreshold, threshold - shift),
+					attachmentSlope: strangerSlope);
+			}
+			// --name-recognition-floor: people who know an act they have been hearing try its weak single on the name.
+			double nameLog = nameFloor > 0 && z < threshold ? plateau + Math.Log(nameFloor) : double.NegativeInfinity;
+			if (hasKnows) knows = Math.Max(knows, nameLog);
+			// --cell-currency: people who know a current act pull a below-kink draw toward a mid-chart response.
+			double currencyPull = CellExposure.Currency && cellCurrency > 0 && z < threshold ? CellExposure.Alpha * cellCurrency * continuity : 0;
+			if (hasKnows) knows = CellExposure.PullTowardMid(knows, plateau, currencyPull);
+			double listenerStranger = stranger, listenerKnows = knows, listenerPublicCap = publicCap;
+			if (FandomExperiment.FamiliarTrial && hasKnows)
+				knows = FandomExperiment.FamiliarLog(knows, plateau, continuity);
+			if (FameGatekeepers.ContactFullKnows && !hasKnows && z < threshold)
+				listenerKnows = Math.Max(nameLog, National(z, awareness, push, attachmentThreshold: knowsThreshold,
+					attachmentSlope: FanAttachment.FollowupBalance ? .5 * strangerSlope : 0));
+			if (!fitForAwareBuyers && RegionalFitExposure.Enabled && !RegionalFitExposure.Exposed(record, regionId)) {
+				stranger = Math.Min(stranger, UnexposedCapLog);
+				knows = Math.Min(knows, UnexposedCapLog);
+				if (!FanAttachment.FollowupBalance && !FanAttachment.PeakWeek) publicCap = Math.Min(publicCap, UnexposedCapLog);
+			}
+			// Normalize within the region so its fit draw cancels out of the commitment ratio.
+			double likesZ = hasLikes ? ApplyShift(z) : z;
+			double likes = hasLikes ? CellExposure.PullTowardMid(Math.Max(nameLog, National(likesZ, awareness, push, attachmentThreshold: .1)), plateau, currencyPull)
+				: double.NegativeInfinity;
+			if (FandomExperiment.FamiliarTrial && hasLikes)
+				likes = FandomExperiment.FamiliarLog(likes, plateau, continuity);
+			double fans = hasFans ? National(z, awareness, push, attachmentThreshold: .1 - .35 * fanTaste) : double.NegativeInfinity;
+			float requestFanCommitment = FameGatekeepers.CleanRequests && hasFans
+				? (float)Math.Exp(Math.Min(0, National(z, awareness, push, attachmentThreshold: .25) - plateau)) : 0f;
+			float cold = (float)(Scale * Math.Exp(stranger + regional));
+			float floorExtra = FanAttachment.MatchedAudit
+				? Math.Max(0, (float)(Scale * Math.Exp(HitActFitSupport.Apply(record, stranger) + regional)) - cold) : 0;
+			return (cold, (float)(Scale * Math.Exp(knows + regional)), (float)Math.Exp(Math.Min(0, likes - plateau)),
+				(float)(Scale * Math.Exp(fans + regional)), (float)Math.Exp(Math.Min(0, fans - plateau)), floorExtra,
+				z >= threshold, (float)(Scale * Math.Exp(publicCap + regional)),
+				(float)(Scale * Math.Exp(listenerStranger + regional)), (float)(Scale * Math.Exp(listenerKnows + regional)),
+				(float)(Scale * Math.Exp(listenerPublicCap + regional)), requestFanCommitment);
+		}
+	}
 
 	/// <summary>Whether the record meets the market cold and so carries a commercial fit: a live AI release.</summary>
 	public static bool Applies(RecordRuntimeData record) => Enabled && record?.baseRecord != null &&
@@ -228,12 +482,12 @@ public static class SingleCommercialFit {
 	/// <summary>Audit read: the latent national draw and launch push that <see cref="NationalLog"/> combines with launch
 	/// awareness. Keyed, so reading it draws nothing.</summary>
 	public static (double Z, float Push) NationalInputs(RecordRuntimeData record, AILabel label) =>
-		(NationalZ(record.baseRecord),
+		(NationalZ(record.baseRecord, record.recentCoverAtLaunch),
 			ActEarnedCampaignImpact.Apply(ChartSimulator.GetCampaignImpact(label), record.baseRecord.recordId) * RecordCampaignSpend.PushFactor(record));
 
 	private static double RawNationalLog(RecordRuntimeData record, AILabel label) {
 		float push = ActEarnedCampaignImpact.Apply(ChartSimulator.GetCampaignImpact(label), record.baseRecord.recordId) * RecordCampaignSpend.PushFactor(record);
-		return National(NationalZ(record.baseRecord), record.initialLaunchAwareness, push,
+		return National(NationalZ(record.baseRecord, record.recentCoverAtLaunch), record.initialLaunchAwareness, push,
 			record.actChartRecordAtLaunch ?? 0f);
 	}
 
@@ -253,16 +507,21 @@ public static class SingleCommercialFit {
 		record.actChartRecordAtLaunch = ActRecord(artist, week);
 	}
 
-	private static float Evaluate(RecordRuntimeData record, string regionId, AILabel label, bool applyHitSupport) {
+	internal static float ListenerFit(RecordRuntimeData record, string regionId, AILabel label) =>
+		Evaluate(record, regionId, label, applyHitSupport: true, ignoreExposure: true);
+
+	private static float Evaluate(RecordRuntimeData record, string regionId, AILabel label, bool applyHitSupport, bool ignoreExposure = false) {
 		if (!Applies(record)) return 1f;
 		string id = record.baseRecord.recordId;
 		if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(regionId))
 			throw new InvalidOperationException("Commercial fit requires persistent record and region IDs.");
 		double nationalLog = RawNationalLog(record, label);
 		// §9s: the connection is realized only where the record is exposed; a hit act's floor still applies on top.
-		if (!fitForAwareBuyers && RegionalFitExposure.Enabled && !RegionalFitExposure.Exposed(record, regionId))
+		if (!ignoreExposure && !fitForAwareBuyers && RegionalFitExposure.Enabled && !RegionalFitExposure.Exposed(record, regionId))
 			nationalLog = Math.Min(nationalLog, UnexposedCapLog);
-		if (applyHitSupport && HitActFitSupport.Enabled) nationalLog = HitActFitSupport.Apply(record, nationalLog);
+		if (applyHitSupport && HitActFitSupport.Enabled && !FameGatekeepers.Applies(record.baseRecord)
+			&& !FanAttachment.RungResponseApplies(record.baseRecord))
+			nationalLog = HitActFitSupport.Apply(record, nationalLog);
 		double log = nationalLog + Lognormal(RegionalSigma, Normal(id, regionId, RegionalDecision));
 		return (float)(Scale * Math.Exp(log));
 	}
@@ -272,10 +531,37 @@ public static class SingleCommercialFit {
 
 	/// <summary>Box-Muller over two counter draws; week 0 because the response never changes.</summary>
 	/// <summary>The record's standard normal national draw; with the act share, part of it is the act's own keyed draw.</summary>
-	internal static double NationalZ(Record record) {
+	internal static double NationalZ(Record record, bool recentCoverAtLaunch = false) {
 		double z = Normal(record.recordId, NationalKey, NationalDecision);
+		// --named-appeal (F2): the song's and the performance's parts join the taste draw, still standard normal.
+		if (NamedAppeal.Draw) {
+			double act = NamedAppeal.ActShare > 0d && !string.IsNullOrEmpty(record.artistId)
+				? Normal(record.artistId, ActKey, ActDecision) : 0d;
+			return NamedAppeal.Combine(SongZ(record, recentCoverAtLaunch), PerformanceZ(record), z, act);
+		}
 		if (ActShare <= 0f || string.IsNullOrEmpty(record.artistId)) return z;
 		return Math.Sqrt(ActShare) * Normal(record.artistId, ActKey, ActDecision) + Math.Sqrt(1d - ActShare) * z;
+	}
+
+	/// <summary>F2: the song's keyed appeal, shared by every record of the song; a record without a song id keeps its own.</summary>
+	internal static double SongZ(Record record, bool recentCoverAtLaunch = false) {
+		double z = Normal(string.IsNullOrEmpty(record.songId) ? record.recordId : record.songId, SongKey, SongDecision);
+		return recentCoverAtLaunch && SongPurchaseSaturation.RecentCoverNovelty && z > 0d ? .25 * z : z;
+	}
+
+	internal static double PerformanceZ(Record record) => Normal(record.recordId, PerformanceKey, PerformanceDecision);
+
+	/// <summary>F2: a listener's hearing of the record as a national log, through the same curve as <see cref="NationalLog"/>
+	/// but from the audible parts (song, performance) and the listener's own keyed noise, and without the act's chart
+	/// clock. 0 (the reference median) when the fit does not apply.</summary>
+	public static double EarLog(RecordRuntimeData record, AILabel label, string listenerId) {
+		if (!Applies(record)) return 0d;
+		Record r = record.baseRecord;
+		float push = ActEarnedCampaignImpact.Apply(ChartSimulator.GetCampaignImpact(label), r.recordId) * RecordCampaignSpend.PushFactor(record);
+		double act = NamedAppeal.EarAct && NamedAppeal.ActShare > 0d && !string.IsNullOrEmpty(r.artistId)
+			? Normal(r.artistId, ActKey, ActDecision) : 0d;
+		double ear = NamedAppeal.Ear(SongZ(r, record.recentCoverAtLaunch), PerformanceZ(r), Normal(r.recordId, "ear|" + listenerId, EarDecision), act);
+		return National(ear, record.initialLaunchAwareness, push, 0f);
 	}
 
 	private static double Normal(string recordId, string key, uint decision) {

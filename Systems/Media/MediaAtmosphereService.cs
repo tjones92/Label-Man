@@ -1094,6 +1094,7 @@ public static partial class MediaAtmosphereService {
 				t.EstimatedReach = BroadcastExposure.CombineReach(t.EstimatedReach, fresh, population);
 				if (MediaRecognition.Active && !a.Cut) RecognitionDeposit(a, airing, t, fresh, population);
 				if (MediaDemand.Active && !a.Cut) DemandDeposit(a, airing, weekEnd, fresh);
+				if (CellExposure.Tv && !a.Cut) CellExposure.TvAiring(ArtistManager.Instance?.GetArtist(a.ArtistId), airing.Exposure, fresh, airing.Date.year);
 				FollowingAiring(a, airing, fresh);
 				ResidentAiring(a, airing);
 				if (MediaMemberFame.Active && !a.Cut) MemberFameAiring(a, airing, t, fresh, population);

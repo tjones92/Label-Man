@@ -19,6 +19,20 @@ public partial class CompetitorManager {
 	public event Action<ReleaseProfitGateTelemetry> OnReleaseProfitGate;
 	public event Action<ReleaseCampaignCostTelemetry> OnReleaseCampaignCost;
 
+	internal static float CoverProfitAfterExposure(float profit, float contribution, float discount) =>
+		profit - Math.Max(0f, contribution) * discount;
+
+	private bool CoverSingleCanPay(AILabel label, Record single, int year, float profit, float contribution, out float revisedProfit) {
+		revisedProfit = profit;
+		if (StationPicks.CoverSinglePenalty <= 0f || pipelineWeek <= 0 || label.isPlayerOwned || !single.isCover || string.IsNullOrEmpty(single.songId)) return true;
+		float discount = ChartManager.Instance?.CoverSingleDiscount(single, label, year) ?? 0f;
+		if (discount <= 0f) return true;
+		revisedProfit = CoverProfitAfterExposure(profit, contribution, discount);
+		bool commit = ReleaseAllInEconomics.ShouldCommit(revisedProfit);
+		if (!commit) GD.Print(FormattableString.Invariant($"COVER_SINGLE_REFUSED week={pipelineWeek} song={single.songId} label={label.labelId} genre={single.primaryGenre} discount={discount:F3} profit={profit:F1} revised={revisedProfit:F1}"));
+		return commit;
+	}
+
 	private bool PassesReleaseProfitGate(AILabel label, SimulatedArtist artist, int year, Genre genre, ReleasePlan plan, bool undoSupplyOnFailure = true) {
 		if (!ReleaseAllInEconomics.IsLive || !plan.economicsEvaluated) return true;
 		float albumProfit = plan.projectedAlbumStandaloneNet - plan.albumPortfolioCredit;

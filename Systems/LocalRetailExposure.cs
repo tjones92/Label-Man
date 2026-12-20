@@ -79,8 +79,8 @@ public static class LocalRetailExposure {
 		}
 		TradeJukebox = args.Contains(TradeJukeboxFlag);
 		if (TradeJukebox && trade.Length == 0) throw new ArgumentException(TradeJukeboxFlag + " needs " + TradeFlag + "=.");
-		if (Enabled && args.Any(a => a.StartsWith("--resume-world") || a.StartsWith("--save-world")))
-			throw new ArgumentException(Flag + " is a fresh-world research switch; the local list is not saved.");
+		if (Enabled && SimulationArguments.InterruptsSessionState(args))
+			throw new ArgumentException(Flag + " keeps its local list only in --checkpoint-world worlds; resume one with --continue-checkpoint.");
 		// Both replace the exposure or the consumer that the mass counterfactual reads.
 		if (Enabled && args.Any(a => a.StartsWith("--local-consumption-shelf=") || a.StartsWith("--bounded-audience=")))
 			throw new ArgumentException(Flag + " cannot run with the local shelf or bounded audience probes.");

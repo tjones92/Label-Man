@@ -153,9 +153,16 @@ public partial class PlayerDeskPanel {
 
         // 1. Songs
         sheet.AddChild(WorkOrder.Section("1   Songs to cut"));
-        StudioText(sheet, "Tick two for a single. You pair the sides at the release desk afterwards.", 14, Heard);
         List<PlayerDesk.MaterialChoice> options = desk.MaterialOptionsFor(artist).ToList();
-        if (options.Count <= 1) StudioText(sheet, "Need more material? Return to Manage on the roster to write a song or learn a cover.", 14, Rust);
+        bool history = ActHistory.Enabled && ActDecisionContext.OnRoster(desk,artist);
+        if (history && ActDecisionContext.BeforeBooking(desk,artist,options) is { Length: > 0 } context)
+            StudioText(sheet,context,14,Ink);
+        if (options.Count == 0) {
+            StudioText(sheet, "No songs are ready to record. Open Manage on the roster to write a song or teach a cover.", 14, Rust);
+            return;
+        }
+        StudioText(sheet, "Tick two for a single. You pair the sides at the release desk afterwards.", 14, Heard);
+        if (options.Count == 1) StudioText(sheet, "Need more material? Return to Manage on the roster to write a song or learn a cover.", 14, Rust);
         var checks = new List<(CheckBox Box, PlayerDesk.MaterialChoice Choice)>();
         var shapes = new Dictionary<PlayerDesk.MaterialChoice, StudioSongStructure>();
         foreach (PlayerDesk.MaterialChoice option in options) {
@@ -343,6 +350,21 @@ public partial class PlayerDeskPanel {
         quote.AddThemeConstantOverride("separation", 2);
         sheet.AddChild(quote);
         var plan = StudioText(sheet, "", 14, Heard);
+        var swap = history ? Btn("TRY THE ALTERNATIVE") : null;
+        PlayerDesk.MaterialChoice replace = null, alternative = null;
+        if (swap != null) {
+            swap.Visible = false;
+            swap.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+            sheet.AddChild(swap);
+            swap.Pressed += () => {
+                // Toggling either box recomputes the recommendation.
+                var old = replace;
+                var next = alternative;
+                if (next == null || old == null) return;
+                checks.First(x => x.Choice == old).Box.ButtonPressed = false;
+                checks.First(x => x.Choice == next).Box.ButtonPressed = true;
+            };
+        }
         var footer = StudioRow(sheet);
         footer.AddChild(StudioSpacer());
         bool overnightRoom = incremental && offer.Overnight;
@@ -451,6 +473,22 @@ public partial class PlayerDeskPanel {
                 plan.Text += "\nIf you use the full date: " + tomorrow;
             plan.AddThemeColorOverride("font_color", problem == null && completion == null ? Heard : Rust);
             book.Disabled = problem != null;
+            if (history) {
+                swap.Visible = false;
+                if (problem == null && songCount > 0) {
+                    var picked = checks.Where(c => c.Box.ButtonPressed).Select(c => c.Choice).ToArray();
+                    var suggestion = ActDecisionContext.Alternative(options,picked,
+                        choice => incremental ? StudioSongStructures.PassMinutes(shapes[choice]) : PlayerDesk.StudioTakeMinutes,
+                        hours * 60 * Days() - setup - songCount * PlayerDesk.StudioFinishMinutesPerSide,
+                        songs => desk.MaterialRefusals(artist,songs,tier),
+                        ActHistory.Releases(artist).FirstOrDefault(x => x.format == ReleaseFormat.Single &&
+                            (x.firstTop40.HasValue || x.markets?.Count > 0)));
+                    replace = suggestion.remove;
+                    alternative = suggestion.add;
+                    if (suggestion.note != null) plan.Text += "\n"+suggestion.note;
+                    swap.Visible = alternative != null;
+                }
+            }
             if (driveUp != null) driveUp.Disabled = offer.Locked != null || !desk.AtHome || desk.Label.cashReserves < gas + offer.BandLodging ||
                 time != null && drive * 60 > time.MinutesRemainingWithOvertime;
                 if (driveUp != null) { driveUp.TooltipText = $"Drive the band up now and book the room there tomorrow with a full day. Band motel ${offer.BandLodging:N0} a night, plus your own."; GreyWhy(driveUp, offer.Locked ?? (!desk.AtHome ? "Leave from the office." : desk.Label.cashReserves < gas + offer.BandLodging ? "Not enough cash for the gas and the band's motel." : "Not enough of today left to make the drive.")); }

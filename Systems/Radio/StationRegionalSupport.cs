@@ -13,7 +13,9 @@ using Godot;
 /// </summary>
 public static class StationRegionalSupport {
 	public enum SupportMode { National, Ratio, Standing }
+	public enum StandingMode { Exp, Power, VolumeSqrt }
 	private const string Prefix = "--station-regional-support=";
+	private const string StandingModePrefix = "--station-regional-support-standing-mode=";
 	private const string RankScalePrefix = "--station-regional-support-rank-scale=";
 	private const string PanelWeightPrefix = "--station-regional-support-panel-weight=";
 	private const string RankNoisePrefix = "--station-regional-support-rank-noise=";
@@ -28,6 +30,7 @@ public static class StationRegionalSupport {
 	private static bool configured;
 	private static float? panelWeightOverride;
 	public static SupportMode Mode { get; private set; }
+	public static StandingMode StandingCurve { get; private set; } = StandingMode.Exp;
 	public static bool Enabled => Mode != SupportMode.National;
 	/// <summary>§9h calibration: a wider scale lets stations in one market differ more on which sellers they play.</summary>
 	public static float StandingRankScale { get; private set; } = DefaultStandingRankScale;
@@ -75,12 +78,16 @@ public static class StationRegionalSupport {
 	public static void Configure(IEnumerable<string> arguments) {
 		if (configured) return;
 		foreach (string a in arguments ?? Array.Empty<string>()) {
+			if (a.StartsWith(StandingModePrefix, StringComparison.Ordinal)) {
+				StandingCurve = ParseStandingMode(a.Substring(StandingModePrefix.Length));
+				continue;
+			}
 			if (a.StartsWith(RankScalePrefix, StringComparison.Ordinal)) {
 				StandingRankScale = PositiveFloat(a, RankScalePrefix);
 				continue;
 			}
 			if (a.StartsWith(RankNoisePrefix, StringComparison.Ordinal)) {
-				StandingRankNoise = PositiveFloat(a, RankNoisePrefix);
+				StandingRankNoise = NonNegativeFloat(a, RankNoisePrefix);
 				continue;
 			}
 			if (a.StartsWith(BlendPrefix, StringComparison.Ordinal)) {
@@ -133,33 +140,64 @@ public static class StationRegionalSupport {
 		configured = true;
 	}
 
+	internal static StandingMode ParseStandingMode(string raw) => raw switch {
+		"exp" => StandingMode.Exp,
+		"power" => StandingMode.Power,
+		"volume-sqrt" => StandingMode.VolumeSqrt,
+		_ => throw new ArgumentException(StandingModePrefix + " takes exp, power or volume-sqrt.")
+	};
+
 	private static float PositiveFloat(string argument, string prefix) {
 		if (!float.TryParse(argument.Substring(prefix.Length), NumberStyles.Float, CultureInfo.InvariantCulture, out float value) || value <= 0f)
 			throw new ArgumentException(prefix + " takes a positive number.");
 		return value;
 	}
 
+	private static float NonNegativeFloat(string argument, string prefix) {
+		if (!float.TryParse(argument.Substring(prefix.Length), NumberStyles.Float, CultureInfo.InvariantCulture, out float value) || !float.IsFinite(value) || value < 0f)
+			throw new ArgumentException(prefix + " takes a non-negative number.");
+		return value;
+	}
+
 	internal static void SetForChecks(SupportMode mode) { configured = true; Mode = mode; }
+
+	internal static float ComputeStanding(StandingMode curve, float localRank, float localUnits, int regionLeaderUnits,
+			float rankNoiseZ, float rankScale, int rankPlateau, float floor, float blend) {
+		float standing = floor;
+		if (curve == StandingMode.VolumeSqrt) {
+			if (localUnits > 0f && regionLeaderUnits > 0) {
+				float perceivedUnits = rankNoiseZ != 0f ? localUnits * Mathf.Exp(rankNoiseZ) : localUnits;
+				standing = Mathf.Max(floor, Mathf.Sqrt(Mathf.Clamp(perceivedUnits / regionLeaderUnits, 0f, 1f)));
+			}
+		} else if (localRank > 0f) {
+			float rank = rankNoiseZ != 0f ? localRank * Mathf.Exp(rankNoiseZ) : localRank;
+			if (curve == StandingMode.Power) {
+				standing = Mathf.Max(floor, 1f / Mathf.Sqrt(Mathf.Max(1f, rank)));
+			} else {
+				standing = rankPlateau > 0
+					? Mathf.Max(floor, Mathf.Exp(-Mathf.Max(0f, rank - rankPlateau) / rankScale))
+					: Mathf.Max(floor, Mathf.Exp(-(rank - 1f) / rankScale));
+			}
+		}
+		if (blend < 1f) standing = Mathf.Lerp(1f, standing, blend);
+		return standing;
+	}
 
 	/// <summary>The support a station in <paramref name="regionId"/> reads; the national ratio when off or before any
 	/// local sales.</summary>
-	public static float Support(RecordRuntimeData record, float nationalSupport, string regionId, string stationId) {
+	public static float Support(RecordRuntimeData record, float nationalSupport, string regionId, string stationId, int regionLeaderUnits = 0) {
 		if (!Enabled || record?.regionalData == null) return nationalSupport;
 		bool unsoldFloor = UnsoldReadsFloor && Mode == SupportMode.Standing;
 		if (!record.regionalData.TryGetValue(regionId, out RegionalRecordData data)) return unsoldFloor ? StandingFloor : nationalSupport;
 		if (data.localPeakUnits <= 0) return unsoldFloor ? StandingFloor : nationalSupport;
-		float ratio = Mathf.Clamp(RegionalAudience.LocalSignalUnits(data) / (float)data.localPeakUnits, 0f, 1f);
+		float localUnits = RegionalAudience.LocalSignalUnits(data);
+		float ratio = Mathf.Clamp(localUnits / (float)data.localPeakUnits, 0f, 1f);
 		if (Mode == SupportMode.Ratio) return ratio;
-		float standing = StandingFloor;
-		if (data.localSalesRank > 0) {
-			float rank = data.localSalesRank;
-			if (StandingRankNoise > 0f)
-				rank *= Mathf.Exp(StandingRankNoise * BandLife.Normal("station-rank|" + stationId + "|" + record.baseRecord.recordId));
-			standing = StandingRankPlateau > 0
-				? Mathf.Max(StandingFloor, Mathf.Exp(-Mathf.Max(0f, rank - StandingRankPlateau) / StandingRankScale))
-				: Mathf.Max(StandingFloor, Mathf.Exp(-(rank - 1f) / StandingRankScale));
-		}
-		if (StandingBlend < 1f) standing = Mathf.Lerp(1f, standing, StandingBlend);
+		float noiseZ = 0f;
+		if (StandingRankNoise > 0f && (StandingCurve == StandingMode.VolumeSqrt ? localUnits > 0f && regionLeaderUnits > 0 : data.localSalesRank > 0))
+			noiseZ = StandingRankNoise * BandLife.Normal("station-rank|" + stationId + "|" + record.baseRecord.recordId);
+		float standing = ComputeStanding(StandingCurve, data.localSalesRank, localUnits, regionLeaderUnits,
+			noiseZ, StandingRankScale, StandingRankPlateau, StandingFloor, StandingBlend);
 		return ratio * standing;
 	}
 }

@@ -24,9 +24,12 @@ public static class BandLifeChecks {
 			KeyedDrawsTouchNoStream();
 			CowritingShapes();
 			FragmentsReadFacts();
+			SignificantMemberDepartures();
 			PlayerBandRoomFlow();
 			LaterPhaseInvariants();
 			ContinuousClocks();
+			SoloGateFame();
+			OpeningLeavingClause();
 		} finally {
 			BandLife.RestoreSwitches(saved);
 		}
@@ -61,6 +64,47 @@ public static class BandLifeChecks {
 	}
 
 	/// <summary>GroupSplitsAndTeamsDirective §2.2: the weekly and daily clocks keep the annual rates and strain levels.</summary>
+	/// <summary>The solo gate's fame test (Band Breakup Expansion §1.1): a voice the public learned passes on share; with
+	/// --solo-gate-headliner a famous member of an evenly famous band passes on their own name; a sideman never does.</summary>
+	private static void SoloGateFame() {
+		var before = BandLife.SetSoloGateForProbe(0f, BandLife.DefaultSoloGateShare);
+		try {
+			Check(BandLifeService.PassesSoloFame(0.06f, 0.60f), "solo gate: the voice of the act (Dion) passes on share");
+			Check(!BandLifeService.PassesSoloFame(0.15f, 0.25f), "solo gate: off, one of four famous members (a Beatle) is held by share");
+			Check(!BandLifeService.PassesSoloFame(0.04f, 0.90f), "solo gate: no one below the launch bar passes");
+			BandLife.SetSoloGateForProbe(0.10f, BandLife.DefaultSoloGateShare);
+			Check(BandLifeService.PassesSoloFame(0.15f, 0.25f), "solo gate: headliner on, a Beatle passes on their own name");
+			Check(BandLifeService.PassesSoloFame(0.06f, 0.60f), "solo gate: headliner on, the share route still opens");
+			Check(!BandLifeService.PassesSoloFame(0.03f, 0.10f) && !BandLifeService.PassesSoloFame(0.08f, 0.40f),
+				"solo gate: headliner on, a sideman and a not-quite-star lead below half still fail");
+			BandLife.SetSoloGateForProbe(0.10f, 0.40f);
+			Check(BandLifeService.PassesSoloFame(0.08f, 0.40f), "solo gate: share .40, a lead with 40% of the act's fame passes");
+		} finally {
+			BandLife.SetSoloGateForProbe(before.headliner, before.share);
+		}
+	}
+
+	/// <summary>--opening-leaving-clause: an AI act signed before launch (no clause written) carries the period clause;
+	/// an unsigned act and a player act never gain it.</summary>
+	private static void OpeningLeavingClause() {
+		bool before = BandLife.SetOpeningLeavingClauseForProbe(false);
+		try {
+			var opening = new SimulatedArtist { artistId = "probe_opening", labelId = "label_probe", contractLeavingMemberOption = false };
+			var later = new SimulatedArtist { artistId = "probe_later", labelId = "label_probe", contractLeavingMemberOption = true };
+			var unsigned = new SimulatedArtist { artistId = "probe_unsigned" };
+			var player = new SimulatedArtist { artistId = "probe_player", labelId = "label_player", isPlayerOwned = true };
+			Check(!BandLifeService.HasLeavingMemberClause(opening) && BandLifeService.HasLeavingMemberClause(later),
+				"leaving clause: off, an opening-roster contract has none; a later AI signing has it");
+			BandLife.SetOpeningLeavingClauseForProbe(true);
+			Check(BandLifeService.HasLeavingMemberClause(opening) && BandLifeService.HasLeavingMemberClause(later),
+				"leaving clause: on, the opening roster carries it too");
+			Check(!BandLifeService.HasLeavingMemberClause(unsigned) && !BandLifeService.HasLeavingMemberClause(player),
+				"leaving clause: on, an unsigned act and a player act without the clause still have none");
+		} finally {
+			BandLife.SetOpeningLeavingClauseForProbe(before);
+		}
+	}
+
 	private static void ContinuousClocks() {
 		foreach (float p in new[] { 0.0004f, 0.016f, 0.3f }) {
 			Check(BandLifeService.PeriodHazard(p, 1) == p, $"clocks: one step is the annual hazard ({p})");
@@ -253,6 +297,71 @@ public static class BandLifeChecks {
 		Check(a1 == a2, $"the world save round-trips byte-identically with band-life state ({a1.Length / 1024} KB)");
 		Check(a1.Contains("\"BandLife\"") && (!pooled || a1.Contains(leaver.personId)),
 			"the snapshot carries the band-life section and the pooled person (player acts ride in the player save)");
+	}
+
+	private static void SignificantMemberDepartures() {
+		int year = TimeManager.Instance.CurrentDate.year;
+		var namesake = ProbeBand("probe_depart_frontman", writers: 1);
+		namesake.stageName = namesake.members[0].FullName + " and the Probes";
+		namesake.isPlayerOwned = true;
+		var frontman = namesake.members[0];
+		CompositionCatalogService.RecordOriginalCredits(new SongComposition {
+			credits = new List<SongwriterCredit> {
+				new() { writerId = frontman.personId, writerName = frontman.FullName, share = 1f, isArtistMember = true }
+			}
+		}, namesake);
+		BandLifeService.PlayerDepart(namesake, frontman, DepartureKind.WalkedOut, StrainCause.Direction, year);
+		Check(namesake.lifecycleStatus == ArtistLifecycleStatus.Disbanded && namesake.members.Count == 0 &&
+			namesake.alumni.Count == 4 && namesake.disbandReason.Contains(frontman.FullName),
+			"departure: the namesake lead singer and sole credited writer disbands the four-piece");
+
+		var leaderAct = ProbeBand("probe_depart_leader", writers: 0);
+		leaderAct.instrumentalPerformance = true;
+		leaderAct.isPlayerOwned = true;
+		var leader = leaderAct.members[0];
+		leader.isLeadVocalist = false;
+		leader.isBandLeader = true;
+		BandLifeService.PlayerDepart(leaderAct, leader, DepartureKind.WalkedOut, StrainCause.Direction, year);
+		Check(leaderAct.lifecycleStatus == ArtistLifecycleStatus.Disbanded,
+			"departure: an instrumental leader-and-sidemen act ends when the leader leaves");
+
+		var writerAct = ProbeBand("probe_depart_writer", writers: 0);
+		writerAct.isPlayerOwned = true;
+		var writer = writerAct.members[1];
+		writer.isPrimaryWriter = true;
+		writer.creativity = 0.85f;
+		writerAct.RecalculateStats();
+		float writingBefore = writerAct.songwritingAbility;
+		int creditsBefore = CowritingService.PickTeam(writerAct, "after-exit", year, record: false).Count;
+		var bookBefore = WriterSongStock.ActBook(writerAct);
+		BandLifeService.PlayerDepart(writerAct, writer, DepartureKind.WalkedOut, StrainCause.Direction, year);
+		Check(writerAct.lifecycleStatus == ArtistLifecycleStatus.Active && writerAct.members.Count == 3 &&
+			writerAct.alumni.Single().wasWriter && writerAct.morale < 0f,
+			"departure: the sole non-singing writer leaves a surviving lineup, an alumni entry and lower morale");
+		Check(creditsBefore > 0 && CowritingService.PickTeam(writerAct, "after-exit", year, record: false).Count == 0 &&
+			writerAct.songwritingAbility < writingBefore,
+			$"departure: the former writer supplied the member credits and writing ability drops from {writingBefore:0.00} to {writerAct.songwritingAbility:0.00}");
+		if (WriterSongStock.Enabled) {
+			var bookAfter = WriterSongStock.ActBook(writerAct);
+			Check(bookBefore.Count > 0 && !bookAfter.Select(song => song.SongId).Intersect(bookBefore.Select(song => song.SongId)).Any() &&
+				bookBefore.All(song => WriterSongStock.Spendable(song.SongId)),
+				$"departure: {bookBefore.Count} unrecorded songs leave the act's available book and remain unspent");
+		}
+
+		var billingAct = ProbeBand("probe_depart_billing", writers: 0);
+		billingAct.isPlayerOwned = true;
+		billingAct.momentum = 0.5f;
+		var singer = billingAct.members[0];
+		string billing = billingAct.stageName = singer.FullName + " and the Probes";
+		BandLifeService.PlayerDepart(billingAct, singer, DepartureKind.WalkedOut, StrainCause.Direction, year);
+		Check(billingAct.lifecycleStatus == ArtistLifecycleStatus.Active && billingAct.members.Count == 3 &&
+			billingAct.stageName == billing && billingAct.members.Any(m => m.isLeadVocalist),
+			"departure: the namesake singer without writing credits leaves, the billing stays and a survivor takes lead");
+		if (VoiceChange.Enabled && !FameClaims.Transfer) {
+			float expectedMomentum = 0.5f * (1f - VoiceChange.Strength * VoiceChange.LeadFloor);
+			Check(Math.Abs(billingAct.momentum - expectedMomentum) < 1e-6f,
+				$"departure: voice change takes momentum from 0.50 to {billingAct.momentum:0.00}");
+		}
 	}
 
 	private static SimulatedArtist ProbeBand(string id, int writers) {

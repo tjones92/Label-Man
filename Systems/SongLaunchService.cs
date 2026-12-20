@@ -1,3 +1,4 @@
+using System.Linq;
 using Godot;
 
 /// <summary>
@@ -11,14 +12,21 @@ using Godot;
 /// <see cref="LaunchInputEnabled"/> false makes Phase 2 inert (charts revert to material-only).
 /// </summary>
 public static class SongLaunchService {
+	internal const string RecentCoverNoLaunchLiftSwitch = "--recent-cover-no-launch-lift";
 	public static bool LaunchInputEnabled = true;
+	private static bool recentCoverNoLaunchLift;
+
+	internal static void Configure(string[] args) => recentCoverNoLaunchLift = args.Contains(RecentCoverNoLaunchLiftSwitch);
+
+	private static bool UsesLaunchLift(Record record) => LaunchInputEnabled && record != null &&
+		(!recentCoverNoLaunchLift || record.songSource != SongMaterialSource.CoverRecentHit);
 
 	/// <summary>
 	/// Bounded regional awareness head-start from song familiarity. Recent-hit covers help most, then
 	/// catalog covers, then standards; originals get nothing (familiarity 0). Capped at +0.08.
 	/// </summary>
 	public static float GetSongAwarenessLift(Record record, int year) {
-		if (!LaunchInputEnabled || record == null) return 0f;
+		if (!UsesLaunchLift(record)) return 0f;
 		float familiarity = Mathf.Clamp(record.songFamiliarityAtRelease, 0f, 1f);
 		float durability = Mathf.Clamp(record.standardDurability, 0f, 1f);
 		float sourceMultiplier = record.songSource switch {
@@ -39,7 +47,7 @@ public static class SongLaunchService {
 	/// radio seed.
 	/// </summary>
 	public static float GetRadioLift(Record record) {
-		if (!LaunchInputEnabled || record == null) return 0f;
+		if (!UsesLaunchLift(record)) return 0f;
 		return record.songSource switch {
 			SongMaterialSource.ExternalProfessional or SongMaterialSource.LabelStaffWriter =>
 				record.professionalPolish * 0.025f,

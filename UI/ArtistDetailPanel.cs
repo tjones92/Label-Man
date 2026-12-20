@@ -111,6 +111,17 @@ public partial class ArtistDetailPanel : Control
 		content.AddChild(TypedFields.Row(("Chart entries", profile.totalCharted.ToString()), ("Top 40", profile.top40Hits.ToString()), ("Top 10", profile.top10Hits.ToString()), ("#1 hits", profile.numberOneHits.ToString())));
 		AddHeading("LINEUP AT A GLANCE"); AddBody(string.Join("\n", profile.personnel.Where(p => p.isActive).Select(p => $"{p.name} — {Format(p.role)}")));
 		ShowStanding();
+		if (ActHistory.Enabled) {
+			if (LocalSceneRoomService.PublicRoomHistory(artist.artistId) is { } room) {
+				AddHeading("ON STAGE");
+				AddBody(room);
+			}
+			var recent = ActHistory.Releases(artist).FirstOrDefault(x => x.firstTop40.HasValue || x.markets?.Count > 0);
+			if (recent != null) {
+				AddHeading("ON RECORD");
+				AddBody($"{recent.QuotedTitle}  •  {ActHistory.Response(recent)}");
+			}
+		}
 		// The public file's tags, plus whatever the career arc itself earned.
 		var tags = profile.reputationTags.Concat(ArtistDiscographyService.DeriveTags(artist)).Distinct().ToList();
 		if (tags.Count > 0) AddBody("REPUTATION: " + string.Join("  •  ", tags.Select(t => t.ToDisplayString())));
@@ -152,8 +163,18 @@ public partial class ArtistDetailPanel : Control
 	{
 		var records = GetRecords();
 		var history = artist.publicHistory ?? new List<PublicReleaseEntry>();
-		if (records.Count == 0 && history.Count == 0) { AddHeading("RELEASES"); AddBody("No releases on file."); return; }
+		var archive = ActHistory.Enabled ? ActHistory.Releases(artist).Where(x =>
+			!records.Any(r => r.baseRecord.recordId == x.recordId)).ToArray() : Array.Empty<ActRelease>();
+		if (records.Count == 0 && history.Count == 0 && archive.Length == 0) { AddHeading("RELEASES"); AddBody("No releases on file."); return; }
 		ShowCurrentReleases(records);
+		if (archive.Length > 0) {
+			AddHeading("ARCHIVED RELEASES");
+			foreach (var entry in archive) {
+				string peak = entry.peak > 0 ? $"  •  Peak #{entry.peak}" : "";
+				AddBody($"“{entry.title}”  •  Issued {entry.issued.ToHeadlineString()}{peak}\n" +
+					ActHistory.Describe(entry,ActHistory.Releases(artist),true));
+			}
+		}
 		ShowEarlierRecords(history);
 	}
 
@@ -195,9 +216,33 @@ public partial class ArtistDetailPanel : Control
 
 	private void AddReleases(List<RecordRuntimeData> records)
 	{
-		foreach (var r in records.OrderByDescending(r => r.baseRecord.releaseDate))
-			AddBody($"“{r.baseRecord.title}”  —  {r.baseRecord.releaseDate.ToHeadlineString()}\nPeak {(r.peakPosition > 0 ? "#" + r.peakPosition : "—")}  •  {r.weeksOnChart} {(r.weeksOnChart == 1 ? "week" : "weeks")}  •  {ChartDetailPanel.GetSalesTierDescription(r.totalUnitsSold)}");
+		foreach (var r in records.OrderByDescending(r => r.baseRecord.releaseDate)) {
+			var entry = ActHistory.Enabled ? artist.publicIssues?.GetValueOrDefault(r.baseRecord.recordId) : null;
+			string details = entry == null ? "" : ActHistory.Describe(entry,ActHistory.Releases(artist),
+				r.baseRecord.creativePlan?.credits?.committed != true);
+			string issued = entry == null ? "" : "Issued ";
+			AddBody($"“{entry?.title ?? r.baseRecord.title}”  —  {issued}{r.baseRecord.releaseDate.ToHeadlineString()}\nPeak {(r.peakPosition > 0 ? "#" + r.peakPosition : "—")}  •  {r.weeksOnChart} {(r.weeksOnChart == 1 ? "week" : "weeks")}  •  {ChartDetailPanel.GetSalesTierDescription(r.totalUnitsSold)}{SessionByline(r.baseRecord)}" + (details.Length > 0 ? "\n"+details : ""));
+		}
 	}
+	internal static string SessionByline(Record record)
+	{
+		if (record.creativePlan?.credits is not { committed: true } c) return "";
+		var lines = new List<string>();
+		if (c.producer != null) {
+			string production = c.coProducer == null ? c.producer.name : $"{c.producer.name} and {record.artistName}";
+			lines.Add($"Produced by {production}" + (c.arranger != null && c.arranger != c.producer.id
+				? $"  •  Arranged by {record.artistName}" : ""));
+		}
+		var writers = (record.album == null ? record.songwriterNames ?? Array.Empty<string>() :
+			record.album.GetAllTracks().SelectMany(t => t.songwriterNames ?? Array.Empty<string>()))
+			.Where(name => !string.IsNullOrWhiteSpace(name)).Distinct().ToArray();
+		if (writers.Length > 0) lines.Add("Written by " + string.Join(", ", writers));
+		var crew = c.crewNames.Zip(c.roles, (name, role) => string.IsNullOrWhiteSpace(name) ? null : $"{name} ({Format(role)})")
+			.Where(value => value != null).ToArray();
+		if (crew.Length > 0) lines.Add("Session players  •  " + string.Join(", ", crew));
+		return lines.Count == 0 ? "" : "\n" + string.Join("\n", lines);
+	}
+
 	private void ShowGigography() { AddHeading("ON THE ROAD"); AddBody("Gigography is coming soon. Touring records are not yet kept by the simulation."); }
 	private void ShowAwards()
 	{
@@ -212,6 +257,26 @@ public partial class ArtistDetailPanel : Control
 	private void ShowContract()
 	{
 		AddSignedStamp();
+		var desk = PlayerDesk.Instance;
+		if (ActHistory.Enabled && ActDecisionContext.OnRoster(desk,artist)) {
+			var promises = desk.ContractCommitments.Where(c => c.LabelId == artist.labelId && c.ArtistId == artist.artistId)
+				.OrderByDescending(c => c.AgreedDay).ToArray();
+			if (promises.Length > 0) {
+				AddHeading("PROMISES");
+				foreach (var promise in promises) AddBody(ActDecisionContext.Promise(promise));
+			}
+			var shelf = desk.Masters.Where(m => m.ArtistId == artist.artistId && m.Record?.labelId == artist.labelId && !m.Released)
+				.OrderByDescending(m => m.Cut).ToArray();
+			if (shelf.Length > 0) {
+				AddHeading("UNISSUED MASTERS");
+				foreach (var m in shelf) {
+					var s = m.Record.sessionFacts;
+					AddBody($"“{m.SongTitle}”  •  Recorded {(s?.date ?? m.Cut).ToHeadlineString()}  •  ${m.ProductionCost:N0}" +
+						(m.Scheduled ? "  •  In release plan" : "  •  On the shelf") +
+						(s?.credits?.Length > 0 ? "\n"+string.Join(", ",s.credits) : ""));
+				}
+			}
+		}
 		AddHeading("INTERNAL — CONTRACT"); AddBody($"Royalty rate: {artist.royaltyRate:P1}\nUnrecouped advance: ${artist.unrecoupedAdvance:N0}\nTerm: {artist.contractLength} years\nExpires: {artist.contractExpiresYear}");
 		AddHeading("DELIVERABLES"); AddBody(DeliverablesText());
 		AddHeading("RIGHTS AND MANAGEMENT"); AddBody(RightsText());

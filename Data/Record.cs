@@ -7,6 +7,14 @@ using Godot;
 public partial class Record : IFieldsOnlySave {
 	[ExportGroup("Identity")]
 	[Export] public string recordId;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public int? anchorProposalWeek;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public ActCreativePlan creativePlan;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public PublicPerformance performance;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public RecordedSession sessionFacts;
 	[Export] public string title;
 	[Export] public string artistName;
 	[Export] public string artistId;

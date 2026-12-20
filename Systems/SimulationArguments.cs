@@ -7,7 +7,8 @@ using Godot;
 public static class SimulationArguments {
     public const string DefaultSwitch = "--default-simulation-profile";
     public const string LegacySwitch = "--legacy-simulation-profile";
-    public const string ProfileName = "stature-fanbase-v1";
+    public const string ProfileName = "act-development-v1";
+    public const string StatureFanbaseSwitch = "--stature-fanbase-v1-profile";
     /// <summary>Applies lp-retail-v2 alone, so controls recorded under it (the stature-fanbase candidate requests among them) still reproduce.</summary>
     public const string PreviousSwitch = "--lp-retail-v2-profile";
     public const string PreviousProfileName = "lp-retail-v2";
@@ -252,6 +253,8 @@ public static class SimulationArguments {
     // stay on from media-atmosphere-v3 although the candidate ran without them.
     // Evidence: SimTools/Top10TurnoverFindings.md, LpDemandCalibration.md and the genre/Big-5 sections on the branch.
     private static readonly string[] StatureFanbaseAdditions = {
+        // Keep older profiles at #20. The retail-only screen is in SimTools/SingleDemandAge.md.
+        "--chart-exposure-plateau-rank=30",
         "--single-artist-heat-current-albums",
         "--follower-recruit-from-new-buyers",
         "--follower-cold-adult-year=0.25",
@@ -358,10 +361,100 @@ public static class SimulationArguments {
         // wish list, so a big following no longer stocks its record out of a climb (AdvanceOrderSellThrough).
         // Control: --no-advance-orders-sell-through.
         "--advance-orders-sell-through",
+        // 2026-12-02 (band breakup branch base, GroupSplitsAndTeamsDirective §5.2-5.4): band life runs weekly; life exits
+        // roll weekly; the money term reads the statement that closed 26 weeks ago; sustained hits absorb strain. The
+        // second-year tension split rate lands on the reference (24/22% vs 23%) and the January dissolution wall is gone.
+        // Control: --no-continuous-band-life --no-weekly-life-exits --no-band-life-royalty-lag --no-sustained-hit-solvent
+        // (weekly exits and the lag need continuous band life, so drop them together).
+        "--continuous-band-life",
+        "--weekly-life-exits",
+        "--band-life-royalty-lag=26",
+        "--sustained-hit-solvent=0.5",
+        // 2026-12-02: each writer has a finite stock of finished songs (WriterSongStockDirective.md). Every band-life
+        // and type-mix measurement since 2026-12-01 ran on it. Control: --no-writer-song-stock.
+        "--writer-song-stock",
+        // 2026-12-02: the act-type mix follows the year-end Hot 100s, by genre family, with orchestras
+        // (PeriodArtistTypeMix; WriterSongStockDirective.md §10). Sets how many bands exist to break up.
+        // Control: --no-period-artist-type-mix (the family table needs it).
+        "--period-artist-type-mix",
+        "--period-family-type-mix",
+        // 2026-12-19 (Promotion30 Stage 5): reject terminal/inactive acts first and use explicit Star/Superstar
+        // membership in RosterManager.ShouldResignArtist and AILabel.GetMinimumReleaseCooldown so Declining acts
+        // no longer auto-renew on the ordinal shortcut. Control: --no-renewal-declining-fix.
+        "--renewal-declining-fix",
+        // 2026-12-19 (Promotion30 Stage 5): do not drop an act for performance while another single by the same
+        // act is still unresolved (on the Hot 100 or <= 12 weeks old). Slashed mid-flight hits after drop 48 -> 2
+        // and doubled in-window 6+ hit acts (5 -> 11) with +$1.11M/seed pretax. Control: --no-drop-guard-inflight.
+        "--drop-guard-inflight",
     };
 
-    private static readonly string[] Profile = MediaAtmosphereProfile
+    private static readonly string[] StatureFanbaseProfile = MediaAtmosphereProfile
         .Where(flag => !StatureFanbaseAdditions.Select(Key).Contains(Key(flag))).Concat(StatureFanbaseAdditions).ToArray();
+
+    // The p55 gameplay settings and combined artist checks. Promotion visits are still owned
+    // by the audit runner. Act history enables the genre, persona, arc, expectation and collaborator layers.
+    private static readonly string[] ActDevelopmentAdditions = {
+        "--act-decides",
+        "--solo-gate-headliner",
+        "--spotlight-tenure-exempt",
+        "--opening-leaving-clause",
+        "--fame-claims",
+        "--named-appeal",
+        "--named-appeal-act-share=0.45",
+        "--named-appeal-ear-act",
+        "--single-fit-no-chart-clock",
+        "--fan-attachment",
+        "--fan-attachment-die-hard-share=0.2",
+        "--fan-attachment-rung-response",
+        "--fan-attachment-stranger-familiarity=.90",
+        "--fan-attachment-stranger-half-saturation=.10",
+        "--fame-gatekeepers=radio",
+        "--fame-listener-requests",
+        "--station-same-song-penalty=.8",
+        "--station-regional-support-standing-mode=volume-sqrt",
+        "--station-ear-taste",
+        "--station-ear-carry",
+        "--station-dj-genre-affinity",
+        "--cell-exposure=.067",
+        "--cell-age-split",
+        "--cell-music-hours",
+        "--cell-relationships",
+        "--cell-group-draws",
+        "--cell-enthusiasm",
+        "--cell-request-cutoff",
+        "--cell-group-variance=0.5",
+        "--cell-act-affinity",
+        "--cell-fandom=circle",
+        "--cell-demographic-response",
+        "--cell-currency-shift=1.5",
+        "--cell-currency-shift-cap",
+        "--funded-first-session",
+        "--development-parallel-lp",
+        "--development-label-memory",
+        "--development-live-buzz",
+        "--release-forecast-capped-campaign",
+        "--single-forecast-realization-excess",
+        "--wom-quality-once",
+        "--post-peak-demand-decay=0.72",
+        "--weekly-chart-recognition",
+        "--group-writer-realism",
+        "--group-writer-craft",
+        "--group-writer-roll",
+        "--act-history",
+        "--lp-act-genre",
+    };
+
+    private static readonly string[] Profile = StatureFanbaseProfile
+        .Where(flag => !ActDevelopmentAdditions.Select(Key).Contains(Key(flag))).Concat(ActDevelopmentAdditions).ToArray();
+
+    /// <summary>True when the run writes a --save-world world (no continuation section) or loads a world without
+    /// --continue-checkpoint. Systems whose session memory lives only in a checkpoint's continuation section refuse
+    /// those; --checkpoint-world and --resume-world with --continue-checkpoint carry it.</summary>
+    public static bool InterruptsSessionState(IEnumerable<string> arguments) {
+        var args = (arguments ?? Array.Empty<string>()).ToArray();
+        return args.Any(a => a.StartsWith("--save-world", StringComparison.Ordinal)) ||
+            args.Any(a => a.StartsWith("--resume-world", StringComparison.Ordinal)) && !args.Contains("--continue-checkpoint");
+    }
 
     public static string[] Get() => effective ??= Resolve(OS.GetCmdlineUserArgs(),
         !Engine.IsEditorHint() && DisplayServer.GetName() != "headless");
@@ -375,12 +468,18 @@ public static class SimulationArguments {
 
     internal static string[] Resolve(IEnumerable<string> arguments, bool ordinaryGame) {
         var args = (arguments ?? Array.Empty<string>()).ToArray();
-        bool force = args.Contains(DefaultSwitch), legacy = args.Contains(LegacySwitch), previous = args.Contains(PreviousSwitch),
-            media = args.Contains(MediaAtmosphereSwitch);
-        if ((force ? 1 : 0) + (legacy ? 1 : 0) + (previous ? 1 : 0) + (media ? 1 : 0) > 1)
-            throw new ArgumentException("Choose one of the default, media-atmosphere-v3, lp-retail-v2 or legacy simulation profiles.");
-        if (legacy || !ordinaryGame && !force && !previous && !media) return args;
-        string[] profile = previous ? PreviousProfile : media ? MediaAtmosphereProfile : Profile;
+        string[] switches = { DefaultSwitch, LegacySwitch, PreviousSwitch, MediaAtmosphereSwitch, StatureFanbaseSwitch };
+        string[] selected = switches.Where(args.Contains).ToArray();
+        if (selected.Length > 1)
+            throw new ArgumentException("Choose one simulation profile.");
+        string[] profile = selected.SingleOrDefault() switch {
+            LegacySwitch => Array.Empty<string>(),
+            PreviousSwitch => PreviousProfile,
+            MediaAtmosphereSwitch => MediaAtmosphereProfile,
+            StatureFanbaseSwitch => StatureFanbaseProfile,
+            DefaultSwitch => Profile,
+            _ => ordinaryGame ? Profile : Array.Empty<string>(),
+        };
         // An explicit parameter replaces its profile value. Preserve duplicate explicit parameters
         // so the owning parser can reject them rather than silently choosing one.
         var explicitKeys = args.Select(Key).ToHashSet(StringComparer.Ordinal);

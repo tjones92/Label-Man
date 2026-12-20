@@ -323,6 +323,8 @@ public partial class PlayerDesk : Node {
 
 	/// <summary>A retained performance and its frozen listening evidence; the player chooses what to keep.</summary>
 	public sealed class SessionTake {
+		[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+		public RecordedSession sessionFacts;
 		public string TakeId;
 		public float Vocal, Ensemble, Feel, Capture;
 		public StudioDirection Direction;
@@ -2845,6 +2847,8 @@ public partial class PlayerDesk : Node {
 		WriterSongStock.CommitRecord(record);
 		if (choice.WrittenSong != null) { choice.WrittenSong.Recorded = true; choice.WrittenSong.RecordedId = record.recordId; }
 		MarkRepertoireRecorded(artist.artistId, choice, record.recordId);
+		if (ActHistory.Enabled && pendingSession != null)
+			record.sessionFacts = RecordedSession.FromTake(pendingSession, take);
 
 		masters.Add(new Master {
 			Record = record, ArtistId = artist.artistId, SongTitle = record.title,
@@ -5447,6 +5451,9 @@ public partial class PlayerDesk : Node {
 			// onto the A-side (the one Record that survives) before that happens -- MechanicalRoyaltyService
 			// reads these for the life of the pressing instead of needing a second live Record.
 			if (release.BSide.Record != null) {
+				if (ActHistory.Enabled)
+					ActHistory.AttachFlip(artist,release.Master.Record.recordId,
+						ArtistManager.Instance?.GetArtist(release.BSide.ArtistId),release.BSide.Record);
 				release.Master.Record.bSideMasterId = release.BSide.Record.masterId;
 				release.Master.Record.bSideSongId = release.BSide.Record.songId;
 				release.Master.Record.bSideSongSource = release.BSide.Record.songSource;
@@ -5599,6 +5606,8 @@ public partial class PlayerDesk : Node {
 		(r.danceability, r.bSideDanceability) = (r.bSideDanceability, r.danceability);
 		(r.originality, r.bSideOriginality) = (r.bSideOriginality, r.originality);
 		r.bSideIsPlugSide = !r.bSideIsPlugSide;
+		if (ActHistory.Enabled && r.bSideIsPlugSide)
+			ActHistory.Reverse(ArtistManager.Instance?.GetArtist(r.artistId),r.recordId,TimeManager.Instance.CurrentDate);
 		Note($"THE FLIP: \"{oldTitle}\" gets turned over -- the trade sheets are calling it \"{r.title}\" now.");
 	}
 
@@ -6521,7 +6530,6 @@ public partial class PlayerDesk : Node {
 		repertoire.Clear();
 		foreach (var kv in data.Repertoire ?? new Dictionary<string, List<RepertoireSaveData>>())
 			repertoire[kv.Key] = (kv.Value ?? new List<RepertoireSaveData>()).Select(r => r.ToItem()).ToList();
-		RenameScenePlaceholderOriginals();
 		rehearsals.Clear();
 		rehearsals.AddRange((data.Rehearsals ?? new List<CoverRehearsalSaveData>()).Select(r => r.ToRehearsal()));
 		shippedBSideRecordIds.Clear();
@@ -6772,6 +6780,8 @@ public partial class PlayerDesk : Node {
 			: $"Loaded {label.labelName} -- {Plural.Of(missing, "roster act")} could not be re-linked.";
 		if (recovered > 0) message += $" Recovered {Plural.Of(recovered, "record")} an older save had dropped.";
 		RestoreScoutingKnowledge(data.ScoutingKnowledge);
+		RestoreMissingSignedRepertoire();
+		RenameScenePlaceholderOriginals();
         RestoreRenewalDiscussion(data.RenewalDiscussion);
         RestoreContractCommitments(data.ContractCommitments);
         RestoreRivalOffers(data.RivalOffers);

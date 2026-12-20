@@ -5,7 +5,8 @@ using System.Linq;
 /// <summary>Pure proposal, never a commit. Reference, demo, first-master state and rights are untouched.</summary>
 public static class PolarCoverResolver {
 	public static PolarArrangementProposal Propose(SongComposition song, SongMasterMetadata reference, ActProfile act,
-		Genre projectGenre, int year, int week, string plannedMasterId, MarketTasteSnapshot taste, PolarSongTable table) {
+		Genre projectGenre, int year, int week, string plannedMasterId, MarketTasteSnapshot taste, PolarSongTable table,
+		ActCreativePlan creative = null, float craft = 0) {
 		if (song == null || act == null || string.IsNullOrWhiteSpace(plannedMasterId)) throw new ArgumentException("A song, act and stable planned master ID are required.");
 		if (reference != null && (reference.songId != song.songId || reference.recordingYear > year)) throw new ArgumentException("Invalid or future reference master.");
 		var source = reference?.taxonomy ?? song.demoTaxonomy ?? new SongTaxonomy { primaryGenre = song.primaryGenre, secondaryGenre = song.secondaryGenre };
@@ -34,6 +35,7 @@ public static class PolarCoverResolver {
 			if (template == null) {
 				// It only reassigns fields, so it can share the source's arrays; the winner is deep-copied below.
 				template = source.ShallowCopy();
+				if (creative != null) template.production = ActPersona.Production(creative, year, craft);
 				if(instrumentalReading)template.vocalPresence=SongVocalPresence.Instrumental;
 				template.primaryGenre = projectGenre;
 				template.secondaryGenre = source.primaryGenre == projectGenre ? source.secondaryGenre : source.primaryGenre;
@@ -53,6 +55,7 @@ public static class PolarCoverResolver {
 			float distance = demandDistance / SongProfile.DemandCount + identityDistance * identityDistance * identityWeight;
 			// A nearer shape is not plausible when the performers cannot realize its demands.
 			distance += (1 - PolarMaterialFit.Capability(realized, act, table)) * executionWeight;
+			if (creative != null) distance += ActPersona.Distance(creative, row.Pace, archetype);
 			ulong tie = AppendHash(tiePrefix, row.Name);
 			if (distance < bestDistance - nearTie || (Math.Abs(distance - bestDistance) <= nearTie && tie < bestTie)) {
 				bestDistance = distance; bestTie = tie; bestProfile = realized;

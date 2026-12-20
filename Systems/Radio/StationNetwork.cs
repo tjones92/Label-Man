@@ -86,6 +86,10 @@ public sealed partial class StationNetwork {
 			s.rt != null && s.rt.playlist.ContainsKey(recordId) && !s.rt.activeTrials.Contains(recordId)
 			&& s.rt.sustainedWeeks.GetValueOrDefault(recordId) >= 2);
 
+	internal bool HasRequestContinuation(string recordId, string regionId) =>
+		stationsByRegion.TryGetValue(regionId, out var stations) &&
+		stations.Any(s => s.rt?.requestContinuations.Contains(recordId) == true);
+
 	public IReadOnlyList<RadioStation> ReportersInRegion(string regionId) =>
 		stationsByRegion.TryGetValue(regionId, out var list) ? list : (IReadOnlyList<RadioStation>)Array.Empty<RadioStation>();
 	public RadioStation GetStation(string id) => id != null && stationsById.TryGetValue(id, out var s) ? s : null;
@@ -512,7 +516,22 @@ public sealed partial class StationNetwork {
 		}
 		float j(float v) => Mathf.Clamp(v + (rng.Randf() - 0.5f) * 0.15f, 0f, 1f);
 		dj.influence = j(dj.influence); dj.taste = j(dj.taste); dj.greed = j(dj.greed); dj.ego = j(dj.ego);
+		if (StationPicks.DjGenreAffinity) PopulateDjGenreAffinity(dj, BandLife.WorldSeed);
 		return dj;
+	}
+
+	/// <summary>Keyed, RNG-stream-neutral personal taste skew per (DJ, genre). SD 0.15 places ~16% of genres
+	/// above the Rolodex soft-spot threshold (1.15) and ~16% below the blind-spot threshold (0.85).</summary>
+	internal static void PopulateDjGenreAffinity(Deejay dj, ulong seed) {
+		if (dj == null || string.IsNullOrEmpty(dj.djId)) return;
+		dj.genreAffinity.Clear();
+		foreach (Genre g in Enum.GetValues<Genre>()) {
+			double u1 = PhiloxCounterRandom.Unit(seed, dj.djId, g.ToString(), 0, 0x444A4741U);
+			double u2 = PhiloxCounterRandom.Unit(seed, dj.djId, g.ToString(), 0, 0x444A4742U);
+			double z = Math.Sqrt(-2.0 * Math.Log(Math.Max(u1, 1e-300))) * Math.Cos(2.0 * Math.PI * u2);
+			float affinity = Mathf.Clamp(1f + (float)(0.15 * z), 0.70f, 1.35f);
+			if (Mathf.Abs(affinity - 1f) >= 0.02f) dj.genreAffinity[g] = affinity;
+		}
 	}
 
 	private DJArchetype PickArchetype(StationFormat format) {
@@ -570,6 +589,10 @@ public sealed partial class StationNetwork {
 	}
 
 	// ---- tail format reach: mapped segment shares by format, normalized; FM scaled by station share ----
+	/// <summary>The region's dial share by format (the tail's format reach); null for an unknown region.</summary>
+	internal IReadOnlyDictionary<StationFormat, float> TailFormatReach(string regionId) =>
+		regionId != null && tailFormatReachByRegion.TryGetValue(regionId, out var map) ? map : null;
+
 	private void RebuildTailFormatReach(MarketRegion region, int year) {
 		var weight = FormatWeightsFromSegments(region, year);
 		// The FM tail's physical presence grows across the decade independent of the audience mix.

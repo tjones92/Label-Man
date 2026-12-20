@@ -48,6 +48,10 @@ public class Musician {
 	public float personalRecognition;   // mass familiarity with THIS person
 	public float liveReputation;        // the performer's name: leads / high stagePresence
 	public float creativeReputation;    // the maker's name: writers / high creativity
+	// --fame-claims (BandFameRedesignDirective.md §3.5): fans who followed this person out of an act, held until their
+	// next act. Null without the switch.
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public PortableFame portableFame;
 
 	// ---- Band-member simulation (SimTools/BandMemberSimulationDirective.md) ---------------------------
 	// Every field below names its reader in the directive's §4.2 table. All default to zero/null, so an old

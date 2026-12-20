@@ -23,10 +23,12 @@ public static class GenreSupplyService {
 	public readonly struct GenreSelection {
 		public readonly Genre Genre;
 		public readonly bool RetainedIdentity;
+		public readonly bool RetainedAnchor;
 		/// <summary>True only when the requested annual-floor pool supplied the final weighted choice.</summary>
 		public readonly bool UsedCandidateOverride;
-		public GenreSelection(Genre genre, bool retainedIdentity, bool usedCandidateOverride = false) {
+		public GenreSelection(Genre genre, bool retainedIdentity, bool usedCandidateOverride = false, bool retainedAnchor = false) {
 			Genre = genre;
+			RetainedAnchor = retainedAnchor;
 			RetainedIdentity = retainedIdentity;
 			UsedCandidateOverride = usedCandidateOverride;
 		}
@@ -51,6 +53,7 @@ public static class GenreSupplyService {
 	public static bool SplitFormationAffinity { get; private set; }
 
 	public static void Configure(IEnumerable<string> arguments) {
+		ActGenreAnchor.Configure(arguments);
 		foreach (string argument in arguments ?? Array.Empty<string>())
 			if (argument == "--split-formation-affinity") SplitFormationAffinity = true;
 	}
@@ -113,7 +116,10 @@ public static class GenreSupplyService {
 	/// <summary>Returns the existing deterministic selection plus whether identity retention selected the project.</summary>
 	public static GenreSelection ChooseGenreWithSelection(AILabel label, SimulatedArtist artist, MarketRegion region, float year,
 		IReadOnlyDictionary<Genre, int> recentSupply, float roll, IReadOnlyList<Genre> candidateOverride = null,
-		IReadOnlyDictionary<Genre, int> globalRecentSupply = null, bool applyPsychedelicTransitionCompatibility = false) {
+		IReadOnlyDictionary<Genre, int> globalRecentSupply = null, bool applyPsychedelicTransitionCompatibility = false, int chartWeek = 0,
+		ActCreativePlan creative = null) {
+		var signal = ActPersona.Signal(artist, chartWeek, (int)year, creative);
+		if (signal.Pull >= .5f) candidateOverride = null;
 		IReadOnlyList<Genre> candidates = candidateOverride ?? GetAvailableGenres(year);
 		if (candidates.Count == 0) {
 			Genre fallback = GenreCatalog.MapLegacy(artist?.primaryGenre ?? Genre.TraditionalPop, (int)year);
@@ -121,9 +127,14 @@ public static class GenreSupplyService {
 			return new GenreSelection(fallback, false);
 		}
 		Genre identity = GenreCatalog.MapLegacy(artist?.primaryGenre ?? Genre.TraditionalPop, (int)year);
-		if (candidateOverride == null && CanRetainExistingProjectGenre(identity, year)) {
-			float retention = GetProjectIdentityRetention(identity, year, artist);
-			if (roll < retention) return new GenreSelection(identity, true);
+		bool anchor = signal.Pull >= .25f && CanRetainExistingProjectGenre(signal.Genre, year) &&
+			(!applyPsychedelicTransitionCompatibility || signal.Genre != Genre.PsychedelicRock ||
+			 identity == signal.Genre || IsPsychedelicTransitionCompatible(identity, year));
+		Genre targetGenre = anchor ? signal.Genre : identity;
+		if (candidateOverride == null && CanRetainExistingProjectGenre(targetGenre, year)) {
+			float retention = GetProjectIdentityRetention(targetGenre, year, artist);
+			if (anchor) retention += (1f - retention) * .85f * signal.Pull;
+			if (roll < retention) return new GenreSelection(targetGenre, targetGenre == identity, retainedAnchor: anchor);
 			roll = (roll - retention) / (1f - retention);
 		}
 		bool usedCandidateOverride = candidateOverride != null;
@@ -142,8 +153,10 @@ public static class GenreSupplyService {
 			if (identity == Genre.TraditionalPop) ReportTraditionalPopFallback("GenreSupplyService.EmptyCompatibleCandidateSet", identity);
 			return new GenreSelection(identity, false);
 		}
+		var home = signal.Pull > 0 ? ActGenreAnchor.Home(signal.Genre) : default;
 		var weighted = candidates.Select(genre => (genre, weight: GetSupplyWeight(genre, label, artist, region, year,
-			recentSupply, globalRecentSupply, SupplyWeightContext.ProjectTransition))).ToArray();
+			recentSupply, globalRecentSupply, SupplyWeightContext.ProjectTransition) * ActGenreAnchor.Weight(signal, home, genre, year)
+			* (creative?.target == genre ? 4f : 1f))).ToArray();
 		float total = weighted.Sum(entry => entry.weight);
 		if (total <= 0f) return new GenreSelection(weighted[0].genre, false, usedCandidateOverride);
 		float target = Mathf.Clamp(roll, 0f, .99999994f) * total;

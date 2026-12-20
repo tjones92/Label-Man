@@ -126,6 +126,8 @@ public partial class ChartAuditRunner : Node {
 	private StreamWriter recordWriter;
 	private StreamWriter followupCareerWriter;
 	private StreamWriter fanbaseWriter;
+	private StreamWriter fanCellWriter;
+	private StreamWriter fameClaimWriter, fameDepartureWriter, fameLandingWriter;
 	private StreamWriter songMaterialWriter;
 	private PolarSongShadowTelemetry polarSongShadow;
 	private readonly HashSet<string> songMaterialSeen = new(StringComparer.Ordinal);
@@ -158,9 +160,17 @@ public partial class ChartAuditRunner : Node {
 	private StreamWriter stationPlaylistWriter;
 	private bool stationPlaylists;
 	private bool stationDecisions;
+	private bool followupAirplayCapture;
+	private StreamWriter followupRecognitionWriter;
+	private bool requestStationDecisionsOnly;
 	private StreamWriter stationDecisionWriter;
 	private bool stationPickSignals;
 	private StreamWriter stationPickSignalWriter;
+	private StreamWriter gatekeeperSeatWriter;
+	private StreamWriter stationTrackRecordWriter;
+	private StreamWriter nameFloorWriter;
+	private StreamWriter cellKnowsWriter;
+	private StreamWriter listenerRequestWriter;
 	private StreamWriter singleDemandStagesWriter;
 	private StreamWriter followerStockAuditWriter;
 	private bool followerStockAudit;
@@ -209,6 +219,8 @@ public partial class ChartAuditRunner : Node {
 	private StreamWriter artistLaborMarketWeeklyWriter;
 	private StreamWriter artistCohortAnnualWriter;
 	private StreamWriter artistProjectIdentityWriter;
+	private StreamWriter personaWriter;
+	private StreamWriter arcWriter;
 	private StreamWriter artistEvolutionWriter;
 	private StreamWriter culturalEventWriter;
 	private StreamWriter labelOperatingTargetEventWriter;
@@ -286,6 +298,9 @@ public partial class ChartAuditRunner : Node {
 	private ulong? requestedSeed;
 	private bool aggregateOnly;
 	private bool leanProbe;
+	private bool attachmentScreen;
+	private bool demandTrace26;
+	private bool gatekeeperAudit;
 	// Read-only chart history, including opening carryovers, in aggregate/calibration runs.
 	private bool chartHistory;
 	// --album-chart-history: keep the weekly album chart under --calibration (telemetry only; LP genre head benchmark).
@@ -299,6 +314,7 @@ public partial class ChartAuditRunner : Node {
 	private readonly HashSet<string> albumDemandTraceCharted = new(StringComparer.Ordinal);
 	// Read-only follow-up diagnosis: keep off-chart observations for recent non-opening hit acts.
 	private bool followupChartTrace;
+	private string trackedSingleId;
 	// --newcomer-connect-trace: per region and week, the first 12 weeks of every live AI single by an Unsigned or NewSigning
 	// act whose keyed commercial-fit draw connected (newcomer-connect-trace.csv). Telemetry only; reads keyed draws, draws nothing.
 	private bool newcomerConnectTrace;
@@ -393,6 +409,7 @@ public partial class ChartAuditRunner : Node {
 			ParseArguments();
 			ParseResumeArguments();
 			ParseCheckpointArguments();
+			ParseReplayArguments();
 			ConfigurePolarResearch();
 			if (catastrophicFailFast || catastrophicControlPreflight) LoadCatastrophicFailFastControl();
 			if (catastrophicControlPreflight) {
@@ -470,12 +487,14 @@ public partial class ChartAuditRunner : Node {
 			CheckCheckpointStop();
 			if (week == firstAuditWeek && continueCheckpoint) GD.Print($"CHART_AUDIT_LOOP_START week={week} rng={GameRandom.State}");
 			currentAuditWeek = week;
+			MaybeApplyReplay(week);
 			AdvanceOneChartWeek();
 			// The live tick has completed; run the idempotent roster ownership sweep
 			// before recording lifecycle telemetry for this week.
 			RosterManager.Instance?.ReconcileEnabledLifecycleForCurrentWeek();
 			var captureProfileStart = SimulationPerformanceProfiler.Begin();
 				CaptureWeek(week);
+				CapturePromotionClose(week);
 				CapturePhysicalInventoryWeek();
 				CaptureReleaseJudgementWeek(week);
 				CapturePolarFinalWeek(week);
@@ -530,6 +549,11 @@ public partial class ChartAuditRunner : Node {
 			FlushAndClose();
 			if (scoutingReport) WriteScoutingReport();
 			CloseGzipTelemetry();
+			FameGatekeepers.Report();
+			StationTrackRecord.Report();
+			NameRecognitionFloor.Report();
+			CellExposure.Report();
+			FameMonotonicityProbe.Report();
 			GD.Print($"CHART_AUDIT_COMPLETE run={runName} weeks={requestedWeeks}");
 			GetTree().Quit(0);
 		} catch (AuditMemoryStop) {
@@ -613,12 +637,28 @@ public partial class ChartAuditRunner : Node {
 				smallLabelFinance = true;
 			} else if (argument == "--followup-chart-trace") {
 				followupChartTrace = true;
+			} else if (argument.StartsWith("--track-single=", StringComparison.Ordinal)) {
+				trackedSingleId = argument["--track-single=".Length..];
+			} else if (argument == "--fan-attachment-screen") {
+				attachmentScreen = true;
+			} else if (argument == "--demand-trace-26") {
+				demandTrace26 = true;
+			} else if (argument == "--bound-anonymous-buyers") {
+				FanAttachment.AnonymousOwnerOverlap = 1;
+			} else if (argument == "--bound-anonymous-buyers=half") {
+				FanAttachment.AnonymousOwnerOverlap = .5;
+			} else if (argument == "--fame-gatekeeper-audit") {
+				gatekeeperAudit = true;
+			} else if (argument == FollowupRecognitionCapture.Switch) {
+				followupAirplayCapture = stationDecisions = gatekeeperAudit = true;
 			} else if (argument == "--newcomer-connect-trace") {
 				newcomerConnectTrace = true;
 			} else if (argument == "--follower-stock-audit") {
 				followerStockAudit = true;
 			} else if (argument == "--station-decisions") {
 				stationDecisions = true;
+			} else if (argument == "--station-decisions=requests") {
+				stationDecisions = requestStationDecisionsOnly = true;
 			} else if (argument == "--station-pick-signals") {
 				// What a programmer could read of each young candidate at a regional meeting (pick selection study).
 				stationPickSignals = true;
@@ -1167,6 +1207,7 @@ public partial class ChartAuditRunner : Node {
 		OpenProfessionalWritingOutputs(outputDirectory);
 		ArtistHeatAttribution.Open(Path.Combine(outputDirectory, runName));
 		OpenReleaseJudgementOutputs(outputDirectory);
+		OpenAudienceLedgerOutputs(outputDirectory);
 		OpenCareerLadderOutputs(outputDirectory);
 		OpenLabelPromotionOutputs(outputDirectory);
 		OpenCareerMemoryOutputs(outputDirectory);
@@ -1181,6 +1222,7 @@ public partial class ChartAuditRunner : Node {
 		OpenAlbumPracticeOutputs(outputDirectory);
 		OpenMediaDemandOutputs(outputDirectory);
 		OpenReleaseProgrammeOutputs(outputDirectory);
+		OpenPromotionAudit(outputDirectory);
 		recordWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-records.csv"));
 		songMaterialWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-song-material.csv"));
 		if (OS.GetCmdlineUserArgs().Contains("--polar-song-shadow")) polarSongShadow = new PolarSongShadowTelemetry(outputDirectory, runName);
@@ -1213,7 +1255,7 @@ public partial class ChartAuditRunner : Node {
 			singleReleaseLaneWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-single-release-lanes.csv"));
 			// single-demand-stages is a per-record per-region per-week diagnostic (~1.8 GB/decade);
 			// suppress under --lean-probe like the heavy settlement dumps below.
-			if (!leanProbe || followupChartTrace) singleDemandStagesWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-single-demand-stages.csv"));
+			if (!leanProbe || followupChartTrace || attachmentScreen) singleDemandStagesWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-single-demand-stages.csv"));
 		}
 		if (newcomerConnectTrace) {
 			newcomerConnectWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-newcomer-connect-trace.csv"));
@@ -1221,15 +1263,60 @@ public partial class ChartAuditRunner : Node {
 				"unitsInStores,unitsBackordered,awareness,radioPlay,awareBuyers,rawDemand,serviceable,cleared,breakoutScore,breakoutStage,position,launchAwareness");
 		}
 		revenueMemoryWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-revenue-memory.csv"));
+		if (followupAirplayCapture) {
+			if (ArtistRecognition.WeeklyChartCredit || FameGatekeepers.StationMemoryHalfLife > 0 || !ArtistRecognition.Observing)
+				throw new InvalidOperationException(FollowupRecognitionCapture.Switch + " requires recognition observation and the current F4 control.");
+			followupRecognitionWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-followup-recognition.jsonl"));
+			FollowupRecognitionCapture.Sink = entry => followupRecognitionWriter.WriteLine(System.Text.Json.JsonSerializer.Serialize(entry));
+		}
 		if (stationDecisions) {
 			stationDecisionWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-station-decisions.jsonl"));
-			StationNetwork.MeetingSink = capture => stationDecisionWriter.WriteLine(System.Text.Json.JsonSerializer.Serialize(capture));
+			StationNetwork.MeetingSink = capture => {
+				if (followupAirplayCapture || !requestStationDecisionsOnly || capture.Input.ListenerRequests)
+					stationDecisionWriter.WriteLine(System.Text.Json.JsonSerializer.Serialize(capture));
+			};
 		}
 		if (stationPickSignals) {
 			stationPickSignalWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-station-pick-signals.csv"));
 			stationPickSignalWriter.WriteLine("week,year,stationId,city,regionId,format,recordId,labelId,labelTier,age,rejection,localRank," +
 				"score,seatTier,seatSource,launchExposed,heldAtLaunch,fitApplies,nationalLog,latentZ,launchAwareness,push,djZ,capLog,djArchetype");
 			StationNetwork.PickSignalSink = WriteStationPickSignal;
+		}
+		if (gatekeeperAudit) {
+			gatekeeperSeatWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-gatekeeper-seats.csv"));
+			gatekeeperSeatWriter.WriteLine("week,stationId,regionId,format,recordId,age,tier,source,sameSongMultiplier");
+			StationNetwork.SeatAuditSink = (station, week, candidate, seat) => gatekeeperSeatWriter.WriteLine(string.Join(",",
+				week, Csv(station.stationId), Csv(station.regionId), station.format, Csv(seat.Id), candidate.ReleaseAge,
+				seat.Tier, seat.Source, F(candidate.SameSongMultiplier ?? 1f)));
+			if (FameGatekeepers.RequestsEnabled) {
+				listenerRequestWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-listener-requests.csv"));
+				listenerRequestWriter.WriteLine("week,stationId,recordId,expectedRequests,supported,regionalConversion,seat,seatWithoutRequests");
+				StationNetwork.RequestAuditSink = (station, week, record, expected, supported, conversion, seat, baseline) =>
+					listenerRequestWriter.WriteLine(string.Join(",", week, Csv(station), Csv(record), F(expected),
+						supported ? "1" : "0", conversion.ToString("R", CultureInfo.InvariantCulture), Csv(seat), Csv(baseline)));
+			}
+		}
+		if (ActExpectations.Enabled || OS.GetCmdlineUserArgs().Contains(StationTrackRecord.Switch)) {
+			stationTrackRecordWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-station-track-record.csv"));
+			stationTrackRecordWriter.WriteLine("week,stationId,regionId,recordId,artistId,credit,addAge,outcome,outcomeWeek,score,cutoff");
+			StationTrackRecord.OutcomeSink = (station, week, record, artist, credit, age, outcome, outcomeWeek, score, cutoff) =>
+				stationTrackRecordWriter.WriteLine(string.Join(",", week, Csv(station.stationId), Csv(station.regionId), Csv(record),
+					Csv(artist), F((float)credit), age, outcome, outcomeWeek, F(score), F(cutoff)));
+		}
+		if (OS.GetCmdlineUserArgs().Any(a => a == NameRecognitionFloor.Switch || a.StartsWith(NameRecognitionFloor.Switch + "=", StringComparison.Ordinal))) {
+			nameFloorWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-name-recognition-floor.csv"));
+			nameFloorWriter.WriteLine("week,recordId,artistId,regionId,heard,currency,continuity,knowsShare,floor");
+			NameRecognitionFloor.LaunchSink = (week, record, artist, region, heard, currency, continuity, knows, floor) =>
+				nameFloorWriter.WriteLine(string.Join(",", week, Csv(record), Csv(artist), Csv(region), F(heard), F(currency),
+					F(continuity), F(knows), F(floor)));
+		}
+		if (OS.GetCmdlineUserArgs().Any(a => a == CellExposure.Switch || a.StartsWith(CellExposure.Switch + "=", StringComparison.Ordinal))) {
+			cellKnowsWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-cell-knows-launch.csv"));
+			cellKnowsWriter.WriteLine("week,recordId,artistId,ageGroup,sex,race,persons,knowsShare");
+			string[] ageGroups = { "under12", "12-19", "20-29", "30plus" };
+			CellExposure.LaunchSink = (week, record, artist, age, sex, race, persons, knows) =>
+				cellKnowsWriter.WriteLine(string.Join(",", week, Csv(record), Csv(artist), ageGroups[age], DemographicCells.SexKeys[sex],
+					DemographicCells.RaceKeys[race], F(persons), F(knows)));
 		}
 		if (stationPlaylists) {
 			stationPlaylistWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-station-playlists.csv"));
@@ -1293,6 +1380,17 @@ public partial class ChartAuditRunner : Node {
 			artistLaborMarketWeeklyWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-artist-labor-market-weekly.csv"));
 			artistCohortAnnualWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-artist-cohort-annual.csv"));
 			artistProjectIdentityWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-artist-project-identity.csv"));
+			if (ActCareerArcs.Enabled) {
+				arcWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-act-arcs.csv"));
+				arcWriter.WriteLine("week,artistId,genre,era,phase,chapterWeek,reason,source,openingHits,newHits,projects,weakRuns,resting,lineupChange");
+			}
+			if (ActPersona.Enabled) {
+				personaWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-act-persona-audit.csv"));
+				personaWriter.WriteLine("week,artistId,recordId,format,genre,intent,groove,tempo,polish,edge,danceability,controversy,originality,source,production,albumFormat,cohesion,ambition,concept,auteur,livePerformance,reference" +
+					(ActExpectations.Enabled ? ",previousSimilarity,formula,observedMarkets,meanContinuityShift" : "") +
+					(ActCollaborators.Enabled ? ",producer,producerName,previousProducer,arranger,coProducer,selfProduced,crew,crewRoles,repeatCrew,withoutTies,writers,repeatWriters,project" : "") +
+					(ActHistory.Enabled ? ",recorded,issued,historyMaster,recordedLead" : ""));
+			}
 			// Written whenever evolution is observing, including the counterfactual run where
 			// ratification is disabled: the question "how often WOULD this act have converted,
 			// and to what" is what sizes the channel before it is allowed to carry anything.
@@ -1328,6 +1426,19 @@ public partial class ChartAuditRunner : Node {
 		if (ArtistFanbase.Enabled) {
 			fanbaseWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-artist-fanbase-weekly.csv"));
 			fanbaseWriter.WriteLine("week,year,artistId,labelId,careerState,cohort,attachedHeads,activeRegions,newHeadsThisWeek,returningPurchasesThisWeek,openingHeads,recruitedHeads,departedHeads,publicRecognition,regionalHeads");
+			// Fan cells (BandFameRedesignDirective.md §3.1, Phase 1): every 13 weeks, AI fan heads by region x segment x birth
+			// cohort, the per-act cohort capacity, and how many acts hold that cohort at its capacity.
+			fanCellWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-fan-cells.csv"));
+			fanCellWriter.WriteLine("week,year,region,segment,cohort,heads,artists,actCapacity,actsAnyCohortAtCap,share18AndUnder");
+			// Fame claims (§3.2, Phase 1): every 52 weeks one row per group act and holder; one row per departure (§3.4).
+			fameClaimWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-fame-claims.csv"));
+			fameClaimWriter.WriteLine("week,year,artistId,type,constitution,members,heads,actRecognition,everCharted,top40Hits,holder,personId,isLead,isBandLeader,isWriter,visibility,personalRecognition,claim,youthClaim,adultClaim");
+			fameDepartureWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-fame-claim-departures.csv"));
+			fameDepartureWriter.WriteLine("week,year,artistId,type,constitution,personId,kind,isLead,isBandLeader,heads,actRecognition,everCharted,leaverClaim,youthLeaverClaim,adultLeaverClaim,unitClaim,unitBreak,nameClaim,leaverRecognition,before,kept,moved,overlap,lost,escrowed,keptAwareness,actRecognitionAfter,leaverRecognitionAfter,followYoung,followAdult");
+			FameClaims.OnDeparture += WriteFameDeparture;
+			fameLandingWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-fame-claim-landings.csv"));
+			fameLandingWriter.WriteLine("week,year,personId,artistId,type,solo,fromArtistId,escrowWeeks,heads,decayLost,lost,hostHeads,claim,memberShare,qualityWeight,hitDates,followYoung,followAdult,reputation,momentum,actRecognition");
+			FameClaims.OnLanding += WriteFameLanding;
 		}
 		// Publishing & Cover-Song Phase 1: one row per single at first observation, joined to
 		// records.csv by recordId for songSource x chart-outcome analysis (self-written / professional /
@@ -1375,7 +1486,13 @@ public partial class ChartAuditRunner : Node {
 		singleDemandStagesWriter?.WriteLine("week,year,recordId,releaseLane,region,age,potentialAudience,baselineAwareness,earnedDiscoveryExposure,awareBuyers,intrinsicQualityFactor,acceptanceFactor,formatFactor,intrinsicConversionRate,rawDemand,serviceableDemand,clearedUnits,chartSignal,momentumSignal,radioSignal,inventoryFulfillmentRate,marketFulfillmentRate" +
 			(followupChartTrace ? ",commercialFitAtCapture" +
 				(HitActFitSupport.Enabled ? ",commercialFitWithoutSupportAtCapture,hitActFitFloorAtLaunch" : "") : "") +
-			(ArtistFanbase.Enabled ? ",fanAnonymousRaw,fanRaw,clearedFanUnits,fanLaunchHeads,fanPurchasedToDate" : ""));
+			(ArtistFanbase.Enabled ? ",fanAnonymousRaw,fanRaw,clearedFanUnits,fanLaunchHeads,fanPurchasedToDate" : "") +
+			(demandTrace26 ? ",purchaseExposure,exhaustion" : "") +
+			(attachmentScreen ? ",weekStartStock" : "") +
+			(gatekeeperAudit ? ",fitExposureAge,fitExposureCause" : "") +
+			(FanAttachment.Enabled ? ",soundContinuity,knowsShare,dieHardIntent,dieHardCleared" : "") +
+			(FanAttachment.RungResponse ? ",likeLaunchHeads,likeRaw,likePurchasedToDate,afterContactAwareness,listenerPanel" : "") +
+			(FanAttachment.MatchedAudit ? ",coldLikeRaw,floorStrangerRaw,floorColdLikeRaw,legacyFollowerIntent,salesJitter,intentLimit,grantLimit" : ""));
 		revenueMemoryWriter.WriteLine("week,year,labelId,format,emaNetPerRelease,releasesObserved");
 		liveRecordsSnapshotWriter.WriteLine("week,year,recordId,labelId,artistId,format,ageWeeks,lifetimeLabelNet,sunkProductionCost,observedNetLowerBound,currentPosition,totalUnitsSold");
 		priorCostAssumptionWriter.WriteLine("week,year,recordId,assumedCompilationCost,actualAlbumFormat");
@@ -1399,7 +1516,9 @@ public partial class ChartAuditRunner : Node {
 		formatDecisionExplanationWriter.WriteLine("week,year,recordId,labelId,artistId,genre,rawSecondaryGenre,careerState,careerBand,chosenFormat,singlePreTiltContribution,albumPreTiltContribution,albumAffinity,activeAlbumOpportunity,singleFormatTilt,albumFormatTilt,singleProductionCost,albumProductionCost,singleMemoryEma,albumMemoryEma,confidenceSingle,confidenceAlbum,singleMemoryBlend,albumMemoryBlend,singleNoise,albumNoise,finalSingleMargin,finalAlbumMargin,albumChoiceProbability,formatChoiceRoll,memoryScope,memoryScopeGenre");
 		formatDecisionCohortWriter.WriteLine("year,genre,format,decisions,realizedUnits,realizedUnitsPerDecision");
 		formatDecisionCohortDetailWriter.WriteLine("year,recordId,rawPrimaryGenre,rawSecondaryGenre,format,realizedUnits");
-			supplySelectionWriter.WriteLine("week,year,labelId,artistId,artistIdentity,chosenProjectGenre,artistIdentityAvailableForNewSupply,annualFloorRequested,annualFloorReroutedToNormalCandidates,selectionMode");
+			supplySelectionWriter.WriteLine("week,year,labelId,artistId,artistIdentity,chosenProjectGenre,artistIdentityAvailableForNewSupply,annualFloorRequested,annualFloorReroutedToNormalCandidates,selectionMode" +
+				(ActGenreAnchor.OrderProjects ? ",proposalId,proposalWeek,anchorGenre,anchorEvidence,anchorPull,flopsSinceHit" : "") +
+				(ActExpectations.Enabled ? ",arProfile,proposedGenre,priorRepertoire,creativeControl,exposure,available,appetite" : ""));
 			traditionalPopFallbackWriter.WriteLine("week,year,source,requestedGenre");
 		// marketUnitsShare is whole-market commercial weight; chartWeekShare is chart presence;
 		// chartWeekShareMinusMarketShare is the divergence between them.
@@ -1911,12 +2030,19 @@ public partial class ChartAuditRunner : Node {
 
 	private void OnSupplySelection(SupplySelectionTelemetry selection) {
 		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
-		supplySelectionWriter.WriteLine(string.Join(",", new[] {
+		string row = string.Join(",", new[] {
 			currentAuditWeek.ToString(CultureInfo.InvariantCulture), year.ToString(CultureInfo.InvariantCulture), Csv(selection.labelId),
 			Csv(selection.artistId), Csv(selection.artistIdentity.ToString()), Csv(selection.chosenProjectGenre.ToString()),
 			selection.artistIdentityAvailableForNewSupply ? "true" : "false", selection.annualFloorRequested ? "true" : "false",
 			selection.annualFloorReroutedToNormalCandidates ? "true" : "false", Csv(selection.selectionMode.ToString())
-		}));
+		});
+		if (ActGenreAnchor.OrderProjects) {
+			var b = selection.brief;
+			row += b == null ? ",,,,,," : FormattableString.Invariant($",{Csv(b.id)},{b.week},{b.anchor},{b.evidence:R},{b.pull:R},{b.misses}");
+		}
+		if (ActExpectations.Enabled) row += selection.brief?.pitch is { } p ?
+			FormattableString.Invariant($",{p.profile},{p.proposed},{p.familiar},{p.control},{p.exposure},{p.available},{p.appetite}") : ",,,,,,,";
+		supplySelectionWriter.WriteLine(row);
 	}
 
 	private void OnCulturalEventPublished(CulturalEvent culturalEvent) {
@@ -2448,7 +2574,10 @@ public partial class ChartAuditRunner : Node {
 		previousChartIds = initialChart
 			.Select(record => record.baseRecord.recordId)
 			.ToHashSet(StringComparer.Ordinal);
+		// The weekly count reads singles only. A fresh run's week 1 has always counted the opening LPs as retired; a
+		// continuation reads singles here too, so its first week matches the uninterrupted run's row.
 		previousActiveIds = ChartManager.Instance.GetAllRecords()
+			.Where(record => !continueCheckpoint || record.baseRecord.format == ReleaseFormat.Single)
 			.Select(record => record.baseRecord.recordId)
 			.ToHashSet(StringComparer.Ordinal);
 	}
@@ -2516,9 +2645,11 @@ public partial class ChartAuditRunner : Node {
 				state.DebutPosition = record.currentPosition;
 			}
 			if (record.currentPosition == 1) state.WeeksAtNumberOne++;
-			if (!aggregateOnly || (calibrationMode && smallLabelFinance || chartHistory) && record.currentPosition > 0 || traceFollowup)
+			if (!aggregateOnly || (calibrationMode && smallLabelFinance || chartHistory) && record.currentPosition > 0 || traceFollowup
+				|| record.baseRecord.recordId == trackedSingleId)
 				WriteRecordRow(week, date.year, record, chartCutoff);
-			if (!aggregateOnly) MaybeWriteSongMaterialRow(week, date.year, record);
+			if (!aggregateOnly || gatekeeperAudit || attachmentScreen && record.currentPosition is >= 1 and <= 100)
+				MaybeWriteSongMaterialRow(week, date.year, record);
 			if (!leanProbe) WriteBreakoutRows(week, record);
 		}
 
@@ -2531,6 +2662,9 @@ public partial class ChartAuditRunner : Node {
 				F(artist.publicRecognition), F(artist.culturalStanding), F(artist.momentum), F(artist.reputation),
 				artist.totalReleases, artist.charted, artist.top40Hits, artist.top10Hits, artist.numberOnes));
 		}
+		if (fanCellWriter != null && week % 13 == 0) WriteFanCells(week, date.year);
+		if (week % 13 == 0) WriteLedgerQuarter(week, date.year);
+		if (fameClaimWriter != null && week % 52 == 0) WriteFameClaims(week, date.year);
 		if (fanbaseWriter != null) foreach (var artist in ArtistManager.Instance.GetAllArtists()) {
 			var fans = artist.fanbase;
 			if (fans == null || ArtistFanbase.Heads(fans) < 1) continue;
@@ -2627,6 +2761,97 @@ public partial class ChartAuditRunner : Node {
 		followerStockAuditWriter.WriteLine(FormattableString.Invariant($"{ChartManager.Instance.GetCurrentChartWeek()},{id},{region.regionId},{data.unitsInStores},{cleared},{MediaAtmosphereService.FollowerIntent(id, region.regionId):R},{data.rawDemandThisWeek:R}"));
 	}
 
+	private void WriteFanCells(int week, int year) {
+		var heads = new Dictionary<(string Region, string Segment), (double[] Heads, int Artists, int AtCap)>();
+		var regions = (ChartManager.Instance?.GetAllRegions() ?? new List<MarketRegion>()).ToDictionary(r => r.regionId);
+		double maxError = 0, maxClaimError = 0, total = 0;
+		foreach (var artist in ArtistManager.Instance.GetAllArtists()) {
+			var fans = artist?.fanbase;
+			if (fans == null || artist.isPlayerOwned) continue;
+			ArtistFanbase.SyncCells(fans, year);
+			FameClaims.Sync(artist, fans);
+			if (fans.claims != null) foreach (var bySegment in fans.claims) foreach (var holders in bySegment.Value) {
+				var cell = fans.cells[bySegment.Key][holders.Key];
+				for (int c = 0; c < cell.Length; c++) {
+					double t = 0; foreach (var h in holders.Value.Values) t += h[c];
+					maxClaimError = Math.Max(maxClaimError, Math.Abs(t - cell[c]) / Math.Max(1, cell[c]));
+				}
+			}
+			foreach (var region in fans.regions) {
+				if (!regions.TryGetValue(region.Key, out var market)) continue;
+				var caps = ArtistFanbase.Capacity(market, year);
+				foreach (var segment in region.Value) {
+					if (segment.Value <= 0) continue;
+					var v = fans.cells[region.Key][segment.Key];
+					maxError = Math.Max(maxError, Math.Abs(v.Sum() - segment.Value) / Math.Max(1, segment.Value));
+					var mix = FanCohorts.Mix(region.Key, segment.Key, year);
+					var key = (region.Key, segment.Key);
+					var row = heads.TryGetValue(key, out var r) ? r : (Heads: new double[FanCohorts.Count], Artists: 0, AtCap: 0);
+					for (int c = 0; c < v.Length; c++) row.Heads[c] += v[c];
+					bool atCap = false;
+					for (int c = 0; c < v.Length; c++) atCap |= v[c] >= .999 * caps.GetValueOrDefault(segment.Key) * mix[c] && v[c] >= 1;
+					heads[key] = (row.Heads, row.Artists + 1, row.AtCap + (atCap ? 1 : 0));
+					total += segment.Value;
+				}
+			}
+		}
+		foreach (var pair in heads.OrderBy(p => p.Key.Region, StringComparer.Ordinal).ThenBy(p => p.Key.Segment, StringComparer.Ordinal)) {
+			var caps = ArtistFanbase.Capacity(regions[pair.Key.Region], year);
+			var mix = FanCohorts.Mix(pair.Key.Region, pair.Key.Segment, year);
+			for (int c = 0; c < FanCohorts.Count; c++)
+				fanCellWriter.WriteLine(string.Join(",", week, year, pair.Key.Region, pair.Key.Segment, FanCohorts.Labels[c],
+					F((float)pair.Value.Heads[c]), pair.Value.Artists, F((float)(caps.GetValueOrDefault(pair.Key.Segment) * mix[c])),
+					pair.Value.AtCap, F((float)FanCohorts.ShareAtMost(c, pair.Key.Segment, year, 18))));
+		}
+		GD.Print($"FAN_CELLS week={week} heads={total:F0} maxBalanceError={maxError:E2} maxClaimError={maxClaimError:E2}");
+	}
+
+	private void WriteFameClaims(int week, int year) {
+		foreach (var artist in ArtistManager.Instance.GetAllArtists()) {
+			var fans = artist?.fanbase;
+			if (fans == null || artist.isPlayerOwned || !FameClaims.Tracks(artist, fans)) continue;
+			ArtistFanbase.SyncCells(fans, year);
+			FameClaims.Sync(artist, fans);
+			double heads = ArtistFanbase.Heads(fans);
+			if (heads < 1) continue;
+			var all = FameClaims.ActClaims(fans);
+			var youth = FameClaims.ActClaims(fans, nameof(AudienceSegment.Youth));
+			var adult = FameClaims.ActClaims(fans, nameof(AudienceSegment.AdultMOR));
+			var members = FameClaims.Active(artist);
+			var byKey = members.ToDictionary(FameClaims.Key, m => m);
+			string constitution = BandLifeService.ConstitutionOf(artist).ToString();
+			foreach (var holder in all.Keys.Union(byKey.Keys).OrderBy(k => k, StringComparer.Ordinal)) {
+				byKey.TryGetValue(holder, out var m);
+				fameClaimWriter.WriteLine(string.Join(",", week, year, Csv(artist.artistId), artist.type, constitution, members.Count,
+					F((float)heads), F(artist.publicRecognition), artist.charted > 0 ? "true" : "false", artist.top40Hits,
+					holder.StartsWith(FameClaims.MemberPrefix) ? "member" : holder, Csv(m?.personId ?? (holder.StartsWith(FameClaims.MemberPrefix) ? holder[2..] : "")),
+					m?.isLeadVocalist == true ? "true" : "false", m?.isBandLeader == true ? "true" : "false", m?.isPrimaryWriter == true ? "true" : "false",
+					m == null ? "" : F((float)FameClaims.Visibility(m)), m == null ? "" : F(m.personalRecognition),
+					F((float)all.GetValueOrDefault(holder)), F((float)youth.GetValueOrDefault(holder)), F((float)adult.GetValueOrDefault(holder))));
+			}
+		}
+	}
+
+	private void WriteFameDeparture(FameClaims.Departure d) {
+		var a = d.Act; var m = d.Member;
+		string B(bool v) => v ? "true" : "false";
+		fameDepartureWriter?.WriteLine(string.Join(",", ChartManager.Instance?.GetCurrentChartWeek() ?? 0, d.Year, Csv(a.artistId), a.type,
+			d.Constitution, Csv(m?.personId ?? ""), d.Kind, B(m?.isLeadVocalist == true), B(m?.isBandLeader == true),
+			F((float)d.Heads), F(d.ActRecognition), B(a.charted > 0), F((float)d.LeaverClaim),
+			F((float)d.YouthLeaverClaim), F((float)d.AdultLeaverClaim), F((float)d.UnitClaim), F((float)d.UnitBreak),
+			F((float)d.NameClaim), F(d.LeaverRecognition), F((float)d.Before), F((float)d.Kept), F((float)d.Moved),
+			F((float)d.Overlap), F((float)d.Lost), F((float)(d.Moves ? d.Moved : 0)), F((float)d.KeptAwareness),
+			F(a.publicRecognition), F(m?.personalRecognition ?? 0), F((float)d.FollowYoung), F((float)d.FollowAdult)));
+	}
+
+	private void WriteFameLanding(FameClaims.Landing l) {
+		var a = l.Act;
+		fameLandingWriter?.WriteLine(string.Join(",", ChartManager.Instance?.GetCurrentChartWeek() ?? 0, l.Year, Csv(l.Person.personId),
+			Csv(a.artistId), a.type, l.Solo ? "true" : "false", Csv(l.FromArtistId ?? ""), l.Weeks, F((float)l.Heads), F((float)l.DecayLost),
+			F((float)l.Lost), F((float)l.HostHeads), F((float)l.Claim), F((float)l.MemberShare), F((float)l.Weight),
+			l.HitDates ? "true" : "false", F((float)l.FollowYoung), F((float)l.FollowAdult), F(a.reputation), F(a.momentum), F(a.publicRecognition)));
+	}
+
 	private void WriteSingleLaneDiagnostics(int week, int year, RecordRuntimeData record) {
 		if (singleReleaseLaneWriter == null || record?.baseRecord == null) return;
 		AILabel label = ChartManager.Instance.GetLabelById(record.baseRecord.labelId);
@@ -2636,7 +2861,11 @@ public partial class ChartAuditRunner : Node {
 			Csv(record.baseRecord.primaryGenre.ToString()), Csv(record.launchCareerState.ToString()), F(record.baseRecord.hookStrength),
 			F(record.baseRecord.productionQuality), F(record.baseRecord.danceability), F(record.GetQuality()), F(record.enabledOpportunityMass),
 			F(record.acceptedOpportunityMass), F(record.cohortOpportunityNormalizer), Csv(record.cohortOpportunityNormalizerSource), record.cohortOpportunityColdStartFallback ? "true" : "false" }));
-		if (singleDemandStagesWriter != null) foreach (MarketRegion region in regions) if (record.regionalData.TryGetValue(region.regionId, out RegionalRecordData data)) {
+		if (singleDemandStagesWriter != null && (!attachmentScreen || record.weeksSinceRelease == 1 ||
+			gatekeeperAudit && record.weeksSinceRelease == 2 ||
+			FanAttachment.RungResponse && record.weeksSinceRelease is >= 2 and <= 6 ||
+			demandTrace26 && record.weeksSinceRelease is >= 1 and <= 26))
+		foreach (MarketRegion region in regions) if (record.regionalData.TryGetValue(region.regionId, out RegionalRecordData data)) {
 			float inventoryRate = data.rawDemandThisWeek > 0f ? Mathf.Clamp(data.serviceableIntentThisWeek / data.rawDemandThisWeek, 0f, 1f) : 1f;
 			float marketRate = data.serviceableIntentThisWeek > 0 ? Mathf.Clamp((float)(data.localClearedThisWeek + data.spilloverClearedThisWeek) / data.serviceableIntentThisWeek, 0f, 1f) : 1f;
 			FanReleaseRegion fans = null;
@@ -2654,7 +2883,23 @@ public partial class ChartAuditRunner : Node {
 						"," + F(record.hitActFitFloorAtLaunch ?? 0f) : "") : "") +
 				(ArtistFanbase.Enabled ? "," + F((float)(fans != null && ArtistFanbase.TrialRate > 0 && record.weeksSinceRelease <= 26 ? fans.anonymousRaw : data.rawDemandThisWeek)) +
 					"," + F((float)(fans?.fanRaw ?? 0)) + "," + F((float)(fans?.clearedFans ?? 0)) +
-					"," + F((float)(fans?.initial.Values.Sum() ?? 0)) + "," + F((float)(fans?.purchased.Values.Sum() ?? 0)) : ""));
+					"," + F((float)(fans?.initial.Values.Sum() ?? 0)) + "," + F((float)(fans?.purchased.Values.Sum() ?? 0)) : "") +
+				(demandTrace26 ? "," + F(data.demandPurchaseExposure) + "," + F(data.demandExhaustion) : "") +
+				// Breakout stock is only captured through age 14. Never repeat the last observation in longer traces.
+				(attachmentScreen ? "," + (demandTrace26 && record.weeksSinceRelease > 14 ? "" :
+					data.breakoutWeekStartStock.ToString(CultureInfo.InvariantCulture)) : "") +
+				(gatekeeperAudit ? "," + data.fitExposureAge.ToString(CultureInfo.InvariantCulture) + "," + Csv(data.fitExposureCause) : "") +
+				(FanAttachment.Enabled ? "," + F((float)(record.fanAudience?.soundContinuity ?? 0)) +
+					"," + F(fans?.knowsShare ?? 0) + "," + F((float)(fans?.priorityRaw ?? 0)) +
+					"," + data.attachmentPriorityUnits.ToString(CultureInfo.InvariantCulture) : "") +
+				(FanAttachment.RungResponse ? "," + F((float)(fans?.likeHeads ?? 0)) + "," + F((float)(fans?.likeRaw ?? 0)) +
+					"," + F((float)(fans?.likePurchased ?? 0)) + "," + F(data.demandContactAwareShare) +
+					"," + F(data.demandListenerPanel) : "") +
+				(FanAttachment.MatchedAudit ? "," + F((float)(fans?.coldLikeRaw ?? 0)) + "," + F((float)(fans?.floorStrangerRaw ?? 0)) +
+					"," + F((float)(fans?.floorColdLikeRaw ?? 0)) + "," + F(data.matchedFollowerIntent) + "," +
+					data.matchedSalesJitter.ToString("R", CultureInfo.InvariantCulture) + "," +
+					data.matchedIntentLimit.ToString(CultureInfo.InvariantCulture) + "," +
+					data.matchedGrantLimit.ToString(CultureInfo.InvariantCulture) : ""));
 		}
 	}
 
@@ -2962,6 +3207,11 @@ public partial class ChartAuditRunner : Node {
 			deferredLaborMarketRows.Add((week, string.Join(",", fields.Take(17)), string.Join(",", fields.Skip(17))));
 		}
 		SimulatedArtist[] artists = manager.GetAllArtists().OrderBy(artist => artist.artistId, StringComparer.Ordinal).ToArray();
+		if (arcWriter != null) foreach (var a in artists) {
+			if (a.arc is not { } h || h.chapters.LastOrDefault() is not { } c ||
+				h.DistinctHits == 0 && h.projects.Count == 0 && c.phase == ArtistArcPhase.Formative) continue;
+			arcWriter.WriteLine(FormattableString.Invariant($"{week},{Csv(a.artistId)},{a.primaryGenre},{c.era},{c.phase},{c.week},{Csv(c.reason)},{Csv(c.record ?? "")},{h.openingHits},{h.hits.Count},{h.projects.Count},{h.weakRuns},{ActCareerArcs.Resting(a)},{h.lineupChange}"));
+		}
 		AILabel[] labels = ChartManager.Instance.GetAllLabels().Where(label => label != null).ToArray();
 		var memberships = labels.SelectMany(label => label.roster ?? new List<SimulatedArtist>())
 			.Where(artist => artist != null).GroupBy(artist => artist).ToDictionary(group => group.Key, group => group.Count());
@@ -3007,6 +3257,30 @@ public partial class ChartAuditRunner : Node {
 			int projectContractSequence = project?.contractSequenceAtSchedule ?? artist.contractSequence;
 			int projectContractStartWeek = project?.contractStartWeekAtSchedule ?? artist.contractStartWeek;
 			int projectWeek = project?.scheduledWeek ?? week;
+			if (personaWriter != null && record.baseRecord.creativePlan is { } plan) {
+				var r = record.baseRecord;
+				var sound = plan.sound;
+				var t = ActPersona.Taxonomy(r);
+				string personaRow = FormattableString.Invariant($"{week},{Csv(artist.artistId)},{Csv(r.recordId)},{r.format},{r.primaryGenre},{plan.intent},{sound.groove},{sound.tempo},{sound.polish},{sound.edge},{r.danceability},{r.controversy},{r.originality},{r.songSource},{t?.production},{r.album?.albumFormat},{r.album?.thematicCohesion},{plan.ambition},{plan.concept},{plan.auteur},{artist.livePerformance},{Csv(plan.reference?.master ?? "")}");
+				if (ActExpectations.Enabled) {
+					var shifts = record.fanAudience?.regions.Values.Where(x => x.expectedContinuity.HasValue)
+						.Select(x => x.expectedContinuity.Value-record.fanAudience.soundContinuity).ToArray() ?? Array.Empty<double>();
+					personaRow += FormattableString.Invariant($",{r.performance?.previousSimilarity},{r.performance?.formula},{shifts.Length},{shifts.DefaultIfEmpty().Average()}");
+				}
+				if (ActCollaborators.Enabled) {
+					var c = plan.credits;
+					personaRow += c == null ? new string(',',13) : "," + string.Join(",", new[] {
+						Csv(c.producer?.id ?? ""), Csv(c.producer?.name ?? ""), Csv(c.previousProducer ?? ""),
+						Csv(c.arranger ?? ""), Csv(c.coProducer ?? ""), c.selfProduced.ToString(),
+						Csv(string.Join("|",c.crew)), Csv(string.Join("|",c.roles)), c.repeatCrew.ToString(),
+						c.alternativeRepeats.ToString(), Csv(string.Join("|",c.writers)), c.repeatWriters.ToString(), Csv(c.project) });
+				}
+				if (ActHistory.Enabled) {
+					var item = artist.publicIssues?.GetValueOrDefault(r.recordId);
+					personaRow += item == null ? ",,,," : $",{item.session?.date.ToShortString()},{item.issued.ToShortString()},{Csv(item.masterId ?? "")},{Csv(item.session?.leadId ?? "")}";
+				}
+				personaWriter.WriteLine(personaRow);
+			}
 			artistProjectIdentityWriter.WriteLine(string.Join(",", new[] { week.ToString(CultureInfo.InvariantCulture), year.ToString(CultureInfo.InvariantCulture), Csv(record.baseRecord.recordId), Csv(record.albumProjectId), Csv(artist.artistId), artist.formedYear.ToString(CultureInfo.InvariantCulture), Csv(artist.cohort.ToString()), Csv(artist.formationPrimaryGenre.ToString()), Csv(artist.primaryGenre.ToString()), Csv(record.baseRecord.primaryGenre.ToString()), native ? "true" : "false", native ? "false" : "true", Csv(record.baseRecord.labelId), Csv(label?.tier.ToString() ?? ""), Csv(record.baseRecord.format.ToString()), Csv(projectCareerState.ToString()), Csv(projectPreDropState.ToString()), Csv(projectEntryState.ToString()), projectContractSequence.ToString(CultureInfo.InvariantCulture), projectContractStartWeek.ToString(CultureInfo.InvariantCulture), (projectContractStartWeek < 0 ? -1 : projectWeek - projectContractStartWeek).ToString(CultureInfo.InvariantCulture), projectContractSequence > 1 ? "true" : "false" }));
 		}
 		if (week % 52 != 0) return;
@@ -4219,7 +4493,7 @@ public partial class ChartAuditRunner : Node {
 		string id = record.baseRecord.recordId;
 		if (!songMaterialSeen.Add(id)) return;   // once per record, at first observation
 		Record b = record.baseRecord;
-		if (string.IsNullOrEmpty(b.songId)) return;   // records minted before the song layer
+		if (!gatekeeperAudit && string.IsNullOrEmpty(b.songId)) return;   // records minted before the song layer
 		AILabel label = ChartManager.Instance.GetLabelById(b.labelId);
 		songMaterialWriter.WriteLine(string.Join(",", new[] {
 			week.ToString(CultureInfo.InvariantCulture),
@@ -4353,6 +4627,7 @@ public partial class ChartAuditRunner : Node {
 		CloseAlbumPracticeOutputs();
 		CloseMediaDemandOutputs();
 		CloseReleaseProgrammeOutputs();
+		ClosePromotionAudit();
 		ClosePolarFinalAudit();
 		if (ChartManager.Instance != null) {
 			ChartManager.Instance.OnRecordRetired -= OnRecordRetired;
@@ -4392,6 +4667,9 @@ public partial class ChartAuditRunner : Node {
 		recordWriter?.Dispose();
 		followupCareerWriter?.Dispose();
 		fanbaseWriter?.Dispose();
+		fanCellWriter?.Dispose();
+		if (fameDepartureWriter != null) { FameClaims.OnDeparture -= WriteFameDeparture; FameClaims.OnLanding -= WriteFameLanding; }
+		fameClaimWriter?.Dispose(); fameDepartureWriter?.Dispose(); fameLandingWriter?.Dispose();
 		songMaterialWriter?.Dispose();
 		polarSongShadow?.Dispose();
 		weekWriter?.Dispose();
@@ -4435,7 +4713,19 @@ public partial class ChartAuditRunner : Node {
 		StationNetwork.PlaylistSink = null;
 		stationDecisionWriter?.Dispose();
 		StationNetwork.MeetingSink = null;
+		FollowupRecognitionCapture.Sink = null;
+		followupRecognitionWriter?.Dispose();
 		stationPickSignalWriter?.Dispose();
+		StationNetwork.SeatAuditSink = null;
+		gatekeeperSeatWriter?.Dispose();
+		StationTrackRecord.OutcomeSink = null;
+		stationTrackRecordWriter?.Dispose();
+		NameRecognitionFloor.LaunchSink = null;
+		CellExposure.LaunchSink = null;
+		cellKnowsWriter?.Dispose();
+		nameFloorWriter?.Dispose();
+		StationNetwork.RequestAuditSink = null;
+		listenerRequestWriter?.Dispose();
 		StationNetwork.PickSignalSink = null;
 		revenueMemoryWriter?.Dispose();
 		liveRecordsSnapshotWriter?.Dispose();
@@ -4482,6 +4772,10 @@ public partial class ChartAuditRunner : Node {
 		artistPopulationWeeklyWriter?.Dispose();
 		artistLaborMarketWeeklyWriter?.Dispose();
 		artistCohortAnnualWriter?.Dispose();
+		arcWriter?.Dispose();
+		arcWriter = null;
+		personaWriter?.Dispose();
+		personaWriter = null;
 		artistProjectIdentityWriter?.Dispose();
 		artistEvolutionWriter?.Dispose();
 		culturalEventWriter?.Dispose();

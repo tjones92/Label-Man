@@ -28,6 +28,9 @@ public partial class MarketRegion : Resource {
 	[Export(PropertyHint.Range, "0,0.6")] public float youthPercentage;
 	[Export(PropertyHint.Range, "0,1")] public float blackPopulation;
 	[Export] public int collegeCount;
+	/// <summary>College students per 1,000 residents (IPUMS 1960), set only by --census-region-keys; 0 = unset, and the
+	/// CollegeFolk segment then reads <see cref="collegeCount"/> as before.</summary>
+	public float collegeStudentsPerThousand;
 	
 	[ExportGroup("Cultural Factors")]
 	[Export(PropertyHint.Range, "0,1")] public float integrationLevel;

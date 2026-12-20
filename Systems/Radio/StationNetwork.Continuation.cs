@@ -7,7 +7,9 @@ public sealed partial class StationNetwork {
 		Stations = AllStations().ToList(), Deejays = djsById.Values.ToList(),
 		ShadowRuntimes = new(shadowRuntimes, System.StringComparer.Ordinal),
 		ResponseNow = responseNow.Select(p => new ResponseEvidenceSaveData { Record = p.Key.Item1, Region = p.Key.Item2, Evidence = p.Value }).ToList(),
-		ResponseTrials = responseTrials.Select(p => new ResponseTrialSaveData { Station = p.Key.Item1, Record = p.Key.Item2, Trial = p.Value }).ToList()
+		ResponseTrials = responseTrials.Select(p => new ResponseTrialSaveData { Station = p.Key.Item1, Record = p.Key.Item2, Trial = p.Value }).ToList(),
+		SameSongWeek = sameSongExposure.LastWeek,
+		SameSongVersions = StationPicks.TracksSongExposure ? sameSongExposure.Capture() : null
 	};
 
 	internal void RestoreContinuation(StationContinuationSaveData saved, IEnumerable<MarketRegion> regions) {
@@ -23,6 +25,7 @@ public sealed partial class StationNetwork {
 		responsePrevious.Clear(); responseNow.Clear(); responseOffers.Clear(); responseTrials.Clear();
 		foreach (var p in saved.ResponseNow) responseNow.Add((p.Record, p.Region), p.Evidence);
 		foreach (var p in saved.ResponseTrials) responseTrials.Add((p.Station, p.Record), p.Trial);
+		sameSongExposure.Restore(saved.SameSongWeek, saved.SameSongVersions);
 		var regionList = regions.ToList();
 		ComputeNationalFormatMeans(regionList, currentYear);
 		tailFormatReachByRegion.Clear();

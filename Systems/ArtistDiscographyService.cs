@@ -73,7 +73,9 @@ public static class ArtistDiscographyService {
 		if (changes >= 2) yield return ReputationTag.GenreBending;
 		if (changes == 0 && artist.totalReleases >= 6) yield return ReputationTag.Traditional;
 		if (evolution.experimentalAppetite >= .70f) yield return ReputationTag.Experimental;
-		if (evolution.eras.Any(era => era.phase is ArtistArcPhase.Conceptual or ArtistArcPhase.Experimental) &&
+		if ((ActCareerArcs.Enabled ? artist.arc?.chapters.Any(c => c.phase is ArtistArcPhase.Conceptual or ArtistArcPhase.Experimental &&
+			c.reason == "released direction" && c.record != null) == true :
+			evolution.eras.Any(era => era.phase is ArtistArcPhase.Conceptual or ArtistArcPhase.Experimental)) &&
 			evolution.artisticAmbition >= .65f) yield return ReputationTag.Innovator;
 		if (evolution.eras.Any(era => era.trigger == ArtistEvolutionTrigger.BackToRoots)) yield return ReputationTag.Authentic;
 		if (evolution.volatility >= .65f) yield return ReputationTag.Difficult;

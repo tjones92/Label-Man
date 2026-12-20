@@ -128,10 +128,10 @@ public static class LpEarnedLaunch {
 /// --lp-act-genre (genre follow-up §10). The genre-supply picker gives about a quarter of all projects a genre other than
 /// the act's (CompetitorManager.ChooseEnabledGenreSupply), and an LP project is filed, demanded and charted under it: a
 /// teen act's LP as Easy Listening, a country act's as Folk or Comedy. With the switch on an LP project takes the act's
-/// identity genre (legacy-mapped for the year) once the format is decided, before its profit gate. Identity is where a
+/// identity genre (legacy-mapped for the year). Legacy routing swaps it after the profit gate. With
+/// --act-genre-anchor-material the LP is priced in its own genre before the gate. Identity is where a
 /// pivot lands, so a pivoted act's LPs follow the pivot. An LP's promo single is cut from its tracks and follows it;
-/// other singles keep the picker's genre. The format decision and the plan's profits were still made on the picker's
-/// genre. Off: never read.
+/// other singles keep the picker's genre. Off: never read.
 /// </summary>
 public static class LpActGenre {
 	public const string Switch = "--lp-act-genre";
@@ -597,7 +597,7 @@ public static class HitPackageDemand {
 /// An act's LP (studio or compilation, not a soundtrack) adds K × the genre's Youth segment weight × the act's ledger in
 /// the region to its buyer pool, taking the larger of this and the hit-package term so the same buyers count once. The
 /// Youth weight follows --hit-package-demand-youth: an adult act's singles buyers are already in its genre's LP pool.
-/// Market-clearing path only. A fresh-world research switch (the ledger is not saved). No draws. Off: never read.
+/// Market-clearing path only. The ledger is kept in --checkpoint-world worlds only (resume with --continue-checkpoint). No draws. Off: never read.
 /// </summary>
 public static class ActLpAudience {
 	public const string Switch = "--act-lp-audience", HalfLifeSwitch = "--act-lp-audience-half-life";
@@ -623,9 +623,8 @@ public static class ActLpAudience {
 		share = GameyAuditArguments.Value(Switch, 0f, 5f) ?? 0f;
 		float? halfLife = GameyAuditArguments.Value(HalfLifeSwitch, 1f, 520f);
 		if (halfLife != null && share <= 0f) throw new ArgumentException(HalfLifeSwitch + " needs " + Switch + "=K.");
-		if (share > 0f && SimulationArguments.Get().Any(a => a.StartsWith("--resume-world", StringComparison.Ordinal) ||
-			a.StartsWith("--save-world", StringComparison.Ordinal)))
-			throw new ArgumentException(Switch + " is a fresh-world research switch; the act ledger is not saved.");
+		if (share > 0f && SimulationArguments.InterruptsSessionState(SimulationArguments.Get()))
+			throw new ArgumentException(Switch + " keeps its act ledger only in --checkpoint-world worlds; resume one with --continue-checkpoint.");
 		retain = Math.Pow(0.5, 1.0 / (halfLife ?? DefaultHalfLifeWeeks));
 		netCredit = SimulationArguments.Get().Contains(NetCreditSwitch);
 		if (netCredit && share <= 0f) throw new ArgumentException(NetCreditSwitch + " needs " + Switch + "=K.");
@@ -635,6 +634,19 @@ public static class ActLpAudience {
 		read = true; share = k; retain = Math.Pow(0.5, 1.0 / halfLife); ledger.Clear(); lastWeek = int.MinValue; netCredit = net && k > 0f;
 	}
 	public static bool Enabled { get { Read(); return share > 0f; } }
+	internal static ActLpAudienceContinuationSaveData CaptureContinuation() {
+		if (!Enabled) return null;
+		var copy = new Dictionary<string, Dictionary<string, double>>(StringComparer.Ordinal);
+		foreach (var p in ledger) copy.Add(p.Key, new Dictionary<string, double>(p.Value, StringComparer.Ordinal));
+		return new() { LastWeek = lastWeek, Ledger = copy };
+	}
+	internal static void RestoreContinuation(ActLpAudienceContinuationSaveData saved) {
+		ledger.Clear(); lastWeek = int.MinValue;
+		if (saved?.Ledger == null) return;
+		if (!Enabled) throw new InvalidOperationException("Resume an act-LP-audience world with " + Switch + ".");
+		lastWeek = saved.LastWeek;
+		foreach (var p in saved.Ledger) ledger.Add(p.Key, new Dictionary<string, double>(p.Value, StringComparer.Ordinal));
+	}
 	public static bool NetCredit {
 		get {
 			Read();

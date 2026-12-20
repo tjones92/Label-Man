@@ -53,8 +53,8 @@ public static class LocalRadioConsumptionProbe {
 		listeners = args.Contains("--local-consumption-listeners");
 		observe = args.Contains("--local-consumption-observe");
 		if (!Enabled && !observe) return;
-		if (args.Any(a => a.StartsWith("--resume-world") || a.StartsWith("--save-world")))
-			throw new ArgumentException("Local consumption probes require fresh uninterrupted worlds; their session memory is not saved.");
+		if (SimulationArguments.InterruptsSessionState(args))
+			throw new ArgumentException("Local consumption probes keep their session memory only in --checkpoint-world worlds; resume one with --continue-checkpoint.");
 		if (args.Contains("--station-regional-support-chart=national"))
 			throw new ArgumentException("Local consumption probes cannot read shadow playlists.");
 		string run = args.FirstOrDefault(a => a.StartsWith("--run="))?.Substring(6);
@@ -98,6 +98,8 @@ public static class LocalRadioConsumptionProbe {
 		float peerPressure = d.unitsSoldThisWeek / Mathf.Max(1, audience * .01f);
 		float peerContact = 1f - Mathf.Exp(-Peer * peerPressure);
 		float nextAware = aware + (1 - aware) * (1 - (1 - contact) * (1 - peerContact));
+		d.demandContactAwareShare = nextAware;
+		d.demandListenerPanel = panel;
 		float familiar = 1 + Familiarity * (1 - Mathf.Exp(-m.Listening));
 		float after = Contact > 0 || Familiarity > 0 || Peer > 0
 			? audience * nextAware * d.demandIntrinsicConversionRate * familiar : raw;

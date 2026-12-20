@@ -24,6 +24,39 @@ public sealed class ShadowContinuationSaveData {
 	public StationContinuationSaveData Radio { get; set; }
 	public LocalRetailContinuationSaveData Retail { get; set; }
 	public Dictionary<string, Dictionary<string, LocalListeningSaveData>> Listening { get; set; }
+	public ActLpAudienceContinuationSaveData ActLpAudience { get; set; }
+	/// <summary>--survey-panel-persistence: each record's standardised panel error, by record id.</summary>
+	public Dictionary<string, float> SurveyPanel { get; set; }
+	public PromotionCapacityContinuationSaveData PromotionCapacity { get; set; }
+	public SingleOpportunityContinuationSaveData SingleOpportunity { get; set; }
+}
+
+public sealed class SingleOpportunityContinuationSaveData {
+	public List<SingleOpportunityCohortSaveData> Cohorts { get; set; }
+	public List<SingleOpportunityCohortSaveData> Anchors { get; set; }
+}
+
+public sealed class SingleOpportunityCohortSaveData {
+	public int Year { get; set; }
+	public int Lane { get; set; }
+	public float Enabled { get; set; }
+	public float Accepted { get; set; }
+}
+
+public sealed class PromotionCapacityContinuationSaveData {
+	public Dictionary<string, int> UsedMonth { get; set; }
+	public Dictionary<string, int> Used { get; set; }
+	public Dictionary<string, List<float>> Reads { get; set; }
+	public List<string> Routine { get; set; }
+	public long Plugged { get; set; }
+	public long RoutineCount { get; set; }
+	public long Bought { get; set; }
+	public long Held { get; set; }
+}
+
+public sealed class ActLpAudienceContinuationSaveData {
+	public int LastWeek { get; set; }
+	public Dictionary<string, Dictionary<string, double>> Ledger { get; set; }
 }
 
 public sealed class RoomBackingContinuationSaveData {
@@ -60,6 +93,8 @@ public sealed class EconomyContinuationSaveData {
 	public int AlbumProjectsScheduled { get; set; }
 	public int SoundtrackBlockbusters { get; set; }
 	public int SoundtrackOriginations { get; set; }
+	/// <summary>--earned-lp-forecast: the latest raw LP forecast per "labelId|artistId", read when the act's LP is released.</summary>
+	public System.Collections.Generic.Dictionary<string, float> LastRawLpForecastUnits { get; set; }
 }
 
 public sealed class ProjectContinuationSaveData {
@@ -114,6 +149,8 @@ public sealed class StationContinuationSaveData {
 	public Dictionary<string, StationRuntime> ShadowRuntimes { get; set; }
 	public List<ResponseEvidenceSaveData> ResponseNow { get; set; }
 	public List<ResponseTrialSaveData> ResponseTrials { get; set; }
+	public int SameSongWeek { get; set; } = -1;
+	public List<SameSongRadioExposure.Version> SameSongVersions { get; set; }
 }
 
 public sealed class ResponseEvidenceSaveData {

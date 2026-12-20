@@ -57,6 +57,7 @@ public partial class ChartAuditRunner {
 		if (runtime?.baseRecord == null) return;
 		Record record = runtime.baseRecord;
 		CaptureWritingLaunch(currentAuditWeek, runtime);
+		CaptureLedgerLaunch(runtime, strategy.artistId, year);
 		CaptureGenreHookLaunch(strategy, record, year);
 		int gap = lastSingleAuditWeek.TryGetValue(strategy.artistId, out int last) ? currentAuditWeek - last : -1;
 		lastSingleAuditWeek[strategy.artistId] = currentAuditWeek;

@@ -768,6 +768,8 @@ public partial class RosterManager : Node {
 		float advance = buyer.SignArtist(artist, date.year, terms);
 		CompetitorManager.Instance?.RecordExpense(buyer, advance, LabelCashKind.ArtistAdvances);
 		ArtistManager.SigningTransition transition = ArtistManager.Instance.SignArtist(artist, buyer.labelId, date.year);
+		if (LabelReleaseProgramme.DevelopmentEnabled)
+			CompetitorManager.Instance?.AssignDevelopment(artist, week, finishedMaster: true);
 		SceneRecruitmentService.RecordSigning(buyer, artist, ChartManager.Instance?.GetCurrentChartWeek() ?? 0, date.year, "MasterBuyer");
 		WeeklySignings++; RecordSigning(buyer.tier, artist, transition.IsReSigning);
 		return true;
@@ -1470,7 +1472,12 @@ public partial class RosterManager : Node {
 	}
 
 	private bool ShouldResignArtist(AILabel label, SimulatedArtist artist) {
-		if (artist.careerState >= CareerState.Star) return true;
+		if (RenewalEligibilityFix.Enabled) {
+			if (RenewalEligibilityFix.IsRejectedBeforeRenewal(artist)) return false;
+			if (RenewalEligibilityFix.IsExplicitStar(artist.careerState)) return true;
+		} else {
+			if (artist.careerState >= CareerState.Star) return true;
+		}
 		// --hit-act-retention (§17x): any Top 40 under this contract earns the renewal. Off: never read.
 		if (HitActCadence.RetentionEnabled && HitActCadence.ShouldRenew(artist)) return true;
 		if (artist.careerState == CareerState.Rising && artist.momentum > 0.2f) return true;
@@ -1531,7 +1538,7 @@ public partial class RosterManager : Node {
 		}
 		artist.UpdateAfterChartRun(AlbumScaleCareerMilestones.ActCareerPeak(record), record.weeksOnChart, record.totalUnitsSold,
 			ArtistManager.CreditsCurrentContract(record, artist), record.regionalBreakoutCount,
-			AlbumScaleCareerMilestones.PenalizesNeverCharted(record));
+			AlbumScaleCareerMilestones.PenalizesNeverCharted(record), record.baseRecord.recordId);
 		record.artistChartRunCompleted = true;
 		var label = GetLabelById(artist.labelId);
 		RunCulturalReads(artist, record, label, year);

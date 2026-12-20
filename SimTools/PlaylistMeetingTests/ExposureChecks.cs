@@ -14,6 +14,9 @@ public sealed class AILabel { public string homeRegion; public float EffectiveNa
 public sealed class SimulatedArtist { }
 public static class LabelBlindLaunch {
 	public static bool InExpose => false;
+	public static bool InSharedExpose => false;
+	public static float? SharedExposeChance => null;
+	public const string SharedExposeKey = "shared-launch-exposure";
 	public static float ReferenceReach => throw new InvalidOperationException();
 	public static bool Opened(string region) => false;
 	public static float DoseExposureChance => throw new InvalidOperationException();
@@ -31,7 +34,6 @@ public static class RegionalAudience {
 	public static string HomeRegionId(SimulatedArtist a) => null;
 }
 public static class BandLife { public static ulong WorldSeed => 1; }
-public static class PhiloxCounterRandom { public static double Unit(ulong s, string r, string g, int w, uint d) => .5; }
 public static class ChartManager { public static string[] GetNeighborRegionIds(string r) => r == "a" ? new[] { "b" } : Array.Empty<string>(); }
 namespace Godot { public static class GD { public static void Print(string text) { } } }
 
@@ -56,9 +58,25 @@ static class ExposureChecks {
 		record = Record();
 		RegionalFitExposure.UpdateWeek(new[] { record }, _ => new(), (_, region) => region == "b");
 		Check(record.regionalData["b"].fitExposureAge == 3 && record.regionalData["b"].fitExposureCause == "station-sustained", "Local station exposure must arrive next week");
+		record = Record();
+		record.regionalData["c"] = new() { fitExposureAge = RegionalFitExposure.NotExposed };
+		RegionalFitExposure.UpdateWeek(new[] { record }, _ => new(), requestContinuation: (_, region) => region == "b");
+		Check(record.regionalData["b"].fitExposureAge == 3 && record.regionalData["b"].fitExposureCause == "station-requests"
+			&& record.regionalData["c"].fitExposureAge == RegionalFitExposure.NotExposed,
+			"Validated requests schedule exposure the next week in the audition's region only");
+		record = Record();
+		RegionalFitExposure.UpdateWeek(new[] { record }, _ => new(), requestContinuation: (_, region) => region == "a");
+		Check(record.regionalData["b"].fitExposureAge == 4 && record.regionalData["b"].fitExposureCause == "neighbour-requests",
+			"A validated continuation in an exposed region can spread exposure at the normal neighbour lag");
 		record = Record(); SingleCommercialFit.IsConnected = false;
 		RegionalFitExposure.UpdateWeek(new[] { record }, _ => new(), (_, _) => true);
-		Check(record.regionalData["b"].fitExposureAge == RegionalFitExposure.NotExposed, "Station support must not change latent connection");
+		Check(record.regionalData["b"].fitExposureAge == RegionalFitExposure.NotExposed, "Ordinary spread keeps its fit condition");
+		record.currentPosition = 1;
+		record.regionalData["c"] = new() { fitExposureAge = RegionalFitExposure.NotExposed };
+		RegionalFitExposure.UpdateWeek(new[] { record }, _ => new(), (_, _) => true, (_, region) => region == "b");
+		Check(record.regionalData["b"].fitExposureAge == 3 && record.regionalData["b"].fitExposureCause == "station-requests" &&
+			record.regionalData["b"].localIntroAge == 3 && record.regionalData["c"].fitExposureAge == RegionalFitExposure.NotExposed &&
+			!SingleCommercialFit.IsConnected, "Local requests open the responding area even when national fit is weak");
 		SingleCommercialFit.IsConnected = true;
 		Console.WriteLine("Exposure checks passed: opt-in, local and neighbour lags, lifecycle, fixed latent fit.");
 	}

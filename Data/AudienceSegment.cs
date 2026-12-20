@@ -19,7 +19,11 @@ public sealed class SegmentCapacityModel {
 			[AudienceSegment.AdultMOR] = .14f + region.averageIncome * .04f,
 			[AudienceSegment.UrbanRnB] = .03f + region.blackPopulation * (.12f + region.currentIntegration * .08f),
 			[AudienceSegment.CountryWestern] = .05f + (1f - region.urbanization) * .16f + (region.media?.hasCountryStations == true ? .06f : 0f),
-			[AudienceSegment.CollegeFolk] = .02f + Mathf.Clamp(collegesPerMillion / 25f, 0f, .12f),
+			// --census-region-keys: students per head (BuyerPopulationResearch.md §9.9). The institution count saturates
+			// the 0.12 cap in every region, so it never distinguished them.
+			[AudienceSegment.CollegeFolk] = .02f + (region.collegeStudentsPerThousand > 0f
+				? .12f * region.collegeStudentsPerThousand / CensusPopulation.NationalCollegeStudentsPerThousand1960
+				: Mathf.Clamp(collegesPerMillion / 25f, 0f, .12f)),
 			[AudienceSegment.UndergroundFM] = fm * (.02f + region.culturalProgressivism * .08f),
 			[AudienceSegment.JazzHiFiClassical] = .04f + region.urbanization * .06f,
 			[AudienceSegment.GospelChurch] = .02f + church * .12f,

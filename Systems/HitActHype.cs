@@ -28,6 +28,8 @@ public static class HitActHype {
 	public const float DefaultHalfLifeWeeks = 26f;
 	public const float Top40Share = 0.5f;
 	public const int Unset = int.MinValue;
+	/// <summary>"Seeded, never hit": the seed is read once and an act with no hit stays at zero.</summary>
+	public const int NeverHit = Unset + 1;
 	private static bool configured;
 	private static float awarenessLift = -1f;
 	private static float radioLift;
@@ -76,14 +78,20 @@ public static class HitActHype {
 		return Mathf.Max(Decay(artist.hypeLastTop10Week, week), Top40Share * Decay(artist.hypeLastTop40Week, week));
 	}
 
-	private static float Decay(int hitWeek, int week) =>
-		hitWeek == Unset || hitWeek == Unset + 1 ? 0f : Mathf.Pow(0.5f, Math.Max(0, week - hitWeek) / halfLife);
+	/// <summary>
+	/// A hit clock moved <paramref name="shift"/> weeks into the past. Every hit clock's sentinels (Unset, and hype's
+	/// NeverHit) sit at the bottom of int, so they are left alone: subtracting from them would wrap to a hit this week.
+	/// </summary>
+	internal static int AgeClock(int when, int shift) => when <= NeverHit ? when : when - shift;
 
-	// Unset + 1 marks "seeded, never hit", so the seed is read once and an act with no hit stays at zero.
+	private static float Decay(int hitWeek, int week) =>
+		hitWeek == Unset || hitWeek == NeverHit ? 0f : Mathf.Pow(0.5f, Math.Max(0, week - hitWeek) / halfLife);
+
+	// NeverHit marks "seeded, never hit", so the seed is read once and an act with no hit stays at zero.
 	private static int SeedWeek(SimulatedArtist artist, int bar) {
 		int lastYear = artist.publicHistory?.Where(e => e.peakPosition > 0 && e.peakPosition <= bar).Select(e => e.year)
 			.DefaultIfEmpty(0).Max() ?? 0;
-		return lastYear > 0 ? (lastYear - 1960) * 52 + 26 : Unset + 1;
+		return lastYear > 0 ? (lastYear - 1960) * 52 + 26 : NeverHit;
 	}
 
 	/// <summary>Launch awareness added to an AI single; 0 when off.</summary>
