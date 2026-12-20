@@ -38,7 +38,8 @@ param(
     [double]$ChartVisibilityExponent,
     [double]$NamedAppealActShare,
     [switch]$NamedAppealEarAct,
-    [switch]$WomQualityOnce
+    [switch]$WomQualityOnce,
+    [double]$PostPeakDemandDecay
 )
 $ErrorActionPreference = 'Stop'
 if (($PSBoundParameters.ContainsKey('GroupVariance') -or $EvidenceSpread -or $StrongAffinity) -and $Arm -ne 'live') {
@@ -111,6 +112,7 @@ if ($PSBoundParameters.ContainsKey('ChartVisibilityExponent')) { $extra += "--ch
 if ($PSBoundParameters.ContainsKey('NamedAppealActShare')) { $extra += "--named-appeal-act-share=$($NamedAppealActShare.ToString([System.Globalization.CultureInfo]::InvariantCulture))" }
 if ($NamedAppealEarAct) { $extra += '--named-appeal-ear-act' }
 if ($WomQualityOnce) { $extra += '--wom-quality-once' }
+if ($PSBoundParameters.ContainsKey('PostPeakDemandDecay')) { $extra += "--post-peak-demand-decay=$($PostPeakDemandDecay.ToString([System.Globalization.CultureInfo]::InvariantCulture))" }
 if ($VisitTargeting) {
     if (!$Visits) { throw 'Visit targeting requires visits.' }
     $extra += "--promotion30-visit-targeting=$VisitTargeting"

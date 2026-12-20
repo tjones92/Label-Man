@@ -460,6 +460,36 @@ Both clean fixes (`--wom-quality-once` and `--named-appeal-ear-act`) were stacke
 - **`p52a25womeart50r` (with `tail=50 + renorm`)** pushed `ALL/IN ≥2` (`131 / 120`), `1→2` (`29.5%`), `#81–100` suppression (`64, 36`), and industry pretax (`$167.39M`), **but** flooded `new` (`684 → 780`, `35.3%`, `medPk 62`), cut Major share (`18.78% / 17.62%`), lowered chart units (`193.16M`), and pulled back `ALL ≥3..6` (`62/30/17/11`), `IN ≥3..5` (`55/27/16`), `2→3 / 3→4 / 4→5`, and `p=3+` (`39.0%`, `research-graduated 98`).
 - **Reference unchanged:** keep `p50a25t50r` as the documented reference until `p52a25womear` is confirmed across `5101, 5202, 5303`.
 
+## Rungs past `≥2` audit, `p53`/`p54` factorial, and `p55` post-peak decay (seed `5707`)
+
+A read-only audit of `p52a25womear` (`5707`), `p51a25ear` (`5101–5303`), `p51a25wom` (`5101–5303`), and 3 historical 105-week windows (`hot100_weekly.csv`) ruled out cadence, drops, chart entry, and Top 10 share as the `≥2` bottleneck:
+- **Cadence & entry already match or beat History:** after hit 2, `96.4–97.9%` launch a follow-up in 26 wk (`1.94–2.04` singles, drops `1.0–1.9%`), and `hasEnt` is `82.1–92.8%` vs History `82.7%` (after hit 3: `92.3–95.1%` vs `93.1%`).
+- **Missing mass is `#11–40`, not `T10`:** `p=2` `#11–40` was `17.3–18.5%` vs History `29.7%` (while `T10` was `13.7–15.1%` vs `16.1%`); `p=3` `#11–40` was `16.1–23.4%` vs `34.3%` (`T10` `13.8–16.8%` vs `13.6%`).
+- **Conversion curve is `p`-invariant:** `P(T40 | fit_mult)` (`fit_mult = icr / (iqf × acc × fmt)`) matched across `p=0..4+` (`<0.08`: `0–11%`, `0.08–0.14`: `18–26%`, `0.14–0.22`: `47–65%`, `0.22–0.35`: `74–100%`, `≥0.35`: `88–100%`). With `--single-commercial-fit-launch-weight=0` and `--single-fit-no-chart-clock`, `62–68%` of `p=2,3` charted singles sat below `fit_mult = 0.14` (inside `#61–100`, `fan% + lik%` was `26–31%` of raw demand), and `NationalSingleAwarenessCeiling = 0.60f` ([ChartManager.cs](../Systems/ChartManager.cs#L3137-L3143)) clipped `73–76%` of all charted singles (`100%` of `T10`, `98%` of `#11–40`).
+
+### 2×3 factorial (`ActShare ∈ {0.25, 0.35, 0.45}` × `CellCurrencyShift ∈ {1.0, 1.5}`, capped) + post-peak decay (`d ∈ {0.75, 0.72}`)
+
+Wired `-PostPeakDemandDecay` in [RunPromotion30.ps1](../SimTools/RunPromotion30.ps1) (overrides the profile's `0.8` cleanly via [SimulationArguments.cs](../Systems/SimulationArguments.cs#L422-L423); no rebuild needed). All 5 new runs completed cleanly on seed `5707` (105 weeks; `errors.log = 0` bytes on all):
+
+| Arm (seed `5707`, 105 wk) | `ActShare` | `cs` | `d` | `T40` (`nAll`) | `wksT40 / wksT10` | `ALL ≥2/≥3/≥4/≥5/≥6` | `IN ≥2/≥3/≥4/≥5/≥6` | `1→2 / 2→3 / 3→4` | `new` T40% (`n`, `medPk`) | `p=2` T40% | `p=3+` T40% (`n`, `medPk`) | `q<.72 / q≥.72` (cliff) | `Major T40/T10` | `Units / WO / Pretax` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `p52a25womear` | `0.25` | `1.0` | `0.80` | `580` (`1,485`) | `7.31 / 4.67` | `119/64/34/25/13` | `109/59/32/21/9` | `27.2/40.2/53.5%` | `37.4%` (`684`, `58`) | `31.6%` | `44.7%` (`197`, `47`) | `33.3/52.1%` (`1.56×`) | `21.7/26.0%` | `199.4M / $3.56M / $164.1M` |
+| `p53a35womear` | `0.35` | `1.0` | `0.80` | `580` (`—`) | `—` | `119/61/38/27/18` | `112/56/38/22/15` | `28.4/47.3/47.7%` | **`38.9%`** (`646`, `58`) | `34.9%` | `44.3%` (`212`, `46`) | `36.4/50.0%` (`1.37×`) | `22.4/22.8%` | `200.8M / $3.50M / $164.1M` |
+| **`p53a45womear`** | `0.45` | `1.0` | `0.80` | `582` (`1,474`) | `7.29 / 4.59` | `120/64/40/26/16` | `109/59/37/22/15` | `32.4/40.6/63.8%` | `37.1%` (`644`, `58`) | `32.7%` | `48.0%` (`221`, `42`) | **`43.5/52.2%` (`1.20×`)** | `22.2/21.7%` | `203.0M /` **`$3.39M`** `/ $165.1M` |
+| `p54a25cs15womear` | `0.25` | `1.5` | `0.80` | `570` (`—`) | `—` | `118/59/36/25/16` | `110/54/36/20/14` | `29.4/38.9/63.6%` | `35.4%` (`695`, `61`) | `32.6%` | `47.2%` (`195`, `43`) | `31.0/59.5%` (`1.92×`) | `22.5/25.8%` | `198.9M / $3.52M / $165.8M` |
+| `p54a35cs15womear` | `0.35` | `1.5` | `0.80` | `573` (`—`) | `—` | `118/50/38/21/14` | `107/48/34/20/13` | `26.8/43.3/64.1%` | `36.0%` (`700`, `62`) | `29.0%` | `51.8%` (`191`, `39`) | `41.0/60.2%` (`1.47×`) | `20.9/23.5%` | `198.9M / $3.51M / $165.5M` |
+| `p54a45cs15womear` | `0.45` | `1.5` | `0.80` | `566` (`1,480`) | `7.49 / 4.88` | `110/67/40/29/19` | `100/63/38/28/17` | `32.2/54.9/52.9%` | `33.5%` (`648`, `61`) | **`38.6%`** | `48.1%` (`243`, `42`) | `35.0/60.3%` (`1.72×`) | `23.0/21.7%` | `202.0M / $3.60M / $165.3M` |
+| `p55a45cs15ppd75` | `0.45` | `1.5` | `0.75` | `592` (`1,510`) | `7.16 / 4.82` | `125/61/35/23/14` | `117/54/33/22/11` | `28.5/44.7/60.4%` | `38.3%` (`698`, `57`) | `36.3%` | `42.1%` (`195`, `46`) | `30.7/54.3%` (`1.77×`) | `20.8/20.9%` | `200.3M / $3.97M / $165.4M` |
+| **`p55a45cs15ppd72`** | `0.45` | `1.5` | `0.72` | **`593`** (`1,532`) | **`7.15 / 4.73`** | **`121/64/43/31/22`** | **`112/60/41/30/18`** | **`33.1/46.4/70.2%`** | `33.1%` (`689`, `62`) | `33.3%` | **`57.7%` (`213`, `36`)** | `48.7/62.8%` (`1.29×`) | `21.1/22.8%` | **`203.4M`** `/ $3.86M /` **`$166.8M`** |
+| **History (`3-win avg`)** | — | — | — | **`621`** (`1,430`) | **`6.76 / 4.78`** | `113/63/40/27/20` | `105/56/35/24/18` | `31.7/53.9/69.4%` | `40.0%` (`642`, `55`) | `45.7%` | `~54%` (`238`, `36`) | — | — | — |
+
+**Key findings (`cs=1.0 → 1.5`, paired across `0.25/0.35/0.45` on seed `5707`):**
+- **`ActShare` (`0.25 → 0.45`)** lifted `ALL ≥4..6` cleanly at both `cs=1.0` (`34/25/13 → 40/26/16`) and `cs=1.5` (`36/25/16 → 40/29/19`), raised chart units (`199.4M → 203.0M`), cut write-offs (`$3.56M → $3.39M`), and narrowed the `p=3+` quality cliff (`1.56× → 1.20×`) without touching `T40` or `new`.
+- **`cs=1.5` (vs `1.0`)** was 3/3 same-sign on all three pairs: it lifted `p=3+` `q ≥ 0.72` (**`51.4% → 60.0%` pooled, `+8.6 pp, z = +2.29`**; `q < 0.72` flat at `38.3% → 35.6%`, `z = −0.67`), dipped `new` modestly (**`37.8% → 35.0%` pooled, `−2.8 pp, z = −1.84`**), and reduced distinct `T40` (`580→570`, `580→573`, `582→566`) by lengthening `meanWksInT40` (`7.29 → 7.49` vs History `6.76` wk).
+- **`--post-peak-demand-decay` (`0.80 → 0.75 / 0.72`)** cut `meanWksInT40` from **`7.49 → 7.16 / 7.15` wk** (halfway to History's `6.76`), freed **`+26–27` Top 40 hits** (`566 → 592 / 593`), and held `meanWksInT10` right on History (`4.73–4.82` vs `4.78`), at the cost of `+$0.26–0.37M` write-offs (`$3.60M → $3.86–3.97M`). Whether those freed slots landed in `new` (`ppd75`: `38.3%`, `ALL ≥6 = 14`) vs `p=3+` (`ppd72`: `57.7%`, `medPk 36`, `ALL 121/64/43/31/22`, `IN 112/60/41/30/18`) is single-seed allocation noise.
+
+- **New experimental candidate (`p55a45cs15ppd72`):** promoted over `p50a25t50r` as the current experimental candidate (`ActShare=0.45`, `CellCurrencyShift=1.5` capped, `--named-appeal-ear-act`, `--wom-quality-once`, `--post-peak-demand-decay=0.72`).
+
 ## Reproduction
 
 ```powershell
@@ -485,10 +515,16 @@ powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p48
 # Previous experimental reference (p49a25): p47csc + per-act commercial-fit share (0.25)
 powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p49a25 -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.0 -CellCurrencyShiftCap -NamedAppealActShare 0.25
 
-# Current experimental reference (p50a25t50r): p49a25 + renormalized tail-rank 50
+# Previous experimental reference (p50a25t50r): p49a25 + renormalized tail-rank 50
 powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p50a25t50r -Arm live -Weeks 105 -Seeds 5101 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.0 -CellCurrencyShiftCap -NamedAppealActShare 0.25 -ChartExposureTailRank 50 -ChartExposureTailRenorm
 
 # Candidate stacked clean fixes on holdout seed 5707 (no tail=50; with tail=50 + renorm)
 powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p52a25womear -Arm live -Weeks 105 -Seeds 5707 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.0 -CellCurrencyShiftCap -NamedAppealActShare 0.25 -NamedAppealEarAct -WomQualityOnce
 powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p52a25womeart50r -Arm live -Weeks 105 -Seeds 5707 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.0 -CellCurrencyShiftCap -NamedAppealActShare 0.25 -NamedAppealEarAct -WomQualityOnce -ChartExposureTailRank 50 -ChartExposureTailRenorm
+
+# Current experimental candidate (p55a45cs15ppd72) and screening runs (seed 5707)
+powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p53a45womear -Arm live -Weeks 105 -Seeds 5707 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.0 -CellCurrencyShiftCap -NamedAppealActShare 0.45 -NamedAppealEarAct -WomQualityOnce
+powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p54a45cs15womear -Arm live -Weeks 105 -Seeds 5707 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.5 -CellCurrencyShiftCap -NamedAppealActShare 0.45 -NamedAppealEarAct -WomQualityOnce
+powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p55a45cs15ppd75 -Arm live -Weeks 105 -Seeds 5707 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.5 -CellCurrencyShiftCap -NamedAppealActShare 0.45 -NamedAppealEarAct -WomQualityOnce -PostPeakDemandDecay 0.75
+powershell -ExecutionPolicy Bypass -File SimTools/RunPromotion30.ps1 -RunTag p55a45cs15ppd72 -Arm live -Weeks 105 -Seeds 5707 -GroupVariance .50 -Visits all -VisitRequests -VisitMargins -ComboA -CappedCampaignForecast -SingleForecastExcess -CellCurrencyShift 1.5 -CellCurrencyShiftCap -NamedAppealActShare 0.45 -NamedAppealEarAct -WomQualityOnce -PostPeakDemandDecay 0.72
 ```
