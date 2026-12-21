@@ -10,6 +10,7 @@ public enum TradeChartKind { Hot100, TopLps, RnB, Country, EasyListening, Region
 public sealed class TradeChartRow {
 	public RecordRuntimeData Record;
 	public int Rank, LastRank;
+	public string Evidence;
 }
 
 /// <summary>A list ready to print: its title, what it ranks, and the rows (empty with a note when the list is not
@@ -141,15 +142,22 @@ public static class TradeCharts {
 		string heading = countersOnly ? "REGIONAL ACTION · COUNTER SALES" : "REGIONAL ACTION";
 		var view = new TradeChartView { Title = $"{TradeName} {heading} — {name.ToUpperInvariant()}", Noun = "SINGLES", ListName = list };
 		if (region == null) return view;
-		List<RecordRuntimeData> top = manager.GetAllRecords()
+		int week = manager.GetCurrentChartWeek();
+		var top = manager.GetAllRecords()
 			.Where(r => r.baseRecord != null && r.baseRecord.format != ReleaseFormat.Album)
-			.Select(r => (Record: r, Units: RegionalActionUnits(r, region.regionId, manager.GetCurrentChartWeek(), countersOnly)))
+			.Select(r => (Record: r, Units: RegionalActionUnits(r, region.regionId, week, countersOnly)))
 			.Where(r => r.Units > 0)
 			.OrderByDescending(r => r.Units).ThenBy(r => r.Record.baseRecord.recordId, StringComparer.Ordinal)
-			.Select(r => r.Record)
 			.Take(RegionalListSize).ToList();
-		for (int i = 0; i < top.Count; i++)
-			view.Rows.Add(new TradeChartRow { Record = top[i], Rank = i + 1, LastRank = -1 });
+		for (int i = 0; i < top.Count; i++) {
+			var (record, units) = top[i];
+			string evidence = $"#{i + 1} of {top.Count} listed · {units:N0} {(countersOnly ? "settled trunk copies" : "counted regional copies")}";
+			if (countersOnly && PlayerDesk.Instance is { } desk) {
+				int previous = desk.SettledRegionalTrunkUnits(record.baseRecord.recordId, region.regionId, week - 1, true);
+				if (previous > 0) evidence += $" · {previous:N0} last issue";
+			}
+			view.Rows.Add(new TradeChartRow { Record = record, Rank = i + 1, LastRank = -1, Evidence = evidence });
+		}
 		if (view.Rows.Count == 0) view.Note = countersOnly ? "NO TRUNK SALES REPORTED FROM THIS MARKET THIS WEEK." : "NO SALES REPORTED FROM THIS MARKET THIS WEEK.";
 		return view;
 	}

@@ -590,7 +590,7 @@ public partial class PlayerDesk : Node {
 	/// <summary>Why the label folded, shown on the game-over card.</summary>
 	public string GameOverReason { get; private set; }
 	/// <summary>How far into the red the bank will let you go before it closes you (a negative dollar figure).</summary>
-	public float CreditFloor => -OverdraftMonths * Mathf.Max(1f, Label?.GetMonthlyOverhead() ?? 0f);
+	public float CreditFloor => -OverdraftMonths * Mathf.Max(1f, OfficeMonthlyOverhead);
 	/// <summary>Consecutive months the label has ended under water. At <see cref="MaxMonthsInTheRed"/> the run ends.</summary>
 	public int MonthsInTheRed => monthsInTheRed;
 	/// <summary>Months of red left before the bank closes you (0 while solvent).</summary>
@@ -654,7 +654,7 @@ public partial class PlayerDesk : Node {
 	public static float PressingCost(int quantity, bool isRepress = false) =>
 		(isRepress ? 0f : PressLacquerSetup) + PressShipping + Mathf.Max(0, quantity) * (PressVinylPerUnit + PressSleeveLabelPerUnit);
 
-	/// <summary>Pressed 45s of one single sitting on hand at the office, to be carried out to towns.
+	/// <summary>Unreserved pressed 45s at the office. Reserved copies are tracked on their orders.
 	/// Promo mechanic directive §3.1: <see cref="PromoRemaining"/> is a second, disjoint pool struck off
 	/// the same run -- free goods that can never be sold. Neither pool ever converts into the other.</summary>
 	public sealed class PressStock {
@@ -882,10 +882,8 @@ public partial class PlayerDesk : Node {
 		PreOrder       // a DJ liked the acetate and word reached a counter: hold me some when the pressing lands
 	}
 
-	/// <summary>One piece of "they called me" demand (directive §4.2): a stop asking for stock beyond
-	/// what the player has physically carried out. The player answers it with the same Pitch/Consign/
-	/// Service verbs as any other stop -- there is no separate "fulfill" action -- or lets it lapse,
-	/// which costs relationship at a known account and just evaporates at a stranger one (§4.3).</summary>
+	/// <summary>One order from an account asking for stock. Visit or arrange local delivery for an eligible reorder.
+	/// The outstanding quantity excludes cartons already dispatched, and reserved stock stays at the office.</summary>
 	public sealed class InboundCall {
 		public string StopId;
 		public string RecordId;
@@ -894,8 +892,11 @@ public partial class PlayerDesk : Node {
 		public int RequestedQty;
 		public InboundCallReason Reason;
 		public int ExpiresWeek;
+		public bool RepeatOrder;
+		public int ReservedCopies;
+		public int DispatchedCopies;
 		/// <summary>What terms they're expecting if you show up -- true reads as "leave it on consignment",
-		/// false as "COD's fine." A hint for the office readout, not an enforced contract.</summary>
+		/// false as "COD's fine." The local delivery route is available for cash reorders.</summary>
 		public bool ConsignmentTerms;
 	}
 
@@ -1134,6 +1135,7 @@ public partial class PlayerDesk : Node {
 	public override void _Ready() {
 		if (TimeManager.Instance != null) {
 			TimeManager.Instance.OnDayStarted += OnDayStarted;
+			TimeManager.Instance.OnDayEnded += FinishOfficeDay;
 			TimeManager.Instance.OnHourChanged += OnHourChanged;
 			// PlayerDesk is the last autoload, so this handler runs after ChartManager's --
 			// which is where the week is settled and the revenue booked. The books are read
@@ -1143,6 +1145,8 @@ public partial class PlayerDesk : Node {
 			// by the time this runs, so the solvency check reads the post-overhead balance.
 			TimeManager.Instance.OnMonthChanged += OnMonthChanged;
 			TimeManager.Instance.PlayerStopProbe = ProbeSkipStop;
+			TimeManager.Instance.PlayerDeadlineStop = StopSkipForOfficeProof;
+			TimeManager.Instance.PlayerPhoneStop = StopSkipForDj;
 			TimeManager.Instance.LateStopProbe = StudioLateStop;
 			AttachFatigueClock(TimeManager.Instance);
 		}
@@ -1168,10 +1172,13 @@ public partial class PlayerDesk : Node {
 		if (MechanicalRoyaltyService.OutsiderCutInPaid == OnOutsiderCutInPaid) MechanicalRoyaltyService.OutsiderCutInPaid = null;
 		if (TimeManager.Instance != null) {
 			TimeManager.Instance.OnDayStarted -= OnDayStarted;
+			TimeManager.Instance.OnDayEnded -= FinishOfficeDay;
 			TimeManager.Instance.OnHourChanged -= OnHourChanged;
 			TimeManager.Instance.OnWeekEnded -= OnWeekEnded;
 			TimeManager.Instance.OnMonthChanged -= OnMonthChanged;
 			if (TimeManager.Instance.PlayerStopProbe == ProbeSkipStop) TimeManager.Instance.PlayerStopProbe = null;
+			if (TimeManager.Instance.PlayerPhoneStop == StopSkipForDj) TimeManager.Instance.PlayerPhoneStop = null;
+			if (TimeManager.Instance.PlayerDeadlineStop == StopSkipForOfficeProof) TimeManager.Instance.PlayerDeadlineStop = null;
 			if (TimeManager.Instance.LateStopProbe == StudioLateStop) TimeManager.Instance.LateStopProbe = null;
 			DetachFatigueClock(TimeManager.Instance);
 		}
@@ -1212,6 +1219,7 @@ public partial class PlayerDesk : Node {
 	/// </summary>
 	private void OnMonthChanged(GameDate date) {
 		if (Label == null || IsGameOver) return;
+		BillOfficeAccount(date);
 		CloseConvictionQuarter(date);
 		// Early-game §4.3: the backer's payment comes out after the overhead and before the bank looks. It is taken from
 		// cash above zero only, so it can't turn a check red.
@@ -3419,6 +3427,7 @@ public partial class PlayerDesk : Node {
 		if (stop.Kind == StopKind.Station) { message = $"{stop.DisplayName} doesn't buy records -- service it instead."; return false; }
 		if (stop.CityId != CurrentCityId) { message = "You have to be in town to work that account."; return false; }
 		if (string.IsNullOrEmpty(recordId)) { message = "Pick a single to leave here."; return false; }
+		if (HasShipmentCommitment(stopId, recordId)) { message = "This reorder is being filled from the office."; return false; }
 		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to sell right now -- the master's out."; return false; }
 		stockOnHand = StockFor(recordId);
 		if (stockOnHand == null || stockOnHand.Remaining <= 0) { message = "None of that pressed on hand -- order a run and let it come in first."; return false; }
@@ -4106,6 +4115,7 @@ public partial class PlayerDesk : Node {
 	/// MissedCallStreak, capped at MissedCallMaxPenalty).</summary>
 	private void ExpireInboundCalls(int week) {
 		foreach (InboundCall call in inboundCalls.Where(c => c.ExpiresWeek <= week).ToList()) {
+			ReleaseOfficeReservation(call);
 			inboundCalls.Remove(call);
 			PlayerStop stop = GetStop(call.StopId);
 			if (stop == null) continue;
@@ -4227,11 +4237,12 @@ public partial class PlayerDesk : Node {
 		!stop.OnHand.TryGetValue(recordId, out ConsignmentLot lot) || lot.Placed <= 0;
 
 	private void AddCall(PlayerStop stop, string recordId, int qty, InboundCallReason reason, int week, bool consignment,
-			int expiresWeek = 0, string referringStopId = null) {
+			int expiresWeek = 0, string referringStopId = null, bool repeatOrder = false) {
 		stop.PassedRecordIds.Remove(recordId); // a call in is the "potential success" that reopens a pass
 		inboundCalls.Add(new InboundCall {
 			StopId = stop.StopId, RecordId = recordId, ReferringStopId = referringStopId, Week = week, RequestedQty = Mathf.Max(1, qty),
-			Reason = reason, ExpiresWeek = expiresWeek > 0 ? expiresWeek : week + CallExpiryWeeks, ConsignmentTerms = consignment
+			Reason = reason, ExpiresWeek = expiresWeek > 0 ? expiresWeek : week + CallExpiryWeeks, ConsignmentTerms = consignment,
+			RepeatOrder = repeatOrder
 		});
 		string reasonText = reason switch {
 			InboundCallReason.SoldOut => "sold out and wants more",
@@ -4296,7 +4307,7 @@ public partial class PlayerDesk : Node {
 	/// for that single, on top of that verb's own relationship gain.</summary>
 	private string TryFulfillCall(PlayerStop stop, string recordId, bool runnerVisit = false) {
 		InboundCall call = inboundCalls.FirstOrDefault(c => c.StopId == stop.StopId && c.RecordId == recordId);
-		if (call == null) return null;
+		if (call == null || call.ReservedCopies > 0 || call.DispatchedCopies > 0) return null;
 		inboundCalls.Remove(call);
 		TouchStop(stop, 0.06f, runnerVisit);
 		return " You got there before they gave up waiting.";
@@ -4499,6 +4510,7 @@ public partial class PlayerDesk : Node {
 		foreach (string stopId in runner.RouteStopIds.ToList()) {
 			if (runner.CartonRemaining <= 0) break;
 			if (!allStops.TryGetValue(stopId, out PlayerStop stop)) continue;
+			if (HasShipmentCommitment(stopId, recordId)) continue;
 
 			runner.Familiarity.TryGetValue(stopId, out float familiarity);
 			bool untried = IsUntriedAt(stop, recordId);
@@ -4642,11 +4654,13 @@ public partial class PlayerDesk : Node {
 		string refusal = TravelRefusal(CurrentCityId, dest.cityId, mode);
 		if (refusal != null) { message = refusal; return false; }
 		(int hours, float gas) = TravelQuote(CurrentCityId, dest.cityId, mode);
-		// The last bus leaves when the working day ends: a bus rider can't push a trip into overtime the way a driver can.
-		if (!TimeManager.Instance?.CanAffordHours(hours, allowOvertime: mode != TransportMode.Bus) ?? true) {
-			message = mode == TransportMode.Bus
-				? $"The last bus leaves at {TimeManager.Instance?.RegularWorkdayEndTime}: {dest.name} is {hours}h by bus and it won't make it. Try tomorrow, or get a car."
-				: $"Not enough daylight to make {dest.name} today ({hours}h) -- rest and start fresh.";
+		TimeManager clock = TimeManager.Instance;
+		if (mode == TransportMode.Bus && clock?.CanBoardBus != true) {
+			message = $"The last bus leaves at {clock?.RegularWorkdayEndTime}. Catch it before then tomorrow.";
+			return false;
+		}
+		if (mode != TransportMode.Bus && clock?.CanAffordHours(hours, allowOvertime: true) != true) {
+			message = $"Not enough daylight to make {dest.name} today ({hours}h) -- rest and start fresh.";
 			return false;
 		}
 		// The drive home always goes, gas on the label's tab like the motel (cash may go negative; the
@@ -4655,7 +4669,8 @@ public partial class PlayerDesk : Node {
 		if (!goingHome && Label.cashReserves < gas) { message = $"You're ${gas - Label.cashReserves:N0} short of the ${gas:N0} {TravelCostWord(mode)}."; return false; }
 
 		LeaveStudioTripFor(dest.cityId);
-		Spend(hours);
+		if (mode == TransportMode.Bus) clock.RideBus(hours);
+		else Spend(hours);
 		ChargeBusFatigue(mode, hours);
 		if (gas > 0f) { Label.cashReserves -= gas; Label.monthlyExpenses += gas; }
 		// A new trip out of town starts with empty hands; walking back through the office door ends it.
@@ -5018,8 +5033,9 @@ public partial class PlayerDesk : Node {
 		// ringing when the day ended rang out.
 		AdvanceConvictionMulling(date);
 		LetItRing();
-		ResolveRings(AtHome);
+		ResolveRings(AtHome, 0);
 		SecretaryAtDawn();
+		ResolveRings(AtHome);
 		ExpireDecisionCalls();
 		CallersAtDawn();
 		ChargeHotelIfAway();
@@ -5047,6 +5063,7 @@ public partial class PlayerDesk : Node {
 		ProcessMasterDealsDawn(date);
 		ProcessSongPlacementsDawn();
 		ProcessTrunkDay();
+		ReceiveOfficeShipments();
 		FlagUnworkedStock();
 		CheckWeeklyInboundCalls();
 		CheckWeeklyRunner();
@@ -5066,6 +5083,12 @@ public partial class PlayerDesk : Node {
 		if (date > GameDate.StartDate) RefreshMorningDigest(date.AddDays(-1), date);
 		QueueDawnAutosave();
 		Changed?.Invoke();
+	}
+
+	private void FinishOfficeDay(GameDate date) {
+		if (Label == null || IsGameOver || (OfficeEmployee == null && !Office.Storefront && !Office.MoveDay.HasValue && Office.ServiceOrder == null)) return;
+		LetItRing();
+		ResolveRings(AtOfficeDesk, MinutesPerDay - 1);
 	}
 
 	/// <summary>The paper for the morning of <paramref name="today"/>: everything the office logged yesterday
@@ -6321,7 +6344,7 @@ public partial class PlayerDesk : Node {
 					StopId = stop.StopId, Relationship = stop.Relationship, LastVisitWeek = stop.LastVisitWeek,
 					StockReport = stop.StockReport == null ? null : new ShopStockReport {
 						Records = new Dictionary<string, ShopStockCount>(stop.StockReport.Records, StringComparer.Ordinal),
-						Balance = stop.StockReport.Balance
+						Balance = stop.StockReport.Balance, ObservedDay = stop.StockReport.ObservedDay
 					},
 					OpenBalance = stop.OpenBalance, MissedCallStreak = stop.MissedCallStreak,
 					LastApproachYear = stop.LastApproachDate.year, LastApproachMonth = stop.LastApproachDate.month,
@@ -6348,7 +6371,8 @@ public partial class PlayerDesk : Node {
 			InboundCalls = inboundCalls.Select(call => new InboundCallSaveData {
 				StopId = call.StopId, RecordId = call.RecordId, Week = call.Week,
 				RequestedQty = call.RequestedQty, Reason = (int)call.Reason,
-				ExpiresWeek = call.ExpiresWeek, ConsignmentTerms = call.ConsignmentTerms, ReferringStopId = call.ReferringStopId
+				ExpiresWeek = call.ExpiresWeek, ConsignmentTerms = call.ConsignmentTerms, ReferringStopId = call.ReferringStopId,
+				RepeatOrder = call.RepeatOrder, ReservedCopies = call.ReservedCopies, DispatchedCopies = call.DispatchedCopies
 			}).ToList(),
 			LastCallGenWeek = lastCallGenWeek,
 			PendingRings = SavePendingRings(),
@@ -6656,7 +6680,7 @@ public partial class PlayerDesk : Node {
 				stop.LastVisitWeek = saved.LastVisitWeek;
 				stop.StockReport = saved.StockReport == null ? null : new ShopStockReport {
 					Records = new Dictionary<string, ShopStockCount>(saved.StockReport.Records, StringComparer.Ordinal),
-					Balance = saved.StockReport.Balance
+					Balance = saved.StockReport.Balance, ObservedDay = saved.StockReport.ObservedDay
 				};
 				stop.OpenBalance = saved.OpenBalance;
 				stop.MissedCallStreak = saved.MissedCallStreak;
@@ -6714,12 +6738,14 @@ public partial class PlayerDesk : Node {
 
 		inboundCalls.Clear();
 		foreach (InboundCallSaveData saved in data.InboundCalls ?? new List<InboundCallSaveData>()) {
-			if (!liveStops.ContainsKey(saved.StopId)) continue; // same ghost-account guard as StopState above
-			inboundCalls.Add(new InboundCall {
+			var order = new InboundCall {
 				StopId = saved.StopId, RecordId = saved.RecordId, Week = saved.Week,
 				RequestedQty = saved.RequestedQty, Reason = (InboundCallReason)saved.Reason,
-				ExpiresWeek = saved.ExpiresWeek, ConsignmentTerms = saved.ConsignmentTerms, ReferringStopId = saved.ReferringStopId
-			});
+				ExpiresWeek = saved.ExpiresWeek, ConsignmentTerms = saved.ConsignmentTerms, ReferringStopId = saved.ReferringStopId,
+				RepeatOrder = saved.RepeatOrder, ReservedCopies = saved.ReservedCopies, DispatchedCopies = saved.DispatchedCopies
+			};
+			if (liveStops.ContainsKey(saved.StopId)) inboundCalls.Add(order);
+			else ReleaseOfficeReservation(order);
 		}
 		lastCallGenWeek = data.LastCallGenWeek;
 		RestorePendingRings(data);

@@ -5,6 +5,32 @@ using Godot;
 public partial class PlayerDeskPanel {
 	private string selectedTownShopSingleId;
 
+	private static string CounterPlacement(PlayerDesk desk, PlayerDesk.PlayerStop stop, string recordId) {
+		if (stop.OnHand.TryGetValue(recordId, out var lot) && lot.Placed > 0)
+			return lot.ReturnRequested ? "return requested" : lot.ConsignmentTerms ? "on consignment" : "placed COD";
+		if (!stop.PassedRecordIds.Contains(recordId)) return null;
+		if (desk.IsMasterOut(recordId) || (desk.StockFor(recordId)?.Remaining ?? 0) == 0 || desk.CarryLeft == 0)
+			return "COD passed";
+		return desk.HasWorkedStopToday(stop.StopId) ? "COD passed · try consignment tomorrow" : "COD passed · try consignment";
+	}
+
+	private void DrawShopAccount(PlayerDesk desk, PlayerDesk.PlayerStop shop) {
+		foreach (var (record, report) in PlayerDesk.ReportedCounterStock(shop)) {
+			int sold = System.Math.Max(0, report.Placed - report.Remaining);
+			string asOf = shop.StockReport?.ObservedDay is int day
+				? $" as of {LocalSceneRoomService.Date(day).ToShortString()}" : "";
+			Body($"“{desk.TitleForRecord(record)}” · {CounterPlacement(desk, shop, record)} · "
+				+ $"{report.Remaining:N0} reported on shelf · {sold:N0} sold from this lot{asOf}");
+		}
+		int week = ChartManager.Instance.GetCurrentChartWeek();
+		foreach (var (record, lot) in shop.OnHand.Where(pair => pair.Value.WindowCardExpiresWeek > 0 && pair.Value.WindowCardExpiresWeek >= week)) {
+			int weeksLeft = lot.WindowCardExpiresWeek - week + 1;
+			Body($"“{desk.TitleForRecord(record)}” · Window card helps copies sell through · {Plural.Of(weeksLeft, "chart week")} left, including this week");
+		}
+		foreach (string record in shop.PassedRecordIds.Where(id => !shop.OnHand.ContainsKey(id)))
+			Body($"“{desk.TitleForRecord(record)}” · {CounterPlacement(desk, shop, record)}");
+	}
+
 	private void DrawRecordShop(PlayerDesk desk, PlayerDesk.PlayerStop shop) {
 		Body(PlayerDesk.ShopWindow(shop));
 		var clerk = content;

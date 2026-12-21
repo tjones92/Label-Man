@@ -629,8 +629,9 @@ public static class CompositionCatalogService {
 		if (song.genreTagIds != null && song.genreTagIds.Length > 0) {
 			record.genreTagIds = MergeTags(record.genreTagIds, song.genreTagIds);
 		}
-		PolarSongMetadataService.RegisterRecord(record, song, TimeManager.Instance?.CurrentDate ?? default, proposal: proposal);
-		AdmitUnpublished(song,TimeManager.Instance?.CurrentDate.year??song.originYear,record.masterId);
+		GameDate recorded = record.releaseDate.year > 0 ? record.releaseDate : TimeManager.Instance?.CurrentDate ?? default;
+		PolarSongMetadataService.RegisterRecord(record, song, recorded, proposal: proposal);
+		AdmitUnpublished(song, recorded.year > 0 ? recorded.year : song.originYear, record.masterId);
 	}
 
 	// ---- Establishment change log ---------------------------------------------------------------

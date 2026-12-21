@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
@@ -966,8 +966,7 @@ public partial class PlayerDesk : Node {
 		RolodexEntry entry = call.entry;
 		entry.acetatesPlayed.Add(c.baseRecord.recordId);
 
-		float verdict = (c.recordHook * 0.6f + c.recordProduction * 0.4f) * Mathf.Clamp(c.djGenreAffinity, 0.6f, 1.3f)
-			+ (c.djTaste - 0.5f) * 0.10f;
+		float verdict = DjListeningScore(c);
 		string line; float gain;
 		if (c.formatAdmittance < 0.08f) {
 			line = "\"It sounds like a record. It isn't a record I can play. Take it to somebody whose format it fits.\"";

@@ -50,7 +50,8 @@ public partial class PlayerDeskPanel {
 		if (desk == null || desk.Calling == PlayerDesk.CallerAt.None || PaperModal.IsOpen) return;
 		CallerCard card = desk.PickUp(out string message);
 		if (card == null) { Say(message, false); return; }
-		ShowCallerCard(this, card);
+		if (card.DjConversation != null) OpenRolodex();
+		else ShowCallerCard(this, card);
 		Refresh();
 	}
 
@@ -124,51 +125,47 @@ public partial class PlayerDeskPanel {
 		foreach (var call in desk.AnsweredDecisionCalls) {
 			var card = desk.DecisionCallCard(call);
 			Body(call.RecordId == null ? $"{card.From} rang. {card.After}" : $"{card.From} rang about {desk.TitleForRecord(call.RecordId)}. {card.After}");
-			var button = Btn("CALL BACK (10m)");
-			button.Disabled = !desk.AtHome;
-			button.Pressed += () => {
-				var modal = PaperModal.Open(this, "ON THE LINE", 680);
-				modal.AddText(card.From);
-				modal.AddText(card.Said);
-				modal.AddText(card.After);
-				AddDecisionButtons(this, modal, desk, call, callback: true);
-			};
-			content.AddChild(button);
+			DrawDecisionCallback(desk, call);
 		}
+	}
+
+	private void DrawDecisionCallback(PlayerDesk desk, DecisionCallSaveData call) {
+		var button = Btn("CALL BACK (10m)");
+		button.Disabled = !desk.AtHome;
+		button.Pressed += () => {
+			var card = desk.DecisionCallCard(call);
+			var modal = PaperModal.Open(this, "ON THE LINE", 680);
+			modal.AddText(card.From);
+			modal.AddText(card.Said);
+			modal.AddText(card.After);
+			AddDecisionButtons(this, modal, desk, call, callback: true);
+		};
+		content.AddChild(button);
 	}
 
 	private void SecretaryMessages(PlayerDesk desk) {
 		if (desk.SecretarySlips.Count == 0) return;
 		Heading("WHILE YOU WERE OUT");
 		foreach (var slip in desk.SecretarySlips) {
-			Body($"{slip.From} · {LocalSceneRoomService.Date(slip.Day).ToHeadlineString()}\n{slip.Text}\n{slip.Deadline}");
+			string time = slip.Minute is int minute ? $" · {PlayerDesk.ClockText(minute)}" : "";
+			string takenBy = slip.TakenBy == null ? "" : $"\nTaken by {slip.TakenBy}";
+			Body($"{slip.From} · {LocalSceneRoomService.Date(slip.Day).ToHeadlineString()}{time}\n{slip.Text}\n{slip.Deadline}{takenBy}");
+			var order = slip.StopId == null ? null : desk.OrdersAt(slip.StopId, slip.RecordId).FirstOrDefault();
+			if (desk.IsLocalShippingOrder(order)) DrawShippingOrder(desk, order, slip.From);
+			if (order is { ReservedCopies: 0, DispatchedCopies: 0 } &&
+				desk.StopsInCity(desk.CurrentCityId).Any(stop => stop.StopId == slip.StopId)) {
+				var fill = Btn("FILL ORDER AT SHOP");
+				fill.Pressed += () => OpenCityMap(slip.StopId);
+				content.AddChild(fill);
+			}
+			if (desk.OfficeCallbacks.FirstOrDefault(m => m.Id == slip.Id) is { } callback)
+				DrawOrderCallback(desk, callback);
+			if (slip.DecisionCallId != null && desk.AnsweredDecisionCalls.FirstOrDefault(c => c.Id == slip.DecisionCallId) is { } call)
+				DrawDecisionCallback(desk, call);
 			var file = Btn("FILE SLIP");
 			file.Disabled = !desk.AtHome;
 			file.Pressed += () => desk.FileSecretarySlip(slip.Id);
 			content.AddChild(file);
-		}
-	}
-
-	private void SecretaryStaff(PlayerDesk desk) {
-		if (desk.RecentRepeatCalls > 0)
-			Body($"Last 14 days · {desk.RecentRepeatCalls:N0} repeat calls you know about · {desk.RecentLostRepeatCopies:N0} copies requested in missed orders.");
-		if (desk.HasSecretary) {
-			Body($"Secretary · ${PlayerDesk.SecretaryWeeklyWage:N0}/week · next payday {desk.SecretaryPayday}. Handles calls Monday–Saturday, 9 AM–5 PM.");
-			var dismiss = Btn("LET THE SECRETARY GO");
-			dismiss.Disabled = !desk.AtHome;
-			dismiss.Pressed += () => {
-				var dialog = PaperModal.Open(this, "LET THE SECRETARY GO?");
-				dialog.AddText("The desk will be empty again while you're out. This week's wages are already paid.");
-				dialog.AddButton("LET HER GO", () => desk.DismissSecretary(), PaperModal.ButtonKind.Danger);
-				dialog.AddButton("KEEP HER", null);
-			};
-			content.AddChild(dismiss);
-		} else if (desk.SecretaryUnlocked) {
-			Body("A secretary can hold your incoming orders and take messages while you work the route.");
-			var hire = Btn($"HIRE SECRETARY (${PlayerDesk.SecretaryWeeklyWage:N0}/WEEK)");
-			hire.Disabled = !desk.AtHome;
-			hire.Pressed += () => Act(() => { bool ok = desk.HireSecretary(out string message); Say(message, ok); return ok; });
-			content.AddChild(hire);
 		}
 	}
 

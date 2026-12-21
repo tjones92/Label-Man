@@ -27,6 +27,8 @@ public partial class PaperStyleBox : StyleBox {
 	/// <summary>Things that have happened to this sheet: a steel paper clip on the top edge, a coffee mug's ring.
 	/// <see cref="DecalSeed"/> picks the corner and the angle, so a given sheet always wears them the same way.</summary>
 	public bool Clip, Ring;
+	public bool KeyEdge, Stack;
+	public Color InnerRule = Colors.Transparent;
 	public int DecalSeed;
 
 	private StyleBoxFlat baseBox;
@@ -40,6 +42,14 @@ public partial class PaperStyleBox : StyleBox {
 		baseBox.ShadowColor = new Color(0, 0, 0, ShadowSize > 0 ? ShadowAlpha : 0f);
 		baseBox.ShadowSize = ShadowSize;
 		baseBox.ShadowOffset = ShadowOffset;
+		if (Stack) {
+			// Two leaves just visible under the page, offset like loose stock in the binder.
+			for (int i = 2; i > 0; i--) {
+				var leaf = new Rect2(rect.Position.X + 3 * i, rect.End.Y - 2 + 3 * i, rect.Size.X - 5 * i, 3);
+				RenderingServer.CanvasItemAddRect(toCanvasItem, leaf, new Color(i == 1 ? "dac599" : "bda272"));
+				RenderingServer.CanvasItemAddLine(toCanvasItem, new Vector2(leaf.Position.X, leaf.End.Y), leaf.End, new Color("755837"), 1);
+			}
+		}
 		baseBox.Draw(toCanvasItem, rect);
 
 		Rect2 inner = rect.Grow(-BorderWidth);
@@ -67,6 +77,15 @@ public partial class PaperStyleBox : StyleBox {
 				PaperTextures.Burn.GetRid(), new Vector2(PaperTextures.BurnMargin, PaperTextures.BurnMargin),
 				new Vector2(PaperTextures.BurnMargin, PaperTextures.BurnMargin), RenderingServer.NinePatchAxisMode.Stretch,
 				RenderingServer.NinePatchAxisMode.Stretch, false, new Color(1, 1, 1, Burn));
+		if (KeyEdge) {
+			RenderingServer.CanvasItemAddRect(toCanvasItem, new Rect2(inner.Position, new Vector2(inner.Size.X, 1)), new Color("fff7da70"));
+			RenderingServer.CanvasItemAddRect(toCanvasItem, new Rect2(inner.Position.X, inner.End.Y - 2, inner.Size.X, 2), new Color("3e20094d"));
+		}
+		if (InnerRule.A > 0 && inner.Size.Y > 12) {
+			var rule = inner.Grow(-3);
+			var outline = new[] { rule.Position, new Vector2(rule.End.X, rule.Position.Y), rule.End, new Vector2(rule.Position.X, rule.End.Y), rule.Position };
+			RenderingServer.CanvasItemAddPolyline(toCanvasItem, outline, new[] { InnerRule }, 1f, true);
+		}
 		if (Ring) DrawRing(toCanvasItem, inner);
 		if (Clip) DrawClip(toCanvasItem, inner);
 	}
@@ -340,6 +359,7 @@ public partial class FolderTabStyle : StyleBox {
 	public Color Fill = PaperTheme.Paper;
 	public Color Border = new("70552c");
 	public bool Active;
+	public Color EdgeInk = Colors.Transparent;
 	public const float Slope = 12f, Drop = 6f;
 	/// <summary>How far the open tab reaches below its own rectangle, to cover the gap and the card's top rule.</summary>
 	public float Bridge = 8f;
@@ -377,6 +397,8 @@ public partial class FolderTabStyle : StyleBox {
 		var lineColors = new Color[outline.Length];
 		for (int i = 0; i < lineColors.Length; i++) lineColors[i] = Border;
 		RenderingServer.CanvasItemAddPolyline(toCanvasItem, outline, lineColors, 1.5f, true);
+		if (EdgeInk.A > 0)
+			RenderingServer.CanvasItemAddLine(toCanvasItem, new Vector2(left + s + 4, top + 3), new Vector2(right - s - 4, top + 3), EdgeInk, 4f);
 		if (Sticker) DrawSticker(toCanvasItem, new Rect2(left + s + 1f, top + 7f, rect.Size.X - 2f * (s + 1f), Mathf.Max(8f, rect.End.Y - 4f - (top + 7f))));
 	}
 

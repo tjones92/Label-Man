@@ -25,7 +25,7 @@ public sealed record DecisionCallSaveData {
 
 public partial class PlayerDesk {
 	public enum DecisionCallKind { PressingPlant, TradeAd, Flip, ArtistAdvance, SongPlugger, StudioDeadHours, CustomPressing,
-		TeenAudition, RackJobber, CodedDjPitch, BootlegAlert, ParentIntervention, TitleStrips }
+		TeenAudition, RackJobber, CodedDjPitch, BootlegAlert, ParentIntervention, TitleStrips, LabelProof }
 	public enum DecisionCallChoice { Accept, FullPage, Decline, ContactDistributors, TakeMasterOffer }
 
 	private const int DecisionCallbackMinutes = 10;
@@ -83,6 +83,10 @@ public partial class PlayerDesk {
 	private void QueuePressingCall() {
 		int today = SceneDay;
 		foreach (var order in pressOrders.OrderBy(p => p.Arrives)) {
+			int proofDay = LocalSceneRoomService.Day(order.QueueComplete);
+			while (LocalSceneRoomService.Date(proofDay).DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) proofDay--;
+			if (Office.Storefront && today == proofDay && proofDay > LocalSceneRoomService.Day(order.Ordered))
+				QueueLabelProof(order);
 			int arrival = LocalSceneRoomService.Day(order.Arrives);
 			// Look back from delivery so weekends never put the factory call after the shipment.
 			int day = arrival - 1;
@@ -124,15 +128,22 @@ public partial class PlayerDesk {
 	}
 
 	private bool DecisionCallCanRing(PendingRing ring) => decisionCalls.Any(c => c.Id == ring.DecisionCallId && DecisionCallIsOpen(c));
+	private bool DecisionCallCanRing(PendingRing ring, int day, int minute) =>
+		decisionCalls.Any(c => c.Id == ring.DecisionCallId && c.Day == day && minute < c.DeadlineMinute);
 	private bool DecisionCallIsOpen(DecisionCallSaveData call) => call.Day == SceneDay && NowMinute < call.DeadlineMinute;
-	public IEnumerable<DecisionCallSaveData> AnsweredDecisionCalls => decisionCalls.Where(c => c.Answered && !c.Reserved && DecisionCallIsOpen(c));
-	private IEnumerable<string> PressingCallLeads() => decisionCalls.Where(c => c.Lead != null && !c.Answered && DecisionCallIsOpen(c))
+	public IEnumerable<DecisionCallSaveData> AnsweredDecisionCalls => decisionCalls.Where(c =>
+		c.Kind != DecisionCallKind.LabelProof && c.Answered && !c.Reserved && DecisionCallIsOpen(c));
+	private IEnumerable<string> PressingCallLeads() => decisionCalls.Where(c => c.Kind == DecisionCallKind.PressingPlant && c.Lead != null && !c.Answered && DecisionCallIsOpen(c))
 		.Select(c => c.Lead);
 
-	private void AnswerDecisionCall(PendingRing ring) {
-		var call = decisionCalls.FirstOrDefault(c => c.Id == ring.DecisionCallId && DecisionCallIsOpen(c));
+	private void AnswerDecisionCall(PendingRing ring, int minute) {
+		var call = decisionCalls.FirstOrDefault(c => c.Id == ring.DecisionCallId && c.Day == ring.Day && minute < c.DeadlineMinute);
 		if (call == null) return;
 		call.Answered = true;
+		if (call.Kind == DecisionCallKind.LabelProof) {
+			ReceiveLabelProof(call, officeMessageTaker ?? "Owner");
+			FlagSkipStop("A label proof needs your initials", EventType.IncomingCall);
+		}
 		var card = DecisionCallCard(call);
 		Said(card.From, card.Said, card.After);
 		if (lastCallerCard != null) lastCallerCard.DecisionCallId = call.Id;
@@ -146,6 +157,7 @@ public partial class PlayerDesk {
 		string until = ClockText(call.DeadlineMinute);
 		var (from, said) = call.Kind switch {
 			DecisionCallKind.PressingPlant => ("The pressing plant", $"A big job bumped ‘{title}’. For ${call.Cost:N0} I can put a crew on overtime and keep your delivery. Otherwise you're looking at another {call.DelayDays} days."),
+			DecisionCallKind.LabelProof => ("The label printer", $"The proof for ‘{title}’ came back without the writer credit on ‘{call.Lead}’. I need your initialed copy by {until}. Check the signature basket."),
 			DecisionCallKind.TradeAd => ("Cash Box advertising", $"I'm closing the next issue and I've got room for ‘{title}’. A quarter page is ${TradeAdCost(TradeAdTier.QuarterPage):N0}, or take the full page for ${TradeAdCost(TradeAdTier.FullPage):N0}."),
 			DecisionCallKind.Flip => (rolodex.FirstOrDefault(e => e.stationId == call.ContactId)?.displayName ?? "The station", $"I turned ‘{title}’ over and the kids are asking for ‘{flip}’. Are you going to work that side?"),
 			DecisionCallKind.ArtistAdvance => (ArtistManager.Instance?.GetArtist(call.ContactId)?.stageName ?? "The bandleader", $"‘{title}’ is getting around. Could you let us have ${call.Cost:N0} against the royalties? The rent won't wait for a statement."),
@@ -252,7 +264,8 @@ public partial class PlayerDesk {
 
 	private void ExpireDecisionCalls() {
 		foreach (var call in decisionCalls.Where(c => c.Day < SceneDay || c.Day == SceneDay && NowMinute >= c.DeadlineMinute).ToList()) {
-			if (call.Kind == DecisionCallKind.PressingPlant) DelayPressing(call);
+			if (call.Kind == DecisionCallKind.LabelProof) ExpireOfficeProof(call);
+			else if (call.Kind == DecisionCallKind.PressingPlant) DelayPressing(call);
 			else ExpireIndustryCall(call);
 			decisionCalls.Remove(call);
 			pendingRings.RemoveAll(r => r.DecisionCallId == call.Id);

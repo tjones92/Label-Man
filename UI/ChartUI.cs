@@ -109,6 +109,14 @@ public partial class ChartUI : Control
 			// A genre or regional list is a ranking of its own: hand the card the row that was clicked so it speaks about this list's
 			// place, not the record's Hot 100 position (which may be a different number, or none at all).
 			TradeChartRow row = view.ListName == null ? null : view.Rows.FirstOrDefault(r => r.Record == record);
+			if (kind == TradeChartKind.RegionalCounter && row != null) {
+				var regional = TradeCharts.Build(TradeChartKind.Regional, regionId, TimeManager.Instance.CurrentDate);
+				var placing = regional.Rows.FirstOrDefault(candidate => candidate.Record == record);
+				string main = placing == null ? "Outside the Regional Top 30" : $"#{placing.Rank} in the Regional Top 30";
+				row = new TradeChartRow {
+					Record = record, Rank = row.Rank, LastRank = row.LastRank, Evidence = $"{row.Evidence}\n{main}"
+				};
+			}
 			detailPanel.Show(record, row, row == null ? null : view.ListName);
 		}
 		else
@@ -180,6 +188,8 @@ public partial class ChartUI : Control
 		if (dateHeader != null && ChartManager.Instance != null) {
 			string week = $"WEEK ENDING {ChartManager.Instance.ChartWeekEndingDate.ToLongString().ToUpperInvariant()}";
 			dateHeader.Text = count == 0 ? week : $"{week}   •   {view.Noun} #{startIndex + 1}–#{endRank}";
+			if (kind is TradeChartKind.Regional or TradeChartKind.RegionalCounter)
+				dateHeader.Text += $"   •   {count} LISTED   •   NEXT ISSUE {today.AddDays(today.DaysUntilFriday).ToShortString().ToUpperInvariant()} AT DAY-END";
 		}
 		if (noteLabel != null) { noteLabel.Text = view.Note ?? ""; noteLabel.Visible = count == 0 && !string.IsNullOrEmpty(view.Note); }
 

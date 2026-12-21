@@ -6,8 +6,8 @@ using Godot;
 // GETTING AROUND WITHOUT THE CAR (SimTools/LabelManInnerLifeDirective.md §3.9, Phase 1c).
 //
 // The night of 31 December 1959 took the car in every run. Until he has wheels again the Label Man gets about by
-//   BUS  (default): cheap and slow. A depot wait on every intercity leg, 42 mph, no overtime (the last bus leaves at the
-//        end of the working day), a half-hour lost on every errand in town, and only two cartons to hand out in another town;
+//   BUS  (default): cheap and slow. A depot wait on every intercity leg, 42 mph, departures through the end of the
+//        working day, a half-hour lost on every errand in town, and only two cartons to hand out in another town;
 //   TAXI: fast and dear. Short hops only out of town (no cabbie goes past TaxiMaxMiles), a dollar-fifty an errand in
 //        town, three cartons;
 //   A CAR, bought (a used sedan or a new one) or got back from whoever's holding it (§3.5): the old unlimited trunk.

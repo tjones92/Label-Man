@@ -45,8 +45,10 @@ public static class PolarPlayerPerception {
 		var parts = new List<string>();
 		if (taxonomy.archetype != SongArchetype.Unknown) parts.Add(Words(taxonomy.archetype.ToString()));
 		if (!string.IsNullOrWhiteSpace(taxonomy.mood)) parts.Add(taxonomy.mood.Trim().ToLowerInvariant() + " mood");
-		SongLyricMode lyric = taxonomy.lyricModes?.FirstOrDefault(mode => mode != SongLyricMode.Unknown) ?? SongLyricMode.Unknown;
-		if (lyric != SongLyricMode.Unknown) parts.Add("lyrics: " + Words(lyric.ToString()));
+	SongLyricMode lyric = taxonomy.vocalPresence == SongVocalPresence.Instrumental ? SongLyricMode.Unknown :
+		taxonomy.lyricModes?.FirstOrDefault(mode => mode is not (SongLyricMode.Unknown or SongLyricMode.Instrumental)) ?? SongLyricMode.Unknown;
+		if (taxonomy.vocalPresence == SongVocalPresence.Instrumental) parts.Add("instrumental");
+		else if (lyric != SongLyricMode.Unknown) parts.Add("lyrics: " + Words(lyric.ToString()));
 		string text = string.Join("  ·  ", parts);
 		return text.Length == 0 ? "" : char.ToUpperInvariant(text[0]) + text[1..];
 	}

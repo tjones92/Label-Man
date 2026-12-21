@@ -427,7 +427,7 @@ public partial class RosterManager : Node {
 		};
 		
 		artist.labelId = label.labelId;
-		artist.signedYear = year - (int)GameRandom.RandRange(0, 5);
+		artist.signedYear = Math.Max(artist.formedYear, year - (int)GameRandom.RandRange(0, 5));
 		artist.careerState = CareerState.NewSigning;
 		artist.royaltyRate = label.CalculateRoyaltyRate(artist);
 		artist.unrecoupedAdvance = advanceRange;

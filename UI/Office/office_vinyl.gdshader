@@ -1,12 +1,14 @@
 shader_type canvas_item;
 render_mode unshaded;
 
+uniform float glint = 0.0;
+
 void fragment() {
 	vec2 position = UV * 2.0 - 1.0;
 	float radius = length(position);
 	float angle = atan(position.y, position.x);
 	float sheen = pow(abs(cos(angle + 0.52)), 11.0);
-	float gloss = pow(abs(cos(angle - 0.92)), 23.0);
+	float gloss = pow(abs(cos(angle - 0.92 + glint)), 23.0);
 	float groove_position = radius * 63.0;
 	float antialias = clamp(fwidth(groove_position) * 0.4, 0.04, 0.27);
 	float cut = 1.0 - smoothstep(0.06, 0.06 + antialias, abs(fract(groove_position) - 0.29));
@@ -25,8 +27,8 @@ void fragment() {
 	vec3 portrait = texture(TEXTURE, portrait_uv).rgb;
 	portrait *= 1.0 - 0.18 * smoothstep(0.44, 0.70, radius);
 	vinyl = mix(vinyl, portrait, 1.0 - smoothstep(0.694, 0.704, radius));
-	float rim = smoothstep(0.708, 0.714, radius) * (1.0 - smoothstep(0.724, 0.732, radius));
-	vinyl = mix(vinyl, vec3(0.65, 0.51, 0.29), rim);
+	float rim = smoothstep(0.704, 0.714, radius) * (1.0 - smoothstep(0.737, 0.747, radius));
+	vinyl = mix(vinyl, vec3(0.91, 0.83, 0.66) - cut * 0.05, rim);
 
 	COLOR = vec4(vinyl, 1.0 - smoothstep(0.987, 1.0, radius));
 }

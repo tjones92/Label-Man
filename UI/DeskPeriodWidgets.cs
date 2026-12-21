@@ -34,7 +34,9 @@ public partial class WallClock : Control {
 			for (int i = 0; i <= 24; i++) points.Add(c + Vector2.FromAngle(a0 + sweep * i / 24f) * (r - 2f));
 			DrawColoredPolygon(points.ToArray(), new Color(PaperTheme.Oxblood, 0.13f));
 		}
-		DrawArc(c, r, 0, Mathf.Tau, 48, ink, 3f, true);
+		DrawArc(c, r, 0, Mathf.Tau, 48, new Color("aa7941"), 4f, true);
+		DrawArc(c, r + 1, Mathf.Pi, Mathf.Tau * .92f, 28, new Color("f8d396"), 1.5f, true);
+		DrawArc(c, r - 2, 0, Mathf.Tau, 48, ink, 1.5f, true);
 		for (int i = 0; i < 12; i++) {
 			Vector2 dir = Vector2.FromAngle(i / 12f * Mathf.Tau - Mathf.Pi / 2f);
 			float inner = i % 3 == 0 ? r - 7f : r - 4f;

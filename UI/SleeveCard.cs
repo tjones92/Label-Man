@@ -22,7 +22,7 @@ public partial class SleeveCard : PanelContainer {
 		// Sleeve stock: kraft, cream or a faded white.
 		Color fill = stock == 0 ? new Color("e6d3a0") : stock == 1 ? new Color("efe4c4") : new Color("f1ebd8");
 		var paper = PaperStyleBox.Sheet(fill, 16, 14, 8);
-		paper.Burn = 0.8f; paper.Falloff = 0.6f;
+		paper.Burn = 0.55f; paper.Falloff = 0.45f; paper.Stack = true;
 		paper.ContentMarginTop = 26;
 		AddThemeStyleboxOverride("panel", paper);
 
@@ -39,16 +39,17 @@ public partial class SleeveCard : PanelContainer {
 			CustomMinimumSize = new Vector2(0, 40), VerticalAlignment = VerticalAlignment.Center
 		};
 		name.AddThemeFontOverride("font", PaperTheme.Elite);
-		name.AddThemeFontSizeOverride("font_size", 26);
+		name.AddThemeFontSizeOverride("font_size", 30);
 		name.AddThemeColorOverride("font_color", PaperTheme.Ink);
 		text.AddChild(name);
 		var line = new Label { Text = kicker.ToUpperInvariant() };
-		line.AddThemeFontOverride("font", PaperTheme.SansSemiBold);
+		line.AddThemeFontOverride("font", PaperTheme.Print);
+		line.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 		line.AddThemeFontSizeOverride("font_size", 13);
 		line.AddThemeColorOverride("font_color", alert ? new Color("a8322a") : PaperTheme.Rust);
 		text.AddChild(line);
 
-		verbs.AddThemeConstantOverride("separation", 6);
+		verbs.AddThemeConstantOverride("separation", 8);
 		row.AddChild(verbs);
 		row.AddChild(new Control { CustomMinimumSize = new Vector2(132, 132), MouseFilter = MouseFilterEnum.Ignore });   // room for the die-cut window
 
@@ -60,7 +61,8 @@ public partial class SleeveCard : PanelContainer {
 
 	public void AddFact(string fact, Color? color = null) {
 		var label = new Label { Text = fact, AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-		label.AddThemeFontSizeOverride("font_size", 15);
+		label.AddThemeFontOverride("font", PaperTheme.Typed);
+		label.AddThemeFontSizeOverride("font_size", 17);
 		label.AddThemeColorOverride("font_color", color ?? PaperTheme.Ink);
 		text.AddChild(label);
 	}

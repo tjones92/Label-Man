@@ -734,14 +734,17 @@ public partial class CompetitorManager : Node {
 		int historicalCount = historicalRecords?.Count(r => r.releaseDate <= TimeManager.Instance.CurrentDate) ?? 0;
 		int needed = targetActiveRecords - historicalCount;
 		
-		var releaseQuotas = CalculateInitialQuotas(needed);
+		// The seed catalog is already in shops before opening day. New 1960 signings enter through live releases.
+		var eligibleRosters = aiLabels.ToDictionary(label => label.labelId, label => label.roster
+			.Where(artist => artist.formedYear < year && artist.signedYear < year).ToArray());
+		var releaseQuotas = CalculateInitialQuotas(needed, eligibleRosters);
 		RockHitOfficePlacement.BeginOpening(aiLabels);
 
 		foreach (var label in aiLabels) {
 			if (!releaseQuotas.TryGetValue(label.labelId, out int quota)) continue;
+			var roster = eligibleRosters[label.labelId];
 			for (int i = 0; i < quota; i++) {
-				if (label.roster.Count == 0) continue;
-				var artist = label.roster[(int)GameRandom.RandRange(0, label.roster.Count - 1)];
+				var artist = roster[(int)GameRandom.RandRange(0, roster.Length - 1)];
 				// PREWARM SEEDING (2026-08, WIP task B): the opening catalog was 100% singles, so the album
 				// channel was empty at week 1 and 1960 read low LP unit share. Seed a genre-realistic share
 				// as the pre-existing 1960 LP catalog (jazz, classical, mood/MOR, Broadway); the album
@@ -749,15 +752,16 @@ public partial class CompetitorManager : Node {
 				Genre seedGenre = GenreCatalog.MapLegacy(artist.primaryGenre, year);
 				var format = GameRandom.Randf() < MarketRegion.GetAlbumSeedAffinity(seedGenre)
 					? ReleaseFormat.Album : ReleaseFormat.Single;
-				var record = GenerateRecordFromArtist(label, artist, year, format);
 				int weeksAgo = (int)GameRandom.RandRange(1, 20);
+				GameDate issued = TimeManager.Instance.CurrentDate.SubtractWeeks(weeksAgo);
+				var record = GenerateRecordFromArtist(label, artist, issued.year, format, openingDate: issued);
 				if (record == null) continue;
-				record.releaseDate = TimeManager.Instance.CurrentDate.SubtractWeeks(weeksAgo);
 				ChartManager.Instance.ReleaseRecord(record);
-				BootstrapPrewarmRecord(record, artist, label, weeksAgo);
+				BootstrapPrewarmRecord(record, artist, label, WeeksBeforePrewarm(issued));
 				TrackRelease(label.labelId, record.recordId);
 				artist.totalReleases++;
-				artist.weeksSinceLastRelease = weeksAgo;
+				int age = TimeManager.Instance.CurrentDate.WeeksDifference(issued);
+				artist.weeksSinceLastRelease = artist.releaseHistory.Count == 0 ? age : Mathf.Min(artist.weeksSinceLastRelease, age);
 				artist.releaseHistory.Add(record.recordId);
 				// Seeded albums must not enter releasedSingleIds -- it feeds compilation track resolution
 				// and the single-oriented catalog, neither of which should see an LP.
@@ -766,7 +770,15 @@ public partial class CompetitorManager : Node {
 		}
 		// --opening-evergreen-lps: the 1956-59 artist LPs of Billboard's Essential Inventory, still selling at the start. Off: not read.
 		if (OpeningEvergreenLps.Enabled) SeedOpeningEvergreenLps(year);
+		foreach (var label in aiLabels)
+			foreach (var artist in label.roster)
+				OpeningCareerService.RestoreCountedSingles(artist, label.labelName, year, artist.releaseHistory.Count);
 		if (debugMode) GD.Print($"CompetitorManager: Populated {needed} initial records from rosters");
+	}
+
+	private static int WeeksBeforePrewarm(GameDate issued) {
+		GameDate firstWeek = ChartManager.Instance.FirstPrewarmDate;
+		return issued < firstWeek ? firstWeek.WeeksDifference(issued) : 0;
 	}
 
 	// --opening-evergreen-lps=N (LpGenreAllocationFollowup.md §81): the first N Essential Inventory slots, each to the strongest
@@ -777,43 +789,48 @@ public partial class CompetitorManager : Node {
 			.SelectMany(l => l.roster.Select(a => (Label: l, Artist: a))).ToList();
 		for (int slot = 0; slot < OpeningEvergreenLps.Count; slot++) {
 			var (genre, chartWeeks) = OpeningEvergreenLps.Inventory[slot];
-			var pick = acts.Where(x => !used.Contains(x.Artist.artistId) && GenreCatalog.MapLegacy(x.Artist.primaryGenre, year) == genre)
+			int issueYear = TimeManager.Instance.CurrentDate.SubtractWeeks(chartWeeks + OpeningEvergreenLps.ReleaseToChartWeeks).year;
+			var pick = acts.Where(x => !used.Contains(x.Artist.artistId) && GenreCatalog.MapLegacy(x.Artist.primaryGenre, year) == genre &&
+				Mathf.Max(x.Artist.formedYear, x.Artist.signedYear) <= issueYear)
 				.OrderByDescending(x => OpeningEvergreenLps.TierWeight(x.Label.tier) * x.Artist.reputation * x.Artist.CalculateBaseQuality())
 				.ThenBy(x => x.Artist.artistId, System.StringComparer.Ordinal).FirstOrDefault();
 			if (pick.Artist == null) { GD.Print($"OPENING_EVERGREEN_LP slot={slot + 1} genre={genre} skipped=no-act"); continue; }
 			used.Add(pick.Artist.artistId);
-			MintOpeningEvergreenLp(pick.Label, pick.Artist, year, slot, chartWeeks);
+			MintOpeningEvergreenLp(pick.Label, pick.Artist, slot, chartWeeks);
 		}
 	}
 
 	// A top-10 LP released ReleaseToChartWeeks + chartWeeks ago: printed chart weeks, a keyed top-10 peak, past its sales
 	// peak, SpentPool of each region's buyer pool sold, and the decay clock the configured tail would have given it.
-	private void MintOpeningEvergreenLp(AILabel label, SimulatedArtist artist, int year, int slot, int chartWeeks) {
-		var record = GenerateRecordFromArtist(label, artist, year, ReleaseFormat.Album);
-		if (record == null) return;
+	private void MintOpeningEvergreenLp(AILabel label, SimulatedArtist artist, int slot, int chartWeeks) {
 		int age = chartWeeks + OpeningEvergreenLps.ReleaseToChartWeeks;
-		record.releaseDate = TimeManager.Instance.CurrentDate.SubtractWeeks(age);
+		GameDate issued = TimeManager.Instance.CurrentDate.SubtractWeeks(age);
+		var record = GenerateRecordFromArtist(label, artist, issued.year, ReleaseFormat.Album, openingDate: issued);
+		if (record == null) return;
 		ChartManager.Instance.ReleaseRecord(record);
-		BootstrapPrewarmRecord(record, artist, label, age);
+		int priorWeeks = WeeksBeforePrewarm(issued);
+		BootstrapPrewarmRecord(record, artist, label, priorWeeks);
 		TrackRelease(label.labelId, record.recordId);
 		artist.totalReleases++;
 		artist.releaseHistory.Add(record.recordId);
 		var runtimeData = ChartManager.Instance.GetRecordRuntimeData(record.recordId);
 		if (runtimeData == null) return;
 		int peak = 1 + Mathf.Min(9, (int)(LabelReleaseProgramme.Roll("opening-evergreen", artist.artistId, "peak", 0, 43) * 10));
-		runtimeData.weeksSinceRelease = age;
+		chartWeeks = Mathf.Max(0, chartWeeks - (age - priorWeeks));
+		runtimeData.weeksSinceRelease = priorWeeks;
 		runtimeData.peakPosition = peak;
 		runtimeData.weeksOnChart = chartWeeks;
-		runtimeData.lastChartedAge = age;
-		runtimeData.lastSalesAboveRetirementFloorAge = age;
+		runtimeData.lastChartedAge = priorWeeks;
+		runtimeData.lastSalesAboveRetirementFloorAge = priorWeeks;
 		runtimeData.peakWeeklyUnits = OpeningEvergreenLps.PeakWeeklyUnits;
-		runtimeData.weeksSincePeakUnits = age - OpeningEvergreenLps.PeakAgeWeeks;
+		runtimeData.weeksSincePeakUnits = Mathf.Max(0, priorWeeks - OpeningEvergreenLps.PeakAgeWeeks);
 		runtimeData.wordOfMouth = Mathf.Pow(runtimeData.GetQuality(), 2f) * 0.62f;
 		runtimeData.albumHitLifePausedWeeks = OpeningEvergreenLps.PausedWeeks(age, peak, AlbumSimulator.CatalogDecayStartWeeks);
 		// A hit's reception, from the upper tail the model's own long-runners come from. Off (no sigma): the factor stays 1.
 		if (LpReception.Enabled)
 			runtimeData.lpReception = LpReception.Multiplier(OpeningEvergreenLps.ReceptionZ(RegionalSalesRandom.SavedSeedOrWorld, record.recordId));
 		int sold = 0;
+		int year = TimeManager.Instance.CurrentDate.year;
 		foreach (MarketRegion region in ChartManager.Instance.GetAllRegions()) {
 			if (!runtimeData.regionalData.TryGetValue(region.regionId, out RegionalRecordData data)) continue;
 			data.unitsSoldTotal = Mathf.RoundToInt(region.GetAlbumMarketSize(record.primaryGenre, year) * OpeningEvergreenLps.SpentPool);
@@ -825,29 +842,25 @@ public partial class CompetitorManager : Node {
 			$"quality={runtimeData.GetQuality():F2} reception={(float.IsNaN(runtimeData.lpReception) ? 1f : runtimeData.lpReception):F2} sold={sold}");
 	}
 	
-	private Dictionary<string, int> CalculateInitialQuotas(int totalNeeded) {
+	private Dictionary<string, int> CalculateInitialQuotas(int totalNeeded, IReadOnlyDictionary<string, SimulatedArtist[]> eligibleRosters) {
 		var quotas = new Dictionary<string, int>();
 		// --opening-catalogue-major-share (OpeningTierQuotas): the Majors' weight is scaled so the tier holds a fixed share of
 		// the opening catalogue whatever its roster size. Off: the scale is 1 and every weight is unchanged.
 		float majorScale = 1f;
 		if (OpeningTierQuotas.CatalogueEnabled) {
-			float majorWeight = aiLabels.Where(l => l.tier == LabelTier.Major).Sum(l => GetTierWeight(l.tier) * l.roster.Count);
-			float otherWeight = aiLabels.Where(l => l.tier != LabelTier.Major).Sum(l => GetTierWeight(l.tier) * l.roster.Count);
+			float majorWeight = aiLabels.Where(l => l.tier == LabelTier.Major).Sum(l => GetTierWeight(l.tier) * eligibleRosters[l.labelId].Length);
+			float otherWeight = aiLabels.Where(l => l.tier != LabelTier.Major).Sum(l => GetTierWeight(l.tier) * eligibleRosters[l.labelId].Length);
 			majorScale = OpeningTierQuotas.MajorWeightScale(majorWeight, otherWeight);
 			GD.Print($"OPENING_CATALOGUE_TIERS rosterShare={majorWeight / Mathf.Max(1f, majorWeight + otherWeight):F4} " +
 				$"share={OpeningTierQuotas.CatalogueShare:F4} majorScale={majorScale:F4} records={totalNeeded}");
 		}
-		float Weight(AILabel l) => GetTierWeight(l.tier) * l.roster.Count * (l.tier == LabelTier.Major ? majorScale : 1f);
+		float Weight(AILabel l) => GetTierWeight(l.tier) * eligibleRosters[l.labelId].Length * (l.tier == LabelTier.Major ? majorScale : 1f);
 		float totalWeight = aiLabels.Sum(Weight);
-		if (totalWeight <= 0) {
-			int perLabel = totalNeeded / Mathf.Max(1, aiLabels.Count);
-			foreach (var label in aiLabels) quotas[label.labelId] = perLabel;
-			return quotas;
-		}
+		if (totalWeight <= 0) return quotas;
 		foreach (var label in aiLabels) {
 			float weight = Weight(label);
 			int quota = Mathf.RoundToInt((weight / totalWeight) * totalNeeded);
-			quota = Mathf.Min(quota, label.roster.Count * 3);
+			quota = Mathf.Min(quota, eligibleRosters[label.labelId].Length * 3);
 			quotas[label.labelId] = quota;
 		}
 		if (OpeningTierQuotas.CatalogueEnabled)
@@ -878,10 +891,10 @@ public partial class CompetitorManager : Node {
 		if (record.format == ReleaseFormat.Album)
 			runtimeData.awareness = Mathf.Max(runtimeData.awareness, albumPrewarmAwarenessFloor);
 		
-		if (quality > 0.7f && GameRandom.Randf() < 0.4f) {
+		if (weeksOld >= 2 && quality > 0.7f && GameRandom.Randf() < 0.4f) {
 			runtimeData.weeksOnChart = (int)GameRandom.RandRange(2, weeksOld);
 			runtimeData.peakPosition = (int)GameRandom.RandRange(10, 60);
-		} else if (quality > 0.5f && GameRandom.Randf() < 0.3f) {
+		} else if (weeksOld >= 2 && quality > 0.5f && GameRandom.Randf() < 0.3f) {
 			runtimeData.weeksOnChart = (int)GameRandom.RandRange(1, weeksOld / 2);
 			runtimeData.peakPosition = (int)GameRandom.RandRange(40, 90);
 		}
@@ -4262,8 +4275,8 @@ public partial class CompetitorManager : Node {
 	}
 
 	private Record GenerateRecordFromArtist(AILabel label, SimulatedArtist artist, int year, ReleaseFormat format = ReleaseFormat.Single,
-		bool judgedOrphan = false) {
-		var record = new Record { creativePlan = artist.projectSound };
+		bool judgedOrphan = false, GameDate openingDate = default) {
+		var record = new Record { creativePlan = artist.projectSound, releaseDate = openingDate };
 		generatedRecordCounter++;
 		record.recordId = $"gen_{generatedRecordCounter}";
 		if (ActGenreAnchor.Enabled && !ActGenreAnchor.OrderProjects && ArtistPopulationLifecycle.IsLive)
@@ -4306,7 +4319,7 @@ public partial class CompetitorManager : Node {
 		else if (record.primaryGenre == Genre.RockAndRoll || record.primaryGenre == Genre.GarageRock) record.danceability = Mathf.Max(record.danceability, 0.5f);
 
 		if (format == ReleaseFormat.Album) {
-			record.album = GenerateAlbum(label, artist, year, record.recordId, record.secondaryGenre);
+			record.album = GenerateAlbum(label, artist, year, record.recordId, record.secondaryGenre, openingDate);
 			if (PolarSongBehavior.UsePolarFitSelection && record.album.trackRefs.Length + record.album.nonSingleTracks.Length == 0) return null;
 			record.title = GenerateAlbumTitle(record, year);
 			record.hookStrength = record.album.pooledAppeal;
@@ -4364,7 +4377,7 @@ public partial class CompetitorManager : Node {
 		ActCollaborators.Finish(record, artist, crew);
 		ActPersona.Realize(record, year);
 		ActExpectations.Stamp(artist, record);
-		if (ActHistory.Enabled) ActHistory.Stamp(artist, record, TimeManager.Instance.CurrentDate);
+		if (ActHistory.Enabled) ActHistory.Stamp(artist, record, openingDate.year > 0 ? openingDate : TimeManager.Instance.CurrentDate);
 		return record;
 	}
 
@@ -4388,7 +4401,7 @@ public partial class CompetitorManager : Node {
 		return null;
 	}
 
-	private Album GenerateAlbum(AILabel label, SimulatedArtist artist, int year, string albumRecordId = null, Genre secondaryGenre = Genre.TraditionalPop) {
+	private Album GenerateAlbum(AILabel label, SimulatedArtist artist, int year, string albumRecordId, Genre secondaryGenre, GameDate openingDate) {
 		bool useStructuredPromoTracks = PolarSongBehavior.UsePolarFitSelection || (GenreMarketV2.Enabled && ChartManager.Instance?.IsGenreMarketV2Live == true);
 		float artistTalent = artist.CalculateBaseQuality();
 		float luckyRoll = GameRandom.Randf();
@@ -4442,7 +4455,8 @@ public partial class CompetitorManager : Node {
 		} else if (albumFormat == AlbumFormat.Compilation) {
 			foreach (string recordId in artist.releasedSingleIds.AsEnumerable().Reverse()) {
 				if (referencedSingles.Count >= 4) break;
-				if (ChartManager.Instance.TryResolveTrackSnapshot(recordId, out AlbumTrack track, out _)) referencedSingles.Add(track);
+				if (ChartManager.Instance.TryResolveTrackSnapshot(recordId, out AlbumTrack track, out _) &&
+					(openingDate.year == 0 || track.releaseDate <= openingDate)) referencedSingles.Add(track);
 			}
 		}
 
@@ -4486,7 +4500,7 @@ public partial class CompetitorManager : Node {
 				genre = artist.primaryGenre,
 				quality = trackQuality,
 				hookStrength = hook, productionQuality = production, danceability = dance,
-				isReleasedSingle = false
+				isReleasedSingle = false, releaseDate = openingDate
 			};
 			// Publishing & Cover-Song §15: give every album cut a composition origin. Selection is the
 			// same pure stable hash as the singles path (never GD), keyed on a per-track synthetic id so
@@ -4512,7 +4526,8 @@ public partial class CompetitorManager : Node {
 					trackMaterial?.PolarProposal?.taxonomy ?? trackMaterial?.Song?.demoTaxonomy);
 				SongMaterialApplicationService.ApplyIdentityToAlbumTrack(track, trackMaterial);
 				PolarSongMetadataService.RegisterTrack(track, trackMaterial?.Song, trackKey.recordId, artist.artistId,
-					TimeManager.Instance?.CurrentDate ?? default, proposal: PolarSongBehavior.UsePolarFitSelection ? trackMaterial?.PolarProposal : null);
+					openingDate.year > 0 ? openingDate : TimeManager.Instance?.CurrentDate ?? default,
+					proposal: PolarSongBehavior.UsePolarFitSelection ? trackMaterial?.PolarProposal : null);
 				SongMaterialSelectionService.ObserveMasterAssignment(artist, trackKey, trackMaterial, "albumTrack");
 			}
 			nonSingleTracks.Add(track);

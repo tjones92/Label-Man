@@ -22,7 +22,7 @@ public partial class PlayerDesk {
 	public (GameDate Date, int Days, float Overhead, float CashAfter, bool WouldClose, string Outcome, float BackerPayment) NextSolvencyCheck(float cashNow) {
 		var today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		var first = FirstOfNextMonth(today);
-		float overhead = (Label?.GetMonthlyOverhead() ?? 0f) + ForecastSecretaryWagesBy(LocalSceneRoomService.Day(first) - 1, cashNow);
+		float overhead = OfficeMonthlyOverhead + UnbilledOfficeTolls + ForecastSecretaryWagesBy(LocalSceneRoomService.Day(first) - 1, cashNow);
 		float after = cashNow - overhead;
 		// A performing-rights statement due that morning is already logged money (OnMonthChanged pays it first).
 		after += PerformanceDueBy(LocalSceneRoomService.Day(first));
@@ -41,20 +41,17 @@ public partial class PlayerDesk {
 	public GameDate? ClosureCheckIfNothingChanges() {
 		if (Label == null) return null;
 		var today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
-		float cash = Label.cashReserves, overhead = Label.GetMonthlyOverhead();
+		float cash = Label.cashReserves, overhead = OfficeMonthlyOverhead;
 		int red = monthsInTheRed;
 		var check = FirstOfNextMonth(today);
 		var loan = backer != null && !backer.Repaid ? backer.Copy() : null;
 		float performanceCounted = 0f;
-		int? secretaryPayday = secretary.PaidThrough;
+		var payroll = OfficePayrollForecast();
 		for (int i = 0; i < 6; i++, check = FirstOfNextMonth(check)) {
 			int checkDay = LocalSceneRoomService.Day(check);
-			while (secretaryPayday is int payday && payday < checkDay) {
-				if (cash < SecretaryWeeklyWage) { secretaryPayday = null; break; }
-				cash -= SecretaryWeeklyWage;
-				secretaryPayday = payday + 7;
-			}
+			cash -= ForecastOfficeChecks(ref payroll, checkDay - 1, cash);
 			cash -= overhead;
+			if (i == 0) cash -= UnbilledOfficeTolls;
 			float performance = PerformanceDueBy(LocalSceneRoomService.Day(check));
 			cash += performance - performanceCounted;
 			performanceCounted = performance;
@@ -144,7 +141,8 @@ public partial class PlayerDesk {
 
 		GameDate arrival = inFlight.Count > 0 && stages.Count == 0 ? inFlight.Min(o => o.Arrives) : AddDays(today, CompletionPlantDaysForecast);
 		var overhead = new List<(GameDate, float)>();
-		for (var check = FirstOfNextMonth(today); check <= arrival; check = FirstOfNextMonth(check)) overhead.Add((check, Label.GetMonthlyOverhead()));
+		for (var check = FirstOfNextMonth(today); check <= arrival; check = FirstOfNextMonth(check))
+			overhead.Add((check, OfficeMonthlyOverhead + (overhead.Count == 0 ? UnbilledOfficeTolls : 0f)));
 		if (covers.HasValue) stages.RemoveAll(s => s.Kind == covers.Value);
 		return new ReleaseCompletionPlan(Label.cashReserves, spendNow, stages.AsReadOnly(), overhead.AsReadOnly(), arrival,
 			sellable, inFlight.Count, receivables, readyTitle);

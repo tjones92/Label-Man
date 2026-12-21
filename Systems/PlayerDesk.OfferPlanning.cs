@@ -60,7 +60,7 @@ public partial class PlayerDesk {
             (m.Day > day || m.Day == day && (m.Status == SceneConversationStatus.InProgress ? m.EndMinute > minute : m.StartMinute >= minute)))
             .OrderBy(m => m.Day).ThenBy(m => m.StartMinute).ThenBy(m => m.Id, StringComparer.Ordinal).ToArray();
         float unpaid = fees.Sum(m => m.Fee), after = Label.cashReserves - advance;
-        float overhead = Label.GetMonthlyOverhead(), session = SessionCost(StudioTier.Budget, MinSessionHours);
+        float overhead = OfficeMonthlyOverhead, session = SessionCost(StudioTier.Budget, MinSessionHours);
         bool fits = clock?.CanAffordHours(meetingHours, allowOvertime: true) == true;
         return new(advance, after, overhead, Label.SigningReserve(), Label.CanAffordToSign(advance),
             Label.CurrentRosterSize, Label.maxRosterSize, Label.HasRosterSpace, renewal, unpaid, fees.Length, session,

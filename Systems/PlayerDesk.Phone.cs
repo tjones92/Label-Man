@@ -23,6 +23,7 @@ public sealed class PendingRing {
 	/// <summary>The scene day it rings, and the minutes past midnight of each try, soonest first.</summary>
 	public int Day;
 	public List<int> Tries = new();
+	public int WaitingLine;
 }
 
 public sealed class PendingRingSaveData {
@@ -50,6 +51,7 @@ public sealed class PendingRingSaveData {
 	public int SlotHour { get; set; }
 	/// <summary>It was ringing (or knocking) when the game was saved, with nobody picking up yet.</summary>
 	public bool Ringing { get; set; }
+	public int WaitingLine { get; set; }
 }
 
 /// <summary>A known account that rang while he was out. It comes up the next time he's across their counter.</summary>
@@ -104,7 +106,7 @@ public partial class PlayerDesk {
 	internal void ResolveRingsForChecks(bool inOffice) => ResolveRings(inOffice);
 
 	/// <summary>Is he at the office, on the clock, right now? True only inside time spent at the desk.</summary>
-	public bool AtTheDeskNow => AtHome && deskTimeDepth > 0;
+	public bool AtTheDeskNow => AtHome && deskTimeDepth > 0 && (!Office.Storefront || AtOfficeDesk);
 
 	private sealed class DeskTimeScope : IDisposable {
 		private PlayerDesk desk;
@@ -128,7 +130,7 @@ public partial class PlayerDesk {
 		if (ring.Kind == RingKind.DjCallback && ChartManager.Instance?.GetRadioStation(ring.StationId) is { } station) {
 			var shift = RolodexShifts.ShiftOf(ChartManager.Instance.GetDeejay(station.leadDjId));
 			var (from, to) = RolodexShifts.ReachableWindow(shift);
-			ring.Tries = new() { from * 60 + h / 7 % Math.Max(1, (to - from) * 60) };
+			ring.Tries = new() { from * 60 + 1 + h / 7 % Math.Max(1, (to - from) * 60 - PickUpMinutes - 1) };
 			pendingRings.Add(ring);
 			return;
 		}
@@ -143,6 +145,9 @@ public partial class PlayerDesk {
 		ring.Tries = new List<int> { from + RingHash(ring) / 7 % Math.Max(1, span) };
 		pendingRings.Add(ring);
 	}
+
+	private static string RingIdentity(PendingRing ring) =>
+		$"{ring.Kind}|{ring.StopId}|{ring.RecordId}|{ring.StationId}|{ring.RoomId}|{ring.ArtistId}|{ring.BillId}|{ring.SlotHour}|{ring.DecisionCallId}|{ring.Week}|{ring.Reason}";
 
 	private int RingHash(PendingRing ring) =>
 		StableHash($"{Label?.labelId}|{ring.Kind}|{ring.StopId ?? ring.StationId ?? ring.RoomId}|{ring.RecordId ?? ring.ArtistId}|{ring.Week}|{(int)ring.Reason}|{ring.BillId}|{ring.SlotHour}|Ring");
@@ -160,7 +165,8 @@ public partial class PlayerDesk {
 
 	/// <summary>Already ringing, or already open: either way the stop doesn't need another call about this title.</summary>
 	private bool CallOnTheWay(string stopId, string recordId) =>
-		HasOpenCall(stopId, recordId) || pendingRings.Any(r => IsAccountRing(r, stopId, recordId)) || IsAccountRing(ringingNow, stopId, recordId);
+		HasOpenCall(stopId, recordId) || Office.Shipments.Any(p => p.StopId == stopId && p.RecordId == recordId) ||
+		pendingRings.Any(r => IsAccountRing(r, stopId, recordId)) || IsAccountRing(ringingNow, stopId, recordId);
 
 	private static bool IsAccountRing(PendingRing ring, string stopId, string recordId) =>
 		ring?.Kind == RingKind.Account && ring.StopId == stopId && ring.RecordId == recordId;
@@ -168,44 +174,71 @@ public partial class PlayerDesk {
 	/// <summary>Every try whose hour has come: answered if he's at the desk in town, otherwise passed to the next try or
 	/// lost. Runs on every clock move (with whether that time was at the desk) and at dawn for what's left of yesterday
 	/// (time nobody spent, which passed wherever he was).</summary>
-	private void ResolveRings(bool inOffice) {
-		if (Label == null || pendingRings.Count == 0) return;
-		int today = SceneDay, now = NowMinute;
-		foreach (PendingRing ring in pendingRings.OrderBy(r => r.Day).ThenBy(r => r.Tries.FirstOrDefault()).ToList()) {
-			while (ring.Tries.Count > 0 && (ring.Day < today || ring.Day == today && ring.Tries[0] <= now)) {
-				if (inOffice && (AtTheDeskNow || !HasSecretary) && (!ring.RepeatOrder || ring.Day == today && AtTheDeskNow) &&
-					(ring.Kind != RingKind.Decision || ring.Day == today && DecisionCallCanRing(ring))) {
-					pendingRings.Remove(ring); AnswerRing(ring); break;
+	private void ResolveRings(bool inOffice, int? throughMinute = null) {
+		if (Label == null) return;
+		int today = SceneDay, now = throughMinute ?? NowMinute;
+		var attempts = pendingRings.Where(r => r.Day <= today).SelectMany(r => r.Tries
+			.Where(attempt => r.Day < today || attempt <= now).SelectMany(attempt => new[] {
+				(Ring: r, Attempt: attempt, Minute: attempt), (Ring: r, Attempt: attempt, Minute: attempt + 1)
+			})).Where(a => a.Ring.Day < today || a.Ring.Day == today && a.Minute <= now)
+			.OrderBy(a => a.Ring.Day).ThenBy(a => a.Minute).ThenBy(a => a.Attempt).ThenBy(a => RingIdentity(a.Ring), StringComparer.Ordinal).ToArray();
+		foreach (var (ring, attempt, minute) in attempts) {
+			bool graceEnd = minute != attempt;
+			if (ring.Tries.Count == 0 || ring.Tries[0] != attempt || (ring.WaitingLine > 0) != graceEnd) continue;
+			int instant = ring.Day * MinutesPerDay + minute;
+			AdvanceOfficeAppointments(instant, inOffice);
+			CompleteOfficePlantCall(instant);
+			FinishOfficeRelief(instant);
+			AdvanceOfficeWork(instant);
+			int line = graceEnd ? (OfficeLineEnd(ring.WaitingLine) <= instant ? ring.WaitingLine : -1) : RouteOfficeRing(ring, instant);
+			if (ring.Kind == RingKind.Decision && !DecisionCallCanRing(ring, ring.Day, minute)) line = -1;
+			bool ownerAvailable = inOffice && Office.OwnerBusyUntil <= instant && (AtTheDeskNow || !HasSecretary) &&
+				(!ring.RepeatOrder || ring.Day == today && AtTheDeskNow) &&
+				(ring.Kind != RingKind.Decision || ring.Day == today && DecisionCallCanRing(ring, ring.Day, minute));
+			if (line >= 0 && OfficeOpenAt(instant) && ownerAvailable) {
+				pendingRings.Remove(ring);
+				ring.Tries.Clear();
+				// Keep the single-line solo route's automatic pickup behavior.
+				if (HasSecretary || Office.Storefront) {
+					Office.OwnerBusyUntil = instant + PickUpMinutes;
+					OccupyOfficeLine(line, Office.OwnerBusyUntil);
 				}
-				if (TrySecretaryAnswer(ring, ring.Tries[0])) { pendingRings.Remove(ring); break; }
+				AnswerRing(ring, answeredMinute: minute);
+			} else if (line >= 0 && OfficeOpenAt(instant) && (TrySecretaryAnswer(ring, minute, line) || TryReliefAnswer(ring, minute, line) ||
+				TryOfficeHoldForOrder(ring, instant, line))) {
+				pendingRings.Remove(ring);
+				ring.Tries.Clear();
+			} else if (!graceEnd && line > 0 && OfficeOpenAt(instant) && (Office.Storefront || HasSecretary)) {
+				ring.WaitingLine = line;
+				OccupyOfficeLine(line, instant + 1);
+			} else {
+				if (ring.Kind != RingKind.Visit) {
+					if (line < 0) Office.BusyAttempts++;
+					else Office.UnattendedAttempts++;
+				}
+				ring.WaitingLine = 0;
 				ring.Tries.RemoveAt(0);
 				if (ring.Tries.Count == 0) { pendingRings.Remove(ring); MissRing(ring); }
 			}
 		}
+		AdvanceOfficeAppointments(today * MinutesPerDay + now, inOffice);
+		CompleteOfficePlantCall(today * MinutesPerDay + now);
+		FinishOfficeRelief(today * MinutesPerDay + now);
+		AdvanceOfficeWork(today * MinutesPerDay + now);
 	}
 
-	private void AnswerRing(PendingRing ring) {
+	private void AnswerRing(PendingRing ring, bool countIncoming = true, int? answeredMinute = null) {
 		if (ring.Kind == RingKind.Account && ring.Reason == InboundCallReason.OneStopTest && GetStop(ring.StopId)?.OneStopUnlocked == true)
 			return;
-		if (ring.Kind != RingKind.Visit) RingsAnswered++;
-		if (AnswerCaller(ring)) return;
-		if (ring.Kind == RingKind.DjCallback) {
-			RadioStation station = (ChartManager.Instance?.ReporterStationsInRegion(ring.RegionId) ?? Array.Empty<RadioStation>())
-				.FirstOrDefault(s => s?.stationId == ring.StationId);
-			if (station == null) return;
-			string title = TitleForRecord(ring.RecordId);
-			if (rolodex.Any(e => e.stationId == station.stationId)) return;
-			if (EnsureStationEntry(station, discover: true, $"He phoned about \"{title}\" -- didn't expect that.") == null) return;
-			Note($"The phone: a jock at {station.callsign} got the \"{title}\" mailing and rang to say so. He's in the Rolodex now.");
-			FlagSkipStop($"A DJ called back about \"{title}\"", EventType.IncomingCall, officeOnly: true);
-			return;
-		}
+		if (countIncoming && ring.Kind != RingKind.Visit) RingsAnswered++;
+		if (AnswerCaller(ring, answeredMinute ?? NowMinute)) return;
+
 		PlayerStop stop = GetStop(ring.StopId);
 		if (stop == null) return;
 		LearnShopStock(stop);
 		if (HasOpenCall(stop.StopId, ring.RecordId)) return;
 		int week = ring.RepeatOrder ? ChartManager.Instance.GetCurrentChartWeek() : ring.Week;
-		AddCall(stop, ring.RecordId, ring.Qty, ring.Reason, week, ring.Consignment, ring.ExpiresWeek, ring.ReferringStopId);
+		AddCall(stop, ring.RecordId, ring.Qty, ring.Reason, week, ring.Consignment, ring.ExpiresWeek, ring.ReferringStopId, ring.RepeatOrder);
 		if (ring.RepeatOrder) ObserveRepeatOrder(stop.StopId, ring.RecordId, ring.Day, ring.Qty, lost: false);
 		// "Inbound calls in two cities the same week" (directive §7) counts the calls he picked up, as they come in.
 		MaybeUnlockRunnerFromCalls(week);
@@ -219,6 +252,7 @@ public partial class PlayerDesk {
 		// A stranger who got no answer just rings the next label. Only somebody he's dealt with remembers it.
 		if (stop == null || stop.LastVisitWeek <= 0) return;
 		if (ring.RepeatOrder) ApplyNeglectToAccount(stop);
+		if (ring.RepeatOrder) ObserveRepeatOrder(stop.StopId, ring.RecordId, ring.Day, ring.Qty, lost: true);
 		missedRings.RemoveAll(m => m.StopId == ring.StopId && m.RecordId == ring.RecordId);
 		missedRings.Add(new MissedRingSaveData { StopId = ring.StopId, RecordId = ring.RecordId, Day = ring.Day,
 			RepeatQuantity = ring.RepeatOrder ? ring.Qty : 0 });
@@ -277,19 +311,23 @@ public partial class PlayerDesk {
 		ReferringStopId = r.ReferringStopId, DecisionCallId = r.DecisionCallId,
 		Reason = (int)r.Reason, Week = r.Week, ExpiresWeek = r.ExpiresWeek, Consignment = r.Consignment, RepeatOrder = r.RepeatOrder, Day = r.Day, Tries = r.Tries.ToList(),
 		RoomId = r.RoomId, ArtistId = r.ArtistId, LabelId = r.LabelId, BillId = r.BillId, DroppedArtistId = r.DroppedArtistId,
-		Night = r.Night, SlotHour = r.SlotHour, Ringing = ringing
+		Night = r.Night, SlotHour = r.SlotHour, Ringing = ringing, WaitingLine = r.WaitingLine
+	};
+
+	private static PendingRing LoadRing(PendingRingSaveData s) => new() {
+		Kind = (RingKind)s.Kind, StopId = s.StopId, RecordId = s.RecordId, StationId = s.StationId,
+		RegionId = s.RegionId, Qty = s.Qty, Reason = (InboundCallReason)s.Reason, Week = s.Week, ExpiresWeek = s.ExpiresWeek,
+		ReferringStopId = s.ReferringStopId, DecisionCallId = s.DecisionCallId,
+		Consignment = s.Consignment, RepeatOrder = s.RepeatOrder, Day = s.Day, Tries = s.Tries?.ToList() ?? new(),
+		RoomId = s.RoomId, ArtistId = s.ArtistId, LabelId = s.LabelId, BillId = s.BillId, DroppedArtistId = s.DroppedArtistId,
+		Night = s.Night, SlotHour = s.SlotHour, WaitingLine = s.WaitingLine
 	};
 
 	private void RestorePendingRings(PlayerSaveData data) {
 		pendingRings.Clear();
 		ringingNow = null;
 		foreach (PendingRingSaveData s in data.PendingRings ?? new List<PendingRingSaveData>()) {
-			var ring = new PendingRing { Kind = (RingKind)s.Kind, StopId = s.StopId, RecordId = s.RecordId, StationId = s.StationId,
-				RegionId = s.RegionId, Qty = s.Qty, Reason = (InboundCallReason)s.Reason, Week = s.Week, ExpiresWeek = s.ExpiresWeek,
-				ReferringStopId = s.ReferringStopId, DecisionCallId = s.DecisionCallId,
-				Consignment = s.Consignment, RepeatOrder = s.RepeatOrder, Day = s.Day, Tries = s.Tries?.ToList() ?? new List<int>(),
-				RoomId = s.RoomId, ArtistId = s.ArtistId, LabelId = s.LabelId, BillId = s.BillId, DroppedArtistId = s.DroppedArtistId,
-				Night = s.Night, SlotHour = s.SlotHour };
+			var ring = LoadRing(s);
 			if (s.Ringing && ringingNow == null) ringingNow = ring; else pendingRings.Add(ring);
 		}
 		RestoreCallers(data);

@@ -540,6 +540,8 @@ public partial class PlayerDesk {
 		if (buyer == null || !buyer.IsActive) return $"{offer.BuyerName} has gone under.";
 		var (record, _, block) = ShoppableMaster(offer.RecordId);
 		if (record == null) return block;
+		if (ReservedOfficeCopies(offer.RecordId) > 0 || Office.Shipments.Any(p => p.RecordId == offer.RecordId))
+			return "Settle the reserved or dispatched cartons before signing this master away.";
 		if (!AtHome && CurrentCityId != buyer.homeCityId) return "Sign from the office, or in person at theirs.";
 		var t = offer.Terms[termIndex];
 		float total = t.Advance + MasterStockValue(offer.RecordId).Value + (t.ActTerms?.Advance ?? 0f);
@@ -556,7 +558,7 @@ public partial class PlayerDesk {
 
 	/// <summary>The player's pressed copies of a title (office, shops) and runs still at the plant, as the buyer takes them.</summary>
 	public (int Copies, float Value) MasterStockValue(string recordId) {
-		int copies = (StockFor(recordId) is { } st ? st.Remaining + st.PromoRemaining : 0)
+		int copies = OfficeSellableCopiesOnSite(recordId) + (StockFor(recordId)?.PromoRemaining ?? 0)
 			+ EnsureStops().Values.Sum(s => s.OnHand.TryGetValue(recordId, out var lot) ? Math.Max(0, lot.Remaining) : 0);
 		float runs = pressOrders.Where(o => o.RecordId == recordId).Sum(o => o.Cost);
 		return (copies, MasterDeal.R2(copies * MasterStockPerCopy + runs));

@@ -3,6 +3,16 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
+public sealed record OfficeMailing {
+	public string RecordId { get; set; }
+	public string RegionId { get; set; }
+	public List<string> Stations { get; set; } = new();
+	public int MinutesLeft { get; set; }
+	public int DelayWeeks { get; set; }
+	public float Postage { get; set; }
+	public string RollKey { get; set; }
+}
+
 // ============================================================================================
 // PROMO MECHANIC DIRECTIVE §5 -- THE MAILING.
 //
@@ -59,13 +69,55 @@ public partial class PlayerDesk : Node {
 	/// <summary>How many reporter stations in the region don't have this record yet: the most one mailing can send.
 	/// (Playtest 2026-11-04: the form said 25 and the mailing sent 10 without saying why.)</summary>
 	public int MailableStationCount(string recordId, string regionId) =>
-		(ChartManager.Instance?.ReporterStationsInRegion(regionId) ?? Array.Empty<RadioStation>())
-			.Count(s => s != null && !IsServiced(recordId, s.stationId));
+		MailableStations(recordId, regionId).Count();
 
-	public bool MailPromoCopies(string recordId, string regionId, int count, out string message) {
+	internal IEnumerable<(string RecordId, string Title, int PromoOnHand)> MailingRecords() {
+		var records = PromoSinglesOnHand().Select(record => record.RecordId)
+			.Concat(pendingMailings.Select(mailing => mailing.RecordId))
+			.Concat(ReleasedRecords.Where(record => record.baseRecord?.format == ReleaseFormat.Single)
+				.Select(record => record.baseRecord.recordId));
+		if (secretary.Mailing is { } queued) records = records.Append(queued.RecordId);
+		return records.Distinct(StringComparer.Ordinal).Where(id => !IsMasterOut(id))
+			.Select(id => (id, TitleForRecord(id), StockFor(id)?.PromoRemaining ?? 0));
+	}
+
+	private bool MailingQueued(string recordId, string stationId) =>
+		secretary.Mailing is { } mailing && mailing.RecordId == recordId && mailing.Stations.Contains(stationId);
+
+	private bool MailingInTransit(string recordId, string stationId) =>
+		pendingMailings.Any(m => m.RecordId == recordId && m.StationIds.Contains(stationId));
+
+	public (int Unsent, int Queued, int Transit, int Serviced) MailingStatus(string recordId, string regionId) {
+		int unsent = 0, queued = 0, inTransit = 0, serviced = 0;
+		foreach (var station in ChartManager.Instance?.ReporterStationsInRegion(regionId) ?? Array.Empty<RadioStation>()) {
+			if (station == null) continue;
+			if (IsServiced(recordId, station.stationId)) serviced++;
+			else if (MailingInTransit(recordId, station.stationId)) inTransit++;
+			else if (MailingQueued(recordId, station.stationId)) queued++;
+			else unsent++;
+		}
+		return (unsent, queued, inTransit, serviced);
+	}
+
+	private IEnumerable<RadioStation> MailableStations(string recordId, string regionId) =>
+		(ChartManager.Instance?.ReporterStationsInRegion(regionId) ?? Array.Empty<RadioStation>())
+			.Where(s => s != null && !IsServiced(recordId, s.stationId) &&
+				!MailingQueued(recordId, s.stationId) && !MailingInTransit(recordId, s.stationId));
+
+	public bool MailPromoCopies(string recordId, string regionId, int count, out string message) =>
+		PreparePromoMailing(recordId, regionId, count, delegateToOffice: false, out message);
+
+	public bool AssignOfficeMailing(string recordId, string regionId, int count, out string message) =>
+		PreparePromoMailing(recordId, regionId, count, delegateToOffice: true, out message);
+
+	public OfficeMailing OfficeMailingInTray => secretary.Mailing;
+	public bool CanAssignOfficeMailing => AtHome && !IsGameOver && HasSecretary && OfficeEmployee.Person.Shift != OfficeShift.Legacy && secretary.Mailing == null;
+
+	private bool PreparePromoMailing(string recordId, string regionId, int count, bool delegateToOffice, out string message) {
 		message = null;
 		if (Label == null) { message = "You don't have a label yet."; return false; }
 		if (!RequireHome(out message)) return false;
+		if (delegateToOffice && !CanAssignOfficeMailing) { message = "The office must have an employee on the schedule and an empty mailing tray."; return false; }
 		if (string.IsNullOrEmpty(recordId)) { message = "Pick a single to mail."; return false; }
 		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to mail right now -- the master's out."; return false; }
 		MarketRegion region = ChartManager.Instance?.GetRegionById(regionId);
@@ -76,36 +128,86 @@ public partial class PlayerDesk : Node {
 		int available = stock?.PromoRemaining ?? 0;
 		if (available <= 0) { message = "No promo copies on hand -- press some, or strike a repress all-promo."; return false; }
 
-		List<RadioStation> targets = (ChartManager.Instance?.ReporterStationsInRegion(regionId) ?? Array.Empty<RadioStation>())
-			.Where(s => s != null && !IsServiced(recordId, s.stationId))
-			.OrderBy(_ => GameRandom.Randf())
+		string officeKey = delegateToOffice ? $"{BandLife.WorldSeed}|office-mail|{Label.labelId}|{SceneDay}|{NowMinute}|{recordId}|{regionId}" : null;
+		var stations = MailableStations(recordId, regionId);
+		var targets = (delegateToOffice ? stations.OrderBy(s => StableUnit(officeKey + "|" + s.stationId))
+				: stations.OrderBy(_ => GameRandom.Randf()))
 			.Take(Mathf.Min(count, available))
 			.ToList();
-		if (targets.Count == 0) { message = $"Every reporter station in {region.regionName} already has a copy."; return false; }
+		if (targets.Count == 0) { message = $"No unserviced stations in {region.regionName} are available to mail. Check the queued and in-transit counts."; return false; }
 
 		int hours = ActionCosts.Planning
 			+ Mathf.CeilToInt(Mathf.Max(0, targets.Count - MailingFreePieces) / (float)MailingPiecesPerExtraHour);
-		if (!Require(hours, out message)) return false;
+		if (!delegateToOffice && !Require(hours, out message)) return false;
 		float cost = targets.Count * MailerCostPerCopy;
 		if (Label.cashReserves < cost) { message = $"You're ${cost - Label.cashReserves:N0} short of the ${cost:N0} mailing."; return false; }
 
-		DeskSpend(hours); // packing envelopes at the desk, by the phone
-		Label.cashReserves -= cost;
-		Label.monthlyExpenses += cost;
+		if (!delegateToOffice) DeskSpend(hours);
 		stock.PromoRemaining -= targets.Count;
+		var ids = targets.Select(s => s.stationId).ToList();
+		if (delegateToOffice) {
+			AdvanceOfficeWork(SceneDay * MinutesPerDay + NowMinute);
+			int minutes = (int)Math.Ceiling(hours * 60 * (1.25 - OfficeEmployee.Person.AdminSpeed * .05));
+			secretary.Mailing = new OfficeMailing { RecordId = recordId, RegionId = regionId, Stations = ids,
+				MinutesLeft = minutes, Postage = cost, DelayWeeks = 1 + (int)(StableUnit(officeKey) * 3), RollKey = officeKey };
+			Label.cashReserves -= cost; // Cash and promo copies are placed in the signed job envelope until dispatch.
+			message = $"Signed a mailing for {targets.Count} stations with ${cost:F2} for postage.";
+			Note(message);
+		} else {
+			OfficeExpense(cost);
+			DispatchPromoMailing(recordId, regionId, ids, GameRandom.RandRange(MailingResolveMinWeeks, MailingResolveMaxWeeks), cost);
+			message = $"{targets.Count:N0} mailed, ${cost:N0} gone. Could be weeks before you hear anything back.";
+		}
+		Changed?.Invoke();
+		return true;
+	}
 
+	private void DispatchPromoMailing(string recordId, string regionId, List<string> ids, int delayWeeks, float cost, string officeRollKey = null) {
 		string title = TitleForRecord(recordId);
 		int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		pendingMailings.Add(new PendingMailing {
-			RecordId = recordId, RegionId = regionId,
-			StationIds = targets.Select(s => s.stationId).ToList(),
-			MailedWeek = week, ResolveWeek = week + GameRandom.RandRange(MailingResolveMinWeeks, MailingResolveMaxWeeks),
+			RecordId = recordId, RegionId = regionId, StationIds = ids,
+			MailedWeek = week, ResolveWeek = week + delayWeeks, OfficeRollKey = officeRollKey,
 		});
+		string region = ChartManager.Instance?.GetRegionById(regionId)?.regionName ?? regionId;
+		Note($"Mailed {ids.Count:N0} promo cop{(ids.Count == 1 ? "y" : "ies")} of \"{title}\" around {region} for ${cost:N2}. Now you wait.");
+	}
 
-		Note($"Mailed {targets.Count:N0} promo cop{(targets.Count == 1 ? "y" : "ies")} of \"{title}\" around {region.regionName} for ${cost:N0}. Now you wait.");
-		message = $"{targets.Count:N0} mailed, ${cost:N0} gone. Could be weeks before you hear anything back -- if you ever do.";
+	public void CancelOfficeMailing() {
+		if (!RequireOfficeStaffAction(out _) || secretary.Mailing == null) return;
+		ReturnOfficeMailing();
 		Changed?.Invoke();
-		return true;
+	}
+
+	private void ReturnOfficeMailing() {
+		var mailing = secretary.Mailing;
+		secretary.Mailing = null;
+		Label.cashReserves += mailing.Postage;
+		if (StockFor(mailing.RecordId) is { } stock && !IsMasterOut(mailing.RecordId)) stock.PromoRemaining += mailing.Stations.Count;
+	}
+
+	private void AdvanceOfficeWork(int until) {
+		int from = secretary.WorkCursor;
+		if (until <= from) return;
+		secretary.WorkCursor = until;
+		if (OfficeEmployee is not { Paused: false } employee || secretary.PaidThrough is not int paid) return;
+		from = Math.Max(from, employee.StartDay * MinutesPerDay + OfficeShiftHours(employee.Person.Shift).Start);
+		until = Math.Min(until, paid * MinutesPerDay);
+		if (secretary.Mailing is { } queued && IsMasterOut(queued.RecordId)) {
+			ReturnOfficeMailing();
+			Note("The signed mailing was returned because the master is out.");
+		}
+		for (int instant = from; instant < until && (secretary.Mailing != null || instant < secretary.BusyUntil); instant++) {
+			int day = instant / MinutesPerDay;
+			int minute = instant % MinutesPerDay;
+			if (!OfficeOpenAt(instant) || !SecretaryShiftAt(day, minute, out int extra)) continue;
+			employee.ProductiveMinutes++;
+			employee.ExtraMinutes += extra;
+			if (instant < secretary.BusyUntil || secretary.Mailing is not { } mailing || --mailing.MinutesLeft > 0) continue;
+			secretary.Mailing = null;
+			Label.monthlyExpenses += mailing.Postage;
+			DispatchPromoMailing(mailing.RecordId, mailing.RegionId, mailing.Stations, mailing.DelayWeeks, mailing.Postage, mailing.RollKey);
+		}
 	}
 
 	/// <summary>Rolls the landing chance for every mailing whose wait is up, weeks after the copies
@@ -124,11 +226,14 @@ public partial class PlayerDesk : Node {
 			int landed = 0;
 			foreach (string stationId in mailing.StationIds) {
 				if (!stationsById.TryGetValue(stationId, out RadioStation station)) continue; // station gone (era turnover) -- silently in the bin
-				if (GameRandom.Randf() >= MailingLandingChance(mailing.RecordId, stationId)) continue; // in the bin
+				float Roll(string purpose) => mailing.OfficeRollKey == null ? GameRandom.Randf()
+					: StableUnit(mailing.OfficeRollKey + "|" + stationId + "|" + purpose);
+				if (Roll("landing") >= MailingLandingChance(mailing.RecordId, stationId)) continue; // in the bin
 				landed++;
 				ServiceStation(mailing.RecordId, stationId, MailingServicedConviction, ServicingSource.Mailed);
 				// A jock who liked it rings the office once (PlayerDesk.Phone). If nobody picks up, the spin is gone and he never knows.
-				if (!rolodex.Any(e => e.stationId == stationId) && GameRandom.Randf() < MailingUnpromptedCallbackChance)
+				if (!rolodex.Any(e => e.stationId == stationId) && Roll("callback") < MailingUnpromptedCallbackChance
+					&& InterestedInMailing(station, mailing.RecordId))
 					QueueRing(new PendingRing { Kind = RingKind.DjCallback, StationId = stationId, RegionId = mailing.RegionId, RecordId = mailing.RecordId, Week = week });
 			}
 

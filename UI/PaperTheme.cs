@@ -80,6 +80,78 @@ public static class PaperTheme {
 		return theme;
 	}
 
+	// The folder inherits the office controls. Only its paper, ink and bindings change.
+	private static Theme files;
+	private static FontVariation print;
+	public static Font Print {
+		get {
+			if (print == null) {
+				print = (FontVariation)SansBold.Duplicate();
+				print.SpacingGlyph = 1;
+			}
+			return print;
+		}
+	}
+
+	public const string Book = "AppointmentSpine";
+	public const string Latch = "FolderLatch";
+	public const string Calendar = "CalendarLeaf";
+	public const string Pencil = "PencilButton";
+	public const string Selected = "UnderlinedButton";
+
+	public static Theme Files() {
+		if (files != null) return files;
+		files = (Theme)Build().Duplicate();
+		void Face(string type, string stock, string hot, string edge, Color ink, Font font, int x = 12, int y = 7) {
+			if (type != "Button" && type != Primary) files.SetTypeVariation(type, "Button");
+			files.SetFont("font", type, font);
+			files.SetFontSize("font_size", type, 15);
+			foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" }) {
+				bool down = state is "pressed" or "hover_pressed";
+				bool off = state == "disabled";
+				bool bare = type == Pencil || type == Selected;
+				Color fill = off ? new Color("ded2b6") : new Color(state == "hover" ? hot : stock);
+				Color rule = off ? new Color("94856c") : new Color(edge);
+				StyleBox face;
+				if (bare) {
+					face = new StyleBoxFlat {
+						BgColor = down ? new Color("dfc38a") : state == "hover" ? new Color("eed593") : Colors.Transparent,
+						BorderColor = rule, BorderWidthBottom = type == Selected ? 3 : 1,
+						ContentMarginLeft = x, ContentMarginRight = x, ContentMarginTop = y, ContentMarginBottom = y
+					};
+				} else {
+					var slip = PaperStyleBox.Sheet(down ? fill.Darkened(.12f) : fill, x, y, down || off ? 0 : 2, rule);
+					slip.ShadowOffset = new Vector2(1, 2);
+					slip.ShadowAlpha = .35f;
+					slip.Radius = type == Latch ? 3 : 1;
+					slip.Burn = .35f;
+					slip.Falloff = .45f;
+					slip.KeyEdge = !down && !off;
+					slip.InnerRule = type switch {
+						Primary => new Color("ffdaa978"), Book => new Color("e6b967bf"),
+						Latch => new Color("65461c80"), _ => Colors.Transparent
+					};
+					face = slip;
+				}
+				files.SetStylebox(state, type, face);
+				files.SetColor(state == "normal" ? "font_color" : $"font_{state}_color", type, off ? new Color("716553") : ink);
+			}
+			files.SetColor("font_focus_color", type, ink);
+			var focus = FocusRing(1);
+			focus.BorderColor = new Color("cd8829");
+			focus.SetExpandMarginAll(2);
+			files.SetStylebox("focus", type, focus);
+		}
+		Face("Button", "f4e9c9", "ffdfa1", "765331", Ink, SansBold);
+		Face(Primary, "902d20", "ad3c26", "5b2118", new Color("fff4d8"), SansBold);
+		Face(Book, "49251c", "743b26", "23140d", new Color("f3d49a"), SerifBold, 13, 12);
+		Face(Latch, "cea66a", "f1ce87", "523718", Ink, SansBold, 11, 9);
+		Face(Calendar, "f6ecd0", "fff4cc", "674127", Ink, TypedBold);
+		Face(Pencil, "ffffff", "ffffff", "926c44", Ink, SansSemiBold, 8, 4);
+		Face(Selected, "ffffff", "ffffff", "912e22", Oxblood, SansBold, 8, 4);
+		return files;
+	}
+
 	// ---- fonts -------------------------------------------------------------------------------------
 
 	private static void EnsureFonts() {

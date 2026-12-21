@@ -242,6 +242,12 @@ public partial class PlayerDeskPanel {
 		if (pins.Any(pin => pin.Category == MapKind.Trade)) Filter("TRADE", MapKind.Trade);
 		Filter("RADIO", MapKind.Radio);
 		Filter("STUDIO & BAND ROOM", MapKind.Studio);
+		if (streetFilter == MapKind.Radio && !pins.Any(pin => pin.Category == MapKind.Radio)) {
+			var phones = Btn(desk.AtHome ? "NO RADIO CONTACTS · WORK THE PHONES" : "NO KNOWN RADIO CONTACTS IN THIS TOWN");
+			phones.Disabled = !desk.AtHome;
+			phones.Pressed += () => OpenFirstReleasePhones();
+			streetMapColumn.AddChild(phones);
+		}
 
 		var map = new CityShopMap { Name = "TownMap" };
 		string initial = desk.Label.labelName?.Trim() is { Length: > 0 } name ? name[..1].ToUpperInvariant() : "O";
@@ -276,6 +282,8 @@ public partial class PlayerDeskPanel {
 		content.AddChild(back);
 		var title = Heading(selected.Name);
 		title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+		if (selected.Category == MapKind.Shop && desk.StopsInCity(desk.CurrentCityId).FirstOrDefault(stop => stop.StopId == selected.Id) is { } account)
+			DrawShopAccount(desk, account);
 		if (selected.Category != MapKind.Office || desk.AtHome) content.AddChild(FaintLine(map.District(selected.Id)));
 		bool present = desk.IsAtTownStop(selected.Id);
 		if (present) content.AddChild(FaintLine("YOU ARE HERE"));
@@ -390,7 +398,7 @@ public partial class PlayerDeskPanel {
 				: arrival >= set.EndMinute ? "This set will be over when you arrive."
 				: arrival > set.StartMinute ? "You’ll arrive after the set starts."
 				: $"For the start of the set, leave by {PlayerDesk.ClockText(Math.Max(0, set.StartMinute - trip.Minutes))}.");
-			go.Pressed += () => Act(() => {
+			void Travel() => Act(() => {
 				bool ok = desk.TravelInTown(stopId, mode, out string message);
 				Say(message, ok);
 				if (ok && stopId == OfficePin && afterTownReturn is { } finish) {
@@ -399,6 +407,11 @@ public partial class PlayerDeskPanel {
 				}
 				return ok;
 			});
+			go.Pressed += () => {
+				if (UIManager.Instance is { } ui)
+					ui.RunWithDeskProgress(mode == PlayerDesk.TownMode.Walk ? "WALKING…" : "ON THE WAY…", desk.TownStopName(stopId), Travel);
+				else Travel();
+			};
 			content.AddChild(go);
 		}
 	}

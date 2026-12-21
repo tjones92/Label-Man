@@ -416,7 +416,7 @@ public partial class ChartDetailPanel : Control
 			chartCommentaryText.Text = OnList
 				? JournalisticDescriptor.GetListMovementComment(record, listRow.Rank, listRow.LastRank)
 				: JournalisticDescriptor.GetChartMovementComment(record);
-			// Regional action keeps no week-on-week memory, so it has no movement to remark on; don't leave a blank line.
+			if (OnList && listRow.Evidence != null) chartCommentaryText.Text = listRow.Evidence;
 			chartCommentaryText.Visible = chartCommentaryText.Text.Length > 0;
 		}
 

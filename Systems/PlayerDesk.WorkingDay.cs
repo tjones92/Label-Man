@@ -41,6 +41,12 @@ public partial class PlayerDesk {
 				pencilledErrands[errand.StopId] = errand;
 	}
 
+	internal int OrderLastDay(InboundCall order) {
+		int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
+		int friday = SceneDay + (TimeManager.Instance?.CurrentDate ?? GameDate.StartDate).DaysUntilFriday;
+		return friday + Math.Max(0, order.ExpiresWeek - week - 1) * 7;
+	}
+
 	private IEnumerable<BookEntry> WorkingDayEntries() {
 		int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		int friday = SceneDay + (TimeManager.Instance?.CurrentDate ?? GameDate.StartDate).DaysUntilFriday;
@@ -60,12 +66,14 @@ public partial class PlayerDesk {
 				: "";
 			yield return new BookEntry {
 				Kind = warehouse ? BookEntryKind.WarehouseVisit : BookEntryKind.DealerOrder,
-				Day = LastDay(call.ExpiresWeek), Window = "DUE BY",
+				Day = OrderLastDay(call), Window = "DUE BY",
 				CityId = stop.CityId, DestinationId = stop.StopId, RecordId = call.RecordId, Who = buyer,
 				Place = stop.DisplayName,
 				What = warehouse ? $"Visit {buyer} at the warehouse about “{title}”" +
 					(referral == null ? "" : $" · referred by {referral}") + " · introduction can lapse"
-					: $"Bring {buyer} {call.RequestedQty:N0} of “{title}” on {(call.ConsignmentTerms ? "consignment" : "COD")} terms{availability} · the order lapses after this day"
+					: call.ReservedCopies > 0 || call.DispatchedCopies > 0
+						? $"Send {call.RequestedQty:N0} of “{title}” to {buyer} · {call.ReservedCopies:N0} reserved"
+						: $"Bring {buyer} {call.RequestedQty:N0} of “{title}” on {(call.ConsignmentTerms ? "consignment" : "COD")} terms{availability} · the order lapses after this day"
 			};
 		}
 

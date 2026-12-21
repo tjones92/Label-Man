@@ -847,9 +847,12 @@ public partial class AILabel : Resource {
 		// whatever the town charges for the room. There is no per-artist line because the player's marginal
 		// cost of an act is already charged where it lands -- studio time, pressing, gas on the road.
 		// Player-only, so the AI economy's overhead schedule is untouched.
-		if (isPlayerOwned) return CityProfiles.MonthlyOverhead(homeCityId);
+		if (isPlayerOwned) return CityProfiles.MonthlyOverhead(homeCityId) + PlayerOfficeOverheadDelta;
 		return LabelCorporateModel.MonthlyOverhead(this, GetLegacyMonthlyOverhead());
 	}
+
+	// The player office owns the lease and service records. Rebound when that office loads.
+	internal float PlayerOfficeOverheadDelta { get; set; }
 
 	public float GetLegacyMonthlyOverhead() {
 		float baseOverhead = tier switch {

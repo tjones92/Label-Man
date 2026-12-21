@@ -32,7 +32,8 @@ public partial class FirstWeekUiChecks : Node {
 	private async Task Screenshot(string name) {
 		if (DisplayServer.GetName() == "headless") return;
 		await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-		GetViewport().GetTexture().GetImage().SavePng(ProjectSettings.GlobalizePath($"res://SimLogs/first-week-{++shots:00}-{name}.png"));
+		string prefix = OS.GetCmdlineUserArgs().Contains("--folder-preview") ? "preview" : "first-week";
+		GetViewport().GetTexture().GetImage().SavePng(ProjectSettings.GlobalizePath($"res://SimLogs/{prefix}-{++shots:00}-{name}.png"));
 	}
 	private bool Shows(string text) => Nodes(GetTree().Root).OfType<Control>().Any(c => c.IsVisibleInTree() &&
 		(c is Label l && l.Text.Contains(text, StringComparison.Ordinal) || c is RichTextLabel r && r.Text.Contains(text, StringComparison.Ordinal)));
@@ -40,6 +41,132 @@ public partial class FirstWeekUiChecks : Node {
 	private Control GlowingField() => Nodes(GetTree().Root).OfType<Control>().FirstOrDefault(c => c is not Button && c.IsVisibleInTree() && c.HasMeta("first_week_glow"));
 	private bool SlipShowing() => GetTree().Root.FindChild("FirstWeekSlip", true, false) is Control slip && slip.IsVisibleInTree();
 	private Button Visible(string text) => Nodes(GetTree().Root).OfType<Button>().FirstOrDefault(b => b.IsVisibleInTree() && !b.Disabled && b.Text == text);
+
+	// --files-only checks the five departments without advancing the clock.
+	private async Task CheckFiles(PlayerDesk desk) {
+		var clock = TimeManager.Instance;
+		var start = (clock.CurrentDate, desk.NowMinute, desk.Label.cashReserves);
+		bool Waiting() => Nodes(panel).OfType<Button>().Any(b => b.IsVisibleInTree() && b.Text == "WAIT 1h");
+		foreach (string tab in new[] { "ROSTER", "CATALOG", "DISTRIBUTION", "STAFF", "BOOKS" }) {
+			panel.OpenAtTab(tab);
+			await Frame(.35);
+			var folder = panel.GetNode<Control>("OfficeFolder");
+			Check(folder.IsVisibleInTree() && folder.Size.X <= 1201 && folder.Size.Y <= 861, tab + " fits the folder");
+			Check(!Waiting(), tab + " opens with the calendar folded");
+			await Screenshot("files-" + tab);
+		}
+		await Press("STATEMENTS");
+		Check(Shows("WEEK BY WEEK") && !Shows("CASH OPTIONS"), "statements isolate weekly history");
+		await Press("ACCOUNTS");
+		Check(Shows("ARTIST ACCOUNTS"), "artist accounts have their own page");
+		await Press("PUBLISHING");
+		Check(Shows("PUBLISHING & RIGHTS"), "publishing page");
+		await Press("RAISE CASH");
+		await Screenshot("files-cash");
+		Check(Shows("CASH OPTIONS"), "cash options page");
+		await Press("FINANCES");
+		Check(!Shows("CASH OPTIONS") && !Shows("WEEK BY WEEK"), "finances stays compact");
+		await Press("BANK RULES");
+		Check(PaperModal.IsOpen && Shows("Forecast balance"), "bank rules include the forecast breakdown");
+		await Press("BACK TO BOOKS");
+		var journal = (List<string>)desk.Log;
+		var receipts = Enumerable.Range(1, 90).Select(i => $"1/1/1960  Courier receipt {i}: Shop {i} received 5 of “Test”.").ToList();
+		journal.InsertRange(0, receipts);
+		journal.Insert(0, "1/1/1960  Courier receipt 91: 5 copies returned to the office undelivered.");
+		await Press("LEDGER");
+		Check(Shows("undelivered") && !Shows("Shop 90 received"), "routine deliveries collapse while exceptions stay visible");
+		await Screenshot("files-ledger");
+		await Press("1/1/1960   ·   90 DELIVERIES");
+		Check(Shows("Shop 90 received") && Shows("Shop 1 received"), "all ninety receipts remain accessible");
+		journal.RemoveRange(0, receipts.Count + 1);
+		Check(Shows("THE LEDGER"), "statement links to ledger");
+		await Press("FINANCES");
+		Check(Shows("STATEMENT OF ACCOUNTS"), "ledger links back to statement");
+		var date = panel.FindChild("FolderCalendar", true, false) as Button;
+		Check(date?.IsVisibleInTree() == true && !date.Disabled, "calendar is available");
+		date.EmitSignal(BaseButton.SignalName.Pressed);
+		await Frame(.3);
+		Check(Waiting(), "clock reveals waits");
+		await Screenshot("files-clock");
+		date.EmitSignal(BaseButton.SignalName.Pressed);
+		await Frame();
+		Check(!Waiting(), "clock folds up");
+		panel.OpenCityMap();
+		await Frame();
+		Check(Waiting(), "map still offers waits");
+		panel.OpenAtTab("BOOKS");
+		await Frame();
+		Check(!Waiting(), "waits fold on return");
+		Check(start == (clock.CurrentDate, desk.NowMinute, desk.Label.cashReserves), "browsing costs no time or money");
+		panel.OpenAtTab("STAFF");
+		await Frame();
+		await Press("RECRUITING");
+		Check(Shows("RECRUITING"), "staff recruiting opens");
+		await Press("OFFICE");
+		panel.OpenAtTab("DISTRIBUTION");
+		await Frame();
+		await Press("PROMOTION");
+		await Press("WHOLESALE");
+		await Press("DEALS");
+		await Press("ROUTES");
+		Check(Visible("OPEN CITY MAP") != null, "routes return to the city map link");
+		panel.OpenAtTab("CATALOG");
+		await Frame();
+		Check(Shows("No masters cut."), "empty pressing log");
+		await Press("CHOOSE AN ACT  →");
+		Check(Shows("ROSTER"), "empty log links to roster");
+		if (desk.Connie is { } act) {
+			var a = desk.StageShelfMasterForChecks(act, "player_101", "Last Train Home", .7f, .7f);
+			var b = desk.StageShelfMasterForChecks(act, "player_102", "Tell Me Why", .6f, .6f);
+			Check(desk.AssembleSingle(a, b, out _), "test single assembled");
+			desk.StageShelfMasterForChecks(act, "player_103", "Half Past Midnight", .6f, .6f);
+			panel.OpenAtTab("CATALOG");
+			await Frame(.4);
+			Check(Shows("M-0101") && Shows("M-0103") && !Shows("M-0102"), "one row per single or loose master");
+			if (desk.FirstWeekCurrent == FirstWeekStep.Press && !desk.FirstWeekPressShort)
+				Check(Glowing()?.HasMeta("matrix") == true && Glowing().GetMeta("matrix").AsString() == "M-0101", "tutorial selects the assembled matrix");
+			await Screenshot("files-stock");
+			var row = Nodes(panel).OfType<Button>().Single(x => x.HasMeta("matrix") && x.GetMeta("matrix").AsString() == "M-0103");
+			row.EmitSignal(Button.SignalName.Pressed);
+			await Frame();
+			Check(Visible("‹ ALL MASTERS") != null && Shows("Half Past Midnight") && !Shows("M-0101"), "matrix opens just the selected master");
+			await Screenshot("files-disc");
+			await Press("‹ PREVIOUS");
+			Check(Shows("Last Train Home") && !Shows("Half Past Midnight"), "previous master flips the record sheet");
+			await Press("NEXT ›");
+			Check(Shows("Half Past Midnight"), "next master flips back");
+			await Press("‹ ALL MASTERS");
+			Check(Shows("M-0101") && Shows("M-0103"), "return to the same catalog leaf");
+		}
+		if (desk.Connie is { } singer) {
+			for (int i = 104; i <= 109; i++)
+				desk.StageShelfMasterForChecks(singer, $"player_{i}", $"Side {i}", .6f, .6f);
+			panel.OpenAtTab("CATALOG");
+			await Frame();
+			await Press("NEXT ›");
+			Check(Shows("M-0109") && !Shows("M-0101"), "next page of the log");
+			await Press("‹ PREV");
+			Check(Shows("M-0101"), "first page of the log");
+		}
+		var shops = desk.StopsInCity(desk.CurrentCityId).Where(stop => stop.Kind == StopKind.Shop).ToList();
+		if (shops.Count > 0) {
+			shops[0].StockReport = new ShopStockReport { Balance = .60f };
+			shops[0].StockReport.Records["player_101"] = new ShopStockCount(3, 5, false);
+			panel.OpenAtTab("DISTRIBUTION");
+			await Frame();
+			Check(!Shows(shops[0].DisplayName), "routine accounts start folded");
+			await Press($"SHOP ACCOUNTS   ·   {desk.CurrentCity.name.ToUpperInvariant()}");
+			await Press("OWED");
+			Check(Shows(shops[0].DisplayName) && Shows("$0.60 due"), "shops filter uses reported balances in cents");
+			await Screenshot("files-routes");
+		}
+		desk.Label.cashReserves = desk.CreditFloor;
+		panel.OpenAtTab("BOOKS");
+		await Frame(.35);
+		Check(Shows("At this balance the bank will close the label."), "overdraft forecast warns of closure");
+		await Screenshot("files-overdraft");
+		GD.Print($"FILES_UI_CHECKS_PASS checks={checks}");
+	}
 
 	public override async void _Ready() {
 		try {
@@ -65,13 +192,22 @@ public partial class FirstWeekUiChecks : Node {
 
 			AddChild(GD.Load<PackedScene>("res://MainMenu.tscn").Instantiate());
 			await Frame();
-			panel = Nodes(this).OfType<PlayerDeskPanel>().Single();
+			panel = Nodes(this).OfType<PlayerDeskPanel>().Single(p => p.Name != "StudioWindow");
+			if (OS.GetCmdlineUserArgs().Contains("--files-only")) {
+				await CheckFiles(desk);
+				GetTree().Quit();
+				return;
+			}
 			var calendar = Nodes(this).OfType<Button>().Single(b => b.Name == "CalendarBtn");
 			var clock = TimeManager.Instance;
 			var openedOn = clock.CurrentDate;
 			calendar.EmitSignal(BaseButton.SignalName.Pressed);
-			Check(clock.CurrentDate == openedOn.AddDays(1) && !PaperModal.IsOpen,
-				"Pressing the room calendar immediately advances one day without a calendar dialog");
+			var calendarMenu = Nodes(this).OfType<PopupPanel>().Single(p => p.Name == "CalendarPopup");
+			Check(clock.CurrentDate == openedOn && calendarMenu.Visible, "Left-clicking the calendar opens skip options");
+			calendarMenu.Hide();
+			calendar.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true });
+			await Frame();
+			Check(clock.CurrentDate == openedOn.AddDays(1) && !calendarMenu.Visible, "Right-clicking the calendar advances one day");
 			await Frame();
 			await PaperDown();
 			await Frame(0.6);

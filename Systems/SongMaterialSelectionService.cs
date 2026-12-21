@@ -275,6 +275,7 @@ public static class SongMaterialSelectionService {
 		BookSong book = WriterSongStock.Best(artist, skip: ProfessionalSongBalance.ChoosingAlbumFiller ? WriterSongStock.LpSingleReserve : 0);
 		if (book == null) return null;
 		SongComposition song = WriterSongStock.Preview(book, record, artist, label, year);
+		if (song.originYear > year) return null;
 		float eraWeight = GetArtistWrittenEraWeight(genre, year);
 		float writerCraft = ArtistWriterCraft(artist);
 		var material = new SelectedSongMaterial {
@@ -293,6 +294,7 @@ public static class SongMaterialSelectionService {
 		float availability = GetProfessionalMaterialAvailability(genre, year);
 		if (availability <= 0.01f) return null;
 		SongComposition owned = ProfessionalWritingMarket.OwnedDelivery(label, artist);
+		if (owned?.originYear > year) owned = null;
 		if (owned == null && ProfessionalWritingMarket.Enabled && ProfessionalSongBalance.SparesFreshDemos) return null;
 		SongComposition song = owned ?? SampleBest(ProfessionalSongBalance.OwnGenreFirst(ProfessionalWritingMarket.Visible(RockHitOfficePlacement.Visible(
 				PublisherPitchOrder.Visible(CompositionCatalogService.GetProfessionalForAct(genre), label), label), label, artist), genre),
@@ -1045,7 +1047,7 @@ public static class SongMaterialSelectionService {
 			float u = StableUnit(artist.artistId, record.recordId, year, $"{salt}{i}");
 			int gidx = (int)(u * total) % total;
 			SongComposition s = ResolveGlobal(pools, gidx);
-			if (s == null || ProfessionalWritingMarket.NeedsFirstRecordingLicense(s)) continue;
+			if (s == null || s.originYear > year || ProfessionalWritingMarket.NeedsFirstRecordingLicense(s)) continue;
 			if (RejectedSample(s, artist, record, year)) continue;
 			Observe(artist, record, s, record.primaryGenre, year, "pool", salt);
 			float score = SampleScore(s, artist, record, year, applyFatigue);
@@ -1104,7 +1106,7 @@ public static class SongMaterialSelectionService {
 			float u = StableUnit(artist.artistId, record.recordId, year, $"{salt}{i}");
 			int idx = (int)(u * pool.Count) % pool.Count;
 			SongComposition s = pool[idx];
-			if (filter != null && !filter(s)) continue;
+			if (s == null || s.originYear > year || filter != null && !filter(s)) continue;
 			if (RejectedSample(s, artist, record, year, salt == "pro")) continue;
 			Observe(artist, record, s, record.primaryGenre, year, "pool", salt);
 #pragma warning disable CS0618

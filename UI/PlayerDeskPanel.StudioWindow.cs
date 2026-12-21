@@ -679,7 +679,14 @@ public partial class PlayerDeskPanel {
 
     private void MaterialComparison(PlayerDesk desk, SimulatedArtist artist, List<PlayerDesk.MaterialChoice> options,
             List<(CheckBox Box, PlayerDesk.MaterialChoice Choice)> checks, PlayerDesk.StudioTier tier, VBoxContainer host) {
-        StudioText(host, "These reads estimate audience demand and delivery, with uncertainty. They are not ratings of a recorded take.", 14, Heard);
+        string[] liveOnly = desk.ScoutingDossiers.FirstOrDefault(d => d.ArtistId == artist.artistId)?.Observations
+            .Where(observation => observation.Kind == ScoutingEvidenceKind.Performance && observation.Coverage >= .9f)
+            .SelectMany(observation => observation.Set ?? new List<SceneSetSong>())
+            .Where(song => song.Original && !string.IsNullOrEmpty(song.Title)
+                && !options.Any(option => option.Title == song.Title || song.SongId != null && song.SongId == option.SongId))
+            .Select(song => song.Title).Distinct().ToArray() ?? Array.Empty<string>();
+        if (liveOnly.Length > 0)
+            StudioText(host, $"Heard live: {string.Join(", ", liveOnly.Select(title => $"“{title}”"))}. The studio picker lists songs in the current recording repertoire.", 14, Heard);
         var comparePickers = StudioRow(host);
         comparePickers.AddChild(FormLabel("SONG A"));
         var songA = Option(); songA.SizeFlagsHorizontal = SizeFlags.ExpandFill; songA.ClipText = true; songA.CustomMinimumSize = new Vector2(200, 36);
@@ -707,6 +714,7 @@ public partial class PlayerDeskPanel {
         var previewHost = new VBoxContainer(); host.AddChild(previewHost);
         void UpdatePreview() {
             foreach (Node child in previewHost.GetChildren()) { previewHost.RemoveChild(child); child.QueueFree(); }
+            var reads = new List<PolarComparisonRead>(2);
             var cards = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
             cards.AddThemeConstantOverride("h_separation", 12);
             cards.AddThemeConstantOverride("v_separation", 10);
@@ -716,16 +724,38 @@ public partial class PlayerDeskPanel {
                 int slot = checks.Take(pickIndex).Count(c => c.Box.ButtonPressed);
                 var gate = option.Kind == PlayerDesk.MaterialKind.LiveCover ? PolarEvidenceGate.Rehearsal : PolarEvidenceGate.Demo;
                 Control card = ComparisonCard(artist, option, gate, "repertoire:" + artist.artistId + ":" + songId,
-                    desk.PreviewSessionContext(tier, artist), slot, actFixed: true);
+                    desk.PreviewSessionContext(tier, artist), slot, actFixed: true, onRead: reads.Add);
                 card.CustomMinimumSize = new Vector2(420, 0);
                 card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
                 cards.AddChild(card);
             }
+            if (reads.Count == 2) StudioText(previewHost, MaterialVerdict(reads[0], reads[1]), 16, Ink);
             previewHost.AddChild(cards);
         }
         songA.ItemSelected += _ => { RuleOutDuplicate(); UpdatePreview(); };
         songB.ItemSelected += _ => { RuleOutDuplicate(); UpdatePreview(); };
         UpdatePreview();
+    }
+
+    private static string MaterialVerdict(PolarComparisonRead a, PolarComparisonRead b) {
+        if (a.mayResist != b.mayResist) {
+            var easier = a.mayResist ? b : a;
+            var harder = a.mayResist ? a : b;
+            return $"Safer session pick · “{easier.songTitle}”. The act may push back on “{harder.songTitle}”.";
+        }
+        if (a.mayResist) return "Both songs may draw pushback. Check how each arrangement fits the act.";
+        var deliveryA = a.proposedFit[0];
+        var deliveryB = b.proposedFit[0];
+        if (Math.Abs(deliveryA.Center - deliveryB.Center) < .02f)
+            return $"Close call · “{a.songTitle}” and “{b.songTitle}” look similarly manageable. Use style and market fit to decide.";
+        var safer = deliveryA.Center > deliveryB.Center ? a : b;
+        var other = safer == a ? b : a;
+        bool overlaps = deliveryA.lo <= deliveryB.hi && deliveryB.lo <= deliveryA.hi;
+        string tradeoff = other.proposedFit[1].Center > safer.proposedFit[1].Center + .02f
+            ? $" “{other.songTitle}” looks closer to their style."
+            : other.hasMarketEvidence && safer.hasMarketEvidence && other.proposedFit[2].Center > safer.proposedFit[2].Center + .02f
+                ? $" “{other.songTitle}” looks closer to current market taste." : "";
+        return $"{(overlaps ? "Tentative safer pick" : "Safer session pick")} · “{safer.songTitle}” looks easier for the act to deliver.{tradeoff}";
     }
 
     // ========================================================================
@@ -792,7 +822,7 @@ public partial class PlayerDeskPanel {
                 clockHead.AddChild(fix);
             }
             sheet.AddChild(new StudioClockStrip().Set(session.StartMinute, session.Hours * 60, session.Hours * 60 - left, held));
-            if (desk.StudioSleepsOn) StudioText(sheet, "The room is yours again tomorrow: when today's work is done, end the day from the calendar and come back in the morning. The kit stays set up.", 13, Heard);
+            if (desk.StudioSleepsOn) StudioText(sheet, "The room is yours again tomorrow. Right-click the calendar to end the day and come back in the morning. The kit stays set up.", 13, Heard);
         }
 
         // The tapes: one per song on the date.

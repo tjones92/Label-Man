@@ -4,7 +4,7 @@ using Godot;
 
 /// <summary>
 /// The first-week card (SimTools/OnboardingTutorialDirective.md §3.2, T3): a to-do card pinned under the desk header in
-/// place of NEXT UP while it lasts. The whole list is visible, so the player sees the road ahead; the line they're on is
+/// place of NEXT UP while it lasts. Hover the current errand to read the whole list; the line they're on is
 /// taught by the voice whose job it is; one button on the page (the next thing to press) glows. SHOW ME opens the tab
 /// that does the step; I KNOW THE WAY puts the card away for good. Once every line ticks, NEXT UP takes over as before.
 /// The rules live on <see cref="PlayerDesk"/> (PlayerDesk.FirstWeek.cs).
@@ -18,7 +18,7 @@ public partial class PlayerDeskPanel {
 	private void BuildFirstWeekCard(Container into) {
 		firstWeekCard = new PanelContainer { Visible = false, SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		var note = PaperStyleBox.Sheet(new Color("f3e7c2"), 14, 8, 8, new Color("8a7048"));
-		note.ShadowAlpha = 0.35f; note.Radius = 1; note.BorderWidth = 1;
+		note.Burn = .5f; note.Falloff = .5f; note.ShadowAlpha = 0.35f; note.Radius = 1; note.BorderWidth = 1;
 		firstWeekCard.AddThemeStyleboxOverride("panel", note);
 		firstWeekBody = new VBoxContainer();
 		firstWeekBody.AddThemeConstantOverride("separation", 4);
@@ -36,30 +36,37 @@ public partial class PlayerDeskPanel {
 		if (step == null) return;
 		foreach (Node child in firstWeekBody.GetChildren()) { firstWeekBody.RemoveChild(child); child.QueueFree(); }
 
-		// The list, one line each, ticked from the run.
+		// Keep the itinerary on hover, with today’s errand on the face.
 		var top = new HBoxContainer();
 		top.AddThemeConstantOverride("separation", 14);
 		var title = new Label { Text = step >= FirstWeekStep.Cut ? "First single" : "This week", VerticalAlignment = VerticalAlignment.Center };
 		title.AddThemeFontOverride("font", PaperTheme.Lettering(LetteringStyle.Script));
-		title.AddThemeFontSizeOverride("font_size", 22);
+		title.AddThemeFontSizeOverride("font_size", 25);
 		title.AddThemeColorOverride("font_color", Rust);
 		top.AddChild(title);
-		var list = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-		list.AddThemeConstantOverride("h_separation", 16);
-		foreach (var s in PlayerDesk.FirstWeekSteps) {
-			bool done = desk.FirstWeekDone(s), now = s == step;
-			var item = new Label { Text = (done ? "✓ " : now ? "▸ " : "· ") + PlayerDesk.FirstWeekTitle(s), VerticalAlignment = VerticalAlignment.Center };
-			item.AddThemeFontOverride("font", now ? PaperTheme.SansBold : PaperTheme.Serif);
-			item.AddThemeFontSizeOverride("font_size", 15);
-			item.AddThemeColorOverride("font_color", done ? new Color("8a7a5c") : now ? Ink : new Color("6b5d45"));
-			list.AddChild(item);
-		}
-		top.AddChild(list);
+		var item = new Label {
+			Text = step == FirstWeekStep.Hear && desk.Connie != null
+				? "Connie is already signed and can be your first release. Scout to sign an act of your own." : PlayerDesk.FirstWeekTitle(step.Value),
+			SizeFlagsHorizontal = SizeFlags.ExpandFill, VerticalAlignment = VerticalAlignment.Center,
+			MouseFilter = MouseFilterEnum.Stop, AutowrapMode = TextServer.AutowrapMode.WordSmart,
+			TooltipText = string.Join("\n", PlayerDesk.FirstWeekSteps.Where(s => !desk.FirstWeekUsingConnie || s >= FirstWeekStep.Record).Select(s =>
+				(desk.FirstWeekDone(s) ? "✓ " : s == step ? "▸ " : "   ") + PlayerDesk.FirstWeekTitle(s)))
+		};
+		item.AddThemeFontOverride("font", PaperTheme.Elite);
+		item.AddThemeFontSizeOverride("font_size", 18);
+		item.AddThemeColorOverride("font_color", Ink);
+		top.AddChild(item);
 		var show = Btn("SHOW ME");
-		show.TooltipText = "Open the page that does this step.";
+		show.TooltipText = "Take me there.";
 		show.Pressed += () => ShowFirstWeekStep(PlayerDesk.Instance);
 		top.AddChild(show);
+		if (step <= FirstWeekStep.Record && !desk.FirstWeekDone(FirstWeekStep.Record) && desk.Connie is { } connie) {
+			var book = Btn("BOOK CONNIE");
+			book.Pressed += () => UIManager.Instance?.OpenStudio(connie.artistId);
+			top.AddChild(book);
+		}
 		var away = Btn("I KNOW THE WAY");
+		away.ThemeTypeVariation = PaperTheme.Pencil;
 		away.TooltipText = "Put the card away for good. NEXT UP still suggests a step.";
 		away.Pressed += () => { PlayerDesk.Instance?.PutAwayFirstWeek(); FirstSessionTrace.CardPutAway(); Refresh(); };
 		top.AddChild(away);
@@ -347,6 +354,13 @@ public partial class PlayerDeskPanel {
 			return;
 		}
 		var singleId = desk.FirstWeekSingle?.Master.Record.recordId;
+		if (modal.Count == 0 && currentTab == CatalogTab && catalogRecord == null && desk.AtHome &&
+			step is FirstWeekStep.Assemble or FirstWeekStep.Press or FirstWeekStep.Date &&
+			!desk.FirstWeekPressShort && !desk.FirstWeekDateTomorrow) {
+			var matrix = buttons.FirstOrDefault(b => b.HasMeta("record_id") && b.HasMeta("matrix") &&
+				(singleId == null || b.GetMeta("record_id").AsString() == singleId));
+			if (matrix != null) { GlowOn(matrix); return; }
+		}
 		foreach (var pool in new[] { modal, buttons }) {
 			foreach (string target in FirstWeekTargets(desk, step.Value)) {
 				hit = pool.FirstOrDefault(b => b.Text.StartsWith(target, System.StringComparison.Ordinal)

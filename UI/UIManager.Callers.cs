@@ -43,7 +43,8 @@ public partial class UIManager {
 		if (desk == null || desk.Calling == PlayerDesk.CallerAt.None) return;
 		if (deskPanel != null && deskPanel.Visible) { deskPanel.AnswerCaller(); return; }
 		CallerCard card = desk.PickUp(out string message);
-		if (card != null) PlayerDeskPanel.ShowCallerCard(this, card); else ShowAnnouncement(message);
+		if (card?.DjConversation != null) deskPanel?.OpenRolodex();
+		else if (card != null) PlayerDeskPanel.ShowCallerCard(this, card); else ShowAnnouncement(message);
 	}
 
 	internal void ShowCallResult(string message) => ShowAnnouncement(message);

@@ -43,6 +43,7 @@ public static class JournalisticDescriptor {
 			values?.Where(v => !EqualityComparer<T>.Default.Equals(v, unknown)).Select(v => v.ToString()).FirstOrDefault();
 		var form = taxonomy?.formOverride ?? song?.defaultForm;
 		var meter = taxonomy?.meterOverride ?? song?.defaultMeter;
+		bool instrumental = taxonomy?.vocalPresence == SongVocalPresence.Instrumental;
 		return new RecordFacts {
 			Key = $"{r.recordId}|{record.weeksSinceRelease}",
 			Title = r.title, ArtistName = r.artistName, LabelName = ChartManager.Instance?.GetLabelName(record.releaseLabelId ?? r.labelId),
@@ -65,10 +66,10 @@ public static class JournalisticDescriptor {
 			Writers = writers,
 			Form = form is null or SongForm.Unknown ? null : form.ToString(),
 			Meter = meter is null or SongMeter.Unknown or SongMeter.FourFour ? null : meter.ToString(),
-			VocalApproach = First(taxonomy?.vocalApproaches, SongVocalApproach.Unknown),
-			LyricMode = First(taxonomy?.lyricModes?.Where(m => m != SongLyricMode.Instrumental), SongLyricMode.Unknown),
+			VocalApproach = instrumental ? null : First(taxonomy?.vocalApproaches, SongVocalApproach.Unknown),
+			LyricMode = instrumental ? null : First(taxonomy?.lyricModes?.Where(m => m != SongLyricMode.Instrumental), SongLyricMode.Unknown),
 			ProductionStyle = taxonomy == null || taxonomy.production == SongProduction.Unknown ? null : taxonomy.production.ToString(),
-			Instrumental = taxonomy?.vocalPresence == SongVocalPresence.Instrumental,
+			Instrumental = instrumental,
 			DurationSeconds = taxonomy?.durationSeconds,
 			ContentTags = song?.contentTagIds?.ToList() ?? new List<string>(),
 			RadioHeat = record.radioHeat, WordOfMouth = record.wordOfMouth, RegionalBreakouts = record.regionalBreakoutCount,

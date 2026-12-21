@@ -28,6 +28,10 @@ public partial class PlayerDesk {
 		var orders = counters.Select(s => (Stop: s, Order: OrdersAt(s.StopId, recordId).FirstOrDefault()))
 			.Where(x => x.Order != null).OrderBy(x => x.Order.ExpiresWeek).ToList();
 		foreach (var (stop, order) in orders.Take(2)) {
+			if (HasShipmentCommitment(stop.StopId, recordId)) {
+				leads.Add(CounterLead(stop, $"Office delivery · {order.RequestedQty:N0} still to send · {order.ReservedCopies:N0} reserved", false));
+				continue;
+			}
 			int shortfall = Math.Max(0, order.RequestedQty - available);
 			string terms = order.ConsignmentTerms ? "consignment" : "COD";
 			string detail = $"Asked for {order.RequestedQty:N0} on {terms}" +

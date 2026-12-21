@@ -895,12 +895,24 @@ public partial class ChartManager : Node {
 	// PRE-WARMING
 	// ========================================================================
 
+	internal GameDate FirstPrewarmDate => (TimeManager.Instance?.CurrentDate ?? GameDate.StartDate)
+		.SubtractWeeks(Math.Max(0, prewarmWeeks - 1));
+
 	private void PrewarmSimulation() {
 		if (debugMode) GD.Print("ChartManager: Pre-warming simulation...");
 		foreach (var region in allRegions) region.SetGenreMarketV2Live(false);
 
+		var openingRecords = allRecords;
+		GameDate firstWeek = FirstPrewarmDate;
+		foreach (var record in openingRecords) {
+			GameDate issued = record.baseRecord.releaseDate;
+			if (issued.year > 0 && issued < firstWeek) record.weeksSinceRelease = firstWeek.WeeksDifference(issued);
+		}
 		for (int week = 0; week < prewarmWeeks; week++) {
-			SimulateWeek(triggerEvents: false);
+			GameDate through = firstWeek.AddDays(week * 7);
+			allRecords = openingRecords.Where(r => r.baseRecord.releaseDate <= through).ToList();
+			artistHeatCacheWeek = -1;
+			SimulateWeek(triggerEvents: false, fillOpeningChart: week == prewarmWeeks - 1);
 
 			if (debugMode && week == 0) {
 				var topByPoints = allRecords
@@ -910,6 +922,7 @@ public partial class ChartManager : Node {
 			}
 		}
 
+		allRecords = openingRecords;
 		if (debugMode) GD.Print($"ChartManager: Generated {allRecords.Count} initial records");
 
 		int preCount = allRecords.Count;
@@ -1281,7 +1294,7 @@ public partial class ChartManager : Node {
 	// CHART SIMULATION (Core Loop)
 	// ========================================================================
 
-	private void SimulateWeek(bool triggerEvents) {
+	private void SimulateWeek(bool triggerEvents, bool fillOpeningChart = false) {
 		var profileStart = SimulationPerformanceProfiler.Begin();
 		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
 		int month = TimeManager.Instance?.CurrentDate.month ?? 1;
@@ -1486,7 +1499,15 @@ public partial class ChartManager : Node {
 			.Select(kvp => kvp.Key)
 			.ToList();
 		// --chart-faller-report-depth: singles past their sales peak and ranked below the depth go unreported. Off: unchanged.
-		rawRanking = ChartFallerReportDepth.Filter(rawRanking);
+		var reported = ChartFallerReportDepth.Filter(rawRanking);
+		if (fillOpeningChart && reported.Count < chartSize && reported.Count < rawRanking.Count) {
+			// The opening issue has no live releases to fill out its survey. Use the strongest available fallers.
+			var included = reported.ToHashSet();
+			var backfill = rawRanking.Where(record => !included.Contains(record)).Take(chartSize - reported.Count).ToArray();
+			included.UnionWith(backfill);
+			reported = rawRanking.Where(included.Contains).ToList();
+		}
+		rawRanking = reported;
 
 		var rawPositions = rawRanking
 			.Select((record, index) => new { record, position = index + 1 })

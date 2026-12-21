@@ -4,17 +4,20 @@ public partial class OfficePortraitHud : Control {
 	private const string PortraitDirectory = "res://Art/Player Menu/Player 2D/";
 	private const float DiscSize = 212f;
 	private static readonly Vector2 Center = new(DiscSize / 2, DiscSize / 2);
-	private static readonly Color Brass = new("bca471");
+	private static readonly Color Brass = new("c39855");
 	private static readonly Color Cream = new("f3e6c8");
-	private static readonly Color CashInk = new("2f4533");
-	private static readonly Color Mint = new("c8e7cc");
+	private static readonly Color CashInk = new("183f30");
+	private static readonly Color Amber = new("ffca66");
 	private static readonly Color Red = new("d46553");
-	private static readonly float FatigueStart = Mathf.DegToRad(16), FatigueEnd = Mathf.DegToRad(84);
+	private static readonly float FatigueStart = Mathf.DegToRad(16), FatigueEnd = Mathf.DegToRad(56);
 	private const float FatigueRadius = 113f, FatigueWidth = 15f;
 	private readonly TextureRect disc;
-	private readonly PanelContainer cashPlate, clockPlate;
+	private readonly PanelContainer cashPlate;
+	private int? lastMinute;
+	private Tween glint;
+	public Button ClockButton { get; }
 	private readonly FatigueMeter fatigueMeter;
-	private readonly Label cash, rent, time, date;
+	private readonly Label cash, rent, time;
 	private readonly Texture2D freshPortrait = GD.Load<Texture2D>(PortraitDirectory + "Fresh Main Menu Portrait.png");
 	private readonly Texture2D tiredPortrait = GD.Load<Texture2D>(PortraitDirectory + "Tired Main Menu Portrait.png");
 	private readonly Texture2D wornPortrait = GD.Load<Texture2D>(PortraitDirectory + "Worn Main Menu Portrait.png");
@@ -26,6 +29,27 @@ public partial class OfficePortraitHud : Control {
 	public OfficePortraitHud() {
 		MouseFilter = MouseFilterEnum.Ignore;
 		Size = new Vector2(364, 258);
+		AddChild(new TextureRect {
+			Position = new Vector2(-24, -24), Size = new Vector2(490, 362),
+			MouseFilter = MouseFilterEnum.Ignore,
+			Texture = new GradientTexture2D {
+				Fill = GradientTexture2D.FillEnum.Radial, FillFrom = new Vector2(.26f, .26f), FillTo = new Vector2(1, .26f),
+				Gradient = new Gradient { Colors = new[] { new Color("160d08", .74f), new Color("160d08", 0) } }
+			}
+		});
+
+		cashPlate = new PanelContainer {
+			Position = new Vector2(183, 13), CustomMinimumSize = new Vector2(169, 62), MouseFilter = MouseFilterEnum.Pass
+		};
+		var note = PaperStyleBox.Sheet(new Color("c5c6a5"), 12, 3, 9, new Color("807d60"));
+		note.Grain = 1.7f;
+		note.Burn = .65f;
+		note.Falloff = .5f;
+		cashPlate.AddThemeStyleboxOverride("panel", note);
+		AddChild(cashPlate);
+		cashPlate.AddChild(new CashNoteBacking { MouseFilter = MouseFilterEnum.Ignore });
+		(cash, rent) = Figures(cashPlate, 27, 13, CashInk);
+
 		disc = new TextureRect {
 			Name = "VinylPortrait", Size = new Vector2(DiscSize, DiscSize), MouseFilter = MouseFilterEnum.Ignore,
 			ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, TextureFilter = TextureFilterEnum.LinearWithMipmaps,
@@ -40,19 +64,26 @@ public partial class OfficePortraitHud : Control {
 			PortraitButton.Connect(signal, Callable.From(QueueRedraw));
 		AddChild(PortraitButton);
 
-		cashPlate = new PanelContainer {
-			Position = new Vector2(199, 13), CustomMinimumSize = new Vector2(152, 62), MouseFilter = MouseFilterEnum.Pass
+		ClockButton = new Button {
+			Name = "OfficeClock", Position = new Vector2(17, 207), Size = new Vector2(142, 43),
+			MouseDefaultCursorShape = CursorShape.PointingHand
 		};
-		var note = PaperStyleBox.Sheet(new Color("c5c6a5"), 12, 3, 6, new Color("807d60"));
-		note.Grain = 1.4f;
-		note.Burn = .65f;
-		note.Falloff = .5f;
-		cashPlate.AddThemeStyleboxOverride("panel", note);
-		AddChild(cashPlate);
-		cashPlate.AddChild(new CashNoteBacking { MouseFilter = MouseFilterEnum.Ignore });
-		(cash, rent) = Figures(cashPlate, 27, 13, CashInk, HorizontalAlignment.Left);
-		clockPlate = Plate(new Vector2(17, 207), new Vector2(126, 48), new Color("2b2118"), Brass, 9);
-		(time, date) = Figures(clockPlate, 22, 12, Cream, HorizontalAlignment.Center);
+		var inset = new StyleBoxFlat { BgColor = new Color("211813"), BorderColor = Brass,
+			ShadowColor = new Color(0, 0, 0, .55f), ShadowSize = 6, ShadowOffset = new Vector2(1, 4) };
+		inset.SetBorderWidthAll(2);
+		inset.SetCornerRadiusAll(4);
+		var lit = (StyleBoxFlat)inset.Duplicate();
+		lit.BorderColor = Cream;
+		lit.BgColor = new Color("503626");
+		foreach (string state in new[] { "normal", "hover", "pressed", "focus" })
+			ClockButton.AddThemeStyleboxOverride(state, state == "normal" ? inset : lit);
+		AddChild(ClockButton);
+		ClockButton.Draw += DrawClockTrim;
+		time = Text(22, Cream, PaperTheme.SerifBold);
+		time.HorizontalAlignment = HorizontalAlignment.Center;
+		time.VerticalAlignment = VerticalAlignment.Center;
+		ClockButton.AddChild(time);
+		time.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 		fatigueMeter = new FatigueMeter { Name = "FatigueMeter", Size = Size, Visible = false };
 		AddChild(fatigueMeter);
 	}
@@ -62,74 +93,109 @@ public partial class OfficePortraitHud : Control {
 		freshness = desk.Freshness;
 		(disc.Texture, conditionColor) = showFatigue ? desk.FatigueState switch {
 			LabelManFatigueState.Spent => (wornPortrait, Red),
-			LabelManFatigueState.Worn => (tiredPortrait, new Color("e7ad66")),
-			_ => (freshPortrait, Mint)
-		} : (freshPortrait, Mint);
+			LabelManFatigueState.Worn => (tiredPortrait, new Color("ffb453")),
+			_ => (freshPortrait, Amber)
+		} : (freshPortrait, Amber);
 		fatigueMeter.Visible = showFatigue;
 		fatigueMeter.TooltipText = showFatigue
 			? $"{desk.FatigueState} · Freshness {freshness:P0}\n\n{desk.FatigueStatusTip()}" : "";
 		float reserves = desk.Label.cashReserves;
 		cash.Text = $"{(reserves < 0 ? "−" : "")}${Mathf.Abs(reserves):N0}";
+		// Keep large balances within the engraved border.
+		int size = 27;
+		while (size > 10 && PaperTheme.SerifBold.GetStringSize(cash.Text, fontSize: size).X > 95) size--;
+		cash.AddThemeFontSizeOverride("font_size", size);
 		cash.AddThemeColorOverride("font_color", reserves < 0 ? PaperTheme.Oxblood : CashInk);
 		rent.Text = $"{PlayerDeskPanel.RentMonthsInHand(desk.Label)} mo. rent";
 		cashPlate.TooltipText = $"Available label cash · {PlayerDeskPanel.RentInHand(desk.Label)}";
-		clockPlate.Visible = clock != null;
+		ClockButton.Visible = clock != null;
 		if (clock != null) {
 			time.Text = clock.GetTimeString();
-			date.Text = $"{clock.CurrentDate.ShortMonthName} {clock.CurrentDate.day}, {clock.CurrentDate.year}".ToUpperInvariant();
+			// Office time advances in discrete actions. Let the highlight settle between them.
+			int minute = clock.CurrentHour * 60 + clock.CurrentMinute;
+			if (lastMinute.HasValue && lastMinute != minute) {
+				glint?.Kill();
+				glint = CreateTween().SetTrans(Tween.TransitionType.Sine);
+				glint.TweenProperty(disc.Material, "shader_parameter/glint", 0.48f, .8);
+				glint.TweenProperty(disc.Material, "shader_parameter/glint", 0f, .8);
+			}
+			lastMinute = minute;
 			string left = clock.RegularMinutesRemaining > 0 ? clock.RegularTimeRemainingText + " left"
 				: clock.OvertimeRemainingText + " overtime left";
-			clockPlate.TooltipText = $"{left}\nRegular hours end at {clock.RegularWorkdayEndTime}. Overtime ends at {clock.HardStopTime}.";
+			ClockButton.TooltipText = $"Open time-skip options\n{left}\nRegular hours end at {clock.RegularWorkdayEndTime}. Overtime ends at {clock.HardStopTime}.";
 		}
 		QueueRedraw();
 	}
 
-	public override void _Draw() {
-		DrawCircle(Center + new Vector2(0, 4), 107, new Color(0, 0, 0, 0.36f), antialiased: true);
-		if (fatigueMeter.Visible) {
-			DrawArc(Center, FatigueRadius, FatigueStart, FatigueEnd, 32, new Color("292017"), FatigueWidth, true);
-			DrawArc(Center, FatigueRadius, FatigueStart, FatigueEnd, 32, new Color("b8ac91"), 10, true);
-			if (freshness > 0)
-				DrawArc(Center, FatigueRadius, Mathf.Lerp(FatigueEnd, FatigueStart, freshness), FatigueEnd, 32, conditionColor, 10, true);
+	private void DrawClockTrim() {
+		var frame = new Rect2(Vector2.Zero, ClockButton.Size).Grow(-4);
+		ClockButton.DrawRect(frame, new Color("775334"), false);
+		foreach (float x in new[] { 9f, ClockButton.Size.X - 9 }) {
+			foreach (float y in new[] { 9f, ClockButton.Size.Y - 9 }) {
+				var pin = new Vector2(x, y);
+				ClockButton.DrawCircle(pin, 2, Brass, antialiased: true);
+				ClockButton.DrawLine(pin - Vector2.Right, pin + Vector2.Right, new Color("573521"));
+			}
 		}
+	}
+
+	public override void _Draw() {
+		DrawCircle(Center + new Vector2(0, 5), 108, new Color(0, 0, 0, .45f), antialiased: true);
+		if (fatigueMeter.Visible) DrawEnergy();
 		if (PortraitButton.IsHovered() || PortraitButton.HasFocus())
 			DrawArc(Center, 107, 0, Mathf.Tau, 96, Cream, 2, true);
+	}
+
+	private void DrawEnergy() {
+		Vector2 At(float angle) => Center + Vector2.FromAngle(angle) * FatigueRadius;
+		void Track(float width, Color ink) {
+			DrawArc(Center, FatigueRadius, FatigueStart, FatigueEnd, 48, ink, width, true);
+			DrawCircle(At(FatigueStart), width / 2, ink, antialiased: true);
+			DrawCircle(At(FatigueEnd), width / 2, ink, antialiased: true);
+		}
+		var dark = new Color("291b13");
+		Track(FatigueWidth + 2, dark);
+		Track(FatigueWidth, Brass);
+		Track(12, dark);
+		Track(8, new Color("564738"));
+		float level = Mathf.Lerp(FatigueEnd, FatigueStart, freshness);
+		if (freshness > 0)
+			DrawArc(Center, FatigueRadius, level, FatigueEnd, 48, freshness <= .25f ? Red : conditionColor, 8, true);
+		for (int i = 1; i < 8; i++) {
+			float angle = Mathf.Lerp(FatigueStart, FatigueEnd, i / 8f);
+			var normal = Vector2.FromAngle(angle);
+			DrawLine(At(angle) + normal * 5, At(angle) + normal * (i % 2 == 0 ? -2 : 1), dark, 1, true);
+		}
+		var cap = At(FatigueStart);
+		DrawCircle(cap, 9, Brass, antialiased: true);
+		DrawCircle(cap, 8, dark, antialiased: true);
+		DrawColoredPolygon(new[] {
+			cap + new Vector2(3, -6), cap + new Vector2(-4, 1), cap + new Vector2(0, 1),
+			cap + new Vector2(-3, 6), cap + new Vector2(4, -1), cap + new Vector2(0, -1)
+		}, Amber);
 	}
 
 	private partial class FatigueMeter : Control {
 		public override bool _HasPoint(Vector2 point) {
 			Vector2 fromCenter = point - Center;
 			float angle = fromCenter.Angle();
-			return angle >= FatigueStart && angle <= FatigueEnd &&
-				Mathf.Abs(fromCenter.Length() - FatigueRadius) <= FatigueWidth / 2f;
+			if (angle < FatigueStart || angle > FatigueEnd)
+				return fromCenter.DistanceTo(Vector2.FromAngle(Mathf.Clamp(angle, FatigueStart, FatigueEnd)) * FatigueRadius) <= 9;
+			return Mathf.Abs(fromCenter.Length() - FatigueRadius) <= FatigueWidth / 2f;
 		}
 	}
 
-	private PanelContainer Plate(Vector2 position, Vector2 minimum, Color fill, Color edge, int margin) {
-		var plate = new PanelContainer {
-			Position = position, CustomMinimumSize = minimum, MouseFilter = MouseFilterEnum.Pass
-		};
-		var style = new StyleBoxFlat {
-			BgColor = fill, BorderColor = edge, ShadowSize = 5, ShadowColor = new Color(0, 0, 0, .45f),
-			ShadowOffset = new Vector2(1, 3), ContentMarginLeft = margin, ContentMarginRight = margin,
-			ContentMarginTop = 3, ContentMarginBottom = 3
-		};
-		style.SetBorderWidthAll(1);
-		style.SetCornerRadiusAll(4);
-		plate.AddThemeStyleboxOverride("panel", style);
-		AddChild(plate);
-		return plate;
-	}
-
-	private static (Label, Label) Figures(PanelContainer plate, int large, int small, Color color, HorizontalAlignment alignment) {
+	private static (Label, Label) Figures(PanelContainer plate, int large, int small, Color color) {
 		var stack = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
 		stack.AddThemeConstantOverride("separation", -4);
 		Label main = Text(large, color, PaperTheme.SerifBold);
 		Label sub = Text(small, color, PaperTheme.Typed);
-		main.HorizontalAlignment = sub.HorizontalAlignment = alignment;
+		var margin = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore };
+		margin.AddThemeConstantOverride("margin_left", 17);
+		margin.AddChild(stack);
 		stack.AddChild(main);
 		stack.AddChild(sub);
-		plate.AddChild(stack);
+		plate.AddChild(margin);
 		return (main, sub);
 	}
 
@@ -143,7 +209,7 @@ public partial class OfficePortraitHud : Control {
 }
 
 public partial class CashNoteBacking : Control {
-	private static readonly Color Engraving = new("516a4a", .36f);
+	private static readonly Color Engraving = new("365336", .56f);
 
 	public override void _Ready() => Resized += QueueRedraw;
 

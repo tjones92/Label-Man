@@ -158,6 +158,15 @@ public partial class RecordJacketWidget : VBoxContainer {
 		content.AddChild(new HSeparator { MouseFilter = MouseFilterEnum.Ignore });
 		ticker = Line("", PaperTheme.Typed, 13, Faded);
 		ticker.ClipText = true;
+		ticker.MouseFilter = MouseFilterEnum.Stop;
+		ticker.MouseDefaultCursorShape = CursorShape.PointingHand;
+		ticker.GuiInput += input => {
+			if (input is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } || PaperModal.IsOpen) return;
+			ticker.AcceptEvent();
+			var note = PaperModal.Open(this, "OFFICE LOG");
+			note.AddText(ticker.Text);
+			note.AddButton("CLOSE", null);
+		};
 		ticker.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
 		content.AddChild(ticker);
 
@@ -199,6 +208,7 @@ public partial class RecordJacketWidget : VBoxContainer {
 		nextAction.Text = $"TODAY  ·  {next}";
 		PlayerDeskPanel.SetTimeMorning(fatigueMorning, desk);
 		ticker.Text = desk.Log.FirstOrDefault() ?? "No office news yet.";
+		ticker.TooltipText = ticker.Text;
 	}
 
 	private static Button NotebookButton(Color fill, Color hover, Color edge) {

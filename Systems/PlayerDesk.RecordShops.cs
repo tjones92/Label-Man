@@ -11,6 +11,7 @@ public partial class PlayerDesk {
 	public sealed class ShopStockReport {
 		public Dictionary<string, ShopStockCount> Records { get; set; } = new(StringComparer.Ordinal);
 		public float Balance { get; set; }
+		public int? ObservedDay { get; set; }
 	}
 
 	private static void LearnShopStock(PlayerStop shop) {
@@ -18,7 +19,8 @@ public partial class PlayerDesk {
 		shop.StockReport = new ShopStockReport {
 			Records = shop.OnHand.ToDictionary(pair => pair.Key,
 				pair => new ShopStockCount(pair.Value.Remaining, pair.Value.Placed, pair.Value.ReturnRequested), StringComparer.Ordinal),
-			Balance = shop.OpenBalance
+			Balance = shop.OpenBalance,
+			ObservedDay = LocalSceneRoomService.Day(TimeManager.Instance.CurrentDate)
 		};
 	}
 
@@ -45,7 +47,7 @@ public partial class PlayerDesk {
 		if (shop?.Kind != StopKind.Shop) { message = "No such record shop."; return false; }
 		message = ShopStockCallBlocked();
 		if (message != null) return false;
-		if (!DeskSpendMinutes(ShopStockCallMinutes)) { message = "Not enough time left today."; return false; }
+		if (!TakeOfficePhoneTime(ShopStockCallMinutes)) { message = "The stock call needs a free line and time at the desk."; return false; }
 		LearnShopStock(shop);
 		var titles = shop.StockReport.Records.Where(pair => pair.Value.Remaining > 0)
 			.Select(pair => $"“{TitleForRecord(pair.Key)}” × {pair.Value.Remaining:N0}");

@@ -1247,7 +1247,7 @@ def lighting():
     scene.world = world
 
 
-def export_scene(out):
+def export_scene(out, blend_name="Label Man Office.blend", model_name="office.glb"):
     bpy.context.preferences.filepaths.save_version = 0
     scene.render.engine = "CYCLES"
     scene.cycles.samples = 36
@@ -1260,7 +1260,7 @@ def export_scene(out):
         for area in screen.areas:
             if area.type == "VIEW_3D":
                 area.spaces.active.region_3d.view_perspective = "CAMERA"
-    bpy.ops.wm.save_as_mainfile(filepath=str(out / "Label Man Office.blend"))
+    bpy.ops.wm.save_as_mainfile(filepath=str(out / blend_name))
 
     # Keep the glass material transmissive in Cycles, with a translucent approximation in Godot GL.
     shader = glass.node_tree.nodes.get("Principled BSDF")
@@ -1271,7 +1271,7 @@ def export_scene(out):
     depsgraph = bpy.context.evaluated_depsgraph_get()
     bpy.ops.object.select_all(action="DESELECT")
     for coll in list(scene.collection.children):
-        objects = [o for o in coll.objects if o.type in {"MESH", "CURVE"}]
+        objects = [o for o in coll.objects if o.type in {"MESH", "CURVE", "FONT"}]
         exports = []
         for obj in objects:
             if obj.name == "Desk apron":  # Godot uses the fitted apron from the drawer asset.
@@ -1303,7 +1303,7 @@ def export_scene(out):
     for obj in scene.objects:
         if obj.type in {"MESH", "CAMERA", "EMPTY"}:
             obj.select_set(True)
-    bpy.ops.export_scene.gltf(filepath=str(out / "office.glb"), use_selection=True, export_cameras=True,
+    bpy.ops.export_scene.gltf(filepath=str(out / model_name), use_selection=True, export_cameras=True,
                              export_lights=False, export_yup=True, export_unused_images=False)
 
 

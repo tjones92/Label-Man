@@ -26,11 +26,18 @@ public partial class PlayerDeskPanel {
 		var accounts = desk.StopsInCity(desk.CurrentCityId).Where(stop =>
 			stop.Kind is PlayerDesk.StopKind.Shop or PlayerDesk.StopKind.Op &&
 			(PlayerDesk.ReportedCounterStock(stop).Any(pair => pair.Key == recordId) || PlayerDesk.ReportedCounterBalance(stop) > 0f));
-		foreach (var stop in accounts) {
-			var record = PlayerDesk.ReportedCounterStock(stop).FirstOrDefault(pair => pair.Key == recordId);
-			if (!leads.Any(lead => lead.Stop == stop)) SellingStopButton(stop, recordId);
-			string shelf = record.Key == null ? "" : $"{record.Value.Remaining:N0} reported on shelf{(record.Value.ReturnRequested ? " · return requested" : "")} · ";
-			Body($"{stop.DisplayName} · {shelf}${PlayerDesk.ReportedCounterBalance(stop):N2} due across the account");
+		var other = accounts.Where(stop => !leads.Any(lead => lead.Stop == stop)).ToList();
+		bool Returning(PlayerDesk.PlayerStop stop) => PlayerDesk.ReportedCounterStock(stop).Any(pair => pair.Key == recordId && pair.Value.ReturnRequested);
+		foreach (var stop in other.Where(Returning)) SellingStopButton(stop, recordId, "RETURN REQUESTED  ·  ");
+		var routine = other.Where(stop => !Returning(stop)).ToList();
+		if (routine.Count > 0 && ExpandFile("selling:" + recordId, "LOCAL ACCOUNTS", Plural.Of(routine.Count, "stop"))) {
+			foreach (var stop in routine) {
+				var record = PlayerDesk.ReportedCounterStock(stop).FirstOrDefault(pair => pair.Key == recordId);
+				string shelf = record.Key == null ? "" : $"   ·   {record.Value.Remaining:N0} reported";
+				var button = Btn($"{stop.DisplayName}{shelf}   ·   ${PlayerDesk.ReportedCounterBalance(stop):N2} due");
+				button.Pressed += () => OpenSellingStop(stop.StopId, recordId);
+				content.AddChild(button);
+			}
 		}
 
 		var night = desk.RoomTableNights(desk.CurrentCityId).FirstOrDefault(night => night.Bill.Day == desk.SceneDay);
@@ -48,8 +55,8 @@ public partial class PlayerDeskPanel {
 		}
 	}
 
-	private void SellingStopButton(PlayerDesk.PlayerStop stop, string recordId) {
-		var button = Btn(stop.DisplayName.ToUpperInvariant());
+	private void SellingStopButton(PlayerDesk.PlayerStop stop, string recordId, string prefix = "") {
+		var button = Btn(prefix + stop.DisplayName.ToUpperInvariant());
 		button.Pressed += () => OpenSellingStop(stop.StopId, recordId);
 		content.AddChild(button);
 	}
@@ -107,7 +114,7 @@ public partial class PlayerDeskPanel {
 			Body($"{receipt.Action} · {Money(receipt.Expected)} {(receipt.Route == "Collect account balances" ? "if collected" : "due")} by {receipt.CashDate.Value.ToShortString()}");
 		if (knownReceipts.Count > 3) Body($"See the books for {knownReceipts.Count - 3:N0} other receipts.");
 		var books = Btn("CASH OPTIONS IN THE BOOKS");
-		books.Pressed += () => OpenAtTab("BOOKS");
+		books.Pressed += () => ShowBooks(BookPage.Cash);
 		content.AddChild(books);
 	}
 

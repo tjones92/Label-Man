@@ -8,6 +8,11 @@ public sealed record SecretarySlip {
 	public string Text { get; set; }
 	public string Deadline { get; set; }
 	public int Day { get; set; }
+	public int? Minute { get; set; }
+	public string TakenBy { get; set; }
+	public string StopId { get; set; }
+	public string RecordId { get; set; }
+	public string DecisionCallId { get; set; }
 }
 
 public sealed record RepeatOrderEvidence {
@@ -19,42 +24,43 @@ public sealed record RepeatOrderEvidence {
 }
 
 public sealed class SecretarySaveData {
+	public int OfficeVersion { get; set; }
 	public int? PaidThrough { get; set; }
 	public int HiredDay { get; set; }
 	public bool Unlocked { get; set; }
 	public List<SecretarySlip> Slips { get; set; } = new();
 	public List<RepeatOrderEvidence> RepeatOrders { get; set; } = new();
+	public OfficeEmployment Employee { get; set; }
+	public OfficeSearch Search { get; set; }
+	public OfficeMailing Mailing { get; set; }
+	public int WorkCursor { get; set; }
+	public int BusyUntil { get; set; }
+	public float FinalWagesOwed { get; set; }
+	public OfficeAccount Account { get; set; } = new();
 }
 
 public partial class PlayerDesk {
 	public const float SecretaryWeeklyWage = 45f;
-	private const int SecretaryStart = 9 * 60, SecretaryEnd = 17 * 60;
 	private const int RepeatOrderEvidenceDays = 14;
 	private SecretarySaveData secretary = new();
+	private string officeMessageTaker;
 
-	public bool HasSecretary => secretary.PaidThrough.HasValue;
+	public bool HasSecretary => secretary.PaidThrough.HasValue && OfficeEmployee is { Paused: false };
 	public bool SecretaryUnlocked => secretary.Unlocked;
 	public string SecretaryPayday => secretary.PaidThrough is int day ? LocalSceneRoomService.Date(day).ToHeadlineString() : null;
 	public IReadOnlyList<SecretarySlip> SecretarySlips => secretary.Slips;
 	public int RecentRepeatCalls => secretary.RepeatOrders.Count(e => SceneDay - e.Day < RepeatOrderEvidenceDays);
 	public int RecentLostRepeatCopies => secretary.RepeatOrders.Where(e => e.Lost && SceneDay - e.Day < RepeatOrderEvidenceDays).Sum(e => e.Quantity);
-
-	public bool HireSecretary(out string message) {
-		if (!RequireHome(out message)) return false;
-		if (HasSecretary || !SecretaryUnlocked || IsGameOver) { message = "There isn't an office hire to make right now."; return false; }
-		if (Label.cashReserves < SecretaryWeeklyWage) { message = $"The first week's wages are ${SecretaryWeeklyWage:N0}."; return false; }
-		secretary.HiredDay = SceneDay;
-		PaySecretary(SceneDay);
-		message = $"The secretary starts today. She covers the phone Monday through Saturday, 9 AM to 5 PM, for ${SecretaryWeeklyWage:N0} a week.";
-		Note(message);
-		Changed?.Invoke();
-		return true;
-	}
+	public float OfficeFinalWagesOwed => secretary.FinalWagesOwed;
 
 	public void DismissSecretary() {
-		if (!HasSecretary || !AtHome) return;
+		if (OfficeEmployee == null || !RequireOfficeStaffAction(out _)) return;
+		secretary.FinalWagesOwed += AccruedOfficeBase(OfficeEmployee) + OfficeExtraPay(OfficeEmployee);
+		secretary.Employee = null;
 		secretary.PaidThrough = null;
-		Note("You let the secretary go. The desk will be empty while you're on the road.");
+		secretary.BusyUntil = 0;
+		PayFinalOfficeWages();
+		Note("The desk will be empty while you're on the road. Any unfinished mailing stays in the office.");
 		Changed?.Invoke();
 	}
 
@@ -63,23 +69,39 @@ public partial class PlayerDesk {
 		Changed?.Invoke();
 	}
 
-	private void PaySecretary(int day) {
-		Label.cashReserves -= SecretaryWeeklyWage;
-		Label.monthlyExpenses += SecretaryWeeklyWage;
-		secretary.PaidThrough = day + 7;
+	private void PayFinalOfficeWages() {
+		if (secretary.FinalWagesOwed <= 0 || Label.cashReserves < secretary.FinalWagesOwed) return;
+		OfficeExpense(secretary.FinalWagesOwed);
+		Note($"Paid ${secretary.FinalWagesOwed:F2} in final office wages.");
+		secretary.FinalWagesOwed = 0;
 	}
 
 	private void SecretaryAtDawn() {
+		Office.ExpiredCallbacks += Office.OrderMessages.RemoveAll(m => m.Deadline <= OfficeNow);
 		secretary.RepeatOrders.RemoveAll(e => SceneDay - e.Day >= RepeatOrderEvidenceDays);
-		if (secretary.PaidThrough is not int day || day > SceneDay) return;
-		if (Label.cashReserves < SecretaryWeeklyWage) {
-			secretary.PaidThrough = null;
-			Note($"The secretary left when her ${SecretaryWeeklyWage:N0} wages couldn't be paid. The desk is empty again.");
-			FlagSkipStop("Secretary wages weren't paid", EventType.Reminder);
+		PayFinalOfficeWages();
+		if (secretary.Search?.ReadyDay == SceneDay) {
+			Note("The front desk applications came in. Look under STAFF.");
+			FlagSkipStop("Office applications arrived", EventType.Reminder);
+		}
+		if (OfficeEmployee is not { Paused: false } employee || secretary.PaidThrough is not int day || day > SceneDay) return;
+		var check = OfficeCheckDue(employee, day, employee.Guarantee, employee.ExtraMinutes, employee.Strain);
+		employee.Strain = check.Strain;
+		if (employee.Strain >= 6) employee.AllowExtra = false;
+		bool affordable = Label.cashReserves >= check.Total;
+		if (affordable) IssueOfficeCheck(employee, day, check.Base, check.Extras);
+		if (check.NeedsAgreement || !affordable) {
+			secretary.PaidThrough = day;
+			employee.Paused = true;
+			employee.Arrears = affordable ? 0 : check.Total;
+			employee.ExtraMinutes = 0;
+			Note($"{employee.Person.Name} is off the schedule until you settle the next agreement under STAFF.");
+			FlagSkipStop("Office payroll needs your signature", EventType.Reminder);
 			return;
 		}
-		PaySecretary(SceneDay);
-		Note($"Paid the secretary ${SecretaryWeeklyWage:N0} for the week.");
+		employee.Guarantee = check.Guarantee;
+		if (check.Total > 0) Note($"Paid {employee.Person.Name} ${check.Total:F2} for office work.");
+		if (employee.Strain >= 4) Note($"{employee.Person.Name} asks for a lighter week.");
 	}
 
 	private void ObserveRepeatOrder(string stopId, string recordId, int day, int quantity, bool lost) {
@@ -93,18 +115,20 @@ public partial class PlayerDesk {
 		Note("You're getting repeat orders from different counters. There's enough work to put a secretary on the phone. Look under THE STAFF.");
 	}
 
-	private bool TrySecretaryAnswer(PendingRing ring, int minute) {
-		if (secretary.PaidThrough is not int paidThrough || ring.Day >= paidThrough || ring.Day < secretary.HiredDay ||
-			minute < SecretaryStart || minute >= SecretaryEnd || LocalSceneRoomService.Date(ring.Day).DayOfWeek == DayOfWeek.Sunday) return false;
+	private bool TrySecretaryAnswer(PendingRing ring, int minute, int line) {
+		int instant = ring.Day * MinutesPerDay + minute;
+		if (!SecretaryShiftAt(ring.Day, minute, out _) || secretary.BusyUntil > instant ||
+			(OfficeEmployee.MailingFirst && secretary.Mailing != null)) return false;
+		CaptureOfficeCall(ring, minute, OfficeEmployee.Person.Name);
+		secretary.BusyUntil = instant + (ring.Kind == RingKind.Visit ? 2 : PickUpMinutes);
+		OccupyOfficeLine(line, secretary.BusyUntil);
+		return true;
+	}
+
+	private void CaptureOfficeCall(PendingRing ring, int minute, string name) {
 		var card = new CallerCard { AtTheDoor = ring.Kind == RingKind.Visit };
 		// An offer taken yesterday can be reported, but yesterday's deadline still applies.
-		if (ring.Kind == RingKind.Decision && !DecisionCallCanRing(ring)) {
-			var decision = decisionCalls.FirstOrDefault(c => c.Id == ring.DecisionCallId);
-			if (decision == null || minute >= decision.DeadlineMinute) return false;
-			card = DecisionCallCard(decision);
-			card.After = "The reply deadline passed.";
-			RingsAnswered++;
-		} else if (ring.Kind == RingKind.BookerSlot && ring.Day != SceneDay) {
+		if (ring.Kind == RingKind.BookerSlot && ring.Day != SceneDay) {
 			var room = SceneRoomCatalog.Get(ring.RoomId);
 			card.From = room?.ContactName ?? "A booker";
 			card.Said = $"A set opened at {room?.Name ?? "the room"}.";
@@ -112,25 +136,87 @@ public partial class PlayerDesk {
 			RingsAnswered++;
 		} else {
 			var previousCard = lastCallerCard;
-			try { lastCallerCard = card; AnswerRing(ring); }
-			finally { lastCallerCard = previousCard; }
+			try {
+				officeMessageTaker = name;
+				lastCallerCard = card;
+				AnswerRing(ring, answeredMinute: minute);
+			} finally {
+				officeMessageTaker = null;
+				lastCallerCard = previousCard;
+			}
 		}
+		if (ring.Kind == RingKind.Decision && !DecisionCallCanRing(ring)) card.After = "The reply deadline passed.";
 		if (card.Said != null) {
 			string deadline = ring.Kind == RingKind.Account && GetStop(ring.StopId) is { } stop && HasOpenCall(stop.StopId, ring.RecordId)
 				? $"They asked for {ring.Qty:N0} on {IncomingOrderTerms(ring.StopId, ring.Consignment)}. See the order below."
 				: card.After;
-			secretary.Slips.Insert(0, new() { Id = Guid.NewGuid().ToString("N"), From = card.From, Text = card.Said, Deadline = deadline, Day = ring.Day });
+			secretary.Slips.Insert(0, new() { Id = $"slip|{ring.Day}|{minute}|{RingIdentity(ring)}", From = card.From, Text = card.Said, Deadline = deadline,
+				Day = ring.Day, Minute = minute, TakenBy = name, StopId = ring.StopId, RecordId = ring.RecordId,
+				DecisionCallId = card.DecisionCallId });
 		}
-		return true;
 	}
 
-	private SecretarySaveData CaptureSecretary() => new() { PaidThrough = secretary.PaidThrough, HiredDay = secretary.HiredDay, Unlocked = secretary.Unlocked,
-		Slips = secretary.Slips.Select(s => s with { }).ToList(), RepeatOrders = secretary.RepeatOrders.Select(e => e with { }).ToList() };
+	private SecretarySaveData CaptureSecretary() => new() { OfficeVersion = 1, PaidThrough = secretary.PaidThrough, HiredDay = secretary.HiredDay, Unlocked = secretary.Unlocked,
+		Slips = secretary.Slips.Select(s => s with { }).ToList(), RepeatOrders = secretary.RepeatOrders.Select(e => e with { }).ToList(),
+		Employee = OfficeEmployee is { } e ? e with { Person = e.Person with { } } : null,
+		Search = secretary.Search is { } s ? s with { Applicants = s.Applicants.Select(a => a with { }).ToList() } : null,
+		Mailing = secretary.Mailing is { } m ? m with { Stations = m.Stations.ToList() } : null,
+		WorkCursor = secretary.WorkCursor, BusyUntil = secretary.BusyUntil, FinalWagesOwed = secretary.FinalWagesOwed,
+		Account = Office with { Tolls = Office.Tolls.ToList(), OrderMessages = Office.OrderMessages.ToList(),
+			Proofs = Office.Proofs.ToList(), Shipments = Office.Shipments.ToList() } };
 
-	private void RestoreSecretary(SecretarySaveData saved) => secretary = saved ?? new();
+	private void RestoreSecretary(SecretarySaveData saved) {
+		secretary = saved ?? new();
+		secretary.Slips ??= new();
+		secretary.RepeatOrders ??= new();
+		secretary.Account ??= new();
+		var account = Office;
+		account.Tolls ??= new();
+		account.OrderMessages ??= new();
+		account.Proofs ??= new();
+		account.Shipments ??= new();
+		if (secretary.OfficeVersion == 0 && secretary.BusyUntil > 0) account.LineOneUntil = secretary.BusyUntil;
+		if (secretary.PaidThrough.HasValue && OfficeEmployee == null) {
+			secretary.Employee = new() { Person = new() { Id = "office-incumbent", Name = "Ruth Bell", Shift = OfficeShift.Legacy, Wage = SecretaryWeeklyWage },
+				StartDay = secretary.HiredDay, Guarantee = SecretaryWeeklyWage };
+			secretary.WorkCursor = SceneDay * MinutesPerDay + NowMinute;
+		}
+		secretary = CaptureSecretary();
+		if (Label != null) Label.PlayerOfficeOverheadDelta = OfficeRecurringDelta;
+	}
 
 	private float ForecastSecretaryWagesBy(int day, float cash) {
-		if (secretary.PaidThrough is not int due || day < due || cash < SecretaryWeeklyWage) return 0f;
-		return Math.Min(1 + (day - due) / 7, (int)Math.Floor(cash / SecretaryWeeklyWage)) * SecretaryWeeklyWage;
+		var payroll = OfficePayrollForecast();
+		return ForecastOfficeChecks(ref payroll, day, cash);
+	}
+
+	private record struct OfficeForecast(int? Due, float Guarantee, int Minutes, int Strain, float FinalWages);
+	private OfficeForecast OfficePayrollForecast() => new(secretary.PaidThrough, OfficeEmployee?.Guarantee ?? 0f,
+		OfficeEmployee?.ExtraMinutes ?? 0, OfficeEmployee?.Strain ?? 0, secretary.FinalWagesOwed);
+
+	private static (float Guarantee, float Base, float Extras, float Total, int Strain, bool NeedsAgreement) OfficeCheckDue(
+		OfficeEmployment employee, int due, float guarantee, int minutes, int strain) {
+		int nextStrain = minutes == 0 ? Math.Max(0, strain - 2) : strain + (minutes + 299) / 300;
+		float extras = Money(minutes * guarantee * 1.5f / OfficeWeeklyMinutes(employee.Person.Shift)) + employee.Arrears;
+		float renewal = OfficeGuaranteeAt(employee with { Guarantee = guarantee }, due);
+		float earned = OfficeBaseDue(employee, due, guarantee);
+		return (renewal, earned, extras, earned + extras, nextStrain, employee.Person.Shift == OfficeShift.Legacy || nextStrain >= 8);
+	}
+
+	private float ForecastOfficeChecks(ref OfficeForecast payroll, int through, float cash) {
+		float total = 0f;
+		if (through > SceneDay && payroll.FinalWages > 0 && cash >= payroll.FinalWages) {
+			total = payroll.FinalWages;
+			payroll.FinalWages = 0f;
+		}
+		if (OfficeEmployee is not { Paused: false } employee) return total;
+		while (payroll.Due is int payday && payday <= through) {
+			var check = OfficeCheckDue(employee, payday, payroll.Guarantee, payroll.Minutes, payroll.Strain);
+			if (cash - total < check.Total) { payroll.Due = null; break; }
+			total += check.Total;
+			if (check.NeedsAgreement) { payroll.Due = null; break; }
+			payroll = payroll with { Due = payday + 7, Guarantee = check.Guarantee, Minutes = 0, Strain = check.Strain };
+		}
+		return total;
 	}
 }

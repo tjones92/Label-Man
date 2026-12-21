@@ -102,17 +102,24 @@ public partial class TransportChecks : Node {
 		Check(desk.DriveHome(out message), "Bus home: " + message);
 		Check(desk.AtHome && desk.Lien.TripCopies == 0 && !desk.CarryLimited, "Home again: empty hands, nothing limits him");
 
-		// The farthest town a bus can reach inside a working day, started late enough that it can't make it back before six.
-		var farthest = reach.Last(c => desk.TravelQuote(home, c.cityId).Hours <= 8);
+		// Leave before the last departure and arrive beyond the normal overtime stop.
+		var farthest = reach.Last(c => desk.TravelQuote(home, c.cityId).Hours is > 3 and <= 12);
 		int hoursFar = desk.TravelQuote(home, farthest.cityId).Hours;
-		clock.RestoreClock(clock.CurrentDate, clock.RegularWorkdayEndHour - hoursFar + 1);
+		clock.RestoreClock(clock.CurrentDate, clock.RegularWorkdayEndHour, 1);
 		cash = desk.Label.cashReserves;
 		Check(!desk.DriveTo(farthest.cityId, out message) && message.Contains("last bus") && desk.AtHome && Near(cash, desk.Label.cashReserves),
-			$"A {hoursFar}h bus that would run past the end of the day is refused, and costs nothing: {message}");
+			$"After the last departure the trip is refused and costs nothing: {message}");
+		clock.RestoreClock(clock.CurrentDate, clock.RegularWorkdayEndHour);
+		Check(desk.DriveTo(farthest.cityId, out message) && !desk.AtHome && clock.CurrentHour == clock.RegularWorkdayEndHour + hoursFar
+			&& clock.IsDayOver, $"A bus departing on time can finish after overtime: {message}");
+		clock.RestoreClock(clock.CurrentDate, 9);
+		Check(desk.DriveHome(out message), "Bus home after a late arrival: " + message);
 		desk.SetCarForChecks(CarKind.Original);
+		clock.RestoreClock(clock.CurrentDate, clock.RegularWorkdayEndHour - desk.TravelQuote(home, farthest.cityId).Hours + 1);
 		Check(desk.DriveTo(farthest.cityId, out message), "In his own car the same trip goes, into overtime: " + message);
 		Check(!desk.CarryLimited, "A driver carries what he likes");
-		desk.DriveHome(out _);
+		clock.RestoreClock(clock.CurrentDate, 9);
+		Check(desk.DriveHome(out message), "Drive home after the overtime trip: " + message);
 	}
 
 	private void Taxi(PlayerDesk desk, TimeManager clock, string home, List<MarketCity> reach) {

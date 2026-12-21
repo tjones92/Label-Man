@@ -31,7 +31,7 @@ public partial class DeskAtmosphere : Control {
 	}
 
 	public override void _Draw() {
-		DrawBlinds();
+		if (PlayerDesk.Instance?.Office.Storefront != true) DrawBlinds();
 		DrawDust();
 		if (PlayerDesk.Instance?.AshtrayBatches > 0) DrawSmoke();
 	}
@@ -41,6 +41,7 @@ public partial class DeskAtmosphere : Control {
 	/// <summary>Three strands rising from the cigarette, each a polyline that sways, widens and fades as it climbs. Their
 	/// phases are staggered so there is always one at every height, like a real thread of smoke.</summary>
 	private void DrawSmoke() {
+		var offset = PlayerDesk.Instance?.Office.Storefront == true ? new Vector2(-50, 85) : Vector2.Zero;
 		const int strands = 3, steps = 26;
 		for (int s = 0; s < strands; s++) {
 			float phase = (float)((clock * 0.11 + s / (float)strands) % 1.0);   // 0..1, how high this strand's head has climbed
@@ -52,7 +53,7 @@ public partial class DeskAtmosphere : Control {
 				float h = t * (0.35f + phase * 0.65f);              // how far up the plume this point is
 				float sway = Mathf.Sin(h * 7.2f + (float)clock * 0.9f + seed) * (6f + h * 34f)
 					+ Mathf.Sin(h * 3.1f - (float)clock * 0.5f + seed * 1.7f) * (4f + h * 20f);
-				Vector2 point = SmokeBase.Lerp(SmokeTop, h) + new Vector2(sway, 0f);
+				Vector2 point = SmokeBase.Lerp(SmokeTop, h) + new Vector2(sway, 0f) + offset;
 				if (i > 0) {
 					float alpha = Mathf.Sin(Mathf.Pi * Mathf.Clamp(t, 0f, 1f)) * (1f - h) * 0.30f * (0.6f + rise * 0.4f);
 					if (alpha > 0.004f) DrawLine(previous, point, new Color(0.92f, 0.90f, 0.86f, alpha), 1.4f + h * 5.5f, true);
@@ -135,6 +136,7 @@ public partial class PaintedStack : Control {
 	private static readonly string[] Stock = { "ccb98c", "b8a276", "d8c79b", "a9946b", "c4ad7f", "8f7a55", "bda37a", "a8523c", "d2c3a0", "4a6a7a", "c9b283" };
 
 	private int sleeves;
+	public bool Storefront { get; set; }
 
 	public PaintedStack() {
 		MouseFilter = MouseFilterEnum.Ignore;
@@ -155,6 +157,12 @@ public partial class PaintedStack : Control {
 		for (int i = 1; i <= sleeves; i++) {
 			Vector2 up = new(0f, -i * SleeveThickness);
 			Vector2 lb = BackLeft + up, rb = BackRight + up, rf = FrontRight + up, lf = FrontLeft + up;
+			if (Storefront) {
+				lb = new Vector2(646, 536) + up;
+				rb = new Vector2(973, 562) + up;
+				rf = new Vector2(839, 623) + up;
+				lf = new Vector2(522, 594) + up;
+			}
 			Color stock = new(Stock[(int)(Portraits.Hash("sleeve" + i) % (uint)Stock.Length)]);
 			Vector2 down = new(0f, SleeveThickness + 0.6f);
 			// front edge, then the right-hand edge, then the top face

@@ -189,6 +189,55 @@ public partial class CallerUiChecks : Node {
 			await Frame();
 			Check(desk.AshtrayBatches == 0 && ash.All(n => !n.Visible), "dawn clears the ashtray");
 
+			await CloseFolder();
+			desk.Label.cashReserves = 2000;
+			var upstairs = desk.CaptureState();
+			var staffed = desk.CaptureState();
+			staffed.Secretary.Employee = new OfficeEmployment {
+				Person = new OfficeApplicant { Id = "staff-ui", Name = "Marian Wallace", Trait = "Knows the neighborhood", Shift = OfficeShift.Morning },
+				StartDay = Today() + 2, Guarantee = 22, LastCheck = new(Today(), Today() + 2, 22, 0)
+			};
+			staffed.Secretary.PaidThrough = Today() + 9;
+			Check(desk.RestoreState(staffed, out message) && desk.NextOfficeCheck == 0, "a previously prepaid week is credited");
+			panel.OpenAtTab("STAFF");
+			await Frame();
+			Check(Shows("Marian Wallace") && Shows("Already paid") && Nodes(panel).OfType<PortraitPhoto>().Any(p => p.IsVisibleInTree()),
+				"the personnel card shows the employee, photo and prepaid status");
+			await Screenshot("06-staff");
+			ButtonNamed("↓").EmitSignal(Button.SignalName.Pressed);
+			await Frame();
+			Check(desk.OfficeEmployee.MailingFirst, "moving phones down prioritizes the mailing tray");
+			ButtonNamed("PERSONNEL FILE").EmitSignal(Button.SignalName.Pressed);
+			await Frame();
+			Check(All().OfType<PaperModal>().Any(m => Nodes(m).OfType<LedgerTable>().Any()), "personnel file opens with qualifications");
+			await CloseFolder();
+			Check(desk.RestoreState(upstairs, out message), message);
+			var oldPhoneArea = phoneButton.GetRect();
+			panel.OpenAtTab("STAFF");
+			await Frame();
+			All().OfType<Button>().First(b => b.IsVisibleInTree() && b.Text == "OFFICE").EmitSignal(Button.SignalName.Pressed);
+			await Frame();
+			ButtonNamed("MOVE TO STOREFRONT").EmitSignal(Button.SignalName.Pressed);
+			await Frame();
+			Check(Shows("$145 due at handover"), "Detroit lease discloses the deposit and moving fee");
+			ButtonNamed("SIGN LEASE").EmitSignal(Button.SignalName.Pressed);
+			await CloseFolder();
+			Check(desk.Office.MoveDay.HasValue && !desk.Office.Storefront && phoneButton.GetRect() == oldPhoneArea,
+				"signing leaves the player in the original room");
+			var moved = desk.CaptureState();
+			moved.Secretary.Account.MoveDay = null;
+			moved.Secretary.Account.Storefront = true;
+			Check(desk.RestoreState(moved, out message), message);
+			await Frame();
+			var shopFront = roomViewport.GetNode<Node3D>("Storefront/Storefront shell");
+			Check(shopFront.IsVisibleInTree() && !receiver.IsVisibleInTree() && phoneButton.GetRect() != oldPhoneArea &&
+				!camera.GlobalTransform.IsEqualApprox(wideShot), "loading a storefront switches the model, camera and phone hotspot");
+			await Screenshot("07-storefront");
+			Check(desk.RestoreState(upstairs, out message), message);
+			await Frame();
+			Check(!shopFront.IsVisibleInTree() && receiver.IsVisibleInTree() && phoneButton.GetRect() == oldPhoneArea &&
+				camera.GlobalTransform.IsEqualApprox(wideShot), "loading the walk-up restores its controls and camera");
+
 			GD.Print($"CALLER_UI_CHECKS_PASS checks={checks}");
 			GetTree().Quit(0);
 		} catch (Exception ex) {

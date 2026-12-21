@@ -16,6 +16,7 @@ public sealed class PublicReleaseEntry {
 	/// <summary>The market a regional seller came out of, when there was one.</summary>
 	public string regionId;
 	public string labelName;
+	public bool inferredOpeningRelease;
 }
 
 /// <summary>The kind of career an act had already had by January 1960 (SimTools/OpeningCareersDesign.md).</summary>

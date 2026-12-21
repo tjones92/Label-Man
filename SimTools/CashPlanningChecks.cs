@@ -29,6 +29,39 @@ public partial class CashPlanningChecks : Node {
 			Check(next.Days == (int)(new DateTime(next.Date.year, next.Date.month, 1) - new DateTime(clock.CurrentDate.year, clock.CurrentDate.month, clock.CurrentDate.day)).TotalDays, "Days to the check");
 			Check(Math.Abs(next.CashAfter - (label.cashReserves - overhead)) < .01f && next.Outcome == "in the black", "Black check reads cash less overhead");
 			Check(PlayerDesk.SolvencyRuleText.Contains("1st") && PlayerDesk.SolvencyRuleText.Contains("after that month's overhead"), "F7 wording names the real order");
+			Check(CityProfiles.MonthlyOverhead("fallback-city") == 75f && overhead == 175f, "opening rates stay at $75 fallback and $175 New York");
+			const OfficePhoneService lineAndKey = OfficePhoneService.SecondLine | OfficePhoneService.KeySet;
+			var originalOffice = desk.CaptureState();
+			var accountFixture = desk.CaptureState();
+			accountFixture.Secretary.Account.Storefront = true;
+			accountFixture.Secretary.Account.Services = lineAndKey;
+			accountFixture.Secretary.Account.Tolls.Add(new("Pressing plant", "record-check", "June Bell", LocalSceneRoomService.Day(clock.CurrentDate), 5, 3f));
+			Check(desk.RestoreState(accountFixture, out message), message);
+			Check(CityProfiles.StorefrontRent("fallback-city") + CityProfiles.OfficeBaseOverhead + PlayerDesk.ServiceMonthly(lineAndKey) == 158f &&
+				CityProfiles.StorefrontRent("billings") == 60f && desk.OfficeRent == 225f &&
+				PlayerDesk.ServiceConnection(lineAndKey) == 55f &&
+				desk.NextSolvencyCheck(5000f).Overhead == 35f + 225f + 18f + 3f,
+				"the storefront, connection fee and variable toll stay distinct in the quote");
+			Check(desk.RestoreState(originalOffice, out message), message);
+
+			// The payroll fixture represents a signed agreement paid through the end of its first cycle.
+			var staffed = desk.CaptureState();
+			int payday = LocalSceneRoomService.Day(clock.CurrentDate) + 3;
+			staffed.Secretary.PaidThrough = payday;
+			staffed.Secretary.Employee = new OfficeEmployment {
+				Person = new OfficeApplicant { Id = "check-typist", Name = "June Bell", Shift = OfficeShift.Morning, Wage = 28f },
+				StartDay = payday - 7, Guarantee = 28f, ExtraMinutes = 60
+			};
+			Check(desk.RestoreState(staffed, out message), "Restore signed office agreement: " + message);
+			int renewals = 1 + (LocalSceneRoomService.Day(next.Date) - 1 - payday) / 7;
+			float forecast = desk.NextSolvencyCheck(5000f).Overhead;
+			Check(Math.Abs(forecast - (overhead + 28f * renewals + 2.10f)) < .01f,
+				"Forecast includes each guarantee and adds previously worked overtime only once");
+			Check(Math.Abs(desk.NextSolvencyCheck(28f).Overhead - overhead) < .01f,
+				"An unaffordable renewal commits no weekly guarantee");
+			desk.DismissSecretary();
+			desk.Label.cashReserves += 2.10f;
+			desk.Label.monthlyExpenses -= 2.10f;
 
 			// Quotes and prerequisites: a fresh label owes a signing, a studio date and a first run.
 			var plan = desk.PreviewReleaseCompletion();
@@ -95,6 +128,20 @@ public partial class CashPlanningChecks : Node {
 				$"Back above water resets the count, then the forecast restarts it ({desk.ClosureCheckIfNothingChanges()?.ToShortString()})");
 			AdvanceTo(black.Date);
 			Check(desk.MonthsInTheRed == 0 && Math.Abs(label.cashReserves - 50f) < .01f, "Actual: the count resets after overhead leaves cash at or above $0");
+
+			var withTollBill = desk.CaptureState();
+			withTollBill.Secretary.Account.Storefront = true;
+			withTollBill.Secretary.Account.Services = lineAndKey;
+			withTollBill.Secretary.Account.Tolls.Add(new("Pressing plant", "record-check", "June Bell", LocalSceneRoomService.Day(clock.CurrentDate), 5, 3f));
+			Check(desk.RestoreState(withTollBill, out message), message);
+			label = desk.Label;
+			label.cashReserves = 500f;
+			var withBills = desk.NextSolvencyCheck(label.cashReserves);
+			AdvanceTo(withBills.Date);
+			Check(Math.Abs(label.cashReserves - withBills.CashAfter) < .01f && desk.Office.LastTollBill == 3f &&
+				desk.UnbilledOfficeTolls == 0f && desk.NextSolvencyCheck(label.cashReserves).Overhead == desk.OfficeMonthlyOverhead,
+				"the bank reads cash after the storefront bill and the $3 toll is charged once");
+			overhead = desk.OfficeMonthlyOverhead;
 
 			// The ceiling: a check below the credit floor closes the label at once, and the forecast says so.
 			label.cashReserves = desk.CreditFloor + overhead - 1f;

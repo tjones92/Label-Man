@@ -288,11 +288,14 @@ public sealed class LaborMarketWeeklySnapshot {
 	
 	public void GenerateInitialPool(int year) {
 		GD.Print($"ArtistManager: Generating launch roster pool of {initialPoolSize} artists...");
-		GenerateInitialArtists(initialPoolSize, year);
+		generatingInitialPool = true;
+		try { GenerateInitialArtists(initialPoolSize, year); }
+		finally { generatingInitialPool = false; }
 		
 		if (debugMode) PrintPoolStats();
 		GD.Print($"ArtistManager: Generated {artistRegistry.Count} artists with {musicianRegistry.Count} musicians");
 	}
+	private bool generatingInitialPool;
 
 	private void GenerateInitialArtists(int count, int year) {
 		int soloMales = Mathf.RoundToInt(count * 0.25f);
@@ -379,13 +382,17 @@ public sealed class LaborMarketWeeklySnapshot {
 			secondaryGenre = GetRelatedGenre(genre);
 		}
 		
+		string homeRegion = region ?? GetRandomRegion();
+		int yearsActive = generatingRuntimePopulation ? 0 : RandInt(0, 5);
+		if ((generatingInitialPool || generatingInitialReserve) && OpeningCareers.IsTeenIdolGenre(primaryGenre))
+			yearsActive = 1 + yearsActive % OpeningCareers.RecentFormationYears;
 		var artist = new SimulatedArtist {
 			artistId = id,
 			type = type,
 			primaryGenre = primaryGenre,
 			secondaryGenre = secondaryGenre,
-			homeRegion = region ?? GetRandomRegion(),
-			formedYear = generatingRuntimePopulation ? year : year - RandInt(0, 5),
+			homeRegion = homeRegion,
+			formedYear = year - yearsActive,
 			careerState = CareerState.Unsigned,
 			cohort = generatingRuntimePopulation ? ArtistCohort.RuntimeFormation :
 				(generatingInitialReserve ? ArtistCohort.EnabledInitialReserve : ArtistCohort.InitialLegacy),
@@ -396,6 +403,9 @@ public sealed class LaborMarketWeeklySnapshot {
 		};
 		
 		GenerateMembers(artist, type, primaryGenre, year);
+		if (OpeningCareers.IsTeenIdolGenre(primaryGenre)) {
+			foreach (var member in artist.members) member.birthYear = Math.Min(member.birthYear, artist.formedYear - 13);
+		}
 		AlignFoundersWithFormation(artist);
 		ConfigureEasyListeningBandleader(artist,year);
 		ConfigureJazzInstrumentalist(artist);
@@ -432,7 +442,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		return artist;
 	}
 	internal static void ConfigureEasyListeningBandleader(SimulatedArtist artist,int year) {
-		if(artist.primaryGenre!=Genre.EasyListening||artist.type==ArtistType.Orchestra)return; // An orchestra is already its own bandleader.
+		if(artist.primaryGenre!=Genre.EasyListening||artist.type is ArtistType.Orchestra or ArtistType.VocalGroup)return;
 		var mix=PolarRepertoireTable.Current.LiveSetMixes.GetValueOrDefault(nameof(Genre.EasyListening))?.FirstOrDefault(m=>year>=m.FromYear&&year<=m.ToYear);
 		if(mix==null||RepertoireTaxonomy.Unit($"{SimulationSeedBootstrap.RequestedSeed}|easy-instrumental-role|{artist.artistId}")>=mix.InstrumentalActShare)return;
 		// Reuse generated performers and traits. This keyed role choice consumes no population RNG.
@@ -507,7 +517,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		if (artist?.members == null || artist.members.Count == 0) return null;
 		var ordered = artist.members.Where(m => m != null)
 			.OrderByDescending(m => m.isBandLeader).ThenByDescending(m => m.isLeadVocalist).ToList();
-		var l = new NamingLineup();
+		var l = new NamingLineup { Instrumental = artist.instrumentalPerformance };
 		foreach (var m in ordered) { l.People.Add(new LabelMan.Naming.LineupPerson(m.firstName, m.lastName, !m.isMale)); l.Source.Add(m); }
 		return l;
 	}
@@ -675,7 +685,10 @@ public sealed class LaborMarketWeeklySnapshot {
 			lastName = $"Doe{musicianIdCounter}";
 		}
 		
-		int birthYear = currentYear - (Randf() < 0.85f ? RandInt(18, 29) : RandInt(29, 42));
+		bool young = Randf() < 0.85f;
+		int age = OpeningCareers.IsTeenIdolGenre(genre) ? (young ? RandInt(17, 21) : RandInt(22, 26))
+			: (young ? RandInt(18, 29) : RandInt(29, 42));
+		int birthYear = currentYear - age;
 		
 		var musician = new Musician(id, firstName, lastName, isMale, birthYear);
 		

@@ -41,6 +41,10 @@ public partial class PlayerDeskPanel {
 		browsingSaves = false;
 		UseStreetLayout(false);
 		folder.Hide();
+		if (PlayerDesk.Instance.Rolodex.Any(e => e.mailingRecordId != null)) {
+			rolodexRole = RolodexRole.Deejay;
+			rolodexFocusByRole[rolodexRole] = 0;
+		}
 		inRolodex = true;
 		deskPanelShade.Color = new Color(0, 0, 0, .23f);
 		rolodexOverlay.Show();
@@ -140,7 +144,7 @@ public partial class PlayerDeskPanel {
 		else {
 			var people = RolodexGroups.SelectMany(group => group).Where(role => role != RolodexRole.Deejay)
 				.ToDictionary(role => role, role => RolodexDirectory.Cards(desk, role));
-			var djs = desk.Rolodex.OrderBy(entry => FilingKey(entry.displayName), StringComparer.OrdinalIgnoreCase).ToList();
+			var djs = desk.Rolodex.OrderByDescending(entry => entry.mailingRecordId != null).ThenBy(entry => FilingKey(entry.displayName), StringComparer.OrdinalIgnoreCase).ToList();
 			DrawRolodexIndex(people, djs.Count);
 			if (rolodexRole == RolodexRole.Deejay) DrawRolodexCards(desk, djs, null);
 			else DrawRolodexCards(desk, null, people[rolodexRole]);
@@ -348,12 +352,16 @@ public partial class PlayerDeskPanel {
 		body.AddChild(head);
 
 		// The verb first: what you can do with this man is on the visible part of the card, the history below it.
-		var openBtn = Primary($"PLACE A CALL  ({PlayerDesk.DialMinutes} min)");
+		if (entry.mailingRecordId != null)
+			body.AddChild(FormLabel($"RETURN CALL   ·   {desk.TitleForRecord(entry.mailingRecordId)}"));
+		var openBtn = Primary(entry.mailingRecordId != null ? "RETURN CALL" : $"PLACE A CALL  ({PlayerDesk.DialMinutes} min)");
 		openBtn.CustomMinimumSize = new Vector2(230, 40);
 		openBtn.SizeFlagsVertical = SizeFlags.ShrinkBegin;
 		openBtn.Pressed += () => {
 			string rid = rolodexPitchRecordId != null && desk.RecordsOnTheTable().Any(item => item.RecordId == rolodexPitchRecordId)
 				? rolodexPitchRecordId : desk.RecordsOnTheTable().Select(item => item.RecordId).FirstOrDefault();
+			if (entry.mailingRecordId != null && desk.RecordsOnTheTable().Any(item => item.RecordId == entry.mailingRecordId))
+				rid = entry.mailingRecordId;
 			rolodexPitchRecordId = rid;
 			desk.PlaceCall(entry, rid, out string msg);
 			if (!string.IsNullOrEmpty(msg)) Say(msg);

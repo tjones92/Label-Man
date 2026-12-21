@@ -9,7 +9,7 @@ public partial class PlayerDeskPanel {
 	private void BuildMasterDeals(PlayerDesk desk) {
 		var offers = desk.MasterOffers;
 		var deals = desk.MasterDeals.Where(d => d.Live || d.Ledger.Count > 0).ToList();
-		var shoppable = desk.ShoppableMasterIds().Take(4).ToList();
+		var shoppable = desk.ShoppableMasterIds().ToList();
 		if (offers.Count == 0 && deals.Count == 0 && shoppable.Count == 0) return;
 		Heading("SHOP THE MASTER", "Lease or sell a master to a real label, which pays out of its own cash and puts the record out itself. " +
 			"A lease comes home after its term; a sale doesn't. Either way the title leaves your channels the day you sign, and they take " +
@@ -65,11 +65,13 @@ public partial class PlayerDeskPanel {
 				(next.Terms.Kind == MasterDealKind.Lease ? $" You owe {next.ArtistName} its royalty on their copies, settled the same day." : ""));
 		}
 
-		foreach (string recordId in shoppable) {
+		if (shoppable.Count == 0) return;
+		string selectedMaster = PitchChoice("masters", shoppable.Select(id => (id, TitleOf(desk, id))));
+		foreach (string recordId in shoppable.Where(id => id == selectedMaster)) {
 			var buyers = desk.MasterBuyersFor(recordId, 5);
 			if (buyers.Count == 0) { Body($"\"{TitleOf(desk, recordId)}\": no label in its sound is buying."); continue; }
-			Body($"\"{TitleOf(desk, recordId)}\": who might take it.");
-			foreach (var b in buyers) {
+			string target = PitchChoice("master:" + recordId, buyers.Select(b => (b.Label.labelId, $"{b.Label.labelName}   ·   {b.CityName}")));
+			foreach (var b in buyers.Where(b => b.Label.labelId == target)) {
 				var row = new HFlowContainer(); row.AddThemeConstantOverride("h_separation", 8);
 				string passed = desk.MasterPasses.LastOrDefault(p => p.BuyerLabelId == b.Label.labelId && p.RecordId == recordId
 					&& p.Evidence == desk.MasterEvidence(recordId))?.Reason;
@@ -97,6 +99,19 @@ public partial class PlayerDeskPanel {
 				content.AddChild(row);
 			}
 		}
+	}
+
+	private readonly Dictionary<string, string> pitchSelections = new();
+
+	private string PitchChoice(string key, IEnumerable<(string Id, string Name)> options) {
+		var entries = options.ToList();
+		var pick = Option();
+		foreach (var entry in entries) pick.AddItem(entry.Name);
+		int selected = Math.Max(0, entries.FindIndex(entry => entry.Id == pitchSelections.GetValueOrDefault(key)));
+		pick.Select(selected);
+		pick.ItemSelected += index => { pitchSelections[key] = entries[(int)index].Id; RefreshKeepingScroll(); };
+		content.AddChild(pick);
+		return entries[selected].Id;
 	}
 
 	private static string TitleOf(PlayerDesk desk, string recordId) =>
@@ -128,7 +143,7 @@ public partial class PlayerDeskPanel {
 	private void BuildSongPlacements(PlayerDesk desk) {
 		var offers = desk.PlacementOffers;
 		var deals = desk.Placements.Where(d => d.Live || d.Ledger.Count > 1).ToList();
-		var placeable = desk.PlaceableSongIds().Take(4).ToList();
+		var placeable = desk.PlaceableSongIds().ToList();
 		if (offers.Count == 0 && deals.Count == 0 && placeable.Count == 0) return;
 		Heading("PLACE A SONG", "When the publishing is yours, plug the song to a label for one of its own acts to cut. They pay a small " +
 			$"advance and hold it {PlayerDesk.PlacementHoldDays / 7} weeks; if they cut it, the publisher's cent of the 2c on their sales comes to you once the " +
@@ -162,12 +177,14 @@ public partial class PlayerDeskPanel {
 			if (next != null) Body($"Next statement: {next.BuyerName} on \"{next.Title}\", {LocalSceneRoomService.Date(next.NextStatementDay).ToShortString()}.");
 		}
 
-		foreach (string songId in placeable) {
+		if (placeable.Count == 0) return;
+		string selectedSong = PitchChoice("songs", placeable.Select(id => (id, CompositionCatalogService.GetSong(id)?.title ?? id)));
+		foreach (string songId in placeable.Where(id => id == selectedSong)) {
 			string title = CompositionCatalogService.GetSong(songId)?.title ?? songId;
 			var buyers = desk.PlacementBuyersFor(songId, 5);
 			if (buyers.Count == 0) { Body($"\"{title}\": no label has an act who sings that kind of song."); continue; }
-			Body($"\"{title}\": who might cut it.");
-			foreach (var b in buyers) {
+			string target = PitchChoice("song:" + songId, buyers.Select(b => (b.Label.labelId, $"{b.Label.labelName}   ·   {b.CityName}")));
+			foreach (var b in buyers.Where(b => b.Label.labelId == target)) {
 				var row = new HFlowContainer(); row.AddThemeConstantOverride("h_separation", 8);
 				string passed = desk.PlacementPasses.LastOrDefault(p => p.BuyerLabelId == b.Label.labelId && p.SongId == songId
 					&& p.Evidence == desk.PlacementEvidence(songId))?.Reason;

@@ -315,6 +315,7 @@ public static class SaveGameService {
 		GameDate savedDate = new GameDate(envelope.Year, envelope.Month, envelope.Day);
 		bool restored;
 		try {
+			OpeningChartSaveRepair.Apply(envelope.World);
 			WorldStateService.Apply(envelope.World, savedDate, envelope.WorldSeed, deferSceneRelink: true);
 			restored = PlayerDesk.Instance.RestoreState(envelope.Player, out message);
 			if (restored) {
@@ -1573,4 +1574,7 @@ public sealed class InboundCallSaveData {
 	public int Reason { get; set; }
 	public int ExpiresWeek { get; set; }
 	public bool ConsignmentTerms { get; set; }
+	public bool RepeatOrder { get; set; }
+	public int ReservedCopies { get; set; }
+	public int DispatchedCopies { get; set; }
 }
