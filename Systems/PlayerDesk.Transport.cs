@@ -47,7 +47,7 @@ public partial class PlayerDesk {
 	public bool CarRecovered => lien == null || lien.CarRecovered;
 
 	/// <summary>How he gets between towns right now: the car if he has one, otherwise the bus or the cab he picked.</summary>
-	public TransportMode ActiveMode => HasCar ? TransportMode.Car : lien.Mode == TransportMode.Taxi ? TransportMode.Taxi : TransportMode.Bus;
+	public TransportMode ActiveMode => HasCar || WagonAtHand ? TransportMode.Car : lien.Mode == TransportMode.Taxi ? TransportMode.Taxi : TransportMode.Bus;
 
 	/// <summary>Bus or cab, when there is no car. Only from the office: you can't swap a bus for a cab on the road.</summary>
 	public bool SetTransportMode(TransportMode mode, out string message) {
@@ -124,7 +124,7 @@ public partial class PlayerDesk {
 	// ── what he can carry ────────────────────────────────────────────────────────────────────────────
 
 	/// <summary>True when he's out of his home town with no car: the copies he can hand out are the cartons he carried.</summary>
-	public bool CarryLimited => lien != null && !HasCar && !AtHome;
+	public bool CarryLimited => lien != null && !HasCar && !WagonAtHand && !AtHome;
 
 	public int CarryLimit => !CarryLimited ? int.MaxValue : (ActiveMode == TransportMode.Taxi ? TaxiCartons : BusCartons) * CartonCopies;
 

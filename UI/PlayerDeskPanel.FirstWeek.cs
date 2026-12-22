@@ -400,7 +400,8 @@ public partial class PlayerDeskPanel {
 	private void GlowOn(Control hit) => GlowOnAll(hit == null ? null : new List<Control> { hit });
 
 	/// <summary>Several equal choices glow together (the sets you could go and hear): the card points the way and leaves the
-	/// choice to the player. Each gets a pulsing ring, drawn around it like a pencil circle, and a light tint.</summary>
+	/// choice to the player. Each gets a pulsing ring, drawn around it like a pencil circle, and a light tint. Things in the
+	/// room (the door, the book) get a breathing warm light instead: a ring there reads as a box painted on the furniture.</summary>
 	private void GlowOnAll(List<Control> hits) {
 		hits = hits?.Where(h => h != null && IsInstanceValid(h)).Distinct().ToList() ?? new();
 		bool same = hits.Count == firstWeekGlowSet.Count && hits.Zip(firstWeekGlowSet).All(p => p.First == p.Second);
@@ -417,19 +418,27 @@ public partial class PlayerDeskPanel {
 		firstWeekGlowing = hits.FirstOrDefault();
 		foreach (var hit in hits) {
 			hit.SetMeta("first_week_glow", true);
-			// The ring sits just outside the control and never takes the mouse.
-			var ring = new Panel { Name = "FirstWeekRing", MouseFilter = MouseFilterEnum.Ignore };
-			ring.AddThemeStyleboxOverride("panel", new StyleBoxFlat {
-				BgColor = Colors.Transparent, DrawCenter = false, BorderColor = FirstWeekRingInk,
-				BorderWidthLeft = 3, BorderWidthRight = 3, BorderWidthTop = 3, BorderWidthBottom = 3,
-				CornerRadiusTopLeft = 7, CornerRadiusTopRight = 7, CornerRadiusBottomLeft = 7, CornerRadiusBottomRight = 7,
-			});
-			ring.SetAnchorsPreset(LayoutPreset.FullRect);
-			ring.OffsetLeft = -5; ring.OffsetTop = -5; ring.OffsetRight = 5; ring.OffsetBottom = 5;
+			// The ring (or the light) sits over the control and never takes the mouse.
+			bool inRoom = hit.HasMeta("room_prop");
+			Control ring;
+			if (inRoom) ring = new HotspotGlow(0.4f);
+			else {
+				var circle = new Panel { MouseFilter = MouseFilterEnum.Ignore };
+				circle.AddThemeStyleboxOverride("panel", new StyleBoxFlat {
+					BgColor = Colors.Transparent, DrawCenter = false, BorderColor = FirstWeekRingInk,
+					BorderWidthLeft = 3, BorderWidthRight = 3, BorderWidthTop = 3, BorderWidthBottom = 3,
+					CornerRadiusTopLeft = 7, CornerRadiusTopRight = 7, CornerRadiusBottomLeft = 7, CornerRadiusBottomRight = 7,
+				});
+				circle.SetAnchorsPreset(LayoutPreset.FullRect);
+				circle.OffsetLeft = -5; circle.OffsetTop = -5; circle.OffsetRight = 5; circle.OffsetBottom = 5;
+				ring = circle;
+			}
+			ring.Name = "FirstWeekRing";
 			hit.AddChild(ring);
+			double breath = inRoom ? 1.3 : 0.6;
 			var ringPulse = ring.CreateTween().SetLoops();
-			ringPulse.TweenProperty(ring, "modulate:a", 0.25f, 0.6).SetTrans(Tween.TransitionType.Sine);
-			ringPulse.TweenProperty(ring, "modulate:a", 1f, 0.6).SetTrans(Tween.TransitionType.Sine);
+			ringPulse.TweenProperty(ring, "modulate:a", inRoom ? 0.55f : 0.25f, breath).SetTrans(Tween.TransitionType.Sine);
+			ringPulse.TweenProperty(ring, "modulate:a", 1f, breath).SetTrans(Tween.TransitionType.Sine);
 			firstWeekPulses.Add(ringPulse);
 			// A button tints its own face; a typed blank (a SpinBox draws its text in a child) tints as a whole.
 			string property = hit is Button ? "self_modulate" : "modulate";

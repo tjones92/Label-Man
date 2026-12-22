@@ -3,7 +3,7 @@ using System.Linq;
 using Godot;
 
 public partial class PlayerDeskPanel {
-	private enum StaffView { Roster, Recruiting, BackRoom, Office }
+	private enum StaffView { Roster, Recruiting, BackRoom, Field, Files, Office }
 	private StaffView staffView;
 	private enum StaffSlot { Desk, Runner, Promotion }
 	private StaffSlot staffSlot;
@@ -63,7 +63,7 @@ public partial class PlayerDeskPanel {
 	private void PageStaff() {
 		var desk = PlayerDesk.Instance;
 		var row = new HBoxContainer();
-		foreach (var (view, title) in new[] { (StaffView.Roster, "ON STAFF"), (StaffView.Recruiting, "RECRUITING"), (StaffView.BackRoom, "BACK ROOM"), (StaffView.Office, "OFFICE") })
+		foreach (var (view, title) in new[] { (StaffView.Roster, "ON STAFF"), (StaffView.Recruiting, "RECRUITING"), (StaffView.BackRoom, "BACK ROOM"), (StaffView.Field, "FIELD"), (StaffView.Files, "FILES"), (StaffView.Office, "OFFICE") })
 			row.AddChild(FileChoice(title, staffView == view, () => OpenStaffView(view)));
 		fileLinks.Show();
 		fileLinks.AddChild(row);
@@ -71,6 +71,8 @@ public partial class PlayerDeskPanel {
 			case StaffView.Recruiting: DrawOfficeRecruiting(desk); break;
 			case StaffView.Office: DrawOfficePremises(desk); break;
 			case StaffView.BackRoom: DrawOfficeBackRoom(desk); break;
+			case StaffView.Field: DrawOfficeField(desk); break;
+			case StaffView.Files: DrawOfficeFiles(desk); break;
 			default:
 				var staff = HouseForm(desk.Label, "Personnel & payroll", WorkOrder.Serial("staff:" + desk.Label.labelId),
 					staffSlot == StaffSlot.Desk && desk.OfficeEmployee == null ? "VACANT" : null);
@@ -325,8 +327,8 @@ public partial class PlayerDeskPanel {
 			else Assignment(i.ToString(), "Phones & reorders", "As needed", i == 2 && mail > 0 ? "After mail" : "On shift",
 				i == 2 && mail > 0 ? "Lost orders" : "—", true);
 		}
-		Assignment("—", "Invoices & collections", "As due", desk.OfficeCrew(BackRoomRole.Distribution)?.Name ?? "Owner", "—");
-		Assignment("—", "Packing & freight", "Per order", desk.OfficeCrew(BackRoomRole.ShippingClerk)?.Name ?? "After mail", "—");
+		Assignment("—", "Invoices & collections", "As due", desk.OfficeCrew(OfficeRole.Distribution)?.Name ?? "Owner", "—");
+		Assignment("—", "Packing & freight", "Per order", desk.OfficeCrew(OfficeRole.ShippingClerk)?.Name ?? "After mail", "—");
 		PersonnelLine(content, $"{desk.OfficeScheduledHours} h scheduled   ·   {employee.ProductiveMinutes} min worked   ·   {employee.ExtraMinutes} min overtime   ·   Strain {employee.Strain}", PaperTheme.Typed, 15, PaperTheme.Fade);
 		if (employee.Strain < 6)
 			OfficeButton(desk, employee.AllowExtra ? "CANCEL OVERTIME" : $"+15 H OVERTIME   ·   UP TO ${employee.Guarantee * 1.5f * 15 / desk.OfficeScheduledHours:F2}", () =>
@@ -347,7 +349,7 @@ public partial class PlayerDeskPanel {
 	});
 
 	private void DrawOfficePremises(PlayerDesk desk) {
-		Heading(desk.Office.Storefront ? "STOREFRONT AND BACK ROOM" : "ONE-ROOM WALK-UP");
+		Heading(PlayerDesk.PremisesName(desk.OfficePremisesLevel).ToUpperInvariant());
 		Body($"{DistanceModel.GetCityById(desk.Label.homeCityId)?.name ?? desk.Label.homeCityId}  ·  ${desk.OfficeRent:N0} monthly rent");
 		Body($"${desk.OfficeMonthlyOverhead:F2} monthly overhead · ${desk.UnbilledOfficeTolls:F2} unbilled tolls");
 		if (desk.Office.RentDeposit > 0) Body($"${desk.Office.RentDeposit:F2} refundable deposit held by the landlord.");
@@ -356,7 +358,10 @@ public partial class PlayerDeskPanel {
 			LedgerTable.Entry("Working service", desk.Office.Services == OfficePhoneService.None ? "Included rotary set" : desk.Office.Services.ToString()),
 			LedgerTable.Entry("Packing", desk.Office.Storefront ? "Back room" : "Front room")
 		}));
-		if (desk.Office.MoveDay is int move) Body($"Moving to the storefront · {PlayerDesk.OfficeAppointmentText(move)}\n${desk.StorefrontMoveQuote:N0} due at handover · New rent ${desk.StorefrontRent:N0} a month.");
+		if (desk.Office.MoveDay is int move) {
+			int to = desk.Office.MoveTo >= 2 ? desk.Office.MoveTo : 1;
+			Body($"Moving to the {PlayerDesk.PremisesName(to).ToLowerInvariant()} · {PlayerDesk.OfficeAppointmentText(move)}\n${desk.PremisesMoveQuote(to):N0} due at handover · New rent ${desk.PremisesRent(to):N0} a month.");
+		}
 		else if (!desk.Office.Storefront) OfficeButton(desk, $"MOVE TO STOREFRONT · ${desk.StorefrontRent:N0} / MONTH", () => {
 			var lease = PaperModal.Open(this, "STOREFRONT LEASE");
 			lease.AddText($"Move into a street-level office with a packing room and space for a second line. Your current lease ends at handover.");
@@ -382,6 +387,7 @@ public partial class PlayerDeskPanel {
 		foreach (var toll in desk.Office.Tolls)
 			Body($"{LocalSceneRoomService.Date(toll.Day).ToShortString()} · {toll.Caller} called {toll.Destination} about {desk.TitleForRecord(toll.RecordId)} · {toll.Minutes}m · ${toll.Cost:F2}{(toll.Billed ? " · billed" : "")}");
 		if (desk.Office.LastTollBill > 0f) Body($"Last monthly toll bill ${desk.Office.LastTollBill:F2}.");
+		DrawPremisesAdditions(desk);
 	}
 
 	private void DrawPhoneServiceOrder(PlayerDesk desk) {

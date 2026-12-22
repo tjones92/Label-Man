@@ -164,6 +164,7 @@ public partial class PlayerDesk {
 		var search = OfficeRecruitment;
 		var person = search != null && SceneDay >= search.ReadyDay ? search.Applicants.Find(a => a.Id == applicantId) : null;
 		if (person == null || OfficeEmployee != null) { message = "That application is no longer open."; return false; }
+		if (OfficeStaffCount >= PremisesStaffCap(OfficePremisesLevel)) { message = "There's no place left for another person in this office."; return false; }
 		float cost = OfficeApplicantSigningCost(person);
 		if (Label.cashReserves < cost) { message = $"Signing requires ${cost:F2} in cash."; return false; }
 		int start = NextOfficeStart(person.Shift);

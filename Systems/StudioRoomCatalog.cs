@@ -50,6 +50,8 @@ public static class StudioRoomCatalog {
 
     public static string LocalId(string cityId, PlayerDesk.StudioTier tier) => $"studio:{cityId}:{(int)tier}";
     public static string SpecialistId(string cityId) => $"studio:{cityId}:specialist";
+    /// <summary>The label's own room, built on its premises. The desk fills in who runs it.</summary>
+    public static string OwnedId(string cityId) => $"studio:{cityId}:own";
 
     public static StudioRoomSnapshot Local(string cityId, string regionId, PlayerDesk.StudioTier tier) {
         string city = DistanceModel.GetCityById(cityId)?.name ?? "Local";
@@ -97,6 +99,12 @@ public static class StudioRoomCatalog {
         if (parts is not { Length: 3 } || parts[0] != "studio") return null;
         var city = DistanceModel.GetCityById(parts[1]);
         if (city == null) return null;
+        if (parts[2] == "own") {
+            tier = PlayerDesk.StudioTier.Mid;
+            var own = Local(city.cityId, city.parentRegionId, tier);
+            (own.Id, own.Name, own.HourlyRate, own.Character) = (roomId, "Your own studio", 0f, "Your own room, with your own engineer.");
+            return own;
+        }
         if (parts[2] == "specialist") { tier = PlayerDesk.StudioTier.Top; return Specialist(city.cityId, city.parentRegionId); }
         if (!int.TryParse(parts[2], out int t) || !Enum.IsDefined((PlayerDesk.StudioTier)t)) return null;
         tier = (PlayerDesk.StudioTier)t;

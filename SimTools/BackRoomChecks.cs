@@ -59,18 +59,18 @@ public partial class BackRoomChecks : Node {
 			int InTransit() => desk.OfficeShipments.Where(p => p.RecordId == single).Sum(p => p.Copies);
 
 			// The back room and a clerk
-			Check(!desk.StartCrewSearch(BackRoomRole.ShippingClerk, out _), "a walk-up has no room for a shipping clerk");
+			Check(!desk.StartCrewSearch(OfficeRole.ShippingClerk, out _), "a walk-up has no room for a shipping clerk");
 			desk.Office.Storefront = true;
 			Weekday();
 			clock.RestoreClock(clock.CurrentDate, 9);
 			float beforeAd = desk.Label.cashReserves;
-			Check(desk.StartCrewSearch(BackRoomRole.ShippingClerk, out message) && desk.Label.cashReserves == beforeAd - PlayerDesk.CrewSearchFee, message);
+			Check(desk.StartCrewSearch(OfficeRole.ShippingClerk, out message) && desk.Label.cashReserves == beforeAd - PlayerDesk.CrewSearchFee, message);
 			int ready = desk.OfficeCrewRecruitment.ReadyDay;
 			while (Today() < ready) NextDay();
 			Weekday();
 			var applicant = desk.OfficeCrewRecruitment.Applicants[0];
 			Check(desk.SignCrewMember(applicant.Name, out message), message);
-			while (Today() < desk.OfficeCrew(BackRoomRole.ShippingClerk).StartDay) NextDay();
+			while (Today() < desk.OfficeCrew(OfficeRole.ShippingClerk).StartDay) NextDay();
 			desk.DebugSetPressStock(single, 500, 20, 520, 0f);
 			Check(desk.SignStandingOrder(out message), message);
 

@@ -190,7 +190,7 @@ public partial class PlayerDesk {
 		var song = string.IsNullOrEmpty(songId) ? null : CompositionCatalogService.GetSong(songId);
 		if (song == null) return (null, "Pick a song.");
 		if (!LabelControls(song)) return (null, $"\"{song.title}\"'s publishing isn't yours to place.");
-		if (TapeOfSong(songId) == null) return (null, $"You haven't cut \"{song.title}\"; there's nothing to play anyone.");
+		if (TapeOfSong(songId) == null && !HasPitchReel(songId)) return (null, $"You haven't cut \"{song.title}\"; there's nothing to play anyone.");
 		if (HeldPlacement(songId) is { } held)
 			return (null, $"{held.BuyerName} holds \"{song.title}\" until {LocalSceneRoomService.Date(held.HoldUntilDay).ToShortString()}.");
 		return (song, null);
@@ -371,19 +371,22 @@ public partial class PlayerDesk {
 	}
 
 	/// <summary>Posts a tape of the song to a label's office. The answer, if anyone listens, comes by letter in two to four weeks.</summary>
-	public bool PostPlacementTape(string buyerId, string songId, out string message) {
+	public bool PostPlacementTape(string buyerId, string songId, out string message, bool byStaff = false) {
 		var buyer = CompetitorManager.Instance?.GetLabel(buyerId);
 		message = PlacementApproachBlock(buyer, songId);
 		if (message != null) return false;
-		if (!RequireHome(out message)) { message = "Tapes go out from the office."; return false; }
+		// The royalty clerk posts from the office on the label's postage, on none of the owner's time.
+		if (!byStaff && !RequireHome(out message)) { message = "Tapes go out from the office."; return false; }
 		int today = TodayIndex();
 		var pending = placementPostings.LastOrDefault(p => p.BuyerLabelId == buyerId && p.SongId == songId);
 		if (pending != null && !pending.NoReply) { message = $"A tape is already on its way to {buyer.labelName}; expect word by {LocalSceneRoomService.Date(pending.AnswerDay).ToShortString()}."; return false; }
 		if (pending != null && today - pending.SentDay < MasterPostQuietDays) { message = $"{buyer.labelName} never answered your last tape. Give it until {LocalSceneRoomService.Date(pending.SentDay + MasterPostQuietDays).ToShortString()}."; return false; }
 		float cost = MasterTapeDub + MasterPostage;
 		if (Label.cashReserves < cost) { message = $"You're ${cost - Label.cashReserves:N2} short of the dub and postage."; return false; }
-		if (!Require(MasterPostHours, out message)) return false;
-		Spend(MasterPostHours);
+		if (!byStaff) {
+			if (!Require(MasterPostHours, out message)) return false;
+			Spend(MasterPostHours);
+		}
 		Label.cashReserves -= cost;
 		Label.monthlyExpenses += cost;
 		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;

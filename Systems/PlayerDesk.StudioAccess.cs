@@ -50,6 +50,7 @@ public partial class PlayerDesk {
         }
         ids.AddRange(StudioRoomCatalog.Available(Label.homeCityId, Label.homeRegion).Select(t => StudioRoomCatalog.LocalId(Label.homeCityId, t)));
         if (!StudioExperience.Enabled) return ids;
+        if (OwnedRoomWorking && OfficeCrew(OfficeRole.Engineer) is { Paused: false } own && own.StartDay <= SceneDay) ids.Add(OwnedRoomId);
         if (StudioRoomCatalog.HasSpecialist(Label.homeCityId, Label.homeRegion)) ids.Add(StudioRoomCatalog.SpecialistId(Label.homeCityId));
         var home = DistanceModel.GetCityById(Label.homeCityId);
         float homeQuality = StudioQualityIn(Label.homeCityId, Label.homeRegion);
@@ -72,6 +73,7 @@ public partial class PlayerDesk {
     public StudioRoomSnapshot StudioRoom(string roomId, string artistId, string engineerId = null, GameDate? on = null) {
         var room = StudioRoomCatalog.ById(roomId, out var tier);
         if (room == null || !StudioExperience.Enabled) return room;
+        if (roomId == OwnedRoomId) return OwnedStudioRoom(artistId);
         var date = on ?? StudioToday;
         ApplyStudioRenown(room, artistId, date);
         StudioRoomCatalog.Staff(room, tier, date, engineerId);
@@ -117,7 +119,7 @@ public partial class PlayerDesk {
         if (host == null || host.Specialist || !StudioExperience.Enabled) return list;
         foreach (string id in studioVisits.Select(v => v.EngineerId).Distinct().OrderBy(id => id, StringComparer.Ordinal)) {
             string homeId = StudioPeople.HomeRoomId(id);
-            if (homeId == host.Id || StudioRoomCatalog.ById(homeId, out var tier) is not { } shape || shape.CityId != host.CityId) continue;
+            if (homeId == host.Id || homeId == OwnedRoomId || StudioRoomCatalog.ById(homeId, out var tier) is not { } shape || shape.CityId != host.CityId) continue;
             string refusal = StudioGuestEngineer(host, artistId, id, date, out var guest, out var home);
             guest ??= home == null ? null : StudioPeople.Engineers(home, tier, date).FirstOrDefault(e => e.Id == id);
             if (guest == null) continue;
@@ -139,7 +141,8 @@ public partial class PlayerDesk {
         var room = offer.Room = StudioRoom(roomId, artistId, engineerId, offer.StaffedFor);
         var artist = ArtistManager.Instance?.GetArtist(artistId);
         if (StudioExperience.Enabled) {
-            offer.Engineers = StudioPeople.Engineers(room, tier, offer.StaffedFor);
+            offer.Engineers = room.Id != OwnedRoomId ? StudioPeople.Engineers(room, tier, offer.StaffedFor)
+                : new() { new() { Id = room.EngineerId, Name = room.EngineerName, Chief = true, OnByDefault = true, Ear = room.EngineerEar, Hands = room.EngineerHands, Habit = room.EngineerHabit } };
             if (artist != null) offer.BandLodging = BandLodgingPerNight(ActivePeople(artist).Count);
         }
         if (room.Specialist) {

@@ -118,6 +118,7 @@ public partial class UIManager {
 
 	private void BuildOfficeNavigation() {
 		officeDoor = AddRoomHotspot("OfficeDoor", "GO OUT", new Rect2(530, 150, 213, 230), OpenOfficeDoor);
+		GlowOnHover(officeDoor);
 		officeBook = AddRoomHotspot("OfficeBook", "THE BOOK", new Rect2(974, 680, 286, 185),
 			() => deskPanel?.OpenAppointmentBook(PlayerDesk.Instance, this));
 		officeWait = AddRoomHotspot("OfficeAshtray", "WAIT", new Rect2(1443, 752, 475, 244), () => ShowCalendarPopup(officeWait));
@@ -144,7 +145,19 @@ public partial class UIManager {
 		return button;
 	}
 
+	/// <summary>The door answers the pointer with light instead of the amber rim: its hotspot is a patch of panelling, and a
+	/// rim would draw that patch as a box.</summary>
+	private static void GlowOnHover(Button button) {
+		button.AddThemeStyleboxOverride("hover", new StyleBoxEmpty());
+		button.AddThemeStyleboxOverride("pressed", new StyleBoxEmpty());
+		var glow = new HotspotGlow(0.22f) { Name = "HoverGlow", Visible = false };
+		button.AddChild(glow);
+		button.MouseEntered += () => glow.Visible = true;
+		button.MouseExited += () => glow.Visible = false;
+	}
+
 	private void AddRoomLabel(Button button, string caption) {
+		button.SetMeta("room_prop", true);   // the first-week pointer lights a prop rather than ringing it
 		var tag = new PanelContainer {
 			MouseFilter = Control.MouseFilterEnum.Ignore,
 			GrowHorizontal = Control.GrowDirection.Both,

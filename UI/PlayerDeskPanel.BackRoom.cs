@@ -114,7 +114,7 @@ public partial class PlayerDeskPanel {
 
 	private void DrawBackRoomHelp(PlayerDesk desk) {
 		Heading("BACK ROOM HELP");
-		foreach (BackRoomRole role in Enum.GetValues<BackRoomRole>()) DrawCrewSlot(desk, role);
+		foreach (var role in new[] { OfficeRole.ShippingClerk, OfficeRole.Distribution }) DrawCrewSlot(desk, role);
 		if (desk.Office.Packer is { } packer)
 			Body($"{packer.Name} · Saturday packing · {LocalSceneRoomService.Date(packer.Day).ToHeadlineString()} · Paid ${packer.Pay:F2}");
 		else {
@@ -127,7 +127,7 @@ public partial class PlayerDeskPanel {
 		}
 	}
 
-	private void DrawCrewSlot(PlayerDesk desk, BackRoomRole role) {
+	private void DrawCrewSlot(PlayerDesk desk, OfficeRole role) {
 		string title = PlayerDesk.CrewTitle(role);
 		var skillNames = PlayerDesk.CrewSkillNames(role);
 		string Skills(OfficeCrewMember m) => string.Join(" · ", m.Skills.Select((s, i) => $"{skillNames[i]} {(s >= 75 ? "strong" : s >= 55 ? "sound" : "green")}"));
@@ -157,7 +157,7 @@ public partial class PlayerDeskPanel {
 				return;
 			}
 			foreach (var person in search.Applicants) {
-				Body($"{person.Name} · {title} · ${person.Guarantee:F2} a week · {person.LastJob}\n{Skills(person)}");
+				Body($"{person.Name} · {title} · ${person.Guarantee:F2} a week · {person.LastJob}\n{Skills(person)}{(person.Trait != null ? "\n" + person.Trait : "")}");
 				string name = person.Name;
 				OfficeButton(desk, $"HIRE {name.ToUpperInvariant()}", () => Act(() => {
 					bool ok = desk.SignCrewMember(name, out string message);
@@ -167,12 +167,12 @@ public partial class PlayerDeskPanel {
 			}
 			return;
 		}
-		if (!desk.Office.Storefront) {
-			Body($"{title} · needs the storefront and its back room.");
+		if (desk.CrewHireBlock(role) is { } block) {
+			Body($"{title} · {block}");
 			return;
 		}
 		if (search == null)
-			OfficeButton(desk, $"ADVERTISE FOR A {title.ToUpperInvariant()} · ${PlayerDesk.CrewSearchFee:F0}", () => Act(() => {
+			OfficeButton(desk, $"ADVERTISE FOR {("AEIOU".IndexOf(char.ToUpperInvariant(title[0])) >= 0 ? "AN" : "A")} {title.ToUpperInvariant()} · ${PlayerDesk.CrewSearchFee:F0}", () => Act(() => {
 				bool ok = desk.StartCrewSearch(role, out string message);
 				Say(message, ok);
 				return ok;

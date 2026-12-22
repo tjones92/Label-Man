@@ -89,6 +89,8 @@ public partial class PlayerDesk {
 		if (OfficeEmployee is not { Paused: false } employee || secretary.PaidThrough is not int day || day > SceneDay) return;
 		var check = OfficeCheckDue(employee, day, employee.Guarantee, employee.ExtraMinutes, employee.Strain);
 		employee.Strain = check.Strain;
+		if (OwnsFixture(OfficeFixture.AirConditioner) && employee.Strain > 0 && employee.ExtraMinutes > 0 &&
+			LocalSceneRoomService.Date(SceneDay).month is >= 6 and <= 8) employee.Strain--;
 		if (employee.Strain >= 6) employee.AllowExtra = false;
 		bool affordable = Label.cashReserves >= check.Total;
 		if (affordable) IssueOfficeCheck(employee, day, check.Base, check.Extras);
@@ -170,7 +172,7 @@ public partial class PlayerDesk {
 			Crew = Office.Crew.Select(CopyCrew).ToList(),
 			CrewSearch = Office.CrewSearch is { } c ? c with { Applicants = c.Applicants.Select(CopyCrew).ToList() } : null,
 			Claims = Office.Claims.ToList(), ShortPayments = Office.ShortPayments.Select(p => p with { }).ToList(),
-			Papers = Office.Papers.ToList() } };
+			Papers = Office.Papers.ToList(), Field = CopyField(Office.Field), Catalog = CopyCatalog(Office.Catalog) } };
 
 	private static OfficeCrewMember CopyCrew(OfficeCrewMember member) => member with { Skills = member.Skills.ToList() };
 
@@ -190,6 +192,8 @@ public partial class PlayerDesk {
 		account.Claims ??= new();
 		account.ShortPayments ??= new();
 		account.Papers ??= new();
+		account.Field ??= new();
+		account.Catalog ??= new();
 		if (secretary.OfficeVersion < 2) account.StorageGrace = -1;
 		if (secretary.OfficeVersion == 0 && secretary.BusyUntil > 0) account.LineOneUntil = secretary.BusyUntil;
 		if (secretary.PaidThrough.HasValue && OfficeEmployee == null) {

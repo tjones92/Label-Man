@@ -149,7 +149,8 @@ public partial class PlayerDesk : Node {
 			AdvanceOfficeWork(SceneDay * MinutesPerDay + NowMinute);
 			// Open cartons on the only desk slow the paperwork.
 			double clutter = !Office.Storefront && Office.PickTickets.Count > 0 ? 1.2 : 1.0;
-			int minutes = (int)Math.Ceiling(hours * 60 * (1.25 - OfficeEmployee.Person.AdminSpeed * .05) * clutter - 1e-9);
+			int minutes = (int)Math.Ceiling(hours * 60 * (1.25 - OfficeEmployee.Person.AdminSpeed * .05) * clutter
+				* (OwnsFixture(OfficeFixture.Typewriter) ? .8 : 1) - 1e-9);
 			secretary.Mailing = new OfficeMailing { RecordId = recordId, RegionId = regionId, Stations = ids,
 				MinutesLeft = minutes, Postage = cost, DelayWeeks = 1 + (int)(StableUnit(officeKey) * 3), RollKey = officeKey };
 			Label.cashReserves -= cost; // Cash and promo copies are placed in the signed job envelope until dispatch.
@@ -191,6 +192,7 @@ public partial class PlayerDesk : Node {
 	private void AdvanceOfficeWork(int until) {
 		ApplyStandingOrder();
 		AdvanceBackRoom(until);
+		AdvanceField(until);
 		int from = secretary.WorkCursor;
 		if (until <= from) return;
 		secretary.WorkCursor = until;

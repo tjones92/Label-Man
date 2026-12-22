@@ -12,6 +12,11 @@ public sealed record OfficeReliefShift(string Name, int Day, int Start, int End,
 
 public sealed record OfficeAccount {
 	public bool Storefront { get; set; }
+	/// <summary>2 the converted house, 3 the suite; 0 while the label is upstairs or in the storefront.</summary>
+	public int Building { get; set; }
+	public int MoveTo { get; set; }
+	public OfficeFieldBook Field { get; set; } = new();
+	public OfficeCatalogBook Catalog { get; set; } = new();
 	public float RentDeposit { get; set; }
 	public int? MoveDay { get; set; }
 	public int ClosedFrom { get; set; }
@@ -59,9 +64,9 @@ public partial class PlayerDesk {
 	public OfficeAccount Office => secretary.Account;
 	private float RoomRent => CityProfiles.Get(Label?.homeCityId).Rent;
 	public float StorefrontRent => CityProfiles.StorefrontRent(Label?.homeCityId);
-	public float OfficeRent => Office.Storefront ? StorefrontRent : RoomRent;
+	public float OfficeRent => PremisesRent(OfficePremisesLevel);
 	public float StorefrontMoveQuote => StorefrontRent + OfficeMoveCost;
-	public float OfficeRecurringDelta => OfficeRent - RoomRent + ServiceMonthly(Office.Services);
+	public float OfficeRecurringDelta => OfficeRent - RoomRent + ServiceMonthly(Office.Services) + CatalogMonthly;
 	public float OfficeMonthlyOverhead => Label?.GetMonthlyOverhead() ?? 0f;
 	public float UnbilledOfficeTolls => Office.Tolls.Where(t => !t.Billed).Sum(t => t.Cost);
 	public int EarliestOfficeMove => OfficeBusinessDay(SceneDay + 6, 1);
@@ -179,19 +184,24 @@ public partial class PlayerDesk {
 		if (Office.MoveDay is int move && move * MinutesPerDay + OfficeVisitMinute <= until) {
 			int handover = move * MinutesPerDay + OfficeVisitMinute;
 			AdvanceOfficeWork(handover);
-			if (Label.cashReserves < StorefrontMoveQuote || (!ownerPresent && !SecretaryShiftAt(move, OfficeVisitMinute, out _))) {
+			int target = Office.MoveTo >= 2 ? Office.MoveTo : 1;
+			if (Label.cashReserves < PremisesMoveQuote(target) || (!ownerPresent && !SecretaryShiftAt(move, OfficeVisitMinute, out _))) {
 				Office.MoveDay = OfficeBusinessDay(move, 1);
-				Note($"Storefront handover rebooked for {OfficeAppointmentText(Office.MoveDay.Value)}. The move needs funds and someone to let the movers in.");
+				Note($"Handover rebooked for {OfficeAppointmentText(Office.MoveDay.Value)}. The move needs funds and someone to let the movers in.");
 			} else {
-				Office.RentDeposit = StorefrontRent;
+				// The old deposit comes back as the new one goes down.
+				Label.cashReserves += Office.RentDeposit;
+				Office.RentDeposit = PremisesRent(target);
 				Label.cashReserves -= Office.RentDeposit;
 				OfficeExpense(OfficeMoveCost);
 				Office.MoveDay = null;
 				Office.Storefront = true;
+				if (target >= 2) Office.Building = target;
+				Office.MoveTo = 0;
 				Label.PlayerOfficeOverheadDelta = OfficeRecurringDelta;
 				Office.ClosedFrom = handover;
 				Office.ClosedUntil = handover + 240;
-				Note($"Moved out of the upstairs room. The storefront reopens at 2 PM with the same number. Rent is now ${OfficeRent:N0} a month.");
+				Note($"Moved. The {PremisesName(target).ToLowerInvariant()} opens at 2 PM with the same number. Rent is now ${OfficeRent:N0} a month.");
 			}
 		}
 		if (Office.ServiceOrder is not { } order) return;
@@ -252,7 +262,7 @@ public partial class PlayerDesk {
 			!SecretaryShiftAt(SceneDay, NowMinute + 4, out _)) {
 			message = "The plant call needs an active run, an open plant, a free line and five minutes of staffed coverage."; return false;
 		}
-		float recent = Office.Tolls.Where(t => t.Day > SceneDay - 7).Sum(t => t.Cost);
+		float recent = Office.Tolls.Where(t => t.Day > SceneDay - 7 && t.Destination != NationalToll).Sum(t => t.Cost);
 		if (recent + OfficeFarToll(5) > OfficeWeeklyTollCap) {
 			message = "That call would exceed the signed weekly toll limit."; return false;
 		}

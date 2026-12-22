@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-public enum BackRoomRole { ShippingClerk, Distribution }
+public enum OfficeRole { ShippingClerk, Distribution, Scout, Arranger, Producer, RoadRep, NationalPromo, Publishing, Engineer }
 public enum CollectionStage { Open, Reminded, Demanded, WithCollector }
 
 /// <summary>Approved cartons waiting for someone to pack them. The copies stay reserved on the order until they leave,
@@ -22,7 +22,7 @@ public sealed record OfficeStandingOrder(int SignedDay, int DailyCopies, float F
 public sealed record OfficeRelease(string StopId, int Day, int Copies);
 
 public sealed record OfficeCrewMember {
-	public BackRoomRole Role { get; set; }
+	public OfficeRole Role { get; set; }
 	public string Name { get; set; }
 	public string LastJob { get; set; }
 	[System.Text.Json.Serialization.JsonIgnore]
@@ -35,10 +35,12 @@ public sealed record OfficeCrewMember {
 	public bool Paused { get; set; }
 	public float Arrears { get; set; }
 	public int BusyUntil { get; set; }
+	/// <summary>A trait with a consequence the papers can show, or null.</summary>
+	public string Trait { get; set; }
 }
 
 public sealed record OfficeCrewSearch {
-	public BackRoomRole Role { get; set; }
+	public OfficeRole Role { get; set; }
 	public int ReadyDay { get; set; }
 	public List<OfficeCrewMember> Applicants { get; set; } = new();
 }
@@ -69,12 +71,35 @@ public partial class PlayerDesk {
 	private const int ShortPaymentDays = 56, ClaimDays = 14, MaxOfficePapers = 60;
 	private const int PackerSkill = 40;
 
-	public static string CrewTitle(BackRoomRole role) => role == BackRoomRole.ShippingClerk ? "Shipping clerk" : "Distribution man";
-	public static string[] CrewSkillNames(BackRoomRole role) => role == BackRoomRole.ShippingClerk
-		? new[] { "Count", "Packing", "Routing", "Claims", "Stamina" }
-		: new[] { "Collections", "Return audit", "Plant credit", "Account terms", "Judgment" };
+	public static string CrewTitle(OfficeRole role) => role switch {
+		OfficeRole.ShippingClerk => "Shipping clerk", OfficeRole.Distribution => "Distribution man", OfficeRole.Scout => "A&R scout",
+		OfficeRole.Arranger => "Arranger", OfficeRole.Producer => "Producer", OfficeRole.RoadRep => "Road representative",
+		OfficeRole.NationalPromo => "National promotion man", OfficeRole.Publishing => "Royalty clerk", _ => "Engineer"
+	};
+	public static string[] CrewSkillNames(OfficeRole role) => role switch {
+		OfficeRole.ShippingClerk => new[] { "Count", "Packing", "Routing", "Claims", "Stamina" },
+		OfficeRole.Distribution => new[] { "Collections", "Return audit", "Plant credit", "Account terms", "Judgment" },
+		OfficeRole.Scout or OfficeRole.Arranger or OfficeRole.Producer => new[] { "Ear", "Local contacts", "Arrangement", "Session direction", "Artist rapport" },
+		OfficeRole.RoadRep => new[] { "Station contacts", "Retail routes", "Endurance", "Reporting", "Judgment" },
+		OfficeRole.NationalPromo => new[] { "Contacts", "Telephone pitching", "Timing", "Trade press", "Supervision" },
+		OfficeRole.Publishing => new[] { "Rights research", "Pitching", "Accounting", "Claims", "Diplomacy" },
+		_ => new[] { "Tracking", "Mono balance", "Consistency", "Maintenance", "Temperament" }
+	};
 
-	public OfficeCrewMember OfficeCrew(BackRoomRole role) => Office.Crew.FirstOrDefault(m => m.Role == role);
+	/// <summary>Weekly guarantees before the city factor (directive §7), junior and experienced, with the last job shown.</summary>
+	private static (int Low, int High, int SeniorLow, int SeniorHigh, string LastJob, string SeniorJob) CrewTerms(OfficeRole role) => role switch {
+		OfficeRole.ShippingClerk => (45, 60, 80, 95, "Stock boy at a hardware supply", "Six years on a jobber's loading floor"),
+		OfficeRole.Distribution => (100, 125, 135, 165, "Collector for a furniture store", "Branch man for a record distributor"),
+		OfficeRole.Scout => (75, 90, 95, 110, "Clerk at a record shop counter", "Booked bands for a ballroom"),
+		OfficeRole.Arranger => (125, 145, 155, 175, "Copyist for a dance band", "Staff arranger at a radio station"),
+		OfficeRole.Producer => (180, 210, 220, 250, "Led a house band in a studio", "A&R assistant at an independent"),
+		OfficeRole.RoadRep => (75, 95, 100, 140, "Route salesman for a bottler", "Field man for a record distributor"),
+		OfficeRole.NationalPromo => (150, 185, 200, 250, "Regional promotion man", "Promotion director at a mid-sized label"),
+		OfficeRole.Publishing => (85, 110, 115, 145, "Ledger clerk at an insurance office", "Copyright clerk at a music publisher"),
+		_ => (90, 125, 140, 185, "Radio station control operator", "Chief engineer at a commercial studio")
+	};
+
+	public OfficeCrewMember OfficeCrew(OfficeRole role) => Office.Crew.FirstOrDefault(m => m.Role == role);
 	public OfficeCrewSearch OfficeCrewRecruitment => Office.CrewSearch is { } s && SceneDay < s.ReadyDay + 7 ? s : null;
 
 	// ---- Papers ----------------------------------------------------------------------------------------------------
@@ -99,7 +124,7 @@ public partial class PlayerDesk {
 
 	// ---- Storage ---------------------------------------------------------------------------------------------------
 
-	public int OfficeStorageCapacity => Office.Storefront ? 6000 : 2000;
+	public int OfficeStorageCapacity => PremisesStorage(OfficePremisesLevel) * (OwnsFixture(OfficeFixture.Racks) ? 3 : 2) / 2;
 	public int OfficeCopiesOnSite => inventory.Values.Sum(s => s.Remaining + s.PromoRemaining) + inboundCalls.Sum(c => c.ReservedCopies);
 	private int OfficeOverflow(int copies) => Math.Max(0, copies - OfficeStorageCapacity - Math.Max(0, Office.StorageGrace));
 	public static float OverflowCharge(int excess) => excess <= 0 ? 0f : OverflowPerThousand * ((excess + 999) / 1000);
@@ -126,7 +151,7 @@ public partial class PlayerDesk {
 
 	// ---- Standing order and pick tickets ---------------------------------------------------------------------------
 
-	public bool OfficeHasPackingHelp => Office.Crew.Any(m => m.Role == BackRoomRole.ShippingClerk && !m.Paused) ||
+	public bool OfficeHasPackingHelp => Office.Crew.Any(m => m.Role == OfficeRole.ShippingClerk && !m.Paused) ||
 		OfficeEmployee is { Paused: false } || Office.Packer != null;
 
 	public bool SignStandingOrder(out string message) {
@@ -242,7 +267,8 @@ public partial class PlayerDesk {
 			if (Label.cashReserves < charge || LotBlocksCarton(GetStop(ticket.StopId), ticket.RecordId)) continue;
 			ticket.Worker = worker;
 			// The quote is frozen when the first of them starts it.
-			if (ticket.Minutes == 0) ticket.Minutes = OfficeSkilledMinutes(OfficePackingMinutes(order.ReservedCopies), skill);
+			if (ticket.Minutes == 0) ticket.Minutes = OfficeSkilledMinutes(OwnsFixture(OfficeFixture.Racks)
+				? (int)Math.Ceiling(OfficePackingMinutes(order.ReservedCopies) * .8) : OfficePackingMinutes(order.ReservedCopies), skill);
 			if (++ticket.MinutesDone < ticket.Minutes) return 0;
 			bool run = quote.Method == FreightMethod.BusExpress && !ticket.CarrierPickup;
 			Office.PickTickets.Remove(ticket);
@@ -254,11 +280,11 @@ public partial class PlayerDesk {
 
 	private int TransitDamage(int number, FreightMethod method, int copies, string worker) {
 		if (method == FreightMethod.Courier) return 0;
-		var clerk = OfficeCrew(BackRoomRole.ShippingClerk);
+		var clerk = OfficeCrew(OfficeRole.ShippingClerk);
 		int skill = worker != null && clerk?.Name == worker ? clerk.Skills[1] : PackerSkill;
 		string key = $"{BandLife.WorldSeed}|freight|{Label.labelId}|{number}";
-		if (StableUnit(key) >= .08 * (1.25 - skill / 200.0)) return 0;
-		return Math.Min(copies, 1 + (int)(StableUnit(key + "|broken") * copies * .08f));
+		if (OfficeUnit(key) >= .08 * (1.25 - skill / 200.0)) return 0;
+		return Math.Min(copies, 1 + (int)(OfficeUnit(key + "|broken") * copies * .08f));
 	}
 
 	private bool CrewOnShift(OfficeCrewMember member, int day, int minute) =>
@@ -266,14 +292,14 @@ public partial class PlayerDesk {
 		(minute >= 540 && minute < 720 || minute >= 780 && minute < 1080);
 
 	/// <summary>Packing falls to the front desk only when there's no clerk, and not on a day the Saturday man has it.</summary>
-	private bool DeskPacks(int day) => OfficeCrew(BackRoomRole.ShippingClerk) is not { Paused: false } && Office.Packer?.Day != day;
+	private bool DeskPacks(int day) => OfficeCrew(OfficeRole.ShippingClerk) is not { Paused: false } && Office.Packer?.Day != day;
 
 	/// <summary>The clerk and the Saturday man work their own hours, whatever the front desk is doing.</summary>
 	private void AdvanceBackRoom(int until) {
 		int from = Office.CrewCursor;
 		if (until <= from) return;
 		Office.CrewCursor = until;
-		var clerk = OfficeCrew(BackRoomRole.ShippingClerk);
+		var clerk = OfficeCrew(OfficeRole.ShippingClerk);
 		for (int instant = from; instant < until && Office.PickTickets.Count > 0; instant++) {
 			if (!OfficeOpenAt(instant)) continue;
 			int day = instant / MinutesPerDay, minute = instant % MinutesPerDay;
@@ -292,7 +318,7 @@ public partial class PlayerDesk {
 		int day = SceneDay;
 		if (NowMinute >= 540 && LocalSceneRoomService.Date(day).DayOfWeek == DayOfWeek.Saturday) day++;
 		while (LocalSceneRoomService.Date(day).DayOfWeek != DayOfWeek.Saturday) day++;
-		float rate = 10 + (int)(StableUnit($"{BandLife.WorldSeed}|packer|{Label.labelId}|{day}") * 6);
+		float rate = 10 + (int)(OfficeUnit($"{BandLife.WorldSeed}|packer|{Label.labelId}|{day}") * 6);
 		return new("Dale Kroll", day, Money(Math.Max(rate * OfficeWageIndex(Label.homeCityId), OfficeMinimumWageAt(day) * 8f)));
 	}
 
@@ -313,26 +339,25 @@ public partial class PlayerDesk {
 
 	// ---- Shipping and distribution hires ---------------------------------------------------------------------------
 
-	public bool StartCrewSearch(BackRoomRole role, out string message) {
+	public bool StartCrewSearch(OfficeRole role, out string message) {
 		if (!RequireOfficeStaffAction(out message)) return false;
-		if (!Office.Storefront) { message = "There's no room for another desk upstairs. Take the storefront first."; return false; }
+		if (CrewHireBlock(role) is { } block) { message = block; return false; }
 		if (OfficeCrew(role) != null || OfficeCrewRecruitment != null) { message = "That job is filled, or a search is already open."; return false; }
 		if (Label.cashReserves < CrewSearchFee) { message = $"The classified costs ${CrewSearchFee:F0}."; return false; }
 		string key = $"{BandLife.WorldSeed}|crew|{Label.labelId}|{SceneDay}|{(int)role}";
-		int Pick(string tag, int slots) => (int)(StableUnit(key + "|" + tag) * slots);
+		int Pick(string tag, int slots) => (int)(OfficeUnit(key + "|" + tag) * slots);
 		var search = new OfficeCrewSearch { Role = role, ReadyDay = SceneDay + 7 };
 		int first = Pick("first", ApplicantFirstNames.Length), last = Pick("last", ApplicantLastNames.Length);
 		for (int i = 0; i < 2; i++) {
 			bool seasoned = i == 1;
-			int wage = role == BackRoomRole.ShippingClerk
-				? (seasoned ? 80 : 45) + Pick($"wage{i}", 16)
-				: seasoned ? 135 + Pick($"wage{i}", 31) : 100 + Pick($"wage{i}", 26);
+			var terms = CrewTerms(role);
+			int wage = seasoned ? terms.SeniorLow + Pick($"wage{i}", terms.SeniorHigh - terms.SeniorLow + 1)
+				: terms.Low + Pick($"wage{i}", terms.High - terms.Low + 1);
 			var person = new OfficeCrewMember {
 				Role = role,
 				Name = ApplicantFirstNames[(first + 3 + i * 5) % ApplicantFirstNames.Length] + " " + ApplicantLastNames[(last + 3 + i * 7) % ApplicantLastNames.Length],
-				LastJob = role == BackRoomRole.ShippingClerk
-					? seasoned ? "Six years on a jobber's loading floor" : "Stock boy at a hardware supply"
-					: seasoned ? "Branch man for a record distributor" : "Collector for a furniture store",
+				LastJob = seasoned ? terms.SeniorJob : terms.LastJob,
+				Trait = role is OfficeRole.Arranger or OfficeRole.Producer && Pick($"trait{i}", 3) == 0 ? PerfectionistTrait : null,
 				Guarantee = MathF.Round(wage * OfficeWageIndex(Label.homeCityId), MidpointRounding.AwayFromZero)
 			};
 			for (int s = 0; s < 5; s++) person.Skills.Add((seasoned ? 60 : 35) + Pick($"skill{i}.{s}", 26));
@@ -351,6 +376,7 @@ public partial class PlayerDesk {
 		var search = OfficeCrewRecruitment;
 		var person = search != null && SceneDay >= search.ReadyDay ? search.Applicants.Find(a => a.Name == name) : null;
 		if (person == null || OfficeCrew(person.Role) != null) { message = "That application is no longer open."; return false; }
+		if (CrewHireBlock(person.Role) is { } block) { message = block; return false; }
 		int start = NextOfficeStart(OfficeShift.FullWeek);
 		AdvanceOfficeWork(OfficeNow);
 		Office.Crew.Add(person with { Skills = person.Skills.ToList(), StartDay = start, PaidThrough = start + 7,
@@ -372,7 +398,7 @@ public partial class PlayerDesk {
 		return Money(member.Guarantee * Math.Min(5, worked) / 5f);
 	}
 
-	public void DismissCrewMember(BackRoomRole role) {
+	public void DismissCrewMember(OfficeRole role) {
 		if (!RequireOfficeStaffAction(out _) || OfficeCrew(role) is not { } member) return;
 		AdvanceOfficeWork(OfficeNow);
 		secretary.FinalWagesOwed += AccruedCrewPay(member);
@@ -382,7 +408,7 @@ public partial class PlayerDesk {
 		Changed?.Invoke();
 	}
 
-	public bool SettleCrewArrears(BackRoomRole role, out string message) {
+	public bool SettleCrewArrears(OfficeRole role, out string message) {
 		if (!RequireOfficeStaffAction(out message)) return false;
 		if (OfficeCrew(role) is not { Paused: true } member) { message = "There's no payroll on hold."; return false; }
 		if (Label.cashReserves < member.Arrears) { message = $"The check requires ${member.Arrears:F2}."; return false; }
@@ -431,7 +457,7 @@ public partial class PlayerDesk {
 		if (!RequirePhysicalOffice(out message)) return false;
 		var claim = Office.Claims.FirstOrDefault(c => c.Number == number);
 		if (claim == null) { message = "That claim is closed."; return false; }
-		if (!DeskSpendMinutes(10)) { message = "Matching the receipt takes ten minutes."; return false; }
+		if (!DeskSpendMinutes(FileMinutes(10, OfficeFixture.SteelFiles))) { message = "There isn't time to match the receipt today."; return false; }
 		if (Office.Claims.Remove(claim)) SettleTransitClaim(claim);
 		message = $"Claim filed. The carrier refunds ${claim.Charge:F2} carriage.";
 		Changed?.Invoke();
@@ -496,10 +522,10 @@ public partial class PlayerDesk {
 			$"{item.House}: ${item.Owed:F2} short on a ${item.Face:F2} invoice.");
 	}
 
-	public float CollectorShare(OfficeShortPayment item) => .15f + .01f * (int)(StableUnit($"{BandLife.WorldSeed}|collector|{item.Id}") * 6);
+	public float CollectorShare(OfficeShortPayment item) => .15f + .01f * (int)(OfficeUnit($"{BandLife.WorldSeed}|collector|{item.Id}") * 6);
 
 	private void ResolveCollections() {
-		var man = OfficeCrew(BackRoomRole.Distribution);
+		var man = OfficeCrew(OfficeRole.Distribution);
 		bool working = man != null && !man.Paused && SceneDay >= man.StartDay && OfficeShiftDay(SceneDay, OfficeShift.FullWeek);
 		if (working)
 			foreach (var claim in Office.Claims.ToArray()) { Office.Claims.Remove(claim); SettleTransitClaim(claim); }
@@ -514,7 +540,7 @@ public partial class PlayerDesk {
 
 	private void AnswerCollection(OfficeShortPayment item) {
 		float chance = item.Stage switch { CollectionStage.Reminded => .30f, CollectionStage.Demanded => .50f, _ => .55f } + (item.Skill - 50) / 200f;
-		bool paid = StableUnit($"{BandLife.WorldSeed}|collect|{item.Id}|{(int)item.Stage}") < chance;
+		bool paid = OfficeUnit($"{BandLife.WorldSeed}|collect|{item.Id}|{(int)item.Stage}") < chance;
 		item.AnswerDay = 0;
 		if (!paid && item.Stage == CollectionStage.Reminded) {
 			Note($"{item.House} didn't answer the reminder about ${item.Owed:N2}.");
@@ -546,6 +572,8 @@ public partial class PlayerDesk {
 		CrewPayrollAtDawn();
 		ChargeOverflowStorage();
 		ResolveCollections();
+		FieldAtDawn();
+		CatalogAtDawn();
 		ApplyStandingOrder();
 	}
 }

@@ -2659,6 +2659,7 @@ public partial class PlayerDesk : Node {
 		// Up in another town with this act on a studio trip, the rooms there are the studio.
 		if (StudioTripHere(artist?.artistId) == null && !RequireHome(out message)) return false;
 		if (artist == null || artist.labelId != Label?.labelId) { message = "That act isn't on your roster."; return false; }
+		if (ProducerDateConflict(artist.artistId, roomId) is { } held) { message = held; return false; }
 		List<MaterialChoice> cutting = (choices ?? Array.Empty<MaterialChoice>()).Where(c => c != null).ToList();
 		if (cutting.Count == 0) { message = "Pick at least one song to cut."; return false; }
 		var refusals = MaterialRefusals(artist, cutting, tier);
@@ -2719,15 +2720,16 @@ public partial class PlayerDesk : Node {
 	}
 
 	private static SessionTake RollTake(int number, SimulatedArtist artist, MaterialChoice choice, StudioTier tier, float studioT,
-		float sessionLift = 0f, float tension = 0f) {
+		float sessionLift = 0f, float tension = 0f, (float Hook, float Production)? keyed = null) {
 		// The room sets a production ceiling; the act's ear sets the hook; each take rolls around them.
 		float tierProd = tier switch { StudioTier.Budget => 0.30f, StudioTier.Top => 0.62f, _ => 0.46f };
 		float basePerformance = choice.WrittenSong != null ? choice.WrittenSong.Hook
 			: Mathf.Clamp(artist.studioPerformance * 0.5f + artist.livePerformance * 0.2f + 0.15f, 0f, 1f);
 		// Tension widens each draw about its own centre, so the mean take is unchanged and the count of draws
 		// is the same: the room is erratic, not worse on average.
-		float hookNoise = (float)GameRandom.RandRange(-0.10, 0.14);
-		float prodNoise = (float)GameRandom.RandRange(-0.08, 0.10);
+		// A delegated date brings its own keyed draws; the owner's date uses the world stream.
+		float hookNoise = keyed?.Hook ?? (float)GameRandom.RandRange(-0.10, 0.14);
+		float prodNoise = keyed?.Production ?? (float)GameRandom.RandRange(-0.08, 0.10);
 		if (tension > 0f) {
 			hookNoise = 0.02f + (hookNoise - 0.02f) * (1f + tension);
 			prodNoise = 0.01f + (prodNoise - 0.01f) * (1f + tension);
@@ -4568,6 +4570,7 @@ public partial class PlayerDesk : Node {
 		if (region == null) { message = "No market data for that town."; return false; }
 		RecordRuntimeData rec = ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == recordId);
 		if (rec == null) { message = "That single isn't out yet."; return false; }
+		if (PromoWeekTaken(recordId, cityId)) { message = "A promo man is already working that record there."; return false; }
 
 		float cost = ProjectPromoCost(tier);
 		if (Label.cashReserves < cost) { message = $"You're ${cost - Label.cashReserves:N0} short of the ${cost:N0} promo fee."; return false; }
@@ -4594,6 +4597,7 @@ public partial class PlayerDesk : Node {
 		GameDate date = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		ChartManager.Instance?.PlaceProjectPromo(recordId, Label.labelId, picks, effectiveness,
 			ProjectPromoDiscretion, ProjectPromoMobConnection, week, date.year, date.month, ProjectPromoWeeks, cost);
+		Field.ProjectWeeks.Add(new(recordId, cityId, SceneDay + ProjectPromoWeeks * 7 - 1));
 		BookConvictionSingleCost(recordId, cost);
 
 		Note($"Put a promo man on \"{TitleForRecord(recordId)}\" in {region.regionName} for ${cost:N0} -- {Plural.Of(stationCount, "station")}, about {ProjectPromoWeeks} weeks.");
@@ -4653,6 +4657,10 @@ public partial class PlayerDesk : Node {
 			return false;
 		}
 		TransportMode mode = ActiveMode;
+		if (mode == TransportMode.Car) {
+			AdvanceOfficeWork(OfficeNow);
+			if (OwnersCarRefusal() is { } lent) { message = lent; return false; }
+		}
 		string refusal = TravelRefusal(CurrentCityId, dest.cityId, mode);
 		if (refusal != null) { message = refusal; return false; }
 		(int hours, float gas) = TravelQuote(CurrentCityId, dest.cityId, mode);
