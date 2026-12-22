@@ -174,6 +174,15 @@ public partial class PlayerDeskPanel {
 			}
 		}
 		DrawCrewSlot(desk, OfficeRole.Publishing);
+		Heading("ROYALTIES OWED", "Acts, writers and publishers are paid by the quarter. The money stays in your drawer until you sign; a quarter falls due 45 days after it closes.");
+		var bills = desk.RoyaltyBills();
+		if (bills.Count == 0) Body("Nothing owed.");
+		foreach (var bill in bills) {
+			string due = LocalSceneRoomService.Date(bill.DueDay).ToShortString();
+			Body($"{bill.Name} · ${bill.Amount:N2} · " + (!bill.Closed ? $"still selling; due {due}" : bill.Overdue ? $"OVERDUE since {due}" : $"due {due}"));
+			int quarter = bill.Quarter;
+			if (bill.Closed) Do(desk, $"SIGN THE {bill.Name} CHEQUES · ${bill.Amount:N2}", () => (desk.PayRoyalties(quarter, out string m), m));
+		}
 		Heading("ROYALTY STATEMENTS");
 		foreach (var (id, title) in ReleasedTitles(desk)) {
 			if (desk.Catalog.Statements.FirstOrDefault(s => s.RecordId == id) is { } statement)

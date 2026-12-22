@@ -475,6 +475,37 @@ public partial class PlayerDesk {
 		return true;
 	}
 
+	/// <summary>The running contract's next payment, for the books. Null with no contract.</summary>
+	public (float Week, int Day, int WeeksLeft)? ContractPromoDue => Field.Promo is { } promo
+		? (promo.Cities.Count * promo.WeeklyPerCity, promo.NextDay, ContractWeeks - promo.WeeksPaid) : null;
+
+	/// <summary>What the counter clerk costs a full week, Monday to Saturday; nothing while it's closed.</summary>
+	public float CounterWeekWages => Catalog.CounterHours > 0 ? CounterDayWage(Catalog.CounterHours) * 6 : 0f;
+
+	/// <summary>Dated costs already signed for, after <paramref name="after"/> through <paramref name="through"/>: the
+	/// promotion man's remaining weeks and the counter clerk's days. Each stops where the cash would.</summary>
+	private float ForecastSignedCosts(int after, int through, float cash) {
+		float total = 0f;
+		if (Field.Promo is { } promo) {
+			float week = promo.Cities.Count * promo.WeeklyPerCity;
+			for (int k = 0, due = promo.NextDay; k < ContractWeeks - promo.WeeksPaid; k++, due += 7) {
+				if (due <= after || due > through) continue;
+				if (cash - total < week) break;
+				total += week;
+			}
+		}
+		if (Catalog.CounterHours > 0) {
+			float wage = CounterDayWage(Catalog.CounterHours);
+			// Today's clerk is still to be paid until five.
+			for (int day = after == SceneDay && NowMinute < 17 * 60 ? after : after + 1; day <= through; day++) {
+				if (!CounterOpenOn(day) || !OfficeOpenAt(day * MinutesPerDay + 17 * 60)) continue;
+				if (cash - total < wage) break;
+				total += wage;
+			}
+		}
+		return total;
+	}
+
 	private void ContractPromoAtDawn() {
 		if (Field.Promo is { } promo && promo.NextDay <= SceneDay) PayContractWeek();
 	}

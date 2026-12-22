@@ -31,6 +31,10 @@ public sealed record OfficeCatalogBook {
 	public int Since { get; set; }
 	public List<OfficeSongFile> Files { get; set; } = new();
 	public List<OfficeRoyaltyStatement> Statements { get; set; } = new();
+	/// <summary>Royalties and mechanicals earned by others and not yet paid.</summary>
+	public List<OfficeRoyaltyDue> Owed { get; set; } = new();
+	/// <summary>Royalties booked since the last weekly write-up, for its banked figure.</summary>
+	public float KeptThisWeek { get; set; }
 	public List<OfficeFixture> Fixtures { get; set; } = new();
 	public int CounterHours { get; set; }
 	public int CounterSold { get; set; }
@@ -403,7 +407,7 @@ public partial class PlayerDesk {
 		string Side(string title, float mechanical) => mechanical > 0 ? $"“{title}” ${mechanical:F2}" : $"“{title}” nothing owed";
 		return $"{s.Units:N0} copies sold of {s.Pressed:N0} pressed.\nAct's royalty accrued ${s.Accrued:F2}; advance still unearned ${s.Unrecouped:F2}.\n" +
 			$"Mechanicals owed to writers and publishers: {Side(r?.title, s.MechanicalA)}" + (string.IsNullOrEmpty(r?.bSideTitle) ? "." : $"; {Side(r.bSideTitle, s.MechanicalB)}.") +
-			"\nRoyalties and mechanicals are posted as copies sell. Nothing further is paid from this sheet.";
+			"\nPayable with the quarter's cheques. This sheet moves no money.";
 	}
 
 	public bool DrawRoyaltyStatement(string recordId, out string message) {
@@ -442,6 +446,7 @@ public partial class PlayerDesk {
 
 	private void CatalogAtDawn() {
 		OpenSongFiles();
+		RoyaltiesAtDawn();
 		RunRoyaltyDesk();
 		if (Catalog.Room is { Equipped: true } room && room.ReadyDay == SceneDay) {
 			Label.PlayerOfficeOverheadDelta = OfficeRecurringDelta;
@@ -452,6 +457,6 @@ public partial class PlayerDesk {
 
 	private static OfficeCatalogBook CopyCatalog(OfficeCatalogBook book) => book == null ? new() : book with {
 		Files = book.Files?.Select(f => f with { }).ToList() ?? new(), Statements = book.Statements?.ToList() ?? new(),
-		Fixtures = book.Fixtures?.ToList() ?? new(), Room = book.Room is { } r ? r with { } : null, PitchReels = book.PitchReels?.ToList() ?? new()
+		Owed = book.Owed?.Select(o => o with { }).ToList() ?? new(), Fixtures = book.Fixtures?.ToList() ?? new(), Room = book.Room is { } r ? r with { } : null, PitchReels = book.PitchReels?.ToList() ?? new()
 	};
 }

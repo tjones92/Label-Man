@@ -231,6 +231,7 @@ public partial class PlayerDesk {
 		}
 		if (through > payroll.CrewCounted) {
 			total += ForecastCrewPay(payroll.CrewCounted, through, cash - total);
+			total += ForecastSignedCosts(payroll.CrewCounted, through, cash - total);
 			payroll.CrewCounted = through;
 		}
 		if (OfficeEmployee is not { Paused: false } employee) return total;

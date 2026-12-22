@@ -1115,6 +1115,8 @@ public partial class CompetitorManager : Node {
 			if (DistributionAdvanceRecoupment.Enabled) LabelCompanyAccounts.ChangeCash(label, -WithholdDistributionAdvance(label, settlementDistributorCarriedNet, weeklyRevenue), LabelCashKind.Financing);
 			LabelCompanyAccounts.ChangeCash(label, weeklyRevenue, LabelCashKind.RecordReceipts);
 			label.monthlyRevenue += weeklyRevenue;
+			if (label.isPlayerOwned && settlementRoyaltyHeld > 0f)
+				LabelCompanyAccounts.ChangeCash(label, settlementRoyaltyHeld, LabelCashKind.Financing);
 			if (labelFinancials.TryGetValue(label.labelId, out var financials)) {
 				financials.lastMonthRevenue += weeklyRevenue;
 			}
@@ -1301,9 +1303,12 @@ public partial class CompetitorManager : Node {
 	
 	// --distribution-advance-recoupment: the label net on records the active deal carried, set by CalculateLabelRevenue.
 	private float settlementDistributorCarriedNet;
+	// The player's royalties and mechanicals are expensed here but stay in the drawer until the quarter's cheques are signed.
+	private float settlementRoyaltyHeld;
 
 	private float CalculateLabelRevenue(AILabel label, ChartManager.CompletedWeekSettlement settlement) {
 		settlementDistributorCarriedNet = 0f;
+		settlementRoyaltyHeld = 0f;
 		if (settlement?.Entries == null) return 0f;
 		var profileStart = SimulationPerformanceProfiler.Begin();
 		float totalRevenue = 0f;
@@ -1410,6 +1415,12 @@ public partial class CompetitorManager : Node {
 				artistPayment = dealWeek.ArtistPayment; recouped = dealWeek.ArtistRecouped;
 				royaltyToArtist = artistPayment - recouped; royaltyExpense = dealWeek.Expense;
 			}
+			// Accrued, not paid. A master deal settles on its own contract.
+			PlayerDesk ledger = label.isPlayerOwned && PlayerDesk.Instance?.Label == label ? PlayerDesk.Instance : null;
+			if (ledger != null && runtimeData.baseRecord.playerMasterDealId == null) {
+				ledger.OweRoyalty(artist?.artistId, royaltyExpense);
+				settlementRoyaltyHeld += royaltyExpense;
+			}
 			// The decomposition identity gross - cogs - skim - royalty = net has to hold, so the royalty
 			// leg books what the label actually bore.
 			float recordRevenue = (pressingBook ? retailGross - bookedCogs : grossAfterCogs) - skimAmount - royaltyExpense;
@@ -1424,18 +1435,25 @@ public partial class CompetitorManager : Node {
 			float mechanicalRoyalty = 0f;
 			if (label.isPlayerOwned && runtimeData.baseRecord.format == ReleaseFormat.Single) {
 				int mechanicalUnits = Mathf.RoundToInt(weeklyUnits);
-				mechanicalRoyalty += MechanicalRoyaltyService.ChargeSide(
+				float sideA = MechanicalRoyaltyService.ChargeSide(
 					runtimeData.baseRecord.publishingControl, runtimeData.baseRecord.publishingControllerLabelId,
 					runtimeData.baseRecord.publishingControllerArtistId, artist, label, mechanicalUnits,
 					id => GetLabel(id), id => ArtistManager.Instance?.GetArtist(id),
 					MechanicalRoyaltyService.LabelCutInShare(runtimeData.baseRecord, label), MechanicalRoyaltyService.OutsiderCutInShare(runtimeData.baseRecord));
+				float sideB = 0f;
 				if (!string.IsNullOrEmpty(runtimeData.baseRecord.bSideSongId)) {
-					mechanicalRoyalty += MechanicalRoyaltyService.ChargeSide(
+					sideB = MechanicalRoyaltyService.ChargeSide(
 						runtimeData.baseRecord.bSidePublishingControl, runtimeData.baseRecord.bSidePublishingControllerLabelId,
 						runtimeData.baseRecord.bSidePublishingControllerArtistId, artist, label, mechanicalUnits,
 						id => GetLabel(id), id => ArtistManager.Instance?.GetArtist(id));
 				}
+				mechanicalRoyalty = sideA + sideB;
 				recordRevenue -= mechanicalRoyalty;
+				ledger?.OweMechanical(runtimeData.baseRecord.publishingControl, runtimeData.baseRecord.publishingControllerLabelId,
+					runtimeData.baseRecord.publishingControllerArtistId, artist?.artistId, sideA);
+				ledger?.OweMechanical(runtimeData.baseRecord.bSidePublishingControl, runtimeData.baseRecord.bSidePublishingControllerLabelId,
+					runtimeData.baseRecord.bSidePublishingControllerArtistId, artist?.artistId, sideB);
+				if (ledger != null) settlementRoyaltyHeld += mechanicalRoyalty;
 			}
 			// Publishing (Scouting Mechanic Phase 4). A composition-royalty slice of gross. When the
 			// label owns publishing (default, and always when managers are off) it is already inside

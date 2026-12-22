@@ -213,11 +213,17 @@ public partial class PlayerDeskPanel {
 		AccountLine(ledger, "Monthly overhead", LedgerTable.Deduct(label.GetMonthlyOverhead()));
 		if (desk.NextOfficeCheck > 0) AccountLine(ledger, $"Payroll · {desk.SecretaryPayday}", LedgerTable.Deduct(desk.NextOfficeCheck));
 		if (desk.UnbilledOfficeTolls > 0) AccountLine(ledger, "Unbilled tolls", LedgerTable.Deduct(desk.UnbilledOfficeTolls));
+		var royalties = desk.RoyaltyBills();
+		foreach (var bill in royalties)
+			AccountLine(ledger, bill.Closed ? $"Royalties {bill.Name} · due {LocalSceneRoomService.Date(bill.DueDay).ToShortString()}" : $"Royalties {bill.Name} · so far", LedgerTable.Deduct(bill.Amount));
+		if (desk.ContractPromoDue is { } promo) AccountLine(ledger, $"Promotion man · {Plural.Of(promo.WeeksLeft, "week")} left", LedgerTable.Deduct(promo.Week));
+		if (desk.CounterWeekWages > 0) AccountLine(ledger, "Counter clerk · a week", LedgerTable.Deduct(desk.CounterWeekWages));
 		float reserve = 2 * label.GetMonthlyOverhead();
 		AccountLine(ledger, "Signing reserve", LedgerTable.Money(reserve));
 		AccountLine(ledger, "Last month's profit", LedgerTable.Money(label.lastMonthlyProfit), total: true);
 		AccountNote(left, $"Leave more than {Money(reserve)} in cash after a signing advance.");
 		if (reserved > .5f) AccountNote(left, "Returns settle when the claim period ends.");
+		if (royalties.Count > 0) AccountNote(left, "Royalties are in your cash until you sign for them under STAFF → FILES. The bank forecast doesn't take them out.");
 
 		var inset = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkBegin };
 		inset.AddThemeStyleboxOverride("panel", new StyleBoxFlat {

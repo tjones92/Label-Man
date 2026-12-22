@@ -2522,6 +2522,7 @@ public partial class PlayerDesk : Node {
 		if (!RequireHome(out message)) return false;
 		SongComposition song = CompositionCatalogService.GetSong(songId);
 		if (song == null) { message = "No such song in the catalog."; return false; }
+		if (OutsideSongBlock(song) is { } shut) { message = shut; return false; }
 		if (!repertoire.TryGetValue(artist.artistId, out List<RepertoireItem> set)) {
 			set = new List<RepertoireItem>();
 			repertoire[artist.artistId] = set;
@@ -3802,23 +3803,24 @@ public partial class PlayerDesk : Node {
 		float net = gross - royalty;
 		// Publishing directive Part II §II.0: the same two-sided disc a carton of trunk stock is, so both
 		// compositions owe the mechanical here too (see BookSale for the full reasoning).
-		float mechanical = 0f;
+		float sideA = 0f, sideB = 0f;
 		if (rec.baseRecord.format == ReleaseFormat.Single) {
-			mechanical += MechanicalRoyaltyService.ChargeSide(
+			sideA = MechanicalRoyaltyService.ChargeSide(
 				rec.baseRecord.publishingControl, rec.baseRecord.publishingControllerLabelId,
 				rec.baseRecord.publishingControllerArtistId, artist, Label, qty,
 				id => CompetitorManager.Instance?.GetLabel(id), id => ArtistManager.Instance?.GetArtist(id),
 				MechanicalRoyaltyService.LabelCutInShare(rec.baseRecord, Label), MechanicalRoyaltyService.OutsiderCutInShare(rec.baseRecord));
 			if (!string.IsNullOrEmpty(rec.baseRecord.bSideSongId)) {
-				mechanical += MechanicalRoyaltyService.ChargeSide(
+				sideB = MechanicalRoyaltyService.ChargeSide(
 					rec.baseRecord.bSidePublishingControl, rec.baseRecord.bSidePublishingControllerLabelId,
 					rec.baseRecord.bSidePublishingControllerArtistId, artist, Label, qty,
 					id => CompetitorManager.Instance?.GetLabel(id), id => ArtistManager.Instance?.GetArtist(id));
 			}
-			net -= mechanical;
-			weeklyMechanicalRoyalty += mechanical;
+			net -= sideA + sideB;
+			weeklyMechanicalRoyalty += sideA + sideB;
 		}
 		rec.lifetimeLabelNet += net;
+		float paper = net + OweSale(rec.baseRecord, artist?.artistId, royalty, sideA, sideB);
 		// Scattered to shops/ops the player never meets, but it charts the same -- reuse the trunk's own
 		// chart-injection accumulator (TakeWeeklyTrunkUnits) rather than the AI-side regional store engine
 		// (out of scope, §0). Gross/royalty/units book as earned this week either way; only the cash timing
@@ -3832,13 +3834,13 @@ public partial class PlayerDesk : Node {
 
 		bool cod = !stop.OneStopTrusted;
 		if (cod) {
-			Label.cashReserves += net;
-			Label.monthlyRevenue += net;
+			Label.cashReserves += paper;
+			Label.monthlyRevenue += paper;
 		} else {
 			int dueWeek = (ChartManager.Instance?.GetCurrentChartWeek() ?? 0) + OneStopPaymentTermWeeks;
-			Label.wholesaleReceivables.Add(new WholesaleReceivable(dueWeek, $"onestop_{stop.StopId}", net));
-			Label.outstandingWholesaleReceivables += net;
-			weeklyTrunkHeld += net; // not yet banked -- settlement collects it automatically at dueWeek
+			Label.wholesaleReceivables.Add(new WholesaleReceivable(dueWeek, $"onestop_{stop.StopId}", paper));
+			Label.outstandingWholesaleReceivables += paper;
+			weeklyTrunkHeld += paper; // not yet banked -- settlement collects it automatically at dueWeek
 		}
 		stop.OneStopTrusted = true;
 		oneStopKnownRecordIds.Add(recordId); // §9's master-deal gate: "a one-stop knows the title"
@@ -3853,7 +3855,7 @@ public partial class PlayerDesk : Node {
 				SaleId = Guid.NewGuid().ToString("N"), StopId = stop.StopId, RecordId = recordId,
 				ArtistId = artist?.artistId, Quantity = qty, ReturnableUnits = returnableUnits,
 				SoldWeek = week, ExpiresWeek = week + OneStopReturnWindowWeeks, WasCod = cod,
-				GrossTotal = gross, RecoupedTotal = recouped, RoyaltyPaidTotal = royalty, MechanicalTotal = mechanical,
+				GrossTotal = gross, RecoupedTotal = recouped, RoyaltyPaidTotal = royalty, MechanicalTotal = sideA + sideB,
 			});
 		}
 
@@ -3921,21 +3923,23 @@ public partial class PlayerDesk : Node {
 		float net = take * ArtistBuyInPrice;
 		// Directive §5.1: these are copies sold, same as any other channel -- the publisher is owed its
 		// 2c-per-side mechanical on them exactly as it is on a trunk or carton sale (see BookSale).
+		float sideA = 0f, sideB = 0f;
 		if (rec.baseRecord.format == ReleaseFormat.Single) {
-			float mechanical = MechanicalRoyaltyService.ChargeSide(
+			sideA = MechanicalRoyaltyService.ChargeSide(
 				rec.baseRecord.publishingControl, rec.baseRecord.publishingControllerLabelId,
 				rec.baseRecord.publishingControllerArtistId, artist, Label, take,
 				id => CompetitorManager.Instance?.GetLabel(id), id => ArtistManager.Instance?.GetArtist(id),
 				MechanicalRoyaltyService.LabelCutInShare(rec.baseRecord, Label), MechanicalRoyaltyService.OutsiderCutInShare(rec.baseRecord));
 			if (!string.IsNullOrEmpty(rec.baseRecord.bSideSongId)) {
-				mechanical += MechanicalRoyaltyService.ChargeSide(
+				sideB = MechanicalRoyaltyService.ChargeSide(
 					rec.baseRecord.bSidePublishingControl, rec.baseRecord.bSidePublishingControllerLabelId,
 					rec.baseRecord.bSidePublishingControllerArtistId, artist, Label, take,
 					id => CompetitorManager.Instance?.GetLabel(id), id => ArtistManager.Instance?.GetArtist(id));
 			}
-			net -= mechanical;
-			weeklyMechanicalRoyalty += mechanical;
+			net -= sideA + sideB;
+			weeklyMechanicalRoyalty += sideA + sideB;
 		}
+		net += OweSale(rec.baseRecord, artist?.artistId, 0f, sideA, sideB);
 		Label.cashReserves += net;
 		Label.monthlyRevenue += net;
 
@@ -5327,26 +5331,27 @@ public partial class PlayerDesk : Node {
 		// it comes off net after his cut is already carved out, never off fullNet. Singles only in this
 		// pass (a two-sided 45 is the directive's whole worked example; album per-track mechanicals are a
 		// separate, deferred piece). Free when the label controls the song itself (ChargeSide returns 0).
-		float mechanical = 0f;
+		float sideA = 0f, sideB = 0f;
 		if (rec.baseRecord.format == ReleaseFormat.Single) {
-			mechanical += MechanicalRoyaltyService.ChargeSide(
+			sideA = MechanicalRoyaltyService.ChargeSide(
 				rec.baseRecord.publishingControl, rec.baseRecord.publishingControllerLabelId,
 				rec.baseRecord.publishingControllerArtistId, artist, Label, units,
 				id => CompetitorManager.Instance?.GetLabel(id), id => ArtistManager.Instance?.GetArtist(id),
 				MechanicalRoyaltyService.LabelCutInShare(rec.baseRecord, Label), MechanicalRoyaltyService.OutsiderCutInShare(rec.baseRecord));
 			if (!string.IsNullOrEmpty(rec.baseRecord.bSideSongId)) {
-				mechanical += MechanicalRoyaltyService.ChargeSide(
+				sideB = MechanicalRoyaltyService.ChargeSide(
 					rec.baseRecord.bSidePublishingControl, rec.baseRecord.bSidePublishingControllerLabelId,
 					rec.baseRecord.bSidePublishingControllerArtistId, artist, Label, units,
 					id => CompetitorManager.Instance?.GetLabel(id), id => ArtistManager.Instance?.GetArtist(id));
 			}
-			net -= mechanical;
-			weeklyMechanicalRoyalty += mechanical;
+			net -= sideA + sideB;
+			weeklyMechanicalRoyalty += sideA + sideB;
 		}
 		// Units are NOT added to totalUnitsSold here -- the weekly settlement adds them exactly once through
 		// the chart injection (FinalizeWeeklySales += TakeWeeklyTrunkUnits). Counting them here as well double-
 		// counted every trunk sale. The MONEY is booked here (the settlement only monetizes wholesale units).
 		rec.lifetimeLabelNet += net;
+		float taken = net + OweSale(rec.baseRecord, artist?.artistId, royalty, sideA, sideB);
 		// These units chart: swept into the weekly chart total at settlement (see TakeWeeklyTrunkUnits).
 		weeklyTrunkUnits.TryGetValue(rec.baseRecord.recordId, out int running);
 		weeklyTrunkUnits[rec.baseRecord.recordId] = running + units;
@@ -5356,11 +5361,11 @@ public partial class PlayerDesk : Node {
 		weeklyTrunkRoyalty += royalty;
 		weeklyRunnerCommission += commission;
 		if (cashNow) {
-			Label.cashReserves += net;
-			Label.monthlyRevenue += net;
+			Label.cashReserves += taken;
+			Label.monthlyRevenue += taken;
 		} else {
-			stop.OpenBalance += net;
-			weeklyTrunkHeld += net;   // out on consignment this week; not yet at the bank
+			stop.OpenBalance += taken;
+			weeklyTrunkHeld += taken;   // out on consignment this week; not yet at the bank
 		}
 		// (The royalty and recoupment were already booked above, against `accrued`. A second credit here
 		// double-paid the act on every trunk sale and recouped the advance twice -- removed.)
@@ -5850,7 +5855,14 @@ public partial class PlayerDesk : Node {
 			artist.totalRoyaltyEarnings = Mathf.Max(0f, artist.totalRoyaltyEarnings - royaltyPaidRev);
 		}
 
-		float remainingCredit = netRev;
+		// The shop is owed what it paid; the royalties on those copies come off whatever is still unpaid.
+		float struck = ForgiveRoyalty(sale.ArtistId, royaltyPaidRev);
+		float mechanicalStruck = ForgiveRoyalty("", mechanicalRev);
+		struck += mechanicalStruck + ForgiveRoyalty(sale.ArtistId, mechanicalRev - mechanicalStruck);
+		Label.monthlyExpenses -= struck;
+		float credit = netRev + struck;
+
+		float remainingCredit = credit;
 		if (!sale.WasCod) {
 			string distributorId = $"onestop_{sale.StopId}";
 			int matchIndex = Label.wholesaleReceivables.FindIndex(r => r.DistributorId == distributorId);
@@ -5878,7 +5890,7 @@ public partial class PlayerDesk : Node {
 		CountRegionalTrunkSale(sale.RecordId, stop, -units);
 		string cashNote = remainingCredit > 0.5f ? $", ${remainingCredit:N0} out of cash" : " -- absorbed against what they still owed";
 		AddOfficePaper("Returned goods memo", $"{stop?.DisplayName ?? "The one-stop"}: carton {sale.SaleId}, {units:N0} of “{title}”. " +
-			$"Net credit ${netRev:F2}: ${netRev - remainingCredit:F2} against their open invoice, ${remainingCredit:F2} paid out. " +
+			$"Credit ${credit:F2}: ${credit - remainingCredit:F2} against their open invoice, ${remainingCredit:F2} paid out. " +
 			$"{backToStock:N0} back in stock, {scuffed:N0} scuffed. {sale.ReturnableUnits - sale.Returned:N0} still returnable.");
 		Note($"{stop?.DisplayName ?? "The one-stop"} returned {units:N0} of \"{title}\" -- {backToStock:N0} back on the shelf, {scuffed:N0} scuffed{cashNote}.");
 		message = $"{units:N0} of \"{title}\" returned -- {backToStock:N0} back in stock.";
@@ -6023,7 +6035,7 @@ public partial class PlayerDesk : Node {
 			// holding on consignment, plus what old invoices finally paid. This is the figure that moved the
 			// bank balance: wholesale net-of-deferral plus the trunk's spot-cash slice (net minus held).
 			Banked = (Label.weeklyNetRevenue - Label.weeklyWholesaleDeferred + Label.weeklyWholesaleCollected)
-				+ (trunkNet - weeklyTrunkHeld),
+				+ (trunkNet - weeklyTrunkHeld) + Catalog.KeptThisWeek, // royalties earned by others but still in the drawer
 			Outstanding = Label.outstandingWholesaleReceivables,
 			Cash = cash
 		});
@@ -6034,6 +6046,7 @@ public partial class PlayerDesk : Node {
 		weeklyTrunkHeld = 0f;
 		weeklyRunnerCommission = 0f;
 		weeklyMechanicalRoyalty = 0f;
+		Catalog.KeptThisWeek = 0f;
 		lastSnapshotCash = cash;
 		Changed?.Invoke();
 	}
