@@ -98,6 +98,10 @@ public partial class CompetitorManager {
 		if (state is ReleaseSlateState.Issued or ReleaseSlateState.Cancelled) item.PreparedRecord = null;
 	}
 
+	/// <summary>Whether a release slate still holds this recorded master, so it may yet reach the shops.</summary>
+	internal bool IsHoldingPreparedMaster(string recordId) =>
+		ProgrammeState?.Items.Any(i => i.PreparedRecord?.recordId == recordId) == true;
+
 	private bool PrepareSlateMaster(AILabel label, SimulatedArtist artist, GameDate date, ReleaseSlateItem item) {
 		if (ProfessionalWritingMarket.AwaitingCommission(item)) return false;
 		preparingSlateItem = item;

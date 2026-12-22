@@ -123,7 +123,8 @@ public partial class PlacementChecks : Node {
 			Check(row != null && row.Certainty == PlayerDesk.CashCertainty.Accepted && row.Executable && Near(row.Expected, offer.Advance), "CASH OPTIONS: the advance, agreed if you sign, signable here");
 
 			// Sign from the office: the advance comes out of the buyer's cash; the song is held for its acts.
-			if (!desk.AtHome) Check(desk.DriveHome(out _), "Drive home");
+			// Too late in the day to make it back: sleep in town and drive in the morning.
+			if (!desk.AtHome && !desk.DriveHome(out _)) { clock.EndDay(); Check(desk.DriveHome(out var drive), "Drive home the next morning: " + drive); }
 			if (clock.CurrentHour + PlayerDesk.MasterSignHours > 22) clock.EndDay();
 			cash = label.cashReserves; float revenue = label.monthlyRevenue, buyerCash = X.cashReserves;
 			Check(desk.AcceptPlacementOffer(offer.Id, out var signed), "Sign: " + signed);
@@ -158,14 +159,27 @@ public partial class PlacementChecks : Node {
 				"Not in your catalogue; first statement a quarter after release");
 
 			// Their sales: the song's slice recoups the advance first, then accrues to you -- not this week's receipts.
-			for (int i = 0; i < 28; i++) clock.EndDay();
+			// Rival acts can cover the song too, and those covers pay weekly in their own right. Mute them so what follows
+			// measures the placed single alone.
+			void MuteOtherCuts() {
+				foreach (var r in ChartManager.Instance.GetAllRecords().Where(r => r.baseRecord?.songId == sStrong && r.baseRecord.playerPlacementId == null))
+					r.baseRecord.publishingControl = PublishingControlType.PublicDomain;
+			}
+			MuteOtherCuts();
+			published0 = label.lifetimePublishingReceived;
+			for (int i = 0; i < 28; i++) { MuteOtherCuts(); clock.EndDay(); }
 			Check(deal.Units > 0 && deal.Units <= runtime.totalUnitsSold && deal.Units >= runtime.totalUnitsSold - runtime.unitsThisWeek,
 				$"{deal.Units} units billed of {runtime.totalUnitsSold} sold (a week's lag at most)");
+			// A label records ahead of release; waiting on it must not send a second act in with the same song.
+			int cuts = ChartManager.Instance.GetAllRecords().Count(r => r.baseRecord?.playerPlacementId == deal.Id);
+			Check(cuts == 1, $"One contract, one single in the shops ({cuts})");
 			float perUnit = deal.Earned / Mathf.Max(1, deal.Units), publisherCent = MechanicalRoyaltyService.RatePerCopy * (1f - MechanicalRoyaltyService.WriterShare);
 			Check(perUnit > publisherCent * .9f && perUnit < publisherCent * 1.1f,
 				$"${deal.Earned:F2} earned, {perUnit * 100f:F2}c a copy: the publisher's half of the 2c statutory mechanical, not the AI's 11% pool");
 			float writerPaid = desk.Publishing.Lines.Where(l => l.Kind == PublishingLineKind.WriterMechanical && l.RecordId == deal.RecordId).Sum(l => l.Amount);
-			Check(Near(writerPaid, deal.Earned, Mathf.Max(.05f, deal.Earned * .02f)) && Near(act.writerRoyaltyEarnings, writerPaid, .05f),
+			// Their other writer income (a cover of the song selling too) has its own lines.
+			float allWriter = desk.Publishing.Lines.Where(l => l.Kind == PublishingLineKind.WriterMechanical && l.ArtistId == act.artistId).Sum(l => l.Amount);
+			Check(Near(writerPaid, deal.Earned, Mathf.Max(.05f, deal.Earned * .02f)) && Near(act.writerRoyaltyEarnings, allWriter, .05f),
 				$"The writer's half, ${writerPaid:F2}, went to {act.stageName} as writer (not to you, not against the advance)");
 			var aired = desk.Publishing.Lines.Where(l => l.Kind == PublishingLineKind.PerformanceLogged && l.RecordId == deal.RecordId).ToList();
 			Check(aired.Count > 0 && aired.All(l => !l.Settled && l.PayOnDay == PlayerDesk.PerformancePayDay(l.Day) && l.ArtistId == act.artistId && Near(l.Amount, l.WriterAmount)),
@@ -196,6 +210,18 @@ public partial class PlacementChecks : Node {
 			float k3 = desk.SettlePlacementWeekForChecks("chk_hand", "other_rec", 200, 20f);
 			Check(Near(k1, 20f) && Near(k2, 10f) && Near(k3, 0f) && Near(hand.Recouped, 30f) && Near(hand.Earned, 40f) && Near(hand.OwedNow, 10f) && hand.Units == 400 && hand.LedgerAgrees(),
 				"The first $30 recoups (the buyer keeps it), then $10 is owed; another record's slice is no business of this contract");
+
+			// A tagged record that reaches the shops after the desk stopped waiting for it still counts as the cut.
+			var late = ChartManager.Instance.GetAllRecords().First(r => r.baseRecord is { isPlayerOwned: false, format: ReleaseFormat.Single, playerPlacementId: null });
+			late.baseRecord.playerPlacementId = "chk_late";
+			desk.StagePlacementForChecks(new SongPlacement { Id = "chk_late", BuyerLabelId = X.labelId, BuyerName = X.labelName, SongId = sPlain, Title = "Plain Song",
+				Advance = 30f, Status = SongPlacementStatus.Held, SignedDay = Today(), HoldUntilDay = Today() + 100,
+				Ledger = { new SongPlacementLedgerEntry { Kind = SongPlacementLedgerKind.Advance, Amount = 30f } } });
+			float lateKept = desk.SettlePlacementWeekForChecks("chk_late", late.baseRecord.recordId, 100, 10f);
+			var caught = desk.Placements.First(p => p.Id == "chk_late");
+			Check(Near(lateKept, 10f) && caught.Status == SongPlacementStatus.Out && caught.RecordId == late.baseRecord.recordId && caught.LedgerAgrees(),
+				"A tagged record selling under a held contract confirms the cut and recoups");
+			late.baseRecord.playerPlacementId = null;
 
 			// The buyer folds while it's out: a final statement and the end.
 			var status = X.status;

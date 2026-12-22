@@ -567,7 +567,11 @@ public partial class PlayerDesk {
 		var d = PlacementById(placementId);
 		if (d == null || slice <= 0f) return 0f;
 		int day = TodayIndex();
-		if (d.Status == SongPlacementStatus.Held && d.PendingRecordId == recordId) ConfirmCut(d, day);
+		// Only tagged records settle here, so one in the shops is the cut even if the desk had stopped waiting for it.
+		if (d.Status == SongPlacementStatus.Held && ChartManager.Instance?.GetRecordRuntimeData(recordId)?.baseRecord?.playerPlacementId == d.Id) {
+			d.PendingRecordId = recordId;
+			ConfirmCut(d, day);
+		}
 		if (d.Status != SongPlacementStatus.Out || d.RecordId != recordId) return 0f;
 		float earned = MasterDeal.R2(slice);
 		float rec = Mathf.Min(d.Unrecouped, earned);
@@ -593,7 +597,9 @@ public partial class PlayerDesk {
 			var buyer = CompetitorManager.Instance?.GetLabel(d.BuyerLabelId);
 			bool buyerUp = buyer != null && buyer.IsActive;
 			if (d.Status == SongPlacementStatus.Held) {
-				if (d.PendingRecordId != null && !ConfirmCut(d, today) && today > d.PendingDay) d.PendingRecordId = null;   // the single was never made
+				// A release slate records ahead: the single is only given up once nobody is holding the master.
+				if (d.PendingRecordId != null && !ConfirmCut(d, today) && today > d.PendingDay
+					&& CompetitorManager.Instance?.IsHoldingPreparedMaster(d.PendingRecordId) != true) d.PendingRecordId = null;
 				if (d.Status == SongPlacementStatus.Held && d.PendingRecordId == null && (today > d.HoldUntilDay || !buyerUp)) {
 					d.Status = SongPlacementStatus.Lapsed;
 					d.EndNote = buyerUp ? "never cut" : $"{d.BuyerName} went under";

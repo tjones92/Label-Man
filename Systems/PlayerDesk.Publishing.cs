@@ -114,10 +114,10 @@ public partial class PlayerDesk {
 		BookWriterMechanical(writer, amount, units, null, null, null);
 	}
 
-	/// <summary>One writer-mechanical line per act per day; sales book many times a day.</summary>
+	/// <summary>One writer-mechanical line per act, song and record each day; sales book many times a day.</summary>
 	private void BookWriterMechanical(SimulatedArtist writer, float amount, int units, string songId, string title, string recordId) {
 		int day = TodayIndex();
-		var last = publishing.Lines.LastOrDefault(l => l.Kind == PublishingLineKind.WriterMechanical && l.Day == day && l.ArtistId == writer.artistId && l.SongId == songId);
+		var last = publishing.Lines.LastOrDefault(l => l.Kind == PublishingLineKind.WriterMechanical && l.Day == day && l.ArtistId == writer.artistId && l.SongId == songId && l.RecordId == recordId);
 		if (last == null) {
 			last = new PublishingRoyaltyLine { Day = day, Kind = PublishingLineKind.WriterMechanical, ArtistId = writer.artistId, SongId = songId, Title = title ?? writer.stageName, RecordId = recordId };
 			publishing.Lines.Add(last);
