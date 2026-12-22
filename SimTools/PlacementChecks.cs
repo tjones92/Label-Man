@@ -160,20 +160,29 @@ public partial class PlacementChecks : Node {
 
 			// Their sales: the song's slice recoups the advance first, then accrues to you -- not this week's receipts.
 			// Rival acts can cover the song too, and those covers pay weekly in their own right. Mute them so what follows
-			// measures the placed single alone.
+			// measures the placed single alone. One that ships and sells inside a single day is paid before it can be
+			// muted: that money is counted as the cover's.
+			var muted = new System.Collections.Generic.HashSet<string>();
+			System.Collections.Generic.IEnumerable<RecordRuntimeData> OtherCuts() =>
+				ChartManager.Instance.GetAllRecords().Where(r => r.baseRecord?.songId == sStrong && r.baseRecord.playerPlacementId == null);
 			void MuteOtherCuts() {
-				foreach (var r in ChartManager.Instance.GetAllRecords().Where(r => r.baseRecord?.songId == sStrong && r.baseRecord.playerPlacementId == null))
-					r.baseRecord.publishingControl = PublishingControlType.PublicDomain;
+				foreach (var r in OtherCuts()) { r.baseRecord.publishingControl = PublishingControlType.PublicDomain; muted.Add(r.baseRecord.recordId); }
 			}
 			MuteOtherCuts();
 			published0 = label.lifetimePublishingReceived;
-			for (int i = 0; i < 28; i++) { MuteOtherCuts(); clock.EndDay(); }
+			float publisherCent = MechanicalRoyaltyService.RatePerCopy * (1f - MechanicalRoyaltyService.WriterShare), sameDayCovers = 0f;
+			for (int i = 0; i < 28; i++) {
+				MuteOtherCuts();
+				clock.EndDay();
+				sameDayCovers += OtherCuts().Where(r => !muted.Contains(r.baseRecord.recordId)).Sum(r => r.totalUnitsSold) * publisherCent;
+				MuteOtherCuts();
+			}
 			Check(deal.Units > 0 && deal.Units <= runtime.totalUnitsSold && deal.Units >= runtime.totalUnitsSold - runtime.unitsThisWeek,
 				$"{deal.Units} units billed of {runtime.totalUnitsSold} sold (a week's lag at most)");
 			// A label records ahead of release; waiting on it must not send a second act in with the same song.
 			int cuts = ChartManager.Instance.GetAllRecords().Count(r => r.baseRecord?.playerPlacementId == deal.Id);
 			Check(cuts == 1, $"One contract, one single in the shops ({cuts})");
-			float perUnit = deal.Earned / Mathf.Max(1, deal.Units), publisherCent = MechanicalRoyaltyService.RatePerCopy * (1f - MechanicalRoyaltyService.WriterShare);
+			float perUnit = deal.Earned / Mathf.Max(1, deal.Units);
 			Check(perUnit > publisherCent * .9f && perUnit < publisherCent * 1.1f,
 				$"${deal.Earned:F2} earned, {perUnit * 100f:F2}c a copy: the publisher's half of the 2c statutory mechanical, not the AI's 11% pool");
 			float writerPaid = desk.Publishing.Lines.Where(l => l.Kind == PublishingLineKind.WriterMechanical && l.RecordId == deal.RecordId).Sum(l => l.Amount);
@@ -186,7 +195,7 @@ public partial class PlacementChecks : Node {
 				$"Their record's radio plays are logged for you as publisher: {aired.Sum(l => l.Performances):N0} plays in {aired.Count} weeks, " +
 				$"${aired.Sum(l => l.Amount):F2} to you and ${aired.Sum(l => l.WriterAmount):F2} to the writers, first paid {(aired.Count > 0 ? LocalSceneRoomService.Date(aired[0].PayOnDay).ToShortString() : "never")}");
 			Check(Near(deal.Recouped, Mathf.Min(deal.Advance, deal.Earned)) && deal.LedgerAgrees(), $"${deal.Recouped:F2} against the advance; ledger agrees");
-			Check(Near(label.lifetimePublishingReceived, published0), "None of it reached you as weekly receipts: it waits for the statement");
+			Check(Near(label.lifetimePublishingReceived - published0, sameDayCovers, .02f), "None of it reached you as weekly receipts: it waits for the statement");
 
 			// The statement pays what's owed past the advance.
 			deal.NextStatementDay = Today();

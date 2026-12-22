@@ -742,7 +742,7 @@ public static class CompositionCatalogService {
 		}
 		CowritingService.CreditOriginal(song, artist, record.recordId, year);
 		// Song-only registration: reachable by id, in no cover pool yet. Putting it on a record admits it as unpublished
-		// repertoire (ApplyToRecord), except a player act's, which waits for a release (awaitsRelease); a chart run also admits it.
+		// repertoire (ApplyToRecord), once a release has let it out (awaitsRelease); a chart run also admits it.
 		PolarSongMetadataService.EnsureComposition(song);
 		AddSong(song);
 		IndexControllerLabel(song);
@@ -782,7 +782,7 @@ public static class CompositionCatalogService {
 	private static string NextSongId() => $"song_{++songCounter:D7}";
 	private static void AuthorOriginalContext(SongComposition song,SimulatedArtist artist) {
 		song.originArtistId=artist.artistId;
-		song.awaitsRelease=PlayerDesk.Instance?.Label is AILabel player&&artist.labelId==player.labelId;
+		song.awaitsRelease=true;
 		CompositionShapeVariation.AuthorContext(song,artist.primaryGenre==Genre.Gospel||song.primaryGenre==Genre.Gospel?SongContentContext.Sacred:SongContentContext.Secular,
 			"procedural-artist-original:"+artist.artistId+":"+artist.primaryGenre);
 	}
@@ -1064,7 +1064,11 @@ public static class CompositionCatalogService {
 		if(record.format==ReleaseFormat.Album && record.album!=null) {
 			if(record.album.albumFormat==AlbumFormat.Soundtrack&&record.album.externalMedia!=null)AdmitExternalMediaAlbum(record,year);
 			foreach(var track in record.album.GetAllTracks())if(track!=null)RecordRepertoireRelease(GetSong(track.songId),year,track.masterId,true);
-		}else RecordRepertoireRelease(GetSong(record.songId),year,record.recordId,false);
+		}else{
+			RecordRepertoireRelease(GetSong(record.songId),year,record.recordId,false);
+			// The flip is out too, though only the plug side earns the release's other routes.
+			if(GetSong(record.bSideSongId) is { awaitsRelease: true } flip){flip.awaitsRelease=false;AdmitUnpublished(flip,year,record.recordId);}
+		}
 	}
 	// Album cuts are masters inside the album, never separately released Records. Keep the
 	// existing theme ID/shape and the album's pooled appeal, license and release economics.
