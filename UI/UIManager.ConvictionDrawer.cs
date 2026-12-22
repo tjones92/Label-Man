@@ -104,6 +104,7 @@ public partial class UIManager {
 		convictionTween = CreateTween();
 		Vector3 chairClearance = convictionChairPosition + new Vector3(0, 0, .453f);
 		MoveConvictionView(convictionReadyShot, 48f, convictionClosedPosition, chairClearance, .30);
+		convictionTween.TweenCallback(Callable.From(() => { OfficeFoley.Play(this, "drawer-open", -8f); }));
 		MoveConvictionView(convictionOpenShot, 45f, convictionOpenPosition, chairClearance, .60);
 		convictionTween.TweenCallback(Callable.From(ShowConvictionCards));
 		convictionTween.Finished += () => convictionTween = null;
@@ -150,6 +151,7 @@ public partial class UIManager {
 	private void CloseConvictionDrawer() {
 		if (!convictionDrawerOpen) return;
 		convictionDrawerOpen = false;
+		OfficeFoley.Play(this, "drawer-close", -9f);
 		convictionDrawerPanel.Hide();
 		convictionTween?.Kill();
 		convictionTween = CreateTween();

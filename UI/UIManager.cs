@@ -18,8 +18,6 @@ public partial class UIManager : Control
 	private DirectionalLight3D officeDaylight;
 	private OfficeIntro officeIntro;
 	private Tween officeLightTween;
-	private PopupPanel calendarPopup;
-	private SpinBox skipDaysInput;
 	private PlayerDeskPanel deskPanel;
 	private PlayerDeskPanel gameMenu;
 	private PlayerDeskPanel studioWindow;
@@ -490,7 +488,10 @@ public partial class UIManager : Control
 				paperBody.AddChild(actions);
 			}
 			paperScroll.ScrollVertical = 0;
-			if (!morningPaper.Visible) uiOpenBeforePaper = isUIOpen;
+			if (!morningPaper.Visible) {
+				uiOpenBeforePaper = isUIOpen;
+				OfficeFoley.Play(this, "paper", -10f);
+			}
 			morningPaper.Show();
 			morningPaper.MoveToFront();
 			// The paper lands on the desk: a short fade and settle rather than a pop.
@@ -781,6 +782,7 @@ public partial class UIManager : Control
 
 	private void DismissMorningPaper() {
 		if (morningPaper?.Visible != true || paperSliding) return;
+		OfficeFoley.Play(this, "paper", -12f);
 		isUIOpen = uiOpenBeforePaper;
 		// Folded away: the sheet slides off the desk toward you, tipping as it goes, and the room fades back in.
 		paperSliding = true;
@@ -805,11 +807,6 @@ public partial class UIManager : Control
 			GetViewport().SetInputAsHandled();
 			return;
 		}
-		if (officeWaitMenu?.Visible == true && input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right }) {
-			var pointer = GetGlobalMousePosition();
-			if (!officeWaitMenu.GetGlobalRect().HasPoint(pointer) && !officeWait.GetGlobalRect().HasPoint(pointer))
-				officeWaitMenu.Hide();
-		}
 		if (morningPaper?.Visible == true && input.IsActionPressed("ui_cancel")) {
 			DismissMorningPaper();
 			GetViewport().SetInputAsHandled();
@@ -820,8 +817,7 @@ public partial class UIManager : Control
 		if (officeIntro?.Visible == true) return;
 		if (HandleOfficeShortcut(input)) return;
 		if (input is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } || PaperModal.IsOpen) return;
-		if (officeWaitMenu?.Visible == true) { officeWaitMenu.Hide(); officeWait.GrabFocus(); }
-		else if (gameMenu?.Visible == true) gameMenu.ClosePanel();
+		if (gameMenu?.Visible == true) gameMenu.ClosePanel();
 		else if (playerMenu?.Visible == true) ClosePlayerMenu();
 		else if (returnToCharacterFromLabel && artistDetailPanel?.Visible == true) artistDetailPanel.ClosePanel();
 		else if (returnToCharacterFromLabel && labelDetailPanel?.Visible == true) labelDetailPanel.ClosePanel();
@@ -1099,7 +1095,7 @@ public partial class UIManager : Control
 
 	public void OnClick_Calendar()
 	{
-		if (!DeskCovered() && !PaperModal.IsOpen && CanUseOfficeNavigation()) ShowCalendarPopup();
+		if (!DeskCovered() && !PaperModal.IsOpen && CanUseOfficeNavigation()) ShowCalendarPopup(calendarButton);
 	}
 
 	public void AdvanceOneDayFromDesk()
@@ -1107,10 +1103,9 @@ public partial class UIManager : Control
 		if (turnPending) return;
 		if (StudioBlocksCalendar(oneDay: true)) return;
 		if (PlayerDesk.Instance?.HasLabel != true || TimeManager.Instance == null) return;
+		OfficeFoley.Play(this, "calendar", -9f);
 		RunDayTurn(1, () => AnnounceCalendarStop(TimeManager.Instance.SkipDays(1)));
 	}
-
-	public void OpenCalendarSkipOptionsFromDesk() => ShowCalendarPopup();
 
 	private void OnCalendarGuiInput(InputEvent @event)
 	{
@@ -1119,35 +1114,6 @@ public partial class UIManager : Control
 		calendarButton.AcceptEvent();
 	}
 
-	private void ShowCalendarPopup()
-	{
-		if (StudioBlocksCalendar()) return;
-		if (TimeManager.Instance == null) return;
-		if (calendarPopup == null) BuildCalendarPopup();
-
-		var nextEvent = TimeManager.Instance.GetNextEvent();
-		var nextButton = calendarPopup.GetNode<Button>("Margin/Options/NextEvent");
-		// The calendar only lists chart days; the vinyl landing or a ship date can come sooner, and a skip
-		// stops for those (and for a ringing office) too, so the button names whichever is first.
-		var ownEvent = PlayerDesk.Instance?.NextPlayerEvent(TimeManager.Instance.CurrentDate);
-		if (ownEvent != null && (nextEvent == null || ownEvent.Value.Date < nextEvent.date))
-			nextButton.Text = $"Skip to next event ({ownEvent.Value.Title}, {ownEvent.Value.Date.ToHeadlineString()})";
-		else
-			nextButton.Text = nextEvent == null
-				? "No upcoming event"
-				: $"Skip to next event ({nextEvent.title}, {nextEvent.date.ToHeadlineString()})";
-		nextButton.Disabled = nextEvent == null && ownEvent == null;
-		nextButton.TooltipText = "Stops early for deadlines on the desk, vinyl deliveries, release dates and office calls.";
-		// Skipping sells nothing out of the office; say so before the player picks, not after a fortnight of nothing.
-		var warning = calendarPopup.GetNode<Label>("Margin/Options/StockWarning");
-		int idleDays = 0;
-		int unworked = PlayerDesk.Instance != null ? PlayerDesk.Instance.UnworkedOfficeCopies(out idleDays) : 0;
-		warning.Visible = unworked > 0;
-		warning.Text = unworked <= 0 ? "" :
-			$"{unworked:N0} records are sitting in the office and nobody is working them" + (idleDays > 0 ? $" (no account worked in {idleDays} {(idleDays == 1 ? "day" : "days")})" : "") +
-			$". Skipping sells nothing from the office: take copies to the shops through the door first, or hire a runner. A skip stops every {PlayerDesk.UnworkedStockStopDays} days while they sit.";
-		calendarPopup.PopupCentered(new Vector2I(500, unworked > 0 ? 370 : 300));
-	}
 
 	private bool StudioBlocksCalendar(bool oneDay = false) {
 		if (PlayerDesk.Instance?.InStudio != true) return false;
@@ -1157,61 +1123,11 @@ public partial class UIManager : Control
 		return true;
 	}
 
-	private void BuildCalendarPopup()
-	{
-		calendarPopup = new PopupPanel { Name = "CalendarPopup" };
-		AddChild(calendarPopup);
-		var margin = new MarginContainer { Name = "Margin" };
-		margin.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-		margin.AddThemeConstantOverride("margin_left", 22);
-		margin.AddThemeConstantOverride("margin_right", 22);
-		margin.AddThemeConstantOverride("margin_top", 18);
-		margin.AddThemeConstantOverride("margin_bottom", 18);
-		calendarPopup.AddChild(margin);
-		var options = new VBoxContainer { Name = "Options" };
-		options.AddThemeConstantOverride("separation", 10);
-		margin.AddChild(options);
-		var title = new Label { Text = "ADVANCE CALENDAR" };
-		title.AddThemeFontSizeOverride("font_size", 22);
-		title.AddThemeFontOverride("font", PaperTheme.SansBold);
-		title.AddThemeColorOverride("font_color", PaperTheme.Rust);
-		options.AddChild(title);
-		var stockWarning = new Label { Name = "StockWarning", Visible = false, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(456, 0) };
-		stockWarning.AddThemeFontSizeOverride("font_size", 15);
-		stockWarning.AddThemeColorOverride("font_color", PaperTheme.Rust);
-		options.AddChild(stockWarning);
-
-		var friday = new Button { Text = "Skip to Friday" };
-		friday.Pressed += () => RunCalendarSkip(TimeManager.Instance.CurrentDate.IsFriday ? 7 : TimeManager.Instance.CurrentDate.DaysUntilFriday,
-			() => TimeManager.Instance.SkipToFriday());
-		options.AddChild(friday);
-		var next = new Button { Name = "NextEvent", Text = "Skip to next event" };
-		next.Pressed += () => RunCalendarSkip(DaysToNextEvent(), () => TimeManager.Instance.SkipToNextEvent());
-		options.AddChild(next);
-
-		var daysRow = new HBoxContainer();
-		// Three weeks at most: the label's business keeps happening while you skip, and a longer skip is a long wait.
-		skipDaysInput = new SpinBox { MinValue = 1, MaxValue = 21, Value = 7, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-		daysRow.AddChild(skipDaysInput);
-		var skipDays = new Button { Text = "Skip days" };
-		skipDays.Pressed += () => RunCalendarSkip((int)skipDaysInput.Value, () => TimeManager.Instance.SkipDays((int)skipDaysInput.Value));
-		daysRow.AddChild(skipDays);
-		options.AddChild(daysRow);
-		var close = new Button { Text = "Close" };
-		close.Pressed += calendarPopup.Hide;
-		options.AddChild(close);
-	}
-
-	private int DaysToNextEvent()
-	{
-		var nextEvent = TimeManager.Instance.GetNextEvent();
-		return nextEvent == null ? 1 : System.Math.Max(1, TimeManager.Instance.DaysBetween(TimeManager.Instance.CurrentDate, nextEvent.date));
-	}
-
 	private void RunCalendarSkip(int days, System.Func<ScheduledEvent> skip)
 	{
 		if (StudioBlocksCalendar()) return;
 		calendarPopup.Hide();
+		OfficeFoley.Play(this, "calendar", -9f);
 		RunDayTurn(days, () => {
 			var interruptedBy = skip();
 			string reason = interruptedBy == null ? "" : $" (stopped for {interruptedBy.title})";

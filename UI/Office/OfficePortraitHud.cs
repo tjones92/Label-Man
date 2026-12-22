@@ -15,6 +15,7 @@ public partial class OfficePortraitHud : Control {
 	private readonly PanelContainer cashPlate;
 	private int? lastMinute;
 	private Tween glint;
+	private float glintAngle;
 	public Button ClockButton { get; }
 	private readonly FatigueMeter fatigueMeter;
 	private readonly Label cash, rent, time;
@@ -116,8 +117,12 @@ public partial class OfficePortraitHud : Control {
 			if (lastMinute.HasValue && lastMinute != minute) {
 				glint?.Kill();
 				glint = CreateTween().SetTrans(Tween.TransitionType.Sine);
-				glint.TweenProperty(disc.Material, "shader_parameter/glint", 0.48f, .8);
-				glint.TweenProperty(disc.Material, "shader_parameter/glint", 0f, .8);
+				var setAngle = Callable.From<float>(angle => {
+					glintAngle = angle;
+					((ShaderMaterial)disc.Material).SetShaderParameter("glint", angle);
+				});
+				glint.TweenMethod(setAngle, glintAngle, 0.48f, .8);
+				glint.TweenMethod(setAngle, 0.48f, 0f, .8);
 			}
 			lastMinute = minute;
 			string left = clock.RegularMinutesRemaining > 0 ? clock.RegularTimeRemainingText + " left"

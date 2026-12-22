@@ -46,7 +46,7 @@ public partial class FirstWeekUiChecks : Node {
 	private async Task CheckFiles(PlayerDesk desk) {
 		var clock = TimeManager.Instance;
 		var start = (clock.CurrentDate, desk.NowMinute, desk.Label.cashReserves);
-		bool Waiting() => Nodes(panel).OfType<Button>().Any(b => b.IsVisibleInTree() && b.Text == "WAIT 1h");
+		bool Waiting() => Nodes(GetTree().Root).OfType<PopupPanel>().Any(p => p.Name == "CalendarPopup" && p.Visible);
 		foreach (string tab in new[] { "ROSTER", "CATALOG", "DISTRIBUTION", "STAFF", "BOOKS" }) {
 			panel.OpenAtTab(tab);
 			await Frame(.35);
@@ -84,16 +84,44 @@ public partial class FirstWeekUiChecks : Node {
 		Check(Shows("STATEMENT OF ACCOUNTS"), "ledger links back to statement");
 		var date = panel.FindChild("FolderCalendar", true, false) as Button;
 		Check(date?.IsVisibleInTree() == true && !date.Disabled, "calendar is available");
-		date.EmitSignal(BaseButton.SignalName.Pressed);
+		async Task ClickClock() {
+			var point = date.GetGlobalRect().GetCenter();
+			GetViewport().PushInput(new InputEventMouseMotion { Position = point }, true);
+			GetViewport().PushInput(new InputEventMouseButton { Position = point, ButtonIndex = MouseButton.Left, Pressed = true }, true);
+			await Frame();
+			GetViewport().PushInput(new InputEventMouseButton { Position = point, ButtonIndex = MouseButton.Left }, true);
+			await Frame();
+		}
+		await ClickClock();
 		await Frame(.3);
 		Check(Waiting(), "clock reveals waits");
+		var popup = Nodes(GetTree().Root).OfType<PopupPanel>().Single(p => p.Name == "CalendarPopup");
+		var choices = popup.GetNode<VBoxContainer>("Margin/Options");
+		var rows = choices.GetChildren().OfType<Button>().Take(6).ToArray();
+		Check(rows.Select(b => b.Name.ToString()).SequenceEqual(new[] { "WaitOne", "WaitThree", "Evening", "EndDay", "Friday", "NextEvent" })
+			&& rows.Zip(rows.Skip(1)).All(pair => pair.First.GetRect().End.Y <= pair.Second.Position.Y), "calendar choices run top to bottom");
+		Check(popup.Position.Y >= date.GetGlobalRect().End.Y && popup.Position.Y + popup.Size.Y <= panel.GetViewportRect().Size.Y,
+			"the dropdown fits below the folder clock");
+		Check(!rows.Any(b => b.HasMeta("first_week_glow")), "unrelated tutorial steps leave the calendar unmarked");
 		await Screenshot("files-clock");
-		date.EmitSignal(BaseButton.SignalName.Pressed);
-		await Frame();
-		Check(!Waiting(), "clock folds up");
+		var fewer = (Button)choices.FindChild("FewerDays", true, false);
+		var more = (Button)choices.FindChild("MoreDays", true, false);
+		for (int i = 0; i < 6; i++) fewer.EmitSignal(Button.SignalName.Pressed);
+		Check(fewer.Disabled && Visible("SKIP 1 DAY") != null, "custom skip stops at one day");
+		for (int i = 0; i < 20; i++) more.EmitSignal(Button.SignalName.Pressed);
+		Check(more.Disabled && Visible("SKIP 21 DAYS") != null, "custom skip stops at three weeks");
+		await ClickClock();
+		Check(!Waiting(), "a second click on the folder date closes the dropdown");
+		await ClickClock();
+		Check(Waiting(), "the next click reopens the dropdown");
+		await ClickClock();
+		Check(!Waiting(), "the dropdown closes consistently");
 		panel.OpenCityMap();
 		await Frame();
-		Check(Waiting(), "map still offers waits");
+		Visible("CALENDAR  ▼").EmitSignal(Button.SignalName.Pressed);
+		await Frame();
+		Check(Waiting() && popup.Visible, "map opens the same waits");
+		popup.Hide();
 		panel.OpenAtTab("BOOKS");
 		await Frame();
 		Check(!Waiting(), "waits fold on return");
@@ -353,7 +381,7 @@ public partial class FirstWeekUiChecks : Node {
 			await Frame(0.6);
 			Check(Shows(desk.FirstWeekHow(FirstWeekStep.Record).How[..30]), "The Ear teaches the first record on the roster");
 			if (desk.FirstWeekStudioTomorrow)
-				Check(Glowing()?.Text == "END THE DAY" && Shows(desk.FirstWeekAside(FirstWeekStep.Record).Value.Aside[..30]), "Signed too late for a date: the Fixer says to end the day, and END THE DAY glows");
+				Check(Glowing()?.Name == "FolderCalendar" && Shows(desk.FirstWeekAside(FirstWeekStep.Record).Value.Aside[..30]), "Signed too late for a date: the folder calendar glows");
 			else
 				Check(Glowing() is { } studio && studio.Text.StartsWith("TAKE INTO STUDIO") && !desk.IsHeldByHolder(ArtistManager.Instance.GetArtist(studio.GetMeta("artist_id").AsString())), "On the roster, TAKE INTO STUDIO glows for the act just signed, not Connie");
 			await Screenshot("record");
@@ -422,6 +450,7 @@ public partial class FirstWeekUiChecks : Node {
 			var row = Nodes(panel).OfType<Button>().FirstOrDefault(b => b.IsVisibleInTree() && !b.Disabled && Row(b));
 			if (row == null) {
 				GD.Print("  nothing left to hear today: END THE DAY");
+				await Press("CALENDAR  ▼");
 				await Press("END THE DAY"); days++;
 				if (GetTree().Root.FindChild("MorningPaper", true, false) is Control paper && paper.Visible)
 					typeof(UIManager).GetMethod("DismissMorningPaper", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)?.Invoke(UIManager.Instance, null);

@@ -60,6 +60,7 @@ public partial class RolodexDeck : VBoxContainer {
 		focus = next;
 		onFocus?.Invoke(next);
 		CardFlicked?.Invoke();
+		OfficeFoley.Play(this, "card", -12f);
 		fan.QueueRedraw(); edges.QueueRedraw(); edges.UpdateMinimumSize();
 
 		bool forward = direction > 0;

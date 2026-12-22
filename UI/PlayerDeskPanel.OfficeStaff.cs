@@ -309,7 +309,7 @@ public partial class PlayerDeskPanel {
 					move.CustomMinimumSize = new Vector2(36, 30);
 					move.Disabled = !desk.AtHome || up == (number == "1");
 					move.TooltipText = up ? "Move up" : "Move down";
-					move.Pressed += () => ChangeOfficeInstructions(desk, !employee.MailingFirst, employee.AllowExtra);
+					move.Pressed += () => ChangeOfficeInstructions(desk, !employee.MailingFirst, employee.AllowExtra, announceSuccess: false);
 					row.AddChild(move);
 				}
 			} else Cell(heading ? "MOVE" : "—", 76, PaperTheme.Rust);
@@ -339,9 +339,9 @@ public partial class PlayerDeskPanel {
 		}
 	}
 
-	private void ChangeOfficeInstructions(PlayerDesk desk, bool mailFirst, bool extra) => Act(() => {
+	private void ChangeOfficeInstructions(PlayerDesk desk, bool mailFirst, bool extra, bool announceSuccess = true) => Act(() => {
 		bool ok = desk.SetOfficeInstructions(mailFirst, extra, out string message);
-		Say(message, ok);
+		if (!ok || announceSuccess) Say(message, ok);
 		return ok;
 	});
 

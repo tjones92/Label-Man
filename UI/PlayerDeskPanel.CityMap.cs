@@ -56,6 +56,9 @@ public partial class PlayerDeskPanel {
 		status.AddChild(streetDate);
 		streetTime = new TimeCard();
 		status.AddChild(streetTime);
+		streetCalendar = Btn("CALENDAR  ▼");
+		streetCalendar.Name = "StreetCalendar";
+		streetCalendar.Pressed += ToggleFolderTime;
 		streetBack = Btn("‹ CITY MAP");
 		streetBack.SizeFlagsVertical = SizeFlags.ShrinkCenter;
 		streetBack.Pressed += () => {
@@ -92,6 +95,7 @@ public partial class PlayerDeskPanel {
 		streetContentScroll.AddChild(streetContent);
 		streetCommands = new HBoxContainer();
 		stack.AddChild(streetCommands);
+		streetCommands.AddChild(streetCalendar);
 	}
 
 	private void UseStreetLayout(bool show) {
@@ -158,13 +162,7 @@ public partial class PlayerDeskPanel {
 		streetClose.Text = desk.AtHome ? "RETURN TO OFFICE" : "BACK TO DESK";
 		idleRow.Visible = !desk.InStudio;
 		bookButton.Visible = !desk.InStudio;
-		SetWaitPreview(waitOneButton, desk, 1);
-		SetWaitPreview(waitThreeButton, desk, 3);
-		int evening = desk.HoursUntil(17);
-		SetWaitPreview(waitEveningButton, desk, evening);
-		waitEveningButton.Disabled |= evening <= 0;
-		waitEveningButton.Text = evening <= 0 ? "EVENING'S HERE" : "WAIT FOR EVENING";
-		if (evening <= 0) waitEveningButton.TooltipText = "Evening scouting hours have begun.";
+		streetCalendar.Disabled = desk.InStudio;
 		RefreshPickUp(desk);
 
 		Clear(streetMapColumn);

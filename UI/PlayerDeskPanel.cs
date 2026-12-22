@@ -28,19 +28,17 @@ public partial class PlayerDeskPanel : Control {
 	private WallClock deskClock;
 	private Button bookButton;
 	private TimeCard timeCard;
-	private Label fatigueMorning, locationLine, cashAmount, cashRent;
-	private PanelContainer cashSlip, clockNote, imprintPlate;
+	private Label locationLine, cashAmount, cashRent;
+	private PanelContainer cashSlip, imprintPlate;
 	private Button dateButton;
 	private PaperStyleBox folderPaper, filePaper;
 	private PanelContainer fileSheet;
-	private bool timeOpen;
-	private FirstWeekStep? lastTimeStep;
-	private Button waitOneButton, waitThreeButton;
+	private Button streetCalendar;
+	private Button CalendarTrigger => streetOverlay.Visible ? streetCalendar : dateButton;
 	private Control pageStain;   // the coffee ring overlay on the scrolled page
 	private PanelContainer feedbackToast;
 	private Timer feedbackToastTimer;
 	private HBoxContainer tabs, idleRow;
-	private Button waitEveningButton;
 	private ScrollContainer contentScroll;
 	private VBoxContainer content, contentRoot;
 	private readonly List<Button> tabButtons = new();
@@ -124,8 +122,8 @@ public partial class PlayerDeskPanel : Control {
 	}
 
 	public void Open() {
-		timeOpen = false;
-		lastTimeStep = null;
+		if (!Visible && !browsingSaves && streetPage == null && !studioMode && !inRolodex && PlayerDesk.Instance?.HasLabel == true)
+			OfficeFoley.Play(this, "folder", -9f);
 		Visible = true;
 		MoveToFront();
 		Refresh();
@@ -165,6 +163,7 @@ public partial class PlayerDeskPanel : Control {
 	public void ClosePanel() {
 		if (liveSet?.Visible == true) DismissTheSet();
 		if (!studioMode && PlanReturnToDesk()) return;
+		if (FilesOpen) OfficeFoley.Play(this, "folder", -12f);
 		Visible = false;
 		LeaveRolodex();
 		if (streetPage == StreetPage.StationCall) PlayerDesk.Instance.EndCall(PlayerDesk.Instance.ActiveCall);
@@ -287,6 +286,8 @@ public partial class PlayerDeskPanel : Control {
 		header.AddChild(deskClock);
 		dateButton = Btn("");
 		dateButton.Name = "FolderCalendar";
+		// Popups dismiss on mouse-down. Toggle on that same edge so release cannot reopen it.
+		dateButton.ActionMode = BaseButton.ActionModeEnum.Press;
 		dateButton.ThemeTypeVariation = PaperTheme.Calendar;
 		dateButton.SizeFlagsVertical = SizeFlags.ShrinkCenter;
 		dateButton.AddThemeFontOverride("font", PaperTheme.TypedBold);
@@ -321,16 +322,11 @@ public partial class PlayerDeskPanel : Control {
 		clockLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 		clockLabel.SizeFlagsVertical = SizeFlags.ShrinkCenter;
 		clockLabel.ClipContents = true;
-		// Secondary screens keep their date line. In the files this row unfolds from the clock.
+		// Secondary screens keep their date line. The files reserve this space for callers.
 		alertRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 34) };
 		alertRow.AddThemeConstantOverride("separation", 12);
 		root.AddChild(alertRow);
 		alertRow.AddChild(clockLabel);
-		fatigueMorning = TimeMorningLabel();
-		clockNote = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-		clockNote.AddThemeStyleboxOverride("panel", PaperStyleBox.Sheet(new Color("f6eac6"), 12, 5, 3));
-		clockNote.AddChild(fatigueMorning);
-		alertRow.AddChild(clockNote);
 		nextUpLabel = Btn("");
 		nextUpLabel.CustomMinimumSize = new Vector2(0, 30);
 		nextUpLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -359,32 +355,8 @@ public partial class PlayerDeskPanel : Control {
 		statusLabel = new Label { Visible = false };
 		alertRow.AddChild(statusLabel);
 
-		// Passing time without working, so you can wait out the clock -- the clubs don't open till evening
-		// and there's no other way to move the day forward from the desk.
+		// Incoming calls remain accessible with the calendar closed.
 		idleRow = new HBoxContainer();
-		idleRow.AddThemeConstantOverride("separation", 8);
-		var wait1 = waitOneButton = Btn("WAIT 1h");
-		wait1.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.PassTime(1, out string m, stopForCallers: true); Say(m, ok); return ok; });
-		idleRow.AddChild(wait1);
-		var wait3 = waitThreeButton = Btn("WAIT 3h");
-		wait3.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.PassTime(3, out string m, stopForCallers: true); Say(m, ok); return ok; });
-		idleRow.AddChild(wait3);
-		var waitEve = Btn("WAIT FOR EVENING");
-		waitEveningButton = waitEve;
-		waitEve.Pressed += () => Act(() => {
-			int h = PlayerDesk.Instance.HoursUntil(17);
-			if (h <= 0) { Say("Evening hours have already begun.", false); return false; }
-			bool ok = PlayerDesk.Instance.PassTime(h, out string m, stopForCallers: true); Say(m, ok); return ok;
-		});
-		idleRow.AddChild(waitEve);
-		var endDay = Btn("END THE DAY");
-		endDay.TooltipText = "Close today's office and see the Morning Paper.";
-		endDay.Pressed += () => UIManager.Instance?.AdvanceOneDayFromDesk();
-		idleRow.AddChild(endDay);
-		var skip = Btn("SKIP DAYS…");
-		skip.TooltipText = "Choose a date or upcoming event to skip to.";
-		skip.Pressed += () => UIManager.Instance?.OpenCalendarSkipOptionsFromDesk();
-		idleRow.AddChild(skip);
 		BuildPickUpButton(idleRow);   // the phone ringing while he waits (PlayerDesk.Callers)
 		alertRow.AddChild(idleRow);
 		root.AddChild(nextUpLabel);
@@ -492,7 +464,10 @@ public partial class PlayerDeskPanel : Control {
 		var button = Btn(title);
 		button.CustomMinimumSize = new Vector2(125, 46);
 		button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-		button.Pressed += () => { if (index == 4) OpenBooks(); else GoToTab(index, page); };
+		button.Pressed += () => {
+			if (index != currentTab) OfficeFoley.Play(this, "card", -12f);
+			if (index == 4) OpenBooks(); else GoToTab(index, page);
+		};
 		tabs.AddChild(button);
 		tabButtons.Add(button);
 	}
@@ -558,21 +533,16 @@ public partial class PlayerDeskPanel : Control {
 	// REFRESH
 	// ========================================================================
 
-	private void ToggleFolderTime() {
-		timeOpen = !timeOpen;
-		SetFolderTime(PlayerDesk.Instance);
-		HighlightFirstWeekTarget(PlayerDesk.Instance);
-	}
+	private void ToggleFolderTime() => UIManager.Instance?.ShowCalendarPopup(CalendarTrigger);
 
 	private void SetFolderTime(PlayerDesk desk) {
 		// An incoming call must never be hidden behind the clock.
 		bool available = !desk.InStudio && TimeManager.Instance != null;
 		dateButton.Disabled = !available;
-		idleRow.Visible = available && (timeOpen || desk.Calling != PlayerDesk.CallerAt.None);
+		idleRow.Visible = available && desk.Calling != PlayerDesk.CallerAt.None;
 		alertRow.Visible = idleRow.Visible;
-		clockNote.Visible = idleRow.Visible && fatigueMorning.Visible;
 		dateButton.Text = TimeManager.Instance is { } time
-			? $"{time.CurrentDate.DayName[..3]} {time.CurrentDate.ToHeadlineString()}\n{time.GetTimeString()}  {(idleRow.Visible ? "▲" : "▼")}"
+			? $"{time.CurrentDate.DayName[..3]} {time.CurrentDate.ToHeadlineString()}\n{time.GetTimeString()}  ▼"
 			: "CLOCK";
 	}
 
@@ -641,12 +611,10 @@ public partial class PlayerDeskPanel : Control {
 		fileSheet.QueueRedraw();
 		locationLine.Visible = cashSlip.Visible = dateButton.Visible = files;
 		clockLabel.Visible = !files;
-		clockNote.Hide();
 		deskClock.MouseDefaultCursorShape = timeCard.MouseDefaultCursorShape = files ? CursorShape.PointingHand : CursorShape.Arrow;
 		nextUpLabel.Visible = inGame;
 		if (firstWeekCard != null) firstWeekCard.Visible = false;
 		if (!inGame) redInkLabel.Visible = false;
-		fatigueMorning.Visible = false;
 		deskClock.Visible = timeCard.Visible = bookButton.Visible = false;   // the in-game desk shows them again below
 
 		if (browsingSaves) {
@@ -696,20 +664,6 @@ public partial class PlayerDeskPanel : Control {
 			clockLabel.Text = $"{time?.CurrentDate.ToHeadlineString()}  •  {time?.GetTimeString()}  •  {CashMarkup(desk.Label.cashReserves)} cash";
 			Clear(content); RenderStudioWindow(desk); return;
 		}
-		// The idle row is built once, so the evening button has to be re-read from the clock every refresh.
-		if (waitEveningButton != null) {
-			bool mullAtDesk = desk.AtHome && desk.IsMullingConviction;
-			waitOneButton.Text = mullAtDesk ? "MULL OVER 1h" : "WAIT 1h";
-			waitThreeButton.Text = mullAtDesk ? "MULL OVER 3h" : "WAIT 3h";
-			SetWaitPreview(waitOneButton, desk, 1);
-			SetWaitPreview(waitThreeButton, desk, 3);
-			bool eveningStarted = (time?.CurrentHour ?? 9) >= 17;
-			waitEveningButton.Disabled = eveningStarted;
-			waitEveningButton.Text = eveningStarted ? "EVENING'S HERE" : mullAtDesk ? "MULL OVER UNTIL EVENING" : "WAIT FOR EVENING";
-			if (eveningStarted) waitEveningButton.TooltipText = "Evening scouting hours have begun.";
-			else SetWaitPreview(waitEveningButton, desk, desk.HoursUntil(17));
-		}
-
 		if (tabButtons.Count == 0) {
 			BuildTabs(); currentTab = 1; currentPage = PageRoster; tabScroll.Clear();
 			// The founding form was a long scroll; the first desk opens at the top of the roster, not wherever that left off.
@@ -734,11 +688,7 @@ public partial class PlayerDeskPanel : Control {
 		string where = desk.AtHome ? $"at the office in {home}" : $"on the road in {desk.CurrentCity?.name ?? "town"}";
 		RefreshTimeCard(time, desk);
 		bookButton.Visible = time != null;
-		SetTimeMorning(fatigueMorning, desk);
 		RefreshPickUp(desk);
-		if (desk.FirstWeekCurrent is { } step && step != lastTimeStep && FirstWeekTargets(desk, step).Any(t => t.StartsWith("WAIT ") || t is "END THE DAY" or "SKIP DAYS…"))
-			timeOpen = true;
-		lastTimeStep = desk.FirstWeekCurrent;
 		SetFolderTime(desk);
 		string city = string.IsNullOrEmpty(label.headquartersCity) ? region : label.headquartersCity;
 		string place = desk.AtHome ? city : $"On the road, {desk.CurrentCity?.name ?? "town"}";
@@ -749,7 +699,8 @@ public partial class PlayerDeskPanel : Control {
 		cashAmount.AddThemeColorOverride("font_color", label.cashReserves < 0 ? CashRed : CashBlack);
 		cashRent.Text = $"{RentMonthsInHand(label)} mo. rent";
 		if (time != null) {
-			dateButton.TooltipText = deskClock.TooltipText = timeCard.TooltipText = "Wait or advance the calendar.\n" + timeCard.TooltipText;
+			string condition = string.IsNullOrEmpty(desk.FatigueMorningLine) ? "" : desk.FatigueMorningLine + "\n";
+			dateButton.TooltipText = deskClock.TooltipText = timeCard.TooltipText = "Wait or advance the calendar.\n" + condition + timeCard.TooltipText;
 		}
 		// A running tab is survivable, but the bank is watching. Spell out the credit line and the clock on it.
 		redInkLabel.Visible = label.cashReserves < 0f;
@@ -1402,7 +1353,7 @@ public partial class PlayerDeskPanel : Control {
 				actions.AddChild(hold);
 			}
 			var remove = Btn("REMOVE");
-			remove.Pressed += () => Act(() => { PlayerDesk.Instance.RemoveFromNotebook(artist.artistId); Say("Removed from the notebook.", true); return true; });
+			remove.Pressed += () => Act(() => { PlayerDesk.Instance.RemoveFromNotebook(artist.artistId); return true; });
 			actions.AddChild(remove);
 			content.AddChild(actions);
 		}
@@ -4002,7 +3953,11 @@ public partial class PlayerDeskPanel : Control {
 				box.ClipText = true;
 				box.TooltipText = box.Text;
 				string stopId = stop.StopId;
-				box.Toggled += on => Act(() => { bool ok = PlayerDesk.Instance.AssignRunnerStop(stopId, on, out string message); Say(message, ok); return ok; });
+				box.Toggled += on => Act(() => {
+					bool ok = PlayerDesk.Instance.AssignRunnerStop(stopId, on, out string message);
+					if (!ok) Say(message, false);
+					return ok;
+				});
 				grid.AddChild(box);
 			}
 			content.AddChild(grid);

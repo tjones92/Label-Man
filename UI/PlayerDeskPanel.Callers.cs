@@ -57,6 +57,7 @@ public partial class PlayerDeskPanel {
 
 	/// <summary>The card: who it was, what they said, and anything to answer while they're still on the line or at the door.</summary>
 	public static void ShowCallerCard(Node host, CallerCard card) {
+		OfficeFoley.Play(host, card.AtTheDoor ? "door" : "receiver", -9f);
 		var desk = PlayerDesk.Instance;
 		var modal = PaperModal.Open(host, card.AtTheDoor ? "AT THE DOOR" : "THE PHONE", 600);
 		var from = modal.AddText(card.From);

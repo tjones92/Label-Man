@@ -11,6 +11,7 @@ public partial class PlayerDeskPanel {
 
 	public void OpenAppointmentBook(PlayerDesk desk, Node host = null) {
 		if (desk?.Label == null) return;
+		OfficeFoley.Play(host ?? this, "paper", -11f);
 		if (appointmentBook != null && IsInstanceValid(appointmentBook)) appointmentBook.Close();
 		var modal = appointmentBook = PaperModal.Open(host ?? this, "THE BOOK", 760);
 		var clock = TimeManager.Instance;

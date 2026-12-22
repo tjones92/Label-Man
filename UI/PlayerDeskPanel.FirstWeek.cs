@@ -160,10 +160,8 @@ public partial class PlayerDeskPanel {
 				OpenStreet(StreetPage.Sets);
 				break;
 			case FirstWeekStep.Answer:
-				Say("END THE DAY is in the header, beside the WAIT buttons. The Morning Paper says who called back.", true);
-				break;
 			case FirstWeekStep.Record or FirstWeekStep.Cut when desk.FirstWeekStudioTomorrow:
-				Say("Too late for a studio date today. END THE DAY is in the header; book the room in the morning.", true);
+				ToggleFolderTime();
 				break;
 			case FirstWeekStep.Record:
 			case FirstWeekStep.Cut:
@@ -176,10 +174,8 @@ public partial class PlayerDeskPanel {
 				OpenBooks();
 				break;
 			case FirstWeekStep.Date when desk.FirstWeekDateTomorrow:
-				Say(desk.FirstWeekHow(step.Value).How, true);
-				break;
 			case FirstWeekStep.Release:
-				UIManager.Instance?.OpenCalendarSkipOptionsFromDesk();
+				ToggleFolderTime();
 				break;
 			case FirstWeekStep.Assemble or FirstWeekStep.Press or FirstWeekStep.Date:
 				GoToTab(CatalogTab, PageCatalog);
@@ -259,7 +255,7 @@ public partial class PlayerDeskPanel {
 				?? buttons.FirstOrDefault(b => !b.Disabled && b.HasMeta("town_travel") && b.GetMeta("town_travel").AsString() == StudioPin)
 				?? buttons.FirstOrDefault(b => b.Name == "TownPin_" + StudioPin);
 			if (desk.FirstWeekStudioTomorrow || desk.FirstWeekStudioOvernight)
-				studio = buttons.FirstOrDefault(b => b.Text == "END THE DAY");
+				studio = CalendarTrigger;
 			GlowOn(studio);
 			return;
 		}
@@ -290,7 +286,7 @@ public partial class PlayerDeskPanel {
 				? buttons.FirstOrDefault(b => theSetQueue.FirstOrDefault() == again ? b.Text is "TALK TO THEM" or "SIT DOWN ON TERMS" : b.Text == "LET THEM GO")
 				: buttons.FirstOrDefault(b => b.HasMeta("scouting_artist") && b.GetMeta("scouting_artist").AsString() == again);
 			// The sets are listed and theirs isn't among them yet: a day on.
-			if (hit == null && !atTheSet && buttons.Any(b => b.HasMeta("scouting_artist"))) hit = buttons.FirstOrDefault(b => b.Text == "END THE DAY");
+			if (hit == null && !atTheSet && buttons.Any(b => b.HasMeta("scouting_artist"))) hit = CalendarTrigger;
 			if (hit != null) { GlowOn(hit); return; }
 		}
 		// The studio's booking sheet: two songs ticked (or every one there is), then the room booked. The sheet is long, so
@@ -337,8 +333,7 @@ public partial class PlayerDeskPanel {
 		if (step == FirstWeekStep.Answer && desk.FirstWeekVisitLater && modal.Count == 0 && buttons.Any(b => b.HasMeta("set_ends"))) {
 			int leave = desk.SceneDay * 24 * 60 + (desk.FirstWeekLeaveAt ?? 0);
 			var fits = buttons.Where(b => b.HasMeta("set_ends") && b.GetMeta("set_ends").AsInt32() <= leave && b.Text is "GO & WAIT" or "LISTEN").Cast<Control>().ToList();
-			string wait = (desk.FirstWeekLeaveAt ?? 0) - desk.NowMinute >= 180 ? "WAIT 3h" : "WAIT 1h";
-			if (buttons.FirstOrDefault(b => b.Text == wait) is { } waitButton) fits.Add(waitButton);
+			if (CalendarTrigger.IsVisibleInTree() && !CalendarTrigger.Disabled) fits.Add(CalendarTrigger);
 			if (fits.Count > 0) { GlowOnAll(fits); return; }
 		}
 		// Their side's two times for a visit: both glow, and the player picks (the appointment book).
@@ -363,6 +358,11 @@ public partial class PlayerDeskPanel {
 		}
 		foreach (var pool in new[] { modal, buttons }) {
 			foreach (string target in FirstWeekTargets(desk, step.Value)) {
+				if (pool == buttons && target is "WAIT 1h" or "WAIT 3h" or "END THE DAY" or "SKIP DAYS…" &&
+					CalendarTrigger.IsVisibleInTree() && !CalendarTrigger.Disabled) {
+					hit = CalendarTrigger;
+					break;
+				}
 				hit = pool.FirstOrDefault(b => b.Text.StartsWith(target, System.StringComparison.Ordinal)
 					&& (!b.HasMeta("first_week_single") || b.GetMeta("first_week_single").AsString() == singleId)
 					&& !(target == "CATALOG" && currentTab == CatalogTab)

@@ -1,9 +1,13 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="PackedScene" path="res://UI/Office/office.glb" id="1_office"]
 [ext_resource type="PackedScene" path="res://UI/Office/OfficeRolodex.tscn" id="2_rolodex"]
 
 [ext_resource type="PackedScene" path="res://UI/Office/conviction_drawer.glb" id="3_drawer"]
+[ext_resource type="Shader" path="res://UI/Office/pressed_glass.gdshader" id="4_glass"]
+
+[sub_resource type="ShaderMaterial" id="Glass"]
+shader = ExtResource("4_glass")
 
 [sub_resource type="ViewportTexture" id="ViewportTexture_office"]
 resource_local_to_scene = true
@@ -47,6 +51,10 @@ positional_shadow_atlas_size = 4096
 render_target_update_mode = 1
 
 [node name="Office" parent="RoomViewport" instance=ExtResource("1_office")]
+
+[node name="Molded glass ashtray" parent="RoomViewport/Office" index="9"]
+material_override = SubResource("Glass")
+cast_shadow = 0
 
 [node name="Right record sleeves" parent="RoomViewport/Office" index="16"]
 visible = false

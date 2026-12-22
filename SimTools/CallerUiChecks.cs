@@ -38,8 +38,32 @@ public partial class CallerUiChecks : Node {
 		GetViewport().GetTexture().GetImage().SavePng(ProjectSettings.GlobalizePath("res://SimLogs/caller-ui-" + name + ".png"));
 	}
 
+	private void CheckFoley() {
+		var reel = new System.Collections.Generic.List<byte>();
+		int rate = 0;
+		foreach (string name in new[] { "folder", "card", "paper", "calendar", "clock", "ashtray", "drawer-open",
+				"drawer-close", "knock", "door", "ring", "receiver", "dial" }) {
+			var clip = OfficeFoley.Get(name);
+			byte[] samples = clip.Data;
+			int peak = 0;
+			for (int i = 0; i < samples.Length; i += 2)
+				peak = Math.Max(peak, Math.Abs((int)BitConverter.ToInt16(samples, i)));
+			if (peak < 500 || peak > 32000 || (rate != 0 && clip.MixRate != rate))
+				throw new InvalidOperationException($"Unexpected foley level or sample rate for {name}");
+			rate = clip.MixRate;
+			reel.AddRange(samples);
+			reel.AddRange(new byte[rate/2]);
+		}
+		Check(rate > 0, "office foley renders without silence or clipping");
+		if (OS.GetCmdlineUserArgs().Contains("--foley-preview")) {
+			var preview = new AudioStreamWav { Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = rate, Data = reel.ToArray() };
+			Check(preview.SaveToWav(ProjectSettings.GlobalizePath("res://SimLogs/office-foley.wav")) == Error.Ok, "foley preview saved");
+		}
+	}
+
 	public override async void _Ready() {
 		try {
+			CheckFoley();
 			PlayerDesk.AutosaveOffForChecks = true;
 			await Frame();
 			var desk = PlayerDesk.Instance; var clock = TimeManager.Instance;
@@ -78,12 +102,36 @@ public partial class CallerUiChecks : Node {
 			var ashtray = All().OfType<Button>().Single(b => b.Name == "OfficeAshtray" && b.IsVisibleInTree());
 			var ash = All().OfType<Node3D>().Where(n => n.Name.ToString().StartsWith("OfficeAshtrayWaste")).ToArray();
 			Check(ash.Length == PlayerDesk.AshtrayCapacity && ash.All(n => !n.Visible), "the ashtray starts clean");
+			Check(All().OfType<MeshInstance3D>().Any(m => m.Name == "Upstairs office sundries" && m.IsVisibleInTree()),
+				"the upstairs desk details are loaded");
+			await Screenshot("upstairs");
+			var calendar = All().OfType<Button>().Single(b => b.Name == "CalendarBtn");
+			calendar.EmitSignal(Button.SignalName.Pressed);
+			await Frame();
+			var waitMenu = All().OfType<PopupPanel>().Single(p => p.Name == "CalendarPopup");
+			var options = waitMenu.GetNode<VBoxContainer>("Margin/Options");
+			Check(waitMenu.Visible && !options.GetNode<Button>("WaitOne").Visible &&
+				options.GetNode<Button>("EndDay").Visible && options.GetNode<Button>("Friday").Visible &&
+				options.GetNode<Button>("NextEvent").Visible && ButtonNamed("SKIP 7 DAYS") != null,
+				"the desk calendar advances days without hourly waits");
+			waitMenu.Hide();
+			await Frame();
 			ashtray.EmitSignal(Button.SignalName.Pressed);
 			await Frame();
-			var waitMenu = All().OfType<PanelContainer>().Single(p => p.Name == "OfficeWaitMenu");
-			Check(waitMenu.IsVisibleInTree() && !PaperModal.IsOpen &&
-				ashtray.GetGlobalRect().HasPoint(waitMenu.GetGlobalRect().GetCenter()), "the wait menu sits over the ashtray without dimming the room");
+			Check(!options.GetNode<Button>("EndDay").Visible && !options.GetNode<Button>("Friday").Visible &&
+				!options.GetNode<Button>("NextEvent").Visible && ButtonNamed("SKIP 7 DAYS") == null,
+				"the ashtray offers waits only");
+			Check(waitMenu.Visible && !PaperModal.IsOpen && waitMenu.Position.Y + waitMenu.Size.Y <= ashtray.GetGlobalRect().Position.Y,
+				"the shared calendar opens above the ashtray");
 			Check(ButtonNamed("WAIT 1h") != null && Shows("WAIT FOR EVENING"), "the popover offers the other two waits");
+			var buttons = Nodes(options).OfType<Button>().Where(b => b.IsVisibleInTree()).ToArray();
+			Check(buttons.Length == 3 && buttons.Zip(buttons.Skip(1)).All(pair =>
+				pair.First.GetGlobalRect().End.X <= pair.Second.GetGlobalRect().Position.X) &&
+				!options.GetChildren().OfType<Label>().Any(l => l.Visible), "only three horizontal waits, without a date or header");
+			Check(buttons[0].Text.EndsWith(PlayerDesk.ClockText(desk.NowMinute + desk.WaitMinutes(1))) &&
+				buttons[1].Text.EndsWith(PlayerDesk.ClockText(desk.NowMinute + desk.WaitMinutes(3))) &&
+				buttons[2].Text.EndsWith(PlayerDesk.ClockText(desk.NowMinute + desk.WaitMinutes(desk.HoursUntil(17)))),
+				"each wait shows its destination time");
 			await Screenshot("ashtray-wait");
 			var wait = ButtonNamed("WAIT 3h");
 			wait.EmitSignal(Button.SignalName.Pressed);
@@ -91,21 +139,28 @@ public partial class CallerUiChecks : Node {
 			await Frame();
 			Check(!waitMenu.Visible && ash.Count(n => n.Visible) == 1 && desk.CaptureState().AshtrayBatches == 1,
 				"the wait adds one visible batch to the current day's save");
+			var vinyl = (ShaderMaterial)All().OfType<TextureRect>().Single(t => t.Name == "VinylPortrait").Material;
+			Check(vinyl.GetShaderParameter("glint").AsSingle() > 0, "the vinyl highlight moves as the clock advances");
 			var hotspot = All().OfType<Button>().FirstOrDefault(b => b.Name == "RingingPhone");
 			//GD.Print($"  debug hotspot={hotspot != null} visible={hotspot?.Visible} inTree={hotspot?.IsVisibleInTree()} parent={hotspot?.GetParent()?.Name} parentVisible={(hotspot?.GetParent() as CanvasItem)?.IsVisibleInTree()} paper={(GetTree().Root.FindChild("MorningPaper", true, false) as Control)?.Visible} intro={(GetTree().Root.FindChild("OfficeIntro", true, false) as CanvasItem)?.Visible}");
 			Check(hotspot is { } && hotspot.IsVisibleInTree(), "a hotspot sits over the ringing phone");
 			float lowestLift = float.PositiveInfinity, highestLift = 0f;
-			bool baseStill = true, receiverVertical = true;
-			for (int i = 0; i < 12; i++) {
-				await ToSignal(GetTree().CreateTimer(0.025), Timer.SignalName.Timeout);
+			bool baseStill = true, receiverVertical = true, landed = false;
+			// Contact lasts only 22 ms. Sample every rendered frame through a full hop
+			// instead of polling on a timer that can skip the landing.
+			for (double elapsed = 0; elapsed < 2; elapsed += GetProcessDeltaTime()) {
+				await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 				Vector3 offset = receiver.Position - receiverRest.Origin;
 				lowestLift = Mathf.Min(lowestLift, offset.Y);
 				highestLift = Mathf.Max(highestLift, offset.Y);
 				baseStill &= phone.Transform.IsEqualApprox(baseRest);
 				receiverVertical &= Mathf.IsZeroApprox(offset.X) && Mathf.IsZeroApprox(offset.Z) && receiver.Basis.IsEqualApprox(receiverRest.Basis);
+				landed |= highestLift > .006f && offset.Y < .001f;
+				if (elapsed >= .3 && landed) break;
 			}
 			Check(baseStill && receiverVertical, "the base stays still and the receiver moves straight up and down");
-			Check(lowestLift >= 0f && lowestLift < .001f && highestLift is > .006f and < .01f, "the receiver hops just off the cradle and lands again during the ring");
+			Check(landed && lowestLift >= 0f && highestLift is > .006f and < .01f,
+				$"the receiver hops just off the cradle and lands again during the ring ({lowestLift*1000:F1}–{highestLift*1000:F1} mm)");
 			await Screenshot("01-ringing", 0.2);
 
 			panel.OpenAtTab("ROSTER"); await Frame();
@@ -207,6 +262,7 @@ public partial class CallerUiChecks : Node {
 			ButtonNamed("↓").EmitSignal(Button.SignalName.Pressed);
 			await Frame();
 			Check(desk.OfficeEmployee.MailingFirst, "moving phones down prioritizes the mailing tray");
+			Check(!Shows("The new office instructions are on file."), "priority changes do not post a confirmation");
 			ButtonNamed("PERSONNEL FILE").EmitSignal(Button.SignalName.Pressed);
 			await Frame();
 			Check(All().OfType<PaperModal>().Any(m => Nodes(m).OfType<LedgerTable>().Any()), "personnel file opens with qualifications");
@@ -232,6 +288,8 @@ public partial class CallerUiChecks : Node {
 			var shopFront = roomViewport.GetNode<Node3D>("Storefront/Storefront shell");
 			Check(shopFront.IsVisibleInTree() && !receiver.IsVisibleInTree() && phoneButton.GetRect() != oldPhoneArea &&
 				!camera.GlobalTransform.IsEqualApprox(wideShot), "loading a storefront switches the model, camera and phone hotspot");
+			Check(All().OfType<Node3D>().Count(n => n.Name.ToString().StartsWith("OfficeAshtrayWaste") && n.IsVisibleInTree())
+				== moved.AshtrayBatches, "the storefront shows only the saved ashtray contents");
 			await Screenshot("07-storefront");
 			Check(desk.RestoreState(upstairs, out message), message);
 			await Frame();

@@ -363,7 +363,7 @@ public partial class PlayerDeskPanel {
 			if (entry.mailingRecordId != null && desk.RecordsOnTheTable().Any(item => item.RecordId == entry.mailingRecordId))
 				rid = entry.mailingRecordId;
 			rolodexPitchRecordId = rid;
-			desk.PlaceCall(entry, rid, out string msg);
+			if (desk.PlaceCall(entry, rid, out string msg) != null) OfficeFoley.Play(this, "dial", -9f);
 			if (!string.IsNullOrEmpty(msg)) Say(msg);
 			Refresh();
 		};

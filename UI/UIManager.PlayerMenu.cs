@@ -7,7 +7,7 @@ public partial class UIManager {
 
 	private void BuildPlayerMenuNavigation() {
 		mainHud.ClockButton.Pressed += () => {
-			if (CanUseOfficeNavigation() && !DeskCovered() && !PaperModal.IsOpen) ShowCalendarPopup();
+			if (CanUseOfficeNavigation() && !DeskCovered() && !PaperModal.IsOpen) ShowCalendarPopup(mainHud.ClockButton);
 		};
 		playerMenuButton = mainHud.PortraitButton;
 		playerMenuButton.Pressed += () => {
