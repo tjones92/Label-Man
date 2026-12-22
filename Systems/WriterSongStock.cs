@@ -357,11 +357,13 @@ public static class WriterSongStock {
 	}
 
 	/// <summary>The chooser picked this composition: register and credit it once and hold it for the master
-	/// <paramref name="reserveKey"/>. Nothing is spent until that master is committed. False if the song is gone.</summary>
+	/// <paramref name="reserveKey"/>. Nothing is spent until that master is committed. False if the song is gone, unless it
+	/// is another act's song already out: that is a cover, and there is nothing to hold.</summary>
 	internal static bool Claim(SongComposition song, SimulatedArtist artist, string reserveKey, int year) {
 		if (song == null || !IsBookSong(song.songId)) return true;
 		BookSong s = Get(song.songId);
-		if (s == null || s.State != BookSongState.Unrecorded || reserved.ContainsKey(s.SongId)) return false;
+		if (s == null || s.State != BookSongState.Unrecorded) return !song.awaitsRelease && song.originArtistId != artist?.artistId;
+		if (reserved.ContainsKey(s.SongId)) return false;
 		previews.Remove(song);
 		if (CompositionCatalogService.GetSong(s.SongId) == null) {
 			CowritingService.CreditBookSong(song, artist, s.Writers, s.WriterNames, s.Shares, reserveKey, year);

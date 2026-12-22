@@ -850,8 +850,11 @@ public static class CompositionCatalogService {
 		// is what promotes them into the recent-hit pool for future covers.
 		if (top40) {
 			song.isCoverable = true;
-			RegisterCoverableHit(song);
-			RepertoireProvenance.Admit(song, "chartPromoted", year: year, recordId: record.baseRecord.recordId);
+			// An album charting does not put out the song stamped on it, which is none of its tracks.
+			if (!song.awaitsRelease) {
+				RegisterCoverableHit(song);
+				RepertoireProvenance.Admit(song, "chartPromoted", year: year, recordId: record.baseRecord.recordId);
+			}
 		}
 
 		// Phase 5 (scoped to credit telemetry -- see [[lineup-churn-never-fires]]: no solo career spins
