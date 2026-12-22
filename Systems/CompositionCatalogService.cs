@@ -741,8 +741,8 @@ public static class CompositionCatalogService {
 			song.rights.controllerArtistId = artist.artistId;
 		}
 		CowritingService.CreditOriginal(song, artist, record.recordId, year);
-		// Song-only registration: an artist-original is reachable by id but is NOT a selectable cover
-		// candidate. It enters coverableHitsByGenre only if it charts (Phase 4).
+		// Song-only registration: reachable by id, in no cover pool yet. Putting it on a record admits it as unpublished
+		// repertoire (ApplyToRecord), except a player act's, which waits for a release (awaitsRelease); a chart run also admits it.
 		PolarSongMetadataService.EnsureComposition(song);
 		AddSong(song);
 		IndexControllerLabel(song);
@@ -782,6 +782,7 @@ public static class CompositionCatalogService {
 	private static string NextSongId() => $"song_{++songCounter:D7}";
 	private static void AuthorOriginalContext(SongComposition song,SimulatedArtist artist) {
 		song.originArtistId=artist.artistId;
+		song.awaitsRelease=PlayerDesk.Instance?.Label is AILabel player&&artist.labelId==player.labelId;
 		CompositionShapeVariation.AuthorContext(song,artist.primaryGenre==Genre.Gospel||song.primaryGenre==Genre.Gospel?SongContentContext.Sacred:SongContentContext.Secular,
 			"procedural-artist-original:"+artist.artistId+":"+artist.primaryGenre);
 	}
@@ -1034,7 +1035,7 @@ public static class CompositionCatalogService {
 
 	// Phase 5 admissions are independent of chart outcome. Routes persist on compositions and indexes already serialize.
 	public static void AdmitRepertoire(SongComposition song,string route,int year,string recordId=null) {
-		if(song==null||!song.isCoverable)return;
+		if(song==null||!song.isCoverable||song.awaitsRelease)return;
 		if(!song.repertoireAdmissionRoutes.Contains(route)) {
 			song.repertoireAdmissionRoutes.Add(route);TouchEstablishment(song);RegisterCoverableHit(song);
 			RepertoireProvenance.Admit(song,route,song.repertoireSeedFamily,year,recordId);
@@ -1042,6 +1043,8 @@ public static class CompositionCatalogService {
 	}
 	public static void RecordRepertoireRelease(SongComposition song,int year,string recordId,bool album) {
 		if(song==null||LiveRepertoire.AuditPhase<5)return;
+		// The admission held back while nobody could have heard it.
+		if(song.awaitsRelease){song.awaitsRelease=false;AdmitUnpublished(song,year,recordId);}
 		if(song.repertoireFirstReleaseYear==0){song.repertoireFirstReleaseYear=year;TouchEstablishment(song);}
 		if(album)AdmitRepertoire(song,"albumRepertoire",year,recordId);
 		else if(song.commercialHook>=.55f)AdmitRepertoire(song,"locallyFamiliar",year,recordId);

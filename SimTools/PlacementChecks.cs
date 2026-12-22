@@ -275,6 +275,16 @@ public partial class PlacementChecks : Node {
 				after != null ? "No word back on the posted tape" : "The posted tape was answered (or the song was held elsewhere first)");
 
 			Check(desk.Placements.All(d => d.LedgerAgrees()), "Every placement's ledger agrees");
+
+			// Nobody can cover what nobody has heard: the weak song and the act's own never came out, months on.
+			var unheard = new[] { sWeak, keptSong.songId };
+			var rivalCuts = ChartManager.Instance.GetAllRecords().Select(r => r.baseRecord).Where(r => !r.isPlayerOwned)
+				.Where(r => unheard.Contains(r.songId) || r.album != null && r.album.GetAllTracks().Any(t => t != null && unheard.Contains(t.songId))).ToList();
+			Check(rivalCuts.Count == 0 && unheard.All(id => !CompositionCatalogService.IsCoverableHit(CompositionCatalogService.GetSong(id))
+					&& CompositionCatalogService.GetSong(id).repertoireAdmissionRoutes.Count == 0),
+				"No rival record of a song of yours that never came out, and it is in no cover pool");
+			Check(!CompositionCatalogService.GetSong(sPlain).awaitsRelease && CompositionCatalogService.IsCoverableHit(CompositionCatalogService.GetSong(sPlain)),
+				"The one you released is out in the world: coverable like anyone's");
 			GD.Print($"PLACEMENT_CHECKS_PASS checks={checks}");
 			GetTree().Quit(0);
 		} catch (Exception e) {
