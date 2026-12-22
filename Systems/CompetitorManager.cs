@@ -1420,6 +1420,8 @@ public partial class CompetitorManager : Node {
 			if (ledger != null && runtimeData.baseRecord.playerMasterDealId == null) {
 				ledger.OweRoyalty(artist?.artistId, royaltyExpense);
 				settlementRoyaltyHeld += royaltyExpense;
+				// A producer's points come off what the label takes in: the sale less the house's cut.
+				ledger.OweProducerPoints(runtimeData.baseRecord, retailGross - skimAmount);
 			}
 			// The decomposition identity gross - cogs - skim - royalty = net has to hold, so the royalty
 			// leg books what the label actually bore.

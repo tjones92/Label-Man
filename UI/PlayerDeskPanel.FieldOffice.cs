@@ -188,6 +188,8 @@ public partial class PlayerDeskPanel {
 			if (desk.Catalog.Statements.FirstOrDefault(s => s.RecordId == id) is { } statement)
 				Body($"{title} · drawn {LocalSceneRoomService.Date(statement.Day).ToShortString()}\n{desk.RoyaltyStatementText(statement)}");
 			Do(desk, $"DRAW THE STATEMENT FOR {title.ToUpperInvariant()}", () => (desk.DrawRoyaltyStatement(id, out string m), m));
+			if (desk.SecretaryCanDoBooks && desk.StatementOutOfDate(id))
+				Do(desk, $"HAVE {desk.OfficeEmployee.Person.Name.ToUpperInvariant()} DRAW IT", () => (desk.SecretaryStatement(id, out string m), m));
 		}
 		if (desk.OwnsFixture(OfficeFixture.Recorder))
 			foreach (var song in CompositionCatalogService.SongsControlledBy(desk.Label.labelId).Where(s => !desk.HasPitchReel(s.songId)).Take(6)) {

@@ -81,6 +81,8 @@ public sealed record OfficeFieldBook {
 	public List<OfficeProjectWeek> ProjectWeeks { get; set; } = new();
 	public List<OfficeWalkIn> WalkIns { get; set; } = new();
 	public int WalkNumber { get; set; }
+	/// <summary>Sides a music fan on the payroll has already brought up.</summary>
+	public List<string> NotedSides { get; set; } = new();
 	public bool ScoutNights { get; set; }
 	/// <summary>The last minute the field desk has been carried through to.</summary>
 	public int Cursor { get; set; }
@@ -299,11 +301,15 @@ public partial class PlayerDesk {
 				}
 				if (best != null && PrintMaster(artist, choice, best, date.RoomCost / choices.Count, LocalSceneRoomService.Date(date.Day), year, week)) {
 					printed++;
+					if (leader is { Role: OfficeRole.Producer, Points: > 0 })
+						Catalog.Points.Add(new(masters[^1].Record.recordId, masters[^1].Record.masterId, leader.Name, leader.Points));
 					notes.Add($"“{choice.Title}”, take {best.Number} of {takes}");
 				}
 			}
 		} finally { pendingSession = console; }
 		string missed = date.Songs.Count > choices.Count ? " Some material was no longer available." : "";
+		if (printed > 0 && leader is { Role: OfficeRole.Producer, Points: > 0 }) missed += $" {leader.Name} has {leader.Points:F0}% on these sides.";
+		if (printed > 0) Credit(leader, OfficeRole.Producer, $"Turned in {date.ActName}'s date: {string.Join("; ", notes)}.");
 		string text = printed == 0 ? $"{date.ActName}: nothing usable came off the tape.{missed}" : $"{date.ActName}: {string.Join("; ", notes)}. Room ${date.RoomCost:N0}.{missed}";
 		AddOfficePaper($"{date.Producer}'s session report", text);
 		Note($"{date.Producer} turned in the date. {text}");
@@ -411,6 +417,7 @@ public partial class PlayerDesk {
 		var shops = StopsInCity(town).Where(s => s.Kind == StopKind.Shop).ToList();
 		var stocked = shops.Where(s => s.OnHand.TryGetValue(route.RecordId, out var lot) && lot.Remaining > 0).ToList();
 		int shelf = stocked.Sum(s => s.OnHand[route.RecordId].Remaining);
+		string sawSomeone = null;
 		var lines = new List<string> {
 			$"{CityName(town)}: {2 * DistanceModel.GetRoadMilesBetween(Label.homeCityId, town):N0} miles, ${route.TripCost:F2} gas and meals.",
 			stocked.Count == 0 ? $"No shop there has “{TitleForRecord(route.RecordId)}”. Didn't ask anybody to play it."
@@ -429,8 +436,11 @@ public partial class PlayerDesk {
 				ServiceStation(route.RecordId, station.stationId,
 					met ? Mathf.Lerp(DropOffConvictionCool, DropOffConviction, rep.Skills[0] / 100f) : ReceptionistConviction, ServicingSource.HandDelivered);
 				lines.Add(met ? $"Saw the man at {station.callsign} and left a copy." : $"{station.callsign}: left a copy at the front desk.");
+				if (met) sawSomeone = station.callsign;
 			}
 		}
+		if (stocked.Count > 0) Credit(rep, OfficeRole.Distribution, $"{CityName(town)}: checked {shelf} on the shelf.");
+		if (sawSomeone != null) Credit(rep, OfficeRole.NationalPromo, $"{CityName(town)}: saw the man at {sawSomeone}.");
 		string text = string.Join("\n", lines);
 		AddOfficePaper($"{rep.Name}'s call report", text);
 		Note($"{rep.Name} is back. {string.Join(" ", lines)}");
@@ -587,7 +597,8 @@ public partial class PlayerDesk {
 		}
 		var stations = regions.SelectMany(r => (ChartManager.Instance?.ReporterStationsInRegion(r) ?? Array.Empty<RadioStation>()).Where(s => s != null))
 			.OrderBy(s => FieldUnit($"national|{day}|{s.stationId}")).Take(2 + man.Skills[1] / 25).ToList();
-		float toll = OfficeFarToll(5), spent = 0f;
+		int minutes = 5 + (HasTrait(man.Trait, ChatterboxTrait) ? 1 : 0);
+		float toll = OfficeFarToll(minutes), spent = 0f;
 		var lines = new List<string>();
 		foreach (var station in stations) {
 			if (spent + toll > campaign.TollCap) break;
@@ -599,12 +610,13 @@ public partial class PlayerDesk {
 				OfficeExpense(MasterPostage);
 			}
 			spent += toll;
-			Office.Tolls.Add(new(NationalToll, campaign.RecordId, man.Name, day, 5, toll));
+			Office.Tolls.Add(new(NationalToll, campaign.RecordId, man.Name, day, minutes, toll));
 			ServiceStation(campaign.RecordId, station.stationId, has ? ReceptionistConviction : Mathf.Lerp(MailingServicedConviction, ReceptionistConviction, man.Skills[0] / 100f),
 				ServicingSource.Mailed);
 			lines.Add(has ? $"{station.callsign}: called about the copy they have." : $"{station.callsign}: called and posted a copy.");
 		}
 		if (lines.Count == 0) return;
+		if (minutes > 5) lines.Add($"{man.Name} talks: {minutes} minutes a call.");
 		AddOfficePaper($"{man.Name}'s station log", $"{string.Join("\n", lines)}\nTolls ${spent:F2}, on the next bill.");
 		Changed?.Invoke();
 	}
@@ -738,6 +750,7 @@ public partial class PlayerDesk {
 		Promo = field.Promo is { } p ? p with { Cities = p.Cities.ToList() } : null,
 		Campaign = field.Campaign is { } c ? c with { } : null,
 		ProjectWeeks = field.ProjectWeeks?.ToList() ?? new(),
-		WalkIns = field.WalkIns?.Select(w => w with { }).ToList() ?? new()
+		WalkIns = field.WalkIns?.Select(w => w with { }).ToList() ?? new(),
+		NotedSides = field.NotedSides?.ToList() ?? new()
 	};
 }

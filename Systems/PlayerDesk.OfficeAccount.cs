@@ -7,7 +7,8 @@ public enum OfficePhoneService { None = 0, Extension = 1, SecondLine = 2, KeySet
 
 public sealed record OfficeServiceOrder(OfficePhoneService Services, int Day);
 public sealed record OfficeTollTicket(string Destination, string RecordId, string Caller, int Day, int Minutes, float Cost, bool Billed = false);
-public sealed record OfficePlantCall(string RecordId, string Caller, int Start, int Ends, int Line, int HeldUntil = 0);
+/// <summary><paramref name="Minutes"/> is the connected time that gets billed; time spent on hold pushes the end back, not the bill.</summary>
+public sealed record OfficePlantCall(string RecordId, string Caller, int Start, int Ends, int Line, int HeldUntil = 0, int Minutes = 5);
 public sealed record OfficeReliefShift(string Name, int Day, int Start, int End, float Pay, int BusyUntil = 0);
 
 public sealed record OfficeAccount {
@@ -257,19 +258,20 @@ public partial class PlayerDesk {
 		if (!RequirePhysicalOffice(out message)) return false;
 		var run = pressOrders.OrderBy(p => p.Arrives).FirstOrDefault();
 		int line = OfficePlantLine;
+		int minutes = 5 + (HasTrait(OfficeEmployee?.Person.Trait, ChatterboxTrait) ? 1 : 0);
 		if (run == null || !OfficeStaffOnDuty || secretary.BusyUntil > OfficeNow || OfficeLineBusy(line) || !OfficeOpenAt(OfficeNow) ||
-			NowMinute < 540 || NowMinute + 5 > 1020 || !OfficeShiftDay(SceneDay, OfficeShift.FullWeek) ||
-			!SecretaryShiftAt(SceneDay, NowMinute + 4, out _)) {
-			message = "The plant call needs an active run, an open plant, a free line and five minutes of staffed coverage."; return false;
+			NowMinute < 540 || NowMinute + minutes > 1020 || !OfficeShiftDay(SceneDay, OfficeShift.FullWeek) ||
+			!SecretaryShiftAt(SceneDay, NowMinute + minutes - 1, out _)) {
+			message = "The plant call needs an active run, an open plant, a free line and time in the staffed day."; return false;
 		}
 		float recent = Office.Tolls.Where(t => t.Day > SceneDay - 7 && t.Destination != NationalToll).Sum(t => t.Cost);
-		if (recent + OfficeFarToll(5) > OfficeWeeklyTollCap) {
+		if (recent + OfficeFarToll(minutes) > OfficeWeeklyTollCap) {
 			message = "That call would exceed the signed weekly toll limit."; return false;
 		}
-		Office.PlantCall = new(run.RecordId, OfficeEmployee.Person.Name, OfficeNow, OfficeNow + 5, line);
-		secretary.BusyUntil = OfficeNow + 5;
+		Office.PlantCall = new(run.RecordId, OfficeEmployee.Person.Name, OfficeNow, OfficeNow + minutes, line, Minutes: minutes);
+		secretary.BusyUntil = OfficeNow + minutes;
 		OccupyOfficeLine(line, secretary.BusyUntil);
-		message = $"{OfficeEmployee.Person.Name} is calling the plant on No. {line}. Five connected minutes, ${OfficeFarToll(5):F2} on the next bill.";
+		message = $"{OfficeEmployee.Person.Name} is calling the plant on No. {line}. {(minutes > 5 ? "Six connected minutes (they talk)" : "Five connected minutes")}, ${OfficeFarToll(minutes):F2} on the next bill.";
 		Changed?.Invoke();
 		return true;
 	}
@@ -278,7 +280,7 @@ public partial class PlayerDesk {
 		if (Office.PlantCall is not { } call || call.Ends > until) return;
 		Office.PlantCall = null;
 		int day = call.Start / MinutesPerDay;
-		Office.Tolls.Add(new("Pressing plant", call.RecordId, call.Caller, day, 5, OfficeFarToll(5)));
+		Office.Tolls.Add(new("Pressing plant", call.RecordId, call.Caller, day, call.Minutes, OfficeFarToll(call.Minutes)));
 		var order = PressingOrderFor(call.RecordId);
 		string text = order == null ? "The run is out of the plant." : $"The delivery book shows {order.Arrives.ToHeadlineString()}.";
 		secretary.Slips.Insert(0, new() { Id = $"plant-status|{call.Start}", From = "The pressing plant", Text = text,

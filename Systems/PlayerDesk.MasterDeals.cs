@@ -596,6 +596,7 @@ public partial class PlayerDesk {
 		CompetitorManager.Instance.RecordExpense(buyer, cash);
 		Label.cashReserves += cash;
 		Label.monthlyRevenue += cash;
+		OweProducerPoints(RecordOrMaster(offer.RecordId), t.Advance);
 
 		if (offer.Released) {
 			var runtime = ReleasedRecords.First(r => r.baseRecord?.recordId == offer.RecordId);
@@ -758,6 +759,7 @@ public partial class PlayerDesk {
 			d.Add(today, MasterLedgerKind.Statement, pay);
 			Label.cashReserves += pay;
 			Label.monthlyRevenue += pay;
+			OweProducerPoints(RecordOrMaster(d.RecordId), pay);
 		}
 		float toAct = 0f;
 		if (d.Terms.Kind == MasterDealKind.Lease && d.ActUnitsUnsettled > 0) {

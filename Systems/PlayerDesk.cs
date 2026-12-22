@@ -3801,6 +3801,7 @@ public partial class PlayerDesk : Node {
 			artist.totalRoyaltyEarnings += royalty;
 		}
 		float net = gross - royalty;
+		OweProducerPoints(rec.baseRecord, gross);
 		// Publishing directive Part II §II.0: the same two-sided disc a carton of trunk stock is, so both
 		// compositions owe the mechanical here too (see BookSale for the full reasoning).
 		float sideA = 0f, sideB = 0f;
@@ -3921,6 +3922,7 @@ public partial class PlayerDesk : Node {
 		Spend(ArtistBuyInHours);
 		stock.Remaining -= take;
 		float net = take * ArtistBuyInPrice;
+		OweProducerPoints(rec.baseRecord, net);
 		// Directive §5.1: these are copies sold, same as any other channel -- the publisher is owed its
 		// 2c-per-side mechanical on them exactly as it is on a trunk or carton sale (see BookSale).
 		float sideA = 0f, sideB = 0f;
@@ -5336,6 +5338,7 @@ public partial class PlayerDesk : Node {
 		}
 		// The act's royalty is real either way; the RUNNER's cut (if any) comes out of what's left, before
 		// the label ever sees it -- labelShare is 1f for a straight trunk sale, 1-commission for a runner one.
+		OweProducerPoints(rec.baseRecord, gross * labelShare);
 		float fullNet = gross - royalty;
 		float net = fullNet * labelShare;
 		float commission = fullNet - net;
@@ -5892,6 +5895,7 @@ public partial class PlayerDesk : Node {
 
 		RecordRuntimeData rec = ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == sale.RecordId);
 		if (rec != null) rec.lifetimeLabelNet -= netRev;
+		OweProducerPoints(RecordOrMaster(sale.RecordId), -grossRev);
 
 		weeklyTrunkUnits.TryGetValue(sale.RecordId, out int runningUnits);
 		weeklyTrunkUnits[sale.RecordId] = Mathf.Max(0, runningUnits - units);

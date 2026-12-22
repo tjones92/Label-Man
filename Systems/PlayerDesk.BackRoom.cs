@@ -37,6 +37,16 @@ public sealed record OfficeCrewMember {
 	public int BusyUntil { get; set; }
 	/// <summary>A trait with a consequence the papers can show, or null.</summary>
 	public string Trait { get; set; }
+	public int WeeksPaid { get; set; }
+	public List<OfficeAssignment> Practice { get; set; } = new();
+	public bool PromotionNoted { get; set; }
+	/// <summary>Strain carried over from the front desk.</summary>
+	public int Strain { get; set; }
+	public OfficePayStub LastCheck { get; set; }
+	/// <summary>Producer's points on the sides of dates they run, as a percentage.</summary>
+	public float Points { get; set; }
+	/// <summary>Percentage of the arrears they collect.</summary>
+	public float Commission { get; set; }
 }
 
 public sealed record OfficeCrewSearch {
@@ -59,6 +69,10 @@ public sealed record OfficeShortPayment {
 	public CollectionStage Stage { get; set; }
 	public int AnswerDay { get; set; }
 	public int Skill { get; set; }
+	/// <summary>Who on the payroll has the file, or null when the owner does.</summary>
+	public string Handler { get; set; }
+	/// <summary>Who caught that the house had taken this deduction once already.</summary>
+	public string FlaggedBy { get; set; }
 }
 
 public sealed record OfficePaper(int Day, string Title, string Text);
@@ -152,12 +166,15 @@ public partial class PlayerDesk {
 	// ---- Standing order and pick tickets ---------------------------------------------------------------------------
 
 	public bool OfficeHasPackingHelp => Office.Crew.Any(m => m.Role == OfficeRole.ShippingClerk && !m.Paused) ||
-		OfficeEmployee is { Paused: false } || Office.Packer != null;
+		OfficeEmployee is { Paused: false } && SecretaryLifts || Office.Packer != null;
+
+	private string NoPackerText => OfficeEmployee is { Paused: false } e && !SecretaryLifts
+		? $"{e.Person.Name} won't lift boxes. Hire a shipping clerk or book the Saturday man." : null;
 
 	public bool SignStandingOrder(out string message) {
 		if (!RequireOfficeStaffAction(out message)) return false;
 		if (Office.Standing != null) { message = "A standing order is already signed."; return false; }
-		if (!OfficeHasPackingHelp) { message = "There's nobody to release orders to. Hire office or shipping help first."; return false; }
+		if (!OfficeHasPackingHelp) { message = NoPackerText ?? "There's nobody to release orders to. Hire office or shipping help first."; return false; }
 		Office.Standing = new(SceneDay, StandingDailyCopies, StandingFreightLimit);
 		message = $"Signed: up to {StandingDailyCopies} copies an account a day, cash accounts, carriage to ${StandingFreightLimit:F0}, no substitutions.";
 		AddOfficePaper("Standing order", message);
@@ -228,7 +245,7 @@ public partial class PlayerDesk {
 		if (!TryShippingOrder(order, out var shop, out message)) return false;
 		if (order.ReservedCopies <= 0) { message = "Reserve the carton before writing the pick ticket."; return false; }
 		if (PickTicketFor(order) != null) { message = "That order already has a pick ticket."; return false; }
-		if (!OfficeHasPackingHelp) { message = "There's nobody to pack it."; return false; }
+		if (!OfficeHasPackingHelp) { message = NoPackerText ?? "There's nobody to pack it."; return false; }
 		if (order.ReservedCopies < order.RequestedQty && !TakeOfficePhoneTime(PickUpMinutes)) {
 			message = "A partial delivery needs a free line to confirm the split with the shop.";
 			return false;
@@ -357,7 +374,9 @@ public partial class PlayerDesk {
 				Role = role,
 				Name = ApplicantFirstNames[(first + 3 + i * 5) % ApplicantFirstNames.Length] + " " + ApplicantLastNames[(last + 3 + i * 7) % ApplicantLastNames.Length],
 				LastJob = seasoned ? terms.SeniorJob : terms.LastJob,
-				Trait = role is OfficeRole.Arranger or OfficeRole.Producer && Pick($"trait{i}", 3) == 0 ? PerfectionistTrait : null,
+				Trait = RollTraits($"{key}|{i}", CrewTraitPool(role)),
+				Points = role == OfficeRole.Producer ? (seasoned ? 2 : 1) : 0,
+				Commission = role == OfficeRole.Distribution && seasoned ? 2 + Pick($"commission{i}", 4) : 0,
 				Guarantee = MathF.Round(wage * OfficeWageIndex(Label.homeCityId), MidpointRounding.AwayFromZero)
 			};
 			for (int s = 0; s < 5; s++) person.Skills.Add((seasoned ? 60 : 35) + Pick($"skill{i}.{s}", 26));
@@ -379,7 +398,7 @@ public partial class PlayerDesk {
 		if (CrewHireBlock(person.Role) is { } block) { message = block; return false; }
 		int start = NextOfficeStart(OfficeShift.FullWeek);
 		AdvanceOfficeWork(OfficeNow);
-		Office.Crew.Add(person with { Skills = person.Skills.ToList(), StartDay = start, PaidThrough = start + 7,
+		Office.Crew.Add(person with { Skills = person.Skills.ToList(), Practice = new(), StartDay = start, PaidThrough = start + 7,
 			Guarantee = Math.Max(person.Guarantee, Money(OfficeMinimumWageAt(start) * 40f)) });
 		Office.CrewSearch = null;
 		message = $"{person.Name} starts {LocalSceneRoomService.Date(start).ToHeadlineString()}, Monday to Friday.";
@@ -435,9 +454,19 @@ public partial class PlayerDesk {
 			}
 			OfficeExpense(member.Guarantee);
 			Note($"Paid {member.Name} ${member.Guarantee:F2} for the week.");
+			member.LastCheck = new(SceneDay, member.PaidThrough - 7, member.Guarantee, 0);
+			// The week now starting is paid at no less than the floor in force when it starts.
+			float renewal = CrewWageFor(member, member.PaidThrough);
+			if (renewal > member.Guarantee) Note($"The minimum wage takes {member.Name} to ${renewal:F2} a week.");
+			member.Guarantee = renewal;
 			member.PaidThrough += 7;
+			member.WeeksPaid++;
+			NotePromotion(member.Role);
 		}
 	}
+
+	private static float CrewWageFor(OfficeCrewMember member, int weekStart) =>
+		Math.Max(member.Guarantee, Money(OfficeMinimumWageAt(weekStart) * 40f));
 
 	/// <summary>Crew checks falling due after <paramref name="after"/> and on or before <paramref name="through"/>.</summary>
 	private float ForecastCrewPay(int after, int through, float cash) {
@@ -445,8 +474,9 @@ public partial class PlayerDesk {
 		foreach (var member in Office.Crew.Where(m => !m.Paused))
 			for (int due = member.PaidThrough; due <= through; due += 7) {
 				if (due <= after) continue;
-				if (cash - total < member.Guarantee) break;
-				total += member.Guarantee;
+				float wage = due == member.PaidThrough ? member.Guarantee : CrewWageFor(member, due - 7);
+				if (cash - total < wage) break;
+				total += wage;
 			}
 		return total;
 	}
@@ -476,9 +506,16 @@ public partial class PlayerDesk {
 		float owed = Money(face - paid);
 		if (Label == null || owed < 1f) return;
 		string house = HouseFor(distributorId)?.distributorName ?? "A wholesale house";
-		Office.ShortPayments.Add(new() { Id = $"short|{SceneDay}|{distributorId}|{++Office.TicketNumber}", House = house,
-			Face = face, Owed = owed, Day = SceneDay });
-		AddOfficePaper("Short remittance", $"{house} paid ${paid:F2} on a ${face:F2} invoice. ${owed:F2} deducted.");
+		var item = new OfficeShortPayment { Id = $"short|{SceneDay}|{distributorId}|{++Office.TicketNumber}", House = house,
+			Face = face, Owed = owed, Day = SceneDay };
+		string caught = "";
+		// Some deductions have been taken once before. It takes somebody who checks the numbers to see it.
+		if (OfficeUnit($"{BandLife.WorldSeed}|twice|{item.Id}") < DuplicateDeductionChance && StaffWith(SharpReturnsTrait) is { } sharp) {
+			item.FlaggedBy = sharp;
+			caught = $" {sharp} checked the number: {house} has deducted invoice {Office.TicketNumber} twice.";
+		}
+		Office.ShortPayments.Add(item);
+		AddOfficePaper("Short remittance", $"{house} paid ${paid:F2} on a ${face:F2} invoice. ${owed:F2} deducted.{caught}");
 		Note($"{house} paid ${paid:N2} on a ${face:N2} invoice. The ${owed:N2} difference is on the desk.");
 		Changed?.Invoke();
 	}
@@ -534,12 +571,16 @@ public partial class PlayerDesk {
 			if (item.AnswerDay > 0 && item.AnswerDay <= SceneDay) AnswerCollection(item);
 			else if (item.AnswerDay == 0 && SceneDay - item.Day >= ShortPaymentDays) Office.ShortPayments.Remove(item);
 			// He sends the reminder himself; a demand or a collector waits for your signature.
-			else if (working && item.AnswerDay == 0 && item.Stage == CollectionStage.Open) SendCollection(item, CollectionStage.Reminded, man.Skills[0]);
+			else if (working && item.AnswerDay == 0 && item.Stage == CollectionStage.Open) {
+				item.Handler = man.Name;
+				SendCollection(item, CollectionStage.Reminded, man.Skills[0]);
+			}
 		}
 	}
 
 	private void AnswerCollection(OfficeShortPayment item) {
 		float chance = item.Stage switch { CollectionStage.Reminded => .30f, CollectionStage.Demanded => .50f, _ => .55f } + (item.Skill - 50) / 200f;
+		if (item.FlaggedBy != null) chance = DuplicateRecoveryChance;
 		bool paid = OfficeUnit($"{BandLife.WorldSeed}|collect|{item.Id}|{(int)item.Stage}") < chance;
 		item.AnswerDay = 0;
 		if (!paid && item.Stage == CollectionStage.Reminded) {
@@ -558,6 +599,14 @@ public partial class PlayerDesk {
 		Label.lifetimeWholesaleWriteOffs -= item.Owed;
 		if (fee > 0f) OfficeExpense(fee);
 		string text = $"{item.House} paid the ${item.Owed:F2} it deducted." + (fee > 0f ? $" The collector kept ${fee:F2}." : "");
+		// One commission on a recovery: the collector's, or else the man whose file it was.
+		if (fee == 0f && item.Handler != null && OfficeCrew(OfficeRole.Distribution) is { Commission: > 0 } chief && chief.Name == item.Handler) {
+			float cut = Money(item.Owed * chief.Commission / 100f);
+			OfficeExpense(cut);
+			text += $" {chief.Name}'s {chief.Commission:F0}% is ${cut:F2}.";
+		}
+		if (item.Handler != null && OfficeEmployee?.Person.Name == item.Handler)
+			CreditSecretary($"Got {item.House}'s ${item.Owed:F2} deduction back.");
 		AddOfficePaper("Recovered", text);
 		Note(text);
 	}
@@ -574,6 +623,7 @@ public partial class PlayerDesk {
 		ResolveCollections();
 		FieldAtDawn();
 		CatalogAtDawn();
+		MusicFanAtDawn();
 		ApplyStandingOrder();
 	}
 }

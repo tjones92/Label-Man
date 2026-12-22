@@ -105,6 +105,7 @@ public partial class PlayerDesk {
 		}
 		employee.Guarantee = check.Guarantee;
 		if (check.Total > 0) Note($"Paid {employee.Person.Name} ${check.Total:F2} for office work.");
+		NotePromotion(null);
 		if (employee.Strain >= 4) Note($"{employee.Person.Name} asks for a lighter week.");
 	}
 
@@ -162,7 +163,7 @@ public partial class PlayerDesk {
 
 	private SecretarySaveData CaptureSecretary() => new() { OfficeVersion = 2, PaidThrough = secretary.PaidThrough, HiredDay = secretary.HiredDay, Unlocked = secretary.Unlocked,
 		Slips = secretary.Slips.Select(s => s with { }).ToList(), RepeatOrders = secretary.RepeatOrders.Select(e => e with { }).ToList(),
-		Employee = OfficeEmployee is { } e ? e with { Person = e.Person with { } } : null,
+		Employee = OfficeEmployee is { } e ? e with { Person = e.Person with { }, Practice = e.Practice?.ToList() ?? new() } : null,
 		Search = secretary.Search is { } s ? s with { Applicants = s.Applicants.Select(a => a with { }).ToList() } : null,
 		Mailing = secretary.Mailing is { } m ? m with { Stations = m.Stations.ToList() } : null,
 		WorkCursor = secretary.WorkCursor, BusyUntil = secretary.BusyUntil, FinalWagesOwed = secretary.FinalWagesOwed,
@@ -174,7 +175,8 @@ public partial class PlayerDesk {
 			Claims = Office.Claims.ToList(), ShortPayments = Office.ShortPayments.Select(p => p with { }).ToList(),
 			Papers = Office.Papers.ToList(), Field = CopyField(Office.Field), Catalog = CopyCatalog(Office.Catalog) } };
 
-	private static OfficeCrewMember CopyCrew(OfficeCrewMember member) => member with { Skills = member.Skills.ToList() };
+	private static OfficeCrewMember CopyCrew(OfficeCrewMember member) =>
+		member with { Skills = member.Skills.ToList(), Practice = member.Practice?.ToList() ?? new() };
 
 	private void RestoreSecretary(SecretarySaveData saved) {
 		secretary = saved ?? new();

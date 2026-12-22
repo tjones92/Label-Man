@@ -122,7 +122,7 @@ public partial class PlayerDesk {
 			var lines = Catalog.Owed.Where(o => o.Quarter == bill.Quarter).ToList();
 			string due = LocalSceneRoomService.Date(bill.DueDay).ToShortString();
 			if (SceneDay == QuarterEnd(bill.Quarter)) {
-				AddOfficePaper($"Royalty statement · {bill.Name}", $"${bill.Amount:N2} owed to acts, writers and publishers. Due {due}.");
+				AddOfficePaper($"Royalty statement · {bill.Name}", $"${bill.Amount:N2} owed to acts, writers{(lines.Any(o => o.ArtistId.StartsWith("producer:", StringComparison.Ordinal)) ? ", producers" : "")} and publishers. Due {due}.");
 				Note($"The {bill.Name} royalty statement is in: ${bill.Amount:N2}, due {due}. Sign under STAFF → FILES.");
 				FlagSkipStop($"{bill.Name} royalties due {due}", EventType.Reminder);
 			}

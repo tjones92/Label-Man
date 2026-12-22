@@ -82,12 +82,24 @@ public partial class PlayerDeskPanel {
 				Say(message, ok);
 				return ok;
 			}));
+			if (desk.SecretaryCanDoBooks) OfficeButton(desk, $"HAVE {desk.OfficeEmployee.Person.Name.ToUpperInvariant()} FILE IT", () => Act(() => {
+				bool ok = desk.SecretaryFileClaim(number, out string message);
+				Say(message, ok);
+				return ok;
+			}));
 		}
 		foreach (var item in desk.Office.ShortPayments.ToArray()) {
 			string state = item.AnswerDay > 0 ? $"answer due {LocalSceneRoomService.Date(item.AnswerDay).ToHeadlineString()}"
 				: item.Stage == CollectionStage.Reminded ? "reminder ignored" : "for your decision";
-			Body($"{item.House} · invoice ${item.Face:F2} · ${item.Owed:F2} deducted · {state}");
+			Body($"{item.House} · invoice ${item.Face:F2} · ${item.Owed:F2} deducted · {state}" +
+				(item.FlaggedBy != null ? $"\n{item.FlaggedBy}: this deduction was already taken once." : ""));
 			string id = item.Id;
+			if (desk.SecretaryCanDoBooks && desk.CanPursue(item, CollectionStage.Reminded))
+				OfficeButton(desk, $"HAVE {desk.OfficeEmployee.Person.Name.ToUpperInvariant()} SEND A REMINDER", () => Act(() => {
+					bool ok = desk.SecretaryRemind(id, out string message);
+					Say(message, ok);
+					return ok;
+				}));
 			OfficeButton(desk, $"REVIEW {item.House.ToUpperInvariant()} · ${item.Owed:F2}", () => {
 				var paper = PaperModal.Open(this, "SHORT REMITTANCE");
 				paper.AddText($"{item.House} paid ${item.Face - item.Owed:F2} on a ${item.Face:F2} invoice.");
@@ -135,7 +147,8 @@ public partial class PlayerDeskPanel {
 			string status = member.Paused ? "PAYROLL ON HOLD" : desk.SceneDay < member.StartDay
 				? "Starts " + LocalSceneRoomService.Date(member.StartDay).ToHeadlineString()
 				: $"Next payday {LocalSceneRoomService.Date(member.PaidThrough).ToHeadlineString()}";
-			Body($"{member.Name} · {title} · ${member.Guarantee:F2} a week · {status}\n{Skills(member)}");
+			Body($"{member.Name} · {title} · ${member.Guarantee:F2} a week · {status}\n{Skills(member)}{CrewTerms(member)}");
+			DrawPromotionOffers(desk, role);
 			if (member.Paused)
 				OfficeButton(desk, $"PAY ${member.Arrears:F2} AND RESUME", () => Act(() => {
 					bool ok = desk.SettleCrewArrears(role, out string message);
@@ -157,7 +170,7 @@ public partial class PlayerDeskPanel {
 				return;
 			}
 			foreach (var person in search.Applicants) {
-				Body($"{person.Name} · {title} · ${person.Guarantee:F2} a week · {person.LastJob}\n{Skills(person)}{(person.Trait != null ? "\n" + person.Trait : "")}");
+				Body($"{person.Name} · {title} · ${person.Guarantee:F2} a week · {person.LastJob}\n{Skills(person)}{CrewTerms(person)}");
 				string name = person.Name;
 				OfficeButton(desk, $"HIRE {name.ToUpperInvariant()}", () => Act(() => {
 					bool ok = desk.SignCrewMember(name, out string message);
@@ -177,6 +190,34 @@ public partial class PlayerDeskPanel {
 				Say(message, ok);
 				return ok;
 			}));
+	}
+
+	/// <summary>The trait, and whatever the job pays beyond the wage.</summary>
+	private static string CrewTerms(OfficeCrewMember person) =>
+		(person.Trait != null ? "\n" + person.Trait : "") +
+		(person.Points > 0 ? $"\n{person.Points:F0}% of what the label takes in on the sides of dates they run" : "") +
+		(person.Commission > 0 ? $"\n{person.Commission:F0}% of the arrears they collect" : "");
+
+	private void DrawPromotionOffers(PlayerDesk desk, OfficeRole? from) {
+		foreach (var to in PlayerDesk.PromotionsFrom(from)) {
+			if (desk.AssignmentsToward(from, to) == 0) continue;
+			string title = PlayerDesk.CrewTitle(to);
+			if (desk.PromotionBlock(from, to) is { } block) {
+				Body($"Toward the {title.ToLowerInvariant()}'s desk · {block}");
+				continue;
+			}
+			float wage = desk.PromotionWage(from, to);
+			OfficeButton(desk, $"OFFER THE {title.ToUpperInvariant()}'S DESK · ${wage:F2} A WEEK", () => {
+				var paper = PaperModal.Open(this, "APPOINTMENT");
+				paper.AddText($"{title}, ${wage:F2} a week from the next working day. The old desk is left vacant and wages earned there are paid now.");
+				paper.AddButton("SIGN THE APPOINTMENT", () => Act(() => {
+					bool ok = desk.Promote(from, to, out string message);
+					Say(message, ok);
+					return ok;
+				}), PaperModal.ButtonKind.Primary);
+				paper.AddButton("NOT YET", null);
+			});
+		}
 	}
 
 	private void DrawOfficePapers(PlayerDesk desk) {

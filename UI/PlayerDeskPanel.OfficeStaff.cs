@@ -157,7 +157,7 @@ public partial class PlayerDeskPanel {
 	private void ReadOfficeApplication(PlayerDesk desk, OfficeApplicant candidate) {
 		var paper = PaperModal.Open(this, "LETTER OF EMPLOYMENT", 715);
 		var start = desk.OfficeApplicantStart(candidate);
-		PersonnelCard(paper.Body, candidate, "FRONT DESK   /   APPLICATION", $"{candidate.LastJob}\nReference · {candidate.Reference}");
+		PersonnelCard(paper.Body, candidate, "FRONT DESK   /   APPLICATION", $"{candidate.LastJob}\nReference · {candidate.Reference}\n{candidate.Trait}");
 		PersonnelLine(paper.Body, "Duties & references", PaperTheme.SerifItalic, 20, PaperTheme.Rust);
 		paper.AddText("Answer the telephone, record orders and prepare signed mailings. Refer purchases and contracts to the owner.");
 		PersonnelLine(paper.Body, candidate.AdminSpeed >= 8
@@ -206,7 +206,7 @@ public partial class PlayerDeskPanel {
 			var person = employee.Person;
 			string role = person.Shift is OfficeShift.Morning or OfficeShift.Afternoon ? "TYPIST" : "SECRETARY";
 			var header = PersonnelCard(content, person, $"{role}   •   FRONT DESK   /   ${employee.Guarantee:F2} PER WEEK",
-				$"{person.Trait}   ·   {PlayerDesk.OfficeShiftText(person.Shift)}\n{desk.OfficeCoverageToday}");
+				$"{person.Trait}\n{PlayerDesk.OfficeShiftText(person.Shift)}\n{desk.OfficeCoverageToday}");
 			header.AddChild(new RubberStamp().Set(status, desk.OfficeStaffOnDuty ? new Color("23603d") : RubberStamp.Red, -.08f, 13));
 			var fileButton = Btn("PERSONNEL FILE");
 			fileButton.SizeFlagsVertical = SizeFlags.ShrinkCenter;
@@ -240,6 +240,7 @@ public partial class PlayerDeskPanel {
 			if (employee.LastCheck is { } check)
 				PersonnelLine(content, $"Last check   ${check.Guarantee + check.Extras:F2}   ·   Week of {LocalSceneRoomService.Date(check.CoversFrom).ToHeadlineString()}", PaperTheme.Typed, 15, PaperTheme.Fade);
 		}
+		if (employee != null) DrawPromotionOffers(desk, null);
 		if (desk.OfficeFinalWagesOwed > 0) Body($"Final wages owed ${desk.OfficeFinalWagesOwed:F2}.");
 		if (desk.Office.Relief is { } relief)
 			Body($"{relief.Name} · Relief on No. 1 · {LocalSceneRoomService.Date(relief.Day).ToHeadlineString()} · {PlayerDesk.ClockText(relief.Start)}–{PlayerDesk.ClockText(relief.End)} · Paid ${relief.Pay:F2}");

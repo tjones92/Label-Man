@@ -43,6 +43,8 @@ public sealed record OfficeCatalogBook {
 	public int LastReactionDay { get; set; }
 	public OfficeRoomBuild Room { get; set; }
 	public List<string> PitchReels { get; set; } = new();
+	/// <summary>Sides a producer holds points on. The terms outlast the employment.</summary>
+	public List<OfficeSidePoints> Points { get; set; } = new();
 }
 
 /// <summary>Catalog and premises (staffing directive step E): the converted house and the suite, fixtures, the front
@@ -457,6 +459,6 @@ public partial class PlayerDesk {
 
 	private static OfficeCatalogBook CopyCatalog(OfficeCatalogBook book) => book == null ? new() : book with {
 		Files = book.Files?.Select(f => f with { }).ToList() ?? new(), Statements = book.Statements?.ToList() ?? new(),
-		Owed = book.Owed?.Select(o => o with { }).ToList() ?? new(), Fixtures = book.Fixtures?.ToList() ?? new(), Room = book.Room is { } r ? r with { } : null, PitchReels = book.PitchReels?.ToList() ?? new()
+		Owed = book.Owed?.Select(o => o with { }).ToList() ?? new(), Fixtures = book.Fixtures?.ToList() ?? new(), Room = book.Room is { } r ? r with { } : null, PitchReels = book.PitchReels?.ToList() ?? new(), Points = book.Points?.ToList() ?? new()
 	};
 }

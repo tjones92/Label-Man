@@ -206,6 +206,10 @@ public partial class PlayerDesk {
 		int copies = order.ReservedCopies;
 		int number = ++Office.ShipmentNumber;
 		OfficeExpense(charge);
+		// Somebody who knows the night man can telephone and have a late carton held.
+		bool held = !carrierPickup && quote.Method == FreightMethod.BusExpress && handover % MinutesPerDay > BusCutoffMinute &&
+			handover % MinutesPerDay <= LateBusCutoffMinute && HasTrait(TraitsOf(worker), NightDispatcherTrait);
+		if (held) handover = handover / MinutesPerDay * MinutesPerDay + BusCutoffMinute;
 		var parcel = new OfficeShipment(number, order.StopId, order.RecordId, copies,
 			OfficeArrivalDay(quote, handover + (carrierPickup && handover % MinutesPerDay > 15 * 60 ? MinutesPerDay : 0)),
 			quote.Method, charge, TransitDamage(number, quote.Method, copies, worker));
@@ -215,9 +219,12 @@ public partial class PlayerDesk {
 		order.RequestedQty -= copies;
 		if (order.RequestedQty == 0) inboundCalls.Remove(order);
 		string text = ShipmentReceiptText(parcel) + $" “{TitleForRecord(parcel.RecordId)}”. Packed by {worker ?? "you"}." +
-			(order.RequestedQty > 0 ? $" {order.RequestedQty:N0} on back order." : "");
+			(order.RequestedQty > 0 ? $" {order.RequestedQty:N0} on back order." : "") +
+			(held ? $" {worker} rang the night dispatcher, who held it for the late bus." : "");
 		AddOfficePaper($"{CarrierPaper(parcel.Method)} {parcel.Number}", text);
 		Note(text);
+		if (OfficeCrew(OfficeRole.ShippingClerk) is { } clerk && clerk.Name == worker)
+			Credit(clerk, OfficeRole.Distribution, $"Shipped {copies:N0} to {ShipmentShopName(parcel.StopId)}.");
 		return parcel;
 	}
 

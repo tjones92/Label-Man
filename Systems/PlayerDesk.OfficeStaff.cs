@@ -42,6 +42,9 @@ public sealed record OfficeEmployment {
 	public float Arrears { get; set; }
 	public bool Paused { get; set; }
 	public OfficePayStub LastCheck { get; set; }
+	public int WeeksPaid { get; set; }
+	public List<OfficeAssignment> Practice { get; set; } = new();
+	public bool PromotionNoted { get; set; }
 }
 
 public sealed record OfficePayStub(int Day, int CoversFrom, float Guarantee, float Extras);
@@ -102,11 +105,11 @@ public partial class PlayerDesk {
 
 		string key = $"{BandLife.WorldSeed}|office|{Label.labelId}|{SceneDay}|{(int)source}|{partTime}";
 		int Pick(string tag, int slots) => (int)(StableUnit(key + "|" + tag) * slots);
+		// Per-applicant tags differ only in the closing index.
+		int PickFor(string tag, int applicant, int slots) => (int)(MixedUnit($"{key}|{tag}{applicant}") * slots);
 		var search = new OfficeSearch { ReadyDay = SceneDay + 7 };
 		int number = 2 + Pick("pool", 2);
 		int first = Pick("first", ApplicantFirstNames.Length);
-		// Per-applicant tags differ only in the closing index.
-		int PickFor(string tag, int applicant, int slots) => (int)(MixedUnit($"{key}|{tag}{applicant}") * slots);
 		int last = Pick("last", ApplicantLastNames.Length);
 		string tradeContact = source == OfficeRecruitingSource.Trade ? OfficeTradeReference()?.displayName : null;
 		for (int i = 0; i < number; i++) {
@@ -123,7 +126,7 @@ public partial class PlayerDesk {
 				Name = ApplicantFirstNames[(first + i * 5) % ApplicantFirstNames.Length] + " " + ApplicantLastNames[(last + i * 7) % ApplicantLastNames.Length],
 				LastJob = source switch { OfficeRecruitingSource.Agency => "Business school typing pool", OfficeRecruitingSource.Trade => "Local trade office", OfficeRecruitingSource.Classified => "Department store office", _ => "Neighborhood shop counter" },
 				Reference = tradeContact ?? (source == OfficeRecruitingSource.Agency ? "Placement secretary" : "Former supervisor"),
-				Trait = source == OfficeRecruitingSource.Agency ? "Fast typist" : source == OfficeRecruitingSource.Trade ? "Trade references" : i % 2 == 0 ? "Knows the neighborhood" : "Neat ledgers",
+				Trait = RollTraits($"{key}|{i}", MusicFanTrait, NoLiftingTrait, NightDispatcherTrait, ChatterboxTrait, SharpReturnsTrait),
 				Shift = shift,
 				SigningBonus = source == OfficeRecruitingSource.Trade ? OfficeTradeSigningBonus : 0f,
 				Wage = MathF.Round(baseWage * OfficeWageIndex(Label.homeCityId), MidpointRounding.AwayFromZero),
@@ -345,6 +348,7 @@ public partial class PlayerDesk {
 		employee.Arrears = 0f;
 		employee.ExtraMinutes = 0;
 		employee.ProductiveMinutes = 0;
+		employee.WeeksPaid++;
 		secretary.PaidThrough = due + 7;
 	}
 }

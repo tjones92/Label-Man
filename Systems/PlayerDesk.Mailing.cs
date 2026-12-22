@@ -210,7 +210,7 @@ public partial class PlayerDesk : Node {
 			if (!OfficeOpenAt(instant) || !SecretaryShiftAt(day, minute, out int extra)) continue;
 			// Phones first, then the signed mailing, then packing.
 			if (instant >= secretary.BusyUntil && secretary.Mailing == null) {
-				if (!DeskPacks(day)) continue;
+				if (!DeskPacks(day) || !SecretaryLifts) continue;
 				int away = WorkPickTicket(employee.Person.Name, employee.Person.BackroomGrit * 10, instant + 1);
 				if (away < 0) continue;
 				employee.ProductiveMinutes++;
