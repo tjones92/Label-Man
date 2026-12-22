@@ -8,14 +8,16 @@ using Godot;
 /// to press, in the register of a voice trying to steer a hungover body (<see cref="PlayerDesk.FirstWeekNudge"/>).
 ///
 /// It never takes the mouse, apart from its own ×, which puts it away until the glow moves on. It lives on its own
-/// canvas layer above the paper modals (layer 60), since the glow is often on a modal's button. It's built once and
-/// moved on the first-week watch's tick, so it adds no nodes while it follows the glow.
+/// canvas layer above the paper modals (layer 60), since the glow is often on a modal's button. A popup window (the
+/// calendar) draws over every layer, so there it stands outside the popup's frame. It's built once and moved on the
+/// first-week watch's tick, so it adds no nodes while it follows the glow.
 /// </summary>
 public partial class PlayerDeskPanel {
 	private CanvasLayer firstWeekSlipLayer;
 	private PanelContainer firstWeekSlip;
 	private LinocutIcon firstWeekSlipBadge;
 	private RichTextLabel firstWeekSlipText;
+	private Button firstWeekSlipClose;
 	private Control firstWeekArrows;
 	private readonly List<Rect2> firstWeekArrowTargets = new();
 	/// <summary>The glow the player put the slip away for; it comes back when the next thing to press changes.</summary>
@@ -59,6 +61,7 @@ public partial class PlayerDeskPanel {
 		close.AddThemeFontSizeOverride("font_size", 18);
 		close.Pressed += () => { firstWeekSlipDismissedFor = FirstWeekSlipKey(); HideFirstWeekSlip(); };
 		row.AddChild(close);
+		firstWeekSlipClose = close;
 		firstWeekSlip.AddChild(row);
 		firstWeekSlipLayer.AddChild(firstWeekSlip);
 	}
@@ -83,8 +86,10 @@ public partial class PlayerDeskPanel {
 
 	/// <summary>Called on every first-week tick after the glow is placed: show, move or hide the slip.</summary>
 	private void PlaceFirstWeekSlip(PlayerDesk desk) {
-		var hits = firstWeekGlowSet.Where(c => IsInstanceValid(c) && c.IsVisibleInTree() && SlipAnchor(c) != null).ToList();
-		if (desk?.FirstWeekCurrent == null || hits.Count == 0 || !IsVisibleInTree()) { HideFirstWeekSlip(); return; }
+		// A glow in a popup window is in that window's own coordinates, and shows whether or not the panel is up.
+		var popup = firstWeekGlowSet.Where(c => IsInstanceValid(c) && c.IsVisibleInTree()).Select(c => c.GetWindow()).FirstOrDefault(w => w != GetWindow());
+		var hits = firstWeekGlowSet.Where(c => IsInstanceValid(c) && c.IsVisibleInTree() && (popup != null || SlipAnchor(c) != null)).ToList();
+		if (desk?.FirstWeekCurrent == null || hits.Count == 0 || popup == null && !IsVisibleInTree()) { HideFirstWeekSlip(); return; }
 		string key = FirstWeekSlipKey();
 		if (key == firstWeekSlipDismissedFor) { HideFirstWeekSlip(); return; }
 		firstWeekSlipDismissedFor = null;
@@ -97,6 +102,9 @@ public partial class PlayerDeskPanel {
 		string text = $"[b]{VoiceName(n.Voice)}[/b]   {n.Text}";
 		if (firstWeekSlipText.Text != text) { firstWeekSlipText.Text = text; firstWeekSlip.ResetSize(); }
 		firstWeekSlip.Visible = true;
+		// A click outside a popup shuts it, so the × could never be reached there.
+		firstWeekSlipClose.Visible = popup == null;
+		if (popup != null) { PlaceFirstWeekSlipBesidePopup(popup, hits[0]); return; }
 
 		// Beside the glow: on whichever side has room, level with the first glowing control, kept inside the window.
 		// The ones in view; if none are, one arrow to the page's edge where the first one is.
@@ -125,6 +133,25 @@ public partial class PlayerDeskPanel {
 
 		firstWeekArrowTargets.Clear();
 		firstWeekArrowTargets.AddRange(targets.Take(4));
+		firstWeekArrows.QueueRedraw();
+	}
+
+	/// <summary>Left of the popup if there's room, else right of it, else under it; the arrow stops at the frame, level with
+	/// the button.</summary>
+	private void PlaceFirstWeekSlipBesidePopup(Window popup, Control hit) {
+		Rect2 frame = new(popup.Position, popup.Size), button = hit.GetGlobalRect();
+		button.Position += popup.Position;
+		Vector2 view = GetViewportRect().Size, size = firstWeekSlip.Size, mid = button.GetCenter();
+		const float gap = 54f;
+		bool left = frame.Position.X - gap - size.X >= 8, right = !left && frame.End.X + gap + size.X <= view.X - 8;
+		float x = left ? frame.Position.X - gap - size.X : right ? frame.End.X + gap
+			: Mathf.Clamp(mid.X - size.X / 2, 8, Mathf.Max(8, view.X - size.X - 8));
+		float y = left || right ? mid.Y - size.Y / 2 : frame.End.Y + gap;
+		firstWeekSlip.Position = new Vector2(x, Mathf.Clamp(y, 8, Mathf.Max(8, view.Y - size.Y - 8)));
+		firstWeekArrowTargets.Clear();
+		// The arrow's target is grown by 7 before drawing, so it starts that far outside the frame.
+		firstWeekArrowTargets.Add(left ? new Rect2(frame.Position.X - 3, mid.Y - 3, 2, 6) : right ? new Rect2(frame.End.X + 1, mid.Y - 3, 2, 6)
+			: new Rect2(mid.X - 3, frame.End.Y + 7, 6, 2));
 		firstWeekArrows.QueueRedraw();
 	}
 

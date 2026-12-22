@@ -461,7 +461,7 @@ public partial class PlayerDeskPanel {
 			var desk = PlayerDesk.Instance;
 			if (desk?.FirstWeekCurrent == null) { GlowOn(null); HideFirstWeekSlip(); return; }
 			if (!studioMode && UIManager.Instance?.FirstWeekCalendarTarget(desk) is { } calendarTarget) {
-				GlowOn(calendarTarget); HideFirstWeekSlip(); return;
+				GlowOn(calendarTarget); PlaceFirstWeekSlip(desk); return;
 			}
 			if (holderMoveOpen || lienNoticeOpen || lienMorningOpen) { GlowOn(null); HideFirstWeekSlip(); return; }
 			if (!IsVisibleInTree()) {
