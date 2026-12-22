@@ -95,8 +95,7 @@ public partial class BluffCheckChecks : Node {
 				var outcome = Enumerable.Range(1, 6).ToDictionary(f => f, Passes);
 				GD.Print("  this holdout, Fixer 1..6: " + string.Join(" ", outcome.Select(p => $"{p.Key}:{(p.Value ? "pass" : "fail")}")));
 				int fail = outcome.Where(p => !p.Value).Select(p => p.Key).DefaultIfEmpty(0).First();
-				int pass = outcome.Where(p => p.Value && p.Key > fail).Select(p => p.Key).DefaultIfEmpty(0).First();
-				if (fail == 0 || pass == 0) GD.Print("note: this state didn't give both a failing and a later passing Fixer; the failure leg was skipped");
+				if (fail == 0) GD.Print("note: this state didn't give a failing Fixer; the failure leg was skipped");
 				else {
 					profile.TheFixer = fail;
 					int regardBefore = desk.ReadRegard(act).Score;
@@ -110,8 +109,11 @@ public partial class BluffCheckChecks : Node {
 						"The Talk shows it shut, and why");
 					string saved = JsonSerializer.Serialize(desk.CaptureState(), SaveGameService.TestJsonOptions);
 					Check(saved.Contains(step.BluffFailedKey), "The failed bluff is in the save");
+					// Being caught cost regard, which can cost the roll a point: find the pass as they stand now.
+					int pass = Enumerable.Range(fail + 1, 6 - fail).FirstOrDefault(Passes);
+					Check(pass > fail, "A better Fixer passes this holdout even after being caught");
 					profile.TheFixer = pass;
-					Check(desk.ObjectionBluff(step, act).Locked == null, $"A Fixer point later ({pass}), it's open again");
+					Check(desk.ObjectionBluff(step, act).Locked == null, $"With a better Fixer ({pass}), it's open again");
 					Check(desk.SayInTalk(act.artistId, TalkVerb.Bluff, out message, out _) && step.Done && step.Bluffed && desk.PendingObjection(act) == null,
 						$"Fixer {pass}: it holds, and {step.Who} is in: " + message);
 					Check(step.BluffWillBeFoundOut.HasValue, "A landed bluff has a saved discovery outcome");

@@ -183,7 +183,8 @@ public partial class MasterDealChecks : Node {
 				"Yours to press, sell or shop again; ledger agrees");
 
 			// A buyer that never releases: the master comes back and the advance is kept.
-			var z = buyers.First(b => b.Block == null && b.Label != X).Label;
+			// Ask again who can pay: weeks have passed, and a label that could then may not now.
+			var z = desk.MasterBuyersFor("chk_weak", int.MaxValue).First(b => b.Block == null && b.Label != X).Label;
 			desk.StageMasterOfferForChecks(new MasterDealOffer { Id = "chk_offer_weak", BuyerLabelId = z.labelId, BuyerName = z.labelName, RecordId = "chk_weak",
 				Title = "Weak Side", ArtistId = act.artistId, Route = MasterRoute.Post, MadeDay = Today(), ExpiresDay = Today() + 21, Read = .5f,
 				Terms = { new MasterDealTerms { Kind = MasterDealKind.Lease, Advance = 150f, RoyaltyRate = .07f, TermWeeks = 52, ReleaseWithinDays = 42 } } });
@@ -212,6 +213,9 @@ public partial class MasterDealChecks : Node {
 			desk.DebugSetPressStock("chk_strong", 120, 20, 500, 128f);
 			var shop = desk.StopsInCity(label.homeCityId).First(s => s.Kind != PlayerDesk.StopKind.Venue);
 			desk.StageFieldStockForChecks("chk_strong", shop, 30);
+			// X has spent weeks trading since it was picked, so set its cash here: what it can pay decides what it offers.
+			float xReserve = X.SigningReserve();
+			X.cashReserves = xReserve + 100000f;
 			var (pickPass, pick) = desk.EvaluateMasterForChecks(X, "chk_strong", MasterRoute.Visit);
 			bool xAccess = SceneRecruitmentService.CanAccess(X, act, ChartManager.Instance.GetCurrentChartWeek());
 			Check(pick != null && pick.Terms.Take(2).Select(t => t.Kind).SequenceEqual(new[] { MasterDealKind.Lease, MasterDealKind.Sale })
@@ -225,12 +229,12 @@ public partial class MasterDealChecks : Node {
 			var (copies, stockValue) = desk.MasterStockValue("chk_strong");
 			Check(copies == 170 && Near(stockValue, 170 * PlayerDesk.MasterStockPerCopy), $"170 copies (office, promo, a shop) worth ${stockValue:F2} at cost");
 			float pickupCost = pick.Terms[0].Advance + stockValue;
-			if (!X.CanAffordToSign(pickupCost)) {
-				Check(!desk.AcceptMasterOffer(pick.Id, 0, out var unfunded) && unfunded.Contains("can't find"),
-					"An unfunded pickup is refused before the stock changes hands");
-				float reserve = EconomicLabelLifecycle.Enabled ? EconomicLabelLifecycle.CommitmentReserve(X, signing: true) : X.GetMonthlyOverhead() * 2f;
-				X.cashReserves = reserve + pickupCost + 1f;
-			}
+			X.cashReserves = xReserve; // nothing to spare
+			Check(!desk.AcceptMasterOffer(pick.Id, 0, out var unfunded) && unfunded.Contains("can't find"),
+				"An unfunded pickup is refused before the stock changes hands: " + unfunded);
+			Check(desk.EvaluateMasterForChecks(X, "chk_strong", MasterRoute.Visit).Offer.Terms.All(t => t.Kind != MasterDealKind.SaleWithAct),
+				"A label that can't pay for the act doesn't offer to take it");
+			X.cashReserves = xReserve + pickupCost + 1f;
 			cash = label.cashReserves; buyerCash = X.cashReserves;
 			Check(desk.AcceptMasterOffer(pick.Id, 0, out var picked), "Sign the pickup lease: " + picked);
 			var pickup = desk.MasterDeals.Last();

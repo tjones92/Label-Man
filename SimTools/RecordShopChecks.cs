@@ -349,6 +349,11 @@ public partial class RecordShopChecks : Node {
 		float cash = desk.Label.cashReserves;
 		panel.OpenAtTab("CATALOG");
 		await Frame();
+		// The log lists titles; the comparison is on the record's own card, the repress behind its order form.
+		var row = Nodes(panel).OfType<Button>().Single(b => b.IsVisibleInTree() && b.HasMeta("record_id") && b.GetMeta("record_id").AsString() == record.recordId);
+		row.EmitSignal(Button.SignalName.Pressed);
+		await Frame();
+		await Press(panel, "ORDER A REPRESS");
 		Check(Shows(panel, "Minimum repress") && Shows(panel, "the master comes back after 52 weeks")
 			&& Shows(panel, "750 sold") && Shows(panel, "900 sold") && Shows(panel, "$800 advance"), "The catalog compares an independent repress, a title lease, and a P&D offer");
 		await Press(panel, "REVIEW P&D OFFER");
@@ -442,8 +447,10 @@ public partial class RecordShopChecks : Node {
 
 		panel.OpenAtTab("CATALOG");
 		await Frame();
-		Check(Shows(panel, "40 sellable · 5 promo"), "The record stack shows the delivered stock split");
+		Check(Shows(panel, "40 sellable   ·   5 promo"), "The record stack shows the delivered stock split");
 		int before = desk.NowMinute;
+		panel.OpenCityMap(PlayerDesk.TownOffice);
+		await Frame();
 		await Press(panel, counter.DisplayName.ToUpperInvariant());
 		Check(panel.StreetOpen && desk.NowMinute == before, "A selling lead opens its counter without spending time");
 		await Arrive(panel, counter.StopId);

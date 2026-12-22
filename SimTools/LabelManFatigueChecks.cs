@@ -151,7 +151,8 @@ public partial class LabelManFatigueChecks : Node {
 		PolarObservation Read(AILabel observer) => PolarPlayerPerception.Observe(axes, .5f, .5f, .5f, .5f, observer,
 			"fatigue-check", "heard-material:ear", "event", PolarEvidenceGate.FirstListen);
 		var heard = Read(Desk.Label);
-		var control = Read(new AILabel { labelId = Desk.Label.labelId, scoutingAbility = Desk.Label.scoutingAbility });
+		// The player hears with their own confidence, not the label's scouting number.
+		var control = Read(new AILabel { labelId = Desk.Label.labelId, scoutingAbility = Desk.PlayerScoutingConfidence });
 		Check(ReferenceEquals(heard, Read(Desk.Label)) && Math.Abs(heard.demandError - control.demandError * (1f + .2f * steps)) < .00001f,
 			"Ear readings have deterministic fatigue-specific evidence and wider uncertainty");
 		if (steps != 2) {
