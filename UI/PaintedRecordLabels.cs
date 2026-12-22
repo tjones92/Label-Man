@@ -46,7 +46,7 @@ public partial class PaintedRecordLabels : Control {
 		if (!Storefront)
 			LabelCrest.DrawDisc45(this, new Rect2(WallCentre - Vector2.One * WallRadius, Vector2.One * WallRadius * 2f), brand, labelName);
 		// The top record of the stack: the same label squashed onto the disc's ellipse.
-		var centre = Storefront ? new Vector2(748, 572) : StackCentre;
+		var centre = Storefront ? new Vector2(748, 588) : StackCentre;
 		DrawSetTransform(centre + new Vector2(0f, -stackLift), 0f, new Vector2(1f, StackSquash));
 		LabelCrest.DrawDisc45(this, new Rect2(Vector2.One * -StackRadius, Vector2.One * StackRadius * 2f), brand, labelName);
 		DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
