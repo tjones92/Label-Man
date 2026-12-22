@@ -31,6 +31,19 @@ public sealed record OfficeAccount {
 	public List<OfficeLabelProof> Proofs { get; set; } = new();
 	public List<OfficeShipment> Shipments { get; set; } = new();
 	public int ShipmentNumber { get; set; }
+	public List<OfficePickTicket> PickTickets { get; set; } = new();
+	public int TicketNumber { get; set; }
+	public OfficeStandingOrder Standing { get; set; }
+	public List<OfficeRelease> Released { get; set; } = new();
+	public List<OfficeCrewMember> Crew { get; set; } = new();
+	public OfficeCrewSearch CrewSearch { get; set; }
+	public int CrewCursor { get; set; }
+	public OfficePackerShift Packer { get; set; }
+	public List<OfficeTransitClaim> Claims { get; set; } = new();
+	public List<OfficeShortPayment> ShortPayments { get; set; } = new();
+	public List<OfficePaper> Papers { get; set; } = new();
+	/// <summary>Copies over the room's limit that an older save already held: stored free until they sell down.</summary>
+	public int StorageGrace { get; set; }
 	public float LastTollBill { get; set; }
 	public int BusyAttempts { get; set; }
 	public int UnattendedAttempts { get; set; }

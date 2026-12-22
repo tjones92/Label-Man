@@ -147,7 +147,9 @@ public partial class PlayerDesk : Node {
 		var ids = targets.Select(s => s.stationId).ToList();
 		if (delegateToOffice) {
 			AdvanceOfficeWork(SceneDay * MinutesPerDay + NowMinute);
-			int minutes = (int)Math.Ceiling(hours * 60 * (1.25 - OfficeEmployee.Person.AdminSpeed * .05));
+			// Open cartons on the only desk slow the paperwork.
+			double clutter = !Office.Storefront && Office.PickTickets.Count > 0 ? 1.2 : 1.0;
+			int minutes = (int)Math.Ceiling(hours * 60 * (1.25 - OfficeEmployee.Person.AdminSpeed * .05) * clutter - 1e-9);
 			secretary.Mailing = new OfficeMailing { RecordId = recordId, RegionId = regionId, Stations = ids,
 				MinutesLeft = minutes, Postage = cost, DelayWeeks = 1 + (int)(StableUnit(officeKey) * 3), RollKey = officeKey };
 			Label.cashReserves -= cost; // Cash and promo copies are placed in the signed job envelope until dispatch.
@@ -187,6 +189,8 @@ public partial class PlayerDesk : Node {
 	}
 
 	private void AdvanceOfficeWork(int until) {
+		ApplyStandingOrder();
+		AdvanceBackRoom(until);
 		int from = secretary.WorkCursor;
 		if (until <= from) return;
 		secretary.WorkCursor = until;
@@ -197,10 +201,20 @@ public partial class PlayerDesk : Node {
 			ReturnOfficeMailing();
 			Note("The signed mailing was returned because the master is out.");
 		}
-		for (int instant = from; instant < until && (secretary.Mailing != null || instant < secretary.BusyUntil); instant++) {
+		for (int instant = from; instant < until &&
+				(secretary.Mailing != null || Office.PickTickets.Count > 0 || instant < secretary.BusyUntil); instant++) {
 			int day = instant / MinutesPerDay;
 			int minute = instant % MinutesPerDay;
 			if (!OfficeOpenAt(instant) || !SecretaryShiftAt(day, minute, out int extra)) continue;
+			// Phones first, then the signed mailing, then packing.
+			if (instant >= secretary.BusyUntil && secretary.Mailing == null) {
+				if (!DeskPacks(day)) continue;
+				int away = WorkPickTicket(employee.Person.Name, employee.Person.BackroomGrit * 10, instant + 1);
+				if (away < 0) continue;
+				employee.ProductiveMinutes++;
+				if (away > 0) secretary.BusyUntil = instant + 1 + away;
+				continue;
+			}
 			employee.ProductiveMinutes++;
 			employee.ExtraMinutes += extra;
 			if (instant < secretary.BusyUntil || secretary.Mailing is not { } mailing || --mailing.MinutesLeft > 0) continue;

@@ -3,7 +3,7 @@ using System.Linq;
 using Godot;
 
 public partial class PlayerDeskPanel {
-	private enum StaffView { Roster, Recruiting, Office }
+	private enum StaffView { Roster, Recruiting, BackRoom, Office }
 	private StaffView staffView;
 	private enum StaffSlot { Desk, Runner, Promotion }
 	private StaffSlot staffSlot;
@@ -63,13 +63,14 @@ public partial class PlayerDeskPanel {
 	private void PageStaff() {
 		var desk = PlayerDesk.Instance;
 		var row = new HBoxContainer();
-		foreach (var (view, title) in new[] { (StaffView.Roster, "ON STAFF"), (StaffView.Recruiting, "RECRUITING"), (StaffView.Office, "OFFICE") })
+		foreach (var (view, title) in new[] { (StaffView.Roster, "ON STAFF"), (StaffView.Recruiting, "RECRUITING"), (StaffView.BackRoom, "BACK ROOM"), (StaffView.Office, "OFFICE") })
 			row.AddChild(FileChoice(title, staffView == view, () => OpenStaffView(view)));
 		fileLinks.Show();
 		fileLinks.AddChild(row);
 		switch (staffView) {
 			case StaffView.Recruiting: DrawOfficeRecruiting(desk); break;
 			case StaffView.Office: DrawOfficePremises(desk); break;
+			case StaffView.BackRoom: DrawOfficeBackRoom(desk); break;
 			default:
 				var staff = HouseForm(desk.Label, "Personnel & payroll", WorkOrder.Serial("staff:" + desk.Label.labelId),
 					staffSlot == StaffSlot.Desk && desk.OfficeEmployee == null ? "VACANT" : null);
@@ -324,8 +325,8 @@ public partial class PlayerDeskPanel {
 			else Assignment(i.ToString(), "Phones & reorders", "As needed", i == 2 && mail > 0 ? "After mail" : "On shift",
 				i == 2 && mail > 0 ? "Lost orders" : "—", true);
 		}
-		Assignment("—", "Invoices & collections", "As due", "Owner", "—");
-		Assignment("—", "Packing & freight", "Per order", "Owner", "—");
+		Assignment("—", "Invoices & collections", "As due", desk.OfficeCrew(BackRoomRole.Distribution)?.Name ?? "Owner", "—");
+		Assignment("—", "Packing & freight", "Per order", desk.OfficeCrew(BackRoomRole.ShippingClerk)?.Name ?? "After mail", "—");
 		PersonnelLine(content, $"{desk.OfficeScheduledHours} h scheduled   ·   {employee.ProductiveMinutes} min worked   ·   {employee.ExtraMinutes} min overtime   ·   Strain {employee.Strain}", PaperTheme.Typed, 15, PaperTheme.Fade);
 		if (employee.Strain < 6)
 			OfficeButton(desk, employee.AllowExtra ? "CANCEL OVERTIME" : $"+15 H OVERTIME   ·   UP TO ${employee.Guarantee * 1.5f * 15 / desk.OfficeScheduledHours:F2}", () =>

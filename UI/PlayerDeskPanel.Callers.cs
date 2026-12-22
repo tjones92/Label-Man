@@ -152,7 +152,7 @@ public partial class PlayerDeskPanel {
 			string takenBy = slip.TakenBy == null ? "" : $"\nTaken by {slip.TakenBy}";
 			Body($"{slip.From} · {LocalSceneRoomService.Date(slip.Day).ToHeadlineString()}{time}\n{slip.Text}\n{slip.Deadline}{takenBy}");
 			var order = slip.StopId == null ? null : desk.OrdersAt(slip.StopId, slip.RecordId).FirstOrDefault();
-			if (desk.IsLocalShippingOrder(order)) DrawShippingOrder(desk, order, slip.From);
+			if (desk.IsShippingOrder(order)) DrawShippingOrder(desk, order, slip.From);
 			if (order is { ReservedCopies: 0, DispatchedCopies: 0 } &&
 				desk.StopsInCity(desk.CurrentCityId).Any(stop => stop.StopId == slip.StopId)) {
 				var fill = Btn("FILL ORDER AT SHOP");

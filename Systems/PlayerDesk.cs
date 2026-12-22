@@ -3030,7 +3030,9 @@ public partial class PlayerDesk : Node {
 			: " The foreman won't promise a quicker place in the queue." : "";
 		if (singlesCounter) counterReply = repeatsAccepted ? $" The foreman cuts the bill to ${cost:N0}." : " The foreman sticks to his quoted price.";
 		if (convictionCounter) Note($"Plant counter for \"{title}\": {counterReply.Trim()}");
-		message = $"Run ordered -- about {lead} days at the plant.{counterReply}";
+		string crowding = StorageWarning();
+		if (crowding != null) Note(crowding);
+		message = $"Run ordered -- about {lead} days at the plant.{counterReply}" + (crowding == null ? "" : " " + crowding);
 		Changed?.Invoke();
 		return true;
 	}
@@ -5777,6 +5779,7 @@ public partial class PlayerDesk : Node {
 		LearnShopStock(stop);
 
 		Note($"Picked up {deadUnits:N0} of \"{title}\" from {stop.DisplayName} -- {returned:N0} back on the shelf at the office, {scuffed:N0} scuffed past selling.");
+		AddOfficePaper("Return receipt", $"{stop.DisplayName}: {deadUnits:N0} of “{title}” off the shelf, {returned:N0} back in stock, {scuffed:N0} written off. No money changes hands.");
 		message = $"{returned:N0} of \"{title}\" back in the office, {scuffed:N0} written off.";
 		Changed?.Invoke();
 		return true;
@@ -5866,6 +5869,9 @@ public partial class PlayerDesk : Node {
 		PlayerStop stop = GetStop(sale.StopId);
 		CountRegionalTrunkSale(sale.RecordId, stop, -units);
 		string cashNote = remainingCredit > 0.5f ? $", ${remainingCredit:N0} out of cash" : " -- absorbed against what they still owed";
+		AddOfficePaper("Returned goods memo", $"{stop?.DisplayName ?? "The one-stop"}: carton {sale.SaleId}, {units:N0} of “{title}”. " +
+			$"Net credit ${netRev:F2}: ${netRev - remainingCredit:F2} against their open invoice, ${remainingCredit:F2} paid out. " +
+			$"{backToStock:N0} back in stock, {scuffed:N0} scuffed. {sale.ReturnableUnits - sale.Returned:N0} still returnable.");
 		Note($"{stop?.DisplayName ?? "The one-stop"} returned {units:N0} of \"{title}\" -- {backToStock:N0} back on the shelf, {scuffed:N0} scuffed{cashNote}.");
 		message = $"{units:N0} of \"{title}\" returned -- {backToStock:N0} back in stock.";
 		if (sale.Returned >= sale.ReturnableUnits) oneStopCartonSales.Remove(sale);
@@ -6112,6 +6118,7 @@ public partial class PlayerDesk : Node {
 		Label.lifetimeWholesaleWriteOffs += receivable.Amount - cashNow;
 
 		Note($"Factored ${receivable.Amount:N0} owed by {houseName} for ${cashNow:N0} cash now ({rate:P0} on the dollar) -- someone else collects it, not you.");
+		AddOfficePaper("Factoring slip", $"{houseName}'s ${receivable.Amount:F2} invoice sold for ${cashNow:F2}. It is off your books: nothing further to collect.");
 		message = $"Sold that invoice for ${cashNow:N0} now, at {rate:P0} on the dollar.";
 		Changed?.Invoke();
 		return true;

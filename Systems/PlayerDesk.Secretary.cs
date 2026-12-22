@@ -55,6 +55,7 @@ public partial class PlayerDesk {
 
 	public void DismissSecretary() {
 		if (OfficeEmployee == null || !RequireOfficeStaffAction(out _)) return;
+		AdvanceOfficeWork(OfficeNow);
 		secretary.FinalWagesOwed += AccruedOfficeBase(OfficeEmployee) + OfficeExtraPay(OfficeEmployee);
 		secretary.Employee = null;
 		secretary.PaidThrough = null;
@@ -80,6 +81,7 @@ public partial class PlayerDesk {
 		Office.ExpiredCallbacks += Office.OrderMessages.RemoveAll(m => m.Deadline <= OfficeNow);
 		secretary.RepeatOrders.RemoveAll(e => SceneDay - e.Day >= RepeatOrderEvidenceDays);
 		PayFinalOfficeWages();
+		BackRoomAtDawn();
 		if (secretary.Search?.ReadyDay == SceneDay) {
 			Note("The front desk applications came in. Look under STAFF.");
 			FlagSkipStop("Office applications arrived", EventType.Reminder);
@@ -156,14 +158,21 @@ public partial class PlayerDesk {
 		}
 	}
 
-	private SecretarySaveData CaptureSecretary() => new() { OfficeVersion = 1, PaidThrough = secretary.PaidThrough, HiredDay = secretary.HiredDay, Unlocked = secretary.Unlocked,
+	private SecretarySaveData CaptureSecretary() => new() { OfficeVersion = 2, PaidThrough = secretary.PaidThrough, HiredDay = secretary.HiredDay, Unlocked = secretary.Unlocked,
 		Slips = secretary.Slips.Select(s => s with { }).ToList(), RepeatOrders = secretary.RepeatOrders.Select(e => e with { }).ToList(),
 		Employee = OfficeEmployee is { } e ? e with { Person = e.Person with { } } : null,
 		Search = secretary.Search is { } s ? s with { Applicants = s.Applicants.Select(a => a with { }).ToList() } : null,
 		Mailing = secretary.Mailing is { } m ? m with { Stations = m.Stations.ToList() } : null,
 		WorkCursor = secretary.WorkCursor, BusyUntil = secretary.BusyUntil, FinalWagesOwed = secretary.FinalWagesOwed,
 		Account = Office with { Tolls = Office.Tolls.ToList(), OrderMessages = Office.OrderMessages.ToList(),
-			Proofs = Office.Proofs.ToList(), Shipments = Office.Shipments.ToList() } };
+			Proofs = Office.Proofs.ToList(), Shipments = Office.Shipments.ToList(),
+			PickTickets = Office.PickTickets.Select(t => t with { }).ToList(), Released = Office.Released.ToList(),
+			Crew = Office.Crew.Select(CopyCrew).ToList(),
+			CrewSearch = Office.CrewSearch is { } c ? c with { Applicants = c.Applicants.Select(CopyCrew).ToList() } : null,
+			Claims = Office.Claims.ToList(), ShortPayments = Office.ShortPayments.Select(p => p with { }).ToList(),
+			Papers = Office.Papers.ToList() } };
+
+	private static OfficeCrewMember CopyCrew(OfficeCrewMember member) => member with { Skills = member.Skills.ToList() };
 
 	private void RestoreSecretary(SecretarySaveData saved) {
 		secretary = saved ?? new();
@@ -175,6 +184,13 @@ public partial class PlayerDesk {
 		account.OrderMessages ??= new();
 		account.Proofs ??= new();
 		account.Shipments ??= new();
+		account.PickTickets ??= new();
+		account.Released ??= new();
+		account.Crew ??= new();
+		account.Claims ??= new();
+		account.ShortPayments ??= new();
+		account.Papers ??= new();
+		if (secretary.OfficeVersion < 2) account.StorageGrace = -1;
 		if (secretary.OfficeVersion == 0 && secretary.BusyUntil > 0) account.LineOneUntil = secretary.BusyUntil;
 		if (secretary.PaidThrough.HasValue && OfficeEmployee == null) {
 			secretary.Employee = new() { Person = new() { Id = "office-incumbent", Name = "Ruth Bell", Shift = OfficeShift.Legacy, Wage = SecretaryWeeklyWage },
@@ -190,9 +206,9 @@ public partial class PlayerDesk {
 		return ForecastOfficeChecks(ref payroll, day, cash);
 	}
 
-	private record struct OfficeForecast(int? Due, float Guarantee, int Minutes, int Strain, float FinalWages);
+	private record struct OfficeForecast(int? Due, float Guarantee, int Minutes, int Strain, float FinalWages, int CrewCounted);
 	private OfficeForecast OfficePayrollForecast() => new(secretary.PaidThrough, OfficeEmployee?.Guarantee ?? 0f,
-		OfficeEmployee?.ExtraMinutes ?? 0, OfficeEmployee?.Strain ?? 0, secretary.FinalWagesOwed);
+		OfficeEmployee?.ExtraMinutes ?? 0, OfficeEmployee?.Strain ?? 0, secretary.FinalWagesOwed, SceneDay);
 
 	private static (float Guarantee, float Base, float Extras, float Total, int Strain, bool NeedsAgreement) OfficeCheckDue(
 		OfficeEmployment employee, int due, float guarantee, int minutes, int strain) {
@@ -208,6 +224,10 @@ public partial class PlayerDesk {
 		if (through > SceneDay && payroll.FinalWages > 0 && cash >= payroll.FinalWages) {
 			total = payroll.FinalWages;
 			payroll.FinalWages = 0f;
+		}
+		if (through > payroll.CrewCounted) {
+			total += ForecastCrewPay(payroll.CrewCounted, through, cash - total);
+			payroll.CrewCounted = through;
 		}
 		if (OfficeEmployee is not { Paused: false } employee) return total;
 		while (payroll.Due is int payday && payday <= through) {

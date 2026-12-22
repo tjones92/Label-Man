@@ -3826,7 +3826,7 @@ public partial class PlayerDeskPanel : Control {
 			line.AddThemeColorOverride("font_color", Ink);
 			content.AddChild(line);
 			if (desk.OneStopReferral(call.ReferringStopId) is { } referral) Body($"Referred by {referral}.");
-			if (desk.IsLocalShippingOrder(call)) DrawShippingOrder(desk, call, stopName);
+			if (desk.IsShippingOrder(call)) DrawShippingOrder(desk, call, stopName);
 			var stop = desk.StopsInCity(desk.CurrentCityId).FirstOrDefault(s => s.StopId == call.StopId);
 			if (call.ReservedCopies == 0 && call.DispatchedCopies == 0 &&
 				stop?.Kind is (PlayerDesk.StopKind.Shop or PlayerDesk.StopKind.Op or PlayerDesk.StopKind.OneStop))

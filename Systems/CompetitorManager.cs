@@ -1293,6 +1293,7 @@ public partial class CompetitorManager : Node {
 			float paid = receivable.Amount * (reliability + ((1f - reliability) * WholesaleSettledShareOfArrears));
 			collected += paid;
 			label.lifetimeWholesaleWriteOffs += receivable.Amount - paid;
+			if (label.isPlayerOwned) PlayerDesk.Instance?.RecordHouseShortPayment(receivable.DistributorId, receivable.Amount, paid);
 		}
 		label.outstandingWholesaleReceivables = Mathf.Max(0f, label.outstandingWholesaleReceivables);
 		return collected;
