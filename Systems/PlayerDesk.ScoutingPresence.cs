@@ -84,7 +84,7 @@ public partial class PlayerDesk {
         scoutingKnowledge.NumberRefusals?.LastOrDefault(r => r.ArtistId == artistId && r.SourceId == sourceId && SceneDay < r.UntilDay);
     private int SeasonEnd => (SceneDay / DirectApproachSeasonDays + 1) * DirectApproachSeasonDays;
     private float NumberDraw(string artistId, string sourceId) =>
-        StableUnit($"{SimulationSeedBootstrap.RequestedSeed ?? 0UL}|act-number|{Label.labelId}|{artistId}|{sourceId}|{SceneDay / DirectApproachSeasonDays}");
+        MixedUnit($"{BandLife.WorldSeed}|act-number|{Label.labelId}|{artistId}|{sourceId}|{SceneDay / DirectApproachSeasonDays}");
     private static Musician NumberHolder(SimulatedArtist act) => act?.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active)
         .OrderByDescending(m => m.isBandLeader).ThenByDescending(m => m.isLeadVocalist).ThenBy(m => m.personId, StringComparer.Ordinal).FirstOrDefault();
 

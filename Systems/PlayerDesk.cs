@@ -2999,13 +2999,13 @@ public partial class PlayerDesk : Node {
 		if (convictionCounter) {
 			SpendMinutes(CounterMinutes);
 			float chance = CurrentConvictionVerdict == ConvictionVerdict.Vindicated ? .65f : .35f;
-			counterAccepted = StableUnit($"conviction-plant|{Label.labelId}|{recordId}|{ConvictionDate}") < chance;
+			counterAccepted = StableUnit($"{BandLife.WorldSeed}|conviction-plant|{Label.labelId}|{recordId}|{ConvictionDate}") < chance;
 		}
 		bool repeatsAccepted = false;
 		if (singlesCounter) {
 			SpendMinutes(CounterMinutes);
 			repeatsAccepted = FindConviction(SinglesPayRentId).Verdict == ConvictionVerdict.Vindicated ||
-				StableUnit($"singles-plant|{Label.labelId}|{recordId}|{ConvictionDate}") < .35f;
+				StableUnit($"{BandLife.WorldSeed}|singles-plant|{Label.labelId}|{recordId}|{ConvictionDate}") < .35f;
 			if (repeatsAccepted) cost *= .95f;
 		}
 
@@ -4893,7 +4893,7 @@ public partial class PlayerDesk : Node {
 		ResolveRivalOffers(date);
 		if (LocalScenes.RivalOffers) AdvanceRivalCourtships(date);
 		AdvanceDirectApproaches(date);
-		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong seed = BandLife.WorldSeed;
 		var seen = new HashSet<string>(StringComparer.Ordinal);
 		var watched = new List<(SimulatedArtist Artist, string CityId, GameDate Seen, WatchNote Note, bool Talking)>();
 		// The notebook goes first: an act that is both on the pad and in the notebook is the notebook's (it carries the
@@ -5027,10 +5027,22 @@ public partial class PlayerDesk : Node {
 		}
 	}
 
-	/// <summary>A stable value in [0, 1) from a key -- FNV-1a, so the same (seed, act, day) always rolls the same.</summary>
+	/// <summary>A stable value in [0, 1) from a key -- FNV-1a, so the same (seed, act, day) always rolls the same.
+	/// Only for keys with at least three characters after the part that changes; otherwise use <see cref="MixedUnit"/>.</summary>
 	private static float StableUnit(string key) {
 		ulong hash = 14695981039346656037UL;
 		foreach (char value in key) { hash ^= value; hash *= 1099511628211UL; }
+		return (hash >> 40) * (1f / 16777216f);
+	}
+
+	/// <summary><see cref="StableUnit"/> with a full mix on the end, for keys whose changing part is at or near the end (a
+	/// day, a season, an index, an artist or station id). Unmixed, those give nearly the same value every time.</summary>
+	private static float MixedUnit(string key) {
+		ulong hash = 14695981039346656037UL;
+		foreach (char value in key) { hash ^= value; hash *= 1099511628211UL; }
+		hash ^= hash >> 33; hash *= 0xff51afd7ed558ccdUL;
+		hash ^= hash >> 33; hash *= 0xc4ceb9fe1a85ec53UL;
+		hash ^= hash >> 33;
 		return (hash >> 40) * (1f / 16777216f);
 	}
 

@@ -57,7 +57,7 @@ public partial class PlayerDesk {
 						(!ProfessionalWritingMarket.Enabled || ProfessionalWritingMarket.CanLicense(s, Label, a)))
 					.Select(s => (Act: a, Song: s)))
 				.OrderBy(x => goodDemo ? x.Song.commercialHook < .72f : x.Song.commercialHook > .58f)
-				.ThenBy(x => StableUnit($"plugger|{Label.labelId}|{day}|{x.Song.songId}|{x.Act.artistId}"))
+				.ThenBy(x => MixedUnit($"{BandLife.WorldSeed}|plugger|{Label.labelId}|{day}|{x.Song.songId}|{x.Act.artistId}"))
 				.FirstOrDefault();
 			if (pair.Song != null) QueueDecisionCall(new() { Kind = DecisionCallKind.SongPlugger, Id = $"song-plugger|{pair.Song.songId}",
 				Day = day, ContactId = pair.Act.artistId, SubjectId = pair.Song.songId, Cost = 5f }, 10 * 60, 16 * 60, 17 * 60);
@@ -65,7 +65,7 @@ public partial class PlayerDesk {
 		if (StudioExperience.Enabled && date.DayOfWeek is DayOfWeek.Tuesday or DayOfWeek.Wednesday or DayOfWeek.Thursday &&
 			IndustryCallRoll("dead-hours", .18f) && Roster.FirstOrDefault(a => a.lifecycleStatus == ArtistLifecycleStatus.Active) is { } act) {
 			var room = studioVisits.Where(v => v.CityId == Label.homeCityId).Select(v => v.RoomId).Distinct()
-				.OrderBy(id => StableUnit($"dead-hours|{id}|{day}")).Select(id => StudioOffer(id, act.artistId))
+				.OrderBy(id => MixedUnit($"{BandLife.WorldSeed}|dead-hours|{id}|{day}")).Select(id => StudioOffer(id, act.artistId))
 				.FirstOrDefault(o => o?.Room?.EveningWork == true && o.Locked == null && o.Local);
 			if (room != null) QueueDecisionCall(new() { Kind = DecisionCallKind.StudioDeadHours, Id = $"dead-hours|{room.Room.Id}|{week}",
 				Day = day, ContactId = room.Room.Id, Cost = StudioBookingRoomCost(room.Room, 4, 1, true) / 2f }, 13 * 60, 17 * 60, 18 * 60);
@@ -82,7 +82,7 @@ public partial class PlayerDesk {
 				string.IsNullOrEmpty(a.labelId) && a.lifecycleStatus == ArtistLifecycleStatus.Active && !a.instrumentalPerformance &&
 				a.prospectMarketStatus is ProspectMarketStatus.Latent or ProspectMarketStatus.Seeking && !HasScoutingEvidence(a.artistId) &&
 				a.members.Any(m => m.isActive && m.lifeState == MemberLifeState.Active && m.isLeadVocalist && m.birthYear > 0 && m.GetAge(date.year) is >= 14 and <= 19))
-				.OrderBy(a => StableUnit($"teen-audition|{day}|{a.artistId}")).FirstOrDefault();
+				.OrderBy(a => MixedUnit($"{BandLife.WorldSeed}|teen-audition|{day}|{a.artistId}")).FirstOrDefault();
 			if (caller != null) QueueDecisionCall(new() { Kind = DecisionCallKind.TeenAudition, Id = $"teen-audition|{caller.artistId}",
 				Day = day, ContactId = caller.artistId }, 14 * 60, 17 * 60, 18 * 60);
 		}

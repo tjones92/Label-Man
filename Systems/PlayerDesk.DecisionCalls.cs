@@ -94,7 +94,7 @@ public partial class PlayerDesk {
 			if (day != today) continue;
 			int ordered = LocalSceneRoomService.Day(order.Ordered);
 			string key = $"plant-bottleneck|{order.RecordId}|{ordered}";
-			float draw = StableUnit($"{Label.labelId}|{key}");
+			float draw = MixedUnit($"{BandLife.WorldSeed}|{Label.labelId}|{key}");
 			var rec = FindReleasedRecord(order.RecordId);
 			bool underPressure = OpenCallDemand(order.RecordId) >= 100 ||
 				(rec?.regionalData.Values.Any(r => r?.unitsBackordered >= 100) ?? false);
@@ -108,7 +108,7 @@ public partial class PlayerDesk {
 
 	private void QueueDecisionCall(DecisionCallSaveData call, int from, int to, int cutoff, (int From, int To)? secondWindow = null) {
 		if (decisionCalls.Any(c => c.Kind == call.Kind) || callKeys.Any(k => k.Key == call.Id)) return;
-		string key = $"{Label.labelId}|{call.Id}|{call.Day}";
+		string key = $"{BandLife.WorldSeed}|{Label.labelId}|{call.Id}|{call.Day}";
 		bool afternoon = secondWindow.HasValue && StableUnit(key + "|window") >= .5f;
 		if (afternoon && secondWindow is { } window) (from, to) = window;
 		var clock = TimeManager.Instance;

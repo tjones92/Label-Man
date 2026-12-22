@@ -313,7 +313,7 @@ public partial class PlayerDesk {
 	/// <summary>The buyer's own read of the title: hook and production through its ear (a fixed draw per buyer and title,
 	/// wider off a posted tape), plus the regional evidence for a released record. Never the hidden score itself.</summary>
 	private float MasterRead(AILabel buyer, Record record, bool posted) {
-		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong seed = BandLife.WorldSeed;
 		float appeal = record.hookStrength * 0.60f + record.productionQuality * 0.40f;
 		float noise = (StableUnit($"{seed}|{buyer.labelId}|{record.recordId}|MasterEar") * 2f - 1f)
 			* Mathf.Lerp(0.30f, 0.10f, Mathf.Clamp(buyer.scoutingAbility, 0f, 1f)) * (posted ? 1.4f : 1f);
@@ -449,7 +449,7 @@ public partial class PlayerDesk {
 		else {
 			call.Welcome = true;
 			if (b.Reachable) {
-				ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+				ulong seed = BandLife.WorldSeed;
 				call.AppointmentDay = today + 3 + (int)(StableUnit($"{seed}|{buyerId}|{recordId}|{today}|MasterAppointment") * 5f);
 				call.Result = $"\"Send us a tape, or bring it in on {LocalSceneRoomService.Date(call.AppointmentDay.Value).ToShortString()}.\"";
 			} else call.Result = "\"Send us a tape.\"";
@@ -477,7 +477,7 @@ public partial class PlayerDesk {
 		Spend(MasterPostHours);
 		Label.cashReserves -= cost;
 		Label.monthlyExpenses += cost;
-		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong seed = BandLife.WorldSeed;
 		bool solicited = masterCalls.Any(c => c.BuyerLabelId == buyerId && c.RecordId == recordId && c.Welcome && today - c.Day <= 60);
 		var post = new MasterPosting { BuyerLabelId = buyerId, RecordId = recordId, SentDay = today, Solicited = solicited,
 			AnswerDay = today + MasterPostAnswerMinDays + (int)(StableUnit($"{seed}|{buyerId}|{recordId}|{today}|MasterPostDays") * MasterPostAnswerSpanDays) };
@@ -504,7 +504,7 @@ public partial class PlayerDesk {
 		bool copy = AcetatesFor(recordId) > 0 || released && (StockFor(recordId) is { } st && st.Remaining + st.PromoRemaining > 0);
 		if (!copy) { message = released ? "You need a copy to play him: an acetate or a pressed 45." : "You need an acetate to play him."; return false; }
 		int today = TodayIndex();
-		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong seed = BandLife.WorldSeed;
 		int weekIndex = today / 7;
 		bool appointment = masterCalls.Any(c => c.BuyerLabelId == buyerId && c.RecordId == recordId && c.AppointmentDay == today);
 		bool seen = appointment || StableUnit($"{seed}|{buyerId}|{weekIndex}|MasterWalkIn") < MasterWalkInSeen;
@@ -611,7 +611,7 @@ public partial class PlayerDesk {
 			}
 			masters.Remove(master);
 			heldMasters[deal.Id] = master;
-			ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+			ulong seed = BandLife.WorldSeed;
 			deal.ReleaseDay = day + MasterBuyerPlantMinDays + (int)(StableUnit($"{seed}|{deal.Id}|MasterBuyerPlant") * MasterBuyerPlantSpanDays);
 			deal.ReleaseByDay = day + t.ReleaseWithinDays;
 			deal.Status = MasterDealStatus.AwaitingRelease;
@@ -733,7 +733,7 @@ public partial class PlayerDesk {
 	}
 
 	private void ResolveMasterPostings(int today) {
-		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong seed = BandLife.WorldSeed;
 		foreach (var p in masterPostings.Where(p => !p.NoReply && today >= p.AnswerDay).ToList()) {
 			var buyer = CompetitorManager.Instance?.GetLabel(p.BuyerLabelId);
 			if (buyer == null || !buyer.IsActive || ShoppableMaster(p.RecordId).Block != null) { masterPostings.Remove(p); continue; }
@@ -798,7 +798,7 @@ public partial class PlayerDesk {
 	/// <summary>§5.3: a released title breaking out in a new market may bring the best-fitting buyer's call. Once per
 	/// change of evidence, on a fixed draw, and only from a buyer that would hear a record in it.</summary>
 	private void CheckMasterPickups(GameDate date) {
-		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong seed = BandLife.WorldSeed;
 		foreach (var rec in ReleasedRecords.Where(r => r.baseRecord?.format == ReleaseFormat.Single).ToList()) {
 			string id = rec.baseRecord.recordId;
 			int markets = BreakoutMarkets(rec);

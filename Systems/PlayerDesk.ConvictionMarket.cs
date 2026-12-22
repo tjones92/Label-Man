@@ -241,7 +241,7 @@ public partial class PlayerDesk {
 	private int ApplyOperatorConvictionCounter(PlayerStop stop, string recordId, int target, out string reply) {
 		var card = FindConviction(WurlitzerId);
 		bool grounded = card.Verdict == ConvictionVerdict.Vindicated;
-		bool accepted = StableUnit($"conviction-operator|{stop.StopId}|{recordId}|{ConvictionDate}") <
+		bool accepted = StableUnit($"{BandLife.WorldSeed}|conviction-operator|{stop.StopId}|{recordId}|{ConvictionDate}") <
 			Mathf.Clamp((grounded ? .55f : .25f) + stop.Relationship * .25f, 0f, .8f);
 		reply = accepted ? " He’ll make room for a couple more." : " He’ll stick with his usual order.";
 		Note($"The Street at {stop.DisplayName}.{reply}");

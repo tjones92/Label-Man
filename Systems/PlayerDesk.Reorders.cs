@@ -38,7 +38,7 @@ public partial class PlayerDesk {
 		while (LocalSceneRoomService.Date(day).DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ||
 			pendingRings.Count(r => r.RepeatOrder && r.Day == day) >= 6) day++;
 		bool morning = stop.Kind != StopKind.Shop || LocalSceneRoomService.Date(day).DayOfWeek == DayOfWeek.Monday;
-		string key = $"{Label.labelId}|{stop.StopId}|{recordId}|{day}|reorder";
+		string key = $"{BandLife.WorldSeed}|{Label.labelId}|{stop.StopId}|{recordId}|{day}|reorder";
 		int first = (morning ? 9 * 60 + 15 : 13 * 60) + (int)(StableUnit(key + "|first") * 120);
 		int second = (morning ? 13 * 60 : 15 * 60) + (int)(StableUnit(key + "|second") * 105);
 		pendingRings.Add(new() { Kind = RingKind.Account, StopId = stop.StopId, RecordId = recordId, Qty = quantity,

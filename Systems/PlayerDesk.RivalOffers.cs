@@ -69,7 +69,7 @@ public partial class PlayerDesk {
     /// demands as a term sheet carries them, and the term and sides drawn from a stable hash rather than the global RNG.</summary>
     internal static ContractTermSheet RivalOfferTerms(AILabel rival, SimulatedArtist artist, int day, int year) {
         ManagerProfile.Modifiers mods = ManagerProfile.Of(artist.manager);
-        ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+        ulong seed = BandLife.WorldSeed;
         int Range(string what, int min, int max) =>
             Math.Min(max, min + (int)(StableUnit($"{seed}|{rival.labelId}|{artist.artistId}|{day}|RivalOffer{what}") * (max - min + 1)));
         float advance = Mathf.Ceil(rival.CalculateManagerAdjustedAdvance(artist) / 5f) * 5f;

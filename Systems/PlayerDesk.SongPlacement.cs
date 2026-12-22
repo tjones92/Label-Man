@@ -259,7 +259,7 @@ public partial class PlayerDesk {
 	/// <summary>The buyer's own read of the song: its craft and hook through its ear (a fixed draw per buyer and song, wider
 	/// off a posted tape), plus the evidence of the player's record of it if that's out. Never the hidden score itself.</summary>
 	private float PlacementRead(AILabel buyer, SongComposition song, bool posted) {
-		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong seed = BandLife.WorldSeed;
 		float song01 = song.GetCraftScore() * 0.5f + Mathf.Clamp(song.commercialHook, 0f, 1f) * 0.5f;
 		float noise = (StableUnit($"{seed}|{buyer.labelId}|{song.songId}|PlacementEar") * 2f - 1f)
 			* Mathf.Lerp(0.30f, 0.10f, Mathf.Clamp(buyer.scoutingAbility, 0f, 1f)) * (posted ? 1.4f : 1f);
@@ -357,7 +357,7 @@ public partial class PlayerDesk {
 		else {
 			call.Welcome = true;
 			if (b.Reachable) {
-				ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+				ulong seed = BandLife.WorldSeed;
 				call.AppointmentDay = today + 3 + (int)(StableUnit($"{seed}|{buyerId}|{songId}|{today}|PlacementAppointment") * 5f);
 				call.Result = $"\"Send it over, or bring it by on {LocalSceneRoomService.Date(call.AppointmentDay.Value).ToShortString()}.\"";
 			} else call.Result = "\"Send it over.\"";
@@ -389,7 +389,7 @@ public partial class PlayerDesk {
 		}
 		Label.cashReserves -= cost;
 		Label.monthlyExpenses += cost;
-		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong seed = BandLife.WorldSeed;
 		bool solicited = placementCalls.Any(c => c.BuyerLabelId == buyerId && c.SongId == songId && c.Welcome && today - c.Day <= 60);
 		placementPostings.Add(new SongPlacementPosting { BuyerLabelId = buyerId, SongId = songId, SentDay = today, Solicited = solicited,
 			AnswerDay = today + MasterPostAnswerMinDays + (int)(StableUnit($"{seed}|{buyerId}|{songId}|{today}|PlacementPostDays") * MasterPostAnswerSpanDays) });
@@ -418,7 +418,7 @@ public partial class PlayerDesk {
 				|| StockFor(r.baseRecord.recordId) is { } st && st.Remaining + st.PromoRemaining > 0);
 		if (!copy) { message = $"You need a copy of \"{SongTitle(songId)}\" to play them: an acetate or a pressed 45."; return false; }
 		int today = TodayIndex();
-		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong seed = BandLife.WorldSeed;
 		bool appointment = placementCalls.Any(c => c.BuyerLabelId == buyerId && c.SongId == songId && c.AppointmentDay == today);
 		bool seen = appointment || StableUnit($"{seed}|{buyerId}|{today / 7}|MasterWalkIn") < MasterWalkInSeen;
 		if (!seen && (placementCalls.Any(c => c.BuyerLabelId == buyerId && c.Day == today && c.Result == WalkInTurnedAway)
@@ -615,7 +615,7 @@ public partial class PlayerDesk {
 	}
 
 	private void ResolvePlacementPostings(int today) {
-		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong seed = BandLife.WorldSeed;
 		foreach (var p in placementPostings.Where(p => !p.NoReply && today >= p.AnswerDay).ToList()) {
 			var buyer = CompetitorManager.Instance?.GetLabel(p.BuyerLabelId);
 			if (buyer == null || !buyer.IsActive || PlaceableSong(p.SongId).Block != null) { placementPostings.Remove(p); continue; }

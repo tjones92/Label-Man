@@ -105,6 +105,8 @@ public partial class PlayerDesk {
 		var search = new OfficeSearch { ReadyDay = SceneDay + 7 };
 		int number = 2 + Pick("pool", 2);
 		int first = Pick("first", ApplicantFirstNames.Length);
+		// Per-applicant tags differ only in the closing index.
+		int PickFor(string tag, int applicant, int slots) => (int)(MixedUnit($"{key}|{tag}{applicant}") * slots);
 		int last = Pick("last", ApplicantLastNames.Length);
 		string tradeContact = source == OfficeRecruitingSource.Trade ? OfficeTradeReference()?.displayName : null;
 		for (int i = 0; i < number; i++) {
@@ -112,10 +114,10 @@ public partial class PlayerDesk {
 				: i == 1 ? OfficeShift.TuesdaySaturday
 				: i == 0 && Label.homeCityId == "new_york" ? OfficeShift.ShortFullWeek : OfficeShift.FullWeek;
 			int skill = source switch { OfficeRecruitingSource.Agency => 7, OfficeRecruitingSource.Trade => 6, _ => 4 };
-			float baseWage = partTime ? 20 + Pick($"wage{i}", 11)
-				: source == OfficeRecruitingSource.Agency && i == 0 ? 86 + Pick($"wage{i}", 10)
-				: 50 + (skill - 4) * 6 + Pick($"wage{i}", 16);
-			int Score(string stat, int baseline) => Math.Clamp(baseline + Pick($"{stat}{i}", 4), 1, 10);
+			float baseWage = partTime ? 20 + PickFor("wage", i, 11)
+				: source == OfficeRecruitingSource.Agency && i == 0 ? 86 + PickFor("wage", i, 10)
+				: 50 + (skill - 4) * 6 + PickFor("wage", i, 16);
+			int Score(string stat, int baseline) => Math.Clamp(baseline + PickFor(stat, i, 4), 1, 10);
 			search.Applicants.Add(new OfficeApplicant {
 				Id = $"office-{SceneDay}-{(int)source}-{i}",
 				Name = ApplicantFirstNames[(first + i * 5) % ApplicantFirstNames.Length] + " " + ApplicantLastNames[(last + i * 7) % ApplicantLastNames.Length],

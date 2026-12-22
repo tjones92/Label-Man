@@ -130,7 +130,7 @@ public partial class PlayerDesk : Node {
 
 		string officeKey = delegateToOffice ? $"{BandLife.WorldSeed}|office-mail|{Label.labelId}|{SceneDay}|{NowMinute}|{recordId}|{regionId}" : null;
 		var stations = MailableStations(recordId, regionId);
-		var targets = (delegateToOffice ? stations.OrderBy(s => StableUnit(officeKey + "|" + s.stationId))
+		var targets = (delegateToOffice ? stations.OrderBy(s => MixedUnit(officeKey + "|" + s.stationId))
 				: stations.OrderBy(_ => GameRandom.Randf()))
 			.Take(Mathf.Min(count, available))
 			.ToList();
