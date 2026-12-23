@@ -1,6 +1,6 @@
 # Period Paperwork Directive
 
-Status: **steps 0-2 built** (2026-12-22); steps 3 and 4 are design only. Player side only. World events (election, JFK, March on
+Status: **steps 0-4 built** (2026-12-22). Player side only. World events (election, JFK, March on
 Washington, Beatles) belong to the events expansion and are left out on purpose.
 
 ## Goal
@@ -168,6 +168,23 @@ This changes prices a little. Players good enough to hire read at 0.55 or better
 about $48–75, close to the AI side's `ScalePerSession1960 = 50`. The scale floor rarely bites; the leader's double and
 the overtime are the real new cost, and so the real temptation to skip the paper. Backing singers cost $10–40, but they
 came under a different union (unchecked), so leave them off this form.
+
+**Built** (`Systems/PlayerDesk.SessionContract.cs`, `UI/PlayerDeskPanel.SessionContract.cs`, checks in
+`SimTools/SessionContractChecks.tscn`). How it works, with the choices the design left open:
+
+- The form comes up when a date is printed or abandoned. It lists members' replacements, house players and horns. The
+  leader is whoever was there longest, then the best reader; a player hired alone is the leader. Arrangers and producers
+  are left off as well as backing singers.
+- Fees are still paid when the players are hired, so signing costs the difference, and it goes on the masters' cost. A
+  driven-in player's travel doesn't count toward scale. The booking page shows the most that signing could add.
+- A call is three hours. Overtime is time and a half by the half hour, never more than the price of a second call. Each
+  day of a lockout is its own call. Players' time starts when they arrive and stops before the final playback. *(authored)*
+- A form not signed by the end of that day, or before you leave town, stays unsigned.
+- The local's weekly chance of hearing of an unsigned date is 0.2%, plus 1.2% times the square root of thousands sold, up
+  to 25%, from two weeks after the date until a year after. A date that is never released comes out about one time in
+  ten; a hit nearly always does. *(authored)*
+- The bill comes as a letter. From the day it arrives, no replacement, house player or horn will come, anywhere, until
+  the local has your check. A room that insists on its house band is shut to you. A player already booked still comes.
 
 ---
 

@@ -2800,6 +2800,7 @@ public partial class PlayerDesk : Node {
 		}
 		SimulatedArtist artist = ArtistManager.Instance?.GetArtist(pendingSession.ArtistId);
 		if (artist == null) { pendingSession = null; message = "The act is gone; session scrapped."; Changed?.Invoke(); return false; }
+		var contract = DrawUpSessionContract(pendingSession);
 		if (pendingSession.FlowVersion > 0 && !SpendStudioWork(pendingSession, FinishMinutes(pendingSession), "Final playback and mastering", out message)) return false;
 
 		int year = pendingSession.Date.year;
@@ -2811,7 +2812,9 @@ public partial class PlayerDesk : Node {
 			if (PrintMaster(artist, cut.Choice, take, perMasterCost, pendingSession.Date, year, week, SelectedStudioFinish(cut), StudioStructureOf(cut, take))) printed++;
 		}
 		Note($"Printed {Plural.Of(printed, "master")} from the {StudioTierName(pendingSession.Tier)} date with {artist.stageName}.");
-		RememberStudioVisit(pendingSession, true, masters.Skip(mastersBefore).Select(m => m.Record?.recordId).Where(id => id != null).ToList());
+		var cutIds = masters.Skip(mastersBefore).Select(m => m.Record?.recordId).Where(id => id != null).ToList();
+		RememberStudioVisit(pendingSession, true, cutIds);
+		PutContractOnPiano(contract, cutIds);
 		pendingSession = null;
 		message = $"{Plural.Of(printed, "master")} on the shelf." + AwayFromHomeNote();
 		Changed?.Invoke();
@@ -2823,6 +2826,7 @@ public partial class PlayerDesk : Node {
 		if (pendingSession == null) return;
 		Note("Walked out of the session with nothing." + AwayFromHomeNote());
 		RememberStudioVisit(pendingSession, false);
+		PutContractOnPiano(DrawUpSessionContract(pendingSession), null);
 		pendingSession = null;
 		Changed?.Invoke();
 	}
@@ -5121,6 +5125,7 @@ public partial class PlayerDesk : Node {
 		ProcessSongPlacementsDawn();
 		ProcessTrunkDay();
 		DistributionPapersAtDawn(date);
+		UnionAtDawn(date);
 		MailAtDawn(date);
 		ReceiveOfficeShipments();
 		FlagUnworkedStock();

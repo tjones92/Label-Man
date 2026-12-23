@@ -124,7 +124,7 @@ public partial class PlayerDeskPanel {
             content.AddChild(resume); return;
         }
         if (ownDate) { FirstWeekTeaching(desk, FirstWeekPlace.Studio); TakesView(session, artist); }
-        else { FirstWeekTeaching(desk, FirstWeekPlace.Studio); BookingSheet(desk, artist); }
+        else { PianoContractReminder(desk); FirstWeekTeaching(desk, FirstWeekPlace.Studio); BookingSheet(desk, artist); }
     }
 
     // ========================================================================
@@ -443,6 +443,8 @@ public partial class PlayerDeskPanel {
             if (incremental) QuoteLine($"Setup, tape stock (about {PlayerDesk.StudioStockIncluded(Math.Max(1, songCount), hours * Days(), checks.Where(c => c.Box.ButtonPressed).Select(c => StudioSongStructures.PassMinutes(shapes[c.Choice])).DefaultIfEmpty(PlayerDesk.StudioTakeMinutes).Average())} passes), playback, house finish", "included");
             QuoteLine("Total", $"${roomCost + musicianFee + gas:N0}", true);
             QuoteLine("Cash after", Money(after));
+            if (incremental && desk.SessionContractEstimate(offer.House, desk.SessionPlayerFor(artist.artistId), hours, Days()) is > 0 and var union)
+                QuoteLine("If you sign the union contract at the end, up to", $"${union:N0} more");
 
             var passes = checks.Where(check => check.Box.ButtonPressed).Select(check => incremental ? StudioSongStructures.PassMinutes(shapes[check.Choice]) : PlayerDesk.StudioTakeMinutes).ToList();
             int setup = incremental ? offer.Room.SetupMinutes : PlayerDesk.StudioSetupMinutes;
@@ -938,7 +940,7 @@ public partial class PlayerDeskPanel {
             bool ok = desk.PrintSession(out string message);
             Say(message, ok);
             // A finished master's next stop is its card on the Catalog board, where it is assembled into a 45.
-            if (ok) UIManager.Instance?.OpenStudioCatalog();
+            if (ok) PianoContractForm(desk, () => UIManager.Instance?.OpenStudioCatalog());
             else Refresh();
         };
         buttons.AddChild(print);
@@ -978,7 +980,7 @@ public partial class PlayerDeskPanel {
             var confirm = PaperModal.Open(this, "ABANDON THIS DATE?", 640);
             confirm.AddText($"The ${session.Cost:N0} already paid will not be refunded. These unprinted performances will be discarded and remaining reservations released.");
             confirm.AddButton("KEEP WORKING", null);
-            confirm.AddButton("ABANDON DATE", () => { desk.ScrapSession(); Say("Date abandoned.", true); Refresh(); }, PaperModal.ButtonKind.Danger);
+            confirm.AddButton("ABANDON DATE", () => { desk.ScrapSession(); Say("Date abandoned.", true); PianoContractForm(desk, Refresh); }, PaperModal.ButtonKind.Danger);
         };
         buttons.AddChild(scrap);
     }
@@ -1211,6 +1213,7 @@ public partial class PlayerDeskPanel {
                     b.Pressed += () => { dialog.Cancel(); bool ok = desk.HireStudioCrew(StudioHireKind.Arranger, out string m); Say(m, ok); Refresh(); };
                     hires.AddChild(b);
                 }
+                if (desk.UnionRefuses) dialog.AddText("No horn player will come. " + desk.UnionRefusal);
                 if (hires.GetChildCount() > 0) { dialog.AddText("Help from town for a part the act can't play or write:"); dialog.Body.AddChild(hires); }
             }
             dialog.AddButton("KEEP WORKING AS WE ARE", null);

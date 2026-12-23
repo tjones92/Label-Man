@@ -52,6 +52,10 @@ public sealed record OfficeAccount {
 	public List<MailLetter> Letters { get; set; } = new();
 	/// <summary>Checks the bank has counted since the last weekly settlement.</summary>
 	public float ChecksCleared { get; set; }
+	/// <summary>The union's form from today's date, not yet answered.</summary>
+	public SessionContract PianoContract { get; set; }
+	/// <summary>Dates with hired players and no contract, until the local hears and is paid, or a year passes.</summary>
+	public List<SessionContract> UnsignedDates { get; set; } = new();
 	public DistributionPaper RenewalPaper { get; set; }
 	public List<DistributorAccount> DistributorAccounts { get; set; } = new();
 	/// <summary>Sales a distributor took in since the last weekly settlement, waiting for its monthly statement.</summary>

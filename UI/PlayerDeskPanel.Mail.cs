@@ -7,6 +7,7 @@ public partial class PlayerDeskPanel {
 	private void MailTray(PlayerDesk desk) {
 		if (desk.MailWaiting > 0) OfficeButton(desk, $"THE MAIL · {desk.MailWaiting}", () => OpenMail(desk));
 		if (desk.ChecksAtBank > 0f) Body($"At the bank, not counted yet · ${desk.ChecksAtBank:N2}");
+		UnionBillLines(desk);
 	}
 
 	/// <summary>A business letter as it came out of the envelope: the sender's letterhead, a dateline, the typed body and a

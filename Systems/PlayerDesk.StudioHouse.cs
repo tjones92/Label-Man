@@ -95,6 +95,10 @@ public partial class PlayerDesk {
             plan.Locked = $"{act.stageName} holds creative control and won't record without its own players, and {owner} insists on the house rhythm section. Book another room.";
             return plan;
         }
+        if (UnionRefuses) {
+            plan.Locked = $"{owner} won't record {act.stageName} without the house players, and they won't come. {UnionRefusal}";
+            return plan;
+        }
         var pool = town.Where(m => !LocalSceneRoomService.HasPersonBooking(m.personId, day, startMinute, endMinute, null)).ToList();
         var crew = HouseCrewFor(room, day, date.year);
         if (crew != null) plan.Reason += $" The house band is {crew.Name}.";

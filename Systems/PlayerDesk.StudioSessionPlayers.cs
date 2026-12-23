@@ -14,6 +14,9 @@ public sealed class StudioSessionHire {
     public string PersonId, Name, ReplacesPersonId, ReplacesName;
     public MusicianRole Role;
     public float Skill, Reading, Fee, Lift, EnsembleLift;
+    /// <summary>The part of the fee that was travel, and the date's elapsed minutes when they arrived (0: from the start).</summary>
+    public float Travel;
+    public int FromMinute;
     public bool CalledIn;   // called in on the day, rather than booked ahead in the Band Room
     // v20: house players and backing voices. A backing voice belongs to a named group and replaces nobody.
     public StudioHireKind Kind;
@@ -23,7 +26,7 @@ public sealed class StudioSessionHire {
     public bool Valid => !string.IsNullOrEmpty(PersonId) && !string.IsNullOrEmpty(Name) && Enum.IsDefined(Kind) && Enum.IsDefined(Role) &&
         (Kind != StudioHireKind.Replacement || Replaces) && (Kind != StudioHireKind.BackingVoice || !Replaces && !string.IsNullOrEmpty(GroupName) && Lift == 0 && EnsembleLift == 0) &&
         (Kind is not (StudioHireKind.Horn or StudioHireKind.Arranger or StudioHireKind.Producer) || !Replaces && Lift == 0 && EnsembleLift == 0) &&
-        new[] { Skill, Reading, Fee, Lift, EnsembleLift }.All(float.IsFinite) && Fee >= 0 && Lift is >= 0 and <= .10f && EnsembleLift is >= 0 and <= .06f;
+        new[] { Skill, Reading, Fee, Lift, EnsembleLift, Travel }.All(float.IsFinite) && Fee >= 0 && Travel >= 0 && Travel <= Fee && FromMinute >= 0 && Lift is >= 0 and <= .10f && EnsembleLift is >= 0 and <= .06f;
 }
 
 /// <summary>The producer's suggestion to call a session player in for a member whose part keeps falling apart.</summary>
@@ -131,7 +134,7 @@ public partial class PlayerDesk {
     /// session player who plays it is free in the room's town. Null otherwise. Pure: books nobody and draws nothing.</summary>
     public StudioCallInProposal StudioCallIn() {
         var session = pendingSession;
-        if (session?.FlowVersion != 1 || session.Room == null) return null;
+        if (session?.FlowVersion != 1 || session.Room == null || UnionRefuses) return null;
         var artist = ArtistManager.Instance?.GetArtist(session.ArtistId);
         if (artist == null) return null;
         var replaced = session.Hires.Where(h => h.Replaces).Select(h => h.ReplacesPersonId).ToHashSet();
@@ -186,7 +189,7 @@ public partial class PlayerDesk {
         var person = SessionEmploymentService.ListeningCandidates(session.Room.CityId, LocalSceneRoomService.Day(StudioToday)).FirstOrDefault(m => m.personId == candidateId);
         var hire = new StudioSessionHire {
             PersonId = candidateId, Name = proposal.CandidateName, ReplacesPersonId = memberId, ReplacesName = member.firstName, Role = proposal.Role,
-            Skill = proposal.Skill, Reading = proposal.Reading, Fee = proposal.Fee, CalledIn = true
+            Skill = proposal.Skill, Reading = proposal.Reading, Fee = proposal.Fee, CalledIn = true, FromMinute = session.ElapsedMinutes
         };
         hire.Lift = ApplySessionHire(artist, member, hire.Name, hire.Skill, hire.Reading, hire.Fee);
         hire.EnsembleLift = Math.Clamp(.25f * (hire.Skill - MemberPlaying(member)), 0, .06f);

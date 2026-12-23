@@ -1181,6 +1181,7 @@ public partial class PlayerDesk {
 	public bool BookSessionPlayer(SimulatedArtist a, Musician replaced, out string message) {
 		message = "";
 		if (a == null || replaced == null || a.labelId != Label?.labelId) { message = "That act isn't on your roster."; return false; }
+		if (UnionRefuses) { message = UnionRefusal; return false; }
 		string key = $"session|{a.artistId}|{replaced.personId}|{ChartWeekNow}";
 		// A real local player who plays the part comes first; otherwise the best reader in the pool, as before.
 		Musician local = Sings(replaced.primaryRole) ? null : StudioSessionCandidates(Label.homeCityId, replaced, a, StudioToday, 0).FirstOrDefault();

@@ -185,7 +185,7 @@ public partial class PlayerDesk {
         if (booked != null && artist.members.FirstOrDefault(m => m.personId == booked.ReplacesPersonId) is { } sat)
             session.Hires.Add(new StudioSessionHire {
                 PersonId = booked.PersonId ?? "session:" + booked.Name, Name = booked.Name, ReplacesPersonId = sat.personId, ReplacesName = sat.firstName,
-                Role = booked.PersonId != null ? booked.Role : sat.primaryRole, Skill = booked.Skill, Reading = booked.SightReading, Fee = booked.Fee, Lift = session.SessionLift,
+                Role = booked.PersonId != null ? booked.Role : sat.primaryRole, Skill = booked.Skill, Reading = booked.SightReading, Fee = booked.Fee, Travel = booked.TravelFee, Lift = session.SessionLift,
                 EnsembleLift = Sings(sat.primaryRole) ? 0 : Math.Clamp(.25f * (booked.Skill - MemberPlaying(sat)), 0, .06f)
             });
         session.ElapsedMinutes = room.SetupMinutes; session.Work.DayElapsed[0] = room.SetupMinutes;
