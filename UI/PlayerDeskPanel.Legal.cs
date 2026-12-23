@@ -38,6 +38,11 @@ public partial class PlayerDeskPanel {
 		}
 		DrawLegalDebts(desk);
 		DrawSongPaper(desk);
+		if (desk.Legal.Schemes.Count > 0) {
+			Heading("OFF THE RECORD", "What was done, and who knows.");
+			foreach (var scheme in desk.Legal.Schemes.OrderByDescending(s => s.Day).Take(12))
+				Body($"{LocalSceneRoomService.Date(scheme.Day).ToShortString()} · {scheme.What}{(scheme.Amount > 0f ? $" ${scheme.Amount:N2}." : "")}\nWho knows: {string.Join(", ", scheme.Knew.Prepend("you"))}{(scheme.Loose != null ? $". {scheme.Loose} doesn't work here any more" : "")}.");
+		}
 		var closed = desk.ClosedMatters.Take(12).ToList();
 		if (closed.Count == 0) return;
 		Heading("CLOSED FOLDERS");
@@ -100,6 +105,7 @@ public partial class PlayerDeskPanel {
 				sheet.AddButton($"WRITE FOR A LICENCE AT 2¢ ({PlayerDesk.LicenceLetterMinutes}m){name}", () => ActSay(() => (desk.AskForLicence(recordId, song, false, out string m), m)), PaperModal.ButtonKind.Primary);
 				sheet.AddButton($"ASK FOR 1½¢ ({PlayerDesk.LicenceLetterMinutes}m){name}", () => ActSay(() => (desk.AskForLicence(recordId, song, true, out string m), m)));
 			}
+			if (desk.SkipOffer(side) is { } skip) sheet.AddButton($"THE FIXER HAS AN IDEA{name}", () => OpenScheme(desk, skip, () => (desk.SkipLicence(recordId, song, out string m), m)));
 			sheet.AddButton($"SERVE THE STATUTORY NOTICE ({PlayerDesk.NoticeMinutes}m){name}", () => ActSay(() => (desk.ServeNotice(recordId, song, out string m), m)));
 		}
 		sheet.AddText("A licence is paid on copies made and sold, and comes by mail in a week or so. A notice needs nobody's leave and counts from today, but it's paid on every copy pressed.");
@@ -120,6 +126,7 @@ public partial class PlayerDeskPanel {
 		if (!string.IsNullOrEmpty(m.Claim)) sheet.AddText($"“{m.Claim}”");
 		sheet.AddText($"WHAT THE BOOKS SHOW\n{m.Cause}");
 		if (m.Log.Count > 1) sheet.AddText(string.Join("\n", m.Log.Skip(1).TakeLast(4)));
+		foreach (var reading in desk.MatterReadings(m)) sheet.AddText($"{reading.Who.ToUpperInvariant()}\n“{reading.Text}”");
 		string money = m.Yours || m.Demand <= 0f ? "" : $"They want ${m.Demand:N2}. ";
 		sheet.AddText(m.Stage == MatterStage.Closed ? MatterStageText(m) + "." : money + (m.HearingDay > 0 ? $"It's heard on {LocalSceneRoomService.Date(m.HearingDay).ToHeadlineString()}."
 			: m.Denied ? $"You should know by {LocalSceneRoomService.Date(m.DeadlineDay).ToHeadlineString()}."
@@ -131,8 +138,21 @@ public partial class PlayerDeskPanel {
 		sheet.AddKey(Key.L, m.Stage == MatterStage.Closed ? "CLOSE THE FOLDER" : "LEAVE IT IN THE BASKET", null);
 	}
 
+	/// <summary>The Fixer's idea and the Suit's answer, side by side, before you decide.</summary>
+	private void OpenScheme(PlayerDesk desk, SchemeOffer offer, Func<(bool, string)> act) {
+		if (offer == null) return;
+		var sheet = PaperModal.Open(this, "OFF THE RECORD", 640);
+		sheet.AddText($"THE FIXER\n“{offer.Fixer}”");
+		if (offer.Suit != null) sheet.AddText($"THE SUIT\n“{offer.Suit}”");
+		Answer(sheet, Key.D, offer.Title, act, PaperModal.ButtonKind.Danger);
+		sheet.AddKey(Key.L, "LEAVE IT ALONE", null);
+	}
+
 	private void FolderAnswers(PlayerDesk desk, LegalMatter m, PaperModal sheet) {
 		int number = m.Number;
+		if (desk.ReviewBlock(m) == null) Answer(sheet, Key.R, $"HAVE AN ATTORNEY READ IT · ${desk.ReviewFee(m.LetterItem):F0} (45m)", () => (desk.HaveMatterRead(number, out string s), s));
+		if (desk.CounselBlock(m) == null) Answer(sheet, Key.C, $"PUT AN ATTORNEY ON IT · ${PlayerDesk.CounselFee(m):F0} (45m)", () => (desk.HireCounsel(number, out string s), s));
+		if (desk.LoseLetterOffer(m) is { } lose) sheet.AddButton("THE FIXER HAS AN IDEA", () => OpenScheme(desk, lose, () => (desk.LoseTheLetter(number, out string s), s)));
 		if (!m.Yours && m.Demand > 0f) {
 			if (desk.PayBlock(m, false) == null) Answer(sheet, Key.P, $"PAY THEM ${m.Demand:N2} (10m)", () => (desk.PayMatter(number, false, out string s), s));
 			else sheet.AddText(desk.PayBlock(m, false));

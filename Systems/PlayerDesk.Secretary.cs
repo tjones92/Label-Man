@@ -57,6 +57,7 @@ public partial class PlayerDesk {
 		if (OfficeEmployee == null || !RequireOfficeStaffAction(out _)) return;
 		AdvanceOfficeWork(OfficeNow);
 		secretary.FinalWagesOwed += AccruedOfficeBase(OfficeEmployee) + OfficeExtraPay(OfficeEmployee);
+		KnowerLeft(OfficeEmployee.Person.Name);
 		secretary.Employee = null;
 		secretary.PaidThrough = null;
 		secretary.BusyUntil = 0;

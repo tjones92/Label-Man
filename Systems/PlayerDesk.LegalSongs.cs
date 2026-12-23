@@ -194,10 +194,6 @@ public partial class PlayerDesk {
 		return (int)(at * SkipCover(side.SongId));
 	}
 
-	/// <summary>A skip done on the Fixer's advice is quieter than one done by not thinking about it.</summary>
-	private float SkipCover(string songId) => 1f;
-	private bool SkippedKnowingly(string songId) => false;
-
 	private void FindSongMatters() {
 		foreach (var rec in ReleasedRecords.Where(r => r.baseRecord != null).OrderBy(r => r.baseRecord.recordId, StringComparer.Ordinal).ToList()) {
 			string id = rec.baseRecord.recordId;
@@ -231,5 +227,40 @@ public partial class PlayerDesk {
 	private void SettleLicenceClaim(LegalMatter m) {
 		if (m.Outcome is MatterOutcome.Dropped or MatterOutcome.Withdrawn || SideOf(m.RecordId, m.SongId) is not { } side) return;
 		SetLicence(side, LicenceKind.Settled, StatutoryRate);
+	}
+
+	// ---- a share of the song ----------------------------------------------------------------------------------------
+
+	public const float ConcededShare = .5f;
+
+	/// <summary>Gives the other side their part of the song. Your own name comes off a song you didn't write; anybody else gets
+	/// half of what the song earns from here on.</summary>
+	private string GiveSongShare(LegalMatter m) {
+		var record = FindReleasedRecord(m.RecordId)?.baseRecord;
+		if (m.Kind == MatterKind.RealWriter) {
+			string mine = CowritingService.LabelWriterId(Label.labelId);
+			int at = record?.songwriterIds == null ? -1 : Array.IndexOf(record.songwriterIds, mine);
+			if (at < 0 || record.songwriterShares == null || at >= record.songwriterShares.Length) return null;
+			float share = record.songwriterShares[at];
+			record.songwriterShares[at] = 0f;
+			int first = Array.FindIndex(record.songwriterIds, id => id != mine);
+			if (first >= 0 && first < record.songwriterShares.Length) record.songwriterShares[first] += share;
+			return $"your name is off “{record.title}”";
+		}
+		if (Legal.Shares.Any(s => s.SongId == m.SongId)) return null;
+		Legal.Shares.Add(new() { SongId = m.SongId, RecordId = m.RecordId, Payee = m.Other, Share = ConcededShare, Counted = (int)(FindReleasedRecord(m.RecordId)?.totalUnitsSold ?? 0) });
+		return $"they have half of “{TitleForRecord(m.RecordId)}” from here on";
+	}
+
+	private void PaySongShares() {
+		foreach (var share in Legal.Shares) {
+			int sold = (int)(FindReleasedRecord(share.RecordId)?.totalUnitsSold ?? 0);
+			if (sold <= share.Counted) continue;
+			float amount = (sold - share.Counted) * StatutoryRate * share.Share;
+			share.Counted = sold;
+			OweRoyalty("", amount);
+			Label.monthlyExpenses += amount;
+			Catalog.KeptThisWeek -= amount;
+		}
 	}
 }

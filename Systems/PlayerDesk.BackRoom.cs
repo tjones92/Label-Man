@@ -423,6 +423,7 @@ public partial class PlayerDesk {
 		AdvanceOfficeWork(OfficeNow);
 		secretary.FinalWagesOwed += AccruedCrewPay(member);
 		Office.Crew.Remove(member);
+		KnowerLeft(member.Name);
 		PayFinalOfficeWages();
 		Note($"{member.Name} is off the books.");
 		Changed?.Invoke();

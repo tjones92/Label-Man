@@ -76,6 +76,9 @@ public partial class PlayerDesk {
 		}
 	}
 
+	internal void AddTrustForChecks(Musician m, float delta) => AddTrust(m, delta);
+	internal void SetInstinctForChecks(ExecutiveVoice v, int value) => SetInstinct(BaseInstinctProfile, v, value);
+
 	public static readonly ExecutiveVoice[] InstinctVoices = { ExecutiveVoice.Ear, ExecutiveVoice.Street, ExecutiveVoice.Suit, ExecutiveVoice.Fixer };
 
 	/// <summary>Whether a point can still go anywhere: some instinct is below the cap.</summary>

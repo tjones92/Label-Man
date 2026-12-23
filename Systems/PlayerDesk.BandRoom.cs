@@ -1381,9 +1381,10 @@ public partial class PlayerDesk {
 	/// label, not a bandmate, causes.
 	/// </summary>
 	public bool CutInOnSongs(SimulatedArtist a, out string message) {
-		message = "";
-		if (a == null || a.labelId != Label?.labelId) { message = "That act isn't on your roster."; return false; }
+		message = CutInBlock(a);
+		if (message != null) return false;
 		labelCutInSongsLeft[a.artistId] = LabelCutInSongs;
+		WriteScheme(SchemeKind.NameOnSong, a.artistId, null, 0f, $"The label took {LabelCutInShare:P0} of {a.stageName}'s next {LabelCutInSongs} originals.", a.stageName, FrontDeskName);
 		message = $"{Label.labelName} takes {LabelCutInShare:P0} of the writer credit on {a.stageName}'s next {LabelCutInSongs} originals.";
 		Note(message);
 		Changed?.Invoke();

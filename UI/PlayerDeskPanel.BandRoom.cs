@@ -309,9 +309,10 @@ public partial class PlayerDeskPanel {
 		tour.Pressed += () => Act(() => { desk.BookRoad(captured, 0, 4, out string m); Say(m); return true; });
 		road.AddChild(tour);
 		var cut = Btn("CUT THE LABEL IN");
-		cut.Disabled = desk.CutInSongsLeft(act.artistId) > 0;
-		GreyWhy(cut, $"The label is already cut in on their next {Plural.Of(desk.CutInSongsLeft(act.artistId), "song")}.");
-		cut.Pressed += () => Act(() => { desk.CutInOnSongs(captured, out string m); Say(m); return true; });
+		string cutBlock = desk.CutInBlock(act);
+		cut.Disabled = cutBlock != null || desk.CutInSongsLeft(act.artistId) > 0;
+		GreyWhy(cut, cutBlock ?? $"The label is already cut in on their next {Plural.Of(desk.CutInSongsLeft(act.artistId), "song")}.");
+		cut.Pressed += () => OpenScheme(desk, desk.NameOffer(captured), () => (desk.CutInOnSongs(captured, out string m), m));
 		road.AddChild(cut);
 		order.AddChild(road);
 

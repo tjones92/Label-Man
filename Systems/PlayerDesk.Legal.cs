@@ -83,6 +83,15 @@ public sealed record LegalDebt {
 	public bool SwapOffered { get; set; }
 }
 
+/// <summary><see cref="Counted"/> is the sales already paid on.</summary>
+public sealed record SongShare {
+	public string SongId { get; set; }
+	public string RecordId { get; set; }
+	public string Payee { get; set; }
+	public float Share { get; set; }
+	public int Counted { get; set; }
+}
+
 public sealed record LegalBook {
 	/// <summary>The first day the book was kept. Songs already pressed then count as licensed.</summary>
 	public int Since { get; set; }
@@ -92,6 +101,9 @@ public sealed record LegalBook {
 	public List<SongLicence> Licences { get; set; } = new();
 	/// <summary>Records withdrawn from sale for good.</summary>
 	public List<string> Pulled { get; set; } = new();
+	/// <summary>A share of one of your songs somebody else now has, by settlement or ruling.</summary>
+	public List<SongShare> Shares { get; set; } = new();
+	public List<LegalScheme> Schemes { get; set; } = new();
 	/// <summary>Claims that have bitten you once. They're explained from then on.</summary>
 	public List<MatterKind> Learned { get; set; } = new();
 }
@@ -342,6 +354,7 @@ public partial class PlayerDesk {
 		}
 		LegalDebtsAtDawn();
 		LicenceMailAtDawn();
+		PaySongShares();
 		FindMatters();
 		if (Legal.Matters.Count(m => !Live(m)) > MaxClosedMatters)
 			foreach (var old in Legal.Matters.Where(m => !Live(m) && SceneDay - m.ClosedDay > LegalMemoryDays).OrderBy(m => m.ClosedDay).Take(5).ToList()) Legal.Matters.Remove(old);
@@ -350,6 +363,7 @@ public partial class PlayerDesk {
 	/// <summary>Reads the books for anything somebody would write to you about. No draws: the same books give the same letters.</summary>
 	private void FindMatters() {
 		FindSongMatters();
+		FindAuthorshipMatters();
 	}
 
 	private void AdvanceMatter(LegalMatter m) {
@@ -592,6 +606,7 @@ public partial class PlayerDesk {
 			case BargainOffer.PullRecord:
 				PullRecord(m.RecordId);
 				return $"“{TitleForRecord(m.RecordId)}” is off the market";
+			case BargainOffer.SongCredit: return GiveSongShare(m);
 			default: return null;
 		}
 	}
@@ -606,6 +621,7 @@ public partial class PlayerDesk {
 
 	private void OnMatterClosed(LegalMatter m) {
 		if (m.Kind == MatterKind.UnlicensedSong) SettleLicenceClaim(m);
+		if (m.Kind is MatterKind.SoundAlike or MatterKind.LivingSource or MatterKind.RealWriter && m.Outcome is MatterOutcome.Lost or MatterOutcome.Default) GiveSongShare(m);
 	}
 
 	private void OnDebtMissed(LegalDebt debt) { }
@@ -616,6 +632,7 @@ public partial class PlayerDesk {
 	private static LegalBook CopyLegal(LegalBook book) => book == null ? new() : book with {
 		Matters = book.Matters?.Select(m => m with { Log = m.Log?.ToList() ?? new() }).ToList() ?? new(),
 		Debts = book.Debts?.Select(d => d with { }).ToList() ?? new(), Licences = book.Licences?.Select(l => l with { }).ToList() ?? new(),
-		Pulled = book.Pulled?.ToList() ?? new(), Learned = book.Learned?.ToList() ?? new()
+		Pulled = book.Pulled?.ToList() ?? new(), Shares = book.Shares?.Select(s => s with { }).ToList() ?? new(),
+		Schemes = book.Schemes?.Select(s => s with { Knew = s.Knew?.ToList() ?? new() }).ToList() ?? new(), Learned = book.Learned?.ToList() ?? new()
 	};
 }
