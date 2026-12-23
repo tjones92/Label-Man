@@ -26,7 +26,7 @@ public partial class PlayerDesk {
 			var stop = GetStop(carton.StopId);
 			var rec = FindReleasedRecord(carton.RecordId);
 			string region = DistanceModel.GetCityById(stop?.CityId)?.parentRegionId;
-			if (stop?.OneStopTrusted != true || rec == null || region == null || !rec.regionalData.TryGetValue(region, out var market) ||
+			if (!OneStopOnTerms(stop) || rec == null || region == null || !rec.regionalData.TryGetValue(region, out var market) ||
 				!RepeatOrderDemand(market) || market.unitsSoldThisWeek < carton.Quantity) continue;
 			carton.RepeatOrderQueued = true;
 			QueueRepeatOrder(stop, carton.RecordId, Math.Max(OneStopCartonDefaultQty, carton.Quantity), week, consignment: false);

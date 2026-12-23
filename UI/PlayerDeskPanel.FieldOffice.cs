@@ -67,12 +67,26 @@ public partial class PlayerDeskPanel {
 	private void DrawArtistsAndRepertoire(PlayerDesk desk) {
 		Heading("A&R");
 		foreach (var role in new[] { OfficeRole.Scout, OfficeRole.Arranger, OfficeRole.Producer }) DrawCrewSlot(desk, role);
+		DrawRehearsals(desk);
 		if (desk.OfficeCrew(OfficeRole.Scout) != null)
 			Do(desk, desk.Field.ScoutNights ? "CALL OFF THE NIGHT SCOUTING" : "SEND THE SCOUT OUT NIGHTS · $3", () => {
 				desk.SetScoutNights(!desk.Field.ScoutNights);
 				return (true, desk.Field.ScoutNights ? "The scout works the rooms on weekday nights." : "No more night rounds.");
 			});
 		if (desk.DateLeader?.Name is { } leader) DrawProducerDate(desk, desk.Field.Date?.Producer ?? leader);
+	}
+
+	/// <summary>A rehearsal room for an act that is working a song up.</summary>
+	private void DrawRehearsals(PlayerDesk desk) {
+		var learning = desk.Roster.Where(a => desk.IsRehearsing(a.artistId)).ToList();
+		if (learning.Count == 0) return;
+		foreach (var act in learning) {
+			if (desk.RehearsalBlock(act.artistId) is { } block) Body($"{act.stageName} · {block}");
+			else {
+				string id = act.artistId;
+				Do(desk, $"BOOK A REHEARSAL · {act.stageName.ToUpperInvariant()} · ${desk.RehearsalFee:F2}", () => (desk.BookRehearsal(id, out string m), m));
+			}
+		}
 	}
 
 	private void DrawProducerDate(PlayerDesk desk, string leader) {
@@ -153,6 +167,24 @@ public partial class PlayerDeskPanel {
 			Do(desk, "END THE CAMPAIGN", () => { desk.EndNationalCampaign(); return (true, "The campaign is closed."); });
 		} else if (desk.NationalCampaignBlock(promoRecord) is { } block) Body(block);
 		else Do(desk, "START THE NATIONAL CAMPAIGN · TOLLS TO $50", () => (desk.StartNationalCampaign(promoRecord, 50f, out string m), m));
+		DrawIssueAd(desk);
+	}
+
+	/// <summary>Stock on the shelves by territory, and space taken ahead in a dated issue.</summary>
+	private void DrawIssueAd(PlayerDesk desk) {
+		var stock = desk.CampaignStock(promoRecord);
+		Body(stock.Count == 0 ? "On the shelves: none yet." : "On the shelves: " + string.Join(" · ",
+			stock.Select(s => $"{ChartManager.Instance?.GetRegionById(s.RegionId)?.regionName ?? s.RegionId} {s.Copies:N0}")) + ". Fridays are the stock date.");
+		if (desk.Field.IssueAd is { } booked) {
+			Body($"Space taken for “{desk.TitleForRecord(booked.RecordId)}” in the issue of {LocalSceneRoomService.Date(booked.Day).ToHeadlineString()}.");
+			return;
+		}
+		foreach (var tier in Enum.GetValues<TradeAdTier>()) {
+			if (desk.IssueAdBlock(promoRecord, tier) != null) continue;
+			var wanted = tier;
+			Do(desk, $"BOOK {PlayerDesk.TradeAdTierName(tier).ToUpperInvariant()} · {LocalSceneRoomService.Date(desk.NextIssueDay).ToShortString()} ISSUE · ${PlayerDesk.TradeAdCost(tier):N0}",
+				() => (desk.BookIssueAd(promoRecord, wanted, out string m), m));
+		}
 	}
 
 	// ---- FILES ------------------------------------------------------------------------------------------------------
@@ -197,6 +229,19 @@ public partial class PlayerDeskPanel {
 				Do(desk, $"MAKE A PITCH REEL OF {song.title.ToUpperInvariant()} · 60m", () => (desk.MakePitchReel(id, out string m), m));
 			}
 		DrawCounter(desk);
+	}
+
+	private void OpenMix(PlayerDesk desk, string recordId, string title) {
+		var sheet = PaperModal.Open(this, "PLAYBACK", 640);
+		sheet.AddText($"“{title}” · one more pass at it, and the one you pick is the record.");
+		var keys = new[] { Key.P, Key.C, Key.E };
+		int i = 0;
+		foreach (var mix in Enum.GetValues<OfficeMix>()) {
+			var wanted = mix;
+			sheet.AddText($"{PlayerDesk.MixName(mix)}. {PlayerDesk.MixRead(mix)}");
+			Answer(sheet, keys[i++], PlayerDesk.MixName(mix).ToUpperInvariant(), () => (desk.MixMaster(recordId, wanted, out string m), m));
+		}
+		sheet.AddKey(Key.L, "LEAVE IT AS IT IS", null);
 	}
 
 	private void DrawCounter(PlayerDesk desk) {
@@ -267,9 +312,19 @@ public partial class PlayerDeskPanel {
 			Do(desk, "SIGN THE BUILDER", () => (desk.SignRoomBuild(out string m), m));
 			return;
 		}
-		Body(desk.OwnedRoomWorking ? "The room works." : build.ReadyDay > desk.SceneDay ? $"Builder finishes {LocalSceneRoomService.Date(build.ReadyDay).ToHeadlineString()}." : "Built; waiting for equipment.");
+		Body(desk.OwnedRoomDown ? (build.RepairDay > 0 ? $"Down for repair until {LocalSceneRoomService.Date(build.RepairDay).ToHeadlineString()}." : "Down. The tape machine needs repair.")
+			: desk.OwnedRoomWorking ? "The room works." : build.ReadyDay > desk.SceneDay ? $"Builder finishes {LocalSceneRoomService.Date(build.ReadyDay).ToHeadlineString()}." : "Built; waiting for equipment.");
 		if (!build.Equipped) Do(desk, $"ORDER THE EQUIPMENT · ${PlayerDesk.RoomEquipmentQuote:N0}", () => (desk.BuyRoomEquipment(out string m), m));
 		DrawCrewSlot(desk, OfficeRole.Engineer);
+		if (desk.OwnedRoomDown && build.RepairDay == 0)
+			Do(desk, $"ORDER THE REPAIR · ${desk.RepairQuote:F0} · {desk.RepairDays} DAY{(desk.RepairDays == 1 ? "" : "S")}", () => (desk.RepairRoom(out string m), m));
+		if (desk.OwnedRoomWorking && desk.OfficeCrew(OfficeRole.Engineer) != null) {
+			Do(desk, build.LetOut ? "STOP LETTING THE ROOM" : "LET THE ROOM OUT IN THE EVENINGS", () => (desk.SetOutsideBookings(!build.LetOut, out string m), m));
+			foreach (var (id, title) in desk.MixableMasters().Take(4)) {
+				string record = id;
+				OfficeButton(desk, $"PLAYBACK · MIX {title.ToUpperInvariant()} · 30m", () => OpenMix(desk, record, title));
+			}
+		}
 		var act = desk.Roster.FirstOrDefault(a => a.lifecycleStatus == ArtistLifecycleStatus.Active);
 		if (!desk.OwnedRoomWorking || act == null) return;
 		foreach (var (room, hire, wage, upkeep) in desk.SessionBills(act.artistId, 4))

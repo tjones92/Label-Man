@@ -61,7 +61,7 @@ public partial class PlayerDesk {
         }
         ids.AddRange(StudioRoomCatalog.Available(Label.homeCityId, Label.homeRegion).Select(t => StudioRoomCatalog.LocalId(Label.homeCityId, t)));
         if (!StudioExperience.Enabled) return ids;
-        if (OwnedRoomWorking && OfficeCrew(OfficeRole.Engineer) is { Paused: false } own && own.StartDay <= SceneDay) ids.Add(OwnedRoomId);
+        if (OwnedRoomWorking && !OwnedRoomDown && OfficeCrew(OfficeRole.Engineer) is { Paused: false } own && own.StartDay <= SceneDay) ids.Add(OwnedRoomId);
         if (StudioRoomCatalog.HasSpecialist(Label.homeCityId, Label.homeRegion)) ids.Add(StudioRoomCatalog.SpecialistId(Label.homeCityId));
         var home = DistanceModel.GetCityById(Label.homeCityId);
         float homeQuality = StudioQualityIn(Label.homeCityId, Label.homeRegion);

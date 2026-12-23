@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
@@ -107,6 +108,7 @@ public partial class PlayerDeskPanel {
 			if (desk.Office.ShortPayments.FirstOrDefault(p => p.Id == paper.Key) is { } shortfall) OpenShortPayment(desk, shortfall);
 			return;
 		}
+		if (paper.Kind == DeskPaperKind.AuthorityCard) { OpenAuthorityCard(desk); return; }
 		var sheet = PaperModal.Open(this, paper.Title, 640);
 		sheet.AddText(paper.Detail);
 		if (DueText(desk, paper) is { } due) sheet.AddText($"Due {due}.");
@@ -138,12 +140,48 @@ public partial class PlayerDeskPanel {
 			case DeskPaperKind.PickTicket when here && int.TryParse(paper.Key, out int ticket):
 				Answer(sheet, Key.P, "PULL THE TICKET", () => (desk.PullPickTicket(ticket, out string m), m));
 				break;
+			case DeskPaperKind.Introduction:
+				Answer(sheet, Key.S, "YES, INTRODUCE ME", () => (desk.AnswerIntroduction(paper.Key, true, out string m), m), PaperModal.ButtonKind.Primary);
+				Answer(sheet, Key.D, "NO, THANK YOU", () => (desk.AnswerIntroduction(paper.Key, false, out string m), m));
+				break;
+			case DeskPaperKind.Terms when here:
+				Answer(sheet, Key.S, $"SIGN AND SEND ({PlayerDesk.ExceptionSignMinutes}m)", () => (desk.SignTerms(paper.Key, true, out string m), m), PaperModal.ButtonKind.Primary);
+				Answer(sheet, Key.D, "TEAR IT UP", () => (desk.SignTerms(paper.Key, false, out string m), m));
+				break;
 			case DeskPaperKind.Slip:
 				sheet.AddKey(Key.F, "FILE THE SLIP", () => { desk.FileSecretarySlip(paper.Key); RefreshKeepingScroll(); });
 				sheet.AddKey(Key.T, "GO TO THE TELEPHONE", () => GoToTab(StaffTab, () => { OfficeBody(true); PhoneSection(desk); }));
 				break;
 		}
 		if (!here && paper.Tray == DeskTray.ForSignature) sheet.AddText("It needs your name in ink, at your own desk.");
+		sheet.AddKey(Key.L, "LEAVE FOR LATER", null);
+	}
+
+	/// <summary>What the front desk may do without asking, and the week's ceiling for expenses.</summary>
+	private void OpenAuthorityCard(PlayerDesk desk) {
+		if (desk.OfficeEmployee is not { } employee) return;
+		var sheet = PaperModal.Open(this, "AUTHORITY CARD", 640);
+		sheet.AddText($"{employee.Person.Name}, {desk.OfficeJobTitle(employee).ToLowerInvariant()}. Tick what may be done without asking you. " +
+			"Nothing here lets anybody sign a contract or write a check.");
+		var boxes = new List<(OfficeAuthority Power, CheckBox Box)>();
+		foreach (var power in Enum.GetValues<OfficeAuthority>()) {
+			if (power == OfficeAuthority.Relief && !desk.OfficeManagerOnStaff) continue;
+			var box = new CheckBox { Text = PlayerDesk.AuthorityTitle(power), ButtonPressed = employee.Authority?.Contains(power) == true,
+				AutowrapMode = TextServer.AutowrapMode.WordSmart };
+			foreach (var state in new[] { "font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color", "font_focus_color" })
+				box.AddThemeColorOverride(state, PaperTheme.Ink);
+			sheet.Body.AddChild(box);
+			boxes.Add((power, box));
+		}
+		sheet.AddText("Expense ceiling, a week. A messenger comes out of it.");
+		var ceiling = new OptionButton();
+		foreach (float amount in PlayerDesk.ExpenseCeilings) ceiling.AddItem(amount == 0f ? "Nothing" : $"${amount:F0}");
+		ceiling.Selected = Math.Max(0, Array.IndexOf(PlayerDesk.ExpenseCeilings, employee.ExpenseLimit));
+		sheet.Body.AddChild(ceiling);
+		if (desk.AtOfficeDesk) Answer(sheet, Key.S, $"COUNTERSIGN THE CARD ({PlayerDesk.ExceptionSignMinutes}m)", () => (desk.SignAuthorityCard(
+			boxes.Where(b => b.Box.ButtonPressed).Select(b => b.Power).ToList(), PlayerDesk.ExpenseCeilings[ceiling.Selected], out string m), m),
+			PaperModal.ButtonKind.Primary);
+		else sheet.AddText("It needs your name in ink, at your own desk.");
 		sheet.AddKey(Key.L, "LEAVE FOR LATER", null);
 	}
 

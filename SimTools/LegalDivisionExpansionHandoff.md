@@ -41,6 +41,13 @@ division expansion starts.
 From `ContractNegotiationDirective.md`, "Explicitly out of scope": contract buyouts, key-man clauses, minors and
 disaffirmance, and cross-collateralisation as a revenue-model change (with a decade run behind it).
 
+From `Promotion30Idle.md`, "Separate session plans from control of recordings" (added 2026-12-23):
+
+- **Who controls each master** after the act leaves.
+- **Whether releasing it needs consent**, without giving a former label new sessions.
+
+The design sketch that takes these up is `LegalDepartmentDesign.md`.
+
 ## 3. Questions to start from
 
 1. Is legal a staff department (a lawyer on retainer, like the deferred secretary) or a set of verbs on existing

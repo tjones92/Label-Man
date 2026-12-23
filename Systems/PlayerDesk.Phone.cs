@@ -225,6 +225,7 @@ public partial class PlayerDesk {
 		}
 		AdvanceOfficeAppointments(today * MinutesPerDay + now, inOffice);
 		CompleteOfficePlantCall(today * MinutesPerDay + now);
+		SendProofsOnCard(today * MinutesPerDay + now);
 		CompleteProofMessengers(today * MinutesPerDay + now);
 		FinishOfficeRelief(today * MinutesPerDay + now);
 		AdvanceOfficeWork(today * MinutesPerDay + now);
@@ -262,7 +263,7 @@ public partial class PlayerDesk {
 	}
 
 	internal string IncomingOrderTerms(string stopId, bool consignment) => consignment ? "consignment" :
-		GetStop(stopId)?.OneStopTrusted == true ? "net terms" : "COD";
+		OneStopOnTerms(GetStop(stopId)) ? "net terms" : "COD";
 
 	/// <summary>At the counter: "I tried you Tuesday." The one way he learns that the phone rang and nobody was there.</summary>
 	private void MentionMissedRing(PlayerStop stop) {

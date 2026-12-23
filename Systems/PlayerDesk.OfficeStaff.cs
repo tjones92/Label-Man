@@ -38,6 +38,15 @@ public sealed record OfficeEmployment {
 	public bool KeySetTrained { get; set; }
 	/// <summary>When lunch starts, if it has been moved off noon.</summary>
 	public int LunchMinute { get; set; }
+	public List<OfficeDuty> Duties { get; set; }
+	/// <summary>Null until the owner countersigns a card.</summary>
+	public List<OfficeAuthority> Authority { get; set; }
+	public float ExpenseLimit { get; set; }
+	public float PettySpent { get; set; }
+	public bool Manager { get; set; }
+	/// <summary>The day notice runs out, and the day an unpaid check took them off the schedule.</summary>
+	public int NoticeDay { get; set; }
+	public int PausedDay { get; set; }
 	public int ExtraMinutes { get; set; }
 	public int ProductiveMinutes { get; set; }
 	public int Strain { get; set; }
@@ -176,7 +185,8 @@ public partial class PlayerDesk {
 		float cost = OfficeApplicantSigningCost(person);
 		if (Label.cashReserves < cost) { message = $"Signing requires ${cost:F2} in cash."; return false; }
 		int start = NextOfficeStart(person.Shift);
-		var employee = new OfficeEmployment { Person = person, StartDay = start, Guarantee = OfficeApplicantGuarantee(person) };
+		var employee = new OfficeEmployment { Person = person, StartDay = start, Guarantee = OfficeApplicantGuarantee(person),
+			Manager = IsManagerWage(person) };
 		OfficeExpense(cost);
 		secretary.Employee = employee;
 		secretary.Search = null;
@@ -187,6 +197,7 @@ public partial class PlayerDesk {
 		// The cash sheet shows the first payday as committed, so a hire still has to be reckoned for.
 		secretary.PaidThrough = start + 7;
 		message = $"{person.Name} starts {LocalSceneRoomService.Date(start).ToHeadlineString()}. First payday is {SecretaryPayday}.";
+		AddOfficePaper("Letter of employment", EmploymentLetter(employee));
 		Note(message);
 		Changed?.Invoke();
 		return true;
@@ -199,7 +210,7 @@ public partial class PlayerDesk {
 			return false;
 		}
 		if (allowExtra && employee.Strain >= 6) { message = "The office needs a week off overtime."; return false; }
-		employee.MailingFirst = mailingFirst;
+		OrderMailAndPhones(employee, mailingFirst);
 		employee.AllowExtra = allowExtra;
 		message = "The new office instructions are on file.";
 		Changed?.Invoke();
@@ -262,6 +273,7 @@ public partial class PlayerDesk {
 		employee.Guarantee = wage;
 		employee.StartDay = start;
 		employee.Paused = false;
+		employee.PausedDay = 0;
 		if (employee.Arrears > 0) {
 			OfficeExpense(employee.Arrears);
 			employee.LastCheck = new(SceneDay, secretary.PaidThrough.Value - 7, employee.Arrears, 0);

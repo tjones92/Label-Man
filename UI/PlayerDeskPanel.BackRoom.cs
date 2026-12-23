@@ -124,6 +124,7 @@ public partial class PlayerDeskPanel {
 	private void DrawBackRoomHelp(PlayerDesk desk) {
 		Heading("BACK ROOM HELP");
 		foreach (var role in new[] { OfficeRole.ShippingClerk, OfficeRole.Distribution }) DrawCrewSlot(desk, role);
+		if (desk.OfficeCrew(OfficeRole.Distribution) != null) DrawAccountTerms(desk);
 		if (desk.Office.Packer is { } packer)
 			Body($"{packer.Name} · Saturday packing · {LocalSceneRoomService.Date(packer.Day).ToHeadlineString()} · Paid ${packer.Pay:F2}");
 		else {
@@ -133,6 +134,18 @@ public partial class PlayerDeskPanel {
 				Say(message, ok);
 				return ok;
 			}));
+		}
+	}
+
+	/// <summary>Future terms: the distribution man writes them up and the owner signs.</summary>
+	private void DrawAccountTerms(PlayerDesk desk) {
+		var accounts = desk.TermsAccounts().ToList();
+		if (accounts.Count == 0) return;
+		Heading("TERMS OF ACCOUNT", "For what ships from now on. The new paper needs your signature.");
+		foreach (var (id, name) in accounts) {
+			if (desk.TermsBlock(id) is { } block) Body($"{name} · {block}");
+			else Do(desk, id.StartsWith("onestop_", StringComparison.Ordinal) ? $"PUT {name.ToUpperInvariant()} ON CASH" : $"ASK {name.ToUpperInvariant()} FOR SHORTER TERMS",
+				() => (desk.DraftTerms(id, name, out string m), m));
 		}
 	}
 

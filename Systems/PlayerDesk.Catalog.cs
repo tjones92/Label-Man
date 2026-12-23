@@ -22,6 +22,11 @@ public sealed record OfficeSongFile {
 public sealed record OfficeRoomBuild {
 	public int ReadyDay { get; set; }
 	public bool Equipped { get; set; }
+	public bool Broken { get; set; }
+	public int RepairDay { get; set; }
+	public bool LetOut { get; set; }
+	/// <summary>Evenings let last week.</summary>
+	public int Bookings { get; set; }
 }
 
 public sealed record OfficeRoyaltyStatement(string RecordId, int Day, int Units, float Accrued, float Unrecouped, float MechanicalA, float MechanicalB, int Pressed);
@@ -43,6 +48,8 @@ public sealed record OfficeCatalogBook {
 	public int LastReactionDay { get; set; }
 	public OfficeRoomBuild Room { get; set; }
 	public List<string> PitchReels { get; set; } = new();
+	/// <summary>Masters that have had their second mix.</summary>
+	public List<string> Mixed { get; set; } = new();
 	/// <summary>Sides a producer holds points on. The terms outlast the employment.</summary>
 	public List<OfficeSidePoints> Points { get; set; } = new();
 }
@@ -322,7 +329,7 @@ public partial class PlayerDesk {
 	public IEnumerable<(string Room, float Hire, float Wage, float Upkeep)> SessionBills(string artistId, int hours) {
 		var commercial = StudioRoom(StudioRoomCatalog.LocalId(Label.homeCityId, StudioRoomCatalog.Available(Label.homeCityId, Label.homeRegion)[^1]), artistId);
 		if (commercial != null) yield return (commercial.Name, StudioBookingRoomCost(commercial, hours, 1, false), 0f, 0f);
-		if (!OwnedRoomWorking || OfficeCrew(OfficeRole.Engineer) is not { } engineer) yield break;
+		if (!OwnedRoomWorking || OwnedRoomDown || OfficeCrew(OfficeRole.Engineer) is not { } engineer) yield break;
 		yield return (Label.labelName + " studio", 0f, engineer.Guarantee, RoomUpkeep);
 	}
 
@@ -465,6 +472,6 @@ public partial class PlayerDesk {
 
 	private static OfficeCatalogBook CopyCatalog(OfficeCatalogBook book) => book == null ? new() : book with {
 		Files = book.Files?.Select(f => f with { }).ToList() ?? new(), Statements = book.Statements?.ToList() ?? new(),
-		Owed = book.Owed?.Select(o => o with { }).ToList() ?? new(), Fixtures = book.Fixtures?.ToList() ?? new(), Room = book.Room is { } r ? r with { } : null, PitchReels = book.PitchReels?.ToList() ?? new(), Points = book.Points?.ToList() ?? new()
+		Owed = book.Owed?.Select(o => o with { }).ToList() ?? new(), Fixtures = book.Fixtures?.ToList() ?? new(), Room = book.Room is { } r ? r with { } : null, PitchReels = book.PitchReels?.ToList() ?? new(), Mixed = book.Mixed?.ToList() ?? new(), Points = book.Points?.ToList() ?? new()
 	};
 }

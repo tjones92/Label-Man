@@ -3861,7 +3861,7 @@ public partial class PlayerDesk : Node {
 		weeklyTrunkGross += gross;
 		weeklyTrunkRoyalty += royalty;
 
-		bool cod = !stop.OneStopTrusted;
+		bool cod = !OneStopOnTerms(stop);
 		if (cod) {
 			Label.cashReserves += paper;
 			Label.monthlyRevenue += paper;
