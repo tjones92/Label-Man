@@ -49,6 +49,13 @@ public sealed class Tour {
 	public float Take { get; set; }
 	public List<string> WeekNotes { get; set; } = new();
 	public List<TourDate> Dates { get; set; } = new();
+	/// <summary>--support-slots: whose bill they are on, where that record stood when it was offered, and the house.</summary>
+	public string HeadlinerId { get; set; }
+	public string HeadlinerName { get; set; }
+	public int HeadlinerGenre { get; set; }
+	public int HeadlinerPosition { get; set; }
+	public int RoomSize { get; set; }
+	public int Room => RoomSize > 0 ? RoomSize : TourRules.Capacity(Kind);
 }
 
 /// <summary>A song's life in the live set.</summary>
@@ -126,6 +133,9 @@ public partial class PlayerDesk {
 		if (family == GenreFamily.Country) choices.Add(TourKind.CountryPackage);
 		if (family is GenreFamily.Folk or GenreFamily.Jazz) choices.Add(TourKind.CollegeDates);
 		if (heat >= 2 && year <= 1967 && family != GenreFamily.Country) choices.Add(TourKind.TeenPackage);
+		var headliner = BandLife.SupportSlots ? PickHeadliner(a, key, home.CountryCode, year) : null;
+		if (headliner != null) choices.Add(TourKind.SupportSlot);
+		if (forced == TourKind.SupportSlot && headliner == null) return null;
 		TourKind kind = forced ?? (heat >= 2 && choices.Contains(TourKind.TeenPackage) && Draw("kind") < .5f ? TourKind.TeenPackage
 			: choices[Math.Min(choices.Count - 1, (int)(Draw("pick") * choices.Count))]);
 
@@ -146,6 +156,10 @@ public partial class PlayerDesk {
 			case TourKind.CountryPackage:
 				towns = Towns(region).Concat(Towns(home.MarketRegionId)).Distinct().ToList();
 				nights = 6 + (int)(Draw("len") * 18); shows = 2; setMinutes = 20; break;
+			case TourKind.SupportSlot:
+				towns = Towns(region).Concat(ScenePlaceRegistry.All.Where(p => p.CountryCode == home.CountryCode && TourRules.Miles(home.Id, p.Id) <= 200)
+					.Select(p => p.Id)).Distinct().ToList();
+				nights = 1 + (int)(Draw("len") * (year >= 1966 ? 6 : 4)); setMinutes = 20; break;
 			case TourKind.CollegeDates:
 				towns = Towns(region).Concat(Towns(home.MarketRegionId)).Distinct().ToList();
 				nights = 3 + (int)(Draw("len") * 6); setMinutes = 60; break;
@@ -168,6 +182,7 @@ public partial class PlayerDesk {
 		float fee = Mathf.Lerp(band.Low, band.High, Mathf.Clamp(.2f + .6f * temper.Nerve + .3f * (Draw("fee") - .5f), 0f, 1f));
 		if (package) fee /= 6f;
 		if (kind == TourKind.Hops) fee *= .7f;
+		if (kind == TourKind.SupportSlot) fee *= TourRules.OpeningFeeShare;
 
 		var tour = new Tour {
 			Id = key, ArtistId = a.artistId, Kind = kind, Status = TourStatus.Offered, Heat = heat, Shows = shows, SetMinutes = setMinutes,
@@ -175,6 +190,14 @@ public partial class PlayerDesk {
 				? TourRules.Agencies[(int)(Draw("agency") * TourRules.Agencies.Length) % TourRules.Agencies.Length] : a.managerName ?? "their manager",
 			Promoter = promoter.Name, Honesty = promoter.Honesty, OfferDay = day, AnswerDay = day + OfferAnswerDays, LastPlace = home.Id
 		};
+		if (kind == TourKind.SupportSlot) {
+			var (star, position) = headliner.Value;
+			tour.HeadlinerId = star.artistId;
+			tour.HeadlinerName = star.stageName;
+			tour.HeadlinerGenre = (int)star.primaryGenre;
+			tour.HeadlinerPosition = position;
+			tour.RoomSize = TourRules.HeadlinerRoom(position, year);
+		}
 		var route = TourRules.Route(home.Id, towns, nights, temper.KnowHow, key);
 		int date = day + OfferLeadDays + (int)(Draw("start") * 14), run = 0;
 		foreach (string town in route) {
@@ -191,6 +214,25 @@ public partial class PlayerDesk {
 		return tour;
 	}
 
+	/// <summary>--support-slots. AI acts have no dates, so the headliner is a real act with a record in the Top 40 this
+	/// week, from the same country, in the act's own family of music where there is one. Keyed to the offer.</summary>
+	private (SimulatedArtist Act, int Position)? PickHeadliner(SimulatedArtist a, string key, string country, int year) {
+		var found = new List<(SimulatedArtist Act, int Position)>();
+		for (int position = 1; position <= 40; position++) {
+			var record = ChartManager.Instance?.GetRecordAtPosition(position);
+			if (record?.baseRecord == null || record.baseRecord.isPlayerOwned) continue;
+			var star = ArtistManager.Instance?.GetArtist(record.baseRecord.artistId);
+			if (star == null || !star.isActive || star.artistId == a.artistId || found.Any(f => f.Act.artistId == star.artistId)) continue;
+			if (ScenePlaceRegistry.Get(star.geography?.basePlaceId)?.CountryCode != country) continue;
+			found.Add((star, position));
+		}
+		GenreFamily Family(SimulatedArtist x) => GenreCatalog.Get(GenreCatalog.MapLegacy(x.primaryGenre, year)).Family;
+		var family = Family(a);
+		var kin = found.Where(f => Family(f.Act) == family).ToList();
+		if (kin.Count > 0) found = kin;
+		return found.Count == 0 ? null : found[Math.Min(found.Count - 1, (int)(BandLife.Unit(key + "|headliner") * found.Count))];
+	}
+
 	public static string DateSpan(Tour t) => t.Dates.Count == 0 ? "no dates" :
 		$"{t.Dates.Count} {(t.Dates.Count == 1 ? "date" : "dates")}, {LocalSceneRoomService.Date(t.Dates[0].Day).ToShortString()} to {LocalSceneRoomService.Date(t.Dates[^1].Day).ToShortString()}";
 
@@ -203,6 +245,8 @@ public partial class PlayerDesk {
 		string money = t.Kind is TourKind.TeenPackage or TourKind.CountryPackage
 			? $"about ${t.Dates[0].Fee * 6f:N0} a week, third on the bill or lower" : $"${t.Dates[0].Fee:N0} a night";
 		string word = shortedBy.Contains(t.Promoter) ? $" {t.Promoter} paid you short before." : $" {t.Promoter} is promoting.";
+		if (t.Kind == TourKind.SupportSlot)
+			money += $", opening for {t.HeadlinerName}, who {(t.HeadlinerPosition <= 10 ? "are in the Top Ten" : "have a record on the charts")}";
 		return $"{where}. {money}, {t.SetMinutes} minutes{(t.Shows > 1 ? $", {t.Shows} shows a day" : "")}. The band pays its own way.{word}";
 	}
 
@@ -338,16 +382,21 @@ public partial class PlayerDesk {
 		string standing = a.artistId + "|" + date.PlaceId;
 		int before = townNights.GetValueOrDefault(standing);
 		bool package = t.Kind is TourKind.TeenPackage or TourKind.CountryPackage;
-		float share = Mathf.Clamp(.12f + .5f * known + .15f * a.momentum + .04f * Math.Min(5, before) + (package ? .4f : 0f)
-			+ .3f * (BandLife.Unit($"{t.Id}|crowd|{date.Day}") - .5f), .03f, 1f);
+		bool opening = t.Kind == TourKind.SupportSlot;
+		float noise = .3f * (BandLife.Unit($"{t.Id}|crowd|{date.Day}") - .5f);
+		// On somebody else's bill the house is theirs, filled by how hot they are, whoever opens.
+		float share = opening ? Mathf.Clamp(.55f + .3f * (1f - t.HeadlinerPosition / 40f) + noise, .2f, 1f)
+			: Mathf.Clamp(.12f + .5f * known + .15f * a.momentum + .04f * Math.Min(5, before) + (package ? .4f : 0f) + noise, .03f, 1f);
 		// --live-fans: followers in reach of the town turn out on top of that, with friends.
-		var setting = LiveAudience.Of(t.Kind);
+		Genre? headliner = opening ? (Genre)t.HeadlinerGenre : null;
+		var setting = opening && GenreCatalog.Get(GenreCatalog.MapLegacy((Genre)t.HeadlinerGenre, year)).Family == GenreFamily.Country
+			? LiveSetting.CommunityHall : LiveAudience.Of(t.Kind);
 		var turnout = LiveTurnout(a, date.PlaceId, setting, date.Day);
-		date.Crowd = Math.Min(TourRules.Capacity(t.Kind), (int)(TourRules.Capacity(t.Kind) * share) + turnout.Came + turnout.Friends);
+		date.Crowd = Math.Min(t.Room, (int)(t.Room * share) + turnout.Came + turnout.Friends);
 		if (BandLife.LiveFans) {
 			var slot = new SceneAppearance { ArtistId = a.artistId, PersonIds = people.Select(m => m.personId).ToList(), StartHour = 20 };
 			var heard = ScenePerformanceService.Resolve(new SceneBill { Id = $"{t.Id}|{date.Day}" }, slot, a);
-			var night = PlayToCrowd(a, date.PlaceId, setting, date.Day, slot.StartHour, date.Crowd, turnout, LiveAudience.Quality(heard), t.SetMinutes);
+			var night = PlayToCrowd(a, date.PlaceId, setting, date.Day, slot.StartHour, date.Crowd, turnout, LiveAudience.Quality(heard), t.SetMinutes, headliner);
 			if (LiveWord(night, date.Crowd, town) is { } word && BandLife.Chance($"{t.Id}|word|{date.Day}", .35f)) t.WeekNotes.Add(word);
 		}
 		townNights[standing] = before + 1;
@@ -371,8 +420,8 @@ public partial class PlayerDesk {
 		t.Take += keep;
 		a.momentum = Mathf.Clamp(a.momentum + .001f, 0f, 1f);
 
-		if (date.Crowd < TourRules.Capacity(t.Kind) * .15f) t.WeekNotes.Add($"{town} was near empty.");
-		else if (date.Crowd > TourRules.Capacity(t.Kind) * .85f && !package) t.WeekNotes.Add($"They packed it in {town}.");
+		if (date.Crowd < t.Room * .15f) t.WeekNotes.Add($"{town} was near empty.");
+		else if (date.Crowd > t.Room * .85f && !package && !opening) t.WeekNotes.Add($"They packed it in {town}.");
 		if (teaches < .5f && BandLife.Chance($"{t.Id}|stale|{date.Day}", .15f)) t.WeekNotes.Add("They could play the set asleep, and some nights do.");
 	}
 

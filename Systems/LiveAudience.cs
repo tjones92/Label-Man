@@ -61,7 +61,8 @@ public static class LiveAudience {
 
 	public static LiveSetting Of(TourKind kind) => kind switch {
 		TourKind.Hops => LiveSetting.Hop, TourKind.TheatreWeek => LiveSetting.Theatre, TourKind.TeenPackage => LiveSetting.TeenPackage,
-		TourKind.CountryPackage => LiveSetting.FamilyPackage, TourKind.CollegeDates => LiveSetting.College, _ => LiveSetting.Club
+		TourKind.CountryPackage => LiveSetting.FamilyPackage, TourKind.CollegeDates => LiveSetting.College,
+		TourKind.SupportSlot => LiveSetting.Theatre, _ => LiveSetting.Club
 	};
 
 	private static double Trap(double x, double a, double b, double c, double d) =>
@@ -108,28 +109,45 @@ public static class LiveAudience {
 	public static double Eligible(LiveSetting setting, int from, int to) =>
 		Enumerable.Range(from, to - from + 1).Average(a => AgePull(setting, a));
 
-	/// <summary>The room's crowd, from the region's census cells and their tastes.</summary>
-	public static CrowdMix Mix(MarketRegion region, LiveSetting setting, Genre genre, GameDate date, int hour) {
-		var cells = region == null ? null : DemographicCells.For(region.regionId);
-		if (cells == null) return new CrowdMix(.5f, .5f, .5f);
-		var taste = DemographicCells.Raked(region, date.year);
-		var weights = GenreCatalog.TryGet(GenreCatalog.MapLegacy(genre, date.year), out GenreProfile profile) ? profile.SegmentWeights : null;
-		int segments = DemographicCells.Segments.Length;
-		var liking = new double[segments];
+	/// <summary>How much each census cell likes a genre, against the segment that likes it best.</summary>
+	private static double[] Liking(Genre genre, int year) {
+		var weights = GenreCatalog.TryGet(GenreCatalog.MapLegacy(genre, year), out GenreProfile profile) ? profile.SegmentWeights : null;
+		var liking = new double[DemographicCells.Segments.Length];
 		double most = 0;
-		for (int s = 0; s < segments; s++) {
+		for (int s = 0; s < liking.Length; s++) {
 			liking[s] = weights != null && weights.TryGetValue(DemographicCells.Segments[s].ToString(), out var w) ? w : 0;
 			most = Math.Max(most, liking[s]);
 		}
+		for (int s = 0; s < liking.Length; s++) liking[s] = most > 0 ? liking[s] / most : .5;
+		return liking;
+	}
+
+	/// <summary>How much somebody who doesn't care for the headliner still turns up.</summary>
+	private const double ComesAnyway = .15;
+
+	/// <summary>The room's crowd, from the region's census cells and their tastes. On somebody else's bill
+	/// (<paramref name="draws"/>) the room fills with people who like the headliner, and the act is heard by them.</summary>
+	public static CrowdMix Mix(MarketRegion region, LiveSetting setting, Genre genre, GameDate date, int hour, Genre? draws = null) {
+		var cells = region == null ? null : DemographicCells.For(region.regionId);
+		if (cells == null) return new CrowdMix(.5f, .5f, .5f);
+		var taste = DemographicCells.Raked(region, date.year);
+		int segments = DemographicCells.Segments.Length;
+		var liking = Liking(genre, date.year);
+		var theirs = draws is { } headliner ? Liking(headliner, date.year) : null;
 		double young = 0, adult = 0, youngFit = 0, adultFit = 0;
 		for (int d = 0; d < cells.Length; d++) {
 			var cell = cells[d];
 			if (cell.Persons <= 0) continue;
-			double fit = 0;
-			for (int s = 0; s < segments; s++) fit += taste[d, s] / cell.Persons * (most > 0 ? liking[s] / most : .5);
+			double fit = 0, pull = 0;
+			for (int s = 0; s < segments; s++) {
+				double of = taste[d, s] / cell.Persons;
+				fit += of * liking[s];
+				if (theirs != null) pull += of * theirs[s];
+			}
 			double here = cell.Persons * Town(setting, cell.Urban == 1) / (FanCohorts.BirthLast[cell.Cohort] - FanCohorts.BirthFirst[cell.Cohort] + 1);
 			for (int born = FanCohorts.BirthFirst[cell.Cohort]; born <= FanCohorts.BirthLast[cell.Cohort]; born++) {
 				double age = date.year - born, n = here * AgePull(setting, age) * When(setting, age, date, hour);
+				if (theirs != null) n *= ComesAnyway + (1 - ComesAnyway) * pull;
 				if (age < 25) { young += n; youngFit += n * fit; } else { adult += n; adultFit += n * fit; }
 			}
 		}
@@ -143,10 +161,10 @@ public static class LiveAudience {
 		: Math.Clamp(.35f * p.Execution + .35f * p.Communication + .15f * (p.Vocals ?? p.Execution) + .15f * p.Material, 0f, 1f);
 
 	/// <summary>Of people seeing the act for the first time, the share who come away followers. A short set on a long
-	/// bill is half forgotten.</summary>
-	public static double WinRate(float quality, int minutes, bool package) =>
+	/// bill is half forgotten, and anybody billed below the act people came for wins less.</summary>
+	public static double WinRate(float quality, int minutes, bool lowerBilled) =>
 		(.01 + .30 * Math.Pow(Math.Clamp((quality - .25) / .6, 0, 1), 1.5))
-		* Math.Sqrt(Math.Clamp(minutes / 45.0, .1, 1)) * (package ? .6 : 1);
+		* Math.Sqrt(Math.Clamp(minutes / 45.0, .1, 1)) * (lowerBilled ? .6 : 1);
 
 	/// <summary>A night's new followers, young and adult. <paramref name="known"/> is how many of the town's circuit have
 	/// already seen or follow them.</summary>

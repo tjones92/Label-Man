@@ -736,3 +736,22 @@ Code: `Systems/PlayerDesk.TourAsks.cs`, part of `--real-tours`.
 
 Not built: charging support to royalties (needs a contract clause), help with a van or equipment, demands as distinct from
 requests (§4.2), and collecting a road loan from an act that has left the label.
+
+## 16. Support slots, as built (2026-12-23)
+
+Code: `Systems/PlayerDesk.Tours.cs` (the offer and the night), `Systems/TourRules.cs`, `Systems/LiveAudience.cs`. Switch
+`--support-slots`, on in the default game, player acts only.
+
+- **The headliner is a real act.** AI acts have no dates, so the offer takes one with a record in this week's Top 40,
+  from the same country, in the same family of music where one is charting (anybody charting otherwise). Picked by the
+  offer's own key.
+- **The offer** is one to four nights (six from 1966), 20 minutes, within a short drive or in the region where the act
+  is moving. The opener gets 40% of what a night would pay them alone, and pays their own rooms and gas. The route goes
+  with the bill; a free date can still be asked for.
+- **The house is theirs.** 1,200 seats, 2,500 for a Top Ten headliner, more late in the decade. How full it is depends
+  on their record's place, not on the opener. The opener's followers still turn out on top.
+- **Borrowed crowd.** Who is in the room follows the headliner's audience; how many are won depends on how much those
+  people like the opener's own music. A lower-billed set wins 60% of what the same set would win on top of the bill.
+
+Not built: asking for a support slot yourself (with Phase 6), the headliner actually moving on (their dates are not
+simulated, so their record can cool before the night), and a package of several acts. Sizes, fees and shares are untuned.

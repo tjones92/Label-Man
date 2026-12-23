@@ -165,6 +165,8 @@ public partial class MusicianWorkChecks : Node {
 
 			TourAskChecks(desk, clock, act);
 
+			SupportSlotChecks(desk, clock, act);
+
 			GD.Print($"MUSICIAN_WORK_CHECKS_PASS checks={checks}");
 			GetTree().Quit(0);
 		} catch (Exception e) {
@@ -314,6 +316,34 @@ public partial class MusicianWorkChecks : Node {
 	}
 
 	// ---- Phase 2: the rehearsal room -----------------------------------------------------------------------------------
+	// ---- support slots (§16) --------------------------------------------------------------------------------------------
+	private void SupportSlotChecks(PlayerDesk desk, TimeManager clock, SimulatedArtist act) {
+		Check(BandLife.SupportSlots, "The profile turns support slots on");
+		Check(LiveAudience.WinRate(.6f, 20, true) < .7 * LiveAudience.WinRate(.6f, 20, false), "A lower-billed set wins less");
+		var region = ChartManager.Instance.GetAllRegions().First(r => r.regionId == "westcoast");
+		var friday = new GameDate(1961, 3, 17);
+		var own = LiveAudience.Mix(region, LiveSetting.Theatre, Genre.Country, friday, 20);
+		var theirs = LiveAudience.Mix(region, LiveSetting.Theatre, Genre.Country, friday, 20, Genre.TeenPop);
+		Check(theirs.YoungShare > own.YoungShare, $"A teen headliner fills the room with the young ({own.YoungShare:F2} -> {theirs.YoungShare:F2})");
+
+		var people = act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active).ToList();
+		Tour t = null;
+		for (int attempt = 0; attempt < 16 && t?.Status != TourStatus.Booked; attempt++) {
+			while (desk.OpenTour(act.artistId) != null) clock.EndDay();
+			foreach (var m in people) { m.tiredness = 0f; m.voiceWear = 0f; }
+			t = desk.MakeOffer(act, LocalSceneRoomService.Day(clock.CurrentDate), TourKind.SupportSlot);
+			Check(t != null && t.HeadlinerId != null && t.HeadlinerId != act.artistId && t.RoomSize >= 1200, "A headliner to open for: " + t?.HeadlinerName);
+			Check(desk.RouteChoices(t).Count == 0 && desk.OfferLetter(t).Contains(t.HeadlinerName), "The letter: " + desk.OfferLetter(t));
+			for (int i = 0; i <= PlayerDesk.OfferAnswerDays && t.Status == TourStatus.Offered; i++) clock.EndDay();
+		}
+		Check(t.Status == TourStatus.Booked, "Their manager answers: " + t.Answer);
+		while (t.Status == TourStatus.Booked) clock.EndDay();
+		Check(t.Dates.All(d => d.Played && d.Crowd > 500), $"Somebody else's crowd: {string.Join(", ", t.Dates.Select(d => d.Crowd))}");
+		var json = new JsonSerializerOptions { IncludeFields = true };
+		var back = JsonSerializer.Deserialize<Tour>(JsonSerializer.Serialize(t, json), json);
+		Check(back.HeadlinerName == t.HeadlinerName && back.Room == t.Room, "The bill survives a save");
+	}
+
 	private void RehearsalRoomChecks(PlayerDesk desk, TimeManager clock, SimulatedArtist act, int year) {
 		Check(BandLife.RehearsalRoom && !BandLife.WriterGrowth, "The profile opens the rehearsal room; writer growth ships off");
 		desk.Label.cashReserves = 5000f;

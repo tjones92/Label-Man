@@ -4,7 +4,7 @@ using System.Linq;
 using Godot;
 
 /// <summary>The kind of road work offered (LiveTouringDirective.md §4.1). Saved by number: add at the end.</summary>
-public enum TourKind { Hops, OneNighters, TheatreWeek, TeenPackage, CountryPackage, CollegeDates }
+public enum TourKind { Hops, OneNighters, TheatreWeek, TeenPackage, CountryPackage, CollegeDates, SupportSlot }
 
 /// <summary>
 /// The manager as a person (§4.1, author's ruling: the job doesn't decide the person). Six separate qualities, keyed on the
@@ -23,7 +23,7 @@ public static class TourRules {
 
 	public static string KindWord(TourKind kind) => kind switch {
 		TourKind.Hops => "record hops and teen dances", TourKind.OneNighters => "one-nighters", TourKind.TheatreWeek => "a theatre week",
-		TourKind.TeenPackage => "a package tour", TourKind.CountryPackage => "a country package", _ => "college dates"
+		TourKind.TeenPackage => "a package tour", TourKind.CountryPackage => "a country package", TourKind.SupportSlot => "an opening spot", _ => "college dates"
 	};
 
 	public static RoadTemper Temper(SimulatedArtist act) {
@@ -70,6 +70,13 @@ public static class TourRules {
 		TourKind.Hops => 300, TourKind.OneNighters => 700, TourKind.TheatreWeek => 1500,
 		TourKind.TeenPackage => 2500, TourKind.CountryPackage => 1800, _ => 800
 	};
+
+	/// <summary>Opening for somebody else: the house is theirs, sized by where their record stood (§4.1: larger late).</summary>
+	public static int HeadlinerRoom(int chartPosition, int year) =>
+		(int)((chartPosition <= 10 ? 2500 : 1200) * Mathf.Lerp(1f, 1.8f, Mathf.Clamp((year - 1962) / 7f, 0f, 1f)));
+
+	/// <summary>A local opener gets a fraction of what the night would pay them on their own.</summary>
+	public const float OpeningFeeShare = .4f;
 
 	/// <summary>A place with no map position of its own (a satellite town) is measured from its city. Somewhere that still
 	/// can't be placed is far, never next door.</summary>

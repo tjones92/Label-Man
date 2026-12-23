@@ -14,7 +14,7 @@ public partial class PlayerDesk {
 
 	public float RoadLoanOwed(string artistId) => roadLoans.GetValueOrDefault(artistId);
 
-	private static bool RouteCanChange(Tour t) => t.Kind is not (TourKind.TeenPackage or TourKind.CountryPackage or TourKind.TheatreWeek);
+	private static bool RouteCanChange(Tour t) => t.Kind is not (TourKind.TeenPackage or TourKind.CountryPackage or TourKind.TheatreWeek or TourKind.SupportSlot);
 
 	/// <summary>Towns near enough to this route to be worth asking for.</summary>
 	public IReadOnlyList<string> RouteChoices(Tour t) {

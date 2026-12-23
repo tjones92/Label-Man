@@ -42,7 +42,7 @@ public partial class PlayerDesk {
 
 	/// <summary>One set played to a room: the followers it wins, booked to the act's following.</summary>
 	internal LiveNight PlayToCrowd(SimulatedArtist a, string placeId, LiveSetting setting, int day, int hour, int crowd,
-		(int Came, int Friends) turnout, float quality, int minutes) {
+		(int Came, int Friends) turnout, float quality, int minutes, Genre? headliner = null) {
 		string regionId = ScenePlaceRegistry.Get(placeId)?.MarketRegionId;
 		var region = regionId == null ? null : ChartManager.Instance?.GetAllRegions().FirstOrDefault(r => r.regionId == regionId);
 		if (!BandLife.LiveFans || a == null || region == null || crowd <= 0) return default;
@@ -54,8 +54,8 @@ public partial class PlayerDesk {
 		double locals = fs != null && fs.Regions.TryGetValue(regionId, out var fr) ? (fr.YoungTotal() + fr.Adult) * LiveAudience.TownShare(placeId) : 0;
 		double known = Math.Max(seen, locals);
 		bool package = setting is LiveSetting.TeenPackage or LiveSetting.FamilyPackage;
-		var mix = LiveAudience.Mix(region, setting, a.primaryGenre, date, hour);
-		var won = LiveAudience.Won(mix, crowd - came - friends, friends, known, pool, LiveAudience.WinRate(quality, minutes, package));
+		var mix = LiveAudience.Mix(region, setting, a.primaryGenre, date, hour, headliner);
+		var won = LiveAudience.Won(mix, crowd - came - friends, friends, known, pool, LiveAudience.WinRate(quality, minutes, package || headliner != null));
 		circuit.Seen = Math.Min(pool, seen + won.Fresh);
 		circuit.LastDay = day;
 		// A night that lights a room up counts for more than its headcount in keeping a name alive.
