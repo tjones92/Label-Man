@@ -101,7 +101,10 @@ public partial class PlayerDesk {
                 : StudioGuestEngineer(offer.Room, artist.artistId, engineerId, offer.StaffedFor, out _, out _) ?? "That engineer can't come today.";
             return false;
         }
-        if (!AtHome && StudioTripHere(artist.artistId) == null) { message = "You need to be back in town, or up with this act on a studio trip, to book a room."; return false; }
+        string roadTown = RoadStudioTown(artist.artistId);
+        if (!AtHome && StudioTripHere(artist.artistId) == null && roadTown == null) { message = "You need to be back in town, or up with this act on a studio trip, to book a room."; return false; }
+        // On the road the act can only cut where it is.
+        if (roadTown != null && offer.Room.CityId != roadTown) { message = "They're on the road. It has to be a room in the town they're in."; return false; }
         var room = offer.Room; var tier = offer.Tier;
         var clock = TimeManager.Instance;
         int now = clock.CurrentHour * 60 + clock.CurrentMinute, start = now + offer.DriveHours * 60;
@@ -122,6 +125,9 @@ public partial class PlayerDesk {
             return false;
         }
         if (options.LateNight && start + hours * 60 > lateStop) { message = $"The room closes at {ClockText(lateStop)}; {hours}h from the start won't fit. Book fewer hours."; return false; }
+        if (roadTown != null && ShowTonight(artist.artistId) && start + hours * 60 > ShowDayStudioEnd) {
+            message = $"They play tonight. The date has to be done by {ClockText(ShowDayStudioEnd)}."; return false;
+        }
         var structures = choices.Select(c => StudioSongStructures.For(c, artist, clock.CurrentDate.year)).ToList();
         if (room.SetupMinutes + structures.Sum(s => StudioSongStructures.PassMinutes(s) + StudioFinishMinutesPerSide) > hours * 60 * options.Days) {
             message = "This plan cannot fit setup, one full pass per song and finishing. Choose fewer songs or more room time."; return false;

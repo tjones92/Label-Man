@@ -270,6 +270,13 @@ public partial class PlayerDeskPanel {
 		return panel;
 	}
 
+	/// <summary>A line of text on a printed form: in ink, since the default is white.</summary>
+	private static Label FormLine(string text) {
+		var label = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+		label.AddThemeColorOverride("font_color", PaperTheme.Ink);
+		return label;
+	}
+
 	/// <summary>The act's bookings, as a printed order on the label's letterhead: the road, then the studio.</summary>
 	private void RenderBookingOrder(PlayerDesk desk, SimulatedArtist act) {
 		int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
@@ -280,9 +287,9 @@ public partial class PlayerDeskPanel {
 
 		if (LocalScenes.Relocation) {
 			order.AddChild(WorkOrder.Section("Working base"));
-			order.AddChild(new Label { Text = $"Hometown: {ScenePlaceRegistry.Get(act.geography?.originPlaceId)?.Name ?? "unknown"} · Base: {ScenePlaceRegistry.Get(act.geography?.basePlaceId)?.Name ?? "unknown"}" });
+			order.AddChild(FormLine($"Hometown: {ScenePlaceRegistry.Get(act.geography?.originPlaceId)?.Name ?? "unknown"} · Base: {ScenePlaceRegistry.Get(act.geography?.basePlaceId)?.Name ?? "unknown"}"));
 			var pending = SceneEcosystemService.Moves.FirstOrDefault(m => m.ArtistId == act.artistId && m.Status == SceneMoveStatus.Planned);
-			if (pending != null) order.AddChild(new Label { Text = $"Move arranged to {ScenePlaceRegistry.Get(pending.ToPlaceId)?.Name}; arrival {LocalSceneRoomService.Date(pending.ArrivalDay).ToHeadlineString()}." });
+			if (pending != null) order.AddChild(FormLine($"Move arranged to {ScenePlaceRegistry.Get(pending.ToPlaceId)?.Name}; arrival {LocalSceneRoomService.Date(pending.ArrivalDay).ToHeadlineString()}."));
 			else foreach (var program in SceneEcosystemService.Programs.Where(p => p.SponsorId == desk.Label.labelId && p.ThroughDay >= LocalSceneRoomService.Day(TimeManager.Instance.CurrentDate) + 28)) {
 				var room = SceneRoomCatalog.Get(program.RoomId);
 				bool route = ScenePlaceRegistry.TryDomesticRoadMiles(act.geography?.basePlaceId, room.PlaceId, out double miles) && miles > 0 && miles <= SceneDynamicsMobility.MaximumRoadMiles;
@@ -375,8 +382,12 @@ public partial class PlayerDeskPanel {
 	/// one say.</summary>
 	private void BuildTours(Container order, PlayerDesk desk, SimulatedArtist act) {
 		if (!BandLife.RealTours) return;
-		Label Line(string text) => new() { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+		Label Line(string text) => FormLine(text);
 		Tour t = desk.OpenTour(act.artistId);
+		// The last tour's ledger stays on the file after they're home.
+		Tour last = BandLife.WorkTheTour ? desk.ToursFor(act.artistId).FirstOrDefault(o => o.Status is TourStatus.Finished or TourStatus.CutShort) : null;
+		foreach (string line in (t ?? last)?.Dates.Where(d => d.Ledger != null).TakeLast(8).Select(d => d.Ledger) ?? Enumerable.Empty<string>())
+			order.AddChild(Line(line));
 		float owed = desk.RoadLoanOwed(act.artistId);
 		if (owed >= 1f) order.AddChild(Line($"They still owe you ${owed:N0} in road money."));
 		if (t == null) {
@@ -444,6 +455,69 @@ public partial class PlayerDeskPanel {
 			}
 			order.AddChild(help);
 		}
+		if (booked && BandLife.WorkTheTour) BuildWorkTheTour(order, desk, act, t);
+	}
+
+	// The date picked for each act, kept across Refresh().
+	private readonly Dictionary<string, int> workDatePick = new(), shipPick = new();
+
+	/// <summary>LiveTouringDirective Phase 4: what you can do about one date.</summary>
+	private void BuildWorkTheTour(Container order, PlayerDesk desk, SimulatedArtist act, Tour t) {
+		int today = LocalSceneRoomService.Day(TimeManager.Instance.CurrentDate);
+		var dates = t.Dates.Where(d => !d.Played && d.Day >= today).ToList();
+		if (dates.Count == 0) return;
+		OptionButton which = Option();
+		foreach (var d in dates) which.AddItem($"{LocalSceneRoomService.Date(d.Day).ToShortString()} {PlayerDesk.TourTown(d.PlaceId)}");
+		which.Selected = Math.Max(0, dates.FindIndex(d => workDatePick.TryGetValue(act.artistId, out int day) && d.Day == day));
+		which.ItemSelected += i => { workDatePick[act.artistId] = dates[(int)i].Day; Act(() => true); };
+		TourDate date = dates[which.Selected];
+		order.AddChild(WorkOrder.Field("Work a date", which, 260f));
+
+		var station = desk.TownStation(date.PlaceId);
+		var record = desk.PlugRecord(act.artistId);
+		string state = station == null ? "No station to see there." : $"{station.callsign} is the station there.";
+		if (record != null) state += $" {desk.TownStock(date.PlaceId, record.baseRecord.recordId):N0} copies of \"{record.baseRecord.title}\" in the shops.";
+		string arranged = string.Join(", ", date.Levers.Select(l => l switch {
+			DateLever.Interview => "an interview", DateLever.FreeHop => "a free hop", DateLever.PromoMan => "your man", DateLever.Contest => "a ticket contest", _ => "posters"
+		}));
+		if (arranged.Length > 0) state += $" Arranged: {arranged}.";
+		order.AddChild(FormLine(state));
+
+		var row = new HFlowContainer();
+		row.AddThemeConstantOverride("h_separation", 10);
+		bool roadRep = desk.OfficeCrew(OfficeRole.RoadRep) != null;
+		foreach (var (label, lever) in new[] { ("ASK THE DJ FOR AN INTERVIEW", DateLever.Interview), ("OFFER A FREE HOP", DateLever.FreeHop),
+			("SEND THE PROMO MAN", DateLever.PromoMan), ("BUY CONTEST TICKETS", DateLever.Contest), ("PAY FOR POSTERS", DateLever.Posters) }) {
+			float cost = PlayerDesk.LeverCost(lever, roadRep);
+			var button = Btn(cost > 0f ? $"{label}  (${cost:N0})" : label);
+			button.Disabled = date.Levers.Contains(lever);
+			GreyWhy(button, "Arranged.");
+			button.Pressed += () => Act(() => { bool ok = desk.ArrangeForDate(t, date.Day, lever, out string m); Say(m, ok); return ok; });
+			row.AddChild(button);
+		}
+		order.AddChild(row);
+
+		var records = desk.ReleasedRecords.Where(r => r.baseRecord?.artistId == act.artistId
+			&& desk.StockFor(r.baseRecord.recordId) is { Remaining: > 0 }).ToList();
+		if (records.Count == 0) {
+			order.AddChild(FormLine("Nothing of theirs in stock to send ahead."));
+			return;
+		}
+		var ship = new HBoxContainer();
+		ship.AddThemeConstantOverride("separation", 12);
+		OptionButton title = Option(), count = Option();
+		foreach (var r in records) title.AddItem($"{r.baseRecord.title} ({desk.StockFor(r.baseRecord.recordId).Remaining:N0} on hand)");
+		int[] sizes = { 25, 50, 100, 250 };
+		foreach (int n in sizes) count.AddItem($"{n} copies");
+		count.Selected = shipPick.GetValueOrDefault(act.artistId);
+		count.ItemSelected += i => shipPick[act.artistId] = (int)i;
+		ship.AddChild(WorkOrder.Field("Ship ahead", title, 260f));
+		ship.AddChild(WorkOrder.Field("How many", count, 120f));
+		var send = Btn("SHIP IT");
+		send.SizeFlagsVertical = SizeFlags.ShrinkEnd;
+		send.Pressed += () => Act(() => { bool ok = desk.ShipAhead(t, date.Day, records[Math.Max(0, title.Selected)].baseRecord.recordId, sizes[Math.Max(0, count.Selected)], out string m); Say(m, ok); return ok; });
+		ship.AddChild(send);
+		order.AddChild(ship);
 	}
 
 	private readonly Dictionary<string, (int Focus, string PersonId, int Subject)> roomPicks = new();
@@ -453,13 +527,12 @@ public partial class PlayerDeskPanel {
 		if (!BandLife.RehearsalRoom) return;
 		order.AddChild(WorkOrder.Section("The rehearsal room"));
 		var notes = desk.ConditionNotes(act);
-		if (notes.Count > 0) order.AddChild(new Label { Text = string.Join(" ", notes), AutowrapMode = TextServer.AutowrapMode.WordSmart });
+		if (notes.Count > 0) order.AddChild(FormLine(string.Join(" ", notes)));
 		var heard = desk.RemarksFor(act.artistId).Take(4).ToList();
 		if (heard.Count > 0) {
-			order.AddChild(new Label { Text = "What you've heard" });
+			order.AddChild(FormLine("What you've heard"));
 			foreach (ActRemark r in heard)
-				order.AddChild(new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart,
-					Text = $"{LocalSceneRoomService.Date(r.Day).ToShortString()}, {r.From}: {r.Text}" });
+				order.AddChild(FormLine($"{LocalSceneRoomService.Date(r.Day).ToShortString()}, {r.From}: {r.Text}"));
 		}
 		var pick = roomPicks.TryGetValue(act.artistId, out var saved) ? saved : (Focus: 1, PersonId: members[0].personId, Subject: 0);
 		Musician Picked() => members.FirstOrDefault(m => m.personId == (roomPicks.TryGetValue(act.artistId, out var p) ? p.PersonId : pick.PersonId)) ?? members[0];

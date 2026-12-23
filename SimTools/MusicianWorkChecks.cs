@@ -167,6 +167,8 @@ public partial class MusicianWorkChecks : Node {
 
 			SupportSlotChecks(desk, clock, act);
 
+			WorkTheTourChecks(desk, clock, act);
+
 			GD.Print($"MUSICIAN_WORK_CHECKS_PASS checks={checks}");
 			GetTree().Quit(0);
 		} catch (Exception e) {
@@ -342,6 +344,93 @@ public partial class MusicianWorkChecks : Node {
 		var json = new JsonSerializerOptions { IncludeFields = true };
 		var back = JsonSerializer.Deserialize<Tour>(JsonSerializer.Serialize(t, json), json);
 		Check(back.HeadlinerName == t.HeadlinerName && back.Room == t.Room, "The bill survives a save");
+	}
+
+	// ---- working the tour (Phase 4) -------------------------------------------------------------------------------------
+	private void WorkTheTourChecks(PlayerDesk desk, TimeManager clock, SimulatedArtist act) {
+		Check(BandLife.WorkTheTour, "The profile turns working the tour on");
+		desk.DismissLienMorning();
+		while (desk.OpenTour(act.artistId) != null) clock.EndDay();
+		act.geography.basePlaceId = "detroit";
+		var people = act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active).ToList();
+		desk.Label.cashReserves = 5000f;
+		const string single = "chk_road_single";
+		Check(CompetitorManager.Instance.ReleasePlayerRecord(desk.Label, act, new Record {
+			recordId = single, title = "Road Single", artistId = act.artistId, artistName = act.stageName,
+			format = ReleaseFormat.Single, primaryGenre = act.primaryGenre, hookStrength = .7f, productionQuality = .6f
+		}, 0f, 0f, clock.CurrentDate), "A single out to work");
+		desk.DebugSetPressStock(single, 3000, 40, 3040, 0f);
+		int Today() => LocalSceneRoomService.Day(clock.CurrentDate);
+		void Answer(Tour t) { for (int i = 0; i <= PlayerDesk.OfferAnswerDays && t.Status == TourStatus.Offered; i++) clock.EndDay(); }
+		void Rest() { foreach (var m in people) { m.tiredness = 0f; m.voiceWear = 0f; } }
+		Tour Book(Action<Tour> before = null) {
+			for (int attempt = 0; attempt < 20; attempt++) {
+				while (desk.OpenTour(act.artistId) != null) clock.EndDay();
+				Rest();
+				var t = desk.MakeOffer(act, Today(), TourKind.OneNighters);
+				before?.Invoke(t);
+				Answer(t);
+				if (t.Status == TourStatus.Booked && t.Dates.Count >= 3) return t;
+				desk.Field.Date = null;
+				if (t.Status == TourStatus.Booked) while (t.Status == TourStatus.Booked) clock.EndDay();
+			}
+			throw new InvalidOperationException("No tour was taken");
+		}
+
+		Tour tour = Book();
+		Check(desk.PlugRecord(act.artistId)?.baseRecord.recordId == single, "The single is what they're out there for");
+		var first = tour.Dates[0];
+		var last = tour.Dates[^1];
+		Check(desk.TownStation(first.PlaceId) != null, "A station in reach of " + PlayerDesk.TourTown(first.PlaceId));
+		float cash = desk.Label.cashReserves;
+		foreach (var lever in new[] { DateLever.Posters, DateLever.Contest, DateLever.PromoMan, DateLever.Interview })
+			Check(desk.ArrangeForDate(tour, first.Day, lever, out var said), said);
+		Check(!desk.ArrangeForDate(tour, first.Day, DateLever.FreeHop, out var both), "One favour for the jock: " + both);
+		Check(Math.Abs(cash - desk.Label.cashReserves - (PlayerDesk.PosterCost + PlayerDesk.ContestCost + PlayerDesk.PromoManCost)) < .01f, "Paid for what was arranged");
+		Check(!desk.ArrangeForDate(tour, first.Day, DateLever.Posters, out _), "Not twice");
+
+		int onHand = desk.StockFor(single).Remaining;
+		Check(desk.ShipAhead(tour, last.Day, single, 100, out var shipped), shipped);
+		Check(desk.StockFor(single).Remaining == onHand - 100, "They left the office");
+		Check(!desk.ShipAhead(tour, Today() - 1, single, 100, out _), "Not to a date that has gone");
+
+		while (Today() < first.Day + 1) clock.EndDay();
+		Check(first.Settled && first.Ledger != null && first.Ledger.StartsWith(PlayerDesk.TourTown(first.PlaceId)), "The ledger: " + first.Ledger);
+		while (tour.Status == TourStatus.Booked || !last.Settled) clock.EndDay();
+		var shipment = tour.Shipments.Single();
+		Check(shipment.Arrived && last.Copies > 0 && last.Sold > 0 && last.Sold <= last.Copies, $"Sold the morning after: {last.Ledger}");
+		Check(tour.Dates.All(d => d.Sold <= d.Copies), "Nothing sold that wasn't in the shops");
+		int beforeReturn = desk.StockFor(single).Remaining;
+		while (Today() <= last.Day + PlayerDesk.ShipReturnDays) clock.EndDay();
+		Check(shipment.Returned, $"Unsold copies came home ({desk.StockFor(single).Remaining - beforeReturn})");
+
+		var json = new JsonSerializerOptions { IncludeFields = true };
+		var back = JsonSerializer.Deserialize<Tour>(JsonSerializer.Serialize(tour, json), json);
+		Check(back.Shipments.Count == 1 && back.Dates[0].Ledger == first.Ledger && back.Dates[0].Levers.Count == first.Levers.Count, "The ledger survives a save");
+
+		// A day already signed for in the studio stays theirs.
+		int held = -1;
+		Tour kept = Book(t => {
+			held = t.Dates[1].Day;
+			desk.Field.Date = new OfficeProducerDate { ArtistId = act.artistId, ActName = act.stageName, Producer = "A producer", Day = held };
+			Check(desk.OfferLetter(t).Contains("studio"), "The letter says so: " + desk.OfferLetter(t));
+		});
+		desk.Field.Date = null;
+		Check(kept.Dates.All(d => d.Day != held) && (kept.Dates[^1].Day < held || kept.Answer.Contains("studio")), "The studio day is kept: " + kept.Answer);
+
+		// Recording on the road: the act is in a town, so are you, and its rooms are open to you.
+		var date = kept.Dates.FirstOrDefault(d => d.Day > Today() && DistanceModel.GetCityById(d.PlaceId) != null) ?? Book().Dates[1];
+		while (Today() < date.Day) clock.EndDay();
+		if (desk.CurrentCityId != date.PlaceId) Check(desk.DriveTo(date.PlaceId, out var drove), "To " + PlayerDesk.TourTown(date.PlaceId) + ": " + drove);
+		Check(desk.RoadStudioTown(act.artistId) == date.PlaceId, "You're where they are");
+		Check(desk.StudioRoomIds().Any(id => id.Contains(":" + date.PlaceId + ":")), "A strange room to cut in");
+		float tired = people.Average(m => m.tiredness);
+		var song = new List<PlayerDesk.MaterialChoice> { new() { Kind = PlayerDesk.MaterialKind.Original, Title = "Motel Side", Detail = "their own" } };
+		// Any room there with a free day: a busy one is the studio's own rule.
+		var open = desk.StudioRoomIds().Select(id => desk.StudioOffer(id, act.artistId)).FirstOrDefault(o => o?.Locked == null);
+		Check(open != null, "A room with time today");
+		Check(desk.StartSession(act, song, open.Tier, PlayerDesk.MinSessionHours, out var cut, overrideRefusal: true, roomId: open.Room.Id), "Recorded on the road: " + cut);
+		Check(people.Average(m => m.tiredness) > tired, "And they're the worse for it");
 	}
 
 	private void RehearsalRoomChecks(PlayerDesk desk, TimeManager clock, SimulatedArtist act, int year) {

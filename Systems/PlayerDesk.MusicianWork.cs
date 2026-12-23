@@ -15,8 +15,10 @@ public partial class PlayerDesk {
 		if (day < 0 || today <= musicianWorkDay) return;
 		musicianWorkDay = today;
 		int year = MusicianWorkService.GrowthYear(date.year), week = ChartWeekNow;
+		if (BandLife.WorkTheTour) ReceiveTourStock(day);
 		foreach (SimulatedArtist a in Roster.Where(a => a != null && a.isActive).OrderBy(a => a.artistId, StringComparer.Ordinal).ToList())
 			CloseWorkDay(a, day, year, week);
+		SettleTourTowns(today);
 		RestTheDeparted();
 		if (BandLife.RealTours) PruneTours(day);
 	}

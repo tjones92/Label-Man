@@ -17,6 +17,15 @@ public sealed class TourDate {
 	public bool Played { get; set; }
 	public int Crowd { get; set; }
 	public float Paid { get; set; }
+	/// <summary>--work-the-tour: what was arranged for the night, and what came of it.</summary>
+	public List<DateLever> Levers { get; set; } = new();
+	public List<string> Notes { get; set; } = new();
+	public string RecordId { get; set; }
+	public int Buyers { get; set; }
+	public int Copies { get; set; }
+	public int Sold { get; set; }
+	public bool Settled { get; set; }
+	public string Ledger { get; set; }
 }
 
 public sealed class Tour {
@@ -55,6 +64,7 @@ public sealed class Tour {
 	public int HeadlinerGenre { get; set; }
 	public int HeadlinerPosition { get; set; }
 	public int RoomSize { get; set; }
+	public List<TownShipment> Shipments { get; set; } = new();
 	public int Room => RoomSize > 0 ? RoomSize : TourRules.Capacity(Kind);
 }
 
@@ -247,6 +257,8 @@ public partial class PlayerDesk {
 		string word = shortedBy.Contains(t.Promoter) ? $" {t.Promoter} paid you short before." : $" {t.Promoter} is promoting.";
 		if (t.Kind == TourKind.SupportSlot)
 			money += $", opening for {t.HeadlinerName}, who {(t.HeadlinerPosition <= 10 ? "are in the Top Ten" : "have a record on the charts")}";
+		if (t.Status == TourStatus.Offered && StudioDayInside(t) is { } booked)
+			word += $" They're down for the studio on {LocalSceneRoomService.Date(booked).ToShortString()}.";
 		return $"{where}. {money}, {t.SetMinutes} minutes{(t.Shows > 1 ? $", {t.Shows} shows a day" : "")}. The band pays its own way.{word}";
 	}
 
@@ -300,7 +312,7 @@ public partial class PlayerDesk {
 			bool cut = keep < t.Dates.Count;
 			t.Dates.RemoveRange(keep, t.Dates.Count - keep);
 			t.Status = TourStatus.Booked;
-			string changes = GrantChanges(a, t, ear, temper);
+			string changes = GrantChanges(a, t, ear, temper) + KeepStudioDay(a, t);
 			if (t.Help != RoadHelp.None) changes += " " + PayTheirWayNow(a, t);
 			t.Answer = $"{who} takes it{(cut ? $", but only {DateSpan(t)}" : $": {DateSpan(t)}")}."
 				+ (t.Wish == TourWish.HoldForStudio ? " The studio can wait, apparently." : "")
@@ -392,11 +404,14 @@ public partial class PlayerDesk {
 		var setting = opening && GenreCatalog.Get(GenreCatalog.MapLegacy((Genre)t.HeadlinerGenre, year)).Family == GenreFamily.Country
 			? LiveSetting.CommunityHall : LiveAudience.Of(t.Kind);
 		var turnout = LiveTurnout(a, date.PlaceId, setting, date.Day);
+		if (BandLife.WorkTheTour) share = Mathf.Clamp(share + WorkDateBefore(a, t, date, people, year), .03f, 1f);
 		date.Crowd = Math.Min(t.Room, (int)(t.Room * share) + turnout.Came + turnout.Friends);
+		var slot = new SceneAppearance { ArtistId = a.artistId, PersonIds = people.Select(m => m.personId).ToList(), StartHour = 20 };
+		float quality = BandLife.LiveFans || BandLife.WorkTheTour
+			? LiveAudience.Quality(ScenePerformanceService.Resolve(new SceneBill { Id = $"{t.Id}|{date.Day}" }, slot, a)) : 0f;
+		if (BandLife.WorkTheTour) WorkDateAfter(date, quality);
 		if (BandLife.LiveFans) {
-			var slot = new SceneAppearance { ArtistId = a.artistId, PersonIds = people.Select(m => m.personId).ToList(), StartHour = 20 };
-			var heard = ScenePerformanceService.Resolve(new SceneBill { Id = $"{t.Id}|{date.Day}" }, slot, a);
-			var night = PlayToCrowd(a, date.PlaceId, setting, date.Day, slot.StartHour, date.Crowd, turnout, LiveAudience.Quality(heard), t.SetMinutes, headliner);
+			var night = PlayToCrowd(a, date.PlaceId, setting, date.Day, slot.StartHour, date.Crowd, turnout, quality, t.SetMinutes, headliner);
 			if (LiveWord(night, date.Crowd, town) is { } word && BandLife.Chance($"{t.Id}|word|{date.Day}", .35f)) t.WeekNotes.Add(word);
 		}
 		townNights[standing] = before + 1;

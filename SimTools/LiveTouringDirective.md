@@ -1,7 +1,8 @@
 # Live touring and the making of musicians: design directive
 
 Status: 2026-12-23, design settled with the author's rulings (§10). **Phase 1 is built** (`--musician-work`, on in the game
-profile; `--ai-live-growth` and `--ai-line-up-tightness` off, one paired seed run, see §11). Phases 2-8 are not built. Evidence is in
+profile; `--ai-live-growth` and `--ai-line-up-tightness` off, one paired seed run, see §11). Phases 2-4 are built for the player's
+acts, with lasting live fans and support slots (§12-§17). Phases 5-8 are not built. Evidence is in
 [TouringResearch.md](TouringResearch.md). Numbers marked *(proposed)* are starting points for playtest, not history.
 
 ## 1. The idea
@@ -755,3 +756,35 @@ Code: `Systems/PlayerDesk.Tours.cs` (the offer and the night), `Systems/TourRule
 
 Not built: asking for a support slot yourself (with Phase 6), the headliner actually moving on (their dates are not
 simulated, so their record can cool before the night), and a package of several acts. Sizes, fees and shares are untuned.
+
+## 17. Phase 4 as built (2026-12-23)
+
+Code: `Systems/PlayerDesk.WorkTheTour.cs`; the controls are on the act's booking order in the Band Room, under the tour.
+Switch `--work-the-tour`, on in the default game, player acts only. Checks: `SimTools/MusicianWorkChecks.tscn`.
+
+Each lever is arranged for one date of a booked tour, costs an hour of yours, and takes effect on the night.
+
+| Lever | Cost | What happens |
+|---|---:|---|
+| Posters and an ad | $20 | A bigger house (+8 points of capacity) and a little awareness. A promoter who isn't honest may paste three |
+| Contest tickets | $30 | The town's station says their name: awareness, +5 points on the house |
+| Promo man | $45, $20 with a road representative | A promo copy put in the jock's hands. One town a day |
+| Interview | none | If the jock has room: rapport, the record serviced, a little advocacy. An extra hour for the act |
+| Free hop | none | The same, stronger. More tiring, wears the voice, and after the hearings the station may call it a trade |
+| Ship ahead | freight | 25-250 copies on consignment to up to three shops. Unsold copies come back after four weeks, at your freight |
+
+- **The morning after.** Some of the room goes looking for the single (the label's newest, under thirty weeks old). The
+  town's shops sell them what they have, and no more. Those sales use up the same counter interest as ordinary sales, so
+  the same buyers are not counted twice.
+- **Awareness** rises a little in the region from the night itself, by how many came and how good it was.
+- **The ledger.** One line a town: how many came, what was arranged and how it went, whether the station plays the
+  record, copies in town and how many sold. It stays on the act's file after they're home.
+- **A signed studio day** (a producer's date) is kept: the offer says so, and the dates give way, with the day before
+  if the drive home is too long. The room bookings you make yourself are on the day, so there is nothing to clash.
+- **Recording on the road.** Be in the town the act is in and its rooms open to you. On a show night the date must be
+  done by 6 p.m. The session costs the act sleep and voice on top of the road.
+
+Not built: recording the show itself (a live tape or LP), royalty-recoupable tour support (needs a contract clause),
+help with a van or equipment, a staff member arranging these for you, and the weekly letter repeating the ledger.
+Costs, turnout and buying rates are untuned. The tour screen has been looked at in one screenshot, not played. That look
+showed the text lines on the booking order (tour, ledger and rehearsal room) were white on cream; they are in ink now.

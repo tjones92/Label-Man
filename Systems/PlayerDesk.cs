@@ -2680,10 +2680,11 @@ public partial class PlayerDesk : Node {
 		StudioBrief brief = StudioBrief.CaptureLiveAct, string roomId = null, string engineerId = null, bool backingSingers = false, StudioBookingOptions options = null) {
 		if (pendingSession != null) { message = "There's already a session on the console -- print or scrap it first."; return false; }
 		// Up in another town with this act on a studio trip, the rooms there are the studio.
-		if (StudioTripHere(artist?.artistId) == null && !RequireHome(out message)) return false;
+		bool onRoad_ = RoadStudioTown(artist?.artistId) != null;
+		if (StudioTripHere(artist?.artistId) == null && !onRoad_ && !RequireHome(out message)) return false;
 		if (artist == null || artist.labelId != Label?.labelId) { message = "That act isn't on your roster."; return false; }
 		if (ProducerDateConflict(artist.artistId, roomId) is { } held) { message = held; return false; }
-		if (RoadBlock(artist.artistId, SceneDay) is { } onRoad) { message = onRoad; return false; }
+		if (!onRoad_ && RoadBlock(artist.artistId, SceneDay) is { } onRoad) { message = onRoad; return false; }
 		List<MaterialChoice> cutting = (choices ?? Array.Empty<MaterialChoice>()).Where(c => c != null).ToList();
 		if (cutting.Count == 0) { message = "Pick at least one song to cut."; return false; }
 		var refusals = MaterialRefusals(artist, cutting, tier);
@@ -2693,7 +2694,11 @@ public partial class PlayerDesk : Node {
 		}
 		if (!overrideRefusal && refusals.Count > 0) { message = string.Join("\n", refusals); return false; }
 		hours = Mathf.Clamp(hours, MinSessionHours, MaxSessionHours);
-		if (StudioExperience.Enabled) return StartStudioDate(artist, cutting, roomId ?? StudioRoomCatalog.LocalId(Label.homeCityId, tier), engineerId, hours, brief, out message, backingSingers, options);
+		if (StudioExperience.Enabled) {
+			bool booked = StartStudioDate(artist, cutting, roomId ?? StudioRoomCatalog.LocalId(onRoad_ ? CurrentCityId : Label.homeCityId, tier), engineerId, hours, brief, out message, backingSingers, options);
+			if (booked && onRoad_) TireForRoadSession(artist);
+			return booked;
+		}
         var studioClock = TimeManager.Instance;
         int studioNow = studioClock.CurrentHour * 60 + studioClock.CurrentMinute;
         if (LocalSceneRoomService.HasStudioAppointment(Label.labelId, LocalSceneRoomService.Day(studioClock.CurrentDate), studioNow, studioNow + hours * 60)) {

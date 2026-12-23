@@ -377,6 +377,8 @@ public static class SimulationArguments {
         "--live-fans",
         // LiveTouringDirective.md §16, the player's acts only. Control: --no-support-slots.
         "--support-slots",
+        // LiveTouringDirective.md Phase 4, the player's acts only. Control: --no-work-the-tour.
+        "--work-the-tour",
         "--continuous-band-life",
         "--weekly-life-exits",
         "--band-life-royalty-lag=26",
