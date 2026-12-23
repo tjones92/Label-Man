@@ -11,6 +11,7 @@ public sealed record LegalScheme {
 	public float Amount { get; set; }
 	public string SubjectId { get; set; }
 	public string RecordId { get; set; }
+	public int Quarter { get; set; }
 	public string What { get; set; }
 	public List<string> Knew { get; set; } = new();
 	/// <summary>Somebody who knew has left your employ.</summary>

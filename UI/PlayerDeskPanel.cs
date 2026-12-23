@@ -1402,6 +1402,7 @@ public partial class PlayerDeskPanel : Control {
 			: "They'll sign near their ask, but not at any price: go too low and they counter once, then walk. " +
 				$"The meeting takes {PlayerDesk.PushoverSignHours} hours, signed or not, and the advance is charged when they sign.");
 
+		DrawFinePrint(prospect.Artist);
 		TermsForm(prefill, $"TABLE OFFER  ({PlayerDesk.PushoverSignHours}h)",
 			(advance, royalty, term, singles, labelPub, artistControl) => {
 				var offer = new ContractTermSheet(advance, royalty, term, singles, labelPub, artistControl,
@@ -1683,6 +1684,7 @@ public partial class PlayerDeskPanel : Control {
 			addPush.Pressed += () => { bool ok = PlayerDesk.Instance.AddPromotionPromise(talk, out string result); Say(result, ok); Refresh(); };
 			content.AddChild(addPush);
 		}
+		DrawFinePrint(talk.Artist);
 		TermsForm(PlayerDesk.CurrentOffer(talk), label,
 			(advance, royalty, term, singles, labelPub, artistControl) => {
 				bool ok = PlayerDesk.Instance.TableOffer(talk, advance, royalty, term, singles, labelPub, artistControl, out string message);
@@ -1894,6 +1896,7 @@ public partial class PlayerDeskPanel : Control {
 		Body("Your terms are shown below. The meeting costs " +
 			$"{PlayerDesk.NegotiationRoundHours} hours; the advance is charged when they sign.");
 
+		DrawFinePrint(offer.Artist);
 		TermsForm(offer.Draft ?? offer.Ask, $"RENEW  ({PlayerDesk.NegotiationRoundHours}h)",
 			(advance, royalty, term, singles, labelPub, artistControl) => {
 				bool renewed = PlayerDesk.Instance.RenewContract(offer.Artist, advance, royalty, term, singles,

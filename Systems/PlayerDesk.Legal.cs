@@ -61,6 +61,8 @@ public sealed record LegalMatter {
 	/// <summary>You brought it.</summary>
 	public bool Yours { get; set; }
 	public bool Public { get; set; }
+	/// <summary>There's a paper in it that was never written.</summary>
+	public bool Forged { get; set; }
 	public float Paid { get; set; }
 	public int ClosedDay { get; set; }
 	public List<string> Log { get; set; } = new();
@@ -104,6 +106,19 @@ public sealed record LegalBook {
 	/// <summary>A share of one of your songs somebody else now has, by settlement or ruling.</summary>
 	public List<SongShare> Shares { get; set; } = new();
 	public List<LegalScheme> Schemes { get; set; } = new();
+	public List<WalkOut> WalkOuts { get; set; } = new();
+	/// <summary>Royalties paid on copies that later came back, by act.</summary>
+	public Dictionary<string, float> Overpaid { get; set; } = new();
+	public List<ActPaper> ActPapers { get; set; } = new();
+	/// <summary>Struck lines the label means to put back, by act, until the contract is signed.</summary>
+	public Dictionary<string, List<FinePrint>> PutBack { get; set; } = new();
+	public List<string> Consents { get; set; } = new();
+	public Dictionary<string, int> Refusals { get; set; } = new();
+	/// <summary>Recordings issued without the consent the contract asks for, and the single each came out on.</summary>
+	public Dictionary<string, string> Unconsented { get; set; } = new();
+	public List<Recut> Recuts { get; set; } = new();
+	/// <summary>Acts signed while another label still had them under contract, and which label.</summary>
+	public Dictionary<string, string> OldPaper { get; set; } = new();
 	/// <summary>Claims that have bitten you once. They're explained from then on.</summary>
 	public List<MatterKind> Learned { get; set; } = new();
 }
@@ -250,6 +265,7 @@ public partial class PlayerDesk {
 		BargainOffer.PullRecord => Math.Min(m.Demand, m.Principal) * .5f,
 		BargainOffer.SongCredit => m.Demand * .25f,
 		BargainOffer.BetterRoyalty => Math.Min(m.Demand, m.Principal) * .5f,
+		BargainOffer.ReleaseAct when m.Kind == MatterKind.OfAge => 0f,
 		BargainOffer.ReleaseAct => Math.Min(m.Demand, m.Principal) * .25f,
 		_ => 0f
 	});
@@ -355,6 +371,12 @@ public partial class PlayerDesk {
 		LegalDebtsAtDawn();
 		LicenceMailAtDawn();
 		PaySongShares();
+		WatchRoyaltyMatters();
+		AuditsAtDawn();
+		WatchWalkOuts();
+		WatchRecuts();
+		GuaranteesAtDawn();
+		MinorsAtDawn();
 		FindMatters();
 		if (Legal.Matters.Count(m => !Live(m)) > MaxClosedMatters)
 			foreach (var old in Legal.Matters.Where(m => !Live(m) && SceneDay - m.ClosedDay > LegalMemoryDays).OrderBy(m => m.ClosedDay).Take(5).ToList()) Legal.Matters.Remove(old);
@@ -363,7 +385,10 @@ public partial class PlayerDesk {
 	/// <summary>Reads the books for anything somebody would write to you about. No draws: the same books give the same letters.</summary>
 	private void FindMatters() {
 		FindSongMatters();
+		FindRoyaltyMatters();
 		FindAuthorshipMatters();
+		FindVaultMatters();
+		FindContractMatters();
 	}
 
 	private void AdvanceMatter(LegalMatter m) {
@@ -416,6 +441,15 @@ public partial class PlayerDesk {
 	private float TheirOdds(LegalMatter m) => Math.Clamp((m.Yours ? 1f - m.Strength : m.Strength) + (m.Counsel ? -.12f : .08f) + SchemeWeight(m), .03f, .97f);
 
 	private void RuleMatter(LegalMatter m, bool byDefault) {
+		if (!byDefault && ForgeryFound(m)) {
+			byDefault = true;
+			m.Exposure = Money(m.Exposure * ForgeryPenalty);
+			m.Public = true;
+			string caught = $"{m.Other}'s side had the paper looked at. The typewriter it was done on wasn't made until after the date on it.";
+			m.Log.Add($"{DayText(SceneDay)}: {caught}");
+			AddOfficePaper("The paper was looked at", caught);
+			Note(caught);
+		}
 		bool lost = byDefault && !m.Yours || !(byDefault && m.Yours) && MatterUnit(m, "judge") < TheirOdds(m);
 		if (m.Yours) { RuleYourSuit(m, !lost); return; }
 		if (!lost) {
@@ -429,7 +463,7 @@ public partial class PlayerDesk {
 		bool started = m.Bond > 0f;
 		if (m.Bond > 0f) { m.Paid += Math.Min(award, m.Bond); float over = Money(m.Bond - award); m.Bond = 0f; if (over > 0f) { Label.cashReserves += over; Label.monthlyExpenses -= over; } }
 		if (left > 0f) AddLegalDebt(m, left, 0f, RulesFor(m.Kind).StopsRecord && !started ? m.RecordId : null);
-		string how = byDefault ? $"Nobody answered {m.Other}'s suit, so the court gave them everything they asked for" : $"The judge found for {m.Other}";
+		string how = byDefault ? m.Forged ? $"The court gave {m.Other} everything they asked for, three times over" : $"Nobody answered {m.Other}'s suit, so the court gave them everything they asked for" : $"The judge found for {m.Other}";
 		CloseMatter(m, byDefault ? MatterOutcome.Default : MatterOutcome.Lost, $"{how}: ${award:N2}." + (left > 0f ? $" {DebtLine(Legal.Debts[^1])}." : ""));
 	}
 
@@ -482,7 +516,7 @@ public partial class PlayerDesk {
 	public static float LegalDemand(Record record, string regionId) {
 		var desk = Instance;
 		if (desk?.Label == null || record == null || record.labelId != desk.Label.labelId || desk.secretary?.Account?.Legal is not { } book) return 1f;
-		if (!desk.RecordStopped(record.recordId)) return 1f;
+		if (!desk.RecordStopped(record.recordId)) return desk.RecutDemand(record.recordId);
 		var order = book.Matters.FirstOrDefault(m => m.RecordId == record.recordId && desk.OrderInForce(m));
 		return order == null ? 0f : desk.SceneDay - order.OrderDay < 7 ? .6f : desk.SceneDay - order.OrderDay < 14 ? .3f : .05f;
 	}
@@ -597,6 +631,10 @@ public partial class PlayerDesk {
 	/// <summary>Why this offer can't be made in this folder, or null.</summary>
 	private string OfferBlock(LegalMatter m, BargainOffer offer) => offer switch {
 		BargainOffer.PullRecord when m.RecordId == null || RecordPulled(m.RecordId) => "There's no record to pull.",
+		BargainOffer.BetterRoyalty when !OnRoster(ActOf(m.ArtistId)) => "They aren't on your label.",
+		BargainOffer.BetterRoyalty when ActOf(m.ArtistId).royaltyRate >= .12f => "They have as good a royalty as anybody gets.",
+		BargainOffer.ReleaseAct when !OnRoster(ActOf(m.ArtistId)) => "They aren't on your label.",
+		BargainOffer.Masters when MastersFor(m.ArtistId, m.Demand).Count == 0 => "You haven't a master they'd want.",
 		_ => null
 	};
 
@@ -607,9 +645,31 @@ public partial class PlayerDesk {
 				PullRecord(m.RecordId);
 				return $"“{TitleForRecord(m.RecordId)}” is off the market";
 			case BargainOffer.SongCredit: return GiveSongShare(m);
+			case BargainOffer.BetterRoyalty:
+				var act = ActOf(m.ArtistId);
+				act.royaltyRate = Math.Min(.12f, act.royaltyRate + BetterRoyaltyStep);
+				return $"{act.stageName} {ActGrammar.Verb(act, "gets", "get")} {act.royaltyRate:P1} from here on";
+			case BargainOffer.ReleaseAct:
+				string name = ActName(m.ArtistId);
+				LetActGo(ActOf(m.ArtistId), "That was the bargain.");
+				return $"{name} can sign with anybody";
+			case BargainOffer.Masters:
+				var give = MastersFor(m.ArtistId, m.Demand);
+				string titles = TitleList(give);
+				foreach (string id in give) GiveUpMaster(id);
+				return $"{titles} went with it";
 			default: return null;
 		}
 	}
+
+	public const float BetterRoyaltyStep = .01f;
+	/// <summary>What an offer would cost in particular: which masters, how much royalty.</summary>
+	public string OfferDetail(LegalMatter m, BargainOffer offer) => offer switch {
+		BargainOffer.Masters => TitleList(MastersFor(m.ArtistId, m.Demand)),
+		BargainOffer.BetterRoyalty => ActOf(m.ArtistId) is { } act ? $"{act.royaltyRate:P1} to {Math.Min(.12f, act.royaltyRate + BetterRoyaltyStep):P1}" : null,
+		BargainOffer.ReleaseAct => ActName(m.ArtistId),
+		_ => null
+	};
 
 	private void PullRecord(string recordId) {
 		if (recordId != null && !Legal.Pulled.Contains(recordId)) Legal.Pulled.Add(recordId);
@@ -621,18 +681,21 @@ public partial class PlayerDesk {
 
 	private void OnMatterClosed(LegalMatter m) {
 		if (m.Kind == MatterKind.UnlicensedSong) SettleLicenceClaim(m);
+		if (m.Yours) return;
+		CloseRoyaltyMatter(m);
+		ClosePaperMatter(m);
 		if (m.Kind is MatterKind.SoundAlike or MatterKind.LivingSource or MatterKind.RealWriter && m.Outcome is MatterOutcome.Lost or MatterOutcome.Default) GiveSongShare(m);
 	}
 
-	private void OnDebtMissed(LegalDebt debt) { }
-	private void RuleYourSuit(LegalMatter m, bool won) { }
-	/// <summary>What an old scheme adds to their case, once somebody has found it.</summary>
-	private float SchemeWeight(LegalMatter m) => 0f;
 
 	private static LegalBook CopyLegal(LegalBook book) => book == null ? new() : book with {
 		Matters = book.Matters?.Select(m => m with { Log = m.Log?.ToList() ?? new() }).ToList() ?? new(),
 		Debts = book.Debts?.Select(d => d with { }).ToList() ?? new(), Licences = book.Licences?.Select(l => l with { }).ToList() ?? new(),
 		Pulled = book.Pulled?.ToList() ?? new(), Shares = book.Shares?.Select(s => s with { }).ToList() ?? new(),
-		Schemes = book.Schemes?.Select(s => s with { Knew = s.Knew?.ToList() ?? new() }).ToList() ?? new(), Learned = book.Learned?.ToList() ?? new()
+		Schemes = book.Schemes?.Select(s => s with { Knew = s.Knew?.ToList() ?? new() }).ToList() ?? new(), Learned = book.Learned?.ToList() ?? new(),
+		WalkOuts = book.WalkOuts?.Select(w => w with { }).ToList() ?? new(), Overpaid = new(book.Overpaid ?? new()),
+		ActPapers = book.ActPapers?.Select(p => p with { Struck = p.Struck?.ToList() ?? new(), Minors = p.Minors?.ToList() ?? new() }).ToList() ?? new(),
+		PutBack = book.PutBack?.ToDictionary(x => x.Key, x => x.Value.ToList()) ?? new(), Consents = book.Consents?.ToList() ?? new(), Refusals = new(book.Refusals ?? new()),
+		Unconsented = new(book.Unconsented ?? new()), Recuts = book.Recuts?.Select(r => r with { }).ToList() ?? new(), OldPaper = new(book.OldPaper ?? new())
 	};
 }

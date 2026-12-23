@@ -278,7 +278,7 @@ public partial class PlayerDesk {
         ContractTermSheet a = talk.ask;
         var reference = new ContractTermSheet(Mathf.Max(a.Advance, rival.Terms.Advance), a.RoyaltyRate, a.TermYears, a.SinglesObligation,
             a.LabelOwnsPublishing, a.ArtistCreativeControl, a.NegotiationDifficulty, a.Manager, a.ManagerName, a.DemandSummary);
-        return PackageValue(offer, reference, talk.weights) + PromiseValue(talk) + edge >= PackageValue(rival.Terms, reference, talk.weights);
+        return PackageValue(offer, reference, talk.weights) + PromiseValue(talk) + edge - talk.finePrintCost >= PackageValue(rival.Terms, reference, talk.weights);
     }
 
     /// <summary>Fixture access: whether this package beats the pending offer. Never rendered.</summary>

@@ -64,6 +64,7 @@ public partial class PlayerDesk : Node {
 					paperChartWeek = week;
 					AddChartNews(charts, chart);
 					AddBreakoutNews(charts, chart);
+					AddLawsuitNews(chart);
 				}
 			}
 		}

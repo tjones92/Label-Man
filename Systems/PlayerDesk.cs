@@ -2288,7 +2288,7 @@ public partial class PlayerDesk : Node {
 		prospect.Draft = sheet;
 		// An easy act signs near its ask, but not at any price: below a generous floor it makes one mild
 		// counter, and if the next offer is still under the floor it walks. No scene -- one round each.
-		if (!ClearsPushoverFloor(b, sheet, out PushoverShortfall shortfall, ReadContractOutlook(prospect.Artist, renewal: false).Credit)) {
+		if (!ClearsPushoverFloor(b, sheet, out PushoverShortfall shortfall, ReadContractOutlook(prospect.Artist, renewal: false).Credit - FinePrintCost(prospect.Artist.artistId))) {
 			if (!Require(NegotiationRoundHours, out message)) return false;
 			Spend(NegotiationRoundHours);
             if (!CurrentNewOffer(prospect, out message)) { Changed?.Invoke(); return false; }
@@ -5558,6 +5558,7 @@ public partial class PlayerDesk : Node {
 		bool released = CompetitorManager.Instance?.ReleasePlayerRecord(
 			Label, artist, release.Master.Record, budget, release.Master.ProductionCost, date) ?? false;
 		if (!released) { Note($"\"{release.Master.SongTitle}\" failed to ship."); return; }
+		NoteUnconsented(release.Master.Record, release.BSide?.Record?.recordId);
 		int currentWeek = ChartManager.Instance.GetCurrentChartWeek();
 		TrackConvictionSingle(release.Master.Record, date, currentWeek);
 		TrackSceneConvictionRelease(release.Master, date, currentWeek);

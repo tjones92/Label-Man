@@ -87,6 +87,7 @@ public partial class PlayerDesk {
 			found += cut;
 		}
 		Catalog.Owed.RemoveAll(o => o.Amount <= .0001f);
+		NoteOverpaid(artistId, amount - found);
 		return found;
 	}
 
@@ -107,9 +108,10 @@ public partial class PlayerDesk {
 		if (!bill.Closed) { message = $"{bill.Name} is still selling. The statement closes at the end of the quarter."; return false; }
 		if (Label.cashReserves < bill.Amount) { message = $"The cheques come to ${bill.Amount:N2} and you have ${Label.cashReserves:N2}."; return false; }
 		if (!DeskSpendMinutes(5)) { message = "There isn't time to sign them today."; return false; }
-		LabelCompanyAccounts.ChangeCash(Label, -bill.Amount, LabelCashKind.Financing);
+		float held = HoldTrusts(quarter);
+		LabelCompanyAccounts.ChangeCash(Label, held - bill.Amount, LabelCashKind.Financing);
 		Catalog.Owed.RemoveAll(o => o.Quarter == quarter);
-		message = $"Signed and posted the {bill.Name} royalty cheques: ${bill.Amount:N2}.";
+		message = $"Signed and posted the {bill.Name} royalty cheques: ${bill.Amount - held:N2}." + (held > 0f ? $" ${held:N2} is held for a minor by order of the court." : "");
 		AddOfficePaper($"Royalty cheques · {bill.Name}", message);
 		Note(message);
 		Changed?.Invoke();

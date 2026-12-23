@@ -37,6 +37,8 @@ public partial class PlayerDeskPanel {
 			content.AddChild(button);
 		}
 		DrawLegalDebts(desk);
+		DrawYourSuits(desk);
+		DrawBooks(desk);
 		DrawSongPaper(desk);
 		if (desk.Legal.Schemes.Count > 0) {
 			Heading("OFF THE RECORD", "What was done, and who knows.");
@@ -57,7 +59,38 @@ public partial class PlayerDeskPanel {
 			int number = debt.Matter;
 			Body($"{desk.LegalDebtText(debt)}{(debt.Missed > 0 ? $" · {Plural.Of(debt.Missed, "payment")} missed" : "")}\n{debt.What}{(debt.StopsRecordId != null && debt.PaidSoFar <= 0f ? $". “{desk.TitleForRecord(debt.StopsRecordId)}” stays stopped until the first payment." : "")}");
 			Do(desk, $"PAY ${Math.Min(debt.Remaining, debt.Instalment):N2} NOW", () => (desk.PayLegalDebt(number, false, out string m), m));
+			if (desk.SwapText(debt) is { } swap) Do(desk, $"{swap} INSTEAD", () => (desk.TakeSwap(number, out string m), m));
 			if (debt.Remaining > debt.Instalment) Do(desk, $"PAY IT OFF · ${debt.Remaining:N2}", () => (desk.PayLegalDebt(number, true, out string m), m));
+		}
+	}
+
+	/// <summary>Suits you could bring.</summary>
+	private void DrawYourSuits(PlayerDesk desk) {
+		var gone = desk.WalkOutsToSue.ToList();
+		if (gone.Count == 0) return;
+		Heading("THEY WALKED OUT");
+		foreach (var w in gone) {
+			string id = w.ArtistId;
+			Body($"{w.Act} went to {w.Rival} on {LocalSceneRoomService.Date(w.Day).ToHeadlineString()} with {Plural.Of(w.WeeksLeft, "week")} left. {desk.SuitPrimer(w)}");
+			OfficeButton(desk, $"SUE {w.Rival.ToUpperInvariant()} · ${PlayerDesk.SuitFilingFee:F0} (1h)", () => Act(() => { bool ok = desk.SueWalkOut(id, out string m); Say(m, ok); return ok; }));
+		}
+	}
+
+	/// <summary>Only there once the Fixer has thought of it: this quarter's statements, before they go out.</summary>
+	private void DrawBooks(PlayerDesk desk) {
+		var reads = desk.ShadeReads().ToList();
+		var shaded = desk.Label.roster.Where(a => a != null && desk.ShadedFrom(a.artistId) > 0f).ToList();
+		if (reads.Count == 0 && shaded.Count == 0) return;
+		Heading("STATEMENTS NOT YET SENT");
+		foreach (var read in reads) {
+			var r = read;
+			Body($"{r.Act} · Q{r.Quarter % 4 + 1} {r.Quarter / 4} · ${r.Owed:N2}");
+			OfficeButton(desk, "THE FIXER HAS AN IDEA", () => OpenScheme(desk, desk.ShadeOffer(r), () => (desk.ShadeStatement(r.Quarter, r.ArtistId, out string m), m)));
+		}
+		foreach (var act in shaded) {
+			string id = act.artistId;
+			Body($"{act.stageName}'s statements are ${desk.ShadedFrom(id):N2} low.");
+			Do(desk, "PUT IT RIGHT ON THE NEXT ONE (20m)", () => (desk.MakeStatementGood(id, out string m), m));
 		}
 	}
 
@@ -161,15 +194,18 @@ public partial class PlayerDeskPanel {
 				Answer(sheet, Key.M, $"PAY OVER ABOUT {months} MONTHS (10m)", () => (desk.PayMatter(number, true, out string s), s));
 			}
 		}
-		if (m.Bargained == null)
+		if (m.Bargained == null && !m.Yours)
 			foreach (var offer in PlayerDesk.RulesFor(m.Kind).Offers) {
 				if (desk.BargainBlock(m, offer) != null) continue;
 				float cash = desk.OfferCash(m, offer);
 				var give = offer;
-				var key = sheet.AddButton($"{PlayerDesk.OfferText(offer).ToUpperInvariant()}{(cash > 0f ? $" · ${cash:N2}" : "")} (20m)", () => ActSay(() => (desk.BargainMatter(number, give, out string s), s)));
+				var key = sheet.AddButton($"{PlayerDesk.OfferText(offer).ToUpperInvariant()}{(desk.OfferDetail(m, offer) is { Length: > 0 } detail ? $" · {detail}" : "")}{(cash > 0f ? $" · ${cash:N2}" : "")} (20m)", () => ActSay(() => (desk.BargainMatter(number, give, out string s), s)));
 				// The odds give away how good their case is, so they're only shown once somebody has read it for you.
 				key.TooltipText = m.Explained || m.Counsel ? PlayerDesk.CheckSummary(desk.BargainRead(m, offer)) : "You can't tell how this will go down.";
 			}
+		if (desk.WordOffer(m) is { } word) sheet.AddButton("THE FIXER KNOWS SOMEBODY", () => OpenScheme(desk, word, () => (desk.HaveAWord(number, out string s), s)));
+		if (desk.NeverSignedOffer(m) is { } forged) sheet.AddButton("THE FIXER HAS A PAPER", () => OpenScheme(desk, forged, () => (desk.SayItWasNeverSigned(number, out string s), s)));
+		if (m.Yours && m.Bargained == null) Answer(sheet, Key.O, $"OFFER TO SETTLE FOR ${m.Demand * .5f:N0} (20m)", () => (desk.SettleYourSuit(number, out string s), s));
 		if (m.HearingDay == 0 && !m.Denied)
 			Answer(sheet, Key.F, m.Stage == MatterStage.Filed ? "ANSWER THE SUIT AND FIGHT IT (30m)" : "TELL THEM YOU OWE NOTHING (30m)", () => (desk.FightMatter(number, out string s), s));
 		if (desk.StallBlock(m) == null) Answer(sheet, Key.S, $"ASK FOR TIME · {PlayerDesk.StallDays / 7} WEEKS (10m)", () => (desk.StallMatter(number, out string s), s));

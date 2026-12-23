@@ -77,6 +77,8 @@ public partial class PlayerDesk {
 	}
 
 	internal void AddTrustForChecks(Musician m, float delta) => AddTrust(m, delta);
+	internal void AddMasterForChecks(Record record) => masters.Add(new Master { Record = record, ArtistId = record.artistId, SongTitle = record.title, Cut = TimeManager.Instance.CurrentDate });
+	internal void ShipForChecks(string a, string b) => FireRelease(new PlannedRelease { Master = masters.First(m => m.Record.recordId == a), BSide = masters.First(m => m.Record.recordId == b) }, TimeManager.Instance.CurrentDate);
 	internal void SetInstinctForChecks(ExecutiveVoice v, int value) => SetInstinct(BaseInstinctProfile, v, value);
 
 	public static readonly ExecutiveVoice[] InstinctVoices = { ExecutiveVoice.Ear, ExecutiveVoice.Street, ExecutiveVoice.Suit, ExecutiveVoice.Fixer };

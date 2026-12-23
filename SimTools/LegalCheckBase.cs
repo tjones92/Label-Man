@@ -50,9 +50,21 @@ public abstract partial class LegalCheckBase : Node {
 
 	protected SimulatedArtist Sign(int skip = 0, Func<SimulatedArtist, bool> which = null) {
 		var act = ArtistManager.Instance.GetAllArtists().Where(a => a.isActive && string.IsNullOrEmpty(a.labelId) && (which == null || which(a))).Skip(skip).First();
-		act.labelId = desk.Label.labelId;
-		act.royaltyAccountLabelId = desk.Label.labelId;
-		desk.Label.roster.Add(act);
+		int year = clock.CurrentDate.year;
+		desk.Label.maxRosterSize = Math.Max(desk.Label.maxRosterSize, desk.Label.roster.Count + 2);
+		desk.Label.SignArtist(act, year, new ContractTermSheet(0f, .04f, 5, 0, true, false, 0f, act.manager, act.managerName, ""));
+		ArtistManager.Instance.SignArtist(act, desk.Label.labelId, year);
+		return act;
+	}
+
+	/// <summary>The player's save doesn't hold the rest of the world, so an act that left before <see cref="Back"/> is put back by hand.</summary>
+	protected SimulatedArtist Reseat(string id) {
+		var act = ArtistManager.Instance.GetArtist(id);
+		if (act.labelId == desk.Label.labelId && desk.Label.roster.Contains(act)) return act;
+		ArtistManager.Instance.DropArtist(act, clock.CurrentDate.year, CompetitorManager.Instance.GetLabel(act.labelId), ArtistDropReason.Voluntary);
+		desk.Label.roster.RemoveAll(a => a.artistId == id);
+		desk.Label.SignArtist(act, clock.CurrentDate.year, new ContractTermSheet(0f, .04f, 5, 0, true, false, 0f, act.manager, act.managerName, ""));
+		ArtistManager.Instance.SignArtist(act, desk.Label.labelId, clock.CurrentDate.year);
 		return act;
 	}
 

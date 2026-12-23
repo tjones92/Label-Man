@@ -314,7 +314,7 @@ public partial class PlayerDesk : Node {
 	/// the act's stated money demand is the main reason they came to the table.</summary>
 	private static bool ClearsReservation(ContractTalk talk, ContractTermSheet offer, float extraValue = 0f) {
 		if (HardLineBroken(talk, offer).HasValue) return false;
-		if (PackageValue(offer, talk.ask, talk.weights) + extraValue < talk.reservation) return false;
+		if (PackageValue(offer, talk.ask, talk.weights) + extraValue - talk.finePrintCost < talk.reservation) return false;
 		return talk.ask.Advance <= 0f || offer.Advance >= MinimumAdvanceForAcceptance(talk);
 	}
 
@@ -365,6 +365,7 @@ public partial class PlayerDesk : Node {
 			labelOwnsPublishing, artistCreativeControl,
 			talk.ask.NegotiationDifficulty, talk.ask.Manager, talk.ask.ManagerName, talk.ask.DemandSummary);
 		talk.draftOffer = offer;
+		talk.finePrintCost = FinePrintCost(talk.Artist.artistId);
 		if (!Require(NegotiationRoundHours, out message)) return false;
 		if (!Label.CanAffordToSign(advance)) {
 			float reserve = Label.SigningReserve();
@@ -667,7 +668,9 @@ public partial class PlayerDesk : Node {
 		int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		// An act that said yes while off the market joins the free-agent pool only now, inside the signing.
 		ArtistManager.Instance?.ReleaseLatentForPlayerSigning(prospect.Artist);
+		if (StillSignedTo(prospect.Artist) is { } other) Legal.OldPaper[prospect.Artist.artistId] = other.Label.labelId;
 		float paid = Label.SignArtist(prospect.Artist, year, sheet);
+		FileActPaper(prospect.Artist, paid);
 		ConsiderPublishingSigning(prospect.Artist, sheet, prospect.HasBaseline ? prospect.Baseline : null);
 		float underAsk = prospect.HasBaseline ? UnderAskFraction(prospect.Baseline, sheet) : 0f;
 		prospect.Artist.signedUnderAskFraction = underAsk;
@@ -782,7 +785,7 @@ public partial class PlayerDesk : Node {
 		PendingRenewal.Draft = sheet;
 		if (!Require(NegotiationRoundHours, out message)) return false;
 		// The same floor a first signing has. You know this act, so the counter names the floor itself, unfogged.
-		if (!ClearsPushoverFloor(ask, sheet, out PushoverShortfall shortfall, ReadContractOutlook(artist, renewal: true).Credit)) {
+		if (!ClearsPushoverFloor(ask, sheet, out PushoverShortfall shortfall, ReadContractOutlook(artist, renewal: true).Credit - FinePrintCost(artist.artistId))) {
 			Spend(NegotiationRoundHours);
 			if (!CurrentRenewal(artist, out message)) { Changed?.Invoke(); return false; }
 			var counter = new ContractTermSheet(shortfall.Advance ? shortfall.MinAdvance : sheet.Advance,
@@ -834,6 +837,7 @@ public partial class PlayerDesk : Node {
 		// Paying the premium (or talking them down) clears the old grudge; a fresh lowball starts a new one.
 		artist.signedUnderAskFraction = UnderAskFraction(ask, sheet);
         SettleMissedPromises(artist.artistId);
+		FileActPaper(artist, sheet.Advance);
 		CompetitorManager.Instance?.RecordExpense(Label, sheet.Advance);
 		artist.careerEvents.Add($"{year}: Re-signed with {Label.labelName} (${sheet.Advance:N0} advance, {sheet.TermYears}yr" +
 			(sheet.SinglesObligation > 0 ? $", {sheet.SinglesObligation} sides)" : ")"));

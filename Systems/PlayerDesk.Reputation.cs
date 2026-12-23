@@ -147,6 +147,7 @@ public partial class PlayerDesk {
                     : $"{who} knows {other.stageName}'s people. They've heard you keep your word.");
             }
         }
+        credit += LawsuitCredit(artist, stated);
         return Mathf.Clamp(credit, WordOfMouthFloor, WordOfMouthCeiling);
     }
 

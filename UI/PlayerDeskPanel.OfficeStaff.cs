@@ -3,7 +3,7 @@ using System.Linq;
 using Godot;
 
 public partial class PlayerDeskPanel {
-	private enum StaffView { Roster, Recruiting, Baskets, BackRoom, Field, Files, Legal, Office }
+	private enum StaffView { Roster, Recruiting, Baskets, BackRoom, Field, Files, Legal, Vault, Office }
 	private StaffView staffView;
 	private enum StaffSlot { Desk, Runner, Promotion }
 	private StaffSlot staffSlot;
@@ -63,7 +63,7 @@ public partial class PlayerDeskPanel {
 	private void PageStaff() {
 		var desk = PlayerDesk.Instance;
 		var row = new HBoxContainer();
-		foreach (var (view, title) in new[] { (StaffView.Roster, "ON STAFF"), (StaffView.Recruiting, "RECRUITING"), (StaffView.Baskets, "BASKETS"), (StaffView.BackRoom, "BACK ROOM"), (StaffView.Field, "FIELD"), (StaffView.Files, "FILES"), (StaffView.Legal, "LEGAL"), (StaffView.Office, "OFFICE") })
+		foreach (var (view, title) in new[] { (StaffView.Roster, "ON STAFF"), (StaffView.Recruiting, "RECRUITING"), (StaffView.Baskets, "BASKETS"), (StaffView.BackRoom, "BACK ROOM"), (StaffView.Field, "FIELD"), (StaffView.Files, "FILES"), (StaffView.Legal, "LEGAL"), (StaffView.Vault, "VAULT"), (StaffView.Office, "OFFICE") })
 			row.AddChild(FileChoice(title, staffView == view, () => OpenStaffView(view)));
 		fileLinks.Show();
 		fileLinks.AddChild(row);
@@ -75,6 +75,7 @@ public partial class PlayerDeskPanel {
 			case StaffView.Field: DrawOfficeField(desk); break;
 			case StaffView.Files: DrawOfficeFiles(desk); break;
 			case StaffView.Legal: DrawLegal(desk); break;
+			case StaffView.Vault: DrawVault(desk); break;
 			default:
 				var staff = HouseForm(desk.Label, "Personnel & payroll", WorkOrder.Serial("staff:" + desk.Label.labelId),
 					staffSlot == StaffSlot.Desk && desk.OfficeEmployee == null ? "VACANT" : null);
