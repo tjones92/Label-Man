@@ -5120,6 +5120,7 @@ public partial class PlayerDesk : Node {
 		ProcessMasterDealsDawn(date);
 		ProcessSongPlacementsDawn();
 		ProcessTrunkDay();
+		DistributionPapersAtDawn(date);
 		MailAtDawn(date);
 		ReceiveOfficeShipments();
 		FlagUnworkedStock();
@@ -6072,7 +6073,7 @@ public partial class PlayerDesk : Node {
 			DistributionSkim = Label.weeklyDistributionSkim,
 			ArtistRoyalty = Label.weeklyArtistRoyalty + weeklyTrunkRoyalty,
 			Earned = Label.weeklyNetRevenue + trunkNet,
-			Deferred = Label.weeklyWholesaleDeferred,
+			Deferred = Label.weeklyWholesaleDeferred + Office.DistributorHeldThisWeek,
 			Collected = Label.weeklyWholesaleCollected + Office.ChecksCleared,
 			TrunkHeld = weeklyTrunkHeld,
 			RunnerCommission = weeklyRunnerCommission,
@@ -6080,9 +6081,9 @@ public partial class PlayerDesk : Node {
 			// What the records earned this week, less what went out on credit and what the towns are still
 			// holding on consignment, plus what old invoices finally paid. This is the figure that moved the
 			// bank balance: wholesale net-of-deferral plus the trunk's spot-cash slice (net minus held).
-			Banked = (Label.weeklyNetRevenue - Label.weeklyWholesaleDeferred + Label.weeklyWholesaleCollected + Office.ChecksCleared)
+			Banked = (Label.weeklyNetRevenue - Label.weeklyWholesaleDeferred - Office.DistributorHeldThisWeek + Label.weeklyWholesaleCollected + Office.ChecksCleared)
 				+ (trunkNet - weeklyTrunkHeld) + Catalog.KeptThisWeek, // royalties earned by others but still in the drawer
-			Outstanding = Label.outstandingWholesaleReceivables,
+			Outstanding = Label.outstandingWholesaleReceivables + DistributorAccountDue,
 			Cash = cash
 		});
 		if (books.Count > 120) books.RemoveAt(books.Count - 1);
@@ -6094,6 +6095,7 @@ public partial class PlayerDesk : Node {
 		weeklyMechanicalRoyalty = 0f;
 		Catalog.KeptThisWeek = 0f;
 		Office.ChecksCleared = 0f;
+		Office.DistributorHeldThisWeek = 0f;
 		lastSnapshotCash = cash;
 		Changed?.Invoke();
 	}
@@ -6270,9 +6272,8 @@ public partial class PlayerDesk : Node {
 		return true;
 	}
 
-	/// <summary>Signs the offer sitting on the desk. Advance, deal event, and everything downstream
-	/// (distribution skim, term resolution/renewal/absorption) run through the exact same
-	/// CompetitorManager machinery an AI client's deal does from here on -- no separate settlement path.</summary>
+	/// <summary>Signs the offer sitting on the desk. The advance comes by check; the monthly account and the
+	/// renewal paper are in PlayerDesk.DistributionPapers.</summary>
 	public bool AcceptDistributionOffer(out string message) {
 		message = null;
 		if (pendingDistributionOffer == null) { message = "No offer on the table."; return false; }
@@ -6283,8 +6284,9 @@ public partial class PlayerDesk : Node {
 		}
 		string distributorName = CompetitorManager.Instance?.GetLabel(offer.distributorId)?.labelName ?? "the distributor";
 		pendingDistributionOffer = null;
-		Note($"Signed with {distributorName} -- {offer.termWeeks}-week P&D deal.");
-		message = $"Signed with {distributorName}.";
+		string advance = CheckWord(Office.Checks.LastOrDefault(c => c.StopId == offer.distributorId && c.WrittenDay == SceneDay && c.NotIncome > 0f && !c.Credited));
+		Note($"Signed with {distributorName} -- {offer.termWeeks}-week P&D deal.{advance}");
+		message = $"Signed with {distributorName}.{advance}";
 		Changed?.Invoke();
 		return true;
 	}

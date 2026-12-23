@@ -112,7 +112,7 @@ public partial class PlayerDeskPanel {
 
 	private static string AdvanceRecoupment(DistributionDeal offer) =>
 		offer.advance > 0f && DistributionAdvanceRecoupment.Enabled
-			? " The distributor recoups the advance from sales." : "";
+			? " The advance comes by check, and the distributor recoups it from sales." : "";
 
 	private void DrawMasterSalesEvidence(PlayerDesk desk, MasterDealOffer offer) {
 		if (offer.SalesEvidence is { Length: > 0 } evidence) Body($"Sales when {offer.BuyerName} made the offer · {evidence}.");

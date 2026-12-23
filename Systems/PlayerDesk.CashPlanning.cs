@@ -110,7 +110,7 @@ public partial class PlayerDesk {
 			.Where(id => id != null && !IsMasterOut(id)).Distinct(StringComparer.Ordinal).ToList();
 		int sellable = ownTitles.Sum(id => StockFor(id)?.Remaining ?? 0);
 		var inFlight = pressOrders.Where(o => ownTitles.Contains(o.RecordId)).ToList();
-		float receivables = EnsureStops().Values.Sum(s => Math.Max(0f, s.OpenBalance)) + (Label.wholesaleReceivables?.Sum(r => r.Amount) ?? 0f) + ChecksOutstanding;
+		float receivables = EnsureStops().Values.Sum(s => Math.Max(0f, s.OpenBalance)) + (Label.wholesaleReceivables?.Sum(r => r.Amount) ?? 0f) + ChecksOutstanding + DistributorAccountDue;
 
 		var stages = new List<CompletionStage>();
 		string readyTitle = null;
@@ -247,6 +247,12 @@ public partial class PlayerDesk {
 			var due = new GameDate(today.year, today.month, Math.Max(13, Math.Min(today.day, 28)));
 			list.Add(new("Monthly statements", "Wait for the checks", "accounts pay around the 10th", 0f, statements, due, CashCertainty.Owed, !TooLate(due),
 				"Some skip a month, and a check has to be banked." + Late(due)));
+		}
+
+		foreach (var account in Office.DistributorAccounts.Where(a => a.Due >= .01f)) {
+			var counts = CheckCounts(LocalSceneRoomService.Day(NextStatementDay(today)), DistributorOf(account.DistributorId)?.homeCityId);
+			list.Add(new("Distributor's account", "Wait for the monthly statement", DistributorName(account.DistributorId), 0f, account.Due, counts, CashCertainty.Owed, !TooLate(counts),
+				"They send a statement and a check on the 1st." + Late(counts)));
 		}
 
 		// Wholesale paper: due on its own date, or sold now at a discount.

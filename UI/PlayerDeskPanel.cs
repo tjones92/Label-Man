@@ -3079,6 +3079,7 @@ public partial class PlayerDeskPanel : Control {
 				Body($"Under contract to {distName} — {deal.marginSkim:P0} skim, {Plural.Of(weeksLeft, "week")} left on the term" +
 					(deal.ownsMasters ? ", masters signed away." : ", masters still yours.") +
 					(deal.unrecoupedAdvance > 0.5f ? $" ${deal.unrecoupedAdvance:N0} of the advance still unrecouped." : ""));
+				DrawRenewalPaper(desk, distName);
 			} else if (desk.PendingDistributionOffer != null) {
 				var offer = desk.PendingDistributionOffer;
 				string distName = desk.PendingDistributionOfferDistributorName ?? offer.distributorId;
@@ -3248,8 +3249,8 @@ public partial class PlayerDeskPanel : Control {
 			settlementRows.Add(LedgerTable.Total("Reached the bank", LedgerTable.Money(latest.Banked)));
 			content.AddChild(new LedgerTable().Stationery(accounts: true).Set("Week ending " + latest.Date.ToHeadlineString(), null, settlementRows));
 			if (latest.Deferred > 0f)
-				Body($"${latest.Deferred:N0} of what you earned this week went out on credit — " +
-					"the houses pay on their own terms.");
+				Body($"${latest.Deferred:N0} of what you earned this week is still owed to you — " +
+					"the houses pay on their own terms, and a distributor settles on the 1st.");
 			if (latest.TrunkHeld > 0f)
 				Body($"${latest.TrunkHeld:N0} is out on consignment in towns you weren't standing in — " +
 					"you collect it when you drive back, or they mail a check around the 10th.");
@@ -3269,6 +3270,7 @@ public partial class PlayerDeskPanel : Control {
 		Heading("OUT WITH THE HOUSES", "Wholesalers settle months after delivery. Shops you supply yourself pay on the spot.");
 		var invoices = desk.OutstandingInvoices().ToList();
 		if (desk.HouseChecksDue > 0f) Body($"${desk.HouseChecksDue:N2} has fallen due. The checks should be in the mail.");
+		foreach (var (name, due) in desk.DistributorAccountsDue) Body($"{name} is holding ${due:N2} of yours. They send a statement and a check on the 1st.");
 		if (invoices.Count == 0) Body(desk.HouseChecksDue > 0f ? "Nothing else outstanding." : "Nothing outstanding.");
 		else {
 			Body("Factoring sells an invoice now, at a discount, to whoever's willing to carry the wait and " +

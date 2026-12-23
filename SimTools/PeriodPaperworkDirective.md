@@ -122,24 +122,36 @@ breakout page or on the cash card, and the offer can't be signed. The morning al
 
 Not built, or left as it was:
 
-- The performing-rights statement, carrier refunds, booking commissions and a distributor's weekly money still go straight
-  to the bank.
+- The performing-rights statement, carrier refunds and booking commissions still go straight to the bank.
 - `--checks=off` on `OpeningCashLockRunner` keeps the old wire for comparison.
 
-## 3. Distribution renewal papers
+## 3. Distribution renewal papers and the distributor's money (built)
 
-Today the player's distribution deal renews itself without a word. For a label that leans heavily on the distributor,
-each renewal takes another 5 points and trims the reach. From 1966 such a label can be absorbed outright.
+`Systems/PlayerDesk.DistributionPapers.cs`, `Systems/CompetitorManager.PlayerDistribution.cs`,
+`UI/PlayerDeskPanel.DistributionPapers.cs`, `SimTools/DistributionPapersChecks`. AI labels' deals still go through
+`ResolveDistributionDeal` as before; the player's label no longer does.
 
-- Four weeks before the term ends, a letter arrives with the new terms, using the same formulas the AI deals use.
-- **SIGN**, **ASK FOR THE OLD TERMS** (one try), or **LET IT RUN OUT**, which keeps half the borrowed reach as an exit
-  does now.
-- No signature by the last day: the deal lapses. It never renews by silence.
-- From 1966, absorption becomes a written offer to buy the label. The player's label is never sold without a signature.
+**The letter.** Four weeks before the term ends, new paper is mailed. It stays sealed until its letter is opened.
 
-Hook: an `isPlayerOwned` branch at the top of `ResolveDistributionDeal`. The AI path is unchanged.
+- The terms are the ones an AI label would renew on: the same, or, for a label that leans on the distributor (dependency at
+  `dealDependencyHigh` or more), 5 points more to them and 7% less reach.
+- **SIGN THE NEW PAPER** (15 minutes, at the office). The old terms run to the last day.
+- **ASK FOR THE OLD TERMS** (one 10-minute call, with a toll). A Top 40 record in the last year always gets them; otherwise
+  the odds are 35%.
+- There is no button for letting it run out: you just don't sign. The deal ends the day after the last day, half the borrowed
+  reach stays, and spare cash goes back against any unearned advance. A letter never opened ends the same way.
+- A label that has outgrown P&D deals gets a letter saying there will be no new paper.
+- **From 1966**, where an AI label could have been absorbed, the letter also offers to buy the label. The price is 90% of the
+  valuation Floria's buyer uses, limited to what the distributor can spare. Selling asks first, pays off any lien and ends
+  the run. The renewal is offered beside it, so refusing to sell doesn't cost the deal.
 
-Don't print a masters clause until it does something: `ownsMasters` is only a label on the deal today.
+**The money.** The distributor's share of each week's sales goes onto an account instead of into the bank. On the 1st it sends
+a statement (copies, sales, its share, what it held against the advance) with a check in the same post. The advance on
+signing is a check too, handed over if you are in their town. The amounts are unchanged; only the day they count moves. If
+the distributor goes under, the account is still paid in full, as a failed wholesale house's invoices are.
+
+The notice, the monthly settlement, the odds and the price are *(authored)*. No masters clause is printed on the new paper:
+`ownsMasters` is only a label on the deal today.
 
 ## 4. The union session contract
 

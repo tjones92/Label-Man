@@ -52,6 +52,10 @@ public sealed record OfficeAccount {
 	public List<MailLetter> Letters { get; set; } = new();
 	/// <summary>Checks the bank has counted since the last weekly settlement.</summary>
 	public float ChecksCleared { get; set; }
+	public DistributionPaper RenewalPaper { get; set; }
+	public List<DistributorAccount> DistributorAccounts { get; set; } = new();
+	/// <summary>Sales a distributor took in since the last weekly settlement, waiting for its monthly statement.</summary>
+	public float DistributorHeldThisWeek { get; set; }
 	/// <summary>Copies over the room's limit that an older save already held: stored free until they sell down.</summary>
 	public int StorageGrace { get; set; }
 	public float LastTollBill { get; set; }

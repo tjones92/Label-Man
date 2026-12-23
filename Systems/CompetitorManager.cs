@@ -1112,7 +1112,11 @@ public partial class CompetitorManager : Node {
 			label.weeklyWholesaleDeferred = deferred;
 			label.weeklyWholesaleCollected = collected + reservesReleased;
 			// Financing, not P&L: the withheld receipts still count as the client's revenue below.
-			if (DistributionAdvanceRecoupment.Enabled) LabelCompanyAccounts.ChangeCash(label, -WithholdDistributionAdvance(label, settlementDistributorCarriedNet, weeklyRevenue), LabelCashKind.Financing);
+			float withheld = DistributionAdvanceRecoupment.Enabled ? WithholdDistributionAdvance(label, settlementPlayerCarried.Sales > 0f
+				? Mathf.Min(settlementDistributorCarriedNet, settlementPlayerCarried.Sales) : settlementDistributorCarriedNet, weeklyRevenue) : 0f;
+			if (DistributionAdvanceRecoupment.Enabled) LabelCompanyAccounts.ChangeCash(label, -withheld, LabelCashKind.Financing);
+			// The player's distributor pays by the month: its share of the week leaves here and comes back as a check.
+			if (settlementPlayerCarried.Sales > 0f) weeklyRevenue -= HoldPlayerDistributorWeek(label, withheld, weeklyRevenue);
 			LabelCompanyAccounts.ChangeCash(label, weeklyRevenue, LabelCashKind.RecordReceipts);
 			label.monthlyRevenue += weeklyRevenue;
 			if (label.isPlayerOwned && settlementRoyaltyHeld > 0f)
@@ -1311,12 +1315,15 @@ public partial class CompetitorManager : Node {
 	
 	// --distribution-advance-recoupment: the label net on records the active deal carried, set by CalculateLabelRevenue.
 	private float settlementDistributorCarriedNet;
+	// The player's week through a distributor: copies, cash after the fee, the fee, and the royalties inside that cash.
+	private (float Units, float Sales, float Fee, float Royalties) settlementPlayerCarried;
 	// The player's royalties and mechanicals are expensed here but stay in the drawer until the quarter's cheques are signed.
 	private float settlementRoyaltyHeld;
 
 	private float CalculateLabelRevenue(AILabel label, ChartManager.CompletedWeekSettlement settlement) {
 		settlementDistributorCarriedNet = 0f;
 		settlementRoyaltyHeld = 0f;
+		settlementPlayerCarried = default;
 		if (settlement?.Entries == null) return 0f;
 		var profileStart = SimulationPerformanceProfiler.Begin();
 		float totalRevenue = 0f;
@@ -1326,6 +1333,7 @@ public partial class CompetitorManager : Node {
 			var runtimeData = entry.Record;
 			SimulationPerformanceProfiler.EndRecordLookup(lookupProfileStart);
 			if (runtimeData == null) continue;
+			float royaltyHeldBefore = settlementRoyaltyHeld;
 			
 			// A player record's unitsThisWeek carries its trunk units folded in for the chart (see
 			// ChartSimulator.FinalizeWeeklySales); those were already paid to the player as spot cash in
@@ -1611,6 +1619,13 @@ public partial class CompetitorManager : Node {
 			formatRevenue.labelNet += recordRevenue - pressingSpend;
 			if (DistributionAdvanceRecoupment.Enabled && label.activeDeal is { unrecoupedAdvance: > 0f } carryingDeal)
 				settlementDistributorCarriedNet += Mathf.Max(0f, recordRevenue) * DistributionAdvanceRecoupment.CarriedShare(carryingDeal, skimFraction);
+			if (label.activeDeal != null && MailsChecksTo(label) && DistributionAdvanceRecoupment.CarriedShare(label.activeDeal, skimFraction) is > 0f and var carried) {
+				float held = settlementRoyaltyHeld - royaltyHeldBefore, royalties = held * carried;
+				// The fee is on their markets only, so it comes off their share of the sales rather than the whole week's.
+				float sales = Mathf.Max(0f, (recordRevenue + held + skimAmount) * carried - skimAmount);
+				settlementPlayerCarried = (settlementPlayerCarried.Units + weeklyUnits * carried, settlementPlayerCarried.Sales + sales,
+					settlementPlayerCarried.Fee + skimAmount, settlementPlayerCarried.Royalties + royalties);
+			}
 			RouteDistributionSkim(label, skimAmount, format, entry);
 			
 			// Artist-side bookkeeping is unchanged for everyone -- this is exactly what the pre-existing
@@ -5817,8 +5832,8 @@ public partial class CompetitorManager : Node {
 	/// <summary>Commits an offer <see cref="PursueDistributionDeal"/> handed back -- the player's own
 	/// accept, standing in for the ShouldAcceptDeal roll the AI path uses on itself. Same side effects
 	/// as the AI's own signing (TryGenerateDistributionOffer): advance changes hands, the deal event
-	/// fires, and everything downstream (RouteDistributionSkim, ResolveDistributionDeal at term) picks
-	/// the player up exactly like any other client from here -- no separate settlement path needed.</summary>
+	/// fires, and RouteDistributionSkim picks the player up like any other client. The money and the end of
+	/// the term are the player's own (CompetitorManager.PlayerDistribution, PlayerDesk.DistributionPapers).</summary>
 	public bool SignDistributionDeal(AILabel client, DistributionDeal offer) {
 		if (client == null || offer == null || client.activeDeal != null) return false;
 		AILabel distributor = GetLabel(offer.distributorId);
@@ -5828,6 +5843,8 @@ public partial class CompetitorManager : Node {
 	}
 
 	private void ResolveDistributionDeal(AILabel client, AILabel distributor, int currentWeek, int year) {
+		// The player's term ends on the day his paper says, signed or not (PlayerDesk.DistributionPapers).
+		if (client.isPlayerOwned && PlayerDesk.Instance?.Label == client) return;
 		DistributionDeal deal = client.activeDeal;
 		float dependency = client.DistributionDependency;
 		// A completed term leaves a client with national relationships and market knowledge even
@@ -5909,15 +5926,16 @@ public partial class CompetitorManager : Node {
 
 	private bool ShouldConsolidate(AILabel client, AILabel distributor, int year) {
 		if (forcedConsolidationClients.Contains(client.labelId)) return true;
+		return CanConsolidate(client, distributor, year) && GameRandom.Randf() < consolidationAbsorbChance;
+	}
+
+	private bool CanConsolidate(AILabel client, AILabel distributor, int year) {
 		bool distributorNational = consolidationAllowNationalMidTier &&
 			(ChartManager.Instance?.GetNationalMarketShareForRegions(distributor.distributionRegions) ?? 0f) >= 0.80f;
-		if (!IsConsolidationEligible(year, consolidationStartYear, distributor.tier, distributorNational,
+		return IsConsolidationEligible(year, consolidationStartYear, distributor.tier, distributorNational,
 				client.tier, chartedLabelIds.Contains(client.labelId), consolidationRequireCharted,
 				consolidationAllowNationalMidTier, consolidationAbsorptionsThisDecade,
-				maxDecadeConsolidationAbsorptions)) {
-			return false;
-		}
-		return GameRandom.Randf() < consolidationAbsorbChance;
+				maxDecadeConsolidationAbsorptions);
 	}
 
 	// Absorption is the subsidiary model (section 24). An absorbed independent is NOT shut

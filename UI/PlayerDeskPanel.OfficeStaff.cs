@@ -386,7 +386,7 @@ public partial class PlayerDeskPanel {
 				desk.SetOfficeLineInstructions(desk.Office.PlantOnSecondLine, !desk.Office.KeepOrderLineClear));
 		}
 		foreach (var toll in desk.Office.Tolls)
-			Body($"{LocalSceneRoomService.Date(toll.Day).ToShortString()} · {toll.Caller} called {toll.Destination} about {desk.TitleForRecord(toll.RecordId)} · {toll.Minutes}m · ${toll.Cost:F2}{(toll.Billed ? " · billed" : "")}");
+			Body($"{LocalSceneRoomService.Date(toll.Day).ToShortString()} · {toll.Caller} called {toll.Destination}{(toll.RecordId == null ? "" : $" about {desk.TitleForRecord(toll.RecordId)}")} · {toll.Minutes}m · ${toll.Cost:F2}{(toll.Billed ? " · billed" : "")}");
 		if (desk.Office.LastTollBill > 0f) Body($"Last monthly toll bill ${desk.Office.LastTollBill:F2}.");
 		DrawPremisesAdditions(desk);
 	}

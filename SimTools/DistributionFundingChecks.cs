@@ -109,7 +109,7 @@ public static class DistributionFundingChecks {
                 "a newly absorbed player's stale offer stays pending without moving cash");
             desk.Label.ownerLabelId = null;
             Check(desk.AcceptDistributionOffer(out _) && desk.PendingDistributionOffer == null && desk.Label.activeDeal == playerOffer &&
-                Near(live.cashReserves, liveReserve) && Near(desk.Label.cashReserves, playerCash + 500), "a funded player acceptance commits once and clears the desk offer");
+                Near(live.cashReserves, liveReserve) && Near(desk.Label.cashReserves + desk.ChecksOutstanding, playerCash + 500), "a funded player acceptance commits once and clears the desk offer");
             Check(!desk.AcceptDistributionOffer(out _), "a completed player acceptance cannot be replayed");
             GD.Print($"DISTRIBUTION_FUNDING_CHECK passed checks={checks} studio={StudioParentLabels.Enabled}");
         } finally {

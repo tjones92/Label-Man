@@ -50,7 +50,9 @@ public partial class CompetitorManager {
             WouldCreateCircularDeal(client, distributor) ||
             !CanFundDistributionDeal(distributor, offer.advance))) return false;
         client.activeDeal = offer;
-        LabelCompanyAccounts.ChangeCash(client, offer.advance, LabelCashKind.Financing);
+        // The player's advance is a check: it is cash once the bank counts it.
+        if (distributor != null && MailsChecksTo(client)) PlayerDesk.Instance.MailDistributionAdvance(distributor, offer.advance);
+        else LabelCompanyAccounts.ChangeCash(client, offer.advance, LabelCashKind.Financing);
         if (distributor != null) LabelCompanyAccounts.ChangeCash(distributor, -offer.advance, LabelCashKind.Financing);
         return true;
     }

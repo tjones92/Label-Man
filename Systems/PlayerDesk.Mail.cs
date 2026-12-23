@@ -29,6 +29,8 @@ public sealed record MailedCheck {
 	public float Face { get; set; }
 	/// <summary>What goes straight back out to the act once this counts (a lease statement).</summary>
 	public float PayOut { get; set; }
+	/// <summary>The part that is cash but not income: an advance, or royalties the label still owes on the sales.</summary>
+	public float NotIncome { get; set; }
 }
 
 public sealed record MailLetter {
@@ -93,10 +95,10 @@ public partial class PlayerDesk {
 
 	/// <summary>A business pays what it owes with a check: across the desk if you are in its town, otherwise by post. The money
 	/// is yours when the bank counts it.</summary>
-	private MailedCheck PayByCheck(string payer, string name, string cityId, float amount, string memo, bool handed = false, float face = 0f, float payOut = 0f) {
+	private MailedCheck PayByCheck(string payer, string name, string cityId, float amount, string memo, bool handed = false, float face = 0f, float payOut = 0f, float notIncome = 0f) {
 		if (!ChecksByMail) {
 			Label.cashReserves += amount - payOut;
-			Label.monthlyRevenue += amount;
+			Label.monthlyRevenue += amount - notIncome;
 			Label.monthlyExpenses += payOut;
 			if (face > 0f) RecordHouseShortPayment(payer, face, amount);
 			return null;
@@ -106,7 +108,7 @@ public partial class PlayerDesk {
 		int copies = Office.Checks.Count(c => c.Id == id || c.Id.StartsWith(id + "|", StringComparison.Ordinal));
 		if (copies > 0) id += $"|{copies}";
 		var check = new MailedCheck { Id = id, StopId = payer, From = town == null ? name : $"{name}, {town}", Town = town, Amount = MathF.Round(amount, 2),
-			Memo = memo, Firm = true, WrittenDay = today, Face = face, PayOut = payOut, ArrivesDay = handed ? today : MailDay(today, MailTransit(cityId, $"{BandLife.WorldSeed}|{id}|")),
+			Memo = memo, Firm = true, WrittenDay = today, Face = face, PayOut = payOut, NotIncome = notIncome, ArrivesDay = handed ? today : MailDay(today, MailTransit(cityId, $"{BandLife.WorldSeed}|{id}|")),
 			State = handed ? MailedCheckState.Here : MailedCheckState.InMail, Noted = handed, Carried = handed && !AtHome };
 		Office.Checks.Add(check);
 		return check;
@@ -137,7 +139,10 @@ public partial class PlayerDesk {
 		if (!ChecksByMail) WireOwedTrickle();
 		else {
 			MailStatementChecks(date, today);
-			if (date.day == 1) foreach (PlayerStop stop in EnsureStops().Values) stop.StatementDue = Math.Max(0f, stop.OpenBalance);
+			if (date.day == 1) {
+				foreach (PlayerStop stop in EnsureStops().Values) stop.StatementDue = Math.Max(0f, stop.OpenBalance);
+				MailDistributorStatements();
+			}
 		}
 		foreach (var check in Office.Checks.Where(c => c.State == MailedCheckState.InMail && c.ArrivesDay <= today)) check.State = MailedCheckState.Here;
 		SecretaryBanksChecks(today);
@@ -164,7 +169,8 @@ public partial class PlayerDesk {
 			if (!check.Credited && today >= check.CreditDay) {
 				check.Credited = true;
 				Label.cashReserves += check.Amount;
-				Label.monthlyRevenue += check.Amount;
+				Label.monthlyRevenue += check.Amount - check.NotIncome;
+				if (check.Firm) CompetitorManager.Instance?.BookPlayerReceipt(Label, check.Amount - check.NotIncome);
 				Label.cashReserves -= check.PayOut;
 				Label.monthlyExpenses += check.PayOut;
 				Office.ChecksCleared += check.Amount - check.PayOut;
@@ -330,7 +336,7 @@ public partial class PlayerDesk {
 		return true;
 	}
 
-	internal void MailAtDawnForChecks(GameDate date) => MailAtDawn(date);
+	internal void MailAtDawnForChecks(GameDate date) { DistributionPapersAtDawn(date); MailAtDawn(date); }
 	internal string CheckIdThatBounces(string stem, bool twice) => Enumerable.Range(0, 5000).Select(i => stem + i).First(id =>
 		MixedUnit($"{BandLife.WorldSeed}|{id}|bad|0") < BadCheckShare && (MixedUnit($"{BandLife.WorldSeed}|{id}|bad|1") < SecondBadCheckShare) == twice);
 }
