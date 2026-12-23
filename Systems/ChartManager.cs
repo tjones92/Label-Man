@@ -457,6 +457,7 @@ public partial class ChartManager : Node {
 		BritishLabelDeferral.Configure(SimulationArguments.Get());
 		MidTierNationalAr.Configure(SimulationArguments.Get());
 		MidTierGoingConcernCash.Configure(SimulationArguments.Get());
+		MidTierDistressCuts.Configure(SimulationArguments.Get());
 		LaunchPushSaturation.Configure(SimulationArguments.Get());
 		ArtistWrittenHookScale.Configure(SimulationArguments.Get());
 		ArtistMomentumHalfLife.Configure(SimulationArguments.Get());

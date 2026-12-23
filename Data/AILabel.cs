@@ -372,7 +372,8 @@ public partial class AILabel : Resource {
 	internal float SigningReserve() => EconomicLabelLifecycle.Enabled && !isPlayerOwned
 		? EconomicLabelLifecycle.CommitmentReserve(this, signing: true) : GetMonthlyOverhead() * 2f;
 
-	public bool CanAffordToSign(float advanceCost) => cashReserves - advanceCost > SigningReserve();
+	// --midtier-distress-cuts: a firm letting acts go signs nobody. Off: InDistress is false.
+	public bool CanAffordToSign(float advanceCost) => !MidTierDistressCuts.InDistress(this) && cashReserves - advanceCost > SigningReserve();
 	
 	/// <summary>The label's advance for this act: the act's own going rate while it is unproven, the legacy tier price once
 	/// its record proves out (see <see cref="ContractPricing"/>).</summary>

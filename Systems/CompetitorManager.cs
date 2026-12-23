@@ -2667,7 +2667,7 @@ public partial class CompetitorManager : Node {
 		float totalCost = productionCost + marketingBudget;
 		// As in TryClampFirstEventCost: a going-concern slate single meets the reserve that funded its reservation.
 		float minReserve = (EconomicLabelLifecycle.Enabled && !label.isPlayerOwned
-			? programmeMaster == record && LabelReleaseProgramme.UsesGoingConcernReserve(label) ? ProgrammeCommitmentReserve(label)
+			? programmeMaster == record && LabelReleaseProgramme.UsesGoingConcernReserve(label) ? ProgrammeCommitmentReserve(label, record.format)
 			: EconomicLabelLifecycle.CommitmentReserve(label, signing: false) : label.GetMonthlyOverhead())
 			+ InitialRunReserve(label, record);
 
@@ -3067,7 +3067,7 @@ public partial class CompetitorManager : Node {
 		// A going-concern slate issue is tested against the reserve that funded its reservation, not re-gated behind the
 		// tax-and-service hold after its master is paid for (wbg-v3: prepared MidTier masters were refused here until they expired).
 		float minReserve = (EconomicLabelLifecycle.Enabled && !label.isPlayerOwned
-			? issuingSlateItem != null && LabelReleaseProgramme.UsesGoingConcernReserve(label) ? ProgrammeCommitmentReserve(label)
+			? issuingSlateItem != null && LabelReleaseProgramme.UsesGoingConcernReserve(label) ? ProgrammeCommitmentReserve(label, issuingSlateItem.Format)
 			: EconomicLabelLifecycle.CommitmentReserve(label, signing: false) : label.GetMonthlyOverhead()) + pressingReserve;
 		if (label.cashReserves - productionCost - marketingBudget >= minReserve) return true;
 		float available = label.cashReserves - minReserve - productionCost;
@@ -5179,6 +5179,7 @@ public partial class CompetitorManager : Node {
 		if (LabelCorporateModel.Applies(label)) {
 			int period = LabelCorporateModel.Period(date) - 1;
 			int clients = aiLabels.Count(client => client.IsActive && client.activeDeal?.distributorId == label.labelId);
+			ReleaseDistressedActs(label, date);
 			LabelCorporateModel.ReviewOrganization(label, period, clients, GetRecentReleasedRecordCount(label.labelId, 13) / 3.0);
 			var statement = LabelCompanyAccounts.CloseMonth(label, period);
 			if (statement != null && LabelCorporateModel.ChangesEconomy) netCashFlow = (float)(statement.closingCash - statement.openingCash - statement.financingNet - statement.ownerTransfersNet) - distressProceeds;
@@ -5192,6 +5193,13 @@ public partial class CompetitorManager : Node {
 		financials.lastMonthExpenses = 0f;
 		
 		if (date.month == 1) financials.totalReleasesThisYear = 0;
+	}
+	/// <summary>--midtier-distress-cuts: before the staffing review, so the smaller roster also lowers the staff it needs.</summary>
+	private void ReleaseDistressedActs(AILabel label, GameDate date) {
+		if (!MidTierDistressCuts.Cuts(label)) return;
+		var leaving = MidTierDistressCuts.ActsToRelease(label, pipelineWeek, act => InFlightDropGuard.HasUnresolvedSingle(act) ||
+			ProgrammeState?.ItemsForArtist(act.artistId).Any(i => i.PreparedRecord != null && LabelReleaseProgramme.IsOpen(i)) == true);
+		foreach (var act in leaving) RosterManager.Instance?.HandleDistressRelease(label, act, date.year);
 	}
 	internal void ProcessLabelMonthForCompanyChecks(AILabel label, GameDate date) => ProcessLabelMonth(label, date);
 

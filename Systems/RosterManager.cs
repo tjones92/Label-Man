@@ -1656,6 +1656,10 @@ public partial class RosterManager : Node {
 	public void HandleLabelClosure(AILabel label, SimulatedArtist artist, int year) =>
 		TransitionDroppedArtist(label, artist, year, ArtistDropReason.LabelClosure);
 
+	/// <summary>--midtier-distress-cuts: a failing firm lets an act go to save money, not as a judgement on its records.</summary>
+	public void HandleDistressRelease(AILabel label, SimulatedArtist artist, int year) =>
+		TransitionDroppedArtist(label, artist, year, ArtistDropReason.Financial);
+
 	private void ReconcileEnabledRosterLifecycle(IEnumerable<AILabel> labels, int year) {
 		AILabel[] allLabels = labels.Where(label => label != null).OrderBy(label => label.labelId, System.StringComparer.Ordinal).ToArray();
 		foreach (AILabel label in allLabels) ReconcileEnabledTerminalRosterMembers(label, year);

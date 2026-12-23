@@ -403,3 +403,88 @@ join the working bundle (evidence: sections 3, 6 and 7). The bundle now lives in
 The four switches stay opt-in in code, so default and player games are unchanged, and they exist only on this branch
 until it merges. A build without them ignores the flags silently, so check that the branch is in before trusting a
 run. Reusable controls for the new bundle are `mtn5-pair` (265 weeks) and `mtn-ab-gated-cash` (53 weeks), 3 seeds each.
+
+## 9. Opening floor of five months (`--midtier-opening-cash-months=N`, 2026-12-22)
+
+**Why.** On the December default, 56 of 186 opening MidTiers (30%; seeds 1001/2002, three arms) went bankrupt in 1960. The procedural
+closers matched survivors in weeks 1-8 (2.55 singles each, quality .70 vs .69) but opened with 3.1 months' cover against 3.6. The floor
+of section 6 is three months, the same number as the `Struggling` line, so the first bills push a firm under it.
+
+**Switch.** `--midtier-opening-cash-months=N` (3-12, default 3) sets the floor; it needs `--midtier-going-concern-cash`. Off is
+identical: 47 populated `--calibration` files match the committed build through week 5 (finance and records are empty in that mode).
+`--midtier-opening-realism-check` passes 635.
+
+**Screen.** `mtc3-*` vs `mtc5-*`, seeds 3003/4004/5005/6006, 53 weeks, game profile, scored through week 52. Same opening firms in both arms.
+
+| | 3 months | 5 months |
+|---|---:|---:|
+| MidTiers bankrupt in 1960 | 40/121 (11, 9, 9, 11) | 25/121 (7, 4, 8, 6) |
+| Stable or Rising at week 52 | 68 | 77 |
+| Struggling or Dying at week 52 | 13 | 19 |
+| Independent / Boutique / Small bankrupt | 20 / 1 / 4 | 20 / 5 / 5 |
+| Opening MidTiers' Top 10 share | 26.8% | 22.3% (d -4.6, SE 3.7) |
+| Big-5 Top 10 share | 21.6% | 19.4% (d -2.2, SE 2.6) |
+
+- Paired by firm, 16 are spared and 1 is lost. Of the 16, 6 are Stable or Rising at week 52 and 10 are Struggling or Dying.
+- The floor tops up 97% of MidTiers, by $29k on average, so it nearly removes the spread in opening cover.
+- Remaining closers: quality .697 vs .710 for survivors by week 17, Top 40 hit 8% vs 57%. They fail on sales more than on quality.
+
+**Status: not adopted.** Week 52 cannot separate rescue from delay. A 104-week check on the same seeds is owed.
+
+### Seed 3003 to 1965: the shaky survivors (2026-12-22, `mt65-c3-3003` / `mt65-c5-3003`)
+
+Read when the 3-month run was complete (313 weeks) and the 5-month run had passed 1963. One seed.
+
+- **3 months:** the four MidTiers Struggling or Dying at week 52 (Lloyd, Bee-Vee, Voice of Deliverance, General) go bankrupt in weeks 74-83.
+  17 of 28 MidTiers close by 1962, none after. All 17 had been in distress; the 11 survivors had no distress week in 1960-61.
+- **5 months:** closures by week 52 fall 11 to 7, but reach 15 by the end of 1961. Of the four firms spared in 1960, Liberty, Vee-Jay and
+  Minneapolis close in weeks 53-70 and Dart Jazz recovers. Two firms in the whole run recover from distress (Dart Jazz, Craig & Witherspoon).
+- **Path:** all four had a Top 15 single in the first half of 1960, then no second big one. Receipts fall to $7-17k a month by May 1961 while overhead holds at
+  $12-20k. Lloyd's payroll is $17.8k in January 1960 and in May 1961, when it records nothing.
+- **Release stop:** the cash test, not the status factor. Under the work budget `Struggling` keeps its single slots (`SlotStatusFactor` 1);
+  the going-concern reserve then refuses $2k singles. Struggling firms issue 11.5 singles a year against 18.5 for Stable, Dying 1.5.
+
+The higher floor mostly delays. Candidate: a distressed firm cuts staff and roster to protect a small release programme. Not built.
+
+## 10. Distress cuts: `--midtier-distress-cuts` (2026-12-22)
+
+Opt-in, off by default. The rule is `Systems/MidTierDistressCuts.cs`; its checks are in `--midtier-opening-realism-check`.
+
+An independent AI MidTier that the last month-end review called Struggling or Dying:
+
+- while its cash flow is also negative, lets go up to a quarter of its acts a month (floor 8; never a star, an act with a Top 40 in the
+  last year, a single under 12 weeks old or still charting, or a recorded master waiting) and up to a quarter of each department, with one month's severance.
+  A&R, production and promotion fall only to their workload; the other departments to half of it;
+- signs nobody;
+- tests its singles against plant bills and programme holds alone while it has fewer than four releases in the last 13 weeks, and keeps its
+  single slots when Dying.
+
+No cash is added and no insolvency rule changes. The fractions are probe values, not sourced rates.
+
+104 weeks, paired seeds (`mdc-off-S` / `mdc-on-S`; seed 3003's control is `mt65-c3-3003`):
+
+| Seed | Opening MidTiers | Closed 1960, off / on | Closed 1960-61, off / on | Healthy after 9+ weeks of distress, off / on |
+|---|---:|---:|---:|---:|
+| 3003 | 28 | 11 / 8 | 16 / 10 | 0 / 3 |
+| 4004 | 30 | 9 / 4 | 9 / 7 | 3 / 3 |
+| 5005 | 32 | 9 / 8 | 15 / 11 | 3 / 7 |
+| 6006 | 31 | 11 / 8 | 13 / 11 | 1 / 0 |
+| All | 121 | 40 / 28 | 53 / 39 | 7 of 62 / 13 of 54 |
+
+- Two-year closures fall by 3.5 a seed (paired SE 1.0). Healthy MidTiers at week 104: 66 to 79.
+- Other opening labels: 238 closures off, 233 on (Independent 106/102, Small 112/106, Boutique 20/25; the Boutique rise is seed 6006, 7 to 12).
+- MidTier share of the 1961 Hot 100: +2.7 points (SE 1.7), not resolved at four seeds. Majors -1.2 (SE 0.8).
+- Dying firms issue 2.4-5.8 singles a year against 0.3-1.5. Struggling firms do not issue more (8.6-10.8 against 9.8-13.2), so the
+  likely larger effect is the lower payroll. The two parts were not run separately.
+- Off is identical: eight files of `mdc-off-4004` match `mtc3-4004` row for row through week 51, records and cash included.
+
+Status: candidate, not adopted.
+
+**Owed soon: the 1965 run.** Seed 3003, 313 weeks, `--midtier-distress-cuts` on, about an hour, one simulation at a time. Compare with
+`mt65-c3-3003` (17 of 28 opening MidTiers closed by 1962, none after). Use the same command and `--skip-telemetry` list as that run. Read:
+
+- whether the closures spared in 1960-61 are only delayed to 1962-65;
+- the number of active MidTiers and their Hot 100 and Top 10 shares each year (are there too many late in the decade?);
+- closures and chart share of the Independent, Small and Boutique labels.
+
+The control predates commits 90a3a70-07a6025; confirm off is still identical on the build used, or run a new control.
