@@ -138,6 +138,7 @@ public partial class PlayerDesk {
 		if (day < first || day > first + LocalSceneRoomService.BookingHorizonDays) {
 			message = $"He books from {LocalSceneRoomService.Date(first).ToShortString()} to {LocalSceneRoomService.Date(first + LocalSceneRoomService.BookingHorizonDays).ToShortString()}; the nights before that are already set."; return false;
 		}
+		if (RoadBlock(artistId, day) != null) { message = $"{act.stageName} will be on the road that night."; return false; }
 		if (!SceneLiveEconomics.OpenOn(room, LocalSceneRoomService.Date(day).DayOfWeek)) { message = $"{room.Name} isn't open that night."; return false; }
 		int year = LocalSceneRoomService.Date(day).year;
 		if (!room.Families.Contains(GenreCatalog.Get(GenreCatalog.MapLegacy(act.primaryGenre, year)).Family)) {

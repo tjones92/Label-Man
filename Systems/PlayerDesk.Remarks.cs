@@ -4,7 +4,7 @@ using System.Linq;
 using Godot;
 
 /// <summary>Who a remark came from. Saved by number: add at the end.</summary>
-public enum RemarkSource { Takes, Producer, Booker }
+public enum RemarkSource { Takes, Producer, Booker, Road }
 
 /// <summary>Something said or seen about an act, dated and signed. The booker's entries keep the room's running totals,
 /// so he can compare then with now.</summary>

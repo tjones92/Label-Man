@@ -159,12 +159,65 @@ public partial class MusicianWorkChecks : Node {
 
 			RehearsalRoomChecks(desk, clock, act, year);
 
+			TourChecks(desk, clock, act, year);
+
 			GD.Print($"MUSICIAN_WORK_CHECKS_PASS checks={checks}");
 			GetTree().Quit(0);
 		} catch (Exception e) {
 			GD.PrintErr("MUSICIAN_WORK_CHECKS_FAIL: " + e);
 			GetTree().Quit(3);
 		}
+	}
+
+	// ---- Phase 3: real tours -------------------------------------------------------------------------------------------
+	private void TourChecks(PlayerDesk desk, TimeManager clock, SimulatedArtist act, int year) {
+		Check(BandLife.RealTours, "The profile turns real tours on");
+		Check(TourRules.SongTeaches(0, 0) == 1f && TourRules.SongTeaches(200, 1) < .4f, "A new song teaches, a worn one hardly");
+		Check(TourRules.SongTeaches(200, 4 * 365) > TourRules.SongTeaches(200, 1) + .3f, "Revived after four years, it is relearned");
+		Check(TourRules.NightFee(3, 1969).Low > TourRules.NightFee(3, 1960).High, "A 1969 fee is never in a 1960 offer");
+		var temper = TourRules.Temper(act);
+		Check(temper == TourRules.Temper(act), "A manager is the same person each time you ask");
+
+		for (int i = 0; i < 20; i++) clock.EndDay();
+		var people = act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active).ToList();
+		Tour tour = null;
+		for (int attempt = 0; attempt < 12 && tour?.Status != TourStatus.Booked; attempt++) {
+			foreach (var m in people) { m.tiredness = 0f; m.voiceWear = 0f; }
+			tour = desk.OpenTour(act.artistId) ?? desk.MakeOffer(act, LocalSceneRoomService.Day(clock.CurrentDate), TourKind.OneNighters);
+			if (attempt == 0) {
+				Check(tour.Status == TourStatus.Offered && tour.Dates.Count >= 3, "An offer with dates: " + PlayerDesk.DateSpan(tour));
+				Check(tour.Dates.Select(d => d.Day).Distinct().Count() == tour.Dates.Count, "Never two dates on one day");
+				Check(tour.Dates.Select(d => d.PlaceId).Distinct().Count() >= 3, "A tour goes to more than one town");
+				var away = ArtistManager.Instance.GetAllArtists().First(a => a.isActive && string.IsNullOrEmpty(a.labelId)
+					&& ScenePlaceRegistry.Get(a.geography?.basePlaceId)?.CountryCode == "US" && a.members.Any(m => m.isActive && m.lifeState == MemberLifeState.Active));
+				var american = desk.MakeOffer(away, LocalSceneRoomService.Day(clock.CurrentDate), TourKind.OneNighters);
+				Check(american.Dates.Select(d => d.PlaceId).Distinct().Count() >= 3
+					&& american.Dates.All(d => ScenePlaceRegistry.Get(d.PlaceId).CountryCode == "US"), "An American act plays American towns: " + desk.OfferLetter(american));
+				Check(TourRules.Miles("indianapolis", "tacoma") > 1000 && TourRules.Miles("indianapolis", "gary") < 200, "Tacoma is not next to Indianapolis");
+				Check(desk.OfferLetter(tour).Contains("$"), "The letter: " + desk.OfferLetter(tour));
+				Check(desk.SayAboutTour(tour, TourWish.Longer, out var said) && !desk.SayAboutTour(tour, TourWish.Object, out _), "One say: " + said);
+			}
+			for (int i = 0; i < PlayerDesk.OfferAnswerDays + 1; i++) clock.EndDay();
+		}
+		Check(tour.Status == TourStatus.Booked, "Their manager answers: " + tour.Answer);
+
+		float wealth = people.Sum(m => m.wealth), hours = people[0].hoursByKind[(int)WorkKind.OneNighter];
+		while (LocalSceneRoomService.Day(clock.CurrentDate) <= tour.Dates[0].Day) clock.EndDay();
+		int today = LocalSceneRoomService.Day(clock.CurrentDate);
+		if (desk.OnTheRoad(act.artistId, today)) {
+			Check(!desk.BookRehearsalWeek(act, RehearsalFocus.NewSongs, out var why), "No rehearsal room while they're out: " + why);
+			Check(desk.RoadBlock(act.artistId, today) != null, "One body, one place");
+		}
+		while (LocalSceneRoomService.Day(clock.CurrentDate) <= tour.Dates[^1].Day + 1) clock.EndDay();
+		Check(tour.Status == TourStatus.Finished && tour.Dates.All(d => d.Played && d.Crowd > 0), $"All {tour.Dates.Count} dates played");
+		Check(people.Sum(m => m.wealth) != wealth, $"The money is theirs: {tour.Take:F0} between them after costs");
+		Check(people[0].hoursByKind[(int)WorkKind.OneNighter] > hours, "The road teaches as one-nighters");
+		var letters = desk.RemarksFor(act.artistId).Where(r => r.Source == RemarkSource.Road).ToList();
+		Check(letters.Count > 0, "A letter home: " + letters.FirstOrDefault()?.Text);
+
+		var json = new JsonSerializerOptions { IncludeFields = true };
+		var back = JsonSerializer.Deserialize<Tour>(JsonSerializer.Serialize(tour, json), json);
+		Check(back.Dates.Count == tour.Dates.Count && back.Status == tour.Status && back.Dates[^1].Paid == tour.Dates[^1].Paid, "A tour survives a save");
 	}
 
 	// ---- Phase 2: the rehearsal room -----------------------------------------------------------------------------------

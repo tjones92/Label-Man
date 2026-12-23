@@ -137,12 +137,12 @@ public static class MusicianWorkService {
 	/// the act is different that evening.
 	/// </summary>
 	public static void Credit(SimulatedArtist act, IReadOnlyList<Musician> present, WorkKind kind, float hours, int year,
-		RehearsalFocus? focus = null) {
+		RehearsalFocus? focus = null, float learn = 1f) {
 		if (act == null || present == null || present.Count == 0 || hours <= 0f) return;
 		var (playing, voice, stage, studio) = Weights(kind);
 		var factors = present.Select(m => {
 			MemberGrowthService.Prepare(m, act, year);
-			return m.developmentRate * MemberGrowthService.Plasticity(m.GetAge(year)) * TiredFactor(m) * CompanyFactor(m, present);
+			return m.developmentRate * MemberGrowthService.Plasticity(m.GetAge(year)) * TiredFactor(m) * CompanyFactor(m, present) * learn;
 		}).ToArray();
 		bool audience = kind is WorkKind.ClubSet or WorkKind.Residency or WorkKind.OneNighter;
 		for (int i = 0; i < present.Count; i++) {

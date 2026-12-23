@@ -200,6 +200,7 @@ public partial class PlayerDesk {
 	/// <summary>Sign a date for the producer or arranger to run: act, songs, room, hours, day and the most it may cost.</summary>
 	public bool BookProducerDate(string artistId, IReadOnlyList<MaterialChoice> songs, string roomId, int day, int startMinute, int hours, float budget, out string message) {
 		if (!RequireOfficeStaffAction(out message)) return false;
+		if (RoadBlock(artistId, day) is { } onRoad) { message = onRoad; return false; }
 		var leader = DateLeader;
 		if (leader == null) { message = "Nobody on the payroll can run a date. Hire a producer or an arranger."; return false; }
 		if (Field.Date != null) { message = $"{Field.Date.Producer} already has a signed date."; return false; }

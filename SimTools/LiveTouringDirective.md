@@ -674,3 +674,25 @@ The switch is still off. Self-written hits and one-hit groups have not been judg
 **Watch in the end-of-directive 1965 run** (author): how song quality grows. So far it is only 1960 and 1961 from one
 seed. Compare mean and top-end hook by year with and without `--writer-growth`.
 
+
+## 13. Phase 3 as built (2026-12-23)
+
+Code: `Systems/TourRules.cs` (fees, temperament, routing, how a worn song teaches), `Systems/PlayerDesk.Tours.cs` (offers,
+answers, dates, money, letters). Switch `--real-tours`, on in the default game, player acts only. The four-week button is
+hidden with it on; a road booking already made in an old save runs out as before.
+
+- **Offers** come from the label's records (chart run, regional awareness) and nights already played in a town. Kinds:
+  hops, one-nighters, theatre week, teen package (to 1967), country package, college dates.
+- **The manager** has six hidden qualities and answers four days later. The player has one say: keep it short, take more,
+  stay and record, or object. Once booked, the player can ask them to come home. No veto.
+- **Each date** has a town, a fee, a crowd and a set. The act is paid; agent 10%, manager 15%, rooms, food and gas come
+  out. A dishonest promoter pays half, and is named the next time. The label earns and spends nothing.
+- **Same songs, less learned** is built for tour sets (plays, recency, revival after a long gap). The working week at home
+  still has no set list.
+- **A letter home** each week and at the end: crowds, short pay, money per head, who is tired or hoarse.
+- An act on the road can't rehearse, record, take a booker's night or play home rooms.
+- A British act tours British towns only.
+
+Not built: the player bringing offers beyond the existing booker pitch; help paying; support slots; asking for a different
+route or a free date; recording on the road; a veto for acts the label formed (§4.9); managers changing over time; lasting
+fans from live dates. Stock, DJs and the rest of §4.5 are Phase 4. Fees, crowd shares and odds are untuned.

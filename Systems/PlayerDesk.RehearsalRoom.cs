@@ -53,6 +53,7 @@ public partial class PlayerDesk {
 
 	public bool BookRehearsalWeek(SimulatedArtist a, RehearsalFocus focus, out string message) {
 		if (!RoomAct(a, out message)) return false;
+		if (RoadBlock(a.artistId, SceneDay) is { } road1) { message = road1; return false; }
 		if (RehearsalWeekFor(a.artistId) != null) { message = "They already have a week booked."; return false; }
 		if (IsSentHome(a.artistId)) { message = "They've been sent home. Let them be."; return false; }
 		if (RoadBookingFor(a.artistId) is { WeeksRemaining: > 0 } road && road.TourWeeks > road.ResidencyWeeks) { message = "They're on the road; there's no room to rehearse in."; return false; }
@@ -125,6 +126,7 @@ public partial class PlayerDesk {
 	/// <summary>Stop the working week for a while. Booked nights already on a bill still stand.</summary>
 	public bool SendHome(SimulatedArtist a, int weeks, out string message) {
 		if (!RoomAct(a, out message)) return false;
+		if (OpenTour(a.artistId)?.Status == TourStatus.Booked) { message = "They have dates booked. Ask their manager to call it off."; return false; }
 		RoadBooking b = BookingFor(a);
 		if (b.TimeOffUntilWeek >= ChartWeekNow) { message = "They're already at home."; return false; }
 		b.TimeOffUntilWeek = ChartWeekNow + weeks;
@@ -148,7 +150,7 @@ public partial class PlayerDesk {
 		}
 		foreach (Musician m in here) {
 			MemberArrangement lesson = lessons.FirstOrDefault(l => l.PersonId == m.personId && l.ThroughDay >= day);
-			if (lesson != null && day % 7 == 2) {
+			if (lesson != null && !away && day % 7 == 2) {
 				float hours = LessonWeekHours * RehearsalRoomRules.Diligence(RehearsalRoomRules.Seriousness(m));
 				MusicianWorkService.Lesson(a, m, lesson.Subject, hours, year);
 			}

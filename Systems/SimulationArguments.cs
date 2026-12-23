@@ -371,6 +371,8 @@ public static class SimulationArguments {
         "--musician-work",
         // LiveTouringDirective.md Phase 2, the player's acts only. Control: --no-rehearsal-room.
         "--rehearsal-room",
+        // LiveTouringDirective.md Phase 3, the player's acts only. Control: --no-real-tours.
+        "--real-tours",
         "--continuous-band-life",
         "--weekly-life-exits",
         "--band-life-royalty-lag=26",

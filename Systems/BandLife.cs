@@ -45,6 +45,7 @@ public static class BandLife {
 	private static bool aiLiveGrowth;
 	private static bool rehearsalRoom;
 	private static bool writerGrowth;
+	private static bool realTours;
 	private static bool aiLineUpTightness;
 	private static bool growthShadow;
 	private static bool polarMemberAxes;
@@ -95,6 +96,9 @@ public static class BandLife {
 	public static bool RehearsalRoom => rehearsalRoom && MusicianWork;
 	/// <summary>--writer-growth (Phase 2; needs growth): writers improve by writing. Changes every act with a writer.</summary>
 	public static bool WriterGrowth => writerGrowth && musicianGrowth;
+	/// <summary>--real-tours (Phase 3; needs musician work): road offers, dated tours, settlement and letters for the player's
+	/// acts, in place of the four-week road button.</summary>
+	public static bool RealTours => realTours && MusicianWork;
 	/// <summary>Phase 5 shadow pass: grown skill is computed beside the live fields and reported, never written.</summary>
 	public static bool GrowthShadow => growthShadow || musicianGrowth;
 	/// <summary>Phase 5b: PolarActProfileDeriver reads the split member axes.</summary>
@@ -255,6 +259,7 @@ public static class BandLife {
 				case "--ai-live-growth": aiLiveGrowth = true; break;
 				case "--rehearsal-room": rehearsalRoom = true; break;
 				case "--writer-growth": writerGrowth = true; break;
+				case "--real-tours": realTours = true; break;
 				case "--ai-line-up-tightness": aiLineUpTightness = true; break;
 				case "--enable-team-writing": teamWriting = true; explicitTeam = true; break;
 				case "--enable-musician-growth": musicianGrowth = true; explicitAxesReader = true; break;
@@ -333,14 +338,14 @@ public static class BandLife {
 	internal readonly struct Switches {
 		public readonly bool Cowriting, MemberAxes, Observe, TeamWriting, Growth, GrowthShadow, PolarAxes, Identity;
 		public readonly bool WealthObserve, WealthReaders, RoadFatigue, LifeExits, ContinuousStrain;
-		public readonly bool Work, AiGrowth, AiTightness, Room, Writers;
+		public readonly bool Work, AiGrowth, AiTightness, Room, Writers, Tours;
 		public readonly LineupChurnScope Scope;
 		public Switches(bool cowriting, bool memberAxes, bool observe, LineupChurnScope scope, bool teamWriting,
 			bool growth, bool growthShadow, bool polarAxes, bool identity, bool wealthObserve = false, bool wealthReaders = false,
 			bool roadFatigue = false, bool lifeExits = false, bool continuousStrain = false,
 			bool work = false, bool aiGrowth = false, bool aiTightness = false,
-			bool room = false, bool writers = false) {
-			Room = room; Writers = writers;
+			bool room = false, bool writers = false, bool tours = false) {
+			Room = room; Writers = writers; Tours = tours;
 			Work = work; AiGrowth = aiGrowth; AiTightness = aiTightness;
 			Cowriting = cowriting; MemberAxes = memberAxes; Observe = observe; Scope = scope; TeamWriting = teamWriting;
 			Growth = growth; GrowthShadow = growthShadow; PolarAxes = polarAxes; Identity = identity;
@@ -351,7 +356,7 @@ public static class BandLife {
 
 	internal static Switches CaptureSwitches() => new(cowriting, memberAxes, observe, churnScope, teamWriting,
 		musicianGrowth, growthShadow, polarMemberAxes, memberIdentity, wealthObserve, wealthReaders, roadFatigue, lifeExits,
-		continuousStrain, musicianWork, aiLiveGrowth, aiLineUpTightness, rehearsalRoom, writerGrowth);
+		continuousStrain, musicianWork, aiLiveGrowth, aiLineUpTightness, rehearsalRoom, writerGrowth, realTours);
 
 	/// <summary>Checks only: set the solo gate's two bars, returning the previous pair.</summary>
 	internal static (float headliner, float share) SetSoloGateForProbe(float headliner, float share) {
@@ -371,7 +376,7 @@ public static class BandLife {
 		wealthObserve = s.WealthObserve; wealthReaders = s.WealthReaders; roadFatigue = s.RoadFatigue; lifeExits = s.LifeExits;
 		continuousStrain = s.ContinuousStrain;
 		musicianWork = s.Work; aiLiveGrowth = s.AiGrowth; aiLineUpTightness = s.AiTightness;
-		rehearsalRoom = s.Room; writerGrowth = s.Writers;
+		rehearsalRoom = s.Room; writerGrowth = s.Writers; realTours = s.Tours;
 	}
 
 	/// <summary>Checks only. Also pins the strain clock (annual unless <paramref name="continuousOn"/>): the default profile
@@ -384,6 +389,6 @@ public static class BandLife {
 		teamWriting = false; musicianGrowth = false; growthShadow = false; polarMemberAxes = false; memberIdentity = false;
 		lifeExits = false; continuousStrain = continuousOn;
 		musicianWork = false; aiLiveGrowth = false; aiLineUpTightness = false;
-		rehearsalRoom = false; writerGrowth = false;
+		rehearsalRoom = false; writerGrowth = false; realTours = false;
 	}
 }

@@ -18,6 +18,7 @@ public partial class PlayerDesk {
 		foreach (SimulatedArtist a in Roster.Where(a => a != null && a.isActive).OrderBy(a => a.artistId, StringComparer.Ordinal).ToList())
 			CloseWorkDay(a, day, year, week);
 		RestTheDeparted();
+		if (BandLife.RealTours) PruneTours(day);
 	}
 
 	/// <summary>Someone who has left the roster still sleeps: without this they would stay worn out for good.</summary>
@@ -37,7 +38,9 @@ public partial class PlayerDesk {
 		bool booked = booking != null && booking.WeeksRemaining > 0 && !timeOff;
 		bool tour = booked && booking.TourWeeks > booking.ResidencyWeeks;
 		var stage = everyone.Where(m => m.lifeState == MemberLifeState.Active && m.personId != booking?.DryingOutPersonId).ToList();
-		if (!timeOff && stage.Count > 0) {
+		// On a real tour the dates are the work: no home rooms and no rehearsal until they're back.
+		bool away = BandLife.RealTours && OnTheRoad(a.artistId, day);
+		if (!timeOff && !away && stage.Count > 0) {
 			var kind = tour ? WorkKind.OneNighter : booked ? WorkKind.Residency : WorkKind.ClubSet;
 			float weekly = tour ? MusicianWorkService.TourWeekHours : booked ? MusicianWorkService.ResidencyWeekHours
 				: (BandLifeService.IsClubFamilyGenre(a.primaryGenre) ? MemberGrowthService.ClubRoomHours : MemberGrowthService.OtherRoomHours) / 52f;
@@ -55,8 +58,9 @@ public partial class PlayerDesk {
 			if (!tour) MusicianWorkService.Credit(a, stage, WorkKind.Rehearsal, MusicianWorkService.RehearsalWeekHours / 7f
 				* RehearsalRoomRules.Diligence(stage.Average(RehearsalRoomRules.Seriousness)), year);
 		}
-		RehearsalRoomDay(a, everyone, day, year, timeOff || tour);
-		if (BandLife.RehearsalRoom && tour) foreach (Musician m in stage) m.tiredness = Math.Min(1f, m.tiredness + RehearsalRoomRules.TourTravelPerDay);
+		RehearsalRoomDay(a, everyone, day, year, timeOff || tour || away);
+		TourDay(a, day, year);
+		if (BandLife.RehearsalRoom && (tour || away)) foreach (Musician m in stage) m.tiredness = Math.Min(1f, m.tiredness + RehearsalRoomRules.TourTravelPerDay);
 		foreach (Musician m in everyone) {
 			RehearsalRoomNight(a, m, day, timeOff);
 			MusicianWorkService.EndDay(m);
@@ -65,6 +69,7 @@ public partial class PlayerDesk {
 		}
 		MusicianWorkService.EndDay(a);
 		a.RecalculateStats();
+		if (BandLife.RealTours && !timeOff) OfferRoadWork(a, day);
 	}
 
 	/// <summary>Studio time teaches the people on the floor (§3.2's "recording their own record").</summary>

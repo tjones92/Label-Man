@@ -1039,6 +1039,7 @@ public partial class PlayerDesk {
 			message = $"The television series takes {diary} weeks of {a.stageName}'s year. There's room for {left} more on the road.";
 			return false;
 		}
+		if (BandLife.RealTours && OpenTour(a.artistId)?.Status == TourStatus.Booked) { message = "They have tour dates booked."; return false; }
 		SceneRoomProfile room = null;
 		bool askForResidency = residencyWeeks > 0 && b.ResidencyRoomId == null;
 		List<int> nights = null;
@@ -1503,6 +1504,10 @@ public partial class PlayerDesk {
 		Lessons = lessons.Where(l => l.ThroughDay >= SceneDay).ToList(),
 		SessionWork = sessionWork.ToList(),
 		Remarks = remarks.ToList(),
+		Tours = tours.ToList(),
+		LiveSongs = new Dictionary<string, LiveSongHistory>(liveSongs),
+		TownNights = new Dictionary<string, int>(townNights),
+		ShortedBy = shortedBy.OrderBy(n => n, StringComparer.Ordinal).ToList(),
 	};
 
 	private void RestoreBandRoom(BandRoomSaveData s) {
@@ -1510,6 +1515,11 @@ public partial class PlayerDesk {
 		knewAndHid.Clear(); requestCooldownWeek.Clear(); sessionPlayers.Clear(); writingSessions.Clear();
 		musicianWorkDay = s?.WorkDay ?? -1;
 		rehearsalWeeks.Clear(); lessons.Clear(); sessionWork.Clear(); remarks.Clear();
+		tours.Clear(); liveSongs.Clear(); townNights.Clear(); shortedBy.Clear();
+		tours.AddRange(s?.Tours ?? new List<Tour>());
+		foreach (var pair in s?.LiveSongs ?? new()) liveSongs[pair.Key] = pair.Value;
+		foreach (var pair in s?.TownNights ?? new()) townNights[pair.Key] = pair.Value;
+		shortedBy.UnionWith(s?.ShortedBy ?? new List<string>());
 		remarks.AddRange(s?.Remarks ?? new List<ActRemark>());
 		rehearsalWeeks.AddRange(s?.RehearsalWeeks ?? new List<RehearsalWeek>());
 		lessons.AddRange(s?.Lessons ?? new List<MemberArrangement>());
@@ -1551,6 +1561,10 @@ public sealed class BandRoomSaveData {
 	public List<MemberArrangement> Lessons { get; set; } = new();
 	public List<MemberArrangement> SessionWork { get; set; } = new();
 	public List<ActRemark> Remarks { get; set; } = new();
+	public List<Tour> Tours { get; set; } = new();
+	public Dictionary<string, LiveSongHistory> LiveSongs { get; set; } = new();
+	public Dictionary<string, int> TownNights { get; set; } = new();
+	public List<string> ShortedBy { get; set; } = new();
 }
 
 public sealed class WritingSessionSaveData {

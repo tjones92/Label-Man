@@ -25,6 +25,8 @@ public static partial class LocalSceneRoomService {
     public static bool Eligible(SimulatedArtist act, SceneRoomProfile room, int day) {
         if (room == null || act == null || !LocalScenePersistenceService.Present(act, room.PlaceId, day / 7)) return false;
         if (!SceneEcosystemService.AvailableAt(act.artistId, room.PlaceId, day)) return false;
+        // One body, one place: an act out on a tour plays no rooms at home.
+        if (act.isPlayerOwned && PlayerDesk.Instance?.RoadBlock(act.artistId, day) != null) return false;
         int year = Date(day).year;
         if (year < room.FromYear || year > room.ThroughYear) return false;
         GenreFamily family = GenreCatalog.Get(GenreCatalog.MapLegacy(act.primaryGenre, year)).Family;

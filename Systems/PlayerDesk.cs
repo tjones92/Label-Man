@@ -2683,6 +2683,7 @@ public partial class PlayerDesk : Node {
 		if (StudioTripHere(artist?.artistId) == null && !RequireHome(out message)) return false;
 		if (artist == null || artist.labelId != Label?.labelId) { message = "That act isn't on your roster."; return false; }
 		if (ProducerDateConflict(artist.artistId, roomId) is { } held) { message = held; return false; }
+		if (RoadBlock(artist.artistId, SceneDay) is { } onRoad) { message = onRoad; return false; }
 		List<MaterialChoice> cutting = (choices ?? Array.Empty<MaterialChoice>()).Where(c => c != null).ToList();
 		if (cutting.Count == 0) { message = "Pick at least one song to cut."; return false; }
 		var refusals = MaterialRefusals(artist, cutting, tier);
