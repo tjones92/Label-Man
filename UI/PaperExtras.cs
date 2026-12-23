@@ -119,7 +119,7 @@ public static class PaperExtras {
 	public static Control PhotoSlot(SimulatedArtist act) {
 		var column = new VBoxContainer { SizeFlagsVertical = Control.SizeFlags.ShrinkBegin };
 		column.AddThemeConstantOverride("separation", 2);
-		column.AddChild(new PortraitPhoto().Set(Portraits.ForAct(act), new Vector2(150, 188), null));
+		column.AddChild(new PortraitPhoto().Set(Portraits.Act(act), new Vector2(150, 188), PhotoFinish.Newsprint));
 		var caption = Text(act.stageName.ToUpperInvariant(), 11, Rust, PaperTheme.SansSemiBold, HorizontalAlignment.Center);
 		caption.CustomMinimumSize = new Vector2(150, 0);
 		caption.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;

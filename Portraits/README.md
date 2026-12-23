@@ -47,7 +47,19 @@ var portrait: Texture2D = await renderer.portrait_ready
 var icon := ImageTexture.create_from_image(portrait.get_image())
 ```
 
-The optional third and fourth arguments select hair and outfit. Use -1 for seeded choices, 0 for bald or undressed, and positive indices for specific styles. The fifth picks the cast: 0 for a man, 1 for a woman, -1 for the seed's choice. The game UI still uses its existing portraits.
+The optional third and fourth arguments select hair and outfit. Use -1 for seeded choices, 0 for bald or undressed, and positive indices for specific styles. The fifth picks the cast: 0 for a man, 1 for a woman, -1 for the seed's choice.
+
+## In the game
+
+`UI/Portraits.cs` casts people: who they are, their age on today's date, and hair and clothes for their music or job. `UI/PortraitStudio.cs` paints them one at a time through `portrait_renderer.gd` and keeps the recent prints. `PortraitPhoto` shows up to four sitters through `portrait_print.gdshader` in one of three finishes:
+
+- `Glossy`: black and white, for files, sleeves, Rolodex cards and anyone on the phone.
+- `Color`: people in the room with the player.
+- `Newsprint`: the glossy through a dot screen, for the morning paper.
+
+A person's ID carries the face, so use the same ID everywhere that person appears. Complexion follows the background the naming lexicon gives their first name. Nothing is saved and no random stream is used. Headless runs show the backdrop only.
+
+`SimTools/PortraitUiChecks.tscn` checks the casting and saves contact sheets and page screenshots to `SimLogs/portraits-*.png`.
 
 ## Visual checks
 

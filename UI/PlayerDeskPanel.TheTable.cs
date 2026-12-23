@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using Godot;
 
 /// <summary>
@@ -17,41 +19,33 @@ public partial class PlayerDeskPanel {
 		var call = new RolodexCall();
 		call.transcript.AddRange(scene.Lines);
 		call.transcript.AddRange(FirstWeekReads(PlayerDesk.Instance, FirstWeekPlace.TheTable));
-		RenderTranscript(call);
+		RenderTranscript(call, line => line.speaker == scene.Speaker ? AcrossTheTable(scene) : null);
 	}
 
-	private static Control ManagerSpeakerPortrait(ManagerKind kind) {
-		var (asset, color) = kind switch {
-			ManagerKind.Family => ("parent", "7b929d"),
-			ManagerKind.ClubBooker => ("clubbooker", "b28658"),
-			ManagerKind.Deejay => ("deejay", "719b94"),
-			ManagerKind.Songwriter => ("songwriter", "ab826f"),
-			ManagerKind.Agency => ("agencyrep", "8a9a78"),
-			ManagerKind.JukeboxOperator => ("jukeboxop", "9a829a"),
-			ManagerKind.PersonalManager => ("personalmanager", "bd9960"),
-			ManagerKind.Hustler => ("neighborhoodhustler", "7c939e"),
-			_ => (null, null)
-		};
-		if (asset == null) return null;
-		return SpeakerPortrait("ManagerSpeakerPortrait", $"res://Art/Characters/Managers/{asset}.png", new Color(color));
+	/// <summary>Whoever is across the table, in color: the act's manager, or the member who talks for the act.</summary>
+	private static PortraitPhoto AcrossTheTable(TableScene scene) {
+		if (ArtistManager.Instance?.GetArtist(scene.ArtistId) is not { } act) return null;
+		return ManagerIdentity.Today(act) is { } manager && manager.Name == scene.Speaker ? ManagerSpeakerPortrait(act, manager) : MemberSpeakerPortrait(act, scene.Speaker);
 	}
 
-	private static Control SpeakerPortrait(string name, string path, Color matColor) {
-		if (!ResourceLoader.Exists(path) || GD.Load<Texture2D>(path) is not { } texture) return null;
-
-		var plate = new PanelContainer {
-			Name = name, CustomMinimumSize = new Vector2(96, 126),
-			SizeFlagsVertical = SizeFlags.ShrinkBegin, MouseFilter = MouseFilterEnum.Ignore
-		};
-		plate.AddThemeStyleboxOverride("panel", new StyleBoxFlat {
-			BgColor = matColor, BorderColor = new Color("584737"),
-			BorderWidthLeft = 2, BorderWidthTop = 2, BorderWidthRight = 2, BorderWidthBottom = 2,
-			ContentMarginLeft = 3, ContentMarginTop = 3, ContentMarginRight = 3, ContentMarginBottom = 3
+	private static PortraitPhoto ManagerSpeakerPortrait(SimulatedArtist act, ManagerRead manager) {
+		var backdrop = new Color(manager.Kind switch {
+			ManagerKind.Family => "7b929d", ManagerKind.ClubBooker => "b28658", ManagerKind.Deejay => "719b94", ManagerKind.Songwriter => "ab826f",
+			ManagerKind.Agency => "8a9a78", ManagerKind.JukeboxOperator => "9a829a", ManagerKind.PersonalManager => "bd9960", _ => "7c939e"
 		});
-		plate.AddChild(new TextureRect {
-			Texture = texture, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-			StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore
-		});
-		return plate;
+		return SpeakerPortrait("ManagerSpeakerPortrait", Portraits.Manager(act, manager), backdrop);
 	}
+
+	/// <summary>The member of the act with this name, or null when nobody by that name is in it.</summary>
+	private static PortraitPhoto MemberSpeakerPortrait(SimulatedArtist act, string name, bool inTheRoom = true) =>
+		act?.members.FirstOrDefault(m => m.FullName.Trim() == name) is not { } member ? null
+			: SpeakerPortrait("MemberSpeakerPortrait", Portraits.Member(act, member), Portraits.Backdrop(member.personId ?? name), inTheRoom);
+
+	/// <summary>A portrait beside somebody's words: color when they're in the room, the glossy from the file on the phone.</summary>
+	private static PortraitPhoto SpeakerPortrait(string name, PortraitSitter sitter, Color backdrop, bool inTheRoom = true) {
+		var photo = new PortraitPhoto { Name = name };
+		return inTheRoom ? photo.Set(sitter, SpeakerPortraitSize, PhotoFinish.Color, null, backdrop) : photo.Set(sitter, SpeakerPortraitSize, PhotoFinish.Glossy, sitter.Id);
+	}
+
+	private static readonly Vector2 SpeakerPortraitSize = new(112, 140);
 }

@@ -52,7 +52,7 @@ public static partial class RolodexDirectory {
 			Title = local ? "Producer" : "Talent booker",
 			Firm = MediaOutletCatalog.DisplayName(program, today) + " (" + MediaText.NetworkName(program) + ")",
 			Place = DistanceModel.GetCityById(local ? program.HomeCityId : version.ProductionCityId)?.name,
-			Figure = Portraits.Businessman(key, female),
+			Sitter = Portraits.Businessman(key, PersonName(key, female), female),
 		};
 		string host = string.IsNullOrEmpty(program.HostName) ? "" : $" Host: {program.HostName}.";
 		string slot = syndicated
@@ -88,7 +88,7 @@ public static partial class RolodexDirectory {
 		var card = new DirectoryCard {
 			Role = RolodexRole.Press, Key = key, Name = MediaPress.ContactName(outlet, role), Title = MediaPress.RoleTitle(outlet, role),
 			Firm = outlet.Name, Place = outlet.HomeCityId == null ? "National" : DistanceModel.GetCityById(outlet.HomeCityId)?.name,
-			Figure = Portraits.Businessman(key, female), GoToTab = "OFFICE", GoToLabel = "SEND A SHEET FROM THE OFFICE",
+			Sitter = Portraits.Businessman(key, MediaPress.ContactName(outlet, role), female), GoToTab = "OFFICE", GoToLabel = "SEND A SHEET FROM THE OFFICE",
 		};
 		string rhythm = outlet.Cadence switch {
 			PressCadence.Daily => "Daily; the music items fit in a few inches a week.",
@@ -121,7 +121,7 @@ public static partial class RolodexDirectory {
 		const string key = "press:cash_box_reviews";
 		var card = new DirectoryCard {
 			Role = RolodexRole.Press, Key = key, Name = PersonName(key), Title = "Singles review editor", Firm = "Cash Box", Place = "New York",
-			Figure = Portraits.Businessman(key), GoToTab = "OFFICE", GoToLabel = "OPEN THE OFFICE",
+			Sitter = Portraits.Businessman(key, PersonName(key)), GoToTab = "OFFICE", GoToLabel = "OPEN THE OFFICE",
 		};
 		var subs = desk.TradeSubmissions;
 		int picks = subs.Count(s => s.Outcome is TradeOutcome.Spotlight or TradeOutcome.FourStar);

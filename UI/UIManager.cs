@@ -58,6 +58,7 @@ public partial class UIManager : Control
 
 	public override void _Ready()
 	{
+		PortraitStudio.Open();
 		PaperTheme.Apply(GetWindow());
 		if (artistDetailPanel != null) artistDetailPanel.LabelRequested += id => OpenLabel(id);
 		if (labelDetailPanel != null) labelDetailPanel.ArtistRequested += id => OpenArtist(id);

@@ -5,13 +5,15 @@ signal portrait_ready(texture: ImageTexture)
 
 const Head = preload("res://Portraits/portrait_head.gd")
 const DNA = preload("res://Portraits/portrait_dna.gd")
-const CACHE_LIMIT := 24
 const PORTRAIT_SIZE := Vector2i(560, 640)
 # A long lens keeps the painted proportions.
 const FOCUS := Vector3(0, 1.584, 0.08)
 const CAMERA_DISTANCE := 4.0
 const VIEW_HEIGHT := 0.440
 const DEFAULT_ANGLE := -360 # Seeded candid pose. Other values are angles in degrees.
+
+## Raw captures kept for quick returns while editing.
+var cache_limit := 24
 
 var _head := Head.new()
 var _camera := Camera3D.new()
@@ -83,7 +85,7 @@ func _process(_delta: float) -> void:
 
 	_recent.erase(key)
 	_recent.append(key)
-	if _recent.size() > CACHE_LIMIT:
+	while _recent.size() > cache_limit:
 		_cache.erase(_recent.pop_front())
 	if key == _requested_key:
 		portrait_ready.emit(capture)

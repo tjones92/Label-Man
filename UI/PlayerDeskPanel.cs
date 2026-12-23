@@ -3432,6 +3432,8 @@ public partial class PlayerDeskPanel : Control {
 			? $"TALKING WITH {call.entry.displayName.ToUpperInvariant()}"
 			: call.incoming ? $"ON THE LINE   ·   {call.entry.displayName.ToUpperInvariant()}"
 			: $"CALLING {call.entry.displayName.ToUpperInvariant()}");
+		var sitter = DjSitter(call.entry, c.dj, c.station);
+		content.AddChild(SpeakerPortrait("CallPortrait", sitter, Portraits.Backdrop(sitter.Id), inPerson));
 		if (c.station != null)
 			Body($"{(inPerson ? "IN THE LOBBY  ·  " : "")}{c.station.callsign}  ·  {c.station.format}  ·  {c.station.cityName}  ·  " +
 				$"{RolodexEntry.TierLabel(c.tier)}");
@@ -3462,7 +3464,7 @@ public partial class PlayerDeskPanel : Control {
 		}
 	}
 
-	private Control RenderTranscript(RolodexCall call) {
+	private Control RenderTranscript(RolodexCall call, Func<CallLine, Control> portraitFor = null) {
 		Control lastSpoken = null;
 		var frame = new PanelContainer();
 		frame.AddThemeStyleboxOverride("panel", new StyleBoxFlat {
@@ -3490,7 +3492,7 @@ public partial class PlayerDeskPanel : Control {
 			}
 			var speech = box;
 			Control portraitRow = null;
-			if (!line.isPlayer && !string.IsNullOrEmpty(line.speaker) && ManagerSpeakerPortrait(line.ManagerPortrait) is { } portrait) {
+			if (!line.isPlayer && !string.IsNullOrEmpty(line.speaker) && portraitFor?.Invoke(line) is { } portrait) {
 				var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
 				row.AddThemeConstantOverride("separation", 12);
 				row.AddChild(portrait);

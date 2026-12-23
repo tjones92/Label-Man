@@ -295,6 +295,7 @@ public partial class PlayerDeskPanel {
 
 		var row = new HBoxContainer();
 		row.AddThemeConstantOverride("separation", 20);
+		row.AddChild(SpeakerPortrait("LawyerPortrait", Portraits.Lawyer(p.Lawyer), Portraits.Backdrop(p.Lawyer)));
 		var left = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		left.AddThemeConstantOverride("separation", 0);
 		left.AddChild(StageLabel($"{p.Lawyer.ToUpperInvariant()}, FOR {p.Name.ToUpperInvariant()}", PaperTheme.Elite, 14, PaperTheme.Fade, false));

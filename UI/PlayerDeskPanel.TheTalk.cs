@@ -76,7 +76,7 @@ public partial class PlayerDeskPanel {
 		var call = new RolodexCall();
 		call.transcript.AddRange(scene.Lines);
 		call.transcript.AddRange(FirstWeekReads(desk, FirstWeekPlace.TheTalk));
-		var reply = RenderTranscript(call);
+		var reply = RenderTranscript(call, line => MemberSpeakerPortrait(artist, line.speaker, scene.InPerson));
 		if (focusTalkReply && reply != null) {
 			var scroll = contentScroll;
 			GetTree().CreateTimer(.08).Timeout += () => {

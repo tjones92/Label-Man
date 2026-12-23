@@ -189,6 +189,25 @@ public partial class NameGenerator : Node {
 	private HashSet<string> _femaleFirst;
 
 	/// <summary>
+	/// The background a first name was drawn for: 1 when the lexicon tags it only black, -1 when only white, 0 when it
+	/// carries both or isn't listed. A pure lookup, so a portrait can agree with the name without storing anything.
+	/// </summary>
+	public int FirstNameBackground(string name) {
+		if (string.IsNullOrWhiteSpace(name)) return 0;
+		EnsureLoaded();
+		if (_engine == null) return 0;
+		if (_firstBackground == null) {
+			_firstBackground = new Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase);
+			var pool = _engine.Lexicon.Pool("firstName").Where(e => e.HasTag("black") || e.HasTag("white"));
+			foreach (var word in pool.GroupBy(e => e.Word, System.StringComparer.OrdinalIgnoreCase))
+				_firstBackground[word.Key] = (word.Any(e => e.HasTag("black")) ? 1 : 0) - (word.Any(e => e.HasTag("white")) ? 1 : 0);
+		}
+		name = name.Trim();
+		return _firstBackground.TryGetValue(name, out int background) || _firstBackground.TryGetValue(name.Split(' ')[0], out background) ? background : 0;
+	}
+	private Dictionary<string, int> _firstBackground;
+
+	/// <summary>
 	/// The ethnicity a whole lineup shares, drawn once per act so its members read as a group
 	/// rather than as five independent draws. Consumes the act stream, never the title stream.
 	/// </summary>

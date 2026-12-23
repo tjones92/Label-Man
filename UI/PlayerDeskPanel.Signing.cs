@@ -41,7 +41,7 @@ public partial class PlayerDeskPanel {
 		var head = new HBoxContainer();
 		head.AddThemeConstantOverride("separation", 18);
 		modal.Body.AddChild(head);
-		if (act != null) head.AddChild(new PortraitPhoto().Set(Portraits.ForAct(act), new Vector2(112, 140), act.artistId));
+		if (act != null) head.AddChild(new PortraitPhoto().Set(Portraits.Act(act), new Vector2(144, 180), PhotoFinish.Color, null, Portraits.Backdrop(act.artistId)));
 		var who = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.Center };
 		who.AddThemeConstantOverride("separation", 4);
 		head.AddChild(who);

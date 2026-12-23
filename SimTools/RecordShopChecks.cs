@@ -76,14 +76,18 @@ public partial class RecordShopChecks : Node {
 			var trip = desk.TownTravelQuote(shop.StopId, PlayerDesk.TownMode.Bus);
 			await Arrive(panel, shop.StopId, PlayerDesk.TownMode.Bus);
 			Check(Mathf.IsEqualApprox(desk.Label.cashReserves, cash - trip.Fare), "The bus fare is charged on departure");
-			string portraitPath = $"res://Art/Characters/Record Store Owners/{shop.ShopPortraitNumber}.png";
-			Check(ShowsShopPortrait(panel, portraitPath), "The owner's portrait appears on arrival");
+			Check(ShowsShopPortrait(panel, shop), "The owner's portrait appears on arrival");
 			int atCounter = desk.NowMinute;
 			cash = desk.Label.cashReserves;
 			await Press(panel, "MEET THE CLERK");
 			Check(desk.NowMinute == atCounter + 60, "The introduction spends only the hour at the counter");
 			Check(PlayerDesk.KnowsRecordShop(shop) && Shows(panel, PlayerDesk.ShopClerk(shop)), "A visit reveals the clerk’s repertoire");
-			Check(ShowsShopPortrait(panel, portraitPath), "The same portrait stays beside the clerk's dialogue");
+			Check(ShowsShopPortrait(panel, shop), "The same portrait stays beside the clerk's dialogue");
+			if (DisplayServer.GetName() != "headless") {
+				await ToSignal(GetTree().CreateTimer(1.5), Timer.SignalName.Timeout);
+				await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+				GetViewport().GetTexture().GetImage().SavePng(ProjectSettings.GlobalizePath("res://SimLogs/record-shop-counter.png"));
+			}
 			Check(Mathf.IsEqualApprox(desk.Label.cashReserves, cash) && !desk.VisitRecordShop(shop.StopId, out _), "The introduction is one-time and charges no second fare");
 			Check(desk.CaptureState().StopState.Any(saved => saved.StopId == shop.StopId && saved.Relationship > 0f),
 				"The introduction is captured by the existing stop save state");
@@ -145,10 +149,10 @@ public partial class RecordShopChecks : Node {
 		}
 	}
 
-	private static bool ShowsShopPortrait(PlayerDeskPanel panel, string expectedPath) =>
-		panel.FindChild("ShopOwnerPortrait", true, false) is { } frame
-		&& frame.GetChild<TextureRect>(0) is { } portrait
-		&& portrait.IsVisibleInTree() && portrait.Texture?.ResourcePath == expectedPath;
+	/// <summary>In color at the counter, and the same person as on the shop's Rolodex card.</summary>
+	private static bool ShowsShopPortrait(PlayerDeskPanel panel, PlayerDesk.PlayerStop shop) =>
+		panel.FindChild("ShopOwnerPortrait", true, false) is PortraitPhoto { Finish: PhotoFinish.Color } photo
+		&& photo.IsVisibleInTree() && photo.Sitters.Single() == Portraits.Dealer(shop);
 
 	private async Task CheckTwoSidedSingle(PlayerDesk desk, PlayerDeskPanel panel, SimulatedArtist act) {
 		const string id = "two_sides_check";

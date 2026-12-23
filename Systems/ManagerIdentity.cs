@@ -158,10 +158,10 @@ public static class ManagerIdentity {
 	};
 
 	/// <summary>A generated person's sex was never stored with the name, so read it off the first name.</summary>
-	private static bool FemaleName(string fullName) {
+	internal static bool FemaleName(string fullName) {
 		if (string.IsNullOrWhiteSpace(fullName)) return false;
 		string first = fullName.Trim().Split(' ')[0];
-		return NameGenerator.Instance?.IsFemaleFirstName(first) ?? false;
+		return SceneRoomCharacter.IsWoman(first) || (NameGenerator.Instance?.IsFemaleFirstName(first) ?? false);
 	}
 
 	private static string Cap(string s) => string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s[1..];

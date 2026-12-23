@@ -29,7 +29,7 @@ public partial class SleeveCard : PanelContainer {
 		var row = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		row.AddThemeConstantOverride("separation", 16);
 		AddChild(row);
-		row.AddChild(new PortraitPhoto().Set(Portraits.ForAct(artist), new Vector2(108, 136), artist.artistId));
+		row.AddChild(new PortraitPhoto().Set(Portraits.Act(artist), new Vector2(108, 136), PhotoFinish.Glossy, artist.artistId));
 
 		text.AddThemeConstantOverride("separation", 3);
 		row.AddChild(text);

@@ -44,6 +44,8 @@ public sealed class TalkOption {
 
 public sealed class TalkScene {
 	public string ArtistId, ArtistName, Speaker;
+	/// <summary>They're standing in front of you, not on the phone.</summary>
+	public bool InPerson;
 	/// <summary>Narration: who you're talking to, and how (after the set, on the phone).</summary>
 	public string Setting;
 	/// <summary>Their opening line, the voices, then what's been said so far tonight.</summary>
@@ -76,6 +78,7 @@ public partial class PlayerDesk {
 		bool inPerson = InvitationSpeaker(artistId).person != null || PreviewScoutingBusinessMeeting(artistId) != null;
 		bool byPhone = !inPerson && number != null && PhoneBlocked(artistId) == null;
 		string with = who == scene.ArtistName ? who : $"{who}, for {scene.ArtistName}";
+		scene.InPerson = inPerson;
 		scene.Setting = inPerson ? $"You catch {with}{(with == who ? "" : ",")} after the set."
 			: byPhone ? $"You ring {number.PersonName} ({number.Source})."
 			: $"You look up {with}. Nobody's in front of you tonight, so what you can ask is what doesn't need them here.";

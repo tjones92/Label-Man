@@ -278,10 +278,13 @@ public partial class PlayerDeskPanel {
 		return RolodexDeck.Card(body);
 	}
 
-	private HBoxContainer CardHeader(PortraitFigure figure, string key, string name, string line1, string line2, Color accent, string line2Tip = null) {
+	private static PortraitSitter DjSitter(RolodexEntry entry, Deejay dj, RadioStation station) =>
+		Portraits.Announcer(entry.djId ?? entry.displayName, entry.displayName, dj?.archetype ?? DJArchetype.CompanyMan, station?.format);
+
+	private HBoxContainer CardHeader(PortraitSitter sitter, string key, string name, string line1, string line2, Color accent, string line2Tip = null) {
 		var head = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 108) };
 		head.AddThemeConstantOverride("separation", 16);
-		head.AddChild(new PortraitPhoto().Set(Portraits.ForFigures("card:" + key, new List<PortraitFigure> { figure }), new Vector2(86, 108), key));
+		head.AddChild(new PortraitPhoto().Set(sitter, new Vector2(86, 108), PhotoFinish.Glossy, key));
 		var column = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		column.AddThemeConstantOverride("separation", 2);
 		var title = new Label { Text = name, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, CustomMinimumSize = new Vector2(0, 46), VerticalAlignment = VerticalAlignment.Center };
@@ -305,7 +308,7 @@ public partial class PlayerDeskPanel {
 
 	private void RenderPersonCard(DirectoryCard person, VBoxContainer body) {
 		string line1 = string.Join("  ·  ", new[] { person.Title, person.Firm }.Where(s => !string.IsNullOrEmpty(s)));
-		body.AddChild(CardHeader(person.Figure, person.Key, person.Name, line1, string.IsNullOrEmpty(person.Place) ? "" : person.Place, RoleInk[person.Role]));
+		body.AddChild(CardHeader(person.Sitter, person.Key, person.Name, line1, string.IsNullOrEmpty(person.Place) ? "" : person.Place, RoleInk[person.Role]));
 		foreach ((string text, bool warn) in person.Facts) {
 			var line = new Label { Text = "•  " + text, AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill };
 			line.AddThemeFontSizeOverride("font_size", 16);
@@ -346,8 +349,7 @@ public partial class PlayerDeskPanel {
 		};
 		string where = station == null ? "Disc jockey" : $"Disc jockey  ·  {station.callsign}  ·  {station.format}";
 		string place = station?.cityName ?? "";
-		PortraitFigure figure = Portraits.Announcer(entry.djId ?? entry.displayName, dj?.archetype ?? DJArchetype.CompanyMan);
-		HBoxContainer head = CardHeader(figure, "dj:" + (entry.djId ?? entry.displayName), entry.displayName, where,
+		HBoxContainer head = CardHeader(DjSitter(entry, dj, station), "dj:" + (entry.djId ?? entry.displayName), entry.displayName, where,
 			$"{place}{(place.Length > 0 ? "  ·  " : "")}{RolodexEntry.TierLabel(tier)}  ·  {discoveryLabel}", RolodexEntry.TierColor(tier).Darkened(0.25f));
 		body.AddChild(head);
 

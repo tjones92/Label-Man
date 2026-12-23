@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 /// <summary>What sets one fictional room apart for a listener (scouting directive §4, §6, Phase 6): who books it,
 /// how it pays its acts, what its crowd does, what you can and can't hear there, and where you get a word with
@@ -106,6 +107,12 @@ public static class SceneRoomCharacter {
         "Hal", "Ida", "Ike", "Inez", "Jack", "June", "Lew", "Lottie", "Mack", "Mae", "Nate", "Nell", "Otto", "Opal",
         "Pearl", "Rudy", "Ruth", "Sid", "Stella", "Tom", "Vera", "Walt", "Wilma", "Zeke", "Lena", "Manny"
     };
+    private static readonly HashSet<string> Women = new(StringComparer.Ordinal) {
+        "Ada", "Bea", "Cora", "Dora", "Edna", "Fran", "Hattie", "Ida", "Inez", "June", "Lena", "Lottie", "Mae", "Nell",
+        "Opal", "Pearl", "Ruth", "Stella", "Vera", "Wilma"
+    };
+    /// <summary>Whether a booker's first name is a woman's. Most of this list isn't in the naming lexicon.</summary>
+    internal static bool IsWoman(string firstName) => Women.Contains(firstName);
     private static readonly string[] Surnames = {
         "Abbott", "Ashby", "Barlow", "Beaumont", "Booker", "Calloway", "Chavez", "Conley", "Dawson", "Delgado", "Dorsey",
         "Easley", "Farrow", "Fitch", "Garrison", "Gibbs", "Hale", "Haskins", "Holloway", "Ingram", "Jarvis", "Keene",

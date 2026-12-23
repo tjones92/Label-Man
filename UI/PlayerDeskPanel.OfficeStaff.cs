@@ -49,8 +49,7 @@ public partial class PlayerDeskPanel {
 		row.AddThemeConstantOverride("separation", 20);
 		card.AddChild(row);
 		string key = $"staff:{person.Id}:{person.Name}";
-		var figure = Portraits.Businessman(key, person.Female);
-		row.AddChild(new PortraitPhoto().Set(Portraits.ForFigures(key, new() { figure }), new Vector2(88, 110), key));
+		row.AddChild(new PortraitPhoto().Set(Portraits.Staff(person), new Vector2(88, 110), PhotoFinish.Glossy, key));
 		var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		row.AddChild(info);
 		PersonnelLine(info, caption, PaperTheme.SansBold, 13, PaperTheme.Oxblood);

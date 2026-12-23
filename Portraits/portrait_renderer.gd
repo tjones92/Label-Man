@@ -42,6 +42,10 @@ func request_portrait(genes: PackedInt32Array, angle: int, identity: String, hai
 	_booth.request_portrait(genes, angle, identity, hair, outfit)
 
 
+func set_cache_limit(captures: int) -> void:
+	_booth.cache_limit = captures
+
+
 func set_finish(enabled: bool) -> void:
 	_finish.set_shader_parameter("strength", 1.0 if enabled else 0.0)
 

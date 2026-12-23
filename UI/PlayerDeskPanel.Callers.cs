@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Godot;
 
@@ -60,6 +61,9 @@ public partial class PlayerDeskPanel {
 		OfficeFoley.Play(host, card.AtTheDoor ? "door" : "receiver", -9f);
 		var desk = PlayerDesk.Instance;
 		var modal = PaperModal.Open(host, card.AtTheDoor ? "AT THE DOOR" : "THE PHONE", 600);
+		if (card.AtTheDoor && card.ArtistId != null && ArtistManager.Instance?.GetArtist(card.ArtistId) is { } visiting && ManagerIdentity.Today(visiting) is { } manager
+				&& card.From?.Contains(manager.Name, StringComparison.Ordinal) == true)
+			modal.Body.AddChild(ManagerSpeakerPortrait(visiting, manager));
 		var from = modal.AddText(card.From);
 		from.AddThemeFontOverride("font", PaperTheme.SansBold);
 		modal.AddText(card.Said);

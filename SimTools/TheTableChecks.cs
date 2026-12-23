@@ -180,11 +180,11 @@ public partial class TheTableChecks : Node {
 			var staged = p.Talk != null ? desk.BuildTableScene(p.Talk) : desk.BuildTableScene(p);
 			Check(Shows("ACROSS THE TABLE: " + staged.Speaker.ToUpperInvariant()) && Shows(staged.Lines[0].text.Substring(0, 30)), "the page shows who's across the table and their ask");
 			Check(!Shows("Their ask:") && !Shows("HE COUNTERS"), "the old system lines are gone");
-			Check(Nodes(panel).OfType<PanelContainer>().Count(plate => plate.Name == "ManagerSpeakerPortrait" && plate.IsVisibleInTree()) ==
+			Check(Nodes(panel).OfType<PortraitPhoto>().Count(photo => photo.Name.ToString().Contains("ManagerSpeakerPortrait") && photo.IsVisibleInTree()) ==
 				staged.Lines.Count(line => line.ManagerPortrait != ManagerKind.None), "the table draws a portrait alongside each manager line");
 			await Frame(0.4);
 			await Screenshot("negotiation");
-			CheckManagerPortraits();
+			CheckManagerPortraits(act);
 			CheckSuitCounter(desk, p);
 			CheckRivalReads(desk, easy);
 			GD.Print($"THE_TABLE_CHECKS_PASS ({checks} checks)");
@@ -195,22 +195,16 @@ public partial class TheTableChecks : Node {
 		}
 	}
 
-	private void CheckManagerPortraits() {
-		var expected = new Dictionary<ManagerKind, string> {
-			[ManagerKind.Family] = "parent", [ManagerKind.ClubBooker] = "clubbooker", [ManagerKind.Deejay] = "deejay",
-			[ManagerKind.Songwriter] = "songwriter", [ManagerKind.Agency] = "agencyrep", [ManagerKind.JukeboxOperator] = "jukeboxop",
-			[ManagerKind.PersonalManager] = "personalmanager", [ManagerKind.Hustler] = "neighborhoodhustler"
-		};
+	private void CheckManagerPortraits(SimulatedArtist act) {
 		var render = typeof(PlayerDeskPanel).GetMethod("ManagerSpeakerPortrait",
 			System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
 		foreach (var kind in Enum.GetValues<ManagerKind>().Where(kind => kind != ManagerKind.None)) {
-			var plate = (PanelContainer)render.Invoke(null, new object[] { kind });
+			var who = new ManagerRead { Kind = kind, Name = "Ruth Caldwell", Title = "their manager", Female = true, Member = act.members[0].firstName };
+			var photo = (PortraitPhoto)render.Invoke(null, new object[] { act, who });
 			try {
-				var texture = plate?.GetChild<TextureRect>(0).Texture;
-				Check(texture?.ResourcePath == $"res://Art/Characters/Managers/{expected[kind]}.png" &&
-					plate.GetThemeStylebox("panel") is StyleBoxFlat { BgColor.A: 1f },
-					$"{kind} uses its supplied artwork on an opaque color backdrop");
-			} finally { plate?.Free(); }
+				Check(photo.Finish == PhotoFinish.Color && photo.Sitters.Single() == Portraits.Manager(act, who) && photo.Sitters[0].Female,
+					$"{kind} sits in color, as the person the manager read names");
+			} finally { photo.Free(); }
 		}
 	}
 

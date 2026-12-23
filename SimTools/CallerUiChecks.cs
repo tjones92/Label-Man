@@ -223,8 +223,8 @@ public partial class CallerUiChecks : Node {
 			tabs[2].EmitSignal(Button.SignalName.Pressed);
 			await Frame();
 			var publishers = RolodexDirectory.Cards(desk, RolodexRole.Publisher);
-			Check(publishers.Count > 1 && publishers.Any(card => card.Figure.Female) &&
-				publishers.Where(card => card.Figure.Female).SelectMany(card => card.Facts).All(fact =>
+			Check(publishers.Count > 1 && publishers.Any(card => card.Sitter.Female) &&
+				publishers.Where(card => card.Sitter.Female).SelectMany(card => card.Facts).All(fact =>
 					!System.Text.RegularExpressions.Regex.IsMatch(fact.Text, @"\b(he|him|his)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)),
 				"female publisher traits contain no male pronouns");
 			var dock = panel.FindChild("PhoneDock", true, false);
@@ -259,7 +259,10 @@ public partial class CallerUiChecks : Node {
 			Check(Shows("Marian Wallace") && Shows("Already paid") && Nodes(panel).OfType<PortraitPhoto>().Any(p => p.IsVisibleInTree()),
 				"the personnel card shows the employee, photo and prepaid status");
 			await Screenshot("06-staff");
+			// Accounts sit between the phones and the mail, so the phones go down two places.
 			ButtonNamed("↓").EmitSignal(Button.SignalName.Pressed);
+			await Frame();
+			All().OfType<Button>().Where(b => b.IsVisibleInTree() && b.Text == "↓").ElementAt(1).EmitSignal(Button.SignalName.Pressed);
 			await Frame();
 			Check(desk.OfficeEmployee.MailingFirst, "moving phones down prioritizes the mailing tray");
 			Check(!Shows("The new office instructions are on file."), "priority changes do not post a confirmation");

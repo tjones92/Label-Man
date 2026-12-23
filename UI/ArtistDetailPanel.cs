@@ -9,7 +9,7 @@ public partial class ArtistDetailPanel : Control
 	public event Action Closed;
 	private Label nameLabel;
 	private HFlowContainer chromeRow;   // the act's particulars, one typed box each
-	private PortraitPhoto portrait;   // the act's publicity glossy, a halftone plate coded by genre and lineup
+	private PortraitPhoto portrait;   // the act's publicity glossy
 	private Button labelButton;
 	private Control labelStrip;   // the label's crest and name, laid out like a letterhead
 	private LabelCrest labelCrest;
@@ -31,7 +31,7 @@ public partial class ArtistDetailPanel : Control
 		profile = ArtistManager.Instance?.GetPublicProfile(artistId);
 		if (artist == null || profile == null) { GD.PushWarning($"Artist not found: {artistId}"); return; }
 		nameLabel.Text = profile.name;
-		portrait.Set(Portraits.ForAct(artist), new Vector2(84, 106), artist.artistId);
+		portrait.Set(Portraits.Act(artist), new Vector2(104, 130), PhotoFinish.Glossy, artist.artistId);
 		portrait.Visible = true;
 		var particulars = new List<(string, string)> {
 			("Type", TypeText()), ("Genre", Format(profile.primaryGenre)), ("Region", RegionText()),

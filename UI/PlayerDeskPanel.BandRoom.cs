@@ -39,11 +39,13 @@ public partial class PlayerDeskPanel {
 		foreach (SimulatedArtist act in desk.Roster.ToList()) RenderActBandCards(desk, act);
 	}
 
-	/// <summary>A member's publicity photo for the band pages: a halftone of one figure in the act's genre.</summary>
-	private static PortraitPhoto MemberPhoto(SimulatedArtist act, Musician member, Vector2 size) {
-		if (act == null || member == null) return new PortraitPhoto().Set(null, size);
-		PortraitFigure figure = Portraits.FigureFor(act.primaryGenre, !member.isMale, member.personId ?? member.FullName, 0);
-		return new PortraitPhoto().Set(Portraits.ForFigures("member:" + (member.personId ?? member.FullName), new List<PortraitFigure> { figure }), size, member.personId);
+	/// <summary>A member's photo for the band pages: a glossy on a slip or card, color when they're in the room.</summary>
+	private static PortraitPhoto MemberPhoto(SimulatedArtist act, Musician member, Vector2 size, bool inTheRoom = false) {
+		var photo = new PortraitPhoto();
+		if (act == null || member == null) return photo.Set(Array.Empty<PortraitSitter>(), size, PhotoFinish.Glossy);
+		string id = member.personId ?? member.FullName;
+		return inTheRoom ? photo.Set(Portraits.Member(act, member), size, PhotoFinish.Color, null, Portraits.Backdrop(id))
+			: photo.Set(Portraits.Member(act, member), size, PhotoFinish.Glossy, id);
 	}
 
 	/// <summary>An appointment slip: the member's photo, who and what in the typewriter, a stamp when it cannot wait, and
@@ -121,7 +123,7 @@ public partial class PlayerDeskPanel {
 		// Who is in the room: the photo, the name typed, the act on a rubric under it.
 		var who = new HBoxContainer();
 		who.AddThemeConstantOverride("separation", 16);
-		who.AddChild(MemberPhoto(c.artist, c.member, new Vector2(78, 98)));
+		who.AddChild(MemberPhoto(c.artist, c.member, new Vector2(112, 140), live.visit.kind is not (BandVisitKind.Death or BandVisitKind.Departure or BandVisitKind.AffairSecret)));
 		var names = new VBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
 		names.AddThemeConstantOverride("separation", 2);
 		who.AddChild(names);
