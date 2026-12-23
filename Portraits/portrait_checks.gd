@@ -2,6 +2,7 @@ extends SceneTree
 ## Run with a graphical display. Exercise the studio and standalone API.
 
 const Studio = preload("res://Portraits/portrait_creator.gd")
+const DNA = Studio.DNA
 const Head = Studio.Booth.Head
 const PAPER := Color("#f7f6f4")
 
@@ -13,6 +14,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	_check_casting()
 	var studio := Studio.new()
 	root.add_child(studio)
 	var renderer := studio._renderer
@@ -29,9 +31,9 @@ func _run() -> void:
 		_place(sheet, image, Vector2i(i % 4, i / 4))
 	_save(sheet, directory, "portrait-cast.png")
 
-	await _style_sheet(renderer, directory)
+	await _crowd_sheet(renderer, directory)
 
-	# The style sheet has pushed this sitter out of the booth cache.
+	# The crowd has pushed this sitter out of the booth cache.
 	for i in 2:
 		renderer.request_character(Studio.SAMPLE_SEEDS[0])
 		var again: Image = await _capture(renderer)
@@ -42,66 +44,136 @@ func _run() -> void:
 	studio._set_finish(true)
 	await _capture(renderer)
 
+	await _style_sheet(renderer, directory)
+	await _outfit_sheet(renderer, directory)
 	await _age_sheet(renderer, directory)
 	await _reference_sheet(renderer, directory)
 	if _failures == 0:
-		print("Verified wardrobe, framing, repeatability, age progression and finish toggle.")
+		print("Verified casting, wardrobe, framing, repeatability, age progression and finish toggle.")
 	quit(1 if _failures else 0)
 
 
-## Every hairstyle, front and turned, cycling through the outfits.
+## The seed tables must agree with the baked paint and keep the casts apart.
+func _check_casting() -> void:
+	var paint := "res://Portraits/Paint/%s.png"
+	for table: Array in [[DNA.HAIR, "hair_%02d"], [DNA.OUTFITS, "bust_%02d"], [DNA.PLATE_TONES, "face_%02d"]]:
+		var count: int = table[0].size()
+		_check(ResourceLoader.exists(paint % (table[1] % (count - 1))), "%s has more names than paintings." % table[1])
+		_check(not ResourceLoader.exists(paint % (table[1] % count)), "%s has unused paintings." % table[1])
+	for channel: String in DNA.PLATE_WEIGHTS:
+		_check(DNA.PLATE_WEIGHTS[channel].size() == DNA.PLATE_TONES.size(), channel + " weights do not match the faces.")
+	var women := 0
+	var extreme := 0
+	for i in 400:
+		var key := "casting-%d" % i
+		var genes := DNA.from_seed(key)
+		var sex := genes[DNA.Gene.SEX]
+		women += sex
+		var picks := DNA.plates(genes, key)
+		for part: String in picks:
+			_check(DNA.PLATE_SEX[picks[part]] == sex, "%s borrows its %s from the other cast." % [key, part])
+		if picks["mouth"] in DNA.GRINS:
+			_check(DNA.FROWN not in [picks["eyes"], picks["head"]], key + " grins under a frown.")
+		_check(DNA.HAIR[DNA.hair_style(genes, key) - 1][1] == sex, key + " has the other cast's hair.")
+		_check(DNA.OUTFITS[DNA.outfit(genes, key) - 1][1] == sex, key + " has the other cast's clothes.")
+		var traits := DNA.proportions(genes, key)
+		extreme += traits.values().count(1.0) + traits.values().count(-1.0)
+		# Bone structure must not depend on age, or a career would change the face.
+		genes[DNA.Gene.AGE] = 75
+		_check(DNA.plates(genes, key) == picks and DNA.proportions(genes, key) == traits, key + " changes bones with age.")
+	_check(women > 100 and women < 180, "%d of 400 seeds are women." % women)
+	_check(extreme < 40, "%d traits of 400 seeds sit at a limit." % extreme)
+
+
+## A row of men over a row of women, as the seeds make them.
+func _crowd_sheet(renderer: Studio.Renderer, directory: String) -> void:
+	var sheet := _paper(2800, 1600)
+	var seen := [0, 0]
+	var i := 0
+	while seen.min() < 16:
+		var key := "crowd-%d" % i
+		i += 1
+		var genes := DNA.from_seed(key)
+		var sex := genes[DNA.Gene.SEX]
+		if seen[sex] == 16:
+			continue
+		renderer.request_character(key)
+		var image: Image = await _capture(renderer)
+		_check_framing(image, key)
+		_place(sheet, image, Vector2i(seen[sex] % 8, sex * 2 + seen[sex] / 8))
+		seen[sex] += 1
+	_save(sheet, directory, "portrait-crowd.png")
+
+
+## Every hairstyle, turned one way and then the other, on young and old.
 func _style_sheet(renderer: Studio.Renderer, directory: String) -> void:
-	var styles := Head.HAIR_NAMES.size()
-	var sheet := _paper(styles / 2 * 350, 1600)
-	for row in 2:
-		for hair in styles:
-			var key: String = Studio.SAMPLE_SEEDS[hair % Studio.SAMPLE_SEEDS.size()]
-			var turn: float = Head.MAX_TURN if hair % 2 else -Head.MAX_TURN
-			var angle := int(turn) if row == 1 else 0
-			renderer.request_portrait(Studio.DNA.from_seed(key), angle, key,
-				hair + 1, hair % Head.OUTFIT_NAMES.size() + 1)
-			var image: Image = await _capture(renderer)
-			_check_framing(image, "%s at %d" % [Head.HAIR_NAMES[hair], angle])
-			_place(sheet, image, Vector2i(hair % (styles / 2), row * 2 + hair / (styles / 2)))
+	var styles := DNA.HAIR.size()
+	var sheet := _paper(3500, ceili(styles / 10.0) * 400)
+	for hair in styles:
+		var sex: int = DNA.HAIR[hair][1]
+		var key := "style-%d" % (hair % 7)
+		var genes := DNA.from_seed(key)
+		genes[DNA.Gene.SEX] = sex
+		genes[DNA.Gene.AGE] = [24, 38, 58][hair % 3]
+		var angle: int = [0, int(Head.MAX_TURN), -int(Head.MAX_TURN)][hair % 3]
+		renderer.request_portrait(genes, angle, key, hair + 1, -1)
+		var image: Image = await _capture(renderer)
+		_check_framing(image, "%s at %d" % [DNA.HAIR[hair][0], angle])
+		_place(sheet, image, Vector2i(hair % 10, hair / 10))
 	_save(sheet, directory, "portrait-styles.png")
+
+
+func _outfit_sheet(renderer: Studio.Renderer, directory: String) -> void:
+	var sheet := _paper(2450, 800)
+	for outfit in DNA.OUTFITS.size():
+		var key := "outfit-%d" % outfit
+		var genes := DNA.from_seed(key)
+		genes[DNA.Gene.SEX] = DNA.OUTFITS[outfit][1]
+		renderer.request_portrait(genes, 0, key, -1, outfit + 1)
+		var image: Image = await _capture(renderer)
+		_check_framing(image, DNA.OUTFITS[outfit][0])
+		_place(sheet, image, Vector2i(outfit % 7, outfit / 7))
+	_save(sheet, directory, "portrait-outfits.png")
 
 
 ## Hold pose and styling fixed so age-related changes can be inspected at 1:1.
 func _age_sheet(renderer: Studio.Renderer, directory: String) -> void:
-	var ages := [22, 50, 76]
-	var samples := [0, 3, 6]
-	var sheet := _paper(1125, 1140)
+	var ages := [18, 34, 50, 65, 78]
+	var samples := [["style-1", 0, 7], ["style-3", 0, 14], ["style-5", 0, 18], ["style-2", 1, 33], ["style-4", 1, 24]]
+	var sheet := _paper(ages.size() * 375, samples.size() * 380)
 	for row in samples.size():
-		var key: String = Studio.SAMPLE_SEEDS[samples[row]]
-		var genes := Studio.DNA.from_seed(key)
+		var key: String = samples[row][0]
+		var genes := DNA.from_seed(key)
+		genes[DNA.Gene.SEX] = samples[row][1]
 		var youngest: Image
 		var before := 0.0
 		for column in ages.size():
-			genes[Studio.DNA.Gene.AGE] = ages[column]
-			renderer.request_portrait(genes, 0, key, 7, 1)
+			genes[DNA.Gene.AGE] = ages[column]
+			renderer.request_portrait(genes, 0, key, samples[row][2], -1)
 			var portrait: Image = await _capture(renderer)
 			var image := portrait.get_region(Rect2i(93, 80, 375, 380))
 			if column == 0:
 				youngest = image
 			else:
 				var drift := _difference(youngest, image)
-				_check(drift > before + 0.008, "%s barely changes by %d: %.4f" % [key, ages[column], drift])
+				_check(drift > before + 0.004, "%s barely changes by %d: %.4f after %.4f" % [key, ages[column], drift, before])
 				before = drift
 			sheet.blend_rect(image, Rect2i(Vector2i.ZERO, image.get_size()), Vector2i(column * 375, row * 380))
 	_save(sheet, directory, "portrait-ages.png")
 
 
-## The same sitters bald and styled, to lay beside the painted reference.
+## Bald and styled young sitters, to lay beside the painted reference.
 func _reference_sheet(renderer: Studio.Renderer, directory: String) -> void:
-	var sheet := _paper(1050, 800)
-	var samples := [3, 7, 2]
+	var samples := ["style-0", "style-1", "style-3", "style-6", "crowd-3", "crowd-5"]
+	var sheet := _paper(samples.size() * 350, 800)
 	for column in samples.size():
-		var key: String = Studio.SAMPLE_SEEDS[samples[column]]
-		var genes := Studio.DNA.from_seed(key)
-		genes[Studio.DNA.Gene.AGE] = 28
+		var key: String = samples[column]
+		var genes := DNA.from_seed(key)
+		genes[DNA.Gene.AGE] = 28
+		genes[DNA.Gene.SEX] = int(column >= 4)
 		var heights := []
 		for row in 2:
-			renderer.request_portrait(genes, 0, key, 0 if row == 0 else -1, 1)
+			renderer.request_portrait(genes, 0, key, 0 if row == 0 else -1, -1)
 			var image: Image = await _capture(renderer)
 			heights.append(image.get_used_rect().position.y)
 			_place(sheet, image, Vector2i(column, row))

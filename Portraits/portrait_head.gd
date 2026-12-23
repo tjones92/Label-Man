@@ -8,33 +8,12 @@ const SKIN_SHADER = preload("res://Portraits/portrait_skin.gdshader")
 const HAIR_SHADER = preload("res://Portraits/portrait_hair.gdshader")
 const BUST_SHADER = preload("res://Portraits/portrait_bust.gdshader")
 const SHAPES = preload("res://Portraits/Paint/shapes.png")
+const CREASES = preload("res://Portraits/Paint/creases.png")
+const MUSTACHE = preload("res://Portraits/Paint/mustache.png")
 const SKIN_RAMPS = preload("res://Portraits/Paint/skin_ramps.png")
 const HAIR_RAMPS = preload("res://Portraits/Paint/hair_ramps.png")
-const FACES := [
-	preload("res://Portraits/Paint/face_0.png"), preload("res://Portraits/Paint/face_1.png"),
-	preload("res://Portraits/Paint/face_2.png"), preload("res://Portraits/Paint/face_3.png"),
-	preload("res://Portraits/Paint/face_4.png"), preload("res://Portraits/Paint/face_5.png"),
-]
-const HAIR_NAMES := ["Pompadour", "Quiff", "Curly Pompadour", "Swept Part", "Brushed Fringe", "Curls",
-	"Side Part", "Waves", "Brushback", "Close Curls", "Marcel Wave", "Flat-top", "Windswept", "Slick Back"]
-const HAIRS := [
-	preload("res://Portraits/Paint/hair_00.png"), preload("res://Portraits/Paint/hair_01.png"),
-	preload("res://Portraits/Paint/hair_02.png"), preload("res://Portraits/Paint/hair_03.png"),
-	preload("res://Portraits/Paint/hair_04.png"), preload("res://Portraits/Paint/hair_05.png"),
-	preload("res://Portraits/Paint/hair_06.png"), preload("res://Portraits/Paint/hair_07.png"),
-	preload("res://Portraits/Paint/hair_08.png"), preload("res://Portraits/Paint/hair_09.png"),
-	preload("res://Portraits/Paint/hair_10.png"), preload("res://Portraits/Paint/hair_11.png"),
-	preload("res://Portraits/Paint/hair_12.png"), preload("res://Portraits/Paint/hair_13.png"),
-]
-const OUTFIT_NAMES := ["Stage Collar", "Contrast Collar", "Open Collar", "Crew Neck", "Sport Jacket", "Knit Polo"]
-const BUSTS := [
-	[preload("res://Portraits/Paint/bust_0.png"), preload("res://Portraits/Paint/bust_0_mask.png")],
-	[preload("res://Portraits/Paint/bust_1.png"), preload("res://Portraits/Paint/bust_1_mask.png")],
-	[preload("res://Portraits/Paint/bust_2.png"), preload("res://Portraits/Paint/bust_2_mask.png")],
-	[preload("res://Portraits/Paint/bust_3.png"), preload("res://Portraits/Paint/bust_3_mask.png")],
-	[preload("res://Portraits/Paint/bust_4.png"), preload("res://Portraits/Paint/bust_4_mask.png")],
-	[preload("res://Portraits/Paint/bust_5.png"), preload("res://Portraits/Paint/bust_5_mask.png")],
-]
+# Faces, hair and busts load when a sitter needs them.
+const PAINT := "res://Portraits/Paint/%s.png"
 # Oxblood, tobacco, petrol, mustard, dusty blue, coral, olive, plum.
 const DYES := [Color("#7c3b36"), Color("#7c4a2c"), Color("#40555a"), Color("#c07c24"),
 	Color("#6f858a"), Color("#b9583d"), Color("#696740"), Color("#5f3f4c")]
@@ -48,11 +27,13 @@ const AUTHORED_WEIGHTS := {
 }
 const EYE_LINE := 1.6205
 # Windows match the baker: left, top, width and height in millimeters.
-const HAIR_WINDOW := Rect2(-120, 160, 240, 220)
+const HAIR_WINDOW := Rect2(-145, 165, 290, 280)
 const BUST_WINDOW := Rect2(-190, -30, 380, 232)
-# The plates are frontal, so there is no paint for the side of the head.
-const MAX_TURN := 9.0
-const NECK_PIVOT := Vector3(0.0, 1.50, 0.02)
+# The plates are frontal, so there is no paint for the side of the head. Past a few
+# degrees the face slides across the skull like a mask.
+const MAX_TURN := 4.0
+# Turning about the middle of the head shares the shift between face and ears.
+const NECK_PIVOT := Vector3(0.0, 1.50, 0.07)
 
 var _skin := ShaderMaterial.new()
 var _backing: ShaderMaterial
@@ -60,6 +41,7 @@ var _hair := ShaderMaterial.new()
 var _bust := ShaderMaterial.new()
 var _head := Node3D.new()
 var _hair_shell: MeshInstance3D
+var _drape_shell: MeshInstance3D
 var _bust_shell: MeshInstance3D
 
 
@@ -72,6 +54,8 @@ func _ready() -> void:
 		paint.set_shader_parameter("hair_ramps", HAIR_RAMPS)
 	for paint in [_skin, _hair]:
 		paint.set_shader_parameter("shapes", SHAPES)
+	_skin.set_shader_parameter("creases", CREASES)
+	_skin.set_shader_parameter("mustache_paint", MUSTACHE)
 	add_child(_head)
 
 	var model := MODEL.instantiate()
@@ -89,51 +73,57 @@ func _ready() -> void:
 	_add_mesh(_head, _shell(Rect2(-100, 125, 200, 200), Vector2i(40, 40), _backing_depth), _backing)
 	# A backing behind the lips keeps an open grin in one piece.
 	_add_mesh(_head, _shell(Rect2(-36, -56, 72, 34), Vector2i(10, 6), _lip_depth), _skin)
-	_hair_shell = _add_mesh(_head, _shell(HAIR_WINDOW, Vector2i(40, 38), _hair_depth), _hair)
+	_hair_shell = _add_mesh(_head, _shell(HAIR_WINDOW, Vector2i(48, 46), _hair_depth), _hair)
+	_drape_shell = _add_mesh(_head, _shell(HAIR_WINDOW, Vector2i(48, 46), _drape_depth), _hair)
 	_bust_shell = _add_mesh(self, _shell(BUST_WINDOW, Vector2i(24, 14), _bust_depth), _bust)
 
 
 func apply_dna(genes: PackedInt32Array, seed_text := "") -> void:
-	var age := DNA.age_amount(genes)
-	var melanin := genes[DNA.Gene.MELANIN] / 100.0
+	var shared := {"melanin": genes[DNA.Gene.MELANIN] / 100.0, "undertone": genes[DNA.Gene.UNDERTONE] / 100.0,
+		"age": DNA.age_amount(genes), "gray": DNA.gray_amount(genes, seed_text), "pigment": DNA.hair_pigment(genes, seed_text)}
+	var build := {"sex": genes[DNA.Gene.SEX], "youth": DNA.youth_amount(genes)}
+	build.merge(DNA.proportions(genes, seed_text))
 	var plates := DNA.plates(genes, seed_text)
-	var gray := DNA.gray_amount(genes, seed_text)
-	var pigment := DNA.hair_pigment(genes, seed_text)
+	for part: String in plates:
+		build[part + "_plate"] = plates[part]
 	for paint in [_skin, _backing, _hair, _bust]:
-		paint.set_shader_parameter("melanin", melanin)
-		paint.set_shader_parameter("undertone", genes[DNA.Gene.UNDERTONE] / 100.0)
-		paint.set_shader_parameter("age", age)
-		paint.set_shader_parameter("gray", gray)
-		paint.set_shader_parameter("pigment", pigment)
-	var proportions := DNA.proportions(genes, seed_text)
+		_set_all(paint, shared)
 	for paint in [_skin, _backing, _hair]:
-		for part: String in plates:
-			paint.set_shader_parameter(part + "_plate", plates[part])
-		for key: String in proportions:
-			paint.set_shader_parameter(key, proportions[key])
+		_set_all(paint, build)
+	for key in ["age_build", "face_length", "jaw"]:
+		_bust.set_shader_parameter(key, build[key])
+	_hair.set_shader_parameter("recede", DNA.recession(genes, seed_text))
 	var color := clampi(genes[DNA.Gene.EYE_COLOR], 0, DNA.EYE_COLORS.size() - 1)
 	var iris: Color = DNA.EYE_COLORS[color]
 	for paint in [_skin, _backing]:
 		for part in ["head", "eyes", "nose", "mouth"]:
-			paint.set_shader_parameter(part + "_paint", FACES[plates[part]])
+			paint.set_shader_parameter(part + "_paint", load(PAINT % ("face_%02d" % plates[part])))
 		paint.set_shader_parameter("crease_seed", DNA.roll(seed_text, "creases"))
 		paint.set_shader_parameter("iris_color", Vector3(iris.r, iris.g, iris.b))
 		paint.set_shader_parameter("iris_tint", 0.0 if color == 0 else 0.75)
+		paint.set_shader_parameter("stubble", DNA.stubble(genes, seed_text))
+		paint.set_shader_parameter("mustache", DNA.mustache(genes, seed_text))
 	var dye: Color = DYES[int(DNA.roll(seed_text, "dye") * DYES.size()) % DYES.size()]
 	_bust.set_shader_parameter("dye", Vector3(dye.r, dye.g, dye.b))
 
 
 ## Zero leaves a slot empty. Positive numbers pick from the name lists.
 func set_wardrobe(hair: int, outfit: int) -> void:
-	_hair_shell.visible = hair > 0
-	var style: Texture2D = HAIRS[hair - 1] if hair > 0 else null
+	# Women's hair falls in front of the ears.
+	var drapes: bool = hair > 0 and DNA.HAIR[hair - 1][1] == DNA.Sex.WOMAN
+	_hair_shell.visible = hair > 0 and not drapes
+	_drape_shell.visible = drapes
+	var file := PAINT % ("hair_%02d" % (hair - 1))
+	var trim := PAINT % ("hair_%02d_mask" % (hair - 1))
+	var style: Texture2D = load(file) if hair > 0 else null
 	_hair.set_shader_parameter("hair_paint_chart", style)
+	_hair.set_shader_parameter("hair_trim", load(trim) if ResourceLoader.exists(trim) else null)
 	for paint in [_skin, _backing]:
 		paint.set_shader_parameter("hair_shape", style)
 		paint.set_shader_parameter("covered", 1.0 if hair > 0 else 0.0)
-	var bust: Array = BUSTS[maxi(outfit, 1) - 1]
-	_bust.set_shader_parameter("bust_paint", bust[0])
-	_bust.set_shader_parameter("bust_areas", bust[1])
+	var bust := "bust_%02d" % (maxi(outfit, 1) - 1)
+	_bust.set_shader_parameter("bust_paint", load(PAINT % bust))
+	_bust.set_shader_parameter("bust_areas", load(PAINT % (bust + "_mask")))
 	_bust.set_shader_parameter("undressed", outfit <= 0)
 
 
@@ -143,6 +133,11 @@ func pose(turn: float, tilt: float, roll: float) -> void:
 	_head.rotation_degrees = Vector3(tilt, turn, roll)
 	_head.position = NECK_PIVOT - _head.basis * NECK_PIVOT
 	_bust_shell.rotation_degrees = Vector3(0, turn * 0.3, 0)
+
+
+func _set_all(paint: ShaderMaterial, values: Dictionary) -> void:
+	for key: String in values:
+		paint.set_shader_parameter(key, values[key])
 
 
 func _head_mesh(body: MeshInstance3D) -> ArrayMesh:
@@ -217,9 +212,16 @@ func _hair_depth(p: Vector2) -> float:
 	return 0.034 + 0.131 * sqrt(1.0 - reach) if reach < 1.0 else 0.034 - 0.012 * minf(reach - 1.0, 1.5)
 
 
+# Long hair lies over the cheeks, hangs clear of the ears and rests against the neck.
+func _drape_depth(p: Vector2) -> float:
+	var hanging := smoothstep(30.0, 8.0, p.y) * smoothstep(64.0, 74.0, absf(p.x))
+	var cheek := smoothstep(8.0, -12.0, p.y) * smoothstep(76.0, 66.0, absf(p.x))
+	return maxf(_hair_depth(p) + 0.03 * cheek, lerpf(0.0, 0.074 - 0.022 * smoothstep(74.0, 120.0, absf(p.x)), hanging))
+
+
 # Ears stand level with the jaw hinge. The rest hides inside the skull.
 func _backing_depth(p: Vector2) -> float:
-	return lerpf(0.030, 0.046, smoothstep(12.0, 2.0, p.y) * smoothstep(66.0, 74.0, absf(p.x)))
+	return lerpf(0.010, 0.046, smoothstep(12.0, 2.0, p.y) * smoothstep(66.0, 74.0, absf(p.x)))
 
 
 func _lip_depth(p: Vector2) -> float:

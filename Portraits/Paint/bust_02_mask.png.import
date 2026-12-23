@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b3kli1c46ucwh"
-path="res://.godot/imported/bust_2_mask.png-849ef8f7d76aa71a1fd4b2de5c7ddd43.ctex"
+path="res://.godot/imported/bust_02_mask.png-1fdb1f0ad768ce6f14ee665051899109.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://Portraits/Paint/bust_2_mask.png"
-dest_files=["res://.godot/imported/bust_2_mask.png-849ef8f7d76aa71a1fd4b2de5c7ddd43.ctex"]
+source_file="res://Portraits/Paint/bust_02_mask.png"
+dest_files=["res://.godot/imported/bust_02_mask.png-1fdb1f0ad768ce6f14ee665051899109.ctex"]
 
 [params]
 

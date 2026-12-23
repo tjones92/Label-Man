@@ -22,6 +22,14 @@ $studio = Join-Path $repo 'tmp/portrait-studio'
 $assets = Join-Path $repo 'Art/Characters'
 New-Item -ItemType Directory -Force -Path (Join-Path $studio 'Portraits/Paint'), (Join-Path $studio 'Art/Characters') | Out-Null
 
+# Drop copies of files that have since been renamed or removed here.
+foreach ($folder in 'Portraits', 'Portraits/Paint') {
+    $origin = Join-Path $repo $folder
+    Get-ChildItem -LiteralPath (Join-Path $studio $folder) -File |
+        Where-Object { -not (Test-Path -LiteralPath (Join-Path $origin $_.Name)) } |
+        Remove-Item
+}
+
 Get-ChildItem -LiteralPath $PSScriptRoot -File |
     Where-Object { $_.Extension -in '.gd', '.gdshader', '.gdshaderinc', '.tscn', '.uid' } |
     Copy-Item -Destination (Join-Path $studio 'Portraits') -Force

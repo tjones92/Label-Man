@@ -28,10 +28,12 @@ func _ready() -> void:
 	_booth.portrait_ready.connect(_on_capture)
 
 
-func request_character(identity: String, age := -1, hair := -1, outfit := -1) -> void:
+func request_character(identity: String, age := -1, hair := -1, outfit := -1, sex := -1) -> void:
 	var genes := DNA.from_seed(identity)
 	if age >= 0:
 		genes[DNA.Gene.AGE] = clampi(age, DNA.MIN_AGE, DNA.MAX_AGE)
+	if sex >= 0:
+		genes[DNA.Gene.SEX] = sex
 	request_portrait(genes, Booth.DEFAULT_ANGLE, identity, hair, outfit)
 
 

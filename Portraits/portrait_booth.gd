@@ -45,9 +45,9 @@ func _ready() -> void:
 func request_portrait(genes: PackedInt32Array, angle: int, seed_text := "", hair := -1, outfit := -1) -> void:
 	# Negative slots follow the character, zero deliberately leaves a slot empty.
 	if hair < 0:
-		hair = 1 + int(DNA.roll(seed_text, "hair") * Head.HAIRS.size()) % Head.HAIRS.size()
+		hair = DNA.hair_style(genes, seed_text)
 	if outfit < 0:
-		outfit = 1 + int(DNA.roll(seed_text, "outfit") * Head.BUSTS.size()) % Head.BUSTS.size()
+		outfit = DNA.outfit(genes, seed_text)
 	_requested_genes = genes.duplicate()
 	_requested_seed = seed_text
 	_requested_angle = angle
@@ -67,9 +67,9 @@ func _process(_delta: float) -> void:
 		_head.apply_dna(_requested_genes, _requested_seed)
 		_head.set_wardrobe(_requested_hair, _requested_outfit)
 		if _requested_angle == DEFAULT_ANGLE:
-			_head.pose(lerpf(-7.0, 7.0, DNA.roll(_requested_seed, "turn")),
-				lerpf(-3.0, 3.0, DNA.roll(_requested_seed, "tilt")),
-				lerpf(-5.0, 5.0, DNA.roll(_requested_seed, "roll")))
+			_head.pose(DNA.bell(_requested_seed, "turn", Head.MAX_TURN),
+				lerpf(-2.0, 2.0, DNA.roll(_requested_seed, "tilt")),
+				lerpf(-2.5, 2.5, DNA.roll(_requested_seed, "roll")))
 		else:
 			_head.pose(-_requested_angle, 0.0, 0.0)
 		render_target_update_mode = SubViewport.UPDATE_ONCE

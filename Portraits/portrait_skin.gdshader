@@ -9,11 +9,16 @@ uniform sampler2D head_paint : filter_linear_mipmap, repeat_disable;
 uniform sampler2D eyes_paint : filter_linear_mipmap, repeat_disable;
 uniform sampler2D nose_paint : filter_linear_mipmap, repeat_disable;
 uniform sampler2D mouth_paint : filter_linear_mipmap, repeat_disable;
-uniform sampler2D hair_shape : filter_linear, repeat_disable, hint_default_transparent;
+uniform sampler2D creases : filter_linear_mipmap, repeat_disable;
+uniform sampler2D mustache_paint : filter_linear_mipmap, repeat_disable;
+uniform sampler2D hair_shape : filter_linear_mipmap, repeat_disable, hint_default_transparent;
 uniform vec3 iris_color = vec3(0.46, 0.28, 0.18);
 uniform float iris_tint = 0.0;
 uniform float crease_seed;
 uniform float covered = 0.0;
+// Beard shadow, then a moustache from none through thin to full.
+uniform float stubble = 0.0;
+uniform float mustache = 0.0;
 
 // The backing shell traces the painted ears and crown behind the mesh.
 uniform bool backing = false;
@@ -27,9 +32,16 @@ void vertex() {
 
 vec4 borrow(vec4 ground, sampler2D paint, vec2 uv, float amount) {
 	vec4 patch_paint = texture(paint, uv);
-	// Match the broad light of the surrounding head before blending.
-	patch_paint.rgb += 0.85 * (textureLod(head_paint, uv, 5.0).rgb - textureLod(paint, uv, 5.0).rgb);
+	// Match the broad light of the surrounding head. A dark brow or bright teeth
+	// under the blend must not stain the borrowed feature, so limit the change.
+	vec3 light = textureLod(head_paint, uv, 5.5).rgb - textureLod(paint, uv, 5.5).rgb;
+	patch_paint.r += 0.75 * clamp(light.r, -0.12, 0.12);
+	patch_paint.gb += 0.35 * light.gb;
 	return mix(ground, patch_paint, amount);
+}
+
+vec2 hair_uv(vec2 p) {
+	return vec2(p.x + 145.0, 165.0 - p.y) / vec2(290.0, 280.0);
 }
 
 // A dark stroke with a lighter edge under it, in millimeters.
@@ -38,6 +50,19 @@ float crease(float d, float width) {
 	return exp(-d * d) - 0.42 * exp(-1.4 * (d + 1.7) * (d + 1.7));
 }
 
+// The older sitters' folds as log brightness. Faces lean toward one or the other,
+// and some wear them the other way round.
+float folds(vec2 uv) {
+	uv.x = crease_seed < 0.5 ? uv.x : 1.0 - uv.x;
+	vec2 both = (texture(creases, uv).rg - 0.5) * 1.6;
+	float own = sex == 0 ? both.r : both.g;
+	float other = sex == 0 ? both.g : both.r;
+	float fold = mix(own, other, 0.45 * fract(crease_seed * 7.0));
+	// The light catching a fold must not turn into a scar.
+	return fold > 0.0 ? 0.45 * fold : fold;
+}
+
+// A few drawn lines keep two faces from sharing every wrinkle.
 float age_strokes(vec2 p) {
 	float side = sign(p.x);
 	vec2 a = vec2(abs(p.x), p.y);
@@ -69,9 +94,13 @@ float age_strokes(vec2 p) {
 void fragment() {
 	vec2 p = UV2;
 	float grain = paint_noise(p * 0.55) - 0.5;
-	vec2 edges = (plate_shape(p, head_plate).ba - 0.5) * 24.0;
+	vec2 edges = (mix(plate_shape(p, head_plate).ba, plate_shape(p, outline_plate).ba, outline_mix * rim(vec2(abs(p.x), p.y))) - 0.5) * 24.0;
 	bool ear = abs(p.x) > 73.0 && p.y < 12.0;
-	if (edges.x < 0.6 + 0.9 * grain || (backing ? edges.y < 0.3 : ear || (p.y < -24.0 && depth < 0.070))) {
+	// Behind a hairstyle the backing fills in dark roots, out to the hair's own edge.
+	bool rooted = backing && p.y > 8.0 && covered * max(textureLod(hair_shape, hair_uv(p), 0.0).a,
+		textureLod(hair_shape, hair_uv(p + 4.0 * normalize(p - vec2(0.0, 20.0))), 0.0).a) > 0.6;
+	bool outside = edges.x < 0.6 + 0.9 * grain || (backing && (edges.y < 0.3 || p.y < -50.0 + 2.0 * grain));
+	if ((outside && !rooted) || (!backing && (ear || (p.y < -24.0 && depth < 0.070 + 0.022 * (1.0 - smoothstep(-62.0, -46.0, p.y)))))) {
 		discard;
 	}
 
@@ -81,33 +110,43 @@ void fragment() {
 	chart = borrow(chart, nose_paint, uv, nose_region(p, 4.5));
 	chart = borrow(chart, mouth_paint, uv, mouth_region(p, 5.0));
 
-	// Shorten the lash that the younger plates draw past the corner.
-	vec2 far = abs(p) * vec2(1.0, sign(p.y));
-	float lash = hump(far.x, 51.0, 6.0) * hump(far.y, 0.0, 6.0);
-	chart.r = mix(chart.r, max(chart.r, textureLod(eyes_paint, uv, 3.6).r), 0.8 * lash);
-
-	// Lines arrive first. Hollows and a duller surface follow.
-	float lined = pow(age, 0.7);
+	// Lines arrive first. Hollows, blotches and a duller surface follow.
+	float lined = pow(age / ELDER, 0.85);
 	vec2 a = abs(p) * vec2(1.0, sign(p.y));
-	float strokes = age_strokes(p);
-	chart.r *= 1.0 - 0.58 * lined * clamp(strokes, -0.30, 1.1);
-	float hollow = hump(a.x, 46.0, 13.0) * hump(a.y, -58.0, 22.0) + 0.6 * hump(a.x, 60.0, 9.0) * hump(a.y, 24.0, 18.0)
-		+ 0.55 * hump(a.x, 31.0, 17.0) * hump(a.y, 9.5, 5.0);
-	chart.r *= 1.0 - 0.24 * age * hollow;
-	chart.gb = mix(chart.gb, vec2(0.5), 0.25 * age);
+	chart.r *= exp(min(lined, 1.45) * (0.85 + 0.3 * fract(crease_seed * 13.0)) * folds(uv));
+	chart.r *= 1.0 - 0.22 * min(lined, 1.0) * clamp(age_strokes(p), -0.30, 1.1);
+	float hollow = hump(a.x, 46.0, 13.0) * hump(a.y, -58.0, 22.0) + 0.6 * hump(a.x, 60.0, 9.0) * hump(a.y, 24.0, 18.0);
+	chart.r *= 1.0 - 0.13 * age * (1.0 - age_build) * hollow;
+	float blotch = 0.7 * paint_noise(p * 0.14 + crease_seed * 17.0) + 0.3 * paint_noise(p * 0.37 + crease_seed * 41.0) - 0.5;
+	chart.r *= 1.0 + 0.10 * age * blotch;
+	chart.gb = mix(chart.gb, vec2(0.5), 0.25 * age) + vec2(0.03, -0.02) * age * blotch;
 
 	// Hair throws a soft shadow down and to the right.
-	vec2 toward_light = p + vec2(-2.5, 6.5) + 1.6 * grain;
-	vec2 hair_uv = vec2(toward_light.x + 120.0, 160.0 - toward_light.y) / vec2(240.0, 220.0);
-	chart.r *= 1.0 - 0.27 * texture(hair_shape, hair_uv).a * step(depth, 1.0);
+	float shade = textureLod(hair_shape, hair_uv(p + vec2(-2.5, 6.5) + 1.6 * grain), 2.2).a;
+	chart.r *= 1.0 - 0.27 * shade * (1.0 - 0.75 * smoothstep(50.0, 62.0, a.x));
 
 	vec3 skin = skin_paint(chart.rgb);
-	float hair_value = (0.05 + 0.66 * smoothstep(0.04, 0.55, chart.r)) * mix(1.0, 0.38, melanin * (1.0 - 0.6 * gray));
-	vec3 whisker = hair_paint(vec3(hair_value, 0.5, 0.5), gray * 0.5);
+	float hair_value = (0.05 + 0.20 * gray + 0.66 * smoothstep(0.04, 0.55, chart.r)) * mix(1.0, 0.38, melanin * (1.0 - 0.6 * gray));
+	vec3 whisker = hair_paint(vec3(hair_value, 0.5, 0.5), gray * 0.75);
 	skin = mix(skin, whisker, chart.a * 0.82);
+	// Beard shadow cools the jaw and lip. It keeps clear of the lips themselves.
+	float lip_edge = -63.0 - 0.0155 * pow(min(a.x, 24.0), 2.0) - 0.45 * max(a.x - 24.0, 0.0);
+	float shaved = max((1.0 - smoothstep(-74.0, -52.0, p.y + 0.35 * max(a.x - 34.0, 0.0))) * (1.0 - smoothstep(62.0, 70.0, a.x)),
+		band(p.y, -64.0, -54.0, 3.0) * (1.0 - smoothstep(24.0, 40.0, a.x)));
+	shaved *= 1.0 - (1.0 - smoothstep(22.0, 30.0, a.x)) * smoothstep(-92.0, -88.0, p.y) * (1.0 - smoothstep(lip_edge - 1.0, lip_edge + 2.0, p.y));
+	vec3 shadow = hair_paint(vec3(0.16 + 0.55 * chart.r, 0.5, 0.52), gray * 0.7);
+	skin = mix(skin, shadow, 0.34 * stubble * shaved * (0.7 + 0.6 * paint_noise(p * 1.4)) * (1.0 - 0.5 * melanin));
+	if (mustache > 0.0) {
+		// Sampling nearer the lip line fattens the same brushwork.
+		vec2 worn = vec2(p.x, -63.0 + (p.y + 63.0) / mix(0.85, 1.5, mustache));
+		vec2 strokes = texture(mustache_paint, chart_uv(worn)).rg;
+		vec3 bristle = hair_paint(vec3(0.04 + 0.42 * smoothstep(0.08, 0.62, strokes.r), 0.5, 0.5), gray * 0.8);
+		skin = mix(skin, bristle, 0.88 * strokes.g * smoothstep(lip_edge - 2.5, lip_edge + 0.5, p.y));
+	}
 	// Block in dark roots so no scalp shows past a parting or a turned temple.
 	float roots = max(smoothstep(63.0, 67.0, a.x + 2.0 * grain) * smoothstep(-4.0, 6.0, p.y), smoothstep(78.0, 88.0, p.y - 0.12 * a.x));
-	skin = mix(skin, hair_paint(vec3(0.10 + 0.25 * chart.r, 0.5, 0.5), gray), covered * roots);
+	roots = rooted ? 1.0 : covered * roots;
+	skin = mix(skin, hair_paint(vec3(0.10 + 0.25 * chart.r, 0.5, 0.5), gray), roots);
 
 	// Glaze the iris. The painted pupil and catchlight keep their value.
 	vec2 iris = a - vec2(31.5, -1.8);
