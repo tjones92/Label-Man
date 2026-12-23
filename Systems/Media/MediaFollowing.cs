@@ -54,6 +54,11 @@ public sealed class MediaFollowingState {
 	/// <summary>Releases already counted for disappointment and would-be advance orders.</summary>
 	public HashSet<string> ReleasesSeen = new(StringComparer.Ordinal);
 	public int LastActiveDay;
+	/// <summary>--live-fans (the player's acts): the last night that won anybody, and how warm the road has kept them.</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public int? LastLiveDay;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float LiveWarmth;
 	/// <summary>Phase 2 (§4.2): until this day a controversy has hardened the core, and disappointment churn is halved.</summary>
 	public int HardenedUntilDay = -1;
 
@@ -209,14 +214,21 @@ public static class MediaFollowing {
 	/// <summary>One week's losses on a standing following. <paramref name="youthGroup"/> (--group-fandom-decay) puts drift and
 	/// silence on the group clock; switching and the cold rate are unchanged.</summary>
 	internal static (float Young, float Adult, float AdultExtra) StandingLoss(bool silent, bool cold, float coldAdult, float switching,
-		bool youthGroup = false) {
+		bool youthGroup = false, float silenceScale = 1f) {
 		float driftYoung = youthGroup ? GroupFandomDecay.YoungWeeklyDrift : YoungWeeklyDrift;
 		float driftAdult = youthGroup ? GroupFandomDecay.AdultWeeklyDrift : AdultWeeklyDrift;
 		float silenceYoung = youthGroup ? GroupFandomDecay.YoungWeeklySilence : YoungWeeklySilence;
 		float silenceAdult = youthGroup ? GroupFandomDecay.AdultWeeklySilence : AdultWeeklySilence;
+		silenceYoung *= silenceScale; silenceAdult *= silenceScale;
 		float adultExtra = Math.Max(silent ? silenceAdult : 0f, cold ? coldAdult : 0f);
 		return (driftYoung + (silent ? silenceYoung : 0f) + switching, driftAdult + adultExtra, adultExtra);
 	}
+
+	/// <summary>A year without a record costs less the more new people the road is bringing in, but never nothing:
+	/// records still matter.</summary>
+	public const float SilenceFloor = .3f, WarmthWeeklyRetention = .948f;
+	internal static float SilenceScale(float warmth, float following) =>
+		warmth <= 0f ? 1f : 1f - (1f - SilenceFloor) * Math.Min(1f, warmth / (following * .04f + 10f));
 
 	internal static bool IsSilent(int today, int? lastRelease) => lastRelease is not int day || today - day > SilenceDays;
 

@@ -161,6 +161,8 @@ public partial class MusicianWorkChecks : Node {
 
 			TourChecks(desk, clock, act, year);
 
+			LiveFanChecks(desk, clock, act);
+
 			GD.Print($"MUSICIAN_WORK_CHECKS_PASS checks={checks}");
 			GetTree().Quit(0);
 		} catch (Exception e) {
@@ -179,6 +181,9 @@ public partial class MusicianWorkChecks : Node {
 		Check(temper == TourRules.Temper(act), "A manager is the same person each time you ask");
 
 		for (int i = 0; i < 20; i++) clock.EndDay();
+		while (desk.OpenTour(act.artistId) != null) clock.EndDay();   // start from an empty diary
+		// Followings are kept by American region, so a British draw is moved over.
+		if (ScenePlaceRegistry.Get(act.geography.basePlaceId)?.CountryCode != "US") act.geography.basePlaceId = "memphis";
 		var people = act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active).ToList();
 		Tour tour = null;
 		for (int attempt = 0; attempt < 12 && tour?.Status != TourStatus.Booked; attempt++) {
@@ -218,6 +223,39 @@ public partial class MusicianWorkChecks : Node {
 		var json = new JsonSerializerOptions { IncludeFields = true };
 		var back = JsonSerializer.Deserialize<Tour>(JsonSerializer.Serialize(tour, json), json);
 		Check(back.Dates.Count == tour.Dates.Count && back.Status == tour.Status && back.Dates[^1].Paid == tour.Dates[^1].Paid, "A tour survives a save");
+	}
+
+	// ---- live fans (§14) -----------------------------------------------------------------------------------------------
+	private void LiveFanChecks(PlayerDesk desk, TimeManager clock, SimulatedArtist act) {
+		Check(BandLife.LiveFans, "The profile turns live fans on");
+		var region = ChartManager.Instance.GetAllRegions().First(r => r.regionId == "westcoast");
+		var friday = new GameDate(1961, 3, 17);
+		var hop = LiveAudience.Mix(region, LiveSetting.Hop, Genre.TeenPop, friday, 20);
+		var supper = LiveAudience.Mix(region, LiveSetting.SupperRoom, Genre.TeenPop, friday, 20);
+		Check(hop.YoungShare > .95f && supper.YoungShare < .15f, $"A hop is young, a supper room isn't ({hop.YoungShare:F2} vs {supper.YoungShare:F2})");
+		Check(hop.YoungFit > 0f && LiveAudience.Mix(region, LiveSetting.Hop, Genre.TeenPop, friday, 22).YoungShare > 0f, "Tastes and hours are read");
+		double pool = LiveAudience.CircuitPool("memphis"), rate = LiveAudience.WinRate(.6f, 45, false);
+		var first = LiveAudience.Won(hop, 200, 0, 0, pool, rate);
+		var known = LiveAudience.Won(hop, 200, 0, pool * .95, pool, rate);
+		Check(first.Young + first.Adult > 3 * (known.Young + known.Adult), $"A town that knows them has few left to win ({first.Young + first.Adult:F0} vs {known.Young + known.Adult:F0})");
+		Check(LiveAudience.WinRate(.8f, 45, false) > 3 * LiveAudience.WinRate(.4f, 45, false), "A good night wins far more than a poor one");
+		Check(LiveAudience.WinRate(.6f, 12, true) < .5 * rate, "Twelve minutes on a package wins less");
+		Check(LiveAudience.CircuitPool("new_york") > 5 * pool, "New York takes longer to use up than Memphis");
+
+		var fs = MediaAtmosphereService.FollowingFor(act.artistId);
+		float Total() => MediaAtmosphereService.FollowingFor(act.artistId) is { } f ? f.Regions.Values.Sum(r => r.YoungTotal() + r.Adult) : 0f;
+		Check(fs != null && Total() > 20f, $"The tour left them a following ({Total():F0})");
+		for (int i = 0; i < 28; i++) clock.EndDay();
+		Check(Total() > 20f, $"A small following is kept ({Total():F0})");
+
+		var today = clock.CurrentDate;
+		string home = "seattle";
+		var before = desk.LiveTurnout(act, home, LiveSetting.Club, LocalSceneRoomService.Day(today));
+		MediaAtmosphereService.WinLiveFans(act, "westcoast", 4000f, 2000f, 500f, today);
+		var after = desk.LiveTurnout(act, home, LiveSetting.Club, LocalSceneRoomService.Day(today));
+		Check(after.Came > before.Came + 10 && after.Friends > 0, $"Followers in Seattle turn out with friends ({after.Came} and {after.Friends})");
+		Check(MediaFollowing.SilenceScale(0f, 5000f) == 1f && MediaFollowing.SilenceScale(5000f, 5000f) == MediaFollowing.SilenceFloor,
+			"A working act loses fewer to silence, never none");
 	}
 
 	// ---- Phase 2: the rehearsal room -----------------------------------------------------------------------------------
@@ -261,6 +299,9 @@ public partial class MusicianWorkChecks : Node {
 			"Spent players learn almost nothing and play worse");
 		singer.voiceWear = .7f;
 		Check(RehearsalRoomRules.HoarsePenalty(singer) > .05f && desk.ConditionNotes(act).Any(l => l.Contains("hoarse")), "A tired voice is heard, in words");
+		// A tour may have been offered and taken while the weeks went by; let it finish first.
+		while (desk.OpenTour(act.artistId)?.Status == TourStatus.Booked) clock.EndDay();
+		singer.voiceWear = .7f; singer.tiredness = .9f;
 		Check(desk.SendHome(act, 2, out message), "Sent home: " + message);
 		Check(!desk.BookRehearsalWeek(act, RehearsalFocus.Harmonies, out _), "No rehearsal for an act sent home");
 		for (int i = 0; i < 10; i++) clock.EndDay();
@@ -306,13 +347,14 @@ public partial class MusicianWorkChecks : Node {
 			continuousStrain: true, writers: true));
 		try {
 			Musician writer = people[2];
-			writer.ceilingWriting = 0f; writer.birthYear = year - 19;
+			writer.ceilingWriting = 0f; writer.birthYear = year - 19; writer.creativity = .4f;
 			MemberGrowthService.RestoreWriterCentre(0f);
 			float craft = writer.creativity;
 			for (int i = 0; i < 40; i++) MemberGrowthService.WriterLesson(writer, 1f, year);
 			Check(writer.creativity >= craft && writer.creativity <= writer.ceilingWriting + .0001f,
 				$"Forty songs teach: {craft:F3} -> {writer.creativity:F3}, ceiling {writer.ceilingWriting:F3}");
 			Musician other = people[0];
+			other.creativity = .5f;   // room to give up the average, whoever this is
 			other.ceilingWriting = 0f; other.writerLessons = 0f; other.writerGain = 0f;
 			float idle = other.creativity, learned = writer.creativity;
 			MemberGrowthService.RecentreWriters(new List<(Musician, float)> { (writer, 1f), (other, 1f) }, year);

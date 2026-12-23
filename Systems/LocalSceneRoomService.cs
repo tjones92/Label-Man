@@ -231,7 +231,12 @@ public static partial class LocalSceneRoomService {
                 // Followers in the room's region come to see their act (CelebrityFanbaseDesign.md §2.4; causal only, else 0).
                 int followers = 0;
                 if (MediaFollowerDemand.Causal && ScenePlaceRegistry.Get(room.PlaceId)?.MarketRegionId is string fanRegion)
-                    foreach (var slot in bill.Appearances) followers += MediaAtmosphereService.FollowerLiveHeads(slot.ArtistId, fanRegion);
+                    foreach (var slot in bill.Appearances) {
+                        if (BandLife.LiveFans && ArtistManager.Instance?.GetArtist(slot.ArtistId) is { isPlayerOwned: true } mine && PlayerDesk.Instance is { } desk) {
+                            var turnout = desk.LiveTurnout(mine, room.PlaceId, LiveAudience.Of(room.Kind), day);
+                            followers += turnout.Came + turnout.Friends;
+                        } else followers += MediaAtmosphereService.FollowerLiveHeads(slot.ArtistId, fanRegion);
+                    }
                 bill.ExpectedAudience = bill.Appearances.Count == 0 ? 0 : Math.Min(bill.Capacity,
                     (int)(bill.Capacity * (.30 + .15 * drawing + standingDraw)) + followers);
                 if (HasBookings) PlaceBookings(bill, room);
@@ -420,7 +425,12 @@ public static partial class LocalSceneRoomService {
             // The room is where die-hards are made (CelebrityFanbaseDesign.md §2.2): each act's share of the crowd.
             if (MediaFollowerDemand.Active && room.IsPerformance && bill.Attendance > 0
                 && ScenePlaceRegistry.Get(room.PlaceId)?.MarketRegionId is string crowdRegion)
-                foreach (var slot in performed) MediaAtmosphereService.NoteLiveCrowd(slot.ArtistId, crowdRegion, bill.Attendance / (float)performed.Length);
+                foreach (var slot in performed) {
+                    // --live-fans: the player's acts are counted from who was in the room, after the set is read.
+                    if (BandLife.LiveFans && ArtistManager.Instance?.GetArtist(slot.ArtistId) is { isPlayerOwned: true } mine)
+                        PlayerDesk.Instance?.NoteRoomNight(mine, room, bill, slot, bill.Attendance / performed.Length);
+                    else MediaAtmosphereService.NoteLiveCrowd(slot.ArtistId, crowdRegion, bill.Attendance / (float)performed.Length);
+                }
             bill.Response = performed.Length == 0 ? "No set went ahead." : bill.Attendance >= capacity * .6
                 ? "A busy room stayed for the sets." : "A small audience stayed for the sets.";
             foreach (var slot in performed) {

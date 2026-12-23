@@ -533,8 +533,8 @@ One owner for each fact.
   labelled legacy bookings. Don't invent past dates.
 - Player and AI rules must reach the same totals for the same work. Player acts are detailed first because AI acts have no
   dates.
-- **Known obstacle:** the lasting-fan systems (`FanAttachment`, `ArtistFanbase`) currently skip the player's acts and records. Decide how live audiences become
-  lasting fans before promising strongholds. Don't bolt on another follower count.
+- Lasting fans from live dates use the media following (§14). The purchase-based returning buyers (`FanAttachment`,
+  `ArtistFanbase`) still skip the player's records: an open parity gap, separate from live work. Don't bolt on another follower count.
 - All new chance uses stable keys. A switched-off feature must leave AI-only runs byte-identical.
 
 ## 8. Build order
@@ -696,3 +696,28 @@ hidden with it on; a road booking already made in an old save runs out as before
 Not built: the player bringing offers beyond the existing booker pitch; help paying; support slots; asking for a different
 route or a free date; recording on the road; a veto for acts the label formed (§4.9); managers changing over time; lasting
 fans from live dates. Stock, DJs and the rest of §4.5 are Phase 4. Fees, crowd shares and odds are untuned.
+
+## 14. Lasting fans from live dates, as built (2026-12-23)
+
+Author's rulings: no flat cut of the crowd. Rooms draw from the demographic cells by kind of venue, hour and season; new
+fans depend on how good the night was and how many there didn't already know the act. Followers in a town turn out and
+bring friends. Records still matter, but steady work softens the cost of having none out.
+
+Code: `Systems/LiveAudience.cs` (rules), `Systems/PlayerDesk.LiveFans.cs`. Switch `--live-fans`, on in the default game,
+player acts only. It adds to the existing media following; there is no second follower count.
+
+- **Who is there.** Census cells weighted by the venue's age pull, the hour, school term or summer, and town or country.
+  Their tastes set how well the act suits them.
+- **Who is won.** Performance quality, set length, package billing, and fit. The town has a going-out circuit (2% of the
+  metro, at least 1,500); those who have seen the act are mostly used up, and come back over about 18 months.
+- **Turnout.** A tenth of the followers in reach of a town (more with a hot record), each bringing .6 friends.
+- **Silence.** Recent new fans cut the no-record-in-a-year loss by up to 70%.
+- **Told in words** in road letters and by home bookers.
+
+Town populations are approximate 1960 metro figures written from memory; check them. All rates are untuned.
+
+Limits: followings exist only for American regions, so a British act wins none. A test tour of 13 one-nighters by an
+unknown band won about 80 followers, too few yet to open a launch book (100 copies asked).
+
+**Still to build** (author): a different route or free date, helping pay, support slots, recording on the road (with
+Phase 4). Forming an act, and so the veto over one, is for the distant future.

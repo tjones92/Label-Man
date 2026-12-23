@@ -1507,6 +1507,7 @@ public partial class PlayerDesk {
 		Tours = tours.ToList(),
 		LiveSongs = new Dictionary<string, LiveSongHistory>(liveSongs),
 		TownNights = new Dictionary<string, int>(townNights),
+		TownCircuit = new Dictionary<string, TownCircuit>(townCircuit),
 		ShortedBy = shortedBy.OrderBy(n => n, StringComparer.Ordinal).ToList(),
 	};
 
@@ -1515,10 +1516,11 @@ public partial class PlayerDesk {
 		knewAndHid.Clear(); requestCooldownWeek.Clear(); sessionPlayers.Clear(); writingSessions.Clear();
 		musicianWorkDay = s?.WorkDay ?? -1;
 		rehearsalWeeks.Clear(); lessons.Clear(); sessionWork.Clear(); remarks.Clear();
-		tours.Clear(); liveSongs.Clear(); townNights.Clear(); shortedBy.Clear();
+		tours.Clear(); liveSongs.Clear(); townNights.Clear(); shortedBy.Clear(); townCircuit.Clear();
 		tours.AddRange(s?.Tours ?? new List<Tour>());
 		foreach (var pair in s?.LiveSongs ?? new()) liveSongs[pair.Key] = pair.Value;
 		foreach (var pair in s?.TownNights ?? new()) townNights[pair.Key] = pair.Value;
+		foreach (var pair in s?.TownCircuit ?? new()) townCircuit[pair.Key] = pair.Value;
 		shortedBy.UnionWith(s?.ShortedBy ?? new List<string>());
 		remarks.AddRange(s?.Remarks ?? new List<ActRemark>());
 		rehearsalWeeks.AddRange(s?.RehearsalWeeks ?? new List<RehearsalWeek>());
@@ -1564,6 +1566,7 @@ public sealed class BandRoomSaveData {
 	public List<Tour> Tours { get; set; } = new();
 	public Dictionary<string, LiveSongHistory> LiveSongs { get; set; } = new();
 	public Dictionary<string, int> TownNights { get; set; } = new();
+	public Dictionary<string, TownCircuit> TownCircuit { get; set; } = new();
 	public List<string> ShortedBy { get; set; } = new();
 }
 

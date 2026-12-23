@@ -144,6 +144,23 @@ public static partial class MediaAtmosphereService {
 		opening.Adult += adult;
 	}
 
+	/// <summary>--live-fans: followers won in a room, booked at once, never past the people who fit the act.</summary>
+	internal static void WinLiveFans(SimulatedArtist a, string regionId, float young, float adult, float warmth, GameDate date) {
+		MediaFollowingState fs = EnsureFollowing(a);
+		var region = ChartManager.Instance?.GetAllRegions().FirstOrDefault(r => r.regionId == regionId);
+		if (fs == null || region == null || young + adult <= 0f) return;
+		if (!fs.Regions.TryGetValue(regionId, out var fr)) fs.Regions[regionId] = fr = new FollowingRegion();
+		double people = region.EconomicPopulation * 1e6;
+		float youngShare = BroadcastExposure.GroupShare(ViewerGroup.Teen, date.year) + BroadcastExposure.GroupShare(ViewerGroup.YoungAdult, date.year);
+		float before = fr.YoungTotal();
+		float after = MediaFollowing.Join(before, young, people * youngShare * MediaFollowing.AudienceFit(a.primaryGenre, young: true));
+		fr.Young[date.year] = fr.Young.GetValueOrDefault(date.year) + (after - before);
+		fr.Adult = MediaFollowing.Join(fr.Adult, adult,
+			people * BroadcastExposure.GroupShare(ViewerGroup.Adult, date.year) * MediaFollowing.AudienceFit(a.primaryGenre, young: false));
+		fs.LiveWarmth += warmth;
+		fs.LastLiveDay = fs.LastActiveDay = BroadcastExposure.DayIndex(date);
+	}
+
 	private static void FollowingWeek(Evidence evidence, GameDate weekEnd) {
 		var regions = evidence.Regions;
 		int r = regions.Count;
@@ -436,9 +453,12 @@ public static partial class MediaAtmosphereService {
 			bool cold = coldAdult > 0f && (lastLiveHit >= 0 ? MediaFollowerDemand.ColdSinceHit(lastLiveHit, today)
 				: fs.OpeningLastHitDay is int openingHit && today - openingHit > MediaFollowerDemand.ColdDays);
 			bool groupClock = GroupFandomDecay.Applies(artist);
-			var (youngLoss, adultLoss, adultExtra) = MediaFollowing.StandingLoss(silent, cold, coldAdult, switching, groupClock);
+			fs.LiveWarmth = fs.LiveWarmth < .5f ? 0f : fs.LiveWarmth * MediaFollowing.WarmthWeeklyRetention;
+			float quiet = MediaFollowing.SilenceScale(fs.LiveWarmth, fs.YoungTotal() + fs.AdultTotal());
+			var (youngLoss, adultLoss, adultExtra) = MediaFollowing.StandingLoss(silent, cold, coldAdult, switching, groupClock, quiet);
 			float driftYoung = groupClock ? GroupFandomDecay.YoungWeeklyDrift : driftYoungSolo, driftAdult = groupClock ? GroupFandomDecay.AdultWeeklyDrift : driftAdultSolo;
 			float silenceYoung = groupClock ? GroupFandomDecay.YoungWeeklySilence : silenceYoungSolo, silenceAdult = groupClock ? GroupFandomDecay.AdultWeeklySilence : silenceAdultSolo;
+			silenceYoung *= quiet; silenceAdult *= quiet;
 			double joinBuy = 0, joinTv = 0, joinPress = 0, joinSeries = 0, joinLive = 0;
 			selfYoung.TryGetValue(id, out float[] selfY); selfAdult.TryGetValue(id, out float[] selfA);
 			if (!followingSinceRow.TryGetValue(id, out double[] flow)) followingSinceRow[id] = flow = new double[FlowCount];
@@ -570,6 +590,8 @@ public static partial class MediaAtmosphereService {
 		// Forget acts with nothing left: no following, no regard, no attention.
 		foreach (string id in state.Following.Keys.ToList()) {
 			MediaFollowingState s = state.Following[id];
+			// A working act keeps even a small first following.
+			if (s.LastLiveDay is int lastNight && today - lastNight < MediaFollowing.SilenceDays && s.YoungTotal() + s.AdultTotal() >= 1f) continue;
 			if (s.State == SalienceState.None && s.Regard.Count == 0 && s.YoungTotal() + s.AdultTotal() < FollowingPruneFloor && s.Salience() < 1e-4f) {
 				state.Following.Remove(id);
 				followingSinceRow.Remove(id);

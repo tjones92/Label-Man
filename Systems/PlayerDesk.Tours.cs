@@ -324,7 +324,16 @@ public partial class PlayerDesk {
 		bool package = t.Kind is TourKind.TeenPackage or TourKind.CountryPackage;
 		float share = Mathf.Clamp(.12f + .5f * known + .15f * a.momentum + .04f * Math.Min(5, before) + (package ? .4f : 0f)
 			+ .3f * (BandLife.Unit($"{t.Id}|crowd|{date.Day}") - .5f), .03f, 1f);
-		date.Crowd = (int)(TourRules.Capacity(t.Kind) * share);
+		// --live-fans: followers in reach of the town turn out on top of that, with friends.
+		var setting = LiveAudience.Of(t.Kind);
+		var turnout = LiveTurnout(a, date.PlaceId, setting, date.Day);
+		date.Crowd = Math.Min(TourRules.Capacity(t.Kind), (int)(TourRules.Capacity(t.Kind) * share) + turnout.Came + turnout.Friends);
+		if (BandLife.LiveFans) {
+			var slot = new SceneAppearance { ArtistId = a.artistId, PersonIds = people.Select(m => m.personId).ToList(), StartHour = 20 };
+			var heard = ScenePerformanceService.Resolve(new SceneBill { Id = $"{t.Id}|{date.Day}" }, slot, a);
+			var night = PlayToCrowd(a, date.PlaceId, setting, date.Day, slot.StartHour, date.Crowd, turnout, LiveAudience.Quality(heard), t.SetMinutes);
+			if (LiveWord(night, date.Crowd, town) is { } word && BandLife.Chance($"{t.Id}|word|{date.Day}", .35f)) t.WeekNotes.Add(word);
+		}
 		townNights[standing] = before + 1;
 
 		// The money. A promoter who is not honest pays short, and you remember the name.
