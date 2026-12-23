@@ -119,7 +119,7 @@ func _build_preview(column: VBoxContainer) -> void:
 	_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(_caption)
 	var angles := ButtonGroup.new()
-	for option in [["Front", 0], ["Candid", Booth.DEFAULT_ANGLE], ["Three-quarter", 26]]:
+	for option in [["Front", 0], ["Candid", Booth.DEFAULT_ANGLE], ["Turned", 9]]:
 		var button := _button(option[0], _set_angle.bind(option[1]))
 		button.toggle_mode = true
 		button.button_group = angles

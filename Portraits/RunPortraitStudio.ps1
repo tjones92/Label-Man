@@ -20,17 +20,15 @@ if (-not $Godot) {
 $repo = Split-Path -Parent $PSScriptRoot
 $studio = Join-Path $repo 'tmp/portrait-studio'
 $assets = Join-Path $repo 'Art/Characters'
-New-Item -ItemType Directory -Force -Path (Join-Path $studio 'Portraits'), (Join-Path $studio 'Art/Characters') | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $studio 'Portraits/Paint'), (Join-Path $studio 'Art/Characters') | Out-Null
 
 Get-ChildItem -LiteralPath $PSScriptRoot -File |
-    Where-Object { $_.Extension -in '.gd', '.gdshader', '.tscn', '.uid', '.png', '.import' } |
+    Where-Object { $_.Extension -in '.gd', '.gdshader', '.gdshaderinc', '.tscn', '.uid' } |
     Copy-Item -Destination (Join-Path $studio 'Portraits') -Force
-Get-ChildItem -LiteralPath $assets -File |
-    Where-Object { $_.Name -like 'defaultmale.glb*' -or $_.Name -like 'rnr *.glb*' } |
+Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'Paint') -File |
+    Copy-Item -Destination (Join-Path $studio 'Portraits/Paint') -Force
+Get-ChildItem -LiteralPath $assets -File -Filter 'defaultmale.glb*' |
     Copy-Item -Destination (Join-Path $studio 'Art/Characters') -Force
-Get-ChildItem -LiteralPath $assets -Directory |
-    Where-Object { $_.Name -like 'young_*_male' -or $_.Name -like 'old_*_male' } |
-    Copy-Item -Destination (Join-Path $studio 'Art/Characters') -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'standalone.godot.txt') -Destination (Join-Path $studio 'project.godot') -Force
 
 & $Godot --headless --path $studio --import

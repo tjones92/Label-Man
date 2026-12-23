@@ -4,19 +4,21 @@ extends RefCounted
 enum Gene { AGE, MELANIN, UNDERTONE, FACE_LENGTH, JAW, CHEEKS, NOSE_WIDTH, NOSE_DEPTH, EYE_TILT, LIPS, EARS, EYE_COLOR }
 
 const LABELS := ["Age", "Melanin", "Undertone", "Face length", "Jaw width", "Cheekbones",
-	"Nose width", "Nose profile", "Eye tilt", "Lip fullness", "Ear width", "Eye color"]
+	"Nose width", "Nose length", "Eye tilt", "Lip fullness", "Ear width", "Eye color"]
 const EYE_COLOR_NAMES := ["Dark Brown", "Warm Hazel", "Blue-Gray", "Muted Green"]
 const EYE_COLORS := [Color("#75482d"), Color("#97723d"), Color("#718692"), Color("#6f7c62")]
 const MIN_AGE := 18
 const MAX_AGE := 80
-const HEAD_SHAPES := ["head-diamond", "head-invertedtriangular", "head-oval",
-	"head-rectangular", "head-round"]
-const NOSE_SHAPES := ["nose-curve-convex", "nose-greek-incr", "nose-base-up",
-	"nose-scale-vert-incr", "nose-point-up", "nose-compression-uncompress"]
 
+# The younger plates have long lashes, so fewer men borrow their eyes.
+const LASHES := [1.0, 1.0, 1.0, 0.55, 0.45, 0.6]
+# Melanin of the sitter in each painting. Nearby plates are likelier picks.
+const PLATE_TONES := [0.70, 0.38, 0.42, 0.88, 0.10, 0.48]
+# The frowning plate would fight an open grin.
+const FROWN := 1
+const GRINS := [2, 4]
+enum Pigment { BLACK, UMBER, CHESTNUT, SAND, SILVER }
 
-const SAFE_DETAILS := ["cheek-volume-incr", "chin-cleft-incr", "chin-prominent-incr",
-	"ear-lobe-incr", "ear-flap-incr", "forehead-temple-incr"]
 
 static func from_seed(seed_text: String) -> PackedInt32Array:
 	var bytes := ("label-man/portrait/v1/" + seed_text).sha256_buffer()
@@ -32,46 +34,70 @@ static func from_seed(seed_text: String) -> PackedInt32Array:
 	return genes
 
 
-static func morph_amount(genes: PackedInt32Array, gene: Gene, decreasing := false) -> float:
-	if gene == Gene.AGE:
-		return age_amount(genes)
-	var amount := genes[gene] * 0.02 - 1.0
-	return clampf(-amount if decreasing else amount, 0.0, 1.0)
-
-
 static func age_amount(genes: PackedInt32Array) -> float:
-	return smoothstep(28.0, float(MAX_AGE), float(genes[Gene.AGE]))
+	return clampf((genes[Gene.AGE] - 26.0) / (MAX_AGE - 26.0), 0.0, 1.0)
 
 
-static func detail_weights(seed_text: String, keys: Dictionary[String, float]) -> Dictionary[String, float]:
-	var weights: Dictionary[String, float] = {}
-	if seed_text.is_empty():
-		return weights
-
-	var seed := "label-man/portrait/details/v1/" + seed_text + "/"
-	var profile := _pick_shape(seed + "head", HEAD_SHAPES)
-	var nose := _pick_shape(seed + "nose", NOSE_SHAPES)
-	for key in keys:
-		var canonical := key.trim_prefix("l-").trim_prefix("r-")
-		var roll := _detail_roll(seed + canonical)
-		var amount: float
-		if key in HEAD_SHAPES:
-			# A distinct silhouette needs one coherent profile.
-			amount = lerpf(0.38, 0.64, roll) if key == profile else 0.0
-		elif key in NOSE_SHAPES:
-			amount = lerpf(0.34, 0.62, roll) if key == nose else 0.0
-		elif canonical in SAFE_DETAILS:
-			# Sparse details keep neighboring morphs from averaging together.
-			amount = smoothstep(0.46, 0.96, roll)
-			if key != canonical:
-				amount *= lerpf(0.88, 1.0, _detail_roll(seed + key))
-		weights[key] = keys[key] * amount
-	return weights
+static func gray_amount(genes: PackedInt32Array, seed_text: String) -> float:
+	var onset := lerpf(36.0, 52.0, roll(seed_text, "gray"))
+	return smoothstep(onset, onset + 26.0, float(genes[Gene.AGE]))
 
 
-static func _detail_roll(channel: String) -> float:
-	return float(channel.sha256_buffer().decode_u16(0)) / 65535.0
+static func hair_pigment(genes: PackedInt32Array, seed_text: String) -> int:
+	var pick := roll(seed_text, "pigment")
+	var fair := 1.0 - smoothstep(0.12, 0.62, genes[Gene.MELANIN] / 100.0)
+	if pick < 0.24 * fair:
+		return Pigment.SAND
+	if pick < 0.52 * fair:
+		return Pigment.CHESTNUT
+	return Pigment.UMBER if pick < 0.52 * fair + (1.0 - 0.52 * fair) * 0.5 else Pigment.BLACK
 
 
-static func _pick_shape(channel: String, choices: Array) -> String:
-	return choices[mini(int(_detail_roll(channel) * choices.size()), choices.size() - 1)]
+## Which painting lends the head, its outline, the eyes, the nose and the mouth.
+static func plates(genes: PackedInt32Array, seed_text: String) -> Dictionary[String, int]:
+	var melanin := genes[Gene.MELANIN] / 100.0
+	var picks: Dictionary[String, int] = {
+		"head": _pick_plate(seed_text, "head", melanin, 0.16),
+		"outline": _pick_plate(seed_text, "outline", melanin, 0.45),
+		"mouth": _pick_plate(seed_text, "mouth", melanin, 0.30),
+		"nose": _pick_plate(seed_text, "nose", melanin, 0.22),
+	}
+	picks["eyes"] = _pick_plate(seed_text, "eyes", melanin, 0.40, FROWN if picks["mouth"] in GRINS else -1)
+	return picks
+
+
+## Shader sliders from -1 to 1: the visible genes, then quieter seeded traits.
+static func proportions(genes: PackedInt32Array, seed_text: String) -> Dictionary[String, float]:
+	var sliders := {"face_length": Gene.FACE_LENGTH, "jaw": Gene.JAW, "cheeks": Gene.CHEEKS,
+		"nose_width": Gene.NOSE_WIDTH, "nose_length": Gene.NOSE_DEPTH, "eye_tilt": Gene.EYE_TILT,
+		"lips": Gene.LIPS, "ears": Gene.EARS}
+	var values: Dictionary[String, float] = {}
+	for key: String in sliders:
+		values[key] = genes[sliders[key]] * 0.02 - 1.0
+	for key in ["eye_spacing", "eye_size", "mouth_width", "forehead", "brow_height", "brow_weight"]:
+		values[key] = roll(seed_text, key) * 2.0 - 1.0
+	values["outline_mix"] = roll(seed_text, "outline_mix")
+	return values
+
+
+## A stable number from 0 to 1 for one named trait.
+static func roll(seed_text: String, channel: String) -> float:
+	return float(("label-man/portrait/v2/" + seed_text + "/" + channel).sha256_buffer().decode_u16(0)) / 65535.0
+
+
+static func _pick_plate(seed_text: String, channel: String, melanin: float, spread: float, avoid := -1) -> int:
+	var weights := PackedFloat32Array()
+	var total := 0.0
+	for i in PLATE_TONES.size():
+		var gap: float = (PLATE_TONES[i] - melanin) / spread
+		var weight := 0.0 if i == avoid else exp(-gap * gap) + 0.03
+		if channel == "eyes":
+			weight *= LASHES[i]
+		weights.append(weight)
+		total += weight
+	var pick := roll(seed_text, "plate/" + channel) * total
+	for i in weights.size():
+		pick -= weights[i]
+		if pick <= 0.0 and weights[i] > 0.0:
+			return i
+	return 0
