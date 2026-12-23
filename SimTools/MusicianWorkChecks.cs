@@ -1,0 +1,167 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using Godot;
+
+/// <summary>
+/// LiveTouringDirective.md Phase 1 short checks (§9): work lands the day it is done, signing doesn't slow anyone,
+/// nothing counts twice against January, rust comes and goes, tightness belongs to the line-up.
+///   --path . SimTools/MusicianWorkChecks.tscn -- --default-simulation-profile --seed=1001
+/// Prints MUSICIAN_WORK_CHECKS_PASS / _FAIL.
+/// </summary>
+public partial class MusicianWorkChecks : Node {
+	private int checks;
+	private void Check(bool ok, string why) { if (!ok) throw new InvalidOperationException(why); checks++; GD.Print("ok: " + why); }
+
+	public override void _Ready() {
+		try {
+			var desk = PlayerDesk.Instance; var clock = TimeManager.Instance;
+			Check(BandLife.MusicianWork && BandLife.GrowthEnabled, "The default profile turns musician work on");
+			Check(!BandLife.AiLiveGrowth && !BandLife.AiLineUpTightness, "The AI switches ship off");
+			Check(desk.FoundLabel("Work Checks", "detroit", FoundingArchetype.ExMusician, out var message), "Found: " + message);
+			desk.Label.cashReserves = 5000f;
+			int year = clock.CurrentDate.year;
+
+			var bands = ArtistManager.Instance.GetAllArtists()
+				.Where(a => a.isActive && string.IsNullOrEmpty(a.labelId)
+					&& BandLifeService.IsClubFamilyGenre(a.primaryGenre) && a.members.Count(m => m.isActive && m.lifeState == MemberLifeState.Active) >= 4)
+				.OrderBy(a => a.artistId, StringComparer.Ordinal).Take(2).ToList();
+			Check(bands.Count == 2, "Two working club bands to sign");
+			var act = bands[0];
+			foreach (var a in bands) {
+				desk.Label.SignArtist(a, year, desk.Label.GenerateTermSheet(a, year));
+				ArtistManager.Instance.SignArtist(a, desk.Label.labelId, year);
+			}
+
+			// ---- the signing fault: four weeks signed with nothing booked ----
+			var people = act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active).ToList();
+			foreach (var m in people) MemberGrowthService.Prepare(m, act, year);
+			var before = people.ToDictionary(m => m.personId, m => (m.effectiveHours, m.stageHours, m.instrumentalSkill, m.stagePresence));
+			for (int i = 0; i < 29; i++) clock.EndDay();
+			foreach (var m in people.Where(m => m.lifeState == MemberLifeState.Active)) {
+				float room = m.hoursByKind[(int)WorkKind.ClubSet], rehearsal = m.hoursByKind[(int)WorkKind.Rehearsal];
+				Check(room >= MemberGrowthService.ClubRoomHours / 52f * 3.9f && rehearsal > 0f,
+					$"{m.firstName}: {room:F0} club hours and {rehearsal:F0} of rehearsal in four weeks signed");
+				Check(m.effectiveHours > before[m.personId].effectiveHours && m.stagePresence >= before[m.personId].stagePresence
+					&& m.liveCovered > 0.07f && m.liveCovered < 0.09f, $"{m.firstName}: learned day by day, {m.liveCovered:P0} of the year counted off January");
+			}
+			Check(people.All(m => m.handRust == 0f), "A working band does not rust");
+			Check(act.playedTogether is { Count: > 0 }, "The act has time played together on the books");
+
+			// ---- the same work however it is divided ----
+			Musician Twin() {
+				var m = JsonSerializer.Deserialize<Musician>(JsonSerializer.Serialize(people[0], new JsonSerializerOptions { IncludeFields = true }),
+					new JsonSerializerOptions { IncludeFields = true });
+				return m;
+			}
+			Musician whole = Twin(), pieces = Twin();
+			Check(whole.effectiveHours == people[0].effectiveHours && whole.ceilingStage == people[0].ceilingStage, "Work survives a save round trip");
+			var solo = new SimulatedArtist { artistId = "check_solo", members = new List<Musician> { whole } };
+			MusicianWorkService.Credit(solo, solo.members, WorkKind.ClubSet, 40f, year);
+			var other = new SimulatedArtist { artistId = "check_solo2", members = new List<Musician> { pieces } };
+			for (int i = 0; i < 40; i++) MusicianWorkService.Credit(other, other.members, WorkKind.ClubSet, 1f, year);
+			Check(Math.Abs(whole.effectiveHours - pieces.effectiveHours) < .01f && Math.Abs(whole.instrumentalSkill - pieces.instrumentalSkill) < .0001f,
+				"Forty hours at once and forty single hours end the same");
+
+			// ---- kinds of work ----
+			Musician club = Twin(), package = Twin();
+			var c = new SimulatedArtist { artistId = "check_club", members = new List<Musician> { club } };
+			var p = new SimulatedArtist { artistId = "check_pkg", members = new List<Musician> { package } };
+			MusicianWorkService.Credit(c, c.members, WorkKind.ClubSet, 180f, year);
+			MusicianWorkService.Credit(p, p.members, WorkKind.OneNighter, 60f, year);
+			Check(club.effectiveHours > package.effectiveHours, "Club nights teach more playing than one-nighters");
+			Check((package.stageHours - people[0].stageHours) / 60f > (club.stageHours - people[0].stageHours) / 180f, "A one-nighter teaches more stagecraft an hour");
+			Check(club.instrumentalSkill <= Math.Max(club.ceilingInstrumental, club.formationInstrumental) + .0001f
+				&& club.stagePresence <= Math.Max(club.ceilingStage, club.formationStage) + .0001f, "Nobody passes a ceiling");
+
+			// ---- rust ----
+			Musician idle = Twin();
+			for (int d = 0; d < 14; d++) MusicianWorkService.EndDay(idle);
+			Check(idle.handRust == 0f, "Two weeks off does nothing");
+			for (int d = 14; d < 182; d++) MusicianWorkService.EndDay(idle);
+			float audible = MusicianWorkService.HandPenalty(idle), rust = idle.handRust, learned = idle.instrumentalSkill;
+			Check(audible > .02f && audible <= MusicianWorkService.RustGreenCost, $"Six months off is audible ({audible:F3} off tonight)");
+			for (int d = 0; d < 10; d++) { idle.dayPlayHours = 2f; MusicianWorkService.EndDay(idle); }
+			Check(idle.handRust < rust * .25f && idle.instrumentalSkill == learned, "Twenty hours of work mostly repairs it, and nothing learned was lost");
+
+			// ---- time off rusts a signed act through the desk's own days ----
+			var resting = bands[1];
+			desk.GiveTimeOffForChecks(resting, 12);
+			for (int i = 0; i < 70; i++) clock.EndDay();
+			var restingPeople = resting.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active).ToList();
+			Check(restingPeople.Count > 0 && restingPeople.All(m => m.handRust > 0f), "Ten weeks sent home: they've got rusty");
+
+			// ---- tightness belongs to the line-up ----
+			float tight = MusicianWorkService.Tightness(act);
+			var active = act.members.Where(m => m.isActive).ToList();
+			Musician leaver = active.FirstOrDefault(m => m.primaryRole == MusicianRole.Drums) ?? active[^1];
+			Musician stranger = Twin(); stranger.personId = "check_new_drummer"; stranger.primaryRole = leaver.primaryRole; stranger.joinedYear = year;
+			leaver.isActive = false; act.members.Add(stranger);
+			float broken = MusicianWorkService.Tightness(act);
+			Check(broken < tight - .02f, $"A new player breaks his pairs: {tight:F2} -> {broken:F2}");
+			leaver.isActive = true; stranger.isActive = false;
+			Check(Math.Abs(MusicianWorkService.Tightness(act) - tight) < .001f, "The old line-up still has its time together");
+
+			// ---- a dated set as it is played ----
+			float played = people[0].hoursByKind[(int)WorkKind.ClubSet], hours = people[0].effectiveHours;
+			MusicianWorkService.CreditSet(act, people.Select(m => m.personId).ToList(), 2f, false, LocalSceneRoomService.Day(clock.CurrentDate), year);
+			Check(people[0].hoursByKind[(int)WorkKind.ClubSet] == played + 2f && people[0].effectiveHours > hours, "A set played tonight teaches tonight");
+
+			// ---- the save keeps the time played together ----
+			var fields = new JsonSerializerOptions { IncludeFields = true };
+			var loaded = JsonSerializer.Deserialize<List<LineUpPair>>(JsonSerializer.Serialize(act.playedTogether, fields), fields);
+			Check(loaded.Count == act.playedTogether.Count && loaded[0].hours == act.playedTogether[0].hours, "Pair history survives a save");
+
+			// ---- hearing them again ----
+			ScoutingObservation Heard(int day, float playing) => new() { Id = "h" + day, EventId = "h" + day, Kind = ScoutingEvidenceKind.Performance,
+				OccurredDay = day, Coverage = 1f, PersonIds = new() { "a" },
+				Interpretation = new ScenePerformanceSnapshot { Execution = playing, Communication = .5f } };
+			var dossier = new ScoutingDossier { ArtistId = "check", Observations = new() { Heard(10, .40f) } };
+			Check(PlayerDesk.SinceLastHeard(dossier) == null, "One hearing compares with nothing");
+			dossier.Observations.Add(Heard(120, .65f));
+			string since = PlayerDesk.SinceLastHeard(dossier);
+			Check(since != null && since.Contains("surer"), "Two hearings: " + since);
+			dossier.Observations[1] = Heard(120, .44f);
+			Check(PlayerDesk.SinceLastHeard(dossier).Contains("about the same"), "A small difference is about the same");
+
+			// ---- AI acts: fifty-two weekly shares come to one January pass ----
+			var sample = ArtistManager.Instance.GetAllArtists().First(a => a.isActive && string.IsNullOrEmpty(a.labelId)
+				&& a.prospectMarketStatus == ProspectMarketStatus.Seeking && a.members.Any(m => m.isActive));
+			BandLife.Switches saved = BandLife.CaptureSwitches();
+			BandLife.RestoreSwitches(new BandLife.Switches(true, true, false, LineupChurnScope.World, true, true, false, true, true,
+				continuousStrain: true, aiGrowth: true));
+			try {
+				List<Musician> Copies() => sample.members.Where(m => m.isActive).Select(m => {
+					var json = new JsonSerializerOptions { IncludeFields = true };
+					var copy = JsonSerializer.Deserialize<Musician>(JsonSerializer.Serialize(m, json), json);
+					MemberGrowthService.Prepare(copy, sample, year);
+					copy.liveYear = 0; copy.liveCovered = 0f; copy.lifeState = MemberLifeState.Active;
+					return copy;
+				}).ToList();
+				var weeklyPeople = Copies(); var januaryPeople = Copies();
+				for (int w = 0; w < 52; w++) {
+					MemberGrowthService.OnActWeek(sample, weeklyPeople, .45f, 0, year);
+					MemberGrowthService.EndPass(weekly: true);
+				}
+				var live = weeklyPeople.Select(m => (m.effectiveHours, m.stageHours)).ToList();
+				MemberGrowthService.OnActYear(sample, januaryPeople, .45f, 0, year);
+				MemberGrowthService.EndPass();
+				Check(live.Zip(januaryPeople).All(p => Math.Abs(p.First.effectiveHours - p.Second.effectiveHours) < .5f
+					&& Math.Abs(p.First.stageHours - p.Second.stageHours) < .5f), $"52 weekly shares equal one year ({live[0].effectiveHours:F1} vs {januaryPeople[0].effectiveHours:F1} h)");
+				float had = weeklyPeople[0].effectiveHours;
+				MemberGrowthService.OnActYear(sample, weeklyPeople, .45f, 0, year);
+				MemberGrowthService.EndPass();
+				Check(Math.Abs(weeklyPeople[0].effectiveHours - had) < .5f, "January does not count the credited weeks again");
+			} finally {
+				BandLife.RestoreSwitches(saved);
+			}
+
+			GD.Print($"MUSICIAN_WORK_CHECKS_PASS checks={checks}");
+			GetTree().Quit(0);
+		} catch (Exception e) {
+			GD.PrintErr("MUSICIAN_WORK_CHECKS_FAIL: " + e);
+			GetTree().Quit(3);
+		}
+	}
+}

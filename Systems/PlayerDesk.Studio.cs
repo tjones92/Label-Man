@@ -248,6 +248,7 @@ public partial class PlayerDesk {
         if (!StudioSide(side, out var session, out var cut, out message)) return false;
         int minutes = StudioRehearsalMinutesFor(cut);
         if (!SpendStudioWork(session, minutes, $"Rehearsed {cut.Choice.Title}", out message, false)) return false;
+        CreditStudioWork(session, minutes);
         cut.Rehearsals++; session.WorkloadMinutes += minutes * .6f;
         if (LeadVocalCraft(ArtistManager.Instance?.GetArtist(session.ArtistId)).HasValue)
             CreditConvictionWork(MartiniId, 3, $"rehearsing the singers on “{cut.Choice.Title}”");
@@ -261,6 +262,7 @@ public partial class PlayerDesk {
         if (!StudioSide(side, out var session, out var cut, out message)) return false;
         if (cut.Structure == null || !cut.Structure.Parts.Contains(part)) { message = "This song has no such part."; return false; }
         if (!SpendStudioWork(session, StudioPartRehearsalMinutes, $"Rehearsed the {StudioSongStructures.PartName(part)} of {cut.Choice.Title}", out message, false)) return false;
+        CreditStudioWork(session, StudioPartRehearsalMinutes);
         cut.PartRehearsals[(int)part]++; session.WorkloadMinutes += StudioPartRehearsalMinutes * .6f;
         Changed?.Invoke(); return true;
     }
@@ -368,6 +370,8 @@ public partial class PlayerDesk {
             vocal += backing; feel += Math.Max(0, backing) * .4f;
         }
         ensemble += CutItMonoTakeLift(session);
+        var (conditionVocal, conditionEnsemble) = StudioConditionEffect(session, act);
+        vocal += conditionVocal; ensemble += conditionEnsemble;
         var take = new SessionTake {
             TakeId = key, Number = number, Vocal = Mathf.Clamp(vocal, 0, 1), Ensemble = Mathf.Clamp(ensemble, 0, 1),
 			Direction = cut.Direction,
@@ -417,6 +421,7 @@ public partial class PlayerDesk {
         }
         if (!SpendStudioWork(session, take.Minutes, take.Work?.Incident == StudioIncident.BrokenString ? $"{cut.Choice.Title}, take {number}: a string broke" : take.FalseStart ? $"{cut.Choice.Title}, take {number}: false start" : take.Incomplete ? $"{cut.Choice.Title}, take {number}: broke down in {shape.Sections[take.TroubleSection].Label}"
             : $"Cut {cut.Choice.Title}, take {number}", out message, false)) return false;
+        CreditStudioWork(session, take.Minutes);
         cut.Takes.Add(take); session.WorkloadMinutes += take.Minutes;
         if (session.Work != null && (!take.FalseStart || take.Work?.Incident == StudioIncident.BrokenString)) session.Work.PassesUsed++;
         if (take.Work?.IncidentNote != null) session.ActionLog.Add(take.Work.IncidentNote);

@@ -328,9 +328,12 @@ public static class BandLifeService {
 		var candidates = new List<DepartureCandidate>();
 		foreach (SimulatedArtist a in ArtistManager.Instance.GetAllArtists().Where(InScope).OrderBy(a => a.artistId, StringComparer.Ordinal)) {
 			bool solo = ConstitutionOf(a) == LineupConstitution.Solo;
-			if (solo && !lifeExits) continue;
+			if (solo && !lifeExits && !BandLife.AiLiveGrowth) continue;
 			ActYear ctx = BuildWeeklyContext(a, year, week);
+			// --ai-live-growth: this week's share of the act's year.
+			MemberGrowthService.OnActWeek(a, ctx.present, ctx.roadLoad, ctx.releasesNow, year);
 			if (PlayerDailyClock && a.isPlayerOwned) continue;   // the desk runs these every day (OnPlayerDay)
+			if (solo && !lifeExits) continue;
 			// --weekly-life-exits: deaths, the draft and the life exits roll this week, for solo acts too.
 			if (lifeExits) WeeklyLifeExitPass(ctx, weeklySummary, candidates);
 			if (solo || ctx.present.Count < 2) continue;
@@ -338,6 +341,7 @@ public static class BandLifeService {
 			EvaluateStages(ctx, weeklySummary, candidates, week);
 			if (BandLife.ActDecides && ctx.apply && !a.isPlayerOwned && !candidates.Any(c => c.ctx == ctx)) ActDecision(ctx, weeklySummary);
 		}
+		if (BandLife.AiLiveGrowth) MemberGrowthService.EndPass(weekly: true);
 		if (candidates.Count > 0) ResolveDepartures(candidates, weeklySummary, year, week);
 	}
 
@@ -2243,6 +2247,8 @@ public static class BandLifeService {
 			DeparturesByYear = new Dictionary<int, int>(appliedStrainDeparturesByYear),
 			GrowthTechnicalCentre = MemberGrowthService.TechnicalCentre,
 			GrowthCreativityCentre = MemberGrowthService.CreativityCentre,
+			GrowthStageCentre = MemberGrowthService.StageCentre,
+			GrowthStudioCentre = MemberGrowthService.StudioCentre,
 		};
 	}
 
@@ -2267,6 +2273,7 @@ public static class BandLifeService {
 		appliedStrainDeparturesByYear.Clear();
 		foreach (var kv in s.DeparturesByYear ?? new Dictionary<int, int>()) appliedStrainDeparturesByYear[kv.Key] = kv.Value;
 		MemberGrowthService.RestoreCentres(s.GrowthTechnicalCentre, s.GrowthCreativityCentre);
+		MemberGrowthService.RestoreCraftCentres(s.GrowthStageCentre, s.GrowthStudioCentre);
 	}
 
 	internal static void ResetForProbe() {

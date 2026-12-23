@@ -392,6 +392,7 @@ public static partial class LocalSceneRoomService {
                 if (slot.Performance != null && slot.Performance.Audience == null) AttributeSetAudience(bill, slot, act, rank);
                 actShows[slot.ArtistId] = ActShows(slot.ArtistId) + 1;
                 foreach (string person in slot.PersonIds) Account(slot.ArtistId, person, bill.Year).StageHours += slot.EndHour - slot.StartHour;
+                MusicianWorkService.CreditSet(act, slot.PersonIds, slot.EndHour - slot.StartHour, slot.Residency, bill.Day, bill.Year);
                 slot.BackingPersonIds?.RemoveAll(p => ArtistManager.Instance.GetMusician(p)?.lifeState != MemberLifeState.Active);
                 foreach (string person in slot.BackingPersonIds ?? new()) {
                     var account = Account(slot.ArtistId, person, bill.Year, backed: true);

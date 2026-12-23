@@ -136,6 +136,7 @@ public partial class PlayerDesk {
         var read = last?.Interpretation;
         var impressions = read == null ? Array.Empty<AxisImpression>() : ScoutingImpressionPhrases.Describe(ImpressionFactsFor(last, ArtistManager.Instance?.GetArtist(artistId)));
         var sessions = new Queue<ScoutingObservation>((dossier?.Observations ?? new()).Where(o => o.Kind is ScoutingEvidenceKind.DemoSample or ScoutingEvidenceKind.RehearsalSample).TakeLast(2));
+        var since = SinceLastHeard(dossier);
         return ScoutingSummary(artistId, false).Select(line => {
             string Limit(ScoutingQuestion axis) {
                 // Only where the grid shows a room note too (a solo act has no band drive for a small room to hide).
@@ -174,7 +175,7 @@ public partial class PlayerDesk {
             if (line.StartsWith("Competition: no")) return "Competition: You haven't heard of another signing. Ask the act where things stand.";
             if (line.StartsWith("Lineup changed")) return "Lineup: The people in the act have changed or moved on. These notes describe the players you heard then.";
             return line;
-        }).ToArray();
+        }).Concat(since == null ? Array.Empty<string>() : new[] { since }).ToArray();
     }
     public static string ScoutingPlayerQuestionRead(ScoutingDossier dossier) => dossier.Question == ScoutingQuestion.None ? null : PlayerConsistency(dossier, dossier.Question, "Follow-up: ");
     private static string PlayerConsistency(ScoutingDossier dossier, ScoutingQuestion question = ScoutingQuestion.Ensemble, string prefix = "Consistency: ") {

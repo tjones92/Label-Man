@@ -142,6 +142,10 @@ public sealed class BandLifeSaveData {
 	/// <summary>Phase 5: the population centres growth is written relative to.</summary>
 	public float GrowthTechnicalCentre { get; set; }
 	public float GrowthCreativityCentre { get; set; }
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float GrowthStageCentre { get; set; }
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float GrowthStudioCentre { get; set; }
 }
 
 /// <summary>The composition catalogue (CompositionCatalogService). Songs, writers, publishers, and the writer

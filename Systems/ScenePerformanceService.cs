@@ -12,12 +12,20 @@ public static class ScenePerformanceService {
         float Sample(string axis, float basis) => Math.Clamp(basis + (float)(LocalSceneIdentityService.AssignmentUnit(
             LocalSceneIdentityService.KeyedSeed, id + "|" + axis) * 2 - 1) * .12f, 0, 1);
         float execution = people.Length == 0 ? artist.musicianship : people.Average(m => m.axesVersion > 0 ? m.instrumentalSkill : m.technicalSkill);
+        // LiveTouringDirective §3.3/§3.4 (the player's acts): tonight's shape, not what they know. All zero otherwise.
+        float vocalRust = 0, stageRust = 0;
+        if (BandLife.MusicianWork && artist.isPlayerOwned && people.Length > 0) {
+            execution -= people.Average(MusicianWorkService.HandPenalty);
+            if (people.Length > 1 && artist.playedTogether != null) execution += (MusicianWorkService.Tightness(artist) - .5f) * .10f;
+            if (voices.Length > 0) vocalRust = voices.Average(MusicianWorkService.HandPenalty);
+            stageRust = people.Average(MusicianWorkService.StagePenalty);
+        }
         var knownSongs = slot.Set.Select(s => string.IsNullOrEmpty(s.SongId) ? null : CompositionCatalogService.GetSong(s.SongId)).Where(s => s != null).ToArray();
         bool originals = slot.Set.Any(s => s.Original);
         float material = originals ? artist.songwritingAbility : knownSongs.Length > 0 ? knownSongs.Average(s => s.GetCraftScore()) : .5f;
-        return new() { Id = id, Vocals = voices.Length == 0 ? null : Sample("vocals", voices.Average(m => m.axesVersion > 0 ? (m.vocalPower + m.vocalControl) / 2 : m.technicalSkill)),
+        return new() { Id = id, Vocals = voices.Length == 0 ? null : Sample("vocals", voices.Average(m => m.axesVersion > 0 ? (m.vocalPower + m.vocalControl) / 2 : m.technicalSkill) - vocalRust),
             Execution = Sample("execution", execution), Material = Sample("material", material),
-            Communication = Sample("communication", people.Length > 0 ? people.Average(m => m.stagePresence) : artist.livePerformance), OriginalMaterial = originals };
+            Communication = Sample("communication", people.Length > 0 ? people.Average(m => m.stagePresence) - stageRust : artist.livePerformance), OriginalMaterial = originals };
     }
     /// <param name="room">The kind of room it was heard in. A room hides some things from every listener alike
     /// (SceneRoomCharacter.HearingIn); null for a rehearsal or demo sample.</param>

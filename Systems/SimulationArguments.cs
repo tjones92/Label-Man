@@ -366,6 +366,9 @@ public static class SimulationArguments {
         // second-year tension split rate lands on the reference (24/22% vs 23%) and the January dissolution wall is gone.
         // Control: --no-continuous-band-life --no-weekly-life-exits --no-band-life-royalty-lag --no-sustained-hit-solvent
         // (weekly exits and the lag need continuous band life, so drop them together).
+        // 2026-12-23 (LiveTouringDirective.md Phase 1): the player's acts learn from work as they do it. Touches only the
+        // player's acts. Control: --no-musician-work.
+        "--musician-work",
         "--continuous-band-life",
         "--weekly-life-exits",
         "--band-life-royalty-lag=26",

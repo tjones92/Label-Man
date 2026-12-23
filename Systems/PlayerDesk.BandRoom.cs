@@ -1498,11 +1498,13 @@ public partial class PlayerDesk {
 			ReadyYear = w.ReadyDate.year, ReadyMonth = w.ReadyDate.month, ReadyDay = w.ReadyDate.day, Hook = w.Hook, Originality = w.Originality
 		}).ToList(),
 		VisitCounter = visitCounter,
+		WorkDay = musicianWorkDay,
 	};
 
 	private void RestoreBandRoom(BandRoomSaveData s) {
 		bandVisits.Clear(); memberTrust.Clear(); roadBookings.Clear(); promisedCredit.Clear(); labelCutInSongsLeft.Clear();
 		knewAndHid.Clear(); requestCooldownWeek.Clear(); sessionPlayers.Clear(); writingSessions.Clear();
+		musicianWorkDay = s?.WorkDay ?? -1;
 		ActiveVisit = null;
 		// A v3 save's acts start counting this year's evidence from now, not from 1960.
 		BandLifeService.BaselineSnapshots(Roster);
@@ -1534,6 +1536,8 @@ public sealed class BandRoomSaveData {
 	public List<PlayerDesk.SessionPlayerBooking> SessionPlayers { get; set; } = new();
 	public List<WritingSessionSaveData> WritingSessions { get; set; } = new();
 	public int VisitCounter { get; set; }
+	/// <summary>The last morning --musician-work closed a day, so a reload doesn't close it twice.</summary>
+	public int WorkDay { get; set; } = -1;
 }
 
 public sealed class WritingSessionSaveData {

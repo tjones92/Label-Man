@@ -41,6 +41,9 @@ public static class BandLife {
 	private static LineupChurnScope churnScope = LineupChurnScope.Off;
 	private static bool teamWriting;
 	private static bool musicianGrowth;
+	private static bool musicianWork;
+	private static bool aiLiveGrowth;
+	private static bool aiLineUpTightness;
 	private static bool growthShadow;
 	private static bool polarMemberAxes;
 	private static bool memberIdentity;
@@ -77,6 +80,14 @@ public static class BandLife {
 	public static bool TeamWritingEnabled => teamWriting;
 	/// <summary>Phase 5: grown skill writes the live fields. Implies the shadow computation.</summary>
 	public static bool GrowthEnabled => musicianGrowth;
+	/// <summary>--musician-work (LiveTouringDirective.md Phase 1; needs growth): the player's acts learn from their work on
+	/// the day they do it, rust when they stop, and grow tight by playing together.</summary>
+	public static bool MusicianWork => musicianWork && musicianGrowth;
+	/// <summary>--ai-live-growth (needs growth and --continuous-band-life): AI acts gain a week's share of their year each
+	/// week instead of all of it in January, and grow stagecraft and studio craft. Changes AI outcomes.</summary>
+	public static bool AiLiveGrowth => aiLiveGrowth && musicianGrowth && ContinuousStrain;
+	/// <summary>--ai-line-up-tightness: AI acts' live performance reads tenure together instead of skill similarity.</summary>
+	public static bool AiLineUpTightness => aiLineUpTightness;
 	/// <summary>Phase 5 shadow pass: grown skill is computed beside the live fields and reported, never written.</summary>
 	public static bool GrowthShadow => growthShadow || musicianGrowth;
 	/// <summary>Phase 5b: PolarActProfileDeriver reads the split member axes.</summary>
@@ -233,6 +244,9 @@ public static class BandLife {
 				case "--enable-lineup-churn": requestedScope = LineupChurnScope.World; break;
 				case "--enable-lineup-churn=roster": requestedScope = LineupChurnScope.Roster; break;
 				case "--enable-lineup-churn=world": requestedScope = LineupChurnScope.World; break;
+				case "--musician-work": musicianWork = true; break;
+				case "--ai-live-growth": aiLiveGrowth = true; break;
+				case "--ai-line-up-tightness": aiLineUpTightness = true; break;
 				case "--enable-team-writing": teamWriting = true; explicitTeam = true; break;
 				case "--enable-musician-growth": musicianGrowth = true; explicitAxesReader = true; break;
 				case "--shadow-musician-growth": growthShadow = true; explicitAxesReader = true; break;
@@ -310,10 +324,13 @@ public static class BandLife {
 	internal readonly struct Switches {
 		public readonly bool Cowriting, MemberAxes, Observe, TeamWriting, Growth, GrowthShadow, PolarAxes, Identity;
 		public readonly bool WealthObserve, WealthReaders, RoadFatigue, LifeExits, ContinuousStrain;
+		public readonly bool Work, AiGrowth, AiTightness;
 		public readonly LineupChurnScope Scope;
 		public Switches(bool cowriting, bool memberAxes, bool observe, LineupChurnScope scope, bool teamWriting,
 			bool growth, bool growthShadow, bool polarAxes, bool identity, bool wealthObserve = false, bool wealthReaders = false,
-			bool roadFatigue = false, bool lifeExits = false, bool continuousStrain = false) {
+			bool roadFatigue = false, bool lifeExits = false, bool continuousStrain = false,
+			bool work = false, bool aiGrowth = false, bool aiTightness = false) {
+			Work = work; AiGrowth = aiGrowth; AiTightness = aiTightness;
 			Cowriting = cowriting; MemberAxes = memberAxes; Observe = observe; Scope = scope; TeamWriting = teamWriting;
 			Growth = growth; GrowthShadow = growthShadow; PolarAxes = polarAxes; Identity = identity;
 			WealthObserve = wealthObserve; WealthReaders = wealthReaders; RoadFatigue = roadFatigue; LifeExits = lifeExits;
@@ -323,7 +340,7 @@ public static class BandLife {
 
 	internal static Switches CaptureSwitches() => new(cowriting, memberAxes, observe, churnScope, teamWriting,
 		musicianGrowth, growthShadow, polarMemberAxes, memberIdentity, wealthObserve, wealthReaders, roadFatigue, lifeExits,
-		continuousStrain);
+		continuousStrain, musicianWork, aiLiveGrowth, aiLineUpTightness);
 
 	/// <summary>Checks only: set the solo gate's two bars, returning the previous pair.</summary>
 	internal static (float headliner, float share) SetSoloGateForProbe(float headliner, float share) {
@@ -342,6 +359,7 @@ public static class BandLife {
 		polarMemberAxes = s.PolarAxes; memberIdentity = s.Identity;
 		wealthObserve = s.WealthObserve; wealthReaders = s.WealthReaders; roadFatigue = s.RoadFatigue; lifeExits = s.LifeExits;
 		continuousStrain = s.ContinuousStrain;
+		musicianWork = s.Work; aiLiveGrowth = s.AiGrowth; aiLineUpTightness = s.AiTightness;
 	}
 
 	/// <summary>Checks only. Also pins the strain clock (annual unless <paramref name="continuousOn"/>): the default profile
@@ -353,5 +371,6 @@ public static class BandLife {
 		cowriting = cowritingOn; memberAxes = axesOn; observe = observeOn; churnScope = scope;
 		teamWriting = false; musicianGrowth = false; growthShadow = false; polarMemberAxes = false; memberIdentity = false;
 		lifeExits = false; continuousStrain = continuousOn;
+		musicianWork = false; aiLiveGrowth = false; aiLineUpTightness = false;
 	}
 }

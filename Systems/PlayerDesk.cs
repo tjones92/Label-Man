@@ -5144,6 +5144,7 @@ public partial class PlayerDesk : Node {
 		ProcessRivalCrowding(date);
 		AdvanceSignedWatches(date);
 		BandLifeAtDawn(date);
+		MusicianWorkAtDawn(date);
 		TrackRosterDepartures(date);
 		ProcessCallbacksAtDawn(date);
         ProcessContractCommitments(date);
