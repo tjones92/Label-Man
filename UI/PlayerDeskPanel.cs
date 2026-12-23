@@ -3077,8 +3077,12 @@ public partial class PlayerDeskPanel : Control {
 				string distName = CompetitorManager.Instance?.GetLabel(deal.distributorId)?.labelName ?? deal.distributorId;
 				int weeksLeft = Mathf.Max(0, deal.signedWeek + deal.termWeeks - (ChartManager.Instance?.GetCurrentChartWeek() ?? 0));
 				Body($"Under contract to {distName} — {deal.marginSkim:P0} skim, {Plural.Of(weeksLeft, "week")} left on the term" +
-					(deal.ownsMasters ? ", masters signed away." : ", masters still yours.") +
+					(deal.ownsMasters ? "." : ", masters still yours.") +
 					(deal.unrecoupedAdvance > 0.5f ? $" ${deal.unrecoupedAdvance:N0} of the advance still unrecouped." : ""));
+				if (deal.ownsMasters) {
+					var pledged = desk.PledgedMasterIds.Select(id => $"“{desk.TitleForRecord(id)}”").ToList();
+					Body($"When it runs out, {distName} keeps the masters of every record it carried" + (pledged.Count > 0 ? $": {string.Join(", ", pledged)} so far." : ".") + " Until then you can't lease or sell them.");
+				}
 				DrawRenewalPaper(desk, distName);
 			} else if (desk.PendingDistributionOffer != null) {
 				var offer = desk.PendingDistributionOffer;
@@ -3086,7 +3090,7 @@ public partial class PlayerDeskPanel : Control {
 				DrawDistributionOfferEvidence(desk, offer);
 				Body($"{distName} is offering: {offer.marginSkim:P0} skim, {offer.termWeeks}-week term" +
 					(offer.advance > 0f ? $", ${offer.advance:N0} advance" : ", no advance") +
-					(offer.ownsMasters ? ", and they take the masters." : ", masters stay yours.") +
+					(offer.ownsMasters ? ". When it ends they keep the masters of this record and everything you release under it." : ", masters stay yours.") +
 					" Decide before pursuing anything else.");
 				var offerRow = new HBoxContainer();
 				offerRow.AddThemeConstantOverride("separation", 10);
@@ -3853,7 +3857,7 @@ public partial class PlayerDeskPanel : Control {
 			desk.PendingReturns().ToList();
 		if (pending.Count > 0) {
 			Heading("WHAT'S COMING BACK");
-			Body("These accounts want dead stock off the shelf -- they won't take a fresh lot of the title until you take it back. No money changes hands; it's yours, less a scuff loss.");
+			Body("These accounts want dead stock off the shelf -- they won't take a fresh lot of the title until you take it back. They send it freight collect, less any scuffed copies, or you can pick it up when you're in town.");
 			foreach (var (stopId, stopName, cityName, recordId, title, remaining) in pending) {
 				var row = new HBoxContainer();
 				row.AddThemeConstantOverride("separation", 10);
@@ -3863,7 +3867,8 @@ public partial class PlayerDeskPanel : Control {
 				};
 				lbl.AddThemeColorOverride("font_color", Rust);
 				row.AddChild(lbl);
-				var accept = Btn("TAKE IT BACK");
+				var accept = Btn($"SEND FOR IT · ${desk.ReturnFreightQuote(stopId, remaining).Charge:F2}");
+				accept.Disabled = !desk.AtHome;
 				accept.Pressed += () => Act(() => {
 					bool ok = PlayerDesk.Instance.AcceptReturn(stopId, recordId, out string message);
 					Say(message, ok);
@@ -3878,7 +3883,7 @@ public partial class PlayerDeskPanel : Control {
 			desk.PendingOneStopReturns().ToList();
 		if (cartons.Count > 0) {
 			Heading("CARTON RETURN PRIVILEGE");
-			Body("A one-stop's firm sale still carries a return privilege on whatever doesn't move. Exercising it credits what they owe you first, cash only for the rest.");
+			Body("A one-stop's firm sale still carries a return privilege on whatever doesn't move. Exercising it credits what they owe you first, cash only for the rest. The copies come back by freight at your expense.");
 			foreach (var (saleId, stopName, cityName, title, returnable, expiresIn) in cartons) {
 				var row = new HBoxContainer();
 				row.AddThemeConstantOverride("separation", 10);
@@ -3890,6 +3895,7 @@ public partial class PlayerDeskPanel : Control {
 				lbl.AddThemeColorOverride("font_color", Heard);
 				row.AddChild(lbl);
 				var exercise = Btn("RETURN IT");
+				exercise.Disabled = !desk.AtHome;
 				exercise.Pressed += () => Act(() => {
 					bool ok = PlayerDesk.Instance.ExerciseOneStopReturn(saleId, returnable, out string message);
 					Say(message, ok);
@@ -3997,6 +4003,12 @@ public partial class PlayerDeskPanel : Control {
 			Body(desk.RunnerCartonRemaining > 0
 				? $"Carrying {desk.RunnerCartonRemaining:N0} of \"{cartonTitle}\"."
 				: "Carton's empty -- hand him stock, or he sits idle.");
+			if (desk.RunnerCartonRemaining > 0)
+				OfficeButton(desk, $"TAKE THE CARTON BACK ({PlayerDesk.RunnerHandoffHours}h)", () => Act(() => {
+					bool ok = PlayerDesk.Instance.TakeCartonFromRunner(out string message);
+					Say(message, ok);
+					return true;
+				}));
 
 			List<(string RecordId, string Title, int OnHand)> onHand = desk.PressedSinglesOnHand().ToList();
 			if (onHand.Count > 0) {

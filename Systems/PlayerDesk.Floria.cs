@@ -54,7 +54,7 @@ public partial class PlayerDesk {
 
 	public (float Value, int Regions) FloriaValuation() {
 		var catalogue = ReleasedRecords.Where(record => record.weeksSinceRelease < FloriaCatalogueWeeks &&
-			!IsMasterOut(record.baseRecord.recordId)).ToList();
+			!IsMasterOut(record.baseRecord.recordId) && !MasterPledged(record.baseRecord.recordId)).ToList();
 		float value = R2(2f * Math.Max(0f, catalogue.Sum(record => record.lifetimeLabelNet)));
 		var regionalSales = catalogue.SelectMany(record => record.regionalData)
 			.GroupBy(entry => entry.Key, StringComparer.Ordinal)

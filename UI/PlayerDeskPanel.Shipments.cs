@@ -4,13 +4,16 @@ using Godot;
 
 public partial class PlayerDeskPanel {
 	private void DrawOfficeShipments(PlayerDesk desk) {
-		if (desk.OfficeShipments.Count == 0) return;
-		if (!ExpandFile("parcels", $"IN TRANSIT   ·   {Plural.Of(desk.OfficeShipments.Count, "delivery")}", Plural.Of(desk.OfficeShipments.Sum(p => p.Copies), "copy"))) return;
+		int parcels = desk.OfficeShipments.Count + desk.OfficeReturns.Count;
+		if (parcels == 0) return;
+		if (!ExpandFile("parcels", $"IN TRANSIT   ·   {Plural.Of(parcels, "delivery")}", Plural.Of(desk.OfficeShipments.Sum(p => p.Copies) + desk.OfficeReturns.Sum(p => p.Copies), "copy"))) return;
 		foreach (var parcel in desk.OfficeShipments.OrderBy(p => p.ArrivalDay).ThenBy(p => p.Number)) {
 			string paper = parcel.Method == FreightMethod.BusExpress ? "Express waybill" : parcel.Method == FreightMethod.MotorFreight ? "Freight bill" : "Courier receipt";
 			Body($"{paper} {parcel.Number} · {parcel.Copies:N0} of “{desk.TitleForRecord(parcel.RecordId)}” to {desk.ShipmentShopName(parcel.StopId)} · " +
 				$"due {LocalSceneRoomService.Date(parcel.ArrivalDay).ToHeadlineString()}");
 		}
+		foreach (var parcel in desk.OfficeReturns.OrderBy(p => p.ArrivalDay).ThenBy(p => p.Number))
+			Body($"Coming back · {parcel.Copies:N0} of “{desk.TitleForRecord(parcel.RecordId)}” from {desk.ShipmentShopName(parcel.StopId)} · due {LocalSceneRoomService.Date(parcel.ArrivalDay).ToHeadlineString()}");
 	}
 
 	private void DrawShippingOrder(PlayerDesk desk, PlayerDesk.InboundCall order, string shopName) {

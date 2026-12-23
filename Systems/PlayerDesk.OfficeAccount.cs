@@ -36,6 +36,8 @@ public sealed record OfficeAccount {
 	public List<OfficeOrderMessage> OrderMessages { get; set; } = new();
 	public List<OfficeLabelProof> Proofs { get; set; } = new();
 	public List<OfficeShipment> Shipments { get; set; } = new();
+	/// <summary>Dead stock a shop or one-stop has sent back, not yet arrived.</summary>
+	public List<OfficeReturn> Returns { get; set; } = new();
 	public int ShipmentNumber { get; set; }
 	public List<OfficePickTicket> PickTickets { get; set; } = new();
 	public int TicketNumber { get; set; }

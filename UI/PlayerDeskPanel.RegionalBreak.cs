@@ -82,7 +82,7 @@ public partial class PlayerDeskPanel {
 		if (hasDistribution) {
 			Body($"{desk.PendingDistributionOfferDistributorName ?? distribution.distributorId} · " +
 				$"{distribution.marginSkim:P0} share · {distribution.termWeeks:N0} weeks · " +
-				(distribution.ownsMasters ? "distributor takes the masters" : "you retain the masters"));
+				(distribution.ownsMasters ? "distributor keeps the masters when it ends" : "you retain the masters"));
 			DrawDistributionSalesEvidence(desk, distribution, recordId);
 			Body($"If signed, {Money(distribution.advance)} advance · {CashAndBills(desk, distribution.advance)}.{AdvanceRecoupment(distribution)}");
 			var terms = Btn("REVIEW P&D OFFER");

@@ -5833,7 +5833,7 @@ public partial class CompetitorManager : Node {
 		offer.Cover(evidence.EarningRecordId);
 		message = $"{distributor.labelName} will take you on -- {offer.marginSkim:P0} skim, {offer.termWeeks}-week term" +
 			(offer.advance > 0f ? $", ${offer.advance:N0} advance" : ", no advance") +
-			(offer.ownsMasters ? ", and they take the masters." : ", masters stay yours.");
+			(offer.ownsMasters ? ". When it ends they keep the masters of everything they carried." : ", masters stay yours.");
 		return offer;
 	}
 

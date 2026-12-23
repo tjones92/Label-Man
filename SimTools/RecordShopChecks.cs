@@ -460,7 +460,7 @@ public partial class RecordShopChecks : Node {
 		desk.StockFor(id).Remaining = 0;
 		lot.Placed = lot.Remaining = 6;
 		lot.ReturnRequested = true;
-		int usable = Mathf.FloorToInt(lot.Remaining * (1f - PlayerDesk.ReturnScuffLossFraction));
+		int usable = lot.Remaining - desk.ScuffedCopies(lot.Remaining, counter.StopId, id);
 		counter.OpenBalance = 8f;
 		var other = desk.StopsInCity(desk.CurrentCityId).First(s => s.Kind == PlayerDesk.StopKind.Shop && s != counter);
 		other.OpenBalance = 5f;

@@ -25,6 +25,7 @@ public partial class StudioAccessRunner : Node {
             Check(StudioExperience.Enabled, "Incremental rollout enabled");
             var desk = PlayerDesk.Instance; var clock = TimeManager.Instance;
             Check(desk.FoundLabel("Access Studio", "atlanta", out string message), "Found: " + message);
+            desk.SetCarForChecks(PlayerDesk.CarKind.Original); // a new lien starts without a car, and these trips are drives
             desk.Label.cashReserves = 20000;
             var startDate = clock.CurrentDate;
             void Morning(GameDate date) => clock.RestoreClock(date, 9, 0);

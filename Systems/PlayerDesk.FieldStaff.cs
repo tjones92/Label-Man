@@ -172,6 +172,10 @@ public partial class PlayerDesk {
 
 	public OfficeCrewMember DateLeader => OfficeCrew(OfficeRole.Producer) ?? OfficeCrew(OfficeRole.Arranger);
 
+	/// <summary>Whoever signed for this date, whatever desk they or anybody hired since now have.</summary>
+	private OfficeCrewMember LeaderOf(OfficeProducerDate date) =>
+		Office.Crew.FirstOrDefault(m => m.Role is OfficeRole.Producer or OfficeRole.Arranger && m.Name == date.Producer);
+
 	public float ProducerDateEstimate(string roomId, string artistId, int day, int hours) {
 		var room = StudioRoom(roomId, artistId, null, LocalSceneRoomService.Date(day));
 		return room == null ? 0f : StudioBookingRoomCost(room, hours, 1, false);
@@ -243,10 +247,10 @@ public partial class PlayerDesk {
 	private void StartProducerDate() {
 		if (Field.Date is not { Running: false } date) return;
 		var artist = ArtistManager.Instance?.GetArtist(date.ArtistId);
-		var leader = DateLeader;
+		var leader = LeaderOf(date);
 		float cost = ProducerDateEstimate(date.RoomId, date.ArtistId, date.Day, date.Hours);
 		string why = artist == null || artist.labelId != Label.labelId ? "the act is no longer yours"
-			: leader == null || leader.Paused || leader.Name != date.Producer ? $"{date.Producer} is not on the payroll"
+			: leader == null || leader.Paused ? $"{date.Producer} is not on the payroll"
 			: cost > date.Budget ? $"the room now costs ${cost:N0}, over your ${date.Budget:N0}"
 			: Label.cashReserves < cost ? "there wasn't the money for the room" : null;
 		if (why != null) {
@@ -271,7 +275,7 @@ public partial class PlayerDesk {
 		Field.Date = null;
 		var artist = ArtistManager.Instance?.GetArtist(date.ArtistId);
 		if (artist == null) return;
-		var leader = DateLeader;
+		var leader = LeaderOf(date);
 		int ear = leader?.Skills[0] ?? 50, craft = leader?.Skills[2] ?? 50, direction = leader?.Skills[3] ?? 50, rapport = leader?.Skills[4] ?? 50;
 		var tier = StudioTierOfRoom(date.RoomId);
 		float studio = StudioQualityT();
@@ -378,6 +382,11 @@ public partial class PlayerDesk {
 	}
 
 	private void SendRoadRep(int day) {
+		if (Field.Route is { OutTown: null } sold && IsMasterOut(sold.RecordId)) {
+			Field.Route = null;
+			Note($"The route for “{TitleForRecord(sold.RecordId)}” is off: the record isn't yours to work now.");
+			return;
+		}
 		if (Field.Route is not { OutTown: null } route || OfficeCrew(OfficeRole.RoadRep) is not { } rep || !OnDuty(rep, day, FieldDayStart)) return;
 		string vehicle = RoadRepVehicle;
 		bool ownersCar = !OfficeWagon && HasCar;

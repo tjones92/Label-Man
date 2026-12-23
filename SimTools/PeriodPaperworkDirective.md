@@ -150,8 +150,15 @@ a statement (copies, sales, its share, what it held against the advance) with a 
 signing is a check too, handed over if you are in their town. The amounts are unchanged; only the day they count moves. If
 the distributor goes under, the account is still paid in full, as a failed wholesale house's invoices are.
 
-The notice, the monthly settlement, the odds and the price are *(authored)*. No masters clause is printed on the new paper:
-`ownsMasters` is only a label on the deal today.
+The notice, the monthly settlement, the odds and the price are *(authored)*.
+
+**The masters clause** (`Systems/PlayerDesk.DistributionMasters.cs`). When an offer says they take the masters, it covers the
+record that earned the offer and everything released while the agreement runs. During the term you sell those records as
+before but can't lease or sell their masters, and they don't count toward what a buyer would pay for the label. Renewing
+carries the clause on. When the agreement runs out, the distributor owns them: it buys the copies you have left at cost,
+and pays the act from then on. Older records and masters you never released stay yours. A distributor that goes under takes
+nothing. The coverage, the price for the copies and that last rule are *(authored)*. AI labels are unchanged: for them the
+clause is still only a label.
 
 ## 4. The union session contract
 
@@ -185,6 +192,20 @@ came under a different union (unchecked), so leave them off this form.
   ten; a hit nearly always does. *(authored)*
 - The bill comes as a letter. From the day it arrives, no replacement, house player or horn will come, anywhere, until
   the local has your check. A room that insists on its house band is shut to you. A player already booked still comes.
+
+## 5. Faults fixed alongside the paperwork
+
+Found by the period audit, all player only (`SimTools/AuditBugChecks`):
+
+- **A signed date keeps its leader.** Hiring a producer no longer cancels a date the arranger signed for. It still falls
+  through if that person has left.
+- **The runner's carton goes with the master.** The buyer pays for the copies he is carrying, and he stops selling them.
+  You can also take a carton back, for the same time it takes to hand one over. A road route for a record you no longer own ends.
+- **Packing is time at the desk**, so a call that rings meanwhile is answered. The walk to the depot is still time away.
+- **Dead stock travels** (`Systems/PlayerDesk.Returns.cs`). Sent for from the office, it leaves the shop on its next working day
+  at your expense and is stock again when it arrives. One-stop returns work the same way. Picked up in person, it comes back
+  with you. One copy in twenty is scuffed, with a keyed draw for the fraction, so one copy is no longer always lost. Who pays
+  the freight is *(authored)*.
 
 ---
 

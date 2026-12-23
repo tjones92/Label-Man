@@ -168,7 +168,7 @@ public partial class PlayerDesk {
 		Mailing = secretary.Mailing is { } m ? m with { Stations = m.Stations.ToList() } : null,
 		WorkCursor = secretary.WorkCursor, BusyUntil = secretary.BusyUntil, FinalWagesOwed = secretary.FinalWagesOwed,
 		Account = Office with { Tolls = Office.Tolls.ToList(), OrderMessages = Office.OrderMessages.ToList(),
-			Proofs = Office.Proofs.ToList(), Shipments = Office.Shipments.ToList(),
+			Proofs = Office.Proofs.ToList(), Shipments = Office.Shipments.ToList(), Returns = Office.Returns.ToList(),
 			PickTickets = Office.PickTickets.Select(t => t with { }).ToList(), Released = Office.Released.ToList(),
 			Crew = Office.Crew.Select(CopyCrew).ToList(),
 			CrewSearch = Office.CrewSearch is { } c ? c with { Applicants = c.Applicants.Select(CopyCrew).ToList() } : null,
@@ -190,6 +190,7 @@ public partial class PlayerDesk {
 		account.OrderMessages ??= new();
 		account.Proofs ??= new();
 		account.Shipments ??= new();
+		account.Returns ??= new();
 		account.PickTickets ??= new();
 		account.Released ??= new();
 		account.Crew ??= new();

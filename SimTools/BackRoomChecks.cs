@@ -151,15 +151,16 @@ public partial class BackRoomChecks : Node {
 			Check(desk.FileTransitClaim(claim, out message) && !desk.FileTransitClaim(claim, out _) &&
 				Near(desk.Label.cashReserves, cash + quote.Charge), "the carriage comes back once: " + quote.Charge.ToString("F2"));
 
-			// A dead lot comes back: copies, no money.
+			// A dead lot comes back: copies by freight, no money for the records.
 			Weekday();
 			var lotBack = Shop(shopId).OnHand[single];
 			lotBack.ReturnRequested = true;
 			int onShelf = lotBack.Remaining, free = desk.StockFor(single).Remaining;
 			cash = desk.Label.cashReserves;
+			int scuffed = desk.ScuffedCopies(onShelf, shopId, single);
 			Check(desk.AcceptReturn(shopId, single, out message) && !desk.AcceptReturn(shopId, single, out _) &&
-				desk.StockFor(single).Remaining == free + (int)Math.Floor(onShelf * (1f - PlayerDesk.ReturnScuffLossFraction)) &&
-				desk.Label.cashReserves == cash && desk.Office.Papers.Any(p => p.Title == "Return receipt"), "the return is taken once: " + message);
+				desk.StockFor(single).Remaining == free && desk.OfficeReturns.Single().Copies == onShelf - scuffed &&
+				Near(desk.Label.cashReserves, cash - PlayerDesk.LocalShipmentCharge) && desk.Office.Papers.Any(p => p.Title == "Return receipt"), "the return is taken once: " + message);
 
 			// A factored invoice, then a return against the carton it covered.
 			clock.RestoreClock(clock.CurrentDate, 10);
@@ -176,9 +177,10 @@ public partial class BackRoomChecks : Node {
 				$"the ${face:F2} invoice is sold once, for less than its face");
 			var carton = desk.PendingOneStopReturns().Single();
 			free = desk.StockFor(single).Remaining; cash = desk.Label.cashReserves;
+			scuffed = desk.ScuffedCopies(10, oneStop.StopId, single);
 			Check(desk.ExerciseOneStopReturn(carton.SaleId, 10, out message), message);
-			Check(desk.StockFor(single).Remaining == free + 9 && desk.Label.cashReserves < cash &&
-				desk.Label.cashReserves >= cash - face * .1f - .02f && desk.Label.wholesaleReceivables.Count == 0 &&
+			Check(desk.StockFor(single).Remaining == free && desk.OfficeReturns.Last().Copies == 10 - scuffed && desk.Label.cashReserves < cash &&
+				desk.Label.cashReserves >= cash - PlayerDesk.LocalShipmentCharge - face * .1f - .02f && desk.Label.wholesaleReceivables.Count == 0 &&
 				desk.Office.Papers.Any(p => p.Title == "Returned goods memo") && desk.Office.Papers.Any(p => p.Title == "Factoring slip"),
 				$"ten come back, the credit is paid once from cash (${cash - desk.Label.cashReserves:F2}) and no invoice is revived");
 

@@ -239,6 +239,8 @@ public partial class PlayerDesk {
 		if (string.IsNullOrEmpty(recordId)) return (null, false, "Pick a master.");
 		if (IsMasterOut(recordId)) return (null, false, $"\"{TitleForRecord(recordId)}\" is already out on a deal.");
 		var runtime = ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == recordId);
+		if (MasterPledged(recordId))
+			return (null, runtime != null, $"\"{TitleForRecord(recordId)}\" goes to {DistributorName(Label.activeDeal.distributorId)} under your distribution agreement. It isn't yours to lease or sell.");
 		if (runtime != null)
 			return runtime.baseRecord.format == ReleaseFormat.Single ? (runtime.baseRecord, true, null) : (null, true, "Only singles are shopped this way.");
 		var master = masters.FirstOrDefault(m => m.Record?.recordId == recordId);
@@ -557,10 +559,12 @@ public partial class PlayerDesk {
 		return null;
 	}
 
-	/// <summary>The player's pressed copies of a title (office, shops) and runs still at the plant, as the buyer takes them.</summary>
+	/// <summary>The player's pressed copies of a title (office, shops, the runner's carton, on the road) and runs still at the plant, as the buyer takes them.</summary>
 	public (int Copies, float Value) MasterStockValue(string recordId) {
 		int copies = OfficeSellableCopiesOnSite(recordId) + (StockFor(recordId)?.PromoRemaining ?? 0)
-			+ EnsureStops().Values.Sum(s => s.OnHand.TryGetValue(recordId, out var lot) ? Math.Max(0, lot.Remaining) : 0);
+			+ EnsureStops().Values.Sum(s => s.OnHand.TryGetValue(recordId, out var lot) ? Math.Max(0, lot.Remaining) : 0)
+			+ (runner?.CartonRecordId == recordId ? Math.Max(0, runner.CartonRemaining) : 0)
+			+ Office.Shipments.Where(p => p.RecordId == recordId).Sum(p => p.Copies - p.Damaged) + Office.Returns.Where(p => p.RecordId == recordId).Sum(p => p.Copies);
 		float runs = pressOrders.Where(o => o.RecordId == recordId).Sum(o => o.Cost);
 		return (copies, MasterDeal.R2(copies * MasterStockPerCopy + runs));
 	}
@@ -637,12 +641,16 @@ public partial class PlayerDesk {
 		return true;
 	}
 
-	/// <summary>Moves the player's stock of a title to the buyer: copies at the office and in shops, runs at the plant, and
+	/// <summary>Moves the player's stock of a title to the buyer: copies at the office, in shops, with the runner and on the road, runs at the plant, and
 	/// the calls and orders its salesmen now answer. Returns what was handed over and its value.</summary>
 	private (int Copies, float Value) HandOverStock(string recordId) {
 		var value = MasterStockValue(recordId);
 		inventory.Remove(recordId);
 		foreach (var stop in EnsureStops().Values) stop.OnHand.Remove(recordId);
+		if (runner?.CartonRecordId == recordId) { runner.CartonRemaining = 0; runner.CartonRecordId = null; }
+		Office.Shipments.RemoveAll(p => p.RecordId == recordId);
+		Office.Returns.RemoveAll(p => p.RecordId == recordId);
+		oneStopCartonSales.RemoveAll(sale => sale.RecordId == recordId);
 		pressOrders.RemoveAll(o => o.RecordId == recordId);
 		inboundCalls.RemoveAll(c => c.RecordId == recordId);
 		pendingMailings.RemoveAll(m => m.RecordId == recordId);
@@ -809,7 +817,7 @@ public partial class PlayerDesk {
 		foreach (var rec in ReleasedRecords.Where(r => r.baseRecord?.format == ReleaseFormat.Single).ToList()) {
 			string id = rec.baseRecord.recordId;
 			int markets = BreakoutMarkets(rec);
-			if (markets == 0 || IsMasterOut(id) || masterOffers.Any(o => o.RecordId == id)) continue;
+			if (markets == 0 || IsMasterOut(id) || MasterPledged(id) || masterOffers.Any(o => o.RecordId == id)) continue;
 			string evidence = MasterEvidence(id);
 			if (masterPickupEvidence.TryGetValue(id, out var seen) && seen == evidence) continue;
 			masterPickupEvidence[id] = evidence;

@@ -127,12 +127,12 @@ public partial class PlayerDesk {
 	/// <summary>Where each title's copies are, as far as the office can know it. Shelf counts stay the shop's until
 	/// somebody calls.</summary>
 	public IEnumerable<(string RecordId, string Title, int Free, int Promo, int Reserved, int InTransit, int AtPlant)> OfficeStockBook() {
-		var ids = inventory.Keys.Concat(pressOrders.Select(o => o.RecordId)).Concat(Office.Shipments.Select(p => p.RecordId))
+		var ids = inventory.Keys.Concat(pressOrders.Select(o => o.RecordId)).Concat(Office.Shipments.Select(p => p.RecordId)).Concat(Office.Returns.Select(p => p.RecordId))
 			.Distinct(StringComparer.Ordinal);
 		foreach (string id in ids) {
 			var stock = StockFor(id);
 			var row = (id, TitleForRecord(id), stock?.Remaining ?? 0, stock?.PromoRemaining ?? 0, ReservedOfficeCopies(id),
-				Office.Shipments.Where(p => p.RecordId == id).Sum(p => p.Copies), pressOrders.Where(o => o.RecordId == id).Sum(o => o.Quantity));
+				Office.Shipments.Where(p => p.RecordId == id).Sum(p => p.Copies) + Office.Returns.Where(p => p.RecordId == id).Sum(p => p.Copies), pressOrders.Where(o => o.RecordId == id).Sum(o => o.Quantity));
 			if (row.Item3 + row.Item4 + row.Item5 + row.Item6 + row.Item7 > 0) yield return row;
 		}
 	}

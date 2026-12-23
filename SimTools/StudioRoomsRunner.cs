@@ -28,6 +28,7 @@ public partial class StudioRoomsRunner : Node {
             Check(StudioExperience.Enabled, "Incremental rollout enabled");
             var desk = PlayerDesk.Instance; var clock = TimeManager.Instance;
             Check(desk.FoundLabel("Rooms Studio", "atlanta", out string message), "Found: " + message);
+            desk.SetCarForChecks(PlayerDesk.CarKind.Original); // a new lien starts without a car, and these trips are drives
             desk.Label.cashReserves = 50000;
             var startDate = clock.CurrentDate;
             void Morning(GameDate date) => clock.RestoreClock(date, 9, 0);

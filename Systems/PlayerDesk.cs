@@ -4532,6 +4532,25 @@ public partial class PlayerDesk : Node {
 		return true;
 	}
 
+	/// <summary>Takes back whatever the runner hasn't placed, so he can carry something else.</summary>
+	public bool TakeCartonFromRunner(out string message) {
+		message = null;
+		if (runner is not { CartonRemaining: > 0 }) { message = "He isn't carrying anything."; return false; }
+		if (!RequireHome(out message)) return false;
+		if (!Require(RunnerHandoffHours, out message)) return false;
+		Spend(RunnerHandoffHours);
+		int copies = runner.CartonRemaining;
+		string recordId = runner.CartonRecordId;
+		runner.CartonRemaining = 0;
+		runner.CartonRecordId = null;
+		if (copies <= 0) { message = "He has nothing left to give back."; Changed?.Invoke(); return true; }
+		ReturnToOfficeStock(recordId, copies);
+		message = $"Took back {copies:N0} of \"{TitleForRecord(recordId)}\" from the runner.";
+		Note(message);
+		Changed?.Invoke();
+		return true;
+	}
+
 	/// <summary>Runs at most once per chart week (from OnDayStarted): the runner works every stop on his
 	/// route off his own carton -- the same sell/consign/service shape the player's own verbs use
 	/// (SuggestedPlacement, TryFulfillCall), just his own worse-starting acceptance curve (Familiarity,
@@ -4545,6 +4564,8 @@ public partial class PlayerDesk : Node {
 		if (runner == null || runner.CartonRemaining <= 0 || string.IsNullOrEmpty(runner.CartonRecordId)) return;
 
 		string recordId = runner.CartonRecordId;
+		// A master sold before the buyer started taking the runner's carton too.
+		if (IsMasterOut(recordId)) { runner.CartonRemaining = 0; runner.CartonRecordId = null; return; }
 		Dictionary<string, PlayerStop> allStops = EnsureStops();
 		foreach (string stopId in runner.RouteStopIds.ToList()) {
 			if (runner.CartonRemaining <= 0) break;
@@ -5128,6 +5149,7 @@ public partial class PlayerDesk : Node {
 		UnionAtDawn(date);
 		MailAtDawn(date);
 		ReceiveOfficeShipments();
+		ReceiveOfficeReturns();
 		FlagUnworkedStock();
 		CheckWeeklyInboundCalls();
 		CheckWeeklyRunner();
@@ -5816,11 +5838,13 @@ public partial class PlayerDesk : Node {
 	/// <summary>
 	/// Directive §4, R1: take the dead stock back. No money moves -- ProcessTrunkDay only ever books a
 	/// SALE (whichever terms the lot was placed on), never the placement itself, so there is nothing to
-	/// reverse. Purely inventory: the units return to PressStock.Remaining, less the scuff/sleeve loss
-	/// written off as damaged goods. Clears the lot and lifts the restock block ValidateStopAction
-	/// enforces while ReturnRequested is set.
+	/// reverse. Clears the lot and lifts the restock block ValidateStopAction enforces while
+	/// ReturnRequested is set. From the office the shop ships it freight collect and it is stock again
+	/// when it arrives, less the scuff/sleeve loss; PickUpCounterReturn brings it back in person.
 	/// </summary>
-	public bool AcceptReturn(string stopId, string recordId, out string message) {
+	public bool AcceptReturn(string stopId, string recordId, out string message) => TakeReturn(stopId, recordId, false, out message);
+
+	private bool TakeReturn(string stopId, string recordId, bool inPerson, out string message) {
 		message = "";
 		PlayerStop stop = GetStop(stopId);
 		if (stop == null) { message = "No such account."; return false; }
@@ -5830,10 +5854,12 @@ public partial class PlayerDesk : Node {
 		}
 
 		int deadUnits = lot.Remaining;
-		int returned = Mathf.FloorToInt(deadUnits * (1f - ReturnScuffLossFraction));
-		int scuffed = deadUnits - returned;
-		PressStock stock = StockFor(recordId);
-		if (stock != null) stock.Remaining += returned;
+		if (!inPerson && ReturnFreightBlocked(stopId, deadUnits) is { } blocked) { message = blocked; return false; }
+		int scuffed = ScuffedCopies(deadUnits, stopId, recordId);
+		int returned = deadUnits - scuffed;
+		OfficeReturn parcel = null;
+		if (inPerson) ReturnToOfficeStock(recordId, returned);
+		else parcel = SendForReturn(stopId, recordId, deadUnits, returned);
 
 		string title = TitleForRecord(recordId);
 		lot.Remaining = 0;
@@ -5842,9 +5868,18 @@ public partial class PlayerDesk : Node {
 		lot.ReturnRequested = false;
 		LearnShopStock(stop);
 
-		Note($"Picked up {deadUnits:N0} of \"{title}\" from {stop.DisplayName} -- {returned:N0} back on the shelf at the office, {scuffed:N0} scuffed past selling.");
-		AddOfficePaper("Return receipt", $"{stop.DisplayName}: {deadUnits:N0} of “{title}” off the shelf, {returned:N0} back in stock, {scuffed:N0} written off. No money changes hands.");
-		message = $"{returned:N0} of \"{title}\" back in the office, {scuffed:N0} written off.";
+		string lost = scuffed == 0 ? "" : $", {scuffed:N0} scuffed past selling";
+		if (parcel != null) {
+			message = returned == 0 ? $"None of \"{title}\" was fit to sell. The freight was ${parcel.Charge:F2}."
+				: $"{stop.DisplayName} is sending back {returned:N0} of \"{title}\"{lost}. Freight ${parcel.Charge:F2}, due {LocalSceneRoomService.Date(parcel.ArrivalDay).ToHeadlineString()}.";
+			Note(message);
+			AddOfficePaper("Return receipt", message + " No money changes hands for the records.");
+			Changed?.Invoke();
+			return true;
+		}
+		Note($"Picked up {deadUnits:N0} of \"{title}\" from {stop.DisplayName} -- {returned:N0} fit to sell{lost}.");
+		AddOfficePaper("Return receipt", $"{stop.DisplayName}: {deadUnits:N0} of “{title}” off the shelf, {returned:N0} back in stock{lost}. No money changes hands.");
+		message = $"Picked up {returned:N0} of \"{title}\"{lost}.";
 		Changed?.Invoke();
 		return true;
 	}
@@ -5887,12 +5922,13 @@ public partial class PlayerDesk : Node {
 			return false;
 		}
 		int units = Mathf.Clamp(unitsToReturn, 1, remainingAllowance);
+		if (ReturnFreightBlocked(sale.StopId, units) is { } blocked) { message = blocked; return false; }
 		float fraction = units / (float)sale.Quantity;
 
-		int scuffed = Mathf.CeilToInt(units * ReturnScuffLossFraction);
+		int scuffed = ScuffedCopies(units, sale.StopId, sale.RecordId);
 		int backToStock = units - scuffed;
-		PressStock stock = StockFor(sale.RecordId);
-		if (stock != null) stock.Remaining += backToStock;
+		OfficeReturn parcel = SendForReturn(sale.StopId, sale.RecordId, units, backToStock);
+		string due = LocalSceneRoomService.Date(parcel.ArrivalDay).ToHeadlineString();
 
 		float grossRev = sale.GrossTotal * fraction;
 		float royaltyPaidRev = sale.RoyaltyPaidTotal * fraction;
@@ -5943,9 +5979,9 @@ public partial class PlayerDesk : Node {
 		string cashNote = remainingCredit > 0.5f ? $", ${remainingCredit:N0} out of cash" : " -- absorbed against what they still owed";
 		AddOfficePaper("Returned goods memo", $"{stop?.DisplayName ?? "The one-stop"}: carton {sale.SaleId}, {units:N0} of “{title}”. " +
 			$"Credit ${credit:F2}: ${credit - remainingCredit:F2} against their open invoice, ${remainingCredit:F2} paid out. " +
-			$"{backToStock:N0} back in stock, {scuffed:N0} scuffed. {sale.ReturnableUnits - sale.Returned:N0} still returnable.");
-		Note($"{stop?.DisplayName ?? "The one-stop"} returned {units:N0} of \"{title}\" -- {backToStock:N0} back on the shelf, {scuffed:N0} scuffed{cashNote}.");
-		message = $"{units:N0} of \"{title}\" returned -- {backToStock:N0} back in stock.";
+			$"{backToStock:N0} on the way back, due {due}, {scuffed:N0} scuffed. Freight ${parcel.Charge:F2}. {sale.ReturnableUnits - sale.Returned:N0} still returnable.");
+		Note($"{stop?.DisplayName ?? "The one-stop"} returned {units:N0} of \"{title}\" -- {backToStock:N0} due {due}, {scuffed:N0} scuffed{cashNote}. Freight ${parcel.Charge:F2}.");
+		message = $"{units:N0} of \"{title}\" returned -- {backToStock:N0} due {due}. Freight ${parcel.Charge:F2}.";
 		if (sale.Returned >= sale.ReturnableUnits) oneStopCartonSales.Remove(sale);
 		Changed?.Invoke();
 		return true;

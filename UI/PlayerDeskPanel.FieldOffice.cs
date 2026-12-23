@@ -72,11 +72,11 @@ public partial class PlayerDeskPanel {
 				desk.SetScoutNights(!desk.Field.ScoutNights);
 				return (true, desk.Field.ScoutNights ? "The scout works the rooms on weekday nights." : "No more night rounds.");
 			});
-		if (desk.DateLeader is { } leader) DrawProducerDate(desk, leader);
+		if (desk.DateLeader?.Name is { } leader) DrawProducerDate(desk, desk.Field.Date?.Producer ?? leader);
 	}
 
-	private void DrawProducerDate(PlayerDesk desk, OfficeCrewMember leader) {
-		Heading("A DATE WITHOUT YOU", $"{leader.Name} runs it while you're elsewhere. The act, its people and the room are held from the moment you sign.");
+	private void DrawProducerDate(PlayerDesk desk, string leader) {
+		Heading("A DATE WITHOUT YOU", $"{leader} runs it while you're elsewhere. The act, its people and the room are held from the moment you sign.");
 		if (desk.Field.Date is { } booked) {
 			Body($"{booked.ActName} · {booked.RoomName} · {LocalSceneRoomService.Date(booked.Day).ToHeadlineString()} {PlayerDesk.ClockText(booked.Start)}, {booked.Hours}h · " +
 				$"not over ${booked.Budget:N0}{(booked.Running ? " · in the studio now" : "")}\n{string.Join(" / ", booked.Songs.Select(s => s.Title))}");

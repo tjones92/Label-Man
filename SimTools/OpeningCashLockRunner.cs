@@ -649,7 +649,7 @@ public partial class OpeningCashLockRunner : Node {
 				case PlayerDesk.StopKind.Shop: case PlayerDesk.StopKind.Op:
 					stop.OnHand.TryGetValue(id, out var lot);
 					if (lot != null && lot.ReturnRequested && lot.Remaining > 0) {
-						ok = Desk.AcceptReturn(stop.StopId, id, out message); verb = "accept-return";
+						ok = Desk.PickUpCounterReturn(stop.StopId, id, out message); verb = "accept-return";
 					} else if (lot != null && (Desk.HasOpenCall(stop.StopId, id) || lot.Remaining <= 2 || stop.OpenBalance > 0.5f)) {
 						ok = Desk.ServiceStop(stop.StopId, id, out message); verb = "service";
 					} else if (lot != null) continue;   // still stocked: leave it to sell

@@ -175,7 +175,8 @@ public partial class PlayerDesk {
 			message = "A partial delivery needs a free line to confirm the split with the shop.";
 			return false;
 		}
-		SpendMinutes(OfficePackingMinutes(copies));
+		// Packing is done in the office: a call that rings meanwhile gets answered.
+		DeskSpendMinutes(OfficePackingMinutes(copies));
 		if (!TryShippingOrder(order, out _, out message)) return false;
 		if (Label.cashReserves < charge) {
 			message = $"The carrier needs ${charge:F2}. The copies are still reserved.";

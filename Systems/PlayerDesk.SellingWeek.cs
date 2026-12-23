@@ -105,6 +105,6 @@ public partial class PlayerDesk {
 		}
 		if (!RequireErrand(stop.StopId, 1, out message)) return false;
 		SpendErrand(stop.StopId, 1);
-		return AcceptReturn(stopId, recordId, out message);
+		return TakeReturn(stopId, recordId, true, out message);
 	}
 }

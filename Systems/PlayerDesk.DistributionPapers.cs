@@ -97,6 +97,8 @@ public partial class PlayerDesk {
 			body.Add($"We need it back, signed, by {last}. Without it the agreement ends that day.");
 			if (paper.BuyOut > 0f) body.Add($"There is another way to do this. We would buy the label from you for ${paper.BuyOut:N0}: the name, the masters and the contracts. That stands until the same day.");
 		}
+		if (deal.ownsMasters)
+			body.Add("The masters clause stands. The records we have carried under the agreement are ours when it ends" + (paper.Outgrown ? "." : ", whenever that is."));
 		if (deal.unrecoupedAdvance > .5f && DistributionAdvanceRecoupment.Enabled)
 			body.Add($"${deal.unrecoupedAdvance:N0} of our advance is not yet earned back. If we part, we will look to you for what you can pay of it.");
 		Office.Letters.Add(new() { From = firm.labelName, LabelId = firm.labelId, Item = DistributionItem, Department = "Sales & Distribution", Body = body,
@@ -163,6 +165,7 @@ public partial class PlayerDesk {
 	private void EndDistributionTerm(DistributionPaper paper) {
 		string name = DistributorName(paper.DistributorId);
 		float before = Label.cashReserves;
+		var ended = Label.activeDeal;
 		Office.RenewalPaper = null;
 		CompetitorManager.Instance.FinishPlayerDistributionTerm(Label, paper.Signed ? paper : null);
 		if (paper.Signed) { Note($"The new agreement with {name} starts: {paper.MarginSkim:P0} to them, {paper.TermWeeks} weeks."); return; }
@@ -170,6 +173,7 @@ public partial class PlayerDesk {
 		float repaid = before - Label.cashReserves;
 		Note($"The distribution agreement with {name} has run out. They no longer carry your records." +
 			(repaid > .5f ? $" ${repaid:N0} went back to them on the advance." : ""));
+		HandOverPledgedMasters(ended);
 		FlagSkipStop("Your distribution agreement ran out", EventType.Reminder);
 	}
 
