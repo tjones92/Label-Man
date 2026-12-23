@@ -519,26 +519,7 @@ def refit():
     def p(x,y,z):
         return base.location + base.rotation_euler.to_matrix() @ Vector((x,y,z-.005))
 
-    cord = office.collection.objects["Coiled handset cable"]
-    start = cord.data.splines[0].points[-1].co.xyz
-    tube("Cord return",[start,p(-.142,-.135,.013),p(-.152,-.105,.014),p(-.15,-.071,.022),
-                        p(-.133,-.064,.024)],.004,slot("Golden brown handset cable"))
-    rod("Cord strain relief",p(-.145,-.064,.024),p(-.128,-.064,.024),.008,rubber)
-    for x in (-.105,.105):
-        for y in (-.088,.087):
-            rod("Phone foot",p(x,y,-.004),p(x,y,.001),.016,rubber)
     block("Telephone service card",p(0,0,-.0005),(.142,.096,.001),paper,0,base.rotation_euler.z)
-    office.collection = bpy.data.collections["OfficePhoneReceiver"]
-    for s in (-1,1):
-        end = p(s*.159*.92,.022,.123)
-        normal = base.rotation_euler.to_matrix() @ Vector((-s*.36,-.18,-.916)).normalized()
-        u = normal.orthogonal().normalized()
-        v = normal.cross(u)
-        for i in range(12):
-            a = tau*i/12
-            bore = end + .021*(u*cos(a)+v*sin(a))
-            rod("Transmitter perforation",bore+normal*.023,bore+normal*.025,.0024,ink,8)
-
     # Bridge from the raised pad to the desktop with the underside of the leather cover.
     office.collection = bpy.data.collections["Leather checkbook and cheques"]
     for name in ("Grained leather flap","Leather checkbook support"):

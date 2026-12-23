@@ -1,7 +1,9 @@
-"""Build the office in Blender, using the menu painting to register the camera and paper artwork.
+"""Build the upstairs office in Blender. The camera and prop positions are registered to the original menu painting,
+because the UI letters the calendar, records and hotspots in the same frame.
 
-Usage: blender --background --python build_office.py -- <reference.png> <output-directory>
-The .blend keeps the individually editable props. The .glb batches meshes for Godot.
+Usage, from the repo root: blender -b --factory-startup -P Art/Office/build_office.py [-- <output-directory>]
+With no output directory it writes Art/Office/Label Man Office.blend and UI/Office/office.glb.
+The .blend keeps the individually editable props. The .glb batches meshes for Godot. Printed matter comes from make_prints.py.
 """
 
 import math
@@ -9,6 +11,7 @@ from pathlib import Path
 from random import Random
 import sys
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Euler, Matrix, Quaternion, Vector
@@ -22,6 +25,8 @@ FOCAL = 1145
 rng = Random(61463)
 # New props draw from their own stream so the registered desk props keep their placement.
 prop_rng = Random(1960)
+detail_rng = Random(1961)
+here = Path(__file__).resolve().parent
 
 
 def linear(c):
@@ -169,7 +174,7 @@ def walnut_finish(name, width, height, seed, dark, light, figured=False):
     # Open grain and fine splits in the lacquer should survive the office camera's mip level.
     pores_long = np.maximum(0, .44-field.noise(36, 155, v=warp))**2
     weather = field.noise(9, 38, v=warp) - .5
-    tone = .46 + (tone-.46)*1.42 + .22*weather - .85*pores_long
+    tone = .46 + (tone-.46)*1.18 + .16*weather - .52*pores_long
     if figured:
         scuffs = field.marks(90, (.007, .054), (.0006, .0015))
         tone += .22*scuffs
@@ -212,22 +217,40 @@ def hardware_finish(name, dark, light, base_roughness, seed, brush=False, oxidiz
     tone = .54+.19*(cloud-.5)+.18*(micro-.5)+.36*scars
     roughness = base_roughness + .12*(cloud-.5)+.12*(micro-.5)+.22*scars
     if oxidized:
-        oxide = np.clip((field.noise(12, 16)-.48)*2.2, 0, 1) * (.45+.55*field.noise(52, 49))
-        tone -= .52*oxide+.18*pitting
-        roughness += .22*oxide
+        # Patina gathers in soft clouds broken up by finer staining, never in separate spots.
+        oxide = .42*field.noise(5, 6) + .31*field.noise(17, 21) + .27*field.noise(58, 53)
+        oxide = np.clip((oxide-.40)*2.0, 0, 1)
+        tone -= .24*oxide+.10*pitting
+        roughness += .16*oxide
     return finish(name, palette(dark, light, tone), roughness, .15*micro-.14*pitting-.22*scars, .37)
 
 
 def bakelite_finish():
-    field = TextureField(768, 512, 296)
-    warp = field.v+.18*(field.noise(5, 7)-.5)
-    resin = field.noise(9, 22, v=warp)
-    flecks = field.noise(185, 142)
-    polish = field.noise(19, 16)
-    scuffs = field.marks(110, (.003, .025), (.0013, .0034))
-    tone = .12+.49*resin+.24*field.noise(27, 38, v=warp)+.09*flecks+.12*scuffs
-    return finish("Molded honey Bakelite", palette("6d4829", "c29860", tone),
-                  .28+.13*(polish-.5)+.19*scuffs, .08*flecks-.19*scuffs, .38)
+    """One solid moulded colour. Handling shows in the polish, not in the pigment."""
+    field = TextureField(512, 512, 296)
+    polish = field.noise(7, 9)
+    scuffs = field.marks(120, (.003, .030), (.0010, .0026))
+    tone = .52 + .10*(field.noise(4, 5)-.5) + .05*(field.noise(180, 180)-.5) + .10*scuffs
+    return finish("Molded honey Bakelite", palette("8d7452", "b0946c", tone),
+                  .25+.10*(polish-.5)+.20*scuffs, -.10*scuffs, .22)
+
+
+def enamel_finish(name, dark, light, seed, roughness=.40, crinkle=.5):
+    """Baked office-machine enamel: an even colour with a fine crinkle and wear only where hands go."""
+    field = TextureField(512, 512, seed)
+    grain = field.pebble(120, 120)
+    scuffs = field.marks(60, (.004, .022), (.0010, .0022))
+    tone = .52 + .14*(field.noise(5, 6)-.5) + .10*(grain-.5) + .22*scuffs
+    return finish(name, palette(dark, light, tone), roughness + .08*(1-grain) + .16*scuffs,
+                  crinkle*(.30*grain) - .12*scuffs, .40)
+
+
+def cork_tip_finish():
+    """Printed cork tipping paper: a tan ground with small darker flecks."""
+    field = TextureField(256, 256, 32)
+    flecks = field.marks(420, (.006, .022), (.004, .012))
+    tone = .74 - .62*flecks + .10*(field.noise(60, 60)-.5)
+    return finish("Flecked cork paper", palette("6d4a28", "b48c5c", tone), .72 + .1*flecks, -.05*flecks, .2)
 
 
 def paper_finish(name, field, rgb, ruled=False):
@@ -352,25 +375,14 @@ def fiberglass_finish():
                   .26 + .08*(cloud-.5) + .10*strands, .12*strands, .22)
 
 
-def artwork(name, corners, width, height):
-    """Rectify one original printed surface to UV space. Geometry supplies its perspective."""
-    matrix, rhs = [], []
-    for (u, v), (x, y) in zip(((0, 0), (1, 0), (1, 1), (0, 1)), corners):
-        matrix.extend(([u, v, 1, 0, 0, 0, -u*x, -v*x], [0, 0, 0, u, v, 1, -u*y, -v*y]))
-        rhs.extend((x, y))
-    a, b, c, d, e, f, g, h = np.linalg.solve(matrix, rhs)
-    u, v = np.meshgrid(np.linspace(.002, .998, width), np.linspace(.998, .002, height))
-    x = np.clip((a*u + b*v + c) / (g*u + h*v + 1), 0, WIDTH - 2)
-    y = np.clip(HEIGHT - 1 - (d*u + e*v + f) / (g*u + h*v + 1), 0, HEIGHT - 2)
-    ix, iy = x.astype(int), y.astype(int)
-    fx, fy = (x - ix)[..., None], (y - iy)[..., None]
-    rgb = ((reference[iy, ix] * (1 - fx) + reference[iy, ix + 1] * fx) * (1 - fy)
-           + (reference[iy + 1, ix] * (1 - fx) + reference[iy + 1, ix + 1] * fx) * fy)
-    rgb = np.where(rgb <= .04045, rgb / 12.92, ((rgb + .055) / 1.055) ** 2.4)
-    grey = rgb.mean(axis=-1, keepdims=True)
-    rgb = (grey + .72*(rgb - grey)) * .90
-    field = TextureField(width, height, sum(map(ord, name)))
-    return material(name, "bca481", maps=paper_finish(name, field, rgb))
+def artwork(name, file):
+    """A printed surface set by make_prints.py. Its pulp also drives the roughness and relief."""
+    img = bpy.data.images.load(str(here / "prints" / file), check_existing=True)
+    img.name = name
+    img.pack()
+    field = TextureField(512, 512, sum(map(ord, name)))
+    _, rough, normal = paper_finish(name, field, np.array(color("dfc69a")))
+    return material(name, "bca481", maps=(img, rough, normal))
 
 
 def group(name):
@@ -403,6 +415,19 @@ def mesh(name, vertices, faces, mat, uv=None):
     return obj
 
 
+def primitive(name, mat, create, location=(0, 0, 0)):
+    """Add a bmesh primitive without the scene update that every bpy.ops call pays for."""
+    data = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    bm.loops.layers.uv.new("UVMap")
+    create(bm)
+    bm.to_mesh(data)
+    bm.free()
+    obj = link(bpy.data.objects.new(name, data), name, mat)
+    obj.location = location
+    return obj
+
+
 def bevel(obj, radius, segments=3):
     if radius:
         modifier = obj.modifiers.new("Soft edges", "BEVEL")
@@ -414,8 +439,7 @@ def bevel(obj, radius, segments=3):
 
 
 def box(name, loc, dimensions, mat, radius=.005, angle=0, grain=None, smooth=False, grain_scale=(1.35, .56)):
-    bpy.ops.mesh.primitive_cube_add(size=1, location=loc)
-    obj = link(bpy.context.object, name, mat)
+    obj = primitive(name, mat, lambda bm: bmesh.ops.create_cube(bm, size=1, calc_uvs=True), loc)
     for vertex in obj.data.vertices:
         for axis in range(3):
             vertex.co[axis] *= dimensions[axis]
@@ -441,8 +465,8 @@ def box(name, loc, dimensions, mat, radius=.005, angle=0, grain=None, smooth=Fal
 
 
 def ellipsoid(name, loc, radii, mat):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=1, location=loc)
-    obj = link(bpy.context.object, name, mat)
+    obj = primitive(name, mat, lambda bm: bmesh.ops.create_uvsphere(
+        bm, u_segments=24, v_segments=12, radius=1, calc_uvs=True), loc)
     obj.scale = radii
     for poly in obj.data.polygons:
         poly.use_smooth = True
@@ -452,10 +476,11 @@ def ellipsoid(name, loc, radii, mat):
 def cyl(name, a, b, radius, mat, r2=None, sides=32):
     a, b = Vector(a), Vector(b)
     delta = b - a
-    bpy.ops.mesh.primitive_cone_add(vertices=sides, radius1=radius, radius2=radius if r2 is None else r2,
-                                   depth=delta.length, location=(a + b) / 2)
-    obj = link(bpy.context.object, name, mat)
-    obj.rotation_euler = delta.to_track_quat("Z", "Y").to_euler()
+    obj = primitive(name, mat, lambda bm: bmesh.ops.create_cone(
+        bm, cap_ends=True, segments=sides, radius1=radius, radius2=radius if r2 is None else r2,
+        depth=delta.length, calc_uvs=True), (a + b) / 2)
+    # to_track_quat snaps to an axis when a vector is very short, which used to tilt every thin disc.
+    obj.rotation_euler = delta.normalized().to_track_quat("Z", "Y").to_euler()
     for poly in obj.data.polygons:
         poly.use_smooth = len(poly.vertices) == 4
     return bevel(obj, min(.002, radius * .2), 2)
@@ -506,6 +531,102 @@ def lathe(name, position, profile, mat, sides=96, y_scale=1, axis=(0, 0, 1), not
     for poly in obj.data.polygons:
         poly.use_smooth = True
     return obj
+
+
+def superellipse(a, b, power, count):
+    """An outline between an ellipse (2) and a rectangle (large powers), starting at +X."""
+    points = []
+    for i in range(count):
+        t = i*math.tau/count
+        c, k = math.cos(t), math.sin(t)
+        points.append((a*math.copysign(abs(c)**(2/power), c), b*math.copysign(abs(k)**(2/power), k)))
+    return points
+
+
+def loft(name, rings, mat, uv_scale=.30):
+    """Skin a stack of equal-length outlines and close both ends."""
+    count = len(rings[0])
+    faces = [tuple(reversed(range(count))), tuple(range(len(rings)*count-count, len(rings)*count))]
+    faces += [(j*count+i, j*count+(i+1) % count, (j+1)*count+(i+1) % count, (j+1)*count+i)
+              for j in range(len(rings)-1) for i in range(count)]
+    obj = mesh(name, [v for ring in rings for v in ring], faces, mat)
+    for poly in obj.data.polygons:
+        poly.use_smooth = True
+    return box_uv(obj, uv_scale)
+
+
+def box_uv(obj, scale):
+    layer = obj.data.uv_layers.active or obj.data.uv_layers.new()
+    for poly in obj.data.polygons:
+        axis = max(range(3), key=lambda k: abs(poly.normal[k]))
+        u, v = ((1, 2), (0, 2), (0, 1))[axis]
+        for i in poly.loop_indices:
+            co = obj.data.vertices[obj.data.loops[i].vertex_index].co
+            layer.data[i].uv = (co[u]/scale, co[v]/scale)
+    return obj
+
+
+def smooth_rows(rows, steps):
+    """Catmull-Rom through control rows of any width."""
+    result = []
+    for i in range(len(rows)-1):
+        a, b, c, d = (np.array(rows[min(max(k, 0), len(rows)-1)], dtype=float) for k in (i-1, i, i+1, i+2))
+        for s in range(steps):
+            t = s/steps
+            result.append(.5*(2*b + (c-a)*t + (2*a-5*b+4*c-d)*t*t + (3*b-a-3*c+d)*t**3))
+    return result + [np.array(rows[-1], dtype=float)]
+
+
+def smoothstep(low, high, x):
+    t = min(1, max(0, (x-low)/(high-low)))
+    return t*t*(3-2*t)
+
+
+def coil(name, a, b, radius, turns, wire, mat, steps=10, ends=0):
+    """A spring or a coiled cord between two points."""
+    a, b = Vector(a), Vector(b)
+    axis = b-a
+    turn = axis.to_track_quat("Z", "Y")
+    points = []
+    for i in range(turns*steps+1):
+        t = i/(turns*steps)
+        points.append(a + axis*t + turn @ Vector((radius*math.cos(math.tau*turns*t), radius*math.sin(math.tau*turns*t), 0)))
+    obj = tube(name, points, wire, mat)
+    obj.data.bevel_resolution = 1
+    return obj
+
+
+def ribbed_knob(name, a, b, radius, mat, lobes=26):
+    """A moulded platen knob with grip ribs."""
+    a, b = Vector(a), Vector(b)
+    turn = (b-a).to_track_quat("Z", "Y")
+    rings = []
+    for t, scale, depth in ((0, .80, 0), (.06, .97, .03), (.16, 1, .055), (.84, 1, .055), (.94, .96, .03), (1, .82, 0), (1.0, .55, 0)):
+        ring = []
+        for i in range(lobes*4):
+            r = radius*scale*(1 - depth*(i % 4 in (0, 1)))
+            angle = i*math.tau/(lobes*4)
+            ring.append(a + (b-a)*t + turn @ Vector((r*math.cos(angle), r*math.sin(angle), 0)))
+        rings.append(ring)
+    return loft(name, rings, mat)
+
+
+def card(name, corners, mat, area=(0, 0, 1, 1), lift=0, cuts=10):
+    """A flat print: corners run top-left, top-right, bottom-right, bottom-left; area is its part of the image.
+
+    The grid keeps lettering straight on quads that are not parallelograms."""
+    quad = [Vector(v) for v in corners]
+    out = (quad[3]-quad[0]).cross(quad[1]-quad[0]).normalized()*lift
+    u0, v0, u1, v1 = area
+    verts, uv = [], []
+    for j in range(cuts+1):
+        for i in range(cuts+1):
+            u, v = i/cuts, j/cuts
+            verts.append(interpolate_quad(quad, u, v) + out)
+            uv.append((u0+(u1-u0)*u, 1-(v0+(v1-v0)*v)))
+    row = cuts+1
+    faces = [(j*row+row+i, j*row+row+i+1, j*row+i+1, j*row+i) for j in range(cuts) for i in range(cuts)]
+    return mesh(name, verts, faces, mat, uv)
 
 
 def ray(u, v):
@@ -593,9 +714,15 @@ def room():
             if b-a > .001:
                 box("Walnut wall panel", ((a+b)/2, WALL+.014, (bottom+top)/2-.05 if bottom == 0 else (bottom+top)/2),
                     (b-a, .063, top-bottom), walnuts[i % len(walnuts)], .002, grain=(2, 0))
-    for x in (door_left, door_right):
-        box("Dark steel door casing", (x, WALL - .086, 1.11), (.026, .039, 2.23), gunmetal, .003)
+    # Close the joints between the boards: daylight showed through them.
+    for a, b, bottom, top in ((-3.9, door_left, 0, 2.6), (door_right, 1.6, 0, 2.6), (door_left, door_right, 2.21, 2.6)):
+        box("Wall backing", ((a+b)/2, WALL+.052, (bottom+top)/2), (b-a, .012, top-bottom), dark_wood, 0)
+    for side, x in ((-1, door_left), (1, door_right)):
+        box("Door casing", (x + side*.036, WALL - .030, 1.12), (.070, .026, 2.24), frame_wood, .006, grain=(2, 0))
+        box("Casing back band", (x + side*.074, WALL - .034, 1.13), (.014, .036, 2.26), frame_wood, .005, grain=(2, 0))
+        box("Door stop shadow line", (x + side*.001, WALL - .020, 1.10), (.006, .030, 2.20), dark_wood, 0)
         box("Door jamb", (x, WALL+.013, 1.10), (.026, .15, 2.20), frame_wood, .003, grain=(2, 0))
+    box("Head casing", ((door_left+door_right)/2, WALL - .030, 2.266), (door_width+.148, .026, .070), frame_wood, .006, grain=(0, 2))
     box("Door header", ((door_left+door_right)/2, WALL-.045, 2.216), (door_width+.030, .16, .036),
         frame_wood, .004, grain=(0, 2))
     box("Scuffed door threshold", ((door_left+door_right)/2, WALL, .004), (door_width, .15, .012), tarnished_brass, .002)
@@ -615,11 +742,16 @@ def room():
     knob = at_y(607, 251, WALL - .115)
     # Lock furniture and raised stiles travel with the door on the opening shot.
     face = WALL-.068
-    for x in (door_left+.056, door_right-.056):
-        box("Door edge molding", (x, face, 1.10), (.034,.012,2.18), frame_wood, .004, grain=(2,0))
-    for z in (.18, .88, 1.98):
-        box("Door cross rail", ((door_left+door_right)/2,face,z),
-            (door_width-.144,.012,.036), frame_wood,.004,grain=(0,2))
+    # Two raised panels between flat stiles, with a mitred moulding stuck round each.
+    for bottom, top in ((.24, .83), (1.05, 2.06)):
+        left, right = door_left+.125, door_right-.125
+        middle, tall, wide = (bottom+top)/2, top-bottom, right-left
+        box("Panel recess", ((left+right)/2, face+.0085, middle), (wide, .006, tall), dark_wood, 0)
+        box("Raised door panel", ((left+right)/2, face+.002, middle), (wide-.055, .016, tall-.055), walnuts[1], .0075, grain=(2, 0))
+        for x in (left, right):
+            box("Panel moulding", (x, face+.001, middle), (.020, .016, tall+.020), frame_wood, .0065, grain=(2, 0))
+        for z in (bottom, top):
+            box("Panel moulding", ((left+right)/2, face+.001, z), (wide-.020, .016, .020), frame_wood, .0065, grain=(0, 2))
     box("Mortise lock plate", (knob.x, face-.008, knob.z-.039), (.095,.012,.21), tarnished_brass,.005)
     for dz in (.046,-.125):
         cyl("Lock screw", (knob.x,face-.014,knob.z+dz), (knob.x,face-.018,knob.z+dz), .005, nickel)
@@ -806,33 +938,34 @@ def cork_board(center):
     w, h = .90, .60
     box("Cork board frame", center, (.030, w+.05, h+.05), frame_wood, .004, grain=(1, 2))
     box("Cork face", center + out*.016, (.004, w, h), cork, .001)
-    notes = (((-.30, .16), (.130, .085), 0), ((-.13, .19), (.150, .095), 1), ((.06, .15), (.210, .290), 2),
-             ((.29, .18), (.125, .080), 0), ((-.29, -.05), (.148, .210), 3), ((-.10, -.09), (.126, .080), 1),
-             ((.28, -.07), (.150, .095), 0), ((.30, -.21), (.126, .080), 3), ((-.12, -.22), (.180, .060), 2))
-    for (dy, dz), (nw, nh), stock in notes:
-        tilt = prop_rng.uniform(-.09, .09)
-        spot = center + out*.019 + Vector((0, dy, dz))
-        note = box("Pinned note", spot, (.0015, nw, nh), paper_stock[stock], 0)
-        note.rotation_euler.x = tilt
-        pin = spot + out*.004 + Vector((0, 0, nh*.40))
-        ellipsoid("Map pin", pin, (.007, .007, .007), prop_rng.choice(pin_colors))
-    # A handbill for a local act: a dark photo block and type bars on the biggest sheet.
-    bill = center + out*.0205 + Vector((0, .06, .17))
-    box("Handbill photo", bill, (.0006, .15, .095), vinyl, 0)
-    for i, width in enumerate((.17, .12, .15, .09)):
-        box("Handbill type", bill + Vector((0, 0, -.075 - i*.024)), (.0006, width, .011), enamel, 0)
+    prints = artwork("Cork board papers", "wall_pieces.png")
+    bill = (6/1024, 7/704, 506/1024, 697/704)
+    slips = [((514+(i % 2)*254)/1024, (7+(i//2)*350)/704, (762+(i % 2)*254)/1024, (347+(i//2)*350)/704) for i in range(4)]
+    for (dy, dz), (nw, nh), area in (((.06, .055), (.255, .352), bill), ((-.30, .13), (.128, .176), slips[0]), ((-.13, .17), (.120, .165), slips[1]),
+                                     ((.31, .16), (.124, .170), slips[2]), ((-.27, -.13), (.128, .176), slips[3]),
+                                     ((.31, -.11), (.118, .162), slips[1]), ((-.10, -.09), (.116, .158), slips[0])):
+        tilt = prop_rng.uniform(-.07, .07)
+        across, tall = Vector((0, math.cos(tilt), math.sin(tilt))), Vector((0, -math.sin(tilt), math.cos(tilt)))
+        spot = center + out*prop_rng.uniform(.0185, .0200) + Vector((0, dy, dz))
+        # The free corners lift off the board.
+        curl = [out*prop_rng.uniform(.004, .014) for _ in range(2)]
+        corners = [spot - across*nw/2 + tall*nh/2, spot + across*nw/2 + tall*nh/2,
+                   spot + across*nw/2 - tall*nh/2 + curl[0], spot - across*nw/2 - tall*nh/2 + curl[1]]
+        card("Pinned paper", corners, prints, area)
+        pin = spot + tall*nh*.43
+        cyl("Map pin shank", pin, pin+out*.008, .0011, nickel, sides=8)
+        ellipsoid("Map pin", pin+out*.010, (.0062, .0062, .0062), prop_rng.choice(pin_colors))
 
 
 def wall_clock(center):
     out = Vector((1, 0, 0))
     lathe("Chrome clock case", center, [(.0001, 0), (.150, 0), (.160, .012), (.158, .040), (.146, .046), (.140, .024),
           (.0001, .024)], nickel, sides=64, axis=(1, 0, 0))
-    cyl("Clock dial", center + out*.026, center + out*.028, .138, ivory, sides=64)
-    for hour in range(12):
-        a = hour * math.tau / 12
-        mark = center + out*.029 + Vector((0, .118*math.sin(a), .118*math.cos(a)))
-        tick = box("Hour mark", mark, (.002, .007, .022 if hour % 3 == 0 else .013), enamel, 0)
-        tick.rotation_euler.x = -a
+    dial = lathe("Clock dial", center, [(.139, .026), (.001, .026)], artwork("Clock dial", "clock_dial.png"), sides=64, axis=(1, 0, 0))
+    layer = dial.data.uv_layers.active
+    for loop in dial.data.loops:
+        co = dial.data.vertices[loop.vertex_index].co - center
+        layer.data[loop.index].uv = (.5 + co.y/.288, .5 + co.z/.288)
     for length, width, a, name in ((.072, .008, math.radians(-62), "Hour hand"), (.108, .005, math.radians(118), "Minute hand")):
         hand = box(name, center + out*.031 + Vector((0, length/2*math.sin(a), length/2*math.cos(a))),
                    (.002, width, length), enamel, 0)
@@ -905,6 +1038,7 @@ def intro_set(door_left, door_right):
         for i in range(15):
             y = far_wall + (i+.5)*.24
             box("Side-wall veneer", (x, y, 1.30), (.064, .237, 2.60), walnuts[i % len(walnuts)], .002, grain=(2, 1))
+        box("Side-wall backing", (x+math.copysign(.045, x), 1.02, 1.30), (.012, 3.75, 2.60), dark_wood, 0)
         box("Side-wall baseboard", (x, 1.02, .053), (.086, 3.55, .105), dark_wood, .009)
     for i in range(21):
         x = -3.53 + (i+.5)*.235
@@ -955,9 +1089,8 @@ def intro_set(door_left, door_right):
           (.134, .012), (.0001, .012)], file_steel, sides=48)
     for i in range(5):
         a = prop_rng.uniform(0, math.tau)
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=.045,
-                                              location=(-1.98+.06*math.cos(a), .02+.06*math.sin(a), .28+i*.025))
-        ball = link(bpy.context.object, "Crumpled demo sheet", prop_rng.choice(paper_stock))
+        ball = primitive("Crumpled demo sheet", prop_rng.choice(paper_stock), lambda bm: bmesh.ops.create_icosphere(
+            bm, subdivisions=1, radius=.045, calc_uvs=True), (-1.98+.06*math.cos(a), .02+.06*math.sin(a), .28+i*.025))
         for vertex in ball.data.vertices:
             vertex.co *= prop_rng.uniform(.72, 1.18)
 
@@ -973,27 +1106,62 @@ def intro_set(door_left, door_right):
 
 def desk_lamp():
     group("Articulated desk lamp")
+    # A counterpoised task lamp after the 1930s spring-arm originals: stepped iron base, twin-bar lower arm with
+    # its springs in tension at the foot, single upper arm. The arm climbs behind the shade, clear of the rim.
     base = at_z(122, 470, DESK)
-    lathe("Weighted walnut lamp base", base, [(.0001, 0), (.145, 0), (.158, .006), (.159, .028),
-          (.147, .039), (.0001, .039)], walnuts[0], y_scale=.71)
-    bottom = at_y(160, 437, base.y)
-    elbow = at_y(93, 181, base.y + .025)
-    hinge = at_y(86, 163, base.y + .020)
-    throat = at_y(107, 51, base.y + .034)
-    arm = box("Walnut articulated lower arm", (bottom + elbow) / 2, (.080, .044, (elbow-bottom).length), desk_wood, .007, grain=(2, 0))
-    arm.rotation_euler = (elbow - bottom).to_track_quat("Z", "Y").to_euler()
-    cyl("Brass lower hinge stem", elbow, hinge, .014, brass)
-    cyl("Brass upper arm", hinge, throat, .011, brass)
-    for v in (bottom, hinge, throat):
-        cyl("Slotted brass pivot", v + Vector((-.034, 0, 0)), v + Vector((.034, 0, 0)), .022, brass)
     shade = at_y(241, 49, 1.59)
     axis = Vector((-.045, .055, 1)).normalized()
+    lathe("Stepped iron base", base, [(.0001, 0), (.132, 0), (.138, .004), (.138, .017), (.134, .021), (.105, .023),
+          (.101, .027), (.101, .037), (.096, .041), (.040, .044), (.034, .050), (.034, .060), (.0001, .060)], enamel)
+    lathe("Felt foot", base, [(.0001, -.001), (.131, -.001), (.131, .002)], rubber)
+    foot = base + Vector((0, 0, .088))
+    elbow = Vector((-1.80, 1.985, 1.665))
+    neck = shade + axis*.285
+    along = (elbow-foot).normalized()
+    side = along.cross(Vector((0, 0, 1))).normalized()
+    up_arm = (neck-elbow).normalized()
+
+    def cheeks(name, at, spread, radius):
+        cyl(name, at-side*spread, at+side*spread, .0055, nickel, sides=20)
+        for s in (-1, 1):
+            cyl("Pivot nut", at+side*s*spread, at+side*s*(spread+.007), radius, nickel, sides=6)
+    cyl("Swivel post", base+Vector((0, 0, .055)), foot, .012, nickel)
+    for s in (-1, 1):
+        plate = foot + side*s*.017
+        cyl("Pivot cheek", plate-side*.002, plate+side*.002, .027, enamel, sides=40)
+        tube("Lower arm bar", [foot+side*s*.024, elbow+side*s*.024], .0062, enamel)
+    cheeks("Shoulder pivot", foot, .032, .010)
+    length = (elbow-foot).length
+    for t in (.36, .68, .95):
+        cyl("Arm spacer", foot+along*length*t-side*.024, foot+along*length*t+side*.024, .0042, nickel, sides=16)
+    drop = side.cross(along).normalized()
+    for s in (-1, 0, 1):
+        low = foot + along*.035 + side*s*.0125 + drop*.012
+        high = foot + along*length*.335 + side*s*.0125 + drop*.004
+        coil("Counterpoise spring", low, high, .0058, 34, .0011, nickel, steps=8)
+        cyl("Spring hook", high, foot+along*length*.36+side*s*.0125, .0011, nickel, sides=8)
+    cheeks("Elbow pivot", elbow, .032, .012)
+    cyl("Elbow block", elbow-side*.014, elbow+side*.014, .021, enamel, sides=40)
+    tube("Upper arm", [elbow-up_arm*.05, neck-up_arm*.02], .0085, enamel)
+    cyl("Upper arm collar", neck-up_arm*.075, neck-up_arm*.02, .0115, nickel)
+    cheeks("Shade knuckle", neck, .020, .010)
+    cyl("Knuckle block", neck-side*.012, neck+side*.012, .017, nickel, sides=32)
+    lathe("Lampholder", shade, [(.0001, .286), (.012, .285), (.013, .272), (.027, .266), (.031, .258), (.031, .205),
+          (.037, .200), (.040, .188)], enamel, sides=64, axis=axis)
+    for h in (.214, .226, .238, .250):
+        lathe("Lampholder vent", shade, [(.0312, h), (.0318, h+.0015), (.0312, h+.003)], nickel, sides=48, axis=axis)
     outer = [(.307, 0), (.305, .016), (.288, .052), (.255, .105), (.211, .155), (.160, .189), (.037, .195)]
+    outer = [tuple(row) for row in smooth_rows(outer, 4)]
     lathe("Black enamel shade exterior", shade, outer, enamel, axis=axis)
     lathe("Warm enamel shade interior", shade, [(r - .004, z) for r, z in reversed(outer)], shade_lining, axis=axis)
     lathe("Rolled brass shade rim", shade, [(.300, -.002), (.306, -.004), (.309, .000), (.307, .005), (.302, .005)], brass, axis=axis)
-    bulb = shade + Vector((-.015, .026, .040))
-    ellipsoid("Frosted tungsten bulb", bulb, (.059, .051, .056), bulb_mat)
+    lathe("Brass screw shell", shade, [(.022, .190), (.022, .150), (.018, .146)], brass, sides=40, axis=axis)
+    lathe("Frosted tungsten bulb", shade, smooth_rows([(.017, .150), (.018, .136), (.024, .118), (.037, .095), (.046, .070),
+          (.049, .048), (.045, .026), (.034, .009), (.018, .001), (.0001, -.001)], 5), bulb_mat, sides=64, axis=axis)
+    cord = [neck+Vector((.012, .012, -.012)), neck.lerp(elbow, .45)+Vector((0, .012, -.030)), elbow+Vector((.004, .034, -.012)),
+            elbow.lerp(foot, .35)+drop*-.026, elbow.lerp(foot, .72)+drop*-.024, foot+Vector((.012, .045, -.010)),
+            base+Vector((.02, .13, .006)), base+Vector((-.05, .20, .004)), base+Vector((-.10, .26, -.10))]
+    tube("Braided flex", [Vector(p) for p in smooth_rows(cord, 10)], .0034, cord_mat)
     anchor = link(bpy.data.objects.new("Lamp light position", None), "Lamp light position")
     anchor.location = shade + Vector((0, -.025, -.038))
 
@@ -1008,8 +1176,13 @@ def frame():
                          (.017, .025, (b-a).length + .010), frame_wood, .003, grain=(2, 0))
         frame_rail.rotation_euler = (b-a).to_track_quat("Z", "Y").to_euler()
     print_coords = ((989, 47), (1321, 47), (1316, 225), (985, 217))
-    art = artwork("Aged newsprint and framed record", print_coords, 768, 400)
-    panel("Printed clipping and mat", [at_y(*p, WALL - .064) for p in print_coords], .003, art)
+    art = artwork("Aged newsprint and framed record", "clipping.png")
+    corners = [at_y(*p, WALL - .064) for p in print_coords]
+    panel("Clipping backing", corners, .003, paper)
+    card("Printed clipping and mat", corners, art, lift=.0006)
+    for i in range(4):
+        a, b = corners[i], corners[(i + 1) % 4]
+        cyl("Gilt slip", a+Vector((0, -.004, 0)), b+Vector((0, -.004, 0)), .0028, brass, sides=8)
 
 
 def records():
@@ -1018,18 +1191,26 @@ def records():
     a, b, d = at_y(792, 289, 2.65), at_y(977, 296, 2.65), at_y(730, 309, 2.25)
     normal = (d - a).cross(b - a).normalized()
     lid = (a, b, at_plane(932, 318, a, normal), d)
-    for i in range(19):
-        height = (i + 1) / 20
-        offset = Vector((rng.uniform(-.012, .012), rng.uniform(-.012, .012), 0))
-        sleeve = [Vector((v.x, v.y, CREDENZA + (v.z-CREDENZA)*height)) + offset for v in lid]
-        panel("Record sleeve", sleeve, .0055, rng.choice(sleeve_stock), vinyl, .001)
-    panel("Top sleeve", lid, .006, sleeve_stock[2], sleeve_stock[3], .001)
+    count = 34
+    for i in range(count):
+        # Each jacket keeps the pile's slope, so a shuffled one can never poke through the sleeve above it.
+        height = (i + .5)/count
+        shift = Vector((detail_rng.uniform(-.007, .007), detail_rng.uniform(-.007, .007), 0))
+        shift.z = -(normal.x*shift.x + normal.y*shift.y)/normal.z*height
+        jacket = [Vector((v.x, v.y, CREDENZA + .001 + (v.z-CREDENZA-.007)*height)) + shift for v in lid]
+        stock = detail_rng.choice(sleeve_stock)
+        panel("Record sleeve", jacket, .0023, stock, stock, .0006)
+        if i % 3 == 0:
+            # A disc riding a little out of its jacket shows as a thin black line in the edge of the pile.
+            inner = [v.lerp(sum(jacket, Vector())/4, .06) + Vector((.012, -.016, -.0007)) for v in jacket]
+            panel("Inner sleeve", inner, .0009, paper, paper)
+    panel("Top sleeve", lid, .0024, sleeve_stock[2], sleeve_stock[2], .0006)
     center = at_plane(991 * WIDTH / 1920, 347 * HEIGHT / 1080, a, normal)
-    for label, radius, z, mat in (("Vinyl disc", .129, .001, vinyl), ("Paper centre label", .032, .004, record_label),
-                                  ("Spindle hole", .0028, .005, vinyl)):
+    for label, radius, z, mat in (("Vinyl disc", .129, .0012, vinyl), ("Paper centre label", .032, .0022, record_label),
+                                  ("Spindle hole", .0028, .0026, vinyl)):
         cyl(label, center + normal*z, center + normal*(z+.0013), radius, mat, sides=64)
     for r in (.068, .090, .103, .119):
-        lathe("Pressed vinyl grooves", center, [(r, .0024), (r+.0006, .00245)], groove, sides=64, axis=normal)
+        lathe("Pressed vinyl grooves", center, [(r, .0026), (r+.0006, .0027)], groove, sides=64, axis=normal)
 
     group("Right record sleeves")
     origin = at_z(1601, 412, CREDENZA)
@@ -1052,174 +1233,278 @@ def lettering(name, text, pos, size, mat, rotation=(0, 0, 0)):
 
 def typewriter():
     group("Olive mechanical typewriter")
+    # A late-1950s Swiss-style portable: one swept shell rising from the space bar to the ribbon hood, an open
+    # oval over the type basket, and the carriage riding exposed behind it.
     p = at_z(1132, 385, CREDENZA)
     x, y = p.x, p.y
-    box("Typewriter foot", (x, y, CREDENZA+.016), (.425, .325, .032), rubber, .012)
-    box("Cast base shell", (x, y, CREDENZA+.039), (.473, .353, .067), enamel_olive, .022, smooth=True)
-    box("Carriage housing", (x, y+.088, CREDENZA+.124), (.442, .177, .129), enamel_olive, .021, smooth=True)
-    keyboard = box("Recessed keyboard tray", (x, y-.081, CREDENZA+.072), (.411, .167, .022), enamel, .009)
-    keyboard.rotation_euler.x = .20
-    for direction in (-1, 1):
-        cap = box("Sculpted keyboard side wall", (x + direction*.220, y-.064, CREDENZA+.082),
-                  (.031, .202, .049), enamel_olive, .012)
-        cap.rotation_euler.x = .26
-    keys_mat = material("Deep spruce keytops", "203328", .26)
+
+    def at(dx, dy, dz):
+        return Vector((x+dx, y+dy, CREDENZA+dz))
+
+    def crown(dy):
+        rise = .044 + .012*smoothstep(-.176, -.120, dy) + .134*smoothstep(-.128, .004, dy)
+        return rise - .022*smoothstep(.050, .176, dy)
+
+    rings = []
+    outline = superellipse(1, 1, 6.5, 112)
+    for scale, height in ((.965, 0), (.985, .02), (.992, .10), (1, .30), (1, .55), (.994, .74), (.984, .87), (.968, .95), (.945, .99),
+                          (.91, 1), (.87, 1), (.82, 1), (.76, 1), (.70, 1), (.63, 1), (.56, 1), (.48, 1), (.40, 1), (.31, 1), (.22, 1), (.12, 1)):
+        inset = (1-scale)*.176
+        rings.append([at(cx*(.236-inset) if scale > .9 else cx*.236*scale,
+                         cy*(.176-inset) if scale > .9 else cy*.176*scale, 0) for cx, cy in outline])
+        for v in rings[-1]:
+            v.z = CREDENZA + .012 + (crown(v.y-y)-.012)*height
+    shell = loft("Swept enamel shell", rings, enamel_olive, .22)
+
+    def cutter(name, verts, faces):
+        tool = mesh(name, verts, faces, enamel)
+        tool["cutter"] = True
+        tool.hide_render, tool.display_type = True, "WIRE"
+        cut = shell.modifiers.new(name, "BOOLEAN")
+        cut.object, cut.operation, cut.solver = tool, "DIFFERENCE", "EXACT"
+        return tool
+
+    well = [at(sx*(.204 if back else .197), dy, dz) for back, dy, dz in ((0, -.161, .030), (1, -.006, .083)) for sx in (-1, 1)]
+    well += [at(sx*(.212 if back else .205), dy, dz) for back, dy, dz in ((0, -.169, .260), (1, .022, .260)) for sx in (-1, 1)]
+    box_faces = [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)]
+    bevel(cutter("Keyboard well cutter", well, box_faces), .011, 4)
+    oval = superellipse(.092, .037, 2.4, 56)
+    count = len(oval)
+    cutter("Type basket cutter", [at(cx, .062+cy, dz) for dz in (.168, .26) for cx, cy in oval],
+           [tuple(reversed(range(count))), tuple(range(count, 2*count))] +
+           [(i, (i+1) % count, (i+1) % count+count, i+count) for i in range(count)])
+    lathe("Ribbon opening bezel", at(0, .062, 0), [(.0905, .1865), (.0925, .1910), (.0955, .1900), (.0965, .1850)], enamel_olive,
+          sides=96, y_scale=.41)
+    # Dark machinery under both openings.
+    for name, verts in (("Keyboard shadow plate", [at(-.200, -.156, .0335), at(.200, -.156, .0335), at(.206, -.010, .0835), at(-.206, -.010, .0835)]),
+                        ("Basket shadow plate", [at(-.093, .024, .170), at(.093, .024, .170), at(.093, .100, .170), at(-.093, .100, .170)])):
+        mesh(name, verts, [(0, 1, 2, 3)], rubber, [(0, 0), (1, 0), (1, 1), (0, 1)])
+    box("Machine chassis", at(0, 0, .010), (.440, .322, .012), rubber, .004)
+    for dx in (-.195, .195):
+        for dy in (-.14, .14):
+            cyl("Anti-slip foot", at(dx, dy, 0), at(dx, dy, .012), .017, rubber)
+
+    keys_mat = material("Deep spruce keytops", "24392d", .30)
     legend = material("Inlaid key legends", "efe2c3", .55)
     ribbon = material("Red ribbon selector", "9a2118", .31)
-    for dx in (-.205,.205):
-        for dy in (-.14,.14):
-            cyl("Anti-slip foot", (x+dx,y+dy,CREDENZA), (x+dx,y+dy,CREDENZA+.022), .019, rubber)
-    box("Brightwork under keyboard", (x,y-.177,CREDENZA+.044), (.450,.004,.005), nickel,.001)
-    box("Cover seam", (x,y-.001,CREDENZA+.144), (.415,.004,.005), enamel,.001)
-    box("Hood trim", (x,y-.002,CREDENZA+.15), (.414,.005,.004), nickel,.001)
-    box("Maker plate", (x-.135,y-.003,CREDENZA+.168), (.105,.005,.026), enamel,.003)
-    lettering("Raised insignia", "REGENT", (x-.135,y-.006,CREDENZA+.168), .021, legend, (math.pi/2,0,0))
-    for dx in (-.191,.191):
-        for i in range(5):
-            box("Hood vent", (x+dx,y+.027+i*.012,CREDENZA+.189), (.034,.004,.002), enamel,.0008)
-    box("Ribbon selector", (x+.183,y-.007,CREDENZA+.166), (.017,.012,.010), ribbon,.003)
-    row_text = ("1234567890-=", "QWERTYUIOP", "ASDFGHJKL;", "ZXCVBNM,.")
-    for row, keys in enumerate(row_text):
-        for col, key in enumerate(keys):
-            px = x + (col - (len(keys)-1)/2) * .031 + (.006 if row == 2 else 0)
-            py = y - .021 - row * .033
-            pz = CREDENZA + .135 - row * .012
-            cyl("Typewriter key linkage", (px, py+.009, pz-.040), (px, py, pz), .0035, nickel, sides=10)
-            cap = box(f"Key {key}", (px, py, pz), (.026, .025, .015), keys_mat, .005)
-            cap.rotation_euler.x = .28
-            lettering("Key legend", key, (px,py-.0023,pz+.0079), .016, legend, (.28,0,0))
-    for side in (-1,1):
-        box("Shift key", (x+side*.164,y-.120,CREDENZA+.099), (.047,.026,.016), keys_mat,.005).rotation_euler.x = .28
-        lettering("Shift legend", "SHIFT", (x+side*.164,y-.1225,CREDENZA+.1075), .010, legend, (.28,0,0))
-    box("Space bar", (x, y-.155, CREDENZA+.086), (.236, .023, .016), keys_mat, .005)
-    box("Ribbon recess", (x, y+.064, CREDENZA+.190), (.182, .075, .003), rubber, .003)
+    tilt = Matrix.Rotation(.34, 3, "X")
+
+    def key(name, center, half, depth, power=3.4):
+        """A dished keytop on a slim lever."""
+        rings = []
+        count = 28 if half < .02 else 44
+        for scale, height in ((.90, -.0055), (1, -.004), (.985, .001), (.93, .0042), (.84, .0050), (.55, .0041), (.20, .0036)):
+            inset = (1-scale)*depth
+            shape = superellipse(half-inset if scale > .6 else half*scale, depth*scale, power, count)
+            rings.append([center + tilt @ Vector((cx, cy, height)) for cx, cy in shape])
+        loft(name, rings, keys_mat)
+
+    for row, keys in enumerate(("1234567890-=", "QWERTYUIOP", "ASDFGHJKL;", "ZXCVBNM,.")):
+        for col, char in enumerate(keys):
+            dx = (col - (len(keys)-1)/2)*.0305 + (.006 if row == 2 else 0)
+            spot = at(dx, -.030 - row*.0305, .1215 - row*.0158)
+            lever = cyl("Typewriter key lever", spot+Vector((0, .010, -.032)), spot+Vector((0, .001, -.004)), .0022, nickel, sides=8)
+            lever.modifiers.clear()
+            key(f"Key {char}", spot, .0120, .0115)
+            lettering("Key legend", char, spot + tilt @ Vector((0, 0, .0047)), .0125, legend, (.34, 0, 0)).data.resolution_u = 2
+    for sign in (-1, 1):
+        spot = at(sign*.170, -.1215, .0741)
+        key("Shift key", spot, .0215, .0115, 5)
+        lettering("Shift legend", "SHIFT", spot + tilt @ Vector((0, 0, .0047)), .0085, legend, (.34, 0, 0)).data.resolution_u = 2
+    key("Tab key", at(-.186, -.0605, .1057), .0100, .0115)
+    key("Back spacer", at(.186, -.0605, .1057), .0100, .0115)
+    key("Space bar", at(0, -.1500, .0610), .1130, .0085, 7)
+
+    # Badge and selector sit on the raked face of the hood.
+    def on_hood(dx, dz, out=0):
+        return at(dx, -.006 + (dz-.083)*.158 - out, dz + out*.158)
+
+    rake = (math.pi/2-.157, 0, 0)
+    plate = box("Maker plate", on_hood(-.128, .160, .001), (.092, .003, .017), nickel, .001)
+    plate.rotation_euler.x = -.157
+    face = box("Maker plate field", on_hood(-.128, .160, .0022), (.088, .003, .013), enamel, .0006)
+    face.rotation_euler.x = -.157
+    lettering("Raised insignia", "REGENT", on_hood(-.128, .160, .0042), .0145, legend, rake)
+    slot = box("Ribbon selector slot", on_hood(.150, .160, .0005), (.034, .003, .008), enamel, .001)
+    slot.rotation_euler.x = -.157
+    for i, mat in enumerate((ivory, ribbon, keys_mat)):
+        cyl("Ribbon selector", on_hood(.140+i*.010, .160, .001), on_hood(.140+i*.010, .160, .006), .0032, mat, sides=16)
+
+    for i in range(-20, 21):
+        a = i*.058
+        bar = tube("Type basket", [at(r*math.sin(a), .099-r*math.cos(a), h) for r, h in ((.018, .1885), (.045, .1840), (.074, .1755))],
+                   .0011, nickel)
+        bar.data.bevel_resolution = 1
+    for sign in (-1, 1):
+        cyl("Ribbon spool", at(sign*.071, .060, .172), at(sign*.071, .060, .181), .019, gunmetal)
+        cyl("Spool pin", at(sign*.071, .060, .181), at(sign*.071, .060, .187), .0035, nickel, sides=16)
+    tube("Ribbon", [at(-.060, .078, .183), at(-.022, .098, .200), at(.022, .098, .200), at(.060, .078, .183)], .0018, rubber)
+
+    # Carriage: rail, end frames, platen, paper table, bail and scale.
+    box("Carriage rail", at(0, .136, .180), (.452, .040, .018), gunmetal, .003)
+    for sign in (-1, 1):
+        ends = [at(sign*.224, .138+cy, .208+cz) for cy, cz in superellipse(.036, .032, 3, 36)]
+        loft("Carriage end frame", [[v+Vector((sign*d, 0, 0)) for v in ends] for d in (-.006, .006)], enamel_olive)
+        cyl("Platen shaft", at(sign*.228, .146, .218), at(sign*.240, .146, .218), .007, nickel, sides=20)
+        ribbed_knob("Platen knob", at(sign*.238, .146, .218), at(sign*.266, .146, .218), .0205, keys_mat)
+        cyl("Knob cap", at(sign*.2655, .146, .218), at(sign*.2675, .146, .218), .010, nickel, sides=32)
+        tube("Bail arm", [at(sign*.206, .150, .240), at(sign*.206, .118, .247), at(sign*.200, .112, .240)], .0024, nickel)
+    cyl("Rubber platen", at(-.218, .146, .218), at(.218, .146, .218), .0195, rubber, sides=48)
+    table = [at(-.176, .166, .212), at(.176, .166, .212), at(.158, .196, .276), at(-.158, .196, .276)]
+    panel("Paper table", [table[3], table[2], table[1], table[0]], .004, enamel_olive, enamel_olive, .0015)
+    cyl("Paper bail", at(-.204, .112, .240), at(.204, .112, .240), .0026, nickel, sides=16)
     for dx in (-.070, .070):
-        cyl("Ribbon spool", (x+dx, y+.064, CREDENZA+.191), (x+dx, y+.064, CREDENZA+.196), .031, gunmetal)
-        cyl("Spool pin", (x+dx,y+.064,CREDENZA+.196),(x+dx,y+.064,CREDENZA+.203),.005,nickel)
-    for i in range(-17,18):
-        a = i*.063
-        tube("Type basket", [(x+r*math.sin(a),y+.101-r*math.cos(a),CREDENZA+h)
-             for r,h in ((.025,.195),(.077,.194))], .0013, nickel)
-    box("Carriage scale", (x,y+.075,CREDENZA+.206), (.423,.011,.017), gunmetal,.002)
-    for i in range(-30,31):
-        box("Graduation", (x+.0066*i,y+.069,CREDENZA+.208), (.001,.001,.011 if i%5==0 else .005), ivory,0)
-    for dx in (-.118,.131):
-        box("Sliding margin stop", (x+dx,y+.067,CREDENZA+.210), (.014,.011,.024), nickel,.002)
-    cyl("Rubber platen", (x-.224, y+.146, CREDENZA+.216), (x+.224, y+.146, CREDENZA+.216), .021, rubber)
-    cyl("Carriage paper guide", (x-.244, y+.104, CREDENZA+.216), (x+.244, y+.104, CREDENZA+.216), .004, nickel)
-    for dx in (-1, 1):
-        cyl("Platen knob", (x+dx*.225, y+.146, CREDENZA+.216), (x+dx*.261, y+.146, CREDENZA+.216), .023, gunmetal)
-        cyl("Platen knob inset", (x+dx*.260, y+.146, CREDENZA+.216), (x+dx*.269, y+.146, CREDENZA+.216), .013, brass)
-    for dx in (-.17, .17):
-        box("Paper bail", (x+dx, y+.104, CREDENZA+.216), (.032, .014, .009), rubber, .002)
-    sheet = [Vector((x+dx, y+dy, CREDENZA+dz)) for dx, dy, dz in
-             ((-.148, .169, .320), (.148, .169, .320), (.148, .115, .207), (-.148, .115, .207))]
-    panel("Sheet in the platen", sheet, .0005, paper)
-    for i, line in enumerate(("SESSION REPORT", "---------------------------", "MATRIX     TAKE     TIME")):
-        lettering("Typed sheet", line, (x,y+.157-i*.006,CREDENZA+.297-i*.01255), .012, enamel, (1.125,0,0))
-    box("Return paddle", (x-.309,y+.046,CREDENZA+.214), (.043,.020,.011), keys_mat,.005)
-    tube("Carriage return lever", [(x-.209, y+.146, CREDENZA+.227), (x-.251, y+.122, CREDENZA+.231),
-         (x-.272, y+.080, CREDENZA+.214), (x-.300, y+.050, CREDENZA+.214)], .005, nickel)
+        cyl("Bail roller", at(dx-.010, .112, .240), at(dx+.010, .112, .240), .0068, rubber, sides=24)
+    box("Carriage scale", at(0, .116, .2045), (.418, .003, .015), nickel, .0008).rotation_euler.x = -.35
+    for i in range(-30, 31):
+        box("Graduation", at(.0066*i, .1135, .2055), (.0008, .0006, .009 if i % 5 == 0 else .0045), rubber, 0).rotation_euler.x = -.35
+    for dx in (-.118, .131):
+        box("Sliding margin stop", at(dx, .110, .2115), (.010, .010, .011), nickel, .002)
+    lever = smooth_rows([(-.230, .122, .232), (-.256, .112, .241), (-.284, .086, .247), (-.302, .050, .246), (-.311, .022, .242)], 8)
+    rings = []
+    for i, row in enumerate(lever):
+        t = i/(len(lever)-1)
+        ahead = np.array(lever[min(i+1, len(lever)-1)]) - np.array(lever[max(i-1, 0)])
+        across = Vector((ahead[1], -ahead[0], 0)).normalized()
+        wide = .0042 + .0052*smoothstep(.45, .95, t) - .004*smoothstep(.95, 1, t)
+        rings.append([at(*row) + across*cx + Vector((0, 0, cz)) for cx, cz in superellipse(wide, .0022, 2.4, 16)])
+    loft("Carriage return lever", rings, nickel)
+    # The sheet comes up between platen and bail, leans on the paper table and curls at the top.
+    curve = smooth_rows([(.1265, .222), (.1300, .236), (.1480, .262), (.1690, .293), (.1840, .321)], 5)
+    verts, uv = [], []
+    for i, (dy, dz) in enumerate(curve):
+        for sx in (0, 1):
+            verts.append(at((sx-.5)*.296, dy, dz))
+            uv.append((sx, i/(len(curve)-1)))
+    sheet = mesh("Sheet in the platen", verts, [(2*i, 2*i+1, 2*i+3, 2*i+2) for i in range(len(curve)-1)],
+                 artwork("Session report", "typed_sheet.png"), uv)
+    for poly in sheet.data.polygons:
+        poly.use_smooth = True
+    back = sheet.modifiers.new("Paper thickness", "SOLIDIFY")
+    back.thickness, back.offset = .0004, -1
 
 
 def phone():
     global collection
     group("Honey Bakelite rotary telephone")
+    # The Bell System desk set of the 1950s: a wedge housing with a dial set into its raked face, moulded horns
+    # either side of the cradle, and the heavy handset across the top.
     x, y, _ = at_z(1394, 383, CREDENZA)
     rotation = Quaternion((0, 0, 1), -.10)
 
     def p(dx, dy, dz):
         return Vector((x, y, CREDENZA)) + rotation @ Vector((dx*.92, dy, dz))
 
-    levels = (
-        ((-.148, -.119), (.148, -.119), (.146, .115), (-.146, .115)),
-        ((-.145, -.115), (.145, -.115), (.140, .111), (-.140, .111)),
-        ((-.128, -.099), (.128, -.099), (.119, .086), (-.119, .086)),
-    )
-    points = [p(dx, dy, h) for corners, h in zip(levels, (.004, .022, .082)) for dx, dy in corners]
-    points[8].z -= .037
-    points[9].z -= .037
-    points[10].z += .034
-    points[11].z += .034
-    chassis = mesh("Faceted Bakelite chassis", points, [(3, 2, 1, 0), (8, 9, 10, 11)] +
-                   [(i+j, (i+1) % 4+j, (i+1) % 4+j+4, i+j+4) for j in (0, 4) for i in range(4)], bakelite,
-                   [(dx/.296+.5, dy/.238+.5) for corners in levels for dx, dy in corners])
-    bevel(chassis, .017, 5)
+    def rake(dy):
+        # The dial face climbs at a constant angle, then eases into the shelf under the handset.
+        climb, shelf = .040 + .386*(dy+.119), .1035 - .20*max(0, dy-.078)
+        k = max(.024 - abs(climb-shelf), 0)/.024
+        return min(climb, shelf) - k*k*.006
+
+    box("Inset steel telephone base", p(0, 0, .005), (.262, .224, .010), rubber, .005, angle=-.10)
+    for dx in (-.105, .105):
+        for dy in (-.088, .087):
+            cyl("Phone foot", p(dx, dy, -.0004), p(dx, dy, .002), .012, rubber, sides=20)
+    rings = []
+    for inset, height in ((.004, 0), (.001, .02), (0, .08), (.0015, .30), (.004, .55), (.0075, .76), (.012, .89), (.018, .965),
+                          (.026, .995), (.036, 1), (.050, 1), (.066, 1), (.084, 1), (.104, 1)):
+        ring = []
+        for cx, cy in superellipse(.148-inset, .117-inset, 5.2, 96):
+            dy = cy-.002
+            ring.append(p(cx*(1-.24*(dy+.119)*smoothstep(.0, .55, height)), dy, .009 + height*(rake(dy)-.009)))
+        rings.append(ring)
+    loft("Moulded housing", rings, bakelite)
+
     normal = rotation @ Vector((0, -.36, .933)).normalized()
-    center = p(0, -.031, .074)
-    box("Inset steel telephone base",p(0,0,.005),(.272,.235,.010),rubber,.005,angle=-.10)
-    lathe("Rotary dial chrome bezel", center, [(.001,-.006),(.086,-.006),(.085,.004),(.082,.006),(.001,.006)], nickel, axis=normal)
-    cyl("Ivory dial skirt", center + normal*.005, center + normal*.009, .081, ivory)
-    u, v = rotation @ Vector((1, 0, 0)), normal.cross(rotation @ Vector((1, 0, 0)))
-    dial_angle = (math.atan2(.36,.933),0,-.10)
-    wheel = cyl("Finger wheel",center+normal*.010,center+normal*.014,.061,gunmetal,sides=96)
-    for i, digit in enumerate("1234567890"):
-        a = math.radians(i * 30 + 53)
+    center = p(0, -.031, .0735)
+    u = rotation @ Vector((1, 0, 0))
+    v = normal.cross(u)
+    dial_angle = (math.atan2(.36, .933), 0, -.10)
+    lathe("Dial rim", center, [(.094, -.004), (.0925, .0015), (.0895, .0035), (.0865, .0030), (.0855, -.001)], bakelite, axis=normal)
+    lathe("Dial plate", center, [(.0860, .0008), (.0840, .0022), (.001, .0022)], ivory, axis=normal)
+    # The finger wheel is one pierced sheet, dished at the edge.
+    data = bpy.data.curves.new("Finger wheel", "CURVE")
+    data.dimensions, data.fill_mode = "2D", "BOTH"
+    data.extrude, data.bevel_depth, data.bevel_resolution = .0009, .0007, 2
+    angles = [math.radians(i*30 + 53) for i in range(10)]
+    for cx, cy, r, n in [(0, 0, .0620, 96)] + [(.0480*math.cos(a), .0480*math.sin(a), .0112, 28) for a in angles]:
+        spline = data.splines.new("POLY")
+        spline.points.add(n-1)
+        spline.use_cyclic_u = True
+        for i, point in enumerate(spline.points):
+            t = i*math.tau/n
+            point.co = (cx + r*math.cos(t), cy + r*math.sin(t), 0, 1)
+    wheel = link(bpy.data.objects.new("Finger wheel", data), "Finger wheel", gunmetal)
+    wheel.matrix_world = Matrix.LocRotScale(center + normal*.0062, Euler(dial_angle), None)
+    letters = ("", "ABC", "DEF", "GHI", "JKL", "MNO", "PRS", "TUV", "WXY", "OPERATOR")
+    for digit, text, a in zip("1234567890", letters, angles):
         spoke = u*math.cos(a) + v*math.sin(a)
-        pos = center + spoke*.048 + normal*.009
-        cyl("Dial well", pos, pos+normal*.0005, .0106, enamel, sides=24)
-        bpy.ops.mesh.primitive_cylinder_add(vertices=32,radius=.0106,depth=.024,location=pos)
-        tool = bpy.context.object
-        tool.rotation_euler = dial_angle
-        tool.hide_render = True
-        cut = wheel.modifiers.new("Finger hole "+digit, "BOOLEAN")
-        cut.object = tool
-        cut.operation = "DIFFERENCE"
-        lathe("Finger wheel rim", pos, [(.0105,0),(.0125,.003),(.0125,.007),(.011,.008),(.010,.007),(.010,0)],
-              nickel, sides=32, axis=normal)
-        lettering("Dial numeral", digit, center+spoke*.070+normal*.0096, .016, rubber, dial_angle)
-    bpy.context.view_layer.objects.active = wheel
-    cutters = [m.object for m in wheel.modifiers if m.type == "BOOLEAN"]
-    for mod in list(wheel.modifiers):
-        bpy.ops.object.modifier_apply(modifier=mod.name)
-    for tool in cutters:
-        bpy.data.objects.remove(tool, do_unlink=True)
-    lathe("Directory card bezel", center, [(.001,.009),(.035,.009),(.036,.017),(.033,.020),(.030,.020),(.029,.018),(.001,.018)], nickel, axis=normal)
-    cyl("Number card", center+normal*.018,center+normal*.019,.029,paper)
-    lettering("Exchange", "OFFICE", center+v*.009+normal*.0195,.009,enamel,dial_angle)
-    lettering("Number", "555-0146", center-v*.006+normal*.0195,.010,rubber,dial_angle)
-    tube("Finger stop", [center+u*dx+v*dy+normal*dz for dx,dy,dz in
-          ((.073,-.034,.007),(.071,-.033,.023),(.046,-.021,.024))], .0045,nickel)
-    for dx in (-.082,.082):
-        box("Cradle saddle",p(dx,.063,.115),(.036,.079,.047),bakelite,.012,angle=-.10)
-        for dy in (.027,.096):
-            box("Cradle horn",p(dx,dy,.138),(.031,.019,.048),bakelite,.009,angle=-.10)
-        cyl("Switch hook",p(dx,.062,.132),p(dx,.062,.147),.008,nickel)
-    handset_profile = ((-.154, .027, .130, .041, .033), (-.127, .041, .145, .040, .030),
-                       (-.097, .055, .161, .029, .021), (-.055, .071, .172, .021, .013),
-                       (0, .074, .174, .020, .013), (.055, .070, .168, .022, .014),
-                       (.100, .053, .154, .032, .024), (.137, .031, .138, .041, .033),
-                       (.157, .018, .123, .039, .026))
-    handset = []
-    for dx, dy, dz, ry, rz in handset_profile:
-        for i in range(24):
-            a = i * math.tau / 24
-            handset.append(p(dx, dy + ry*math.cos(a), dz + rz*math.sin(a)))
-    faces = [tuple(range(23, -1, -1)), tuple(range(len(handset)-24, len(handset)))]
-    faces += [(j*24+i, j*24+(i+1)%24, (j+1)*24+(i+1)%24, (j+1)*24+i)
-              for j in range(len(handset_profile)-1) for i in range(24)]
+        cyl("Dial dot", center+spoke*.048+normal*.0021, center+spoke*.048+normal*.0026, .0026, rubber, sides=16)
+        lettering("Dial numeral", digit, center + spoke*.0738 - v*(.0036 if text else 0) + normal*.0026,
+                  .0112, rubber, dial_angle).data.resolution_u = 2
+        if text:
+            lettering("Exchange letters", text, center + spoke*.0738 + v*.0046 + normal*.0026, .0054 if len(text) < 5 else .0032,
+                      rubber, dial_angle).data.resolution_u = 1
+    lathe("Number card bezel", center, [(.036, .0095), (.0365, .0125), (.0340, .0145), (.0315, .0140), (.0305, .0125)], nickel, axis=normal)
+    lathe("Number card window", center, [(.0320, .0128), (.001, .0128)], paper, sides=64, axis=normal)
+    lettering("Exchange", "KLONDIKE", center+v*.009+normal*.0132, .0078, enamel, dial_angle)
+    lettering("Number", "5-0146", center-v*.006+normal*.0132, .0125, rubber, dial_angle)
+    stop = [center+u*dx+v*dy+normal*dz for dx, dy, dz in
+            ((.0760, -.0345, .002), (.0750, -.0340, .011), (.0690, -.0310, .0155), (.0560, -.0250, .0150), (.0440, -.0190, .0115))]
+    tube("Finger stop", [Vector(q) for q in smooth_rows(stop, 6)], .0024, nickel)
+
+    # Horns grow out of the shelf in front of and behind the handle, with the hook plungers between them.
+    for side in (-1, 1):
+        dx = side*.083
+        rows = ((.0265, .058, .064, .096), (.0235, .053, .064, .103), (.0205, .048, .064, .112), (.0190, .0455, .064, .121), (.0165, .042, .064, .1235))
+        loft("Cradle saddle", [[p(dx+cx, dy+cy, h) for cx, cy in superellipse(rx, ry, 3.6, 40)] for rx, ry, dy, h in rows], bakelite)
+        for dy, lean in ((.0265, -.004), (.1015, .004)):
+            rows = ((.0190, .0085, 0, .110), (.0185, .0082, .1, .128), (.0175, .0075, .5, .146), (.0160, .0066, .85, .157),
+                    (.0128, .0050, 1, .1625), (.0070, .0025, 1, .1645))
+            loft("Cradle horn", [[p(dx+cx, dy+lean*t+cy, h) for cx, cy in superellipse(rx, ry, 3, 32)] for rx, ry, t, h in rows], bakelite)
+        cyl("Switch hook", p(dx, .062, .120), p(dx, .062, .142), .0065, ivory, sides=24)
+
+    handset = smooth_rows(((-.171, .019, .124, .012, .010), (-.166, .021, .126, .029, .022), (-.152, .028, .132, .040, .031),
+                           (-.127, .041, .146, .037, .028), (-.099, .055, .160, .027, .021), (-.055, .070, .171, .0195, .0150),
+                           (0, .074, .174, .0185, .0145), (.055, .070, .171, .0195, .0150), (.099, .055, .160, .027, .021),
+                           (.127, .041, .146, .037, .028), (.152, .028, .132, .040, .031), (.166, .021, .126, .029, .022),
+                           (.171, .019, .124, .012, .010)), 5)
     body = collection
     group("OfficePhoneReceiver")
-    receiver = mesh("Curved Bakelite receiver", handset, faces, bakelite)
-    ring_uv(receiver, 24, [(row[0]+.154)/.311 for row in handset_profile], caps=2)
-    bevel(receiver, .008)
-    for poly in receiver.data.polygons:
-        poly.use_smooth = True
-    for side in (-1,1):
-        end = p(side*.159,.022,.123)
-        axis = rotation @ Vector((-side*.36,-.18,-.916)).normalized()
-        lathe("Threaded receiver cup",end,[(.001,-.034),(.025,-.031),(.035,-.021),(.040,-.007),
-              (.041,.008),(.044,.011),(.044,.021),(.039,.025),(.001,.024)],bakelite,64,axis=axis)
-        lathe("Cap seam",end,[(.041,.007),(.042,.008),(.042,.010),(.041,.011)],enamel,64,axis=axis)
-        lathe("Mouthpiece lip",end,[(.039,.024),(.038,.027),(.033,.028),(.029,.024)],bakelite,64,axis=axis)
+    loft("Curved Bakelite receiver", [[p(dx, dy+cy, dz+cz) for cy, cz in superellipse(ry, rz, 2.3, 36)]
+                                      for dx, dy, dz, ry, rz in handset], bakelite)
+    for side in (-1, 1):
+        end = p(side*.152, .024, .125)
+        axis = rotation @ Vector((-side*.30, -.18, -.93)).normalized()
+        lathe("Threaded receiver cup", end, smooth_rows([(.018, -.030), (.031, -.024), (.0385, -.010), (.0405, .006)], 3), bakelite, 64, axis=axis)
+        lathe("Receiver cap", end, [(.0400, .006), (.0425, .0075), (.0432, .011), (.0428, .021), (.0400, .0255), (.0350, .0268),
+                                    (.0320, .0250), (.001, .0225)], bakelite, 72, axis=axis)
+        out = axis.orthogonal().normalized()
+        over = axis.cross(out)
+        for count, r in ((6, .009), (12, .018)):
+            for i in range(count):
+                hole = end + r*(out*math.cos(i*math.tau/count) + over*math.sin(i*math.tau/count))
+                cyl("Transmitter perforation", hole+axis*.0225, hole+axis*.0258, .0017, rubber, sides=8).modifiers.clear()
     collection = body
-    cord = []
-    for i in range(241):
-        t = i/240
-        a = t * math.tau * 16
-        cord.append(p(-.143 - .100*math.sin(math.pi*t) + .010*math.cos(a), .006 - .129*t + .009*math.sin(a),
-                      .020 + .107*(1-t)**3 + .007*math.cos(a)))
-    tube("Coiled handset cable", cord, .0038, cord_mat)
+    # Closely wound retractile cord, sagging to the credenza.
+    path = [Vector(q) for q in smooth_rows([p(*q) for q in ((-.150, .016, .112), (-.180, .000, .088), (-.216, -.030, .044),
+            (-.232, -.066, .013), (-.214, -.104, .011), (-.176, -.112, .011), (-.150, -.090, .016), (-.139, -.062, .022))], 12)]
+    lengths = np.r_[0, np.cumsum([(b-a).length for a, b in zip(path, path[1:])])]
+    turns, steps, cord = 58, 9, []
+    for i in range(turns*steps+1):
+        s = lengths[-1]*i/(turns*steps)
+        k = min(int(np.searchsorted(lengths, s, side="right"))-1, len(path)-2)
+        along = path[k+1]-path[k]
+        spot = path[k] + along*((s-lengths[k])/along.length)
+        side_axis = along.cross(Vector((0, 0, 1))).normalized()
+        over = side_axis.cross(along).normalized()
+        a = math.tau*i/steps
+        ease = .0078*min(1, min(i, turns*steps-i)/(2.0*steps))
+        cord.append(spot + (side_axis*math.cos(a) + over*math.sin(a))*ease)
+    tube("Coiled handset cable", cord, .0021, cord_mat).data.bevel_resolution = 1
+    cyl("Cord strain relief", p(-.142, -.064, .022), p(-.128, -.058, .024), .0065, rubber, sides=20)
+    line = smooth_rows([p(*q) for q in ((.06, .113, .018), (.08, .150, .005), (.05, .190, .0035), (.09, .225, .0035))], 8)
+    tube("Line cord", [Vector(q) for q in line], .0026, cord_mat)
 
 
 def paperwork():
@@ -1229,15 +1514,15 @@ def paperwork():
     for i in range(15):
         offset = Vector((rng.uniform(-.018, .018), rng.uniform(-.022, .014), -.049 + i*.0032))
         panel("Loose folded trade sheet", [v + offset for v in top], .0029, rng.choice(paper_stock), paper_edge, .001)
-    print_coords = ((119, 451), (455, 443), (339, 554), (1, 547))
-    panel("Trade masthead", top, .0012, artwork("Record trade front page", print_coords, 900, 620))
+    panel("Trade masthead", top, .0012, paper)
+    card("Record trade front page", top, artwork("Record trade front page", "trade_paper.png"), lift=.0006)
 
     group("Ruled A&R desk pad")
     pad = projected_quad(((605, 547), (1121, 582), (1107, 1070), (85, 901)), DESK + .025)
     panel("Pad backing", [v - Vector((0, 0, .006)) for v in pad], .021, dark_wood, radius=.004)
     field = TextureField(1536, 1024, 164)
-    ledger = material("Printed ruled ledger stock", "d4b98d",
-                      maps=paper_finish("Ruled ledger paper", field, np.array(color("d4b98d")), ruled=True))
+    ledger = material("Printed ruled ledger stock", "bca681",
+                      maps=paper_finish("Ruled ledger paper", field, np.array(color("bca681")), ruled=True))
     stack = panel("Stack of ruled paper", pad, .022, ledger, paper_edge, .002)
     # Project the print across the plane so the rules stay straight through triangulation.
     a, b, c, _ = pad
@@ -1263,19 +1548,22 @@ def paperwork():
     for i in range(4):
         panel("Tucked payment slip", projected_quad(((450, 587), (591, 569), (391, 701), (295, 723)),
               DESK+.050+i*.002), .002, rng.choice(paper_stock), paper_edge, .001)
+    card("Receipt printing", projected_quad(((450, 587), (591, 569), (391, 701), (295, 723)), DESK+.056),
+         artwork("Receipt printing", "slip.png"), lift=.0007)
     check = projected_quad(((610, 571), (803, 565), (642, 758), (369, 748)), DESK + .0856)
     for i in range(14):
         offset = Vector((rng.uniform(-.003, .003), rng.uniform(-.004, .004), -.034 + i*.0024))
         panel("Cheque in the register", [v + offset for v in check], .0021, paper_stock[i % 3], paper_edge)
     panel("Printed cheque face", check, .0014,
-          artwork("Cheque printing", ((612, 576), (788, 568), (639, 747), (390, 738)), 768, 395), paper_edge, .001)
+          paper, paper_edge, .001)
+    card("Cheque printing", check, artwork("Cheque printing", "cheque.png"), lift=.0007)
 
 
 def desk_details():
     # Keep the tier-zero props in their own batch, outside the animated phone and ashtray.
     group("Upstairs office sundries")
     glaze = material("Speckled coffee stoneware", "ded3b4",
-                     maps=hardware_finish("Ivory glaze", "b9aa8b", "f1e6cb", .24, 1948, oxidized=True))
+                     maps=hardware_finish("Ivory glaze", "cdbf9f", "e6dabd", .22, 1948))
     stripe = material("Diner green", "1d473b", .24)
     coffee = material("Black coffee", "251108", .16)
     cup = at_z(530, 518, DESK+.001)
@@ -1320,22 +1608,36 @@ def calendar():
     def on_front(u, v, offset=0):
         return at_plane(u, v, a + normal*offset, normal)
 
+    steel = material("Crinkle-finish calendar steel", "3c4038", metal=.10,
+                     maps=enamel_finish("Crinkle grey enamel", "2b2f29", "565b4f", 612, .50, 1))
     face = [on_front(*p) for p in ((1133, 412), (1559, 448), (1547, 614), (1107, 550))]
-    panel("Brushed steel face", face, .010, gunmetal, nickel, .0035)
-    rear = [face[0], face[1], b + Vector((0, .19, 0)), a + Vector((0, .19, 0))]
-    panel("Folded steel stand", rear, .009, gunmetal, gunmetal, .003)
+    panel("Pressed steel face", face, .008, steel, steel, .003, rounded=.035)
+    top = Vector((0, .010, .003))
+    rear = [face[0]+top, face[1]+top, b + Vector((0, .19, 0)), a + Vector((0, .19, 0))]
+    panel("Folded steel stand", rear, .006, steel, steel, .002)
+    cyl("Rolled top edge", face[0].lerp(face[1], .02)+Vector((0, .005, 0)), face[0].lerp(face[1], .98)+Vector((0, .005, 0)), .0065, steel)
+    # A bright bead runs round the face just inside its edge.
+    bead = [interpolate_quad(face, *q)+normal*.001 for q in ((.018, .03), (.982, .03), (.982, .97), (.018, .97), (.018, .03))]
+    tube("Nickel bead", bead, .0011, nickel)
+    for corner in (face[2], face[3]):
+        cyl("Rubber foot", corner+Vector((0, .012, -.004)), corner+Vector((0, .012, .003)), .008, rubber, sides=20)
+    across = (b-a).normalized()
     for corners, pin in (
             (((1143, 428), (1253, 440), (1237, 533), (1126, 517)), (1200, 444)),
             (((1268, 440), (1380, 451), (1365, 552), (1250, 536)), (1322, 456)),
             (((1398, 455), (1529, 467), (1514, 569), (1380, 552)), (1459, 467))):
-        for i in range(4):
-            panel("Calendar index card", [on_front(*p, .004+i*.002) for p in corners],
-                  .002, paper, paper_edge, .0008, rounded=.08)
-        pin_location = on_front(*pin, .010)
-        cyl("Ring hole", pin_location, pin_location + normal*.002, .008, gunmetal)
-        ring = [pin_location + Vector((0, .021 + .025 * math.cos(math.radians(a)), .025 + .035 * math.sin(math.radians(a))))
-                for a in range(-127, 233, 8)]
-        tube("Bent nickel binding ring", ring, .0044, nickel)
+        for i in range(9):
+            leaf = [on_front(*p, .0010+i*.0010) + across*detail_rng.uniform(-.0011, .0011) for p in corners]
+            if i == 8:
+                leaf = [on_front(*p, .0100) for p in corners]
+            panel("Calendar index card", leaf, .0008, paper, paper_edge if i % 2 else paper, 0, rounded=.06)
+        spot = on_front(*pin, .0104)
+        for s in (-1, 1):
+            hole = spot + across*s*.0065
+            cyl("Punched hole", hole, hole+normal*.0004, .0036, rubber, sides=20)
+            ring = [hole + Vector((0, .019 + .023*math.cos(math.radians(t)), .021 + .031*math.sin(math.radians(t))))
+                    for t in range(-127, 233, 8)]
+            tube("Bent nickel binding ring", ring, .0019, nickel)
 
 
 def ashtray():
@@ -1354,36 +1656,83 @@ def ashtray():
     for radius, h in ((.155, .018), (.161, .033), (.149, .061)):
         radius *= 1.105
         lathe("Pressed rim highlight", center, [(radius-.001, h-.002), (radius+.001, h), (radius-.0008, h+.0018)], glass, 112, 1.04, notch=.014)
-    for i in range(165):
-        # Model seven piles of two cigarettes (the final pile has one). Godot reveals them in order.
-        if i % 24 == 0:
-            group(f"OfficeAshtrayWaste{i // 24 + 1}")
-        a, r = rng.uniform(0, math.tau), math.sqrt(rng.random()) * .138
-        pos = center + Vector((math.cos(a)*r, math.sin(a)*r*.98, .021 + rng.uniform(0, .009)))
-        rad = rng.uniform(.0025, .0070)
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=rad, location=pos)
-        chip = link(bpy.context.object, "Irregular ash fragment", rng.choice(ash_colors))
-        chip.scale = (1, rng.uniform(.4, 1.2), .62)
-        chip.rotation_euler.z = a
+    # Seven piles of two cigarettes (the final pile has one), which Godot reveals in order. The ash is what a
+    # cigarette leaves: a bed of powder, soft flakes, and the odd length that dropped whole.
+    for pile in range(7):
+        group(f"OfficeAshtrayWaste{pile + 1}")
+        a, r = rng.uniform(0, math.tau), .030 + .060*rng.random()
+        heart = center + Vector((r*math.cos(a), r*math.sin(a), .0172))
+        radius = rng.uniform(.013, .021)
+        rings = []
+        lobes = [(rng.randint(2, 7), rng.uniform(0, math.tau), rng.uniform(.05, .16)) for _ in range(5)]
+        for scale, height in ((1, .0001), (.80, .0005), (.55, .0010), (.28, .0013), (.08, .0014)):
+            rings.append([heart + Vector((math.cos(t)*radius*scale*edge, math.sin(t)*radius*scale*edge, height*(.8+.4*edge)))
+                          for t in np.linspace(0, math.tau, 48, endpoint=False)
+                          for edge in [1 + sum(depth*math.sin(k*t+phase) for k, phase, depth in lobes)]])
+        loft("Powdered ash", rings, ash_colors[0], .05)
+        for i in range(64):
+            t, d = rng.uniform(0, math.tau), radius*rng.random()**.6*2.2
+            size = rng.uniform(.0006, .0024)
+            flake = primitive("Ash flake", rng.choice(ash_colors), lambda bm: bmesh.ops.create_icosphere(
+                bm, subdivisions=1, radius=size, calc_uvs=True),
+                heart + Vector((d*math.cos(t), d*math.sin(t), .0008+size*.3)))
+            for vertex in flake.data.vertices:
+                vertex.co *= rng.uniform(.65, 1.3)
+            flake.scale = (1, rng.uniform(.5, 1), rng.uniform(.22, .45))
+            flake.rotation_euler = (rng.uniform(-.3, .3), rng.uniform(-.3, .3), t)
+            for poly in flake.data.polygons:
+                poly.use_smooth = True
+        a = rng.uniform(0, math.tau)
+        crumb = heart + Vector((.022*math.cos(a), .022*math.sin(a), .0052))
+        heading = Vector((math.cos(a+1), math.sin(a+1), 0))
+        rows = [(t, .0046*(1+rng.uniform(-.13, .10))) for t in np.linspace(-.5, .5, 9)]
+        loft("Fallen ash", [[crumb + heading*t*rng.uniform(.0145, .015) + (heading.cross(Vector((0, 0, 1)))*cx + Vector((0, 0, cy))*.8)
+                             for cx, cy in superellipse(rad, rad, 2, 14)] for t, rad in rows], ash_colors[2], .03)
     for i in range(13):
         collection = bpy.data.collections[f"OfficeAshtrayWaste{i // 2 + 1}"]
         ang = rng.uniform(0, math.tau)
-        a = center + Vector((rng.uniform(-.079, .079), rng.uniform(-.077, .077), rng.uniform(.026, .040)))
-        b = a + Vector((math.cos(ang)*.053, math.sin(ang)*.053, rng.uniform(-.006, .018)))
+        a = center + Vector((rng.uniform(-.079, .079), rng.uniform(-.077, .077), rng.uniform(.026, .034)))
+        b = a + Vector((math.cos(ang)*.053, math.sin(ang)*.053, rng.uniform(-.004, .014)))
         if i == 0:
             # Camera-space origin used by DeskAtmosphere's animated smoke.
             b = at_z(1664 * WIDTH / 1920, 764 * HEIGHT / 1080, DESK + .052)
             a = b + Vector((.031, -.048, -.020))
-        split = a.lerp(b, rng.uniform(.38, .59))
-        end = a.lerp(b, .92)
-        cyl("Crushed cork filter", a, split, .0066, filter_mat, sides=16)
-        cyl("Crumpled cigarette paper", split, end, .0067, ivory, r2=.0056, sides=16)
-        cyl("Burned cigarette tip", end, b, .0057, ash_colors[1], r2=.0043, sides=14)
+        cigarette(a, b, crushed=i > 0)
 
+    bpy.context.view_layer.update()
     resize = Matrix.Translation(center) @ Matrix.Scale(.75, 4) @ Matrix.Translation(-center)
     for name in ["Molded glass ashtray", *(f"OfficeAshtrayWaste{i}" for i in range(1, 8))]:
         for obj in bpy.data.collections[name].objects:
             obj.matrix_world = resize @ obj.matrix_world
+
+
+def cigarette(a, b, crushed):
+    """A smoked butt from the cork end (a) to the ember (b). A stubbed one buckles and creases near the tip."""
+    along = b-a
+    side = along.cross(Vector((0, 0, 1))).normalized()
+    over = side.cross(along).normalized()
+    split = rng.uniform(.42, .60)
+    bend, crease = rng.uniform(-.0055, .0055), rng.randint(0, 3)
+
+    def ring(t, radius, flat=0):
+        droop = bend*max(0, t-split)**1.3*3 if crushed else 0
+        spot = a + along*t + side*droop
+        points = []
+        for i in range(18):
+            angle = i*math.tau/18
+            r = radius*(1 + flat*.30*math.sin(3*angle+crease+t*19))
+            points.append(spot + side*math.cos(angle)*r*(1+.25*flat) + over*math.sin(angle)*r*(1-.45*flat))
+        return points
+
+    loft("Cork filter", [ring(.0, .0058), ring(.012, .0065), ring(split*.5, .0066), ring(split, .0066)], filter_mat, .03)
+    paper_rows = []
+    for t in np.linspace(split, .93, 9):
+        press = smoothstep(split+.08, .92, t) if crushed else 0
+        paper_rows.append(ring(t, .0064-.0006*press, press*(.45+.55*abs(math.sin(t*47)))))
+    loft("Cigarette paper", paper_rows, ivory, .03)
+    rough = .9 if crushed else .15
+    loft("Charred end", [ring(.915, .0063, rough), ring(.955, .0060, rough), ring(.985, .0050, rough), ring(1.0, .0028, rough)],
+         ash_colors[1], .03)
 
 
 def lighting():
@@ -1397,6 +1746,107 @@ def lighting():
     world.node_tree.nodes["Background"].inputs[0].default_value = (.25, .18, .12, 1)
     world.node_tree.nodes["Background"].inputs[1].default_value = .19
     scene.world = world
+
+
+def contact_shadows():
+    """Bake the soft darkening where props meet the desk, credenza, pad and wall onto thin overlay sheets.
+
+    Godot's Compatibility renderer has no ambient occlusion of its own, and without it the props appear to float."""
+    group("Contact shadows")
+    office_doc = set(bpy.data.objects)
+    # The rolodex is a separate scene in Godot; borrow it so that it grounds as well.
+    bpy.ops.import_scene.gltf(filepath=str(here.parents[1] / "UI/Office/rotary_file.glb"))
+    borrowed = [o for o in bpy.data.objects if o not in office_doc]
+    for obj in borrowed:
+        if obj.parent is None:
+            obj.matrix_world = Matrix.LocRotScale((.8, 2.26, CREDENZA), None, (.83,)*3) @ obj.matrix_world
+    # Occlusion needs only shapes: bake against one plain merged mesh, so no finish has to be loaded.
+    moving = {"Right record sleeves", "Desk swivel chair", *(f"OfficeAshtrayWaste{i}" for i in range(1, 8))}
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    points, triangles, first = [], [], 0
+    for obj in [o for c in scene.collection.children if c.name not in moving for o in c.objects] + borrowed:
+        if obj.type not in {"MESH", "CURVE"} or obj.get("cutter"):
+            continue
+        evaluated = obj.evaluated_get(depsgraph)
+        data = evaluated.to_mesh()
+        data.calc_loop_triangles()
+        co = np.empty(len(data.vertices)*3, dtype=np.float32)
+        data.vertices.foreach_get("co", co)
+        tri = np.empty(len(data.loop_triangles)*3, dtype=np.int32)
+        data.loop_triangles.foreach_get("vertices", tri)
+        world = np.array(obj.matrix_world)
+        points.append(co.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3])
+        triangles.append(tri.reshape(-1, 3) + first)
+        first += len(data.vertices)
+        evaluated.to_mesh_clear()
+    occluder = bpy.data.meshes.new("Occluder")
+    occluder.from_pydata(np.concatenate(points), [], np.concatenate(triangles))
+    bpy.data.batch_remove(borrowed)
+    studio = bpy.data.scenes.new("Contact shadow bake")
+    studio.collection.objects.link(bpy.data.objects.new("Occluder", occluder))
+    top = bpy.data.objects["Credenza top"]
+    credenza = [top.location + Vector((sx*top.dimensions.x/2, sy*top.dimensions.y/2, 0)) for sx, sy in ((-1, 1), (1, 1), (1, -1), (-1, -1))]
+    desk = bpy.data.objects["Polished walnut desk top"]
+    surface = [desk.location + Vector((sx*desk.dimensions.x/2, sy*desk.dimensions.y/2, 0)) for sx, sy in ((-1, 1), (1, 1), (1, -1), (-1, -1))]
+    pad = projected_quad(((605, 547), (1121, 582), (1107, 1070), (85, 901)), DESK + .0254)
+    wall = [Vector((wx, WALL-.0195, wz)) for wx, wz in ((credenza[0].x, 2.0), (1.30, 2.0), (1.30, CREDENZA), (credenza[0].x, CREDENZA))]
+    sheets = ((surface, DESK+.0006, 1024, 480, .95), (credenza, CREDENZA+.0006, 1024, 336, .95), (pad, None, 640, 400, .80), (wall, None, 768, 360, .85))
+    studio.render.engine = "CYCLES"
+    studio.cycles.samples = 24
+    studio.world = bpy.data.worlds.new("Contact shadow bake")
+    studio.world.light_settings.distance = .16
+    studio.render.bake.margin = 4
+    made = []
+    for i, (corners, height, width, tall, strength) in enumerate(sheets):
+        quad = [Vector((v.x, v.y, height)) if height else v for v in corners]
+        sheet = card(f"Contact shadow {i + 1}", quad, None, cuts=1)
+        img = bpy.data.images.new(f"Contact shadow {i + 1}", width, tall, alpha=True)
+        img.colorspace_settings.name = "Non-Color"
+        mat = bpy.data.materials.new(f"Contact shadow {i + 1}")
+        mat.use_nodes = True
+        node = mat.node_tree.nodes.new("ShaderNodeTexImage")
+        node.image = img
+        mat.node_tree.nodes.active = node
+        sheet.data.materials.clear()
+        sheet.data.materials.append(mat)
+        made.append((sheet, img, mat, node, strength))
+        studio.collection.objects.link(sheet)
+    layer = studio.view_layers[0]
+    for sheet, *_ in made:
+        sheet.select_set(True, view_layer=layer)
+        layer.objects.active = sheet
+    with bpy.context.temp_override(scene=studio, view_layer=layer, active_object=made[-1][0], object=made[-1][0],
+                                   selected_objects=[sheet for sheet, *_ in made]):
+        bpy.ops.object.bake(type="AO")
+    bpy.data.scenes.remove(studio)
+    bpy.data.meshes.remove(occluder)
+    for sheet, img, mat, node, strength in made:
+        width, tall = img.size
+        pixels = np.empty(width*tall*4, dtype=np.float32)
+        img.pixels.foreach_get(pixels)
+        light = pixels.reshape(tall, width, 4)[..., 0]
+        for _ in range(2):  # settle the last of the sampling noise
+            padded = np.pad(light, 1, mode="edge")
+            light = sum(padded[dy:dy+tall, dx:dx+width] for dy in range(3) for dx in range(3))/9
+        # Never quite black, and fading out before the sheet's own border.
+        shade = np.clip((.97-light)*strength, 0, .80)
+        shade = shade*shade*(3-2*shade)
+        gy, gx = np.mgrid[0:tall, 0:width]
+        shade *= np.clip(np.minimum.reduce((gx, gy, width-1-gx, tall-1-gy))/5, 0, 1)
+        rgba = np.empty((tall, width, 4), dtype=np.float32)
+        rgba[..., :3], rgba[..., 3] = np.array([.075, .045, .030]), shade
+        final = bpy.data.images.new(img.name + " tint", width, tall, alpha=True)
+        final.alpha_mode = "CHANNEL_PACKED"
+        final.pixels.foreach_set(rgba.ravel())
+        final.pack()
+        node.image = final
+        bpy.data.images.remove(img)
+        bsdf = mat.node_tree.nodes.get("Principled BSDF")
+        bsdf.inputs["Roughness"].default_value = 1
+        bsdf.inputs["Specular IOR Level"].default_value = 0
+        mat.node_tree.links.new(node.outputs["Color"], bsdf.inputs["Base Color"])
+        mat.node_tree.links.new(node.outputs["Alpha"], bsdf.inputs["Alpha"])
+        mat.surface_render_method = "BLENDED"
 
 
 def export_scene(out, blend_name="Label Man Office.blend", model_name="office.glb"):
@@ -1420,10 +1870,12 @@ def export_scene(out, blend_name="Label Man Office.blend", model_name="office.gl
     shader.inputs["Alpha"].default_value = .45
     glass.surface_render_method = "BLENDED"
     # Batch static parts of each prop, retaining UVs, material slots and evaluated normals.
+    bpy.context.view_layer.update()
     depsgraph = bpy.context.evaluated_depsgraph_get()
     bpy.ops.object.select_all(action="DESELECT")
     for coll in list(scene.collection.children):
-        objects = [o for o in coll.objects if o.type in {"MESH", "CURVE", "FONT"}]
+        tools = [o for o in coll.objects if o.get("cutter")]
+        objects = [o for o in coll.objects if o.type in {"MESH", "CURVE", "FONT"} and o not in tools]
         exports = []
         for obj in objects:
             if obj.name == "Desk apron":  # Godot uses the fitted apron from the drawer asset.
@@ -1447,8 +1899,7 @@ def export_scene(out, blend_name="Label Man Office.blend", model_name="office.gl
                 world = exports[0].matrix_world.copy()
                 exports[0].parent = hinge
                 exports[0].matrix_world = world
-        for obj in objects:
-            bpy.data.objects.remove(obj, do_unlink=True)
+        bpy.data.batch_remove(objects + tools)
     for obj in scene.objects:
         if obj.type in {"MESH", "CAMERA", "EMPTY"}:
             obj.select_set(True)
@@ -1456,8 +1907,8 @@ def export_scene(out, blend_name="Label Man Office.blend", model_name="office.gl
                              export_lights=False, export_yup=True, export_unused_images=False)
 
 
-def build(reference_path, output):
-    global scene, reference, camera_pos, forward, right, up
+def build(blend_dir, model):
+    global scene, camera_pos, forward, right, up
     global walnuts, desk_wood, frame_wood, dark_wood, gunmetal, nickel, brass, tarnished_brass, enamel, enamel_olive
     global rubber, shade_lining, bulb_mat, bakelite, cord_mat, paper, paper_edge, paper_stock
     global leather, edge_leather, thread, vinyl, groove, record_label, ivory, glass, ash_colors, filter_mat
@@ -1466,17 +1917,8 @@ def build(reference_path, output):
     bpy.ops.wm.read_homefile(use_empty=True, use_factory_startup=True)
     rng.seed(61463)
     prop_rng.seed(1960)
+    detail_rng.seed(1961)
     scene = bpy.context.scene
-    source = bpy.data.images.load(str(reference_path), check_existing=False)
-    if tuple(source.size) != (WIDTH, HEIGHT):
-        raise ValueError(f"Reference must be {WIDTH} x {HEIGHT} pixels, got {tuple(source.size)}")
-    # Read the original byte values for rectifying the artwork.
-    source.colorspace_settings.name = "Non-Color"
-    pixels = np.empty(WIDTH * HEIGHT * 4, dtype=np.float32)
-    source.pixels.foreach_get(pixels)
-    reference = pixels.reshape(HEIGHT, WIDTH, 4)[..., :3]
-    bpy.data.images.remove(source)
-
     wall_maps = walnut_finish("Quarter-sawn walnut", 1536, 768, 813, "25170e", "60402a")
     desk_maps = walnut_finish("Oiled figured walnut", 1536, 1024, 629, "2f190d", "7d5234", figured=True)
     walnuts = [material(f"Walnut panel {i + 1}", "4c3020", maps=wall_maps) for i in range(3)]
@@ -1497,7 +1939,7 @@ def build(reference_path, output):
     tarnished_brass = material("Oxidized brass", "77634b", metal=.54,
                                maps=hardware_finish("Dark brass patina", "493924", "9e8053", .44, 517, oxidized=True))
     enamel = material("Black-green enamel", "282923", metal=.24,
-                      maps=hardware_finish("Black enamel with handling scratches", "20231e", "36362f", .34, 218))
+                      maps=enamel_finish("Black enamel with handling scratches", "1d201c", "33342e", 218, .30, .12))
     shade_lining = material("Ivory shade enamel", "f2dcad", .38)
     lining_bsdf = shade_lining.node_tree.nodes.get("Principled BSDF")
     lining_bsdf.inputs["Emission Color"].default_value = (*color("f2cb7f"), 1)
@@ -1509,13 +1951,13 @@ def build(reference_path, output):
     fiberglass = material("Olive fiberglass shell", "556040", maps=fiberglass_finish())
     rubber = material("Black rubber", "26251e", .66)
     enamel_olive = material("Cast olive typewriter enamel", "797952", metal=.18,
-                            maps=hardware_finish("Cast olive enamel", "5b5b3b", "999570", .36, 324, oxidized=True))
+                            maps=enamel_finish("Cast olive enamel", "646847", "8b8f69", 324, .38, .6))
     bakelite = material("Honey Bakelite", "b48a54", maps=bakelite_finish())
     cord_mat = material("Golden brown handset cable", "775734", .42)
-    paper = material("Cream writing stock", "dfc69a",
-                     maps=paper_finish("Cream rag paper", TextureField(512, 512, 819), np.array(color("dfc69a"))))
+    paper = material("Cream writing stock", "c3ae89",
+                     maps=paper_finish("Cream rag paper", TextureField(512, 512, 819), np.array(color("c3ae89"))))
     paper_edge = material("Aged paper edge", "9c8061", maps=cut_paper_finish())
-    paper_stock = [material(f"Paper stock {i + 1}", c, .77) for i, c in enumerate(("c8b58d", "dbbf93", "b6a17b", "decba5"))]
+    paper_stock = [material(f"Paper stock {i + 1}", c, .77) for i, c in enumerate(("b3a27f", "c1a982", "a4916f", "c4b392"))]
     record_label = material("Faded paper record label", "bd9b64", .73)
     vinyl = material("Black shellac", "24221e", .28)
     groove = material("Shellac groove edge", "3c3932", .33)
@@ -1525,9 +1967,9 @@ def build(reference_path, output):
     glass_bsdf = glass.node_tree.nodes.get("Principled BSDF")
     glass_bsdf.inputs["Transmission Weight"].default_value = 1
     glass_bsdf.inputs["IOR"].default_value = 1.50
-    ash_colors = [material(f"Ash and charcoal {i + 1}", c, .90) for i, c in enumerate(("706760", "392e24", "988b79", "b4a895"))]
-    filter_mat = material("Cork cigarette filter", "9c622c",
-                          maps=hardware_finish("Flecked cork paper", "70441f", "b57a42", .73, 32, oxidized=True))
+    ash_colors = [material(f"Ash and charcoal {i + 1}", c, .90) for i, c in enumerate(("5f5a54", "2b2622", "8a847b", "4a4540"))]
+    filter_mat = material("Cork cigarette filter", "9a7446",
+                          maps=cork_tip_finish())
 
     floor_tile = material("Marbled vinyl floor tile", "6a6048", maps=tile_floor_finish())
     rug = material("Madder wool rug", "6a2a1f", maps=rug_finish())
@@ -1581,9 +2023,11 @@ def build(reference_path, output):
     ashtray()
     desk_details()
     lighting()
-    export_scene(output)
+    contact_shadows()
+    export_scene(blend_dir, model_name=str(model))
 
 
 if __name__ == "__main__":
-    reference_path, destination = map(Path, sys.argv[sys.argv.index("--") + 1:])
-    build(reference_path, destination)
+    chosen = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    destination = Path(chosen[0]) if chosen else here
+    build(destination, destination / "office.glb" if chosen else here.parents[1] / "UI/Office/office.glb")

@@ -17,7 +17,7 @@ scene.camera.rotation_euler.x = pi/2 - .135
 turn = Matrix.Rotation(scene.camera.rotation_euler.z, 4, 'Z')
 rng = Random(713)
 for name in ("Walnut paneling and door casing", "Office door leaf", "OfficeIntroSet", "Framed trade clipping",
-             "Upstairs office sundries"):
+             "Upstairs office sundries", "Contact shadows"):
     collection = bpy.data.collections[name]
     for obj in list(collection.objects):
         if obj.name.startswith(("Fountain pen","Pen cap band","Gold pocket clip","Bent paper clip")):
