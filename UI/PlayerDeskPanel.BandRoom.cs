@@ -377,6 +377,8 @@ public partial class PlayerDeskPanel {
 		if (!BandLife.RealTours) return;
 		Label Line(string text) => new() { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart };
 		Tour t = desk.OpenTour(act.artistId);
+		float owed = desk.RoadLoanOwed(act.artistId);
+		if (owed >= 1f) order.AddChild(Line($"They still owe you ${owed:N0} in road money."));
 		if (t == null) {
 			order.AddChild(Line("No road work on the table. Offers come when somebody wants them."));
 			return;
@@ -403,6 +405,45 @@ public partial class PlayerDeskPanel {
 				Say2(label, () => (desk.SayAboutTour(t, wish, out string m), m), t.Asked, "You've had your say on this one.");
 		}
 		order.AddChild(row);
+
+		// Asking for a change counts as your say.
+		if (!booked && !t.Asked) {
+			var changes = new HBoxContainer();
+			changes.AddThemeConstantOverride("separation", 10);
+			void Pick(string field, string press, List<(string Text, System.Func<(bool Ok, string Message)> Do)> choices) {
+				if (choices.Count == 0) return;
+				OptionButton list = Option();
+				foreach (var choice in choices) list.AddItem(choice.Text);
+				changes.AddChild(WorkOrder.Field(field, list, 200f));
+				var button = Btn(press);
+				button.SizeFlagsVertical = SizeFlags.ShrinkEnd;
+				button.Pressed += () => Act(() => { var (ok, m) = choices[Math.Max(0, list.Selected)].Do(); Say(m, ok); return ok; });
+				changes.AddChild(button);
+			}
+			Pick("Bring it through", "ASK", desk.RouteChoices(t).Select(id => (PlayerDesk.TourTown(id),
+				(System.Func<(bool, string)>)(() => (desk.AskRoute(t, id, out string m), m)))).ToList());
+			if (t.Dates.Count > 1)
+				Pick("Leave free", "ASK", t.Dates.Select(d => (LocalSceneRoomService.Date(d.Day).ToShortString() + " " + PlayerDesk.TourTown(d.PlaceId),
+					(System.Func<(bool, string)>)(() => (desk.AskFreeDate(t, d.Day, out string m), m)))).ToList());
+			order.AddChild(changes);
+		}
+
+		// Rooms, food and gas: yours to carry if you choose to.
+		float costs = desk.RoadCosts(t);
+		if (t.Help != RoadHelp.None)
+			order.AddChild(Line(t.Help == RoadHelp.Gift ? "You're covering their rooms and gas." : "You're lending them the road money."));
+		else if (costs > 0f) {
+			var help = new HBoxContainer();
+			help.AddThemeConstantOverride("separation", 10);
+			foreach (var (label, kind) in new[] { ($"PAY THEIR WAY (${costs:N0})", RoadHelp.Gift), ($"LEND IT (${costs:N0})", RoadHelp.Loan) }) {
+				var button = Btn(label);
+				button.Disabled = desk.Label.cashReserves < costs;
+				GreyWhy(button, "You don't have it.");
+				button.Pressed += () => Act(() => { bool ok = desk.HelpWithTour(t, kind, out string m); Say(m, ok); return ok; });
+				help.AddChild(button);
+			}
+			order.AddChild(help);
+		}
 	}
 
 	private readonly Dictionary<string, (int Focus, string PersonId, int Subject)> roomPicks = new();

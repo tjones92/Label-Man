@@ -721,3 +721,18 @@ unknown band won about 80 followers, too few yet to open a launch book (100 copi
 
 **Still to build** (author): a different route or free date, helping pay, support slots, recording on the road (with
 Phase 4). Forming an act, and so the veto over one, is for the distant future.
+
+## 15. Route, free date and road money, as built (2026-12-23)
+
+Code: `Systems/PlayerDesk.TourAsks.cs`, part of `--real-tours`.
+
+- **Bring it through** a town within 300 road miles of the route. If granted it replaces the date that costs least extra
+  driving. Not for packages or a theatre week. Counts as your say.
+- **Leave a date free.** If granted the date is dropped. They only get home that day if a date on either side is within
+  250 miles; otherwise it is a night off on the road, and the answer says so. Counts as your say.
+- **Pay their way** (rooms, food, gas for the dates left), as a gift or a loan, on an offer or a booked tour. It does not
+  use up your say. A promise on an offer is paid only if they go, and makes the manager keener. A gift adds a little
+  trust. A loan is repaid from half of what later dates clear. Money not spent comes back.
+
+Not built: charging support to royalties (needs a contract clause), help with a van or equipment, demands as distinct from
+requests (§4.2), and collecting a road loan from an act that has left the label.

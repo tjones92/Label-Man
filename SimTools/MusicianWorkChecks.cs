@@ -163,6 +163,8 @@ public partial class MusicianWorkChecks : Node {
 
 			LiveFanChecks(desk, clock, act);
 
+			TourAskChecks(desk, clock, act);
+
 			GD.Print($"MUSICIAN_WORK_CHECKS_PASS checks={checks}");
 			GetTree().Quit(0);
 		} catch (Exception e) {
@@ -256,6 +258,59 @@ public partial class MusicianWorkChecks : Node {
 		Check(after.Came > before.Came + 10 && after.Friends > 0, $"Followers in Seattle turn out with friends ({after.Came} and {after.Friends})");
 		Check(MediaFollowing.SilenceScale(0f, 5000f) == 1f && MediaFollowing.SilenceScale(5000f, 5000f) == MediaFollowing.SilenceFloor,
 			"A working act loses fewer to silence, never none");
+	}
+
+	// ---- route, free date, road money (§4.2, §4.6) ----------------------------------------------------------------------
+	private void TourAskChecks(PlayerDesk desk, TimeManager clock, SimulatedArtist act) {
+		var people = act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active).ToList();
+		desk.Label.cashReserves = 5000f;
+		Tour Fresh() {
+			while (desk.OpenTour(act.artistId) != null) clock.EndDay();
+			foreach (var m in people) { m.tiredness = 0f; m.voiceWear = 0f; }
+			return desk.MakeOffer(act, LocalSceneRoomService.Day(clock.CurrentDate), TourKind.OneNighters);
+		}
+		void Answer(Tour t) { for (int i = 0; i <= PlayerDesk.OfferAnswerDays && t.Status == TourStatus.Offered; i++) clock.EndDay(); }
+
+		bool routed = false, freed = false, lent = false, given = false;
+		for (int attempt = 0; attempt < 30 && !(routed && freed && lent && given); attempt++) {
+			Tour t = Fresh();
+			if (!routed) {
+				var towns = desk.RouteChoices(t);
+				Check(towns.Count > 0 && !towns.Any(p => t.Dates.Any(d => d.PlaceId == p)), "Towns near the route can be asked for");
+				string want = towns[attempt % towns.Count];
+				Check(desk.AskRoute(t, want, out var said) && !desk.AskFreeDate(t, t.Dates[0].Day, out _), "One say: " + said);
+				Answer(t);
+				routed = t.Status == TourStatus.Booked && t.Dates.Any(d => d.PlaceId == want);
+				if (routed) Check(t.Answer.Contains(PlayerDesk.TourTown(want)), "The town goes in: " + t.Answer);
+			} else if (!freed) {
+				int day = t.Dates[1].Day;
+				Check(desk.AskFreeDate(t, day, out var said), said);
+				Answer(t);
+				freed = t.Status == TourStatus.Booked && t.FreeDay == day;
+				if (freed) Check(t.Dates.All(d => d.Day != day) && desk.OnTheRoad(act.artistId, day) != t.HomeThatDay, "The day is left open: " + t.Answer);
+			} else {
+				var help = lent ? RoadHelp.Gift : RoadHelp.Loan;
+				float cash = desk.Label.cashReserves;
+				Check(desk.HelpWithTour(t, help, out var said) && !desk.HelpWithTour(t, help, out _), said);
+				Check(desk.Label.cashReserves == cash, "A promise costs nothing until they go");
+				Answer(t);
+				if (t.Status != TourStatus.Booked) { Check(t.SupportPaid == 0f, "Nothing paid for a tour turned down"); continue; }
+				Check(t.SupportPaid > 0f && t.Support <= t.SupportPaid, "Paid on booking: " + t.Answer);
+				float owed = desk.RoadLoanOwed(act.artistId);
+				while (t.Status == TourStatus.Booked) clock.EndDay();
+				if (help == RoadHelp.Loan) {
+					Check(owed >= t.SupportPaid - .01f && desk.RoadLoanOwed(act.artistId) <= owed, $"The loan is on the books ({owed:F0}, then {desk.RoadLoanOwed(act.artistId):F0})");
+					lent = true;
+				} else { Check(desk.RoadLoanOwed(act.artistId) <= owed, "A gift is never owed"); given = true; }
+			}
+		}
+		// On a tour already booked the money moves at once.
+		Tour now = null;
+		for (int attempt = 0; attempt < 12 && now?.Status != TourStatus.Booked; attempt++) { now = Fresh(); Answer(now); }
+		float had = desk.Label.cashReserves;
+		Check(desk.HelpWithTour(now, RoadHelp.Gift, out var gave) && Math.Abs(had - desk.Label.cashReserves - now.SupportPaid) < .01f && now.SupportPaid > 0f, "Paid at once: " + gave);
+
+		Check(routed && freed && lent && given, $"Every ask gets granted sometimes (route {routed}, free {freed}, loan {lent}, gift {given})");
 	}
 
 	// ---- Phase 2: the rehearsal room -----------------------------------------------------------------------------------

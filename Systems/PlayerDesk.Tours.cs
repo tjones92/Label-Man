@@ -6,7 +6,9 @@ using Godot;
 /// <summary>Where an offer or tour stands. Saved by number: add at the end.</summary>
 public enum TourStatus { Offered, Booked, Refused, Finished, CutShort }
 /// <summary>What the label said about an offer (§4.2). Saved by number: add at the end.</summary>
-public enum TourWish { LeaveIt, Shorter, Longer, HoldForStudio, Object }
+public enum TourWish { LeaveIt, Shorter, Longer, HoldForStudio, Object, Route, FreeDate }
+/// <summary>How the label is helping with a tour's costs (§4.6). Saved by number: add at the end.</summary>
+public enum RoadHelp { None, Gift, Loan }
 
 public sealed class TourDate {
 	public int Day { get; set; }
@@ -34,6 +36,15 @@ public sealed class Tour {
 	public bool Asked { get; set; }
 	public string Answer { get; set; }
 	public string LastPlace { get; set; }
+	public string AskPlaceId { get; set; }
+	public int AskDay { get; set; }
+	/// <summary>A date they were allowed to leave open; <see cref="HomeThatDay"/> if it is close enough to drive home.</summary>
+	public int FreeDay { get; set; }
+	public bool HomeThatDay { get; set; }
+	public RoadHelp Help { get; set; }
+	/// <summary>The label's money still to be spent on rooms, food and gas.</summary>
+	public float Support { get; set; }
+	public float SupportPaid { get; set; }
 	public float WeekTake { get; set; }
 	public float Take { get; set; }
 	public List<string> WeekNotes { get; set; } = new();
@@ -65,7 +76,7 @@ public partial class PlayerDesk {
 
 	/// <summary>Out of town on a tour that day: from the first date to the last, travel days included.</summary>
 	public bool OnTheRoad(string artistId, int day) => tours.Any(t => t.ArtistId == artistId && t.Status == TourStatus.Booked && t.Dates.Count > 0
-		&& t.Dates[0].Day <= day && t.Dates[^1].Day >= day);
+		&& t.Dates[0].Day <= day && t.Dates[^1].Day >= day && !(t.HomeThatDay && t.FreeDay == day));
 
 	public string RoadBlock(string artistId, int day) => BandLife.RealTours && OnTheRoad(artistId, day) ? "They're out on the road." : null;
 
@@ -226,6 +237,8 @@ public partial class PlayerDesk {
 		float appeal = .35f + .45f * temper.Hunger + .08f * t.Heat - .7f * temper.Care * Math.Max(0f, tired - .35f)
 			- (t.Kind == TourKind.Hops && t.Heat >= 2 ? .25f * temper.LongView : 0f);
 		float share = Mathf.Clamp(.45f + .55f * temper.Hunger - .5f * temper.Care * tired, .3f, 1f);
+		// Costs somebody else is carrying make a thin offer look better.
+		appeal += t.Help == RoadHelp.Gift ? .2f : t.Help == RoadHelp.Loan ? .12f : 0f;
 		// Somebody who needs to run things gives less ground to a label's suggestions.
 		float ear = Mathf.Clamp(trust + .3f - .5f * temper.Control, 0f, 1f);
 		switch (t.Wish) {
@@ -243,9 +256,11 @@ public partial class PlayerDesk {
 			bool cut = keep < t.Dates.Count;
 			t.Dates.RemoveRange(keep, t.Dates.Count - keep);
 			t.Status = TourStatus.Booked;
+			string changes = GrantChanges(a, t, ear, temper);
+			if (t.Help != RoadHelp.None) changes += " " + PayTheirWayNow(a, t);
 			t.Answer = $"{who} takes it{(cut ? $", but only {DateSpan(t)}" : $": {DateSpan(t)}")}."
 				+ (t.Wish == TourWish.HoldForStudio ? " The studio can wait, apparently." : "")
-				+ (t.Wish == TourWish.Object ? " Your objection is noted." : "");
+				+ (t.Wish == TourWish.Object ? " Your objection is noted." : "") + changes;
 			// The annual road load and the dates room bookings see.
 			RoadBooking b = BookingFor(a);
 			b.TourWeeks = Mathf.Clamp(b.TourWeeks + Math.Max(1, (t.Dates[^1].Day - t.Dates[0].Day + 1) / 7), 0, 40);
@@ -272,6 +287,7 @@ public partial class PlayerDesk {
 		int today = SceneDay;
 		t.Dates.RemoveAll(d => !d.Played && d.Day > today);
 		t.Status = TourStatus.CutShort;
+		ReturnUnspent(a, t);
 		message = $"{a.managerName ?? "They"} cancels the rest. {a.stageName} {ActGrammar.Verb(a, "is", "are")} coming home.";
 		AddOfficePaper("Road", message);
 		Note(message);
@@ -292,7 +308,7 @@ public partial class PlayerDesk {
 		if (date != null && people.Count > 0) PlayDate(a, t, date, people, year);
 		bool over = t.Dates.Count == 0 || day >= t.Dates[^1].Day;
 		if (OnTheRoad(a.artistId, day) && (day - t.Dates[0].Day) % 7 == 6 || over) RoadLetter(a, t, over);
-		if (over) t.Status = TourStatus.Finished;
+		if (over) { t.Status = TourStatus.Finished; ReturnUnspent(a, t); }
 	}
 
 	private void PlayDate(SimulatedArtist a, Tour t, TourDate date, List<Musician> people, int year) {
@@ -345,8 +361,11 @@ public partial class PlayerDesk {
 		}
 		date.Paid = paid;
 		date.Played = true;
-		float keep = paid * (1f - AgentShare - (a.manager == ManagerArchetype.None ? 0f : ManagerShare))
-			- (RoomPerHead + FoodPerHead) * people.Count - (package ? 0f : (float)miles * TourGasPerMile);
+		float costs = (RoomPerHead + FoodPerHead) * people.Count + (package ? 0f : (float)miles * TourGasPerMile);
+		float covered = Math.Min(t.Support, costs);
+		t.Support -= covered;
+		float keep = paid * (1f - AgentShare - (a.manager == ManagerArchetype.None ? 0f : ManagerShare)) - costs + covered;
+		keep -= RepayRoadLoan(a, keep);
 		foreach (Musician m in people) m.wealth += keep / people.Count;
 		t.WeekTake += keep;
 		t.Take += keep;
