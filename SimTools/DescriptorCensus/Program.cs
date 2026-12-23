@@ -202,7 +202,7 @@ public static class Program {
 		Gate(!(t.Contains("Over in") || t.Contains("generous")) || r.DurationSeconds.HasValue, "rec-duration", t);
 		Gate(!t.Contains("waltz") || r.Meter == "ThreeFour", "rec-waltz", t);
 		Gate(!t.Contains("twelve-bar") || r.Form == "TwelveBar", "rec-12bar", t);
-		Gate(!r.Album || !(t.Contains("wrote it") || t.Contains("Crooned") || t.Contains("earworm") || t.Contains("twelve-bar")), "rec-album-song-lines", t);
+		Gate(!r.Album || !(t.Contains("wrote it") || t.Contains("Crooned") || t.Contains("milkman") || t.Contains("twelve-bar")), "rec-album-song-lines", t);
 		Gate(!t.Contains("last one") || r.EarlierReleases > 0, "rec-lastone", t);
 		Gate(!(t.Contains("fastest riser") || t.Contains("bullet")) || r.Bullet, "rec-bullet", t);
 		Gate(!(t.Contains("Slipping fast") || t.Contains("steepest faller")) || r.Anchor, "rec-anchor", t);

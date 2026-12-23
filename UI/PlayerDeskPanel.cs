@@ -899,10 +899,11 @@ public partial class PlayerDeskPanel : Control {
 	private static readonly Color FeedbackRed = new("9a2b1a");
 
 	private static void ApplyFeedbackStyle(PanelContainer toast, FeedbackKind kind) {
-		// A refusal is a Post-it stuck beside the control that was refused; anything else is a telegram slip.
+		// A refusal is a buff memo-pad sheet, clipped beside the control that was refused; anything else is a telegram slip.
 		if (kind == FeedbackKind.Warning) {
-			var note = PaperStyleBox.Sheet(new Color("f5df73"), 16, 12, 8, new Color("c9b04a"));
-			note.ShadowAlpha = 0.5f; note.ShadowOffset = new Vector2(3, 5); note.Burn = 0f; note.Falloff = 0.5f; note.Grain = 0.45f; note.Radius = 1; note.BorderWidth = 1;
+			var note = PaperStyleBox.Sheet(new Color("ead9b0"), 16, 12, 8, new Color("8c6f38")).Decorated(clip: true, ring: false, seed: 7);
+			note.ContentMarginTop = 30;   // room for the clip
+			note.ShadowAlpha = 0.5f; note.ShadowOffset = new Vector2(3, 5); note.Burn = 0.35f; note.Falloff = 0.5f; note.Grain = 0.8f; note.Radius = 1; note.BorderWidth = 1;
 			toast.AddThemeStyleboxOverride("panel", note);
 		} else {
 			Color band = kind == FeedbackKind.Success ? new Color("2f4a8a") : Rust;
@@ -933,7 +934,7 @@ public partial class PlayerDeskPanel : Control {
 		bool note = kind == FeedbackKind.Warning;
 		feedbackToastBadge.Text = kind switch { FeedbackKind.Success => "✓", FeedbackKind.Warning => "!", _ => "i" };
 		feedbackToastBadge.AddThemeColorOverride("font_color", note ? new Color("a3261a") : accent);
-		// The Post-it is scrawled in grease pencil; the telegram is typed.
+		// The memo is typed on the office Elite in red-brown; the telegram has its own typed face.
 		feedbackToastText.AddThemeFontOverride("font", note ? PaperTheme.Elite : PaperTheme.Typed);
 		feedbackToastText.AddThemeColorOverride("font_color", note ? new Color("4a1812") : Ink);
 		feedbackToastText.Text = message;
@@ -941,7 +942,7 @@ public partial class PlayerDeskPanel : Control {
 		feedbackToast.ResetSize();
 		feedbackToast.RotationDegrees = note ? -2.4f : 0f;
 
-		// Where it goes: a refusal sticks beside the control the player just pressed, so the reason is at the point of the
+		// Where it goes: a refusal is laid beside the control the player just pressed, so the reason is at the point of the
 		// mistake. Anything with no control under the cursor (a keyboard action, a timer) falls back to the top of the desk.
 		Control pressed = note ? PressedControl() : null;
 		feedbackToast.Modulate = new Color(1, 1, 1, 0);
@@ -968,7 +969,7 @@ public partial class PlayerDeskPanel : Control {
 		Vector2 viewport = GetViewportRect().Size, size = feedbackToast.Size;
 		Vector2 at;
 		if (target is Rect2 rect && mouse is Vector2 pointer) {
-			// Stuck on the control's upper edge, under the pointer: half over the button, half over the page above it.
+			// Laid on the control's upper edge, under the pointer: half over the button, half over the page above it.
 			float x = Mathf.Clamp(pointer.X - size.X * 0.35f, rect.Position.X - 6f, Mathf.Max(rect.Position.X, rect.End.X - size.X + 6f));
 			float above = rect.Position.Y - size.Y + 14f;
 			float y = above >= 8f ? above : rect.End.Y - 12f;
