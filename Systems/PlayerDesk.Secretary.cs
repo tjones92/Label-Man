@@ -173,7 +173,7 @@ public partial class PlayerDesk {
 			Crew = Office.Crew.Select(CopyCrew).ToList(),
 			CrewSearch = Office.CrewSearch is { } c ? c with { Applicants = c.Applicants.Select(CopyCrew).ToList() } : null,
 			Claims = Office.Claims.ToList(), ShortPayments = Office.ShortPayments.Select(p => p with { }).ToList(),
-			Papers = Office.Papers.ToList(), Field = CopyField(Office.Field), Catalog = CopyCatalog(Office.Catalog) } };
+			Papers = Office.Papers.ToList(), Checks = Office.Checks.Select(c => c with { }).ToList(), Letters = Office.Letters.Select(l => l with { Body = l.Body?.ToList() ?? new() }).ToList(), Field = CopyField(Office.Field), Catalog = CopyCatalog(Office.Catalog) } };
 
 	private static OfficeCrewMember CopyCrew(OfficeCrewMember member) =>
 		member with { Skills = member.Skills.ToList(), Practice = member.Practice?.ToList() ?? new() };
@@ -194,6 +194,8 @@ public partial class PlayerDesk {
 		account.Claims ??= new();
 		account.ShortPayments ??= new();
 		account.Papers ??= new();
+		account.Checks ??= new();
+		account.Letters ??= new();
 		account.Field ??= new();
 		account.Catalog ??= new();
 		if (secretary.OfficeVersion < 2) account.StorageGrace = -1;

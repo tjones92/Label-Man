@@ -202,7 +202,7 @@ public partial class PlayerDesk {
 		if (choice == DecisionCallChoice.Decline) {
 			if (call.Kind == DecisionCallKind.ArtistAdvance && ArtistManager.Instance?.GetArtist(call.ContactId) is { } act && act.labelId == Label.labelId)
 				act.morale = Mathf.Max(BandLifeService.MoraleMin, act.morale - .06f);
-			message = call.Kind == DecisionCallKind.PressingPlant ? DelayPressing(call) : DeclineIndustryCall(call);
+			message = call.Kind == DecisionCallKind.PressingPlant ? DelayPressing(call, told: true) : DeclineIndustryCall(call);
 		} else if (!AcceptDecisionCall(call, choice, out message)) {
 			if (DecisionCallIsOpen(call)) decisionCalls.Add(call);
 			else ExpireIndustryCall(call);
@@ -223,9 +223,11 @@ public partial class PlayerDesk {
 			case DecisionCallKind.Flip:
 				return ReverseTheSidesManually(call.RecordId, out message);
 			case DecisionCallKind.PressingPlant:
-				if (PressOrderForCall(call) == null) { message = "That run is already out of the plant."; return false; }
+				var run = PressOrderForCall(call);
+				if (run == null) { message = "That run is already out of the plant."; return false; }
 				if (!PayDecisionCallCost(call.Cost, out message)) return false;
-				message = $"The plant put a crew on overtime. ‘{TitleForRecord(call.RecordId)}’ keeps its original delivery date.";
+				message = $"The plant put a crew on overtime. ‘{TitleForRecord(call.RecordId)}’ " +
+					(HearPlantDate(run) ? $"comes {run.Arrives.ToHeadlineString()}." : "keeps its original delivery date.");
 				return true;
 			case DecisionCallKind.ArtistAdvance:
 				var artist = ArtistManager.Instance?.GetArtist(call.ContactId);
@@ -253,19 +255,21 @@ public partial class PlayerDesk {
 		p.RecordId == call.RecordId && LocalSceneRoomService.Day(p.Ordered) == call.PressOrderedDay &&
 		LocalSceneRoomService.Day(p.Arrives) == call.PressArrivalDay);
 
-	private string DelayPressing(DecisionCallSaveData call) {
+	private string DelayPressing(DecisionCallSaveData call, bool told) {
 		var order = PressOrderForCall(call);
 		if (order == null) return "That run is already out of the plant.";
-		order.QueueComplete = order.QueueComplete.AddDays(call.DelayDays);
-		order.Arrives = order.Arrives.AddDays(call.DelayDays);
-		HoldPreOrdersForArrival(order.RecordId);
+		SlipRun(order, call.DelayDays, told, call.Kind == DecisionCallKind.LabelProof);
 		return $"The pressing plant moved ‘{TitleForRecord(order.RecordId)}’ to {order.Arrives.ToHeadlineString()}.";
 	}
 
 	private void ExpireDecisionCalls() {
 		foreach (var call in decisionCalls.Where(c => c.Day < SceneDay || c.Day == SceneDay && NowMinute >= c.DeadlineMinute).ToList()) {
 			if (call.Kind == DecisionCallKind.LabelProof) ExpireOfficeProof(call);
-			else if (call.Kind == DecisionCallKind.PressingPlant) DelayPressing(call);
+			else if (call.Kind == DecisionCallKind.PressingPlant) {
+				// Heard the foreman out and never rang back: he said what would happen. Missed him altogether: nobody knows.
+				string moved = DelayPressing(call, told: call.Answered);
+				if (call.Answered) Note(moved);
+			}
 			else ExpireIndustryCall(call);
 			decisionCalls.Remove(call);
 			pendingRings.RemoveAll(r => r.DecisionCallId == call.Id);

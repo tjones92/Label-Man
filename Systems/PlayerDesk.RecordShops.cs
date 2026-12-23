@@ -126,7 +126,7 @@ public partial class PlayerDesk {
 		return SceneDialogue.RecordShop.Pick($"{stop.StopId}|{recordId}", "pass", new Dictionary<string, string> {
 			["reason"] = reason
 		}) ?? (reason switch {
-			"access" => "The owner won't order records for the Black trade at this counter",
+			"access" => "The owner won't order records for the R&B trade at this counter",
 			"fit" => "I don't have the customers for that one",
 			_ => "come back once it's played somewhere"
 		});

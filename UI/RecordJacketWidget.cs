@@ -302,14 +302,15 @@ public partial class RecordJacketWidget : VBoxContainer {
 				entry.Detail = "assemble a single";
 				entry.Tooltip = $"\"{master.SongTitle}\" by {by}: master cut {master.Cut.ToHeadlineString()}. Pair it into a 45 in the Catalog.";
 			} else if (order != null) {
-				int days = DaysFrom(today, order.Arrives);
+				bool late = order.LateOn(today);
+				int days = Math.Max(0, DaysFrom(today, order.ShownArrives));
 				entry.Stage = 3;
 				entry.SortDays = days;
-				entry.Detail = $"lands {ShortDay(order.Arrives)} ({days}d)";
+				entry.Detail = late ? "late from the plant" : $"lands {ShortDay(order.ShownArrives)} ({days}d)";
 				(string step, GameDate ends) = PlayerDeskPanel.PipelinePressStep(order, today);
 				int stepDays = DaysFrom(today, ends);
-				entry.NowTip = $"{step} — {(stepDays == 0 ? "done today" : $"done in {stepDays}d")} ({ShortDay(ends)})";
-				entry.Tooltip = $"\"{master.SongTitle}\" by {by}: on order, vinyl lands {order.Arrives.ToHeadlineString()}." + (ships != null ? $" Then {ships}." : " No ship date set yet.");
+				entry.NowTip = late ? $"The run {order.DueLine(today)}." : $"{step} — {(stepDays == 0 ? "done today" : $"done in {stepDays}d")} ({ShortDay(ends)})";
+				entry.Tooltip = $"\"{master.SongTitle}\" by {by}: on order, {(late ? order.DueLine(today) : $"vinyl lands {order.ShownArrives.ToHeadlineString()}")}." + (ships != null ? $" Then {ships}." : " No ship date set yet.");
 			} else if (pressed) {
 				entry.Stage = 4;
 				entry.SortDays = single.Dated ? DaysFrom(today, single.Date) : int.MaxValue;

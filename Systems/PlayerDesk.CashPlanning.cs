@@ -110,7 +110,7 @@ public partial class PlayerDesk {
 			.Where(id => id != null && !IsMasterOut(id)).Distinct(StringComparer.Ordinal).ToList();
 		int sellable = ownTitles.Sum(id => StockFor(id)?.Remaining ?? 0);
 		var inFlight = pressOrders.Where(o => ownTitles.Contains(o.RecordId)).ToList();
-		float receivables = EnsureStops().Values.Sum(s => Math.Max(0f, s.OpenBalance)) + (Label.wholesaleReceivables?.Sum(r => r.Amount) ?? 0f);
+		float receivables = EnsureStops().Values.Sum(s => Math.Max(0f, s.OpenBalance)) + (Label.wholesaleReceivables?.Sum(r => r.Amount) ?? 0f) + ChecksOutstanding;
 
 		var stages = new List<CompletionStage>();
 		string readyTitle = null;
@@ -139,7 +139,7 @@ public partial class PlayerDesk {
 				$"the plant's minimum of {PressMinimumOrder:N0}; assembling the single costs nothing"));
 		}
 
-		GameDate arrival = inFlight.Count > 0 && stages.Count == 0 ? inFlight.Min(o => o.Arrives) : AddDays(today, CompletionPlantDaysForecast);
+		GameDate arrival = inFlight.Count > 0 && stages.Count == 0 ? inFlight.Min(o => o.ShownArrives > today ? o.ShownArrives : today) : AddDays(today, CompletionPlantDaysForecast);
 		var overhead = new List<(GameDate, float)>();
 		for (var check = FirstOfNextMonth(today); check <= arrival; check = FirstOfNextMonth(check))
 			overhead.Add((check, OfficeMonthlyOverhead + (overhead.Count == 0 ? UnbilledOfficeTolls : 0f)));
@@ -222,6 +222,26 @@ public partial class PlayerDesk {
 			list.Add(new("Collect account balances", $"Work or revisit {CityName(town.Key)}", trip.Hours == 0 ? "in town" : $"{trip.Hours}h drive",
 				trip.Gas, owed, when, CashCertainty.Owed, reach && afford && !TooLate(when),
 				(!reach ? "Out of driving range." : !afford ? $"Gas ${trip.Gas:N0} is more than you have." : "Dealers settle what they owe when you call.") + Late(when)));
+		}
+
+		// Checks in the office are paper until the bank has them; the rest of the statement money comes around the 10th.
+		if (ChecksHere.Any() && AtHome) {
+			int bank = SceneDay;
+			while (!BankDay(bank) || bank == SceneDay && NowMinute >= BankCloses) bank++;
+			var counts = LocalSceneRoomService.Date(OfficeBusinessDay(bank, 1));
+			list.Add(new("Bank the checks", $"Take {Plural.Of(ChecksHere.Count(), "check")} to the bank", "before 3 PM on a weekday", 0f,
+				ChecksHere.Sum(c => c.Amount), counts, CashCertainty.Owed, !TooLate(counts), "The money counts the next business day." + Late(counts)));
+		}
+		if (ChecksAtBank > 0f) {
+			var counts = LocalSceneRoomService.Date(Office.Checks.Where(c => c.State == MailedCheckState.Banked && !c.Credited).Max(c => c.CreditDay));
+			list.Add(new("Checks at the bank", "Wait for the deposit to count", "already deposited", 0f, ChecksAtBank, counts, CashCertainty.Owed, !TooLate(counts),
+				"Nothing more to do." + Late(counts)));
+		}
+		float statements = EnsureStops().Values.Sum(s => Math.Min(s.StatementDue, s.OpenBalance));
+		if (statements >= SmallestCheck) {
+			var due = new GameDate(today.year, today.month, Math.Max(13, Math.Min(today.day, 28)));
+			list.Add(new("Monthly statements", "Wait for the checks", "accounts pay around the 10th", 0f, statements, due, CashCertainty.Owed, !TooLate(due),
+				"Some skip a month, and a check has to be banked." + Late(due)));
 		}
 
 		// Wholesale paper: due on its own date, or sold now at a discount.

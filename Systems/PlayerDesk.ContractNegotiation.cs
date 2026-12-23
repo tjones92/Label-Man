@@ -809,6 +809,9 @@ public partial class PlayerDesk : Node {
 		return true;
 	}
 
+	/// <summary>What an act still owes the label against royalties, which a renewal carries into the new contract.</summary>
+	private static float CarriedBalance(SimulatedArtist artist) => Mathf.Max(0f, artist?.unrecoupedAdvance ?? 0f);
+
 	/// <summary>The write path for a successful renewal -- mirrors RosterManager's own AI re-sign
 	/// branch (new advance paid, term/expiry/obligation reset, releases-under-this-deal zeroed), plus
 	/// the two axes only the player's negotiation actually touches (publishing, creative control).</summary>
@@ -816,7 +819,9 @@ public partial class PlayerDesk : Node {
         if (!CurrentRenewal(artist, out message) || !CurrentContractCash(sheet, out message)) return false;
 		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
 		int currentWeek = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
-		artist.unrecoupedAdvance = sheet.Advance;
+		// The old balance isn't forgiven by new paper: the advance goes on top of what the act still owes.
+		float carried = CarriedBalance(artist);
+		artist.unrecoupedAdvance = carried + sheet.Advance;
 		artist.contractLength = sheet.TermYears;
 		artist.contractExpiresYear = year + sheet.TermYears;
 		artist.contractExpiresWeek = currentWeek + sheet.TermYears * 52;
@@ -835,7 +840,8 @@ public partial class PlayerDesk : Node {
 		maturedNotified.Remove(artist.artistId);
 
 		Note($"Renewed {artist.stageName} -- ${sheet.Advance:N0} advance, {sheet.RoyaltyRate:P1} royalty, {sheet.TermYears}yr" +
-			$"{(sheet.LabelOwnsPublishing ? "" : ", artist keeps publishing")}.");
+			$"{(sheet.LabelOwnsPublishing ? "" : ", artist keeps publishing")}." +
+			(carried >= 1f ? $" ${carried:N0} carried from the old contract, ${artist.unrecoupedAdvance:N0} to recoup." : ""));
 		message = $"Renewed {artist.stageName}.";
         return true;
 	}

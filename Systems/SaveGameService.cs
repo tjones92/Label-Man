@@ -1453,6 +1453,9 @@ public sealed class PressStockSaveData {
 	public int PromoRemaining { get; set; }
 	public int TotalPressed { get; set; }
 	public float TotalSpent { get; set; }
+	public int BadCopies { get; set; }
+	public TestPressingFault BadFault { get; set; }
+	public bool BadNoted { get; set; }
 }
 
 public sealed class PressOrderSaveData {
@@ -1476,6 +1479,15 @@ public sealed class PressOrderSaveData {
 	public int ArrivesYear { get; set; }
 	public int ArrivesMonth { get; set; }
 	public int ArrivesDay { get; set; }
+	// PlayerDesk.PlantDates.cs. Absent in older saves: no hidden slip and no test pressing.
+	public int SlipDays { get; set; }
+	public bool SlipForProof { get; set; }
+	public bool LateNoted { get; set; }
+	public int SampleDay { get; set; }
+	public int SampleBy { get; set; }
+	public bool SampleNoted { get; set; }
+	public bool SampleHeard { get; set; }
+	public TestPressingAnswer SampleAnswer { get; set; }
 }
 
 public sealed class ConsignmentLotSaveData {
@@ -1540,6 +1552,7 @@ public sealed class PlayerStopSaveData {
 	public float Relationship { get; set; }
 	public int LastVisitWeek { get; set; }
 	public float OpenBalance { get; set; }
+	public float StatementDue { get; set; }
 	public int MissedCallStreak { get; set; }
 	public List<ConsignmentLotSaveData> OnHand { get; set; } = new();
 	// Once-a-day pitch/consign gate (0/0/0 = never approached).

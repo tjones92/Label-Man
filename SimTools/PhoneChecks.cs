@@ -181,7 +181,9 @@ public partial class PhoneChecks : Node {
 			NextDay();
 			Check(desk.PressingOrderFor("chk_plant_missed")?.Arrives == due.AddDays(7), "skipping the call window delays the run before it can arrive");
 			Check(desk.RingsMissed == misses + 1 && !desk.AnsweredDecisionCalls.Any() && desk.DoorNotes.Count == notes &&
-				!desk.Log.Any(line => line.Contains("chk_plant_missed")), "a missed plant call creates no callback, door note, or log entry");
+				!desk.Log.Any(line => line.Contains("chk_plant_missed") && !line.Contains("Nothing came")), "a missed plant call creates no callback, door note, or log entry");
+			Check(desk.PressingOrderFor("chk_plant_missed").ShownArrives == due && desk.Log.Any(line => line.Contains("Nothing came")),
+				"the desk keeps the quoted date, and all it learns that morning is that nothing came");
 
 			CallerCard PickUpIndustryCall(DecisionCallSaveData offer, int from, int cutoff) {
 				desk.QueueIndustryCallForChecks(offer, from, cutoff);

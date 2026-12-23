@@ -48,6 +48,8 @@ public sealed record OfficeAccount {
 	public List<OfficeTransitClaim> Claims { get; set; } = new();
 	public List<OfficeShortPayment> ShortPayments { get; set; } = new();
 	public List<OfficePaper> Papers { get; set; } = new();
+	public List<MailedCheck> Checks { get; set; } = new();
+	public List<MailLetter> Letters { get; set; } = new();
 	/// <summary>Copies over the room's limit that an older save already held: stored free until they sell down.</summary>
 	public int StorageGrace { get; set; }
 	public float LastTollBill { get; set; }
@@ -250,13 +252,13 @@ public partial class PlayerDesk {
 		return dialed == 1 && OfficeCanHunt && OfficeLineEnd(alternate) <= instant ? alternate : -1;
 	}
 
-	public string OfficePlantCallTitle => pressOrders.OrderBy(p => p.Arrives).Select(p => TitleForRecord(p.RecordId)).FirstOrDefault();
+	public string OfficePlantCallTitle => pressOrders.OrderBy(p => p.ShownArrives).Select(p => TitleForRecord(p.RecordId)).FirstOrDefault();
 	public int OfficePlantLine => OfficeSecondLine && (Office.PlantOnSecondLine || Office.KeepOrderLineClear) ? 2 : 1;
 	public static float OfficeFarToll(int minutes) => Money(1.80f + .60f * Math.Max(0, minutes - 3));
 
 	public bool AssignOfficePlantCall(out string message) {
 		if (!RequirePhysicalOffice(out message)) return false;
-		var run = pressOrders.OrderBy(p => p.Arrives).FirstOrDefault();
+		var run = pressOrders.OrderBy(p => p.ShownArrives).FirstOrDefault();
 		int line = OfficePlantLine;
 		int minutes = 5 + (HasTrait(OfficeEmployee?.Person.Trait, ChatterboxTrait) ? 1 : 0);
 		if (run == null || !OfficeStaffOnDuty || secretary.BusyUntil > OfficeNow || OfficeLineBusy(line) || !OfficeOpenAt(OfficeNow) ||
@@ -282,7 +284,8 @@ public partial class PlayerDesk {
 		int day = call.Start / MinutesPerDay;
 		Office.Tolls.Add(new("Pressing plant", call.RecordId, call.Caller, day, call.Minutes, OfficeFarToll(call.Minutes)));
 		var order = PressingOrderFor(call.RecordId);
-		string text = order == null ? "The run is out of the plant." : $"The delivery book shows {order.Arrives.ToHeadlineString()}.";
+		string text = order == null ? "The run is out of the plant."
+			: $"{(HearPlantDate(order) ? "It lost its place in the queue. " : "")}The delivery book shows {order.Arrives.ToHeadlineString()}.";
 		secretary.Slips.Insert(0, new() { Id = $"plant-status|{call.Start}", From = "The pressing plant", Text = text,
 			Day = day, Minute = call.Ends % MinutesPerDay, TakenBy = call.Caller, RecordId = call.RecordId });
 	}

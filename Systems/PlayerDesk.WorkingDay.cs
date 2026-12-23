@@ -62,7 +62,7 @@ public partial class PlayerDesk {
 			int stock = IsMasterOut(call.RecordId) ? 0 : StockFor(call.RecordId)?.Remaining ?? 0;
 			var run = PressingOrderFor(call.RecordId);
 			string availability = stock < call.RequestedQty
-				? $" · {stock:N0} in stock{(run != null ? $", pressing due {run.Arrives.ToShortString()}" : "")}"
+				? $" · {stock:N0} in stock{(run != null ? (run.LateOn(PlantToday) ? ", pressing late" : $", pressing due {run.ShownArrives.ToShortString()}") : "")}"
 				: "";
 			yield return new BookEntry {
 				Kind = warehouse ? BookEntryKind.WarehouseVisit : BookEntryKind.DealerOrder,

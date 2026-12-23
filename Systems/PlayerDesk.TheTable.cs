@@ -70,6 +70,10 @@ public partial class PlayerDesk {
 				&& ask.DemandSummary[plain.Length..].Trim() is { Length: > 0 } remembered)
 			scene.Lines.Add(new CallLine { beat = RolodexSceneBeat.SituationRead, speaker = "", text = remembered });
 
+		if (renewal && CarriedBalance(act) is >= 1f and var owed)
+			scene.Lines.Add(new CallLine { beat = RolodexSceneBeat.SituationRead, speaker = "",
+				text = $"The old contract still shows ${owed:N0} to recoup. It carries over, and the new advance goes on top." });
+
 		// ── The voices ──
 		void Read(ExecutiveVoice voice, string hint, string clear, string deep) {
 			if (IsVoiceSilenced(voice)) return;

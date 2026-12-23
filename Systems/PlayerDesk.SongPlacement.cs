@@ -631,8 +631,9 @@ public partial class PlayerDesk {
 			placementPostings.Remove(p);
 			var (pass, offer) = EvaluatePlacement(buyer, p.SongId, MasterRoute.Post);
 			RecordPlacementAnswer(buyer, p.SongId, pass, offer);
-			Note($"A letter from {buyer.labelName} about \"{SongTitle(p.SongId)}\": " +
-				(pass ?? $"{offer.Answer} {PlacementSummary(offer)} Open until {LocalSceneRoomService.Date(offer.ExpiresDay).ToShortString()}."));
+			PostLetter(buyer, SongTitle(p.SongId), $"about \"{SongTitle(p.SongId)}\": " +
+				(pass ?? $"{offer.Answer} {PlacementSummary(offer)} Open until {LocalSceneRoomService.Date(offer.ExpiresDay).ToShortString()}."),
+				pass ?? offer.Answer, OfferSentences(offer), offer?.ExpiresDay ?? 0);
 			if (offer != null) FlagSkipStop($"{buyer.labelName} wants \"{SongTitle(p.SongId)}\"", EventType.IncomingCall, officeOnly: true);
 		}
 	}

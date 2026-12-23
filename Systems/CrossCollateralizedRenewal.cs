@@ -10,7 +10,7 @@ using System.Linq;
 /// the act still owed. Wiping it made HasRecoupedCurrentContract (the performance-drop exemption)
 /// easier to reach on a second deal and inflated those acts' royalty earnings. When on, the new
 /// advance is added to the balance. A move to a different label still starts clean: the new label
-/// does not inherit the old one's claim. The player's own re-signing path is unchanged.
+/// does not inherit the old one's claim. The player's own renewals always carry the balance (PlayerDesk.FinalizeRenewal).
 /// </summary>
 public static class CrossCollateralizedRenewal {
 	public const string Switch = "--cross-collateralized-renewal";

@@ -73,7 +73,7 @@ public partial class PlayerDesk {
 	private int PreOrderExpiryWeek(string recordId, int week) {
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		PressOrder order = pressOrders.FirstOrDefault(o => o.RecordId == recordId);
-		int weeksToVinyl = order == null ? 5 : Mathf.CeilToInt(Mathf.Max(0, TimeManager.Instance?.DaysBetween(today, order.Arrives) ?? 0) / 7f);
+		int weeksToVinyl = order == null ? 5 : Mathf.CeilToInt(Mathf.Max(0, TimeManager.Instance?.DaysBetween(today, order.ShownArrives) ?? 0) / 7f);
 		return Mathf.Max(week + CallExpiryWeeks, week + weeksToVinyl + 2);
 	}
 

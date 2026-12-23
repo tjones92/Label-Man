@@ -761,7 +761,9 @@ public partial class PlayerDeskPanel : Control {
 		if (desk.Planned.Any(single => !single.Dated)) {
 			PlayerDesk.PlannedRelease waiting = desk.Planned.First(single => !single.Dated);
 			PlayerDesk.PressOrder order = desk.PressingOrderFor(waiting.Master.Record.recordId);
-			if (order != null) return ($"Set the release date; the plant run lands {order.Arrives.ToHeadlineString()}.", CatalogTab);
+			if (order != null) return (order.LateOn(TimeManager.Instance?.CurrentDate ?? GameDate.StartDate)
+				? $"The run of \"{waiting.Master.SongTitle}\" {order.DueLine(TimeManager.Instance.CurrentDate)}."
+				: $"Set the release date; the plant run lands {order.ShownArrives.ToHeadlineString()}.", CatalogTab);
 			if ((desk.StockFor(waiting.Master.Record.recordId)?.Remaining ?? 0) > 0)
 				return ("Set the release date; pressed stock is already in the office.", CatalogTab);
 			int minimum = desk.MinimumPressRun(waiting.Master.Record.recordId);
@@ -775,7 +777,7 @@ public partial class PlayerDeskPanel : Control {
 			return (desk.AtHome ? "Take sellable stock to a town and work an account." : "Work an account in this town or drive back to the office.", RoadTab);
 		if (desk.PendingPressings().Any()) {
 			var incoming = desk.PendingPressings().OrderBy(item => item.Arrives).First();
-			return ($"Pressing on the way: {incoming.Quantity:N0} of \"{incoming.Title}\" due {incoming.Arrives.ToHeadlineString()}. {WhileYouWait(desk)}", WaitingTab(desk));
+			return ($"Pressing on the way: {incoming.Quantity:N0} of \"{incoming.Title}\" {(incoming.Arrives <= (TimeManager.Instance?.CurrentDate ?? GameDate.StartDate) ? "was due" : "due")} {incoming.Arrives.ToHeadlineString()}. {WhileYouWait(desk)}", WaitingTab(desk));
 		}
 		if (label.cashReserves < 0f) return ("In the red. Check the books for cash.", 4);
 		// An act that came with the lien (Connie) isn't one the player signed: until they've signed their own, point at the
@@ -2248,6 +2250,7 @@ public partial class PlayerDeskPanel : Control {
 			// RUSH: dated to ship within ten days and the vinyl is not in the office yet.
 			bool rush = single.Dated && DaysBetween(today, single.Date) <= 10 && (order != null || !pressed);
 			Action slip = () => StageCard(title, stage, MasterDetail(single.Master), () => {
+				PlantControls(desk, order, today);
 				if (!single.Dated && desk.EarliestReleaseDays(single) > 0) DateControls(desk, single);
 				if (order == null && !pressed) PressingControls(desk, id, true);
 				else if (order != null || pressed) PressingControls(desk, id, false);
@@ -2257,7 +2260,7 @@ public partial class PlayerDeskPanel : Control {
 				CompareControls(desk, single.Master);
 			}, "Pressing order", rush ? "RUSH" : null);
 			string status = single.Dated ? $"Ships {single.Date.ShortMonthName} {single.Date.day}" : "Assembled";
-			string pressing = order != null ? $"Due {order.Arrives.ShortMonthName} {order.Arrives.day}" : pressed ? "Pressed" : "Awaiting order";
+			string pressing = order != null ? (desk.TestPressingOpen(order) ? "Sample here" : order.LateOn(today) ? "Late" : $"Due {order.ShownArrives.ShortMonthName} {order.ShownArrives.day}") : pressed ? "Pressed" : "Awaiting order";
 			lines.Add(new CatalogLine(single.Master.Record, status, pressing, slip));
 		}
 
@@ -2290,12 +2293,13 @@ public partial class PlayerDeskPanel : Control {
 				(record.peakPosition > 0 ? $"peak #{record.peakPosition}, {record.weeksOnChart} {CountWord(record.weeksOnChart, "week")} on the chart" : "has not charted") +
 				$"  •  {record.weeksSinceRelease} {CountWord(record.weeksSinceRelease, "week")} out",
 				() => {
+					PlantControls(desk, order, today);
 					if (openPressForms.Contains(id) && desk.HasBeenPressed(id) && !desk.IsMasterOut(id)) DrawRepressCash(desk, id);
 					DrawReleaseRadioLinks(desk, id);
 					PressingControls(desk, id, false);
 					DrawRegionalChoices(desk, id);
 				}, "Repress requisition", order != null ? "ON ORDER" : null, RubberStamp.Blue);
-			string pressing = order != null ? $"Due {order.Arrives.ShortMonthName} {order.Arrives.day}"
+			string pressing = order != null ? (order.LateOn(today) ? "Late" : $"Due {order.ShownArrives.ShortMonthName} {order.ShownArrives.day}")
 				: stock?.Remaining > 0 ? $"{stock.Remaining:N0} left" : "Sold out";
 			lines.Add(new CatalogLine(record.baseRecord, "On sale", pressing, slip, (long)record.totalUnitsSold + desk.PendingTrunkUnits(id)));
 		}
@@ -2454,7 +2458,7 @@ public partial class PlayerDeskPanel : Control {
 			float balance = desk.Label.cashReserves - cost;
 			var bank = desk.NextSolvencyCheck(balance);
 			runCost.Text =
-				(inPlant != null ? $"SECOND RUN   ·   {inPlant.Quantity:N0} already due {inPlant.Arrives.ToHeadlineString()}\n" : "") +
+				(inPlant != null ? $"SECOND RUN   ·   {inPlant.Quantity:N0} already on order, {inPlant.DueLine(TimeManager.Instance?.CurrentDate ?? GameDate.StartDate)}\n" : "") +
 				$"{qty - promo:N0} for sale  +  {promo:N0} promo" +
 				(repress ? "   ·   No lacquer fee" : $"   ·   Promo limit {promoCap:N0} ({PlayerDesk.PressPromoCapFraction:P0})") +
 				$"   ·   Total ${cost:N0} (${cost / Math.Max(1.0, qty):F2}/disc)\n" +
@@ -2490,7 +2494,7 @@ public partial class PlayerDeskPanel : Control {
 				return;
 			}
 			var confirm = PaperModal.Open(this, "ORDER ANOTHER PRESSING?", 600);
-			confirm.AddText($"A run of \"{title}\" is already due {pending.Arrives.ToHeadlineString()}.");
+			confirm.AddText($"A run of \"{title}\" is already on order ({pending.DueLine(TimeManager.Instance?.CurrentDate ?? GameDate.StartDate)}).");
 			bool canAfford = desk.Label.cashReserves >= runPrice;
 			confirm.AddText(canAfford
 				? $"Order another {runQty:N0} now for ${runPrice:N0}? You'd have {Money(desk.Label.cashReserves - runPrice)} left."
@@ -2584,7 +2588,7 @@ public partial class PlayerDeskPanel : Control {
 		void UpdateDatePreview() {
 			GameDate shipDate = (TimeManager.Instance?.CurrentDate ?? GameDate.StartDate).AddDays((int)daysInput.Value);
 			PlayerDesk.PressOrder inPlant = desk.PressingOrderFor(single.Master.Record.recordId);
-			string vinyl = inPlant != null ? $"The vinyl lands {inPlant.Arrives.ToHeadlineString()}; it can't ship before. " : "";
+			string vinyl = inPlant != null ? $"The vinyl lands {inPlant.ShownArrives.ToHeadlineString()}; it can't ship before. " : "";
 			float quote = desk.LaunchCampaignQuote((float)budgetInput.Value);
 			string campaign = quote > budgetInput.Value
 				? $"campaign quoted at ${quote:N0}, including the current Trunk-to-Turntable surcharge."
@@ -2609,20 +2613,21 @@ public partial class PlayerDeskPanel : Control {
 
 	/// <summary>The press stage of a title in the plant, as a strip: MASTER ✓ → MAILED ✓ → [PLATING] → ...</summary>
 	internal static string PipelinePressStage(PlayerDesk.PressOrder order, GameDate today) {
-		int stage = today < order.Mailed ? 1 : today < order.PlatingComplete ? 2 : today < order.QueueComplete ? 3 : today < order.Arrives ? 4 : 5;
+		if (order.LateOn(today)) return $"LATE  •  {order.DueLine(today)}";
+		int stage = today < order.Mailed ? 1 : today < order.PlatingComplete ? 2 : today < order.ShownQueueComplete ? 3 : today < order.ShownArrives ? 4 : 5;
 		string[] labels = { "MASTER", "MAILED", "PLATING", "PLANT QUEUE", "SHIPPED", "IN OFFICE" };
 		string strip = string.Join(" → ", labels.Select((label, index) => index < stage ? $"{label} ✓" : index == stage ? $"[{label}]" : label));
-		int eta = Mathf.Max(0, (new DateTime(order.Arrives.year, order.Arrives.month, order.Arrives.day) - new DateTime(today.year, today.month, today.day)).Days);
-		return $"{strip}  •  ETA {eta}d ({order.Arrives.ToHeadlineString()})";
+		int eta = Mathf.Max(0, (new DateTime(order.ShownArrives.year, order.ShownArrives.month, order.ShownArrives.day) - new DateTime(today.year, today.month, today.day)).Days);
+		return $"{strip}  •  ETA {eta}d ({order.ShownArrives.ToHeadlineString()})";
 	}
 
 	/// <summary>Which step of the plant's route a run is on right now, and the day that step ends.</summary>
 	internal static (string Name, GameDate Ends) PipelinePressStep(PlayerDesk.PressOrder order, GameDate today) =>
 		today < order.Mailed ? ("Mailed", order.Mailed)
 		: today < order.PlatingComplete ? ("Plating", order.PlatingComplete)
-		: today < order.QueueComplete ? ("Plant queue", order.QueueComplete)
-		: today < order.Arrives ? ("Shipped", order.Arrives)
-		: ("In the office", order.Arrives);
+		: today < order.ShownQueueComplete ? ("Plant queue", order.ShownQueueComplete)
+		: today < order.ShownArrives ? ("Shipped", order.ShownArrives)
+		: ("In the office", order.ShownArrives);
 
 	// ========================================================================
 	// DISTRIBUTION
@@ -2882,7 +2887,7 @@ public partial class PlayerDeskPanel : Control {
 		DrawRouteStock(desk);
 		foreach (var single in desk.Planned) {
 			if (desk.PressingOrderFor(single.Master.Record.recordId) is { } order)
-				Body($"“{single.Master.SongTitle}” · Pressing due {order.Arrives.ToHeadlineString()}");
+				Body($"“{single.Master.SongTitle}” · Pressing {order.DueLine(TimeManager.Instance?.CurrentDate ?? GameDate.StartDate)}");
 			if (single.Dated) Body($"“{single.Master.SongTitle}” · Ships {single.Date.ToHeadlineString()}");
 		}
 		var goOut = Btn("OPEN CITY MAP");
@@ -3247,7 +3252,7 @@ public partial class PlayerDeskPanel : Control {
 					"the houses pay on their own terms.");
 			if (latest.TrunkHeld > 0f)
 				Body($"${latest.TrunkHeld:N0} is out on consignment in towns you weren't standing in — " +
-					"you collect it when you drive back.");
+					"you collect it when you drive back, or they mail a check around the 10th.");
 		}
 
 		Heading("WEEK BY WEEK");
@@ -3734,6 +3739,7 @@ public partial class PlayerDeskPanel : Control {
 	private void OfficeBody(bool servicesOnly = false) {
 		PlayerDesk desk = PlayerDesk.Instance;
 
+		if (!servicesOnly) MailTray(desk);
 		// Character card: who you are and what you can read.
 		FoundingArchetypeData.ArchetypeProfile archProfile = FoundingArchetypeData.Get(desk.Archetype);
 		ExecutiveInstinctProfile inst = desk.EffectiveInstinctProfile();
@@ -3808,6 +3814,7 @@ public partial class PlayerDeskPanel : Control {
 		else if (!inPhoneDock)
 			Body("The office phone goes unanswered while you're out.");
 
+		if (inPhoneDock) MailTray(desk);
 		DrawOfficePhone(desk);
 		DrawOfficeProofs(desk);
 		DrawOfficeShipments(desk);

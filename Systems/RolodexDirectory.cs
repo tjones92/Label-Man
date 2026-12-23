@@ -188,7 +188,7 @@ public static partial class RolodexDirectory {
 		var orders = desk.PendingPressings().ToList();
 		if (orders.Count == 0) card.Facts.Add(("Nothing of yours is on the presses right now.", false));
 		foreach (var order in orders.Take(4))
-			card.Facts.Add(($"On the presses: {order.Quantity:N0} of \"{order.Title}\", due {order.Arrives.ToHeadlineString()}.", false));
+			card.Facts.Add(($"On the presses: {order.Quantity:N0} of \"{order.Title}\", {(order.Arrives <= (TimeManager.Instance?.CurrentDate ?? GameDate.StartDate) ? "was due" : "due")} {order.Arrives.ToHeadlineString()}.", false));
 		if (orders.Count > 4) card.Facts.Add(($"…and {orders.Count - 4} more runs behind those.", false));
 		var credit = desk.PlantCreditOwed;
 		if (credit != null)

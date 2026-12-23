@@ -744,8 +744,9 @@ public partial class PlayerDesk {
 			masterPostings.Remove(p);
 			var (pass, offer) = EvaluateMaster(buyer, p.RecordId, MasterRoute.Post);
 			RecordMasterAnswer(buyer, p.RecordId, pass, offer);
-			Note($"A letter from {buyer.labelName} about \"{TitleForRecord(p.RecordId)}\": " +
-				(pass ?? $"{offer.Answer} {OfferSummary(offer)} Open until {LocalSceneRoomService.Date(offer.ExpiresDay).ToShortString()}."));
+			PostLetter(buyer, TitleForRecord(p.RecordId), $"about \"{TitleForRecord(p.RecordId)}\": " +
+				(pass ?? $"{offer.Answer} {OfferSummary(offer)} Open until {LocalSceneRoomService.Date(offer.ExpiresDay).ToShortString()}."),
+				pass ?? offer.Answer, OfferSentences(offer), offer?.ExpiresDay ?? 0);
 			if (offer != null) FlagSkipStop($"{buyer.labelName} wrote about \"{TitleForRecord(p.RecordId)}\"", EventType.IncomingCall, officeOnly: true);
 		}
 	}

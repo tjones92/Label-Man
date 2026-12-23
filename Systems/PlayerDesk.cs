@@ -662,6 +662,10 @@ public partial class PlayerDesk : Node {
 		public int PromoRemaining;
 		public int TotalPressed;
 		public float TotalSpent;
+		/// <summary>Copies pressed off a faulty test pressing that nobody sent back; they surface as shops sell them.</summary>
+		public int BadCopies;
+		public TestPressingFault BadFault;
+		public bool BadNoted;
 	}
 
 	/// <summary>A pressing run in the pipeline: paid for, mailed off, and working its way back from the
@@ -677,6 +681,21 @@ public partial class PlayerDesk : Node {
 		public GameDate PlatingComplete;
 		public GameDate QueueComplete;
 		public GameDate Arrives;
+		/// <summary>Days this run has slipped that nobody has told the label about (PlayerDesk.PlantDates.cs). Anything the
+		/// player reads uses the Shown dates; the plant works to the real ones.</summary>
+		public int SlipDays;
+		public bool SlipForProof;
+		public bool LateNoted;
+		public GameDate ShownArrives => SlipDays > 0 ? Arrives.AddDays(-SlipDays) : Arrives;
+		public GameDate ShownQueueComplete => SlipDays > 0 ? QueueComplete.AddDays(-SlipDays) : QueueComplete;
+		/// <summary>The day the label was given has come and the boxes haven't.</summary>
+		public bool LateOn(GameDate today) => SlipDays > 0 && today >= ShownArrives;
+		public string DueLine(GameDate today) => LateOn(today)
+			? $"was due {ShownArrives.ToHeadlineString()}, and nothing came" : $"due {ShownArrives.ToHeadlineString()}";
+		/// <summary>The day the test pressing comes in the mail and the last day to answer it; 0 when the run has none.</summary>
+		public int SampleDay, SampleBy;
+		public bool SampleNoted, SampleHeard;
+		public TestPressingAnswer SampleAnswer;
 	}
 
 	/// <summary>Directive §11's plant credit: the plant fronts a run with nothing charged up front, and
@@ -749,9 +768,11 @@ public partial class PlayerDesk : Node {
 		/// longer move in lockstep.</summary>
 		public readonly Dictionary<string, ConsignmentLot> OnHand = new(StringComparer.Ordinal);
 		internal ShopStockReport StockReport;
-		/// <summary>This stop's slice of what it's holding for you, wired thin and daily
-		/// (<see cref="WireOwedTrickle"/>) or collected in a lump when you show up in its city.</summary>
+		/// <summary>This stop's slice of what it's holding for you, paid by a check against the monthly statement
+		/// (PlayerDesk.Mail.cs) or collected in a lump when you show up in its city.</summary>
 		public float OpenBalance;
+		/// <summary>The part of <see cref="OpenBalance"/> closed onto this month's statement and not yet answered.</summary>
+		public float StatementDue;
 		/// <summary>Consecutive unanswered calls at this stop. Drives the escalating relationship penalty
 		/// in <see cref="ExpireInboundCalls"/> -- one miss is nothing, a run of them is neglect. Resets on
 		/// any visit (<see cref="TouchStop"/>), not just an answered call.</summary>
@@ -1121,7 +1142,7 @@ public partial class PlayerDesk : Node {
 			if (date <= after) return;
 			if (best == null || date < best.Value.Date) best = (date, title);
 		}
-		foreach (PressOrder order in pressOrders) Consider(order.Arrives, $"vinyl for \"{TitleForRecord(order.RecordId)}\" lands");
+		foreach (PressOrder order in pressOrders) Consider(order.ShownArrives, $"vinyl for \"{TitleForRecord(order.RecordId)}\" lands");
 		foreach (PlannedRelease release in planned.Where(entry => entry.Dated))
 			Consider(release.Date, $"\"{release.Master?.SongTitle}\" ships");
 		return best;
@@ -2965,7 +2986,7 @@ public partial class PlayerDesk : Node {
 		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to press right now -- the master's out."; return false; }
 		PressOrder alreadyInPlant = PressingOrderFor(recordId);
 		if (alreadyInPlant != null && !confirmAdditionalRun) {
-			message = $"A run of \"{TitleForRecord(recordId)}\" is already due {alreadyInPlant.Arrives.ToHeadlineString()}. Confirm another run before ordering it.";
+			message = $"A run of \"{TitleForRecord(recordId)}\" is already on order ({alreadyInPlant.DueLine(PlantToday)}). Confirm another run before ordering it.";
 			return false;
 		}
 		bool repress = HasBeenPressed(recordId);
@@ -3018,6 +3039,7 @@ public partial class PlayerDesk : Node {
 			ThisTimeCard.LeanPreparedRecordIds.Add(recordId);
 		int lead = today.CompareTo(order.Arrives) <= 0 ? new DateTime(order.Arrives.year, order.Arrives.month, order.Arrives.day).Subtract(new DateTime(today.year, today.month, today.day)).Days : 0;
 		GameDate arrives = order.Arrives;
+		if (!repress && alreadyInPlant == null) ScheduleTestPressing(order);
 		pressOrders.Add(order);
 		BookConvictionPlantBill(recordId, cost, 4);
 		StageHolderMove(order, today);       // inner-life §6.1: the holder circles the first single
@@ -3035,7 +3057,7 @@ public partial class PlayerDesk : Node {
 		if (convictionCounter) Note($"Plant counter for \"{title}\": {counterReply.Trim()}");
 		string crowding = StorageWarning();
 		if (crowding != null) Note(crowding);
-		message = $"Run ordered -- about {lead} days at the plant.{counterReply}" + (crowding == null ? "" : " " + crowding);
+		message = $"Run ordered -- about {lead} days at the plant.{(order.SampleDay > 0 ? " They'll mail a test pressing first." : "")}{counterReply}" + (crowding == null ? "" : " " + crowding);
 		Changed?.Invoke();
 		return true;
 	}
@@ -3091,6 +3113,7 @@ public partial class PlayerDesk : Node {
 		float cost = PlayerPressingQuote(PlantCreditQuantity, repress);
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		PressOrder creditOrder = CreatePressOrder(recordId, PlantCreditQuantity, 0, cost, today);
+		if (!repress) ScheduleTestPressing(creditOrder);
 		pressOrders.Add(creditOrder);
 		BookConvictionPlantBill(recordId, cost, 4);
 		StageHolderMove(creditOrder, today);
@@ -3153,6 +3176,7 @@ public partial class PlayerDesk : Node {
 			stock.PromoRemaining += promo;
 			stock.TotalPressed += order.Quantity;
 			stock.TotalSpent += order.Cost;
+			MarkBadCopies(order, stock);
 			SettleKubiakClaim(order, stock);
 			string promoNote = promo > 0 ? $" ({promo:N0} promo)" : "";
 			string title = TitleForRecord(order.RecordId);
@@ -3167,11 +3191,12 @@ public partial class PlayerDesk : Node {
 		}
 	}
 
-	/// <summary>Pressing runs still at the plant, soonest first.</summary>
+	/// <summary>Pressing runs still at the plant, soonest first, on the dates the label has been given. A date that has
+	/// already gone by is a run whose boxes didn't come.</summary>
 	public IEnumerable<(string Title, int Quantity, GameDate Arrives)> PendingPressings() =>
-		pressOrders.OrderBy(o => o.Arrives).Select(o => (TitleForRecord(o.RecordId), o.Quantity, o.Arrives));
+		pressOrders.OrderBy(o => o.ShownArrives).Select(o => (TitleForRecord(o.RecordId), o.Quantity, o.ShownArrives));
 	public IEnumerable<(string RecordId, string Title, int Quantity, GameDate Arrives)> PendingPressingDetails() =>
-		pressOrders.OrderBy(o => o.Arrives).Select(o => (o.RecordId, TitleForRecord(o.RecordId), o.Quantity, o.Arrives));
+		pressOrders.OrderBy(o => o.ShownArrives).Select(o => (o.RecordId, TitleForRecord(o.RecordId), o.Quantity, o.ShownArrives));
 
 	// ========================================================================
 	// NAMED STOPS -- shops and jukebox operators. The grain WorkThisTown used to sell in one whole-city
@@ -3237,7 +3262,7 @@ public partial class PlayerDesk : Node {
 	private PlayerStop GetStop(string stopId) =>
 		!string.IsNullOrEmpty(stopId) && EnsureStops().TryGetValue(stopId, out PlayerStop stop) ? stop : null;
 
-	private string CityName(string cityId) => DistanceModel.GetCityById(cityId)?.name ?? cityId;
+	internal string CityName(string cityId) => DistanceModel.GetCityById(cityId)?.name ?? cityId;
 
 	/// <summary>The region a named stop's city sits in -- the read directive §10 needs to gate retail
 	/// access off <see cref="MarketRegion.GetSegregationFactor"/> without inventing a parallel region
@@ -4830,6 +4855,9 @@ public partial class PlayerDesk : Node {
 		if (!RequireHome(out message)) return false;
 		if (!Require(ScheduleHours, out message)) return false;
 		int earliestDays = EarliestReleaseDays(single);
+		if (PressingOrderFor(single.Master.Record.recordId)?.LateOn(PlantToday) == true) {
+			message = "The boxes haven't come. Find out from the plant when they will before you set a date."; return false;
+		}
 		if (earliestDays < 1) { message = "Order a pressing first so the single can ship after the vinyl arrives."; return false; }
 		marketingBudget = Mathf.Max(0f, marketingBudget);
 		float quote = LaunchCampaignQuote(marketingBudget);
@@ -4859,7 +4887,7 @@ public partial class PlayerDesk : Node {
 		PressOrder pressing = PressingOrderFor(single.Master.Record.recordId);
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		if (pressing != null)
-			return Mathf.Max(1, TimeManager.Instance?.DaysBetween(today, pressing.Arrives) ?? 1);
+			return pressing.LateOn(today) ? -1 : Mathf.Max(1, TimeManager.Instance?.DaysBetween(today, pressing.ShownArrives) ?? 1);
 		PressStock stock = StockFor(single.Master.Record.recordId);
 		return stock?.TotalPressed > 0 && stock.Remaining + stock.PromoRemaining > 0 ? 1 : -1;
 	}
@@ -5080,6 +5108,7 @@ public partial class PlayerDesk : Node {
         ProcessContractCommitments(date);
 		ProcessHolderMoveDawn(date);
 		DeliverArrivedPressings(date);
+		PlantMailAtDawn(date);
 		ProcessIndustryJobs();
 		ProcessCoverRehearsals(date);
 		ProcessWritingSessions(date);
@@ -5091,6 +5120,7 @@ public partial class PlayerDesk : Node {
 		ProcessMasterDealsDawn(date);
 		ProcessSongPlacementsDawn();
 		ProcessTrunkDay();
+		MailAtDawn(date);
 		ReceiveOfficeShipments();
 		FlagUnworkedStock();
 		CheckWeeklyInboundCalls();
@@ -5191,7 +5221,7 @@ public partial class PlayerDesk : Node {
 	private static bool IsConsequentialMorningEvent(string entry) {
 		string[] signals = {
 			"THE DOORS CLOSE", "THE FLIP", "RELEASED:", "CHART DEBUT", "CHART RESULT", "CHART MOVE", "RADIO DROP",
-			"pressing plant delivered", "plant collected",
+			"pressing plant delivered", "plant collected", "Nothing came", "test pressing", "In the mail:", "NOT SUFFICIENT FUNDS", "A letter from",
 			"gave up waiting", "passed on", "took ", "bought ", "broke", "breaking", "comes courting",
 			"warehouse", "credit", "returned", "THE TRADE SHEETS", "THE ONE-STOP", "collections",
 			"in the red", "back in the black", "will take a carton", "signed with", "offer"
@@ -5236,7 +5266,7 @@ public partial class PlayerDesk : Node {
 	/// A day's trunk sell-through. Every town you've stocked sells a slice of what its shops are holding,
 	/// smaller the longer it's been since you restocked -- so a market runs down and needs another run. The
 	/// town you're standing in pays cash on the spot; a town you've left holds your cut for you to collect on
-	/// your next visit (a thin daily wire aside). The vinyl was paid for at the plant, so there's no skim.
+	/// your next visit, or mails a check against the monthly statement. The vinyl was paid for at the plant, so there's no skim.
 	/// </summary>
 	private void ProcessTrunkDay() {
 		foreach (PlayerStop stop in EnsureStops().Values.ToList()) {
@@ -5291,6 +5321,7 @@ public partial class PlayerDesk : Node {
 				lot.DaysSinceRestock++;
 				if (units <= 0) continue;
 				lot.Remaining -= units;
+				SwapBadCopies(stop, recordId, lot, units, today);
 				QueueKnownReorder(stop, rec, lot, ChartManager.Instance.GetCurrentChartWeek());
 				NoteTableSale(stop, recordId, units, today);
 				// Runner-sourced stock is HIS collection, not the player standing in town -- cash timing
@@ -5301,7 +5332,6 @@ public partial class PlayerDesk : Node {
 				else BookTrunkSale(rec, units, stop, present && !lot.ConsignmentTerms);
 			}
 		}
-		WireOwedTrickle();
 	}
 
 	/// <summary>
@@ -5309,7 +5339,7 @@ public partial class PlayerDesk : Node {
 	/// chart (accumulated into the weekly total) whichever stop they sold at -- department-store and
 	/// record-shop sales are chart sales. The MONEY, though, only reaches the bank when the terms and your
 	/// whereabouts say so: cashNow is COD stock in the town you're standing in; otherwise the stop holds
-	/// your cut until you drive back (with a thin daily wire in the meantime). The artist's royalty is
+	/// your cut until you drive back or its monthly check comes. The artist's royalty is
 	/// credited on the sale either way.
 	/// </summary>
 	private void BookTrunkSale(RecordRuntimeData rec, int units, PlayerStop stop, bool cashNow) =>
@@ -5386,8 +5416,8 @@ public partial class PlayerDesk : Node {
 		// double-paid the act on every trunk sale and recouped the advance twice -- removed.)
 	}
 
-	/// <summary>A thin daily wire from every stop holding money for you (bar the ones in the town you're
-	/// standing in). Keeps a market you never return to from stranding your cut entirely.</summary>
+	/// <summary>What monthly checks replaced: a thin daily wire from every stop outside the town you're standing in. Kept
+	/// only for the opening-cash bot's comparison arm (<see cref="ChecksByMail"/>).</summary>
 	private void WireOwedTrickle() {
 		foreach (PlayerStop stop in EnsureStops().Values) {
 			if (stop.CityId == CurrentCityId) continue;
@@ -6353,7 +6383,8 @@ public partial class PlayerDesk : Node {
 			Planned = planned.Select(PlannedReleaseSaveData.From).ToList(),
 			Inventory = inventory.Select(kv => new PressStockSaveData {
 				RecordId = kv.Key, Remaining = kv.Value.Remaining, PromoRemaining = kv.Value.PromoRemaining,
-				TotalPressed = kv.Value.TotalPressed, TotalSpent = kv.Value.TotalSpent
+				TotalPressed = kv.Value.TotalPressed, TotalSpent = kv.Value.TotalSpent,
+				BadCopies = kv.Value.BadCopies, BadFault = kv.Value.BadFault, BadNoted = kv.Value.BadNoted
 			}).ToList(),
 			PressOrders = pressOrders.Select(o => new PressOrderSaveData {
 				RecordId = o.RecordId, Quantity = o.Quantity, PromoQuantity = o.PromoQuantity, Cost = o.Cost,
@@ -6361,7 +6392,9 @@ public partial class PlayerDesk : Node {
 				MailedYear = o.Mailed.year, MailedMonth = o.Mailed.month, MailedDay = o.Mailed.day,
 				PlatingYear = o.PlatingComplete.year, PlatingMonth = o.PlatingComplete.month, PlatingDay = o.PlatingComplete.day,
 				QueueYear = o.QueueComplete.year, QueueMonth = o.QueueComplete.month, QueueDay = o.QueueComplete.day,
-				ArrivesYear = o.Arrives.year, ArrivesMonth = o.Arrives.month, ArrivesDay = o.Arrives.day
+				ArrivesYear = o.Arrives.year, ArrivesMonth = o.Arrives.month, ArrivesDay = o.Arrives.day,
+				SlipDays = o.SlipDays, SlipForProof = o.SlipForProof, LateNoted = o.LateNoted,
+				SampleDay = o.SampleDay, SampleBy = o.SampleBy, SampleNoted = o.SampleNoted, SampleHeard = o.SampleHeard, SampleAnswer = o.SampleAnswer
 			}).ToList(),
 			// Promo mechanic directive §3.2: who's been sent a copy of what. Player-only; no AI path
 			// reads or writes this.
@@ -6390,7 +6423,7 @@ public partial class PlayerDesk : Node {
 						Records = new Dictionary<string, ShopStockCount>(stop.StockReport.Records, StringComparer.Ordinal),
 						Balance = stop.StockReport.Balance, ObservedDay = stop.StockReport.ObservedDay
 					},
-					OpenBalance = stop.OpenBalance, MissedCallStreak = stop.MissedCallStreak,
+					OpenBalance = stop.OpenBalance, StatementDue = stop.StatementDue, MissedCallStreak = stop.MissedCallStreak,
 					LastApproachYear = stop.LastApproachDate.year, LastApproachMonth = stop.LastApproachDate.month,
 					LastApproachDay = stop.LastApproachDate.day,
 					PassedRecordIds = stop.PassedRecordIds.ToList(),
@@ -6682,7 +6715,8 @@ public partial class PlayerDesk : Node {
 		foreach (PressStockSaveData saved in data.Inventory ?? new List<PressStockSaveData>())
 			inventory[saved.RecordId] = new PressStock {
 				Remaining = saved.Remaining, PromoRemaining = saved.PromoRemaining,
-				TotalPressed = saved.TotalPressed, TotalSpent = saved.TotalSpent
+				TotalPressed = saved.TotalPressed, TotalSpent = saved.TotalSpent,
+				BadCopies = saved.BadCopies, BadFault = saved.BadFault, BadNoted = saved.BadNoted
 			};
 		pressOrders.Clear();
 		foreach (PressOrderSaveData saved in data.PressOrders ?? new List<PressOrderSaveData>()) {
@@ -6694,7 +6728,10 @@ public partial class PlayerDesk : Node {
 				Mailed = saved.MailedYear > 0 ? new GameDate(saved.MailedYear, saved.MailedMonth, saved.MailedDay) : ordered,
 				PlatingComplete = saved.PlatingYear > 0 ? new GameDate(saved.PlatingYear, saved.PlatingMonth, saved.PlatingDay) : ordered,
 				QueueComplete = saved.QueueYear > 0 ? new GameDate(saved.QueueYear, saved.QueueMonth, saved.QueueDay) : arrives,
-				Arrives = arrives
+				Arrives = arrives,
+				SlipDays = saved.SlipDays, SlipForProof = saved.SlipForProof, LateNoted = saved.LateNoted,
+				SampleDay = saved.SampleDay, SampleBy = saved.SampleBy, SampleNoted = saved.SampleNoted, SampleHeard = saved.SampleHeard,
+				SampleAnswer = saved.SampleAnswer
 			});
 		}
 		servicing.Clear();
@@ -6727,6 +6764,7 @@ public partial class PlayerDesk : Node {
 					Balance = saved.StockReport.Balance, ObservedDay = saved.StockReport.ObservedDay
 				};
 				stop.OpenBalance = saved.OpenBalance;
+				stop.StatementDue = saved.StatementDue;
 				stop.MissedCallStreak = saved.MissedCallStreak;
 				stop.LastApproachDate = saved.LastApproachYear > 0
 					? new GameDate(saved.LastApproachYear, saved.LastApproachMonth, saved.LastApproachDay)

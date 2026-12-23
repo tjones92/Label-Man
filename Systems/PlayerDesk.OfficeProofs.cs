@@ -131,8 +131,8 @@ public partial class PlayerDesk {
 	}
 
 	private void ExpireOfficeProof(DecisionCallSaveData call) {
-		string result = DelayPressing(call);
 		int index = Office.Proofs.FindIndex(p => p.Id == call.Id);
+		string result = DelayPressing(call, told: index >= 0);
 		if (index < 0) return;
 		Office.Proofs[index] = Office.Proofs[index] with { Returned = true };
 		string reason = Office.Proofs[index].SignedMinute.HasValue ? "The signed proof never reached the printer." :

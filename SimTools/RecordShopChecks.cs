@@ -99,10 +99,10 @@ public partial class RecordShopChecks : Node {
 			Check(desk.DebugAcceptChance(jazzShop, master.Record.recordId) > desk.DebugAcceptChance(countryShop, master.Record.recordId),
 				"The same side has a better shot with a matching specialist");
 			master.Record.primaryGenre = Genre.RnB;
-			Check(desk.CounterPassReason(countryShop, master.Record.recordId, .2f).Contains("Black trade"),
+			Check(desk.CounterPassReason(countryShop, master.Record.recordId, .2f).Contains("R&B trade"),
 				"A restricted counter names the barrier even when its repertoire also differs");
 			master.Record.primaryGenre = Genre.Jazz;
-			Check(!desk.CounterPassReason(countryShop, master.Record.recordId, 1f).Contains("Black trade"),
+			Check(!desk.CounterPassReason(countryShop, master.Record.recordId, 1f).Contains("R&B trade"),
 				"An ordinary repertoire pass does not invent a segregation barrier");
 			Check(PlayerDesk.StationPassDialogue("TEST", "Side", "the stack is full", GameDate.StartDate).Contains("payola hearings") &&
 				PlayerDesk.StationPassDialogue("TEST", "Side", "the stack is full", GameDate.StartDate).Contains("reception (15 min)"),
