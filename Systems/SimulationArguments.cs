@@ -369,6 +369,8 @@ public static class SimulationArguments {
         // 2026-12-23 (LiveTouringDirective.md Phase 1): the player's acts learn from work as they do it. Touches only the
         // player's acts. Control: --no-musician-work.
         "--musician-work",
+        // LiveTouringDirective.md Phase 2, the player's acts only. Control: --no-rehearsal-room.
+        "--rehearsal-room",
         "--continuous-band-life",
         "--weekly-life-exits",
         "--band-life-royalty-lag=26",

@@ -157,11 +157,76 @@ public partial class MusicianWorkChecks : Node {
 				BandLife.RestoreSwitches(saved);
 			}
 
+			RehearsalRoomChecks(desk, clock, act, year);
+
 			GD.Print($"MUSICIAN_WORK_CHECKS_PASS checks={checks}");
 			GetTree().Quit(0);
 		} catch (Exception e) {
 			GD.PrintErr("MUSICIAN_WORK_CHECKS_FAIL: " + e);
 			GetTree().Quit(3);
+		}
+	}
+
+	// ---- Phase 2: the rehearsal room -----------------------------------------------------------------------------------
+	private void RehearsalRoomChecks(PlayerDesk desk, TimeManager clock, SimulatedArtist act, int year) {
+		Check(BandLife.RehearsalRoom && !BandLife.WriterGrowth, "The profile opens the rehearsal room; writer growth ships off");
+		desk.Label.cashReserves = 5000f;
+		var people = act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active).ToList();
+		Check(RehearsalRoomRules.Diligence(.2f) < .5f && RehearsalRoomRules.Diligence(.8f) > 1.3f, "Sloppy bands rehearse far less than driven ones");
+
+		Musician pupil = people[0];
+		pupil.ego = 0f;
+		RehearsalRoomRules.EnsureReading(pupil, year);
+		float read = pupil.sightReading, cash = desk.Label.cashReserves;
+		Check(desk.PayTeacher(act, pupil, LessonSubject.Reading, out var message), "A teacher: " + message);
+		Check(desk.Label.cashReserves < cash && !desk.PayTeacher(act, pupil, LessonSubject.Reading, out _), "Paid once, one course at a time");
+
+		Musician caller = people[1];
+		caller.technicalSkill = .3f;   // technical is re-derived from the formation value on each work day
+		Check(!desk.SetSessionWork(act, caller, true, out message), "No session calls yet: " + message);
+		caller.technicalSkill = caller.formationTechnical = .8f; caller.sightReading = .6f; caller.ceilingReading = 0f;
+		Check(desk.SetSessionWork(act, caller, true, out message), "Session work: " + message);
+		float studio = caller.studioHours;
+
+		cash = desk.Label.cashReserves;
+		float rehearsed = people[2].hoursByKind[(int)WorkKind.Rehearsal];
+		Check(desk.BookRehearsalWeek(act, RehearsalFocus.TightenSet, out message), "A rehearsal week: " + message);
+		Check(desk.Label.cashReserves < cash, "The room is paid for");
+		for (int i = 0; i < 8; i++) clock.EndDay();
+		float week = people[2].hoursByKind[(int)WorkKind.Rehearsal] - rehearsed;
+		Check(week > MusicianWorkService.RehearsalWeekHours * 2f, $"The paid week is far more rehearsal than the usual one ({week:F1} h)");
+		for (int i = 0; i < 50; i++) clock.EndDay();
+		if (pupil.lifeState == MemberLifeState.Active)
+			Check(pupil.sightReading > read && pupil.sightReading <= pupil.ceilingReading + .0001f, $"Reading is learned: {read:F2} -> {pupil.sightReading:F2}");
+		if (caller.lifeState == MemberLifeState.Active)
+			Check(caller.hoursByKind[(int)WorkKind.SessionWork] >= 9f && caller.studioHours > studio && caller.sightReading > .6f, $"Session work teaches {caller.firstName} reading and the studio");
+
+		// tiredness and the voice
+		Musician singer = people.FirstOrDefault(RehearsalRoomRules.Sings) ?? people[0];
+		singer.tiredness = .9f; singer.dawnTiredness = .9f;
+		Check(MusicianWorkService.TiredFactor(singer) == RehearsalRoomRules.SpentLearning && RehearsalRoomRules.TiredPenalty(singer) > .05f,
+			"Spent players learn almost nothing and play worse");
+		singer.voiceWear = .7f;
+		Check(RehearsalRoomRules.HoarsePenalty(singer) > .05f && desk.ConditionNotes(act).Any(l => l.Contains("hoarse")), "A tired voice is heard, in words");
+		Check(desk.SendHome(act, 2, out message), "Sent home: " + message);
+		Check(!desk.BookRehearsalWeek(act, RehearsalFocus.Harmonies, out _), "No rehearsal for an act sent home");
+		for (int i = 0; i < 10; i++) clock.EndDay();
+		Check(singer.tiredness < .5f && singer.voiceWear < .4f, $"Ten days at home: tiredness {singer.tiredness:F2}, voice {singer.voiceWear:F2}");
+
+		// writers who improve
+		BandLife.Switches saved = BandLife.CaptureSwitches();
+		BandLife.RestoreSwitches(new BandLife.Switches(true, true, false, LineupChurnScope.World, true, true, false, true, true,
+			continuousStrain: true, writers: true));
+		try {
+			Musician writer = people[2];
+			writer.ceilingWriting = 0f; writer.birthYear = year - 19;
+			MemberGrowthService.RestoreWriterCentre(0f);
+			float craft = writer.creativity;
+			for (int i = 0; i < 40; i++) MemberGrowthService.WriterLesson(writer, 1f, year);
+			Check(writer.creativity >= craft && writer.creativity <= writer.ceilingWriting + .0001f,
+				$"Forty songs teach: {craft:F3} -> {writer.creativity:F3}, ceiling {writer.ceilingWriting:F3}");
+		} finally {
+			BandLife.RestoreSwitches(saved);
 		}
 	}
 }

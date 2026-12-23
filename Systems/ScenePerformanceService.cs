@@ -19,6 +19,11 @@ public static class ScenePerformanceService {
             if (people.Length > 1 && artist.playedTogether != null) execution += (MusicianWorkService.Tightness(artist) - .5f) * .10f;
             if (voices.Length > 0) vocalRust = voices.Average(MusicianWorkService.HandPenalty);
             stageRust = people.Average(MusicianWorkService.StagePenalty);
+            if (BandLife.RehearsalRoom) {
+                execution -= people.Average(RehearsalRoomRules.TiredPenalty);
+                stageRust += people.Average(RehearsalRoomRules.TiredPenalty);
+                if (voices.Length > 0) vocalRust += voices.Average(RehearsalRoomRules.HoarsePenalty);
+            }
         }
         var knownSongs = slot.Set.Select(s => string.IsNullOrEmpty(s.SongId) ? null : CompositionCatalogService.GetSong(s.SongId)).Where(s => s != null).ToArray();
         bool originals = slot.Set.Any(s => s.Original);

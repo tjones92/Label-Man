@@ -17,6 +17,16 @@ public partial class PlayerDesk {
 		int year = MusicianWorkService.GrowthYear(date.year), week = ChartWeekNow;
 		foreach (SimulatedArtist a in Roster.Where(a => a != null && a.isActive).OrderBy(a => a.artistId, StringComparer.Ordinal).ToList())
 			CloseWorkDay(a, day, year, week);
+		RestTheDeparted();
+	}
+
+	/// <summary>Someone who has left the roster still sleeps: without this they would stay worn out for good.</summary>
+	private void RestTheDeparted() {
+		if (!BandLife.RehearsalRoom || ArtistManager.Instance == null) return;
+		var ours = new HashSet<Musician>(Roster.Where(a => a != null && a.isActive).SelectMany(a => a.members.Where(m => m.isActive && m.observedGoneYear == 0)));
+		foreach (SimulatedArtist a in ArtistManager.Instance.GetAllArtists())
+			foreach (Musician m in a.members)
+				if (m != null && (m.tiredness > 0.01f || m.voiceWear > 0.01f) && !ours.Contains(m)) RehearsalRoomRules.Rest(m, false);
 	}
 
 	private void CloseWorkDay(SimulatedArtist a, int day, int year, int week) {
@@ -42,9 +52,13 @@ public partial class PlayerDesk {
 				MusicianWorkService.Credit(a, stage, kind, shortfall, year);
 				foreach (Musician m in stage) m.weekStageHours += shortfall;
 			}
-			if (!tour) MusicianWorkService.Credit(a, stage, WorkKind.Rehearsal, MusicianWorkService.RehearsalWeekHours / 7f, year);
+			if (!tour) MusicianWorkService.Credit(a, stage, WorkKind.Rehearsal, MusicianWorkService.RehearsalWeekHours / 7f
+				* RehearsalRoomRules.Diligence(stage.Average(RehearsalRoomRules.Seriousness)), year);
 		}
+		RehearsalRoomDay(a, everyone, day, year, timeOff || tour);
+		if (BandLife.RehearsalRoom && tour) foreach (Musician m in stage) m.tiredness = Math.Min(1f, m.tiredness + RehearsalRoomRules.TourTravelPerDay);
 		foreach (Musician m in everyone) {
+			RehearsalRoomNight(a, m, day, timeOff);
 			MusicianWorkService.EndDay(m);
 			if (m.liveYear != year) { m.liveYear = year; m.liveCovered = 0f; }
 			m.liveCovered = Math.Min(1f, m.liveCovered + 1f / BandLifeService.DaysPerYear);
@@ -71,6 +85,12 @@ public partial class PlayerDesk {
 		float vocal = -(voices.Count > 0 ? voices : floor).Average(MusicianWorkService.HandPenalty);
 		float ensemble = -floor.Average(MusicianWorkService.HandPenalty);
 		if (floor.Count > 1) ensemble += (MusicianWorkService.Tightness(act) - 0.5f) * 0.08f;
+		if (BandLife.RehearsalRoom) {
+			vocal -= (voices.Count > 0 ? voices : floor).Average(m => RehearsalRoomRules.HoarsePenalty(m) + RehearsalRoomRules.TiredPenalty(m));
+			ensemble -= floor.Average(RehearsalRoomRules.TiredPenalty);
+			// A week spent getting ready for the studio shows on the first dates after it.
+			if (rehearsalWeeks.Any(w => w.ArtistId == act.artistId && w.Focus == RehearsalFocus.StudioPrep && SceneDay - w.ThroughDay <= 14)) ensemble += 0.025f;
+		}
 		return (vocal, ensemble);
 	}
 

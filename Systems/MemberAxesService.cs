@@ -88,6 +88,16 @@ public static class MemberAxesService {
 		m.craftVersion = CurrentCraftVersion;
 	}
 
+	/// <summary>A writer's hidden ceiling (--writer-growth), keyed: most are close to theirs already.</summary>
+	public static void EnsureWriting(Musician m, int year) {
+		if (m == null || m.ceilingWriting > 0f) return;
+		float youth = Mathf.Clamp((30f - Mathf.Max(14, m.GetAge(year))) / 12f, 0f, 1f);
+		string k = $"writing|{m.personId}";
+		m.formationWriting = m.creativity;
+		m.ceilingWriting = Mathf.Max(0.001f, Clamp01(m.creativity + Headroom(m.creativity, youth,
+			BandLife.Unit($"axes|{m.personId}|bloom"), BandLife.Unit(k + "|c"), BandLife.Unit(k + "|g"))));
+	}
+
 	/// <summary>
 	/// Headroom above today's skill. A gate puts most people at their ceiling already (more so the older they
 	/// are); past it, headroom is a power-law share of what is left below 1, so the tail is long and thin.

@@ -146,6 +146,8 @@ public sealed class BandLifeSaveData {
 	public float GrowthStageCentre { get; set; }
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
 	public float GrowthStudioCentre { get; set; }
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float GrowthWriterCentre { get; set; }
 }
 
 /// <summary>The composition catalogue (CompositionCatalogService). Songs, writers, publishers, and the writer

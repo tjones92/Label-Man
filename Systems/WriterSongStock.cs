@@ -231,11 +231,27 @@ public static class WriterSongStock {
 		book.Book.Add(id);
 		if (co != null) EnsureWriter(co, artist, day).Book.Add(id);
 		book.Written++;
-		if (!opening) book.LastSongDay = Math.Max(book.LastSongDay, day);
+		if (!opening) {
+			book.LastSongDay = Math.Max(book.LastSongDay, day);
+			// --writer-growth: finishing it teaches; a stronger partner teaches more, a sour one less.
+			Lesson(m, co, artist, day);
+			if (co != null) Lesson(co, m, artist, day);
+		}
 		Count(opening ? "opening-kept" : co != null ? "written-cowrite" : "written");
 		Trim(book);
 		if (co != null && state.Writers.TryGetValue(co.personId, out var coBook)) Trim(coBook);
 		return song;
+	}
+
+	private static void Lesson(Musician learner, Musician partner, SimulatedArtist artist, int day) {
+		if (!BandLife.WriterGrowth) return;
+		float worth = 1f;
+		if (partner != null) {
+			if (partner.creativity > learner.creativity) worth = 1.5f;
+			float rivalry = BandLifeService.FindEdge(artist, learner, partner)?.rivalry ?? 0f;
+			if (rivalry > 0.5f) worth *= 0.7f;
+		}
+		MemberGrowthService.WriterLesson(learner, worth, YearOf(day));
 	}
 
 	/// <summary>Past <see cref="BookCap"/>, the weakest unreserved song is set aside, from every book it sits in.</summary>
@@ -299,7 +315,7 @@ public static class WriterSongStock {
 				Keep(book, m, co, artist, DrawSong(m, m.isPrimaryWriter, co, co != null, artist, ordinal, YearOf(day)), day, opening: false);
 			} else Count("clock-away");
 			book.Ordinal++;
-			book.NextSongDay = day + Interval(m, ordinal + 1);
+			book.NextSongDay = day + (int)(Interval(m, ordinal + 1) * (1f + Math.Max(0f, m.tiredness - 0.5f)));
 		}
 	}
 
@@ -417,6 +433,9 @@ public static class WriterSongStock {
 		s.RecordId = recordKey;
 		s.RecordedDay = Today;
 		foreach (string pid in s.Writers) if (state.Writers.TryGetValue(pid, out var w)) w.Book.Remove(songId);
+		// Hearing it back on a record teaches as much as writing it did.
+		if (BandLife.WriterGrowth && route != "opening-career")
+			foreach (string pid in s.Writers) MemberGrowthService.WriterLesson(ArtistManager.Instance?.GetMusician(pid), 1f, YearOf(s.RecordedDay));
 		Count("spent:" + route);
 	}
 

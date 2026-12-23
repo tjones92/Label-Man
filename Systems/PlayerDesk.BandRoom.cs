@@ -1499,12 +1499,19 @@ public partial class PlayerDesk {
 		}).ToList(),
 		VisitCounter = visitCounter,
 		WorkDay = musicianWorkDay,
+		RehearsalWeeks = rehearsalWeeks.Where(w => w.ThroughDay >= SceneDay - 14).ToList(),
+		Lessons = lessons.Where(l => l.ThroughDay >= SceneDay).ToList(),
+		SessionWork = sessionWork.ToList(),
 	};
 
 	private void RestoreBandRoom(BandRoomSaveData s) {
 		bandVisits.Clear(); memberTrust.Clear(); roadBookings.Clear(); promisedCredit.Clear(); labelCutInSongsLeft.Clear();
 		knewAndHid.Clear(); requestCooldownWeek.Clear(); sessionPlayers.Clear(); writingSessions.Clear();
 		musicianWorkDay = s?.WorkDay ?? -1;
+		rehearsalWeeks.Clear(); lessons.Clear(); sessionWork.Clear();
+		rehearsalWeeks.AddRange(s?.RehearsalWeeks ?? new List<RehearsalWeek>());
+		lessons.AddRange(s?.Lessons ?? new List<MemberArrangement>());
+		sessionWork.AddRange(s?.SessionWork ?? new List<MemberArrangement>());
 		ActiveVisit = null;
 		// A v3 save's acts start counting this year's evidence from now, not from 1960.
 		BandLifeService.BaselineSnapshots(Roster);
@@ -1538,6 +1545,9 @@ public sealed class BandRoomSaveData {
 	public int VisitCounter { get; set; }
 	/// <summary>The last morning --musician-work closed a day, so a reload doesn't close it twice.</summary>
 	public int WorkDay { get; set; } = -1;
+	public List<RehearsalWeek> RehearsalWeeks { get; set; } = new();
+	public List<MemberArrangement> Lessons { get; set; } = new();
+	public List<MemberArrangement> SessionWork { get; set; } = new();
 }
 
 public sealed class WritingSessionSaveData {

@@ -117,7 +117,11 @@ Learning credit for one hour *(proposed; 1.0 = an hour of a long club set)*:
 
 The hours do most of the work. Two package slots are under half an hour of playing. A club night can be four.
 
-- **Same songs, less learned.** Repeating an unchanged set teaches less after several weeks. New material restores it.
+- **Same songs, less learned** (author's ruling; built with real tours, which give every night a setlist). Judged song by
+  song, from three facts: how new the song is to the set, how many times the act has played it live, and how recently it
+  was last on the setlist. A fresh song teaches most. One played every night teaches less and less. One revived after
+  four years is being relearned, and is not the same as one played for four years straight. The unbooked working week
+  has no setlist yet, so that needs an answer too.
 - **Tired people learn less.** At real exhaustion the night still pays, and teaches almost nothing.
 - **Company helps.** Playing beside people better than you lifts learning a little. So does an attentive producer.
 - **Youth helps, as now.** Hours don't erase age or hidden limits. A diligent average player becomes a solid one.
@@ -158,8 +162,9 @@ So a break is a real choice, and a comeback needs a warm-up date. Bangor before 
 
 Add **time played together**, held for each pair of members.
 
-- An hour on stage or in rehearsal together adds to every pair present. About 250 shared hours makes a pair properly tight
-  *(proposed; roughly 63% of the way)*. A Hamburg season gets most of the way.
+- An hour on stage or in rehearsal together adds to every pair present. **Tight takes a long apprenticeship** (author's
+  ruling). 250 shared hours is a band that holds together and probably puts on a good show. It is not the Beatles after
+  their German residencies. *(Proposed)* 250 hours is about a quarter of the way, 1,000 about 70%, 2,000 about 90%.
 - It fades slowly when they don't play, and returns quickly.
 - Replace one of four members and half the pairs start again. Replace the drummer and it is heard more *(proposed)*.
 - It isn't friendship. A band can loathe each other and be tight as a fist. Friendship stays in the existing relations.
@@ -610,10 +615,12 @@ hearing comparisons), `MemberGrowthService` (weekly AI shares, craft growth). Ch
 
 Differences from the design above:
 
-- Not built: "same songs, less learned" (§3.2) and reading growth.
-- Tiredness reads the existing yearly fatigue level, not a daily clock.
+- Not built: "same songs, less learned" (§3.2, waits for setlists) and reading growth (with Phase 2's teachers and
+  session work).
+- Tiredness reads the existing yearly fatigue level. **The daily tiredness clock is owed in Phase 2** (author's ruling).
 - A signed act with nothing booked keeps the local rooms it had unsigned. A residency is 23 hours a week, a tour week 12.
-- Time together is seeded from tenure, so an act a year old already reads as tight.
+- Time together is seeded from tenure at about 20 working hours a week. The pair constant was raised from 250 to 800
+  hours after the run below, so its tightness column is from the old setting.
 
 104 weeks, seed 1001, AI-only. With both AI switches off, all 142 output files match the code before this phase.
 
@@ -626,3 +633,39 @@ Differences from the design above:
 
 One seed can't separate the Rock drop from reshuffled dice. Run more seeds before either switch goes on. Roster survival
 and live income were not measured (`--calibration` drops those files).
+
+## 12. Phase 2 as built (2026-12-23)
+
+Code: `Systems/RehearsalRoomRules.cs` (tiredness, voice, seriousness, reading), `Systems/PlayerDesk.RehearsalRoom.cs`
+(what you can pay for), `WriterSongStock` and `MemberGrowthService` (writers who improve). The buttons are on the act's
+card in the Band Room. Checks: `SimTools/MusicianWorkChecks.tscn`.
+
+| Switch | Default game | What it does |
+|---|---|---|
+| `--rehearsal-room` | on | Daily tiredness, voice wear and colds, rehearsal weeks, teachers, session work, send home. Player acts only |
+| `--writer-growth` | off | Finished and recorded songs raise a writer's craft toward a hidden ceiling, for every writer |
+
+- **Seriousness varies by band.** Ambition and reliability set how much a band rehearses unasked: from about .4 to 1.3
+  times the usual. It also sets the time played together that an act arrives with.
+- A rehearsal week is five evenings at five times the hired-evening fee. A teacher is an eight-week course ($48, scaled
+  to the town) for voice, reading or movement. A proud player may refuse.
+- Session work needs technical skill .55 and reading .35. It takes two dates a week and teaches studio craft and reading.
+  The pay is the player's.
+- Reading now improves (lessons, sessions, a little in the studio), toward its own hidden ceiling.
+- Writers' growth is counted against the average writer's, to stop it being added on top of the world. **It does not
+  manage that yet:** the average is taken each January, so it is zero in the first year and runs behind afterwards.
+
+Not built: "same songs, less learned"; pairing a player with a mentor; a writer's *reach* (only craft grows); teaching by
+producers, publishers or learning covers; loud rooms on the voice; comebacks as a story beyond working rust off; most of
+the listening sources in §3.6 (only hoarse, tired and rusty notes, and the two-hearing comparison).
+
+104 weeks, seed 1001, AI-only. With default switches all 142 output files match the run from Phase 1. With
+`--writer-growth` (one seed):
+
+| Songs finished on the writers' clock | control 1960 / 1961 | writer growth 1960 / 1961 |
+|---|---:|---:|
+| Mean craft | .338 / .348 | .341 / .364 |
+| Mean hook | .419 / .429 | .421 / .448 |
+
+The lower starting craft that §3.9 asks for is owed before this switch goes on. Self-written hits and one-hit groups
+have not been judged.

@@ -2249,6 +2249,7 @@ public static class BandLifeService {
 			GrowthCreativityCentre = MemberGrowthService.CreativityCentre,
 			GrowthStageCentre = MemberGrowthService.StageCentre,
 			GrowthStudioCentre = MemberGrowthService.StudioCentre,
+			GrowthWriterCentre = MemberGrowthService.WriterCentre,
 		};
 	}
 
@@ -2274,6 +2275,7 @@ public static class BandLifeService {
 		foreach (var kv in s.DeparturesByYear ?? new Dictionary<int, int>()) appliedStrainDeparturesByYear[kv.Key] = kv.Value;
 		MemberGrowthService.RestoreCentres(s.GrowthTechnicalCentre, s.GrowthCreativityCentre);
 		MemberGrowthService.RestoreCraftCentres(s.GrowthStageCentre, s.GrowthStudioCentre);
+		MemberGrowthService.RestoreWriterCentre(s.GrowthWriterCentre);
 	}
 
 	internal static void ResetForProbe() {

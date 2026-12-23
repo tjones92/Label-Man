@@ -70,7 +70,37 @@ public static class MemberGrowthService {
 	public static float StudioCentre => studioCentre;
 	public static void RestoreCraftCentres(float stage, float studio) { stageCentre = stage; studioCentre = studio; }
 
-	internal static void ResetForProbe() { technicalCentre = creativityCentre = stageCentre = studioCentre = 0f; passTechnicalShift = passCreativityShift = passStageShift = passStudioShift = 0; passCount = passCraftCount = 0; pendingWrites.Clear(); }
+	// ---- writers who get better (--writer-growth, LiveTouringDirective §3.9) ---------------------------------------
+	/// <summary>Lessons for ~63% of a writer's headroom: the tenth song teaches more than the hundredth.</summary>
+	public const float WriterLessonScale = 25f;
+	// Writers' growth is written relative to the average writer's, so the best rise by others starting lower.
+	private static float writerCentre;
+	private static double passWriterShift;
+	private static int passWriterCount;
+	public static float WriterCentre => writerCentre;
+	public static void RestoreWriterCentre(float writers) => writerCentre = writers;
+
+	private static float RawWriting(Musician m) => m.ceilingWriting <= 0f ? 0f :
+		Mathf.Max(0f, m.ceilingWriting - m.formationWriting) * (1f - Mathf.Exp(-m.writerLessons / WriterLessonScale));
+
+	/// <summary>A writer learns from a song finished or heard back; craft moves at once.</summary>
+	public static void WriterLesson(Musician m, float lessons, int year) {
+		if (!BandLife.WriterGrowth || m == null) return;
+		MemberAxesService.EnsureWriting(m, year);
+		m.writerLessons += lessons;
+		float gain = RawWriting(m) - writerCentre;
+		m.creativity = Mathf.Clamp(m.creativity - m.writerGain + gain, 0f, 1f);
+		m.writerGain = gain;
+	}
+
+	private static void AccumulateWriting(Musician m, int year) {
+		if (!BandLife.WriterGrowth || !m.isPrimaryWriter) return;
+		MemberAxesService.EnsureWriting(m, year);
+		passWriterShift += RawWriting(m);
+		passWriterCount++;
+	}
+
+	internal static void ResetForProbe() { technicalCentre = creativityCentre = stageCentre = studioCentre = writerCentre = 0f; passWriterShift = 0; passWriterCount = 0; passTechnicalShift = passCreativityShift = passStageShift = passStudioShift = 0; passCount = passCraftCount = 0; pendingWrites.Clear(); }
 
 	/// <summary>End of the band-life pass: fix this year's centres, then apply every live write held during the pass.</summary>
 	public static void EndPass(bool weekly = false) {
@@ -79,6 +109,8 @@ public static class MemberGrowthService {
 			studioCentre = (float)(passStudioShift / passCraftCount);
 		}
 		passStageShift = passStudioShift = 0; passCraftCount = 0;
+		if (passWriterCount > 0) writerCentre = (float)(passWriterShift / passWriterCount);
+		passWriterShift = 0; passWriterCount = 0;
 		if (passCount > 0) {
 			technicalCentre = (float)(passTechnicalShift / passCount);
 			creativityCentre = (float)(passCreativityShift / passCount);
@@ -147,6 +179,7 @@ public static class MemberGrowthService {
 			passCreativityShift += row.rawCreativityShift;
 			passCount++;
 			AccumulateCraft(a, m);
+			AccumulateWriting(m, year);
 			if (live) pendingWrites.Add((a, m, row, year));
 		}
 		return rows;
@@ -172,6 +205,7 @@ public static class MemberGrowthService {
 			passCreativityShift += row.rawCreativityShift;
 			passCount++;
 			AccumulateCraft(a, m);
+			AccumulateWriting(m, year);
 			pendingWrites.Add((a, m, row, year));
 		}
 	}
@@ -293,12 +327,16 @@ public static class MemberGrowthService {
 	private static bool IsPracticingSinger(Musician m) => MemberAxesService.IsSinger(m) && (m.effectiveHours > 0 || m.roadYears > 0);
 
 	private static bool Write(Musician m, GrowthRow row) {
-		bool moved = Math.Abs(m.technicalSkill - row.technicalGrown) > 0.0005f || Math.Abs(m.creativity - row.creativityGrown) > 0.0005f;
+		bool moved = Math.Abs(m.technicalSkill - row.technicalGrown) > 0.0005f || Math.Abs(m.creativity - m.writerGain - row.creativityGrown) > 0.0005f;
 		m.instrumentalSkill = row.instrumentalGrown;
 		m.vocalPower = row.vocalPowerGrown;
 		if (ActCareerArcs.Enabled && IsPracticingSinger(m)) m.vocalControl = row.vocalControlGrown;
 		m.technicalSkill = row.technicalGrown;
-		m.creativity = row.creativityGrown;
+		// --writer-growth: what writing has taught sits on top of the aged value. Zero with the switch off.
+		float gain = BandLife.WriterGrowth && m.ceilingWriting > 0f ? RawWriting(m) - writerCentre : 0f;
+		moved |= Math.Abs(gain - m.writerGain) > 0.0005f;
+		m.writerGain = gain;
+		m.creativity = Mathf.Clamp(row.creativityGrown + gain, 0f, 1f);
 		return moved;
 	}
 
