@@ -442,6 +442,9 @@ public static class SimulationArguments {
         "--group-writer-roll",
         "--act-history",
         "--lp-act-genre",
+        // 2026-12-23: the player's acts earn and use returning buyers like AI acts (store and trunk sales). AI-only
+        // runs are unaffected. Control: --no-player-fanbase.
+        "--player-fanbase",
     };
 
     private static readonly string[] Profile = StatureFanbaseProfile

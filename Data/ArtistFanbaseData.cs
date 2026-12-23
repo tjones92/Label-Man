@@ -79,6 +79,9 @@ public sealed class FanReleaseRegion {
 	public Dictionary<string, double> purchased = new();
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
 	public float knowsShare;
+	// --player-fanbase: fans served out of the trunk since the last weekly settlement.
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public double trunkFans;
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 	public double? likeHeads;
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

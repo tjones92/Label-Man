@@ -5360,16 +5360,20 @@ public partial class PlayerDesk : Node {
 				// refills the shelf, not the town's interest in the record.
 				GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 				expected *= CounterBuyersLeft(stop, recordId, appeal, today, out float buyersLeft);
-				float pool = expected + lot.SellThroughCarry;
+				// --player-fanbase: the act's returning buyers come in for it, past the counter's ordinary interest.
+				float fans = TrunkFanCopies(stop, rec, out FanReleaseRegion fanCohort);
+				float pool = expected + fans + lot.SellThroughCarry;
 				int wanted = Mathf.FloorToInt(pool);
 				lot.SellThroughCarry = pool - wanted;   // only ever the fraction, so a dead lot can't hoard demand
-				int units = Mathf.Min(Mathf.Min(lot.Remaining, wanted), Mathf.FloorToInt(buyersLeft));
+				int units = Mathf.Min(Mathf.Min(lot.Remaining, wanted), Mathf.FloorToInt(buyersLeft + fans));
 				lot.DaysSinceRestock++;
 				if (units <= 0) continue;
 				lot.Remaining -= units;
 				SwapBadCopies(stop, recordId, lot, units, today);
 				QueueKnownReorder(stop, rec, lot, ChartManager.Instance.GetCurrentChartWeek());
-				NoteTableSale(stop, recordId, units, today);
+				float fanUnits = fans > 0f ? units * fans / (expected + fans) : 0f;
+				if (fanUnits > 0f) ArtistFanbase.TrunkBought(fanCohort, fanUnits);
+				NoteTableSale(stop, recordId, Mathf.RoundToInt(units - fanUnits), today);
 				// Runner-sourced stock is HIS collection, not the player standing in town -- cash timing
 				// turns on terms alone (he's out there collecting regardless of where the player is), and
 				// BookRunnerSale takes his commission off the top before the label ever sees it (directive §7).
