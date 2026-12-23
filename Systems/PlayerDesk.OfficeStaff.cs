@@ -36,6 +36,8 @@ public sealed record OfficeEmployment {
 	public bool MailingFirst { get; set; }
 	public bool AllowExtra { get; set; }
 	public bool KeySetTrained { get; set; }
+	/// <summary>When lunch starts, if it has been moved off noon.</summary>
+	public int LunchMinute { get; set; }
 	public int ExtraMinutes { get; set; }
 	public int ProductiveMinutes { get; set; }
 	public int Strain { get; set; }
@@ -66,7 +68,7 @@ public partial class PlayerDesk {
 			if (OfficeEmployee is not { Paused: false } employee || secretary.PaidThrough is not int paid ||
 				SceneDay < employee.StartDay || SceneDay >= paid || !OfficeWorkingDay(SceneDay, employee.Person.Shift))
 				return "Owner covers the desk today.";
-			var (start, lunch, resume, end) = OfficeShiftHours(employee.Person.Shift);
+			var (start, lunch, resume, end) = ShiftHoursFor(employee);
 			string breakText = resume > lunch ? $" · Lunch {ClockText(lunch)}–{ClockText(resume)}" : "";
 			return $"Today {ClockText(start)}–{ClockText(end)}{breakText}";
 		}
@@ -81,6 +83,7 @@ public partial class PlayerDesk {
 
 	private bool RequireOfficeStaffAction(out string message) {
 		if (IsGameOver) { message = GameOverReason; return false; }
+		if (onTheOfficeLine) { message = string.Empty; return true; }
 		return RequireHome(out message);
 	}
 
@@ -203,6 +206,28 @@ public partial class PlayerDesk {
 		return true;
 	}
 
+	public static readonly int[] LunchChoices = { 11 * 60, 11 * 60 + 30, 12 * 60, 12 * 60 + 30, 13 * 60 };
+
+	private static (int Start, int Lunch, int Resume, int End) ShiftHoursFor(OfficeEmployment employee) {
+		var (start, lunch, resume, end) = OfficeShiftHours(employee.Person.Shift);
+		return employee.LunchMinute > 0 && resume > lunch ? (start, employee.LunchMinute, employee.LunchMinute + resume - lunch, end)
+			: (start, lunch, resume, end);
+	}
+
+	/// <summary>Null when the shift has no lunch break to move.</summary>
+	public int? OfficeLunchMinute => OfficeEmployee is { Paused: false } e && ShiftHoursFor(e) is var h && h.Resume > h.Lunch ? h.Lunch : null;
+
+	public bool SetOfficeLunch(int minute, out string message) {
+		if (!RequireOfficeStaffAction(out message)) return false;
+		if (OfficeLunchMinute == null || !LunchChoices.Contains(minute)) { message = "There is no lunch break on that schedule to move."; return false; }
+		OfficeEmployee.LunchMinute = minute;
+		var (_, lunch, resume, _) = ShiftHoursFor(OfficeEmployee);
+		message = $"{OfficeEmployee.Person.Name} now takes lunch {ClockText(lunch)}–{ClockText(resume)}.";
+		Note(message);
+		Changed?.Invoke();
+		return true;
+	}
+
 	public bool TrainOfficeKeySet(out string message) {
 		if (!RequirePhysicalOffice(out message)) return false;
 		const int minutes = 15;
@@ -290,7 +315,7 @@ public partial class PlayerDesk {
 		extra = 0;
 		if (OfficeEmployee is not { Paused: false } employee || day < employee.StartDay ||
 			secretary.PaidThrough is not int through || day >= through || !OfficeWorkingDay(day, employee.Person.Shift)) return false;
-		var (start, lunch, resume, end) = OfficeShiftHours(employee.Person.Shift);
+		var (start, lunch, resume, end) = ShiftHoursFor(employee);
 		if (minute >= start && minute < lunch || minute >= resume && minute < end) return true;
 		if (minute < end || minute >= end + 180 || !employee.AllowExtra || employee.Strain >= 6 ||
 			employee.ExtraMinutes >= MaxOfficeExtraMinutes || secretary.Mailing == null) return false;

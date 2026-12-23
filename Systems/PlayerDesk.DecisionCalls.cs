@@ -157,7 +157,7 @@ public partial class PlayerDesk {
 		string until = ClockText(call.DeadlineMinute);
 		var (from, said) = call.Kind switch {
 			DecisionCallKind.PressingPlant => ("The pressing plant", $"A big job bumped ‘{title}’. For ${call.Cost:N0} I can put a crew on overtime and keep your delivery. Otherwise you're looking at another {call.DelayDays} days."),
-			DecisionCallKind.LabelProof => ("The label printer", $"The proof for ‘{title}’ came back without the writer credit on ‘{call.Lead}’. I need your initialed copy by {until}. Check the signature basket."),
+			DecisionCallKind.LabelProof => ("The label printer", $"The proof for ‘{title}’ is ready. Read the writer credit on ‘{call.Lead}’ and get me your initialed copy by {until}. Check the signature basket."),
 			DecisionCallKind.TradeAd => ("Cash Box advertising", $"I'm closing the next issue and I've got room for ‘{title}’. A quarter page is ${TradeAdCost(TradeAdTier.QuarterPage):N0}, or take the full page for ${TradeAdCost(TradeAdTier.FullPage):N0}."),
 			DecisionCallKind.Flip => (rolodex.FirstOrDefault(e => e.stationId == call.ContactId)?.displayName ?? "The station", $"I turned ‘{title}’ over and the kids are asking for ‘{flip}’. Are you going to work that side?"),
 			DecisionCallKind.ArtistAdvance => (ArtistManager.Instance?.GetArtist(call.ContactId)?.stageName ?? "The bandleader", $"‘{title}’ is getting around. Could you let us have ${call.Cost:N0} against the royalties? The rent won't wait for a statement."),

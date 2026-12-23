@@ -557,9 +557,9 @@ public partial class PlayerDesk {
 	private void SendCollection(OfficeShortPayment item, CollectionStage how, int skill) {
 		item.Stage = how;
 		item.Skill = skill;
-		item.AnswerDay = SceneDay + (how == CollectionStage.WithCollector ? 14 : 7);
+		item.AnswerDay = PostingDay + (how == CollectionStage.WithCollector ? 14 : 7);
 		AddOfficePaper(how switch { CollectionStage.Reminded => "Friendly reminder", CollectionStage.Demanded => "Firm demand", _ => "Collector's engagement" },
-			$"{item.House}: ${item.Owed:F2} short on a ${item.Face:F2} invoice.");
+			$"{item.House}: ${item.Owed:F2} short on a ${item.Face:F2} invoice. {PostingNote()}");
 	}
 
 	public float CollectorShare(OfficeShortPayment item) => .15f + .01f * (int)(OfficeUnit($"{BandLife.WorldSeed}|collector|{item.Id}") * 6);
@@ -626,6 +626,7 @@ public partial class PlayerDesk {
 		FieldAtDawn();
 		CatalogAtDawn();
 		MusicFanAtDawn();
+		RelabelBadCredits();
 		ApplyStandingOrder();
 	}
 }

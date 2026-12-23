@@ -100,28 +100,25 @@ public partial class PlayerDeskPanel {
 					Say(message, ok);
 					return ok;
 				}));
-			OfficeButton(desk, $"REVIEW {item.House.ToUpperInvariant()} · ${item.Owed:F2}", () => {
-				var paper = PaperModal.Open(this, "SHORT REMITTANCE");
-				paper.AddText($"{item.House} paid ${item.Face - item.Owed:F2} on a ${item.Face:F2} invoice.");
-				paper.AddText("A reminder is polite and can be followed up. A firm demand collects more often, and ends the matter if refused. " +
-					$"A collector keeps {desk.CollectorShare(item):P0} of what he recovers and may sour the house on you.");
-				foreach (var (stage, title) in new[] { (CollectionStage.Reminded, "FRIENDLY REMINDER · 10m"),
-						(CollectionStage.Demanded, "FIRM DEMAND · 10m"), (CollectionStage.WithCollector, "GIVE TO A COLLECTOR · 10m") }) {
-					if (!desk.CanPursue(item, stage)) continue;
-					paper.AddButton(title, () => Act(() => {
-						bool ok = desk.PursueShortPayment(id, stage, out string message);
-						Say(message, ok);
-						return ok;
-					}));
-				}
-				paper.AddButton("ACCEPT THE DEDUCTION", () => Act(() => {
-					bool ok = desk.AcceptShortPayment(id, out string message);
-					Say(message, ok);
-					return ok;
-				}), PaperModal.ButtonKind.Danger);
-				paper.AddButton("LEAVE FOR LATER", null);
-			});
+			var held = item;
+			OfficeButton(desk, $"REVIEW {item.House.ToUpperInvariant()} · ${item.Owed:F2}", () => OpenShortPayment(desk, held));
 		}
+	}
+
+	private void OpenShortPayment(PlayerDesk desk, OfficeShortPayment item) {
+		string id = item.Id;
+		var paper = PaperModal.Open(this, "SHORT REMITTANCE");
+		paper.AddText($"{item.House} paid ${item.Face - item.Owed:F2} on a ${item.Face:F2} invoice.");
+		paper.AddText("A reminder is polite and can be followed up. A firm demand collects more often, and ends the matter if refused. " +
+			$"A collector keeps {desk.CollectorShare(item):P0} of what he recovers and may sour the house on you.");
+		paper.AddText(desk.PostingNote());
+		foreach (var (key, stage, title) in new[] { (Key.R, CollectionStage.Reminded, "FRIENDLY REMINDER · 10m"),
+				(Key.F, CollectionStage.Demanded, "FIRM DEMAND · 10m"), (Key.C, CollectionStage.WithCollector, "GIVE TO A COLLECTOR · 10m") }) {
+			if (!desk.CanPursue(item, stage)) continue;
+			Answer(paper, key, title, () => (desk.PursueShortPayment(id, stage, out string m), m));
+		}
+		Answer(paper, Key.A, "ACCEPT THE DEDUCTION", () => (desk.AcceptShortPayment(id, out string m), m), PaperModal.ButtonKind.Danger);
+		paper.AddKey(Key.L, "LEAVE FOR LATER", null);
 	}
 
 	private void DrawBackRoomHelp(PlayerDesk desk) {

@@ -3748,7 +3748,7 @@ public partial class PlayerDeskPanel : Control {
 	private void OfficeBody(bool servicesOnly = false) {
 		PlayerDesk desk = PlayerDesk.Instance;
 
-		if (!servicesOnly) MailTray(desk);
+		if (!servicesOnly) { MailTray(desk); BasketButton(desk); }
 		// Character card: who you are and what you can read.
 		FoundingArchetypeData.ArchetypeProfile archProfile = FoundingArchetypeData.Get(desk.Archetype);
 		ExecutiveInstinctProfile inst = desk.EffectiveInstinctProfile();
@@ -3825,6 +3825,7 @@ public partial class PlayerDeskPanel : Control {
 
 		if (inPhoneDock) MailTray(desk);
 		DrawOfficePhone(desk);
+		DrawCallIn(desk);
 		DrawOfficeProofs(desk);
 		DrawOfficeShipments(desk);
 		SecretaryMessages(desk);

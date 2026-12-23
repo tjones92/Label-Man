@@ -3,7 +3,7 @@ using System.Linq;
 using Godot;
 
 public partial class PlayerDeskPanel {
-	private enum StaffView { Roster, Recruiting, BackRoom, Field, Files, Office }
+	private enum StaffView { Roster, Recruiting, Baskets, BackRoom, Field, Files, Office }
 	private StaffView staffView;
 	private enum StaffSlot { Desk, Runner, Promotion }
 	private StaffSlot staffSlot;
@@ -63,13 +63,14 @@ public partial class PlayerDeskPanel {
 	private void PageStaff() {
 		var desk = PlayerDesk.Instance;
 		var row = new HBoxContainer();
-		foreach (var (view, title) in new[] { (StaffView.Roster, "ON STAFF"), (StaffView.Recruiting, "RECRUITING"), (StaffView.BackRoom, "BACK ROOM"), (StaffView.Field, "FIELD"), (StaffView.Files, "FILES"), (StaffView.Office, "OFFICE") })
+		foreach (var (view, title) in new[] { (StaffView.Roster, "ON STAFF"), (StaffView.Recruiting, "RECRUITING"), (StaffView.Baskets, "BASKETS"), (StaffView.BackRoom, "BACK ROOM"), (StaffView.Field, "FIELD"), (StaffView.Files, "FILES"), (StaffView.Office, "OFFICE") })
 			row.AddChild(FileChoice(title, staffView == view, () => OpenStaffView(view)));
 		fileLinks.Show();
 		fileLinks.AddChild(row);
 		switch (staffView) {
 			case StaffView.Recruiting: DrawOfficeRecruiting(desk); break;
 			case StaffView.Office: DrawOfficePremises(desk); break;
+			case StaffView.Baskets: DrawBaskets(desk); break;
 			case StaffView.BackRoom: DrawOfficeBackRoom(desk); break;
 			case StaffView.Field: DrawOfficeField(desk); break;
 			case StaffView.Files: DrawOfficeFiles(desk); break;
@@ -331,6 +332,20 @@ public partial class PlayerDeskPanel {
 		Assignment("—", "Invoices & collections", "As due", desk.OfficeCrew(OfficeRole.Distribution)?.Name ?? "Owner", "—");
 		Assignment("—", "Packing & freight", "Per order", desk.OfficeCrew(OfficeRole.ShippingClerk)?.Name ?? "After mail", "—");
 		PersonnelLine(content, $"{desk.OfficeScheduledHours} h scheduled   ·   {employee.ProductiveMinutes} min worked   ·   {employee.ExtraMinutes} min overtime   ·   Strain {employee.Strain}", PaperTheme.Typed, 15, PaperTheme.Fade);
+		if (desk.OfficeLunchMinute is int lunchAt) {
+			PersonnelLine(content, "Lunch hour. Move it to keep the telephone covered when you're out.", PaperTheme.Typed, 15, PaperTheme.Fade);
+			var hours = new HFlowContainer();
+			content.AddChild(hours);
+			foreach (int minute in PlayerDesk.LunchChoices) {
+				var choice = FileChoice(PlayerDesk.ClockText(minute), lunchAt == minute, () => Act(() => {
+					bool ok = desk.SetOfficeLunch(minute, out string message);
+					Say(message, ok);
+					return ok;
+				}));
+				choice.Disabled = !desk.AtHome;
+				hours.AddChild(choice);
+			}
+		}
 		if (employee.Strain < 6)
 			OfficeButton(desk, employee.AllowExtra ? "CANCEL OVERTIME" : $"+15 H OVERTIME   ·   UP TO ${employee.Guarantee * 1.5f * 15 / desk.OfficeScheduledHours:F2}", () =>
 				ChangeOfficeInstructions(desk, employee.MailingFirst, !employee.AllowExtra));
@@ -451,24 +466,10 @@ public partial class PlayerDeskPanel {
 
 	private void DrawOfficeProofs(PlayerDesk desk) {
 		foreach (var proof in desk.OfficeProofs.OrderBy(p => p.Day).ThenBy(p => p.Cutoff)) {
-			string tray = proof.Returned ? "RETURNED" : proof.ReceivedMinute.HasValue ? "ACKNOWLEDGED" : proof.SignedMinute.HasValue ? "OUT" : "FOR SIGNATURE";
-			OfficeButton(desk, $"{tray} · PROOF FOR {proof.ATitle.ToUpperInvariant()}", () => {
-				var paper = PaperModal.Open(this, "LABEL COPY · PLANT CARBON");
-				paper.AddText($"{proof.Id} · Revision {proof.Revision}\nPrepared by {proof.Preparer} · {LocalSceneRoomService.Date(proof.Day).ToHeadlineString()}");
-				paper.AddText($"A · {proof.ATitle}\nB · {proof.BTitle}\nB-side writer credit · {proof.WriterCredit ?? "Awaiting writer confirmation"}");
-				paper.AddText($"{proof.Quantity:N0} copies · ${proof.PressCost:F2} already committed · Plant cutoff {PlayerDesk.ClockText(proof.Cutoff)}");
-				if (!proof.Returned && !proof.ReceivedMinute.HasValue) {
-					string label = proof.SignedMinute.HasValue ? "SEND THE SIGNED ORIGINAL (15m)" : "INITIAL REVISION (5m)";
-					var send = paper.AddButton(label, () => Act(() => {
-						string message;
-						bool ok = proof.SignedMinute.HasValue ? desk.DeliverOfficeProof(proof.Id, out message) : desk.SignOfficeProof(proof.Id, out message);
-						Say(message, ok);
-						return ok;
-					}), PaperModal.ButtonKind.Primary);
-					send.Disabled = !desk.AtHome;
-				}
-				paper.AddButton("CLOSE", null);
-			}, atHome: false);
+			string tray = proof.Returned ? "RETURNED" : proof.ReceivedMinute.HasValue ? "ACKNOWLEDGED" :
+				proof.CourierArrives.HasValue ? "WITH THE MESSENGER" : proof.SignedMinute.HasValue ? "OUT" : "FOR SIGNATURE";
+			var sheetProof = proof;
+			OfficeButton(desk, $"{tray} · PROOF FOR {proof.ATitle.ToUpperInvariant()}", () => OpenProofSheet(desk, sheetProof), atHome: false);
 		}
 	}
 

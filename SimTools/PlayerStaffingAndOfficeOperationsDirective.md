@@ -134,6 +134,8 @@ If Lou confirms 75 at $3 carriage and Parkway is on the list, Ruth can send them
 
 A five-minute review at 11:15 makes the messenger. Starting at 11:28 misses him. Retain the booked master and existing deposit, show the next plant date and charge only an actual quoted reprint. The owner cannot rewrite a writer's agreement by changing label copy.
 
+*As built, 2026-12-23.* STAFF · BASKETS holds In, For signature and Out, read off the records that already track each paper, with the oldest deadline first, a plain text view and letter keys on every signing sheet. Routine reorders and song packets sign ten at a time in two minutes; an order outside the usual limits takes five. Return for correction covers label proofs (a 20-minute retype) and the distributor's new paper (ask for the old terms). A proof compares writer credits only, not session sheets, matrix numbers, running time or catalog number; one sheet in four with two or more writers leaves a name off, and relabelling is charged when the run lands. The owner can ring the office for a dime (or long distance) to send a routine carton, change instructions, call the plant or send a messenger; messengers carry label proofs only. Lunch moves between 11 and 1. A stamp is 4¢, then 5¢ from January 7, 1963, and the last collection is 5 PM on a business day.
+
 ### Music publishing in this period
 
 Keep separate files for the recorded master, each composition on either side, the publisher's interest, performance-rights registrations and mechanical licenses. Owning a master confers no automatic share of a song. The player sees only work their contracts entitle or oblige them to handle.

@@ -370,7 +370,7 @@ public partial class PlayerDesk {
 
 	private bool RequirePhysicalOffice(out string message) {
 		if (!RequireOfficeStaffAction(out message)) return false;
-		if (AtOfficeDesk) return true;
+		if (AtOfficeDesk || onTheOfficeLine) return true;
 		message = $"Return to the office first ({LocalTravelMinutesTo(TownOffice)}m from here).";
 		return false;
 	}

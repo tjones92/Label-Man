@@ -367,15 +367,21 @@ public partial class PlayerDesk {
 		if (!RequireOfficeStaffAction(out message)) return false;
 		var file = Catalog.Files.FirstOrDefault(f => f.SongId == songId && f.Controlled && f.Filed == 0);
 		if (file == null || file.Prepared == 0) { message = "Make up the packet first."; return false; }
-		float cost = CopyrightFee + .05f;
+		float cost = CopyrightFee + StampToday;
 		if (Label.cashReserves < cost) { message = $"The fee and postage come to ${cost:F2}."; return false; }
 		if (!DeskSpendMinutes(5)) { message = "There isn't time to sign it today."; return false; }
-		OfficeExpense(cost);
-		file.Filed = SceneDay;
-		message = $"Filed “{file.Title}”: copyright application and performance registration, ${cost:F2}.";
-		AddOfficePaper("Class E carbon", message);
+		message = MailSongPacket(file);
 		Changed?.Invoke();
 		return true;
+	}
+
+	private string MailSongPacket(OfficeSongFile file) {
+		float cost = CopyrightFee + StampToday;
+		OfficeExpense(cost);
+		file.Filed = SceneDay;
+		string said = $"Filed “{file.Title}”: copyright application and performance registration, ${cost:F2}.";
+		AddOfficePaper("Class E carbon", $"{said} {PostingNote()}");
+		return said;
 	}
 
 	/// <summary>Receipts, splits, advances and mechanicals on both sides of one record. It moves no money: royalties and

@@ -225,6 +225,7 @@ public partial class PlayerDesk {
 		}
 		AdvanceOfficeAppointments(today * MinutesPerDay + now, inOffice);
 		CompleteOfficePlantCall(today * MinutesPerDay + now);
+		CompleteProofMessengers(today * MinutesPerDay + now);
 		FinishOfficeRelief(today * MinutesPerDay + now);
 		AdvanceOfficeWork(today * MinutesPerDay + now);
 	}
