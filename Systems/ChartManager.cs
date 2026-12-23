@@ -1408,6 +1408,7 @@ public partial class ChartManager : Node {
 						genreMarketLive && !record.cohortOpportunityColdStartFallback ? record.cohortOpportunityNormalizer : singleOpportunityNormalization
 					);
 
+				if (PlayerDesk.LegalDemand(record.baseRecord, region.regionId) is var legal and not 1f) regionalSales = Mathf.RoundToInt(regionalSales * legal);
 				regionalData.unitsInStores = Mathf.Max(0, regionalData.unitsInStores - regionalSales);
 				regionalData.unitsSoldThisWeek = regionalSales;
 				regionalData.feedbackUnitsDelta = 0;
@@ -1637,6 +1638,12 @@ public partial class ChartManager : Node {
 				int physicalLimit = PostRationStockClip.SkipsShelfCap(!isAlbum) ? int.MaxValue
 					: PostRationStockClip.SkipsIntentClip(!isAlbum) ? data.storeCapacityThisWeek
 					: Mathf.Min(data.unitsInStores, data.storeCapacityThisWeek);
+				float legal = PlayerDesk.LegalDemand(record.baseRecord, region.regionId);
+				if (legal != 1f) {
+					serviceable = Mathf.RoundToInt(serviceable * legal);
+					// Nobody buys past a court order, however loyal.
+					if (legal < 1f) physicalLimit = Mathf.Min(physicalLimit, serviceable);
+				}
 				serviceable = Mathf.Clamp(serviceable, 0, Mathf.Max(0, physicalLimit));
 				// Followers buy on sight (CelebrityFanbaseDesign.md §2.4): their launch intent joins the title's, inside
 				// its physical limit, before the format budgets clear. Shadow only books what they asked for. An LP's

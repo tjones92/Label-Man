@@ -1,0 +1,159 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+
+/// <summary>STAFF · LEGAL: the open folders, what's being paid off, and the paper on other people's songs
+/// (Systems/PlayerDesk.Legal.cs, PlayerDesk.LegalSongs.cs).</summary>
+public partial class PlayerDeskPanel {
+	private void OpenLegal() {
+		staffView = StaffView.Legal;
+		GoToTab(StaffTab, PageStaff);
+		RestoreScroll(0);
+	}
+
+	private static string MatterStageText(LegalMatter m) => m.Stage switch {
+		MatterStage.Letter => m.Denied ? "You've told them no" : "Their letter",
+		MatterStage.SecondLetter => m.Denied ? "You've told them no" : "Their second letter",
+		MatterStage.Filed => m.HearingDay > 0 ? $"Heard {LocalSceneRoomService.Date(m.HearingDay).ToHeadlineString()}" : "SUIT FILED",
+		_ => m.Outcome switch {
+			MatterOutcome.Paid => "Paid", MatterOutcome.Settled => "Settled", MatterOutcome.Dropped => "Dropped", MatterOutcome.Won => "Won",
+			MatterOutcome.Lost => "Lost", MatterOutcome.Default => "Lost by default", _ => "Withdrawn"
+		}
+	};
+
+	private void DrawLegal(PlayerDesk desk) {
+		Heading("OPEN FOLDERS");
+		var open = desk.OpenMatters.ToList();
+		if (open.Count == 0) Body("Nobody is asking you for anything.");
+		foreach (var m in open) {
+			var folder = m;
+			string when = m.HearingDay > 0 ? "" : $" · answer by {LocalSceneRoomService.Date(m.DeadlineDay).ToHeadlineString()}";
+			var button = Btn($"{m.Other} · {PlayerDesk.RulesFor(m.Kind).Title}\n{MatterStageText(m)}{when}{(m.Demand > 0f && !m.Yours ? $" · ${m.Demand:N2}" : "")}");
+			button.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+			button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+			button.Alignment = HorizontalAlignment.Left;
+			button.Pressed += () => OpenFolder(desk, folder.Number);
+			content.AddChild(button);
+		}
+		DrawLegalDebts(desk);
+		DrawSongPaper(desk);
+		var closed = desk.ClosedMatters.Take(12).ToList();
+		if (closed.Count == 0) return;
+		Heading("CLOSED FOLDERS");
+		foreach (var m in closed)
+			Body($"{LocalSceneRoomService.Date(m.ClosedDay).ToShortString()} · {m.Other} · {PlayerDesk.RulesFor(m.Kind).Title} · {MatterStageText(m)}{(m.Paid > 0f ? $" · ${m.Paid:N2}" : "")}\n{m.Cause}");
+	}
+
+	private void DrawLegalDebts(PlayerDesk desk) {
+		if (desk.Legal.Debts.Count == 0) return;
+		Heading("PAYING OFF", "Each payment goes out on its day if the money is there.");
+		foreach (var debt in desk.Legal.Debts) {
+			int number = debt.Matter;
+			Body($"{desk.LegalDebtText(debt)}{(debt.Missed > 0 ? $" · {Plural.Of(debt.Missed, "payment")} missed" : "")}\n{debt.What}{(debt.StopsRecordId != null && debt.PaidSoFar <= 0f ? $". “{desk.TitleForRecord(debt.StopsRecordId)}” stays stopped until the first payment." : "")}");
+			Do(desk, $"PAY ${Math.Min(debt.Remaining, debt.Instalment):N2} NOW", () => (desk.PayLegalDebt(number, false, out string m), m));
+			if (debt.Remaining > debt.Instalment) Do(desk, $"PAY IT OFF · ${debt.Remaining:N2}", () => (desk.PayLegalDebt(number, true, out string m), m));
+		}
+	}
+
+	private static string LicenceState(LicensedSide side) => side.Licence switch {
+		null => "No licence on file",
+		{ Kind: LicenceKind.Asked } l => $"Written for; answer about {LocalSceneRoomService.Date(l.AnswerDay).ToHeadlineString()}",
+		{ Kind: LicenceKind.Refused } => "They said no. No licence on file",
+		{ Kind: LicenceKind.Notice } => "Notice served · 2¢ on every copy pressed",
+		{ Kind: LicenceKind.Settled } => "Licensed since you settled · 2¢ a copy sold",
+		var l => $"Licensed · {(l.Rate < PlayerDesk.StatutoryRate ? "1½¢" : "2¢")} on copies made and sold"
+	};
+
+	private void DrawSongPaper(PlayerDesk desk) {
+		Heading("OTHER PEOPLE'S SONGS", "A song you didn't publish belongs to somebody.");
+		var sides = desk.PressableSingles().SelectMany(p => desk.OutsideSides(p.RecordId)).GroupBy(s => s.SongId).Select(g => g.First())
+			.OrderBy(s => s.Licensed).ThenBy(s => s.Title, StringComparer.Ordinal).ToList();
+		if (sides.Count == 0) Body("None of your singles use one.");
+		foreach (var side in sides) {
+			Body($"“{side.Title}”{(side.BSide ? $" · back of “{desk.TitleForRecord(side.RecordId)}”" : "")} · {side.Publisher}\n{LicenceState(side)}.");
+			if (side.Licensed) continue;
+			string id = side.RecordId;
+			OfficeButton(desk, $"THE PAPER FOR “{side.Title.ToUpperInvariant()}”", () => OpenLicenceSheet(desk, id));
+		}
+	}
+
+	/// <summary>On the plant's order form: whose songs are on the disc, and whether there's paper for them.</summary>
+	private void DrawPressLicences(PlayerDesk desk, string recordId) {
+		var sides = desk.OutsideSides(recordId);
+		if (sides.Count == 0) return;
+		foreach (var side in sides) Body($"“{side.Title}” ({(side.BSide ? "B" : "A")}) · {side.Publisher}. {LicenceState(side)}.");
+		if (sides.All(s => s.Licensed)) return;
+		OfficeButton(desk, "THE SONG PAPER", () => OpenLicenceSheet(desk, recordId));
+	}
+
+	private void OpenLicenceSheet(PlayerDesk desk, string recordId) {
+		var sides = desk.OutsideSides(recordId).Where(s => !s.Licensed).ToList();
+		if (sides.Count == 0) return;
+		var sheet = PaperModal.Open(this, "THE SONG PAPER", 700);
+		int copies = desk.StockFor(recordId)?.TotalPressed ?? 0;
+		foreach (var side in sides) {
+			string song = side.SongId, name = sides.Count > 1 ? $" · {side.Title.ToUpperInvariant()}" : "";
+			sheet.AddText($"“{side.Title}” is the property of {side.Publisher}. {LicenceState(side)}." + (copies > 0 ? $" {copies:N0} copies are already pressed." : ""));
+			if (desk.LicenceBlock(side) is { } block && side.Licence?.Kind != LicenceKind.Asked) { sheet.AddText(block); continue; }
+			if (side.Licence?.Kind != LicenceKind.Asked) {
+				sheet.AddButton($"WRITE FOR A LICENCE AT 2¢ ({PlayerDesk.LicenceLetterMinutes}m){name}", () => ActSay(() => (desk.AskForLicence(recordId, song, false, out string m), m)), PaperModal.ButtonKind.Primary);
+				sheet.AddButton($"ASK FOR 1½¢ ({PlayerDesk.LicenceLetterMinutes}m){name}", () => ActSay(() => (desk.AskForLicence(recordId, song, true, out string m), m)));
+			}
+			sheet.AddButton($"SERVE THE STATUTORY NOTICE ({PlayerDesk.NoticeMinutes}m){name}", () => ActSay(() => (desk.ServeNotice(recordId, song, out string m), m)));
+		}
+		sheet.AddText("A licence is paid on copies made and sold, and comes by mail in a week or so. A notice needs nobody's leave and counts from today, but it's paid on every copy pressed.");
+		sheet.AddKey(Key.L, "LEAVE IT", null);
+	}
+
+	private void ActSay(Func<(bool, string)> act) => Act(() => {
+		var (ok, message) = act();
+		Say(message, ok);
+		return ok;
+	});
+
+	/// <summary>The folder: their letter, what the books show, the money, and what you can do about it.</summary>
+	private void OpenFolder(PlayerDesk desk, int number) {
+		if (desk.Matter(number) is not { } m) return;
+		var rules = PlayerDesk.RulesFor(m.Kind);
+		var sheet = PaperModal.Open(this, $"FOLDER {m.Number} · {m.Other.ToUpperInvariant()}", 760);
+		if (!string.IsNullOrEmpty(m.Claim)) sheet.AddText($"“{m.Claim}”");
+		sheet.AddText($"WHAT THE BOOKS SHOW\n{m.Cause}");
+		if (m.Log.Count > 1) sheet.AddText(string.Join("\n", m.Log.Skip(1).TakeLast(4)));
+		string money = m.Yours || m.Demand <= 0f ? "" : $"They want ${m.Demand:N2}. ";
+		sheet.AddText(m.Stage == MatterStage.Closed ? MatterStageText(m) + "." : money + (m.HearingDay > 0 ? $"It's heard on {LocalSceneRoomService.Date(m.HearingDay).ToHeadlineString()}."
+			: m.Denied ? $"You should know by {LocalSceneRoomService.Date(m.DeadlineDay).ToHeadlineString()}."
+			: $"Answer by {LocalSceneRoomService.Date(m.DeadlineDay).ToHeadlineString()}." + (m.Stage == MatterStage.Filed ? " No answer loses it." : "")));
+		if (m.Stage != MatterStage.Closed) {
+			if (!desk.AtOfficeDesk) sheet.AddText("You'd have to answer it from your own desk.");
+			else FolderAnswers(desk, m, sheet);
+		}
+		sheet.AddKey(Key.L, m.Stage == MatterStage.Closed ? "CLOSE THE FOLDER" : "LEAVE IT IN THE BASKET", null);
+	}
+
+	private void FolderAnswers(PlayerDesk desk, LegalMatter m, PaperModal sheet) {
+		int number = m.Number;
+		if (!m.Yours && m.Demand > 0f) {
+			if (desk.PayBlock(m, false) == null) Answer(sheet, Key.P, $"PAY THEM ${m.Demand:N2} (10m)", () => (desk.PayMatter(number, false, out string s), s));
+			else sheet.AddText(desk.PayBlock(m, false));
+			if (desk.PayBlock(m, true) == null) {
+				int months = desk.InstalmentsFor(m.Demand);
+				Answer(sheet, Key.M, $"PAY OVER ABOUT {months} MONTHS (10m)", () => (desk.PayMatter(number, true, out string s), s));
+			}
+		}
+		if (m.Bargained == null)
+			foreach (var offer in PlayerDesk.RulesFor(m.Kind).Offers) {
+				if (desk.BargainBlock(m, offer) != null) continue;
+				float cash = desk.OfferCash(m, offer);
+				var give = offer;
+				var key = sheet.AddButton($"{PlayerDesk.OfferText(offer).ToUpperInvariant()}{(cash > 0f ? $" · ${cash:N2}" : "")} (20m)", () => ActSay(() => (desk.BargainMatter(number, give, out string s), s)));
+				// The odds give away how good their case is, so they're only shown once somebody has read it for you.
+				key.TooltipText = m.Explained || m.Counsel ? PlayerDesk.CheckSummary(desk.BargainRead(m, offer)) : "You can't tell how this will go down.";
+			}
+		if (m.HearingDay == 0 && !m.Denied)
+			Answer(sheet, Key.F, m.Stage == MatterStage.Filed ? "ANSWER THE SUIT AND FIGHT IT (30m)" : "TELL THEM YOU OWE NOTHING (30m)", () => (desk.FightMatter(number, out string s), s));
+		if (desk.StallBlock(m) == null) Answer(sheet, Key.S, $"ASK FOR TIME · {PlayerDesk.StallDays / 7} WEEKS (10m)", () => (desk.StallMatter(number, out string s), s));
+		if (desk.LiftBlock(m, true) == null) Answer(sheet, Key.B, $"PUT UP ${m.Demand:N2} TO LIFT THE ORDER (30m)", () => (desk.LiftOrder(number, true, out string s), s));
+		if (desk.LiftBlock(m, false) == null) Answer(sheet, Key.J, "ASK THE JUDGE TO LIFT THE ORDER (30m)", () => (desk.LiftOrder(number, false, out string s), s));
+	}
+}

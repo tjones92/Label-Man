@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 public enum DeskTray { In, ForSignature, Out }
-public enum DeskPaperKind { Slip, Statement, Proof, ShipOrder, SongPacket, Renewal, ShortPayment, Claim, PickTicket, Shipment, Collection, Mailing }
+public enum DeskPaperKind { Slip, Statement, Proof, ShipOrder, SongPacket, Renewal, ShortPayment, Claim, PickTicket, Shipment, Collection, Mailing, Matter }
 
 /// <summary>One paper in a wire basket. <paramref name="Key"/> finds the record it stands for; <paramref name="Due"/> is the
 /// scene day times 1440 plus the minute, or null. A routine paper can be signed in a batch.</summary>
@@ -99,6 +99,10 @@ public partial class PlayerDesk {
 				item.Id, $"{item.House} · ${item.Owed:F2} deducted",
 				item.AnswerDay > 0 ? "Your letter is out. An answer is due." : "Accept it or contest it.",
 				(item.AnswerDay > 0 ? item.AnswerDay : item.Day + ShortPaymentDays) * MinutesPerDay + 17 * 60));
+		foreach (var matter in OpenMatters.Where(m => !m.Yours || m.HearingDay == 0))
+			papers.Add(new(matter.HearingDay > 0 || matter.Denied ? DeskTray.Out : DeskTray.ForSignature, DeskPaperKind.Matter, matter.Number.ToString(),
+				$"{matter.Other} · {RulesFor(matter.Kind).Title}", matter.HearingDay > 0 ? "Waiting for the judge." : matter.Denied ? "You've told them no."
+				: matter.Stage == MatterStage.Filed ? "They've sued. No answer loses it." : $"They want ${matter.Demand:N2}.", matter.DeadlineDay * MinutesPerDay));
 		foreach (var claim in Office.Claims)
 			papers.Add(new(DeskTray.ForSignature, DeskPaperKind.Claim, claim.Number.ToString(), $"Carrier claim · receipt {claim.Number}",
 				$"{claim.Copies:N0} broken in transit, ${claim.Charge:F2} carriage.", (claim.Day + ClaimDays) * MinutesPerDay + 17 * 60));

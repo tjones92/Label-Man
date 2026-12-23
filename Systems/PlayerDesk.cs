@@ -2986,7 +2986,7 @@ public partial class PlayerDesk : Node {
 		if (Label == null) { message = "You don't have a label yet."; return false; }
 		if (!RequireHome(out message)) return false;
 		if (string.IsNullOrEmpty(recordId)) { message = "No single selected."; return false; }
-		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to press right now -- the master's out."; return false; }
+		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to press right now -- {OutReason(recordId)}."; return false; }
 		PressOrder alreadyInPlant = PressingOrderFor(recordId);
 		if (alreadyInPlant != null && !confirmAdditionalRun) {
 			message = $"A run of \"{TitleForRecord(recordId)}\" is already on order ({alreadyInPlant.DueLine(PlantToday)}). Confirm another run before ordering it.";
@@ -3178,6 +3178,7 @@ public partial class PlayerDesk : Node {
 			stock.Remaining += order.Quantity - promo;
 			stock.PromoRemaining += promo;
 			stock.TotalPressed += order.Quantity;
+			OwePressing(order.RecordId, order.Quantity);
 			stock.TotalSpent += order.Cost;
 			MarkBadCopies(order, stock);
 			SettleKubiakClaim(order, stock);
@@ -3461,7 +3462,7 @@ public partial class PlayerDesk : Node {
 		if (stop.CityId != CurrentCityId) { message = "You have to be in town to work that account."; return false; }
 		if (string.IsNullOrEmpty(recordId)) { message = "Pick a single to leave here."; return false; }
 		if (HasShipmentCommitment(stopId, recordId)) { message = "This reorder is being filled from the office."; return false; }
-		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to sell right now -- the master's out."; return false; }
+		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to sell right now -- {OutReason(recordId)}."; return false; }
 		stockOnHand = StockFor(recordId);
 		if (stockOnHand == null || stockOnHand.Remaining <= 0) { message = "None of that pressed on hand -- order a run and let it come in first."; return false; }
 		if (KubiakRouteRefusal(stop) is { } kubiak) { message = kubiak; return false; }
@@ -3727,7 +3728,7 @@ public partial class PlayerDesk : Node {
 		}
 		if (!CheckDailyApproach(stop, out message)) return false;
 		if (string.IsNullOrEmpty(recordId)) { message = "Pick a single to sell."; return false; }
-		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to sell right now -- the master's out."; return false; }
+		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to sell right now -- {OutReason(recordId)}."; return false; }
 		PressStock stockOnHand = StockFor(recordId);
 		if (stockOnHand == null || stockOnHand.Remaining <= 0) { message = "None of that pressed on hand -- order a run and let it come in first."; return false; }
 		RecordRuntimeData rec = ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == recordId);
@@ -3805,7 +3806,7 @@ public partial class PlayerDesk : Node {
 		if (stop == null || stop.Kind != StopKind.OneStop) { message = "No such one-stop."; return false; }
 		if (!stop.OneStopUnlocked) { message = $"{stop.DisplayName} isn't taking calls yet."; return false; }
 		if (stop.CityId != CurrentCityId) { message = "You have to be in town for that."; return false; }
-		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to sell right now -- the master's out."; return false; }
+		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to sell right now -- {OutReason(recordId)}."; return false; }
 		PressStock stockOnHand = StockFor(recordId);
 		if (stockOnHand == null || stockOnHand.Remaining <= 0) { message = "None of that pressed on hand -- order a run and let it come in first."; return false; }
 		RecordRuntimeData rec = ReleasedRecords.FirstOrDefault(r => r.baseRecord.recordId == recordId);
@@ -3838,12 +3839,12 @@ public partial class PlayerDesk : Node {
 				rec.baseRecord.publishingControl, rec.baseRecord.publishingControllerLabelId,
 				rec.baseRecord.publishingControllerArtistId, artist, Label, qty,
 				id => CompetitorManager.Instance?.GetLabel(id), id => ArtistManager.Instance?.GetArtist(id),
-				MechanicalRoyaltyService.LabelCutInShare(rec.baseRecord, Label), MechanicalRoyaltyService.OutsiderCutInShare(rec.baseRecord));
+				MechanicalRoyaltyService.LabelCutInShare(rec.baseRecord, Label), MechanicalRoyaltyService.OutsiderCutInShare(rec.baseRecord), PlayerDesk.MechanicalShare(rec.baseRecord, false));
 			if (!string.IsNullOrEmpty(rec.baseRecord.bSideSongId)) {
 				sideB = MechanicalRoyaltyService.ChargeSide(
 					rec.baseRecord.bSidePublishingControl, rec.baseRecord.bSidePublishingControllerLabelId,
 					rec.baseRecord.bSidePublishingControllerArtistId, artist, Label, qty,
-					id => CompetitorManager.Instance?.GetLabel(id), id => ArtistManager.Instance?.GetArtist(id));
+					id => CompetitorManager.Instance?.GetLabel(id), id => ArtistManager.Instance?.GetArtist(id), share: PlayerDesk.MechanicalShare(rec.baseRecord, true));
 			}
 			net -= sideA + sideB;
 			weeklyMechanicalRoyalty += sideA + sideB;
@@ -3938,7 +3939,7 @@ public partial class PlayerDesk : Node {
 		RecordRuntimeData rec = string.IsNullOrEmpty(recordId) ? null
 			: ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == recordId);
 		if (rec == null || rec.baseRecord.artistId != artist.artistId) { message = $"That single isn't {artist.stageName}'s."; return false; }
-		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to sell right now -- the master's out."; return false; }
+		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to sell right now -- {OutReason(recordId)}."; return false; }
 		PressStock stock = StockFor(recordId);
 		if (stock == null || stock.Remaining < ArtistBuyInMin) {
 			message = $"Not enough of \"{TitleForRecord(recordId)}\" on hand -- {artist.stageName} won't bother for under {ArtistBuyInMin}.";
@@ -3959,12 +3960,12 @@ public partial class PlayerDesk : Node {
 				rec.baseRecord.publishingControl, rec.baseRecord.publishingControllerLabelId,
 				rec.baseRecord.publishingControllerArtistId, artist, Label, take,
 				id => CompetitorManager.Instance?.GetLabel(id), id => ArtistManager.Instance?.GetArtist(id),
-				MechanicalRoyaltyService.LabelCutInShare(rec.baseRecord, Label), MechanicalRoyaltyService.OutsiderCutInShare(rec.baseRecord));
+				MechanicalRoyaltyService.LabelCutInShare(rec.baseRecord, Label), MechanicalRoyaltyService.OutsiderCutInShare(rec.baseRecord), PlayerDesk.MechanicalShare(rec.baseRecord, false));
 			if (!string.IsNullOrEmpty(rec.baseRecord.bSideSongId)) {
 				sideB = MechanicalRoyaltyService.ChargeSide(
 					rec.baseRecord.bSidePublishingControl, rec.baseRecord.bSidePublishingControllerLabelId,
 					rec.baseRecord.bSidePublishingControllerArtistId, artist, Label, take,
-					id => CompetitorManager.Instance?.GetLabel(id), id => ArtistManager.Instance?.GetArtist(id));
+					id => CompetitorManager.Instance?.GetLabel(id), id => ArtistManager.Instance?.GetArtist(id), share: PlayerDesk.MechanicalShare(rec.baseRecord, true));
 			}
 			net -= sideA + sideB;
 			weeklyMechanicalRoyalty += sideA + sideB;
@@ -4564,7 +4565,8 @@ public partial class PlayerDesk : Node {
 
 		string recordId = runner.CartonRecordId;
 		// A master sold before the buyer started taking the runner's carton too.
-		if (IsMasterOut(recordId)) { runner.CartonRemaining = 0; runner.CartonRecordId = null; return; }
+		if (MasterGone(recordId)) { runner.CartonRemaining = 0; runner.CartonRecordId = null; return; }
+		if (RecordStopped(recordId)) return;
 		Dictionary<string, PlayerStop> allStops = EnsureStops();
 		foreach (string stopId in runner.RouteStopIds.ToList()) {
 			if (runner.CartonRemaining <= 0) break;
@@ -5157,6 +5159,7 @@ public partial class PlayerDesk : Node {
 		ProcessTrunkDay();
 		DistributionPapersAtDawn(date);
 		UnionAtDawn(date);
+		LegalAtDawn();
 		MailAtDawn(date);
 		ReceiveOfficeShipments();
 		ReceiveOfficeReturns();
@@ -5421,12 +5424,12 @@ public partial class PlayerDesk : Node {
 				rec.baseRecord.publishingControl, rec.baseRecord.publishingControllerLabelId,
 				rec.baseRecord.publishingControllerArtistId, artist, Label, units,
 				id => CompetitorManager.Instance?.GetLabel(id), id => ArtistManager.Instance?.GetArtist(id),
-				MechanicalRoyaltyService.LabelCutInShare(rec.baseRecord, Label), MechanicalRoyaltyService.OutsiderCutInShare(rec.baseRecord));
+				MechanicalRoyaltyService.LabelCutInShare(rec.baseRecord, Label), MechanicalRoyaltyService.OutsiderCutInShare(rec.baseRecord), PlayerDesk.MechanicalShare(rec.baseRecord, false));
 			if (!string.IsNullOrEmpty(rec.baseRecord.bSideSongId)) {
 				sideB = MechanicalRoyaltyService.ChargeSide(
 					rec.baseRecord.bSidePublishingControl, rec.baseRecord.bSidePublishingControllerLabelId,
 					rec.baseRecord.bSidePublishingControllerArtistId, artist, Label, units,
-					id => CompetitorManager.Instance?.GetLabel(id), id => ArtistManager.Instance?.GetArtist(id));
+					id => CompetitorManager.Instance?.GetLabel(id), id => ArtistManager.Instance?.GetArtist(id), share: PlayerDesk.MechanicalShare(rec.baseRecord, true));
 			}
 			net -= sideA + sideB;
 			weeklyMechanicalRoyalty += sideA + sideB;
@@ -6274,7 +6277,11 @@ public partial class PlayerDesk : Node {
 	/// <summary>True while a title is out on a master deal (awaiting the buyer's release, leased, or sold), or on a
 	/// legacy lease or sale from an older save -- the player's own sale verbs (PitchAtStop/ConsignAtStop/ServiceStop via
 	/// ValidateStopAction, SellCartonToOneStop, ArtistBuyIn, OrderPressing) all refuse it.</summary>
-	public bool IsMasterOut(string recordId) {
+	/// <summary>Not yours to work today: the master is out, a court has stopped the record, or you pulled it.</summary>
+	public bool IsMasterOut(string recordId) => MasterGone(recordId) || RecordStopped(recordId);
+
+	/// <summary>Sold, leased out or held under a master deal.</summary>
+	public bool MasterGone(string recordId) {
 		if (string.IsNullOrEmpty(recordId)) return false;
 		if (MasterDealHolds(recordId) || soldMasterRecordIds.Contains(recordId)) return true;
 		return leasedMasterExpiryWeek.TryGetValue(recordId, out int expiry)

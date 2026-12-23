@@ -18,6 +18,7 @@ public sealed record OfficeAccount {
 	public int MoveTo { get; set; }
 	public OfficeFieldBook Field { get; set; } = new();
 	public OfficeCatalogBook Catalog { get; set; } = new();
+	public LegalBook Legal { get; set; } = new();
 	public float RentDeposit { get; set; }
 	public int? MoveDay { get; set; }
 	public int ClosedFrom { get; set; }

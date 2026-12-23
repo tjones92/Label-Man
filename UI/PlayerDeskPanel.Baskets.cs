@@ -107,6 +107,7 @@ public partial class PlayerDeskPanel {
 			if (desk.Office.ShortPayments.FirstOrDefault(p => p.Id == paper.Key) is { } shortfall) OpenShortPayment(desk, shortfall);
 			return;
 		}
+		if (paper.Kind == DeskPaperKind.Matter) { OpenFolder(desk, int.Parse(paper.Key)); return; }
 		var sheet = PaperModal.Open(this, paper.Title, 640);
 		sheet.AddText(paper.Detail);
 		if (DueText(desk, paper) is { } due) sheet.AddText($"Due {due}.");

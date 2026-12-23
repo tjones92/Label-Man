@@ -1457,13 +1457,13 @@ public partial class CompetitorManager : Node {
 					runtimeData.baseRecord.publishingControl, runtimeData.baseRecord.publishingControllerLabelId,
 					runtimeData.baseRecord.publishingControllerArtistId, artist, label, mechanicalUnits,
 					id => GetLabel(id), id => ArtistManager.Instance?.GetArtist(id),
-					MechanicalRoyaltyService.LabelCutInShare(runtimeData.baseRecord, label), MechanicalRoyaltyService.OutsiderCutInShare(runtimeData.baseRecord));
+					MechanicalRoyaltyService.LabelCutInShare(runtimeData.baseRecord, label), MechanicalRoyaltyService.OutsiderCutInShare(runtimeData.baseRecord), PlayerDesk.MechanicalShare(runtimeData.baseRecord, false));
 				float sideB = 0f;
 				if (!string.IsNullOrEmpty(runtimeData.baseRecord.bSideSongId)) {
 					sideB = MechanicalRoyaltyService.ChargeSide(
 						runtimeData.baseRecord.bSidePublishingControl, runtimeData.baseRecord.bSidePublishingControllerLabelId,
 						runtimeData.baseRecord.bSidePublishingControllerArtistId, artist, label, mechanicalUnits,
-						id => GetLabel(id), id => ArtistManager.Instance?.GetArtist(id));
+						id => GetLabel(id), id => ArtistManager.Instance?.GetArtist(id), share: PlayerDesk.MechanicalShare(runtimeData.baseRecord, true));
 				}
 				mechanicalRoyalty = sideA + sideB;
 				recordRevenue -= mechanicalRoyalty;

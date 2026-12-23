@@ -15,7 +15,7 @@ public partial class PlayerDesk {
 
 	/// <summary>Records the distributor will own when the agreement runs out.</summary>
 	public IEnumerable<string> PledgedMasterIds => Label?.activeDeal is { ownsMasters: true } deal
-		? deal.coveredRecordIds.Where(id => !IsMasterOut(id)).OrderBy(id => id, StringComparer.Ordinal) : Enumerable.Empty<string>();
+		? deal.coveredRecordIds.Where(id => !MasterGone(id)).OrderBy(id => id, StringComparer.Ordinal) : Enumerable.Empty<string>();
 
 	/// <summary>The agreement has run out: its masters clause is carried out.</summary>
 	private void HandOverPledgedMasters(DistributionDeal deal) {
@@ -23,7 +23,7 @@ public partial class PlayerDesk {
 		int day = TodayIndex(), copies = 0;
 		float stock = 0f;
 		var titles = new List<string>();
-		foreach (string id in deal.coveredRecordIds.Where(id => !IsMasterOut(id)).OrderBy(id => id, StringComparer.Ordinal).ToList()) {
+		foreach (string id in deal.coveredRecordIds.Where(id => !MasterGone(id)).OrderBy(id => id, StringComparer.Ordinal).ToList()) {
 			if (RecordOrMaster(id) is not { } record) continue;
 			string title = TitleForRecord(id);
 			var artist = ArtistManager.Instance?.GetArtist(record.artistId);

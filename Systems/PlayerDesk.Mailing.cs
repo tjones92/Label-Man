@@ -119,7 +119,7 @@ public partial class PlayerDesk : Node {
 		if (!RequireHome(out message)) return false;
 		if (delegateToOffice && !CanAssignOfficeMailing) { message = "The office must have an employee on the schedule and an empty mailing tray."; return false; }
 		if (string.IsNullOrEmpty(recordId)) { message = "Pick a single to mail."; return false; }
-		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to mail right now -- the master's out."; return false; }
+		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to mail right now -- {OutReason(recordId)}."; return false; }
 		MarketRegion region = ChartManager.Instance?.GetRegionById(regionId);
 		if (region == null) { message = "No such region."; return false; }
 		if (count <= 0) { message = "Mail at least one copy."; return false; }
@@ -186,7 +186,7 @@ public partial class PlayerDesk : Node {
 		var mailing = secretary.Mailing;
 		secretary.Mailing = null;
 		Label.cashReserves += mailing.Postage;
-		if (StockFor(mailing.RecordId) is { } stock && !IsMasterOut(mailing.RecordId)) stock.PromoRemaining += mailing.Stations.Count;
+		if (StockFor(mailing.RecordId) is { } stock && !MasterGone(mailing.RecordId)) stock.PromoRemaining += mailing.Stations.Count;
 	}
 
 	private void AdvanceOfficeWork(int until) {
@@ -200,8 +200,9 @@ public partial class PlayerDesk : Node {
 		from = Math.Max(from, employee.StartDay * MinutesPerDay + OfficeShiftHours(employee.Person.Shift).Start);
 		until = Math.Min(until, paid * MinutesPerDay);
 		if (secretary.Mailing is { } queued && IsMasterOut(queued.RecordId)) {
+			string why = OutReason(queued.RecordId);
 			ReturnOfficeMailing();
-			Note("The signed mailing was returned because the master is out.");
+			Note($"The signed mailing was returned: {why}.");
 		}
 		for (int instant = from; instant < until &&
 				(secretary.Mailing != null || Office.PickTickets.Count > 0 || instant < secretary.BusyUntil); instant++) {

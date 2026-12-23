@@ -394,7 +394,7 @@ public partial class PlayerDesk {
 		int units = (int)rec.totalUnitsSold + PendingTrunkUnits(recordId);
 		// What the sale path charges: the outside publisher's share, and the writer's half of your own songs where a
 		// writer is paid. Public-domain material owes nobody.
-		float Mechanical(string songId, PublishingControlType control, string controller, string writerId, float cutIn) {
+		float Mechanical(string songId, PublishingControlType control, string controller, string writerId, float cutIn, bool flip) {
 			if (string.IsNullOrEmpty(songId) || control == PublishingControlType.PublicDomain) return 0f;
 			var routing = PublishingRoutingService.Decide(control, controller, writerId, artist, Label.labelId);
 			float share = routing.WriterArtistFraction + routing.TransferLabelFraction + routing.ExternalLeakFraction;
@@ -402,11 +402,12 @@ public partial class PlayerDesk {
 				control is PublishingControlType.LabelAffiliate or PublishingControlType.LabelBuyout;
 			if (ourSong && ((writerId != null ? ArtistManager.Instance?.GetArtist(writerId) : null) ?? artist) != null)
 				share += MechanicalRoyaltyService.WriterShare * (1f - Math.Clamp(cutIn, 0f, 1f));
-			return Money(units * MechanicalRoyaltyService.RatePerCopy * share);
+			return LicenceFor(songId)?.Kind == LicenceKind.Notice ? Money((StockFor(recordId)?.TotalPressed ?? 0) * StatutoryRate)
+				: Money(units * MechanicalRoyaltyService.RatePerCopy * share * MechanicalShare(r, flip));
 		}
 		return new(recordId, SceneDay, units, Money(units * RoyaltyPerUnit(artist, Label.labelId)), Money(RoyaltyAccounts.Unrecouped(artist, Label.labelId)),
-			Mechanical(r.songId, r.publishingControl, r.publishingControllerLabelId, r.publishingControllerArtistId, MechanicalRoyaltyService.LabelCutInShare(r, Label)),
-			Mechanical(r.bSideSongId, r.bSidePublishingControl, r.bSidePublishingControllerLabelId, r.bSidePublishingControllerArtistId, 0f),
+			Mechanical(r.songId, r.publishingControl, r.publishingControllerLabelId, r.publishingControllerArtistId, MechanicalRoyaltyService.LabelCutInShare(r, Label), false),
+			Mechanical(r.bSideSongId, r.bSidePublishingControl, r.bSidePublishingControllerLabelId, r.bSidePublishingControllerArtistId, 0f, true),
 			StockFor(recordId)?.TotalPressed ?? 0);
 	}
 

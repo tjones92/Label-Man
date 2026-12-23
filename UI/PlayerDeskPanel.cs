@@ -2441,6 +2441,7 @@ public partial class PlayerDeskPanel : Control {
 		runSizeRow.AddChild(WorkOrder.Typed("Speed", "45 rpm", 96f));
 		runSizeRow.AddChild(WorkOrder.Typed("Sides", "A + B", 96f));
 		content.AddChild(runSizeRow);
+		DrawPressLicences(desk, recordId);
 
 		var runCost = new Label { SizeFlagsHorizontal = SizeFlags.ExpandFill, AutowrapMode = TextServer.AutowrapMode.WordSmart };
 		runCost.AddThemeColorOverride("font_color", Rust);
@@ -3325,7 +3326,7 @@ public partial class PlayerDeskPanel : Control {
 
 			foreach (RecordRuntimeData record in released)
 				if (desk.IsMasterOut(record.baseRecord.recordId))
-					Body($"\"{record.baseRecord.title}\" — the master's out on this one; not yours to sell right now.");
+					Body($"\"{record.baseRecord.title}\" — {desk.OutReason(record.baseRecord.recordId)}; not yours to sell right now.");
 		}
 
 

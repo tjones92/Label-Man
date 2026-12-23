@@ -175,7 +175,7 @@ public partial class PlayerDesk {
 			Claims = Office.Claims.ToList(), ShortPayments = Office.ShortPayments.Select(p => p with { }).ToList(),
 			Papers = Office.Papers.ToList(), Checks = Office.Checks.Select(c => c with { }).ToList(),
 			PianoContract = Office.PianoContract?.Copy(), UnsignedDates = Office.UnsignedDates.Select(c => c.Copy()).ToList(),
-			RenewalPaper = Office.RenewalPaper == null ? null : Office.RenewalPaper with { }, DistributorAccounts = Office.DistributorAccounts.Select(a => a with { }).ToList(), Letters = Office.Letters.Select(l => l with { Body = l.Body?.ToList() ?? new() }).ToList(), Field = CopyField(Office.Field), Catalog = CopyCatalog(Office.Catalog) } };
+			RenewalPaper = Office.RenewalPaper == null ? null : Office.RenewalPaper with { }, DistributorAccounts = Office.DistributorAccounts.Select(a => a with { }).ToList(), Letters = Office.Letters.Select(l => l with { Body = l.Body?.ToList() ?? new() }).ToList(), Field = CopyField(Office.Field), Catalog = CopyCatalog(Office.Catalog), Legal = CopyLegal(Office.Legal) } };
 
 	private static OfficeCrewMember CopyCrew(OfficeCrewMember member) =>
 		member with { Skills = member.Skills.ToList(), Practice = member.Practice?.ToList() ?? new() };
@@ -203,6 +203,7 @@ public partial class PlayerDesk {
 		account.UnsignedDates ??= new();
 		account.Field ??= new();
 		account.Catalog ??= new();
+		account.Legal ??= new();
 		account.MoreLinesUntil ??= new();
 		if (secretary.OfficeVersion < 2) account.StorageGrace = -1;
 		if (secretary.OfficeVersion == 0 && secretary.BusyUntil > 0) account.LineOneUntil = secretary.BusyUntil;

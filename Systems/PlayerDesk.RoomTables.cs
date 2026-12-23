@@ -164,7 +164,7 @@ public partial class PlayerDesk {
 		if (!LocalScenes.Rooms || !RoomSellsRecords(room)) { message = "That room doesn't put a record table out."; return false; }
 		if (LocalScenePersistenceService.SceneIdFor(CurrentCityId) != room.PlaceId) { message = "You have to be in town for that."; return false; }
 		if (string.IsNullOrEmpty(recordId)) { message = "Pick a single to sell."; return false; }
-		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to sell right now -- the master's out."; return false; }
+		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to sell right now -- {OutReason(recordId)}."; return false; }
 		PressStock stockOnHand = StockFor(recordId);
 		if (stockOnHand == null || stockOnHand.Remaining <= 0) { message = "None of that pressed on hand -- order a run and let it come in first."; return false; }
 		RecordRuntimeData rec = ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == recordId);

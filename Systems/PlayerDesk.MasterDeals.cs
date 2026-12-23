@@ -237,7 +237,7 @@ public partial class PlayerDesk {
 	public (Record Record, bool Released, string Block) ShoppableMaster(string recordId) {
 		if (Label == null) return (null, false, "You don't have a label yet.");
 		if (string.IsNullOrEmpty(recordId)) return (null, false, "Pick a master.");
-		if (IsMasterOut(recordId)) return (null, false, $"\"{TitleForRecord(recordId)}\" is already out on a deal.");
+		if (IsMasterOut(recordId)) return (null, false, $"\"{TitleForRecord(recordId)}\" {(MasterGone(recordId) ? "is already out on a deal" : "is stopped by a court order")}.");
 		var runtime = ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == recordId);
 		if (MasterPledged(recordId))
 			return (null, runtime != null, $"\"{TitleForRecord(recordId)}\" goes to {DistributorName(Label.activeDeal.distributorId)} under your distribution agreement. It isn't yours to lease or sell.");
