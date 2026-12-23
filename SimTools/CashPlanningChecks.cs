@@ -143,6 +143,81 @@ public partial class CashPlanningChecks : Node {
 				"the bank reads cash after the storefront bill and the $3 toll is charged once");
 			overhead = desk.OfficeMonthlyOverhead;
 
+			// Staff directive §9: the cash sheet's lines, summed, are what the clock then does to the drawer.
+			{
+				label.cashReserves = 2000f;
+				int today = LocalSceneRoomService.Day(clock.CurrentDate), week = ChartManager.Instance.GetCurrentChartWeek();
+				var office = desk.CaptureState();
+				office.Secretary.PaidThrough = today + 3;
+				office.Secretary.Employee = new OfficeEmployment {
+					Person = new OfficeApplicant { Id = "check-typist", Name = "June Bell", Shift = OfficeShift.Morning, Wage = 28f },
+					StartDay = today - 4, Guarantee = 28f, ExtraMinutes = 60
+				};
+				office.Secretary.Account.Crew.Add(new OfficeCrewMember { Role = OfficeRole.ShippingClerk, Name = "Al Roe", Guarantee = 50f,
+					StartDay = today - 3, PaidThrough = today + 4, Skills = new() { 60, 60, 60, 60, 60 }, Practice = new() });
+				office.Secretary.Account.ServiceOrder = new(OfficePhoneService.Hunting, desk.OfficeServiceDate(OfficePhoneService.Hunting));
+				office.Secretary.Account.ShortPayments.Add(new() { Id = "check-short", House = "Ace Record Supply", DistributorId = "check-house", Day = today, Face = 100f, Owed = 12f });
+				office.Secretary.Account.Checks.Add(new() { Id = "check|sheet", From = "Ace Record Supply", Amount = 33f, Firm = true,
+					State = MailedCheckState.Banked, WrittenDay = today, ArrivesDay = today, CreditDay = today + 6 });
+				Check(desk.RestoreState(office, out message), message);
+				label = desk.Label;
+				desk.DebugSetPlantCredit(new PlayerDesk.PlantCredit { RecordId = "record-check", Amount = 40f, DueWeek = week + 2 });
+
+				var sheet = desk.BuildCashSheet();
+				var bank = desk.NextSolvencyCheck(label.cashReserves);
+				float Sum(CashKind kind) => sheet.Committed.Where(l => l.Kind == kind).Sum(l => l.Amount);
+				int paydays = 1 + (LocalSceneRoomService.Day(sheet.Check) - 1 - (today + 3)) / 7;
+				int crewDays = 1 + (LocalSceneRoomService.Day(sheet.Check) - 1 - (today + 4)) / 7;
+				Check(Math.Abs(sheet.CommittedTotal - bank.Overhead) < .01f && Math.Abs(sheet.CashAfter - bank.CashAfter) < .01f &&
+					Math.Abs(sheet.Drawer - sheet.CommittedTotal - sheet.CashAfter) < .01f, "The sheet and the bank forecast are one sum");
+				Check(Math.Abs(Sum(CashKind.Wages) - (28f * paydays + 50f * crewDays)) < .01f && Math.Abs(Sum(CashKind.Extras) - 2.10f) < .01f,
+					$"Guaranteed payroll and approved extras are listed apart ({Sum(CashKind.Wages):F2}, {Sum(CashKind.Extras):F2})");
+				Check(Sum(CashKind.PlantCredit) == 40f && Sum(CashKind.Office) == 5f && Math.Abs(Sum(CashKind.Rent) + Sum(CashKind.Upkeep) - (overhead + 3f)) < .01f,
+					"Plant credit, the installation, and next month's rent and upkeep with the new service");
+				Check(sheet.Expected.Count == 1 && sheet.ExpectedTotal == 33f && sheet.Disputed.Single().Amount == 12f && sheet.ToSign.Count == 0,
+					"The deposited check is expected; the held-back money is in dispute, not expected");
+				Check(sheet.AfterCheck.Count > 0 && sheet.AfterCheck.All(l => l.Date >= sheet.Check), "Paydays from the 1st follow the bank's check");
+
+				label.cashReserves = 10f;
+				var thin = desk.BuildCashSheet();
+				Check(thin.Committed.Any(l => l.Uncovered) && Math.Abs(thin.Drawer - thin.CommittedTotal - thin.CashAfter) < .01f,
+					"Wages the drawer can't meet are shown, and left out of the total");
+				label.cashReserves = 2000f;
+
+				// The signing sheet warns about the payroll, and still lets the signing through.
+				var roomy = desk.PreviewOfferResources(0f);
+				float wages = Sum(CashKind.Wages) + Sum(CashKind.Extras);
+				Check(Math.Abs(roomy.Wages.Payroll - wages) < .01f && Math.Abs(roomy.Wages.Left - sheet.CashAfter) < .01f &&
+					roomy.Rows.Any(r => r.Rubric.StartsWith("Payroll to")) && roomy.Rows.All(r => !r.Warn || !r.Rubric.StartsWith("Then")),
+					$"The signing sheet lists the payroll and what's left ({roomy.Wages.Payroll:F2}, {roomy.Wages.Left:F2})");
+				label.cashReserves = 800f;
+				var tight = desk.PreviewOfferResources(200f);
+				Check(tight.AdvanceAffordable && tight.Wages.Left < 0 && tight.Rows.Any(r => r.Warn && r.Value.Contains("short at the bank's check")),
+					$"An advance the reserve allows but payroll doesn't is flagged, not refused ({tight.Wages.Left:F2})");
+				var refused = desk.PreviewOfferResources(label.cashReserves);
+				Check(!refused.AdvanceAffordable && refused.PayrollLine.Contains("short") && !refused.PayrollLine.Contains("still sign"),
+					"when the reserve blocks the advance, the payroll line doesn't promise a signing");
+				label.cashReserves = 2000f;
+
+				AdvanceTo(sheet.Check);
+				float dawn = sheet.AfterCheck.Where(l => l.Date == sheet.Check).Sum(l => l.Amount);
+				Check(Math.Abs(label.cashReserves - (sheet.CashAfter + sheet.ExpectedTotal - dawn)) < .01f,
+					$"On the 1st the drawer is the sheet's figure plus the check that cleared ({label.cashReserves:F2} vs {sheet.CashAfter + sheet.ExpectedTotal - dawn:F2})");
+				float atFirst = label.cashReserves;
+				for (int i = 0; i < 6; i++) clock.EndDay();
+				float following = sheet.AfterCheck.Where(l => l.Date > sheet.Check).Sum(l => l.Amount);
+				Check(Math.Abs(label.cashReserves - (atFirst - following)) < .01f, $"The week after pays what was listed ({label.cashReserves:F2} vs {atFirst - following:F2})");
+
+				var cleared = desk.CaptureState();
+				cleared.Secretary.Employee = null;
+				cleared.Secretary.PaidThrough = null;
+				cleared.Secretary.Account.Crew.Clear();
+				cleared.Secretary.Account.ShortPayments.Clear();
+				Check(desk.RestoreState(cleared, out message), message);
+				label = desk.Label;
+				overhead = desk.OfficeMonthlyOverhead;
+			}
+
 			// The ceiling: a check below the credit floor closes the label at once, and the forecast says so.
 			label.cashReserves = desk.CreditFloor + overhead - 1f;
 			var floor = desk.NextSolvencyCheck(label.cashReserves);

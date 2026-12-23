@@ -503,13 +503,15 @@ public partial class PlayerDesk {
 
 	/// <summary>Dated costs already signed for, after <paramref name="after"/> through <paramref name="through"/>: the
 	/// promotion man's remaining weeks and the counter clerk's days. Each stops where the cash would.</summary>
-	private float ForecastSignedCosts(int after, int through, float cash) {
+	private float ForecastSignedCosts(int after, int through, float cash, List<CashLine> lines = null) {
 		float total = 0f;
 		if (Field.Promo is { } promo) {
 			float week = promo.Cities.Count * promo.WeeklyPerCity;
 			for (int k = 0, due = promo.NextDay; k < ContractWeeks - promo.WeeksPaid; k++, due += 7) {
 				if (due <= after || due > through) continue;
-				if (cash - total < week) break;
+				bool covered = cash - total >= week;
+				lines?.Add(new(CashKind.Field, "Promotion man's week", week, LocalSceneRoomService.Date(due), !covered));
+				if (!covered) break;
 				total += week;
 			}
 		}
@@ -518,7 +520,9 @@ public partial class PlayerDesk {
 			// Today's clerk is still to be paid until five.
 			for (int day = after == SceneDay && NowMinute < 17 * 60 ? after : after + 1; day <= through; day++) {
 				if (!CounterOpenOn(day) || !OfficeOpenAt(day * MinutesPerDay + 17 * 60)) continue;
-				if (cash - total < wage) break;
+				bool covered = cash - total >= wage;
+				lines?.Add(new(CashKind.Field, "Counter clerk's day", wage, LocalSceneRoomService.Date(day), !covered));
+				if (!covered) break;
 				total += wage;
 			}
 		}
@@ -607,9 +611,10 @@ public partial class PlayerDesk {
 		var stations = regions.SelectMany(r => (ChartManager.Instance?.ReporterStationsInRegion(r) ?? Array.Empty<RadioStation>()).Where(s => s != null))
 			.OrderBy(s => FieldUnit($"national|{day}|{s.stationId}")).Take(2 + man.Skills[1] / 25).ToList();
 		int minutes = 5 + (HasTrait(man.Trait, ChatterboxTrait) ? 1 : 0);
-		float toll = OfficeFarToll(minutes), spent = 0f;
+		float spent = 0f;
 		var lines = new List<string>();
 		foreach (var station in stations) {
+			float toll = OfficeTollTo(DistanceModel.GetCityByName(station.cityName)?.cityId, minutes);
 			if (spent + toll > campaign.TollCap) break;
 			bool has = IsServiced(campaign.RecordId, station.stationId);
 			var stock = StockFor(campaign.RecordId);
@@ -619,7 +624,7 @@ public partial class PlayerDesk {
 				OfficeExpense(MasterPostage);
 			}
 			spent += toll;
-			Office.Tolls.Add(new(NationalToll, campaign.RecordId, man.Name, day, minutes, toll));
+			if (toll > 0f) Office.Tolls.Add(new(NationalToll, campaign.RecordId, man.Name, day, minutes, toll));
 			ServiceStation(campaign.RecordId, station.stationId, has ? ReceptionistConviction : Mathf.Lerp(MailingServicedConviction, ReceptionistConviction, man.Skills[0] / 100f),
 				ServicingSource.Mailed);
 			lines.Add(has ? $"{station.callsign}: called about the copy they have." : $"{station.callsign}: called and posted a copy.");

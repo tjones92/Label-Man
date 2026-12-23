@@ -470,13 +470,15 @@ public partial class PlayerDesk {
 		Math.Max(member.Guarantee, Money(OfficeMinimumWageAt(weekStart) * 40f));
 
 	/// <summary>Crew checks falling due after <paramref name="after"/> and on or before <paramref name="through"/>.</summary>
-	private float ForecastCrewPay(int after, int through, float cash) {
+	private float ForecastCrewPay(int after, int through, float cash, List<CashLine> lines = null) {
 		float total = 0f;
 		foreach (var member in Office.Crew.Where(m => !m.Paused))
 			for (int due = member.PaidThrough; due <= through; due += 7) {
 				if (due <= after) continue;
 				float wage = due == member.PaidThrough ? member.Guarantee : CrewWageFor(member, due - 7);
-				if (cash - total < wage) break;
+				bool covered = cash - total >= wage;
+				lines?.Add(new(CashKind.Wages, $"{member.Name}, pay", wage, LocalSceneRoomService.Date(due), !covered));
+				if (!covered) break;
 				total += wage;
 			}
 		return total;

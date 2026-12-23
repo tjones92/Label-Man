@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 [Flags]
-public enum OfficePhoneService { None = 0, Extension = 1, SecondLine = 2, KeySet = 4, Hunting = 8 }
+public enum OfficePhoneService { None = 0, Extension = 1, SecondLine = 2, KeySet = 4, Hunting = 8, ExtraLine = 16, Board = 32 }
 
 public sealed record OfficeServiceOrder(OfficePhoneService Services, int Day);
 public sealed record OfficeTollTicket(string Destination, string RecordId, string Caller, int Day, int Minutes, float Cost, bool Billed = false);
@@ -28,7 +28,13 @@ public sealed record OfficeAccount {
 	public bool KeepOrderLineClear { get; set; }
 	public int LineOneUntil { get; set; }
 	public int LineTwoUntil { get; set; }
+	/// <summary>Business lines beyond the second, and when each of them is free again.</summary>
+	public int ExtraLines { get; set; }
+	public List<int> MoreLinesUntil { get; set; } = new();
 	public int OwnerBusyUntil { get; set; }
+	/// <summary>When the owner's own telephone conversation ends, and when a caller they've put on hold gets picked up.</summary>
+	public int OwnerCallUntil { get; set; }
+	public int OwnerHoldUntil { get; set; }
 	public OfficePlantCall PlantCall { get; set; }
 	public OfficeReliefShift Relief { get; set; }
 	public OfficeReliefShift LastRelief { get; set; }
@@ -81,7 +87,8 @@ public partial class PlayerDesk {
 	public float StorefrontRent => CityProfiles.StorefrontRent(Label?.homeCityId);
 	public float OfficeRent => PremisesRent(OfficePremisesLevel);
 	public float StorefrontMoveQuote => StorefrontRent + OfficeMoveCost;
-	public float OfficeRecurringDelta => OfficeRent - RoomRent + ServiceMonthly(Office.Services) + CatalogMonthly;
+	public float OfficeRecurringDelta => OfficeRent - RoomRent + ServiceMonthly(Office.Services) +
+		ServiceMonthly(OfficePhoneService.ExtraLine) * Office.ExtraLines + CatalogMonthly;
 	public float OfficeMonthlyOverhead => Label?.GetMonthlyOverhead() ?? 0f;
 	public float UnbilledOfficeTolls => Office.Tolls.Where(t => !t.Billed).Sum(t => t.Cost);
 	public int EarliestOfficeMove => OfficeBusinessDay(SceneDay + 6, 1);
@@ -94,7 +101,8 @@ public partial class PlayerDesk {
 
 	private static readonly (OfficePhoneService Service, float Connect, float Monthly, int Days)[] OfficeServiceRates = {
 		(OfficePhoneService.Extension, 8, 2, 2), (OfficePhoneService.SecondLine, 20, 9, 3),
-		(OfficePhoneService.KeySet, 35, 9, 3), (OfficePhoneService.Hunting, 5, 3, 2)
+		(OfficePhoneService.KeySet, 35, 9, 3), (OfficePhoneService.Hunting, 5, 3, 2),
+		(OfficePhoneService.ExtraLine, 20, 9, 3), (OfficePhoneService.Board, 120, 30, 5)
 	};
 
 	public static float ServiceConnection(OfficePhoneService services) =>
@@ -154,7 +162,8 @@ public partial class PlayerDesk {
 		minute >= shift.Start && minute < shift.End && shift.BusyUntil <= day * MinutesPerDay + minute;
 
 	private bool TryReliefAnswer(PendingRing ring, int minute, int line) {
-		if ((line != 0 && line != 1) || !OfficeReliefAvailableAt(ring.Day, minute)) return false;
+		// Without a board the relief has only the extension on No. 1.
+		if (line < 0 || line > 1 && !OfficeBoard || !OfficeReliefAvailableAt(ring.Day, minute)) return false;
 		var shift = Office.Relief;
 		int end = ring.Day * MinutesPerDay + minute + (ring.Kind == RingKind.Visit ? 2 : PickUpMinutes);
 		CaptureOfficeCall(ring, minute, shift.Name);
@@ -169,7 +178,9 @@ public partial class PlayerDesk {
 		var combined = services | Office.Services;
 		if (Office.ServiceOrder != null || services == OfficePhoneService.None || (services & ~known) != 0 ||
 			(services & Office.Services) != 0 || !Office.Storefront && combined != OfficePhoneService.Extension ||
-			(combined & (OfficePhoneService.KeySet | OfficePhoneService.Hunting)) != 0 && !combined.HasFlag(OfficePhoneService.SecondLine)) {
+			(combined & (OfficePhoneService.KeySet | OfficePhoneService.Hunting | OfficePhoneService.ExtraLine)) != 0 && !combined.HasFlag(OfficePhoneService.SecondLine) ||
+			services.HasFlag(OfficePhoneService.ExtraLine) && OfficeLines >= OfficeLineLimit ||
+			services.HasFlag(OfficePhoneService.Board) && OfficePremisesLevel < 3) {
 			message = "Those services cannot be ordered for this office."; return false;
 		}
 		var order = new OfficeServiceOrder(services, OfficeServiceDate(services));
@@ -223,10 +234,12 @@ public partial class PlayerDesk {
 			return;
 		}
 		OfficeExpense(charge);
-		Office.Services |= order.Services;
+		// An extra number is counted, not flagged, so another can be ordered after it.
+		if (order.Services.HasFlag(OfficePhoneService.ExtraLine)) Office.ExtraLines++;
+		Office.Services |= order.Services & ~OfficePhoneService.ExtraLine;
 		Label.PlayerOfficeOverheadDelta = OfficeRecurringDelta;
 		Office.ServiceOrder = null;
-		Note($"The telephone company connected {order.Services}. Paid ${charge:F2}.");
+		Note($"The telephone company connected the {ServiceNames(order.Services)}. Paid ${charge:F2}.");
 	}
 
 	private void BillOfficeAccount(GameDate date) {
@@ -238,11 +251,18 @@ public partial class PlayerDesk {
 		Office.Tolls.RemoveAll(t => t.Day < LocalSceneRoomService.Day(date) - 6);
 	}
 
-	private int OfficeLineEnd(int line) => line == 2 ? Office.LineTwoUntil : Office.LineOneUntil;
+	private int OfficeLineEnd(int line) => line == 1 ? Office.LineOneUntil : line == 2 ? Office.LineTwoUntil :
+		line - 3 < Office.MoreLinesUntil.Count ? Office.MoreLinesUntil[line - 3] : 0;
 	private void OccupyOfficeLine(int line, int until) {
 		if (line == 1) Office.LineOneUntil = until;
 		if (line == 2) Office.LineTwoUntil = until;
+		if (line < 3) return;
+		while (Office.MoreLinesUntil.Count < line - 2) Office.MoreLinesUntil.Add(0);
+		Office.MoreLinesUntil[line - 3] = until;
 	}
+	/// <summary>The first line from <paramref name="from"/> up that nobody is using, or 0.</summary>
+	private int FreeOfficeLine(int from, int instant) =>
+		Enumerable.Range(from, Math.Max(0, OfficeLines - from + 1)).FirstOrDefault(line => OfficeLineEnd(line) <= instant);
 	public bool OfficeLineBusy(int line) => OfficeLineEnd(line) > OfficeNow;
 	public bool OfficePlantCallerOnHold => Office.PlantCall is { } call && call.HeldUntil > OfficeNow;
 	private int OfficeDialedLine(PendingRing ring) => OfficeSecondLine && Office.PlantOnSecondLine &&
@@ -252,8 +272,8 @@ public partial class PlayerDesk {
 		if (ring.Kind == RingKind.Visit) return 0;
 		int dialed = OfficeDialedLine(ring);
 		if (OfficeLineEnd(dialed) <= instant) return dialed;
-		int alternate = 3 - dialed;
-		return dialed == 1 && OfficeCanHunt && OfficeLineEnd(alternate) <= instant ? alternate : -1;
+		int next = dialed == 1 && OfficeCanHunt ? FreeOfficeLine(2, instant) : 0;
+		return next > 0 ? next : -1;
 	}
 
 	public string OfficePlantCallTitle => pressOrders.OrderBy(p => p.ShownArrives).Select(p => TitleForRecord(p.RecordId)).FirstOrDefault();
@@ -315,33 +335,36 @@ public partial class PlayerDesk {
 
 	public IEnumerable<OfficeOrderMessage> OfficeCallbacks => Office.OrderMessages.Where(m => OfficeNow + PickUpMinutes < m.Deadline);
 	public string GetOfficeCallbackShop(OfficeOrderMessage message) => GetStop(message.Call.StopId)?.DisplayName ?? "the shop";
+	public float OfficeCallbackToll(OfficeOrderMessage message) => OfficeTollTo(GetStop(message.Call.StopId)?.CityId, PickUpMinutes);
 	public bool ReturnOfficeOrderCall(string id, out string message) {
 		if (!RequirePhysicalOffice(out message)) return false;
 		var callback = OfficeCallbacks.FirstOrDefault(m => m.Id == id);
 		if (callback == null) { message = "The shop's callback window has closed."; return false; }
+		var ring = LoadRing(callback.Call);
+		var shop = GetStop(ring.StopId);
+		float toll = OfficeTollTo(shop?.CityId, PickUpMinutes);
+		int day = SceneDay;
 		if (!TakeOfficePhoneTime(PickUpMinutes)) {
 			message = "A callback needs a free line and five minutes."; return false;
 		}
 		Office.OrderMessages.Remove(callback);
-		var ring = LoadRing(callback.Call);
+		if (toll > 0f) Office.Tolls.Add(new(shop?.DisplayName, ring.RecordId, "Owner", day, PickUpMinutes, toll));
 		AnswerRing(ring, countIncoming: false);
-		message = $"Order confirmed with {GetStop(ring.StopId)?.DisplayName}.";
+		message = $"Order confirmed with {shop?.DisplayName}." + (toll > 0f ? $" ${toll:F2} long distance on the next bill." : "");
 		Changed?.Invoke();
 		return true;
 	}
 
 	private int AvailableOutgoingLine() {
 		if (!OfficeOpenAt(OfficeNow) || Office.OwnerBusyUntil > OfficeNow) return 0;
-		if (OfficeSecondLine && Office.KeepOrderLineClear) return OfficeLineBusy(2) ? 0 : 2;
-		if (OfficeSecondLine && !OfficeLineBusy(2) && OfficeLineBusy(1)) return 2;
-		return OfficeLineBusy(1) ? 0 : 1;
+		if (OfficeSecondLine && Office.KeepOrderLineClear) return FreeOfficeLine(2, OfficeNow);
+		return OfficeLineBusy(1) ? FreeOfficeLine(2, OfficeNow) : 1;
 	}
 
 	private bool TakeOfficePhoneTime(int minutes) {
 		int line = AvailableOutgoingLine();
 		if (line == 0 || TimeManager.Instance?.CanAffordMinutes(minutes) != true) return false;
-		Office.OwnerBusyUntil = OfficeNow + minutes;
-		OccupyOfficeLine(line, Office.OwnerBusyUntil);
+		StartOwnerCall(line, OfficeNow + minutes);
 		return DeskSpendMinutes(minutes);
 	}
 

@@ -42,18 +42,24 @@ public partial class PlayerDesk {
 		return TimeManager.Instance?.CanAffordMinutes(ShopStockCallMinutes) == true ? null : "Not enough time left today.";
 	}
 
+	internal float ShopStockCallToll(string stopId) => OfficeTollTo(GetStop(stopId)?.CityId, ShopStockCallMinutes);
+
 	internal bool CallShopForStock(string stopId, out string message) {
 		var shop = GetStop(stopId);
 		if (shop?.Kind != StopKind.Shop) { message = "No such record shop."; return false; }
 		message = ShopStockCallBlocked();
 		if (message != null) return false;
+		float toll = ShopStockCallToll(stopId);
+		int day = SceneDay;
 		if (!TakeOfficePhoneTime(ShopStockCallMinutes)) { message = "The stock call needs a free line and time at the desk."; return false; }
+		if (toll > 0f) Office.Tolls.Add(new(shop.DisplayName, null, "Owner", day, ShopStockCallMinutes, toll));
 		LearnShopStock(shop);
 		var titles = shop.StockReport.Records.Where(pair => pair.Value.Remaining > 0)
 			.Select(pair => $"“{TitleForRecord(pair.Key)}” × {pair.Value.Remaining:N0}");
 		string stock = string.Join(", ", titles);
 		message = stock.Length == 0 ? $"{shop.DisplayName} has none of your records on the shelf."
 			: $"{shop.DisplayName} has {stock} on the shelf.";
+		if (toll > 0f) message += $" ${toll:F2} long distance on the next bill.";
 		Note(message);
 		Changed?.Invoke();
 		return true;

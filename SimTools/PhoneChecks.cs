@@ -24,6 +24,115 @@ public partial class PhoneChecks : Node {
 	private int checks;
 	private void Check(bool ok, string why) { if (!ok) throw new InvalidOperationException(why); checks++; GD.Print("ok: " + why); }
 
+	/// <summary>Lines past the second, the attendant's board, a caller on hold, and long distance. Runs on captures of its
+	/// own, at 10:05 on the same day, and moves no days.</summary>
+	private void CheckSwitchboard(PlayerDesk desk, TimeManager clock, PlayerSaveData replay, System.Collections.Generic.List<PlayerDesk.PlayerStop> shops, string city) {
+		string message;
+		int today = LocalSceneRoomService.Day(clock.CurrentDate);
+		var shop = shops[0];
+		PlayerSaveData Office(Action<OfficeAccount> set, bool frontDesk = true) {
+			clock.RestoreClock(clock.CurrentDate, 10, 5);
+			Check(desk.RestoreState(replay, out message), "restore the office: " + message);
+			var state = desk.CaptureState();
+			state.PendingRings.Clear();
+			state.InboundCalls.Clear();
+			state.PressOrders.Clear();
+			if (!frontDesk) { state.Secretary.Employee = null; state.Secretary.PaidThrough = null; }
+			var account = state.Secretary.Account;
+			account.Services = OfficePhoneService.SecondLine | OfficePhoneService.KeySet;
+			account.PlantCall = null;
+			account.Relief = null;
+			account.PlantOnSecondLine = account.KeepOrderLineClear = false;
+			account.LineOneUntil = account.LineTwoUntil = account.OwnerBusyUntil = 0;
+			set(account);
+			return state;
+		}
+		void Load(PlayerSaveData state) {
+			clock.RestoreClock(clock.CurrentDate, 10, 5);
+			Check(desk.RestoreState(state, out message), "restore the switchboard fixture: " + message);
+		}
+		int now = today * 1440 + 605;
+		PendingRing Ring(int minute) {
+			desk.QueueRingForChecks(shop, "chk_board");
+			var ring = desk.PendingRingsForChecks.Single(r => r.RecordId == "chk_board");
+			ring.Day = today;
+			ring.Tries = new() { minute };
+			return ring;
+		}
+
+		Check(PlayerDesk.PremisesLines(0) == 1 && PlayerDesk.PremisesLines(1) == 2 && PlayerDesk.PremisesLines(2) == 4 &&
+			PlayerDesk.PremisesLines(3) == 6, "the room takes one line, the storefront two, the house four and the suite six");
+		Load(Office(a => { }));
+		desk.Label.cashReserves = 2000f;
+		Check(!desk.SignPhoneServiceOrder(OfficePhoneService.ExtraLine, out _) && !desk.SignPhoneServiceOrder(OfficePhoneService.Board, out _),
+			"the storefront takes no third line and no attendant's board");
+
+		const OfficePhoneService suiteOrder = OfficePhoneService.ExtraLine | OfficePhoneService.Board;
+		Load(Office(a => { a.Building = 3; a.ServiceOrder = new(suiteOrder, today); }));
+		desk.Label.cashReserves = 2000f;
+		float overhead = desk.OfficeMonthlyOverhead;
+		Check(desk.PassTime(1, out message) && desk.OfficeLines == 3 && desk.OfficeBoard && desk.Label.cashReserves == 2000f - 140f &&
+			desk.OfficeMonthlyOverhead == overhead + 39f, "a third line and a board cost $140 to connect and $39 a month");
+		Check(desk.SignPhoneServiceOrder(OfficePhoneService.ExtraLine, out message), "a fourth line can be ordered after the third: " + message);
+		Check(desk.RestoreState(desk.CaptureState(), out message) && desk.OfficeLines == 3 &&
+			desk.Office.ServiceOrder.Services == OfficePhoneService.ExtraLine, "the extra line and the open order survive a reload");
+
+		var threeLines = Office(a => { a.Building = 3; a.ExtraLines = 1; a.LineOneUntil = a.LineTwoUntil = now + 60; });
+		Load(threeLines);
+		Ring(606);
+		int busy = desk.Office.BusyAttempts;
+		Check(clock.SpendMinutes(3) && desk.Office.BusyAttempts == busy + 1 && !desk.HasOpenCall(shop.StopId, "chk_board"),
+			"without hunting a busy listed number gives the shop a busy signal");
+		threeLines.Secretary.Account.Services |= OfficePhoneService.Hunting;
+		Load(threeLines);
+		Ring(606);
+		Check(clock.SpendMinutes(3) && desk.HasOpenCall(shop.StopId, "chk_board") && desk.OfficeLineBusy(3),
+			"with hunting the call finds No. 3 and the front desk takes it");
+
+		var clerkBusy = Office(a => {
+			a.Building = 3;
+			a.Crew.Clear();
+			a.Crew.Add(new() { Role = OfficeRole.Distribution, Name = "Carl Dunn", Skills = new() { 50, 50, 50, 50, 50 },
+				StartDay = today, PaidThrough = today + 7, Guarantee = 60f });
+		});
+		clerkBusy.Secretary.BusyUntil = now + 60;
+		Load(clerkBusy);
+		Ring(606);
+		Check(clock.SpendMinutes(3) && !desk.HasOpenCall(shop.StopId, "chk_board"),
+			"without a board a colleague can't reach the call while the front desk is talking");
+		clerkBusy.Secretary.Account.Services |= OfficePhoneService.Board;
+		Load(clerkBusy);
+		Ring(606);
+		Check(clock.SpendMinutes(3) && desk.HasOpenCall(shop.StopId, "chk_board") &&
+			desk.SecretarySlips.Any(s => s.TakenBy == "Carl Dunn" && s.StopId == shop.StopId),
+			"the board puts it through to the distribution man, who leaves the slip");
+
+		var alone = Office(a => a.KeepOrderLineClear = true, frontDesk: false);
+		Load(alone);
+		Ring(605);
+		int answered = desk.RingsAnswered;
+		Check(desk.CallShopForStock(shop.StopId, out message) && desk.RingsAnswered == answered &&
+			!desk.HasOpenCall(shop.StopId, "chk_board") && desk.Log.Take(6).Any(l => l.Contains("they hung up")),
+			"a caller left holding through most of a fifteen-minute call hangs up: " + message);
+		Load(alone);
+		Ring(617);
+		answered = desk.RingsAnswered;
+		Check(desk.CallShopForStock(shop.StopId, out message) && desk.RingsAnswered == answered + 1 &&
+			desk.HasOpenCall(shop.StopId, "chk_board") && desk.Office.OwnerBusyUntil == now + 20,
+			"a caller who rings near the end holds, and is picked up when the owner hangs up");
+		alone.Secretary.Account.Services = OfficePhoneService.SecondLine;
+		Load(alone);
+		Ring(617);
+		Check(desk.CallShopForStock(shop.StopId, out message) && !desk.HasOpenCall(shop.StopId, "chk_board"),
+			"with no key set there is no hold button, and the second call rings out");
+
+		var other = DistanceModel.GetCityById("chicago");
+		Check(other != null && desk.OfficeTollTo(city, 5) == 0f && desk.OfficeTollTo("cleveland", 5) == .75f &&
+			desk.OfficeTollTo("chicago", 5) == 3f && desk.OfficeTollTo("nowhere-known", 3) == 1.8f,
+			"across town is free, Cleveland bills the near rate from Detroit and Chicago the far one");
+		clock.RestoreClock(clock.CurrentDate, 10, 5);
+	}
+
 	public override void _Ready() {
 		try {
 			PlayerDesk.AutosaveOffForChecks = true;
@@ -453,6 +562,8 @@ public partial class PhoneChecks : Node {
 						desk.NowMinute == 613, "minute steps and a long errand produce the same slip, minutes and toll");
 				}
 			}
+			CheckSwitchboard(desk, clock, replay, shops, city);
+
 			clock.RestoreClock(clock.CurrentDate, 10, 5);
 			Check(desk.RestoreState(replay, out message), message);
 			desk.QueueIndustryCallForChecks(new() {

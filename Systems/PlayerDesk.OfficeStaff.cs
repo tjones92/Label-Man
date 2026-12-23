@@ -180,6 +180,8 @@ public partial class PlayerDesk {
 		secretary.HiredDay = start;
 		secretary.WorkCursor = SceneDay * MinutesPerDay + NowMinute;
 		secretary.BusyUntil = secretary.WorkCursor;
+		// Wages are paid after the week is worked, never at signing (the usual 1960 practice; staff directive §3).
+		// The cash sheet shows the first payday as committed, so a hire still has to be reckoned for.
 		secretary.PaidThrough = start + 7;
 		message = $"{person.Name} starts {LocalSceneRoomService.Date(start).ToHeadlineString()}. First payday is {SecretaryPayday}.";
 		Note(message);
@@ -241,7 +243,7 @@ public partial class PlayerDesk {
 			employee.Arrears = 0;
 		}
 		employee.ProductiveMinutes = 0;
-		secretary.PaidThrough = start + 7;
+		secretary.PaidThrough = start + 7;   // paid at the end of the week, as on signing
 		message = $"{employee.Person.Name} returns {LocalSceneRoomService.Date(start).ToHeadlineString()}.";
 		Note(message);
 		Changed?.Invoke();

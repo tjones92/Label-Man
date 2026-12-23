@@ -235,7 +235,7 @@ public partial class PlayerDeskPanel {
 		var bank = new VBoxContainer();
 		bank.AddThemeConstantOverride("separation", 10);
 		inset.AddChild(bank);
-		bank.AddChild(FileText($"{check.Date.ShortMonthName.ToUpperInvariant()} {check.Date.day}   /   FORECAST AFTER OVERHEAD", PaperTheme.Print, 14, Ink));
+		bank.AddChild(FileText($"{check.Date.ShortMonthName.ToUpperInvariant()} {check.Date.day}   /   AFTER THE BANK'S CHECK", PaperTheme.Print, 14, Ink));
 		string forecast = check.CashAfter.ToString(check.CashAfter == MathF.Round(check.CashAfter) ? "$#,##0;−$#,##0;$0" : "$#,##0.00;−$#,##0.00;$0");
 		bank.AddChild(FileText(forecast, PaperTheme.TypedBold, 38, check.CashAfter < 0 ? CashRed : AccountsInk));
 		var limits = new VBoxContainer();
@@ -251,14 +251,18 @@ public partial class PlayerDeskPanel {
 			var slip = PaperModal.Open(this, "BANK RULES");
 			slip.AddText(PlayerDesk.SolvencyRuleText);
 			slip.AddText($"Signing reserve · two months of overhead ({Money(reserve)}).");
-			slip.AddText($"{check.Date.ToHeadlineString()}   /   Bills, wages and tolls   ${check.Overhead:N2}");
+			slip.AddText($"{check.Date.ToHeadlineString()}   /   Committed before the check   ${check.Overhead:N2}");
 			float royalties = desk.PerformanceDueBy(LocalSceneRoomService.Day(check.Date));
 			if (royalties > 0) slip.AddText($"Performance royalties due   +${royalties:N2}");
 			if (check.BackerPayment > 0) slip.AddText($"Backer’s payment   −${check.BackerPayment:N2}");
+			if (check.LienPayment > 0) slip.AddText($"The lien   −${check.LienPayment:N2}");
 			slip.AddText($"Forecast balance   {forecast}");
 			slip.AddButton("BACK TO BOOKS", null);
 		};
 		bank.AddChild(rules);
+		var sheetLink = Btn("CASH SHEET  ›");
+		sheetLink.Pressed += () => ShowBooks(BookPage.Sheet);
+		bank.AddChild(sheetLink);
 		if (desk.Books.FirstOrDefault() is { } week) {
 			var last = Btn($"LAST WEEK   ·   {week.Units:N0} sold   ·   ${week.Earned:N2} earned   ·   ${week.Banked:N2} banked   ›");
 			last.Pressed += () => ShowBooks(BookPage.Statements);

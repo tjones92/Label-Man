@@ -167,7 +167,7 @@ public partial class PlayerDesk {
 		Search = secretary.Search is { } s ? s with { Applicants = s.Applicants.Select(a => a with { }).ToList() } : null,
 		Mailing = secretary.Mailing is { } m ? m with { Stations = m.Stations.ToList() } : null,
 		WorkCursor = secretary.WorkCursor, BusyUntil = secretary.BusyUntil, FinalWagesOwed = secretary.FinalWagesOwed,
-		Account = Office with { Tolls = Office.Tolls.ToList(), OrderMessages = Office.OrderMessages.ToList(),
+		Account = Office with { Tolls = Office.Tolls.ToList(), MoreLinesUntil = Office.MoreLinesUntil.ToList(), OrderMessages = Office.OrderMessages.ToList(),
 			Proofs = Office.Proofs.ToList(), Shipments = Office.Shipments.ToList(), Returns = Office.Returns.ToList(),
 			PickTickets = Office.PickTickets.Select(t => t with { }).ToList(), Released = Office.Released.ToList(),
 			Crew = Office.Crew.Select(CopyCrew).ToList(),
@@ -203,6 +203,7 @@ public partial class PlayerDesk {
 		account.UnsignedDates ??= new();
 		account.Field ??= new();
 		account.Catalog ??= new();
+		account.MoreLinesUntil ??= new();
 		if (secretary.OfficeVersion < 2) account.StorageGrace = -1;
 		if (secretary.OfficeVersion == 0 && secretary.BusyUntil > 0) account.LineOneUntil = secretary.BusyUntil;
 		if (secretary.PaidThrough.HasValue && OfficeEmployee == null) {
@@ -232,21 +233,31 @@ public partial class PlayerDesk {
 		return (renewal, earned, extras, earned + extras, nextStrain, employee.Person.Shift == OfficeShift.Legacy || nextStrain >= 8);
 	}
 
-	private float ForecastOfficeChecks(ref OfficeForecast payroll, int through, float cash) {
+	/// <summary>The one dated walk through the paydays ahead. <paramref name="lines"/>, when given, receives each payment
+	/// the total is made of, and each the cash wouldn't reach (marked, and left out of the total).</summary>
+	private float ForecastOfficeChecks(ref OfficeForecast payroll, int through, float cash, List<CashLine> lines = null) {
 		float total = 0f;
-		if (through > SceneDay && payroll.FinalWages > 0 && cash >= payroll.FinalWages) {
-			total = payroll.FinalWages;
-			payroll.FinalWages = 0f;
+		if (through > SceneDay && payroll.FinalWages > 0) {
+			bool covered = cash >= payroll.FinalWages;
+			lines?.Add(new(CashKind.FinalWages, "Final wages owed", payroll.FinalWages, LocalSceneRoomService.Date(SceneDay + 1), !covered));
+			if (covered) {
+				total = payroll.FinalWages;
+				payroll.FinalWages = 0f;
+			}
 		}
 		if (through > payroll.CrewCounted) {
-			total += ForecastCrewPay(payroll.CrewCounted, through, cash - total);
-			total += ForecastSignedCosts(payroll.CrewCounted, through, cash - total);
+			total += ForecastCrewPay(payroll.CrewCounted, through, cash - total, lines);
+			total += ForecastSignedCosts(payroll.CrewCounted, through, cash - total, lines);
 			payroll.CrewCounted = through;
 		}
 		if (OfficeEmployee is not { Paused: false } employee) return total;
 		while (payroll.Due is int payday && payday <= through) {
 			var check = OfficeCheckDue(employee, payday, payroll.Guarantee, payroll.Minutes, payroll.Strain);
-			if (cash - total < check.Total) { payroll.Due = null; break; }
+			bool covered = cash - total >= check.Total;
+			var date = LocalSceneRoomService.Date(payday);
+			if (check.Base > 0) lines?.Add(new(CashKind.Wages, $"{employee.Person.Name}, pay", check.Base, date, !covered));
+			if (check.Extras > 0) lines?.Add(new(CashKind.Extras, $"{employee.Person.Name}, extra hours", check.Extras, date, !covered));
+			if (!covered) { payroll.Due = null; break; }
 			total += check.Total;
 			if (check.NeedsAgreement) { payroll.Due = null; break; }
 			payroll = payroll with { Due = payday + 7, Guarantee = check.Guarantee, Minutes = 0, Strain = check.Strain };

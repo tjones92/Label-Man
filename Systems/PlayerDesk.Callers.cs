@@ -144,8 +144,7 @@ public partial class PlayerDesk {
 			int instant = ring.Day * MinutesPerDay + ring.Tries[0];
 			int line = RouteOfficeRing(ring, instant);
 			if (line >= 0 && OfficeOpenAt(instant) && (ring.Kind != RingKind.Decision || DecisionCallCanRing(ring, ring.Day, ring.Tries[0])) &&
-				(TrySecretaryAnswer(ring, ring.Tries[0], line) || TryReliefAnswer(ring, ring.Tries[0], line) ||
-				TryOfficeHoldForOrder(ring, instant, line))) return;
+				TryStaffAnswer(ring, instant, ring.Tries[0], line)) return;
 		}
 		LetUnansweredCallerRetry(ring);
 	}
@@ -170,8 +169,9 @@ public partial class PlayerDesk {
 		try {
 			ringingNow = null;
 			lastCallerCard = card;
-			Office.OwnerBusyUntil = OfficeNow + PickUpMinutes;
-			OccupyOfficeLine(line, Office.OwnerBusyUntil);
+			// A knock at the door takes the time without tying up a line.
+			if (line > 0) StartOwnerCall(line, OfficeNow + PickUpMinutes);
+			else Office.OwnerBusyUntil = OfficeNow + PickUpMinutes;
 			AnswerRing(ring);
 			if (TimeManager.Instance?.CanAffordMinutes(PickUpMinutes) == true) DeskSpendMinutes(PickUpMinutes);
 		} finally { pickingUp = false; lastCallerCard = null; }

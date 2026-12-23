@@ -4,7 +4,7 @@ using System.Linq;
 public partial class PlayerDeskPanel {
 	private string selectedShopToCall;
 	private HBoxContainer fileLinks;
-	private enum BookPage { Finances, Cash, Statements, Accounts, Publishing }
+	private enum BookPage { Finances, Sheet, Cash, Statements, Accounts, Publishing }
 	private BookPage booksPage;
 
 	private void ShowBooks(BookPage page) {
@@ -17,7 +17,7 @@ public partial class PlayerDeskPanel {
 	private void BooksLinks() {
 		fileLinks.Show();
 		foreach (var page in System.Enum.GetValues<BookPage>()) {
-			string title = page == BookPage.Cash ? "RAISE CASH" : page.ToString().ToUpperInvariant();
+			string title = page switch { BookPage.Cash => "RAISE CASH", BookPage.Sheet => "CASH SHEET", _ => page.ToString().ToUpperInvariant() };
 			fileLinks.AddChild(FileChoice(title, currentTab == 4 && booksPage == page, () => ShowBooks(page)));
 		}
 		fileLinks.AddChild(FileChoice("LEDGER", currentTab == LedgerTab, () => GoToTab(LedgerTab, PageLedger)));
@@ -98,7 +98,8 @@ public partial class PlayerDeskPanel {
 	}
 
 	private Button ShopStockCallButton(PlayerDesk desk, System.Func<string> shopId) {
-		var call = Btn($"CALL FOR STOCK ({PlayerDesk.ShopStockCallMinutes}m)");
+		float toll = desk.ShopStockCallToll(shopId());
+		var call = Btn($"CALL FOR STOCK ({PlayerDesk.ShopStockCallMinutes}m{(toll > 0f ? $" · ${toll:F2}" : "")})");
 		string blocked = desk.ShopStockCallBlocked();
 		call.Disabled = blocked != null;
 		call.TooltipText = blocked ?? "Ask what's left of your records.";

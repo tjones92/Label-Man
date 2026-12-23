@@ -199,18 +199,20 @@ public partial class PlayerDesk {
 				pendingRings.Remove(ring);
 				ring.Tries.Clear();
 				// Keep the single-line solo route's automatic pickup behavior.
-				if (HasSecretary || Office.Storefront) {
-					Office.OwnerBusyUntil = instant + PickUpMinutes;
-					OccupyOfficeLine(line, Office.OwnerBusyUntil);
-				}
+				if (HasSecretary || Office.Storefront) StartOwnerCall(line, instant + PickUpMinutes);
 				AnswerRing(ring, answeredMinute: minute);
-			} else if (line >= 0 && OfficeOpenAt(instant) && (TrySecretaryAnswer(ring, minute, line) || TryReliefAnswer(ring, minute, line) ||
-				TryOfficeHoldForOrder(ring, instant, line))) {
+			} else if (line >= 0 && OfficeOpenAt(instant) && TryStaffAnswer(ring, instant, minute, line)) {
 				pendingRings.Remove(ring);
 				ring.Tries.Clear();
 			} else if (!graceEnd && line > 0 && OfficeOpenAt(instant) && (Office.Storefront || HasSecretary)) {
 				ring.WaitingLine = line;
 				OccupyOfficeLine(line, instant + 1);
+			} else if (graceEnd && line > 0 && OfficeOpenAt(instant) && inOffice && (AtTheDeskNow || !HasSecretary) &&
+					(!ring.RepeatOrder || ring.Day == today && AtTheDeskNow) &&
+					(ring.Kind != RingKind.Decision || ring.Day == today && DecisionCallCanRing(ring, ring.Day, minute)) &&
+					TryOwnerHold(ring, instant, minute, line)) {
+				pendingRings.Remove(ring);
+				ring.Tries.Clear();
 			} else {
 				if (ring.Kind != RingKind.Visit) {
 					if (line < 0) Office.BusyAttempts++;

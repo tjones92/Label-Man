@@ -137,7 +137,8 @@ public partial class PlayerDesk {
 		if (AvailableOutgoingLine() == 0) return "The line is in use.";
 		return TimeManager.Instance.CanAffordMinutes(DistributorCallMinutes) ? null : "Not enough time left today.";
 	}
-	public float DistributorCallToll => RenewalPaper is { } paper && DistributorOf(paper.DistributorId)?.homeCityId == Label.homeCityId ? 0f : OfficeFarToll(DistributorCallMinutes);
+	public float DistributorCallToll => RenewalPaper is { } paper && DistributorOf(paper.DistributorId) is { } distributor
+		? OfficeTollTo(distributor.homeCityId, DistributorCallMinutes) : OfficeFarToll(DistributorCallMinutes);
 
 	/// <summary>One call to ask for the terms in force. A Top 40 record in the last year is reason enough for them.</summary>
 	public bool AskForOldTerms(out string message) {

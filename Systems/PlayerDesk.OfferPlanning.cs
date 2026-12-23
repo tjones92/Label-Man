@@ -8,7 +8,7 @@ public partial class PlayerDesk {
         float SigningReserve, bool AdvanceAffordable, int RosterUsed, int RosterCapacity, bool RosterSpace,
         bool Renewal, float PendingAppointmentFees, int PendingAppointmentCount, float BudgetSessionCost,
         float CashAfterFeesAndSession, bool Home, bool ConsoleFree, int MeetingHours, bool MeetingFits,
-        string AppointmentRisk, IReadOnlyList<string> FeeDetails) {
+        string AppointmentRisk, IReadOnlyList<string> FeeDetails, (GameDate Check, float Payroll, float Left) Wages) {
         public string Summary =>
             $"Cash after advance: ${CashAfterAdvance:N0} · signing reserve: ${SigningReserve:N0} (2 months of current ${MonthlyOverhead:N0} overhead) · " +
             (AdvanceAffordable ? "reserve covered." : $"must leave more than ${SigningReserve:N0}; lower the advance or wait for more cash.") +
@@ -19,7 +19,15 @@ public partial class PlayerDesk {
             (!Home ? "Return home to use this route. " : "") + (!ConsoleFree ? "Print or scrap the session on the console first. " : "") +
             "Material, consent and a free date still need checking. This is one session estimate, not a funded promise or a release budget; pressing, distribution, travel and later overhead are extra." +
             $"\nMeeting: {MeetingHours}h · " + (MeetingFits ? "fits today's remaining hours." : "does not fit today's remaining hours.") +
-            (AppointmentRisk == null ? "" : "\n" + AppointmentRisk);
+            (AppointmentRisk == null ? "" : "\n" + AppointmentRisk) +
+            (Wages.Payroll > 0 ? $"\nPayroll to {Wages.Check.ShortMonthName} {Wages.Check.day}: ${Wages.Payroll:N0}. {PayrollLine}" : "");
+
+        /// <summary>What the advance leaves once wages and every other committed bill are met. It never blocks a signing.</summary>
+        public string PayrollLine => Wages.Left >= 0
+            ? $"${Wages.Left:N0} left at the bank's check after the advance and every committed bill."
+            : $"${-Wages.Left:N0} short at the bank's check after the advance and every committed bill." +
+                // Only say so when nothing else on the sheet is stopping the signature.
+                (AdvanceAffordable && (Renewal || RosterSpace) ? " You can still sign." : "");
 
         /// <summary>One line of the contract form's breakdown: a short rubric, what it comes to, and whether it needs the player's eye.</summary>
         public readonly record struct Row(string Rubric, string Value, bool Warn);
@@ -35,6 +43,10 @@ public partial class PlayerDesk {
                     new("Recording estimate", $"${BudgetSessionCost:N0} for one {MinSessionHours}h home budget session", false),
                     new("Left after all that", $"${CashAfterFeesAndSession:N0}" + (CashAfterFeesAndSession < 0 ? "  This combined plan exceeds current cash." : ""), CashAfterFeesAndSession < 0),
                 };
+                if (Wages.Payroll > 0) {
+                    rows.Add(new($"Payroll to {Wages.Check.ShortMonthName} {Wages.Check.day}", $"${Wages.Payroll:N0} falls due before the bank's check", Wages.Left < 0));
+                    rows.Add(new("Then at the check", PayrollLine, Wages.Left < 0));
+                }
                 if (!Home) rows.Add(new("Studio", "Return home to use this route", true));
                 if (!ConsoleFree) rows.Add(new("Console", "Print or scrap the session on the console first", true));
                 rows.Add(new("Meeting", $"{MeetingHours}h  " + (MeetingFits ? "fits today's remaining hours" : "does not fit today's remaining hours"), !MeetingFits));
@@ -66,6 +78,7 @@ public partial class PlayerDesk {
             Label.CurrentRosterSize, Label.maxRosterSize, Label.HasRosterSpace, renewal, unpaid, fees.Length, session,
             after - unpaid - session, AtHome, Session == null, meetingHours, fits,
             fits ? ScoutingAppointmentRiskText(day, minute + meetingHours * 60) : null,
-            Array.AsReadOnly(fees.Select(m => $"{m.ArtistName} · {m.Activity.ToString().ToLowerInvariant()} · {LocalSceneRoomService.Date(m.Day).ToHeadlineString()} {m.StartMinute / 60:00}:{m.StartMinute % 60:00} · ${m.Fee:N0} unpaid").ToArray()));
+            Array.AsReadOnly(fees.Select(m => $"{m.ArtistName} · {m.Activity.ToString().ToLowerInvariant()} · {LocalSceneRoomService.Date(m.Day).ToHeadlineString()} {m.StartMinute / 60:00}:{m.StartMinute % 60:00} · ${m.Fee:N0} unpaid").ToArray()),
+            PayrollAfterSpending(after));
     }
 }

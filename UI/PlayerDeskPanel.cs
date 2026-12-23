@@ -3217,6 +3217,7 @@ public partial class PlayerDeskPanel : Control {
 		PlayerDesk desk = PlayerDesk.Instance;
 		switch (booksPage) {
 			case BookPage.Finances: DrawStatement(desk); return;
+			case BookPage.Sheet: DrawCashSheet(desk); return;
 			case BookPage.Cash:
 				BuildCashOptions(desk);
 				if (desk.Backer != null || desk.PendingBackerOffer != null) BuildBacker(desk);
@@ -4290,7 +4291,7 @@ public partial class PlayerDeskPanel : Control {
 		content.AddChild(new LedgerTable().Stationery(accounts: true).Set("Estimated costs", null, rows));
 		foreach (var s in plan.Remaining) Body($"{s.Name}: {s.Note}.");
 		if (plan.OverheadBeforeArrival.Count > 0)
-			Body($"Overhead falling before a run would land (about {PlayerDesk.CompletionPlantDaysForecast} days at the plant): " +
+			Body($"Bills falling before a run would land (about {PlayerDesk.CompletionPlantDaysForecast} days at the plant): " +
 				string.Join(", ", plan.OverheadBeforeArrival.Select(o => $"${o.Overhead:N0} on {o.Date.ToShortString()}")) + ".");
 		string warning = desk.CompletionWarning(0f);
 		if (warning != null) Body(warning.Replace("After this, ", "As things stand, "));
@@ -4434,7 +4435,7 @@ public partial class PlayerDeskPanel : Control {
 		if (check == null || label == null) return "";
 		var c = check.Value;
 		string backer = c.BackerPayment > 0.005f ? $", ${c.BackerPayment:N0} to {PlayerDesk.Instance.Backer?.BackerName ?? "your backer"}" : "";
-		return $"  ·  ${c.Overhead:N0} overhead taken {c.Date.ShortMonthName} {c.Date.day} ({c.Days} day{(c.Days == 1 ? "" : "s")}){backer}, then the bank's check: {Money(c.CashAfter)}, {c.Outcome}";
+		return $"  ·  ${c.Overhead:N0} in bills by {c.Date.ShortMonthName} {c.Date.day} ({c.Days} day{(c.Days == 1 ? "" : "s")}){backer}, then the bank's check: {Money(c.CashAfter)}, {c.Outcome}";
 	}
 
 	/// <summary>Directive §6: a one-stop takes no Pitch/Consign/Service -- it's "locked as a customer

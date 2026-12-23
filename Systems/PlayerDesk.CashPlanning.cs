@@ -17,23 +17,27 @@ public partial class PlayerDesk {
 		"Three checks in a row below $0 close the label; so does any check below the overdraft ceiling. " +
 		"Any check at or above $0 resets the count.";
 
-	/// <summary>The next solvency check: its date, the overhead taken just before it, and what cash would read then if
-	/// nothing else came in or went out. Overhead uses today's rate.</summary>
-	public (GameDate Date, int Days, float Overhead, float CashAfter, bool WouldClose, string Outcome, float BackerPayment) NextSolvencyCheck(float cashNow) {
+	/// <summary>The next solvency check: its date, everything committed before it (<c>Overhead</c>: wages, signed costs,
+	/// one-off bills and the month's overhead), and what cash would read then if nothing else came in or went out.</summary>
+	public (GameDate Date, int Days, float Overhead, float CashAfter, bool WouldClose, string Outcome, float BackerPayment, float LienPayment) NextSolvencyCheck(float cashNow) {
 		var today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		var first = FirstOfNextMonth(today);
-		float overhead = OfficeMonthlyOverhead + UnbilledOfficeTolls + ForecastSecretaryWagesBy(LocalSceneRoomService.Day(first) - 1, cashNow);
+		var payroll = OfficePayrollForecast();
+		// Everything the sheet lists as committed: wages, signed costs, one-off bills, the month's overhead and tolls.
+		float overhead = BillsBeforeCheck(ref payroll, first, cashNow).Where(l => !l.Uncovered).Sum(l => l.Amount);
 		float after = cashNow - overhead;
 		// A performing-rights statement due that morning is already logged money (OnMonthChanged pays it first).
 		after += PerformanceDueBy(LocalSceneRoomService.Day(first));
 		// The backer is paid between the overhead and the check, from cash above zero only (§4.3).
 		float backerPayment = ForecastBackerPayment(first, after);
 		after -= backerPayment;
+		float lienPayment = ForecastLienPayment(first, after);
+		after -= lienPayment;
 		bool close = after < CreditFloor || after < 0f && monthsInTheRed + 1 >= MaxMonthsInTheRed;
 		string outcome = after < CreditFloor ? "below the overdraft ceiling: the label closes"
 			: after < 0f ? (close ? $"red check {monthsInTheRed + 1} of {MaxMonthsInTheRed}: the label closes" : $"red check {monthsInTheRed + 1} of {MaxMonthsInTheRed}")
 			: monthsInTheRed > 0 ? "in the black: the red count resets" : "in the black";
-		return (first, DaysBetween(today, first), overhead, after, close, outcome, backerPayment);
+		return (first, DaysBetween(today, first), overhead, after, close, outcome, backerPayment, lienPayment);
 	}
 
 	/// <summary>The last date money can still count toward survival: the check that would close the label if cash stays
@@ -41,16 +45,19 @@ public partial class PlayerDesk {
 	public GameDate? ClosureCheckIfNothingChanges() {
 		if (Label == null) return null;
 		var today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
-		float cash = Label.cashReserves, overhead = OfficeMonthlyOverhead;
+		float cash = Label.cashReserves;
 		int red = monthsInTheRed;
 		var check = FirstOfNextMonth(today);
 		var loan = backer != null && !backer.Repaid ? backer.Copy() : null;
 		float performanceCounted = 0f;
 		var payroll = OfficePayrollForecast();
-		for (int i = 0; i < 6; i++, check = FirstOfNextMonth(check)) {
+		for (int i = 0, from = SceneDay; i < 6; i++, check = FirstOfNextMonth(check)) {
 			int checkDay = LocalSceneRoomService.Day(check);
 			cash -= ForecastOfficeChecks(ref payroll, checkDay - 1, cash);
-			cash -= overhead;
+			var oneOffs = new List<CashLine>();
+			AddOneOffBills(oneOffs, from, checkDay);
+			from = checkDay;
+			cash -= oneOffs.Sum(l => l.Amount) + OverheadOn(checkDay).Overhead;
 			if (i == 0) cash -= UnbilledOfficeTolls;
 			float performance = PerformanceDueBy(LocalSceneRoomService.Day(check));
 			cash += performance - performanceCounted;
@@ -141,8 +148,10 @@ public partial class PlayerDesk {
 
 		GameDate arrival = inFlight.Count > 0 && stages.Count == 0 ? inFlight.Min(o => o.ShownArrives > today ? o.ShownArrives : today) : AddDays(today, CompletionPlantDaysForecast);
 		var overhead = new List<(GameDate, float)>();
+		var wages = OfficePayrollForecast();
 		for (var check = FirstOfNextMonth(today); check <= arrival; check = FirstOfNextMonth(check))
-			overhead.Add((check, OfficeMonthlyOverhead + (overhead.Count == 0 ? UnbilledOfficeTolls : 0f)));
+			overhead.Add((check, ForecastOfficeChecks(ref wages, LocalSceneRoomService.Day(check) - 1, Label.cashReserves - spendNow) +
+				OfficeMonthlyOverhead + (overhead.Count == 0 ? UnbilledOfficeTolls : 0f)));
 		if (covers.HasValue) stages.RemoveAll(s => s.Kind == covers.Value);
 		return new ReleaseCompletionPlan(Label.cashReserves, spendNow, stages.AsReadOnly(), overhead.AsReadOnly(), arrival,
 			sellable, inFlight.Count, receivables, readyTitle);
@@ -174,7 +183,7 @@ public partial class PlayerDesk {
 		bool overheadBites = gap == null && overheadDue > 0f && plan.CashAfter - plan.RemainingCost < overheadDue;
 		if (gap == null && !overheadBites) return null;
 		string line = gap == null
-			? $"After this, the route to a first release is paid for, but ${overheadDue:N0} of overhead falls due before a run would arrive ({string.Join(", ", plan.OverheadBeforeArrival.Select(o => o.Date.ToShortString()))})."
+			? $"After this, the route to a first release is paid for, but ${overheadDue:N0} in bills falls due before a run would arrive ({string.Join(", ", plan.OverheadBeforeArrival.Select(o => o.Date.ToShortString()))})."
 			: gap.Kind == CompletionStageKind.Pressing && plan.ReadyTitle != null
 				? $"After this, you cannot afford to press any of the singles you have ready (cheapest run ${gap.Cost:N0}, cash after ${plan.CashAfter:N0})."
 				: $"After this, {gap.Name.ToLowerInvariant()} is unfunded: the route still needs ${plan.RemainingCost:N0} ({string.Join(" + ", plan.Remaining.Select(s => $"{s.Name.ToLowerInvariant()} ${s.Cost:N0}{(s.Estimate ? " est." : "")}"))}), cash after ${plan.CashAfter:N0}.";

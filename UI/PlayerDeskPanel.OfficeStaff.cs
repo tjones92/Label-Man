@@ -355,8 +355,8 @@ public partial class PlayerDeskPanel {
 		Body($"${desk.OfficeMonthlyOverhead:F2} monthly overhead · ${desk.UnbilledOfficeTolls:F2} unbilled tolls");
 		if (desk.Office.RentDeposit > 0) Body($"${desk.Office.RentDeposit:F2} refundable deposit held by the landlord.");
 		content.AddChild(new LedgerTable().Set("CURRENT PREMISES", new[] { "Fixture", "Capacity" }, new[] {
-			LedgerTable.Entry("Telephone", desk.OfficeSecondLine ? "2 outside lines" : "1 outside line"),
-			LedgerTable.Entry("Working service", desk.Office.Services == OfficePhoneService.None ? "Included rotary set" : desk.Office.Services.ToString()),
+			LedgerTable.Entry("Telephone", desk.OfficeLines == 1 ? "1 outside line" : $"{desk.OfficeLines} outside lines"),
+			LedgerTable.Entry("Working service", PlayerDesk.ServiceNames(desk.Office.Services)),
 			LedgerTable.Entry("Packing", desk.Office.Storefront ? "Back room" : "Front room")
 		}));
 		if (desk.Office.MoveDay is int move) {
@@ -377,7 +377,7 @@ public partial class PlayerDeskPanel {
 			lease.AddButton("CLOSE", null);
 		});
 		if (desk.Office.ServiceOrder is { } order)
-			Body($"Ordered · {order.Services}\n{PlayerDesk.OfficeAppointmentText(order.Day)} · ${PlayerDesk.ServiceConnection(order.Services):F2} due on connection.");
+			Body($"Ordered · {PlayerDesk.ServiceNames(order.Services)}\n{PlayerDesk.OfficeAppointmentText(order.Day)} · ${PlayerDesk.ServiceConnection(order.Services):F2} due on connection.");
 		else DrawPhoneServiceOrder(desk);
 		if (desk.OfficeSecondLine) {
 			OfficeButton(desk, desk.Office.PlantOnSecondLine ? "GIVE THE PLANT NO. 1" : "GIVE THE PLANT NO. 2", () =>
@@ -388,14 +388,20 @@ public partial class PlayerDeskPanel {
 		foreach (var toll in desk.Office.Tolls)
 			Body($"{LocalSceneRoomService.Date(toll.Day).ToShortString()} · {toll.Caller} called {toll.Destination}{(toll.RecordId == null ? "" : $" about {desk.TitleForRecord(toll.RecordId)}")} · {toll.Minutes}m · ${toll.Cost:F2}{(toll.Billed ? " · billed" : "")}");
 		if (desk.Office.LastTollBill > 0f) Body($"Last monthly toll bill ${desk.Office.LastTollBill:F2}.");
+		Body(PlayerDesk.TollRateCard);
 		DrawPremisesAdditions(desk);
 	}
 
 	private void DrawPhoneServiceOrder(PlayerDesk desk) {
 		void Quote(string title, OfficePhoneService options) => OfficeButton(desk, title, () => {
 			var form = PaperModal.Open(this, "TELEPHONE SERVICE ORDER");
-			form.AddText($"{options}\n${PlayerDesk.ServiceConnection(options):F2} on connection · ${PlayerDesk.ServiceMonthly(options):F2} added to the next monthly bill.");
+			string names = PlayerDesk.ServiceNames(options);
+			form.AddText($"{char.ToUpperInvariant(names[0])}{names[1..]}\n${PlayerDesk.ServiceConnection(options):F2} on connection · ${PlayerDesk.ServiceMonthly(options):F2} added to the next monthly bill.");
 			form.AddText($"Installer earliest {PlayerDesk.OfficeAppointmentText(desk.OfficeServiceDate(options))}. Someone must let the installer in.");
+			if (options.HasFlag(OfficePhoneService.ExtraLine))
+				form.AddText($"Line {desk.OfficeLines + 1} of the {desk.OfficeLineLimit} this building takes. Your listed number is still No. 1; a new line helps callers only with busy-line hunting, and leaves a line free to call out on.");
+			if (options.HasFlag(OfficePhoneService.Board))
+				form.AddText("With your front-desk person on duty, a call they can't take rings through to a free colleague at their desk. It adds no outside lines.");
 			form.AddButton("SIGN SERVICE ORDER", () => Act(() => {
 				bool ok = desk.SignPhoneServiceOrder(options, out string message);
 				Say(message, ok);
@@ -412,12 +418,15 @@ public partial class PlayerDeskPanel {
 		}
 		if (!desk.OfficeKeySet) Quote("ADD HOLD AND LINE SELECTION", OfficePhoneService.KeySet);
 		if (!desk.OfficeCanHunt) Quote("ADD BUSY-LINE HUNTING", OfficePhoneService.Hunting);
+		if (desk.OfficeLines < desk.OfficeLineLimit)
+			Quote($"ADD ANOTHER BUSINESS LINE · {desk.OfficeLines} OF {desk.OfficeLineLimit} IN", OfficePhoneService.ExtraLine);
+		if (desk.OfficePremisesLevel >= 3 && !desk.OfficeBoard) Quote("ADD AN ATTENDANT'S BOARD", OfficePhoneService.Board);
 	}
 
 	private void DrawOfficePhone(PlayerDesk desk) {
 		if (!desk.HasSecretary && !desk.Office.Storefront) return;
-		Body($"No. 1 · {(desk.OfficeLineBusy(1) ? "In use" : "Free")}" +
-			(desk.OfficeSecondLine ? $"   No. 2 · {(desk.OfficeLineBusy(2) ? "In use" : "Free")}" : ""));
+		Body(string.Join("   ", Enumerable.Range(1, desk.OfficeLines).Select(n => $"No. {n} · {(desk.OfficeLineBusy(n) ? "In use" : "Free")}")));
+		if (desk.OfficeBoard) Body("Board: a call the front desk can't take goes to a free extension.");
 		if (desk.Office.PlantCall is { } call)
 			Body($"{call.Caller} · Plant on No. {call.Line} · {(desk.OfficePlantCallerOnHold ? "On hold" : "Connected")}");
 		else if (desk.OfficeStaffOnDuty && desk.OfficePlantCallTitle is string title)
@@ -432,7 +441,8 @@ public partial class PlayerDeskPanel {
 
 	private void DrawOrderCallback(PlayerDesk desk, OfficeOrderMessage callback) {
 		var shop = desk.GetOfficeCallbackShop(callback);
-		OfficeButton(desk, $"CALL {shop.ToUpperInvariant()} TO CONFIRM · 5m", () => Act(() => {
+		float toll = desk.OfficeCallbackToll(callback);
+		OfficeButton(desk, $"CALL {shop.ToUpperInvariant()} TO CONFIRM · 5m{(toll > 0f ? $" · ${toll:F2} long distance" : "")}", () => Act(() => {
 			bool ok = desk.ReturnOfficeOrderCall(callback.Id, out string message);
 			Say(message, ok);
 			return ok;
