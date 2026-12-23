@@ -62,7 +62,7 @@ public partial class PlayerDeskPanel {
 			var next = deals.Where(d => d.Status is MasterDealStatus.Out or MasterDealStatus.Permanent && d.Terms.Kind != MasterDealKind.Sale)
 				.OrderBy(d => d.NextStatementDay).FirstOrDefault();
 			if (next != null) Body($"Next statement: {next.BuyerName} on \"{next.Title}\", {LocalSceneRoomService.Date(next.NextStatementDay).ToShortString()}." +
-				(next.Terms.Kind == MasterDealKind.Lease ? $" You owe {next.ArtistName} its royalty on their copies, settled the same day." : ""));
+				(next.Terms.Kind == MasterDealKind.Lease ? $" You owe {next.ArtistName} its royalty on their copies, settled from their check." : ""));
 		}
 
 		if (shoppable.Count == 0) return;

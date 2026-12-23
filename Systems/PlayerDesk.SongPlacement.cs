@@ -155,9 +155,9 @@ public partial class PlayerDesk {
 	private readonly List<SongPlacementCall> placementCalls = new();
 	private int placementOrdinal;
 
-	public IReadOnlyList<SongPlacementOffer> PlacementOffers => placementOffers.Where(o => o.ExpiresDay >= TodayIndex()).ToList().AsReadOnly();
+	public IReadOnlyList<SongPlacementOffer> PlacementOffers => placementOffers.Where(o => o.ExpiresDay >= TodayIndex() && !Sealed(o.BuyerLabelId, o.SongId)).ToList().AsReadOnly();
 	public IReadOnlyList<SongPlacement> Placements => placements.AsReadOnly();
-	public IReadOnlyList<SongPlacementPass> PlacementPasses => placementPasses.AsReadOnly();
+	public IReadOnlyList<SongPlacementPass> PlacementPasses => placementPasses.Where(p => !Sealed(p.BuyerLabelId, p.SongId)).ToList().AsReadOnly();
 	public IReadOnlyList<SongPlacementPosting> PlacementPostings => placementPostings.AsReadOnly();
 	public IReadOnlyList<SongPlacementCall> PlacementCalls => placementCalls.AsReadOnly();
 	private SongPlacement PlacementById(string id) => id == null ? null : placements.FirstOrDefault(p => p.Id == id);
@@ -313,6 +313,7 @@ public partial class PlayerDesk {
 		var (song, block) = PlaceableSong(songId);
 		if (song == null) return block;
 		if (buyer == null || !buyer.IsActive || buyer.isPlayerOwned) return "No such label.";
+		if (Sealed(buyer.labelId, songId)) return SealedWord(buyer);
 		if (OpenPlacementOffer(buyer.labelId, songId) != null) return $"{buyer.labelName}'s offer is on your desk.";
 		if (placements.Any(p => p.BuyerLabelId == buyer.labelId && p.SongId == songId && p.Status != SongPlacementStatus.Lapsed))
 			return $"{buyer.labelName} already has \"{song.title}\".";
@@ -447,7 +448,7 @@ public partial class PlayerDesk {
 
 	/// <summary>Why this offer can't be signed now, or null: by phone from the office, or in person in their town.</summary>
 	public string PlacementSignBlock(SongPlacementOffer offer) {
-		if (offer == null || offer.ExpiresDay < TodayIndex() || !placementOffers.Contains(offer)) return "That offer isn't open.";
+		if (offer == null || offer.ExpiresDay < TodayIndex() || !placementOffers.Contains(offer) || Sealed(offer.BuyerLabelId, offer.SongId)) return "That offer isn't open.";
 		var buyer = CompetitorManager.Instance?.GetLabel(offer.BuyerLabelId);
 		if (buyer == null || !buyer.IsActive) return $"{offer.BuyerName} has gone under.";
 		var (song, block) = PlaceableSong(offer.SongId);
@@ -473,17 +474,16 @@ public partial class PlayerDesk {
 		};
 		deal.Add(day, SongPlacementLedgerKind.Advance, offer.Advance);
 		CompetitorManager.Instance.RecordExpense(buyer, offer.Advance);
-		Label.cashReserves += offer.Advance;
-		Label.monthlyRevenue += offer.Advance;
+		var check = PayByCheck(buyer.labelId, buyer.labelName, buyer.homeCityId, offer.Advance, $"\"{offer.Title}\"", CurrentCityId == buyer.homeCityId);
 		ConvictionRepertoire.PendingPlacementIncome += offer.Advance;
 		placements.Add(deal);
 		foreach (var other in placementOffers.Where(o => o.SongId == offer.SongId).ToList()) {
 			placementOffers.Remove(other);
-			if (other != offer) Note($"Told {other.BuyerName} \"{other.Title}\" is promised elsewhere for now.");
+			if (other != offer && !Sealed(other.BuyerLabelId, other.SongId)) Note($"Told {other.BuyerName} \"{other.Title}\" is promised elsewhere for now.");
 		}
 		placementPostings.RemoveAll(p => p.SongId == offer.SongId);
-		message = $"Signed: {buyer.labelName} takes \"{offer.Title}\" for one of their acts, ${offer.Advance:N0} now. " +
-			$"They hold it until {LocalSceneRoomService.Date(deal.HoldUntilDay).ToShortString()}.";
+		message = $"Signed: {buyer.labelName} takes \"{offer.Title}\" for one of their acts, ${offer.Advance:N0} in advance. " +
+			$"They hold it until {LocalSceneRoomService.Date(deal.HoldUntilDay).ToShortString()}.{CheckWord(check)}";
 		Note(message);
 		Changed?.Invoke();
 		return true;
@@ -590,7 +590,7 @@ public partial class PlayerDesk {
 		int today = TodayIndex();
 		foreach (var o in placementOffers.Where(o => o.ExpiresDay < today).ToList()) {
 			placementOffers.Remove(o);
-			Note($"{o.BuyerName}'s offer for \"{o.Title}\" lapsed.");
+			if (!Sealed(o.BuyerLabelId, o.SongId)) Note($"{o.BuyerName}'s offer for \"{o.Title}\" lapsed.");
 		}
 		ResolvePlacementPostings(today);
 		foreach (var d in placements.Where(d => d.Live).ToList()) {
@@ -631,25 +631,25 @@ public partial class PlayerDesk {
 			placementPostings.Remove(p);
 			var (pass, offer) = EvaluatePlacement(buyer, p.SongId, MasterRoute.Post);
 			RecordPlacementAnswer(buyer, p.SongId, pass, offer);
-			PostLetter(buyer, SongTitle(p.SongId), $"about \"{SongTitle(p.SongId)}\": " +
+			PostLetter(buyer, p.SongId, SongTitle(p.SongId), $"about \"{SongTitle(p.SongId)}\": " +
 				(pass ?? $"{offer.Answer} {PlacementSummary(offer)} Open until {LocalSceneRoomService.Date(offer.ExpiresDay).ToShortString()}."),
 				pass ?? offer.Answer, OfferSentences(offer), offer?.ExpiresDay ?? 0);
-			if (offer != null) FlagSkipStop($"{buyer.labelName} wants \"{SongTitle(p.SongId)}\"", EventType.IncomingCall, officeOnly: true);
 		}
 	}
 
-	/// <summary>A statement: what the song has earned beyond the advance is paid over.</summary>
+	/// <summary>A statement: what the song has earned beyond the advance comes as a check in the same post.</summary>
 	private void PlacementStatement(SongPlacement d, int today) {
 		float pay = d.OwedNow;
+		MailedCheck check = null;
 		if (pay > 0f) {
 			d.Paid = MasterDeal.R2(d.Paid + pay);
 			d.Add(today, SongPlacementLedgerKind.Statement, pay);
-			Label.cashReserves += pay;
-			Label.monthlyRevenue += pay;
+			check = PayByCheck(d.BuyerLabelId, d.BuyerName, CompetitorManager.Instance?.GetLabel(d.BuyerLabelId)?.homeCityId, pay, $"royalties, \"{d.Title}\"");
 			ConvictionRepertoire.PendingPlacementIncome += pay;
 			if (d.Cover || PlayerRecordOfSong(d.SongId) != null) RecordOutsideCoverRoyalty(d.SongId, d.Title, d.BuyerName, pay);
 		}
-		Note($"{d.BuyerName}'s statement on \"{d.Title}\": {d.Units:N0} copies to date, ${d.Earned:N2} earned by the song, ${d.Recouped:N2} against the advance" +
+		if (ChecksByMail) PostStatement(d.BuyerLabelId, d.BuyerName, d.Title, d.Units, d.Earned, d.Recouped, pay, check, "");
+		else Note($"{d.BuyerName}'s statement on \"{d.Title}\": {d.Units:N0} copies to date, ${d.Earned:N2} earned by the song, ${d.Recouped:N2} against the advance" +
 			(pay > 0f ? $", ${pay:N2} paid to you." : ", nothing more due yet."));
 	}
 
@@ -658,9 +658,10 @@ public partial class PlayerDesk {
 	private IEnumerable<CashOption> PlacementCashOptions(GameDate today, Func<GameDate?, bool> tooLate, Func<GameDate?, string> late) {
 		foreach (var o in PlacementOffers) {
 			string block = PlacementSignBlock(o);
-			yield return new("Song offer", $"{o.BuyerName} for \"{o.Title}\"", PlacementSummary(o), 0f, o.Advance, today,
-				CashCertainty.Accepted, block == null && !tooLate(today),
-				(block ?? $"Paid on signing, from the office or at theirs; the song stays yours. Open until {LocalSceneRoomService.Date(o.ExpiresDay).ToShortString()}.") + late(today));
+			var counts = OfferCheckCounts(o.BuyerLabelId);
+			yield return new("Song offer", $"{o.BuyerName} for \"{o.Title}\"", PlacementSummary(o), 0f, o.Advance, counts,
+				CashCertainty.Accepted, block == null && !tooLate(counts),
+				(block ?? $"They pay by check when you sign, by post or at theirs; the song stays yours. Open until {LocalSceneRoomService.Date(o.ExpiresDay).ToShortString()}.") + late(counts));
 		}
 		foreach (var d in placements.Where(d => d.Status == SongPlacementStatus.Out && d.OwedNow > 0f)) {
 			var when = LocalSceneRoomService.Date(d.NextStatementDay);
@@ -668,7 +669,7 @@ public partial class PlayerDesk {
 				CashCertainty.Owed, false, $"Paid on their next statement, {when.ToShortString()}." + late(when));
 		}
 		foreach (string id in PlaceableSongIds()) {
-			if (placementOffers.Any(o => o.SongId == id)) continue;
+			if (PlacementOffers.Any(o => o.SongId == id)) continue;
 			var buyers = PlacementBuyersFor(id).Where(b => b.Block == null && PlacementApproachBlock(b.Label, id) == null).ToList();
 			if (buyers.Count == 0) continue;
 			var when = AddDays(today, 3);

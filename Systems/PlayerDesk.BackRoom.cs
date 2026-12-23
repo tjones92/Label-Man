@@ -63,6 +63,7 @@ public sealed record OfficeTransitClaim(int Number, string StopId, string Record
 public sealed record OfficeShortPayment {
 	public string Id { get; set; }
 	public string House { get; set; }
+	public string DistributorId { get; set; }
 	public float Face { get; set; }
 	public float Owed { get; set; }
 	public int Day { get; set; }
@@ -506,7 +507,7 @@ public partial class PlayerDesk {
 		float owed = Money(face - paid);
 		if (Label == null || owed < 1f) return;
 		string house = HouseFor(distributorId)?.distributorName ?? "A wholesale house";
-		var item = new OfficeShortPayment { Id = $"short|{SceneDay}|{distributorId}|{++Office.TicketNumber}", House = house,
+		var item = new OfficeShortPayment { Id = $"short|{SceneDay}|{distributorId}|{++Office.TicketNumber}", House = house, DistributorId = distributorId,
 			Face = face, Owed = owed, Day = SceneDay };
 		string caught = "";
 		// Some deductions have been taken once before. It takes somebody who checks the numbers to see it.
@@ -594,8 +595,7 @@ public partial class PlayerDesk {
 			return;
 		}
 		float fee = item.Stage == CollectionStage.WithCollector ? Money(item.Owed * CollectorShare(item)) : 0f;
-		Label.cashReserves += item.Owed;
-		Label.monthlyRevenue += item.Owed;
+		var check = PayByCheck(item.DistributorId ?? item.House, item.House, HouseTown(item.DistributorId), item.Owed, "deduction repaid");
 		Label.lifetimeWholesaleWriteOffs -= item.Owed;
 		if (fee > 0f) OfficeExpense(fee);
 		string text = $"{item.House} paid the ${item.Owed:F2} it deducted." + (fee > 0f ? $" The collector kept ${fee:F2}." : "");
@@ -608,7 +608,7 @@ public partial class PlayerDesk {
 		if (item.Handler != null && OfficeEmployee?.Person.Name == item.Handler)
 			CreditSecretary($"Got {item.House}'s ${item.Owed:F2} deduction back.");
 		AddOfficePaper("Recovered", text);
-		Note(text);
+		Note(text + CheckWord(check));
 	}
 
 	private void BackRoomAtDawn() {

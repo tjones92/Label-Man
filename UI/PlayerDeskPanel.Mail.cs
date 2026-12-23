@@ -55,7 +55,7 @@ public partial class PlayerDeskPanel {
 		page.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
 		Typed("Very truly yours,");
 		page.AddChild(StageLabel(PlayerDesk.LetterInitials(letter.LabelId ?? letter.From), PaperTheme.Lettering(LetteringStyle.Script), 40, new Color("2a3a6b"), false));
-		Typed($"Artists & Repertoire\n{letter.From}");
+		Typed($"{letter.Department ?? "Artists & Repertoire"}\n{letter.From}");
 
 		var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };
 		var file = new Button {

@@ -1264,18 +1264,21 @@ public partial class CompetitorManager : Node {
 				.FirstOrDefault(candidate => candidate.distributorId == reserve.DistributorId);
 			bool stillSelling = label.independentDistributionRegions.Contains(reserve.RegionId)
 				&& house != null && house.CarriesLabel(label.labelId);
-			if (stillSelling) released += reserve.Amount;
+			if (stillSelling && MailsChecksTo(label)) PlayerDesk.Instance.MailHouseCheck(reserve.DistributorId, 0f, reserve.Amount);
+			else if (stillSelling) released += reserve.Amount;
 			else label.lifetimeWholesaleWriteOffs += reserve.Amount;
 		}
 		label.outstandingWholesaleReturnsReserve = Mathf.Max(0f, label.outstandingWholesaleReturnsReserve);
 		return released;
 	}
 
+	private static bool MailsChecksTo(AILabel label) => label.isPlayerOwned && PlayerDesk.ChecksByMail && PlayerDesk.Instance?.Label == label;
+
 	/// <summary>
 	/// Pays out receivables whose terms have run out. A house that is a poor payer settles
 	/// short rather than late -- the label writes the difference off, as it did.
 	/// </summary>
-	private float CollectMaturedWholesaleReceivables(AILabel label) {
+	internal float CollectMaturedWholesaleReceivables(AILabel label) {
 		if (label.wholesaleReceivables.Count == 0) return 0f;
 		int currentWeek = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		float collected = 0f;
@@ -1293,8 +1296,13 @@ public partial class CompetitorManager : Node {
 			// it is an economy that cannot run.
 			float reliability = Mathf.Clamp(house?.reliability ?? 1f, 0f, 1f);
 			float paid = receivable.Amount * (reliability + ((1f - reliability) * WholesaleSettledShareOfArrears));
-			collected += paid;
 			label.lifetimeWholesaleWriteOffs += receivable.Amount - paid;
+			// The player's house writes a check; it is money once he has banked it, and short pay shows when he opens it.
+			if (MailsChecksTo(label)) {
+				PlayerDesk.Instance.MailHouseCheck(receivable.DistributorId, receivable.Amount, paid);
+				continue;
+			}
+			collected += paid;
 			if (label.isPlayerOwned) PlayerDesk.Instance?.RecordHouseShortPayment(receivable.DistributorId, receivable.Amount, paid);
 		}
 		label.outstandingWholesaleReceivables = Mathf.Max(0f, label.outstandingWholesaleReceivables);

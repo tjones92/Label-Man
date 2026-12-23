@@ -3866,7 +3866,7 @@ public partial class PlayerDesk : Node {
 			int dueWeek = (ChartManager.Instance?.GetCurrentChartWeek() ?? 0) + OneStopPaymentTermWeeks;
 			Label.wholesaleReceivables.Add(new WholesaleReceivable(dueWeek, $"onestop_{stop.StopId}", paper));
 			Label.outstandingWholesaleReceivables += paper;
-			weeklyTrunkHeld += paper; // not yet banked -- settlement collects it automatically at dueWeek
+			weeklyTrunkHeld += paper; // not yet banked -- the one-stop mails its check at dueWeek
 		}
 		stop.OneStopTrusted = true;
 		oneStopKnownRecordIds.Add(recordId); // §9's master-deal gate: "a one-stop knows the title"
@@ -6073,14 +6073,14 @@ public partial class PlayerDesk : Node {
 			ArtistRoyalty = Label.weeklyArtistRoyalty + weeklyTrunkRoyalty,
 			Earned = Label.weeklyNetRevenue + trunkNet,
 			Deferred = Label.weeklyWholesaleDeferred,
-			Collected = Label.weeklyWholesaleCollected,
+			Collected = Label.weeklyWholesaleCollected + Office.ChecksCleared,
 			TrunkHeld = weeklyTrunkHeld,
 			RunnerCommission = weeklyRunnerCommission,
 			MechanicalRoyalty = weeklyMechanicalRoyalty,
 			// What the records earned this week, less what went out on credit and what the towns are still
 			// holding on consignment, plus what old invoices finally paid. This is the figure that moved the
 			// bank balance: wholesale net-of-deferral plus the trunk's spot-cash slice (net minus held).
-			Banked = (Label.weeklyNetRevenue - Label.weeklyWholesaleDeferred + Label.weeklyWholesaleCollected)
+			Banked = (Label.weeklyNetRevenue - Label.weeklyWholesaleDeferred + Label.weeklyWholesaleCollected + Office.ChecksCleared)
 				+ (trunkNet - weeklyTrunkHeld) + Catalog.KeptThisWeek, // royalties earned by others but still in the drawer
 			Outstanding = Label.outstandingWholesaleReceivables,
 			Cash = cash
@@ -6093,6 +6093,7 @@ public partial class PlayerDesk : Node {
 		weeklyRunnerCommission = 0f;
 		weeklyMechanicalRoyalty = 0f;
 		Catalog.KeptThisWeek = 0f;
+		Office.ChecksCleared = 0f;
 		lastSnapshotCash = cash;
 		Changed?.Invoke();
 	}

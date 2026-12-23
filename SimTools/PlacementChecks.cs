@@ -19,6 +19,10 @@ public partial class PlacementChecks : Node {
 	private void Check(bool ok, string why) { if (!ok) throw new InvalidOperationException(why); checks++; GD.Print("ok: " + why); }
 	private static bool Near(float a, float b, float tol = .011f) => Math.Abs(a - b) <= tol;
 
+	/// <summary>Cash plus every check on its way there, less what goes straight back out to an act.</summary>
+	private static float Money(PlayerDesk desk) => desk.Label.cashReserves + desk.Office.Checks.Where(c => !c.Credited).Sum(c => c.Amount - c.PayOut);
+	private static void OpenLetters(PlayerDesk desk) { foreach (var letter in desk.UnopenedLetters.ToList()) desk.OpenLetter(letter); }
+
 	public override void _Ready() {
 		try {
 			var desk = PlayerDesk.Instance; var clock = TimeManager.Instance;
@@ -126,11 +130,11 @@ public partial class PlacementChecks : Node {
 			// Too late in the day to make it back: sleep in town and drive in the morning.
 			if (!desk.AtHome && !desk.DriveHome(out _)) { clock.EndDay(); Check(desk.DriveHome(out var drive), "Drive home the next morning: " + drive); }
 			if (clock.CurrentHour + PlayerDesk.MasterSignHours > 22) clock.EndDay();
-			cash = label.cashReserves; float revenue = label.monthlyRevenue, buyerCash = X.cashReserves;
+			cash = Money(desk); float bankCash = label.cashReserves, buyerCash = X.cashReserves;
 			Check(desk.AcceptPlacementOffer(offer.Id, out var signed), "Sign: " + signed);
 			var deal = desk.Placements.Last();
-			Check(Near(label.cashReserves - cash, offer.Advance) && Near(label.monthlyRevenue - revenue, offer.Advance) && Near(buyerCash - X.cashReserves, offer.Advance),
-				$"${offer.Advance} paid over today, out of {X.labelName}'s own cash");
+			Check(Near(Money(desk) - cash, offer.Advance) && label.cashReserves == bankCash && Near(buyerCash - X.cashReserves, offer.Advance),
+				$"${offer.Advance} by check today, out of {X.labelName}'s own cash, and none of it in the bank yet");
 			Check(deal.Status == SongPlacementStatus.Held && deal.HoldUntilDay == deal.SignedDay + PlayerDesk.PlacementHoldDays && desk.Masters.Contains(strong),
 				"Held for their acts; your master stays on your shelf (the song was placed, not the record)");
 			Check(desk.PlaceableSong(sStrong).Block?.Contains("holds") == true && desk.PlacementBuyersFor(sStrong).Count == 0, "Nobody else can be pitched it while it's held");
@@ -199,10 +203,10 @@ public partial class PlacementChecks : Node {
 
 			// The statement pays what's owed past the advance.
 			deal.NextStatementDay = Today();
-			cash = label.cashReserves;
+			cash = Money(desk);
 			float owed = deal.OwedNow;
 			desk.ProcessSongPlacementsForChecks();
-			Check(Near(deal.Paid, deal.Payable) && Near(label.cashReserves - cash, owed) && deal.NextStatementDay == Today() + PlayerDesk.PlacementStatementDays && deal.LedgerAgrees(),
+			Check(Near(deal.Paid, deal.Payable) && Near(Money(desk) - cash, owed) && deal.NextStatementDay == Today() + PlayerDesk.PlacementStatementDays && deal.LedgerAgrees(),
 				$"Statement: ${owed:F2} paid over; next in a quarter");
 
 			// The same song can be pitched again now it's cut (a second version is a cover's business), but not back to X.
@@ -235,9 +239,9 @@ public partial class PlacementChecks : Node {
 			// The buyer folds while it's out: a final statement and the end.
 			var status = X.status;
 			X.status = LabelStatus.Defunct;
-			cash = label.cashReserves; float dealOwed = deal.OwedNow;
+			cash = Money(desk); float dealOwed = deal.OwedNow;
 			desk.ProcessSongPlacementsForChecks();
-			Check(hand.Status == SongPlacementStatus.Ended && hand.EndNote.Contains("went under") && Near(hand.Paid, 10f) && Near(label.cashReserves - cash, 10f + dealOwed, .02f)
+			Check(hand.Status == SongPlacementStatus.Ended && hand.EndNote.Contains("went under") && Near(hand.Paid, 10f) && Near(Money(desk) - cash, 10f + dealOwed, .02f)
 				&& deal.Status == SongPlacementStatus.Ended && hand.LedgerAgrees() && deal.LedgerAgrees(), "Their label folded: final statements, then the contracts end");
 			X.status = status;
 
@@ -279,6 +283,7 @@ public partial class PlacementChecks : Node {
 			// The posted tape: answered by letter, or never.
 			while (Today() < post.AnswerDay + 1) clock.EndDay();
 			var after = desk.PlacementPostings.FirstOrDefault(p => p == post);
+			OpenLetters(desk);
 			bool letter = desk.PlacementOffers.Any(o => o.BuyerLabelId == y.Label.labelId && o.SongId == sPlain) || desk.PlacementPasses.Any(p => p.BuyerLabelId == y.Label.labelId && p.SongId == sPlain);
 			Check(after != null ? after.NoReply && !letter : letter || desk.PlaceableSong(sPlain).Block != null,
 				after != null ? "No word back on the posted tape" : "The posted tape was answered (or the song was held elsewhere first)");

@@ -237,6 +237,11 @@ public partial class PlayerDesk {
 			list.Add(new("Checks at the bank", "Wait for the deposit to count", "already deposited", 0f, ChecksAtBank, counts, CashCertainty.Owed, !TooLate(counts),
 				"Nothing more to do." + Late(counts)));
 		}
+		foreach (var check in Office.Checks.Where(c => c.State == MailedCheckState.InMail && c.Firm)) {
+			var counts = CheckCounts(Math.Max(SceneDay, check.WrittenDay), DistanceModel.GetCityByName(check.Town ?? "")?.cityId);
+			list.Add(new("Check in the mail", "Wait for the post", check.From, 0f, Math.Max(check.Face, check.Amount), counts, CashCertainty.Owed, !TooLate(counts),
+				(check.Face > 0f ? "The invoice is due. Houses can short-pay." : "They have paid; it has to come and be banked.") + Late(counts)));
+		}
 		float statements = EnsureStops().Values.Sum(s => Math.Min(s.StatementDue, s.OpenBalance));
 		if (statements >= SmallestCheck) {
 			var due = new GameDate(today.year, today.month, Math.Max(13, Math.Min(today.day, 28)));
@@ -249,9 +254,10 @@ public partial class PlayerDesk {
 		for (int i = 0; i < ordered.Count; i++) {
 			var r = ordered[i].Receivable;
 			var due = AddDays(today, Math.Max(0, r.DueWeek - week) * 7);
+			if (ChecksByMail) due = CheckCounts(LocalSceneRoomService.Day(due), HouseTown(r.DistributorId));
 			float rate = FactorRatePreview(i);
 			list.Add(new("Wholesale invoice", "Wait for the due date", HouseFor(r.DistributorId)?.distributorName ?? "a house", 0f, r.Amount, due,
-				CashCertainty.Owed, !TooLate(due), "Houses can short-pay or hold back against returns." + Late(due)));
+				CashCertainty.Owed, !TooLate(due), "They mail a check when it falls due, and can short-pay or hold back against returns." + Late(due)));
 			list.Add(new("Factor an invoice", "Sell the invoice now", "outstanding wholesale paper", r.Amount * (1f - rate), r.Amount * rate, today,
 				CashCertainty.Accepted, true, $"{rate:P0} on the dollar, today."));
 		}

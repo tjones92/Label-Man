@@ -3244,7 +3244,7 @@ public partial class PlayerDeskPanel : Control {
 			settlementRows.Add(LedgerTable.Entry("Less: billed on credit", LedgerTable.Deduct(latest.Deferred)));
 			if (latest.TrunkHeld > 0f)
 				settlementRows.Add(LedgerTable.Entry("Less: held by the towns", LedgerTable.Deduct(latest.TrunkHeld)));
-			settlementRows.Add(LedgerTable.Entry("Plus: old invoices paid", LedgerTable.Money(latest.Collected)));
+			settlementRows.Add(LedgerTable.Entry("Plus: checks that cleared", LedgerTable.Money(latest.Collected)));
 			settlementRows.Add(LedgerTable.Total("Reached the bank", LedgerTable.Money(latest.Banked)));
 			content.AddChild(new LedgerTable().Stationery(accounts: true).Set("Week ending " + latest.Date.ToHeadlineString(), null, settlementRows));
 			if (latest.Deferred > 0f)
@@ -3268,7 +3268,8 @@ public partial class PlayerDeskPanel : Control {
 	private void DrawAccounts(PlayerDesk desk) {
 		Heading("OUT WITH THE HOUSES", "Wholesalers settle months after delivery. Shops you supply yourself pay on the spot.");
 		var invoices = desk.OutstandingInvoices().ToList();
-		if (invoices.Count == 0) Body("Nothing outstanding.");
+		if (desk.HouseChecksDue > 0f) Body($"${desk.HouseChecksDue:N2} has fallen due. The checks should be in the mail.");
+		if (invoices.Count == 0) Body(desk.HouseChecksDue > 0f ? "Nothing else outstanding." : "Nothing outstanding.");
 		else {
 			Body("Factoring sells an invoice now, at a discount, to whoever's willing to carry the wait and " +
 				"the risk of it — the house still owes it, just not to you any more.");

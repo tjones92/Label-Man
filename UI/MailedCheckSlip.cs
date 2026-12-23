@@ -46,7 +46,7 @@ public partial class MailedCheckSlip : PanelContainer {
 		words.AddChild(Text("DOLLARS", PaperTheme.Print, 10, PaperTheme.Fade));
 
 		var foot = Row(page);
-		foot.AddChild(Text("FOR  records, on account", PaperTheme.Typed, 12, PaperTheme.Fade, expand: true));
+		foot.AddChild(Text($"FOR  {check.Memo ?? "records, on account"}", PaperTheme.Typed, 12, PaperTheme.Fade, expand: true));
 		var sign = Ruled(Text(PlayerDesk.LetterInitials(check.StopId ?? shop), PaperTheme.Lettering(LetteringStyle.Script), 25, Pen));
 		sign.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
 		sign.CustomMinimumSize = new Vector2(190, 0);

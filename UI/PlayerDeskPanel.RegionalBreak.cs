@@ -130,8 +130,8 @@ public partial class PlayerDeskPanel {
 			};
 			float immediate = term.Advance + stock;
 			string block = desk.MasterSignBlock(offer, i);
-			Body($"{rights}. {Money(immediate)} on signing{(stock > 0f ? $" including {Money(stock)} for stock" : "")}. " +
-				(block ?? $"{CashAndBills(desk, immediate)}."));
+			Body($"{rights}. {Money(immediate)} by check on signing{(stock > 0f ? $" including {Money(stock)} for stock" : "")}. " +
+				(block ?? $"{CashAndBills(desk, immediate, desk.OfferCheckCounts(offer.BuyerLabelId))}."));
 		}
 	}
 
@@ -144,9 +144,15 @@ public partial class PlayerDeskPanel {
 			$"{desk.OpenCallDemand(recordId):N0} copies requested.");
 	}
 
-	private static string CashAndBills(PlayerDesk desk, float cashChange) {
+	/// <param name="counts">The day the bank counts it, when it is a check.</param>
+	private static string CashAndBills(PlayerDesk desk, float cashChange, GameDate? counts = null) {
 		float cash = desk.Label.cashReserves + cashChange;
 		var bill = desk.NextSolvencyCheck(cash);
+		if (counts is { } day && day > TimeManager.Instance.CurrentDate) {
+			bool late = day > bill.Date;
+			if (late) bill = desk.NextSolvencyCheck(desk.Label.cashReserves);
+			return $"{Money(cash)} cash once the check counts, about {day.ToShortString()} · {Money(bill.CashAfter)} at the {bill.Date.ToShortString()} bank check{(late ? ", before it counts," : "")} on today’s forecast";
+		}
 		return $"{Money(cash)} cash immediately · {Money(bill.CashAfter)} at the {bill.Date.ToShortString()} bank check on today’s forecast";
 	}
 }

@@ -100,10 +100,30 @@ $115 / $105. Day 120 cash is $4 to $14 lower with checks. Seed 2002 closed on da
 never released a single and show nothing. The bot collects from its home shops in person every few days, so it mails
 few checks (0 to 4 bank trips) and no check bounced: this does not test a label with many far accounts.
 
+**Businesses pay by check too** (`PayByCheck`):
+
+- **Wholesale houses and one-stops on terms** mail a check when the invoice falls due (two or three days, one in town). A short
+  payment shows when the envelope is opened, not before. Released returns reserves and recovered deductions come the same way.
+  A one-stop's first carton is still cash on delivery.
+- **Master and song advances** are a check handed over if you sign in the buyer's town, and mailed otherwise. One handed
+  over on the road travels with you until you are home.
+- **Quarterly statements** are a letter with the check in the same post. On a lease, the act's share goes out when that
+  check counts.
+- These never bounce; a house's unreliability is already its short payment. Shops' checks still can.
+- The weekly books count a check in the week the bank does, shops' included.
+
+**What the wait costs** (`MailChecks`, a staged hit: 23 houses each owing $400 a week for 12 weeks, banked as soon as each check
+comes). The money counts 4 to 5 days after the due date, and at most $8,315 was on paper at once. The opening-cash bot is
+unchanged day by day in all four seeds, because it never has a wholesale invoice fall due: it says nothing about this.
+
+**Posted answers stay sealed.** Until you open the letter, neither an offer nor a pass shows under Books, on the regional
+breakout page or on the cash card, and the offer can't be signed. The morning alert says only that there is a letter. The
+21 days run from the day it arrives, and an offer that lapses unread does so silently.
+
 Not built, or left as it was:
 
-- Wholesale houses, master leases and song placements still pay straight into the bank, with no envelope for show.
-- An offer that came by post can be seen under Books before its letter is opened.
+- The performing-rights statement, carrier refunds, booking commissions and a distributor's weekly money still go straight
+  to the bank.
 - `--checks=off` on `OpeningCashLockRunner` keeps the old wire for comparison.
 
 ## 3. Distribution renewal papers

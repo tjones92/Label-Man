@@ -167,6 +167,7 @@ public partial class OpeningCashLockRunner : Node {
 			var mode = Desk.ActiveMode;
 			if (Act(Desk.DriveHome(out var home), "drive-home", home)) NoteTravel(mode, start);
 		}
+		foreach (var letter in Desk.UnopenedLetters.ToList()) Desk.OpenLetter(letter);
 		if (Desk.BankBlocked() == null) Act(Desk.BankChecks(out var banked), "bank-checks", banked);
 		foreach (var bad in Desk.ChecksReturned.ToList()) Act(Desk.ChargeBackCheck(bad.Id, out var back), "charge-back-check", back);
 		AskBacker();
