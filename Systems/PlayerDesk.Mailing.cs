@@ -204,26 +204,41 @@ public partial class PlayerDesk : Node {
 			ReturnOfficeMailing();
 			Note($"The signed mailing was returned: {why}.");
 		}
-		for (int instant = from; instant < until &&
-				(secretary.Mailing != null || Office.PickTickets.Count > 0 || instant < secretary.BusyUntil); instant++) {
+		for (int instant = from; instant < until && (secretary.Mailing != null || Office.PickTickets.Count > 0 ||
+				instant < secretary.BusyUntil || NextAccountsJob() != null); instant++) {
 			int day = instant / MinutesPerDay;
 			int minute = instant % MinutesPerDay;
 			if (!OfficeOpenAt(instant) || !SecretaryShiftAt(day, minute, out int extra)) continue;
-			// Phones first, then the signed mailing, then packing.
-			if (instant >= secretary.BusyUntil && secretary.Mailing == null) {
-				if (!DeskPacks(day) || !SecretaryLifts) continue;
-				int away = WorkPickTicket(employee.Person.Name, employee.Person.BackroomGrit * 10, instant + 1);
-				if (away < 0) continue;
-				employee.ProductiveMinutes++;
-				if (away > 0) secretary.BusyUntil = instant + 1 + away;
-				continue;
+			// A call or a walk already under way runs out first.
+			if (instant < secretary.BusyUntil) { employee.ProductiveMinutes++; employee.ExtraMinutes += extra; continue; }
+			// Then whatever stands highest on the list that has something waiting. After hours only the mail is worked.
+			foreach (var duty in DutiesOf(employee)) {
+				if (duty == OfficeDuty.Mail && secretary.Mailing is { } mailing) {
+					employee.ProductiveMinutes++;
+					employee.ExtraMinutes += extra;
+					if (--mailing.MinutesLeft > 0) break;
+					secretary.Mailing = null;
+					Label.monthlyExpenses += mailing.Postage;
+					DispatchPromoMailing(mailing.RecordId, mailing.RegionId, mailing.Stations, mailing.DelayWeeks, mailing.Postage, mailing.RollKey);
+					break;
+				}
+				if (extra > 0) continue;
+				if (duty == OfficeDuty.Packing && DeskPacks(day) && SecretaryLifts) {
+					int away = WorkPickTicket(employee.Person.Name, employee.Person.BackroomGrit * 10, instant + 1);
+					if (away < 0) continue;
+					employee.ProductiveMinutes++;
+					if (away > 0) secretary.BusyUntil = instant + 1 + away;
+					break;
+				}
+				if (duty == OfficeDuty.Accounts && NextAccountsJob() is { } job) {
+					int minutes = Math.Max(1, (int)Math.Ceiling(job.Minutes * (1.25 - employee.Person.Bookkeeping * .05)));
+					if (!SecretaryShiftAt(day, minute + minutes - 1, out _)) continue;
+					job.Do();
+					secretary.BusyUntil = instant + minutes;
+					employee.ProductiveMinutes++;
+					break;
+				}
 			}
-			employee.ProductiveMinutes++;
-			employee.ExtraMinutes += extra;
-			if (instant < secretary.BusyUntil || secretary.Mailing is not { } mailing || --mailing.MinutesLeft > 0) continue;
-			secretary.Mailing = null;
-			Label.monthlyExpenses += mailing.Postage;
-			DispatchPromoMailing(mailing.RecordId, mailing.RegionId, mailing.Stations, mailing.DelayWeeks, mailing.Postage, mailing.RollKey);
 		}
 	}
 

@@ -265,6 +265,17 @@ public partial class PlayerDesk : Node {
 		Label.cashReserves -= cost;
 		Label.monthlyExpenses += cost;
 
+		PrintTradeAd(recordId, tier);
+
+		string title = TitleForRecord(recordId);
+		Note($"Bought a {TradeAdTierName(tier)} trade ad for \"{title}\" -- ${cost:N0}. Distributors and jocks read this, not kids.");
+		message = $"The {TradeAdTierName(tier)} ad runs for \"{title}\" -- ${cost:N0} gone, whether or not it pays off.";
+		Changed?.Invoke();
+		return true;
+	}
+
+	/// <summary>The ad is in the paper: its weeks start now.</summary>
+	private void PrintTradeAd(string recordId, TradeAdTier tier) {
 		int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		int expires = week + TradeAdWeeks(tier) - 1;
 		TradeAd existing = tradeAds.FirstOrDefault(a => a.RecordId == recordId);
@@ -275,12 +286,6 @@ public partial class PlayerDesk : Node {
 			tradeAds.Add(new TradeAd { RecordId = recordId, Tier = tier, PurchasedWeek = week, ExpiresWeek = expires });
 		}
 		KeepPromotionPromises(recordId, tier);
-
-		string title = TitleForRecord(recordId);
-		Note($"Bought a {TradeAdTierName(tier)} trade ad for \"{title}\" -- ${cost:N0}. Distributors and jocks read this, not kids.");
-		message = $"The {TradeAdTierName(tier)} ad runs for \"{title}\" -- ${cost:N0} gone, whether or not it pays off.";
-		Changed?.Invoke();
-		return true;
 	}
 
 	private TradeAd ActiveTradeAd(string recordId) {

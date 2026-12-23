@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 public enum DeskTray { In, ForSignature, Out }
-public enum DeskPaperKind { Slip, Statement, Proof, ShipOrder, SongPacket, Renewal, ShortPayment, Claim, PickTicket, Shipment, Collection, Mailing, Matter }
+public enum DeskPaperKind { Slip, Statement, Proof, ShipOrder, SongPacket, Renewal, ShortPayment, Claim, PickTicket, Shipment, Collection, Mailing, AuthorityCard, Introduction, Terms, Matter }
 
 /// <summary>One paper in a wire basket. <paramref name="Key"/> finds the record it stands for; <paramref name="Due"/> is the
 /// scene day times 1440 plus the minute, or null. A routine paper can be signed in a batch.</summary>
@@ -72,6 +72,15 @@ public partial class PlayerDesk {
 			else papers.Add(new(proof.SignedMinute.HasValue ? DeskTray.Out : DeskTray.ForSignature, DeskPaperKind.Proof, proof.Id,
 				$"Label proof · {proof.ATitle}", proof.SignedMinute.HasValue ? "Signed. It has to reach the printer." : "Check the credits against the signed split, then initial.", cutoff));
 		}
+
+		if (OfficeEmployee is { Paused: false, Authority: null } hand && hand.Person.Shift != OfficeShift.Legacy)
+			papers.Add(new(DeskTray.ForSignature, DeskPaperKind.AuthorityCard, "card", $"Authority card · {hand.Person.Name}",
+				"What may be done without asking. Until it's countersigned, everything comes to you."));
+		foreach (var offer in Office.Introductions)
+			papers.Add(new(DeskTray.ForSignature, DeskPaperKind.Introduction, offer.Id, $"Introduction · {offer.Callsign}",
+				$"{offer.Staff} offers to introduce you. Nothing goes in your book unless you agree.", (offer.Day + IntroductionOpenDays) * MinutesPerDay + 17 * 60));
+		foreach (var draft in Office.TermsDrafts)
+			papers.Add(new(DeskTray.ForSignature, DeskPaperKind.Terms, draft.DistributorId, $"New terms · {draft.House}", TermsDraftText(draft)));
 
 		var onTicket = new HashSet<string>(Office.PickTickets.Select(t => $"{t.StopId}|{t.RecordId}"), StringComparer.Ordinal);
 		if (OfficeHasPackingHelp) {

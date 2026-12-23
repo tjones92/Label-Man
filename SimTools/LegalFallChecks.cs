@@ -66,6 +66,16 @@ public partial class LegalFallChecks : LegalCheckBase {
 		Check(M(small).Outcome is MatterOutcome.Paid or MatterOutcome.Settled, M(small).Log[^1]);
 		Check(M(big).Stage != MatterStage.Closed && desk.Office.Papers.Count(p => p.Title == "For your signature") == 1, desk.Office.Papers.First(p => p.Title == "For your signature").Text);
 
+		// Whoever leaves knows what they saw, let go or walked out
+		foreach (bool quit in new[] { false, true }) {
+			Back(); Clear(); Morning();
+			desk.CrewForChecks(OfficeRole.Publishing, "Roy Tate", 50);
+			desk.Legal.Schemes.Add(new() { Kind = SchemeKind.SkippedLicence, SubjectId = "check", Day = Today, Knew = new() { "Roy Tate" } });
+			if (quit) { var man = desk.OfficeCrew(OfficeRole.Publishing); man.Paused = true; man.Arrears = 40f; man.PausedDay = Today - 14; NextDay(); }
+			else desk.DismissCrewMember(OfficeRole.Publishing);
+			Check(desk.OfficeCrew(OfficeRole.Publishing) == null && desk.Legal.Schemes[^1].Loose == "Roy Tate", quit ? "a clerk who quit unpaid can talk" : "a clerk you let go can talk");
+		}
+
 		// The plant's bill
 		Back(); Clear();
 		desk.DebugSetPlantCredit(new PlayerDesk.PlantCredit { RecordId = "fall_1", Amount = 300f, DueWeek = 0 });

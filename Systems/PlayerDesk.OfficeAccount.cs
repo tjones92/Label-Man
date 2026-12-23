@@ -42,6 +42,13 @@ public sealed record OfficeAccount {
 	public List<OfficeTollTicket> Tolls { get; set; } = new();
 	public List<OfficeOrderMessage> OrderMessages { get; set; } = new();
 	public List<OfficeLabelProof> Proofs { get; set; } = new();
+	public List<OfficeIntroduction> Introductions { get; set; } = new();
+	public OfficeReview Review { get; set; }
+	public List<OfficeTermsDraft> TermsDrafts { get; set; } = new();
+	public List<OfficeHouseTerms> HouseTerms { get; set; } = new();
+	/// <summary>One-stops moved to cash on delivery.</summary>
+	public List<string> CashOnly { get; set; } = new();
+	public List<OfficeRehearsal> Rehearsals { get; set; } = new();
 	public List<OfficeShipment> Shipments { get; set; } = new();
 	/// <summary>Dead stock a shop or one-stop has sent back, not yet arrived.</summary>
 	public List<OfficeReturn> Returns { get; set; } = new();

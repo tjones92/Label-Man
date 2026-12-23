@@ -46,6 +46,8 @@ public sealed record OfficeContractPromo {
 	public int WeeksPaid { get; set; }
 }
 
+public sealed record OfficeIssueAd(string RecordId, TradeAdTier Tier, int Day);
+
 public sealed record OfficeCampaign {
 	public string RecordId { get; set; }
 	public float TollCap { get; set; }
@@ -78,6 +80,7 @@ public sealed record OfficeFieldBook {
 	public OfficeRoute Route { get; set; }
 	public OfficeContractPromo Promo { get; set; }
 	public OfficeCampaign Campaign { get; set; }
+	public OfficeIssueAd IssueAd { get; set; }
 	public List<OfficeProjectWeek> ProjectWeeks { get; set; } = new();
 	public List<OfficeWalkIn> WalkIns { get; set; } = new();
 	public int WalkNumber { get; set; }
@@ -150,6 +153,8 @@ public partial class PlayerDesk {
 				foreach (var (minute, ordinal) in WalkInTimes(d).Select((m, i) => (m, i))) At(minute, 1, () => ReceiveWalkIn(d, minute, ordinal));
 				At(FieldDayStart, 2, () => SendRoadRep(d));
 				if (LocalSceneRoomService.Date(d).DayOfWeek == DayOfWeek.Monday) At(FieldDayStart + 60, 3, () => RunNationalDesk(d));
+				if (LocalSceneRoomService.Date(d).DayOfWeek == DayOfWeek.Friday) At(FieldDayStart + 60, 3, () => CheckStockDate(d));
+				if (Field.IssueAd?.Day == d) At(FieldDayStart, 2, RunIssueAd);
 				At(21 * 60, 4, () => ScoutReport(d));
 			}
 			if (Field.Route is { OutTown: not null } route && route.BackAt / MinutesPerDay == d) At(route.BackAt % MinutesPerDay, 0, () => RoadRepReturns());
@@ -601,6 +606,64 @@ public partial class PlayerDesk {
 		Changed?.Invoke();
 	}
 
+	// ---- The stock date and the trade issue -------------------------------------------------------------------------
+
+	private const int StockDateCopies = 25;
+
+	public int NextIssueDay {
+		get {
+			int day = SceneDay + 1;
+			while (LocalSceneRoomService.Date(day).DayOfWeek != DayOfWeek.Monday) day++;
+			return day;
+		}
+	}
+
+	public IReadOnlyList<(string RegionId, int Copies)> CampaignStock(string recordId) => Label == null ? new List<(string, int)>() :
+		EnsureStops().Values.Where(s => s.OnHand.TryGetValue(recordId, out var lot) && lot.Remaining > 0)
+			.Select(s => (Region: DistanceModel.GetCityById(s.CityId)?.parentRegionId, Copies: s.OnHand[recordId].Remaining))
+			.Where(x => x.Region != null).GroupBy(x => x.Region).OrderBy(g => g.Key, StringComparer.Ordinal)
+			.Select(g => (g.Key, g.Sum(x => x.Copies))).ToList();
+
+	/// <summary>Friday is the stock date for Monday's calls: what is in the shops, territory by territory.</summary>
+	private void CheckStockDate(int day) {
+		if (Field.Campaign is not { } campaign || OfficeCrew(OfficeRole.NationalPromo) is not { } man || !OnDuty(man, day, FieldDayStart)) return;
+		var stock = CampaignStock(campaign.RecordId);
+		if (stock.Count >= 2 && stock.All(s => s.Copies >= StockDateCopies)) return;
+		string lines = stock.Count == 0 ? "Nothing on any shelf." : string.Join("\n", stock.Select(s =>
+			$"{ChartManager.Instance?.GetRegionById(s.RegionId)?.regionName ?? s.RegionId}: {s.Copies:N0} copies{(s.Copies < StockDateCopies ? ", short" : "")}."));
+		AddOfficePaper("Stock date", $"{man.Name} on “{TitleForRecord(campaign.RecordId)}”, before Monday's calls.\n{lines}");
+		Note($"{man.Name}: stock is thin for Monday on “{TitleForRecord(campaign.RecordId)}”.");
+	}
+
+	public string IssueAdBlock(string recordId, TradeAdTier tier) =>
+		OfficeCrew(OfficeRole.NationalPromo) == null ? "Placing it ahead takes a national promotion man."
+		: Field.IssueAd != null ? "An insertion is already booked."
+		: !ReleasedRecords.Any(r => r.baseRecord.recordId == recordId) ? "That single isn't out yet."
+		: IsMasterOut(recordId) ? "That master is out." : null;
+
+	/// <summary>Space in a dated issue, paid when it's ordered.</summary>
+	public bool BookIssueAd(string recordId, TradeAdTier tier, out string message) {
+		if (!RequireOfficeStaffAction(out message)) return false;
+		if (IssueAdBlock(recordId, tier) is { } block) { message = block; return false; }
+		float cost = TradeAdCost(tier);
+		if (Label.cashReserves < cost) { message = $"The {TradeAdTierName(tier)} rate is ${cost:N0}."; return false; }
+		OfficeExpense(cost);
+		Field.IssueAd = new(recordId, tier, NextIssueDay);
+		message = $"{OfficeCrew(OfficeRole.NationalPromo).Name} takes a {TradeAdTierName(tier)} in the trade sheets dated " +
+			$"{LocalSceneRoomService.Date(Field.IssueAd.Day).ToHeadlineString()} for “{TitleForRecord(recordId)}”, ${cost:N0}.";
+		AddOfficePaper("Insertion order", message);
+		Changed?.Invoke();
+		return true;
+	}
+
+	private void RunIssueAd() {
+		if (Field.IssueAd is not { } ad) return;
+		Field.IssueAd = null;
+		PrintTradeAd(ad.RecordId, ad.Tier);
+		Note($"THE TRADE SHEETS: your {TradeAdTierName(ad.Tier)} for “{TitleForRecord(ad.RecordId)}” is in today's issue.");
+		Changed?.Invoke();
+	}
+
 	private void RunNationalDesk(int day) {
 		if (Field.Campaign is not { } campaign || OfficeCrew(OfficeRole.NationalPromo) is not { } man || !OnDuty(man, day, FieldDayStart)) return;
 		var regions = SuppliedRegions(campaign.RecordId);
@@ -763,6 +826,7 @@ public partial class PlayerDesk {
 		Route = field.Route is { } r ? r with { Towns = r.Towns.ToList() } : null,
 		Promo = field.Promo is { } p ? p with { Cities = p.Cities.ToList() } : null,
 		Campaign = field.Campaign is { } c ? c with { } : null,
+		IssueAd = field.IssueAd,
 		ProjectWeeks = field.ProjectWeeks?.ToList() ?? new(),
 		WalkIns = field.WalkIns?.Select(w => w with { }).ToList() ?? new(),
 		NotedSides = field.NotedSides?.ToList() ?? new()

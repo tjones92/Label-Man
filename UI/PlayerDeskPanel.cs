@@ -4703,7 +4703,7 @@ public partial class PlayerDeskPanel : Control {
 		string status = (hasCall ? "☎ " : "") + stop.DisplayName + "  ·  "
 			+ (!stop.OneStopUnlocked
 				? (hasCall ? "heard about you from an account they serve" : "not yet acquainted")
-				: stop.OneStopTrusted ? "net terms" : "COD only");
+				: PlayerDesk.Instance.OneStopOnTerms(stop) ? "net terms" : "COD only");
 		return AccountRow(stop, status, !stop.OneStopUnlocked && !hasCall, () => OneStopSlip(stop, onHand, singlePick, hasCall));
 	}
 
@@ -4722,7 +4722,7 @@ public partial class PlayerDeskPanel : Control {
 					slip.Note($"Trial carton · {lead.RequestedQty:N0} of “{desk.TitleForRecord(lead.RecordId)}”");
 					if (desk.OneStopReferral(lead.ReferringStopId) is { } referral) slip.Note($"Referred by {referral}.");
 				}
-				slip.Note(PlayerDesk.OneStopCartonTerms(stop));
+				slip.Note(PlayerDesk.Instance.OneStopCartonTerms(stop));
 				slip.Verb("VISIT THE WAREHOUSE", true, "They've heard of you from an account they serve. Go and see them, and they'll take your cartons from then on.",
 					() => { bool ok = PlayerDesk.Instance.VisitOneStopWarehouse(stop.StopId, out string m); Say(m, ok); return true; });
 				return slip.Done();
@@ -4731,14 +4731,14 @@ public partial class PlayerDeskPanel : Control {
 				slip.Note("No sellable copies on hand. Order another pressing from the CATALOG first.");
 				return slip.Done();
 			}
-			slip.Note(PlayerDesk.OneStopCartonTerms(stop));
+			slip.Note(PlayerDesk.Instance.OneStopCartonTerms(stop));
 			SpinBox qty = Spin(1, PlayerDesk.OneStopCartonMax, 1, PlayerDesk.OneStopCartonDefault);
 			qty.CustomMinimumSize = new Vector2(80, 34);
 			qty.TooltipText = "Copies in the carton.";
 			slip.Add(qty);
 			slip.Verb("SELL A CARTON", true,
 				"They buy the carton outright and scatter it to shops and operators you never meet. "
-				+ (stop.OneStopTrusted ? "Net terms: they pay on schedule." : "COD: you're nobody to them yet."),
+				+ (PlayerDesk.Instance.OneStopOnTerms(stop) ? "Net terms: they pay on schedule." : "COD: you're nobody to them yet."),
 				() => {
 					string recordId = onHand[Mathf.Clamp(singlePick.Selected, 0, onHand.Count - 1)].RecordId;
 					bool ok = PlayerDesk.Instance.SellCartonToOneStop(stop.StopId, recordId, Mathf.RoundToInt((float)qty.Value), out string m);

@@ -108,7 +108,7 @@ public partial class PlayerDeskPanel {
 			foreach (var candidate in search.Applicants) {
 				Heading(candidate.Name);
 				float quote = desk.OfficeApplicantGuarantee(candidate);
-				Body($"{candidate.LastJob}  ·  {candidate.Trait}\n{PlayerDesk.OfficeShiftText(candidate.Shift)}  ·  ${quote:F2} per week");
+				Body($"{desk.ApplicantTitle(candidate)}  ·  {candidate.LastJob}  ·  {candidate.Trait}\n{PlayerDesk.OfficeShiftText(candidate.Shift)}  ·  ${quote:F2} per week");
 				var letter = Btn("READ APPLICATION & TERMS");
 				letter.Pressed += () => ReadOfficeApplication(desk, candidate);
 				content.AddChild(letter);
@@ -207,7 +207,7 @@ public partial class PlayerDeskPanel {
 			string status = employee.Paused ? "PAYROLL ON HOLD" : desk.SceneDay < employee.StartDay ? "STARTS " + LocalSceneRoomService.Date(employee.StartDay).ToHeadlineString()
 				: desk.OfficeStaffOnDuty ? "ON DUTY" : "OFF SHIFT";
 			var person = employee.Person;
-			string role = person.Shift is OfficeShift.Morning or OfficeShift.Afternoon ? "TYPIST" : "SECRETARY";
+			string role = desk.OfficeJobTitle(employee).ToUpperInvariant();
 			var header = PersonnelCard(content, person, $"{role}   •   FRONT DESK   /   ${employee.Guarantee:F2} PER WEEK",
 				$"{person.Trait}\n{PlayerDesk.OfficeShiftText(person.Shift)}\n{desk.OfficeCoverageToday}");
 			header.AddChild(new RubberStamp().Set(status, desk.OfficeStaffOnDuty ? new Color("23603d") : RubberStamp.Red, -.08f, 13));
@@ -239,12 +239,14 @@ public partial class PlayerDeskPanel {
 				string pay = person.Shift == OfficeShift.Legacy ? "New agreement required" :
 					desk.NextOfficeCheck > 0 ? $"${desk.NextOfficeCheck:F2} projected" : "Already paid";
 				PersonnelLine(content, $"Next payday   {desk.SecretaryPayday}   ·   {pay}", PaperTheme.TypedBold, 16, PaperTheme.Ink);
+				DrawStaffPapers(desk, employee);
 			}
 			if (employee.LastCheck is { } check)
 				PersonnelLine(content, $"Last check   ${check.Guarantee + check.Extras:F2}   ·   Week of {LocalSceneRoomService.Date(check.CoversFrom).ToHeadlineString()}", PaperTheme.Typed, 15, PaperTheme.Fade);
 		}
 		if (employee != null) DrawPromotionOffers(desk, null);
 		if (desk.OfficeFinalWagesOwed > 0) Body($"Final wages owed ${desk.OfficeFinalWagesOwed:F2}.");
+		DrawOutsideAdvice(desk);
 		if (desk.Office.Relief is { } relief)
 			Body($"{relief.Name} · Relief on No. 1 · {LocalSceneRoomService.Date(relief.Day).ToHeadlineString()} · {PlayerDesk.ClockText(relief.Start)}–{PlayerDesk.ClockText(relief.End)} · Paid ${relief.Pay:F2}");
 		else if (desk.OfficeCanBookRelief) {
@@ -271,6 +273,39 @@ public partial class PlayerDeskPanel {
 		DrawOfficeProofs(desk);
 	}
 
+	/// <summary>Notice, the authority card, the manager's appointment and the one review that can be bought.</summary>
+	private void DrawStaffPapers(PlayerDesk desk, OfficeEmployment employee) {
+		if (employee.NoticeDay > 0)
+			Body($"{employee.Person.Name} has given notice. The last day is {LocalSceneRoomService.Date(employee.NoticeDay - 1).ToHeadlineString()}.");
+		string card = employee.Authority == null ? "Not countersigned: everything comes to you." : employee.Authority.Count == 0 ? "Everything comes to you."
+			: string.Join(" · ", employee.Authority.Select(PlayerDesk.AuthorityTitle)) + (employee.ExpenseLimit > 0 ? $" · ${employee.ExpenseLimit:F0} a week" : "");
+		Body($"Authority card · {card}");
+		OfficeButton(desk, "AUTHORITY CARD", () => OpenAuthorityCard(desk), atHome: false);
+		if (desk.ManagerBlock() == null)
+			OfficeButton(desk, $"APPOINT OFFICE MANAGER · ${desk.ManagerPromotionWage:F2} A WEEK", () => Act(() => {
+				bool ok = desk.AppointOfficeManager(out string message);
+				Say(message, ok);
+				return ok;
+			}));
+	}
+
+	private void DrawOutsideAdvice(PlayerDesk desk) {
+		var open = new[] { OfficeReviewKind.Books, OfficeReviewKind.Agreement }.Where(k => desk.ReviewBlock(k) == null).ToList();
+		if (desk.ReviewOut is { } review) {
+			Body($"{(review.Kind == OfficeReviewKind.Books ? "The accountant" : "The attorney")} has it. An answer by {LocalSceneRoomService.Date(review.ReadyDay).ToHeadlineString()}.");
+			return;
+		}
+		foreach (var kind in open) {
+			var wanted = kind;
+			OfficeButton(desk, kind == OfficeReviewKind.Books ? $"HAVE AN ACCOUNTANT CHECK THE DEDUCTIONS · ${desk.ReviewFee(kind):F0}"
+				: $"HAVE AN ATTORNEY READ THE NEW PAPER · ${desk.ReviewFee(kind):F0}", () => Act(() => {
+				bool ok = desk.OrderReview(wanted, out string message);
+				Say(message, ok);
+				return ok;
+			}));
+		}
+	}
+
 	private void DrawOfficeRenewal(PlayerDesk desk, OfficeEmployment employee) {
 		Body(employee.Arrears > 0 ? $"Earned wages due ${employee.Arrears:F2}." : "Sign a new schedule to resume coverage.");
 		var shift = employee.Person.Shift;
@@ -295,7 +330,7 @@ public partial class PlayerDeskPanel {
 		content.AddChild(sheet);
 		var rows = new VBoxContainer();
 		sheet.AddChild(rows);
-		void Assignment(string number, string task, string needed, string covered, string risk, bool movable = false) {
+		void Assignment(string number, string task, string needed, string covered, string risk, OfficeDuty? movable = null, int place = 0) {
 			var row = new HBoxContainer();
 			rows.AddChild(row);
 			bool heading = number == "NO.";
@@ -310,13 +345,17 @@ public partial class PlayerDeskPanel {
 			Cell(needed, 98, PaperTheme.Ink);
 			Cell(covered, 119, PaperTheme.Ink);
 			Cell(risk, 135, heading || risk == "—" ? PaperTheme.Fade : PaperTheme.Oxblood);
-			if (movable) {
+			if (movable is OfficeDuty duty) {
 				foreach (bool up in new[] { true, false }) {
 					var move = Btn(up ? "↑" : "↓");
 					move.CustomMinimumSize = new Vector2(36, 30);
-					move.Disabled = !desk.AtHome || up == (number == "1");
+					move.Disabled = !desk.AtHome || (up ? place == 0 : place == 3);
 					move.TooltipText = up ? "Move up" : "Move down";
-					move.Pressed += () => ChangeOfficeInstructions(desk, !employee.MailingFirst, employee.AllowExtra, announceSuccess: false);
+					move.Pressed += () => Act(() => {
+						bool ok = desk.MoveOfficeDuty(duty, up ? -1 : 1, out string message);
+						if (!ok) Say(message, false);
+						return ok;
+					});
 					row.AddChild(move);
 				}
 			} else Cell(heading ? "MOVE" : "—", 76, PaperTheme.Rust);
@@ -324,15 +363,19 @@ public partial class PlayerDeskPanel {
 		}
 		Assignment("NO.", "ASSIGNMENT", "NEEDED", "COVERED", "AT RISK");
 		int mail = desk.OfficeMailingInTray?.MinutesLeft ?? 0;
-		for (int i = 1; i <= 2; i++) {
-			if (employee.MailingFirst == (i == 1))
-				Assignment(i.ToString(), "Admin & promo mail", $"{mail} min", mail == 0 ? "Tray empty" : i == 1 ? "First" : "Between calls",
-					mail > 0 && i == 2 ? "Late mailing" : "—", true);
-			else Assignment(i.ToString(), "Phones & reorders", "As needed", i == 2 && mail > 0 ? "After mail" : "On shift",
-				i == 2 && mail > 0 ? "Lost orders" : "—", true);
+		int tickets = desk.Office.PickTickets.Count;
+		var duties = desk.OfficeDuties;
+		bool mailAhead = mail > 0 && duties.ToList().IndexOf(OfficeDuty.Mail) < duties.ToList().IndexOf(OfficeDuty.Phones);
+		for (int i = 0; i < duties.Count; i++) {
+			var duty = duties[i];
+			var (needed, covered, risk) = duty switch {
+				OfficeDuty.Phones => ("As needed", mailAhead ? "After mail" : "On shift", mailAhead ? "Lost orders" : "—"),
+				OfficeDuty.Accounts => ("As due", desk.OfficeCrew(OfficeRole.Distribution)?.Name ?? (employee.Authority is { Count: > 0 } ? "By the card" : "Owner"), "—"),
+				OfficeDuty.Mail => ($"{mail} min", mail == 0 ? "Tray empty" : mailAhead ? "First" : "Between calls", mail > 0 && !mailAhead ? "Late mailing" : "—"),
+				_ => (tickets > 0 ? Plural.Of(tickets, "ticket") : "Per order", desk.OfficeCrew(OfficeRole.ShippingClerk)?.Name ?? "When free", "—")
+			};
+			Assignment((i + 1).ToString(), PlayerDesk.DutyTitle(duty), needed, covered, risk, duty, i);
 		}
-		Assignment("—", "Invoices & collections", "As due", desk.OfficeCrew(OfficeRole.Distribution)?.Name ?? "Owner", "—");
-		Assignment("—", "Packing & freight", "Per order", desk.OfficeCrew(OfficeRole.ShippingClerk)?.Name ?? "After mail", "—");
 		PersonnelLine(content, $"{desk.OfficeScheduledHours} h scheduled   ·   {employee.ProductiveMinutes} min worked   ·   {employee.ExtraMinutes} min overtime   ·   Strain {employee.Strain}", PaperTheme.Typed, 15, PaperTheme.Fade);
 		if (desk.OfficeLunchMinute is int lunchAt) {
 			PersonnelLine(content, "Lunch hour. Move it to keep the telephone covered when you're out.", PaperTheme.Typed, 15, PaperTheme.Fade);

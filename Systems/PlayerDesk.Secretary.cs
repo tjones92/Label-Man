@@ -56,12 +56,7 @@ public partial class PlayerDesk {
 	public void DismissSecretary() {
 		if (OfficeEmployee == null || !RequireOfficeStaffAction(out _)) return;
 		AdvanceOfficeWork(OfficeNow);
-		secretary.FinalWagesOwed += AccruedOfficeBase(OfficeEmployee) + OfficeExtraPay(OfficeEmployee);
-		KnowerLeft(OfficeEmployee.Person.Name);
-		secretary.Employee = null;
-		secretary.PaidThrough = null;
-		secretary.BusyUntil = 0;
-		PayFinalOfficeWages();
+		EndFrontDesk("was released");
 		Note("The desk will be empty while you're on the road. Any unfinished mailing stays in the office.");
 		Changed?.Invoke();
 	}
@@ -82,6 +77,7 @@ public partial class PlayerDesk {
 		Office.ExpiredCallbacks += Office.OrderMessages.RemoveAll(m => m.Deadline <= OfficeNow);
 		secretary.RepeatOrders.RemoveAll(e => SceneDay - e.Day >= RepeatOrderEvidenceDays);
 		PayFinalOfficeWages();
+		StaffLeaveAtDawn();
 		BackRoomAtDawn();
 		if (secretary.Search?.ReadyDay == SceneDay) {
 			Note("The front desk applications came in. Look under STAFF.");
@@ -95,9 +91,13 @@ public partial class PlayerDesk {
 		if (employee.Strain >= 6) employee.AllowExtra = false;
 		bool affordable = Label.cashReserves >= check.Total;
 		if (affordable) IssueOfficeCheck(employee, day, check.Base, check.Extras);
-		if (check.NeedsAgreement || !affordable) {
+		employee.PettySpent = 0f;
+		bool notice = affordable && GivesNotice(employee, check.Strain);
+		if (notice) GiveNotice(employee);
+		if (check.NeedsAgreement && !notice && employee.NoticeDay == 0 || !affordable) {
 			secretary.PaidThrough = day;
 			employee.Paused = true;
+			employee.PausedDay = SceneDay;
 			employee.Arrears = affordable ? 0 : check.Total;
 			employee.ExtraMinutes = 0;
 			Note($"{employee.Person.Name} is off the schedule until you settle the next agreement under STAFF.");
@@ -123,8 +123,7 @@ public partial class PlayerDesk {
 
 	private bool TrySecretaryAnswer(PendingRing ring, int minute, int line) {
 		int instant = ring.Day * MinutesPerDay + minute;
-		if (!SecretaryShiftAt(ring.Day, minute, out _) || secretary.BusyUntil > instant ||
-			(OfficeEmployee.MailingFirst && secretary.Mailing != null)) return false;
+		if (!SecretaryShiftAt(ring.Day, minute, out _) || secretary.BusyUntil > instant || PhonesYield(ring.Day)) return false;
 		CaptureOfficeCall(ring, minute, OfficeEmployee.Person.Name);
 		secretary.BusyUntil = instant + (ring.Kind == RingKind.Visit ? 2 : PickUpMinutes);
 		OccupyOfficeLine(line, secretary.BusyUntil);
@@ -164,12 +163,14 @@ public partial class PlayerDesk {
 
 	private SecretarySaveData CaptureSecretary() => new() { OfficeVersion = 2, PaidThrough = secretary.PaidThrough, HiredDay = secretary.HiredDay, Unlocked = secretary.Unlocked,
 		Slips = secretary.Slips.Select(s => s with { }).ToList(), RepeatOrders = secretary.RepeatOrders.Select(e => e with { }).ToList(),
-		Employee = OfficeEmployee is { } e ? e with { Person = e.Person with { }, Practice = e.Practice?.ToList() ?? new() } : null,
+		Employee = OfficeEmployee is { } e ? e with { Person = e.Person with { }, Practice = e.Practice?.ToList() ?? new(),
+			Duties = e.Duties?.ToList(), Authority = e.Authority?.ToList() } : null,
 		Search = secretary.Search is { } s ? s with { Applicants = s.Applicants.Select(a => a with { }).ToList() } : null,
 		Mailing = secretary.Mailing is { } m ? m with { Stations = m.Stations.ToList() } : null,
 		WorkCursor = secretary.WorkCursor, BusyUntil = secretary.BusyUntil, FinalWagesOwed = secretary.FinalWagesOwed,
 		Account = Office with { Tolls = Office.Tolls.ToList(), MoreLinesUntil = Office.MoreLinesUntil.ToList(), OrderMessages = Office.OrderMessages.ToList(),
-			Proofs = Office.Proofs.ToList(), Shipments = Office.Shipments.ToList(), Returns = Office.Returns.ToList(),
+			Proofs = Office.Proofs.ToList(), Introductions = Office.Introductions.ToList(), TermsDrafts = Office.TermsDrafts.ToList(),
+			HouseTerms = Office.HouseTerms.ToList(), Rehearsals = Office.Rehearsals.ToList(), CashOnly = Office.CashOnly.ToList(), Shipments = Office.Shipments.ToList(), Returns = Office.Returns.ToList(),
 			PickTickets = Office.PickTickets.Select(t => t with { }).ToList(), Released = Office.Released.ToList(),
 			Crew = Office.Crew.Select(CopyCrew).ToList(),
 			CrewSearch = Office.CrewSearch is { } c ? c with { Applicants = c.Applicants.Select(CopyCrew).ToList() } : null,
@@ -190,6 +191,11 @@ public partial class PlayerDesk {
 		account.Tolls ??= new();
 		account.OrderMessages ??= new();
 		account.Proofs ??= new();
+		account.Introductions ??= new();
+		account.TermsDrafts ??= new();
+		account.HouseTerms ??= new();
+		account.CashOnly ??= new();
+		account.Rehearsals ??= new();
 		account.Shipments ??= new();
 		account.Returns ??= new();
 		account.PickTickets ??= new();

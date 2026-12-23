@@ -1212,8 +1212,10 @@ public partial class CompetitorManager : Node {
 				}
 			}
 			float receivable = collectable - withheld;
+			// Terms the player's distribution man got shortened (PlayerDesk.StaffWork). AI labels keep the house's own.
+			int termWeeks = label.isPlayerOwned && PlayerDesk.Instance is { } books ? books.PlayerHouseTermWeeks(house) : house.paymentTermWeeks;
 			label.wholesaleReceivables.Add(new WholesaleReceivable(
-				currentWeek + house.paymentTermWeeks, house.distributorId, receivable));
+				currentWeek + termWeeks, house.distributorId, receivable));
 			label.outstandingWholesaleReceivables += receivable;
 		}
 		return deferred;

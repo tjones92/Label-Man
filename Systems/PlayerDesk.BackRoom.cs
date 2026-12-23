@@ -47,6 +47,8 @@ public sealed record OfficeCrewMember {
 	public float Points { get; set; }
 	/// <summary>Percentage of the arrears they collect.</summary>
 	public float Commission { get; set; }
+	public bool OfferedIntroduction { get; set; }
+	public int PausedDay { get; set; }
 }
 
 public sealed record OfficeCrewSearch {
@@ -241,6 +243,7 @@ public partial class PlayerDesk {
 		Office.PickTickets.Add(new() { Number = ++Office.TicketNumber, StopId = order.StopId, RecordId = order.RecordId, CarrierPickup = carrierPickup });
 		AddOfficePaper($"Pick ticket {Office.TicketNumber}",
 			$"{order.ReservedCopies:N0} of “{TitleForRecord(order.RecordId)}” for {ShipmentShopName(order.StopId)}.");
+		ApplyRelief();
 	}
 
 	/// <summary>Hand a reserved carton to the office help. A short carton is agreed with the shop on the telephone first.</summary>
@@ -405,12 +408,19 @@ public partial class PlayerDesk {
 			Guarantee = Math.Max(person.Guarantee, Money(OfficeMinimumWageAt(start) * 40f)) });
 		Office.CrewSearch = null;
 		message = $"{person.Name} starts {LocalSceneRoomService.Date(start).ToHeadlineString()}, Monday to Friday.";
-		AddOfficePaper("Letter of employment", $"{message} {CrewTitle(person.Role)}, ${person.Guarantee:F2} a week.");
+		AddOfficePaper("Letter of employment", CrewLetter(person, message));
 		ApplyStandingOrder();
 		Note(message);
 		Changed?.Invoke();
 		return true;
 	}
+
+	private static string CrewLetter(OfficeCrewMember person, string starts) =>
+		$"{starts} {CrewTitle(person.Role)}. Guarantee ${person.Guarantee:F2} for a forty-hour week, paid after it is worked.\n" +
+		(person.Commission > 0 ? $"Commission {person.Commission:F0}% of arrears they recover. " : person.Points > 0 ? $"{person.Points:F0} point(s) on sides they produce. " : "No commission. ") +
+		(person.Role == OfficeRole.RoadRep ? $"Route expenses up to the limit you set for each trip, ${RouteExpenseLow:F0} to ${RouteExpenseHigh:F0}."
+			: person.Role == OfficeRole.NationalPromo ? $"Telephone tolls up to the weekly cap on each campaign, ${NationalTollLow:F0} to ${NationalTollHigh:F0}."
+			: "No expenses without your say.");
 
 	private float AccruedCrewPay(OfficeCrewMember member) {
 		if (member.Paused) return member.Arrears;
@@ -423,11 +433,11 @@ public partial class PlayerDesk {
 	public void DismissCrewMember(OfficeRole role) {
 		if (!RequireOfficeStaffAction(out _) || OfficeCrew(role) is not { } member) return;
 		AdvanceOfficeWork(OfficeNow);
-		secretary.FinalWagesOwed += AccruedCrewPay(member);
+		float owed = AccruedCrewPay(member);
+		secretary.FinalWagesOwed += owed;
 		Office.Crew.Remove(member);
-		KnowerLeft(member.Name);
+		RecordDeparture(member.Name, "was released", owed, "");
 		PayFinalOfficeWages();
-		Note($"{member.Name} is off the books.");
 		Changed?.Invoke();
 	}
 
@@ -439,6 +449,7 @@ public partial class PlayerDesk {
 		OfficeExpense(member.Arrears);
 		member.Arrears = 0f;
 		member.Paused = false;
+		member.PausedDay = 0;
 		member.StartDay = NextOfficeStart(OfficeShift.FullWeek);
 		member.PaidThrough = member.StartDay + 7;
 		message = $"{member.Name} returns {LocalSceneRoomService.Date(member.StartDay).ToHeadlineString()}.";
@@ -451,6 +462,7 @@ public partial class PlayerDesk {
 		foreach (var member in Office.Crew.Where(m => !m.Paused && m.PaidThrough <= SceneDay).ToArray()) {
 			if (Label.cashReserves < member.Guarantee) {
 				member.Paused = true;
+				member.PausedDay = SceneDay;
 				member.Arrears = member.Guarantee;
 				Note($"There wasn't enough to pay {member.Name}. They're off the schedule until you settle it under STAFF.");
 				FlagSkipStop("Office payroll needs your signature", EventType.Reminder);
@@ -466,6 +478,7 @@ public partial class PlayerDesk {
 			member.PaidThrough += 7;
 			member.WeeksPaid++;
 			NotePromotion(member.Role);
+			OfferIntroduction(member);
 		}
 	}
 
@@ -516,7 +529,7 @@ public partial class PlayerDesk {
 			Face = face, Owed = owed, Day = SceneDay };
 		string caught = "";
 		// Some deductions have been taken once before. It takes somebody who checks the numbers to see it.
-		if (OfficeUnit($"{BandLife.WorldSeed}|twice|{item.Id}") < DuplicateDeductionChance && StaffWith(SharpReturnsTrait) is { } sharp) {
+		if (OfficeUnit($"{BandLife.WorldSeed}|twice|{item.Id}") < DuplicateDeductionChance && (StaffWith(SharpReturnsTrait) ?? ManagerName) is { } sharp) {
 			item.FlaggedBy = sharp;
 			caught = $" {sharp} checked the number: {house} has deducted invoice {Office.TicketNumber} twice.";
 		}
@@ -618,6 +631,10 @@ public partial class PlayerDesk {
 
 	private void BackRoomAtDawn() {
 		Office.Released.RemoveAll(r => r.Day < SceneDay);
+		Office.Introductions.RemoveAll(o => SceneDay - o.Day >= IntroductionOpenDays);
+		AnnounceBroadcastLaw();
+		DeliverReviewAtDawn();
+		RoomAtDawn();
 		if (Office.Packer is { } packer && packer.Day < SceneDay) Office.Packer = null;
 		if (Office.CrewSearch is { } search && search.ReadyDay == SceneDay) {
 			Note($"Applications for the {CrewTitle(search.Role).ToLowerInvariant()} came in. Look under STAFF.");
