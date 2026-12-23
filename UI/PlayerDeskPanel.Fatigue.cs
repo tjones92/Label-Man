@@ -52,6 +52,11 @@ public partial class PlayerDeskPanel {
 			button.TooltipText = $"The last bus leaves at {clock.RegularWorkdayEndTime}.";
 			return;
 		}
+		if (desk.DriveTomorrowHours(hours) is > 0 and var tomorrow) {
+			button.Text += $" · ARRIVE TOMORROW ABOUT {PlayerDesk.ClockText((clock.WorkdayStartHour + tomorrow) * 60)}";
+			button.TooltipText = $"Too far for one day: a night at a motel on the way (${PlayerDesk.HotelNightly:N0}), and in by tomorrow. " + button.TooltipText;
+			return;
+		}
 		int arrival = desk.NowMinute + hours * 60;
 		button.Text += $" · ARRIVE {PlayerDesk.ClockText(arrival)}{(arrival >= 24 * 60 ? " NEXT DAY" : "")}";
 		if (bus || clock.CanAffordHours(hours, allowOvertime: true))

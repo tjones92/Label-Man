@@ -306,7 +306,7 @@ public partial class PlayerDesk {
 	}
 
 	private bool CrewOnShift(OfficeCrewMember member, int day, int minute) =>
-		!member.Paused && day >= member.StartDay && day < member.PaidThrough && OfficeShiftDay(day, OfficeShift.FullWeek) &&
+		!member.Paused && day >= member.StartDay && day < member.PaidThrough && OfficeWorkingDay(day, OfficeShift.FullWeek) &&
 		(minute >= 540 && minute < 720 || minute >= 780 && minute < 1080);
 
 	/// <summary>Packing falls to the front desk only when there's no clerk, and not on a day the Saturday man has it.</summary>
@@ -335,7 +335,7 @@ public partial class PlayerDesk {
 	public OfficePackerShift OfficePackerQuote() {
 		int day = SceneDay;
 		if (NowMinute >= 540 && LocalSceneRoomService.Date(day).DayOfWeek == DayOfWeek.Saturday) day++;
-		while (LocalSceneRoomService.Date(day).DayOfWeek != DayOfWeek.Saturday) day++;
+		while (LocalSceneRoomService.Date(day).DayOfWeek != DayOfWeek.Saturday || !ShopDay(day)) day++;
 		float rate = 10 + (int)(OfficeUnit($"{BandLife.WorldSeed}|packer|{Label.labelId}|{day}") * 6);
 		return new("Dale Kroll", day, Money(Math.Max(rate * OfficeWageIndex(Label.homeCityId), OfficeMinimumWageAt(day) * 8f)));
 	}
@@ -564,7 +564,7 @@ public partial class PlayerDesk {
 
 	private void ResolveCollections() {
 		var man = OfficeCrew(OfficeRole.Distribution);
-		bool working = man != null && !man.Paused && SceneDay >= man.StartDay && OfficeShiftDay(SceneDay, OfficeShift.FullWeek);
+		bool working = man != null && !man.Paused && SceneDay >= man.StartDay && OfficeWorkingDay(SceneDay, OfficeShift.FullWeek);
 		if (working)
 			foreach (var claim in Office.Claims.ToArray()) { Office.Claims.Remove(claim); SettleTransitClaim(claim); }
 		Office.Claims.RemoveAll(c => SceneDay - c.Day >= ClaimDays);

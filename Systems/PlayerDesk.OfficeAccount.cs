@@ -104,14 +104,6 @@ public partial class PlayerDesk {
 	public int OfficeServiceDate(OfficePhoneService services) =>
 		OfficeBusinessDay(SceneDay, OfficeServiceRates.Where(rate => services.HasFlag(rate.Service)).Max(rate => rate.Days));
 
-	private static int OfficeBusinessDay(int day, int days) {
-		while (days > 0) {
-			day++;
-			if (LocalSceneRoomService.Date(day).DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)) days--;
-		}
-		return day;
-	}
-
 	public bool SignStorefrontLease(out string message) {
 		if (!RequireOfficeStaffAction(out message)) return false;
 		if (Office.Storefront || Office.MoveDay.HasValue) { message = "A storefront lease is already on file."; return false; }
@@ -131,7 +123,7 @@ public partial class PlayerDesk {
 	public OfficeReliefShift OfficeReliefQuote(bool afternoon) {
 		int start = afternoon ? 780 : 540;
 		int day = SceneDay;
-		if (NowMinute >= start || !OfficeShiftDay(day, OfficeShift.FullWeek)) day = OfficeBusinessDay(day, 1);
+		if (NowMinute >= start || !OfficeWorkingDay(day, OfficeShift.FullWeek)) day = OfficeBusinessDay(day, 1);
 		float rate = MathF.Round(6f * OfficeWageIndex(Label?.homeCityId), MidpointRounding.AwayFromZero);
 		return new("Irene Cobb", day, start, start + 240, Math.Max(rate, OfficeMinimumWageAt(day) * 4f));
 	}
@@ -274,7 +266,7 @@ public partial class PlayerDesk {
 		int line = OfficePlantLine;
 		int minutes = 5 + (HasTrait(OfficeEmployee?.Person.Trait, ChatterboxTrait) ? 1 : 0);
 		if (run == null || !OfficeStaffOnDuty || secretary.BusyUntil > OfficeNow || OfficeLineBusy(line) || !OfficeOpenAt(OfficeNow) ||
-			NowMinute < 540 || NowMinute + minutes > 1020 || !OfficeShiftDay(SceneDay, OfficeShift.FullWeek) ||
+			NowMinute < 540 || NowMinute + minutes > 1020 || !OfficeWorkingDay(SceneDay, OfficeShift.FullWeek) ||
 			!SecretaryShiftAt(SceneDay, NowMinute + minutes - 1, out _)) {
 			message = "The plant call needs an active run, an open plant, a free line and time in the staffed day."; return false;
 		}

@@ -78,11 +78,6 @@ public partial class PlayerDesk {
 	public float HouseChecksDue => Office.Checks.Where(c => c.State == MailedCheckState.InMail).Sum(c => c.Face);
 
 	internal string CheckTown(MailedCheck check) => check.Town ?? (GetStop(check.StopId) is { } stop ? CityName(stop.CityId) : null);
-	private static bool BankDay(int day) => LocalSceneRoomService.Date(day).DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday);
-	private static int MailDay(int day, int days) {
-		while (days > 0) if (LocalSceneRoomService.Date(++day).DayOfWeek != DayOfWeek.Sunday) days--;
-		return day;
-	}
 
 	private int MailTransit(string cityId, string key) => cityId == Label.homeCityId ? 1 : 2 + (int)(MixedUnit(key + "mail") * 2);
 
@@ -90,7 +85,7 @@ public partial class PlayerDesk {
 	private GameDate CheckCounts(int day, string cityId, bool handed = false) {
 		int bank = handed ? day : MailDay(day, cityId == Label.homeCityId ? 1 : 3);
 		while (!BankDay(bank) || bank == SceneDay && NowMinute >= BankCloses) bank++;
-		return LocalSceneRoomService.Date(OfficeBusinessDay(bank, 1));
+		return LocalSceneRoomService.Date(BankBusinessDay(bank, 1));
 	}
 
 	/// <summary>A business pays what it owes with a check: across the desk if you are in its town, otherwise by post. The money
@@ -199,9 +194,9 @@ public partial class PlayerDesk {
 		foreach (var check in checks) {
 			LearnCheck(check);
 			check.State = MailedCheckState.Banked;
-			check.CreditDay = OfficeBusinessDay(today, 1);
+			check.CreditDay = BankBusinessDay(today, 1);
 			float bad = MixedUnit($"{BandLife.WorldSeed}|{check.Id}|bad|{check.Deposits}");
-			check.BounceDay = !check.Firm && bad < (check.Deposits == 0 ? BadCheckShare : SecondBadCheckShare) ? OfficeBusinessDay(today, ReturnedCheckDays) : 0;
+			check.BounceDay = !check.Firm && bad < (check.Deposits == 0 ? BadCheckShare : SecondBadCheckShare) ? BankBusinessDay(today, ReturnedCheckDays) : 0;
 			check.Deposits++;
 		}
 	}
@@ -290,7 +285,7 @@ public partial class PlayerDesk {
 		if (Label == null || IsGameOver || !AtHome) return "Your bank is in your home town.";
 		if (!ChecksHere.Any()) return "There is nothing to deposit.";
 		int minutes = BankTripMinutes + ErrandTransit.Minutes;
-		if (!BankDay(SceneDay) || NowMinute < BankOpens || NowMinute + minutes > BankCloses) return "The bank is open Monday to Friday, 9 AM to 3 PM.";
+		if (!BankDay(SceneDay) || NowMinute < BankOpens || NowMinute + minutes > BankCloses) return "The bank is open Monday to Friday, 9 AM to 3 PM." + PeriodHolidays.ClosedNote(LocalSceneRoomService.Date(SceneDay), bank: true);
 		if (ErrandTransit.Fare > Label.cashReserves) return $"The fare is ${ErrandTransit.Fare:N2} and you haven't got it.";
 		return TimeManager.Instance?.CanAffordMinutes(minutes) == true ? null : "Not enough time left today.";
 	}
@@ -305,7 +300,7 @@ public partial class PlayerDesk {
 		Label.cashReserves -= fare;
 		Label.monthlyExpenses += fare;
 		Deposit(here, today);
-		message = $"Banked {Plural.Of(here.Count, "check")}, ${here.Sum(c => c.Amount):N2}. The money counts {LocalSceneRoomService.Date(OfficeBusinessDay(today, 1)).ToHeadlineString()}.";
+		message = $"Banked {Plural.Of(here.Count, "check")}, ${here.Sum(c => c.Amount):N2}. The money counts {LocalSceneRoomService.Date(BankBusinessDay(today, 1)).ToHeadlineString()}.";
 		Note(message);
 		Changed?.Invoke();
 		return true;

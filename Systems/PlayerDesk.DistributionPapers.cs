@@ -132,8 +132,8 @@ public partial class PlayerDesk {
 		if (RenewalPaper is not { Signed: false } paper || !RenewalIsHarder) return "There is nothing to ask for.";
 		if (paper.Asked) return "You asked once. That was the answer.";
 		if (IsGameOver || !AtOfficeDesk) return "Call from your label's office.";
-		if (TimeManager.Instance.CurrentDate.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday || NowMinute < 9 * 60 || NowMinute + DistributorCallMinutes > 17 * 60)
-			return "They pick up Monday to Friday, 9 AM to 5 PM.";
+		if (!TradeDay(SceneDay) || NowMinute < 9 * 60 || NowMinute + DistributorCallMinutes > 17 * 60)
+			return "They pick up Monday to Friday, 9 AM to 5 PM." + PeriodHolidays.ClosedNote(TimeManager.Instance.CurrentDate, bank: false);
 		if (AvailableOutgoingLine() == 0) return "The line is in use.";
 		return TimeManager.Instance.CanAffordMinutes(DistributorCallMinutes) ? null : "Not enough time left today.";
 	}

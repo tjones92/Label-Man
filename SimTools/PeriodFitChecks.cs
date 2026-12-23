@@ -50,6 +50,33 @@ public partial class PeriodFitChecks : Node {
 			for (int day = 0; day < 8; day++) clock.EndDay();
 			await Frame();
 
+			// Gold: a million copies of a single, a million dollars of an LP at a third of list.
+			var single = new Record { format = ReleaseFormat.Single };
+			Check(!GoldRecordAward.IsGold(single, 999_999) && GoldRecordAward.IsGold(single, 1_000_000), "a single goes gold at a million copies");
+			var mono = new Record { format = ReleaseFormat.Album };
+			Check(!GoldRecordAward.IsGold(mono, 753_000) && GoldRecordAward.IsGold(mono, 754_000), "a mono LP goes gold at a million dollars, about 754,000 copies");
+
+			// Holidays, on their dates of the time.
+			string Holidays(int year) => string.Join(" ", Enumerable.Range(0, 366).Select(d => new GameDate(year, 1, 1).AddDays(d)).Where(d => d.year == year && PeriodHolidays.On(d) != null && d.DayOfWeek != DayOfWeek.Sunday).Select(d => $"{d.month}/{d.day}"));
+			Check(Holidays(1960) == "1/1 2/22 5/30 7/4 9/5 11/11 11/24 12/26", "1960's holidays: " + Holidays(1960));
+			Check(Holidays(1965) == "1/1 2/22 5/31 7/5 9/6 11/11 11/25 12/25", "1965's, with two Sundays kept on the Monday: " + Holidays(1965));
+			Check(Enumerable.Range(1960, 10).All(y => Holidays(y).Split(' ').Length == 8), "eight every year");
+			int Day(int y, int m, int d) => LocalSceneRoomService.Day(new GameDate(y, m, d));
+			Check(PlayerDesk.BankBusinessDay(Day(1960, 11, 23), 1) == Day(1960, 11, 25) && PlayerDesk.MailDay(Day(1960, 11, 23), 1) == Day(1960, 11, 25), "a check banked the day before Thanksgiving counts on Friday, and there is no post on the day");
+			Check(!PlayerDesk.BankDay(Day(1960, 11, 11)) && PlayerDesk.TradeDay(Day(1960, 11, 11)) && !PlayerDesk.TradeDay(Day(1960, 7, 4)), "the plant works through Veterans Day and not July 4");
+			Check(!PlayerDesk.BankDay(Day(1963, 11, 25)) && !PlayerDesk.TradeDay(Day(1963, 11, 25)) && PeriodHolidays.On(PeriodHolidays.Mourning) == null, "November 25, 1963 closes everything, and no calendar names it");
+
+			// The price board.
+			Check(PaperExtras.Prices(new GameDate(1967, 6, 4)).Contains(("An LP, mono", "$3.98")) && PaperExtras.Prices(new GameDate(1967, 6, 5)).Contains(("An LP, mono or stereo", "$4.98")), "one LP price from June 5, 1967");
+
+			// The desk calendar and the plant on Thanksgiving.
+			GameDate now = clock.CurrentDate; int hour = clock.CurrentHour;
+			clock.RestoreClock(new GameDate(1960, 11, 24), 10); await Frame();
+			Check(Visible(GetTree().Root).Contains("THANKSGIVING"), "the desk calendar names the day");
+			Check(desk.PlantCallBlocked()?.Contains("Closed today for Thanksgiving") == true, "the plant doesn't answer: " + desk.PlantCallBlocked());
+			await Screenshot("holiday");
+			clock.RestoreClock(now, hour); await Frame();
+
 			// A refusal at the desk.
 			var panel = Nodes(this).OfType<PlayerDeskPanel>().Single();
 			panel.OpenAtTab("CATALOG"); await Frame();
@@ -78,6 +105,13 @@ public partial class PeriodFitChecks : Node {
 			Check(text.Contains("units this week") && text.Contains("Total sales"), "the player's own card keeps its figures");
 			await Screenshot("own-card");
 			card.Close();
+			int sold = rival.totalUnitsSold;
+			rival.totalUnitsSold = 600_000; card.Show(rival); await Frame(); text = Visible(card);
+			Check(text.Contains("half a million") && !text.ToUpperInvariant().Contains("GOLD"), "600,000 is half a million, not gold");
+			rival.totalUnitsSold = 1_000_000; card.Show(rival); await Frame();
+			Check(Visible(card).Contains("GOLD RECORD"), "a million is gold");
+			card.Close();
+			rival.totalUnitsSold = sold;
 			rival.baseRecord.isPlayerOwned = false;
 
 			foreach (var region in manager.GetAllRegions()) {

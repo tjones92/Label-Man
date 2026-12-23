@@ -123,7 +123,7 @@ public partial class PlayerDesk {
 		int h = RingHash(ring);
 		int day = SceneDay + 1;
 		for (int skip = h % 6; ; day++) {
-			if (LocalSceneRoomService.Date(day).DayOfWeek == DayOfWeek.Sunday) continue;
+			if (!ShopDay(day)) continue;
 			if (skip-- == 0) break;
 		}
 		ring.Day = day;

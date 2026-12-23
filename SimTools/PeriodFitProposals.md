@@ -1,6 +1,9 @@
 # Period fit: five proposals
 
-December 2026. Nothing here is built. These are items 5 to 9 of "Things that don't fit the period" from the 1960s
+**Built December 23, 2026**, on `codex/player-staffing`. "What was built" lists where the build differs from the proposals below, which are
+kept as they were written, for their sources.
+
+These are items 5 to 9 of "Things that don't fit the period" from the 1960s
 authenticity audit; items 1 to 4 are fixed on the same branch. Line numbers are as of that branch.
 Numbers marked *(authored)* are invented for play. "Not found" means a web search did not settle it. The sources were read
 as search extracts, not as full scanned pages, so open the page before quoting one in the game.
@@ -227,7 +230,15 @@ load in the middle of a trip. Then the Studio Access, Studio Rooms, Transport an
 
 ---
 
-## The decision
+## What was built
 
-**Should item 9 be built first, with the label paying a bus ticket for every member of the band?** It is a bug, it changes nothing in AI
-worlds, and it touches the same code as item 8, so it should come before any change to driving speed.
+- **9, studio trips.** As proposed. `QuoteStudioTravel` (`Systems/PlayerDesk.StudioTrips.cs`) is the one quote. The band's bus tickets are returns,
+  so a group of four and the player cost $63 to Chicago, plus the player's own $7 home. Checks: `StudioTripChecks`.
+- **5, gold.** As proposed (`UI/GoldRecordAward.cs`). The plaque names the label; the count is in the tooltip.
+- **8, driving.** 50, 53 and 56 mph; the used car 4 less; the cab the same. A drive too long for one day now stops at a motel and arrives the next
+  day, up to 24 hours at the wheel. Before, such a drive was refused while the bus could make it. Six Detroit legs go round Lake Erie
+  (`PlayerDesk.RoadMiles`, approximate). The AI labels keep the map's own distances.
+- **7, holidays.** `Data/PeriodHolidays.cs` and `Systems/PlayerDesk.Calendar.cs`. Staff are paid for holidays but don't work them. The label's own counter
+  closes. **Other people's shops do not:** they can already be worked on a Sunday, so closing them only on holidays would be odd. Shop hours,
+  Sundays included, are a separate job. The funeral of November 25, 1963 is announced in the paper of November 24.
+- **6, prices.** The price board only, from June 5, 1967.

@@ -392,7 +392,7 @@ public partial class UIManager : Control
 		if (paintedGold != null) {
 			int dayKey = time == null ? 0 : time.CurrentDate.year * 400 + time.CurrentDate.month * 32 + time.CurrentDate.day;
 			string wentGold = paintedGold.Refresh(desk, desk?.Label != null ? LabelBrand.For(desk.Label) : null, desk?.Label?.labelName, dayKey);
-			if (wentGold != null) ShowAnnouncement($"GOLD RECORD  —  \"{wentGold}\" has passed {PaintedGoldRecord.GoldUnits:N0} copies");
+			if (wentGold != null) ShowAnnouncement("GOLD RECORD  —  " + wentGold);
 		}
 		if (sittingCountdown != null) {
 			sittingCountdown.Visible = time != null && desk?.Lien != null && !desk.IsGameOver;
@@ -1146,15 +1146,16 @@ public partial class UIManager : Control
 	private void UpdateCalendarButton(GameDate date)
 	{
 		if (calendarCards[0] == null) return;
-		// Weekends are in stamp red, like the printed calendars of the day.
-		Color ink = date.IsWeekend ? StampRed : new Color("2b2115");
+		// Weekends and holidays are in stamp red, like the printed calendars of the day.
+		string holiday = PeriodHolidays.On(date);
+		Color ink = date.IsWeekend || holiday != null ? StampRed : new Color("2b2115");
 		void Letter(Label label, string text, int size) {
 			label.Text = text;
 			label.AddThemeFontSizeOverride("font_size", size);
 			label.AddThemeColorOverride("font_color", new Color(ink, 0.9f));
 		}
 		Letter(calendarCards[0], date.ShortMonthName.ToUpperInvariant(), 42);
-		Letter(calendarCards[1], date.DayName[..3].ToUpperInvariant(), 20);
+		Letter(calendarCards[1], (holiday ?? date.DayName[..3]).ToUpperInvariant(), holiday == null ? 20 : 11);
 		Letter(calendarCards[2], date.day.ToString(), 62);
 		Letter(calendarCards[3], date.year.ToString(), 36);
 	}

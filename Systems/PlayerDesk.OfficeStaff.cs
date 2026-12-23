@@ -64,7 +64,7 @@ public partial class PlayerDesk {
 	public string OfficeCoverageToday {
 		get {
 			if (OfficeEmployee is not { Paused: false } employee || secretary.PaidThrough is not int paid ||
-				SceneDay < employee.StartDay || SceneDay >= paid || !OfficeShiftDay(SceneDay, employee.Person.Shift))
+				SceneDay < employee.StartDay || SceneDay >= paid || !OfficeWorkingDay(SceneDay, employee.Person.Shift))
 				return "Owner covers the desk today.";
 			var (start, lunch, resume, end) = OfficeShiftHours(employee.Person.Shift);
 			string breakText = resume > lunch ? $" · Lunch {ClockText(lunch)}–{ClockText(resume)}" : "";
@@ -280,14 +280,14 @@ public partial class PlayerDesk {
 
 	private int NextOfficeStart(OfficeShift shift) {
 		int day = SceneDay + (NowMinute >= OfficeShiftHours(shift).Start ? 1 : 0);
-		while (!OfficeShiftDay(day, shift)) day++;
+		while (!OfficeWorkingDay(day, shift)) day++;
 		return day;
 	}
 
 	private bool SecretaryShiftAt(int day, int minute, out int extra) {
 		extra = 0;
 		if (OfficeEmployee is not { Paused: false } employee || day < employee.StartDay ||
-			secretary.PaidThrough is not int through || day >= through || !OfficeShiftDay(day, employee.Person.Shift)) return false;
+			secretary.PaidThrough is not int through || day >= through || !OfficeWorkingDay(day, employee.Person.Shift)) return false;
 		var (start, lunch, resume, end) = OfficeShiftHours(employee.Person.Shift);
 		if (minute >= start && minute < lunch || minute >= resume && minute < end) return true;
 		if (minute < end || minute >= end + 180 || !employee.AllowExtra || employee.Strain >= 6 ||

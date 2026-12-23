@@ -191,7 +191,7 @@ public partial class PlayerDesk {
 	}
 
 	public bool CounterOpenOn(int day) => Catalog.CounterHours > 0 && OwnsFixture(OfficeFixture.Counter) &&
-		LocalSceneRoomService.Date(day).DayOfWeek != DayOfWeek.Sunday;
+		ShopDay(day);
 
 	/// <summary>A day's trade across the counter, from office stock, at retail. Nothing on the shelf, nothing sold.</summary>
 	private void RunCounterDay(int day) {

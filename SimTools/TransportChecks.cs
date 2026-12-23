@@ -39,6 +39,7 @@ public partial class TransportChecks : Node {
 			Without(desk, home, reach);
 			Bus(desk, clock, home, reach);
 			Taxi(desk, clock, home, reach);
+			LongDrives(desk, clock, home);
 			Errands(desk);
 			Buying(desk, clock);
 			foreach (var holder in Enum.GetValues<LienHolder>()) Holder(desk, clock, holder);
@@ -122,12 +123,34 @@ public partial class TransportChecks : Node {
 		Check(desk.DriveHome(out message), "Drive home after the overtime trip: " + message);
 	}
 
+	/// <summary>Drives at the period's speed, and one too long for a day broken at a motel.</summary>
+	private void LongDrives(PlayerDesk desk, TimeManager clock, string home) {
+		Reset(desk, clock, LienHolder.Sawyer, hour: 9);
+		desk.SetCarForChecks(CarKind.Original);
+		foreach (var (a, b, hours) in new[] { ("detroit", "chicago", 6), ("detroit", "cleveland", 3), ("new_york", "boston", 4), ("new_york", "philadelphia", 2), ("los_angeles", "san_francisco", 8), ("nashville", "memphis", 4), ("dallas", "houston", 5) })
+			Check(Math.Abs(desk.DriveQuote(a, b).Hours - hours) <= 1, $"{a} to {b} is about {hours}h: {desk.DriveQuote(a, b).Hours}h");
+		var start = clock.CurrentDate;
+		var far = desk.ReachableCities().Where(c => desk.DriveQuote(home, c.cityId).Hours is > 12 and <= 24).OrderByDescending(c => desk.DriveQuote(home, c.cityId).Hours).FirstOrDefault();
+		if (far == null) return;
+		var (h, gas) = desk.DriveQuote(home, far.cityId);
+		clock.RestoreClock(start, 18);
+		if (h > 15) Check(!desk.DriveTo(far.cityId, out _) && desk.AtHome, "too late in the day to finish it tomorrow");
+		clock.RestoreClock(start, 9);
+		float cash = desk.Label.cashReserves;
+		int tomorrow = desk.DriveTomorrowHours(h);
+		Check(desk.DriveTo(far.cityId, out string message) && desk.CurrentCityId == far.cityId && clock.CurrentDate.CompareTo(start.NextDay()) == 0 && clock.CurrentHour >= 9 + tomorrow,
+			$"{h}h to {far.name} takes two days, in by {clock.CurrentHour}:00: {message}");
+		Check(cash - desk.Label.cashReserves >= gas + HotelNightly - .01f, $"the gas and one motel were paid: {cash - desk.Label.cashReserves:N2}");
+		clock.RestoreClock(clock.CurrentDate, 9);
+		Check(desk.DriveHome(out message) && desk.AtHome && clock.CurrentDate.CompareTo(start.AddDays(2)) == 0, "and two days home: " + message);
+	}
+
 	private void Taxi(PlayerDesk desk, TimeManager clock, string home, List<MarketCity> reach) {
 		Reset(desk, clock, LienHolder.Sawyer, hour: 9);
 		Check(desk.SetTransportMode(TransportMode.Taxi, out var message) && desk.ActiveMode == TransportMode.Taxi, "Cabs from now on: " + message);
 		Check(desk.ErrandTransit == (0, 1.5f), "In a cab an errand costs a fare, not time: " + desk.ErrandTransit);
-		var past = reach.FirstOrDefault(c => DistanceModel.GetRoadMilesBetween(home, c.cityId) > TaxiMaxMiles);
-		var within = reach.FirstOrDefault(c => DistanceModel.GetRoadMilesBetween(home, c.cityId) <= TaxiMaxMiles);
+		var past = reach.FirstOrDefault(c => RoadMiles(home, c.cityId) > TaxiMaxMiles);
+		var within = reach.FirstOrDefault(c => RoadMiles(home, c.cityId) <= TaxiMaxMiles);
 		Check(past != null || within != null, "There is a town to try");
 		if (past != null) {
 			float cash = desk.Label.cashReserves;

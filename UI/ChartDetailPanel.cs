@@ -212,8 +212,7 @@ public partial class ChartDetailPanel : Control
 		// Bullet and anchor are Hot 100 movement marks; a list ranked on a week's sales does not award them.
 		if (!OnList && record.isBullet) Stamp("Bullet", new Color("2f6b2a"), -0.04f);
 		if (!OnList && record.isAnchor) Stamp("Anchor", RubberStamp.Red, 0.04f);
-		if (record.totalUnitsSold >= 1000000) Stamp("Million seller", RubberStamp.Red, -0.06f);
-		else if (record.totalUnitsSold >= 500000) Stamp("Gold record", new Color("9c6a00"), 0.05f);
+		if (GoldRecordAward.IsGold(record.baseRecord, record.totalUnitsSold)) Stamp("Gold record", new Color("9c6a00"), 0.05f);
 		stampRow.Visible = stampRow.GetChildCount() > 0;
 	}
 
@@ -459,12 +458,12 @@ public partial class ChartDetailPanel : Control
 		sb.AppendLine();
 		sb.Append($"Total sales: {FormatNumber(record.totalUnitsSold)}");
 		sb.AppendLine();
-		sb.Append(GetSalesTierDescription(record.totalUnitsSold));
+		sb.Append(GetSalesTierDescription(record));
 
 		salesSummaryText.Text = sb.ToString();
 	}
 
-	/// <summary>What the trade can say about another label's record: which way it is moving and whether a million or gold award
+	/// <summary>What the trade can say about another label's record: which way it is moving and whether a gold record
 	/// was announced. Never a count.</summary>
 	private string TradeStanding(RecordRuntimeData record)
 	{
@@ -483,14 +482,15 @@ public partial class ChartDetailPanel : Control
 	/// only an award the label would have advertised. Empty when there is nothing public to say.</summary>
 	public static string SalesStanding(RecordRuntimeData record, string lead)
 	{
-		if (record.baseRecord.isPlayerOwned) return lead + GetSalesTierDescription(record.totalUnitsSold);
-		return record.totalUnitsSold >= 1000000 ? lead + "★ MILLION SELLER ★" : record.totalUnitsSold >= 500000 ? lead + "Gold record." : "";
+		if (record.baseRecord.isPlayerOwned) return lead + GetSalesTierDescription(record);
+		return GoldRecordAward.IsGold(record.baseRecord, record.totalUnitsSold) ? lead + "★ GOLD RECORD ★" : "";
 	}
 
-	public static string GetSalesTierDescription(int totalSales)
+	public static string GetSalesTierDescription(RecordRuntimeData record)
 	{
-		if (totalSales >= 1000000) return "★ MILLION SELLER ★";
-		else if (totalSales >= 500000) return "Gold Record territory.";
+		int totalSales = record.totalUnitsSold;
+		if (GoldRecordAward.IsGold(record.baseRecord, totalSales)) return "★ GOLD RECORD ★";
+		else if (totalSales >= 500000) return "Better than half a million sold.";
 		else if (totalSales >= 250000) return "A certified hit.";
 		else if (totalSales >= 100000) return "Solid commercial performance.";
 		else if (totalSales >= 50000) return "Respectable sales.";

@@ -114,7 +114,7 @@ public partial class PlayerDesk {
 	}
 
 	private bool OnDuty(OfficeCrewMember member, int day, int minute) => member != null && !member.Paused && day >= member.StartDay &&
-		day < member.PaidThrough && OfficeShiftDay(day, OfficeShift.FullWeek) && minute >= FieldDayStart && minute < FieldDayEnd;
+		day < member.PaidThrough && OfficeWorkingDay(day, OfficeShift.FullWeek) && minute >= FieldDayStart && minute < FieldDayEnd;
 	private double FieldUnit(string tag) => OfficeUnit($"{BandLife.WorldSeed}|field|{Label.labelId}|{tag}");
 
 	/// <summary>A keyed draw in [0,1) for the office. StableUnit alone barely moves when only the end of its key changes (a day or
@@ -146,7 +146,7 @@ public partial class PlayerDesk {
 			int d = day;
 			// The counter keeps shop hours, Saturdays included.
 			At(17 * 60, 5, () => RunCounterDay(d));
-			if (OfficeShiftDay(d, OfficeShift.FullWeek)) {
+			if (OfficeWorkingDay(d, OfficeShift.FullWeek)) {
 				foreach (var (minute, ordinal) in WalkInTimes(d).Select((m, i) => (m, i))) At(minute, 1, () => ReceiveWalkIn(d, minute, ordinal));
 				At(FieldDayStart, 2, () => SendRoadRep(d));
 				if (LocalSceneRoomService.Date(d).DayOfWeek == DayOfWeek.Monday) At(FieldDayStart + 60, 3, () => RunNationalDesk(d));
@@ -202,7 +202,7 @@ public partial class PlayerDesk {
 		if (artist == null || artist.labelId != Label.labelId) { message = "That act isn't on your roster."; return false; }
 		var cutting = (songs ?? Array.Empty<MaterialChoice>()).Where(c => c != null).Take(ProducerDateMaxSongs).ToList();
 		if (cutting.Count == 0) { message = "Pick the songs before signing."; return false; }
-		if (day <= SceneDay || !OfficeShiftDay(day, OfficeShift.FullWeek) || day < leader.StartDay) {
+		if (day <= SceneDay || !OfficeWorkingDay(day, OfficeShift.FullWeek) || day < leader.StartDay) {
 			message = $"Name a working day after today that {leader.Name} is on the payroll."; return false;
 		}
 		hours = Math.Clamp(hours, MinSessionHours, MaxSessionHours);
@@ -428,7 +428,7 @@ public partial class PlayerDesk {
 		int shelf = stocked.Sum(s => s.OnHand[route.RecordId].Remaining);
 		string sawSomeone = null;
 		var lines = new List<string> {
-			$"{CityName(town)}: {2 * DistanceModel.GetRoadMilesBetween(Label.homeCityId, town):N0} miles, ${route.TripCost:F2} gas and meals.",
+			$"{CityName(town)}: {2 * RoadMiles(Label.homeCityId, town):N0} miles, ${route.TripCost:F2} gas and meals.",
 			stocked.Count == 0 ? $"No shop there has “{TitleForRecord(route.RecordId)}”. Didn't ask anybody to play it."
 				: $"{shelf} on the shelf at {string.Join(", ", stocked.Take(3).Select(s => s.DisplayName))}."
 		};

@@ -48,8 +48,8 @@ public partial class PlayerDesk {
 	/// <summary>Why the owner can't ring the plant right now, or null.</summary>
 	public string PlantCallBlocked() {
 		if (Label == null || IsGameOver || !AtOfficeDesk) return "Call from your label's office.";
-		if (PlantToday.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday || NowMinute < 9 * 60 || NowMinute + PlantCallMinutes > 17 * 60)
-			return "The plant picks up Monday to Friday, 9 AM to 5 PM.";
+		if (!TradeDay(SceneDay) || NowMinute < 9 * 60 || NowMinute + PlantCallMinutes > 17 * 60)
+			return "The plant picks up Monday to Friday, 9 AM to 5 PM." + PeriodHolidays.ClosedNote(PlantToday, bank: false);
 		if (AvailableOutgoingLine() == 0) return "The line is in use.";
 		return TimeManager.Instance?.CanAffordMinutes(PlantCallMinutes) == true ? null : "Not enough time left today.";
 	}
@@ -104,7 +104,7 @@ public partial class PlayerDesk {
 	/// <summary>First runs only: a repress comes off metal that has already been passed. A queue too short for the mail both
 	/// ways gets no sample, and no hidden fault either.</summary>
 	private static void ScheduleTestPressing(PressOrder order) {
-		int arrives = OfficeBusinessDay(LocalSceneRoomService.Day(order.PlatingComplete), TestPressingMailDays);
+		int arrives = BankBusinessDay(LocalSceneRoomService.Day(order.PlatingComplete), TestPressingMailDays);
 		int by = PlantDayBefore(LocalSceneRoomService.Day(order.QueueComplete));
 		if (arrives > by) return;
 		order.SampleDay = arrives;
@@ -113,7 +113,7 @@ public partial class PlayerDesk {
 
 	private static int PlantDayBefore(int day) {
 		day--;
-		while (LocalSceneRoomService.Date(day).DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) day--;
+		while (!TradeDay(day)) day--;
 		return day;
 	}
 
@@ -175,7 +175,7 @@ public partial class PlayerDesk {
 
 	/// <summary>A slip in the mail costs nothing but the two days it takes to get there.</summary>
 	public bool CanMailTestPressingBack(PressOrder order) => TestPressingOpen(order) &&
-		OfficeBusinessDay(SceneDay, TestPressingMailDays) <= TestPressingAnswerBy(order);
+		BankBusinessDay(SceneDay, TestPressingMailDays) <= TestPressingAnswerBy(order);
 
 	public bool ReturnTestPressing(string recordId, bool byMail, out string message) {
 		if (!HeardTestPressing(recordId, out var order, out message)) return false;
@@ -190,7 +190,7 @@ public partial class PlayerDesk {
 			TestPressingFault.BadStamper => 5,
 			TestPressingFault.BadLacquer => 8 + (int)(MixedUnit(TestPressingKey(order) + "|recut") * 5),
 			_ => 3
-		} + (byMail ? OfficeBusinessDay(SceneDay, TestPressingMailDays) - SceneDay : 0);
+		} + (byMail ? BankBusinessDay(SceneDay, TestPressingMailDays) - SceneDay : 0);
 		order.SampleAnswer = TestPressingAnswer.SentBack;
 		SlipRun(order, days, told: true);
 		Label.cashReserves -= recut;

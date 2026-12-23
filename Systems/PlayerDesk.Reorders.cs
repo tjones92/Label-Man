@@ -35,7 +35,7 @@ public partial class PlayerDesk {
 
 	private void QueueRepeatOrder(PlayerStop stop, string recordId, int quantity, int week, bool consignment) {
 		int day = SceneDay + 1;
-		while (LocalSceneRoomService.Date(day).DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ||
+		while (!TradeDay(day) ||
 			pendingRings.Count(r => r.RepeatOrder && r.Day == day) >= 6) day++;
 		bool morning = stop.Kind != StopKind.Shop || LocalSceneRoomService.Date(day).DayOfWeek == DayOfWeek.Monday;
 		string key = $"{BandLife.WorldSeed}|{Label.labelId}|{stop.StopId}|{recordId}|{day}|reorder";

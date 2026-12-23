@@ -171,8 +171,10 @@ public static class PaperExtras {
 		float t = Mathf.Clamp((date.year - 1960 + (date.month - 1) / 12f) / 10f, 0f, 1f);
 		int stamp = date.year < 1963 ? 4 : date.year < 1968 ? 5 : 6;
 		int gas = Mathf.RoundToInt(Mathf.Lerp(25f, 35f, t)), bread = Mathf.RoundToInt(Mathf.Lerp(20f, 24f, t));
+		// The companies brought mono LPs up to the stereo price from June 5, 1967.
+		bool oneLpPrice = date.CompareTo(new GameDate(1967, 6, 5)) >= 0;
 		var all = new List<(string, string)> {
-			("A 45 rpm single", "69¢ to 98¢"), ("An LP, mono", "$3.98"), ("An LP, stereo", "$4.98"), ("Jukebox, three plays", "25¢"),
+			("A 45 rpm single", "69¢ to 98¢"), oneLpPrice ? ("An LP, mono or stereo", "$4.98") : ("An LP, mono", "$3.98"), ("An LP, stereo", "$4.98"), ("Jukebox, three plays", "25¢"),
 			("First-class stamp", stamp + "¢"), ("Gasoline, a gallon", gas + "¢"), ("A loaf of bread", bread + "¢"), ("A cup of coffee", date.year < 1966 ? "10¢" : "15¢"),
 		};
 		uint h = Portraits.Hash($"prices:{date.year}-{date.month}-{date.day}");

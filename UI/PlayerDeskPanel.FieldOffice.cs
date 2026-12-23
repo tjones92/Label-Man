@@ -95,7 +95,7 @@ public partial class PlayerDeskPanel {
 		if (rooms.Count == 0) return;
 		if (rooms.All(r => r.Id != dateRoom)) dateRoom = rooms[0].Id;
 		Choices("Room", rooms.Select(r => ($"{r.Room.Name} · ${r.Room.HourlyRate:N0}/h", r.Id == dateRoom, (Action)(() => dateRoom = r.Id))));
-		var days = Enumerable.Range(desk.SceneDay + 1, 14).Where(d => LocalSceneRoomService.Date(d).DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)).Take(5).ToList();
+		var days = Enumerable.Range(desk.SceneDay + 1, 14).Where(PlayerDesk.TradeDay).Take(5).ToList();
 		if (!days.Contains(dateDay)) dateDay = days[0];
 		Choices("Day, from 10 a.m.", days.Select(d => (LocalSceneRoomService.Date(d).ToShortString(), d == dateDay, (Action)(() => dateDay = d))));
 		Choices("Hours", new[] { 3, 4, 6, 8 }.Select(h => ($"{h}h", h == dateHours, (Action)(() => dateHours = h))));

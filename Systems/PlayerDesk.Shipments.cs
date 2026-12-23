@@ -44,7 +44,7 @@ public partial class PlayerDesk {
 	public FreightQuote OfficeFreightQuote(string stopId, int copies) {
 		string city = GetStop(stopId)?.CityId;
 		if (city == null || city == Label.homeCityId) return new(FreightMethod.Courier, "Local courier", LocalShipmentCharge, 1);
-		float miles = DistanceModel.GetRoadMilesBetween(Label.homeCityId, city);
+		float miles = RoadMiles(Label.homeCityId, city);
 		int hundreds = Math.Max(1, (copies + 99) / 100);
 		if (miles <= BusExpressMiles)
 			return new(FreightMethod.BusExpress, "Bus package express", Money(1.10f + hundreds * (.25f + miles * .0015f)), miles <= 300f ? 1 : 2);
@@ -52,13 +52,13 @@ public partial class PlayerDesk {
 	}
 
 	/// <summary>When a carton handed over at this instant reaches the shop. The bus runs daily; the trucks and the courier
-	/// keep business days. A consignee can't call at the terminal on a Sunday.</summary>
+	/// keep business days. A consignee can't call at the terminal on a Sunday or a holiday.</summary>
 	public int OfficeArrivalDay(FreightQuote quote, int handover) {
 		int day = handover / MinutesPerDay;
 		if (quote.Method != FreightMethod.BusExpress) return OfficeBusinessDay(day, quote.TransitDays);
 		if (handover % MinutesPerDay > BusCutoffMinute) day++;
 		day += quote.TransitDays;
-		if (LocalSceneRoomService.Date(day).DayOfWeek == DayOfWeek.Sunday) day++;
+		while (!ShopDay(day)) day++;
 		return day;
 	}
 

@@ -28,10 +28,10 @@ public partial class PlayerDesk {
 
 	public const float UsedCarPrice = 750f;     // a 1955-57 sedan: a 1958 dealer ad has a '55 Chevrolet at $1,145, so about $500-1,100 by 1960
 	public const float NewCarPrice = 2000f;
-	private const float UsedCarMph = 58f, UsedCarPerMile = 0.025f;   // the used car is slower and thirstier than the old one
+	private const float UsedCarSlower = 4f, UsedCarPerMile = 0.025f;   // the used car is slower and thirstier than the old one
 	private const float BusMph = 42f, BusFarePerMile = 0.025f;       // Greyhound, stops included
 	private const int BusDepotHours = 1;                             // waiting for the bus
-	private const float TaxiMph = 60f, TaxiPerMile = 0.22f;
+	private const float TaxiPerMile = 0.22f;                         // a cab makes the car's speed
 	/// <summary>No cabbie drives farther than this out of town.</summary>
 	public const float TaxiMaxMiles = 75f;
 	private const int BusErrandMinutes = 30;       // walking, waiting and riding, folded into one errand
@@ -62,19 +62,41 @@ public partial class PlayerDesk {
 
 	// ── the road ─────────────────────────────────────────────────────────────────────────────────────
 
+	/// <summary>Highway miles an hour. The Bureau of Public Roads' test car averaged 48-50 on two- and four-lane rural roads
+	/// in 1959 and about 60 on toll roads. The rise as the Interstates opened is *(authored)*.</summary>
+	public static float DriveMph => (TimeManager.Instance?.CurrentDate.year ?? 1960) switch { < 1964 => 50f, < 1967 => 53f, _ => 56f };
+
+	/// <summary>Road miles as the player drives them. The map's estimate cuts straight across Lake Erie, so Detroit's trips
+	/// east go round it by Toledo (approximate). The AI labels' own distances stay on the map's figures.</summary>
+	public static float RoadMiles(string a, string b) => (a == "detroit" ? b : b == "detroit" ? a : null) switch {
+		"cleveland" => 170f, "pittsburgh" => 290f, "philadelphia" => 585f, "new_york" => 620f, "baltimore" or "washington" => 525f,
+		_ => DistanceModel.GetRoadMilesBetween(a, b)
+	};
+
+	/// <summary>The longest drive the player makes with one night on the way.</summary>
+	public const int MaxTwoDayDriveHours = 2 * MaxOvernightDriveHours;
+	/// <summary>Hours left for tomorrow when this drive is too long for any one day: he stops at a motel tonight and arrives
+	/// tomorrow. 0 when it isn't that kind of drive, or can't be finished tomorrow.</summary>
+	public int DriveTomorrowHours(int hours) {
+		if (ActiveMode != TransportMode.Car || hours <= MaxOvernightDriveHours || TimeManager.Instance is not { } clock) return 0;
+		int today = clock.MinutesRemainingWithOvertime / 60;
+		return today > 0 && hours > today && hours - today <= MaxOvernightDriveHours ? hours - today : 0;
+	}
+	private string roadNightTo;   // the town he is driving to while he sleeps on the way; only during the turn of that day
+
 	/// <summary>One-way hours and cost (gas, or the fare) between two towns in the mode he's using.</summary>
 	public (int Hours, float Cost) TravelQuote(string fromCityId, string toCityId) => TravelQuote(fromCityId, toCityId, ActiveMode);
 
 	public (int Hours, float Cost) TravelQuote(string fromCityId, string toCityId, TransportMode mode) {
-		float miles = DistanceModel.GetRoadMilesBetween(fromCityId, toCityId);
+		float miles = RoadMiles(fromCityId, toCityId);
 		switch (mode) {
 			case TransportMode.Bus:
 				return (Mathf.Max(1, Mathf.RoundToInt(miles / BusMph)) + BusDepotHours, Mathf.Max(1f, Mathf.Round(miles * BusFarePerMile)));
 			case TransportMode.Taxi:
-				return (Mathf.Max(1, Mathf.RoundToInt(miles / TaxiMph)), Mathf.Max(1f, Mathf.Round(miles * TaxiPerMile)));
+				return (Mathf.Max(1, Mathf.RoundToInt(miles / DriveMph)), Mathf.Max(1f, Mathf.Round(miles * TaxiPerMile)));
 			default:
 				if (lien != null && lien.Car == CarKind.Used)
-					return (Mathf.Max(1, Mathf.RoundToInt(miles / UsedCarMph)), Mathf.Round(miles * UsedCarPerMile));
+					return (Mathf.Max(1, Mathf.RoundToInt(miles / (DriveMph - UsedCarSlower))), Mathf.Round(miles * UsedCarPerMile));
 				return DriveQuote(fromCityId, toCityId);
 		}
 	}
@@ -82,7 +104,7 @@ public partial class PlayerDesk {
 	/// <summary>Why this leg can't be made in this mode, or null. Only the cab has a range.</summary>
 	private string TravelRefusal(string fromCityId, string toCityId, TransportMode mode) {
 		if (mode != TransportMode.Taxi) return null;
-		float miles = DistanceModel.GetRoadMilesBetween(fromCityId, toCityId);
+		float miles = RoadMiles(fromCityId, toCityId);
 		return miles <= TaxiMaxMiles ? null : $"No cabbie will take you {miles:N0} miles out of town -- that's a bus, or a car of your own.";
 	}
 

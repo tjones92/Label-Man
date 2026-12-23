@@ -137,7 +137,6 @@ public partial class PlayerDesk : Node {
 	// Working a town out of the trunk is, first, the drive to get there -- one-way hours off REAL road
 	// miles at a period highway average. A far adjacent town can outrun a single day; that's the seam the
 	// on-the-road model fills. Gas is charged round-trip.
-	private const float DriveMph = 64f;           // 1960 highway average, tuned against known drive times
 	private const float GasPerMile = 0.02f;       // ~2c/mile: cheap gas, cheap car
 
 	public const float FoundingCapital = 800f;
@@ -4677,7 +4676,7 @@ public partial class PlayerDesk : Node {
 
 	/// <summary>One-way drive cost between two towns: hours off real road miles, gas one way.</summary>
 	public (int Hours, float Gas) DriveQuote(string fromCityId, string toCityId) {
-		float miles = DistanceModel.GetRoadMilesBetween(fromCityId, toCityId);
+		float miles = RoadMiles(fromCityId, toCityId);
 		return (Mathf.Max(1, Mathf.RoundToInt(miles / DriveMph)), Mathf.Round(miles * GasPerMile));
 	}
 
@@ -4725,26 +4724,37 @@ public partial class PlayerDesk : Node {
 			message = $"The last bus leaves at {clock?.RegularWorkdayEndTime}. Catch it before then tomorrow.";
 			return false;
 		}
-		if (mode != TransportMode.Bus && clock?.CanAffordHours(hours, allowOvertime: true) != true) {
-			message = $"Not enough daylight to make {dest.name} today ({hours}h) -- rest and start fresh.";
+		int tomorrow = DriveTomorrowHours(hours);
+		if (mode != TransportMode.Bus && tomorrow == 0 && clock?.CanAffordHours(hours, allowOvertime: true) != true) {
+			message = hours > MaxTwoDayDriveHours ? $"{dest.name} is {hours}h away, more than two days at the wheel. Drive to a town on the way first."
+				: $"Not enough daylight to make {dest.name} today ({hours}h) -- rest and start fresh.";
 			return false;
 		}
 		// The drive home always goes, gas on the label's tab like the motel (cash may go negative; the
 		// monthly solvency check still applies) -- otherwise a broke founder is stranded paying motel
 		// nights into debt until the credit line closes the label. Outbound trips stay cash-gated.
-		if (!goingHome && Label.cashReserves < gas) { message = $"You're ${gas - Label.cashReserves:N0} short of the ${gas:N0} {TravelCostWord(mode)}."; return false; }
+		float need = gas + (tomorrow > 0 ? HotelNightly : 0f);
+		if (!goingHome && Label.cashReserves < need) { message = $"You're ${need - Label.cashReserves:N0} short of the ${need:N0} {TravelCostWord(mode)}{(tomorrow > 0 ? " and a motel on the way" : "")}."; return false; }
 
 		LeaveStudioTripFor(dest.cityId);
 		if (mode == TransportMode.Bus) clock.RideBus(hours);
-		else Spend(hours);
+		else Spend(hours - tomorrow);
 		ChargeBusFatigue(mode, hours);
 		if (gas > 0f) { Label.cashReserves -= gas; Label.monthlyExpenses += gas; }
 		// A new trip out of town starts with empty hands; walking back through the office door ends it.
 		if (lien != null && (goingHome || here?.cityId == Label.homeCityId)) lien.TripCopies = 0;
+		if (tomorrow > 0) {
+			// The night on the way is a night away from home whichever way he's driving; he isn't in either town.
+			if (!goingHome) currentCityId = dest.cityId;
+			roadNightTo = dest.name;
+			try { clock.EndDay(); } finally { roadNightTo = null; }
+			if (Label == null || IsGameOver) { message = "The trip ended on the road."; return true; }
+			clock.RideBus(tomorrow);
+		}
 		currentCityId = dest.cityId;
 		MarkAtTownStop(TownOffice);
 		CollectAtCity(dest.cityId); // show up and the shops settle what they've been holding
-		Note($"{TravelVerb(mode)} {dest.name} ({hours}h, ${gas:N0} {TravelCostWord(mode)}).");
+		Note($"{TravelVerb(mode)} {dest.name} ({hours}h{(tomorrow > 0 ? " over two days" : "")}, ${gas:N0} {TravelCostWord(mode)}).");
 		message = goingHome ? "Back at the office." : $"You're in {dest.name}.";
 		Changed?.Invoke();
 		return true;
@@ -5164,6 +5174,7 @@ public partial class PlayerDesk : Node {
 		// Producers answer pitches, aired dates are reported, reporters' deadlines pass (media directive Phase 2).
 		MediaAtmosphereService.PlayerDay(this, date);
 		GatherTradeNews();
+		AnnounceMourning(date);
 		// Last, so the paper also carries what the morning itself turned up (a pressing arriving, a record
 		// going out, a market breaking) instead of holding it back a day.
 		if (date > GameDate.StartDate) RefreshMorningDigest(date.AddDays(-1), date);
@@ -5262,7 +5273,7 @@ public partial class PlayerDesk : Node {
 		if (AtHome) return;
 		Label.cashReserves -= HotelNightly;
 		Label.monthlyExpenses += HotelNightly;
-		Note($"Motel in {CurrentCity?.name ?? "town"} -- ${HotelNightly:N0}.");
+		Note($"Motel {(roadNightTo != null ? $"on the road to {roadNightTo}" : $"in {CurrentCity?.name ?? "town"}")} -- ${HotelNightly:N0}.");
 	}
 
 	/// <summary>A stop's real local pull, not just the record's national number. rec.awareness is driven

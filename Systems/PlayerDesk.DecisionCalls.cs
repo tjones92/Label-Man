@@ -37,7 +37,7 @@ public partial class PlayerDesk {
 		QueueIndustryCallsAtDawn();
 		if (FirstWeekActive) return;
 		QueuePressingCall();
-		if (LocalSceneRoomService.Date(SceneDay).DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) return;
+		if (!TradeDay(SceneDay)) return;
 
 		var records = ReleasedRecords.Where(r => r?.baseRecord?.format == ReleaseFormat.Single &&
 			!IsMasterOut(r.baseRecord.recordId)).OrderBy(r => r.baseRecord.recordId, StringComparer.Ordinal).ToList();
@@ -84,13 +84,13 @@ public partial class PlayerDesk {
 		int today = SceneDay;
 		foreach (var order in pressOrders.OrderBy(p => p.Arrives)) {
 			int proofDay = LocalSceneRoomService.Day(order.QueueComplete);
-			while (LocalSceneRoomService.Date(proofDay).DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) proofDay--;
+			while (!TradeDay(proofDay)) proofDay--;
 			if (Office.Storefront && today == proofDay && proofDay > LocalSceneRoomService.Day(order.Ordered))
 				QueueLabelProof(order);
 			int arrival = LocalSceneRoomService.Day(order.Arrives);
 			// Look back from delivery so weekends never put the factory call after the shipment.
 			int day = arrival - 1;
-			while (LocalSceneRoomService.Date(day).DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) day--;
+			while (!TradeDay(day)) day--;
 			if (day != today) continue;
 			int ordered = LocalSceneRoomService.Day(order.Ordered);
 			string key = $"plant-bottleneck|{order.RecordId}|{ordered}";

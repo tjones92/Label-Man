@@ -219,16 +219,16 @@ public partial class PlayerDesk {
 			bool reach = trip.Hours == 0 || CanReachCity(town.Key);
 			bool afford = town.Key == home || Label.cashReserves >= trip.Gas; // the drive home always goes, on the tab
 			var when = trip.Hours > MaxStudioDriveHours ? AddDays(today, 1) : today;
-			list.Add(new("Collect account balances", $"Work or revisit {CityName(town.Key)}", trip.Hours == 0 ? "in town" : $"{trip.Hours}h drive",
+			list.Add(new("Collect account balances", $"Work or revisit {CityName(town.Key)}", trip.Hours == 0 ? "in town" : $"{trip.Hours}h {(ActiveMode switch { TransportMode.Bus => "by bus", TransportMode.Taxi => "by cab", _ => "drive" })}",
 				trip.Gas, owed, when, CashCertainty.Owed, reach && afford && !TooLate(when),
-				(!reach ? "Out of driving range." : !afford ? $"Gas ${trip.Gas:N0} is more than you have." : "Dealers settle what they owe when you call.") + Late(when)));
+				(!reach ? "Out of range." : !afford ? $"{(ActiveMode == TransportMode.Car ? "Gas" : "The fare,")} ${trip.Gas:N0} is more than you have." : "Dealers settle what they owe when you call.") + Late(when)));
 		}
 
 		// Checks in the office are paper until the bank has them; the rest of the statement money comes around the 10th.
 		if (ChecksHere.Any() && AtHome) {
 			int bank = SceneDay;
 			while (!BankDay(bank) || bank == SceneDay && NowMinute >= BankCloses) bank++;
-			var counts = LocalSceneRoomService.Date(OfficeBusinessDay(bank, 1));
+			var counts = LocalSceneRoomService.Date(BankBusinessDay(bank, 1));
 			list.Add(new("Bank the checks", $"Take {Plural.Of(ChecksHere.Count(), "check")} to the bank", "before 3 PM on a weekday", 0f,
 				ChecksHere.Sum(c => c.Amount), counts, CashCertainty.Owed, !TooLate(counts), "The money counts the next business day." + Late(counts)));
 		}

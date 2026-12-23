@@ -32,7 +32,7 @@ public partial class PlayerDesk {
 		if (chart == null) return;
 		var singles = ReleasedRecords.Where(r => r?.baseRecord is { format: ReleaseFormat.Single } rec && !IsMasterOut(rec.recordId)).ToArray();
 		bool listed = singles.Length > 0 || chart.GetCurrentChartWeek() >= 3;
-		bool weekday = date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday);
+		bool weekday = TradeDay(SceneDay);
 		if (weekday && listed) {
 			QueueLocalIndustryCalls(singles, date);
 			if (date.year is >= 1960 and <= 1963) QueueRegionalIndustryCalls(singles, chart);

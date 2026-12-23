@@ -73,7 +73,9 @@ public partial class MailChecks : Node {
 			Dawn(friday.AddDays(1)); Dawn(friday.AddDays(2));
 			Check(Near(desk.Label.cashReserves, cash), "nor over the weekend");
 			Dawn(friday.AddDays(3));
-			Check(Near(desk.Label.cashReserves, cash + sent * 50f) && desk.ChecksOutstanding == 0f, "it counts on Monday");
+			Check(Near(desk.Label.cashReserves, cash), "nor on Monday, which is Washington's Birthday");
+			Dawn(friday.AddDays(4));
+			Check(Near(desk.Label.cashReserves, cash + sent * 50f) && desk.ChecksOutstanding == 0f, "it counts on Tuesday");
 			for (int i = 4; i < 12; i++) Dawn(friday.AddDays(i));
 			foreach (var c in desk.ChecksReturned.ToList()) Check(desk.ChargeBackCheck(c.Id, out message), message);
 			Check(Near(Total(), owed), "after any returned ones go back on account, every dollar is still there once");
