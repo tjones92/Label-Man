@@ -170,20 +170,13 @@ def make():
     flat("Porcelain lacquer", "d6d1bd", .22, .25)
     flat("Sage lacquer", "a3ab94", .22, .30)
     flat("Oxblood lacquer", "722c25", .28, .18)
-    flat("Midnight lacquer", "1d2430", .20, .35)
     flat("Bright chrome", "c9cbca", .16, .85)
     flat("Wheel arch", "15151a", .85)
-    flat("Whitewall", "d9d5c8", .70)
-    flat("Car glass", "2b373d", .06, .10)
-    flat("Headlamp glass", "e8e6da", .12)
-    flat("Tail lamp red", "8e1f1a", .18)
-    flat("Plate yellow", "c9a23c", .45)
     flat("Black ironwork", "24262a", .60, .3)
     flat("Postal blue", "2c4a78", .35)
     flat("Traffic paint", "c9c5b6", .80)
     flat("Traffic yellow", "c99a34", .80)
     flat("Awning canvas", "e2d9c2", .92)
-    flat("Nylon stocking", "a87d62", .50)
     picture("Shop signs", "shop_signs.png", .45)
     picture("Lit shop window", "shop_windows.png", .60, glow=.55)
     picture("Sash window print", "sash_windows.png", .18)
@@ -193,11 +186,5 @@ def make():
     picture("Window lettering", "window_lettering.png", .38, clear=True)
     mapped("Teak lamp column", "8a5630", office.walnut_finish("Oiled teak", 512, 256, 77, "4a2a17", "96603a"))
     gilt()
-    # Passers-by
-    for name, tone, rough in (
-            ("Charcoal suiting", "3c3d40", .92), ("Brown tweed", "6e5a45", .95), ("Camel coating", "a68358", .93),
-            ("Navy serge", "28344a", .90), ("Stone gabardine", "a39a86", .90), ("Rose wool", "94545a", .94),
-            ("Shirt cotton", "d9d4c6", .80), ("Shoe leather", "241a14", .40), ("Complexion fair", "c99a7c", .65),
-            ("Complexion olive", "a97550", .65), ("Complexion deep", "65432f", .65), ("Hair brown", "3a261a", .55),
-            ("Hair black", "17130f", .50), ("Hair auburn", "6b351d", .55)):
+    for name, tone, rough in (("Camel coating", "a68358", .93), ("Navy serge", "28344a", .90), ("Rose wool", "94545a", .94), ("Shirt cotton", "d9d4c6", .80)):
         flat(name, tone, rough)

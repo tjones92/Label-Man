@@ -8,13 +8,12 @@ public partial class UIManager {
 	private readonly Dictionary<Control, Rect2> roomAreas = new();
 	private bool showingStorefront;
 	private Node3D storefront;
+	private StreetLife streetLife;
 	private Transform3D roomShot;
 	private float roomFar;
 	private Transform3D roomRolodex;
 	private readonly Dictionary<Node3D, Transform3D> upstairsAshtray = new();
 	private Transform3D ashtrayMove;
-	// The street takes its own sun and sky, so only lights that ask for this layer reach it.
-	private const uint StreetLayer = 2;
 	private static readonly string[] UpstairsLights = { "Daylight", "WindowLight", "DeskLamp", "ShadeGlow" };
 
 	// The signed lease is still the upstairs office until the movers actually arrive.
@@ -38,10 +37,11 @@ public partial class UIManager {
 			foreach (var child in storefront.GetChildren().OfType<Node3D>())
 				if (child.Name.ToString().StartsWith("OfficeAshtrayWaste", StringComparison.Ordinal)) child.Hide();
 			storefront.GetNode<Node3D>("Desk swivel chair").Hide();
-			foreach (var part in storefront.GetChildren().Where(c => c.Name.ToString().StartsWith("Street", StringComparison.Ordinal))
-				.SelectMany(c => c.FindChildren("*", "VisualInstance3D", true, false).Append(c)).OfType<VisualInstance3D>())
-				part.Layers = StreetLayer;
+			foreach (var part in storefront.GetChildren().OfType<Node3D>().Where(c => c.Name.ToString().StartsWith("Street", StringComparison.Ordinal)))
+				StreetLife.Sort(part);
 			officeViewport.AddChild(storefront);
+			streetLife = new StreetLife(officeBackdrop, officeViewport, () => officeBackdrop.IsVisibleInTree() && !DeskCovered());
+			storefront.AddChild(streetLife);
 			roomShot = officeWideShot;
 			roomFar = officePhoneCamera.Far;
 			roomRolodex = rolodex.Transform;
@@ -59,6 +59,7 @@ public partial class UIManager {
 		LightOffice(officeLitHour);
 		var camera = storefront.GetNode<Camera3D>("Menu camera");
 		officeWideShot = active ? camera.GlobalTransform : roomShot;
+		streetLife.Desk = camera.GlobalTransform;
 		officePhoneCamera.Far = active ? camera.Far : roomFar;
 		officePhoneCamera.MakeCurrent();
 		if (!ConvictionDrawerActive && !officePhoneFocused) {
@@ -66,6 +67,7 @@ public partial class UIManager {
 			officePhoneCamera.GlobalTransform = officeWideShot;
 			paintedLayer.Show();
 		}
+		streetLife.Show(active);
 		SetReceiverLift(0);
 		phoneReceiver = (active ? storefront : room).GetNode<Node3D>("OfficePhoneReceiver");
 		receiverRest = phoneReceiver.Position;

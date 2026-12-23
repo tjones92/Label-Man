@@ -76,11 +76,11 @@ public partial class UIManager {
 		var gold = new Color(1f, .94f, .84f).Lerp(new Color(1f, .70f, .44f), sunset);
 		var night = new Color(.46f, .56f, .86f);
 		var sun = lights.GetNode<DirectionalLight3D>("StreetSun");
-		sun.LightEnergy = day;
+		sun.LightEnergy = day * .82f;
 		sun.LightColor = gold;
 		sun.RotationDegrees = new Vector3(-34f - 20f * Mathf.Sin(arc * Mathf.Pi), Mathf.Lerp(-58f, 22f, arc), 0f);
 		var sky = lights.GetNode<DirectionalLight3D>("StreetSky");
-		sky.LightEnergy = Mathf.Lerp(.03f, .45f, day);
+		sky.LightEnergy = Mathf.Lerp(.03f, .60f, day);
 		sky.LightColor = night.Lerp(new Color(.82f, .90f, 1f), day);
 		var window = lights.GetNode<OmniLight3D>("ShopWindow");
 		window.LightEnergy = Mathf.Lerp(.06f, .60f, day);
@@ -88,5 +88,6 @@ public partial class UIManager {
 		lights.GetNode<OmniLight3D>("ShopCeiling").LightEnergy = Mathf.Lerp(.45f, .90f, day);
 		lights.GetNode<SpotLight3D>("ShopLamp").LightEnergy = Mathf.Lerp(.50f, .35f, day);
 		air.FogLightColor = new Color(.05f, .06f, .10f).Lerp(new Color(.80f, .84f, .86f).Lerp(new Color(.90f, .74f, .58f), sunset), day);
+		streetLife?.Light(day, sunset, gold, sun.Transform.Basis.Z);
 	}
 }
