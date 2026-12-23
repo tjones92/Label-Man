@@ -72,13 +72,18 @@ public static class MusicianWorkService {
 	}
 
 	/// <summary>A dated set as it is played (--musician-work): the player's acts only.</summary>
-	public static void CreditSet(SimulatedArtist act, ICollection<string> personIds, float hours, bool residency, int day, int calendarYear) {
+	public static void CreditSet(SimulatedArtist act, ICollection<string> personIds, float hours, bool residency, int day, int calendarYear, bool loudRoom = false) {
 		if (!BandLife.MusicianWork || act == null || !act.isPlayerOwned) return;
 		int year = GrowthYear(calendarYear);
 		SeedPairs(act, year);
 		var present = act.members.Where(m => m.isActive && personIds.Contains(m.personId)).ToList();
 		foreach (Musician m in present) { StartWeek(m, day / 7); m.weekStageHours += hours; }
-		Credit(act, present, residency ? WorkKind.Residency : WorkKind.ClubSet, hours, year);
+		var kind = residency ? WorkKind.Residency : WorkKind.ClubSet;
+		Credit(act, present, kind, hours, year);
+		// Singing over a loud floor costs more than the same set in a quiet one.
+		if (loudRoom && BandLife.RehearsalRoom)
+			foreach (Musician m in present) if (RehearsalRoomRules.Sings(m))
+				m.voiceWear = Mathf.Min(1f, m.voiceWear + hours * RehearsalRoomRules.VoicePerHour(kind) * RehearsalRoomRules.VoiceCare(m) * RehearsalRoomRules.LoudRoomExtra);
 	}
 
 	public static float TiredFactor(Musician m) => BandLife.RehearsalRoom ? RehearsalRoomRules.Learning(m.dawnTiredness)

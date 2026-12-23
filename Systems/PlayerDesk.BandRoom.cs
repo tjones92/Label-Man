@@ -1502,13 +1502,15 @@ public partial class PlayerDesk {
 		RehearsalWeeks = rehearsalWeeks.Where(w => w.ThroughDay >= SceneDay - 14).ToList(),
 		Lessons = lessons.Where(l => l.ThroughDay >= SceneDay).ToList(),
 		SessionWork = sessionWork.ToList(),
+		Remarks = remarks.ToList(),
 	};
 
 	private void RestoreBandRoom(BandRoomSaveData s) {
 		bandVisits.Clear(); memberTrust.Clear(); roadBookings.Clear(); promisedCredit.Clear(); labelCutInSongsLeft.Clear();
 		knewAndHid.Clear(); requestCooldownWeek.Clear(); sessionPlayers.Clear(); writingSessions.Clear();
 		musicianWorkDay = s?.WorkDay ?? -1;
-		rehearsalWeeks.Clear(); lessons.Clear(); sessionWork.Clear();
+		rehearsalWeeks.Clear(); lessons.Clear(); sessionWork.Clear(); remarks.Clear();
+		remarks.AddRange(s?.Remarks ?? new List<ActRemark>());
 		rehearsalWeeks.AddRange(s?.RehearsalWeeks ?? new List<RehearsalWeek>());
 		lessons.AddRange(s?.Lessons ?? new List<MemberArrangement>());
 		sessionWork.AddRange(s?.SessionWork ?? new List<MemberArrangement>());
@@ -1548,6 +1550,7 @@ public sealed class BandRoomSaveData {
 	public List<RehearsalWeek> RehearsalWeeks { get; set; } = new();
 	public List<MemberArrangement> Lessons { get; set; } = new();
 	public List<MemberArrangement> SessionWork { get; set; } = new();
+	public List<ActRemark> Remarks { get; set; } = new();
 }
 
 public sealed class WritingSessionSaveData {

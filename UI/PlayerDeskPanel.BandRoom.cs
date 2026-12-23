@@ -378,6 +378,13 @@ public partial class PlayerDeskPanel {
 		order.AddChild(WorkOrder.Section("The rehearsal room"));
 		var notes = desk.ConditionNotes(act);
 		if (notes.Count > 0) order.AddChild(new Label { Text = string.Join(" ", notes), AutowrapMode = TextServer.AutowrapMode.WordSmart });
+		var heard = desk.RemarksFor(act.artistId).Take(4).ToList();
+		if (heard.Count > 0) {
+			order.AddChild(new Label { Text = "What you've heard" });
+			foreach (ActRemark r in heard)
+				order.AddChild(new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart,
+					Text = $"{LocalSceneRoomService.Date(r.Day).ToShortString()}, {r.From}: {r.Text}" });
+		}
 		var pick = roomPicks.TryGetValue(act.artistId, out var saved) ? saved : (Focus: 1, PersonId: members[0].personId, Subject: 0);
 		Musician Picked() => members.FirstOrDefault(m => m.personId == (roomPicks.TryGetValue(act.artistId, out var p) ? p.PersonId : pick.PersonId)) ?? members[0];
 		void Keep(int? focus = null, string person = null, int? subject = null) {

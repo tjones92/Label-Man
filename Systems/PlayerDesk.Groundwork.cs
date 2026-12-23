@@ -165,6 +165,7 @@ public partial class PlayerDesk {
 		if (!yes) {
 			message = !present ? $"{room.ContactName}: \"{act.stageName}? They're not working round here. Bring me an act I can see.\""
 				: $"{room.ContactName} heard you out and passed on {act.stageName} for now.";
+			if (present && BookerRemark(room, act) is { } why) message += " " + why;
 			Note($"Pitched {act.stageName} to {room.ContactTitle}. {message}");
 			Changed?.Invoke();
 			return true;
@@ -174,6 +175,7 @@ public partial class PlayerDesk {
 			? $"{room.ContactName} pencils {act.stageName} in at {room.Name} on {night} on your word. You ring {ActNumber(artistId).PersonName} to tell them. " +
 				"It's a favour: the door money is all theirs, and it goes on the bill when that week's drawn up."
 			: $"{room.ContactName} pencils {act.stageName} in at {room.Name} on {night}. The door money is the band's, less your {LocalSceneRoomService.BookingCommissionRate:P0} if they play; it goes on the bill when that week's drawn up.";
+		if (BookerRemark(room, act) is { } word) message += " " + word;
 		Note(message);
 		Changed?.Invoke();
 		return true;

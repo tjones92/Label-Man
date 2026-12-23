@@ -213,6 +213,40 @@ public partial class MusicianWorkChecks : Node {
 		for (int i = 0; i < 10; i++) clock.EndDay();
 		Check(singer.tiredness < .5f && singer.voiceWear < .4f, $"Ten days at home: tiredness {singer.tiredness:F2}, voice {singer.voiceWear:F2}");
 
+		// a loud room
+		var loud = people.FirstOrDefault(RehearsalRoomRules.Sings) ?? people[0];
+		int day = LocalSceneRoomService.Day(clock.CurrentDate);
+		var ids = new List<string> { loud.personId };
+		loud.voiceWear = 0f;
+		MusicianWorkService.CreditSet(act, ids, 3f, false, day, year);
+		float quiet = loud.voiceWear;
+		loud.voiceWear = 0f;
+		MusicianWorkService.CreditSet(act, ids, 3f, false, day, year, loudRoom: true);
+		Check(!RehearsalRoomRules.Sings(loud) || loud.voiceWear > quiet * 1.3f, $"A loud room wears the voice more: {quiet:F3} against {loud.voiceWear:F3}");
+
+		// what you've heard: the booker
+		Check(PlayerDesk.BookerSays((2, 20, 1.4f), null) == null, "Two nights is too few for a booker to judge");
+		var then = new ActRemark { Sets = 4, Arrivals = 20, Stayed = 2.0f };
+		Check(PlayerDesk.BookerSays((4, 20, 2.0f), null).StartsWith("They do all right"), "A booker's first word");
+		Check(PlayerDesk.BookerSays((8, 60, 5.0f), then) == "They used to thin my room out. Now people stay.", "He notices they hold the room now");
+		Check(PlayerDesk.BookerSays((5, 25, 2.5f), then) == null, "Nothing new after one more night");
+
+		// what you've heard: a date with breakdowns and a hired producer
+		Musician breaker = people[1], producer = ArtistManager.Instance.GetAllArtists().SelectMany(a => a.members)
+			.First(m => m.isActive && !act.members.Contains(m) && ArtistManager.Instance.GetMusician(m.personId) != null);
+		PlayerDesk.SessionTake Take(int n, bool broke) => new() { Number = n, Incomplete = broke, FaultPersonId = broke ? breaker.personId : null };
+		var cut = new PlayerDesk.SessionCut { Choice = new PlayerDesk.MaterialChoice { Title = "Check Song" } };
+		cut.Takes.AddRange(new[] { Take(1, true), Take(2, true), Take(3, false) });
+		var date = new PlayerDesk.PendingSession { ArtistId = act.artistId, SessionId = "check", ParticipantIds = people.Select(m => m.personId).ToList() };
+		date.Cuts.Add(cut);
+		date.Hires.Add(new StudioSessionHire { Kind = StudioHireKind.Producer, PersonId = producer.personId, Name = producer.FullName, Skill = .8f });
+		desk.StudioDateRemarks(date);
+		var said = desk.RemarksFor(act.artistId);
+		var takes = said.FirstOrDefault(r => r.Source == RemarkSource.Takes);
+		Check(takes != null && takes.Text.Contains("3 takes") && takes.Text.Contains("2 broke down") && takes.Text.Contains(breaker.firstName), "The takes: " + takes?.Text);
+		var opinion = said.FirstOrDefault(r => r.Source == RemarkSource.Producer);
+		Check(opinion != null && opinion.From == producer.FullName, "The producer: " + opinion?.Text);
+
 		// writers who improve
 		BandLife.Switches saved = BandLife.CaptureSwitches();
 		BandLife.RestoreSwitches(new BandLife.Switches(true, true, false, LineupChurnScope.World, true, true, false, true, true,

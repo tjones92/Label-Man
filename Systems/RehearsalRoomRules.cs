@@ -40,6 +40,8 @@ public static class RehearsalRoomRules {
 	// ---- the voice ---------------------------------------------------------------------------------------------
 
 	public const float VoiceRest = 0.08f, VoiceWarnAt = 0.55f, VoiceScarAt = 0.75f, ScarChancePerDay = 0.02f, ScarCost = 0.03f;
+	/// <summary>Extra wear for singing in a club or a roadhouse.</summary>
+	public const float LoudRoomExtra = 0.5f;
 	public const float ColdChancePerWeek = 0.03f, ColdWear = 0.30f;
 
 	public static float VoicePerHour(WorkKind kind) => kind switch {

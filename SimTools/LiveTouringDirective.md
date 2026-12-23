@@ -267,9 +267,6 @@ shape as players: craft now, a hidden ceiling, and work that closes the gap.
 - **Company teaches.** A stronger co-writer, a demanding producer, a publisher who sends it back, and learning good covers.
 - **A partner can teach most of all.** Two gifted writers who trade songs, compete and finish each other's work climb faster
   than either alone. The game already tracks writing partnerships and rivalry. When the rivalry sours, so does the lesson.
-- **Two things grow, not one.** *Craft* is a better tune and a tighter lyric. *Reach* is what they dare to write about, and what a
-  song may be shaped like. Craft comes from finishing songs. Reach comes from new music, new company, studio time and an
-  audience that will follow. Reach can cost a sure single, and radio may not want it.
 - **The road feeds it, then starves it.** Early touring brings crowds, other acts and hours in a van with a partner. Endless
   touring leaves no time. "A Day in the Life" was made months after the Beatles stopped touring. Coming off the road can be
   the making of a writer, and the end of the band's live income.
@@ -656,9 +653,13 @@ card in the Band Room. Checks: `SimTools/MusicianWorkChecks.tscn`.
   average growth, weighted by how much each one writes, is taken off every writer, so a writer who learns less than the
   rest ends up weaker than they would have been.
 
-Not built: "same songs, less learned"; pairing a player with a mentor; a writer's *reach* (only craft grows); teaching by
-producers, publishers or learning covers; loud rooms on the voice; comebacks as a story beyond working rust off; most of
-the listening sources in §3.6 (only hoarse, tired and rusty notes, and the two-hearing comparison).
+Since added: loud rooms (clubs and roadhouses wear a voice faster) and three ways of hearing about an act: what the
+takes showed, a hired producer's opinion, and what a booker says about how the act does in the room. They are listed
+on the act's card under "What you've heard".
+
+Not built: "same songs, less learned"; pairing a player with a mentor; teaching by producers, publishers or learning
+covers; road managers' letters, trade notices and listeners who differ by instinct (§3.6). A writer's *reach* moved to
+`ArtistDevelopmentDirective.md`.
 
 104 weeks, seed 1001, AI-only. With default switches all 142 output files match the run from Phase 1. With
 `--writer-growth` (one seed):
@@ -669,3 +670,7 @@ the listening sources in §3.6 (only hoarse, tired and rusty notes, and the two-
 | Mean hook | .419 / .429 | .421 / .448 | .417 / .434 |
 
 The switch is still off. Self-written hits and one-hit groups have not been judged, nor anything past two years.
+
+**Watch in the end-of-directive 1965 run** (author): how song quality grows. So far it is only 1960 and 1961 from one
+seed. Compare mean and top-end hook by year with and without `--writer-growth`.
+

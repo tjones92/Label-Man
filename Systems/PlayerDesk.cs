@@ -2815,6 +2815,7 @@ public partial class PlayerDesk : Node {
 		Note($"Printed {Plural.Of(printed, "master")} from the {StudioTierName(pendingSession.Tier)} date with {artist.stageName}.");
 		var cutIds = masters.Skip(mastersBefore).Select(m => m.Record?.recordId).Where(id => id != null).ToList();
 		RememberStudioVisit(pendingSession, true, cutIds);
+		StudioDateRemarks(pendingSession);
 		PutContractOnPiano(contract, cutIds);
 		pendingSession = null;
 		message = $"{Plural.Of(printed, "master")} on the shelf." + AwayFromHomeNote();
@@ -2827,6 +2828,7 @@ public partial class PlayerDesk : Node {
 		if (pendingSession == null) return;
 		Note("Walked out of the session with nothing." + AwayFromHomeNote());
 		RememberStudioVisit(pendingSession, false);
+		StudioDateRemarks(pendingSession);
 		PutContractOnPiano(DrawUpSessionContract(pendingSession), null);
 		pendingSession = null;
 		Changed?.Invoke();
