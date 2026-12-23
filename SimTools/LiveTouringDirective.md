@@ -533,8 +533,8 @@ One owner for each fact.
   labelled legacy bookings. Don't invent past dates.
 - Player and AI rules must reach the same totals for the same work. Player acts are detailed first because AI acts have no
   dates.
-- Lasting fans from live dates use the media following (§14). The purchase-based returning buyers (`FanAttachment`,
-  `ArtistFanbase`) still skip the player's records: an open parity gap, separate from live work. Don't bolt on another follower count.
+- Lasting fans from live dates use the media following (§14). Purchase-based returning buyers for the player come from
+  store and trunk sales (`--player-fanbase`), separate from live work. Don't bolt on another follower count.
 - All new chance uses stable keys. A switched-off feature must leave AI-only runs byte-identical.
 
 ## 8. Build order
