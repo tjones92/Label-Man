@@ -206,11 +206,13 @@ public partial class ArtistDetailPanel : Control
 		AddHeading(first == last ? $"EARLIER RECORDS — {first}" : $"EARLIER RECORDS — {first}–{last}");
 		int lps = history.Count(e => e.format == ReleaseFormat.Album);
 		AddBody($"{history.Count - lps} singles and {lps} long-players before {last + 1}.");
-		foreach (var e in history.Where(e => e.peakPosition > 0).OrderByDescending(e => e.year).ThenBy(e => e.peakPosition))
+		foreach (var e in history.Where(e => e.peakPosition > 0 || e.inferredOpeningRelease).OrderByDescending(e => e.year).ThenBy(e => e.peakPosition))
 		{
 			string chart = e.format == ReleaseFormat.Album ? "LP chart" : "singles";
 			string reach = e.regionId != null && e.peakPosition > 40 ? "  •  a regional seller" : "";
-			AddBody($"“{e.title}”{(e.format == ReleaseFormat.Album ? " (LP)" : "")}  —  {e.year}, {e.labelName}\nPeak #{e.peakPosition} on the {chart}  •  {e.weeksCharted} {(e.weeksCharted == 1 ? "week" : "weeks")}{reach}");
+			string result = e.inferredOpeningRelease ? "Chart position unavailable" :
+				$"Peak #{e.peakPosition} on the {chart}  •  {e.weeksCharted} {(e.weeksCharted == 1 ? "week" : "weeks")}{reach}";
+			AddBody($"“{e.title}”{(e.format == ReleaseFormat.Album ? " (LP)" : "")}  —  {e.year}, {e.labelName}\n{result}");
 		}
 	}
 
@@ -221,7 +223,7 @@ public partial class ArtistDetailPanel : Control
 			string details = entry == null ? "" : ActHistory.Describe(entry,ActHistory.Releases(artist),
 				r.baseRecord.creativePlan?.credits?.committed != true);
 			string issued = entry == null ? "" : "Issued ";
-			AddBody($"“{entry?.title ?? r.baseRecord.title}”  —  {issued}{r.baseRecord.releaseDate.ToHeadlineString()}\nPeak {(r.peakPosition > 0 ? "#" + r.peakPosition : "—")}  •  {r.weeksOnChart} {(r.weeksOnChart == 1 ? "week" : "weeks")}  •  {ChartDetailPanel.GetSalesTierDescription(r.totalUnitsSold)}{SessionByline(r.baseRecord)}" + (details.Length > 0 ? "\n"+details : ""));
+			AddBody($"“{entry?.title ?? r.baseRecord.title}”  —  {issued}{r.baseRecord.releaseDate.ToHeadlineString()}\nPeak {(r.peakPosition > 0 ? "#" + r.peakPosition : "—")}  •  {r.weeksOnChart} {(r.weeksOnChart == 1 ? "week" : "weeks")}{ChartDetailPanel.SalesStanding(r, "  •  ")}{SessionByline(r.baseRecord)}" + (details.Length > 0 ? "\n"+details : ""));
 		}
 	}
 	internal static string SessionByline(Record record)
@@ -243,7 +245,7 @@ public partial class ArtistDetailPanel : Control
 		return lines.Count == 0 ? "" : "\n" + string.Join("\n", lines);
 	}
 
-	private void ShowGigography() { AddHeading("ON THE ROAD"); AddBody("Gigography is coming soon. Touring records are not yet kept by the simulation."); }
+	private void ShowGigography() { AddHeading("ON THE ROAD"); AddBody("No road dates on file."); }
 	private void ShowAwards()
 	{
 		AddHeading("AWARDS"); var awards = GetRecords().Where(r => r.isGrammyNominated || r.isGrammyWinner).ToList();

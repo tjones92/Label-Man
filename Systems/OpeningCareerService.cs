@@ -17,6 +17,22 @@ using LabelMan.Naming;
 /// </para>
 /// </summary>
 public static class OpeningCareerService {
+	internal static void RestoreCountedSingles(SimulatedArtist artist, string labelName, int openingYear, int listedReleases) {
+		if (artist.openingArchetype != OpeningCareerArchetype.None || artist.publicHistory?.Count > 0 || artist.signedYear <= 0) return;
+		int firstYear = Math.Max(artist.signedYear, artist.formedYear);
+		if (artist.GetLeadSinger() is { birthYear: > 0 } lead) firstYear = Math.Max(firstYear, lead.birthYear + 16);
+		int lastYear = openingYear - 2; // The opening catalog covers the immediately preceding year.
+		int missing = artist.totalReleases - listedReleases;
+		if (missing <= 0 || firstYear > lastYear) return;
+		var history = artist.publicHistory ??= new List<PublicReleaseEntry>();
+		for (int i = 0; i < missing; i++) {
+			int year = firstYear + (lastYear - firstYear + 1) * i / missing;
+			string title = NameGenerator.Instance?.KeyedSongTitle(artist.primaryGenre, year, $"{artist.artistId}|opening-single|{i}");
+			history.Add(new PublicReleaseEntry { year = year, title = string.IsNullOrWhiteSpace(title) ? $"Single {i + 1}" : title,
+				format = ReleaseFormat.Single, labelName = labelName, inferredOpeningRelease = true });
+		}
+	}
+
 	private sealed class Spec {
 		public OpeningCareerArchetype Archetype;
 		public int Count, Superstars;
@@ -292,7 +308,8 @@ public static class OpeningCareerService {
 			int n = MajorVolumeSwitches.CatalogVeteransFor(label);
 			if (n <= 0) continue;
 			foreach (SimulatedArtist artist in label.roster
-					.Where(a => a != null && !chosen.Contains(a.artistId) && a.members?.Count > 0)
+					.Where(a => a != null && !chosen.Contains(a.artistId) && a.members?.Count > 0 &&
+						!OpeningCareers.IsTeenIdolGenre(a.primaryGenre))
 					.OrderBy(a => BandLife.Unit("catalog-veteran|" + a.artistId)).ThenBy(a => a.artistId, StringComparer.Ordinal)
 					.Take(n).ToList()) {
 				Stamp(artist, label, CatalogVeteranSpec, CareerState.Established, year);
@@ -346,11 +363,12 @@ public static class OpeningCareerService {
 	private static void Stamp(SimulatedArtist artist, AILabel label, Spec spec, CareerState rung, int year) {
 		var rng = new DeterministicRandom((ulong)(BandLife.Unit("opening-career|" + artist.artistId) * 9007199254740992.0));
 		int start = rng.Range(spec.StartMin, spec.StartMax);
-		// --opening-group-fandom: a youth group still on a star rung in 1960 is in its run, which began recently.
-		// An earlier draw is redrawn over the run's first two years (1957-58), so the groups do not all debut together.
-		if (OpeningCareers.IsYouthGroup(artist) && (rung is CareerState.Star or CareerState.Superstar) && start < year - OpeningCareers.GroupRunYears)
-			start = rng.Range(year - OpeningCareers.GroupRunYears, year - OpeningCareers.GroupRunYears + 1);
-		Reage(artist, rng.Range(spec.LeadAgeMin, spec.LeadAgeMax), start, year);
+		bool teenIdol = OpeningCareers.IsTeenIdolGenre(artist.primaryGenre);
+		bool currentYouthGroup = OpeningCareers.IsYouthGroup(artist) && (rung is CareerState.Star or CareerState.Superstar);
+		if ((teenIdol || currentYouthGroup) && start < year - OpeningCareers.RecentFormationYears)
+			start = rng.Range(year - OpeningCareers.RecentFormationYears, year - 1);
+		int leadAge = teenIdol ? rng.Range(17, 26) : rng.Range(spec.LeadAgeMin, spec.LeadAgeMax);
+		Reage(artist, leadAge, start, year);
 
 		List<PublicReleaseEntry> history = DrawHistory(artist, label, spec, rung, start, year, rng);
 		artist.publicHistory = history;
@@ -429,6 +447,8 @@ public static class OpeningCareerService {
 		int numberOnes = superstar ? rng.Range(spec.SuperstarNumberOnesMin, spec.SuperstarNumberOnesMax) : rng.Range(spec.NumberOnesMin, spec.NumberOnesMax);
 		// A group's run is two or three years: no more #1s than an ordinary hitmaker of its archetype, even at the top rung.
 		if (youthGroup && spec.NumberOnesMax > 0) numberOnes = Math.Min(numberOnes, spec.NumberOnesMax);
+		if (OpeningCareers.IsTeenIdolGenre(artist.primaryGenre) || youthGroup && (rung is CareerState.Star or CareerState.Superstar))
+			numberOnes = Math.Min(numberOnes, 2 * (year - start));
 		SetNumberOnes(history, numberOnes, spec.Archetype == OpeningCareerArchetype.FormerStar ? 1954 : last, rng);
 		bool quiet = spec.Archetype == OpeningCareerArchetype.CatalogVeteran && MajorVolumeSwitches.QuietVeteranTail();
 		ShapeTail(history, rung, spec.Archetype == OpeningCareerArchetype.CriticsFavourite, rng, quiet);

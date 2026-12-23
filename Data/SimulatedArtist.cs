@@ -214,6 +214,12 @@ public class SimulatedArtist {
 
 	public float royaltyRate;
 	public float unrecoupedAdvance;
+	/// <summary>The label whose account the two fields above are (<see cref="RoyaltyAccounts"/>).</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public string royaltyAccountLabelId;
+	/// <summary>Accounts left open with labels the act used to record for, by label id.</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public Dictionary<string, FormerRoyaltyAccount> formerRoyaltyAccounts;
 	public float totalRoyaltyEarnings;
 	/// <summary>Early-game: songwriter money the act's publisher (the player's label) paid it: the writer's half of the 2c
 	/// mechanical and of radio performance royalties. Kept apart from <see cref="totalRoyaltyEarnings"/> (the performer's

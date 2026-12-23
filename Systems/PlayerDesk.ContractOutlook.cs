@@ -381,7 +381,7 @@ public partial class PlayerDesk {
         float outlookPressure = talk.outlookLift - Mathf.Min(0f, talk.outlookCredit);
         if (outlookPressure <= 0.005f) return null;
         if (talk.ask.Advance > 0f && offer.Advance < MinimumAdvanceForAcceptance(talk)) return null;
-        bool termsClear = PackageValue(offer, talk.ask, talk.weights) >= talk.reservation - talk.outlookLift;
+        bool termsClear = PackageValue(offer, talk.ask, talk.weights) - talk.finePrintCost >= talk.reservation - talk.outlookLift;
         float worstTerm = talk.weights.Max(kv => kv.Value * Mathf.Max(0f, 1f - AxisTerm(kv.Key, offer, talk.ask)));
         return termsClear || outlookPressure >= worstTerm ? talk.capabilityGap : null;
     }

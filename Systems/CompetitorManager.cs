@@ -734,14 +734,17 @@ public partial class CompetitorManager : Node {
 		int historicalCount = historicalRecords?.Count(r => r.releaseDate <= TimeManager.Instance.CurrentDate) ?? 0;
 		int needed = targetActiveRecords - historicalCount;
 		
-		var releaseQuotas = CalculateInitialQuotas(needed);
+		// The seed catalog is already in shops before opening day. New 1960 signings enter through live releases.
+		var eligibleRosters = aiLabels.ToDictionary(label => label.labelId, label => label.roster
+			.Where(artist => artist.formedYear < year && artist.signedYear < year).ToArray());
+		var releaseQuotas = CalculateInitialQuotas(needed, eligibleRosters);
 		RockHitOfficePlacement.BeginOpening(aiLabels);
 
 		foreach (var label in aiLabels) {
 			if (!releaseQuotas.TryGetValue(label.labelId, out int quota)) continue;
+			var roster = eligibleRosters[label.labelId];
 			for (int i = 0; i < quota; i++) {
-				if (label.roster.Count == 0) continue;
-				var artist = label.roster[(int)GameRandom.RandRange(0, label.roster.Count - 1)];
+				var artist = roster[(int)GameRandom.RandRange(0, roster.Length - 1)];
 				// PREWARM SEEDING (2026-08, WIP task B): the opening catalog was 100% singles, so the album
 				// channel was empty at week 1 and 1960 read low LP unit share. Seed a genre-realistic share
 				// as the pre-existing 1960 LP catalog (jazz, classical, mood/MOR, Broadway); the album
@@ -749,15 +752,16 @@ public partial class CompetitorManager : Node {
 				Genre seedGenre = GenreCatalog.MapLegacy(artist.primaryGenre, year);
 				var format = GameRandom.Randf() < MarketRegion.GetAlbumSeedAffinity(seedGenre)
 					? ReleaseFormat.Album : ReleaseFormat.Single;
-				var record = GenerateRecordFromArtist(label, artist, year, format);
 				int weeksAgo = (int)GameRandom.RandRange(1, 20);
+				GameDate issued = TimeManager.Instance.CurrentDate.SubtractWeeks(weeksAgo);
+				var record = GenerateRecordFromArtist(label, artist, issued.year, format, openingDate: issued);
 				if (record == null) continue;
-				record.releaseDate = TimeManager.Instance.CurrentDate.SubtractWeeks(weeksAgo);
 				ChartManager.Instance.ReleaseRecord(record);
-				BootstrapPrewarmRecord(record, artist, label, weeksAgo);
+				BootstrapPrewarmRecord(record, artist, label, WeeksBeforePrewarm(issued));
 				TrackRelease(label.labelId, record.recordId);
 				artist.totalReleases++;
-				artist.weeksSinceLastRelease = weeksAgo;
+				int age = TimeManager.Instance.CurrentDate.WeeksDifference(issued);
+				artist.weeksSinceLastRelease = artist.releaseHistory.Count == 0 ? age : Mathf.Min(artist.weeksSinceLastRelease, age);
 				artist.releaseHistory.Add(record.recordId);
 				// Seeded albums must not enter releasedSingleIds -- it feeds compilation track resolution
 				// and the single-oriented catalog, neither of which should see an LP.
@@ -766,7 +770,15 @@ public partial class CompetitorManager : Node {
 		}
 		// --opening-evergreen-lps: the 1956-59 artist LPs of Billboard's Essential Inventory, still selling at the start. Off: not read.
 		if (OpeningEvergreenLps.Enabled) SeedOpeningEvergreenLps(year);
+		foreach (var label in aiLabels)
+			foreach (var artist in label.roster)
+				OpeningCareerService.RestoreCountedSingles(artist, label.labelName, year, artist.releaseHistory.Count);
 		if (debugMode) GD.Print($"CompetitorManager: Populated {needed} initial records from rosters");
+	}
+
+	private static int WeeksBeforePrewarm(GameDate issued) {
+		GameDate firstWeek = ChartManager.Instance.FirstPrewarmDate;
+		return issued < firstWeek ? firstWeek.WeeksDifference(issued) : 0;
 	}
 
 	// --opening-evergreen-lps=N (LpGenreAllocationFollowup.md §81): the first N Essential Inventory slots, each to the strongest
@@ -777,43 +789,48 @@ public partial class CompetitorManager : Node {
 			.SelectMany(l => l.roster.Select(a => (Label: l, Artist: a))).ToList();
 		for (int slot = 0; slot < OpeningEvergreenLps.Count; slot++) {
 			var (genre, chartWeeks) = OpeningEvergreenLps.Inventory[slot];
-			var pick = acts.Where(x => !used.Contains(x.Artist.artistId) && GenreCatalog.MapLegacy(x.Artist.primaryGenre, year) == genre)
+			int issueYear = TimeManager.Instance.CurrentDate.SubtractWeeks(chartWeeks + OpeningEvergreenLps.ReleaseToChartWeeks).year;
+			var pick = acts.Where(x => !used.Contains(x.Artist.artistId) && GenreCatalog.MapLegacy(x.Artist.primaryGenre, year) == genre &&
+				Mathf.Max(x.Artist.formedYear, x.Artist.signedYear) <= issueYear)
 				.OrderByDescending(x => OpeningEvergreenLps.TierWeight(x.Label.tier) * x.Artist.reputation * x.Artist.CalculateBaseQuality())
 				.ThenBy(x => x.Artist.artistId, System.StringComparer.Ordinal).FirstOrDefault();
 			if (pick.Artist == null) { GD.Print($"OPENING_EVERGREEN_LP slot={slot + 1} genre={genre} skipped=no-act"); continue; }
 			used.Add(pick.Artist.artistId);
-			MintOpeningEvergreenLp(pick.Label, pick.Artist, year, slot, chartWeeks);
+			MintOpeningEvergreenLp(pick.Label, pick.Artist, slot, chartWeeks);
 		}
 	}
 
 	// A top-10 LP released ReleaseToChartWeeks + chartWeeks ago: printed chart weeks, a keyed top-10 peak, past its sales
 	// peak, SpentPool of each region's buyer pool sold, and the decay clock the configured tail would have given it.
-	private void MintOpeningEvergreenLp(AILabel label, SimulatedArtist artist, int year, int slot, int chartWeeks) {
-		var record = GenerateRecordFromArtist(label, artist, year, ReleaseFormat.Album);
-		if (record == null) return;
+	private void MintOpeningEvergreenLp(AILabel label, SimulatedArtist artist, int slot, int chartWeeks) {
 		int age = chartWeeks + OpeningEvergreenLps.ReleaseToChartWeeks;
-		record.releaseDate = TimeManager.Instance.CurrentDate.SubtractWeeks(age);
+		GameDate issued = TimeManager.Instance.CurrentDate.SubtractWeeks(age);
+		var record = GenerateRecordFromArtist(label, artist, issued.year, ReleaseFormat.Album, openingDate: issued);
+		if (record == null) return;
 		ChartManager.Instance.ReleaseRecord(record);
-		BootstrapPrewarmRecord(record, artist, label, age);
+		int priorWeeks = WeeksBeforePrewarm(issued);
+		BootstrapPrewarmRecord(record, artist, label, priorWeeks);
 		TrackRelease(label.labelId, record.recordId);
 		artist.totalReleases++;
 		artist.releaseHistory.Add(record.recordId);
 		var runtimeData = ChartManager.Instance.GetRecordRuntimeData(record.recordId);
 		if (runtimeData == null) return;
 		int peak = 1 + Mathf.Min(9, (int)(LabelReleaseProgramme.Roll("opening-evergreen", artist.artistId, "peak", 0, 43) * 10));
-		runtimeData.weeksSinceRelease = age;
+		chartWeeks = Mathf.Max(0, chartWeeks - (age - priorWeeks));
+		runtimeData.weeksSinceRelease = priorWeeks;
 		runtimeData.peakPosition = peak;
 		runtimeData.weeksOnChart = chartWeeks;
-		runtimeData.lastChartedAge = age;
-		runtimeData.lastSalesAboveRetirementFloorAge = age;
+		runtimeData.lastChartedAge = priorWeeks;
+		runtimeData.lastSalesAboveRetirementFloorAge = priorWeeks;
 		runtimeData.peakWeeklyUnits = OpeningEvergreenLps.PeakWeeklyUnits;
-		runtimeData.weeksSincePeakUnits = age - OpeningEvergreenLps.PeakAgeWeeks;
+		runtimeData.weeksSincePeakUnits = Mathf.Max(0, priorWeeks - OpeningEvergreenLps.PeakAgeWeeks);
 		runtimeData.wordOfMouth = Mathf.Pow(runtimeData.GetQuality(), 2f) * 0.62f;
 		runtimeData.albumHitLifePausedWeeks = OpeningEvergreenLps.PausedWeeks(age, peak, AlbumSimulator.CatalogDecayStartWeeks);
 		// A hit's reception, from the upper tail the model's own long-runners come from. Off (no sigma): the factor stays 1.
 		if (LpReception.Enabled)
 			runtimeData.lpReception = LpReception.Multiplier(OpeningEvergreenLps.ReceptionZ(RegionalSalesRandom.SavedSeedOrWorld, record.recordId));
 		int sold = 0;
+		int year = TimeManager.Instance.CurrentDate.year;
 		foreach (MarketRegion region in ChartManager.Instance.GetAllRegions()) {
 			if (!runtimeData.regionalData.TryGetValue(region.regionId, out RegionalRecordData data)) continue;
 			data.unitsSoldTotal = Mathf.RoundToInt(region.GetAlbumMarketSize(record.primaryGenre, year) * OpeningEvergreenLps.SpentPool);
@@ -825,29 +842,25 @@ public partial class CompetitorManager : Node {
 			$"quality={runtimeData.GetQuality():F2} reception={(float.IsNaN(runtimeData.lpReception) ? 1f : runtimeData.lpReception):F2} sold={sold}");
 	}
 	
-	private Dictionary<string, int> CalculateInitialQuotas(int totalNeeded) {
+	private Dictionary<string, int> CalculateInitialQuotas(int totalNeeded, IReadOnlyDictionary<string, SimulatedArtist[]> eligibleRosters) {
 		var quotas = new Dictionary<string, int>();
 		// --opening-catalogue-major-share (OpeningTierQuotas): the Majors' weight is scaled so the tier holds a fixed share of
 		// the opening catalogue whatever its roster size. Off: the scale is 1 and every weight is unchanged.
 		float majorScale = 1f;
 		if (OpeningTierQuotas.CatalogueEnabled) {
-			float majorWeight = aiLabels.Where(l => l.tier == LabelTier.Major).Sum(l => GetTierWeight(l.tier) * l.roster.Count);
-			float otherWeight = aiLabels.Where(l => l.tier != LabelTier.Major).Sum(l => GetTierWeight(l.tier) * l.roster.Count);
+			float majorWeight = aiLabels.Where(l => l.tier == LabelTier.Major).Sum(l => GetTierWeight(l.tier) * eligibleRosters[l.labelId].Length);
+			float otherWeight = aiLabels.Where(l => l.tier != LabelTier.Major).Sum(l => GetTierWeight(l.tier) * eligibleRosters[l.labelId].Length);
 			majorScale = OpeningTierQuotas.MajorWeightScale(majorWeight, otherWeight);
 			GD.Print($"OPENING_CATALOGUE_TIERS rosterShare={majorWeight / Mathf.Max(1f, majorWeight + otherWeight):F4} " +
 				$"share={OpeningTierQuotas.CatalogueShare:F4} majorScale={majorScale:F4} records={totalNeeded}");
 		}
-		float Weight(AILabel l) => GetTierWeight(l.tier) * l.roster.Count * (l.tier == LabelTier.Major ? majorScale : 1f);
+		float Weight(AILabel l) => GetTierWeight(l.tier) * eligibleRosters[l.labelId].Length * (l.tier == LabelTier.Major ? majorScale : 1f);
 		float totalWeight = aiLabels.Sum(Weight);
-		if (totalWeight <= 0) {
-			int perLabel = totalNeeded / Mathf.Max(1, aiLabels.Count);
-			foreach (var label in aiLabels) quotas[label.labelId] = perLabel;
-			return quotas;
-		}
+		if (totalWeight <= 0) return quotas;
 		foreach (var label in aiLabels) {
 			float weight = Weight(label);
 			int quota = Mathf.RoundToInt((weight / totalWeight) * totalNeeded);
-			quota = Mathf.Min(quota, label.roster.Count * 3);
+			quota = Mathf.Min(quota, eligibleRosters[label.labelId].Length * 3);
 			quotas[label.labelId] = quota;
 		}
 		if (OpeningTierQuotas.CatalogueEnabled)
@@ -878,10 +891,10 @@ public partial class CompetitorManager : Node {
 		if (record.format == ReleaseFormat.Album)
 			runtimeData.awareness = Mathf.Max(runtimeData.awareness, albumPrewarmAwarenessFloor);
 		
-		if (quality > 0.7f && GameRandom.Randf() < 0.4f) {
+		if (weeksOld >= 2 && quality > 0.7f && GameRandom.Randf() < 0.4f) {
 			runtimeData.weeksOnChart = (int)GameRandom.RandRange(2, weeksOld);
 			runtimeData.peakPosition = (int)GameRandom.RandRange(10, 60);
-		} else if (quality > 0.5f && GameRandom.Randf() < 0.3f) {
+		} else if (weeksOld >= 2 && quality > 0.5f && GameRandom.Randf() < 0.3f) {
 			runtimeData.weeksOnChart = (int)GameRandom.RandRange(1, weeksOld / 2);
 			runtimeData.peakPosition = (int)GameRandom.RandRange(40, 90);
 		}
@@ -1099,9 +1112,15 @@ public partial class CompetitorManager : Node {
 			label.weeklyWholesaleDeferred = deferred;
 			label.weeklyWholesaleCollected = collected + reservesReleased;
 			// Financing, not P&L: the withheld receipts still count as the client's revenue below.
-			if (DistributionAdvanceRecoupment.Enabled) LabelCompanyAccounts.ChangeCash(label, -WithholdDistributionAdvance(label, settlementDistributorCarriedNet, weeklyRevenue), LabelCashKind.Financing);
+			float withheld = DistributionAdvanceRecoupment.Enabled ? WithholdDistributionAdvance(label, settlementPlayerCarried.Sales > 0f
+				? Mathf.Min(settlementDistributorCarriedNet, settlementPlayerCarried.Sales) : settlementDistributorCarriedNet, weeklyRevenue) : 0f;
+			if (DistributionAdvanceRecoupment.Enabled) LabelCompanyAccounts.ChangeCash(label, -withheld, LabelCashKind.Financing);
+			// The player's distributor pays by the month: its share of the week leaves here and comes back as a check.
+			if (settlementPlayerCarried.Sales > 0f) weeklyRevenue -= HoldPlayerDistributorWeek(label, withheld, weeklyRevenue);
 			LabelCompanyAccounts.ChangeCash(label, weeklyRevenue, LabelCashKind.RecordReceipts);
 			label.monthlyRevenue += weeklyRevenue;
+			if (label.isPlayerOwned && settlementRoyaltyHeld > 0f)
+				LabelCompanyAccounts.ChangeCash(label, settlementRoyaltyHeld, LabelCashKind.Financing);
 			if (labelFinancials.TryGetValue(label.labelId, out var financials)) {
 				financials.lastMonthRevenue += weeklyRevenue;
 			}
@@ -1193,8 +1212,10 @@ public partial class CompetitorManager : Node {
 				}
 			}
 			float receivable = collectable - withheld;
+			// Terms the player's distribution man got shortened (PlayerDesk.StaffWork). AI labels keep the house's own.
+			int termWeeks = label.isPlayerOwned && PlayerDesk.Instance is { } books ? books.PlayerHouseTermWeeks(house) : house.paymentTermWeeks;
 			label.wholesaleReceivables.Add(new WholesaleReceivable(
-				currentWeek + house.paymentTermWeeks, house.distributorId, receivable));
+				currentWeek + termWeeks, house.distributorId, receivable));
 			label.outstandingWholesaleReceivables += receivable;
 		}
 		return deferred;
@@ -1249,18 +1270,21 @@ public partial class CompetitorManager : Node {
 				.FirstOrDefault(candidate => candidate.distributorId == reserve.DistributorId);
 			bool stillSelling = label.independentDistributionRegions.Contains(reserve.RegionId)
 				&& house != null && house.CarriesLabel(label.labelId);
-			if (stillSelling) released += reserve.Amount;
+			if (stillSelling && MailsChecksTo(label)) PlayerDesk.Instance.MailHouseCheck(reserve.DistributorId, 0f, reserve.Amount);
+			else if (stillSelling) released += reserve.Amount;
 			else label.lifetimeWholesaleWriteOffs += reserve.Amount;
 		}
 		label.outstandingWholesaleReturnsReserve = Mathf.Max(0f, label.outstandingWholesaleReturnsReserve);
 		return released;
 	}
 
+	private static bool MailsChecksTo(AILabel label) => label.isPlayerOwned && PlayerDesk.ChecksByMail && PlayerDesk.Instance?.Label == label;
+
 	/// <summary>
 	/// Pays out receivables whose terms have run out. A house that is a poor payer settles
 	/// short rather than late -- the label writes the difference off, as it did.
 	/// </summary>
-	private float CollectMaturedWholesaleReceivables(AILabel label) {
+	internal float CollectMaturedWholesaleReceivables(AILabel label) {
 		if (label.wholesaleReceivables.Count == 0) return 0f;
 		int currentWeek = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		float collected = 0f;
@@ -1278,8 +1302,14 @@ public partial class CompetitorManager : Node {
 			// it is an economy that cannot run.
 			float reliability = Mathf.Clamp(house?.reliability ?? 1f, 0f, 1f);
 			float paid = receivable.Amount * (reliability + ((1f - reliability) * WholesaleSettledShareOfArrears));
-			collected += paid;
 			label.lifetimeWholesaleWriteOffs += receivable.Amount - paid;
+			// The player's house writes a check; it is money once he has banked it, and short pay shows when he opens it.
+			if (MailsChecksTo(label)) {
+				PlayerDesk.Instance.MailHouseCheck(receivable.DistributorId, receivable.Amount, paid);
+				continue;
+			}
+			collected += paid;
+			if (label.isPlayerOwned) PlayerDesk.Instance?.RecordHouseShortPayment(receivable.DistributorId, receivable.Amount, paid);
 		}
 		label.outstandingWholesaleReceivables = Mathf.Max(0f, label.outstandingWholesaleReceivables);
 		return collected;
@@ -1287,9 +1317,15 @@ public partial class CompetitorManager : Node {
 	
 	// --distribution-advance-recoupment: the label net on records the active deal carried, set by CalculateLabelRevenue.
 	private float settlementDistributorCarriedNet;
+	// The player's week through a distributor: copies, cash after the fee, the fee, and the royalties inside that cash.
+	private (float Units, float Sales, float Fee, float Royalties) settlementPlayerCarried;
+	// The player's royalties and mechanicals are expensed here but stay in the drawer until the quarter's cheques are signed.
+	private float settlementRoyaltyHeld;
 
 	private float CalculateLabelRevenue(AILabel label, ChartManager.CompletedWeekSettlement settlement) {
 		settlementDistributorCarriedNet = 0f;
+		settlementRoyaltyHeld = 0f;
+		settlementPlayerCarried = default;
 		if (settlement?.Entries == null) return 0f;
 		var profileStart = SimulationPerformanceProfiler.Begin();
 		float totalRevenue = 0f;
@@ -1299,6 +1335,7 @@ public partial class CompetitorManager : Node {
 			var runtimeData = entry.Record;
 			SimulationPerformanceProfiler.EndRecordLookup(lookupProfileStart);
 			if (runtimeData == null) continue;
+			float royaltyHeldBefore = settlementRoyaltyHeld;
 			
 			// A player record's unitsThisWeek carries its trunk units folded in for the chart (see
 			// ChartSimulator.FinalizeWeeklySales); those were already paid to the player as spot cash in
@@ -1329,7 +1366,7 @@ public partial class CompetitorManager : Node {
 			// Inert for AI records (never player-owned).
 			if (runtimeData.baseRecord.isPlayerOwned) pressingCost = 0f;
 			var artist = ArtistManager.Instance?.GetArtist(runtimeData.baseRecord.artistId);
-			float artistRoyalty = artist?.royaltyRate ?? 0.05f;
+			float artistRoyalty = RoyaltyAccounts.Rate(artist, label.labelId);
 			float skimFraction = GetSettlementDistributionSkimFraction(label, runtimeData, weeklyUnits,
 				liveSettlement: GenreMarketV2.Enabled && settlement.SettlementId > 0);
 			float retailGross = weeklyUnits * pricePerUnit;
@@ -1370,14 +1407,14 @@ public partial class CompetitorManager : Node {
 			// price just got booked into retailGross above. AI records, and player albums (out of this
 			// directive's scope), keep the existing retail-based convention untouched.
 			float artistPayment = runtimeData.baseRecord.isPlayerOwned && format == ReleaseFormat.Single
-				? weeklyUnits * PlayerDesk.RoyaltyPerUnit(artist)
+				? weeklyUnits * PlayerDesk.RoyaltyPerUnit(artist, label.labelId)
 				: royaltyBasisGross * artistRoyalty;
 			// RECOUPMENT. The advance is cash the label already paid out (RecordExpense at signing), and
 			// the period convention is that it comes back out of the artist's royalty account before the
 			// artist sees a cent. Both figures below are computed for everyone and the artist-side
 			// bookkeeping is identical for everyone; only who bears the cost differs.
 			float recouped = artist != null
-				? Mathf.Min(Mathf.Max(0f, artist.unrecoupedAdvance), artistPayment)
+				? Mathf.Min(RoyaltyAccounts.Unrecouped(artist, label.labelId), artistPayment)
 				: 0f;
 			float royaltyToArtist = artistPayment - recouped;   // what the act actually banks
 			// The label bears only what the act actually banks; the recouped slice stays with the label
@@ -1396,6 +1433,14 @@ public partial class CompetitorManager : Node {
 				artistPayment = dealWeek.ArtistPayment; recouped = dealWeek.ArtistRecouped;
 				royaltyToArtist = artistPayment - recouped; royaltyExpense = dealWeek.Expense;
 			}
+			// Accrued, not paid. A master deal settles on its own contract.
+			PlayerDesk ledger = label.isPlayerOwned && PlayerDesk.Instance?.Label == label ? PlayerDesk.Instance : null;
+			if (ledger != null && runtimeData.baseRecord.playerMasterDealId == null) {
+				ledger.OweRoyalty(artist?.artistId, royaltyExpense);
+				settlementRoyaltyHeld += royaltyExpense;
+				// A producer's points come off what the label takes in: the sale less the house's cut.
+				ledger.OweProducerPoints(runtimeData.baseRecord, retailGross - skimAmount);
+			}
 			// The decomposition identity gross - cogs - skim - royalty = net has to hold, so the royalty
 			// leg books what the label actually bore.
 			float recordRevenue = (pressingBook ? retailGross - bookedCogs : grossAfterCogs) - skimAmount - royaltyExpense;
@@ -1410,18 +1455,25 @@ public partial class CompetitorManager : Node {
 			float mechanicalRoyalty = 0f;
 			if (label.isPlayerOwned && runtimeData.baseRecord.format == ReleaseFormat.Single) {
 				int mechanicalUnits = Mathf.RoundToInt(weeklyUnits);
-				mechanicalRoyalty += MechanicalRoyaltyService.ChargeSide(
+				float sideA = MechanicalRoyaltyService.ChargeSide(
 					runtimeData.baseRecord.publishingControl, runtimeData.baseRecord.publishingControllerLabelId,
 					runtimeData.baseRecord.publishingControllerArtistId, artist, label, mechanicalUnits,
 					id => GetLabel(id), id => ArtistManager.Instance?.GetArtist(id),
-					MechanicalRoyaltyService.LabelCutInShare(runtimeData.baseRecord, label), MechanicalRoyaltyService.OutsiderCutInShare(runtimeData.baseRecord));
+					MechanicalRoyaltyService.LabelCutInShare(runtimeData.baseRecord, label), MechanicalRoyaltyService.OutsiderCutInShare(runtimeData.baseRecord), PlayerDesk.MechanicalShare(runtimeData.baseRecord, false));
+				float sideB = 0f;
 				if (!string.IsNullOrEmpty(runtimeData.baseRecord.bSideSongId)) {
-					mechanicalRoyalty += MechanicalRoyaltyService.ChargeSide(
+					sideB = MechanicalRoyaltyService.ChargeSide(
 						runtimeData.baseRecord.bSidePublishingControl, runtimeData.baseRecord.bSidePublishingControllerLabelId,
 						runtimeData.baseRecord.bSidePublishingControllerArtistId, artist, label, mechanicalUnits,
-						id => GetLabel(id), id => ArtistManager.Instance?.GetArtist(id));
+						id => GetLabel(id), id => ArtistManager.Instance?.GetArtist(id), share: PlayerDesk.MechanicalShare(runtimeData.baseRecord, true));
 				}
+				mechanicalRoyalty = sideA + sideB;
 				recordRevenue -= mechanicalRoyalty;
+				ledger?.OweMechanical(runtimeData.baseRecord.publishingControl, runtimeData.baseRecord.publishingControllerLabelId,
+					runtimeData.baseRecord.publishingControllerArtistId, artist?.artistId, sideA);
+				ledger?.OweMechanical(runtimeData.baseRecord.bSidePublishingControl, runtimeData.baseRecord.bSidePublishingControllerLabelId,
+					runtimeData.baseRecord.bSidePublishingControllerArtistId, artist?.artistId, sideB);
+				if (ledger != null) settlementRoyaltyHeld += mechanicalRoyalty;
 			}
 			// Publishing (Scouting Mechanic Phase 4). A composition-royalty slice of gross. When the
 			// label owns publishing (default, and always when managers are off) it is already inside
@@ -1569,12 +1621,19 @@ public partial class CompetitorManager : Node {
 			formatRevenue.labelNet += recordRevenue - pressingSpend;
 			if (DistributionAdvanceRecoupment.Enabled && label.activeDeal is { unrecoupedAdvance: > 0f } carryingDeal)
 				settlementDistributorCarriedNet += Mathf.Max(0f, recordRevenue) * DistributionAdvanceRecoupment.CarriedShare(carryingDeal, skimFraction);
+			if (label.activeDeal != null && MailsChecksTo(label) && DistributionAdvanceRecoupment.CarriedShare(label.activeDeal, skimFraction) is > 0f and var carried) {
+				float held = settlementRoyaltyHeld - royaltyHeldBefore, royalties = held * carried;
+				// The fee is on their markets only, so it comes off their share of the sales rather than the whole week's.
+				float sales = Mathf.Max(0f, (recordRevenue + held + skimAmount) * carried - skimAmount);
+				settlementPlayerCarried = (settlementPlayerCarried.Units + weeklyUnits * carried, settlementPlayerCarried.Sales + sales,
+					settlementPlayerCarried.Fee + skimAmount, settlementPlayerCarried.Royalties + royalties);
+			}
 			RouteDistributionSkim(label, skimAmount, format, entry);
 			
 			// Artist-side bookkeeping is unchanged for everyone -- this is exactly what the pre-existing
 			// code did, so HasRecoupedCurrentContract and every lifecycle read of it are untouched.
 			if (artist != null) {
-				artist.unrecoupedAdvance = Mathf.Max(0f, artist.unrecoupedAdvance - recouped);
+				RoyaltyAccounts.Adjust(artist, label.labelId, -recouped);
 				artist.totalRoyaltyEarnings += royaltyToArtist;
 			}
 			
@@ -2610,7 +2669,7 @@ public partial class CompetitorManager : Node {
 		float totalCost = productionCost + marketingBudget;
 		// As in TryClampFirstEventCost: a going-concern slate single meets the reserve that funded its reservation.
 		float minReserve = (EconomicLabelLifecycle.Enabled && !label.isPlayerOwned
-			? programmeMaster == record && LabelReleaseProgramme.UsesGoingConcernReserve(label) ? ProgrammeCommitmentReserve(label)
+			? programmeMaster == record && LabelReleaseProgramme.UsesGoingConcernReserve(label) ? ProgrammeCommitmentReserve(label, record.format)
 			: EconomicLabelLifecycle.CommitmentReserve(label, signing: false) : label.GetMonthlyOverhead())
 			+ InitialRunReserve(label, record);
 
@@ -2659,7 +2718,7 @@ public partial class CompetitorManager : Node {
 		CaptureSingleOpportunity(runtimeData, label, date.year);
 		TrackRelease(label.labelId, record.recordId);
 		WeeklySingleReleases++;
-		RecordArtistRelease(artist, record.recordId, record.format);
+		RecordArtistRelease(artist, record.recordId, record.format, record);
 		AiRepertoireService.ObserveSingleRelease(label, artist, record, plan.strategy, date);
 		annualFormatDecisions++;
 		OnCalibrationDecision?.Invoke(new CalibrationDecisionTelemetry {
@@ -3010,7 +3069,7 @@ public partial class CompetitorManager : Node {
 		// A going-concern slate issue is tested against the reserve that funded its reservation, not re-gated behind the
 		// tax-and-service hold after its master is paid for (wbg-v3: prepared MidTier masters were refused here until they expired).
 		float minReserve = (EconomicLabelLifecycle.Enabled && !label.isPlayerOwned
-			? issuingSlateItem != null && LabelReleaseProgramme.UsesGoingConcernReserve(label) ? ProgrammeCommitmentReserve(label)
+			? issuingSlateItem != null && LabelReleaseProgramme.UsesGoingConcernReserve(label) ? ProgrammeCommitmentReserve(label, issuingSlateItem.Format)
 			: EconomicLabelLifecycle.CommitmentReserve(label, signing: false) : label.GetMonthlyOverhead()) + pressingReserve;
 		if (label.cashReserves - productionCost - marketingBudget >= minReserve) return true;
 		float available = label.cashReserves - minReserve - productionCost;
@@ -3053,7 +3112,7 @@ public partial class CompetitorManager : Node {
 		runtime.albumProjectId = record.albumProjectId;
 		if (role == ProjectRecordRole.LinkedAlbum && projectById.TryGetValue(projectId, out AlbumProject project)) runtime.linkedPromoSingleId = project.promoSingleId;
 		TrackRelease(label.labelId, record.recordId);
-		RecordArtistRelease(artist, record.recordId, record.format);
+		RecordArtistRelease(artist, record.recordId, record.format, record);
 	}
 
 	// RosterManager.RecordReleased already appends to releaseHistory, so the second
@@ -3064,11 +3123,12 @@ public partial class CompetitorManager : Node {
 	// RecordReleased and already appended exactly once. The fallback preserves the
 	// bookkeeping when the RosterManager singleton is unavailable, which is the reason
 	// the redundant append existed at the call sites.
-	internal static void RecordArtistRelease(SimulatedArtist artist, string recordId, ReleaseFormat format) {
+	internal static void RecordArtistRelease(SimulatedArtist artist, string recordId, ReleaseFormat format, Record record = null) {
 		if (artist == null || string.IsNullOrEmpty(recordId)) return;
 		if (LabelReleaseProgramme.Enabled) Instance?.ObserveProgrammeRelease(artist, recordId, format);
 		if (RosterManager.Instance != null) {
-			RosterManager.Instance.RecordReleased(artist, recordId);
+			RosterManager.Instance.RecordReleased(artist, recordId,
+				RoyaltyAccounts.CountsTowardContract(artist, record?.labelId, record?.playerMasterDealId != null));
 		} else {
 			artist.totalReleases++;
 			artist.releaseHistory.Add(recordId);
@@ -4262,8 +4322,8 @@ public partial class CompetitorManager : Node {
 	}
 
 	private Record GenerateRecordFromArtist(AILabel label, SimulatedArtist artist, int year, ReleaseFormat format = ReleaseFormat.Single,
-		bool judgedOrphan = false) {
-		var record = new Record { creativePlan = artist.projectSound };
+		bool judgedOrphan = false, GameDate openingDate = default) {
+		var record = new Record { creativePlan = artist.projectSound, releaseDate = openingDate };
 		generatedRecordCounter++;
 		record.recordId = $"gen_{generatedRecordCounter}";
 		if (ActGenreAnchor.Enabled && !ActGenreAnchor.OrderProjects && ArtistPopulationLifecycle.IsLive)
@@ -4306,7 +4366,7 @@ public partial class CompetitorManager : Node {
 		else if (record.primaryGenre == Genre.RockAndRoll || record.primaryGenre == Genre.GarageRock) record.danceability = Mathf.Max(record.danceability, 0.5f);
 
 		if (format == ReleaseFormat.Album) {
-			record.album = GenerateAlbum(label, artist, year, record.recordId, record.secondaryGenre);
+			record.album = GenerateAlbum(label, artist, year, record.recordId, record.secondaryGenre, openingDate);
 			if (PolarSongBehavior.UsePolarFitSelection && record.album.trackRefs.Length + record.album.nonSingleTracks.Length == 0) return null;
 			record.title = GenerateAlbumTitle(record, year);
 			record.hookStrength = record.album.pooledAppeal;
@@ -4364,7 +4424,7 @@ public partial class CompetitorManager : Node {
 		ActCollaborators.Finish(record, artist, crew);
 		ActPersona.Realize(record, year);
 		ActExpectations.Stamp(artist, record);
-		if (ActHistory.Enabled) ActHistory.Stamp(artist, record, TimeManager.Instance.CurrentDate);
+		if (ActHistory.Enabled) ActHistory.Stamp(artist, record, openingDate.year > 0 ? openingDate : TimeManager.Instance.CurrentDate);
 		return record;
 	}
 
@@ -4388,7 +4448,7 @@ public partial class CompetitorManager : Node {
 		return null;
 	}
 
-	private Album GenerateAlbum(AILabel label, SimulatedArtist artist, int year, string albumRecordId = null, Genre secondaryGenre = Genre.TraditionalPop) {
+	private Album GenerateAlbum(AILabel label, SimulatedArtist artist, int year, string albumRecordId, Genre secondaryGenre, GameDate openingDate) {
 		bool useStructuredPromoTracks = PolarSongBehavior.UsePolarFitSelection || (GenreMarketV2.Enabled && ChartManager.Instance?.IsGenreMarketV2Live == true);
 		float artistTalent = artist.CalculateBaseQuality();
 		float luckyRoll = GameRandom.Randf();
@@ -4442,7 +4502,8 @@ public partial class CompetitorManager : Node {
 		} else if (albumFormat == AlbumFormat.Compilation) {
 			foreach (string recordId in artist.releasedSingleIds.AsEnumerable().Reverse()) {
 				if (referencedSingles.Count >= 4) break;
-				if (ChartManager.Instance.TryResolveTrackSnapshot(recordId, out AlbumTrack track, out _)) referencedSingles.Add(track);
+				if (ChartManager.Instance.TryResolveTrackSnapshot(recordId, out AlbumTrack track, out _) &&
+					(openingDate.year == 0 || track.releaseDate <= openingDate)) referencedSingles.Add(track);
 			}
 		}
 
@@ -4486,7 +4547,7 @@ public partial class CompetitorManager : Node {
 				genre = artist.primaryGenre,
 				quality = trackQuality,
 				hookStrength = hook, productionQuality = production, danceability = dance,
-				isReleasedSingle = false
+				isReleasedSingle = false, releaseDate = openingDate
 			};
 			// Publishing & Cover-Song §15: give every album cut a composition origin. Selection is the
 			// same pure stable hash as the singles path (never GD), keyed on a per-track synthetic id so
@@ -4512,7 +4573,8 @@ public partial class CompetitorManager : Node {
 					trackMaterial?.PolarProposal?.taxonomy ?? trackMaterial?.Song?.demoTaxonomy);
 				SongMaterialApplicationService.ApplyIdentityToAlbumTrack(track, trackMaterial);
 				PolarSongMetadataService.RegisterTrack(track, trackMaterial?.Song, trackKey.recordId, artist.artistId,
-					TimeManager.Instance?.CurrentDate ?? default, proposal: PolarSongBehavior.UsePolarFitSelection ? trackMaterial?.PolarProposal : null);
+					openingDate.year > 0 ? openingDate : TimeManager.Instance?.CurrentDate ?? default,
+					proposal: PolarSongBehavior.UsePolarFitSelection ? trackMaterial?.PolarProposal : null);
 				SongMaterialSelectionService.ObserveMasterAssignment(artist, trackKey, trackMaterial, "albumTrack");
 			}
 			nonSingleTracks.Add(track);
@@ -5120,6 +5182,7 @@ public partial class CompetitorManager : Node {
 		if (LabelCorporateModel.Applies(label)) {
 			int period = LabelCorporateModel.Period(date) - 1;
 			int clients = aiLabels.Count(client => client.IsActive && client.activeDeal?.distributorId == label.labelId);
+			ReleaseDistressedActs(label, date);
 			LabelCorporateModel.ReviewOrganization(label, period, clients, GetRecentReleasedRecordCount(label.labelId, 13) / 3.0);
 			var statement = LabelCompanyAccounts.CloseMonth(label, period);
 			if (statement != null && LabelCorporateModel.ChangesEconomy) netCashFlow = (float)(statement.closingCash - statement.openingCash - statement.financingNet - statement.ownerTransfersNet) - distressProceeds;
@@ -5133,6 +5196,13 @@ public partial class CompetitorManager : Node {
 		financials.lastMonthExpenses = 0f;
 		
 		if (date.month == 1) financials.totalReleasesThisYear = 0;
+	}
+	/// <summary>--midtier-distress-cuts: before the staffing review, so the smaller roster also lowers the staff it needs.</summary>
+	private void ReleaseDistressedActs(AILabel label, GameDate date) {
+		if (!MidTierDistressCuts.Cuts(label)) return;
+		var leaving = MidTierDistressCuts.ActsToRelease(label, pipelineWeek, act => InFlightDropGuard.HasUnresolvedSingle(act) ||
+			ProgrammeState?.ItemsForArtist(act.artistId).Any(i => i.PreparedRecord != null && LabelReleaseProgramme.IsOpen(i)) == true);
+		foreach (var act in leaving) RosterManager.Instance?.HandleDistressRelease(label, act, date.year);
 	}
 	internal void ProcessLabelMonthForCompanyChecks(AILabel label, GameDate date) => ProcessLabelMonth(label, date);
 
@@ -5766,15 +5836,15 @@ public partial class CompetitorManager : Node {
 		offer.Cover(evidence.EarningRecordId);
 		message = $"{distributor.labelName} will take you on -- {offer.marginSkim:P0} skim, {offer.termWeeks}-week term" +
 			(offer.advance > 0f ? $", ${offer.advance:N0} advance" : ", no advance") +
-			(offer.ownsMasters ? ", and they take the masters." : ", masters stay yours.");
+			(offer.ownsMasters ? ". When it ends they keep the masters of everything they carried." : ", masters stay yours.");
 		return offer;
 	}
 
 	/// <summary>Commits an offer <see cref="PursueDistributionDeal"/> handed back -- the player's own
 	/// accept, standing in for the ShouldAcceptDeal roll the AI path uses on itself. Same side effects
 	/// as the AI's own signing (TryGenerateDistributionOffer): advance changes hands, the deal event
-	/// fires, and everything downstream (RouteDistributionSkim, ResolveDistributionDeal at term) picks
-	/// the player up exactly like any other client from here -- no separate settlement path needed.</summary>
+	/// fires, and RouteDistributionSkim picks the player up like any other client. The money and the end of
+	/// the term are the player's own (CompetitorManager.PlayerDistribution, PlayerDesk.DistributionPapers).</summary>
 	public bool SignDistributionDeal(AILabel client, DistributionDeal offer) {
 		if (client == null || offer == null || client.activeDeal != null) return false;
 		AILabel distributor = GetLabel(offer.distributorId);
@@ -5784,6 +5854,8 @@ public partial class CompetitorManager : Node {
 	}
 
 	private void ResolveDistributionDeal(AILabel client, AILabel distributor, int currentWeek, int year) {
+		// The player's term ends on the day his paper says, signed or not (PlayerDesk.DistributionPapers).
+		if (client.isPlayerOwned && PlayerDesk.Instance?.Label == client) return;
 		DistributionDeal deal = client.activeDeal;
 		float dependency = client.DistributionDependency;
 		// A completed term leaves a client with national relationships and market knowledge even
@@ -5865,15 +5937,16 @@ public partial class CompetitorManager : Node {
 
 	private bool ShouldConsolidate(AILabel client, AILabel distributor, int year) {
 		if (forcedConsolidationClients.Contains(client.labelId)) return true;
+		return CanConsolidate(client, distributor, year) && GameRandom.Randf() < consolidationAbsorbChance;
+	}
+
+	private bool CanConsolidate(AILabel client, AILabel distributor, int year) {
 		bool distributorNational = consolidationAllowNationalMidTier &&
 			(ChartManager.Instance?.GetNationalMarketShareForRegions(distributor.distributionRegions) ?? 0f) >= 0.80f;
-		if (!IsConsolidationEligible(year, consolidationStartYear, distributor.tier, distributorNational,
+		return IsConsolidationEligible(year, consolidationStartYear, distributor.tier, distributorNational,
 				client.tier, chartedLabelIds.Contains(client.labelId), consolidationRequireCharted,
 				consolidationAllowNationalMidTier, consolidationAbsorptionsThisDecade,
-				maxDecadeConsolidationAbsorptions)) {
-			return false;
-		}
-		return GameRandom.Randf() < consolidationAbsorbChance;
+				maxDecadeConsolidationAbsorptions);
 	}
 
 	// Absorption is the subsidiary model (section 24). An absorbed independent is NOT shut
@@ -6199,7 +6272,7 @@ public partial class CompetitorManager : Node {
 		CaptureSingleOpportunity(runtimeData, label, date.year);
 		TrackRelease(label.labelId, record.recordId);
 		WeeklySingleReleases++;
-		RecordArtistRelease(artist, record.recordId, record.format);
+		RecordArtistRelease(artist, record.recordId, record.format, record);
 		return true;
 	}
 
@@ -6240,7 +6313,7 @@ public partial class CompetitorManager : Node {
 		else AttributeReleaseCampaign(runtimeData, marketingBudget);
 		TrackRelease(buyer.labelId, record.recordId);
 		WeeklySingleReleases++;
-		if (artist != null) RecordArtistRelease(artist, record.recordId, record.format);
+		if (artist != null) RecordArtistRelease(artist, record.recordId, record.format, record);
 		return true;
 	}
 
@@ -6275,7 +6348,7 @@ public partial class CompetitorManager : Node {
 		ApplyReleasePromotion(record, artist, buyer, marketingBudget, perceivedQualityMult);
 		TrackRelease(buyer.labelId, record.recordId);
 		WeeklySingleReleases++;
-		RecordArtistRelease(artist, record.recordId, record.format);
+		RecordArtistRelease(artist, record.recordId, record.format, record);
 		return true;
 	}
 

@@ -219,9 +219,9 @@ public partial class PlayerDesk {
 	/// <summary>Unreleased masters held for a buyer between signing and its release (they leave the shelf at signing).</summary>
 	private readonly Dictionary<string, Master> heldMasters = new(StringComparer.Ordinal);
 
-	public IReadOnlyList<MasterDealOffer> MasterOffers => masterOffers.Where(o => o.ExpiresDay >= TodayIndex()).ToList().AsReadOnly();
+	public IReadOnlyList<MasterDealOffer> MasterOffers => masterOffers.Where(o => o.ExpiresDay >= TodayIndex() && !Sealed(o.BuyerLabelId, o.RecordId)).ToList().AsReadOnly();
 	public IReadOnlyList<MasterDeal> MasterDeals => masterDeals.AsReadOnly();
-	public IReadOnlyList<MasterPass> MasterPasses => masterPasses.AsReadOnly();
+	public IReadOnlyList<MasterPass> MasterPasses => masterPasses.Where(p => !Sealed(p.BuyerLabelId, p.RecordId)).ToList().AsReadOnly();
 	public IReadOnlyList<MasterPosting> MasterPostings => masterPostings.AsReadOnly();
 	public IReadOnlyList<MasterCall> MasterCalls => masterCalls.AsReadOnly();
 
@@ -237,8 +237,10 @@ public partial class PlayerDesk {
 	public (Record Record, bool Released, string Block) ShoppableMaster(string recordId) {
 		if (Label == null) return (null, false, "You don't have a label yet.");
 		if (string.IsNullOrEmpty(recordId)) return (null, false, "Pick a master.");
-		if (IsMasterOut(recordId)) return (null, false, $"\"{TitleForRecord(recordId)}\" is already out on a deal.");
+		if (IsMasterOut(recordId)) return (null, false, $"\"{TitleForRecord(recordId)}\" {(MasterGone(recordId) ? "is already out on a deal" : "is stopped by a court order")}.");
 		var runtime = ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == recordId);
+		if (MasterPledged(recordId))
+			return (null, runtime != null, $"\"{TitleForRecord(recordId)}\" goes to {DistributorName(Label.activeDeal.distributorId)} under your distribution agreement. It isn't yours to lease or sell.");
 		if (runtime != null)
 			return runtime.baseRecord.format == ReleaseFormat.Single ? (runtime.baseRecord, true, null) : (null, true, "Only singles are shopped this way.");
 		var master = masters.FirstOrDefault(m => m.Record?.recordId == recordId);
@@ -313,7 +315,7 @@ public partial class PlayerDesk {
 	/// <summary>The buyer's own read of the title: hook and production through its ear (a fixed draw per buyer and title,
 	/// wider off a posted tape), plus the regional evidence for a released record. Never the hidden score itself.</summary>
 	private float MasterRead(AILabel buyer, Record record, bool posted) {
-		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong seed = BandLife.WorldSeed;
 		float appeal = record.hookStrength * 0.60f + record.productionQuality * 0.40f;
 		float noise = (StableUnit($"{seed}|{buyer.labelId}|{record.recordId}|MasterEar") * 2f - 1f)
 			* Mathf.Lerp(0.30f, 0.10f, Mathf.Clamp(buyer.scoutingAbility, 0f, 1f)) * (posted ? 1.4f : 1f);
@@ -393,6 +395,7 @@ public partial class PlayerDesk {
 		var (record, _, block) = ShoppableMaster(recordId);
 		if (record == null) return block;
 		if (buyer == null || !buyer.IsActive || buyer.isPlayerOwned) return "No such label.";
+		if (Sealed(buyer.labelId, recordId)) return SealedWord(buyer);
 		if (OpenOffer(buyer.labelId, recordId) != null) return $"{buyer.labelName}'s offer is on your desk.";
 		if (StandingPass(buyer.labelId, recordId) is { } pass)
 			return $"{buyer.labelName} passed on {LocalSceneRoomService.Date(pass.Day).ToShortString()}. Nothing's changed since.";
@@ -449,7 +452,7 @@ public partial class PlayerDesk {
 		else {
 			call.Welcome = true;
 			if (b.Reachable) {
-				ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+				ulong seed = BandLife.WorldSeed;
 				call.AppointmentDay = today + 3 + (int)(StableUnit($"{seed}|{buyerId}|{recordId}|{today}|MasterAppointment") * 5f);
 				call.Result = $"\"Send us a tape, or bring it in on {LocalSceneRoomService.Date(call.AppointmentDay.Value).ToShortString()}.\"";
 			} else call.Result = "\"Send us a tape.\"";
@@ -477,7 +480,7 @@ public partial class PlayerDesk {
 		Spend(MasterPostHours);
 		Label.cashReserves -= cost;
 		Label.monthlyExpenses += cost;
-		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong seed = BandLife.WorldSeed;
 		bool solicited = masterCalls.Any(c => c.BuyerLabelId == buyerId && c.RecordId == recordId && c.Welcome && today - c.Day <= 60);
 		var post = new MasterPosting { BuyerLabelId = buyerId, RecordId = recordId, SentDay = today, Solicited = solicited,
 			AnswerDay = today + MasterPostAnswerMinDays + (int)(StableUnit($"{seed}|{buyerId}|{recordId}|{today}|MasterPostDays") * MasterPostAnswerSpanDays) };
@@ -504,7 +507,7 @@ public partial class PlayerDesk {
 		bool copy = AcetatesFor(recordId) > 0 || released && (StockFor(recordId) is { } st && st.Remaining + st.PromoRemaining > 0);
 		if (!copy) { message = released ? "You need a copy to play him: an acetate or a pressed 45." : "You need an acetate to play him."; return false; }
 		int today = TodayIndex();
-		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong seed = BandLife.WorldSeed;
 		int weekIndex = today / 7;
 		bool appointment = masterCalls.Any(c => c.BuyerLabelId == buyerId && c.RecordId == recordId && c.AppointmentDay == today);
 		bool seen = appointment || StableUnit($"{seed}|{buyerId}|{weekIndex}|MasterWalkIn") < MasterWalkInSeen;
@@ -534,12 +537,14 @@ public partial class PlayerDesk {
 
 	/// <summary>Why this offer can't be signed now, or null: by phone from the office, or in person in their town.</summary>
 	public string MasterSignBlock(MasterDealOffer offer, int termIndex) {
-		if (offer == null || offer.ExpiresDay < TodayIndex() || !masterOffers.Contains(offer)) return "That offer isn't open.";
+		if (offer == null || offer.ExpiresDay < TodayIndex() || !masterOffers.Contains(offer) || Sealed(offer.BuyerLabelId, offer.RecordId)) return "That offer isn't open.";
 		if (termIndex < 0 || termIndex >= offer.Terms.Count) return "Pick one of their contracts.";
 		var buyer = CompetitorManager.Instance?.GetLabel(offer.BuyerLabelId);
 		if (buyer == null || !buyer.IsActive) return $"{offer.BuyerName} has gone under.";
 		var (record, _, block) = ShoppableMaster(offer.RecordId);
 		if (record == null) return block;
+		if (ReservedOfficeCopies(offer.RecordId) > 0 || Office.Shipments.Any(p => p.RecordId == offer.RecordId))
+			return "Settle the reserved or dispatched cartons before signing this master away.";
 		if (!AtHome && CurrentCityId != buyer.homeCityId) return "Sign from the office, or in person at theirs.";
 		var t = offer.Terms[termIndex];
 		float total = t.Advance + MasterStockValue(offer.RecordId).Value + (t.ActTerms?.Advance ?? 0f);
@@ -554,10 +559,12 @@ public partial class PlayerDesk {
 		return null;
 	}
 
-	/// <summary>The player's pressed copies of a title (office, shops) and runs still at the plant, as the buyer takes them.</summary>
+	/// <summary>The player's pressed copies of a title (office, shops, the runner's carton, on the road) and runs still at the plant, as the buyer takes them.</summary>
 	public (int Copies, float Value) MasterStockValue(string recordId) {
-		int copies = (StockFor(recordId) is { } st ? st.Remaining + st.PromoRemaining : 0)
-			+ EnsureStops().Values.Sum(s => s.OnHand.TryGetValue(recordId, out var lot) ? Math.Max(0, lot.Remaining) : 0);
+		int copies = OfficeSellableCopiesOnSite(recordId) + (StockFor(recordId)?.PromoRemaining ?? 0)
+			+ EnsureStops().Values.Sum(s => s.OnHand.TryGetValue(recordId, out var lot) ? Math.Max(0, lot.Remaining) : 0)
+			+ (runner?.CartonRecordId == recordId ? Math.Max(0, runner.CartonRemaining) : 0)
+			+ Office.Shipments.Where(p => p.RecordId == recordId).Sum(p => p.Copies - p.Damaged) + Office.Returns.Where(p => p.RecordId == recordId).Sum(p => p.Copies);
 		float runs = pressOrders.Where(o => o.RecordId == recordId).Sum(o => o.Cost);
 		return (copies, MasterDeal.R2(copies * MasterStockPerCopy + runs));
 	}
@@ -592,8 +599,8 @@ public partial class PlayerDesk {
 		if (stockValue > 0f) deal.Add(day, MasterLedgerKind.Stock, stockValue, copies);
 		float cash = t.Advance + stockValue;
 		CompetitorManager.Instance.RecordExpense(buyer, cash);
-		Label.cashReserves += cash;
-		Label.monthlyRevenue += cash;
+		var check = cash > 0f ? PayByCheck(buyer.labelId, buyer.labelName, buyer.homeCityId, cash, $"\"{offer.Title}\"", CurrentCityId == buyer.homeCityId) : null;
+		OweProducerPoints(RecordOrMaster(offer.RecordId), t.Advance);
 
 		if (offer.Released) {
 			var runtime = ReleasedRecords.First(r => r.baseRecord?.recordId == offer.RecordId);
@@ -609,7 +616,7 @@ public partial class PlayerDesk {
 			}
 			masters.Remove(master);
 			heldMasters[deal.Id] = master;
-			ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+			ulong seed = BandLife.WorldSeed;
 			deal.ReleaseDay = day + MasterBuyerPlantMinDays + (int)(StableUnit($"{seed}|{deal.Id}|MasterBuyerPlant") * MasterBuyerPlantSpanDays);
 			deal.ReleaseByDay = day + t.ReleaseWithinDays;
 			deal.Status = MasterDealStatus.AwaitingRelease;
@@ -617,7 +624,7 @@ public partial class PlayerDesk {
 		masterDeals.Add(deal);
 		foreach (var other in masterOffers.Where(o => o.RecordId == offer.RecordId).ToList()) {
 			masterOffers.Remove(other);
-			if (other != offer) Note($"Told {other.BuyerName} \"{other.Title}\" has gone elsewhere.");
+			if (other != offer && !Sealed(other.BuyerLabelId, other.RecordId)) Note($"Told {other.BuyerName} \"{other.Title}\" has gone elsewhere.");
 		}
 		masterPostings.RemoveAll(p => p.RecordId == offer.RecordId);
 
@@ -628,18 +635,22 @@ public partial class PlayerDesk {
 		};
 		message = $"Signed: {what}." + (copies > 0 ? $" They took your {copies:N0} copies at ${MasterStockPerCopy:F2}" : "") +
 			(stockValue > copies * MasterStockPerCopy + 0.01f ? " and the run at the plant." : copies > 0 ? "." : "") +
-			(offer.Released ? " Their people take it from here." : $" They'll have it out by {LocalSceneRoomService.Date(deal.ReleaseDay).ToShortString()}.");
+			(offer.Released ? " Their people take it from here." : $" They'll have it out by {LocalSceneRoomService.Date(deal.ReleaseDay).ToShortString()}.") + CheckWord(check);
 		Note(message);
 		Changed?.Invoke();
 		return true;
 	}
 
-	/// <summary>Moves the player's stock of a title to the buyer: copies at the office and in shops, runs at the plant, and
+	/// <summary>Moves the player's stock of a title to the buyer: copies at the office, in shops, with the runner and on the road, runs at the plant, and
 	/// the calls and orders its salesmen now answer. Returns what was handed over and its value.</summary>
 	private (int Copies, float Value) HandOverStock(string recordId) {
 		var value = MasterStockValue(recordId);
 		inventory.Remove(recordId);
 		foreach (var stop in EnsureStops().Values) stop.OnHand.Remove(recordId);
+		if (runner?.CartonRecordId == recordId) { runner.CartonRemaining = 0; runner.CartonRecordId = null; }
+		Office.Shipments.RemoveAll(p => p.RecordId == recordId);
+		Office.Returns.RemoveAll(p => p.RecordId == recordId);
+		oneStopCartonSales.RemoveAll(sale => sale.RecordId == recordId);
 		pressOrders.RemoveAll(o => o.RecordId == recordId);
 		inboundCalls.RemoveAll(c => c.RecordId == recordId);
 		pendingMailings.RemoveAll(m => m.RecordId == recordId);
@@ -693,7 +704,7 @@ public partial class PlayerDesk {
 				d.ActUnitsUnsettled += units;
 				return new(0f, 0f, payable);
 			case MasterDealKind.Sale:
-				float act = MasterDeal.R2(units * RoyaltyPerUnit(artist));
+				float act = MasterDeal.R2(units * RoyaltyPerUnit(artist, Label.labelId));
 				return new(act, 0f, act);
 			default:
 				return new(artistPayment, recouped, royaltyExpense + payable);
@@ -709,7 +720,7 @@ public partial class PlayerDesk {
 		int today = TodayIndex();
 		foreach (var o in masterOffers.Where(o => o.ExpiresDay < today).ToList()) {
 			masterOffers.Remove(o);
-			Note($"{o.BuyerName}'s offer for \"{o.Title}\" lapsed.");
+			if (!Sealed(o.BuyerLabelId, o.RecordId)) Note($"{o.BuyerName}'s offer for \"{o.Title}\" lapsed.");
 		}
 		ResolveMasterPostings(today);
 		foreach (var d in masterDeals.Where(d => d.Live).ToList()) {
@@ -731,7 +742,7 @@ public partial class PlayerDesk {
 	}
 
 	private void ResolveMasterPostings(int today) {
-		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong seed = BandLife.WorldSeed;
 		foreach (var p in masterPostings.Where(p => !p.NoReply && today >= p.AnswerDay).ToList()) {
 			var buyer = CompetitorManager.Instance?.GetLabel(p.BuyerLabelId);
 			if (buyer == null || !buyer.IsActive || ShoppableMaster(p.RecordId).Block != null) { masterPostings.Remove(p); continue; }
@@ -741,34 +752,40 @@ public partial class PlayerDesk {
 			masterPostings.Remove(p);
 			var (pass, offer) = EvaluateMaster(buyer, p.RecordId, MasterRoute.Post);
 			RecordMasterAnswer(buyer, p.RecordId, pass, offer);
-			Note($"A letter from {buyer.labelName} about \"{TitleForRecord(p.RecordId)}\": " +
-				(pass ?? $"{offer.Answer} {OfferSummary(offer)} Open until {LocalSceneRoomService.Date(offer.ExpiresDay).ToShortString()}."));
-			if (offer != null) FlagSkipStop($"{buyer.labelName} wrote about \"{TitleForRecord(p.RecordId)}\"", EventType.IncomingCall, officeOnly: true);
+			PostLetter(buyer, p.RecordId, TitleForRecord(p.RecordId), $"about \"{TitleForRecord(p.RecordId)}\": " +
+				(pass ?? $"{offer.Answer} {OfferSummary(offer)} Open until {LocalSceneRoomService.Date(offer.ExpiresDay).ToShortString()}."),
+				pass ?? offer.Answer, OfferSentences(offer), offer?.ExpiresDay ?? 0);
 		}
 	}
 
-	/// <summary>A statement: what the buyer owes is paid over, and on a lease the act's royalty on those units is settled
-	/// against its advance, the rest paid by the player.</summary>
+	/// <summary>A statement: the buyer mails what it owes, and on a lease the act's royalty on those units is settled against
+	/// its advance, the rest paid by the player once that check counts (or now, if none is coming).</summary>
 	private void MasterStatement(MasterDeal d, int today) {
 		float pay = d.OwedNow;
 		if (pay > 0f) {
 			d.Paid = MasterDeal.R2(d.Paid + pay);
 			d.Add(today, MasterLedgerKind.Statement, pay);
-			Label.cashReserves += pay;
-			Label.monthlyRevenue += pay;
+			OweProducerPoints(RecordOrMaster(d.RecordId), pay);
 		}
 		float toAct = 0f;
 		if (d.Terms.Kind == MasterDealKind.Lease && d.ActUnitsUnsettled > 0) {
 			var artist = ArtistManager.Instance?.GetArtist(d.ArtistId);
-			float royalty = MasterDeal.R2(d.ActUnitsUnsettled * RoyaltyPerUnit(artist));
-			float rec = artist != null ? MasterDeal.R2(Mathf.Min(Mathf.Max(0f, artist.unrecoupedAdvance), royalty)) : 0f;
+			float royalty = MasterDeal.R2(d.ActUnitsUnsettled * RoyaltyPerUnit(artist, Label.labelId));
+			float rec = artist != null ? MasterDeal.R2(Mathf.Min(RoyaltyAccounts.Unrecouped(artist, Label.labelId), royalty)) : 0f;
 			toAct = MasterDeal.R2(royalty - rec);
-			if (artist != null) { artist.unrecoupedAdvance = Mathf.Max(0f, artist.unrecoupedAdvance - rec); artist.totalRoyaltyEarnings += toAct; }
+			if (artist != null) { RoyaltyAccounts.Adjust(artist, Label.labelId, -rec); artist.totalRoyaltyEarnings += toAct; }
 			if (rec > 0f) { d.ActRecouped = MasterDeal.R2(d.ActRecouped + rec); d.Add(today, MasterLedgerKind.ActRecouped, rec, d.ActUnitsUnsettled); }
-			if (toAct > 0f) { d.ActPaid = MasterDeal.R2(d.ActPaid + toAct); d.Add(today, MasterLedgerKind.ActRoyalty, toAct, d.ActUnitsUnsettled); Label.cashReserves -= toAct; Label.monthlyExpenses += toAct; }
+			if (toAct > 0f) { d.ActPaid = MasterDeal.R2(d.ActPaid + toAct); d.Add(today, MasterLedgerKind.ActRoyalty, toAct, d.ActUnitsUnsettled); }
 			d.ActUnitsUnsettled = 0;
 		}
-		if (d.Terms.Kind != MasterDealKind.Sale)
+		var check = pay > 0f ? PayByCheck(d.BuyerLabelId, d.BuyerName, CompetitorManager.Instance?.GetLabel(d.BuyerLabelId)?.homeCityId, pay, $"royalties, \"{d.Title}\"", payOut: toAct) : null;
+		if (pay <= 0f && toAct > 0f) { Label.cashReserves -= toAct; Label.monthlyExpenses += toAct; }
+		if (d.Terms.Kind == MasterDealKind.Sale) return;
+		if (ChecksByMail) {
+			PostStatement(d.BuyerLabelId, d.BuyerName, d.Title, d.Units, d.Earned, d.Recouped, pay, check, toAct <= 0f ? "" : pay > 0f
+				? $"; ${toAct:N2} of it goes to {d.ArtistName} when the check counts" : "");
+			if (pay <= 0f && toAct > 0f) Note($"Paid {d.ArtistName} ${toAct:N2} in royalties on {d.BuyerName}'s copies of \"{d.Title}\".");
+		} else
 			Note($"{d.BuyerName}'s statement on \"{d.Title}\": {d.Units:N0} copies to date, ${d.Earned:N2} earned, ${d.Recouped:N2} against the advance" +
 				(pay > 0f ? $", ${pay:N2} paid to you" : ", nothing more due yet") + (toAct > 0f ? $"; ${toAct:N2} of it to {d.ArtistName}" : "") + ".");
 	}
@@ -796,11 +813,11 @@ public partial class PlayerDesk {
 	/// <summary>§5.3: a released title breaking out in a new market may bring the best-fitting buyer's call. Once per
 	/// change of evidence, on a fixed draw, and only from a buyer that would hear a record in it.</summary>
 	private void CheckMasterPickups(GameDate date) {
-		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong seed = BandLife.WorldSeed;
 		foreach (var rec in ReleasedRecords.Where(r => r.baseRecord?.format == ReleaseFormat.Single).ToList()) {
 			string id = rec.baseRecord.recordId;
 			int markets = BreakoutMarkets(rec);
-			if (markets == 0 || IsMasterOut(id) || masterOffers.Any(o => o.RecordId == id)) continue;
+			if (markets == 0 || IsMasterOut(id) || MasterPledged(id) || masterOffers.Any(o => o.RecordId == id)) continue;
 			string evidence = MasterEvidence(id);
 			if (masterPickupEvidence.TryGetValue(id, out var seen) && seen == evidence) continue;
 			masterPickupEvidence[id] = evidence;
@@ -825,17 +842,24 @@ public partial class PlayerDesk {
 
 	// ── Cash options ────────────────────────────────────────────────────────────────────────────────
 
+	/// <summary>When a buyer's signing check would count: handed over in their town, mailed from anywhere else.</summary>
+	public GameDate OfferCheckCounts(string buyerLabelId) {
+		string cityId = CompetitorManager.Instance?.GetLabel(buyerLabelId)?.homeCityId;
+		return ChecksByMail ? CheckCounts(SceneDay, cityId, CurrentCityId == cityId) : LocalSceneRoomService.Date(SceneDay);
+	}
+
 	private IEnumerable<CashOption> MasterDealCashOptions(GameDate today, Func<GameDate?, bool> tooLate, Func<GameDate?, string> late) {
 		foreach (var o in MasterOffers) {
 			int best = Enumerable.Range(0, o.Terms.Count).OrderByDescending(i => o.Terms[i].Advance).First();
 			string block = MasterSignBlock(o, best);
 			float stock = MasterStockValue(o.RecordId).Value;
-			yield return new("Master offer", $"{o.BuyerName} for \"{o.Title}\"", OfferSummary(o), 0f, o.Terms[best].Advance + stock, today,
-				CashCertainty.Accepted, block == null && !tooLate(today),
-				(block ?? $"Paid on signing, from the office or at theirs. The title leaves your channels; open until {LocalSceneRoomService.Date(o.ExpiresDay).ToShortString()}.") + late(today));
+			var counts = OfferCheckCounts(o.BuyerLabelId);
+			yield return new("Master offer", $"{o.BuyerName} for \"{o.Title}\"", OfferSummary(o), 0f, o.Terms[best].Advance + stock, counts,
+				CashCertainty.Accepted, block == null && !tooLate(counts),
+				(block ?? $"They pay by check when you sign, by post or at theirs. The title leaves your channels; open until {LocalSceneRoomService.Date(o.ExpiresDay).ToShortString()}.") + late(counts));
 		}
 		foreach (string id in ShoppableMasterIds()) {
-			if (masterOffers.Any(o => o.RecordId == id)) continue;
+			if (MasterOffers.Any(o => o.RecordId == id)) continue;
 			var buyers = MasterBuyersFor(id).Where(b => b.Block == null && MasterApproachBlock(b.Label, id) == null).ToList();
 			if (buyers.Count == 0) continue;
 			var when = AddDays(today, 3);

@@ -18,9 +18,9 @@ public partial class PlayerDesk {
 		return stop == null ? null : $"{RolodexDirectory.DealerName(stop)} at {stop.DisplayName}";
 	}
 
-	internal static string OneStopCartonTerms(PlayerStop stop) =>
+	internal string OneStopCartonTerms(PlayerStop stop) =>
 		$"${ChannelPrice(StopKind.OneStop):F2} per copy before royalties. " +
-		(stop.OneStopTrusted ? $"Payment due in {OneStopPaymentTermWeeks} weeks." : "Cash on delivery.") +
+		(OneStopOnTerms(stop) ? $"Payment due in {OneStopPaymentTermWeeks} weeks." : "Cash on delivery.") +
 		$" Up to {OneStopReturnAllowance(stop.StopId):P0} can come back within {OneStopReturnWindowWeeks} weeks.";
 
 	internal string RegionalSalesEvidence(string recordId) {

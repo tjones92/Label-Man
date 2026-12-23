@@ -75,7 +75,7 @@ public partial class PlayerDesk {
     /// <summary>A horn player free today in the room's town. Null for nobody.</summary>
     public StudioCrewOffer StudioHornOffer() {
         var session = pendingSession;
-        if (session?.FlowVersion != 1 || session.Room == null || session.Hires.Any(h => h.Kind == StudioHireKind.Horn)) return null;
+        if (session?.FlowVersion != 1 || session.Room == null || UnionRefuses || session.Hires.Any(h => h.Kind == StudioHireKind.Horn)) return null;
         var act = ArtistManager.Instance.GetArtist(session.ArtistId);
         int day = LocalSceneRoomService.Day(StudioToday), now = (TimeManager.Instance?.CurrentHour ?? 9) * 60 + (TimeManager.Instance?.CurrentMinute ?? 0);
         var person = SessionEmploymentService.HornCandidates(session.Room.CityId, day)
@@ -93,7 +93,7 @@ public partial class PlayerDesk {
     public bool HireStudioCrew(StudioHireKind kind, out string message) {
         var session = pendingSession;
         var offer = kind == StudioHireKind.Horn ? StudioHornOffer() : kind == StudioHireKind.Arranger ? StudioArrangerOffer() : null;
-        if (session == null || offer == null) { message = "Nobody suitable is free in town today."; return false; }
+        if (session == null || offer == null) { message = kind == StudioHireKind.Horn && UnionRefuses ? UnionRefusal : "Nobody suitable is free in town today."; return false; }
         if (!StudioRulesV2(session)) { message = RulesV2Needed; return false; }
         if (Label.cashReserves < offer.Fee) { message = $"{offer.Name} costs ${offer.Fee:N0}."; return false; }
         int wait = kind == StudioHireKind.Horn ? StudioHornArrivalMinutes : 15;
@@ -107,7 +107,7 @@ public partial class PlayerDesk {
         var artist = ArtistManager.Instance.GetArtist(session.ArtistId);
         Label.cashReserves -= offer.Fee; Label.monthlyExpenses += offer.Fee;
         session.Hires.Add(new StudioSessionHire { Kind = offer.Kind, PersonId = offer.PersonId, Name = offer.Name, Role = offer.Role,
-            Skill = offer.Kind == StudioHireKind.Producer ? offer.Craft : offer.Skill, Reading = offer.Reading, Fee = offer.Fee });
+            Skill = offer.Kind == StudioHireKind.Producer ? offer.Craft : offer.Skill, Reading = offer.Reading, Fee = offer.Fee, FromMinute = session.ElapsedMinutes });
         session.Cost += offer.Fee;
         var town = TownPeople(session.Room.CityId, LocalSceneRoomService.Day(session.Date)).FirstOrDefault(m => m.personId == offer.PersonId);
         if (town != null) SessionEmploymentService.OnPlayerSession(town, Label.labelId, artist, offer.Fee);

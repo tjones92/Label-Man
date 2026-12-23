@@ -19,12 +19,12 @@ public static class OpeningCareers {
 	// --opening-group-fandom: a youth-market group's January 1960 history is a short fad, not a solo idol's career.
 	// Fans of a 1950s rock and roll, doo-wop or R&B group bought the sound more than the people: most such groups had
 	// one or two years of national hits, and the name faded quickly between them. With the switch on,
-	// OpeningCareerService starts a star-rung youth group's national records no more than GroupRunYears before
+	// OpeningCareerService starts a star-rung youth group's national records no more than RecentFormationYears before
 	// January 1960 and narrows its arc, and the group's replayed public recognition, opening following, opening
 	// fanbase and teen attachment fade faster than a solo act's. Members' own fame is untouched. Off: nothing reads it.
 	public const string GroupFandomSwitch = "--opening-group-fandom";
 	public static bool GroupFandom { get; private set; }
-	public const int GroupRunYears = 3;                     // a current group's first national records: 1957 at the earliest
+	internal const int RecentFormationYears = 2;
 	public const float GroupArcWidthYears = 1.5f;           // a solo current hitmaker's arc is 2 years wide, an established one's 5
 	public const double GroupRecognitionHalfLifeWeeks = 104; // a solo act's name: ~277 weeks (ArtistRecognitionService)
 	public const double GroupFollowingYearRetention = 0.5;   // a solo act's opening following keeps 0.75 a year
@@ -38,6 +38,8 @@ public static class OpeningCareers {
 	public static bool IsYouthGroupAct(SimulatedArtist artist) =>
 		artist != null && artist.type is ArtistType.Band or ArtistType.Trio or ArtistType.VocalGroup &&
 		MediaOutletCatalog.TeenFit(GenreCatalog.MapLegacy(artist.primaryGenre, 1959)) >= 0.65f;
+
+	internal static bool IsTeenIdolGenre(Genre genre) => genre is Genre.TeenPop or Genre.GirlGroup;
 
 	public static void Configure(bool sceneDefault, IEnumerable<string> arguments) {
 		if (configured) return;

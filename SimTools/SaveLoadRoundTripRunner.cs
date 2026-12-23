@@ -20,6 +20,7 @@ using Godot;
 public partial class SaveLoadRoundTripRunner : Node {
 	public override void _Ready() {
 		try {
+			if (OS.GetCmdlineUserArgs().Contains("--opening-chart-check")) { OpeningChartChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--act-history-check")) { ActHistoryChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--act-collaborators-check")) { ActCollaboratorChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--act-expectations-check")) { ActExpectationChecks.Run(); GetTree().Quit(0); return; }

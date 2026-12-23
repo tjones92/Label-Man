@@ -237,7 +237,7 @@ public partial class PlayerDesk {
 	/// <summary>The completion budget a backer would fund: the remaining route plus two months of overhead, in fifties.</summary>
 	public float BackerNeed() {
 		float route = PreviewReleaseCompletion()?.RemainingCost ?? 0f;
-		float need = route + 2f * (Label?.GetMonthlyOverhead() ?? 0f);
+		float need = route + 2f * OfficeMonthlyOverhead;
 		return Mathf.Ceil(need / 50f) * 50f;
 	}
 

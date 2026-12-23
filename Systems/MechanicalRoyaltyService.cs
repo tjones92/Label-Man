@@ -67,10 +67,11 @@ public static class MechanicalRoyaltyService {
 		PublishingControlType control, string controllerLabelId, string controllerArtistId,
 		SimulatedArtist performingArtist, AILabel sellingLabel, int units,
 		System.Func<string, AILabel> getLabel, System.Func<string, SimulatedArtist> getArtist,
-		float sellingLabelWriterCutIn = 0f, float outsiderCutIn = 0f) {
-		if (units <= 0 || sellingLabel == null) return 0f;
+		float sellingLabelWriterCutIn = 0f, float outsiderCutIn = 0f, float share = 1f) {
+		if (units <= 0 || sellingLabel == null || share <= 0f) return 0f;
 
-		float pool = units * RatePerCopy;
+		// The player's licence on a cover can be cheaper than the statute, or not there at all (LegalDepartmentDesign.md §3.1).
+		float pool = units * RatePerCopy * share;
 		PublishingRoutingService.Decision routing = PublishingRoutingService.Decide(
 			control, controllerLabelId, controllerArtistId, performingArtist, sellingLabel.labelId);
 

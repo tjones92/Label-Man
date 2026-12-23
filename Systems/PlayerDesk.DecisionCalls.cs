@@ -25,7 +25,7 @@ public sealed record DecisionCallSaveData {
 
 public partial class PlayerDesk {
 	public enum DecisionCallKind { PressingPlant, TradeAd, Flip, ArtistAdvance, SongPlugger, StudioDeadHours, CustomPressing,
-		TeenAudition, RackJobber, CodedDjPitch, BootlegAlert, ParentIntervention, TitleStrips }
+		TeenAudition, RackJobber, CodedDjPitch, BootlegAlert, ParentIntervention, TitleStrips, LabelProof }
 	public enum DecisionCallChoice { Accept, FullPage, Decline, ContactDistributors, TakeMasterOffer }
 
 	private const int DecisionCallbackMinutes = 10;
@@ -37,7 +37,7 @@ public partial class PlayerDesk {
 		QueueIndustryCallsAtDawn();
 		if (FirstWeekActive) return;
 		QueuePressingCall();
-		if (LocalSceneRoomService.Date(SceneDay).DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) return;
+		if (!TradeDay(SceneDay)) return;
 
 		var records = ReleasedRecords.Where(r => r?.baseRecord?.format == ReleaseFormat.Single &&
 			!IsMasterOut(r.baseRecord.recordId)).OrderBy(r => r.baseRecord.recordId, StringComparer.Ordinal).ToList();
@@ -83,14 +83,18 @@ public partial class PlayerDesk {
 	private void QueuePressingCall() {
 		int today = SceneDay;
 		foreach (var order in pressOrders.OrderBy(p => p.Arrives)) {
+			int proofDay = LocalSceneRoomService.Day(order.QueueComplete);
+			while (!TradeDay(proofDay)) proofDay--;
+			if (Office.Storefront && today == proofDay && proofDay > LocalSceneRoomService.Day(order.Ordered))
+				QueueLabelProof(order);
 			int arrival = LocalSceneRoomService.Day(order.Arrives);
 			// Look back from delivery so weekends never put the factory call after the shipment.
 			int day = arrival - 1;
-			while (LocalSceneRoomService.Date(day).DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) day--;
+			while (!TradeDay(day)) day--;
 			if (day != today) continue;
 			int ordered = LocalSceneRoomService.Day(order.Ordered);
 			string key = $"plant-bottleneck|{order.RecordId}|{ordered}";
-			float draw = StableUnit($"{Label.labelId}|{key}");
+			float draw = MixedUnit($"{BandLife.WorldSeed}|{Label.labelId}|{key}");
 			var rec = FindReleasedRecord(order.RecordId);
 			bool underPressure = OpenCallDemand(order.RecordId) >= 100 ||
 				(rec?.regionalData.Values.Any(r => r?.unitsBackordered >= 100) ?? false);
@@ -104,7 +108,7 @@ public partial class PlayerDesk {
 
 	private void QueueDecisionCall(DecisionCallSaveData call, int from, int to, int cutoff, (int From, int To)? secondWindow = null) {
 		if (decisionCalls.Any(c => c.Kind == call.Kind) || callKeys.Any(k => k.Key == call.Id)) return;
-		string key = $"{Label.labelId}|{call.Id}|{call.Day}";
+		string key = $"{BandLife.WorldSeed}|{Label.labelId}|{call.Id}|{call.Day}";
 		bool afternoon = secondWindow.HasValue && StableUnit(key + "|window") >= .5f;
 		if (afternoon && secondWindow is { } window) (from, to) = window;
 		var clock = TimeManager.Instance;
@@ -124,15 +128,22 @@ public partial class PlayerDesk {
 	}
 
 	private bool DecisionCallCanRing(PendingRing ring) => decisionCalls.Any(c => c.Id == ring.DecisionCallId && DecisionCallIsOpen(c));
+	private bool DecisionCallCanRing(PendingRing ring, int day, int minute) =>
+		decisionCalls.Any(c => c.Id == ring.DecisionCallId && c.Day == day && minute < c.DeadlineMinute);
 	private bool DecisionCallIsOpen(DecisionCallSaveData call) => call.Day == SceneDay && NowMinute < call.DeadlineMinute;
-	public IEnumerable<DecisionCallSaveData> AnsweredDecisionCalls => decisionCalls.Where(c => c.Answered && !c.Reserved && DecisionCallIsOpen(c));
-	private IEnumerable<string> PressingCallLeads() => decisionCalls.Where(c => c.Lead != null && !c.Answered && DecisionCallIsOpen(c))
+	public IEnumerable<DecisionCallSaveData> AnsweredDecisionCalls => decisionCalls.Where(c =>
+		c.Kind != DecisionCallKind.LabelProof && c.Answered && !c.Reserved && DecisionCallIsOpen(c));
+	private IEnumerable<string> PressingCallLeads() => decisionCalls.Where(c => c.Kind == DecisionCallKind.PressingPlant && c.Lead != null && !c.Answered && DecisionCallIsOpen(c))
 		.Select(c => c.Lead);
 
-	private void AnswerDecisionCall(PendingRing ring) {
-		var call = decisionCalls.FirstOrDefault(c => c.Id == ring.DecisionCallId && DecisionCallIsOpen(c));
+	private void AnswerDecisionCall(PendingRing ring, int minute) {
+		var call = decisionCalls.FirstOrDefault(c => c.Id == ring.DecisionCallId && c.Day == ring.Day && minute < c.DeadlineMinute);
 		if (call == null) return;
 		call.Answered = true;
+		if (call.Kind == DecisionCallKind.LabelProof) {
+			ReceiveLabelProof(call, officeMessageTaker ?? "Owner");
+			FlagSkipStop("A label proof needs your initials", EventType.IncomingCall);
+		}
 		var card = DecisionCallCard(call);
 		Said(card.From, card.Said, card.After);
 		if (lastCallerCard != null) lastCallerCard.DecisionCallId = call.Id;
@@ -146,6 +157,7 @@ public partial class PlayerDesk {
 		string until = ClockText(call.DeadlineMinute);
 		var (from, said) = call.Kind switch {
 			DecisionCallKind.PressingPlant => ("The pressing plant", $"A big job bumped ‘{title}’. For ${call.Cost:N0} I can put a crew on overtime and keep your delivery. Otherwise you're looking at another {call.DelayDays} days."),
+			DecisionCallKind.LabelProof => ("The label printer", $"The proof for ‘{title}’ is ready. Read the writer credit on ‘{call.Lead}’ and get me your initialed copy by {until}. Check the signature basket."),
 			DecisionCallKind.TradeAd => ("Cash Box advertising", $"I'm closing the next issue and I've got room for ‘{title}’. A quarter page is ${TradeAdCost(TradeAdTier.QuarterPage):N0}, or take the full page for ${TradeAdCost(TradeAdTier.FullPage):N0}."),
 			DecisionCallKind.Flip => (rolodex.FirstOrDefault(e => e.stationId == call.ContactId)?.displayName ?? "The station", $"I turned ‘{title}’ over and the kids are asking for ‘{flip}’. Are you going to work that side?"),
 			DecisionCallKind.ArtistAdvance => (ArtistManager.Instance?.GetArtist(call.ContactId)?.stageName ?? "The bandleader", $"‘{title}’ is getting around. Could you let us have ${call.Cost:N0} against the royalties? The rent won't wait for a statement."),
@@ -190,7 +202,7 @@ public partial class PlayerDesk {
 		if (choice == DecisionCallChoice.Decline) {
 			if (call.Kind == DecisionCallKind.ArtistAdvance && ArtistManager.Instance?.GetArtist(call.ContactId) is { } act && act.labelId == Label.labelId)
 				act.morale = Mathf.Max(BandLifeService.MoraleMin, act.morale - .06f);
-			message = call.Kind == DecisionCallKind.PressingPlant ? DelayPressing(call) : DeclineIndustryCall(call);
+			message = call.Kind == DecisionCallKind.PressingPlant ? DelayPressing(call, told: true) : DeclineIndustryCall(call);
 		} else if (!AcceptDecisionCall(call, choice, out message)) {
 			if (DecisionCallIsOpen(call)) decisionCalls.Add(call);
 			else ExpireIndustryCall(call);
@@ -211,9 +223,11 @@ public partial class PlayerDesk {
 			case DecisionCallKind.Flip:
 				return ReverseTheSidesManually(call.RecordId, out message);
 			case DecisionCallKind.PressingPlant:
-				if (PressOrderForCall(call) == null) { message = "That run is already out of the plant."; return false; }
+				var run = PressOrderForCall(call);
+				if (run == null) { message = "That run is already out of the plant."; return false; }
 				if (!PayDecisionCallCost(call.Cost, out message)) return false;
-				message = $"The plant put a crew on overtime. ‘{TitleForRecord(call.RecordId)}’ keeps its original delivery date.";
+				message = $"The plant put a crew on overtime. ‘{TitleForRecord(call.RecordId)}’ " +
+					(HearPlantDate(run) ? $"comes {run.Arrives.ToHeadlineString()}." : "keeps its original delivery date.");
 				return true;
 			case DecisionCallKind.ArtistAdvance:
 				var artist = ArtistManager.Instance?.GetArtist(call.ContactId);
@@ -241,18 +255,21 @@ public partial class PlayerDesk {
 		p.RecordId == call.RecordId && LocalSceneRoomService.Day(p.Ordered) == call.PressOrderedDay &&
 		LocalSceneRoomService.Day(p.Arrives) == call.PressArrivalDay);
 
-	private string DelayPressing(DecisionCallSaveData call) {
+	private string DelayPressing(DecisionCallSaveData call, bool told) {
 		var order = PressOrderForCall(call);
 		if (order == null) return "That run is already out of the plant.";
-		order.QueueComplete = order.QueueComplete.AddDays(call.DelayDays);
-		order.Arrives = order.Arrives.AddDays(call.DelayDays);
-		HoldPreOrdersForArrival(order.RecordId);
+		SlipRun(order, call.DelayDays, told, call.Kind == DecisionCallKind.LabelProof);
 		return $"The pressing plant moved ‘{TitleForRecord(order.RecordId)}’ to {order.Arrives.ToHeadlineString()}.";
 	}
 
 	private void ExpireDecisionCalls() {
 		foreach (var call in decisionCalls.Where(c => c.Day < SceneDay || c.Day == SceneDay && NowMinute >= c.DeadlineMinute).ToList()) {
-			if (call.Kind == DecisionCallKind.PressingPlant) DelayPressing(call);
+			if (call.Kind == DecisionCallKind.LabelProof) ExpireOfficeProof(call);
+			else if (call.Kind == DecisionCallKind.PressingPlant) {
+				// Heard the foreman out and never rang back: he said what would happen. Missed him altogether: nobody knows.
+				string moved = DelayPressing(call, told: call.Answered);
+				if (call.Answered) Note(moved);
+			}
 			else ExpireIndustryCall(call);
 			decisionCalls.Remove(call);
 			pendingRings.RemoveAll(r => r.DecisionCallId == call.Id);

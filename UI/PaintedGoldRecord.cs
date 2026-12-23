@@ -1,17 +1,16 @@
+using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
 /// <summary>
-/// The gold record on the wall: when one of the player's records passes <see cref="GoldUnits"/> copies (the same bar the
-/// chart panel calls "Gold Record territory"), a framed gold disc goes up on the right-hand panelling, mounted on velvet
-/// with a brass plaque naming the title and the count. A label with several keeps one frame for the best seller and
+/// The gold record on the wall: when one of the player's records goes gold by the period's bar
+/// (<see cref="GoldRecordAward"/>), a framed gold disc goes up on the right-hand panelling, mounted on velvet
+/// with a brass plaque naming the title and the label, which had it made: an official award meant an audit of the books. A label with several keeps one frame for the best seller and
 /// says how many are behind it. It lives in the painted layer, so the office light tints it with the painting.
 ///
 /// Nothing is drawn until a record qualifies; the painted wall is bare there.
 /// </summary>
 public partial class PaintedGoldRecord : Control {
-	public const int GoldUnits = 500_000;
-
 	// The frame's centre and size in the scene's 1920x1080 design space (the wall right of the framed record).
 	private static readonly Vector2 FrameCentre = new(1700f, 214f);
 	private const float FrameSize = 150f, DiscRadius = 52f;
@@ -37,7 +36,7 @@ public partial class PaintedGoldRecord : Control {
 		AddChild(hotspot);
 	}
 
-	/// <summary>Refreshes from the desk. Returns the new title when a record has just gone gold since the last refresh,
+	/// <summary>Refreshes from the desk. Returns the announcement when a record has just gone gold since the last refresh,
 	/// else null; the first refresh after load only establishes the baseline so a loaded save does not re-announce.</summary>
 	public string Refresh(PlayerDesk desk, LabelBrand labelBrand, string name, int dayKey) {
 		brand = labelBrand;
@@ -48,9 +47,10 @@ public partial class PaintedGoldRecord : Control {
 		var golds = desk.ReleasedRecords
 			.Where(r => r?.baseRecord != null)
 			.Select(r => (Record: r, Units: r.totalUnitsSold + desk.PendingTrunkUnits(r.baseRecord.recordId)))
-			.Where(x => x.Units >= GoldUnits)
+			.Where(x => GoldRecordAward.IsGold(x.Record.baseRecord, x.Units))
 			.OrderByDescending(x => x.Units).ToList();
-		int previous = goldCount;
+		string fresh = golds.Where(x => !shown.Contains(x.Record.baseRecord.recordId)).Select(x => $"\"{x.Record.baseRecord.title}\" has passed {GoldRecordAward.Passed(x.Record.baseRecord)}").FirstOrDefault();
+		shown.UnionWith(golds.Select(x => x.Record.baseRecord.recordId));
 		bool baseline = !hasBaseline;
 		hasBaseline = true;
 		goldCount = golds.Count;
@@ -58,18 +58,19 @@ public partial class PaintedGoldRecord : Control {
 		if (goldCount > 0) {
 			var best = golds[0];
 			title = best.Record.baseRecord.title ?? "";
-			plaqueLine = $"{best.Units:N0} SOLD" + (goldCount > 1 ? $"  ·  {goldCount} GOLD" : "");
-			hotspot.TooltipText = $"Gold record: \"{title}\" by {best.Record.baseRecord.artistName}, {best.Units:N0} copies" +
+			plaqueLine = labelName.ToUpperInvariant();
+			hotspot.TooltipText = $"Gold record, presented by {labelName}: \"{title}\" by {best.Record.baseRecord.artistName}, {best.Units:N0} copies" +
 				(goldCount > 1 ? $".\n{goldCount - 1} more of yours have gone gold." : ".");
 		}
 		QueueRedraw();
-		return !baseline && goldCount > previous ? title : null;
+		return baseline ? null : fresh;
 	}
 	private bool hasBaseline;
+	private readonly HashSet<string> shown = new();
 
 	/// <summary>Drops the baseline (a save was loaded), so the next refresh announces nothing.</summary>
 	public void Forget() {
-		goldCount = 0; hasBaseline = false; lastDayKey = -1; Visible = false;
+		goldCount = 0; shown.Clear(); hasBaseline = false; lastDayKey = -1; Visible = false;
 	}
 
 	public override void _Draw() {

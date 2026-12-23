@@ -93,7 +93,7 @@ public static class ReputationTagExtensions {
 			ReputationTag.Derivative => "DERIVATIVE",
 			ReputationTag.Experimental => "EXPERIMENTAL",
 			ReputationTag.Traditional => "TRADITIONALIST",
-			ReputationTag.GenreBending => "GENRE-BENDING",
+			ReputationTag.GenreBending => "HARD TO CLASSIFY",
 			ReputationTag.Authentic => "THE REAL DEAL",
 			ReputationTag.Manufactured => "MANUFACTURED",
 			

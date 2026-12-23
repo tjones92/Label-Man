@@ -4,7 +4,8 @@ using System.Linq;
 using System.Text.Json;
 using Godot;
 
-/// <summary>Real autoload + UI checks for the first studio and Esc-menu slice.</summary>
+/// <summary>Real autoload + UI checks for the first studio and Esc-menu slice, on the older batch dates.
+/// Run: SimTools/StudioFoundationRunner.tscn -- --seed=N --studio-experience=off</summary>
 public partial class StudioFoundationRunner : Node {
     public override async void _Ready() {
         int checks = 0;

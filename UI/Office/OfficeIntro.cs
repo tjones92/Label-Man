@@ -813,11 +813,11 @@ public partial class OfficeIntro : Control {
 
 		sounds["cock"] = Synth(.25f, t => Tick(t, .005f, 3400, .7f) + Tick(t, .085f, 2700, 1f));
 		sounds["uncock"] = Synth(.2f, t => Tick(t, .005f, 2300, .55f));
-		sounds["drawer-open"] = Synth(.85f, t => Rumble(.18f) * 1.6f * Bump(0, .1f, .62f, t) + Thunk(t, .6f, 120, .45f) + Tick(t, .61f, 1800, .25f));
-		sounds["drawer-close"] = Synth(.85f, t => Rumble(.18f) * 1.5f * Bump(0, .08f, .55f, t) + Thunk(t, .55f, 95, .9f));
+		sounds["drawer-open"] = OfficeFoley.Get("drawer-open");
+		sounds["drawer-close"] = OfficeFoley.Get("drawer-close");
 		sounds["sit"] = Synth(.9f, t => Thunk(t, 0, 70, .8f) + Rumble(.05f) * 2.2f * Bump(0, .1f, .5f, t)
 			+ .18f * Mathf.Sin(Mathf.Tau * (520 - 140 * t) * t) * Bump(.15f, .3f, .7f, t) * (.6f + .4f * Mathf.Sin(t * 70)));
-		sounds["paper"] = Synth(.45f, t => N() * (.22f + .5f * Mathf.Max(0, Mathf.Sin(t * 47 + Mathf.Sin(t * 13) * 3))) * Bump(0, .05f, .42f, t));
+		sounds["paper"] = OfficeFoley.Get("paper");
 
 		AudioStreamWav Synth(float seconds, Func<float, float> wave) {
 			int count = (int)(seconds * rate);

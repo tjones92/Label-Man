@@ -315,6 +315,7 @@ public static class SaveGameService {
 		GameDate savedDate = new GameDate(envelope.Year, envelope.Month, envelope.Day);
 		bool restored;
 		try {
+			OpeningChartSaveRepair.Apply(envelope.World);
 			WorldStateService.Apply(envelope.World, savedDate, envelope.WorldSeed, deferSceneRelink: true);
 			restored = PlayerDesk.Instance.RestoreState(envelope.Player, out message);
 			if (restored) {
@@ -1452,6 +1453,9 @@ public sealed class PressStockSaveData {
 	public int PromoRemaining { get; set; }
 	public int TotalPressed { get; set; }
 	public float TotalSpent { get; set; }
+	public int BadCopies { get; set; }
+	public TestPressingFault BadFault { get; set; }
+	public bool BadNoted { get; set; }
 }
 
 public sealed class PressOrderSaveData {
@@ -1475,6 +1479,15 @@ public sealed class PressOrderSaveData {
 	public int ArrivesYear { get; set; }
 	public int ArrivesMonth { get; set; }
 	public int ArrivesDay { get; set; }
+	// PlayerDesk.PlantDates.cs. Absent in older saves: no hidden slip and no test pressing.
+	public int SlipDays { get; set; }
+	public bool SlipForProof { get; set; }
+	public bool LateNoted { get; set; }
+	public int SampleDay { get; set; }
+	public int SampleBy { get; set; }
+	public bool SampleNoted { get; set; }
+	public bool SampleHeard { get; set; }
+	public TestPressingAnswer SampleAnswer { get; set; }
 }
 
 public sealed class ConsignmentLotSaveData {
@@ -1539,6 +1552,7 @@ public sealed class PlayerStopSaveData {
 	public float Relationship { get; set; }
 	public int LastVisitWeek { get; set; }
 	public float OpenBalance { get; set; }
+	public float StatementDue { get; set; }
 	public int MissedCallStreak { get; set; }
 	public List<ConsignmentLotSaveData> OnHand { get; set; } = new();
 	// Once-a-day pitch/consign gate (0/0/0 = never approached).
@@ -1573,4 +1587,7 @@ public sealed class InboundCallSaveData {
 	public int Reason { get; set; }
 	public int ExpiresWeek { get; set; }
 	public bool ConsignmentTerms { get; set; }
+	public bool RepeatOrder { get; set; }
+	public int ReservedCopies { get; set; }
+	public int DispatchedCopies { get; set; }
 }

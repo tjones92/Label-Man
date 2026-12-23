@@ -186,6 +186,9 @@ public sealed class SongComposition {
 	public bool isPublicDomain;
 	public bool isStandard;
 	public bool isCoverable = true;
+	// An act's original that no record of has come out yet: nobody outside its own label has heard it,
+	// so no repertoire route admits it until a release clears this (CompositionCatalogService.RecordRepertoireRelease).
+	public bool awaitsRelease;
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
 	public int? lastHot100Week;
 	public SongRightsProfile rights = new();

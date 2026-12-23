@@ -17,7 +17,7 @@ public static class PolarCoverResolver {
 		pulled.dominantDemand = SongProfileDeriver.MaxDemand(pulled.axes);
 		var projected = PolarMaterialFit.Evaluate(heard, pulled, act, taste, week, table);
 		string family = GenreCatalog.TryGet(projectGenre, out var genre) ? genre.Family.ToString() : GenreFamily.Pop.ToString();
-		bool instrumentalReading = LiveRepertoire.AuditPhase>=1 && act.hasKnownPerformers && !act.hasVocalist && source.vocalPresence == SongVocalPresence.Present;
+		bool instrumentalReading = LiveRepertoire.AuditPhase>=1 && act.hasKnownPerformers && !act.hasVocalist;
 		bool explicitInstrumental = instrumentalReading || source.vocalPresence == SongVocalPresence.Instrumental || (source.lyricModes??Array.Empty<SongLyricMode>()).Contains(SongLyricMode.Instrumental);
 		var candidates = Candidates(table, explicitInstrumental, LiveRepertoire.AuditPhase>=1, family, year, heard.archetype);
 		SongTaxonomy best = null; SongProfile bestProfile = null;
@@ -36,12 +36,12 @@ public static class PolarCoverResolver {
 				// It only reassigns fields, so it can share the source's arrays; the winner is deep-copied below.
 				template = source.ShallowCopy();
 				if (creative != null) template.production = ActPersona.Production(creative, year, craft);
-				if(instrumentalReading)template.vocalPresence=SongVocalPresence.Instrumental;
 				template.primaryGenre = projectGenre;
 				template.secondaryGenre = source.primaryGenre == projectGenre ? source.secondaryGenre : source.primaryGenre;
 				template.mappingId = table.Version;
-				if (act.hasVocalist && act.vocalApproach != SongVocalApproach.Unknown) template.vocalApproaches = new[] { act.vocalApproach };
-				if (projected.Stretch >= lyricFlipStretch && act.interpretiveReach >= lyricFlipReach &&
+				if (explicitInstrumental) template.MarkInstrumental();
+				else if (act.hasVocalist && act.vocalApproach != SongVocalApproach.Unknown) template.vocalApproaches = new[] { act.vocalApproach };
+				if (!explicitInstrumental && projected.Stretch >= lyricFlipStretch && act.interpretiveReach >= lyricFlipReach &&
 					(template.lyricModes ?? Array.Empty<SongLyricMode>()).Contains(SongLyricMode.RomanticAddress))
 					template.lyricModes = family == GenreFamily.RhythmAndSoul.ToString() ?
 						new[] { SongLyricMode.DemandBoast, SongLyricMode.CallAndResponse } : new[] { SongLyricMode.DemandBoast };
@@ -64,7 +64,13 @@ public static class PolarCoverResolver {
 		}
 		// Empty/era-ineligible pools return an explicit straight-reading proposal, never invent a standard.
 		bool fallback = best == null;
-		best = (best ?? source).Copy(); bestProfile ??= heard.Copy();
+		best = (best ?? source).Copy();
+		if (fallback && explicitInstrumental) {
+			best.MarkInstrumental();
+			bestProfile = SongProfileDeriver.Derive(song, best, table);
+			bestProfile.plasticity = heard.plasticity;
+		}
+		bestProfile ??= heard.Copy();
 		return new PolarArrangementProposal { plannedMasterId = plannedMasterId, songId = song.songId,
 			parentRecordingId = reference?.masterId, mappingVersion = table.Version, taxonomy = best,
 			referenceProfile = heard, proposedProfile = pulled, realizedProfile = bestProfile,

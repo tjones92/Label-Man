@@ -33,6 +33,7 @@ namespace LabelMan.Naming {
 		public List<LineupPerson> People = new();
 		/// <summary>The members are kin and share the front person's surname (the adapter made it so).</summary>
 		public bool Family;
+		public bool Instrumental;
 		public int Size => People.Count;
 		public bool AllMale => People.Count > 0 && People.All(p => !p.Female);
 		public bool AllFemale => People.Count > 0 && People.All(p => p.Female);
@@ -70,13 +71,15 @@ namespace LabelMan.Naming {
 	public sealed class CastClaim {
 		public int MinSize = 1, MaxSize = int.MaxValue;
 		public bool Family;           // members are kin (Brothers, Sisters, Family, Twins...)
+		public bool VocalGroup;
 		public string AllGender;      // "male"/"female": every member (Brothers, Boys / Sisters, Girls)
 		public string LeaderGender;   // "male"/"female": the front person ("and His ...", "and Her ...")
-		public bool IsEmpty => MinSize <= 1 && MaxSize == int.MaxValue && !Family && AllGender == null && LeaderGender == null;
+		public bool IsEmpty => MinSize <= 1 && MaxSize == int.MaxValue && !Family && !VocalGroup && AllGender == null && LeaderGender == null;
 
 		public bool Admits(Lineup l) {
 			if (l == null) return true;
 			if (l.Size < MinSize || l.Size > MaxSize) return false;
+			if (VocalGroup && (l.Instrumental || l.Size < 2)) return false;
 			if (Family && !l.Family) return false;
 			if (AllGender == "male" && !l.AllMale) return false;
 			if (AllGender == "female" && !l.AllFemale) return false;
@@ -88,7 +91,7 @@ namespace LabelMan.Naming {
 		public void Merge(CastClaim o) {
 			if (o == null) return;
 			MinSize = Math.Max(MinSize, o.MinSize); MaxSize = Math.Min(MaxSize, o.MaxSize);
-			Family |= o.Family; AllGender ??= o.AllGender; LeaderGender ??= o.LeaderGender;
+			Family |= o.Family; VocalGroup |= o.VocalGroup; AllGender ??= o.AllGender; LeaderGender ??= o.LeaderGender;
 		}
 
 		private static readonly Dictionary<string, (int size, string gender, bool family)> Words = new(StringComparer.OrdinalIgnoreCase) {
@@ -117,6 +120,7 @@ namespace LabelMan.Naming {
 						   || t.Contains(" and his ") || t.Contains(" and her ")))
 				c.MinSize = Math.Max(c.MinSize, 3);
 			foreach (var raw in t.Split(new[] { ' ', ',', '.', '(', ')', '|', '-' }, StringSplitOptions.RemoveEmptyEntries)) {
+				if (raw is "singers" or "chorale" or "choir" or "chorus") c.VocalGroup = true;
 				if (!Words.TryGetValue(raw, out var w)) continue;
 				if (w.size > 0) { c.MinSize = Math.Max(c.MinSize, w.size); c.MaxSize = Math.Min(c.MaxSize, w.size); }
 				if (w.gender != null) c.AllGender = w.gender;
@@ -142,6 +146,7 @@ namespace LabelMan.Naming {
 		/// the options at render time ("The Hart (Brothers|Sisters|Family)" for three women).</summary>
 		public static bool OptionAdmits(string option, Lineup l, bool isBand) => l == null || FromLiteral(option, isBand).AdmitsIgnoringBacking(l);
 		private bool AdmitsIgnoringBacking(Lineup l) {
+			if (VocalGroup && (l.Instrumental || l.Size < 2)) return false;
 			if (Family && !l.Family) return false;
 			if (AllGender == "male" && !l.AllMale) return false;
 			if (AllGender == "female" && !l.AllFemale) return false;

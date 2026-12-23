@@ -21,6 +21,7 @@ public partial class UIManager {
 	private DoorNotesOnTheFloor doorNotesOnFloor;
 	private PlayerDesk.CallerAt calling;
 	private double ringClock;
+	private AudioStreamPlayer ringingBell;
 	private int ringsSounded;
 
 	private void BuildCallers() {
@@ -43,7 +44,8 @@ public partial class UIManager {
 		if (desk == null || desk.Calling == PlayerDesk.CallerAt.None) return;
 		if (deskPanel != null && deskPanel.Visible) { deskPanel.AnswerCaller(); return; }
 		CallerCard card = desk.PickUp(out string message);
-		if (card != null) PlayerDeskPanel.ShowCallerCard(this, card); else ShowAnnouncement(message);
+		if (card?.DjConversation != null) deskPanel?.OpenRolodex();
+		else if (card != null) PlayerDeskPanel.ShowCallerCard(this, card); else ShowAnnouncement(message);
 	}
 
 	internal void ShowCallResult(string message) => ShowAnnouncement(message);
@@ -52,6 +54,11 @@ public partial class UIManager {
 	private void UpdateCallers(PlayerDesk desk) {
 		var now = desk?.HasLabel == true && !desk.IsGameOver ? desk.Calling : PlayerDesk.CallerAt.None;
 		if (now != calling) {
+			if (GodotObject.IsInstanceValid(ringingBell)) {
+				ringingBell.Stop();
+				ringingBell.QueueFree();
+				ringingBell = null;
+			}
 			calling = now;
 			ringClock = 0; ringsSounded = 0;
 			if (calling != PlayerDesk.CallerAt.Phone) SetReceiverLift(0f);
@@ -69,7 +76,7 @@ public partial class UIManager {
 		double inCycle = ringClock % RingCycle;
 		bool cycleStarted = (int)(before / RingCycle) != (int)(ringClock / RingCycle) || before == 0;
 		if (calling == PlayerDesk.CallerAt.Phone) {
-			if (cycleStarted && ringsSounded < RingsAudible) { ringsSounded++; OfficeFoley.Play(this, "ring", -9f); }
+			if (cycleStarted && ringsSounded < RingsAudible) { ringsSounded++; ringingBell = OfficeFoley.Play(this, "ring", -9f); }
 			float lift = 0f;
 			if (inCycle < RingSeconds) {
 				// A short arc followed by a beat of contact with the cradle.
@@ -80,7 +87,9 @@ public partial class UIManager {
 			SetReceiverLift(lift);
 		} else if (cycleStarted && ringsSounded < KnocksAudible) {
 			ringsSounded++;
-			for (int i = 0; i < 3; i++) GetTree().CreateTimer(i * .32).Timeout += () => OfficeFoley.Play(this, "knock", -6f);
+			for (int i = 0; i < 3; i++) GetTree().CreateTimer(i * .32).Timeout += () => {
+				if (calling == PlayerDesk.CallerAt.Door) OfficeFoley.Play(this, "knock", -6f);
+			};
 		}
 	}
 

@@ -1,0 +1,258 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+public enum BanStance { Open, StoodBy, Changed, Pulled }
+
+/// <summary>A record some town won't have. <see cref="Regions"/> are the markets that dropped it.</summary>
+public sealed record RecordBan {
+	public string RecordId { get; set; }
+	public List<string> Regions { get; set; } = new();
+	public string Tag { get; set; }
+	public string Evidence { get; set; }
+	public string By { get; set; }
+	public int Day { get; set; }
+	public int Until { get; set; }
+	public BanStance Stance { get; set; }
+	public int StanceDay { get; set; }
+	/// <summary>What the fuss is worth where it isn't banned, .02 to .2.</summary>
+	public float Curiosity { get; set; }
+}
+
+public sealed record PayolaBust { public int Day { get; set; } public string Station { get; set; } }
+
+// ============================================================================================
+// GOVERNMENT AND SCANDAL (LegalDepartmentDesign.md §6), and the suits a label brings over its own trade.
+//
+// A ban needs a big record and words somebody can point at (SongContentTags); it takes a market away, and the fuss can sell the
+// record everywhere else. Libel needs an accusing lyric. Loose talk needs a figure you really gave a reporter. The government
+// comes only after a real payola bust. Everybody who writes is invented. No draws: every chance is keyed on the record.
+// ============================================================================================
+public partial class PlayerDesk {
+	private const int BanCopies = 12000, BanDays = 120, BanSpreadDays = 21, CuriosityDays = 70, CleanVersionDays = 14, LibelCopies = 15000, FederalCounterfeitDay = 5;
+	public const float CleanVersionCost = 140f, PirateFilingFee = 60f;
+	private const float BannedShare = .5f;
+
+	// ---- "what are they singing?" -----------------------------------------------------------------------------------
+
+	public RecordBan BanOn(string recordId) => secretary?.Account?.Legal?.Bans.LastOrDefault(b => b.RecordId == recordId);
+	public IEnumerable<RecordBan> OpenBans => Legal.Bans.Where(b => b.Stance == BanStance.Open && b.Until > SceneDay);
+	private static string RegionText(string id) => ChartManager.Instance?.GetRegionById(id)?.regionName ?? id;
+	public string BanPlaces(RecordBan b) => string.Join(" and ", b.Regions.Select(RegionText));
+
+	/// <summary>The words somebody could point at: one strong one, or two that add up. Drink never got a record banned.</summary>
+	private static (string Tag, string Evidence, bool Marked)? Offence(RecordRuntimeData rec) {
+		var found = MediaStandards.FindingsFor(rec).Where(f => f.Tag is not SongContentTags.Alcohol and not SongContentTags.ViolenceCrime).ToList();
+		if (found.Where(f => f.Severity == ContentSeverity.Marked).Select(f => (SongContentTags.Finding?)f).FirstOrDefault() is { } strong) return (strong.Tag, strong.Evidence, true);
+		return found.Count >= 2 ? (found[0].Tag, found[0].Evidence, false) : null;
+	}
+
+	private static string OffenceText(string tag) => tag switch {
+		SongContentTags.SexualSuggestion => "what it's suggesting", SongContentTags.DrugReference => "what it's about, and they mean dope", SongContentTags.ExplicitLanguage => "the language",
+		SongContentTags.ReligiousProvocation => "what it says about religion", _ => "its politics"
+	};
+
+	private void WatchBans() {
+		foreach (var b in Legal.Bans.Where(b => b.Until > SceneDay && b.Stance == BanStance.StoodBy && b.StanceDay + BanSpreadDays == SceneDay && b.Regions.Count == 1).ToList()) {
+			if (MixedUnit($"{BandLife.WorldSeed}|ban-spread|{b.RecordId}") >= .4f || BanRegion(FindReleasedRecord(b.RecordId), b.Tag, b.Regions) is not { } next) continue;
+			b.Regions.Add(next);
+			b.Until = SceneDay + BanDays;
+			Note($"Stations around {RegionText(next)} have dropped “{TitleForRecord(b.RecordId)}” too.");
+		}
+		foreach (var rec in ReleasedRecords.Where(r => r.baseRecord is { format: ReleaseFormat.Single, playerMasterDealId: null } && r.totalUnitsSold >= BanCopies && r.weeksSinceRelease <= 30)
+				.OrderBy(r => r.baseRecord.recordId, StringComparer.Ordinal)) {
+			string id = rec.baseRecord.recordId;
+			if (Legal.Bans.Any(b => b.RecordId == id) || IsMasterOut(id) || Offence(rec) is not { } offence) continue;
+			if (MixedUnit($"{BandLife.WorldSeed}|ban|{id}") >= (offence.Marked ? .65f : .25f) || BanRegion(rec, offence.Tag, null) is not { } region) continue;
+			string by = new[] { "the parents' league", "a church council", "the school board", "the police juvenile bureau" }[(int)(MixedUnit($"{BandLife.WorldSeed}|ban-by|{id}") * 4)];
+			Legal.Bans.Add(new() { RecordId = id, Regions = new() { region }, Tag = offence.Tag, Evidence = offence.Evidence, By = by, Day = SceneDay, Until = SceneDay + BanDays,
+				Curiosity = .02f + .18f * MixedUnit($"{BandLife.WorldSeed}|ban-buzz|{id}") });
+			string text = $"Stations around {RegionText(region)} have dropped “{TitleForRecord(id)}” after a complaint from {by} over {OffenceText(offence.Tag)} ({offence.Evidence}). Shops there are sending it back under the counter. " +
+				"Stand by it, change it or pull it: the paper is under STAFF → LEGAL.";
+			AddOfficePaper("A record banned", text);
+			Note(text);
+			FlagSkipStop($"“{TitleForRecord(id)}” has been banned", EventType.Reminder);
+			return;
+		}
+	}
+
+	/// <summary>The market most likely to drop it: the South first over sex and religion, then wherever its number comes up.</summary>
+	private static string BanRegion(RecordRuntimeData rec, string tag, List<string> already) => rec?.regionalData?.Where(p => p.Value is { awareness: >= .08f } && already?.Contains(p.Key) != true)
+		.OrderByDescending(p => (p.Key == "deepsouth" && tag is SongContentTags.ReligiousProvocation or SongContentTags.SexualSuggestion ? 1f : 0f) + MixedUnit($"{BandLife.WorldSeed}|ban-where|{rec.baseRecord.recordId}|{p.Key}"))
+		.ThenBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key).FirstOrDefault();
+
+	/// <summary>What a ban does to sales in one market: half gone where it's banned, a little more where it's only talked about.</summary>
+	private float BanDemand(string recordId, string regionId) {
+		if (Legal.Bans.LastOrDefault(b => b.RecordId == recordId && b.Until > SceneDay) is not { } ban) return 1f;
+		if (ban.Regions.Contains(regionId)) return BannedShare;
+		int since = SceneDay - ban.Day;
+		if (ban.Stance is BanStance.Changed or BanStance.Pulled || since >= CuriosityDays) return 1f;
+		return 1f + ban.Curiosity * (ban.Stance == BanStance.StoodBy ? 1f : .5f);
+	}
+
+	private bool TryBan(string recordId, int minutes, out RecordBan ban, out string message) {
+		ban = OpenBans.LastOrDefault(b => b.RecordId == recordId);
+		if (!RequirePhysicalOffice(out message)) return false;
+		if (ban == null) { message = "Nobody's waiting to hear about that one."; return false; }
+		if (!DeskSpendMinutes(minutes)) { message = "There isn't time today."; return false; }
+		return true;
+	}
+
+	private bool Took(RecordBan ban, BanStance stance, string said, float loyalty, out string message) {
+		ban.Stance = stance;
+		ban.StanceDay = SceneDay;
+		if (ActOf(FindReleasedRecord(ban.RecordId)?.baseRecord?.artistId) is { } act) foreach (var m in act.members.Where(m => m.isActive)) m.loyalty = Math.Clamp(m.loyalty + loyalty, 0f, 1f);
+		message = said;
+		Note(said);
+		Changed?.Invoke();
+		return true;
+	}
+
+	public bool StandByRecord(string recordId, out string message) => TryBan(recordId, 20, out var ban, out message) &&
+		Took(ban, BanStance.StoodBy, $"You've told the papers “{TitleForRecord(recordId)}” is a clean record and it stays out. {BanPlaces(ban)} won't play it. Everybody else wants to know why.", .04f, out message);
+
+	/// <summary>New words over the same track. The town takes it back in a fortnight, and nobody's curious any more.</summary>
+	public bool ChangeRecord(string recordId, out string message) {
+		if (Label.cashReserves < CleanVersionCost) { message = $"New words and new lacquers cost ${CleanVersionCost:F0}."; return false; }
+		if (!TryBan(recordId, 60, out var ban, out message)) return false;
+		OfficeExpense(CleanVersionCost);
+		ban.Until = SceneDay + CleanVersionDays;
+		return Took(ban, BanStance.Changed, $"There's a clean “{TitleForRecord(recordId)}” on the way to the stations. {BanPlaces(ban)} will have it back in a couple of weeks.", -.03f, out message);
+	}
+
+	public bool PullBanned(string recordId, out string message) {
+		if (!TryBan(recordId, 10, out var ban, out message)) return false;
+		PullRecord(recordId);
+		return Took(ban, BanStance.Pulled, $"“{TitleForRecord(recordId)}” is off the market.", -.08f, out message);
+	}
+
+	// ---- libel and loose talk ---------------------------------------------------------------------------------------
+
+	private string Invented(string key) => LivingAuthor(new SongComposition { songId = key });
+
+	private void FindScandalMatters() {
+		foreach (var rec in ReleasedRecords.Where(r => r.baseRecord is { format: ReleaseFormat.Single, playerMasterDealId: null } && r.totalUnitsSold >= LibelCopies).OrderBy(r => r.baseRecord.recordId, StringComparer.Ordinal).ToList()) {
+			var r = rec.baseRecord;
+			var song = CompositionCatalogService.GetSong(r.songId);
+			if (song?.demoTaxonomy?.lyricModes?.Contains(SongLyricMode.InvectiveAccusation) != true || CoverSource(r.songSource) || HasMatter(MatterKind.Libel, recordId: r.recordId) ||
+				MixedUnit($"{BandLife.WorldSeed}|libel|{r.recordId}") >= .2f) continue;
+			if (!RoomForMatter()) return;
+			string who = Invented("libel|" + r.recordId);
+			string job = new[] { "a county sheriff", "a used-car dealer", "a dance-hall owner", "a city councilman" }[(int)(MixedUnit($"{BandLife.WorldSeed}|libel-job|{r.recordId}") * 4)];
+			OpenMatter(new LegalMatter { Kind = MatterKind.Libel, Other = who, RecordId = r.recordId, SongId = r.songId, ArtistId = r.artistId,
+				Cause = $"“{r.title}” accuses somebody, and {who}, {job}, says everybody at home knows who.",
+				Claim = $"I am told by a good many people that the party your record “{r.title}” calls what it does is me. I have a business and a family in this town. I want that record off the machines, and I want it said in the newspaper that it is a lie.",
+				Principal = 250f, Demand = 600f, Exposure = Math.Max(2500f, (int)rec.totalUnitsSold * .1f), Strength = .12f + .28f * MixedUnit($"{BandLife.WorldSeed}|libel-like|{r.recordId}") }, "");
+		}
+		foreach (var talk in MediaAtmosphereService.Inquiries.Where(i => i.Kind == InquiryKind.OrdersQuestion && i.ClaimedUnits > i.ActualUnits && SceneDay - i.Day is >= 14 and < 90).ToList()) {
+			if (FindReleasedRecord(talk.RecordId)?.baseRecord is not { } r || HasMatter(MatterKind.LooseTalk, recordId: r.recordId)) continue;
+			if (!RoomForMatter()) return;
+			var outside = OutsideSides(r.recordId).FirstOrDefault();
+			var act = ActOf(r.artistId);
+			if (outside == null && act == null) continue;
+			float gap = talk.ClaimedUnits - talk.ActualUnits, owed = gap * (outside != null ? StatutoryRate : act.royaltyRate * .9f);
+			OpenMatter(new LegalMatter { Kind = MatterKind.LooseTalk, Other = outside?.Publisher ?? SpeaksFor(act), RecordId = r.recordId, ArtistId = r.artistId,
+				Cause = $"You told a reporter “{r.title}” had sold {talk.ClaimedUnits:N0}. It had sold {talk.ActualUnits:N0}.",
+				Claim = $"We read with great interest your statement to the trade press that “{r.title}” has sold {talk.ClaimedUnits:N0} copies. Your statement to us shows a good many fewer. We look forward to your cheque for the difference.",
+				Principal = 0f, Demand = Math.Max(20f, owed), Exposure = Math.Max(20f, owed), Strength = .1f }, "");
+		}
+		FindPayolaMatter();
+	}
+
+	/// <summary>New words for a song somebody says is about them. It ends the letter.</summary>
+	public bool ChangeWords(int number, out string message) {
+		if (!TryMatter(number, 60, out var m, out message)) return false;
+		if (m.Kind != MatterKind.Libel) { message = "Nobody's asking for new words."; return false; }
+		if (Label.cashReserves < CleanVersionCost) { message = $"New words and new lacquers cost ${CleanVersionCost:F0}."; return false; }
+		DeskSpendMinutes(60);
+		OfficeExpense(CleanVersionCost);
+		m.Paid += CleanVersionCost;
+		message = $"“{TitleForRecord(m.RecordId)}” has a new second verse, and {m.Other} has nothing to complain about.";
+		CloseMatter(m, MatterOutcome.Settled, message);
+		Changed?.Invoke();
+		return true;
+	}
+
+	// ---- the government ---------------------------------------------------------------------------------------------
+
+	/// <summary>An order to stop, signed or entered against you. A second time costs money.</summary>
+	public bool UnderOrder => Legal.OrderSigned > 0;
+
+	private void NotePayolaBust(string station) => Legal.Busts.Add(new() { Day = SceneDay, Station = station });
+
+	private void FindPayolaMatter() {
+		if (Legal.Busts.LastOrDefault() is not { } bust || Legal.Matters.Any(m => m.Kind == MatterKind.Payola && (Live(m) || m.OpenedDay >= bust.Day)) || SceneDay - bust.Day < 20) return;
+		bool again = UnderOrder && bust.Day > Legal.OrderSigned;
+		if (UnderOrder && !again) return;
+		OpenMatter(new LegalMatter { Kind = MatterKind.Payola, Other = "The Federal Trade Commission",
+			Cause = $"You were caught paying at {bust.Station} on {DayText(bust.Day)}." + (again ? " You were already under an order to stop." : ""),
+			Claim = "The Commission has reason to believe that your company has made payments to disc jockeys to induce the broadcast of phonograph records without disclosure to the listening public, which is an unfair and deceptive practice. " +
+				(again ? "Your company is already subject to an order in this matter." : "Your company may consent to an order requiring that it cease and desist."),
+			Principal = again ? 500f : 0f, Demand = again ? 1000f : 0f, Exposure = again ? 5000f : 0f, Strength = .85f }, "Bureau of Litigation");
+	}
+
+	/// <summary>Signs the order: no admission, no fine, and a promise with teeth.</summary>
+	public bool SignOrder(int number, out string message) {
+		if (!TryMatter(number, 10, out var m, out message)) return false;
+		if (m.Kind != MatterKind.Payola || m.Demand > 0f) { message = "There's nothing to sign."; return false; }
+		DeskSpendMinutes(10);
+		message = "You've signed it. You admit nothing, and you've promised to stop. If they catch you again it's money.";
+		CloseMatter(m, MatterOutcome.Settled, message);
+		Changed?.Invoke();
+		return true;
+	}
+
+	private void CloseScandalMatter(LegalMatter m) {
+		if (m.Kind == MatterKind.Payola && m.Outcome is not MatterOutcome.Won and not MatterOutcome.Dropped) Legal.OrderSigned = Math.Max(1, SceneDay);
+		if (m.Kind == MatterKind.Libel && m.Outcome is MatterOutcome.Lost or MatterOutcome.Default) PullRecord(m.RecordId);
+	}
+
+	// ---- suits over your own trade ----------------------------------------------------------------------------------
+
+	/// <summary>Records of yours somebody is pressing without you, and where.</summary>
+	public IEnumerable<(string RecordId, string RegionId, string Title, string Region)> PiratedRecords => industryJobs.Where(j => j.Kind == DecisionCallKind.BootlegAlert && j.Until > SceneDay)
+		.Select(j => (j.RecordId, j.RegionId, TitleForRecord(j.RecordId), RegionText(j.RegionId)));
+	/// <summary>A counterfeit label became a federal matter in October 1962.</summary>
+	public bool FederalCounterfeitLaw => TimeManager.Instance.CurrentDate >= new GameDate(1962, 10, 5);
+
+	public bool CallFederalMen(string recordId, string regionId, out string message) {
+		if (!RequireOfficeStaffAction(out message)) return false;
+		var job = industryJobs.FirstOrDefault(j => j.Kind == DecisionCallKind.BootlegAlert && j.Until > SceneDay && j.RecordId == recordId && j.RegionId == regionId);
+		if (job == null) { message = "The copies are gone."; return false; }
+		if (!FederalCounterfeitLaw) { message = "It isn't a federal crime yet. You'd have to sue him."; return false; }
+		if (!DeskSpendMinutes(15)) { message = "There isn't time today."; return false; }
+		job.Until = Math.Min(job.Until, SceneDay + FederalCounterfeitDay);
+		message = $"The federal men have the name of the shop. The copies in {RegionText(regionId)} should be gone by {DayText(job.Until)}.";
+		Note(message);
+		Changed?.Invoke();
+		return true;
+	}
+
+	public bool SuePirate(string recordId, string regionId, out string message) {
+		if (!RequirePhysicalOffice(out message)) return false;
+		var job = industryJobs.FirstOrDefault(j => j.Kind == DecisionCallKind.BootlegAlert && j.Until > SceneDay && j.RecordId == recordId && j.RegionId == regionId);
+		if (job == null) { message = "The copies are gone."; return false; }
+		if (Legal.Matters.Any(m => m.Kind == MatterKind.Counterfeit && m.RecordId == recordId && m.OtherId == null && SceneDay - m.OpenedDay < 60)) { message = "You've sued him."; return false; }
+		if (!SpendOnSuit(out message)) return false;
+		job.Until = Math.Min(job.Until, SceneDay + 10);
+		float lost = Math.Max(150f, (FindReleasedRecord(recordId)?.regionalData.GetValueOrDefault(regionId)?.unitsSoldThisWeek ?? 0) * 3 * .35f * .3f);
+		OpenSuit(new LegalMatter { Kind = MatterKind.Counterfeit, Other = Invented($"pirate|{recordId}|{regionId}"), RecordId = recordId, Principal = lost, Demand = lost * 1.5f, Exposure = lost * 3f, Strength = .7f,
+			Cause = $"Somebody in {RegionText(regionId)} pressed “{TitleForRecord(recordId)}” while your shelves were bare." }, out message);
+		return true;
+	}
+
+	/// <summary>A house that paid short and wouldn't make it good.</summary>
+	public string ShortSuitBlock(OfficeShortPayment item) => item.Owed < SuitFilingFee ? "It isn't worth the filing fee." : Label.cashReserves < SuitFilingFee ? $"It costs ${SuitFilingFee:F0} to file." : null;
+
+	public bool SueShortHouse(string id, out string message) {
+		if (!RequirePhysicalOffice(out message)) return false;
+		var item = Office.ShortPayments.FirstOrDefault(s => s.Id == id);
+		if (item == null) { message = "That's settled."; return false; }
+		if (ShortSuitBlock(item) is { } block) { message = block; return false; }
+		if (!SpendOnSuit(out message)) return false;
+		Office.ShortPayments.Remove(item);
+		OpenSuit(new LegalMatter { Kind = MatterKind.FalseCount, Other = item.House, OtherId = item.DistributorId, Principal = item.Owed, Demand = item.Owed, Exposure = item.Owed * 1.5f, Strength = .78f,
+			Cause = $"{item.House} paid ${item.Face - item.Owed:N2} on an invoice for ${item.Face:N2}, and you have the receipts." }, out message);
+		return true;
+	}
+}

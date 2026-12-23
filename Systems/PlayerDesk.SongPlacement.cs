@@ -155,9 +155,9 @@ public partial class PlayerDesk {
 	private readonly List<SongPlacementCall> placementCalls = new();
 	private int placementOrdinal;
 
-	public IReadOnlyList<SongPlacementOffer> PlacementOffers => placementOffers.Where(o => o.ExpiresDay >= TodayIndex()).ToList().AsReadOnly();
+	public IReadOnlyList<SongPlacementOffer> PlacementOffers => placementOffers.Where(o => o.ExpiresDay >= TodayIndex() && !Sealed(o.BuyerLabelId, o.SongId)).ToList().AsReadOnly();
 	public IReadOnlyList<SongPlacement> Placements => placements.AsReadOnly();
-	public IReadOnlyList<SongPlacementPass> PlacementPasses => placementPasses.AsReadOnly();
+	public IReadOnlyList<SongPlacementPass> PlacementPasses => placementPasses.Where(p => !Sealed(p.BuyerLabelId, p.SongId)).ToList().AsReadOnly();
 	public IReadOnlyList<SongPlacementPosting> PlacementPostings => placementPostings.AsReadOnly();
 	public IReadOnlyList<SongPlacementCall> PlacementCalls => placementCalls.AsReadOnly();
 	private SongPlacement PlacementById(string id) => id == null ? null : placements.FirstOrDefault(p => p.Id == id);
@@ -190,7 +190,7 @@ public partial class PlayerDesk {
 		var song = string.IsNullOrEmpty(songId) ? null : CompositionCatalogService.GetSong(songId);
 		if (song == null) return (null, "Pick a song.");
 		if (!LabelControls(song)) return (null, $"\"{song.title}\"'s publishing isn't yours to place.");
-		if (TapeOfSong(songId) == null) return (null, $"You haven't cut \"{song.title}\"; there's nothing to play anyone.");
+		if (TapeOfSong(songId) == null && !HasPitchReel(songId)) return (null, $"You haven't cut \"{song.title}\"; there's nothing to play anyone.");
 		if (HeldPlacement(songId) is { } held)
 			return (null, $"{held.BuyerName} holds \"{song.title}\" until {LocalSceneRoomService.Date(held.HoldUntilDay).ToShortString()}.");
 		return (song, null);
@@ -259,7 +259,7 @@ public partial class PlayerDesk {
 	/// <summary>The buyer's own read of the song: its craft and hook through its ear (a fixed draw per buyer and song, wider
 	/// off a posted tape), plus the evidence of the player's record of it if that's out. Never the hidden score itself.</summary>
 	private float PlacementRead(AILabel buyer, SongComposition song, bool posted) {
-		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong seed = BandLife.WorldSeed;
 		float song01 = song.GetCraftScore() * 0.5f + Mathf.Clamp(song.commercialHook, 0f, 1f) * 0.5f;
 		float noise = (StableUnit($"{seed}|{buyer.labelId}|{song.songId}|PlacementEar") * 2f - 1f)
 			* Mathf.Lerp(0.30f, 0.10f, Mathf.Clamp(buyer.scoutingAbility, 0f, 1f)) * (posted ? 1.4f : 1f);
@@ -313,6 +313,7 @@ public partial class PlayerDesk {
 		var (song, block) = PlaceableSong(songId);
 		if (song == null) return block;
 		if (buyer == null || !buyer.IsActive || buyer.isPlayerOwned) return "No such label.";
+		if (Sealed(buyer.labelId, songId)) return SealedWord(buyer);
 		if (OpenPlacementOffer(buyer.labelId, songId) != null) return $"{buyer.labelName}'s offer is on your desk.";
 		if (placements.Any(p => p.BuyerLabelId == buyer.labelId && p.SongId == songId && p.Status != SongPlacementStatus.Lapsed))
 			return $"{buyer.labelName} already has \"{song.title}\".";
@@ -357,7 +358,7 @@ public partial class PlayerDesk {
 		else {
 			call.Welcome = true;
 			if (b.Reachable) {
-				ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+				ulong seed = BandLife.WorldSeed;
 				call.AppointmentDay = today + 3 + (int)(StableUnit($"{seed}|{buyerId}|{songId}|{today}|PlacementAppointment") * 5f);
 				call.Result = $"\"Send it over, or bring it by on {LocalSceneRoomService.Date(call.AppointmentDay.Value).ToShortString()}.\"";
 			} else call.Result = "\"Send it over.\"";
@@ -371,22 +372,25 @@ public partial class PlayerDesk {
 	}
 
 	/// <summary>Posts a tape of the song to a label's office. The answer, if anyone listens, comes by letter in two to four weeks.</summary>
-	public bool PostPlacementTape(string buyerId, string songId, out string message) {
+	public bool PostPlacementTape(string buyerId, string songId, out string message, bool byStaff = false) {
 		var buyer = CompetitorManager.Instance?.GetLabel(buyerId);
 		message = PlacementApproachBlock(buyer, songId);
 		if (message != null) return false;
-		if (!RequireHome(out message)) { message = "Tapes go out from the office."; return false; }
+		// The royalty clerk posts from the office on the label's postage, on none of the owner's time.
+		if (!byStaff && !RequireHome(out message)) { message = "Tapes go out from the office."; return false; }
 		int today = TodayIndex();
 		var pending = placementPostings.LastOrDefault(p => p.BuyerLabelId == buyerId && p.SongId == songId);
 		if (pending != null && !pending.NoReply) { message = $"A tape is already on its way to {buyer.labelName}; expect word by {LocalSceneRoomService.Date(pending.AnswerDay).ToShortString()}."; return false; }
 		if (pending != null && today - pending.SentDay < MasterPostQuietDays) { message = $"{buyer.labelName} never answered your last tape. Give it until {LocalSceneRoomService.Date(pending.SentDay + MasterPostQuietDays).ToShortString()}."; return false; }
 		float cost = MasterTapeDub + MasterPostage;
 		if (Label.cashReserves < cost) { message = $"You're ${cost - Label.cashReserves:N2} short of the dub and postage."; return false; }
-		if (!Require(MasterPostHours, out message)) return false;
-		Spend(MasterPostHours);
+		if (!byStaff) {
+			if (!Require(MasterPostHours, out message)) return false;
+			Spend(MasterPostHours);
+		}
 		Label.cashReserves -= cost;
 		Label.monthlyExpenses += cost;
-		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong seed = BandLife.WorldSeed;
 		bool solicited = placementCalls.Any(c => c.BuyerLabelId == buyerId && c.SongId == songId && c.Welcome && today - c.Day <= 60);
 		placementPostings.Add(new SongPlacementPosting { BuyerLabelId = buyerId, SongId = songId, SentDay = today, Solicited = solicited,
 			AnswerDay = today + MasterPostAnswerMinDays + (int)(StableUnit($"{seed}|{buyerId}|{songId}|{today}|PlacementPostDays") * MasterPostAnswerSpanDays) });
@@ -415,7 +419,7 @@ public partial class PlayerDesk {
 				|| StockFor(r.baseRecord.recordId) is { } st && st.Remaining + st.PromoRemaining > 0);
 		if (!copy) { message = $"You need a copy of \"{SongTitle(songId)}\" to play them: an acetate or a pressed 45."; return false; }
 		int today = TodayIndex();
-		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong seed = BandLife.WorldSeed;
 		bool appointment = placementCalls.Any(c => c.BuyerLabelId == buyerId && c.SongId == songId && c.AppointmentDay == today);
 		bool seen = appointment || StableUnit($"{seed}|{buyerId}|{today / 7}|MasterWalkIn") < MasterWalkInSeen;
 		if (!seen && (placementCalls.Any(c => c.BuyerLabelId == buyerId && c.Day == today && c.Result == WalkInTurnedAway)
@@ -444,7 +448,7 @@ public partial class PlayerDesk {
 
 	/// <summary>Why this offer can't be signed now, or null: by phone from the office, or in person in their town.</summary>
 	public string PlacementSignBlock(SongPlacementOffer offer) {
-		if (offer == null || offer.ExpiresDay < TodayIndex() || !placementOffers.Contains(offer)) return "That offer isn't open.";
+		if (offer == null || offer.ExpiresDay < TodayIndex() || !placementOffers.Contains(offer) || Sealed(offer.BuyerLabelId, offer.SongId)) return "That offer isn't open.";
 		var buyer = CompetitorManager.Instance?.GetLabel(offer.BuyerLabelId);
 		if (buyer == null || !buyer.IsActive) return $"{offer.BuyerName} has gone under.";
 		var (song, block) = PlaceableSong(offer.SongId);
@@ -470,17 +474,16 @@ public partial class PlayerDesk {
 		};
 		deal.Add(day, SongPlacementLedgerKind.Advance, offer.Advance);
 		CompetitorManager.Instance.RecordExpense(buyer, offer.Advance);
-		Label.cashReserves += offer.Advance;
-		Label.monthlyRevenue += offer.Advance;
+		var check = PayByCheck(buyer.labelId, buyer.labelName, buyer.homeCityId, offer.Advance, $"\"{offer.Title}\"", CurrentCityId == buyer.homeCityId);
 		ConvictionRepertoire.PendingPlacementIncome += offer.Advance;
 		placements.Add(deal);
 		foreach (var other in placementOffers.Where(o => o.SongId == offer.SongId).ToList()) {
 			placementOffers.Remove(other);
-			if (other != offer) Note($"Told {other.BuyerName} \"{other.Title}\" is promised elsewhere for now.");
+			if (other != offer && !Sealed(other.BuyerLabelId, other.SongId)) Note($"Told {other.BuyerName} \"{other.Title}\" is promised elsewhere for now.");
 		}
 		placementPostings.RemoveAll(p => p.SongId == offer.SongId);
-		message = $"Signed: {buyer.labelName} takes \"{offer.Title}\" for one of their acts, ${offer.Advance:N0} now. " +
-			$"They hold it until {LocalSceneRoomService.Date(deal.HoldUntilDay).ToShortString()}.";
+		message = $"Signed: {buyer.labelName} takes \"{offer.Title}\" for one of their acts, ${offer.Advance:N0} in advance. " +
+			$"They hold it until {LocalSceneRoomService.Date(deal.HoldUntilDay).ToShortString()}.{CheckWord(check)}";
 		Note(message);
 		Changed?.Invoke();
 		return true;
@@ -564,7 +567,11 @@ public partial class PlayerDesk {
 		var d = PlacementById(placementId);
 		if (d == null || slice <= 0f) return 0f;
 		int day = TodayIndex();
-		if (d.Status == SongPlacementStatus.Held && d.PendingRecordId == recordId) ConfirmCut(d, day);
+		// Only tagged records settle here, so one in the shops is the cut even if the desk had stopped waiting for it.
+		if (d.Status == SongPlacementStatus.Held && ChartManager.Instance?.GetRecordRuntimeData(recordId)?.baseRecord?.playerPlacementId == d.Id) {
+			d.PendingRecordId = recordId;
+			ConfirmCut(d, day);
+		}
 		if (d.Status != SongPlacementStatus.Out || d.RecordId != recordId) return 0f;
 		float earned = MasterDeal.R2(slice);
 		float rec = Mathf.Min(d.Unrecouped, earned);
@@ -583,14 +590,16 @@ public partial class PlayerDesk {
 		int today = TodayIndex();
 		foreach (var o in placementOffers.Where(o => o.ExpiresDay < today).ToList()) {
 			placementOffers.Remove(o);
-			Note($"{o.BuyerName}'s offer for \"{o.Title}\" lapsed.");
+			if (!Sealed(o.BuyerLabelId, o.SongId)) Note($"{o.BuyerName}'s offer for \"{o.Title}\" lapsed.");
 		}
 		ResolvePlacementPostings(today);
 		foreach (var d in placements.Where(d => d.Live).ToList()) {
 			var buyer = CompetitorManager.Instance?.GetLabel(d.BuyerLabelId);
 			bool buyerUp = buyer != null && buyer.IsActive;
 			if (d.Status == SongPlacementStatus.Held) {
-				if (d.PendingRecordId != null && !ConfirmCut(d, today) && today > d.PendingDay) d.PendingRecordId = null;   // the single was never made
+				// A release slate records ahead: the single is only given up once nobody is holding the master.
+				if (d.PendingRecordId != null && !ConfirmCut(d, today) && today > d.PendingDay
+					&& CompetitorManager.Instance?.IsHoldingPreparedMaster(d.PendingRecordId) != true) d.PendingRecordId = null;
 				if (d.Status == SongPlacementStatus.Held && d.PendingRecordId == null && (today > d.HoldUntilDay || !buyerUp)) {
 					d.Status = SongPlacementStatus.Lapsed;
 					d.EndNote = buyerUp ? "never cut" : $"{d.BuyerName} went under";
@@ -612,7 +621,7 @@ public partial class PlayerDesk {
 	}
 
 	private void ResolvePlacementPostings(int today) {
-		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong seed = BandLife.WorldSeed;
 		foreach (var p in placementPostings.Where(p => !p.NoReply && today >= p.AnswerDay).ToList()) {
 			var buyer = CompetitorManager.Instance?.GetLabel(p.BuyerLabelId);
 			if (buyer == null || !buyer.IsActive || PlaceableSong(p.SongId).Block != null) { placementPostings.Remove(p); continue; }
@@ -622,24 +631,25 @@ public partial class PlayerDesk {
 			placementPostings.Remove(p);
 			var (pass, offer) = EvaluatePlacement(buyer, p.SongId, MasterRoute.Post);
 			RecordPlacementAnswer(buyer, p.SongId, pass, offer);
-			Note($"A letter from {buyer.labelName} about \"{SongTitle(p.SongId)}\": " +
-				(pass ?? $"{offer.Answer} {PlacementSummary(offer)} Open until {LocalSceneRoomService.Date(offer.ExpiresDay).ToShortString()}."));
-			if (offer != null) FlagSkipStop($"{buyer.labelName} wants \"{SongTitle(p.SongId)}\"", EventType.IncomingCall, officeOnly: true);
+			PostLetter(buyer, p.SongId, SongTitle(p.SongId), $"about \"{SongTitle(p.SongId)}\": " +
+				(pass ?? $"{offer.Answer} {PlacementSummary(offer)} Open until {LocalSceneRoomService.Date(offer.ExpiresDay).ToShortString()}."),
+				pass ?? offer.Answer, OfferSentences(offer), offer?.ExpiresDay ?? 0);
 		}
 	}
 
-	/// <summary>A statement: what the song has earned beyond the advance is paid over.</summary>
+	/// <summary>A statement: what the song has earned beyond the advance comes as a check in the same post.</summary>
 	private void PlacementStatement(SongPlacement d, int today) {
 		float pay = d.OwedNow;
+		MailedCheck check = null;
 		if (pay > 0f) {
 			d.Paid = MasterDeal.R2(d.Paid + pay);
 			d.Add(today, SongPlacementLedgerKind.Statement, pay);
-			Label.cashReserves += pay;
-			Label.monthlyRevenue += pay;
+			check = PayByCheck(d.BuyerLabelId, d.BuyerName, CompetitorManager.Instance?.GetLabel(d.BuyerLabelId)?.homeCityId, pay, $"royalties, \"{d.Title}\"");
 			ConvictionRepertoire.PendingPlacementIncome += pay;
 			if (d.Cover || PlayerRecordOfSong(d.SongId) != null) RecordOutsideCoverRoyalty(d.SongId, d.Title, d.BuyerName, pay);
 		}
-		Note($"{d.BuyerName}'s statement on \"{d.Title}\": {d.Units:N0} copies to date, ${d.Earned:N2} earned by the song, ${d.Recouped:N2} against the advance" +
+		if (ChecksByMail) PostStatement(d.BuyerLabelId, d.BuyerName, d.Title, d.Units, d.Earned, d.Recouped, pay, check, "");
+		else Note($"{d.BuyerName}'s statement on \"{d.Title}\": {d.Units:N0} copies to date, ${d.Earned:N2} earned by the song, ${d.Recouped:N2} against the advance" +
 			(pay > 0f ? $", ${pay:N2} paid to you." : ", nothing more due yet."));
 	}
 
@@ -648,9 +658,10 @@ public partial class PlayerDesk {
 	private IEnumerable<CashOption> PlacementCashOptions(GameDate today, Func<GameDate?, bool> tooLate, Func<GameDate?, string> late) {
 		foreach (var o in PlacementOffers) {
 			string block = PlacementSignBlock(o);
-			yield return new("Song offer", $"{o.BuyerName} for \"{o.Title}\"", PlacementSummary(o), 0f, o.Advance, today,
-				CashCertainty.Accepted, block == null && !tooLate(today),
-				(block ?? $"Paid on signing, from the office or at theirs; the song stays yours. Open until {LocalSceneRoomService.Date(o.ExpiresDay).ToShortString()}.") + late(today));
+			var counts = OfferCheckCounts(o.BuyerLabelId);
+			yield return new("Song offer", $"{o.BuyerName} for \"{o.Title}\"", PlacementSummary(o), 0f, o.Advance, counts,
+				CashCertainty.Accepted, block == null && !tooLate(counts),
+				(block ?? $"They pay by check when you sign, by post or at theirs; the song stays yours. Open until {LocalSceneRoomService.Date(o.ExpiresDay).ToShortString()}.") + late(counts));
 		}
 		foreach (var d in placements.Where(d => d.Status == SongPlacementStatus.Out && d.OwedNow > 0f)) {
 			var when = LocalSceneRoomService.Date(d.NextStatementDay);
@@ -658,7 +669,7 @@ public partial class PlayerDesk {
 				CashCertainty.Owed, false, $"Paid on their next statement, {when.ToShortString()}." + late(when));
 		}
 		foreach (string id in PlaceableSongIds()) {
-			if (placementOffers.Any(o => o.SongId == id)) continue;
+			if (PlacementOffers.Any(o => o.SongId == id)) continue;
 			var buyers = PlacementBuyersFor(id).Where(b => b.Block == null && PlacementApproachBlock(b.Label, id) == null).ToList();
 			if (buyers.Count == 0) continue;
 			var when = AddDays(today, 3);

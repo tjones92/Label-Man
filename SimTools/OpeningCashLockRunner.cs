@@ -25,6 +25,7 @@ using Godot;
 ///     Recovery adopts This Time For Sure and holds back the fourth session until the card is held.
 ///   --sessions=N caps paid sessions. --sell=operators works only home-town jukebox operators.
 ///   --run=NAME  output prefix under SimLogs/ (letters, digits and hyphens).
+///   --checks=on|off  off pays accounts by the old 4% daily wire instead of monthly checks (comparison arm only).
 ///   --late-scout=0|1|2  maximum after-9 PM scouting visits per Monday–Sunday week, after normal desk work.
 ///   --late-drink=none|booker  share one drink after a late set if the booker is available.
 /// Writes SimLogs/NAME-opening.json and prints OPENING_CASH_LOCK_DONE / OPENING_CASH_LOCK_FAIL.
@@ -85,6 +86,9 @@ public partial class OpeningCashLockRunner : Node {
 			sessionsWanted = int.Parse(Arg("sessions", policy is "eager" or "replay" ? "2" : "1"));
 			backerPlan = Arg("backer", "none");
 			demoPlan = Arg("demos", "none");
+			string checksPlan = Arg("checks", "on");
+			if (checksPlan is not ("on" or "off")) throw new InvalidOperationException("Unknown checks plan " + checksPlan);
+			PlayerDesk.ChecksByMail = checksPlan == "on";
 			lateScoutLimit = int.Parse(Arg("late-scout", "0"));
 			lateDrink = Arg("late-drink", "none");
 			if (lateScoutLimit is < 0 or > 2) throw new InvalidOperationException("Late scouting must be 0, 1 or 2 visits per week.");
@@ -163,6 +167,9 @@ public partial class OpeningCashLockRunner : Node {
 			var mode = Desk.ActiveMode;
 			if (Act(Desk.DriveHome(out var home), "drive-home", home)) NoteTravel(mode, start);
 		}
+		foreach (var letter in Desk.UnopenedLetters.ToList()) Desk.OpenLetter(letter);
+		if (Desk.BankBlocked() == null) Act(Desk.BankChecks(out var banked), "bank-checks", banked);
+		foreach (var bad in Desk.ChecksReturned.ToList()) Act(Desk.ChargeBackCheck(bad.Id, out var back), "charge-back-check", back);
 		AskBacker();
 		ProduceDemosToday();
 		switch (stage) {
@@ -642,7 +649,7 @@ public partial class OpeningCashLockRunner : Node {
 				case PlayerDesk.StopKind.Shop: case PlayerDesk.StopKind.Op:
 					stop.OnHand.TryGetValue(id, out var lot);
 					if (lot != null && lot.ReturnRequested && lot.Remaining > 0) {
-						ok = Desk.AcceptReturn(stop.StopId, id, out message); verb = "accept-return";
+						ok = Desk.PickUpCounterReturn(stop.StopId, id, out message); verb = "accept-return";
 					} else if (lot != null && (Desk.HasOpenCall(stop.StopId, id) || lot.Remaining <= 2 || stop.OpenBalance > 0.5f)) {
 						ok = Desk.ServiceStop(stop.StopId, id, out message); verb = "service";
 					} else if (lot != null) continue;   // still stocked: leave it to sell
@@ -876,7 +883,7 @@ public partial class OpeningCashLockRunner : Node {
 		int sellable = assembled.Sum(id => Desk.StockFor(id)?.Remaining ?? 0);
 		int inFlight = assembled.Count(id => Desk.PressingOrderFor(id) != null);
 		var stops = Desk.StopsInCity(label.homeCityId).ToList();
-		float accountBalances = Desk.KnownAccounts().Sum(s => s.OpenBalance);
+		float accountBalances = Desk.KnownAccounts().Sum(s => s.OpenBalance) + Desk.ChecksOutstanding;
 		int consigned = Desk.KnownAccounts().Sum(s => s.OnHand.Values.Sum(l => l.Remaining));
 		float wholesale = label.wholesaleReceivables?.Sum(r => r.Amount) ?? 0f;
 		float cheapest = assembled.Count == 0 ? float.NaN : assembled.Min(id => PlayerDesk.PressingCost(Desk.MinimumPressRun(id), Desk.HasBeenPressed(id)));

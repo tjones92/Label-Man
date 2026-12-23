@@ -233,6 +233,7 @@ public partial class PlayerDesk {
 				break;
 			case LienHolder.Floria: {
 				var order = PressingOrderFor(lien.MoveRecordId);
+				if (order != null) HearPlantDate(order);   // the plant man says the date out loud
 				Say($"\"Good news. Your run's moved up {Plural.Of(lien.MoveDays, "day")}" + (order != null ? $": in by {order.Arrives.ToHeadlineString()}" : "") + ". A man from the regional office took care of it. Very quiet fella, camel coat. Left his card.\"", "The plant man");
 				Say($"The card says Gene Floria, {p.Title}. On the back, in a small neat hand: \"A label has to grow.\"");
 				if (inst.TheSuit >= 2) Say("Nobody moves a nobody up a plant's queue for nothing. He's fattening you up.", "", ExecutiveVoice.Suit);

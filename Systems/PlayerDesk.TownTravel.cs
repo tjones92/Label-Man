@@ -88,6 +88,7 @@ public partial class PlayerDesk {
 	}
 
 	internal bool TravelInTown(string stopId, TownMode mode, out string message) {
+		using var timing = SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.TownTravel);
 		message = TownTravelBlocked(stopId, mode);
 		if (message != null) return false;
 		var trip = TownTravelQuote(stopId, mode);

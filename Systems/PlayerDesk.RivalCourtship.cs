@@ -182,7 +182,7 @@ public partial class PlayerDesk {
     // ========================================================================================
 
     private int StableDays(string key, int min, int max) =>
-        Math.Min(max, min + (int)(StableUnit($"{SimulationSeedBootstrap.RequestedSeed ?? 0UL}|{key}") * (max - min + 1)));
+        Math.Min(max, min + (int)(StableUnit($"{BandLife.WorldSeed}|{key}") * (max - min + 1)));
 
     /// <summary>A rival starts after an act: by listening (the crowding roll) or, when its daily market or a run-out
     /// contract brought it, by going straight to the act.</summary>
@@ -241,7 +241,7 @@ public partial class PlayerDesk {
             AILabel rival = CourtingRivalStillAble(c, artist, date);
             if (rival == null) { EndCourtship(c, RivalCourtshipStage.Faded, today, "the label can no longer take them on"); continue; }
             if (c.Stage == RivalCourtshipStage.Inquiry) {
-                if (StableUnit($"{SimulationSeedBootstrap.RequestedSeed ?? 0UL}|{c.Id}|fade") < RivalInterestFadeShare) {
+                if (StableUnit($"{BandLife.WorldSeed}|{c.Id}|fade") < RivalInterestFadeShare) {
                     EndCourtship(c, RivalCourtshipStage.Faded, today, "heard them and passed");
                     continue;
                 }
@@ -389,7 +389,7 @@ public partial class PlayerDesk {
     private void ProcessRenewalPoaching(GameDate date) {
         if (Label?.roster == null || !LocalScenes.RivalOffers || RosterManager.Instance == null) return;
         int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
-        ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+        ulong seed = BandLife.WorldSeed;
         foreach (SimulatedArtist artist in Label.roster.Where(a => a != null).OrderBy(a => a.artistId, StringComparer.Ordinal).ToList()) {
             if (!RosterManager.IsContractMatured(artist, date.year, week) || ActiveCourtship(artist.artistId) != null ||
                 PendingOffer(artist.artistId) != null) continue;

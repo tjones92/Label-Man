@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
@@ -89,6 +89,7 @@ public sealed class RolodexCall {
 	public float baseChance;
 	public float chanceModifier;
 	public int minutesSpent;
+	public bool incoming;
 	public bool counterUsed;
 	public bool lastSucceeded;
 	// Directive §4: "Wait for him" opens this scene in person -- the connect roll is skipped (you are

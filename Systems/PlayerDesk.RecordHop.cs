@@ -59,7 +59,7 @@ public partial class PlayerDesk : Node {
 		if (stop == null || stop.Kind != StopKind.Venue) { message = "No such table."; return false; }
 		if (stop.CityId != CurrentCityId) { message = "You have to be in town for that."; return false; }
 		if (string.IsNullOrEmpty(recordId)) { message = "Pick a single to work the hop."; return false; }
-		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to work right now -- the master's out."; return false; }
+		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to work right now -- {OutReason(recordId)}."; return false; }
 		RecordRuntimeData rec = FindReleasedRecord(recordId);
 		if (rec?.baseRecord == null) { message = "Can't book a hop for that one."; return false; }
 		SimulatedArtist artist = ArtistManager.Instance?.GetArtist(rec.baseRecord.artistId);

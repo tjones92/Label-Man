@@ -4,7 +4,8 @@ public static class SimulationPerformanceProfiler {
 	// Detailed spans; release/material and population substeps are inclusive of their children.
 	public enum Phase { RecordState, RegionalDemand, MarketClearing, Restock, Playlists, RegionalState, ChartRanking,
 		RevenueMemory, ReleaseDecisions, MaterialSelection, RoomAdvance, RoomCalendar, SceneEcosystem,
-		PopulationOwnership, PopulationExits, PopulationFormation, PopulationProspects, SceneWindows, CompetitorMonth }
+		PopulationOwnership, PopulationExits, PopulationFormation, PopulationProspects, SceneWindows, CompetitorMonth,
+		TownTravel, DeskRefresh, DaySettlement, DawnAutosave }
 	// The original coarse spans, kept in their CSV column order.
 	private enum Span { SimulateWeek, CalculateLabelRevenue, RecordLookup, AlbumUpdate, DueAlbumProjects, CaptureWeek,
 		FreezeSettlement, BookSettlement, SettlementAuditEvent, GenreMomentum, CullDeadRecords, PopulationLifecycle,

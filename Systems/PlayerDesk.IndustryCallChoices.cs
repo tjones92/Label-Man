@@ -103,6 +103,7 @@ public partial class PlayerDesk {
 		message = "The tune or the act is off the table.";
 		if (song == null || act == null) return false;
 		if (call.Auditioned) {
+			if (OutsideSongBlock(song) is { } shut) { message = shut; return false; }
 			if (ProfessionalWritingMarket.Enabled) return LicenseProfessionalSong(act, song.songId, out message);
 			if (RepertoireFor(act.artistId).Any(x => x.SongId == song.songId) || rehearsals.Any(r => r.ArtistId == act.artistId && r.SongId == song.songId)) return false;
 			if (!PayDecisionCallCost(PluggerLicenseCost(call), out message)) return false;

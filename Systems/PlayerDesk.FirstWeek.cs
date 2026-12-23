@@ -83,7 +83,10 @@ public partial class PlayerDesk {
 	}
 
 	/// <summary>The first line not yet ticked, or null when the card is off the desk.</summary>
-	public FirstWeekStep? FirstWeekCurrent => FirstWeekActive ? FirstWeekSteps.First(s => !FirstWeekDone(s)) : null;
+	public FirstWeekStep? FirstWeekCurrent => FirstWeekActive ? FirstWeekSteps.First(s =>
+		(!FirstWeekUsingConnie || s >= FirstWeekStep.Record) && !FirstWeekDone(s)) : null;
+
+	internal bool FirstWeekUsingConnie => !OwnActSigned && Connie != null && FirstWeekDone(FirstWeekStep.Record);
 
 	private bool OwnActSigned => firstWeek.Done || Label?.roster?.Any(a => !IsHeldByHolder(a)) == true;
 
@@ -184,7 +187,7 @@ public partial class PlayerDesk {
 		FirstWeekStep.Terms => "Put a deal on the table",
 		FirstWeekStep.Sign => "Sign them",
 		FirstWeekStep.Record => "Book a studio date",
-		FirstWeekStep.Cut => "Cut and print two sides",
+		FirstWeekStep.Cut => "Cut two sides",
 		FirstWeekStep.Assemble => "Put the single together",
 		FirstWeekStep.Press => "Order the pressing",
 		FirstWeekStep.Date => "Set the ship date",

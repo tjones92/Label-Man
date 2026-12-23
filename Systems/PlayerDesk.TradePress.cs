@@ -34,7 +34,7 @@ public partial class PlayerDesk : Node {
 		if (Label == null) { message = "You don't have a label yet."; return false; }
 		if (!RequireHome(out message)) return false;
 		if (string.IsNullOrEmpty(recordId)) { message = "Pick a single to submit."; return false; }
-		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to submit right now -- the master's out."; return false; }
+		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to submit right now -- {OutReason(recordId)}."; return false; }
 		if (tradeSubmissions.Any(s => s.RecordId == recordId)) { message = "Already sent that one to the desk -- one submission is what it gets."; return false; }
 
 		PressStock stock = StockFor(recordId);
@@ -256,7 +256,7 @@ public partial class PlayerDesk : Node {
 		if (Label == null) { message = "You don't have a label yet."; return false; }
 		if (!RequireHome(out message)) return false;
 		if (string.IsNullOrEmpty(recordId)) { message = "Pick a single to advertise."; return false; }
-		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to advertise right now -- the master's out."; return false; }
+		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to advertise right now -- {OutReason(recordId)}."; return false; }
 		float cost = TradeAdCost(tier);
 		if (Label.cashReserves < cost) { message = $"You're ${cost - Label.cashReserves:N0} short of the ${cost:N0} {TradeAdTierName(tier)} rate."; return false; }
 		if (!Require(ActionCosts.Paperwork, out message)) return false;
@@ -265,6 +265,17 @@ public partial class PlayerDesk : Node {
 		Label.cashReserves -= cost;
 		Label.monthlyExpenses += cost;
 
+		PrintTradeAd(recordId, tier);
+
+		string title = TitleForRecord(recordId);
+		Note($"Bought a {TradeAdTierName(tier)} trade ad for \"{title}\" -- ${cost:N0}. Distributors and jocks read this, not kids.");
+		message = $"The {TradeAdTierName(tier)} ad runs for \"{title}\" -- ${cost:N0} gone, whether or not it pays off.";
+		Changed?.Invoke();
+		return true;
+	}
+
+	/// <summary>The ad is in the paper: its weeks start now.</summary>
+	private void PrintTradeAd(string recordId, TradeAdTier tier) {
 		int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		int expires = week + TradeAdWeeks(tier) - 1;
 		TradeAd existing = tradeAds.FirstOrDefault(a => a.RecordId == recordId);
@@ -275,12 +286,6 @@ public partial class PlayerDesk : Node {
 			tradeAds.Add(new TradeAd { RecordId = recordId, Tier = tier, PurchasedWeek = week, ExpiresWeek = expires });
 		}
 		KeepPromotionPromises(recordId, tier);
-
-		string title = TitleForRecord(recordId);
-		Note($"Bought a {TradeAdTierName(tier)} trade ad for \"{title}\" -- ${cost:N0}. Distributors and jocks read this, not kids.");
-		message = $"The {TradeAdTierName(tier)} ad runs for \"{title}\" -- ${cost:N0} gone, whether or not it pays off.";
-		Changed?.Invoke();
-		return true;
 	}
 
 	private TradeAd ActiveTradeAd(string recordId) {

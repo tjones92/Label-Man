@@ -137,7 +137,7 @@ public partial class LabelCrest : Control {
 
 	/// <summary>The paper label at the middle of a 45: ring, spindle hole, the name set on an arc across the top,
 	/// the monogram and "45 RPM" below the hole.</summary>
-	public static void DrawDisc45(CanvasItem canvas, Rect2 rect, LabelBrand brand, string labelName) {
+	public static void DrawDisc45(CanvasItem canvas, Rect2 rect, LabelBrand brand, string labelName, string matrix = null) {
 		LabelBrand.Palette pair = brand.Pair;
 		float side = Mathf.Min(rect.Size.X, rect.Size.Y);
 		if (side < 24f) { DrawCrest(canvas, rect, brand, labelName); return; }
@@ -171,7 +171,9 @@ public partial class LabelCrest : Control {
 		}
 		canvas.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
 
-		DrawFitted(canvas, face, brand.MonogramFor(labelName), c + new Vector2(0f, radius * 0.42f), radius * 0.5f, radius * 0.26f, pair.Mark);
+		if (matrix == null)
+			DrawFitted(canvas, face, brand.MonogramFor(labelName), c + new Vector2(0f, radius * 0.42f), radius * 0.5f, radius * 0.26f, pair.Mark);
+		else DrawFitted(canvas, PaperTheme.TypedBold, matrix, c + new Vector2(0f, radius * 0.42f), radius * 1.25f, radius * 0.23f, pair.Mark);
 		DrawFitted(canvas, PaperTheme.SansBold, "45 RPM", c + new Vector2(0f, radius * 0.72f), radius * 0.5f, radius * 0.11f, new Color(pair.Mark, 0.85f));
 	}
 

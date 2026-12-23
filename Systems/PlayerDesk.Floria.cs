@@ -54,7 +54,7 @@ public partial class PlayerDesk {
 
 	public (float Value, int Regions) FloriaValuation() {
 		var catalogue = ReleasedRecords.Where(record => record.weeksSinceRelease < FloriaCatalogueWeeks &&
-			!IsMasterOut(record.baseRecord.recordId)).ToList();
+			!IsMasterOut(record.baseRecord.recordId) && !MasterPledged(record.baseRecord.recordId)).ToList();
 		float value = R2(2f * Math.Max(0f, catalogue.Sum(record => record.lifetimeLabelNet)));
 		var regionalSales = catalogue.SelectMany(record => record.regionalData)
 			.GroupBy(entry => entry.Key, StringComparer.Ordinal)
@@ -131,19 +131,30 @@ public partial class PlayerDesk {
 		};
 	}
 
-	private void CompleteFloriaSale(FloriaBid bid, bool rival, GameDate date, LienSittingLive live = null) {
-		lien.AccrueTo(date);
-		float balance = R2(lien.Outstanding + lien.InterestDue);
-		float proceeds = R2(Math.Max(0f, bid.Price - balance));
-		LabelCompanyAccounts.ChangeCash(bid.Buyer, -bid.Price, LabelCashKind.Financing);
+	/// <summary>The label changes hands: the buyer pays, any lien comes off the top, and what is left is yours.</summary>
+	private float TransferLabelTo(AILabel buyer, float price, GameDate date) {
+		float balance = 0f;
+		if (lien != null && lien.Ending == null) {
+			lien.AccrueTo(date);
+			balance = R2(lien.Outstanding + lien.InterestDue);
+		}
+		float proceeds = R2(Math.Max(0f, price - balance));
+		LabelCompanyAccounts.ChangeCash(buyer, -price, LabelCashKind.Financing);
 		LabelCompanyAccounts.ChangeCash(Label, proceeds, LabelCashKind.Financing);
 		if (Label.activeDeal is { } deal)
-			CompetitorManager.Instance.SettleEndedDistributionAdvance(Label, deal, deal.distributorId == bid.Buyer.labelId ? DealResolution.Absorb : DealResolution.Exit);
-		CompetitorManager.ApplySubsidiaryAbsorption(Label, bid.Buyer);
-		LabelLifecycleManager.Instance?.MarkLabelSubsidiary(Label, bid.Buyer);
+			CompetitorManager.Instance.SettleEndedDistributionAdvance(Label, deal, deal.distributorId == buyer.labelId ? DealResolution.Absorb : DealResolution.Exit);
+		CompetitorManager.ApplySubsidiaryAbsorption(Label, buyer);
+		LabelLifecycleManager.Instance?.MarkLabelSubsidiary(Label, buyer);
+		if (lien != null && lien.Ending == null) {
+			lien.InterestPaid = lien.InterestAccrued;
+			lien.PrincipalPaid = lien.FaceSum;
+		}
+		return proceeds;
+	}
+
+	private void CompleteFloriaSale(FloriaBid bid, bool rival, GameDate date, LienSittingLive live = null) {
+		float proceeds = TransferLabelTo(bid.Buyer, bid.Price, date);
 		lien.Add(date, LienLedgerKind.FloriaBuyout, bid.Price, bid.Buyer.labelName);
-		lien.InterestPaid = lien.InterestAccrued;
-		lien.PrincipalPaid = lien.FaceSum;
 		lien.Ending = rival ? "SoldToMajor" : "Taken";
 		GameOverTitle = rival ? "SOLD TO A MAJOR" : "TAKEN";
 		string line = rival

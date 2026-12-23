@@ -427,10 +427,11 @@ public partial class RosterManager : Node {
 		};
 		
 		artist.labelId = label.labelId;
-		artist.signedYear = year - (int)GameRandom.RandRange(0, 5);
+		artist.signedYear = Math.Max(artist.formedYear, year - (int)GameRandom.RandRange(0, 5));
 		artist.careerState = CareerState.NewSigning;
 		artist.royaltyRate = label.CalculateRoyaltyRate(artist);
 		artist.unrecoupedAdvance = advanceRange;
+		artist.royaltyAccountLabelId = label.labelId;
 		artist.contractLength = (int)GameRandom.RandRange(3, 6);
 		// Dated from when the act was actually signed, not from the launch year, so the
 		// seeded roster does not reach its expiry cliff all at once. signedYear is already
@@ -1514,10 +1515,10 @@ public partial class RosterManager : Node {
 	
 	public SimulatedArtist GetArtistForRelease(AILabel label) => label.GetArtistForRelease(TimeManager.Instance?.CurrentDate.year ?? 1960);
 	
-	public void RecordReleased(SimulatedArtist artist, string recordId) {
+	public void RecordReleased(SimulatedArtist artist, string recordId, bool countsTowardContract = true) {
 		artist.weeksSinceLastRelease = 0;
 		artist.totalReleases++;
-		artist.contractReleases++;
+		if (countsTowardContract) artist.contractReleases++;
 		artist.releaseHistory.Add(recordId);
 	}
 	
@@ -1655,6 +1656,10 @@ public partial class RosterManager : Node {
 	/// </summary>
 	public void HandleLabelClosure(AILabel label, SimulatedArtist artist, int year) =>
 		TransitionDroppedArtist(label, artist, year, ArtistDropReason.LabelClosure);
+
+	/// <summary>--midtier-distress-cuts: a failing firm lets an act go to save money, not as a judgement on its records.</summary>
+	public void HandleDistressRelease(AILabel label, SimulatedArtist artist, int year) =>
+		TransitionDroppedArtist(label, artist, year, ArtistDropReason.Financial);
 
 	private void ReconcileEnabledRosterLifecycle(IEnumerable<AILabel> labels, int year) {
 		AILabel[] allLabels = labels.Where(label => label != null).OrderBy(label => label.labelId, System.StringComparer.Ordinal).ToArray();

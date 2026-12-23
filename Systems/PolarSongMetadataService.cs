@@ -19,7 +19,10 @@ public static class PolarSongMetadataService {
 	public static void Restore(Dictionary<string, SongMasterMetadata> saved) {
 		Reset();
 		foreach (var pair in saved ?? new()) {
-			if (pair.Value != null && pair.Key == pair.Value.masterId) { masters.Add(pair.Key, pair.Value); IndexMaster(pair.Value); }
+			if (pair.Value == null || pair.Key != pair.Value.masterId) continue;
+			NormalizeInstrumentalMaster(pair.Value.taxonomy);
+			masters.Add(pair.Key, pair.Value);
+			IndexMaster(pair.Value);
 		}
 	}
 
@@ -97,6 +100,7 @@ public static class PolarSongMetadataService {
 			if (existing.songId != song.songId) throw new InvalidOperationException($"Master {id} cannot change composition.");
 			return; // Reuse is not a new performance or taxonomy mutation.
 		}
+		NormalizeInstrumentalMaster(taxonomy);
 		masters.Add(id, new SongMasterMetadata { masterId = id, songId = song.songId, artistId = artist, title = title,
 			parentRecordingId = parent, recordingYear = date.year, recordingMonth = date.month, recordingDay = date.day,
 			taxonomy = taxonomy, isLegacyInferred = legacy,
@@ -104,6 +108,12 @@ public static class PolarSongMetadataService {
 		IndexMaster(masters[id]);
 		if (!legacy && string.IsNullOrEmpty(song.firstCommittedMasterId)) song.firstCommittedMasterId = id;
 		if ((ShadowProfilesEnabled || PolarSongBehavior.UsePolarFitSelection) && !legacy) WarmComposition(song, PolarSongTable.Current);
+	}
+
+	private static void NormalizeInstrumentalMaster(SongTaxonomy taxonomy) {
+		if (taxonomy?.vocalPresence == SongVocalPresence.Instrumental ||
+			taxonomy?.lyricModes?.Contains(SongLyricMode.Instrumental) == true && taxonomy.vocalPresence == SongVocalPresence.Unknown)
+			taxonomy.MarkInstrumental();
 	}
 
 	public static void WarmCommittedProfiles(PolarSongTable table) {

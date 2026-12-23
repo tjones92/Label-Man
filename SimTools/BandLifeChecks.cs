@@ -264,6 +264,9 @@ public static class BandLifeChecks {
 		Check(!desk.BookRoad(act, 8, 0, out string noRoom) && desk.RoadBookingFor(act.artistId)?.ResidencyRoomId == null,
 			$"a residency needs a room that has seen the act ({noRoom})");
 		Check(desk.BookRoad(act, 0, 4, out _) && desk.RoadBookingFor(act.artistId)?.WeeksRemaining == 4, "a tour is booked");
+		desk.SetInstinctForChecks(ExecutiveVoice.Fixer, 2);
+		Check(!desk.CutInOnSongs(act, out string tooGreen), $"a green Fixer doesn't offer it ({tooGreen})");
+		desk.SetInstinctForChecks(ExecutiveVoice.Fixer, 3);
 		Check(desk.CutInOnSongs(act, out _) && desk.CutInSongsLeft(act.artistId) == PlayerDesk.LabelCutInSongs, "the label cuts itself in");
 
 		// Player save round trip: the Band Room comes back whole.

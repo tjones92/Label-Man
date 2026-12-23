@@ -33,7 +33,7 @@ top of a working loop, not a rebuild. Before writing code, know what you're stan
   and a lump `CollectFromTown` on return. Trunk units chart (`TakeWeeklyTrunkUnits`) and are booked
   into the weekly settlement.
 - **The road.** `DriveTo` / `DriveHome` / `Travel`, real road miles (`DistanceModel.GetRoadMilesBetween`),
-  `DriveMph = 64`, `GasPerMile = 0.02` round-trip, reach limited to same region + adjacent regions
+  `DriveMph` 50 to 56 by year (64 until December 2026), `GasPerMile = 0.02` round-trip, reach limited to same region + adjacent regions
   (`CanReach`), `HotelNightly = 9` when away, office/studio locked while on the road (`RequireHome`).
 - **Pressing pipeline.** `OrderPressing`, `PressMinimumOrder = 500`, cost ≈ **$183 / 500** (`PressingCost`:
   `$38 lacquer + $20 ship + qty·$0.25`), realistic plant turnaround (mail → plating → queue → ship,

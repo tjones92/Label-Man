@@ -121,9 +121,11 @@ public static class ScoutingContractContinuityChecks {
             talk.stage == ContractTalkStage.Tabling && desk.PendingRenewal != null, "consumed time retained, no advance or contract mutation, editable terms survive failed close");
         Reset(); Check(desk.PlayNegotiationCounter(talk, ContractCounter.SweetenAxis, out message), "table successful renewal");
         cash = desk.Label.cashReserves;
+        act.unrecoupedAdvance = 340f;
         Check(desk.TableOffer(talk, ask.Advance, ask.RoyaltyRate, ask.TermYears, ask.SinglesObligation, ask.LabelOwnsPublishing, ask.ArtistCreativeControl, out message), "managed renewal succeeds through existing evaluator");
         Check(desk.PendingRenewal == null && talk.stage == ContractTalkStage.Done && desk.Label.cashReserves == cash - ask.Advance && act.contractReleases == 0,
             "successful renewal pays once and consumes existing discussion");
+        Check(act.unrecoupedAdvance == 340f + ask.Advance, "a managed renewal adds the new advance to what the act still owes");
         Check(!desk.TableOffer(talk, ask.Advance, ask.RoyaltyRate, ask.TermYears, ask.SinglesObligation, ask.LabelOwnsPublishing, ask.ArtistCreativeControl, out message), "completed renewal cannot replay");
         Reset(); desk.PendingRenewal.Posture = NegotiationPosture.Pushover; desk.PendingRenewal.Talk = null;
         beforeContract = RenewalContractIdentity.From(act); beforeEvents = act.careerEvents.Count;
@@ -136,8 +138,11 @@ public static class ScoutingContractContinuityChecks {
         Reset(); desk.PendingRenewal.Posture = NegotiationPosture.Pushover; desk.PendingRenewal.Talk = null;
         Check(!desk.RenewContract(act, float.NaN, ask.RoyaltyRate, ask.TermYears, ask.SinglesObligation, true, false, out message), "nonfinite offers blocked");
         cash = desk.Label.cashReserves;
+        act.unrecoupedAdvance = 340f;
+        Check(desk.BuildTableScene(desk.PendingRenewal).Lines.Any(l => l.text.Contains("$340 to recoup")), "the renewal table says what carries over");
         Check(desk.RenewContract(act, ask.Advance, ask.RoyaltyRate, ask.TermYears, ask.SinglesObligation, ask.LabelOwnsPublishing, ask.ArtistCreativeControl, out message) &&
             desk.Label.cashReserves == cash - ask.Advance, "easy renewal successful payment remains intact");
+        Check(act.unrecoupedAdvance == 340f + ask.Advance, "an easy renewal carries the balance too");
         Reset();
         GD.Print($"SCOUTING_CONTRACT_CONTINUITY_PASS checks={checks}");
     }

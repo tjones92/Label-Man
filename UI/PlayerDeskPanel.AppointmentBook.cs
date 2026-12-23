@@ -11,6 +11,7 @@ public partial class PlayerDeskPanel {
 
 	public void OpenAppointmentBook(PlayerDesk desk, Node host = null) {
 		if (desk?.Label == null) return;
+		OfficeFoley.Play(host ?? this, "paper", -11f);
 		if (appointmentBook != null && IsInstanceValid(appointmentBook)) appointmentBook.Close();
 		var modal = appointmentBook = PaperModal.Open(host ?? this, "THE BOOK", 760);
 		var clock = TimeManager.Instance;
@@ -33,7 +34,7 @@ public partial class PlayerDeskPanel {
 				lastDay = day;
 				var d = LocalSceneRoomService.Date(day);
 				string when = day == today ? "TODAY · " : day == today + 1 ? "TOMORROW · " : "";
-				var head = new Label { Text = when + $"{d.DayName}, {d.ShortMonthName} {d.day}".ToUpperInvariant() };
+				var head = new Label { Text = when + $"{d.DayName}, {d.ShortMonthName} {d.day}{(PeriodHolidays.On(d) is { } holiday ? " · " + holiday : "")}".ToUpperInvariant() };
 				head.AddThemeFontOverride("font", PaperTheme.SansSemiBold);
 				head.AddThemeFontSizeOverride("font_size", 14);
 				head.AddThemeColorOverride("font_color", PaperTheme.Rust);

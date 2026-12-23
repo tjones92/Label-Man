@@ -18,8 +18,6 @@ public partial class UIManager : Control
 	private DirectionalLight3D officeDaylight;
 	private OfficeIntro officeIntro;
 	private Tween officeLightTween;
-	private PopupPanel calendarPopup;
-	private SpinBox skipDaysInput;
 	private PlayerDeskPanel deskPanel;
 	private PlayerDeskPanel gameMenu;
 	private PlayerDeskPanel studioWindow;
@@ -78,7 +76,7 @@ public partial class UIManager : Control
 			calendarButton.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
 			StyleHotspot(calendarButton, 8);
 			BuildCalendarCards();
-			calendarButton.TooltipText = "Click to end the day. Right-click to skip ahead.";
+			calendarButton.TooltipText = "Click for skip options. Right-click to end the day.";
 			UpdateCalendarButton(TimeManager.Instance?.CurrentDate ?? GameDate.StartDate);
 		}
 		if (TimeManager.Instance != null) {
@@ -334,12 +332,19 @@ public partial class UIManager : Control
 		if (clock == null || turnCardLayer == null) { turn(); return; }
 		GameDate from = clock.CurrentDate, to = from.AddDays(System.Math.Max(1, days));
 		bool heavy = days > 1 || from.IsFriday || to.month != from.month;
-		if (!heavy) { turn(); return; }
-		turnCardTitle.Text = days > 1 ? "THE DAYS GO BY" : "THE WEEK CLOSES";
-		turnCardDetail.Text = days > 1
+		string title = days > 1 ? "THE DAYS GO BY" : heavy ? "THE WEEK CLOSES" : "CLOSING THE BOOKS";
+		string detail = days > 1
 			? $"{from.ToHeadlineString()} to {to.ToHeadlineString()}."
-			: $"{from.ToHeadlineString()}: the charts are made up and the other labels settle the week.";
-		RunBehindTurnCard(turn);
+			: heavy ? $"{from.ToHeadlineString()} · The charts and accounts are settling." : to.ToHeadlineString();
+		RunWithDeskProgress(title, detail, turn);
+	}
+
+	internal void RunWithDeskProgress(string title, string detail, System.Action action) {
+		if (turnPending) return;
+		if (turnCardLayer == null) { action(); return; }
+		turnCardTitle.Text = title;
+		turnCardDetail.Text = detail;
+		RunBehindTurnCard(action);
 	}
 
 	private async void RunBehindTurnCard(System.Action turn) {
@@ -375,6 +380,7 @@ public partial class UIManager : Control
 		if (billboardButton != null) billboardButton.Visible = !covered;
 		TimeManager time = TimeManager.Instance;
 		PlayerDesk desk = PlayerDesk.Instance;
+		SetStorefront(desk?.HasLabel == true && desk.Office.Storefront);
 		UpdateAshtray(desk?.AshtrayBatches ?? 0);
 		paintedRecords?.Set(desk?.Label != null ? LabelBrand.For(desk.Label) : null, desk?.Label?.labelName);
 		// The pile grows with the catalogue: a sleeve for every record cut, pressed or out.
@@ -386,7 +392,7 @@ public partial class UIManager : Control
 		if (paintedGold != null) {
 			int dayKey = time == null ? 0 : time.CurrentDate.year * 400 + time.CurrentDate.month * 32 + time.CurrentDate.day;
 			string wentGold = paintedGold.Refresh(desk, desk?.Label != null ? LabelBrand.For(desk.Label) : null, desk?.Label?.labelName, dayKey);
-			if (wentGold != null) ShowAnnouncement($"GOLD RECORD  —  \"{wentGold}\" has passed {PaintedGoldRecord.GoldUnits:N0} copies");
+			if (wentGold != null) ShowAnnouncement("GOLD RECORD  —  " + wentGold);
 		}
 		if (sittingCountdown != null) {
 			sittingCountdown.Visible = time != null && desk?.Lien != null && !desk.IsGameOver;
@@ -468,8 +474,24 @@ public partial class UIManager : Control
 			paperEdition.Text = extra ? "SPECIAL EXTRA EDITION" : $"{today.DayName.ToUpperInvariant()} EDITION";
 			paperPrice.Text = extra || today.DayOfWeek == System.DayOfWeek.Sunday ? "TEN CENTS" : "FIVE CENTS";
 			RenderPaper(dayDigests, digests.Length > 1, currentDesk.TakeTradeNews(), currentDesk.TelevisionColumn(today), currentDesk.PressColumn(today));
+			if (currentDesk.AtHome && currentDesk.FirstDeliveredSingleId() is { } firstId &&
+				dayDigests.Any(digest => digest.Contains($"of \"{currentDesk.TitleForRecord(firstId)}\"") && digest.Contains("the vinyl is in the office"))) {
+				var actions = new HFlowContainer();
+				var phones = new Button { Text = "WORK THE PHONES" };
+				phones.Pressed += () => { DismissMorningPaper(); deskPanel.OpenFirstReleasePhones(firstId); };
+				actions.AddChild(phones);
+				if ((currentDesk.StockFor(firstId)?.PromoRemaining ?? 0) > 0) {
+					var mail = new Button { Text = "MAIL PROMO COPIES" };
+					mail.Pressed += () => { DismissMorningPaper(); deskPanel.OpenFirstReleaseMailing(firstId); };
+					actions.AddChild(mail);
+				}
+				paperBody.AddChild(actions);
+			}
 			paperScroll.ScrollVertical = 0;
-			if (!morningPaper.Visible) uiOpenBeforePaper = isUIOpen;
+			if (!morningPaper.Visible) {
+				uiOpenBeforePaper = isUIOpen;
+				OfficeFoley.Play(this, "paper", -10f);
+			}
 			morningPaper.Show();
 			morningPaper.MoveToFront();
 			// The paper lands on the desk: a short fade and settle rather than a pop.
@@ -760,6 +782,7 @@ public partial class UIManager : Control
 
 	private void DismissMorningPaper() {
 		if (morningPaper?.Visible != true || paperSliding) return;
+		OfficeFoley.Play(this, "paper", -12f);
 		isUIOpen = uiOpenBeforePaper;
 		// Folded away: the sheet slides off the desk toward you, tipping as it goes, and the room fades back in.
 		paperSliding = true;
@@ -784,11 +807,6 @@ public partial class UIManager : Control
 			GetViewport().SetInputAsHandled();
 			return;
 		}
-		if (officeWaitMenu?.Visible == true && input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right }) {
-			var pointer = GetGlobalMousePosition();
-			if (!officeWaitMenu.GetGlobalRect().HasPoint(pointer) && !officeWait.GetGlobalRect().HasPoint(pointer))
-				officeWaitMenu.Hide();
-		}
 		if (morningPaper?.Visible == true && input.IsActionPressed("ui_cancel")) {
 			DismissMorningPaper();
 			GetViewport().SetInputAsHandled();
@@ -799,8 +817,7 @@ public partial class UIManager : Control
 		if (officeIntro?.Visible == true) return;
 		if (HandleOfficeShortcut(input)) return;
 		if (input is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } || PaperModal.IsOpen) return;
-		if (officeWaitMenu?.Visible == true) { officeWaitMenu.Hide(); officeWait.GrabFocus(); }
-		else if (gameMenu?.Visible == true) gameMenu.ClosePanel();
+		if (gameMenu?.Visible == true) gameMenu.ClosePanel();
 		else if (playerMenu?.Visible == true) ClosePlayerMenu();
 		else if (returnToCharacterFromLabel && artistDetailPanel?.Visible == true) artistDetailPanel.ClosePanel();
 		else if (returnToCharacterFromLabel && labelDetailPanel?.Visible == true) labelDetailPanel.ClosePanel();
@@ -881,8 +898,9 @@ public partial class UIManager : Control
 			};
 			StyleHotspot(button);
 			string target = tab, text = caption;
-			Vector2 tagPoint = tag;
-			button.MouseEntered += () => ShowPropTag(text, tagPoint);
+			button.MouseEntered += () => ShowPropTag(text, showingStorefront
+				? button.Position + new Vector2(button.Size.X / 2, -4) : tag);
+			propByTab[tab] = button;
 			button.MouseExited += HidePropTag;
 			button.Pressed += () => OpenOfficeAt(target);
 			AddChild(button);
@@ -1077,58 +1095,25 @@ public partial class UIManager : Control
 
 	public void OnClick_Calendar()
 	{
-		if (!DeskCovered() && !PaperModal.IsOpen && CanUseOfficeNavigation()) AdvanceOneDayFromDesk(showTurnCard: false);
+		if (!DeskCovered() && !PaperModal.IsOpen && CanUseOfficeNavigation()) ShowCalendarPopup(calendarButton);
 	}
 
-	public void AdvanceOneDayFromDesk() => AdvanceOneDayFromDesk(showTurnCard: true);
-
-	private void AdvanceOneDayFromDesk(bool showTurnCard)
+	public void AdvanceOneDayFromDesk()
 	{
 		if (turnPending) return;
 		if (StudioBlocksCalendar(oneDay: true)) return;
 		if (PlayerDesk.Instance?.HasLabel != true || TimeManager.Instance == null) return;
-		if (showTurnCard) RunDayTurn(1, () => TimeManager.Instance.SkipDays(1));
-		else TimeManager.Instance.SkipDays(1);
+		OfficeFoley.Play(this, "calendar", -9f);
+		RunDayTurn(1, () => AnnounceCalendarStop(TimeManager.Instance.SkipDays(1)));
 	}
-
-	public void OpenCalendarSkipOptionsFromDesk() => ShowCalendarPopup();
 
 	private void OnCalendarGuiInput(InputEvent @event)
 	{
 		if (@event is not InputEventMouseButton mouse || !mouse.Pressed || mouse.ButtonIndex != MouseButton.Right) return;
-		ShowCalendarPopup();
+		if (!DeskCovered() && !PaperModal.IsOpen && CanUseOfficeNavigation()) AdvanceOneDayFromDesk();
 		calendarButton.AcceptEvent();
 	}
 
-	private void ShowCalendarPopup()
-	{
-		if (StudioBlocksCalendar()) return;
-		if (TimeManager.Instance == null) return;
-		if (calendarPopup == null) BuildCalendarPopup();
-
-		var nextEvent = TimeManager.Instance.GetNextEvent();
-		var nextButton = calendarPopup.GetNode<Button>("Margin/Options/NextEvent");
-		// The calendar only lists chart days; the vinyl landing or a ship date can come sooner, and a skip
-		// stops for those (and for a ringing office) too, so the button names whichever is first.
-		var ownEvent = PlayerDesk.Instance?.NextPlayerEvent(TimeManager.Instance.CurrentDate);
-		if (ownEvent != null && (nextEvent == null || ownEvent.Value.Date < nextEvent.date))
-			nextButton.Text = $"Skip to next event ({ownEvent.Value.Title}, {ownEvent.Value.Date.ToHeadlineString()})";
-		else
-			nextButton.Text = nextEvent == null
-				? "No upcoming event"
-				: $"Skip to next event ({nextEvent.title}, {nextEvent.date.ToHeadlineString()})";
-		nextButton.Disabled = nextEvent == null && ownEvent == null;
-		nextButton.TooltipText = "Stops early for the vinyl landing, a ship date, or a call at the office while you are there.";
-		// Skipping sells nothing out of the office; say so before the player picks, not after a fortnight of nothing.
-		var warning = calendarPopup.GetNode<Label>("Margin/Options/StockWarning");
-		int idleDays = 0;
-		int unworked = PlayerDesk.Instance != null ? PlayerDesk.Instance.UnworkedOfficeCopies(out idleDays) : 0;
-		warning.Visible = unworked > 0;
-		warning.Text = unworked <= 0 ? "" :
-			$"{unworked:N0} records are sitting in the office and nobody is working them" + (idleDays > 0 ? $" (no account worked in {idleDays} {(idleDays == 1 ? "day" : "days")})" : "") +
-			$". Skipping sells nothing from the office: take copies to the shops through the door first, or hire a runner. A skip stops every {PlayerDesk.UnworkedStockStopDays} days while they sit.";
-		calendarPopup.PopupCentered(new Vector2I(500, unworked > 0 ? 370 : 300));
-	}
 
 	private bool StudioBlocksCalendar(bool oneDay = false) {
 		if (PlayerDesk.Instance?.InStudio != true) return false;
@@ -1138,83 +1123,39 @@ public partial class UIManager : Control
 		return true;
 	}
 
-	private void BuildCalendarPopup()
-	{
-		calendarPopup = new PopupPanel { Name = "CalendarPopup" };
-		AddChild(calendarPopup);
-		var margin = new MarginContainer { Name = "Margin" };
-		margin.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-		margin.AddThemeConstantOverride("margin_left", 22);
-		margin.AddThemeConstantOverride("margin_right", 22);
-		margin.AddThemeConstantOverride("margin_top", 18);
-		margin.AddThemeConstantOverride("margin_bottom", 18);
-		calendarPopup.AddChild(margin);
-		var options = new VBoxContainer { Name = "Options" };
-		options.AddThemeConstantOverride("separation", 10);
-		margin.AddChild(options);
-		var title = new Label { Text = "ADVANCE CALENDAR" };
-		title.AddThemeFontSizeOverride("font_size", 22);
-		title.AddThemeFontOverride("font", PaperTheme.SansBold);
-		title.AddThemeColorOverride("font_color", PaperTheme.Rust);
-		options.AddChild(title);
-		var stockWarning = new Label { Name = "StockWarning", Visible = false, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(456, 0) };
-		stockWarning.AddThemeFontSizeOverride("font_size", 15);
-		stockWarning.AddThemeColorOverride("font_color", PaperTheme.Rust);
-		options.AddChild(stockWarning);
-
-		var friday = new Button { Text = "Skip to Friday" };
-		friday.Pressed += () => RunCalendarSkip(TimeManager.Instance.CurrentDate.IsFriday ? 7 : TimeManager.Instance.CurrentDate.DaysUntilFriday,
-			() => TimeManager.Instance.SkipToFriday());
-		options.AddChild(friday);
-		var next = new Button { Name = "NextEvent", Text = "Skip to next event" };
-		next.Pressed += () => RunCalendarSkip(DaysToNextEvent(), () => TimeManager.Instance.SkipToNextEvent());
-		options.AddChild(next);
-
-		var daysRow = new HBoxContainer();
-		// Three weeks at most: the label's business keeps happening while you skip, and a longer skip is a long wait.
-		skipDaysInput = new SpinBox { MinValue = 1, MaxValue = 21, Value = 7, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-		daysRow.AddChild(skipDaysInput);
-		var skipDays = new Button { Text = "Skip days" };
-		skipDays.Pressed += () => RunCalendarSkip((int)skipDaysInput.Value, () => TimeManager.Instance.SkipDays((int)skipDaysInput.Value));
-		daysRow.AddChild(skipDays);
-		options.AddChild(daysRow);
-		var close = new Button { Text = "Close" };
-		close.Pressed += calendarPopup.Hide;
-		options.AddChild(close);
-	}
-
-	private int DaysToNextEvent()
-	{
-		var nextEvent = TimeManager.Instance.GetNextEvent();
-		return nextEvent == null ? 1 : System.Math.Max(1, TimeManager.Instance.DaysBetween(TimeManager.Instance.CurrentDate, nextEvent.date));
-	}
-
 	private void RunCalendarSkip(int days, System.Func<ScheduledEvent> skip)
 	{
 		if (StudioBlocksCalendar()) return;
 		calendarPopup.Hide();
+		OfficeFoley.Play(this, "calendar", -9f);
 		RunDayTurn(days, () => {
 			var interruptedBy = skip();
 			string reason = interruptedBy == null ? "" : $" (stopped for {interruptedBy.title})";
 			GD.Print($"Calendar advanced to {TimeManager.Instance.CurrentDate.ToLongString()}{reason}.");
-			// The vinyl landing already raises its own banner; the rest would otherwise stop the skip silently.
-			if (interruptedBy != null && interruptedBy.eventType is EventType.IncomingCall or EventType.RecordRelease or EventType.Reminder)
-				ShowAnnouncement($"SKIP STOPPED  —  {interruptedBy.title}");
+			AnnounceCalendarStop(interruptedBy);
 		});
+	}
+
+	private void AnnounceCalendarStop(ScheduledEvent stop)
+	{
+		// A vinyl delivery already raises its own banner.
+		if (stop?.eventType is EventType.IncomingCall or EventType.RecordRelease or EventType.Reminder)
+			ShowAnnouncement($"SKIP STOPPED  —  {stop.title}");
 	}
 
 	private void UpdateCalendarButton(GameDate date)
 	{
 		if (calendarCards[0] == null) return;
-		// Weekends are in stamp red, like the printed calendars of the day.
-		Color ink = date.IsWeekend ? StampRed : new Color("2b2115");
+		// Weekends and holidays are in stamp red, like the printed calendars of the day.
+		string holiday = PeriodHolidays.On(date);
+		Color ink = date.IsWeekend || holiday != null ? StampRed : new Color("2b2115");
 		void Letter(Label label, string text, int size) {
 			label.Text = text;
 			label.AddThemeFontSizeOverride("font_size", size);
 			label.AddThemeColorOverride("font_color", new Color(ink, 0.9f));
 		}
 		Letter(calendarCards[0], date.ShortMonthName.ToUpperInvariant(), 42);
-		Letter(calendarCards[1], date.DayName[..3].ToUpperInvariant(), 20);
+		Letter(calendarCards[1], (holiday ?? date.DayName[..3]).ToUpperInvariant(), holiday == null ? 20 : 11);
 		Letter(calendarCards[2], date.day.ToString(), 62);
 		Letter(calendarCards[3], date.year.ToString(), 36);
 	}

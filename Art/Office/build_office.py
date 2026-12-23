@@ -19,7 +19,6 @@ DESK = 0.82
 CREDENZA = 0.92
 WALL = 2.79
 FOCAL = 1145
-PHONE_RECEIVER = "Curved Bakelite receiver"
 rng = Random(61463)
 # New props draw from their own stream so the registered desk props keep their placement.
 prop_rng = Random(1960)
@@ -167,6 +166,17 @@ def walnut_finish(name, width, height, seed, dark, light, figured=False):
     tone = .21+.41*warm+.19*fibers-.14*bands**8-.24*pores-.39*heart+.22*scratches
     rough = (.45 if figured else .57) + .115*(rubbed-.5)+.14*pores+.20*scratches
     height = .26*fibers-.40*pores-.16*bands**8-.21*scratches-.22*heart
+    # Open grain and fine splits in the lacquer should survive the office camera's mip level.
+    pores_long = np.maximum(0, .44-field.noise(36, 155, v=warp))**2
+    weather = field.noise(9, 38, v=warp) - .5
+    tone = .46 + (tone-.46)*1.42 + .22*weather - .85*pores_long
+    if figured:
+        scuffs = field.marks(90, (.007, .054), (.0006, .0015))
+        tone += .22*scuffs
+        rough += .24*scuffs
+        height -= .33*scuffs
+    rough = np.clip(rough+.14*weather+.70*pores_long, .21, .88)
+    height -= .95*pores_long
     return finish(name, palette(dark, light, tone), rough, height, .40 if figured else .31)
 
 
@@ -237,6 +247,13 @@ def paper_finish(name, field, rgb, ruled=False):
         for ink, mask in (("5e7785", row), ("a05a48", margin)):
             amount = (mask*(.85+.13*pulp))[..., None]
             rgb = rgb*(1-amount) + np.array(color(ink))*amount
+        # An old cup impression, dry on one side, with a few drops beyond the rim.
+        x, y = (u-.829)*1.5, v-.754
+        dist = np.hypot(x, y) + .005*(field.noise(63, 54)-.5)
+        tide = np.exp(-((dist-.097)/.004)**2) * (.5+.5*np.sin(37*x+12*y))
+        for cx, cy, radius in ((.093,.068,.008), (.117,.041,.004), (-.068,-.087,.005)):
+            tide += np.exp(-((x-cx)**2+(y-cy)**2)/radius**2)
+        rgb *= 1-(tide*(.27+.44*pulp))[..., None]*np.array([.46,.73,.91])
     return finish(name, rgb, .77+.13*pulp, .22*pulp-.13*fibers, .23)
 
 
@@ -596,6 +613,18 @@ def room():
     box("Office door", ((door_left + door_right) / 2, WALL - .04, 1.1),
         (door_width, .055, 2.2), walnuts[1], .004, grain=(2, 0))
     knob = at_y(607, 251, WALL - .115)
+    # Lock furniture and raised stiles travel with the door on the opening shot.
+    face = WALL-.068
+    for x in (door_left+.056, door_right-.056):
+        box("Door edge molding", (x, face, 1.10), (.034,.012,2.18), frame_wood, .004, grain=(2,0))
+    for z in (.18, .88, 1.98):
+        box("Door cross rail", ((door_left+door_right)/2,face,z),
+            (door_width-.144,.012,.036), frame_wood,.004,grain=(0,2))
+    box("Mortise lock plate", (knob.x, face-.008, knob.z-.039), (.095,.012,.21), tarnished_brass,.005)
+    for dz in (.046,-.125):
+        cyl("Lock screw", (knob.x,face-.014,knob.z+dz), (knob.x,face-.018,knob.z+dz), .005, nickel)
+    cyl("Keyhole", (knob.x,face-.014,knob.z-.081), (knob.x,face-.018,knob.z-.081), .009, rubber)
+    box("Key slot", (knob.x,face-.016,knob.z-.094), (.008,.004,.023), rubber,.001)
     cyl("Knob escutcheon", knob + Vector((0, .047, 0)), knob, .043, nickel)
     cyl("Knob stem", knob, knob + Vector((0, -.027, 0)), .019, brass)
     ellipsoid("Round door knob", knob + Vector((0, -.043, 0)), (.035, .023, .035), nickel)
@@ -1011,6 +1040,16 @@ def records():
             rng.choice(sleeve_stock), .0013, angle=rng.uniform(-.055, .055))
 
 
+def lettering(name, text, pos, size, mat, rotation=(0, 0, 0)):
+    data = bpy.data.curves.new(name, "FONT")
+    data.body, data.size = text, size
+    data.align_x = data.align_y = "CENTER"
+    data.resolution_u = 3
+    obj = link(bpy.data.objects.new(name, data), name, mat)
+    obj.location, obj.rotation_euler = pos, rotation
+    return obj
+
+
 def typewriter():
     group("Olive mechanical typewriter")
     p = at_z(1132, 385, CREDENZA)
@@ -1024,19 +1063,48 @@ def typewriter():
         cap = box("Sculpted keyboard side wall", (x + direction*.220, y-.064, CREDENZA+.082),
                   (.031, .202, .049), enamel_olive, .012)
         cap.rotation_euler.x = .26
+    keys_mat = material("Deep spruce keytops", "203328", .26)
+    legend = material("Inlaid key legends", "efe2c3", .55)
+    ribbon = material("Red ribbon selector", "9a2118", .31)
+    for dx in (-.205,.205):
+        for dy in (-.14,.14):
+            cyl("Anti-slip foot", (x+dx,y+dy,CREDENZA), (x+dx,y+dy,CREDENZA+.022), .019, rubber)
+    box("Brightwork under keyboard", (x,y-.177,CREDENZA+.044), (.450,.004,.005), nickel,.001)
+    box("Cover seam", (x,y-.001,CREDENZA+.144), (.415,.004,.005), enamel,.001)
+    box("Hood trim", (x,y-.002,CREDENZA+.15), (.414,.005,.004), nickel,.001)
+    box("Maker plate", (x-.135,y-.003,CREDENZA+.168), (.105,.005,.026), enamel,.003)
+    lettering("Raised insignia", "REGENT", (x-.135,y-.006,CREDENZA+.168), .021, legend, (math.pi/2,0,0))
+    for dx in (-.191,.191):
+        for i in range(5):
+            box("Hood vent", (x+dx,y+.027+i*.012,CREDENZA+.189), (.034,.004,.002), enamel,.0008)
+    box("Ribbon selector", (x+.183,y-.007,CREDENZA+.166), (.017,.012,.010), ribbon,.003)
     row_text = ("1234567890-=", "QWERTYUIOP", "ASDFGHJKL;", "ZXCVBNM,.")
     for row, keys in enumerate(row_text):
         for col, key in enumerate(keys):
-            px = x + (col - (len(keys)-1)/2) * .031
-            py = y + .009 - row * .037
-            pz = CREDENZA + .123 - row * .011
-            cyl("Typewriter key linkage", (px, py, pz-.013), (px, py, pz), .006, gunmetal, sides=10)
-            cap = box(f"Key {key}", (px, py, pz+.001), (.025, .024, .011), ivory, .003)
-            cap.rotation_euler.x = .10
-    box("Space bar", (x, y-.150, CREDENZA+.082), (.236, .023, .013), ivory, .004)
+            px = x + (col - (len(keys)-1)/2) * .031 + (.006 if row == 2 else 0)
+            py = y - .021 - row * .033
+            pz = CREDENZA + .135 - row * .012
+            cyl("Typewriter key linkage", (px, py+.009, pz-.040), (px, py, pz), .0035, nickel, sides=10)
+            cap = box(f"Key {key}", (px, py, pz), (.026, .025, .015), keys_mat, .005)
+            cap.rotation_euler.x = .28
+            lettering("Key legend", key, (px,py-.0023,pz+.0079), .016, legend, (.28,0,0))
+    for side in (-1,1):
+        box("Shift key", (x+side*.164,y-.120,CREDENZA+.099), (.047,.026,.016), keys_mat,.005).rotation_euler.x = .28
+        lettering("Shift legend", "SHIFT", (x+side*.164,y-.1225,CREDENZA+.1075), .010, legend, (.28,0,0))
+    box("Space bar", (x, y-.155, CREDENZA+.086), (.236, .023, .016), keys_mat, .005)
     box("Ribbon recess", (x, y+.064, CREDENZA+.190), (.182, .075, .003), rubber, .003)
     for dx in (-.070, .070):
         cyl("Ribbon spool", (x+dx, y+.064, CREDENZA+.191), (x+dx, y+.064, CREDENZA+.196), .031, gunmetal)
+        cyl("Spool pin", (x+dx,y+.064,CREDENZA+.196),(x+dx,y+.064,CREDENZA+.203),.005,nickel)
+    for i in range(-17,18):
+        a = i*.063
+        tube("Type basket", [(x+r*math.sin(a),y+.101-r*math.cos(a),CREDENZA+h)
+             for r,h in ((.025,.195),(.077,.194))], .0013, nickel)
+    box("Carriage scale", (x,y+.075,CREDENZA+.206), (.423,.011,.017), gunmetal,.002)
+    for i in range(-30,31):
+        box("Graduation", (x+.0066*i,y+.069,CREDENZA+.208), (.001,.001,.011 if i%5==0 else .005), ivory,0)
+    for dx in (-.118,.131):
+        box("Sliding margin stop", (x+dx,y+.067,CREDENZA+.210), (.014,.011,.024), nickel,.002)
     cyl("Rubber platen", (x-.224, y+.146, CREDENZA+.216), (x+.224, y+.146, CREDENZA+.216), .021, rubber)
     cyl("Carriage paper guide", (x-.244, y+.104, CREDENZA+.216), (x+.244, y+.104, CREDENZA+.216), .004, nickel)
     for dx in (-1, 1):
@@ -1045,13 +1113,17 @@ def typewriter():
     for dx in (-.17, .17):
         box("Paper bail", (x+dx, y+.104, CREDENZA+.216), (.032, .014, .009), rubber, .002)
     sheet = [Vector((x+dx, y+dy, CREDENZA+dz)) for dx, dy, dz in
-             ((-.148, .173, .275), (.148, .173, .275), (.148, .119, .207), (-.148, .119, .207))]
+             ((-.148, .169, .320), (.148, .169, .320), (.148, .115, .207), (-.148, .115, .207))]
     panel("Sheet in the platen", sheet, .0005, paper)
+    for i, line in enumerate(("SESSION REPORT", "---------------------------", "MATRIX     TAKE     TIME")):
+        lettering("Typed sheet", line, (x,y+.157-i*.006,CREDENZA+.297-i*.01255), .012, enamel, (1.125,0,0))
+    box("Return paddle", (x-.309,y+.046,CREDENZA+.214), (.043,.020,.011), keys_mat,.005)
     tube("Carriage return lever", [(x-.209, y+.146, CREDENZA+.227), (x-.251, y+.122, CREDENZA+.231),
          (x-.272, y+.080, CREDENZA+.214), (x-.300, y+.050, CREDENZA+.214)], .005, nickel)
 
 
 def phone():
+    global collection
     group("Honey Bakelite rotary telephone")
     x, y, _ = at_z(1394, 383, CREDENZA)
     rotation = Quaternion((0, 0, 1), -.10)
@@ -1074,21 +1146,45 @@ def phone():
                    [(dx/.296+.5, dy/.238+.5) for corners in levels for dx, dy in corners])
     bevel(chassis, .017, 5)
     normal = rotation @ Vector((0, -.36, .933)).normalized()
-    center = p(0, -.027, .076)
-    cyl("Rotary dial chrome bezel", center, center + normal*.005, .072, nickel)
-    cyl("Number plate", center + normal*.004, center + normal*.008, .066, ivory)
+    center = p(0, -.031, .074)
+    box("Inset steel telephone base",p(0,0,.005),(.272,.235,.010),rubber,.005,angle=-.10)
+    lathe("Rotary dial chrome bezel", center, [(.001,-.006),(.086,-.006),(.085,.004),(.082,.006),(.001,.006)], nickel, axis=normal)
+    cyl("Ivory dial skirt", center + normal*.005, center + normal*.009, .081, ivory)
     u, v = rotation @ Vector((1, 0, 0)), normal.cross(rotation @ Vector((1, 0, 0)))
-    for i in range(10):
-        a = math.radians(i * 29 + 37)
-        pos = center + u * (.052*math.cos(a)) + v * (.052*math.sin(a)) + normal*.0086
-        cyl("Rotary finger hole recess", pos, pos + normal*.003, .0092, gunmetal, sides=20)
-        lathe("Finger wheel rim", pos, [(.0092, .0026), (.0113, .0026), (.0113, .0038), (.0092, .0038)],
-              tarnished_brass, sides=20, axis=normal)
-    cyl("Rotary hub", center + normal*.007, center + normal*.014, .034, tarnished_brass)
-    cyl("Number card", center + normal*.014, center + normal*.015, .027, ivory)
-    box("Finger stop", p(.053, -.095, .072), (.025, .009, .009), nickel, .002, angle=-.10)
-    for dx in (-.091, .091):
-        box("Cradle horn", p(dx, .058, .097), (.036, .049, .052), bakelite, .010, angle=-.10)
+    dial_angle = (math.atan2(.36,.933),0,-.10)
+    wheel = cyl("Finger wheel",center+normal*.010,center+normal*.014,.061,gunmetal,sides=96)
+    for i, digit in enumerate("1234567890"):
+        a = math.radians(i * 30 + 53)
+        spoke = u*math.cos(a) + v*math.sin(a)
+        pos = center + spoke*.048 + normal*.009
+        cyl("Dial well", pos, pos+normal*.0005, .0106, enamel, sides=24)
+        bpy.ops.mesh.primitive_cylinder_add(vertices=32,radius=.0106,depth=.024,location=pos)
+        tool = bpy.context.object
+        tool.rotation_euler = dial_angle
+        tool.hide_render = True
+        cut = wheel.modifiers.new("Finger hole "+digit, "BOOLEAN")
+        cut.object = tool
+        cut.operation = "DIFFERENCE"
+        lathe("Finger wheel rim", pos, [(.0105,0),(.0125,.003),(.0125,.007),(.011,.008),(.010,.007),(.010,0)],
+              nickel, sides=32, axis=normal)
+        lettering("Dial numeral", digit, center+spoke*.070+normal*.0096, .016, rubber, dial_angle)
+    bpy.context.view_layer.objects.active = wheel
+    cutters = [m.object for m in wheel.modifiers if m.type == "BOOLEAN"]
+    for mod in list(wheel.modifiers):
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+    for tool in cutters:
+        bpy.data.objects.remove(tool, do_unlink=True)
+    lathe("Directory card bezel", center, [(.001,.009),(.035,.009),(.036,.017),(.033,.020),(.030,.020),(.029,.018),(.001,.018)], nickel, axis=normal)
+    cyl("Number card", center+normal*.018,center+normal*.019,.029,paper)
+    lettering("Exchange", "OFFICE", center+v*.009+normal*.0195,.009,enamel,dial_angle)
+    lettering("Number", "555-0146", center-v*.006+normal*.0195,.010,rubber,dial_angle)
+    tube("Finger stop", [center+u*dx+v*dy+normal*dz for dx,dy,dz in
+          ((.073,-.034,.007),(.071,-.033,.023),(.046,-.021,.024))], .0045,nickel)
+    for dx in (-.082,.082):
+        box("Cradle saddle",p(dx,.063,.115),(.036,.079,.047),bakelite,.012,angle=-.10)
+        for dy in (.027,.096):
+            box("Cradle horn",p(dx,dy,.138),(.031,.019,.048),bakelite,.009,angle=-.10)
+        cyl("Switch hook",p(dx,.062,.132),p(dx,.062,.147),.008,nickel)
     handset_profile = ((-.154, .027, .130, .041, .033), (-.127, .041, .145, .040, .030),
                        (-.097, .055, .161, .029, .021), (-.055, .071, .172, .021, .013),
                        (0, .074, .174, .020, .013), (.055, .070, .168, .022, .014),
@@ -1102,11 +1198,21 @@ def phone():
     faces = [tuple(range(23, -1, -1)), tuple(range(len(handset)-24, len(handset)))]
     faces += [(j*24+i, j*24+(i+1)%24, (j+1)*24+(i+1)%24, (j+1)*24+i)
               for j in range(len(handset_profile)-1) for i in range(24)]
-    receiver = mesh(PHONE_RECEIVER, handset, faces, bakelite)
+    body = collection
+    group("OfficePhoneReceiver")
+    receiver = mesh("Curved Bakelite receiver", handset, faces, bakelite)
     ring_uv(receiver, 24, [(row[0]+.154)/.311 for row in handset_profile], caps=2)
     bevel(receiver, .008)
     for poly in receiver.data.polygons:
         poly.use_smooth = True
+    for side in (-1,1):
+        end = p(side*.159,.022,.123)
+        axis = rotation @ Vector((-side*.36,-.18,-.916)).normalized()
+        lathe("Threaded receiver cup",end,[(.001,-.034),(.025,-.031),(.035,-.021),(.040,-.007),
+              (.041,.008),(.044,.011),(.044,.021),(.039,.025),(.001,.024)],bakelite,64,axis=axis)
+        lathe("Cap seam",end,[(.041,.007),(.042,.008),(.042,.010),(.041,.011)],enamel,64,axis=axis)
+        lathe("Mouthpiece lip",end,[(.039,.024),(.038,.027),(.033,.028),(.029,.024)],bakelite,64,axis=axis)
+    collection = body
     cord = []
     for i in range(241):
         t = i/240
@@ -1118,7 +1224,8 @@ def phone():
 
 def paperwork():
     group("Trade papers")
-    top = projected_quad(((117, 450), (459, 441), (339, 559), (-26, 550)), DESK + .052)
+    # Leave the entire front edge clear of the checkbook, including the shuffled lower sheets.
+    top = projected_quad(((116, 441), (428, 434), (294, 511), (-20, 512)), DESK + .052)
     for i in range(15):
         offset = Vector((rng.uniform(-.018, .018), rng.uniform(-.022, .014), -.049 + i*.0032))
         panel("Loose folded trade sheet", [v + offset for v in top], .0029, rng.choice(paper_stock), paper_edge, .001)
@@ -1164,6 +1271,45 @@ def paperwork():
           artwork("Cheque printing", ((612, 576), (788, 568), (639, 747), (390, 738)), 768, 395), paper_edge, .001)
 
 
+def desk_details():
+    # Keep the tier-zero props in their own batch, outside the animated phone and ashtray.
+    group("Upstairs office sundries")
+    glaze = material("Speckled coffee stoneware", "ded3b4",
+                     maps=hardware_finish("Ivory glaze", "b9aa8b", "f1e6cb", .24, 1948, oxidized=True))
+    stripe = material("Diner green", "1d473b", .24)
+    coffee = material("Black coffee", "251108", .16)
+    cup = at_z(530, 518, DESK+.001)
+    lathe("Heavy restaurant china", cup, [(.001,0),(.033,0),(.036,.003),(.038,.011),
+          (.044,.078),(.045,.087),(.044,.090),(.041,.091),(.039,.089),(.038,.077),
+          (.032,.014),(.001,.012)], glaze)
+    for h, r, w in ((.071,.04365,.004),(.078,.0443,.0016),(.011,.0384,.002)):
+        lathe("Green underglaze stripe", cup, [(r,h),(r+.0004,h+w)], stripe)
+    lathe("Coffee and meniscus", cup, [(.038,.071),(.036,.069),(.001,.069)], coffee)
+    tube("Porcelain ear", [cup + Vector((-.036-.031*math.sin(t), -.006*math.sin(t), .046+.027*math.cos(t)))
+                            for t in np.linspace(0, math.pi, 32)], .0065, glaze)
+
+    # A capped pen on the pad, parallel to its right edge, with a sprung pocket clip.
+    pen = material("Polished burgundy celluloid", "461518", .19)
+    origin = at_z(950, 742, DESK+.035)
+    axis = Vector((.18, 1, 0)).normalized()
+    lathe("Fountain pen", origin, [(.0001,-.085),(.005,-.082),(.007,-.065),(.007,.012),
+          (.008,.013),(.008,.074),(.007,.079),(.004,.083),(.0001,.084)], pen, 40, axis=axis)
+    for z, w in ((.014,.004),(.020,.001),(.074,.002)):
+        lathe("Pen cap band", origin, [(.0083,z),(.0083,z+w)], brass, 40, axis=axis)
+    tube("Gold pocket clip", [origin + axis*t + Vector((0,0,z))
+         for t,z in ((.076,.006),(.073,.010),(.036,.010),(.033,.008))], .0015, brass)
+    # Folded wire clips left on the blotter.
+    for u, v, angle in ((883,601,.32),(911,614,-.17)):
+        base = at_z(u,v,DESK+.027)
+        turn = Matrix.Rotation(angle,3,'Z')
+        wire = [(-.005,-.009)]
+        for r,cy,start in ((.005,.012,math.pi),(.004,-.012,0),(.003,.009,math.pi)):
+            wire += [(.005-r+r*math.cos(t) if start == 0 else -.005+r+r*math.cos(t),
+                      cy+r*math.sin(t)) for t in np.linspace(start,start-math.pi,15)]
+        wire.append((.001,-.007))
+        tube("Bent paper clip", [base + turn @ Vector((x,y,0)) for x,y in wire], .00065, nickel)
+
+
 def calendar():
     group("Three-ring flip calendar")
     a = at_z(1107, 550, DESK + .004)
@@ -1198,7 +1344,13 @@ def ashtray():
     center = at_z(1429, 787, DESK)
     profile = [(0.001, .001), (.135, .001), (.152, .008), (.161, .022), (.163, .044), (.162, .056),
                (.157, .063), (.150, .064), (.144, .058), (.141, .042), (.134, .025), (.126, .017), (.001, .017)]
-    lathe("Heavy smoked glass bowl", center, [(r*1.105, h) for r, h in profile], glass, 112, 1.04, notch=.014)
+    bowl = lathe("Heavy smoked glass bowl", center, [(r*1.105, h) for r, h in profile], glass, 288, 1.04, notch=.014)
+    # Pressed flutes disappear into the rolled lip and leave the inner bowl smooth.
+    for j, depth in ((2,.002), (3,.0038), (4,.0038), (5,.001)):
+        for i in range(288):
+            vert = bowl.data.vertices[j*288+i]
+            a = math.tau*i/288
+            vert.co -= Vector((math.cos(a),math.sin(a),0)) * (depth*(.5+.5*math.cos(48*a)))
     for radius, h in ((.155, .018), (.161, .033), (.149, .061)):
         radius *= 1.105
         lathe("Pressed rim highlight", center, [(radius-.001, h-.002), (radius+.001, h), (radius-.0008, h+.0018)], glass, 112, 1.04, notch=.014)
@@ -1247,7 +1399,7 @@ def lighting():
     scene.world = world
 
 
-def export_scene(out):
+def export_scene(out, blend_name="Label Man Office.blend", model_name="office.glb"):
     bpy.context.preferences.filepaths.save_version = 0
     scene.render.engine = "CYCLES"
     scene.cycles.samples = 36
@@ -1260,7 +1412,7 @@ def export_scene(out):
         for area in screen.areas:
             if area.type == "VIEW_3D":
                 area.spaces.active.region_3d.view_perspective = "CAMERA"
-    bpy.ops.wm.save_as_mainfile(filepath=str(out / "Label Man Office.blend"))
+    bpy.ops.wm.save_as_mainfile(filepath=str(out / blend_name))
 
     # Keep the glass material transmissive in Cycles, with a translucent approximation in Godot GL.
     shader = glass.node_tree.nodes.get("Principled BSDF")
@@ -1271,7 +1423,7 @@ def export_scene(out):
     depsgraph = bpy.context.evaluated_depsgraph_get()
     bpy.ops.object.select_all(action="DESELECT")
     for coll in list(scene.collection.children):
-        objects = [o for o in coll.objects if o.type in {"MESH", "CURVE"}]
+        objects = [o for o in coll.objects if o.type in {"MESH", "CURVE", "FONT"}]
         exports = []
         for obj in objects:
             if obj.name == "Desk apron":  # Godot uses the fitted apron from the drawer asset.
@@ -1281,10 +1433,7 @@ def export_scene(out):
             export = bpy.data.objects.new(obj.name, data)
             coll.objects.link(export)
             export.matrix_world = obj.matrix_world
-            if obj.name == PHONE_RECEIVER:
-                export.name = "OfficePhoneReceiver"
-            else:
-                exports.append(export)
+            exports.append(export)
         for obj in exports:
             obj.select_set(True)
         if exports:
@@ -1303,7 +1452,7 @@ def export_scene(out):
     for obj in scene.objects:
         if obj.type in {"MESH", "CAMERA", "EMPTY"}:
             obj.select_set(True)
-    bpy.ops.export_scene.gltf(filepath=str(out / "office.glb"), use_selection=True, export_cameras=True,
+    bpy.ops.export_scene.gltf(filepath=str(out / model_name), use_selection=True, export_cameras=True,
                              export_lights=False, export_yup=True, export_unused_images=False)
 
 
@@ -1430,6 +1579,7 @@ def build(reference_path, output):
     paperwork()
     calendar()
     ashtray()
+    desk_details()
     lighting()
     export_scene(output)
 

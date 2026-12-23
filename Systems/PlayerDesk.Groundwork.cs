@@ -28,7 +28,7 @@ public partial class PlayerDesk {
 		Master master = masters.FirstOrDefault(m => m.Record?.recordId == recordId);
 		if (master == null || master.Released) { message = "Advance orders are for a record that isn't out yet."; return false; }
 		if (AcetatesFor(recordId) <= 0) { message = $"Cut an acetate of \"{master.SongTitle}\" first -- he has to hear it."; return false; }
-		if (IsMasterOut(recordId)) { message = $"\"{master.SongTitle}\" isn't yours to sell right now -- the master's out."; return false; }
+		if (IsMasterOut(recordId)) { message = $"\"{master.SongTitle}\" isn't yours to sell right now -- {OutReason(recordId)}."; return false; }
 		if (!CheckDailyApproach(stop, out message)) return false;
 		if (stop.PassedRecordIds.Contains(recordId)) {
 			message = $"{stop.DisplayName} already passed on \"{master.SongTitle}\" -- nothing's changed since. Let it catch on somewhere first." + CounterPassLeadLine(stop, recordId);
@@ -73,7 +73,7 @@ public partial class PlayerDesk {
 	private int PreOrderExpiryWeek(string recordId, int week) {
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		PressOrder order = pressOrders.FirstOrDefault(o => o.RecordId == recordId);
-		int weeksToVinyl = order == null ? 5 : Mathf.CeilToInt(Mathf.Max(0, TimeManager.Instance?.DaysBetween(today, order.Arrives) ?? 0) / 7f);
+		int weeksToVinyl = order == null ? 5 : Mathf.CeilToInt(Mathf.Max(0, TimeManager.Instance?.DaysBetween(today, order.ShownArrives) ?? 0) / 7f);
 		return Mathf.Max(week + CallExpiryWeeks, week + weeksToVinyl + 2);
 	}
 

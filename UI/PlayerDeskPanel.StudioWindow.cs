@@ -124,7 +124,7 @@ public partial class PlayerDeskPanel {
             content.AddChild(resume); return;
         }
         if (ownDate) { FirstWeekTeaching(desk, FirstWeekPlace.Studio); TakesView(session, artist); }
-        else { FirstWeekTeaching(desk, FirstWeekPlace.Studio); BookingSheet(desk, artist); }
+        else { PianoContractReminder(desk); FirstWeekTeaching(desk, FirstWeekPlace.Studio); BookingSheet(desk, artist); }
     }
 
     // ========================================================================
@@ -198,15 +198,18 @@ public partial class PlayerDeskPanel {
             var local = offers.Where(o => o.Local).ToList(); var away = offers.Where(o => !o.Local && !o.Overnight).ToList();
             var overnight = offers.Where(o => o.Overnight).ToList();
             bool onTrip = desk.ActiveStudioTrip is { } trip && trip.CityId == desk.CurrentCityId;
-            StudioRoomGroup(sheet, onTrip ? "In " + desk.CurrentCity?.name : "In town", onTrip ? "You drove up with the band. Any room in town will do."
+            StudioRoomGroup(sheet, onTrip ? "In " + desk.CurrentCity?.name : "In town", onTrip ? "You came up with the band. Any room in town will do."
                 : local.Count == 1 ? "The only recording service in town." : "Click a room for its sound, engineer and finishing.");
             foreach (var each in local) StudioRoomCard(desk, artist, each, each == offer, sheet);
             if (away.Count > 0) {
-                StudioRoomGroup(sheet, "A drive away", "The band rides with you. The drive comes out of the day, and you'll be in that town when the date ends.");
+                StudioRoomGroup(sheet, away[0].Mode == PlayerDesk.TransportMode.Car ? "A drive away" : "Out of town", (away[0].Mode switch {
+                    PlayerDesk.TransportMode.Bus => "The label buys everyone's bus tickets. The ride comes out of the day",
+                    PlayerDesk.TransportMode.Taxi => "The band rides with you, in two cabs if there are more than four of you. The ride comes out of the day",
+                    _ => "The band rides with you. The drive comes out of the day" }) + ", and you'll be in that town when the date ends.");
                 foreach (var each in away) StudioRoomCard(desk, artist, each, each == offer, sheet);
             }
             if (overnight.Count > 0) {
-                StudioRoomGroup(sheet, "Drive up the night before", "Too far to drive and record the same day. Drive the band up today, stay at a motel, and book the room there tomorrow.");
+                StudioRoomGroup(sheet, "Go up the night before", "Too far to go and record the same day. Take the band up today, stay at a motel, and book the room there tomorrow.");
                 foreach (var each in overnight) StudioRoomCard(desk, artist, each, each == offer, sheet);
             }
         }
@@ -370,13 +373,14 @@ public partial class PlayerDeskPanel {
         bool overnightRoom = incremental && offer.Overnight;
         // A same-day room can also be driven up to the day before, to start the date with a full day.
         Button driveUp = null;
+        bool byCar = offer == null || offer.Mode == PlayerDesk.TransportMode.Car;
         if (incremental && !offer.Local && !overnightRoom) {
-            driveUp = Btn("DRIVE UP TODAY, RECORD TOMORROW");
+            driveUp = Btn(byCar ? "DRIVE UP TODAY, RECORD TOMORROW" : "GO UP TODAY, RECORD TOMORROW");
             driveUp.CustomMinimumSize = new Vector2(0, 44);
-            driveUp.TooltipText = $"Drive the band up now and book the room there tomorrow with a full day. Band motel ${offer.BandLodging:N0} a night, plus your own.";
+            driveUp.TooltipText = $"Take the band up now and book the room there tomorrow with a full day. Band motel ${offer.BandLodging:N0} a night, plus your own.";
             footer.AddChild(driveUp);
         }
-        var book = Primary(overnightRoom ? "DRIVE UP WITH THE BAND" : "BOOK THE ROOM");
+        var book = Primary(overnightRoom ? (byCar ? "DRIVE UP WITH THE BAND" : "GO UP WITH THE BAND") : "BOOK THE ROOM");
         book.CustomMinimumSize = new Vector2(260, 44);
         footer.AddChild(book);
 
@@ -393,6 +397,16 @@ public partial class PlayerDeskPanel {
         }
         int drive = offer?.DriveHours ?? 0;
         float gas = offer?.Gas ?? 0;
+        string ride = offer?.Ride ?? "drive", fares = offer?.FareWord ?? "gas";
+        // The trip out, in one line: the gas, or everyone's tickets.
+        void TravelLine(string way) => QuoteLine(byCar ? $"Gas for the {drive}h drive {way} (the drive home costs the same)"
+            : offer.BandFares <= 0 ? $"{(offer.Mode == PlayerDesk.TransportMode.Bus ? "Bus fare" : "Cab")}, {drive}h {way} (your way home costs the same)"
+            : offer.Mode == PlayerDesk.TransportMode.Bus ? $"Bus, {drive}h {way}: your ticket ${offer.HomeCost:N0}, the band's return tickets ${offer.BandFares:N0} (your way home, ${offer.HomeCost:N0} more)"
+            : $"Cabs, {drive}h {way}: yours ${offer.HomeCost:N0}, the band's both ways ${offer.BandFares:N0} (your way home, ${offer.HomeCost:N0} more)", $"${gas:N0}");
+        // A bus only has to be caught by closing time; a car or a cab has to arrive today.
+        string TooLateToSetOff() => time == null || drive == 0 ? null
+            : offer.Mode == PlayerDesk.TransportMode.Bus ? (time.CanBoardBus ? null : $"The last bus leaves at {time.RegularWorkdayEndTime}. Set off early in the day.")
+            : drive * 60 > time.MinutesRemainingWithOvertime ? $"The {drive}h {ride} won't fit before the {time.HardStopTime} hard stop. Set off early in the day." : null;
         bool DeadHours(int hours) => incremental && desk.UsesDeadHours(offer.Room.Id, now + drive * 60, hours, Late());
         float RoomCost(int hours) => incremental ? desk.StudioBookingRoomCost(offer.Room, hours, Days(), Evening()) * (DeadHours(hours) ? .5f : 1f) : desk.SessionCost(tier, hours);
         bool onThisTrip = desk.ActiveStudioTrip is { } myTrip && myTrip.ArtistId == artist.artistId && myTrip.CityId == desk.CurrentCityId;
@@ -408,8 +422,8 @@ public partial class PlayerDeskPanel {
             if (overnightRoom) {
                 // Today is the drive and a night at the motel; the room is booked and paid up there tomorrow.
                 float trip = gas + offer.BandLodging + PlayerDesk.HotelNightly;
-                window.Text = $"Tomorrow, after a {drive}h drive today";
-                QuoteLine($"Gas for the {drive}h drive up (the drive home costs the same)", $"${gas:N0}");
+                window.Text = $"Tomorrow, after a {drive}h {ride} today";
+                TravelLine("up");
                 QuoteLine("Band motel tonight, two to a room", $"${offer.BandLodging:N0}");
                 QuoteLine("Your own motel tonight", $"${PlayerDesk.HotelNightly:N0}");
                 QuoteLine("Total today", $"${trip:N0}", true);
@@ -417,8 +431,8 @@ public partial class PlayerDeskPanel {
                 QuoteLine("Cash after the trip and the date", Money(desk.Label.cashReserves - trip - roomCost - musicianFee));
                 string tripProblem = offer.Locked != null ? offer.Locked
                     : !desk.AtHome ? "You need to be back in town to set off with the band."
-                    : time != null && drive * 60 > time.MinutesRemainingWithOvertime ? $"The {drive}h drive won't fit before the {time.HardStopTime} hard stop. Set off early in the day."
-                    : desk.Label.cashReserves < gas + offer.BandLodging ? $"You're {Money(gas + offer.BandLodging - desk.Label.cashReserves)} short of the gas and the band's motel."
+                    : TooLateToSetOff() is { } late ? late
+                    : desk.Label.cashReserves < gas + offer.BandLodging ? $"You're {Money(gas + offer.BandLodging - desk.Label.cashReserves)} short of the {fares} and the band's motel."
                     : null;
                 plan.Text = tripProblem ?? $"You'll be in {DistanceModel.GetCityById(offer.Room.CityId)?.name} tonight with {artist.stageName}. Book the room there tomorrow (or today, if there's light left); the songs you tick here stay ticked.";
                 plan.AddThemeColorOverride("font_color", tripProblem == null ? Heard : Rust);
@@ -427,7 +441,7 @@ public partial class PlayerDeskPanel {
             }
             float after = desk.Label.cashReserves - roomCost - musicianFee - gas;
             int start = now + drive * 60;
-            window.Text = $"{StudioClockStrip.ClockText(start)} to {StudioClockStrip.ClockText(start + hours * 60)}" + (drive > 0 ? $", after a {drive}h drive" : ", starting now");
+            window.Text = $"{StudioClockStrip.ClockText(start)} to {StudioClockStrip.ClockText(start + hours * 60)}" + (drive > 0 ? $", after a {drive}h {ride}" : ", starting now");
             float factor = incremental ? PlayerDesk.StudioLockoutFactor(Days()) * (Evening() ? PlayerDesk.StudioEveningRateFactor : 1) : 1;
             if (incremental && desk.CutItMonoRoomMultiplier > 1)
                 QuoteLine("Cut It Hot, Cut It Mono", Money(roomCost - Mathf.Round(PlayerDesk.StudioRoomCost(offer.Room, hours) * factor)));
@@ -439,10 +453,12 @@ public partial class PlayerDeskPanel {
             if (BackingFee() > 0) QuoteLine($"Backing singers: {backingOffer.GroupName}", $"${BackingFee():N0}");
             if (ProducerFee() > 0) QuoteLine($"Producer: {producerOffer.Name}", $"${ProducerFee():N0}");
             if (DeadHours(hours)) QuoteLine("Cancelled booking offer", "Half-price room");
-            if (drive > 0) QuoteLine($"Gas for the {drive}h drive out (the drive home costs the same)", $"${gas:N0}");
+            if (drive > 0) TravelLine("out");
             if (incremental) QuoteLine($"Setup, tape stock (about {PlayerDesk.StudioStockIncluded(Math.Max(1, songCount), hours * Days(), checks.Where(c => c.Box.ButtonPressed).Select(c => StudioSongStructures.PassMinutes(shapes[c.Choice])).DefaultIfEmpty(PlayerDesk.StudioTakeMinutes).Average())} passes), playback, house finish", "included");
             QuoteLine("Total", $"${roomCost + musicianFee + gas:N0}", true);
             QuoteLine("Cash after", Money(after));
+            if (incremental && desk.SessionContractEstimate(offer.House, desk.SessionPlayerFor(artist.artistId), hours, Days()) is > 0 and var union)
+                QuoteLine("If you sign the union contract at the end, up to", $"${union:N0} more");
 
             var passes = checks.Where(check => check.Box.ButtonPressed).Select(check => incremental ? StudioSongStructures.PassMinutes(shapes[check.Choice]) : PlayerDesk.StudioTakeMinutes).ToList();
             int setup = incremental ? offer.Room.SetupMinutes : PlayerDesk.StudioSetupMinutes;
@@ -451,10 +467,10 @@ public partial class PlayerDeskPanel {
             bool lateDrive = drive > 0 && time != null && (drive + (incremental && Late() ? 0 : hours)) * 60 > time.MinutesRemainingWithOvertime;
             // A date in town has to end by the hard stop too, unless it's booked to run on past midnight.
             bool lateHere = drive == 0 && !(incremental && Late()) && time != null && hours * 60 > time.MinutesRemainingWithOvertime;
-            string problem = offer?.Locked != null ? "No introduction yet: this room books its regulars and people who come recommended."
+            string problem = offer?.Locked != null ? offer.Room.Specialist && offer.Introduction == null && offer.NoRide == null ? "No introduction yet: this room books its regulars and people who come recommended." : offer.Locked
                 : songCount == 0 ? "Tick at least one song to book."
                 : !desk.AtHome && !onThisTrip ? "You need to be back in town, or up here with this act on a studio trip, to book a room."
-                : lateDrive ? $"The drive and a {hours}h date won't fit before the {time.HardStopTime} hard stop. Book this room early in the day."
+                : lateDrive ? $"The {ride} and a {hours}h date won't fit before the {time.HardStopTime} hard stop. Book this room early in the day."
                 : incremental && Late() && !DeadHours(hours) && now + drive * 60 + hours * 60 > PlayerDesk.StudioLateStopMinute ? $"A late night runs to 2 a.m. at the latest. Book fewer hours."
                 : incremental && Evening() && !Late() && time != null && hours * 60 > time.MinutesRemainingWithOvertime ? $"An evening date ends at the {time.HardStopTime} hard stop. Run it on past midnight, or book fewer hours."
                 : lateHere ? (hours > PlayerDesk.MinSessionHours ? $"A {hours}h date won't fit before the {time.HardStopTime} hard stop. Book fewer hours, or book it in the morning."
@@ -489,9 +505,8 @@ public partial class PlayerDeskPanel {
                     swap.Visible = alternative != null;
                 }
             }
-            if (driveUp != null) driveUp.Disabled = offer.Locked != null || !desk.AtHome || desk.Label.cashReserves < gas + offer.BandLodging ||
-                time != null && drive * 60 > time.MinutesRemainingWithOvertime;
-                if (driveUp != null) { driveUp.TooltipText = $"Drive the band up now and book the room there tomorrow with a full day. Band motel ${offer.BandLodging:N0} a night, plus your own."; GreyWhy(driveUp, offer.Locked ?? (!desk.AtHome ? "Leave from the office." : desk.Label.cashReserves < gas + offer.BandLodging ? "Not enough cash for the gas and the band's motel." : "Not enough of today left to make the drive.")); }
+            if (driveUp != null) driveUp.Disabled = offer.Locked != null || !desk.AtHome || desk.Label.cashReserves < gas + offer.BandLodging || TooLateToSetOff() != null;
+                if (driveUp != null) { driveUp.TooltipText = $"Take the band up now and book the room there tomorrow with a full day. Band motel ${offer.BandLodging:N0} a night, plus your own."; GreyWhy(driveUp, offer.Locked ?? (!desk.AtHome ? "Leave from the office." : desk.Label.cashReserves < gas + offer.BandLodging ? $"Not enough cash for the {fares} and the band's motel." : TooLateToSetOff() ?? "")); }
         }
         hoursInput.ValueChanged += value => { studioHours = (int)value; UpdateCost(); };
         if (daysInput != null) daysInput.ValueChanged += value => { studioDays = (int)value; UpdateCost(); };
@@ -584,7 +599,7 @@ public partial class PlayerDeskPanel {
         body.AddChild(head);
         Text(head, room.Name, 19, Ink, PaperTheme.SerifBold, wrap: false);
         if (StudioPeople.SoundTag(room) is { } tag) Chip(head, tag, room.Specialist ? PaperTheme.Oxblood : WorkOrder.FormInk);
-        if (locked) Chip(head, "Introduction needed", PaperTheme.Oxblood);
+        if (locked) Chip(head, offer.NoRide != null ? "Too far for a cab" : "Introduction needed", PaperTheme.Oxblood);
         else if (offer.Introduction != null) Chip(head, "Introduced", new Color("3f6b3a"));
         if (desk.StudioMemory(room, artist.artistId) != null) Chip(head, "Knows this act", new Color("3f6b3a"));
         if (offer.House?.Insists == true && offer.House.Locked == null) Chip(head, "House band", WorkOrder.FormInk);
@@ -593,7 +608,7 @@ public partial class PlayerDeskPanel {
         head.AddChild(StudioSpacer());
         Text(head, $"${room.HourlyRate:N0} an hour", 18, Ink, PaperTheme.TypedBold, wrap: false);
 
-        string where = offer.Local ? "" : $"{DistanceModel.GetCityById(room.CityId)?.name} · {offer.DriveHours}h drive each way · ${offer.Gas:N0} gas";
+        string where = offer.Local ? "" : $"{DistanceModel.GetCityById(room.CityId)?.name} · {offer.DriveHours}h {offer.Ride} each way · ${offer.Gas:N0} {offer.FareWord}";
         if (!selected) {
             string sub = string.Join("   ·   ", new[] { where, room.EngineerName == null ? null : (offer.Overnight ? "Engineer tomorrow: " : "Engineer today: ") + room.EngineerName, StudioPeople.AcousticsShort(room) }
                 .Where(s => !string.IsNullOrEmpty(s)));
@@ -611,9 +626,9 @@ public partial class PlayerDeskPanel {
             Text(row, text, 15, color ?? Ink);
         }
         string town = DistanceModel.GetCityById(room.CityId)?.name;
-        if (offer.Overnight) Row("Travel", $"{where}. Too far to drive and record the same day: drive the band up today, stay the night " +
-            $"(band motel ${offer.BandLodging:N0}, two to a room, plus your own), and book the room in {town} tomorrow. Motel and gas are the label's, not studio cost.");
-        else if (!offer.Local) Row("Travel", $"{where}. You'll be in {town} when the date ends. Or drive up today and record tomorrow with a full day (band motel ${offer.BandLodging:N0} a night).");
+        if (offer.Overnight) Row("Travel", $"{where}. Too far to go and record the same day: take the band up today, stay the night " +
+            $"(band motel ${offer.BandLodging:N0}, two to a room, plus your own), and book the room in {town} tomorrow. Motel and {offer.FareWord} are the label's, not studio cost.");
+        else if (!offer.Local) Row("Travel", $"{where}. You'll be in {town} when the date ends. Or go up today and record tomorrow with a full day (band motel ${offer.BandLodging:N0} a night).");
         Row("Sound", StudioPeople.AcousticsText(room) + " " + room.Layout + ".");
         if (locked) Row("Access", offer.Locked, PaperTheme.Oxblood);
         else if (offer.Introduction != null) Row("Access", offer.Introduction);
@@ -679,7 +694,14 @@ public partial class PlayerDeskPanel {
 
     private void MaterialComparison(PlayerDesk desk, SimulatedArtist artist, List<PlayerDesk.MaterialChoice> options,
             List<(CheckBox Box, PlayerDesk.MaterialChoice Choice)> checks, PlayerDesk.StudioTier tier, VBoxContainer host) {
-        StudioText(host, "These reads estimate audience demand and delivery, with uncertainty. They are not ratings of a recorded take.", 14, Heard);
+        string[] liveOnly = desk.ScoutingDossiers.FirstOrDefault(d => d.ArtistId == artist.artistId)?.Observations
+            .Where(observation => observation.Kind == ScoutingEvidenceKind.Performance && observation.Coverage >= .9f)
+            .SelectMany(observation => observation.Set ?? new List<SceneSetSong>())
+            .Where(song => song.Original && !string.IsNullOrEmpty(song.Title)
+                && !options.Any(option => option.Title == song.Title || song.SongId != null && song.SongId == option.SongId))
+            .Select(song => song.Title).Distinct().ToArray() ?? Array.Empty<string>();
+        if (liveOnly.Length > 0)
+            StudioText(host, $"Heard live: {string.Join(", ", liveOnly.Select(title => $"“{title}”"))}. The studio picker lists songs in the current recording repertoire.", 14, Heard);
         var comparePickers = StudioRow(host);
         comparePickers.AddChild(FormLabel("SONG A"));
         var songA = Option(); songA.SizeFlagsHorizontal = SizeFlags.ExpandFill; songA.ClipText = true; songA.CustomMinimumSize = new Vector2(200, 36);
@@ -707,6 +729,7 @@ public partial class PlayerDeskPanel {
         var previewHost = new VBoxContainer(); host.AddChild(previewHost);
         void UpdatePreview() {
             foreach (Node child in previewHost.GetChildren()) { previewHost.RemoveChild(child); child.QueueFree(); }
+            var reads = new List<PolarComparisonRead>(2);
             var cards = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
             cards.AddThemeConstantOverride("h_separation", 12);
             cards.AddThemeConstantOverride("v_separation", 10);
@@ -716,16 +739,38 @@ public partial class PlayerDeskPanel {
                 int slot = checks.Take(pickIndex).Count(c => c.Box.ButtonPressed);
                 var gate = option.Kind == PlayerDesk.MaterialKind.LiveCover ? PolarEvidenceGate.Rehearsal : PolarEvidenceGate.Demo;
                 Control card = ComparisonCard(artist, option, gate, "repertoire:" + artist.artistId + ":" + songId,
-                    desk.PreviewSessionContext(tier, artist), slot, actFixed: true);
+                    desk.PreviewSessionContext(tier, artist), slot, actFixed: true, onRead: reads.Add);
                 card.CustomMinimumSize = new Vector2(420, 0);
                 card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
                 cards.AddChild(card);
             }
+            if (reads.Count == 2) StudioText(previewHost, MaterialVerdict(reads[0], reads[1]), 16, Ink);
             previewHost.AddChild(cards);
         }
         songA.ItemSelected += _ => { RuleOutDuplicate(); UpdatePreview(); };
         songB.ItemSelected += _ => { RuleOutDuplicate(); UpdatePreview(); };
         UpdatePreview();
+    }
+
+    private static string MaterialVerdict(PolarComparisonRead a, PolarComparisonRead b) {
+        if (a.mayResist != b.mayResist) {
+            var easier = a.mayResist ? b : a;
+            var harder = a.mayResist ? a : b;
+            return $"Safer session pick · “{easier.songTitle}”. The act may push back on “{harder.songTitle}”.";
+        }
+        if (a.mayResist) return "Both songs may draw pushback. Check how each arrangement fits the act.";
+        var deliveryA = a.proposedFit[0];
+        var deliveryB = b.proposedFit[0];
+        if (Math.Abs(deliveryA.Center - deliveryB.Center) < .02f)
+            return $"Close call · “{a.songTitle}” and “{b.songTitle}” look similarly manageable. Use style and market fit to decide.";
+        var safer = deliveryA.Center > deliveryB.Center ? a : b;
+        var other = safer == a ? b : a;
+        bool overlaps = deliveryA.lo <= deliveryB.hi && deliveryB.lo <= deliveryA.hi;
+        string tradeoff = other.proposedFit[1].Center > safer.proposedFit[1].Center + .02f
+            ? $" “{other.songTitle}” looks closer to their style."
+            : other.hasMarketEvidence && safer.hasMarketEvidence && other.proposedFit[2].Center > safer.proposedFit[2].Center + .02f
+                ? $" “{other.songTitle}” looks closer to current market taste." : "";
+        return $"{(overlaps ? "Tentative safer pick" : "Safer session pick")} · “{safer.songTitle}” looks easier for the act to deliver.{tradeoff}";
     }
 
     // ========================================================================
@@ -792,7 +837,7 @@ public partial class PlayerDeskPanel {
                 clockHead.AddChild(fix);
             }
             sheet.AddChild(new StudioClockStrip().Set(session.StartMinute, session.Hours * 60, session.Hours * 60 - left, held));
-            if (desk.StudioSleepsOn) StudioText(sheet, "The room is yours again tomorrow: when today's work is done, end the day from the calendar and come back in the morning. The kit stays set up.", 13, Heard);
+            if (desk.StudioSleepsOn) StudioText(sheet, "The room is yours again tomorrow. Right-click the calendar to end the day and come back in the morning. The kit stays set up.", 13, Heard);
         }
 
         // The tapes: one per song on the date.
@@ -908,7 +953,7 @@ public partial class PlayerDeskPanel {
             bool ok = desk.PrintSession(out string message);
             Say(message, ok);
             // A finished master's next stop is its card on the Catalog board, where it is assembled into a 45.
-            if (ok) UIManager.Instance?.OpenStudioCatalog();
+            if (ok) PianoContractForm(desk, () => UIManager.Instance?.OpenStudioCatalog());
             else Refresh();
         };
         buttons.AddChild(print);
@@ -948,7 +993,7 @@ public partial class PlayerDeskPanel {
             var confirm = PaperModal.Open(this, "ABANDON THIS DATE?", 640);
             confirm.AddText($"The ${session.Cost:N0} already paid will not be refunded. These unprinted performances will be discarded and remaining reservations released.");
             confirm.AddButton("KEEP WORKING", null);
-            confirm.AddButton("ABANDON DATE", () => { desk.ScrapSession(); Say("Date abandoned.", true); Refresh(); }, PaperModal.ButtonKind.Danger);
+            confirm.AddButton("ABANDON DATE", () => { desk.ScrapSession(); Say("Date abandoned.", true); PianoContractForm(desk, Refresh); }, PaperModal.ButtonKind.Danger);
         };
         buttons.AddChild(scrap);
     }
@@ -1181,6 +1226,7 @@ public partial class PlayerDeskPanel {
                     b.Pressed += () => { dialog.Cancel(); bool ok = desk.HireStudioCrew(StudioHireKind.Arranger, out string m); Say(m, ok); Refresh(); };
                     hires.AddChild(b);
                 }
+                if (desk.UnionRefuses) dialog.AddText("No horn player will come. " + desk.UnionRefusal);
                 if (hires.GetChildCount() > 0) { dialog.AddText("Help from town for a part the act can't play or write:"); dialog.Body.AddChild(hires); }
             }
             dialog.AddButton("KEEP WORKING AS WE ARE", null);

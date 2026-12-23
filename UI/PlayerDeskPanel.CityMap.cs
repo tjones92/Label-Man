@@ -56,6 +56,9 @@ public partial class PlayerDeskPanel {
 		status.AddChild(streetDate);
 		streetTime = new TimeCard();
 		status.AddChild(streetTime);
+		streetCalendar = Btn("CALENDAR  ▼");
+		streetCalendar.Name = "StreetCalendar";
+		streetCalendar.Pressed += ToggleFolderTime;
 		streetBack = Btn("‹ CITY MAP");
 		streetBack.SizeFlagsVertical = SizeFlags.ShrinkCenter;
 		streetBack.Pressed += () => {
@@ -92,6 +95,7 @@ public partial class PlayerDeskPanel {
 		streetContentScroll.AddChild(streetContent);
 		streetCommands = new HBoxContainer();
 		stack.AddChild(streetCommands);
+		streetCommands.AddChild(streetCalendar);
 	}
 
 	private void UseStreetLayout(bool show) {
@@ -158,13 +162,7 @@ public partial class PlayerDeskPanel {
 		streetClose.Text = desk.AtHome ? "RETURN TO OFFICE" : "BACK TO DESK";
 		idleRow.Visible = !desk.InStudio;
 		bookButton.Visible = !desk.InStudio;
-		SetWaitPreview(waitOneButton, desk, 1);
-		SetWaitPreview(waitThreeButton, desk, 3);
-		int evening = desk.HoursUntil(17);
-		SetWaitPreview(waitEveningButton, desk, evening);
-		waitEveningButton.Disabled |= evening <= 0;
-		waitEveningButton.Text = evening <= 0 ? "EVENING'S HERE" : "WAIT FOR EVENING";
-		if (evening <= 0) waitEveningButton.TooltipText = "Evening scouting hours have begun.";
+		streetCalendar.Disabled = desk.InStudio;
 		RefreshPickUp(desk);
 
 		Clear(streetMapColumn);
@@ -242,6 +240,12 @@ public partial class PlayerDeskPanel {
 		if (pins.Any(pin => pin.Category == MapKind.Trade)) Filter("TRADE", MapKind.Trade);
 		Filter("RADIO", MapKind.Radio);
 		Filter("STUDIO & BAND ROOM", MapKind.Studio);
+		if (streetFilter == MapKind.Radio && !pins.Any(pin => pin.Category == MapKind.Radio)) {
+			var phones = Btn(desk.AtHome ? "NO RADIO CONTACTS · WORK THE PHONES" : "NO KNOWN RADIO CONTACTS IN THIS TOWN");
+			phones.Disabled = !desk.AtHome;
+			phones.Pressed += () => OpenFirstReleasePhones();
+			streetMapColumn.AddChild(phones);
+		}
 
 		var map = new CityShopMap { Name = "TownMap" };
 		string initial = desk.Label.labelName?.Trim() is { Length: > 0 } name ? name[..1].ToUpperInvariant() : "O";
@@ -276,6 +280,8 @@ public partial class PlayerDeskPanel {
 		content.AddChild(back);
 		var title = Heading(selected.Name);
 		title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+		if (selected.Category == MapKind.Shop && desk.StopsInCity(desk.CurrentCityId).FirstOrDefault(stop => stop.StopId == selected.Id) is { } account)
+			DrawShopAccount(desk, account);
 		if (selected.Category != MapKind.Office || desk.AtHome) content.AddChild(FaintLine(map.District(selected.Id)));
 		bool present = desk.IsAtTownStop(selected.Id);
 		if (present) content.AddChild(FaintLine("YOU ARE HERE"));
@@ -390,7 +396,7 @@ public partial class PlayerDeskPanel {
 				: arrival >= set.EndMinute ? "This set will be over when you arrive."
 				: arrival > set.StartMinute ? "You’ll arrive after the set starts."
 				: $"For the start of the set, leave by {PlayerDesk.ClockText(Math.Max(0, set.StartMinute - trip.Minutes))}.");
-			go.Pressed += () => Act(() => {
+			void Travel() => Act(() => {
 				bool ok = desk.TravelInTown(stopId, mode, out string message);
 				Say(message, ok);
 				if (ok && stopId == OfficePin && afterTownReturn is { } finish) {
@@ -399,6 +405,11 @@ public partial class PlayerDeskPanel {
 				}
 				return ok;
 			});
+			go.Pressed += () => {
+				if (UIManager.Instance is { } ui)
+					ui.RunWithDeskProgress(mode == PlayerDesk.TownMode.Walk ? "WALKING…" : "ON THE WAY…", desk.TownStopName(stopId), Travel);
+				else Travel();
+			};
 			content.AddChild(go);
 		}
 	}

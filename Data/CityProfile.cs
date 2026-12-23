@@ -82,6 +82,24 @@ public static class CityProfiles {
 	public static CityProfile Get(string cityId) =>
 		!string.IsNullOrEmpty(cityId) && Table.TryGetValue(cityId, out CityProfile profile) ? profile : Fallback;
 
+	// Estimated monthly dollars for a modest neighborhood shop with stock space, circa 1960.
+	// Scale reference: Architectural Forum, August 1952, "Five Small Stores" (Westwood, $150).
+	// These are complete local asking rents, independent of the upstairs room's lease.
+	public static float StorefrontRent(string cityId) => cityId switch {
+		"new_york" => 225f,
+		"los_angeles" => 160f,
+		"chicago" or "san_francisco" => 150f,
+		"boston" or "washington" or "miami" => 135f,
+		"philadelphia" or "detroit" or "dallas" => 120f,
+		"seattle" or "houston" or "minneapolis" or "denver" => 110f,
+		"nashville" or "atlanta" or "baltimore" or "pittsburgh" or "cleveland" => 100f,
+		"st_louis" or "new_orleans" or "portland" or "cincinnati" => 95f,
+		"memphis" or "kansas_city" or "phoenix" => 85f,
+		"san_antonio" or "salt_lake_city" or "omaha" or "albuquerque" => 75f,
+		"billings" => 60f,
+		_ => 105f
+	};
+
 	/// <summary>What it costs each month to keep this office open: the fixed line plus the town's rent.</summary>
 	public static float MonthlyOverhead(string cityId) => OfficeBaseOverhead + Get(cityId).Rent;
 

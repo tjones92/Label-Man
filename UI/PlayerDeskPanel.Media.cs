@@ -151,6 +151,19 @@ public partial class PlayerDeskPanel {
 				}
 				row.AddChild(programPick);
 				var send = Btn("SEND THE DISC");
+				var booking = FormLabel("");
+				void UpdateBookingRead() {
+					var program = programs.ElementAtOrDefault(programPick.Selected);
+					var record = singles[recordPick.Selected];
+					booking.Text = program?.Kind == TvProgramKind.NationalTeen
+						? $"This show usually books national chart records. “{record.baseRecord.title}” "
+							+ (record.currentPosition > 0 ? $"is #{record.currentPosition} nationally." : "is outside the Hot 100.")
+						: "";
+					booking.Visible = booking.Text.Length > 0;
+				}
+				recordPick.ItemSelected += _ => UpdateBookingRead();
+				programPick.ItemSelected += _ => UpdateBookingRead();
+				UpdateBookingRead();
 				send.Pressed += () => Act(() => {
 					if (programs.Count == 0) return false;
 					string recordId = singles[Mathf.Clamp(recordPick.Selected, 0, singles.Count - 1)].baseRecord.recordId;
@@ -159,6 +172,7 @@ public partial class PlayerDeskPanel {
 				});
 				row.AddChild(send);
 				content.AddChild(row);
+				content.AddChild(booking);
 
 				Body(MediaAtmosphere.Causal
 					? "Send a press sheet to an editor (costs 1 promo copy, a $1 photo, $0.15 postage and 1h)."

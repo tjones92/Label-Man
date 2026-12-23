@@ -76,6 +76,19 @@ public partial class PlayerDesk {
 		}
 	}
 
+	internal void AddTrustForChecks(Musician m, float delta) => AddTrust(m, delta);
+	internal void AddMasterForChecks(Record record) => masters.Add(new Master { Record = record, ArtistId = record.artistId, SongTitle = record.title, Cut = TimeManager.Instance.CurrentDate });
+	internal void ShipForChecks(string a, string b) => FireRelease(new PlannedRelease { Master = masters.First(m => m.Record.recordId == a), BSide = masters.First(m => m.Record.recordId == b) }, TimeManager.Instance.CurrentDate);
+	internal void PirateForChecks(string recordId, string regionId) => industryJobs.Add(new() { Kind = DecisionCallKind.BootlegAlert, RecordId = recordId, RegionId = regionId, Day = SceneDay, Until = SceneDay + 21 });
+	internal void BustForChecks(string station) => NotePayolaBust(station);
+	internal void PlantBillForChecks() => SettlePlantCreditIfDue();
+	internal void MonthEndForChecks() => OnMonthChanged(TimeManager.Instance.CurrentDate);
+	internal void OweForChecks(string payee, float amount) => Legal.Debts.Add(new() { Matter = 900 + Legal.Debts.Count, Payee = payee, What = "A ruling", Remaining = amount, Instalment = Money(amount / 10f), DueDay = SceneDay + 30 });
+	internal void CrewForChecks(OfficeRole role, string name, int skill) => Office.Crew.Add(new() { Role = role, Name = name, Skills = new() { skill, skill, skill, skill, skill }, Guarantee = 1f, StartDay = SceneDay, PaidThrough = SceneDay + 4000 });
+	internal void OpenMatterForChecks(LegalMatter m) => OpenMatter(m);
+	internal void LegalDawnForChecks() => CreditorsAtDawn();
+	internal void SetInstinctForChecks(ExecutiveVoice v, int value) => SetInstinct(BaseInstinctProfile, v, value);
+
 	public static readonly ExecutiveVoice[] InstinctVoices = { ExecutiveVoice.Ear, ExecutiveVoice.Street, ExecutiveVoice.Suit, ExecutiveVoice.Fixer };
 
 	/// <summary>Whether a point can still go anywhere: some instinct is below the cap.</summary>

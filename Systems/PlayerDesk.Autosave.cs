@@ -32,12 +32,22 @@ public partial class PlayerDesk {
 		double sinceLast = lastAutosaveTicksMs == 0 ? double.MaxValue : (Time.GetTicksMsec() - lastAutosaveTicksMs) / 1000.0;
 		if (sinceLast < AutosaveWaitSeconds(lastAutosaveSeconds)) return;
 		autosaveQueued = true;
-		CallDeferred(nameof(RunDawnAutosave));
+		CallDeferred(nameof(ShowDawnAutosave));
+	}
+
+	private void ShowDawnAutosave() {
+		if (UIManager.Instance?.DayTurnPending == true) {
+			GetTree().CreateTimer(0.1).Timeout += ShowDawnAutosave;
+			return;
+		}
+		if (UIManager.Instance is { } ui) ui.RunWithDeskProgress("SAVING…", "Writing the morning autosave.", RunDawnAutosave);
+		else RunDawnAutosave();
 	}
 
 	private void RunDawnAutosave() {
 		autosaveQueued = false;
 		if (Label == null || IsGameOver) return;
+		using var timing = SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.DawnAutosave);
 		var clock = Stopwatch.StartNew();
 		bool ok = SaveGameService.Autosave(out string slot, out string message);
 		lastAutosaveSeconds = clock.Elapsed.TotalSeconds;

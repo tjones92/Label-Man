@@ -39,7 +39,7 @@ public partial class CompetitorManager {
 		double ownFraction = masterUnits > 0 ? week.OwnUnits / (double)masterUnits : 0;
 		foreach (var share in week.Artists) {
 			var artist = ArtistManager.Instance?.GetArtist(share.ArtistId);
-			double rate = (artist?.royaltyRate ?? .05f) * RecordClubChannel.ArtistClubFactor;
+			double rate = RoyaltyAccounts.Rate(artist, label.labelId) * RecordClubChannel.ArtistClubFactor;
 			double ownPart = share.Units * ownFraction * RecordClubChannel.ClubPrice * rate;
 			double licencePart = Math.Min(share.Units * (1 - ownFraction) * RecordClubChannel.ClubPrice * rate,
 				share.Units * (1 - ownFraction) * RecordClubChannel.LicensorRoyalty);

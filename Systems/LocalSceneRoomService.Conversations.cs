@@ -63,7 +63,7 @@ public static partial class LocalSceneRoomService {
         _ => "conversation-table|" + roomId
     };
     private static bool ConversationSlotFree(string labelId, string personId, string roomId, int day, int start, int end, string exceptId = null, ScoutingAppointmentActivity activity = ScoutingAppointmentActivity.Conversation) =>
-        !StudioPersonReserved(personId, day, start, end) && PlayerDesk.Instance?.StudioTripHolds(personId, day) != true && !HasPerformanceBooking(personId, day, start, end, roomId) && !ConversationBooking(personId, day, start, end, roomId, exceptId) &&
+        !StudioPersonReserved(personId, day, start, end) && PlayerDesk.Instance?.StudioTripHolds(personId, day) != true && PlayerDesk.Instance?.ProducerDateHolds(personId, day) != true && !HasPerformanceBooking(personId, day, start, end, roomId) && !ConversationBooking(personId, day, start, end, roomId, exceptId) &&
         !(state?.Conversations?.Any(c => c.Id != exceptId && Pending(c) && c.Day == day && c.StartMinute < end && c.EndMinute > start &&
             (c.LabelId == labelId || AppointmentResource(c.Activity, c.RoomId, c.LabelId) == AppointmentResource(activity, roomId, labelId))) ?? false);
 
@@ -178,7 +178,7 @@ public static partial class LocalSceneRoomService {
         c.LabelId == labelId && c.Activity == ScoutingAppointmentActivity.Demo && c.Day == day && c.StartMinute < end && c.EndMinute > start) == true;
 
     internal static bool StudioParticipantsFree(string labelId, IEnumerable<string> people, GameDate date, int start, int end) =>
-        people.All(id => !StudioPersonReserved(id, Day(date), start, end) &&
+        people.All(id => !StudioPersonReserved(id, Day(date), start, end) && PlayerDesk.Instance?.ProducerDateHolds(id, Day(date)) != true &&
             !(state?.Bills.Any(b => b.Day == Day(date) && b.Status != SceneBillStatus.Cancelled && b.Appearances.Any(a =>
                 a.Status != SceneBillStatus.Cancelled && a.StartHour * 60 < end && a.EndHour * 60 > start &&
                 (a.PersonIds.Contains(id) || (a.BackingPersonIds?.Contains(id) ?? false)))) ?? false) &&

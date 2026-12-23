@@ -73,6 +73,7 @@ public partial class PlayerDesk : Node {
 		if (stop == null || stop.Kind != StopKind.Shop) { message = "Not a shop that can host a signing."; return false; }
 		if (stop.CityId != CurrentCityId) { message = "You have to be in town for that."; return false; }
 		if (string.IsNullOrEmpty(recordId)) { message = "Pick a single to sign."; return false; }
+		if (HasShipmentCommitment(stopId, recordId)) { message = "This reorder is being filled from the office."; return false; }
 		if (!stop.OnHand.TryGetValue(recordId, out ConsignmentLot lot) || lot.Placed <= 0) {
 			message = $"{stop.DisplayName} isn't carrying \"{TitleForRecord(recordId)}\" yet -- this is the second thing you do here, not the first.";
 			return false;

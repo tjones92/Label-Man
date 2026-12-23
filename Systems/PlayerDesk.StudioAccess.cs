@@ -8,8 +8,19 @@ using Godot;
 public sealed class StudioRoomOffer {
     public StudioRoomSnapshot Room;
     public PlayerDesk.StudioTier Tier;
+    /// <summary>Hours to get there the way the player travels now: the car, the bus with its wait, or a cab.</summary>
     public int DriveHours;
+    /// <summary>All the travel money paid on setting out: the gas, or the player's fare and the band's.</summary>
     public float Gas;
+    /// <summary>The band's part of <see cref="Gas"/>: return tickets on the bus, or a second cab there and back. Nothing in a car.</summary>
+    public float BandFares;
+    public PlayerDesk.TransportMode Mode;
+    /// <summary>What the player's own way home will cost when the date is done.</summary>
+    public float HomeCost => Gas - BandFares;
+    /// <summary>Why nobody will take the player there (a cab's range). Null when the trip can be made.</summary>
+    public string NoRide;
+    public string Ride => Mode switch { PlayerDesk.TransportMode.Bus => "bus ride", PlayerDesk.TransportMode.Taxi => "cab ride", _ => "drive" };
+    public string FareWord => Mode == PlayerDesk.TransportMode.Car ? "gas" : "fares";
     public bool Local => DriveHours == 0;
     /// <summary>Too far to drive and record the same day: the band drives up and stays the night.</summary>
     public bool Overnight => DriveHours > PlayerDesk.MaxStudioDriveHours;
@@ -50,14 +61,16 @@ public partial class PlayerDesk {
         }
         ids.AddRange(StudioRoomCatalog.Available(Label.homeCityId, Label.homeRegion).Select(t => StudioRoomCatalog.LocalId(Label.homeCityId, t)));
         if (!StudioExperience.Enabled) return ids;
+        if (OwnedRoomWorking && !OwnedRoomDown && OfficeCrew(OfficeRole.Engineer) is { Paused: false } own && own.StartDay <= SceneDay) ids.Add(OwnedRoomId);
         if (StudioRoomCatalog.HasSpecialist(Label.homeCityId, Label.homeRegion)) ids.Add(StudioRoomCatalog.SpecialistId(Label.homeCityId));
         var home = DistanceModel.GetCityById(Label.homeCityId);
         float homeQuality = StudioQualityIn(Label.homeCityId, Label.homeRegion);
         var reachable = DistanceModel.GetCities()
-            .Where(c => c.cityId != Label.homeCityId && CanReach(home, c) && DriveQuote(Label.homeCityId, c.cityId).Hours <= MaxOvernightDriveHours)
-            .Select(c => (City: c, Quality: StudioQualityIn(c.cityId, c.parentRegionId), Hours: DriveQuote(Label.homeCityId, c.cityId).Hours))
+            .Where(c => c.cityId != Label.homeCityId && CanReach(home, c) && TravelQuote(Label.homeCityId, c.cityId).Hours <= MaxOvernightDriveHours)
+            .Select(c => (City: c, Quality: StudioQualityIn(c.cityId, c.parentRegionId), Hours: TravelQuote(Label.homeCityId, c.cityId).Hours))
             .Where(x => x.Quality > homeQuality + .05f || StudioRoomCatalog.HasSpecialist(x.City.cityId, x.City.parentRegionId))
-            .OrderByDescending(x => x.Quality).ThenBy(x => x.Hours).ThenBy(x => x.City.cityId, StringComparer.Ordinal).ToList();
+            .OrderBy(x => TravelRefusal(Label.homeCityId, x.City.cityId, ActiveMode) != null)   // towns a cab will go to come first
+            .ThenByDescending(x => x.Quality).ThenBy(x => x.Hours).ThenBy(x => x.City.cityId, StringComparer.Ordinal).ToList();
         // A day's drive first, then up to two rooms worth driving up for the night before.
         var away = reachable.Where(x => x.Hours <= MaxStudioDriveHours).Take(MaxOutOfTownRooms)
             .Concat(reachable.Where(x => x.Hours > MaxStudioDriveHours).Take(MaxOvernightRooms));
@@ -72,6 +85,7 @@ public partial class PlayerDesk {
     public StudioRoomSnapshot StudioRoom(string roomId, string artistId, string engineerId = null, GameDate? on = null) {
         var room = StudioRoomCatalog.ById(roomId, out var tier);
         if (room == null || !StudioExperience.Enabled) return room;
+        if (roomId == OwnedRoomId) return OwnedStudioRoom(artistId);
         var date = on ?? StudioToday;
         ApplyStudioRenown(room, artistId, date);
         StudioRoomCatalog.Staff(room, tier, date, engineerId);
@@ -117,7 +131,7 @@ public partial class PlayerDesk {
         if (host == null || host.Specialist || !StudioExperience.Enabled) return list;
         foreach (string id in studioVisits.Select(v => v.EngineerId).Distinct().OrderBy(id => id, StringComparer.Ordinal)) {
             string homeId = StudioPeople.HomeRoomId(id);
-            if (homeId == host.Id || StudioRoomCatalog.ById(homeId, out var tier) is not { } shape || shape.CityId != host.CityId) continue;
+            if (homeId == host.Id || homeId == OwnedRoomId || StudioRoomCatalog.ById(homeId, out var tier) is not { } shape || shape.CityId != host.CityId) continue;
             string refusal = StudioGuestEngineer(host, artistId, id, date, out var guest, out var home);
             guest ??= home == null ? null : StudioPeople.Engineers(home, tier, date).FirstOrDefault(e => e.Id == id);
             if (guest == null) continue;
@@ -132,21 +146,23 @@ public partial class PlayerDesk {
     public StudioRoomOffer StudioOffer(string roomId, string artistId, string engineerId = null) {
         var shape = StudioRoomCatalog.ById(roomId, out var tier);
         if (shape == null) return null;
-        // Drives are quoted from home; a room in the town you're already in for a studio trip is no drive at all.
-        var offer = new StudioRoomOffer { Tier = tier };
-        if (shape.CityId != Label.homeCityId && shape.CityId != CurrentCityId) (offer.DriveHours, offer.Gas) = DriveQuote(Label.homeCityId, shape.CityId);
+        // Trips are quoted from home; a room in the town you're already in for a studio trip is no trip at all.
+        var offer = new StudioRoomOffer { Tier = tier, Mode = ActiveMode };
+        var artist = ArtistManager.Instance?.GetArtist(artistId ?? "");
+        if (shape.CityId != Label.homeCityId && shape.CityId != CurrentCityId) QuoteStudioTravel(offer, shape.CityId, artist);
         offer.StaffedFor = offer.Overnight ? StudioToday.NextDay() : StudioToday;
         var room = offer.Room = StudioRoom(roomId, artistId, engineerId, offer.StaffedFor);
-        var artist = ArtistManager.Instance?.GetArtist(artistId);
+        offer.Locked = offer.NoRide;
         if (StudioExperience.Enabled) {
-            offer.Engineers = StudioPeople.Engineers(room, tier, offer.StaffedFor);
+            offer.Engineers = room.Id != OwnedRoomId ? StudioPeople.Engineers(room, tier, offer.StaffedFor)
+                : new() { new() { Id = room.EngineerId, Name = room.EngineerName, Chief = true, OnByDefault = true, Ear = room.EngineerEar, Hands = room.EngineerHands, Habit = room.EngineerHabit } };
             if (artist != null) offer.BandLodging = BandLodgingPerNight(ActivePeople(artist).Count);
         }
         if (room.Specialist) {
             offer.Introduction = StudioIntroduction(room);
             if (offer.Introduction == null) {
                 string city = DistanceModel.GetCityById(room.CityId)?.name ?? "town";
-                offer.Locked = $"{room.Name} books its regulars and people who come recommended. A disc jockey in {city} who knows you, " +
+                offer.Locked ??= $"{room.Name} books its regulars and people who come recommended. A disc jockey in {city} who knows you, " +
                     $"or a session player there who knows one of your acts, could introduce you.";
             }
         }

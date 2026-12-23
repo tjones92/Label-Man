@@ -193,7 +193,7 @@ public partial class PlayerDesk {
 
 	internal float StaffWriterCounterRate(string writerId) {
 		if (FindConviction(PaintedMicrophonesId)?.Verdict == ConvictionVerdict.Vindicated) return .90f;
-		return StableUnit($"conviction-writer|{Label.labelId}|{writerId}|{ConvictionDate}") < .35f ? .95f : 1f;
+		return StableUnit($"{BandLife.WorldSeed}|conviction-writer|{Label.labelId}|{writerId}|{ConvictionDate}") < .35f ? .95f : 1f;
 	}
 
 	public string InkNegotiationArgument(ContractTalk talk) => talk is { stage: ContractTalkStage.Objection } &&

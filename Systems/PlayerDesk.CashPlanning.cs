@@ -17,44 +17,52 @@ public partial class PlayerDesk {
 		"Three checks in a row below $0 close the label; so does any check below the overdraft ceiling. " +
 		"Any check at or above $0 resets the count.";
 
-	/// <summary>The next solvency check: its date, the overhead taken just before it, and what cash would read then if
-	/// nothing else came in or went out. Overhead uses today's rate.</summary>
-	public (GameDate Date, int Days, float Overhead, float CashAfter, bool WouldClose, string Outcome, float BackerPayment) NextSolvencyCheck(float cashNow) {
+	/// <summary>The next solvency check: its date, everything committed before it (<c>Overhead</c>: wages, signed costs,
+	/// one-off bills and the month's overhead), and what cash would read then if nothing else came in or went out.</summary>
+	public (GameDate Date, int Days, float Overhead, float CashAfter, bool WouldClose, string Outcome, float BackerPayment, float LienPayment) NextSolvencyCheck(float cashNow) {
 		var today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		var first = FirstOfNextMonth(today);
-		float overhead = (Label?.GetMonthlyOverhead() ?? 0f) + ForecastSecretaryWagesBy(LocalSceneRoomService.Day(first) - 1, cashNow);
+		var payroll = OfficePayrollForecast();
+		// Everything the sheet lists as committed: wages, signed costs, one-off bills, the month's overhead and tolls.
+		float overhead = BillsBeforeCheck(ref payroll, first, cashNow).Where(l => !l.Uncovered).Sum(l => l.Amount);
 		float after = cashNow - overhead;
 		// A performing-rights statement due that morning is already logged money (OnMonthChanged pays it first).
 		after += PerformanceDueBy(LocalSceneRoomService.Day(first));
 		// The backer is paid between the overhead and the check, from cash above zero only (§4.3).
 		float backerPayment = ForecastBackerPayment(first, after);
 		after -= backerPayment;
+		float lienPayment = ForecastLienPayment(first, after);
+		after -= lienPayment;
 		bool close = after < CreditFloor || after < 0f && monthsInTheRed + 1 >= MaxMonthsInTheRed;
 		string outcome = after < CreditFloor ? "below the overdraft ceiling: the label closes"
 			: after < 0f ? (close ? $"red check {monthsInTheRed + 1} of {MaxMonthsInTheRed}: the label closes" : $"red check {monthsInTheRed + 1} of {MaxMonthsInTheRed}")
 			: monthsInTheRed > 0 ? "in the black: the red count resets" : "in the black";
-		return (first, DaysBetween(today, first), overhead, after, close, outcome, backerPayment);
+		if (CreditorsActive && after < 0f) {
+			close = MastersAtStake(null).Count == 0 && monthsInTheRed + 1 >= BadMonthsToClose;
+			outcome = MastersAtStake(null).Count > 0 ? "short: a master is sold to cover it" : close ? "short again with nothing to sell: the label closes" : "short, with nothing left to sell";
+		}
+		return (first, DaysBetween(today, first), overhead, after, close, outcome, backerPayment, lienPayment);
 	}
 
 	/// <summary>The last date money can still count toward survival: the check that would close the label if cash stays
 	/// where it is (past it, nothing arriving helps). Null while no check in the visible horizon would close it.</summary>
 	public GameDate? ClosureCheckIfNothingChanges() {
-		if (Label == null) return null;
+		if (Label == null || CreditorsActive) return null;
 		var today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
-		float cash = Label.cashReserves, overhead = Label.GetMonthlyOverhead();
+		float cash = Label.cashReserves;
 		int red = monthsInTheRed;
 		var check = FirstOfNextMonth(today);
 		var loan = backer != null && !backer.Repaid ? backer.Copy() : null;
 		float performanceCounted = 0f;
-		int? secretaryPayday = secretary.PaidThrough;
-		for (int i = 0; i < 6; i++, check = FirstOfNextMonth(check)) {
+		var payroll = OfficePayrollForecast();
+		for (int i = 0, from = SceneDay; i < 6; i++, check = FirstOfNextMonth(check)) {
 			int checkDay = LocalSceneRoomService.Day(check);
-			while (secretaryPayday is int payday && payday < checkDay) {
-				if (cash < SecretaryWeeklyWage) { secretaryPayday = null; break; }
-				cash -= SecretaryWeeklyWage;
-				secretaryPayday = payday + 7;
-			}
-			cash -= overhead;
+			cash -= ForecastOfficeChecks(ref payroll, checkDay - 1, cash);
+			var oneOffs = new List<CashLine>();
+			AddOneOffBills(oneOffs, from, checkDay);
+			from = checkDay;
+			cash -= oneOffs.Sum(l => l.Amount) + OverheadOn(checkDay).Overhead;
+			if (i == 0) cash -= UnbilledOfficeTolls;
 			float performance = PerformanceDueBy(LocalSceneRoomService.Day(check));
 			cash += performance - performanceCounted;
 			performanceCounted = performance;
@@ -113,7 +121,7 @@ public partial class PlayerDesk {
 			.Where(id => id != null && !IsMasterOut(id)).Distinct(StringComparer.Ordinal).ToList();
 		int sellable = ownTitles.Sum(id => StockFor(id)?.Remaining ?? 0);
 		var inFlight = pressOrders.Where(o => ownTitles.Contains(o.RecordId)).ToList();
-		float receivables = EnsureStops().Values.Sum(s => Math.Max(0f, s.OpenBalance)) + (Label.wholesaleReceivables?.Sum(r => r.Amount) ?? 0f);
+		float receivables = EnsureStops().Values.Sum(s => Math.Max(0f, s.OpenBalance)) + (Label.wholesaleReceivables?.Sum(r => r.Amount) ?? 0f) + ChecksOutstanding + DistributorAccountDue;
 
 		var stages = new List<CompletionStage>();
 		string readyTitle = null;
@@ -142,9 +150,12 @@ public partial class PlayerDesk {
 				$"the plant's minimum of {PressMinimumOrder:N0}; assembling the single costs nothing"));
 		}
 
-		GameDate arrival = inFlight.Count > 0 && stages.Count == 0 ? inFlight.Min(o => o.Arrives) : AddDays(today, CompletionPlantDaysForecast);
+		GameDate arrival = inFlight.Count > 0 && stages.Count == 0 ? inFlight.Min(o => o.ShownArrives > today ? o.ShownArrives : today) : AddDays(today, CompletionPlantDaysForecast);
 		var overhead = new List<(GameDate, float)>();
-		for (var check = FirstOfNextMonth(today); check <= arrival; check = FirstOfNextMonth(check)) overhead.Add((check, Label.GetMonthlyOverhead()));
+		var wages = OfficePayrollForecast();
+		for (var check = FirstOfNextMonth(today); check <= arrival; check = FirstOfNextMonth(check))
+			overhead.Add((check, ForecastOfficeChecks(ref wages, LocalSceneRoomService.Day(check) - 1, Label.cashReserves - spendNow) +
+				OfficeMonthlyOverhead + (overhead.Count == 0 ? UnbilledOfficeTolls : 0f)));
 		if (covers.HasValue) stages.RemoveAll(s => s.Kind == covers.Value);
 		return new ReleaseCompletionPlan(Label.cashReserves, spendNow, stages.AsReadOnly(), overhead.AsReadOnly(), arrival,
 			sellable, inFlight.Count, receivables, readyTitle);
@@ -176,7 +187,7 @@ public partial class PlayerDesk {
 		bool overheadBites = gap == null && overheadDue > 0f && plan.CashAfter - plan.RemainingCost < overheadDue;
 		if (gap == null && !overheadBites) return null;
 		string line = gap == null
-			? $"After this, the route to a first release is paid for, but ${overheadDue:N0} of overhead falls due before a run would arrive ({string.Join(", ", plan.OverheadBeforeArrival.Select(o => o.Date.ToShortString()))})."
+			? $"After this, the route to a first release is paid for, but ${overheadDue:N0} in bills falls due before a run would arrive ({string.Join(", ", plan.OverheadBeforeArrival.Select(o => o.Date.ToShortString()))})."
 			: gap.Kind == CompletionStageKind.Pressing && plan.ReadyTitle != null
 				? $"After this, you cannot afford to press any of the singles you have ready (cheapest run ${gap.Cost:N0}, cash after ${plan.CashAfter:N0})."
 				: $"After this, {gap.Name.ToLowerInvariant()} is unfunded: the route still needs ${plan.RemainingCost:N0} ({string.Join(" + ", plan.Remaining.Select(s => $"{s.Name.ToLowerInvariant()} ${s.Cost:N0}{(s.Estimate ? " est." : "")}"))}), cash after ${plan.CashAfter:N0}.";
@@ -221,9 +232,40 @@ public partial class PlayerDesk {
 			bool reach = trip.Hours == 0 || CanReachCity(town.Key);
 			bool afford = town.Key == home || Label.cashReserves >= trip.Gas; // the drive home always goes, on the tab
 			var when = trip.Hours > MaxStudioDriveHours ? AddDays(today, 1) : today;
-			list.Add(new("Collect account balances", $"Work or revisit {CityName(town.Key)}", trip.Hours == 0 ? "in town" : $"{trip.Hours}h drive",
+			list.Add(new("Collect account balances", $"Work or revisit {CityName(town.Key)}", trip.Hours == 0 ? "in town" : $"{trip.Hours}h {(ActiveMode switch { TransportMode.Bus => "by bus", TransportMode.Taxi => "by cab", _ => "drive" })}",
 				trip.Gas, owed, when, CashCertainty.Owed, reach && afford && !TooLate(when),
-				(!reach ? "Out of driving range." : !afford ? $"Gas ${trip.Gas:N0} is more than you have." : "Dealers settle what they owe when you call.") + Late(when)));
+				(!reach ? "Out of range." : !afford ? $"{(ActiveMode == TransportMode.Car ? "Gas" : "The fare,")} ${trip.Gas:N0} is more than you have." : "Dealers settle what they owe when you call.") + Late(when)));
+		}
+
+		// Checks in the office are paper until the bank has them; the rest of the statement money comes around the 10th.
+		if (ChecksHere.Any() && AtHome) {
+			int bank = SceneDay;
+			while (!BankDay(bank) || bank == SceneDay && NowMinute >= BankCloses) bank++;
+			var counts = LocalSceneRoomService.Date(BankBusinessDay(bank, 1));
+			list.Add(new("Bank the checks", $"Take {Plural.Of(ChecksHere.Count(), "check")} to the bank", "before 3 PM on a weekday", 0f,
+				ChecksHere.Sum(c => c.Amount), counts, CashCertainty.Owed, !TooLate(counts), "The money counts the next business day." + Late(counts)));
+		}
+		if (ChecksAtBank > 0f) {
+			var counts = LocalSceneRoomService.Date(Office.Checks.Where(c => c.State == MailedCheckState.Banked && !c.Credited).Max(c => c.CreditDay));
+			list.Add(new("Checks at the bank", "Wait for the deposit to count", "already deposited", 0f, ChecksAtBank, counts, CashCertainty.Owed, !TooLate(counts),
+				"Nothing more to do." + Late(counts)));
+		}
+		foreach (var check in Office.Checks.Where(c => c.State == MailedCheckState.InMail && c.Firm)) {
+			var counts = CheckCounts(Math.Max(SceneDay, check.WrittenDay), DistanceModel.GetCityByName(check.Town ?? "")?.cityId);
+			list.Add(new("Check in the mail", "Wait for the post", check.From, 0f, Math.Max(check.Face, check.Amount), counts, CashCertainty.Owed, !TooLate(counts),
+				(check.Face > 0f ? "The invoice is due. Houses can short-pay." : "They have paid; it has to come and be banked.") + Late(counts)));
+		}
+		float statements = EnsureStops().Values.Sum(s => Math.Min(s.StatementDue, s.OpenBalance));
+		if (statements >= SmallestCheck) {
+			var due = new GameDate(today.year, today.month, Math.Max(13, Math.Min(today.day, 28)));
+			list.Add(new("Monthly statements", "Wait for the checks", "accounts pay around the 10th", 0f, statements, due, CashCertainty.Owed, !TooLate(due),
+				"Some skip a month, and a check has to be banked." + Late(due)));
+		}
+
+		foreach (var account in Office.DistributorAccounts.Where(a => a.Due >= .01f)) {
+			var counts = CheckCounts(LocalSceneRoomService.Day(NextStatementDay(today)), DistributorOf(account.DistributorId)?.homeCityId);
+			list.Add(new("Distributor's account", "Wait for the monthly statement", DistributorName(account.DistributorId), 0f, account.Due, counts, CashCertainty.Owed, !TooLate(counts),
+				"They send a statement and a check on the 1st." + Late(counts)));
 		}
 
 		// Wholesale paper: due on its own date, or sold now at a discount.
@@ -231,9 +273,10 @@ public partial class PlayerDesk {
 		for (int i = 0; i < ordered.Count; i++) {
 			var r = ordered[i].Receivable;
 			var due = AddDays(today, Math.Max(0, r.DueWeek - week) * 7);
+			if (ChecksByMail) due = CheckCounts(LocalSceneRoomService.Day(due), HouseTown(r.DistributorId));
 			float rate = FactorRatePreview(i);
 			list.Add(new("Wholesale invoice", "Wait for the due date", HouseFor(r.DistributorId)?.distributorName ?? "a house", 0f, r.Amount, due,
-				CashCertainty.Owed, !TooLate(due), "Houses can short-pay or hold back against returns." + Late(due)));
+				CashCertainty.Owed, !TooLate(due), "They mail a check when it falls due, and can short-pay or hold back against returns." + Late(due)));
 			list.Add(new("Factor an invoice", "Sell the invoice now", "outstanding wholesale paper", r.Amount * (1f - rate), r.Amount * rate, today,
 				CashCertainty.Accepted, true, $"{rate:P0} on the dollar, today."));
 		}

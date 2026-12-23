@@ -45,7 +45,21 @@ public partial class PlayerDeskPanel {
 
 	private static void AddTravelTonightPreview(Button button, PlayerDesk desk, int hours) {
 		bool bus = desk.ActiveMode == PlayerDesk.TransportMode.Bus;
-		if (TimeManager.Instance?.CanAffordHours(hours, allowOvertime: !bus) == true)
-			AddTonightPreview(button, desk, desk.NowMinute + hours * 60, bus && hours >= 4 ? 60 : 0);
+		var clock = TimeManager.Instance;
+		if (clock == null) return;
+		if (bus && !clock.CanBoardBus) {
+			button.Disabled = true;
+			button.TooltipText = $"The last bus leaves at {clock.RegularWorkdayEndTime}.";
+			return;
+		}
+		if (desk.DriveTomorrowHours(hours) is > 0 and var tomorrow) {
+			button.Text += $" · ARRIVE TOMORROW ABOUT {PlayerDesk.ClockText((clock.WorkdayStartHour + tomorrow) * 60)}";
+			button.TooltipText = $"Too far for one day: a night at a motel on the way (${PlayerDesk.HotelNightly:N0}), and in by tomorrow. " + button.TooltipText;
+			return;
+		}
+		int arrival = desk.NowMinute + hours * 60;
+		button.Text += $" · ARRIVE {PlayerDesk.ClockText(arrival)}{(arrival >= 24 * 60 ? " NEXT DAY" : "")}";
+		if (bus || clock.CanAffordHours(hours, allowOvertime: true))
+			AddTonightPreview(button, desk, arrival, bus && hours >= 4 ? 60 : 0);
 	}
 }

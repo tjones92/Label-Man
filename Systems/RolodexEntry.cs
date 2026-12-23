@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using Godot;
 
 /// <summary>Discovery ladder for a DJ contact. Unknown DJs have no entry; the first entry starts at
@@ -60,6 +60,7 @@ public sealed class RolodexEntry {
     /// <summary>A call-back the player set after finding him off shift: "call back at 5 PM". Null = none standing.
     /// Costs nothing and holds nothing -- it is a note on the card that wakes a calendar skip and tells the player
     /// when the window opens.</summary>
+    public string mailingRecordId;
     public GameDate? callbackDate;
     public int callbackHour;
 
@@ -166,6 +167,7 @@ public sealed class RolodexEntrySaveData {
     public List<PendingRecordMemorySaveData> PendingMemories { get; set; } = new();
     public List<string> Log     { get; set; } = new();
     public List<string> AcetatesPlayed { get; set; } = new();
+    public string MailingRecordId { get; set; }
     public int CallbackYear { get; set; }   // 0 = no call-back standing
     public int CallbackMonth { get; set; }
     public int CallbackDay { get; set; }
@@ -183,6 +185,7 @@ public sealed class RolodexEntrySaveData {
         PendingMemories = e.pendingMemories.ConvertAll(PendingRecordMemorySaveData.From),
         Log = new List<string>(e.log),
         AcetatesPlayed = new List<string>(e.acetatesPlayed),
+        MailingRecordId = e.mailingRecordId,
         CallbackYear = e.callbackDate?.year ?? 0, CallbackMonth = e.callbackDate?.month ?? 0,
         CallbackDay = e.callbackDate?.day ?? 0, CallbackHour = e.callbackHour,
         LabelIntroduced = e.labelIntroduced, MovingReadWeek = e.movingReadWeek
@@ -199,6 +202,7 @@ public sealed class RolodexEntrySaveData {
         pendingMemories = (PendingMemories ?? new List<PendingRecordMemorySaveData>()).ConvertAll(m => m.ToMemory()),
         log = Log ?? new List<string>(),
         acetatesPlayed = AcetatesPlayed ?? new List<string>(),
+        mailingRecordId = MailingRecordId,
         callbackDate = CallbackYear > 0 ? new GameDate(CallbackYear, CallbackMonth, CallbackDay) : null,
         callbackHour = CallbackHour,
         labelIntroduced = LabelIntroduced, movingReadWeek = MovingReadWeek

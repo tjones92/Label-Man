@@ -10,6 +10,7 @@ public enum TradeChartKind { Hot100, TopLps, RnB, Country, EasyListening, Region
 public sealed class TradeChartRow {
 	public RecordRuntimeData Record;
 	public int Rank, LastRank;
+	public string Evidence;
 }
 
 /// <summary>A list ready to print: its title, what it ranks, and the rows (empty with a note when the list is not
@@ -40,6 +41,11 @@ public static class TradeCharts {
 
 	/// <summary>Billboard's Easy Listening list began in July 1961.</summary>
 	public static readonly GameDate EasyListeningFirstIssue = new(1961, 7, 17);
+
+	/// <summary>Billboard ran no R&amp;B singles list between these two issues (last printed Nov 23, 1963; back Jan 30, 1965) and
+	/// never said why. Nothing in the simulation reads the list, so only the printed page has the gap.</summary>
+	public static readonly GameDate RnBLastIssue = new(1963, 11, 23), RnBReturnIssue = new(1965, 1, 30);
+	public static bool RnBListSuspended(GameDate issue) => issue > RnBLastIssue && issue < RnBReturnIssue;
 
 	public const int GenreListSize = 50, EasyListeningSize = 40, RegionalListSize = 30;
 
@@ -110,6 +116,13 @@ public static class TradeCharts {
 			view.Note = "THE TRADE DOES NOT PRINT AN EASY LISTENING LIST UNTIL JULY 17, 1961.";
 			return view;
 		}
+		GameDate issue = manager.ChartWeekEndingDate;
+		if (kind == TradeChartKind.RnB && RnBListSuspended(issue)) {
+			view.Note = $"{TradeName} HAS PRINTED NO R&B LIST SINCE THE NOVEMBER 23, 1963 ISSUE.\nR&B RECORDS STILL PLACE ON THE HOT 100 AND IN REGIONAL ACTION.";
+			return view;
+		}
+		// The first list after the gap has no last week to compare with.
+		bool firstBack = kind == TradeChartKind.RnB && issue >= RnBReturnIssue && RnBListSuspended(issue.AddDays(-7));
 
 		List<RecordRuntimeData> pool = manager.GetAllRecords()
 			.Where(r => r.baseRecord != null && r.baseRecord.format != ReleaseFormat.Album && Carries(kind, r.baseRecord.primaryGenre))
@@ -123,7 +136,7 @@ public static class TradeCharts {
 				.OrderByDescending(r => r.unitsPreviousWeek).ThenByDescending(r => r.totalUnitsSold).ThenBy(r => r.baseRecord.recordId, StringComparer.Ordinal))
 			before[record] = ++lastRank;
 		for (int i = 0; i < now.Count; i++)
-			view.Rows.Add(new TradeChartRow { Record = now[i], Rank = i + 1, LastRank = before.TryGetValue(now[i], out int was) && was <= size ? was : 0 });
+			view.Rows.Add(new TradeChartRow { Record = now[i], Rank = i + 1, LastRank = firstBack ? -1 : before.TryGetValue(now[i], out int was) && was <= size ? was : 0 });
 		if (view.Rows.Count == 0) view.Note = "NOTHING OF THIS KIND SOLD THIS WEEK.";
 		return view;
 	}
@@ -141,15 +154,25 @@ public static class TradeCharts {
 		string heading = countersOnly ? "REGIONAL ACTION · COUNTER SALES" : "REGIONAL ACTION";
 		var view = new TradeChartView { Title = $"{TradeName} {heading} — {name.ToUpperInvariant()}", Noun = "SINGLES", ListName = list };
 		if (region == null) return view;
-		List<RecordRuntimeData> top = manager.GetAllRecords()
+		int week = manager.GetCurrentChartWeek();
+		var top = manager.GetAllRecords()
 			.Where(r => r.baseRecord != null && r.baseRecord.format != ReleaseFormat.Album)
-			.Select(r => (Record: r, Units: RegionalActionUnits(r, region.regionId, manager.GetCurrentChartWeek(), countersOnly)))
+			.Select(r => (Record: r, Units: RegionalActionUnits(r, region.regionId, week, countersOnly)))
 			.Where(r => r.Units > 0)
 			.OrderByDescending(r => r.Units).ThenBy(r => r.Record.baseRecord.recordId, StringComparer.Ordinal)
-			.Select(r => r.Record)
 			.Take(RegionalListSize).ToList();
-		for (int i = 0; i < top.Count; i++)
-			view.Rows.Add(new TradeChartRow { Record = top[i], Rank = i + 1, LastRank = -1 });
+		for (int i = 0; i < top.Count; i++) {
+			var (record, units) = top[i];
+			// The copies behind a place are printed only for the player's own record; the trade never published a rival's count.
+			bool own = record.baseRecord.isPlayerOwned;
+			string evidence = $"#{i + 1} of {top.Count} listed" +
+				(own ? $" · {units:N0} {(countersOnly ? "settled trunk copies" : "counted regional copies")}" : "");
+			if (own && countersOnly && PlayerDesk.Instance is { } desk) {
+				int previous = desk.SettledRegionalTrunkUnits(record.baseRecord.recordId, region.regionId, week - 1, true);
+				if (previous > 0) evidence += $" · {previous:N0} last issue";
+			}
+			view.Rows.Add(new TradeChartRow { Record = record, Rank = i + 1, LastRank = -1, Evidence = evidence });
+		}
 		if (view.Rows.Count == 0) view.Note = countersOnly ? "NO TRUNK SALES REPORTED FROM THIS MARKET THIS WEEK." : "NO SALES REPORTED FROM THIS MARKET THIS WEEK.";
 		return view;
 	}

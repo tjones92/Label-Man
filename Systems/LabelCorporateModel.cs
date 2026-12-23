@@ -283,6 +283,15 @@ public static class LabelCorporateModel {
                 } else department.excessReviews = 0;
             }
         }
+        // --midtier-distress-cuts: a failing MidTier lets staff go monthly, on the same severance. Off: Cuts is false.
+        if (Staff && MidTierDistressCuts.Cuts(label)) {
+            foreach (var department in company.departments) {
+                double removed = MidTierDistressCuts.StaffToRelease(department);
+                if (removed <= 0) continue;
+                LabelCompanyAccounts.ChangeCash(label, (float)(-removed * Wage(department.department) * WageIndex(Year(period))), LabelCashKind.Restructuring);
+                department.employees -= removed;
+            }
+        }
         Quote(label, company, Year(period + 1), period + 1);
     }
 

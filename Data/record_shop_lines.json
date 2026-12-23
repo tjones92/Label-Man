@@ -238,19 +238,19 @@
       "id": "access_owner",
       "slot": "pass",
       "conditions": { "reason": "access" },
-      "text": "The owner won't stock records for the Black trade. That's the rule at this counter"
+      "text": "The owner won't stock records for the R&B trade. That's the rule at this counter"
     },
     {
       "id": "access_boss",
       "slot": "pass",
       "conditions": { "reason": "access" },
-      "text": "I don't make the rules here. The boss won't order for the Black trade"
+      "text": "I don't make the rules here. The boss won't order for the R&B trade"
     },
     {
       "id": "access_counter",
       "slot": "pass",
       "conditions": { "reason": "access" },
-      "text": "The owner says we don't serve the Black trade at this counter. I can't put in your order"
+      "text": "The owner says we don't serve the R&B trade at this counter. I can't put in your order"
     },
     {
       "id": "fit_counter",

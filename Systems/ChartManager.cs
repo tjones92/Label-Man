@@ -457,6 +457,7 @@ public partial class ChartManager : Node {
 		BritishLabelDeferral.Configure(SimulationArguments.Get());
 		MidTierNationalAr.Configure(SimulationArguments.Get());
 		MidTierGoingConcernCash.Configure(SimulationArguments.Get());
+		MidTierDistressCuts.Configure(SimulationArguments.Get());
 		LaunchPushSaturation.Configure(SimulationArguments.Get());
 		ArtistWrittenHookScale.Configure(SimulationArguments.Get());
 		ArtistMomentumHalfLife.Configure(SimulationArguments.Get());
@@ -508,6 +509,7 @@ public partial class ChartManager : Node {
 		RecordCampaignSpend.Configure(SimulationArguments.Get());
 		PeriodAiPublishing.Configure(SimulationArguments.Get());
 		CrossCollateralizedRenewal.Configure(SimulationArguments.Get());
+		RoyaltyAccounts.Configure(SimulationArguments.Get());
 		AlbumLaunchReserve.Configure(SimulationArguments.Get());
 		PeriodListPrices.Configure(SimulationArguments.Get());
 		SingleStudioModifier.Configure(SimulationArguments.Get());
@@ -895,12 +897,24 @@ public partial class ChartManager : Node {
 	// PRE-WARMING
 	// ========================================================================
 
+	internal GameDate FirstPrewarmDate => (TimeManager.Instance?.CurrentDate ?? GameDate.StartDate)
+		.SubtractWeeks(Math.Max(0, prewarmWeeks - 1));
+
 	private void PrewarmSimulation() {
 		if (debugMode) GD.Print("ChartManager: Pre-warming simulation...");
 		foreach (var region in allRegions) region.SetGenreMarketV2Live(false);
 
+		var openingRecords = allRecords;
+		GameDate firstWeek = FirstPrewarmDate;
+		foreach (var record in openingRecords) {
+			GameDate issued = record.baseRecord.releaseDate;
+			if (issued.year > 0 && issued < firstWeek) record.weeksSinceRelease = firstWeek.WeeksDifference(issued);
+		}
 		for (int week = 0; week < prewarmWeeks; week++) {
-			SimulateWeek(triggerEvents: false);
+			GameDate through = firstWeek.AddDays(week * 7);
+			allRecords = openingRecords.Where(r => r.baseRecord.releaseDate <= through).ToList();
+			artistHeatCacheWeek = -1;
+			SimulateWeek(triggerEvents: false, fillOpeningChart: week == prewarmWeeks - 1);
 
 			if (debugMode && week == 0) {
 				var topByPoints = allRecords
@@ -910,6 +924,7 @@ public partial class ChartManager : Node {
 			}
 		}
 
+		allRecords = openingRecords;
 		if (debugMode) GD.Print($"ChartManager: Generated {allRecords.Count} initial records");
 
 		int preCount = allRecords.Count;
@@ -1281,7 +1296,7 @@ public partial class ChartManager : Node {
 	// CHART SIMULATION (Core Loop)
 	// ========================================================================
 
-	private void SimulateWeek(bool triggerEvents) {
+	private void SimulateWeek(bool triggerEvents, bool fillOpeningChart = false) {
 		var profileStart = SimulationPerformanceProfiler.Begin();
 		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
 		int month = TimeManager.Instance?.CurrentDate.month ?? 1;
@@ -1393,6 +1408,7 @@ public partial class ChartManager : Node {
 						genreMarketLive && !record.cohortOpportunityColdStartFallback ? record.cohortOpportunityNormalizer : singleOpportunityNormalization
 					);
 
+				if (PlayerDesk.LegalDemand(record.baseRecord, region.regionId) is var legal and not 1f) regionalSales = Mathf.RoundToInt(regionalSales * legal);
 				regionalData.unitsInStores = Mathf.Max(0, regionalData.unitsInStores - regionalSales);
 				regionalData.unitsSoldThisWeek = regionalSales;
 				regionalData.feedbackUnitsDelta = 0;
@@ -1486,7 +1502,15 @@ public partial class ChartManager : Node {
 			.Select(kvp => kvp.Key)
 			.ToList();
 		// --chart-faller-report-depth: singles past their sales peak and ranked below the depth go unreported. Off: unchanged.
-		rawRanking = ChartFallerReportDepth.Filter(rawRanking);
+		var reported = ChartFallerReportDepth.Filter(rawRanking);
+		if (fillOpeningChart && reported.Count < chartSize && reported.Count < rawRanking.Count) {
+			// The opening issue has no live releases to fill out its survey. Use the strongest available fallers.
+			var included = reported.ToHashSet();
+			var backfill = rawRanking.Where(record => !included.Contains(record)).Take(chartSize - reported.Count).ToArray();
+			included.UnionWith(backfill);
+			reported = rawRanking.Where(included.Contains).ToList();
+		}
+		rawRanking = reported;
 
 		var rawPositions = rawRanking
 			.Select((record, index) => new { record, position = index + 1 })
@@ -1614,6 +1638,12 @@ public partial class ChartManager : Node {
 				int physicalLimit = PostRationStockClip.SkipsShelfCap(!isAlbum) ? int.MaxValue
 					: PostRationStockClip.SkipsIntentClip(!isAlbum) ? data.storeCapacityThisWeek
 					: Mathf.Min(data.unitsInStores, data.storeCapacityThisWeek);
+				float legal = PlayerDesk.LegalDemand(record.baseRecord, region.regionId);
+				if (legal != 1f) {
+					serviceable = Mathf.RoundToInt(serviceable * legal);
+					// Nobody buys past a court order, however loyal.
+					if (legal < 1f) physicalLimit = Mathf.Min(physicalLimit, serviceable);
+				}
 				serviceable = Mathf.Clamp(serviceable, 0, Mathf.Max(0, physicalLimit));
 				// Followers buy on sight (CelebrityFanbaseDesign.md §2.4): their launch intent joins the title's, inside
 				// its physical limit, before the format budgets clear. Shadow only books what they asked for. An LP's

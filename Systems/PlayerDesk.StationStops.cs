@@ -52,7 +52,7 @@ public partial class PlayerDesk : Node {
 		station = ChartManager.Instance?.GetRadioStation(stop.StationId);
 		if (station == null) { message = $"{stop.DisplayName} isn't on the air any more."; return false; }
 		if (string.IsNullOrEmpty(recordId)) { message = "Pick a single to service."; return false; }
-		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to service right now -- the master's out."; return false; }
+		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to service right now -- {OutReason(recordId)}."; return false; }
 		stockOnHand = StockFor(recordId);
 		if (stockOnHand == null || stockOnHand.PromoRemaining <= 0) { message = "No promo copies on hand -- press some, or strike a repress all-promo."; return false; }
 		return true;

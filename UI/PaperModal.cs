@@ -174,6 +174,22 @@ public partial class PaperModal : CanvasLayer {
 		return button;
 	}
 
+	public static Shortcut KeyShortcut(Key key) => new() { Events = new Godot.Collections.Array { new InputEventKey { Keycode = key } } };
+
+	private bool keyFocusGiven;
+
+	/// <summary>An action row in the body, answered by its letter, or by Enter on the one that has the focus. Rows stack, so
+	/// a sheet with several answers never runs off its side.</summary>
+	public Button AddKey(Key key, string text, Action onPress, ButtonKind kind = ButtonKind.Secondary) {
+		var button = new Button { Text = $"[{OS.GetKeycodeString(key)}]  {text}", CustomMinimumSize = new Vector2(0, 36),
+			Alignment = HorizontalAlignment.Left, AutowrapMode = TextServer.AutowrapMode.WordSmart, Shortcut = KeyShortcut(key) };
+		if (kind != ButtonKind.Secondary) StylePrimary(button, kind == ButtonKind.Danger ? Danger : Rust);
+		button.Pressed += () => { Close(); onPress?.Invoke(); };
+		Body.AddChild(button);
+		if (!keyFocusGiven) { keyFocusGiven = true; button.CallDeferred(Control.MethodName.GrabFocus); }
+		return button;
+	}
+
 	/// <summary>Closes without answering. Used by Escape.</summary>
 	public void Cancel() {
 		if (closed) return;

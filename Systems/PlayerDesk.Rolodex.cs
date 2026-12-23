@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
@@ -427,9 +427,8 @@ public partial class PlayerDesk : Node {
 			message = $"{entry.displayName} isn't picking up for you today. Leave it and try him tomorrow.";
 			return null;
 		}
+		if (!TakeOfficePhoneTime(DialMinutes)) { message = "There isn't a free line to dial from."; return null; }
 		djDialsToday[entry.djId] = dialsSoFar + 1;
-
-		DeskSpendMinutes(DialMinutes);
 		callAttemptsToday++;
 
 		var call = new RolodexCall { entry = entry, ctx = c, recordId = recordId, minutesSpent = DialMinutes };
@@ -445,7 +444,9 @@ public partial class PlayerDesk : Node {
 			return call;
 		}
 
-		ConnectFailure fail = RollConnection(c, entry);
+		bool returning = entry.mailingRecordId != null && entry.mailingRecordId == recordId && c.HasRecord;
+		ConnectFailure fail = returning && RolodexShifts.ReachableAt(c.shift, c.hour)
+			? ConnectFailure.None : RollConnection(c, entry);
 		if (fail != ConnectFailure.None) {
 			call.stage = CallStage.NotConnected;
 			call.failure = fail;
@@ -468,7 +469,10 @@ public partial class PlayerDesk : Node {
 		}
 		entry.shiftKnown = true;
 		call.stage = CallStage.Open;
-		OpenBeats(call);
+		if (returning) {
+			entry.mailingRecordId = null;
+			OpenBeats(call, $"Thanks for calling back about “{c.baseRecord.title}”. {MailingReaction(c)}");
+		} else OpenBeats(call);
 		message = "";
 		Changed?.Invoke();
 		return call;
@@ -542,10 +546,25 @@ public partial class PlayerDesk : Node {
 	// BEATS 1-3: opening, passive reads, situation read
 	// ========================================================================================
 
-	private void OpenBeats(RolodexCall call) {
+	private static float DjListeningScore(RolodexCallContext c) =>
+		(c.recordHook * 0.6f + c.recordProduction * 0.4f) * Mathf.Clamp(c.djGenreAffinity, 0.6f, 1.3f)
+			+ (c.djTaste - 0.5f) * 0.10f;
+
+	internal bool InterestedInMailing(RadioStation station, string recordId) {
+		var c = BuildCallContext(new RolodexEntry { stationId = station.stationId, djId = station.leadDjId }, recordId);
+		return c.dj != null && c.HasRecord && c.isServiced && c.formatAdmittance >= 0.30f && DjListeningScore(c) >= 0.60f;
+	}
+
+	private static string MailingReaction(RolodexCallContext c) => c.formatAdmittance < 0.08f
+		? "I can’t put it on this station, but I wanted you to know it got here."
+		: c.recordHook >= c.recordProduction
+			? "That chorus stuck with me. What can I tell the program director?"
+			: "I like the sound you got on that side. How’s it doing in the shops?";
+
+	private void OpenBeats(RolodexCall call, string opening = null) {
 		RolodexCallContext c = call.ctx;
 
-		call.Say(RolodexSceneBeat.Opening, RolodexFragments.Pick(RolodexSceneBeat.Opening, c)
+		call.Say(RolodexSceneBeat.Opening, opening ?? RolodexFragments.Pick(RolodexSceneBeat.Opening, c)
 			?? "\"Yeah, go ahead.\"", speaker: call.entry.displayName);
 
 		foreach (CallLine read in PassiveReads(c)) call.transcript.Add(read);

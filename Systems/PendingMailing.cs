@@ -21,6 +21,7 @@ public sealed class PendingMailing {
 	public List<string> StationIds = new();
 	public int MailedWeek;
 	public int ResolveWeek;
+	public string OfficeRollKey;
 }
 
 /// <summary>Flat save record for one <see cref="PendingMailing"/> row.</summary>
@@ -30,16 +31,17 @@ public sealed class PendingMailingSaveData {
 	public List<string> StationIds { get; set; } = new();
 	public int MailedWeek { get; set; }
 	public int ResolveWeek { get; set; }
+	public string OfficeRollKey { get; set; }
 
 	public static PendingMailingSaveData From(PendingMailing m) => new() {
 		RecordId = m.RecordId, RegionId = m.RegionId,
 		StationIds = m.StationIds?.ToList() ?? new List<string>(),
-		MailedWeek = m.MailedWeek, ResolveWeek = m.ResolveWeek,
+		MailedWeek = m.MailedWeek, ResolveWeek = m.ResolveWeek, OfficeRollKey = m.OfficeRollKey,
 	};
 
 	public PendingMailing ToPendingMailing() => new() {
 		RecordId = RecordId, RegionId = RegionId,
 		StationIds = StationIds?.ToList() ?? new List<string>(),
-		MailedWeek = MailedWeek, ResolveWeek = ResolveWeek,
+		MailedWeek = MailedWeek, ResolveWeek = ResolveWeek, OfficeRollKey = OfficeRollKey,
 	};
 }

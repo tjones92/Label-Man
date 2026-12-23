@@ -34,6 +34,17 @@ public partial class PlayerMenuChecks : Node {
 					"The fatigue tooltip target follows the arc and leaves the portrait clickable");
 			}
 			await Capture("office");
+			var clockButton = office.GetNode<Button>("MainHud/OfficeClock");
+			var readout = Descendants(clockButton).OfType<Label>().Single();
+			Check(readout.Text == TimeManager.Instance.GetTimeString(), "The office clock shows only the time");
+			Check(readout.GetThemeFont("font").GetStringSize("12:30 PM", fontSize: readout.GetThemeFontSize("font_size")).X
+				<= readout.Size.X - 24, "A two-digit hour fits between the clock rivets");
+			Click(clockButton);
+			await Frame();
+			var calendar = office.GetNode<PopupPanel>("CalendarPopup");
+			Check(calendar.Visible, "The portrait clock opens time-skip options");
+			calendar.Hide();
+			await Frame();
 			Click(toggle);
 			Check(files.GetMouseFilterWithOverride() == Control.MouseFilterEnum.Ignore, "Moving paper cannot open Files");
 			await ToSignal(GetTree().CreateTimer(.32), SceneTreeTimer.SignalName.Timeout);

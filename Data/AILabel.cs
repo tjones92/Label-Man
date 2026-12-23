@@ -372,7 +372,8 @@ public partial class AILabel : Resource {
 	internal float SigningReserve() => EconomicLabelLifecycle.Enabled && !isPlayerOwned
 		? EconomicLabelLifecycle.CommitmentReserve(this, signing: true) : GetMonthlyOverhead() * 2f;
 
-	public bool CanAffordToSign(float advanceCost) => cashReserves - advanceCost > SigningReserve();
+	// --midtier-distress-cuts: a firm letting acts go signs nobody. Off: InDistress is false.
+	public bool CanAffordToSign(float advanceCost) => !MidTierDistressCuts.InDistress(this) && cashReserves - advanceCost > SigningReserve();
 	
 	/// <summary>The label's advance for this act: the act's own going rate while it is unproven, the legacy tier price once
 	/// its record proves out (see <see cref="ContractPricing"/>).</summary>
@@ -471,6 +472,7 @@ public partial class AILabel : Resource {
 	/// </summary>
 	public float SignArtist(SimulatedArtist artist, int currentYear, ContractTermSheet sheet) {
 		if (roster == null) roster = new List<SimulatedArtist>();
+		float carried = RoyaltyAccounts.OpenAccount(artist, labelId);
 		artist.labelId = labelId;
 		artist.isPlayerOwned = isPlayerOwned;
 		artist.signedYear = currentYear;
@@ -478,7 +480,7 @@ public partial class AILabel : Resource {
 		// the pre-contract history needed to distinguish first contracts from
 		// experienced free-agent returns.
 		artist.royaltyRate = sheet.RoyaltyRate;
-		artist.unrecoupedAdvance = sheet.Advance;
+		artist.unrecoupedAdvance = carried + sheet.Advance;
 		artist.contractLength = sheet.TermYears;
 		artist.contractExpiresYear = currentYear + artist.contractLength;
 		artist.contractExpiresWeek = (ChartManager.Instance?.GetCurrentChartWeek() ?? 0) + artist.contractLength * 52;
@@ -847,9 +849,12 @@ public partial class AILabel : Resource {
 		// whatever the town charges for the room. There is no per-artist line because the player's marginal
 		// cost of an act is already charged where it lands -- studio time, pressing, gas on the road.
 		// Player-only, so the AI economy's overhead schedule is untouched.
-		if (isPlayerOwned) return CityProfiles.MonthlyOverhead(homeCityId);
+		if (isPlayerOwned) return CityProfiles.MonthlyOverhead(homeCityId) + PlayerOfficeOverheadDelta;
 		return LabelCorporateModel.MonthlyOverhead(this, GetLegacyMonthlyOverhead());
 	}
+
+	// The player office owns the lease and service records. Rebound when that office loads.
+	internal float PlayerOfficeOverheadDelta { get; set; }
 
 	public float GetLegacyMonthlyOverhead() {
 		float baseOverhead = tier switch {

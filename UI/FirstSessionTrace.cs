@@ -115,7 +115,7 @@ public partial class FirstSessionTrace : Node {
 		t.nextUpLines.Add((line, t.log.Count, Now()));
 	}
 
-	/// <summary>The desk refused the action just taken (a red Post-it).</summary>
+	/// <summary>The desk refused the action just taken (a memo-pad slip).</summary>
 	public static void Refused(string message) {
 		var t = Current; if (t == null || t.finished) return;
 		t.lastRefusal = message; t.refusals++;

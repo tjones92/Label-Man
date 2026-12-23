@@ -212,8 +212,7 @@ public partial class ChartDetailPanel : Control
 		// Bullet and anchor are Hot 100 movement marks; a list ranked on a week's sales does not award them.
 		if (!OnList && record.isBullet) Stamp("Bullet", new Color("2f6b2a"), -0.04f);
 		if (!OnList && record.isAnchor) Stamp("Anchor", RubberStamp.Red, 0.04f);
-		if (record.totalUnitsSold >= 1000000) Stamp("Million seller", RubberStamp.Red, -0.06f);
-		else if (record.totalUnitsSold >= 500000) Stamp("Gold record", new Color("9c6a00"), 0.05f);
+		if (GoldRecordAward.IsGold(record.baseRecord, record.totalUnitsSold)) Stamp("Gold record", new Color("9c6a00"), 0.05f);
 		stampRow.Visible = stampRow.GetChildCount() > 0;
 	}
 
@@ -416,7 +415,7 @@ public partial class ChartDetailPanel : Control
 			chartCommentaryText.Text = OnList
 				? JournalisticDescriptor.GetListMovementComment(record, listRow.Rank, listRow.LastRank)
 				: JournalisticDescriptor.GetChartMovementComment(record);
-			// Regional action keeps no week-on-week memory, so it has no movement to remark on; don't leave a blank line.
+			if (OnList && listRow.Evidence != null) chartCommentaryText.Text = listRow.Evidence;
 			chartCommentaryText.Visible = chartCommentaryText.Text.Length > 0;
 		}
 
@@ -433,6 +432,13 @@ public partial class ChartDetailPanel : Control
 	private void PopulateSalesSummary(RecordRuntimeData record)
 	{
 		if (salesSummaryText == null) return;
+
+		// Only the player's own books hold a count. A rival's sales were its own business; the trade went by the chart and
+		// by what dealers reported, so that is all the card says about somebody else's record.
+		if (!record.baseRecord.isPlayerOwned) {
+			salesSummaryText.Text = TradeStanding(record);
+			return;
+		}
 
 		var sb = new StringBuilder();
 		sb.Append($"Sold {FormatNumber(record.unitsThisWeek)} units this week");
@@ -452,15 +458,39 @@ public partial class ChartDetailPanel : Control
 		sb.AppendLine();
 		sb.Append($"Total sales: {FormatNumber(record.totalUnitsSold)}");
 		sb.AppendLine();
-		sb.Append(GetSalesTierDescription(record.totalUnitsSold));
+		sb.Append(GetSalesTierDescription(record));
 
 		salesSummaryText.Text = sb.ToString();
 	}
 
-	public static string GetSalesTierDescription(int totalSales)
+	/// <summary>What the trade can say about another label's record: which way it is moving and whether a gold record
+	/// was announced. Never a count.</summary>
+	private string TradeStanding(RecordRuntimeData record)
 	{
-		if (totalSales >= 1000000) return "★ MILLION SELLER ★";
-		else if (totalSales >= 500000) return "Gold Record territory.";
+		int place = Place, was = OnList ? listRow.LastRank : record.lastWeekPosition;
+		string line = place <= 0 ? "Off the list this week."
+			: was < 0 ? "Dealers report it selling."
+			: was == 0 ? "New on the dealers' reports this week."
+			: place < was ? "Dealers report it moving up."
+			: place > was ? "Dealers report it slowing."
+			: "Dealers report steady sales.";
+		string award = SalesStanding(record, "");
+		return line + (award.Length > 0 ? "\n" + award : "") + "\nThe label keeps its own count.";
+	}
+
+	/// <summary>The sales remark after <paramref name="lead"/>: the ledger's own for the player's record, and for anyone else's
+	/// only an award the label would have advertised. Empty when there is nothing public to say.</summary>
+	public static string SalesStanding(RecordRuntimeData record, string lead)
+	{
+		if (record.baseRecord.isPlayerOwned) return lead + GetSalesTierDescription(record);
+		return GoldRecordAward.IsGold(record.baseRecord, record.totalUnitsSold) ? lead + "★ GOLD RECORD ★" : "";
+	}
+
+	public static string GetSalesTierDescription(RecordRuntimeData record)
+	{
+		int totalSales = record.totalUnitsSold;
+		if (GoldRecordAward.IsGold(record.baseRecord, totalSales)) return "★ GOLD RECORD ★";
+		else if (totalSales >= 500000) return "Better than half a million sold.";
 		else if (totalSales >= 250000) return "A certified hit.";
 		else if (totalSales >= 100000) return "Solid commercial performance.";
 		else if (totalSales >= 50000) return "Respectable sales.";

@@ -95,7 +95,7 @@ public partial class PlayerDesk {
         var offer = StudioRoomIds().Contains(roomId) ? StudioOffer(roomId, artist.artistId, engineerId) : null;
         if (offer == null) { message = "That room is not one you can book from here."; return false; }
         if (offer.Locked != null) { message = offer.Locked; return false; }
-        if (offer.Overnight) { message = $"{offer.Room.Name} is a {offer.DriveHours}h drive: too far to drive and record the same day. Drive up with the band and stay the night."; return false; }
+        if (offer.Overnight) { message = $"{offer.Room.Name} is a {offer.DriveHours}h {offer.Ride}: too far to go and record the same day. Go up with the band and stay the night."; return false; }
         if (engineerId != null && offer.Room.EngineerId != engineerId) {
             message = StudioPeople.HomeRoomId(engineerId) == roomId ? "That engineer is not in the building today."
                 : StudioGuestEngineer(offer.Room, artist.artistId, engineerId, offer.StaffedFor, out _, out _) ?? "That engineer can't come today.";
@@ -118,7 +118,7 @@ public partial class PlayerDesk {
         }
         // A late night runs past the hard stop, to the small hours; any other date has to finish by it.
         if (!Require(options.LateNight ? offer.DriveHours : offer.DriveHours + hours, out message)) {
-            if (!offer.Local) message = $"The {offer.DriveHours}h drive and a {hours}h date won't fit before the {clock.HardStopTime} hard stop. Start early in the day.";
+            if (!offer.Local) message = $"The {offer.DriveHours}h {offer.Ride} and a {hours}h date won't fit before the {clock.HardStopTime} hard stop. Start early in the day.";
             return false;
         }
         if (options.LateNight && start + hours * 60 > lateStop) { message = $"The room closes at {ClockText(lateStop)}; {hours}h from the start won't fit. Book fewer hours."; return false; }
@@ -153,11 +153,12 @@ public partial class PlayerDesk {
         float hired = (house?.Insists == true ? house.Fee : 0) + (backing?.Fee ?? 0) + (producer?.Fee ?? 0);
         if (Label.cashReserves < roomCost + playerFee + hired + offer.Gas) {
             float need = roomCost + playerFee + hired + offer.Gas;
-            message = $"The room{(playerFee + hired > 0 ? ", musicians" : "")}{(offer.Local ? "" : " and gas")} cost ${need:N0}; you are ${need - Label.cashReserves:N0} short."; return false;
+            message = $"The room{(playerFee + hired > 0 ? ", musicians" : "")}{(offer.Local ? "" : " and " + offer.FareWord)} cost ${need:N0}; you are ${need - Label.cashReserves:N0} short."; return false;
         }
         // An out-of-town date starts with the drive, through the ordinary road owner: its hours, its gas, and the
         // player physically in that town afterwards. The act rides along. On a studio trip the drive is behind you.
         if (!offer.Local && !Travel(room.CityId, out message)) return false;
+        if (!offer.Local) PayBandFares(offer, artist);
         start = clock.CurrentHour * 60 + clock.CurrentMinute;
         var session = new PendingSession {
             ArtistId = artist.artistId, Date = today, Tier = tier, Hours = hours, Cost = roomCost + playerFee, ManualSelection = true,
@@ -185,13 +186,13 @@ public partial class PlayerDesk {
         if (booked != null && artist.members.FirstOrDefault(m => m.personId == booked.ReplacesPersonId) is { } sat)
             session.Hires.Add(new StudioSessionHire {
                 PersonId = booked.PersonId ?? "session:" + booked.Name, Name = booked.Name, ReplacesPersonId = sat.personId, ReplacesName = sat.firstName,
-                Role = booked.PersonId != null ? booked.Role : sat.primaryRole, Skill = booked.Skill, Reading = booked.SightReading, Fee = booked.Fee, Lift = session.SessionLift,
+                Role = booked.PersonId != null ? booked.Role : sat.primaryRole, Skill = booked.Skill, Reading = booked.SightReading, Fee = booked.Fee, Travel = booked.TravelFee, Lift = session.SessionLift,
                 EnsembleLift = Sings(sat.primaryRole) ? 0 : Math.Clamp(.25f * (booked.Skill - MemberPlaying(sat)), 0, .06f)
             });
         session.ElapsedMinutes = room.SetupMinutes; session.Work.DayElapsed[0] = room.SetupMinutes;
         // An evening date comes after everyone's day: the band arrives with some of it still on them.
         session.WorkloadMinutes = room.SetupMinutes * .25f + (options.Evening ? StudioEveningWorkload : 0);
-        if (!offer.Local) session.ActionLog.Add($"Drove {offer.DriveHours}h to {DistanceModel.GetCityById(room.CityId)?.name} with the band (${offer.Gas:N0} gas).");
+        if (!offer.Local) session.ActionLog.Add(StudioTripLine(offer.Mode, offer.DriveHours, room.CityId, offer.Gas) + ".");
         if (room.Renown >= .01f) session.ActionLog.Add($"Room rate ${room.HourlyRate:N0} an hour (posted before its records got around: ${room.BaseRate:N0}).");
         session.ActionLog.Add($"Setup: {room.SetupMinutes} minutes. Room ${roomCost:N0}; booked musician ${playerFee:N0}; stock, playback and house finish included.");
         if (!string.IsNullOrEmpty(room.EngineerName))

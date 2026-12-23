@@ -28,7 +28,7 @@ public static class ScoutingRivalCourtshipChecks {
         var desk = PlayerDesk.Instance; var clock = TimeManager.Instance; var am = ArtistManager.Instance;
         string[] args = OS.GetCmdlineUserArgs();
         string message;
-        ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+        ulong seed = BandLife.WorldSeed;
 
         // 0. Flags: historical advances and live-draw recognition are on by default, each with an explicit off control.
         Check(ContractPricing.HistoricalAdvances && LocalScenes.LiveDrawRecognition && LocalScenes.RivalOffers, "historical advances, live-draw recognition and rival offers default on");

@@ -11,6 +11,7 @@ public partial class PlayerDesk {
 	public sealed class ShopStockReport {
 		public Dictionary<string, ShopStockCount> Records { get; set; } = new(StringComparer.Ordinal);
 		public float Balance { get; set; }
+		public int? ObservedDay { get; set; }
 	}
 
 	private static void LearnShopStock(PlayerStop shop) {
@@ -18,7 +19,8 @@ public partial class PlayerDesk {
 		shop.StockReport = new ShopStockReport {
 			Records = shop.OnHand.ToDictionary(pair => pair.Key,
 				pair => new ShopStockCount(pair.Value.Remaining, pair.Value.Placed, pair.Value.ReturnRequested), StringComparer.Ordinal),
-			Balance = shop.OpenBalance
+			Balance = shop.OpenBalance,
+			ObservedDay = LocalSceneRoomService.Day(TimeManager.Instance.CurrentDate)
 		};
 	}
 
@@ -40,18 +42,24 @@ public partial class PlayerDesk {
 		return TimeManager.Instance?.CanAffordMinutes(ShopStockCallMinutes) == true ? null : "Not enough time left today.";
 	}
 
+	internal float ShopStockCallToll(string stopId) => OfficeTollTo(GetStop(stopId)?.CityId, ShopStockCallMinutes);
+
 	internal bool CallShopForStock(string stopId, out string message) {
 		var shop = GetStop(stopId);
 		if (shop?.Kind != StopKind.Shop) { message = "No such record shop."; return false; }
 		message = ShopStockCallBlocked();
 		if (message != null) return false;
-		if (!DeskSpendMinutes(ShopStockCallMinutes)) { message = "Not enough time left today."; return false; }
+		float toll = ShopStockCallToll(stopId);
+		int day = SceneDay;
+		if (!TakeOfficePhoneTime(ShopStockCallMinutes)) { message = "The stock call needs a free line and time at the desk."; return false; }
+		if (toll > 0f) Office.Tolls.Add(new(shop.DisplayName, null, "Owner", day, ShopStockCallMinutes, toll));
 		LearnShopStock(shop);
 		var titles = shop.StockReport.Records.Where(pair => pair.Value.Remaining > 0)
 			.Select(pair => $"“{TitleForRecord(pair.Key)}” × {pair.Value.Remaining:N0}");
 		string stock = string.Join(", ", titles);
 		message = stock.Length == 0 ? $"{shop.DisplayName} has none of your records on the shelf."
 			: $"{shop.DisplayName} has {stock} on the shelf.";
+		if (toll > 0f) message += $" ${toll:F2} long distance on the next bill.";
 		Note(message);
 		Changed?.Invoke();
 		return true;
@@ -124,7 +132,7 @@ public partial class PlayerDesk {
 		return SceneDialogue.RecordShop.Pick($"{stop.StopId}|{recordId}", "pass", new Dictionary<string, string> {
 			["reason"] = reason
 		}) ?? (reason switch {
-			"access" => "The owner won't order records for the Black trade at this counter",
+			"access" => "The owner won't order records for the R&B trade at this counter",
 			"fit" => "I don't have the customers for that one",
 			_ => "come back once it's played somewhere"
 		});

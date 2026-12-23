@@ -36,6 +36,7 @@ public partial class PlayerDesk {
 			message = "This act already has that song."; return false;
 		}
 		var song = CompositionCatalogService.GetSong(songId);
+		if (OutsideSongBlock(song) is { } shut) { message = shut; return false; }
 		if (song?.originKind != SongOriginKind.ProfessionalOffice || !ProfessionalWritingMarket.TryLicense(song, Label, artist, out message)) return false;
 		var date = TimeManager.Instance.CurrentDate;
 		rehearsals.Add(new CoverRehearsal { ArtistId = artist.artistId, SongId = songId, Title = song.title, Genre = song.primaryGenre,

@@ -1,72 +1,183 @@
+using Godot;
 using System;
 using System.Collections.Generic;
-using Godot;
 
-/// <summary>
-/// Small office sounds made in code rather than shipped (the same trick as the New Game walk-in): knuckles on a wooden
-/// door, a door that needs oil, a sheet of paper. Played fire-and-forget on a player that frees itself. Silent when headless.
-/// </summary>
+/// <summary>Short, original office sounds. Each material has its own resonances and friction spectrum.</summary>
 public static class OfficeFoley {
-	private const float Rate = 22050;
+	private const int Rate = 32000;
 	private static readonly Dictionary<string, AudioStreamWav> Cache = new();
+	private static readonly Random Variation = new(1960); // Never advance the simulation's random stream.
 
-	public static void Play(Node host, string sound, float volumeDb = -4f) {
-		if (host == null || !GodotObject.IsInstanceValid(host) || DisplayServer.GetName() == "headless") return;
-		var player = new AudioStreamPlayer { Stream = Get(sound), VolumeDb = volumeDb };
+	public static AudioStreamPlayer Play(Node host, string sound, float volumeDb = -4f) {
+		if (!GodotObject.IsInstanceValid(host) || !host.IsInsideTree() || DisplayServer.GetName() == "headless") return null;
+		var player = new AudioStreamPlayer {
+			Stream = Get(sound), VolumeDb = volumeDb,
+			PitchScale = sound == "ring" ? 1 : .97f + .06f * Variation.NextSingle()
+		};
 		host.AddChild(player);
 		player.Finished += player.QueueFree;
 		player.Play();
+		return player;
 	}
 
-	private static AudioStreamWav Get(string key) {
-		if (!Cache.TryGetValue(key, out var stream)) Cache[key] = stream = Build(key);
-		return stream;
-	}
-
-	private static AudioStreamWav Build(string key) {
-		var noise = new Random(1960 + key.Length);
-		float N() => (float)(noise.NextDouble() * 2 - 1);
-		float low = 0;
-		float Rumble(float cut) => low += (N() - low) * cut;
-		static float Bump(float a, float b, float c, float t) => t < a || t > c ? 0f : t < b ? (t - a) / (b - a) : (c - t) / (c - b);
-
-		float seconds;
-		Func<float, float> wave;
+	internal static AudioStreamWav Get(string key) {
+		if (Cache.TryGetValue(key, out var stream)) return stream;
+		var s = new Sound(key == "ring" ? 2.12f : 1.25f);
 		switch (key) {
 			case "knock":
-				// Knuckles on wood: a low body, a brighter knock over it, and a burst of rap.
-				seconds = .3f;
-				wave = t => 1.0f * Mathf.Sin(Mathf.Tau * 150 * t) * Mathf.Exp(-t * 36) + .55f * Mathf.Sin(Mathf.Tau * 330 * t) * Mathf.Exp(-t * 60) + .45f * N() * Mathf.Exp(-t * 320);
+				s.Wood(0, .85f, 154);
+				s.Tone(.003f, 441, .034f, .24f);
+				s.Rub(0, .022f, .57f, .16f, .75f);
 				break;
 			case "door":
-				// A hinge that needs oil, then the latch.
-				seconds = 1.1f;
-				wave = t => .22f * Mathf.Sin(Mathf.Tau * (230 + 110 * t) * t) * (.6f + .4f * Mathf.Sin(t * 60)) * Bump(.04f, .25f, .95f, t)
-					+ Rumble(.06f) * .7f * Bump(0, .15f, .9f, t)
-					+ .5f * N() * Mathf.Exp(-(t - .01f) * 700) * (t > .01f ? 1f : 0f);
+				s.Click(0, .65f);
+				s.Wood(.061f, .53f, 102);
+				s.Rub(.07f, .62f, .62f, .008f, .12f);
+				for (int i = 0; i < 38; i++) {
+					float p = i / 38f;
+					s.Tone(.09f + .43f*p + .17f*p*p, 279 + 81*MathF.Sin(4*p), .024f, .08f*MathF.Sin(MathF.PI*p));
+				}
+				s.Click(.69f, .34f);
 				break;
 			case "ring":
-				// A desk set's bell: a striker hammering two gongs about twenty times a second for two seconds.
-				seconds = 2.0f;
-				wave = t => {
-					float strike = t * 20f % 1f;
-					float env = Mathf.Exp(-strike * 7f) * Bump(0f, .03f, 1.98f, t);
-					return env * (.55f * Mathf.Sin(Mathf.Tau * 1180 * t) + .35f * Mathf.Sin(Mathf.Tau * 1420 * t) + .18f * Mathf.Sin(Mathf.Tau * 2950 * t))
-						+ .08f * N() * Mathf.Exp(-strike * 40f);
-				};
+				// Alternating bell cups. The previous strike still rings as the clapper crosses over.
+				for (int i = 0; i < 36; i++) {
+					float t = .051f*i, f = i % 2 == 0 ? 936 : 1172;
+					float g = .23f + .03f*MathF.Cos(2.2f*i);
+					s.Tone(t, f, .071f, g);
+					s.Tone(t, f*2.416f, .047f, .63f*g);
+					s.Tone(t, f*3.81f, .021f, .37f*g);
+					s.Rub(t, .013f, .17f, .24f, .82f);
+				}
 				break;
-			default: // "paper"
-				seconds = .45f;
-				wave = t => N() * (.22f + .5f * Mathf.Max(0, Mathf.Sin(t * 47 + Mathf.Sin(t * 13) * 3))) * Bump(0, .05f, .42f, t);
+			case "receiver":
+				s.Wood(0, .39f, 204);
+				s.Click(.026f, .7f);
+				s.Click(.064f, .44f);
+				s.Tone(.052f, 1030, .054f, .064f);
+				s.Rub(.05f, .19f, .17f, .05f, .32f);
 				break;
+			case "dial":
+				s.Rub(0, .24f, .29f, .05f, .46f);
+				s.Click(.205f, .63f);
+				s.Rub(.223f, .51f, .21f, .04f, .29f);
+				for (int i = 0; i < 6; i++) {
+					s.Click(.24f+i*.082f, .32f);
+					s.Click(.27f+i*.082f, .17f);
+				}
+				s.Wood(.749f, .29f, 239);
+				break;
+			case "drawer-open":
+			case "drawer-close":
+				bool opening = key == "drawer-open";
+				s.Click(.002f, .31f);
+				s.Rub(.01f, .46f, .83f, .009f, .12f);
+				for (int i = 0; i < 14; i++) s.Wood(.02f+i*.027f, .036f, 112+i*2);
+				s.Wood(.443f, opening ? .38f : .72f, opening ? 143 : 94);
+				s.Click(.471f, .28f);
+				break;
+			case "ashtray":
+				// Fingernail and glass, then the short scrape of a heavy base on wood.
+				s.Rub(0, .07f, .31f, .025f, .35f);
+				s.Wood(.048f, .23f, 203);
+				s.Tone(.054f, 1512, .073f, .16f);
+				s.Tone(.054f, 2625, .044f, .10f);
+				s.Tone(.054f, 4281, .026f, .06f);
+				break;
+			case "clock":
+				s.Click(0, .44f);
+				s.Click(.117f, .32f);
+				s.Tone(.117f, 1877, .035f, .06f);
+				break;
+			case "folder":
+				s.Rub(0, .29f, .52f, .012f, .26f);
+				s.Leaf(.04f, .68f);
+				s.Wood(.249f, .39f, 126);
+				break;
+			case "calendar":
+				s.Leaf(0, .66f);
+				s.Tone(.078f, 2150, .052f, .065f);
+				s.Click(.128f, .26f);
+				break;
+			case "card":
+				s.Rub(0, .102f, .44f, .13f, .68f);
+				s.Click(.069f, .32f);
+				s.Wood(.079f, .17f, 354);
+				break;
+			case "paper":
+				s.Leaf(0, .87f);
+				s.Leaf(.108f, .57f);
+				s.Rub(.20f, .24f, .22f, .05f, .46f);
+				break;
+			default: throw new ArgumentException("Unknown office sound", nameof(key));
 		}
-		int count = (int)(seconds * Rate);
-		var data = new byte[count * 2];
-		for (int i = 0; i < count; i++) {
-			short v = (short)(Mathf.Clamp(wave(i / Rate), -1f, 1f) * 30000);
-			data[2 * i] = (byte)(v & 0xff);
-			data[2 * i + 1] = (byte)((v >> 8) & 0xff);
+		return Cache[key] = s.Render();
+	}
+
+	private sealed class Sound {
+		private readonly float[] samples;
+		private readonly Random noise = new(1959);
+		public Sound(float seconds) => samples = new float[(int)(Rate*seconds)];
+
+		public void Tone(float at, float hz, float decay, float gain) {
+			int start = (int)(at*Rate);
+			int count = Math.Min(samples.Length-start, (int)(decay*Rate*7));
+			for (int i = 0; i < count; i++) {
+				float t = (float)i/Rate;
+				samples[start+i] += gain * MathF.Min(1, i/18f) * MathF.Exp(-t/decay) * MathF.Sin(MathF.Tau*hz*t);
+			}
 		}
-		return new AudioStreamWav { Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = (int)Rate, Stereo = false, Data = data };
+
+		// A band of noise with a soft attack and uneven pressure through the stroke.
+		public void Rub(float at, float duration, float gain, float slow, float fast) {
+			int start = (int)(at*Rate), count = (int)(duration*Rate);
+			float lo = 0, hi = 0;
+			for (int i = 0; i < count; i++) {
+				float n = noise.NextSingle()*2-1, p = (float)i/count;
+				lo += slow*(n-lo);
+				hi += fast*(n-hi);
+				float envelope = MathF.Sin(MathF.PI*p) * (.76f+.15f*MathF.Sin(29*p)+.09f*MathF.Cos(51*p));
+				samples[start+i] += gain * envelope * (hi-lo);
+			}
+		}
+
+		public void Wood(float at, float gain, float pitch) {
+			Tone(at, pitch, .037f, gain*.64f);
+			Tone(at, pitch*1.73f, .023f, gain*.34f);
+			Tone(at, pitch*3.17f, .014f, gain*.18f);
+			Rub(at, .018f, gain*.53f, .02f, .48f);
+		}
+
+		public void Click(float at, float gain) {
+			Rub(at, .009f, gain, .17f, .95f);
+			Tone(at, 764, .008f, gain*.48f);
+			Tone(at, 1823, .005f, gain*.29f);
+		}
+
+		public void Leaf(float at, float gain) {
+			Rub(at, .19f, gain*.47f, .095f, .61f);
+			Rub(at+.048f, .20f, gain*.45f, .025f, .29f);
+			for (int i = 0; i < 13; i++) {
+				float t = at+.016f+noise.NextSingle()*.175f;
+				Rub(t, .008f+.028f*noise.NextSingle(), gain*.22f, .24f, .94f);
+			}
+			Wood(at+.181f, gain*.19f, 251);
+		}
+
+		public AudioStreamWav Render() {
+			int count = samples.Length;
+			while (count > 1 && MathF.Abs(samples[count-1]) < .0001f) count--;
+			// Two quiet early reflections from the paneled room. Leave the dry attack intact.
+			var data = new byte[(count+1024)*2];
+			for (int i = 0; i < count+1024; i++) {
+				float x = i < count ? samples[i] : 0;
+				if (i >= 419 && i-419 < count) x += .105f*samples[i-419];
+				if (i >= 971 && i-971 < count) x -= .063f*samples[i-971];
+				short sample = (short)(MathF.Tanh(x)*31000);
+				data[i*2] = (byte)sample;
+				data[i*2+1] = (byte)(sample >> 8);
+			}
+			return new AudioStreamWav { Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = Rate, Data = data };
+		}
 	}
 }

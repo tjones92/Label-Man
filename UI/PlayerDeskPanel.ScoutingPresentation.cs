@@ -104,6 +104,14 @@ public partial class PlayerDeskPanel {
                         : $"Leave by {PlayerDesk.ClockText(Math.Max(0, option.StartMinute - option.LocalTravelMinutes))} for the start";
                     ScoutingText($"{StudioClockStrip.DurationText(option.LocalTravelMinutes)} travel · {route}", 14, Heard);
                 }
+                if (!circuit && desk.ShowsFatigue) {
+                    int arrival = option.Day == desk.SceneDay
+                        ? Math.Max(option.StartMinute, desk.NowMinute + option.LocalTravelMinutes) : option.StartMinute;
+                    if (!option.Playing && option.ListeningMinutes > 0)
+                        ScoutingText($"Ready for the set at {PlayerDesk.ClockText(arrival)}", 14, Heard);
+                    if (option.Day == desk.SceneDay && desk.FatigueState != LabelManFatigueState.Fresh)
+                        ScoutingText($"{desk.FatigueState} today · Scouting impressions are less reliable", 14, Rust);
+                }
             });
             row.AddChild(details); content.AddChild(row);
             // An act that turned you down says so before you spend the hour on them again.

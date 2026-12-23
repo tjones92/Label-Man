@@ -34,6 +34,7 @@ public sealed class CallKeySaveData {
 
 /// <summary>What the Label Man heard when he picked up (or opened the door): who, what they said, and what follows.</summary>
 public sealed class CallerCard {
+	public RolodexCall DjConversation;
 	public bool AtTheDoor;
 	public string From, Said, After;
 	/// <summary>A booker's open set: the offer to take or turn down while he's still on the line.</summary>
@@ -98,21 +99,37 @@ public partial class PlayerDesk {
 	// ---- the ringing phone ----
 
 	/// <summary>The first try due after now and within <paramref name="minutes"/>, today.</summary>
-	private PendingRing NextRingWithin(int minutes) {
+	private PendingRing NextRingWithin(int minutes, bool djOnly = false) {
 		int today = SceneDay, now = NowMinute;
 		return pendingRings.Where(r => r.Day == today && r.Tries.Count > 0 && r.Tries[0] > now && r.Tries[0] <= now + minutes)
+			.Where(r => !djOnly || r.Kind == RingKind.DjCallback)
 			.Where(r => r.Kind != RingKind.Decision || DecisionCallCanRing(r))
-			.OrderBy(r => r.Tries[0]).FirstOrDefault();
+			.Where(r => OfficeOpenAt(today * MinutesPerDay + r.Tries[0]) && RouteOfficeRing(r, today * MinutesPerDay + r.Tries[0]) >= 0)
+			.OrderBy(r => r.Tries[0]).ThenBy(RingIdentity, StringComparer.Ordinal).FirstOrDefault();
+	}
+
+	private string StopSkipForDj() {
+		if (Label == null || !AtOfficeDesk || InStudio || IsGameOver || ringingNow != null) return null;
+		if (!WaitUntilCaller(TimeManager.Instance.MinutesRemainingWithOvertime, out _, djOnly: true) ||
+			ringingNow == null) return null;
+		Changed?.Invoke();
+		return $"The phone’s ringing about “{TitleForRecord(ringingNow.RecordId)}”. Pick up the receiver.";
 	}
 
 	/// <summary>A wait at the desk that stops when the phone rings or somebody knocks. Returns true when it stopped.</summary>
-	private bool WaitUntilCaller(int minutes, out string message) {
+	private bool WaitUntilCaller(int minutes, out string message, bool djOnly = false) {
 		message = null;
-		PendingRing ring = NextRingWithin(minutes);
+		if (!AtHome || Office.Storefront && !AtOfficeDesk) return false;
+		PendingRing ring = NextRingWithin(minutes, djOnly);
 		if (ring == null) return false;
 		int until = ring.Tries[0] - NowMinute;
 		pendingRings.Remove(ring);   // taken off the line first, so the clock moving to it doesn't answer it for him
 		using (AtTheDesk()) TimeManager.Instance.SpendMinutes(until);
+		if (RouteOfficeRing(ring, OfficeNow) < 0 || !OfficeOpenAt(OfficeNow) || Office.OwnerBusyUntil > OfficeNow) {
+			LetUnansweredCallerRetry(ring);
+			message = "You waited at the desk.";
+			return true;
+		}
 		ringingNow = ring;
 		message = ring.Kind == RingKind.Visit ? "Somebody's knocking at the door." : "The phone's ringing.";
 		return true;
@@ -123,10 +140,19 @@ public partial class PlayerDesk {
 		if (ringingNow == null || pickingUp) return;
 		PendingRing ring = ringingNow;
 		ringingNow = null;
-		if (ring.Tries.Count > 0 && TrySecretaryAnswer(ring, ring.Tries[0])) return;
+		if (ring.Tries.Count > 0) {
+			int instant = ring.Day * MinutesPerDay + ring.Tries[0];
+			int line = RouteOfficeRing(ring, instant);
+			if (line >= 0 && OfficeOpenAt(instant) && (ring.Kind != RingKind.Decision || DecisionCallCanRing(ring, ring.Day, ring.Tries[0])) &&
+				TryStaffAnswer(ring, instant, ring.Tries[0], line)) return;
+		}
+		LetUnansweredCallerRetry(ring);
+	}
+
+	private void LetUnansweredCallerRetry(PendingRing ring) {
 		if (ring.Tries.Count > 0) ring.Tries.RemoveAt(0);
-		if (ring.Tries.Count > 0) { pendingRings.Add(ring); return; }
-		MissRing(ring);
+		if (ring.Tries.Count > 0) pendingRings.Add(ring);
+		else MissRing(ring);
 	}
 
 	/// <summary>Pick up the ringing phone, or open the door. A few minutes at the desk. Returns what they said.</summary>
@@ -134,11 +160,18 @@ public partial class PlayerDesk {
 		message = null;
 		if (ringingNow == null || Label == null) { message = "Nothing's ringing."; return null; }
 		PendingRing ring = ringingNow;
+		int line = RouteOfficeRing(ring, OfficeNow);
+		if (!AtHome || !OfficeOpenAt(OfficeNow) || line < 0 || Office.OwnerBusyUntil > OfficeNow) {
+			message = "The desk is unavailable."; return null;
+		}
 		var card = new CallerCard { AtTheDoor = ring.Kind == RingKind.Visit };
 		pickingUp = true;
 		try {
 			ringingNow = null;
 			lastCallerCard = card;
+			// A knock at the door takes the time without tying up a line.
+			if (line > 0) StartOwnerCall(line, OfficeNow + PickUpMinutes);
+			else Office.OwnerBusyUntil = OfficeNow + PickUpMinutes;
 			AnswerRing(ring);
 			if (TimeManager.Instance?.CanAffordMinutes(PickUpMinutes) == true) DeskSpendMinutes(PickUpMinutes);
 		} finally { pickingUp = false; lastCallerCard = null; }
@@ -161,14 +194,14 @@ public partial class PlayerDesk {
 	// ---- answering and missing the new kinds ----
 
 	/// <summary>The kinds this file owns. True when it handled the answer.</summary>
-	private bool AnswerCaller(PendingRing ring) {
+	private bool AnswerCaller(PendingRing ring, int minute) {
 		switch (ring.Kind) {
 			case RingKind.BookerSlot: AnswerBookerSlot(ring); return true;
 			case RingKind.RivalTip: AnswerTip(ring); return true;
 			case RingKind.Visit: AnswerVisit(ring); return true;
 			case RingKind.Account: SayAccount(ring); return false;
-			case RingKind.DjCallback: SayJock(ring); return false;
-			case RingKind.Decision: AnswerDecisionCall(ring); return true;
+			case RingKind.DjCallback: SayJock(ring); return true;
+			case RingKind.Decision: AnswerDecisionCall(ring, minute); return true;
 		}
 		return false;
 	}
@@ -202,12 +235,34 @@ public partial class PlayerDesk {
 	}
 
 	private void SayJock(PendingRing ring) {
-		if (lastCallerCard == null) return;
-		RadioStation station = (ChartManager.Instance?.ReporterStationsInRegion(ring.RegionId) ?? Array.Empty<RadioStation>())
-			.FirstOrDefault(s => s?.stationId == ring.StationId);
-		Said(station != null ? $"A jock at {station.callsign}" : "A disc jockey",
-			$"\"Got your '{TitleForRecord(ring.RecordId)}' in the mail. I like it. Thought I'd say so.\"",
-			"He's in the Rolodex now. Ring him when you've got the next one.");
+		var station = ChartManager.Instance?.GetRadioStation(ring.StationId);
+		if (station == null) return;
+		string title = TitleForRecord(ring.RecordId);
+		string history = $"Called about “{title}” after hearing the mailing.";
+		var known = rolodex.Any(e => e.stationId == station.stationId);
+		var entry = EnsureStationEntry(station, true, history);
+		if (entry == null) return;
+		if (known) entry.log.Insert(0, $"{Today()} — {history}");
+		entry.shiftKnown = true;
+		entry.mailingRecordId = ring.RecordId;
+		var c = BuildCallContext(entry, ring.RecordId);
+		string from = $"{entry.displayName} at {station.callsign}";
+		string line = $"I got “{title}” in the mail. {MailingReaction(c)}";
+		Said(from, line, $"Call me back. {RolodexShifts.WindowAdvice(c.shift)}");
+		Note($"{from} called. “{line}”");
+		if (pickingUp && officeMessageTaker == null && lastCallerCard != null && c.HasRecord &&
+			ActiveCall is null or { stage: CallStage.Ended }) {
+			RollAttemptDay();
+			djReachedToday.Add(entry.djId);
+			entry.mailingRecordId = null;
+			entry.callbackDate = null;
+			var call = new RolodexCall { entry = entry, ctx = c, recordId = ring.RecordId, minutesSpent = PickUpMinutes, incoming = true, stage = CallStage.Open };
+			ActiveCall = lastCallerCard.DjConversation = call;
+			lastCallerCard.After = null;
+			OpenBeats(call, line);
+		} else {
+			FlagSkipStop($"{from} left word about “{title}”", EventType.IncomingCall, officeOnly: true);
+		}
 	}
 
 	// ---- a booker's open set ----

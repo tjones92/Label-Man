@@ -4,9 +4,98 @@ using System.Collections.Generic;
 using System.Linq;
 
 public partial class UIManager {
+	private readonly Dictionary<string, Button> propByTab = new();
+	private readonly Dictionary<Control, Rect2> roomAreas = new();
+	private bool showingStorefront;
+	private Node3D storefront;
+	private Transform3D roomShot;
+	private float roomFar;
+	private Vector3 roomRolodex;
+
+	// The signed lease is still the upstairs office until the movers actually arrive.
+	// Keep the shared drawer, camera and separately animated ashtray batches in the viewport.
+	private void SetStorefront(bool active) {
+		if (showingStorefront == active || officePhoneCamera == null || officeDoor == null) return;
+		var room = officeViewport.GetNode<Node3D>("Office");
+		var rolodex = officeViewport.GetNode<Node3D>("OfficeRolodex");
+		if (storefront == null) {
+			var model = GD.Load<PackedScene>("res://UI/Office/storefront.glb");
+			if (model == null) return;
+			storefront = model.Instantiate<Node3D>();
+			storefront.Name = "Storefront";
+			storefront.GetNode<Camera3D>("Menu camera").Current = false;
+			storefront.GetNode<Node3D>("Molded glass ashtray").Hide();
+			// Both offices share the original bowl and its save-driven contents.
+			foreach (var child in storefront.GetChildren().OfType<Node3D>())
+				if (child.Name.ToString().StartsWith("OfficeAshtrayWaste", StringComparison.Ordinal)) child.Hide();
+			storefront.GetNode<Node3D>("Desk swivel chair").Hide();
+			officeViewport.AddChild(storefront);
+			roomShot = officeWideShot;
+			roomFar = officePhoneCamera.Far;
+			roomRolodex = rolodex.Position;
+		}
+		showingStorefront = active;
+		storefront.Visible = active;
+		foreach (var child in room.GetChildren().OfType<Node3D>()) {
+			if (child is Camera3D || child.Name.ToString() is "OfficeIntroSet" or "Right record sleeves"
+				or "Desk swivel chair" or "Molded glass ashtray" || ashtrayWaste.Contains(child)) continue;
+			child.Visible = !active;
+		}
+		var camera = storefront.GetNode<Camera3D>("Menu camera");
+		officeWideShot = active ? camera.GlobalTransform : roomShot;
+		officePhoneCamera.Far = active ? camera.Far : roomFar;
+		officePhoneCamera.MakeCurrent();
+		if (!ConvictionDrawerActive && !officePhoneFocused) {
+			officePhoneTween?.Kill();
+			officePhoneCamera.GlobalTransform = officeWideShot;
+			paintedLayer.Show();
+		}
+		SetReceiverLift(0);
+		phoneReceiver = (active ? storefront : room).GetNode<Node3D>("OfficePhoneReceiver");
+		receiverRest = phoneReceiver.Position;
+		rolodex.Position = active ? new Vector3(.665f, .82f, -1.61f) : roomRolodex;
+		officeViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+
+		// Rectangles are measured in the same 1920 x 1080 space as the original desk.
+		void Place(Control control, Rect2 area) {
+			if (control == null) return;
+			roomAreas.TryAdd(control, new Rect2(control.Position, control.Size));
+			var rect = active ? area : roomAreas[control];
+			control.Position = rect.Position;
+			control.Size = rect.Size;
+		}
+		Place(officeDoor, new(1170, 105, 244, 430));
+		Place(officeBook, new(951, 770, 345, 184));
+		Place(officeWait, new(1340, 805, 492, 223));
+		Place(GetNode<Button>("OfficeDrawer"), new(967, 547, 110, 146));
+		Place(GetNode<Button>("OfficeNoticeboard"), new(1480, 120, 256, 291));
+		Place(GetNode<Button>("OfficePhoneRolodex"), new(1465, 555, 426, 233));
+		Place(ringingPhone, new(1480, 566, 300, 209));
+		Place(propByTab["CATALOG"], new(525, 521, 440, 190));
+		Place(propByTab["LEDGER"], new(1702, 415, 218, 126));
+		Place(propByTab["BOOKS"], new(104, 728, 847, 248));
+		Place(propByTab["ROSTER"], new(377, 977, 958, 101));
+		Place(billboardButton, new(0, 610, 505, 117));
+		Place(calendarButton, new(1078, 566, 393, 155));
+		doorNotesOnFloor.Position = active ? new Vector2(645, 131) : Vector2.Zero;
+		paintedStack.Storefront = paintedRecords.Storefront = active;
+		paintedStack.QueueRedraw();
+		// The calendar lettering pivots around each card's centre.
+		Vector2[] centres = { new(1122, 639), new(1251, 653), new(1383, 667) };
+		int[] slots = { 0, 2, 3 };
+		for (int i = 0; i < slots.Length; i++) {
+			var label = calendarCards[slots[i]];
+			var centre = active ? centres[i] : CalendarCardRects[i].Centre;
+			label.Position = centre - label.PivotOffset;
+			label.Scale = active ? Vector2.One * .86f : Vector2.One;
+		}
+		calendarCards[1].Position = (active ? centres[1] : CalendarCardRects[1].Centre)
+			+ new Vector2(0, active ? 32 : 38) - calendarCards[1].PivotOffset;
+		sittingCountdown.Position = (active ? centres[2] : CalendarCardRects[2].Centre) + new Vector2(-71, 32);
+	}
+
 	private readonly Dictionary<Button, Label> roomLabels = new();
 	private Button officeDoor, officeBook, officeWait;
-	private PanelContainer officeWaitMenu;
 	private readonly Node3D[] ashtrayWaste = new Node3D[PlayerDesk.AshtrayCapacity];
 	private Camera3D officePhoneCamera;
 	private Transform3D officeWideShot;
@@ -29,10 +118,10 @@ public partial class UIManager {
 
 	private void BuildOfficeNavigation() {
 		officeDoor = AddRoomHotspot("OfficeDoor", "GO OUT", new Rect2(530, 150, 213, 230), OpenOfficeDoor);
+		GlowOnHover(officeDoor);
 		officeBook = AddRoomHotspot("OfficeBook", "THE BOOK", new Rect2(974, 680, 286, 185),
 			() => deskPanel?.OpenAppointmentBook(PlayerDesk.Instance, this));
-		officeWait = AddRoomHotspot("OfficeAshtray", "WAIT", new Rect2(1443, 752, 475, 244), OpenOfficeClock);
-		BuildOfficeWaitMenu();
+		officeWait = AddRoomHotspot("OfficeAshtray", "WAIT", new Rect2(1443, 752, 475, 244), () => ShowCalendarPopup(officeWait));
 		AddRoomHotspot("OfficeDrawer", "THE PAPER", new Rect2(797, 479, 468, 77), () => OpenOfficeAt("THE PAPER"));
 		AddRoomHotspot("OfficeNoticeboard", "OFFICE SERVICES", new Rect2(75, 351, 180, 52), () => OpenOfficeAt("OFFICE SERVICES"));
 		AddRoomHotspot("OfficePhoneRolodex", "PHONE & ROLODEX", new Rect2(1480, 320, 440, 164), OpenOfficePhone);
@@ -56,7 +145,19 @@ public partial class UIManager {
 		return button;
 	}
 
+	/// <summary>The door answers the pointer with light instead of the amber rim: its hotspot is a patch of panelling, and a
+	/// rim would draw that patch as a box.</summary>
+	private static void GlowOnHover(Button button) {
+		button.AddThemeStyleboxOverride("hover", new StyleBoxEmpty());
+		button.AddThemeStyleboxOverride("pressed", new StyleBoxEmpty());
+		var glow = new HotspotGlow(0.22f) { Name = "HoverGlow", Visible = false };
+		button.AddChild(glow);
+		button.MouseEntered += () => glow.Visible = true;
+		button.MouseExited += () => glow.Visible = false;
+	}
+
 	private void AddRoomLabel(Button button, string caption) {
+		button.SetMeta("room_prop", true);   // the first-week pointer lights a prop rather than ringing it
 		var tag = new PanelContainer {
 			MouseFilter = Control.MouseFilterEnum.Ignore,
 			GrowHorizontal = Control.GrowDirection.Both,
@@ -80,7 +181,7 @@ public partial class UIManager {
 		foreach (var (prop, label) in roomLabels) {
 			prop.Visible = available;
 			label.GetParent<PanelContainer>().Visible = available && prop.IsHovered() &&
-				(prop != officeWait || officeWaitMenu?.Visible != true);
+				calendarPopup?.Visible != true;
 		}
 		if (officeDoor != null) {
 			bool knocking = desk?.Calling == PlayerDesk.CallerAt.Door;
@@ -88,21 +189,20 @@ public partial class UIManager {
 			officeDoor.TooltipText = roomLabels[officeDoor].Text;
 		}
 		UpdateConvictionPull(desk);
-		if (!available || PaperModal.IsOpen) officeWaitMenu?.Hide();
 	}
 
 	private static string OfficeNextAction(PlayerDesk desk) => desk.FirstWeekCurrent switch {
 		FirstWeekStep.Hear => "Click the door and pick a set to hear.",
 		FirstWeekStep.Answer when desk.FirstWeekVisitLater => "There’s time before your appointment. Check today’s sets or wait at the desk.",
 		FirstWeekStep.Answer when desk.FirstWeekVisitToday => "Check the appointment book.",
-		FirstWeekStep.Record or FirstWeekStep.Cut when desk.FirstWeekStudioTomorrow => "It’s too late to book today. Turn in at the calendar.",
+		FirstWeekStep.Record or FirstWeekStep.Cut when desk.FirstWeekStudioTomorrow => "It’s too late to book today. Right-click the calendar to turn in.",
 		FirstWeekStep.Record => "Choose Studio at the door to set up your first record.",
-		FirstWeekStep.Cut when desk.FirstWeekStudioOvernight => "Turn in at the calendar. The studio is booked again tomorrow.",
+		FirstWeekStep.Cut when desk.FirstWeekStudioOvernight => "Right-click the calendar to turn in. The studio is booked again tomorrow.",
 		FirstWeekStep.Cut when desk.Session != null => "Go back to the studio and print the sides.",
 		FirstWeekStep.Cut => "Choose Studio at the door to cut the flip.",
 		FirstWeekStep.Press or FirstWeekStep.Date when !desk.AtHome => "Drive home before doing the plant paperwork.",
 		FirstWeekStep.Press when desk.FirstWeekPressShort => "Open the books and look at the cash options.",
-		FirstWeekStep.Date when desk.FirstWeekDateTomorrow => "Turn in at the calendar and set the ship date tomorrow.",
+		FirstWeekStep.Date when desk.FirstWeekDateTomorrow => "Right-click the calendar to turn in. Set the ship date tomorrow.",
 		FirstWeekStep.Release => $"The single ships {desk.FirstWeekSingle?.Date.ToHeadlineString()}. Use the calendar to move ahead.",
 		FirstWeekStep.Assemble or FirstWeekStep.Press or FirstWeekStep.Date => PlayerDesk.FirstWeekTitle(desk.FirstWeekCurrent.Value) + " in the catalog.",
 		_ => PlayerDeskPanel.NextUpHint(desk)
@@ -154,6 +254,7 @@ public partial class UIManager {
 	}
 
 	internal void OpenDoorDestination(Action open) {
+		OfficeFoley.Play(this, "door", -11f);
 		open();
 		isUIOpen = true;
 		UpdateMainHud();
@@ -173,12 +274,16 @@ public partial class UIManager {
 	internal void FocusOfficePhone(bool focused) {
 		if (officePhoneCamera == null || officePhoneFocused == focused) return;
 		officePhoneFocused = focused;
+		OfficeFoley.Play(this, focused ? "card" : "receiver", -13f);
 		officePhoneTween?.Kill();
 		paintedLayer.Hide();
 		var from = officePhoneCamera.GlobalTransform;
 		// Keep the props on the right, beside the 2D tray and phone controls.
 		var closePosition = new Vector3(.31f, 1.31f, -.79f);
 		var cornerShot = new Transform3D(Basis.Identity, closePosition).LookingAt(new Vector3(-.03f, .91f, -2.3f), Vector3.Up);
+		if (showingStorefront)
+			cornerShot = new Transform3D(Basis.Identity, new Vector3(.34f, 1.25f, -.63f))
+				.LookingAt(new Vector3(.09f, .86f, -1.54f), Vector3.Up);
 		var to = focused ? cornerShot : officeWideShot;
 		officePhoneTween = CreateTween().SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
 		officePhoneTween.TweenMethod(Callable.From<float>(weight => {
@@ -192,48 +297,23 @@ public partial class UIManager {
 		};
 	}
 
-	private void BuildOfficeWaitMenu() {
-		officeWaitMenu = new PanelContainer {
-			Name = "OfficeWaitMenu", Visible = false, ZIndex = 30, Theme = PaperTheme.Build()
-		};
-		officeWaitMenu.AddThemeStyleboxOverride("panel", PaperStyleBox.Sheet(new Color("f1e5c8"), 10, 8, 8, PaperTheme.Rust));
-		var choices = new HBoxContainer();
-		officeWaitMenu.AddChild(choices);
-		AddChild(officeWaitMenu);
-	}
-
-	private void OpenOfficeClock() {
-		if (officeWaitMenu.Visible) { officeWaitMenu.Hide(); return; }
-		var desk = PlayerDesk.Instance;
-		var choices = officeWaitMenu.GetChild<HBoxContainer>(0);
-		foreach (Node child in choices.GetChildren()) { choices.RemoveChild(child); child.QueueFree(); }
-		void AddWait(string caption, int hours) {
-			var button = new Button { Text = caption, Disabled = desk.WaitMinutes(hours) == 0 };
-			if (!button.Disabled) PlayerDeskPanel.SetWaitPreview(button, desk, hours);
-			else button.TooltipText = hours == 0 ? "Evening hours have already begun." : "Turn in for the night.";
-			button.Pressed += () => {
-				officeWaitMenu.Hide();
-				if (!desk.PassTime(hours, out var message, stopForCallers: true)) ShowOfficeTimeMessage(message);
-			};
-			choices.AddChild(button);
-		}
-		string wait = desk.IsMullingConviction ? "MULL OVER" : "WAIT";
-		AddWait($"{wait} 1h", 1);
-		AddWait($"{wait} 3h", 3);
-		AddWait(desk.IsMullingConviction ? "MULL OVER UNTIL EVENING" : "WAIT FOR EVENING", desk.HoursUntil(17));
-		officeWaitMenu.ResetSize();
-		officeWaitMenu.Position = officeWait.Position + new Vector2((officeWait.Size.X - officeWaitMenu.Size.X) / 2, 28);
-		officeWaitMenu.Show();
-		roomLabels[officeWait].GetParent<PanelContainer>().Hide();
-		choices.GetChildren().OfType<Button>().FirstOrDefault(button => !button.Disabled)?.GrabFocus();
-	}
-
 	internal Control FirstWeekCalendarTarget(PlayerDesk desk) {
+		if (calendarPopup?.Visible == true) {
+			Button target = desk.FirstWeekCurrent switch {
+				FirstWeekStep.Release => nextEventButton,
+				FirstWeekStep.Answer when desk.FirstWeekVisitLater && ashtrayChoices.Visible =>
+					ashtrayChoices.GetChild<Button>((desk.FirstWeekLeaveAt ?? 0) - desk.NowMinute >= 180 ? 1 : 0),
+				FirstWeekStep.Answer when desk.FirstWeekVisitLater =>
+					(desk.FirstWeekLeaveAt ?? 0) - desk.NowMinute >= 180 ? waitThree : waitOne,
+				FirstWeekStep.Answer when !desk.FirstWeekVisitToday && !desk.FirstWeekNeedsAnotherAct => endDay,
+				_ when desk.FirstWeekStudioTomorrow || desk.FirstWeekStudioOvernight ||
+					desk.FirstWeekTableTomorrow || desk.FirstWeekDateTomorrow => endDay,
+				_ => null
+			};
+			return target is { Disabled: false, Visible: true } ? target : null;
+		}
 		if (desk.FirstWeekCurrent != FirstWeekStep.Release && !desk.FirstWeekDateTomorrow) return null;
-		if (morningPaper?.Visible == true) return morningPaper.FindChild("FoldThePaper", true, false) as Control;
-		if (calendarPopup?.Visible == true && calendarPopup.GetNode<Button>("Margin/Options/NextEvent") is { Disabled: false } next)
-			return next;
-		return null;
+		return morningPaper?.Visible == true ? morningPaper.FindChild("FoldThePaper", true, false) as Control : null;
 	}
 
 	internal void ShowOfficeTimeMessage(string message) => ShowAnnouncement(message);
@@ -252,7 +332,6 @@ public partial class UIManager {
 			if (key.Keycode == Key.D) OpenOfficeDoor();
 			else OpenOfficePhone();
 		} else return false;
-		officeWaitMenu?.Hide();
 		GetViewport().SetInputAsHandled();
 		return true;
 	}

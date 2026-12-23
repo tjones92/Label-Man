@@ -82,7 +82,7 @@ public partial class BackerChecks : Node {
 			Check(Near(loan.PrincipalPaid, 0f), "Second 1st: still nothing paid");
 
 			// The first payment: forecast before, the real clock after, same number; taken after overhead, before the check.
-			(GameDate Date, int Days, float Overhead, float CashAfter, bool WouldClose, string Outcome, float BackerPayment) forecast = default;
+			(GameDate Date, int Days, float Overhead, float CashAfter, bool WouldClose, string Outcome, float BackerPayment, float LienPayment) forecast = default;
 			int days = DaysBetween(loan.Signed, loan.FirstDue);
 			ToNextFirst(clock, () => { label.cashReserves = 2000f; forecast = desk.NextSolvencyCheck(label.cashReserves); });
 			float paidThatDay = loan.Ledger.Where(e => e.Date.Equals(loan.FirstDue) && e.Kind is PlayerDesk.BackerLedgerKind.InterestPaid or PlayerDesk.BackerLedgerKind.PrincipalPaid).Sum(e => e.Amount);

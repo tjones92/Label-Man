@@ -28,6 +28,7 @@ public partial class StudioRoomsRunner : Node {
             Check(StudioExperience.Enabled, "Incremental rollout enabled");
             var desk = PlayerDesk.Instance; var clock = TimeManager.Instance;
             Check(desk.FoundLabel("Rooms Studio", "atlanta", out string message), "Found: " + message);
+            desk.SetCarForChecks(PlayerDesk.CarKind.Original); // a new lien starts without a car, and these trips are drives
             desk.Label.cashReserves = 50000;
             var startDate = clock.CurrentDate;
             void Morning(GameDate date) => clock.RestoreClock(date, 9, 0);
@@ -415,7 +416,7 @@ public partial class StudioRoomsRunner : Node {
             await Screenshot("booking-singer");
             List<PanelContainer> Cards() => Walk(panel).OfType<PanelContainer>().Where(p => p.MouseFilter == Control.MouseFilterEnum.Stop && p.GetChildren().OfType<VBoxContainer>().Any()).ToList();
             var farCard = Cards().LastOrDefault(c => Walk(c).OfType<Label>().Any(l => l.Text == "OVERNIGHT"));   // innermost: the sheet itself contains every card
-            Check(farCard != null && Walk(panel).OfType<Label>().Any(l => l.Text == "DRIVE UP THE NIGHT BEFORE"), "Overnight rooms are grouped and tagged on the sheet");
+            Check(farCard != null && Walk(panel).OfType<Label>().Any(l => l.Text == "GO UP THE NIGHT BEFORE"), "Overnight rooms are grouped and tagged on the sheet");
             farCard.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton { Pressed = true, ButtonIndex = MouseButton.Left });
             for (int i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             Check(Walk(panel).OfType<Button>().Any(b => b.Text == "DRIVE UP WITH THE BAND") && Walk(panel).OfType<Label>().Any(l => l.Text.StartsWith("Band motel tonight")),

@@ -77,12 +77,18 @@ public partial class PlayerDeskPanel {
         else Body("Every act you've heard is on your label now. Hear a set to find the next one.");
         foreach (var dossier in visible) ScoutingDossierCard(desk, dossier);
         if (signed.Length > 0)
-            ScoutingSection("scout-signed", $"SIGNED TO YOUR LABEL  ({signed.Length})", false, () => {
+            ScoutingSection("scout-signed", $"SIGNED TO YOUR LABEL  ({signed.Length})", true, () => {
                 foreach (var dossier in signed) {
                     var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 10);
                     var artist = ArtistManager.Instance.GetArtist(dossier.ArtistId);
-                    var name = new Label { Text = dossier.ArtistName + (artist != null ? "  ·  " + GenreNameFormatter.Format(artist.primaryGenre) : "") + "  ·  on your roster",
-                        SizeFlagsHorizontal = SizeFlags.ExpandFill, VerticalAlignment = VerticalAlignment.Center };
+                    var name = ScoutingSmallButton(dossier.ArtistName + "  ·  signed");
+                    name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+                    name.Alignment = HorizontalAlignment.Left;
+                    name.Pressed += () => {
+                        managingArtistId = dossier.ArtistId;
+                        browsingCovers = false;
+                        OpenAtTab("ROSTER");
+                    };
                     name.AddThemeFontSizeOverride("font_size", 15); name.AddThemeColorOverride("font_color", Ink);
                     row.AddChild(name);
                     var notes = ScoutingSmallButton("SCOUTING NOTES");

@@ -629,8 +629,9 @@ public static class CompositionCatalogService {
 		if (song.genreTagIds != null && song.genreTagIds.Length > 0) {
 			record.genreTagIds = MergeTags(record.genreTagIds, song.genreTagIds);
 		}
-		PolarSongMetadataService.RegisterRecord(record, song, TimeManager.Instance?.CurrentDate ?? default, proposal: proposal);
-		AdmitUnpublished(song,TimeManager.Instance?.CurrentDate.year??song.originYear,record.masterId);
+		GameDate recorded = record.releaseDate.year > 0 ? record.releaseDate : TimeManager.Instance?.CurrentDate ?? default;
+		PolarSongMetadataService.RegisterRecord(record, song, recorded, proposal: proposal);
+		AdmitUnpublished(song, recorded.year > 0 ? recorded.year : song.originYear, record.masterId);
 	}
 
 	// ---- Establishment change log ---------------------------------------------------------------
@@ -740,8 +741,8 @@ public static class CompositionCatalogService {
 			song.rights.controllerArtistId = artist.artistId;
 		}
 		CowritingService.CreditOriginal(song, artist, record.recordId, year);
-		// Song-only registration: an artist-original is reachable by id but is NOT a selectable cover
-		// candidate. It enters coverableHitsByGenre only if it charts (Phase 4).
+		// Song-only registration: reachable by id, in no cover pool yet. Putting it on a record admits it as unpublished
+		// repertoire (ApplyToRecord), once a release has let it out (awaitsRelease); a chart run also admits it.
 		PolarSongMetadataService.EnsureComposition(song);
 		AddSong(song);
 		IndexControllerLabel(song);
@@ -781,6 +782,7 @@ public static class CompositionCatalogService {
 	private static string NextSongId() => $"song_{++songCounter:D7}";
 	private static void AuthorOriginalContext(SongComposition song,SimulatedArtist artist) {
 		song.originArtistId=artist.artistId;
+		song.awaitsRelease=true;
 		CompositionShapeVariation.AuthorContext(song,artist.primaryGenre==Genre.Gospel||song.primaryGenre==Genre.Gospel?SongContentContext.Sacred:SongContentContext.Secular,
 			"procedural-artist-original:"+artist.artistId+":"+artist.primaryGenre);
 	}
@@ -848,8 +850,11 @@ public static class CompositionCatalogService {
 		// is what promotes them into the recent-hit pool for future covers.
 		if (top40) {
 			song.isCoverable = true;
-			RegisterCoverableHit(song);
-			RepertoireProvenance.Admit(song, "chartPromoted", year: year, recordId: record.baseRecord.recordId);
+			// An album charting does not put out the song stamped on it, which is none of its tracks.
+			if (!song.awaitsRelease) {
+				RegisterCoverableHit(song);
+				RepertoireProvenance.Admit(song, "chartPromoted", year: year, recordId: record.baseRecord.recordId);
+			}
 		}
 
 		// Phase 5 (scoped to credit telemetry -- see [[lineup-churn-never-fires]]: no solo career spins
@@ -1033,7 +1038,7 @@ public static class CompositionCatalogService {
 
 	// Phase 5 admissions are independent of chart outcome. Routes persist on compositions and indexes already serialize.
 	public static void AdmitRepertoire(SongComposition song,string route,int year,string recordId=null) {
-		if(song==null||!song.isCoverable)return;
+		if(song==null||!song.isCoverable||song.awaitsRelease)return;
 		if(!song.repertoireAdmissionRoutes.Contains(route)) {
 			song.repertoireAdmissionRoutes.Add(route);TouchEstablishment(song);RegisterCoverableHit(song);
 			RepertoireProvenance.Admit(song,route,song.repertoireSeedFamily,year,recordId);
@@ -1041,6 +1046,8 @@ public static class CompositionCatalogService {
 	}
 	public static void RecordRepertoireRelease(SongComposition song,int year,string recordId,bool album) {
 		if(song==null||LiveRepertoire.AuditPhase<5)return;
+		// The admission held back while nobody could have heard it.
+		if(song.awaitsRelease){song.awaitsRelease=false;AdmitUnpublished(song,year,recordId);}
 		if(song.repertoireFirstReleaseYear==0){song.repertoireFirstReleaseYear=year;TouchEstablishment(song);}
 		if(album)AdmitRepertoire(song,"albumRepertoire",year,recordId);
 		else if(song.commercialHook>=.55f)AdmitRepertoire(song,"locallyFamiliar",year,recordId);
@@ -1060,7 +1067,11 @@ public static class CompositionCatalogService {
 		if(record.format==ReleaseFormat.Album && record.album!=null) {
 			if(record.album.albumFormat==AlbumFormat.Soundtrack&&record.album.externalMedia!=null)AdmitExternalMediaAlbum(record,year);
 			foreach(var track in record.album.GetAllTracks())if(track!=null)RecordRepertoireRelease(GetSong(track.songId),year,track.masterId,true);
-		}else RecordRepertoireRelease(GetSong(record.songId),year,record.recordId,false);
+		}else{
+			RecordRepertoireRelease(GetSong(record.songId),year,record.recordId,false);
+			// The flip is out too, though only the plug side earns the release's other routes.
+			if(GetSong(record.bSideSongId) is { awaitsRelease: true } flip){flip.awaitsRelease=false;AdmitUnpublished(flip,year,record.recordId);}
+		}
 	}
 	// Album cuts are masters inside the album, never separately released Records. Keep the
 	// existing theme ID/shape and the album's pooled appeal, license and release economics.

@@ -24,6 +24,115 @@ public partial class PhoneChecks : Node {
 	private int checks;
 	private void Check(bool ok, string why) { if (!ok) throw new InvalidOperationException(why); checks++; GD.Print("ok: " + why); }
 
+	/// <summary>Lines past the second, the attendant's board, a caller on hold, and long distance. Runs on captures of its
+	/// own, at 10:05 on the same day, and moves no days.</summary>
+	private void CheckSwitchboard(PlayerDesk desk, TimeManager clock, PlayerSaveData replay, System.Collections.Generic.List<PlayerDesk.PlayerStop> shops, string city) {
+		string message;
+		int today = LocalSceneRoomService.Day(clock.CurrentDate);
+		var shop = shops[0];
+		PlayerSaveData Office(Action<OfficeAccount> set, bool frontDesk = true) {
+			clock.RestoreClock(clock.CurrentDate, 10, 5);
+			Check(desk.RestoreState(replay, out message), "restore the office: " + message);
+			var state = desk.CaptureState();
+			state.PendingRings.Clear();
+			state.InboundCalls.Clear();
+			state.PressOrders.Clear();
+			if (!frontDesk) { state.Secretary.Employee = null; state.Secretary.PaidThrough = null; }
+			var account = state.Secretary.Account;
+			account.Services = OfficePhoneService.SecondLine | OfficePhoneService.KeySet;
+			account.PlantCall = null;
+			account.Relief = null;
+			account.PlantOnSecondLine = account.KeepOrderLineClear = false;
+			account.LineOneUntil = account.LineTwoUntil = account.OwnerBusyUntil = 0;
+			set(account);
+			return state;
+		}
+		void Load(PlayerSaveData state) {
+			clock.RestoreClock(clock.CurrentDate, 10, 5);
+			Check(desk.RestoreState(state, out message), "restore the switchboard fixture: " + message);
+		}
+		int now = today * 1440 + 605;
+		PendingRing Ring(int minute) {
+			desk.QueueRingForChecks(shop, "chk_board");
+			var ring = desk.PendingRingsForChecks.Single(r => r.RecordId == "chk_board");
+			ring.Day = today;
+			ring.Tries = new() { minute };
+			return ring;
+		}
+
+		Check(PlayerDesk.PremisesLines(0) == 1 && PlayerDesk.PremisesLines(1) == 2 && PlayerDesk.PremisesLines(2) == 4 &&
+			PlayerDesk.PremisesLines(3) == 6, "the room takes one line, the storefront two, the house four and the suite six");
+		Load(Office(a => { }));
+		desk.Label.cashReserves = 2000f;
+		Check(!desk.SignPhoneServiceOrder(OfficePhoneService.ExtraLine, out _) && !desk.SignPhoneServiceOrder(OfficePhoneService.Board, out _),
+			"the storefront takes no third line and no attendant's board");
+
+		const OfficePhoneService suiteOrder = OfficePhoneService.ExtraLine | OfficePhoneService.Board;
+		Load(Office(a => { a.Building = 3; a.ServiceOrder = new(suiteOrder, today); }));
+		desk.Label.cashReserves = 2000f;
+		float overhead = desk.OfficeMonthlyOverhead;
+		Check(desk.PassTime(1, out message) && desk.OfficeLines == 3 && desk.OfficeBoard && desk.Label.cashReserves == 2000f - 140f &&
+			desk.OfficeMonthlyOverhead == overhead + 39f, "a third line and a board cost $140 to connect and $39 a month");
+		Check(desk.SignPhoneServiceOrder(OfficePhoneService.ExtraLine, out message), "a fourth line can be ordered after the third: " + message);
+		Check(desk.RestoreState(desk.CaptureState(), out message) && desk.OfficeLines == 3 &&
+			desk.Office.ServiceOrder.Services == OfficePhoneService.ExtraLine, "the extra line and the open order survive a reload");
+
+		var threeLines = Office(a => { a.Building = 3; a.ExtraLines = 1; a.LineOneUntil = a.LineTwoUntil = now + 60; });
+		Load(threeLines);
+		Ring(606);
+		int busy = desk.Office.BusyAttempts;
+		Check(clock.SpendMinutes(3) && desk.Office.BusyAttempts == busy + 1 && !desk.HasOpenCall(shop.StopId, "chk_board"),
+			"without hunting a busy listed number gives the shop a busy signal");
+		threeLines.Secretary.Account.Services |= OfficePhoneService.Hunting;
+		Load(threeLines);
+		Ring(606);
+		Check(clock.SpendMinutes(3) && desk.HasOpenCall(shop.StopId, "chk_board") && desk.OfficeLineBusy(3),
+			"with hunting the call finds No. 3 and the front desk takes it");
+
+		var clerkBusy = Office(a => {
+			a.Building = 3;
+			a.Crew.Clear();
+			a.Crew.Add(new() { Role = OfficeRole.Distribution, Name = "Carl Dunn", Skills = new() { 50, 50, 50, 50, 50 },
+				StartDay = today, PaidThrough = today + 7, Guarantee = 60f });
+		});
+		clerkBusy.Secretary.BusyUntil = now + 60;
+		Load(clerkBusy);
+		Ring(606);
+		Check(clock.SpendMinutes(3) && !desk.HasOpenCall(shop.StopId, "chk_board"),
+			"without a board a colleague can't reach the call while the front desk is talking");
+		clerkBusy.Secretary.Account.Services |= OfficePhoneService.Board;
+		Load(clerkBusy);
+		Ring(606);
+		Check(clock.SpendMinutes(3) && desk.HasOpenCall(shop.StopId, "chk_board") &&
+			desk.SecretarySlips.Any(s => s.TakenBy == "Carl Dunn" && s.StopId == shop.StopId),
+			"the board puts it through to the distribution man, who leaves the slip");
+
+		var alone = Office(a => a.KeepOrderLineClear = true, frontDesk: false);
+		Load(alone);
+		Ring(605);
+		int answered = desk.RingsAnswered;
+		Check(desk.CallShopForStock(shop.StopId, out message) && desk.RingsAnswered == answered &&
+			!desk.HasOpenCall(shop.StopId, "chk_board") && desk.Log.Take(6).Any(l => l.Contains("they hung up")),
+			"a caller left holding through most of a fifteen-minute call hangs up: " + message);
+		Load(alone);
+		Ring(617);
+		answered = desk.RingsAnswered;
+		Check(desk.CallShopForStock(shop.StopId, out message) && desk.RingsAnswered == answered + 1 &&
+			desk.HasOpenCall(shop.StopId, "chk_board") && desk.Office.OwnerBusyUntil == now + 20,
+			"a caller who rings near the end holds, and is picked up when the owner hangs up");
+		alone.Secretary.Account.Services = OfficePhoneService.SecondLine;
+		Load(alone);
+		Ring(617);
+		Check(desk.CallShopForStock(shop.StopId, out message) && !desk.HasOpenCall(shop.StopId, "chk_board"),
+			"with no key set there is no hold button, and the second call rings out");
+
+		var other = DistanceModel.GetCityById("chicago");
+		Check(other != null && desk.OfficeTollTo(city, 5) == 0f && desk.OfficeTollTo("cleveland", 5) == .75f &&
+			desk.OfficeTollTo("chicago", 5) == 3f && desk.OfficeTollTo("nowhere-known", 3) == 1.8f,
+			"across town is free, Cleveland bills the near rate from Detroit and Chicago the far one");
+		clock.RestoreClock(clock.CurrentDate, 10, 5);
+	}
+
 	public override void _Ready() {
 		try {
 			PlayerDesk.AutosaveOffForChecks = true;
@@ -181,7 +290,9 @@ public partial class PhoneChecks : Node {
 			NextDay();
 			Check(desk.PressingOrderFor("chk_plant_missed")?.Arrives == due.AddDays(7), "skipping the call window delays the run before it can arrive");
 			Check(desk.RingsMissed == misses + 1 && !desk.AnsweredDecisionCalls.Any() && desk.DoorNotes.Count == notes &&
-				!desk.Log.Any(line => line.Contains("chk_plant_missed")), "a missed plant call creates no callback, door note, or log entry");
+				!desk.Log.Any(line => line.Contains("chk_plant_missed") && !line.Contains("Nothing came")), "a missed plant call creates no callback, door note, or log entry");
+			Check(desk.PressingOrderFor("chk_plant_missed").ShownArrives == due && desk.Log.Any(line => line.Contains("Nothing came")),
+				"the desk keeps the quoted date, and all it learns that morning is that nothing came");
 
 			CallerCard PickUpIndustryCall(DecisionCallSaveData offer, int from, int cutoff) {
 				desk.QueueIndustryCallForChecks(offer, from, cutoff);
@@ -262,28 +373,65 @@ public partial class PhoneChecks : Node {
 				desk.QueueKnownReorderForChecks(shop, repeatRecord, shop.OnHand[rackRecord]);
 				return desk.PendingRingsForChecks.Single(r => r.RepeatOrder && r.StopId == shop.StopId && r.RecordId == rackRecord);
 			}
-			Check(!desk.HireSecretary(out _), "a quiet office can't hire a secretary before repeat business justifies it");
+			Check(!desk.StartOfficeSearch(OfficeRecruitingSource.Neighborhood, partTime: false, out _),
+				"a quiet office can't recruit a full-time secretary before repeat business justifies it");
 			var lostA = RequestRepeat(repeatShops[0]);
 			var lostB = RequestRepeat(repeatShops[1]);
 			desk.QueueKnownReorderForChecks(repeatShops[0], repeatRecord, repeatShops[0].OnHand[rackRecord]);
 			Check(desk.PendingRingsForChecks.Count(r => r.RepeatOrder && r.RecordId == rackRecord) == 2,
 				"each low-stock batch queues one repeat order before the weekly roll");
 			while (Today() <= Math.Max(lostA.Day, lostB.Day)) NextDay();
-			Check(!desk.HasOpenCall(repeatShops[0].StopId, rackRecord) && !desk.SecretaryUnlocked && desk.SecretarySlips.Count == 0,
-				"skipping the ring day loses the reorders at an empty desk without revealing them");
+			Check(!desk.HasOpenCall(repeatShops[0].StopId, rackRecord) && desk.SecretarySlips.Count == 0 && desk.SecretaryUnlocked,
+				"an empty desk loses the reorders without creating named slips, but repeat demand unlocks a search");
 			desk.TouchStopForChecks(repeatShops[0]);
 			desk.TouchStopForChecks(repeatShops[1]);
 			Check(desk.SecretaryUnlocked && desk.RecentLostRepeatCopies == lostA.Qty + lostB.Qty,
 				"two accounts disclose lost volume at their counters and make the hire available");
 			desk.Label.cashReserves = 500f;
-			Check(desk.HireSecretary(out message) && desk.HasSecretary && desk.Label.cashReserves == 500f - PlayerDesk.SecretaryWeeklyWage,
-				"hiring pays one week's wages up front: " + message);
+			Check(desk.StartOfficeSearch(OfficeRecruitingSource.Classified, partTime: true, out message) &&
+				desk.Label.cashReserves == 485f, "a delivered single qualifies for a part-time classified search: " + message);
+			var search = desk.OfficeRecruitment;
+			var applicant = search.Applicants.First(a => a.Shift == OfficeShift.Morning);
+			Check(!desk.SignOfficeEmployment(applicant.Id, out _) &&
+				!desk.StartOfficeSearch(OfficeRecruitingSource.Agency, partTime: true, out _) && desk.Label.cashReserves == 485f,
+				"signing before replies arrive and posting a duplicate search both leave cash unchanged");
+			while (Today() < search.ReadyDay) NextDay();
+			var searchSave = JsonSerializer.Deserialize<PlayerSaveData>(
+				JsonSerializer.Serialize(desk.CaptureState(), SaveGameService.TestJsonOptions), SaveGameService.TestJsonOptions);
+			Check(desk.RestoreState(searchSave, out message) && desk.OfficeRecruitment.Applicants.Any(a => a == applicant),
+				"applications survive save and restore with the quoted terms");
+			repeatShops = desk.StopsInCity(city).Where(s => s.Kind == PlayerDesk.StopKind.Shop).Take(3).ToArray();
+			float signingCost = desk.OfficeApplicantSigningCost(applicant);
+			float cashBeforeHiring = desk.Label.cashReserves;
+			Check(desk.SignOfficeEmployment(applicant.Id, out message) && desk.HasSecretary &&
+				Math.Abs(desk.Label.cashReserves - (cashBeforeHiring - signingCost)) < .01f &&
+				signingCost == applicant.SigningBonus && desk.OfficeEmployee.LastCheck == null &&
+				desk.NextOfficeCheck == desk.OfficeEmployee.Guarantee,
+				"signing charges only the bonus and schedules wages: " + message);
 			var covered = RequestRepeat(repeatShops[2]);
+			var startDay = desk.OfficeEmployee.StartDay;
+			covered.Day = startDay;
+			covered.Tries = new() { 550, 800 };
+			desk.QueueRingForChecks(repeatShops[1], "chk_busy_line");
+			var busy = Ring("chk_busy_line");
+			busy.Day = startDay;
+			busy.Tries = new() { 551 };
 			ToRingDay(covered);
+			desk.DebugSetPressStock(rackRecord, 100, 20, 120, 0f);
+			int promo = desk.StockFor(rackRecord).PromoRemaining;
+			Check(desk.AssignOfficeMailing(rackRecord, desk.Label.homeRegion, 3, out message) &&
+				desk.StockFor(rackRecord).PromoRemaining == promo - 3 && desk.StockFor(rackRecord).Remaining == 100,
+				"a signed mailing reserves three promo copies and leaves sellable stock alone: " + message);
+			int beforeMail = desk.OfficeMailingInTray.MinutesLeft;
 			Before(covered.Tries[0]);
 			var localStation = desk.StopsInCity(city).First(s => s.Kind == PlayerDesk.StopKind.Station);
 			Check(desk.AskWhatsOnSurvey(localStation.StopId, out _) && desk.HasOpenCall(repeatShops[2].StopId, rackRecord) &&
 				desk.SecretarySlips.Any(s => s.From.Contains(repeatShops[2].DisplayName)), "the secretary saves an order during a real errand and writes a pink slip");
+			Check(!desk.HasOpenCall(repeatShops[1].StopId, "chk_busy_line") && Ring("chk_busy_line") == null,
+				"a second caller trying the occupied line gets no order or slip");
+			Check(desk.OfficeMailingInTray is { MinutesLeft: > 0 } officeBatch && officeBatch.MinutesLeft < beforeMail &&
+				desk.OfficeEmployee.ProductiveMinutes == beforeMail - officeBatch.MinutesLeft + PlayerDesk.PickUpMinutes,
+				"the typist resumes the mailing after the call without spending the owner's time");
 			var staffSave = desk.CaptureState();
 			var payroll = staffSave.Secretary.PaidThrough;
 			staffSave.Secretary = JsonSerializer.Deserialize<SecretarySaveData>(
@@ -291,9 +439,18 @@ public partial class PhoneChecks : Node {
 			Check(desk.RestoreState(staffSave, out message) && desk.HasSecretary && desk.SecretarySlips.Count > 0 &&
 				desk.CaptureState().Secretary.PaidThrough == payroll, "staff, pay date, and slips survive reload: " + message);
 			var slip = desk.SecretarySlips[0];
+			Check(slip.Minute == 550 && slip.TakenBy == applicant.Name && slip.RecordId == rackRecord, "the restored slip names the employee, time and record");
 			desk.FileSecretarySlip(slip.Id);
 			Check(!desk.SecretarySlips.Any(s => s.Id == slip.Id) && desk.HasOpenCall(repeatShops[2].StopId, rackRecord),
 				"filing a slip leaves the order on the books");
+			Check(clock.SpendMinutes(desk.OfficeMailingInTray.MinutesLeft + PlayerDesk.PickUpMinutes) && desk.OfficeMailingInTray == null &&
+				desk.CaptureState().PendingMailings.Count(m => m.RecordId == rackRecord) == 1,
+				"the restored mailing dispatches exactly once after finishing the shift work");
+			var mailed = desk.CaptureState().PendingMailings.Single(m => m.RecordId == rackRecord);
+			var mailStatus = desk.MailingStatus(rackRecord, desk.Label.homeRegion);
+			Check(mailStatus.Queued == 0 && mailStatus.Transit == mailed.StationIds.Count &&
+				desk.MailableStationCount(rackRecord, desk.Label.homeRegion) == mailStatus.Unsent,
+				"dispatched copies retain their station reservations after reload and are counted as in transit");
 			desk.QueueIndustryCallForChecks(new() { Id = "chk_after_hours", Kind = PlayerDesk.DecisionCallKind.CustomPressing,
 				ContactId = "An after-hours client", Day = Today(), Cost = 100f, Quantity = 300 }, 18 * 60, 20 * 60);
 			var late = desk.PendingRingsForChecks.Single(r => r.DecisionCallId == "chk_after_hours");
@@ -302,7 +459,282 @@ public partial class PhoneChecks : Node {
 				!desk.AnsweredDecisionCalls.Any(c => c.Id == "chk_after_hours"), "calls after the clerk's shift still need the player");
 			desk.Label.cashReserves = 500f;
 			while (Today() < payroll.Value) NextDay();
-			Check(desk.CaptureState().Secretary.PaidThrough == payroll + 7, "the secretary renews at the next weekly payday");
+			Check(desk.CaptureState().Secretary.PaidThrough == payroll + 7 && desk.OfficeEmployee.LastCheck?.CoversFrom == startDay &&
+				desk.OfficeEmployee.LastCheck.Guarantee == desk.OfficeEmployee.Guarantee, "first check covers the completed week");
+			desk.Label.cashReserves = 0f;
+			while (Today() < payroll.Value + 6) NextDay();
+			var payrollStop = clock.SkipDays(2);
+			Check(Today() == payroll.Value + 7 && payrollStop?.title.Contains("Office payroll needs your signature") == true &&
+				desk.OfficeEmployee.Paused && !desk.HasSecretary && !desk.OfficeStaffOnDuty, "calendar skip stops at a short check before the next shift");
+			var legacy = desk.CaptureState();
+			legacy.Secretary.Employee = null;
+			legacy.Secretary.HiredDay = Today() - 6;
+			legacy.Secretary.PaidThrough = Today() + 1;
+			float legacyCash = desk.Label.cashReserves;
+			Check(desk.RestoreState(legacy, out _) && desk.HasSecretary && desk.OfficeEmployee.Person.Shift == OfficeShift.Legacy &&
+				desk.Label.cashReserves == legacyCash, "an old paid-through hire converts without a new debit");
+			NextDay();
+			Check(desk.OfficeEmployee.Paused && desk.Label.cashReserves == legacyCash, "the old schedule pauses when the prepaid week ends");
+
+			desk.DismissSecretary();
+			desk.Label.cashReserves = 2000f;
+			Check(desk.SignStorefrontLease(out message), message);
+			int handover = desk.Office.MoveDay.Value;
+			Check(desk.RestoreState(desk.CaptureState(), out message) && desk.Office.MoveDay == handover &&
+				!desk.Office.Storefront && desk.OfficeRent == 45 && desk.StorefrontMoveQuote == 145 &&
+				!desk.SignStorefrontLease(out _), "pending Detroit lease keeps the room until handover and cannot be signed twice");
+			while (Today() < handover) NextDay();
+			float beforeMove = desk.Label.cashReserves;
+			float moveQuote = desk.StorefrontMoveQuote;
+			Check(desk.PassTime(1, out _) && desk.Office.Storefront && desk.Label.cashReserves == beforeMove - moveQuote,
+				"the signed storefront lease takes effect at handover with one deposit and moving charge");
+			Check(desk.RestoreState(desk.CaptureState(), out message) && desk.Office.MoveDay == null &&
+				desk.Office.RentDeposit == 120 && desk.OfficeRent == 120 && desk.OfficeMonthlyOverhead == 155 &&
+				!desk.SignStorefrontLease(out _), "only the storefront rent and base overhead remain after reload");
+			const OfficePhoneService newService = OfficePhoneService.SecondLine | OfficePhoneService.KeySet;
+			Check(desk.SignPhoneServiceOrder(newService, out message) && !desk.OfficeSecondLine, "the second number stays out of service until installation");
+			int install = desk.Office.ServiceOrder.Day;
+			var beforeInstall = desk.CaptureState();
+			Check(desk.RestoreState(beforeInstall, out message) && desk.Office.ServiceOrder.Day == install, "service order survives reload");
+			while (Today() < install) NextDay();
+			float beforeConnect = desk.Label.cashReserves;
+			Check(desk.PassTime(1, out _) && desk.OfficeSecondLine && desk.OfficeKeySet &&
+				desk.Label.cashReserves == beforeConnect - 55 && desk.Office.ServiceOrder == null,
+				"the installer connects both services and takes one check for $55");
+
+			// Repeat the same five-minute plant conversation and the same shop call on each telephone setup.
+			while (LocalSceneRoomService.Date(Today()).DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) NextDay();
+			clock.RestoreClock(clock.CurrentDate, 10, 5);
+			var replay = desk.CaptureState();
+			replay.PendingRings.Clear();
+			replay.Secretary.Employee = new OfficeEmployment {
+				Person = new() { Id = "ruth-check", Name = "Ruth Bell", Shift = OfficeShift.FullWeek, Wage = 65f, Switchboard = 8 },
+				StartDay = Today(), Guarantee = 65f
+			};
+			replay.Secretary.PaidThrough = Today() + 7;
+			var ordered = clock.CurrentDate.AddDays(-1);
+			var plated = clock.CurrentDate.AddDays(1);
+			var queued = clock.CurrentDate.AddDays(2);
+			var arrives = clock.CurrentDate.AddDays(4);
+			replay.PressOrders.Add(new() { RecordId = rackRecord, Quantity = 500, Cost = 100,
+				OrderedYear = ordered.year, OrderedMonth = ordered.month, OrderedDay = ordered.day,
+				MailedYear = clock.CurrentDate.year, MailedMonth = clock.CurrentDate.month, MailedDay = clock.CurrentDate.day,
+				PlatingYear = plated.year, PlatingMonth = plated.month, PlatingDay = plated.day,
+				QueueYear = queued.year, QueueMonth = queued.month, QueueDay = queued.day,
+				ArrivesYear = arrives.year, ArrivesMonth = arrives.month, ArrivesDay = arrives.day });
+			foreach (var (service, bookRelief) in new[] {
+				(OfficePhoneService.None, false), (OfficePhoneService.SecondLine, false), (newService, false), (OfficePhoneService.SecondLine, true)
+			}) {
+				clock.RestoreClock(clock.CurrentDate, 10, 5);
+				replay.Secretary.Account.Services = service;
+				replay.Secretary.Account.PlantOnSecondLine = service != OfficePhoneService.None;
+				Check(desk.RestoreState(replay, out message), "restore Wednesday's schedule for " + service);
+				if (bookRelief) {
+					clock.RestoreClock(clock.CurrentDate, 8, 55);
+					float beforeRelief = desk.Label.cashReserves;
+					float reliefPay = desk.OfficeReliefQuote(afternoon: false).Pay;
+					Check(desk.SignOfficeRelief(afternoon: false, out message) && desk.Label.cashReserves == beforeRelief - reliefPay,
+						"relief coverage on No. 1 is booked and paid before the shift: " + message);
+					Check(clock.SpendMinutes(70), "advance to the scheduled plant call");
+				}
+				var shop = desk.StopsInCity(city).First(s => s.Kind == PlayerDesk.StopKind.Shop);
+				desk.QueueRingForChecks(shop, "chk_same_schedule");
+				var shopRing = Ring("chk_same_schedule");
+				shopRing.Day = Today();
+				shopRing.Tries = new() { 606 };
+				Check(desk.AssignOfficePlantCall(out message), message);
+				var beforeAttempt = desk.CaptureState();
+				Check(clock.SpendMinutes(3), "the proprietor spends three minutes away from the desk");
+				int messages = desk.OfficeCallbacks.Count();
+				Check(messages == (service == newService ? 1 : 0) && desk.HasOpenCall(shop.StopId, shopRing.RecordId) == bookRelief,
+					"one busy clerk needs the key set to take a message, while a second person takes the full order");
+				var midCall = desk.CaptureState();
+				Check(desk.RestoreState(midCall, out message) && desk.RestoreState(midCall, out message), "the connected call restores twice");
+				Check(clock.SpendMinutes(5) && Math.Abs(desk.UnbilledOfficeTolls - 3f) < .01f, "the resumed plant conversation posts one $3 toll");
+				if (service == newService) {
+					var callback = desk.OfficeCallbacks.Single();
+					Check(desk.ReturnOfficeOrderCall(callback.Id, out message) && desk.HasOpenCall(shop.StopId, shopRing.RecordId),
+						"calling back turns the message into the ordinary order: " + message);
+					clock.RestoreClock(clock.CurrentDate, 10, 5);
+					Check(desk.RestoreState(beforeAttempt, out message), message);
+					for (int i = 0; i < 8; i++) clock.SpendMinutes(1);
+					Check(desk.OfficeCallbacks.Single().Id == callback.Id && desk.UnbilledOfficeTolls == 3f &&
+						desk.NowMinute == 613, "minute steps and a long errand produce the same slip, minutes and toll");
+				}
+			}
+			CheckSwitchboard(desk, clock, replay, shops, city);
+
+			clock.RestoreClock(clock.CurrentDate, 10, 5);
+			Check(desk.RestoreState(replay, out message), message);
+			desk.QueueIndustryCallForChecks(new() {
+				Id = "chk_proof", Day = Today(), Kind = PlayerDesk.DecisionCallKind.LabelProof, RecordId = rackRecord,
+				Lead = "The Other Side", SubjectId = "June Bell", Quantity = 500, Cost = 100, DelayDays = 7,
+				PressOrderedDay = LocalSceneRoomService.Day(ordered), PressArrivalDay = LocalSceneRoomService.Day(arrives)
+			}, 11 * 60, 15 * 60);
+			var proofRing = desk.PendingRingsForChecks.Single(r => r.DecisionCallId == "chk_proof");
+			Before(proofRing.Tries[0]);
+			Check(clock.SpendMinutes(15) && desk.OfficeProofs.Single().SignedMinute == null,
+				"the clerk puts the corrected credit in the signature basket");
+			var withProof = desk.CaptureState();
+			var proofDate = clock.CurrentDate;
+			int proofReceived = desk.NowMinute;
+			var run = desk.PressingOrderFor(rackRecord);
+			Check(desk.SignOfficeProof("chk_proof", out message) && !desk.SignOfficeProof("chk_proof", out _),
+				"the owner initials the revision once");
+			var signedProof = desk.CaptureState();
+			Check(desk.RestoreState(signedProof, out message) && desk.DeliverOfficeProof("chk_proof", out message) &&
+				!desk.DeliverOfficeProof("chk_proof", out _) && desk.PressingOrderFor(rackRecord).Arrives == run.Arrives,
+				"the restored signature keeps the slot only after the printer receives it");
+
+			clock.RestoreClock(proofDate, proofReceived / 60, proofReceived % 60);
+			Check(desk.RestoreState(withProof, out message), message);
+			var nearbyShop = shops.OrderBy(s => desk.LocalTravelMinutesTo(s.StopId)).First();
+			Check(desk.TravelInTown(nearbyShop.StopId, desk.DefaultTownMode(nearbyShop.StopId), out message), message);
+			int returnMinutes = desk.LocalTravelMinutesTo(PlayerDesk.TownOffice);
+			var returnBus = desk.TownTravelQuote(PlayerDesk.TownOffice, PlayerDesk.TownMode.Bus);
+			bool takeBus = returnBus.Minutes < returnMinutes && desk.Label.cashReserves >= returnBus.Fare;
+			if (takeBus) returnMinutes = returnBus.Minutes;
+			var stop = clock.SkipDays(1);
+			Check(stop?.title.Contains("Leave for the office now") == true && clock.CurrentDate == proofDate &&
+				desk.NowMinute == desk.OfficeProofs.Single().Cutoff - 1 - 20 - returnMinutes,
+				"calendar skip stops across town at the last minute to leave, initial and deliver");
+			Check(desk.TravelInTown(PlayerDesk.TownOffice, takeBus ? PlayerDesk.TownMode.Bus : desk.DefaultTownMode(PlayerDesk.TownOffice), out message) &&
+				desk.SignOfficeProof("chk_proof", out message) && desk.DeliverOfficeProof("chk_proof", out message) &&
+				desk.OfficeProofs.Single().ReceivedMinute == desk.OfficeProofs.Single().Cutoff - 1,
+				"leaving at the warning reaches the printer one minute before cutoff");
+
+			clock.RestoreClock(proofDate, proofReceived / 60, proofReceived % 60);
+			Check(desk.RestoreState(signedProof, out message), message);
+			stop = clock.SkipDays(1);
+			Check(stop?.title.Contains("Act now") == true && clock.CurrentDate == proofDate &&
+				desk.NowMinute == desk.OfficeProofs.Single().Cutoff - 1 - 15,
+				"a signed proof needs delivery time alone");
+			var warnedProof = desk.CaptureState();
+			Check(desk.RestoreState(warnedProof, out message), message);
+			clock.SkipDays(1);
+			Check(clock.CurrentDate == proofDate.AddDays(1) && desk.OfficeProofs.Single().Returned,
+				"the same warning does not block a second skip after restoring");
+
+			clock.RestoreClock(proofDate, proofReceived / 60, proofReceived % 60);
+			Check(desk.RestoreState(withProof, out message), message);
+			Check(clock.SpendMinutes(desk.OfficeProofs.Single().Cutoff - 20 - desk.NowMinute),
+				"wait until there is no longer time to initial and deliver");
+			clock.SkipDays(1);
+			Check(clock.CurrentDate == proofDate.AddDays(1) && desk.OfficeProofs.Single().Returned &&
+				desk.PressingOrderFor(rackRecord).Arrives == arrives.AddDays(7),
+				"skip passes an impossible deadline and moves the actual pressing order once");
+
+			clock.RestoreClock(clock.CurrentDate, 9);
+			var shippingFixture = desk.CaptureState();
+			shippingFixture.InboundCalls.Clear();
+			shippingFixture.PendingRings.Clear();
+			shippingFixture.PressOrders.RemoveAll(press => press.RecordId == rackRecord);
+			shippingFixture.Inventory.RemoveAll(stock => stock.RecordId == rackRecord);
+			shippingFixture.Inventory.Add(new() { RecordId = rackRecord, Remaining = 100, PromoRemaining = 12, TotalPressed = 112 });
+			shippingFixture.Runner = new PlayerRunnerSaveData();
+			Check(desk.RestoreState(shippingFixture, out message), message);
+			desk.Label.cashReserves = 1000f;
+			string deliveryStopId = desk.StopsInCity(city).First(s => s.Kind == PlayerDesk.StopKind.Shop).StopId;
+			PlayerDesk.PlayerStop DeliveryShop() => desk.StopsInCity(city).Single(s => s.StopId == deliveryStopId);
+			DeliveryShop().OnHand.Remove(rackRecord);
+			desk.QueueRingForChecks(DeliveryShop(), rackRecord);
+			PendingRing DeliveryRing() => desk.PendingRingsForChecks.Single(r => r.StopId == deliveryStopId && r.RecordId == rackRecord);
+			var reorder = DeliveryRing();
+			reorder.Day = Today();
+			reorder.Tries = new() { 9 * 60 + 1 };
+			reorder.Qty = 75;
+			reorder.RepeatOrder = true;
+			Check(desk.PassTime(1, out message), message);
+			PlayerDesk.InboundCall ShippingOrder() => desk.OrdersAt(deliveryStopId, rackRecord).Single();
+			Check(desk.ReserveOfficeOrder(ShippingOrder(), 60, out message) &&
+				desk.OfficeSellableCopiesOnSite(rackRecord) == 100 && desk.StockFor(rackRecord).Remaining == 40 &&
+				desk.StockFor(rackRecord).PromoRemaining == 12 && !desk.OfficeShipments.Any(),
+				"reserving sixty leaves forty free, one hundred on site, and the promo pool intact");
+			T RoundTrip<T>(T state) => JsonSerializer.Deserialize<T>(
+				JsonSerializer.Serialize(state, SaveGameService.TestJsonOptions), SaveGameService.TestJsonOptions);
+			var reservation = desk.CaptureState();
+			reservation.InboundCalls = RoundTrip(reservation.InboundCalls);
+			reservation.Inventory = RoundTrip(reservation.Inventory);
+			var reservationDate = clock.CurrentDate;
+			int reservedAt = desk.NowMinute;
+			Check(desk.HandCartonToRunner(rackRecord, 100, out message) && desk.RunnerCartonRemaining == 40 &&
+				!desk.HandCartonToRunner(rackRecord, 1, out _) && ShippingOrder().ReservedCopies == 60,
+				"the runner can take only the forty unreserved copies");
+
+			clock.RestoreClock(reservationDate, reservedAt / 60, reservedAt % 60);
+			Check(desk.RestoreState(reservation, out message) && ShippingOrder().ReservedCopies == 60 &&
+				desk.CancelOfficeReservation(ShippingOrder(), out message) && !desk.CancelOfficeReservation(ShippingOrder(), out _) &&
+				desk.StockFor(rackRecord).Remaining == 100 && ShippingOrder().RequestedQty == 75,
+				"cancelling the restored reservation releases all sixty exactly once and leaves the order open");
+			Check(desk.ReserveOfficeOrder(ShippingOrder(), 60, out message), message);
+			float beforeDispatch = desk.Label.cashReserves;
+			Check(desk.DispatchOfficeOrder(ShippingOrder(), out message) && !desk.DispatchOfficeOrder(ShippingOrder(), out _) &&
+				desk.OfficeSellableCopiesOnSite(rackRecord) == 40 && desk.OfficeShipments.Single().Copies == 60 &&
+				ShippingOrder().RequestedQty == 15 && desk.Label.cashReserves == beforeDispatch - PlayerDesk.LocalShipmentCharge &&
+				!DeliveryShop().OnHand.ContainsKey(rackRecord),
+				"partial dispatch charges once and leaves forty in the office, sixty in transit, and fifteen on back order");
+			var onTheRoad = desk.CaptureState();
+			onTheRoad.Secretary = RoundTrip(onTheRoad.Secretary);
+			onTheRoad.InboundCalls = RoundTrip(onTheRoad.InboundCalls);
+			onTheRoad.Inventory = RoundTrip(onTheRoad.Inventory);
+			Check(desk.RestoreState(onTheRoad, out message) && desk.RestoreState(onTheRoad, out message) &&
+				desk.OfficeShipments.Single().Copies == 60, "a courier receipt restores twice without doubling the shipment");
+			int deliveryDay = desk.OfficeShipments.Single().ArrivalDay;
+			while (Today() < deliveryDay) NextDay();
+			Check(!desk.OfficeShipments.Any() && DeliveryShop().OnHand[rackRecord].Remaining == 60 &&
+				desk.StockFor(rackRecord).Remaining == 40 && ShippingOrder().RequestedQty == 15,
+				"receipt puts the sixty copies on the shop shelf and leaves the balance open");
+			Check(desk.ReserveOfficeOrder(ShippingOrder(), 15, out message) &&
+				desk.CancelOfficeBackOrder(ShippingOrder(), out message) && !desk.HasOpenCall(deliveryStopId, rackRecord) &&
+				desk.StockFor(rackRecord).Remaining == 40 && DeliveryShop().OnHand[rackRecord].Remaining == 60,
+				"cancelling the balance releases its new reservation without undoing the received carton");
+
+			desk.QueueRingForChecks(DeliveryShop(), rackRecord);
+			reorder = DeliveryRing();
+			reorder.Day = Today();
+			reorder.Tries = new() { desk.NowMinute + 1 };
+			reorder.RepeatOrder = true;
+			Check(desk.PassTime(1, out message) && desk.ReserveOfficeOrder(ShippingOrder(), 1, out message), message);
+			int expires = ChartManager.Instance.GetCurrentChartWeek() + 1;
+			ShippingOrder().ExpiresWeek = expires;
+			while (ChartManager.Instance.GetCurrentChartWeek() < expires) NextDay();
+			Check(!desk.HasOpenCall(deliveryStopId, rackRecord) && desk.StockFor(rackRecord).Remaining == 40,
+				"an expired order automatically returns its unshipped reservation to available stock");
+
+			desk.QueueDjRingForChecks(jocks[1].stationId, region.regionId, rackRecord);
+			var djRing = desk.PendingRingsForChecks.Single(r => r.Kind == PlayerDesk.RingKind.DjCallback && r.StationId == jocks[1].stationId);
+			djRing.Day = Today();
+			djRing.Tries = new() { desk.NowMinute + 37 };
+			int ringMinute = djRing.Tries[0], ringDay = Today();
+			Check(desk.AtOfficeDesk && clock.SkipDays(2)?.eventType == EventType.IncomingCall &&
+				Today() == ringDay && desk.NowMinute == ringMinute && desk.Calling == PlayerDesk.CallerAt.Phone,
+				"calendar stops at the DJ’s scheduled minute with the phone still ringing");
+			Check(desk.RestoreState(desk.CaptureState(), out message) && desk.Calling == PlayerDesk.CallerAt.Phone,
+				"the ringing DJ survives reload");
+			var conversation = desk.PickUp(out message)?.DjConversation;
+			Check(conversation != null && conversation == desk.ActiveCall && conversation.stage == CallStage.Open &&
+				conversation.recordId == rackRecord && conversation.entry.shiftKnown && conversation.transcript[0].text.Contains("Rack Test Single"),
+				"pickup opens the named DJ’s conversation on the mailed single");
+			desk.EndCall(conversation);
+			var djStation = jocks[0];
+			var mailedRecord = ChartManager.Instance.GetRecordRuntimeData(rackRecord).baseRecord;
+			var contact = desk.Rolodex.Single(e => e.stationId == djStation.stationId);
+			desk.DebugServiceStation(rackRecord, djStation.stationId, .5f, ServicingSource.Mailed);
+			mailedRecord.hookStrength = mailedRecord.productionQuality = 0;
+			Check(!desk.InterestedInMailing(djStation, rackRecord), "a weak listening score cannot generate a callback");
+			mailedRecord.hookStrength = mailedRecord.productionQuality = 1;
+			var admitted = Enum.GetValues<Genre>().Where(g => ChartManager.Instance.FormatAdmittanceFor(g, djStation, clock.CurrentDate.year) >= .30f);
+			mailedRecord.primaryGenre = admitted.OrderByDescending(g => ChartManager.Instance.GetDeejay(djStation.leadDjId).GenreAffinity(g)).First();
+			Check(desk.InterestedInMailing(djStation, rackRecord), "a strong record in the DJ’s format can earn a call");
+			contact.mailingRecordId = rackRecord;
+			Check(desk.RestoreState(desk.CaptureState(), out message), message);
+			contact = desk.Rolodex.Single(e => e.stationId == djStation.stationId);
+			var shift = RolodexShifts.ShiftOf(ChartManager.Instance.GetDeejay(contact.djId));
+			clock.RestoreClock(clock.CurrentDate, RolodexShifts.ReachableWindow(shift).From, 30);
+			var reply = desk.PlaceCall(contact, contact.mailingRecordId, out message);
+			Check(reply?.stage == CallStage.Open && contact.mailingRecordId == null && reply.transcript[0].text.Contains("Thanks for calling back"),
+				"an on-shift return call survives reload, skips screening and acknowledges the record");
+			desk.EndCall(reply);
 
 			GD.Print($"PHONE_CHECKS_PASS checks={checks}");
 			GetTree().Quit(0);

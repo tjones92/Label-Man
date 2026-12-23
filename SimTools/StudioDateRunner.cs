@@ -165,7 +165,7 @@ public partial class StudioDateRunner : Node {
             var shownTake = desk.Session.Cuts[0].Takes[0];
             Check(Walk(panel).OfType<Button>().Any(b => b.Text == "REHEARSE…") &&
                 Walk(panel).OfType<Label>().Any(l => l.Text.StartsWith("Song map (", StringComparison.Ordinal)) &&
-                Walk(panel).OfType<Label>().Any(l => l.Text == "Producer: " + shownTake.ProducerNote + " " + shownTake.ProducerDetail) &&
+                Walk(panel).OfType<Label>().Any(l => l.Text == "Your read (producing): " + shownTake.ProducerNote + " " + shownTake.ProducerDetail) &&
                 (shownTake.TroubleSection < 0) == !Walk(panel).OfType<Button>().Any(b => b.Text.StartsWith("REHEARSE THE ", StringComparison.Ordinal)),
                 "Real console shows the song map, the located producer read, and a direct rehearsal only for a flagged part");
             await Screenshot("take-notes");

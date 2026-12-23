@@ -10,6 +10,8 @@ public static class MidTierOpeningRealismChecks {
 		void Check(bool ok, string why) { if (!ok) throw new InvalidOperationException("MidTier opening realism: " + why); checks++; }
 		bool staffingWas = WorkloadStaffing.Enabled, britishWas = BritishLabelDeferral.Enabled;
 		bool nationalWas = MidTierNationalAr.Enabled, nationalRuntimeWas = MidTierNationalAr.Runtime, cashWas = MidTierGoingConcernCash.Enabled;
+		float monthsWas = MidTierGoingConcernCash.Months;
+		bool distressWas = MidTierDistressCuts.Enabled;
 		string[] london = { "Parlophone", "Pye", "EMI", "Decca UK" };
 		try {
 			// Staffing: the MidTier tier term follows the roster; other tiers and full rosters are untouched.
@@ -35,8 +37,8 @@ public static class MidTierOpeningRealismChecks {
 			Check(Payroll(LabelTier.MidTier, 12, true) > Payroll(LabelTier.MidTier, 8, true), "payroll still rises with the roster");
 
 			// Going-concern cash: a MidTier opens with at least three months of its own overhead; nothing else moves.
-			float Opening(LabelTier tier, int acts, float cash, bool on) {
-				MidTierGoingConcernCash.SetEnabledForChecks(on);
+			float Opening(LabelTier tier, int acts, float cash, bool on, float months = MidTierGoingConcernCash.DefaultMonths) {
+				MidTierGoingConcernCash.SetEnabledForChecks(on, months);
 				var firm = Firm(tier, acts); firm.cashReserves = cash;
 				LabelCorporateModel.InitializeOpeningOrganization(firm);
 				MidTierGoingConcernCash.ApplyOpening(firm);
@@ -47,6 +49,56 @@ public static class MidTierOpeningRealismChecks {
 			Check(Opening(LabelTier.MidTier, 8, 500000f, true) == Opening(LabelTier.MidTier, 8, 500000f, false), "cash above the floor is never touched");
 			Check(Opening(LabelTier.Independent, 20, 2000f, true) == Opening(LabelTier.Independent, 20, 2000f, false), "Independents are untouched");
 			Check(Opening(LabelTier.Major, 20, 2000f, true) == Opening(LabelTier.Major, 20, 2000f, false), "Majors are untouched");
+			// --midtier-opening-cash-months: a higher floor for the same firms, 3 when absent, and nothing outside 3-12.
+			Check(Math.Abs(Opening(LabelTier.MidTier, 20, 20000f, true, 5f) - 5f) < .001f, "at 5 months, it opens with exactly five months' cover");
+			Check(Opening(LabelTier.MidTier, 20, 20000f, false, 5f) == Opening(LabelTier.MidTier, 20, 20000f, false), "the months value does nothing without the base switch");
+			Check(Opening(LabelTier.MidTier, 8, 500000f, true, 5f) == Opening(LabelTier.MidTier, 8, 500000f, false), "at 5 months, cash above the floor is never touched");
+			Check(Opening(LabelTier.Independent, 20, 2000f, true, 5f) == Opening(LabelTier.Independent, 20, 2000f, false), "at 5 months, Independents are untouched");
+			Check(Opening(LabelTier.Major, 20, 2000f, true, 5f) == Opening(LabelTier.Major, 20, 2000f, false), "at 5 months, Majors are untouched");
+			Check(MidTierGoingConcernCash.ParseMonths(new[] { MidTierGoingConcernCash.Switch }) == 3f, "the floor is three months unless named");
+			Check(MidTierGoingConcernCash.ParseMonths(new[] { MidTierGoingConcernCash.MonthsSwitch + "5" }) == 5f, "the named floor is read");
+			foreach (string bad in new[] { "2", "13", "NaN", "five", "" }) {
+				bool refused = false;
+				try { MidTierGoingConcernCash.ParseMonths(new[] { MidTierGoingConcernCash.MonthsSwitch + bad }); } catch (ArgumentException) { refused = true; }
+				Check(refused, $"a floor of '{bad}' must be refused");
+			}
+
+			// Distress cuts: only an independent, failing, cash-burning MidTier acts, and only downwards.
+			AILabel Failing(LabelTier tier, LabelStatus status, float flow, int acts = 16) {
+				MidTierDistressCuts.SetEnabledForChecks(false);
+				var firm = Firm(tier, acts); firm.cashReserves = 20000f;
+				LabelCorporateModel.InitializeOpeningOrganization(firm);
+				firm.status = status; firm.recentMonthlyCashFlows = new List<float> { flow, flow, flow };
+				MidTierDistressCuts.SetEnabledForChecks(true);
+				return firm;
+			}
+			var failing = Failing(LabelTier.MidTier, LabelStatus.Struggling, -9000f);
+			Check(MidTierDistressCuts.Cuts(failing) && !failing.CanAffordToSign(-1e9f), "a failing MidTier cuts and signs nobody");
+			Check(!MidTierDistressCuts.Cuts(Failing(LabelTier.MidTier, LabelStatus.Stable, -9000f)), "a stable MidTier does not cut");
+			Check(!MidTierDistressCuts.Cuts(Failing(LabelTier.MidTier, LabelStatus.Dying, 500f)), "a MidTier taking in more than it spends does not cut");
+			Check(!MidTierDistressCuts.InDistress(Failing(LabelTier.Independent, LabelStatus.Dying, -9000f)) &&
+				!MidTierDistressCuts.InDistress(Failing(LabelTier.Major, LabelStatus.Dying, -9000f)), "other tiers are untouched");
+			var owned = Failing(LabelTier.MidTier, LabelStatus.Dying, -9000f); owned.ownerLabelId = "parent";
+			Check(!MidTierDistressCuts.InDistress(owned), "a subsidiary is its parent's to carry");
+			Check(MidTierDistressCuts.ActsToRelease(failing, 60, _ => false).Count == 4, "a quarter of a 16-act roster goes in a month");
+			Check(MidTierDistressCuts.ActsToRelease(failing, 60, _ => true).Count == 0, "an act with a live single or a waiting master stays");
+			Check(MidTierDistressCuts.ActsToRelease(Failing(LabelTier.MidTier, LabelStatus.Dying, -9000f, 8), 60, _ => false).Count == 0, "the roster stops at eight acts");
+			failing.roster[3].consecutiveFlops = 5;
+			Check(MidTierDistressCuts.ActsToRelease(failing, 60, _ => false)[0] == failing.roster[3], "the worst run goes first");
+			failing.roster[3].careerState = CareerState.Star;
+			Check(!MidTierDistressCuts.ActsToRelease(failing, 60, _ => false).Contains(failing.roster[3]), "a star stays");
+			Check(MidTierDistressCuts.ProtectsSingle(failing, 3) && !MidTierDistressCuts.ProtectsSingle(failing, 4), "four singles a quarter are protected");
+			double before = failing.company.payrollQuote; float cashBefore = failing.cashReserves;
+			for (int month = 0; month < 6; month++) LabelCorporateModel.ReviewOrganization(failing, 1960 * 12 + 24 + month, 0, 1);
+			double officeOnly = failing.company.payrollQuote;
+			Check(officeOnly < before * .9, $"payroll falls with the roster unchanged ({before:F0} to {officeOnly:F0})");
+			failing.roster.RemoveRange(8, 8);
+			for (int month = 6; month < 12; month++) LabelCorporateModel.ReviewOrganization(failing, 1960 * 12 + 24 + month, 0, 1);
+			Check(failing.company.payrollQuote < before * .7, $"and by more as the roster shrinks ({before:F0} to {failing.company.payrollQuote:F0})");
+			Check(failing.cashReserves < cashBefore, "severance is paid");
+			Check(failing.company.departments.All(d => d.employees >= d.requiredEmployees * MidTierDistressCuts.OfficeFloor - 1e-6), "no department is emptied");
+			MidTierDistressCuts.SetEnabledForChecks(false);
+			Check(!MidTierDistressCuts.InDistress(failing) && !MidTierDistressCuts.ProtectsSingle(failing, 0) && failing.CanAffordToSign(-1e9f), "off, nothing applies");
 
 			// British deferral: the four London templates leave; nothing replaces them; the US set is unchanged.
 			List<AILabel> Generate(bool on) { BritishLabelDeferral.SetEnabledForChecks(on); GameRandom.Seed(17017); return AILabelFactory.GenerateAllLabels(600); }
@@ -95,7 +147,8 @@ public static class MidTierOpeningRealismChecks {
 			WorkloadStaffing.SetEnabledForChecks(staffingWas);
 			BritishLabelDeferral.SetEnabledForChecks(britishWas);
 			MidTierNationalAr.SetEnabledForChecks(nationalWas, nationalRuntimeWas);
-			MidTierGoingConcernCash.SetEnabledForChecks(cashWas);
+			MidTierGoingConcernCash.SetEnabledForChecks(cashWas, monthsWas);
+			MidTierDistressCuts.SetEnabledForChecks(distressWas);
 		}
 		GD.Print($"MIDTIER_OPENING_REALISM_CHECKS passed={checks}");
 	}

@@ -99,10 +99,10 @@ public partial class RecordShopChecks : Node {
 			Check(desk.DebugAcceptChance(jazzShop, master.Record.recordId) > desk.DebugAcceptChance(countryShop, master.Record.recordId),
 				"The same side has a better shot with a matching specialist");
 			master.Record.primaryGenre = Genre.RnB;
-			Check(desk.CounterPassReason(countryShop, master.Record.recordId, .2f).Contains("Black trade"),
+			Check(desk.CounterPassReason(countryShop, master.Record.recordId, .2f).Contains("R&B trade"),
 				"A restricted counter names the barrier even when its repertoire also differs");
 			master.Record.primaryGenre = Genre.Jazz;
-			Check(!desk.CounterPassReason(countryShop, master.Record.recordId, 1f).Contains("Black trade"),
+			Check(!desk.CounterPassReason(countryShop, master.Record.recordId, 1f).Contains("R&B trade"),
 				"An ordinary repertoire pass does not invent a segregation barrier");
 			Check(PlayerDesk.StationPassDialogue("TEST", "Side", "the stack is full", GameDate.StartDate).Contains("payola hearings") &&
 				PlayerDesk.StationPassDialogue("TEST", "Side", "the stack is full", GameDate.StartDate).Contains("reception (15 min)"),
@@ -349,6 +349,11 @@ public partial class RecordShopChecks : Node {
 		float cash = desk.Label.cashReserves;
 		panel.OpenAtTab("CATALOG");
 		await Frame();
+		// The log lists titles; the comparison is on the record's own card, the repress behind its order form.
+		var row = Nodes(panel).OfType<Button>().Single(b => b.IsVisibleInTree() && b.HasMeta("record_id") && b.GetMeta("record_id").AsString() == record.recordId);
+		row.EmitSignal(Button.SignalName.Pressed);
+		await Frame();
+		await Press(panel, "ORDER A REPRESS");
 		Check(Shows(panel, "Minimum repress") && Shows(panel, "the master comes back after 52 weeks")
 			&& Shows(panel, "750 sold") && Shows(panel, "900 sold") && Shows(panel, "$800 advance"), "The catalog compares an independent repress, a title lease, and a P&D offer");
 		await Press(panel, "REVIEW P&D OFFER");
@@ -442,8 +447,10 @@ public partial class RecordShopChecks : Node {
 
 		panel.OpenAtTab("CATALOG");
 		await Frame();
-		Check(Shows(panel, "40 sellable · 5 promo"), "The record stack shows the delivered stock split");
+		Check(Shows(panel, "40 sellable   ·   5 promo"), "The record stack shows the delivered stock split");
 		int before = desk.NowMinute;
+		panel.OpenCityMap(PlayerDesk.TownOffice);
+		await Frame();
 		await Press(panel, counter.DisplayName.ToUpperInvariant());
 		Check(panel.StreetOpen && desk.NowMinute == before, "A selling lead opens its counter without spending time");
 		await Arrive(panel, counter.StopId);
@@ -453,7 +460,7 @@ public partial class RecordShopChecks : Node {
 		desk.StockFor(id).Remaining = 0;
 		lot.Placed = lot.Remaining = 6;
 		lot.ReturnRequested = true;
-		int usable = Mathf.FloorToInt(lot.Remaining * (1f - PlayerDesk.ReturnScuffLossFraction));
+		int usable = lot.Remaining - desk.ScuffedCopies(lot.Remaining, counter.StopId, id);
 		counter.OpenBalance = 8f;
 		var other = desk.StopsInCity(desk.CurrentCityId).First(s => s.Kind == PlayerDesk.StopKind.Shop && s != counter);
 		other.OpenBalance = 5f;

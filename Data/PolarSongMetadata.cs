@@ -55,6 +55,13 @@ public sealed class SongTaxonomy {
 	public float? durationSeconds;
 	public PolarSongTags tags = new();
 
+	internal void MarkInstrumental() {
+		vocalPresence = SongVocalPresence.Instrumental;
+		lyricModes = new[] { SongLyricMode.Instrumental };
+		vocalApproaches = Array.Empty<SongVocalApproach>();
+		vocalPerformers = SongPerformerKind.Unknown;
+	}
+
 	public SongTaxonomy Copy() => new() {
 		schemaVersion = schemaVersion, mappingId = mappingId, archetype = archetype,
 		lyricModes = PolarSongTags.CloneOrShareEmpty(lyricModes),

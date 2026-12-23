@@ -119,6 +119,7 @@ public partial class PlayerDesk {
 			order.Arrives = accelerated;
 			if (order.QueueComplete > accelerated) order.QueueComplete = accelerated;
 		}
+		HearPlantDate(order);
 		job.Until = Math.Min(job.Until, LocalSceneRoomService.Day(order.Arrives));
 		message = $"The plant put the repress on the rush schedule. The new copies are due {order.Arrives.ToHeadlineString()}.";
 		return true;

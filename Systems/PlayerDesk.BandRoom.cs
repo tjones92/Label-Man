@@ -1181,6 +1181,7 @@ public partial class PlayerDesk {
 	public bool BookSessionPlayer(SimulatedArtist a, Musician replaced, out string message) {
 		message = "";
 		if (a == null || replaced == null || a.labelId != Label?.labelId) { message = "That act isn't on your roster."; return false; }
+		if (UnionRefuses) { message = UnionRefusal; return false; }
 		string key = $"session|{a.artistId}|{replaced.personId}|{ChartWeekNow}";
 		// A real local player who plays the part comes first; otherwise the best reader in the pool, as before.
 		Musician local = Sings(replaced.primaryRole) ? null : StudioSessionCandidates(Label.homeCityId, replaced, a, StudioToday, 0).FirstOrDefault();
@@ -1380,9 +1381,10 @@ public partial class PlayerDesk {
 	/// label, not a bandmate, causes.
 	/// </summary>
 	public bool CutInOnSongs(SimulatedArtist a, out string message) {
-		message = "";
-		if (a == null || a.labelId != Label?.labelId) { message = "That act isn't on your roster."; return false; }
+		message = CutInBlock(a);
+		if (message != null) return false;
 		labelCutInSongsLeft[a.artistId] = LabelCutInSongs;
+		WriteScheme(SchemeKind.NameOnSong, a.artistId, null, 0f, $"The label took {LabelCutInShare:P0} of {a.stageName}'s next {LabelCutInSongs} originals.", a.stageName, FrontDeskName);
 		message = $"{Label.labelName} takes {LabelCutInShare:P0} of the writer credit on {a.stageName}'s next {LabelCutInSongs} originals.";
 		Note(message);
 		Changed?.Invoke();

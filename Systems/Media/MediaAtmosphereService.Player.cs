@@ -92,6 +92,7 @@ public static partial class MediaAtmosphereService {
 
 	public static IReadOnlyList<MediaPitch> Pitches => state.Pitches;
 	public static IReadOnlyList<MediaInquiry> Inquiries => state.Inquiries;
+	internal static void AddInquiryForChecks(MediaInquiry inquiry) => state.Inquiries.Add(inquiry);
 	public static IReadOnlyList<MediaExclusive> Exclusives => state.Exclusives;
 	public static MediaContactMemory ContactFor(string key) => key != null && state.Contacts.TryGetValue(key, out var c) ? c : null;
 

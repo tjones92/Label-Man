@@ -194,6 +194,15 @@ public partial class CallerChecks : Node {
 			}
 			Check(agreed != null, $"{agreed?.stageName}'s manager said yes and is waiting on a time");
 			var step = desk.StepNeedingATime(agreed);
+			// A next-day offer made after dawn can leave no day for the reminder visit.
+			// Use a manager with a later opening so this scenario exercises the visit.
+			if (step.Offered[0].Day <= Today() + 1) {
+				int firstDay = Today() + 3;
+				while (LocalSceneRoomService.Date(firstDay).DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) firstDay++;
+				step.Offered[0].Day = firstDay;
+				step.Offered[1].Day = firstDay + 7;
+				step.Day = firstDay;
+			}
 			for (int i = 0; i < 10 && Ring(r => r.Kind == PlayerDesk.RingKind.Visit && r.ArtistId == agreed.artistId) == null && step.Offered[0].Day - Today() > 1; i++) NextDay();
 			var visit = Ring(r => r.Kind == PlayerDesk.RingKind.Visit && r.ArtistId == agreed.artistId);
 			Check(visit != null && visit.Day == Today() && step.Offered[0].Day - Today() is >= 1 and <= 2,

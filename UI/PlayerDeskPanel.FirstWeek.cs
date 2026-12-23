@@ -4,7 +4,7 @@ using Godot;
 
 /// <summary>
 /// The first-week card (SimTools/OnboardingTutorialDirective.md §3.2, T3): a to-do card pinned under the desk header in
-/// place of NEXT UP while it lasts. The whole list is visible, so the player sees the road ahead; the line they're on is
+/// place of NEXT UP while it lasts. Hover the current errand to read the whole list; the line they're on is
 /// taught by the voice whose job it is; one button on the page (the next thing to press) glows. SHOW ME opens the tab
 /// that does the step; I KNOW THE WAY puts the card away for good. Once every line ticks, NEXT UP takes over as before.
 /// The rules live on <see cref="PlayerDesk"/> (PlayerDesk.FirstWeek.cs).
@@ -18,7 +18,7 @@ public partial class PlayerDeskPanel {
 	private void BuildFirstWeekCard(Container into) {
 		firstWeekCard = new PanelContainer { Visible = false, SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		var note = PaperStyleBox.Sheet(new Color("f3e7c2"), 14, 8, 8, new Color("8a7048"));
-		note.ShadowAlpha = 0.35f; note.Radius = 1; note.BorderWidth = 1;
+		note.Burn = .5f; note.Falloff = .5f; note.ShadowAlpha = 0.35f; note.Radius = 1; note.BorderWidth = 1;
 		firstWeekCard.AddThemeStyleboxOverride("panel", note);
 		firstWeekBody = new VBoxContainer();
 		firstWeekBody.AddThemeConstantOverride("separation", 4);
@@ -36,30 +36,37 @@ public partial class PlayerDeskPanel {
 		if (step == null) return;
 		foreach (Node child in firstWeekBody.GetChildren()) { firstWeekBody.RemoveChild(child); child.QueueFree(); }
 
-		// The list, one line each, ticked from the run.
+		// Keep the itinerary on hover, with today’s errand on the face.
 		var top = new HBoxContainer();
 		top.AddThemeConstantOverride("separation", 14);
 		var title = new Label { Text = step >= FirstWeekStep.Cut ? "First single" : "This week", VerticalAlignment = VerticalAlignment.Center };
 		title.AddThemeFontOverride("font", PaperTheme.Lettering(LetteringStyle.Script));
-		title.AddThemeFontSizeOverride("font_size", 22);
+		title.AddThemeFontSizeOverride("font_size", 25);
 		title.AddThemeColorOverride("font_color", Rust);
 		top.AddChild(title);
-		var list = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-		list.AddThemeConstantOverride("h_separation", 16);
-		foreach (var s in PlayerDesk.FirstWeekSteps) {
-			bool done = desk.FirstWeekDone(s), now = s == step;
-			var item = new Label { Text = (done ? "✓ " : now ? "▸ " : "· ") + PlayerDesk.FirstWeekTitle(s), VerticalAlignment = VerticalAlignment.Center };
-			item.AddThemeFontOverride("font", now ? PaperTheme.SansBold : PaperTheme.Serif);
-			item.AddThemeFontSizeOverride("font_size", 15);
-			item.AddThemeColorOverride("font_color", done ? new Color("8a7a5c") : now ? Ink : new Color("6b5d45"));
-			list.AddChild(item);
-		}
-		top.AddChild(list);
+		var item = new Label {
+			Text = step == FirstWeekStep.Hear && desk.Connie != null
+				? "Connie is already signed and can be your first release. Scout to sign an act of your own." : PlayerDesk.FirstWeekTitle(step.Value),
+			SizeFlagsHorizontal = SizeFlags.ExpandFill, VerticalAlignment = VerticalAlignment.Center,
+			MouseFilter = MouseFilterEnum.Stop, AutowrapMode = TextServer.AutowrapMode.WordSmart,
+			TooltipText = string.Join("\n", PlayerDesk.FirstWeekSteps.Where(s => !desk.FirstWeekUsingConnie || s >= FirstWeekStep.Record).Select(s =>
+				(desk.FirstWeekDone(s) ? "✓ " : s == step ? "▸ " : "   ") + PlayerDesk.FirstWeekTitle(s)))
+		};
+		item.AddThemeFontOverride("font", PaperTheme.Elite);
+		item.AddThemeFontSizeOverride("font_size", 18);
+		item.AddThemeColorOverride("font_color", Ink);
+		top.AddChild(item);
 		var show = Btn("SHOW ME");
-		show.TooltipText = "Open the page that does this step.";
+		show.TooltipText = "Take me there.";
 		show.Pressed += () => ShowFirstWeekStep(PlayerDesk.Instance);
 		top.AddChild(show);
+		if (step <= FirstWeekStep.Record && !desk.FirstWeekDone(FirstWeekStep.Record) && desk.Connie is { } connie) {
+			var book = Btn("BOOK CONNIE");
+			book.Pressed += () => UIManager.Instance?.OpenStudio(connie.artistId);
+			top.AddChild(book);
+		}
 		var away = Btn("I KNOW THE WAY");
+		away.ThemeTypeVariation = PaperTheme.Pencil;
 		away.TooltipText = "Put the card away for good. NEXT UP still suggests a step.";
 		away.Pressed += () => { PlayerDesk.Instance?.PutAwayFirstWeek(); FirstSessionTrace.CardPutAway(); Refresh(); };
 		top.AddChild(away);
@@ -153,10 +160,8 @@ public partial class PlayerDeskPanel {
 				OpenStreet(StreetPage.Sets);
 				break;
 			case FirstWeekStep.Answer:
-				Say("END THE DAY is in the header, beside the WAIT buttons. The Morning Paper says who called back.", true);
-				break;
 			case FirstWeekStep.Record or FirstWeekStep.Cut when desk.FirstWeekStudioTomorrow:
-				Say("Too late for a studio date today. END THE DAY is in the header; book the room in the morning.", true);
+				ToggleFolderTime();
 				break;
 			case FirstWeekStep.Record:
 			case FirstWeekStep.Cut:
@@ -169,10 +174,8 @@ public partial class PlayerDeskPanel {
 				OpenBooks();
 				break;
 			case FirstWeekStep.Date when desk.FirstWeekDateTomorrow:
-				Say(desk.FirstWeekHow(step.Value).How, true);
-				break;
 			case FirstWeekStep.Release:
-				UIManager.Instance?.OpenCalendarSkipOptionsFromDesk();
+				ToggleFolderTime();
 				break;
 			case FirstWeekStep.Assemble or FirstWeekStep.Press or FirstWeekStep.Date:
 				GoToTab(CatalogTab, PageCatalog);
@@ -252,7 +255,7 @@ public partial class PlayerDeskPanel {
 				?? buttons.FirstOrDefault(b => !b.Disabled && b.HasMeta("town_travel") && b.GetMeta("town_travel").AsString() == StudioPin)
 				?? buttons.FirstOrDefault(b => b.Name == "TownPin_" + StudioPin);
 			if (desk.FirstWeekStudioTomorrow || desk.FirstWeekStudioOvernight)
-				studio = buttons.FirstOrDefault(b => b.Text == "END THE DAY");
+				studio = CalendarTrigger;
 			GlowOn(studio);
 			return;
 		}
@@ -283,7 +286,7 @@ public partial class PlayerDeskPanel {
 				? buttons.FirstOrDefault(b => theSetQueue.FirstOrDefault() == again ? b.Text is "TALK TO THEM" or "SIT DOWN ON TERMS" : b.Text == "LET THEM GO")
 				: buttons.FirstOrDefault(b => b.HasMeta("scouting_artist") && b.GetMeta("scouting_artist").AsString() == again);
 			// The sets are listed and theirs isn't among them yet: a day on.
-			if (hit == null && !atTheSet && buttons.Any(b => b.HasMeta("scouting_artist"))) hit = buttons.FirstOrDefault(b => b.Text == "END THE DAY");
+			if (hit == null && !atTheSet && buttons.Any(b => b.HasMeta("scouting_artist"))) hit = CalendarTrigger;
 			if (hit != null) { GlowOn(hit); return; }
 		}
 		// The studio's booking sheet: two songs ticked (or every one there is), then the room booked. The sheet is long, so
@@ -330,8 +333,7 @@ public partial class PlayerDeskPanel {
 		if (step == FirstWeekStep.Answer && desk.FirstWeekVisitLater && modal.Count == 0 && buttons.Any(b => b.HasMeta("set_ends"))) {
 			int leave = desk.SceneDay * 24 * 60 + (desk.FirstWeekLeaveAt ?? 0);
 			var fits = buttons.Where(b => b.HasMeta("set_ends") && b.GetMeta("set_ends").AsInt32() <= leave && b.Text is "GO & WAIT" or "LISTEN").Cast<Control>().ToList();
-			string wait = (desk.FirstWeekLeaveAt ?? 0) - desk.NowMinute >= 180 ? "WAIT 3h" : "WAIT 1h";
-			if (buttons.FirstOrDefault(b => b.Text == wait) is { } waitButton) fits.Add(waitButton);
+			if (CalendarTrigger.IsVisibleInTree() && !CalendarTrigger.Disabled) fits.Add(CalendarTrigger);
 			if (fits.Count > 0) { GlowOnAll(fits); return; }
 		}
 		// Their side's two times for a visit: both glow, and the player picks (the appointment book).
@@ -347,8 +349,20 @@ public partial class PlayerDeskPanel {
 			return;
 		}
 		var singleId = desk.FirstWeekSingle?.Master.Record.recordId;
+		if (modal.Count == 0 && currentTab == CatalogTab && catalogRecord == null && desk.AtHome &&
+			step is FirstWeekStep.Assemble or FirstWeekStep.Press or FirstWeekStep.Date &&
+			!desk.FirstWeekPressShort && !desk.FirstWeekDateTomorrow) {
+			var matrix = buttons.FirstOrDefault(b => b.HasMeta("record_id") && b.HasMeta("matrix") &&
+				(singleId == null || b.GetMeta("record_id").AsString() == singleId));
+			if (matrix != null) { GlowOn(matrix); return; }
+		}
 		foreach (var pool in new[] { modal, buttons }) {
 			foreach (string target in FirstWeekTargets(desk, step.Value)) {
+				if (pool == buttons && target is "WAIT 1h" or "WAIT 3h" or "END THE DAY" or "SKIP DAYS…" &&
+					CalendarTrigger.IsVisibleInTree() && !CalendarTrigger.Disabled) {
+					hit = CalendarTrigger;
+					break;
+				}
 				hit = pool.FirstOrDefault(b => b.Text.StartsWith(target, System.StringComparison.Ordinal)
 					&& (!b.HasMeta("first_week_single") || b.GetMeta("first_week_single").AsString() == singleId)
 					&& !(target == "CATALOG" && currentTab == CatalogTab)
@@ -386,7 +400,8 @@ public partial class PlayerDeskPanel {
 	private void GlowOn(Control hit) => GlowOnAll(hit == null ? null : new List<Control> { hit });
 
 	/// <summary>Several equal choices glow together (the sets you could go and hear): the card points the way and leaves the
-	/// choice to the player. Each gets a pulsing ring, drawn around it like a pencil circle, and a light tint.</summary>
+	/// choice to the player. Each gets a pulsing ring, drawn around it like a pencil circle, and a light tint. Things in the
+	/// room (the door, the book) get a breathing warm light instead: a ring there reads as a box painted on the furniture.</summary>
 	private void GlowOnAll(List<Control> hits) {
 		hits = hits?.Where(h => h != null && IsInstanceValid(h)).Distinct().ToList() ?? new();
 		bool same = hits.Count == firstWeekGlowSet.Count && hits.Zip(firstWeekGlowSet).All(p => p.First == p.Second);
@@ -403,19 +418,27 @@ public partial class PlayerDeskPanel {
 		firstWeekGlowing = hits.FirstOrDefault();
 		foreach (var hit in hits) {
 			hit.SetMeta("first_week_glow", true);
-			// The ring sits just outside the control and never takes the mouse.
-			var ring = new Panel { Name = "FirstWeekRing", MouseFilter = MouseFilterEnum.Ignore };
-			ring.AddThemeStyleboxOverride("panel", new StyleBoxFlat {
-				BgColor = Colors.Transparent, DrawCenter = false, BorderColor = FirstWeekRingInk,
-				BorderWidthLeft = 3, BorderWidthRight = 3, BorderWidthTop = 3, BorderWidthBottom = 3,
-				CornerRadiusTopLeft = 7, CornerRadiusTopRight = 7, CornerRadiusBottomLeft = 7, CornerRadiusBottomRight = 7,
-			});
-			ring.SetAnchorsPreset(LayoutPreset.FullRect);
-			ring.OffsetLeft = -5; ring.OffsetTop = -5; ring.OffsetRight = 5; ring.OffsetBottom = 5;
+			// The ring (or the light) sits over the control and never takes the mouse.
+			bool inRoom = hit.HasMeta("room_prop");
+			Control ring;
+			if (inRoom) ring = new HotspotGlow(0.4f);
+			else {
+				var circle = new Panel { MouseFilter = MouseFilterEnum.Ignore };
+				circle.AddThemeStyleboxOverride("panel", new StyleBoxFlat {
+					BgColor = Colors.Transparent, DrawCenter = false, BorderColor = FirstWeekRingInk,
+					BorderWidthLeft = 3, BorderWidthRight = 3, BorderWidthTop = 3, BorderWidthBottom = 3,
+					CornerRadiusTopLeft = 7, CornerRadiusTopRight = 7, CornerRadiusBottomLeft = 7, CornerRadiusBottomRight = 7,
+				});
+				circle.SetAnchorsPreset(LayoutPreset.FullRect);
+				circle.OffsetLeft = -5; circle.OffsetTop = -5; circle.OffsetRight = 5; circle.OffsetBottom = 5;
+				ring = circle;
+			}
+			ring.Name = "FirstWeekRing";
 			hit.AddChild(ring);
+			double breath = inRoom ? 1.3 : 0.6;
 			var ringPulse = ring.CreateTween().SetLoops();
-			ringPulse.TweenProperty(ring, "modulate:a", 0.25f, 0.6).SetTrans(Tween.TransitionType.Sine);
-			ringPulse.TweenProperty(ring, "modulate:a", 1f, 0.6).SetTrans(Tween.TransitionType.Sine);
+			ringPulse.TweenProperty(ring, "modulate:a", inRoom ? 0.55f : 0.25f, breath).SetTrans(Tween.TransitionType.Sine);
+			ringPulse.TweenProperty(ring, "modulate:a", 1f, breath).SetTrans(Tween.TransitionType.Sine);
 			firstWeekPulses.Add(ringPulse);
 			// A button tints its own face; a typed blank (a SpinBox draws its text in a child) tints as a whole.
 			string property = hit is Button ? "self_modulate" : "modulate";
@@ -438,7 +461,7 @@ public partial class PlayerDeskPanel {
 			var desk = PlayerDesk.Instance;
 			if (desk?.FirstWeekCurrent == null) { GlowOn(null); HideFirstWeekSlip(); return; }
 			if (!studioMode && UIManager.Instance?.FirstWeekCalendarTarget(desk) is { } calendarTarget) {
-				GlowOn(calendarTarget); HideFirstWeekSlip(); return;
+				GlowOn(calendarTarget); PlaceFirstWeekSlip(desk); return;
 			}
 			if (holderMoveOpen || lienNoticeOpen || lienMorningOpen) { GlowOn(null); HideFirstWeekSlip(); return; }
 			if (!IsVisibleInTree()) {

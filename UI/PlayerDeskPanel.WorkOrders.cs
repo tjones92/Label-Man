@@ -29,18 +29,42 @@ public partial class PlayerDeskPanel {
 	}
 
 	/// <summary>Printed band for a section heading inside a form.</summary>
-	private static void StyleFormHeading(Label node) {
+	private void StyleFormHeading(Label node) {
 		node.Text = node.Text.ToUpperInvariant();
 		node.AddThemeFontSizeOverride("font_size", 15);
 		node.AddThemeColorOverride("font_color", WorkOrder.FormInk);
-		node.AddThemeStyleboxOverride("normal", WorkOrder.SectionBand());
+		if (FilesOpen && cashSlip.Visible) node.AddThemeFontOverride("font", PaperTheme.Print);
+		node.AddThemeStyleboxOverride("normal", FormBand());
 		node.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+	}
+
+	private StyleBoxFlat FormBand() {
+		var band = WorkOrder.SectionBand();
+		if (FilesOpen && cashSlip.Visible) {
+			band.BgColor = new Color(WorkOrder.FormInk, currentTab == StaffTab ? .035f : .075f);
+			band.ContentMarginLeft = 3;
+			band.BorderColor = new Color(WorkOrder.FormInk, .65f);
+		}
+		return band;
 	}
 
 	private static int DaysBetween(GameDate from, GameDate to) =>
 		(new DateTime(to.year, to.month, to.day) - new DateTime(from.year, from.month, from.day)).Days;
 
+	private enum DistributionPage { Routes, Promotion, Wholesale, Deals }
+	private DistributionPage distributionPage;
+
 	private void PageDistribution() {
+		fileLinks.Show();
+		foreach (var page in Enum.GetValues<DistributionPage>()) {
+			string title = page.ToString().ToUpperInvariant();
+			if (page == DistributionPage.Deals && PlayerDesk.Instance.PendingDistributionOffer != null) title += " • OFFER";
+			fileLinks.AddChild(FileChoice(title, distributionPage == page, () => {
+				distributionPage = page;
+				Refresh();
+				RestoreScroll(0);
+			}));
+		}
 		PlayerDesk desk = PlayerDesk.Instance;
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		// A shipping ticket is urgent while the phone is ringing for stock; away from home it is stamped to say so.

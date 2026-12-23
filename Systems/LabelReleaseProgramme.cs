@@ -228,9 +228,9 @@ public static class LabelReleaseProgramme {
 		label.tier == LabelTier.MidTier && WorkBudgetMidTierSingles > 0 ? WorkBudgetMidTierSingles : WorkBudgetSingles;
 	internal static bool UsesWorkBudget(AILabel label) => WorkBudgetSingles > 0 && label.tier != LabelTier.Major && !label.isPlayerOwned;
 	internal static float SlotStatusFactor(AILabel label) =>
-		UsesWorkBudget(label) && label.status == LabelStatus.Struggling ? 1f : StatusFactor(label.status);
+		UsesWorkBudget(label) && (label.status == LabelStatus.Struggling || MidTierDistressCuts.InDistress(label)) ? 1f : StatusFactor(label.status);
 	internal static float CampaignStatusFactor(AILabel label) =>
-		UsesWorkBudget(label) && label.status == LabelStatus.Struggling ? StatusFactor(LabelStatus.Struggling) : 1f;
+		UsesWorkBudget(label) && (label.status == LabelStatus.Struggling || MidTierDistressCuts.InDistress(label)) ? StatusFactor(LabelStatus.Struggling) : 1f;
 	// --slate-preparation-headroom=H: a non-Major label's weekly preparation draw runs at H x its planning rate. Planning,
 	// preparation and issue otherwise share one rate, so work that misses a preparation draw queues at utilization one
 	// and expires at the horizon (LabelReleaseProgrammeImplementation.md, "Why the control's field repeat acts collapse").

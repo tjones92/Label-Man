@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
@@ -71,6 +71,9 @@ public partial class TimeManager : Node {
 	/// (a pressing landing, a ship date, a call at the office)? Returns its headline, or null. The scheduled
 	/// calendar only knows the chart Fridays and the Grammys; these stops are discovered as the days run.</summary>
 	public Func<(string Title, EventType Type)?> PlayerStopProbe;
+	/// <summary>Protects a same-day player deadline before ending the current day in a calendar skip.</summary>
+	internal Func<string> PlayerDeadlineStop;
+	internal Func<string> PlayerPhoneStop;
 	public event Action OnGameEnded;
 
 	public override void _EnterTree() {
@@ -132,6 +135,10 @@ public partial class TimeManager : Node {
 	internal bool SpendVenueMinutes(int minutes, int closingMinute) =>
 		minutes <= 0 || currentHour * 60 + currentMinute + minutes <= closingMinute && AdvanceMinutes(minutes);
 
+	// An intercity bus may still be on the road after the desk's work has stopped.
+	internal bool CanBoardBus => currentHour * 60 + currentMinute <= workDayEndHour * 60;
+	internal void RideBus(int hours) => AdvanceMinutes(hours * 60);
+
 	private bool AdvanceMinutes(int minutes) {
 		int total = currentHour * 60 + currentMinute + minutes;
 		SetClockAfterSpend(total / 60, total % 60);
@@ -164,6 +171,7 @@ public partial class TimeManager : Node {
 	private int turningDepth;
 
 	private void ProcessDayEnd() {
+		using var timing = SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.DaySettlement);
 		StatureReplayDiagnostics.Mark("day-end:start");
 		turningDepth++;
 		try {
@@ -236,6 +244,16 @@ public partial class TimeManager : Node {
 
 	public ScheduledEvent SkipToDate(GameDate targetDate, EventPriority minimumInterruptPriority = EventPriority.High) {
 		while (currentDate < targetDate && !IsGameOver) {
+			if (PlayerDeadlineStop?.Invoke() is string deadline) {
+				var stop = new ScheduledEvent(deadline, currentDate, EventType.Reminder) { priority = EventPriority.High };
+				OnSkipInterrupted?.Invoke(stop);
+				return stop;
+			}
+			if (PlayerPhoneStop?.Invoke() is string caller) {
+				var stop = new ScheduledEvent(caller, currentDate, EventType.IncomingCall) { priority = EventPriority.High };
+				OnSkipInterrupted?.Invoke(stop);
+				return stop;
+			}
 			ProcessDayEnd();
 			GameDate tomorrow = currentDate.NextDay();
 			var interruptEvent = GetInterruptEventForDate(tomorrow, minimumInterruptPriority);

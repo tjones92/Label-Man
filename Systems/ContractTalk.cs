@@ -73,6 +73,7 @@ public sealed class ContractTalk {
 	// The contract outlook, read once when the table opens (PlayerDesk.ContractOutlook). The credit is hidden: what this
 	// label can do against the act's real alternative, plus the relationship. Zero on older saves, which reproduce the old check.
 	public float outlookCredit;
+	public float finePrintCost;                                 // lines of the label's form put back over the manager's pen
 	public float outlookLift;                                   // how much the outlook raised the reservation (already inside it)
 	public CapabilityAxis? capabilityGap;                       // what the act weighs where this label trails, if anywhere
 	public CapabilityAxis? capabilityObjection;                 // set when the last objection was about the label, not the terms

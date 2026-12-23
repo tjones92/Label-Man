@@ -19,6 +19,10 @@ public partial class MasterDealChecks : Node {
 	private void Check(bool ok, string why) { if (!ok) throw new InvalidOperationException(why); checks++; GD.Print("ok: " + why); }
 	private static bool Near(float a, float b, float tol = .011f) => Math.Abs(a - b) <= tol;
 
+	/// <summary>Cash plus every check on its way there, less what goes straight back out to an act.</summary>
+	private static float Money(PlayerDesk desk) => desk.Label.cashReserves + desk.Office.Checks.Where(c => !c.Credited).Sum(c => c.Amount - c.PayOut);
+	private static void OpenLetters(PlayerDesk desk) { foreach (var letter in desk.UnopenedLetters.ToList()) desk.OpenLetter(letter); }
+
 	public override void _Ready() {
 		try {
 			var desk = PlayerDesk.Instance; var clock = TimeManager.Instance;
@@ -130,12 +134,12 @@ public partial class MasterDealChecks : Node {
 			// Sign the lease from the office: the advance comes out of the buyer's cash; the master leaves the shelf.
 			if (!desk.AtHome) Check(desk.DriveHome(out _), "Drive home");
 			if (clock.CurrentHour + PlayerDesk.MasterSignHours > 22) { clock.EndDay(); }
-			cash = label.cashReserves; float revenue = label.monthlyRevenue, buyerCash = X.cashReserves;
+			cash = Money(desk); float bankCash = label.cashReserves, buyerCash = X.cashReserves;
 			int leaseIndex = offer.Terms.FindIndex(t => t.Kind == MasterDealKind.Lease);
 			Check(desk.AcceptMasterOffer(offer.Id, leaseIndex, out var signed), "Sign the lease: " + signed);
 			var deal = desk.MasterDeals.Last();
-			Check(Near(label.cashReserves - cash, lease.Advance) && Near(label.monthlyRevenue - revenue, lease.Advance) && Near(buyerCash - X.cashReserves, lease.Advance),
-				$"${lease.Advance} paid over today, out of {X.labelName}'s own cash");
+			Check(Near(Money(desk) - cash, lease.Advance) && label.cashReserves == bankCash && Near(buyerCash - X.cashReserves, lease.Advance),
+				$"${lease.Advance} by check today, out of {X.labelName}'s own cash, and none of it in the bank yet");
 			Check(deal.Status == MasterDealStatus.AwaitingRelease && desk.HoldsMasterForChecks(deal.Id) && !desk.Masters.Contains(strong) && desk.IsMasterOut("chk_strong"),
 				$"Held for their release on day {deal.ReleaseDay} (by day {deal.ReleaseByDay}); off your shelf and out");
 			Check(desk.ShoppableMaster("chk_strong").Block != null && !desk.CutAcetate("chk_strong", out _) && desk.MasterOffers.All(o => o.RecordId != "chk_strong"),
@@ -163,12 +167,12 @@ public partial class MasterDealChecks : Node {
 
 			// The statement: what's owed is paid over; the act's royalty is settled against its advance.
 			deal.NextStatementDay = Today();
-			cash = label.cashReserves;
+			cash = Money(desk);
 			float owed = deal.OwedNow, actDue = deal.ActUnitsUnsettled * PlayerDesk.RoyaltyPerUnit(act);
 			desk.ProcessMasterDealsForChecks();
 			Check(Near(deal.Paid, deal.Payable) && deal.ActUnitsUnsettled == 0, $"Statement: ${owed:F2} paid over (recouped advance pays nothing more)");
 			Check(Near(deal.ActRecouped, Mathf.Min(100f, actDue), .02f) && Near(act.unrecoupedAdvance, 100f - deal.ActRecouped, .02f)
-				&& Near(deal.ActPaid, Mathf.Max(0f, actDue - 100f), .02f) && Near(label.cashReserves - cash, owed - deal.ActPaid, .02f),
+				&& Near(deal.ActPaid, Mathf.Max(0f, actDue - 100f), .02f) && Near(Money(desk) - cash, owed - deal.ActPaid, .02f),
 				$"The act's ${actDue:F2}: ${deal.ActRecouped:F2} against its advance, ${deal.ActPaid:F2} paid; ledger agrees={deal.LedgerAgrees()}");
 
 			// Reversion: the record comes home with its chart history, off their shelves.
@@ -183,7 +187,8 @@ public partial class MasterDealChecks : Node {
 				"Yours to press, sell or shop again; ledger agrees");
 
 			// A buyer that never releases: the master comes back and the advance is kept.
-			var z = buyers.First(b => b.Block == null && b.Label != X).Label;
+			// Ask again who can pay: weeks have passed, and a label that could then may not now.
+			var z = desk.MasterBuyersFor("chk_weak", int.MaxValue).First(b => b.Block == null && b.Label != X).Label;
 			desk.StageMasterOfferForChecks(new MasterDealOffer { Id = "chk_offer_weak", BuyerLabelId = z.labelId, BuyerName = z.labelName, RecordId = "chk_weak",
 				Title = "Weak Side", ArtistId = act.artistId, Route = MasterRoute.Post, MadeDay = Today(), ExpiresDay = Today() + 21, Read = .5f,
 				Terms = { new MasterDealTerms { Kind = MasterDealKind.Lease, Advance = 150f, RoyaltyRate = .07f, TermWeeks = 52, ReleaseWithinDays = 42 } } });
@@ -197,6 +202,8 @@ public partial class MasterDealChecks : Node {
 				"Not out by the deadline: back on your shelf, advance kept");
 
 			// A breakout: at most one call per change of evidence, from a buyer that would hear a record.
+			// It may have broken out on its own while it was theirs: start from none.
+			foreach (var rd in runtime.regionalData.Values) rd.breakoutStage = default;
 			var region = runtime.regionalData.Values.First();
 			region.breakoutStage = RegionalBreakoutStage.RegionalBreakout;
 			Check(desk.MasterEvidence("chk_strong") == "released|breakouts=1", "The evidence changed: released, one breakout");
@@ -212,6 +219,9 @@ public partial class MasterDealChecks : Node {
 			desk.DebugSetPressStock("chk_strong", 120, 20, 500, 128f);
 			var shop = desk.StopsInCity(label.homeCityId).First(s => s.Kind != PlayerDesk.StopKind.Venue);
 			desk.StageFieldStockForChecks("chk_strong", shop, 30);
+			// X has spent weeks trading since it was picked, so set its cash here: what it can pay decides what it offers.
+			float xReserve = X.SigningReserve();
+			X.cashReserves = xReserve + 100000f;
 			var (pickPass, pick) = desk.EvaluateMasterForChecks(X, "chk_strong", MasterRoute.Visit);
 			bool xAccess = SceneRecruitmentService.CanAccess(X, act, ChartManager.Instance.GetCurrentChartWeek());
 			Check(pick != null && pick.Terms.Take(2).Select(t => t.Kind).SequenceEqual(new[] { MasterDealKind.Lease, MasterDealKind.Sale })
@@ -225,16 +235,16 @@ public partial class MasterDealChecks : Node {
 			var (copies, stockValue) = desk.MasterStockValue("chk_strong");
 			Check(copies == 170 && Near(stockValue, 170 * PlayerDesk.MasterStockPerCopy), $"170 copies (office, promo, a shop) worth ${stockValue:F2} at cost");
 			float pickupCost = pick.Terms[0].Advance + stockValue;
-			if (!X.CanAffordToSign(pickupCost)) {
-				Check(!desk.AcceptMasterOffer(pick.Id, 0, out var unfunded) && unfunded.Contains("can't find"),
-					"An unfunded pickup is refused before the stock changes hands");
-				float reserve = EconomicLabelLifecycle.Enabled ? EconomicLabelLifecycle.CommitmentReserve(X, signing: true) : X.GetMonthlyOverhead() * 2f;
-				X.cashReserves = reserve + pickupCost + 1f;
-			}
-			cash = label.cashReserves; buyerCash = X.cashReserves;
+			X.cashReserves = xReserve; // nothing to spare
+			Check(!desk.AcceptMasterOffer(pick.Id, 0, out var unfunded) && unfunded.Contains("can't find"),
+				"An unfunded pickup is refused before the stock changes hands: " + unfunded);
+			Check(desk.EvaluateMasterForChecks(X, "chk_strong", MasterRoute.Visit).Offer.Terms.All(t => t.Kind != MasterDealKind.SaleWithAct),
+				"A label that can't pay for the act doesn't offer to take it");
+			X.cashReserves = xReserve + pickupCost + 1f;
+			cash = Money(desk); buyerCash = X.cashReserves;
 			Check(desk.AcceptMasterOffer(pick.Id, 0, out var picked), "Sign the pickup lease: " + picked);
 			var pickup = desk.MasterDeals.Last();
-			Check(Near(label.cashReserves - cash, pick.Terms[0].Advance + stockValue) && Near(buyerCash - X.cashReserves, pick.Terms[0].Advance + stockValue)
+			Check(Near(Money(desk) - cash, pick.Terms[0].Advance + stockValue) && Near(buyerCash - X.cashReserves, pick.Terms[0].Advance + stockValue)
 				&& pickup.StockCopies == 170 && pickup.Ledger.Any(e => e.Kind == MasterLedgerKind.Stock && Near(e.Amount, stockValue)), "Advance plus the stock, from their cash");
 			Check(desk.StockFor("chk_strong") == null && !shop.OnHand.ContainsKey("chk_strong") && desk.OpenCallsForChecks("chk_strong") == 0,
 				"Your copies and the shop's lot are theirs; their salesmen take the calls");
@@ -292,6 +302,7 @@ public partial class MasterDealChecks : Node {
 			// The posted tape: answered by letter, or never.
 			while (Today() < post.AnswerDay + 1) clock.EndDay();
 			var after = desk.MasterPostings.FirstOrDefault(p => p == post);
+			OpenLetters(desk);
 			bool letter = desk.MasterOffers.Any(o => o.BuyerLabelId == y.Label.labelId && o.RecordId == "chk_plain") || desk.MasterPasses.Any(p => p.BuyerLabelId == y.Label.labelId && p.RecordId == "chk_plain");
 			Check(after != null ? after.NoReply && !letter : letter, after != null ? "No word back on the posted tape; another waits out the quiet" : "A letter came back on the posted tape");
 			if (after != null) {

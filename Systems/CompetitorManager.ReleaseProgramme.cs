@@ -98,6 +98,10 @@ public partial class CompetitorManager {
 		if (state is ReleaseSlateState.Issued or ReleaseSlateState.Cancelled) item.PreparedRecord = null;
 	}
 
+	/// <summary>Whether a release slate still holds this recorded master, so it may yet reach the shops.</summary>
+	internal bool IsHoldingPreparedMaster(string recordId) =>
+		ProgrammeState?.Items.Any(i => i.PreparedRecord?.recordId == recordId) == true;
+
 	private bool PrepareSlateMaster(AILabel label, SimulatedArtist artist, GameDate date, ReleaseSlateItem item) {
 		if (ProfessionalWritingMarket.AwaitingCommission(item)) return false;
 		preparingSlateItem = item;
@@ -119,7 +123,7 @@ public partial class CompetitorManager {
 		if (!projectApproved) return false;
 		issuingSlateItem = item;
 		try {
-			float reserve = ProgrammeCommitmentReserve(label);
+			float reserve = ProgrammeCommitmentReserve(label, item.Format);
 			if (label.cashReserves - reserve < item.ReservedProduction + item.ReservedMarketing) return false;
 			var selection = brief?.Selection ?? ChooseEnabledGenreSupply(label, artist, date.year);
 			if (trace) StatureReplayDiagnostics.Mark("prepare:genre:" + item.Id + ":" + selection.Genre);
@@ -652,7 +656,11 @@ public partial class CompetitorManager {
 		: (float)LabelCorporateModel.TaxAndServiceReserve(label);
 
 	// The slate's commitment reserve: the ordinary one, or its going-concern form under --slate-going-concern-reserve.
-	internal float ProgrammeCommitmentReserve(AILabel label) {
+	internal float ProgrammeCommitmentReserve(AILabel label, ReleaseFormat? format = null) {
+		// --midtier-distress-cuts: a failing firm's few protected singles answer only to bills already owed. Off: false.
+		if (format == ReleaseFormat.Single && MidTierDistressCuts.InDistress(label) &&
+			MidTierDistressCuts.ProtectsSingle(label, GetRecentReleasedRecordCount(label.labelId, MidTierDistressCuts.ProtectedWindowWeeks)))
+			return (LabelPressingEconomics.PlantCredit ? label.outstandingPlantPayables : 0f) + ProgrammeCashReserved(label.labelId);
 		float reserve = EconomicLabelLifecycle.CommitmentReserve(label, false);
 		return LabelReleaseProgramme.UsesGoingConcernReserve(label)
 			? reserve - (float)LabelCorporateModel.TaxAndServiceReserve(label) + ProgrammeTaxAndServiceHold(label) : reserve;
@@ -673,7 +681,7 @@ public partial class CompetitorManager {
 		float ownHold = item != issuingSlateItem && ProgrammeState.ItemsForLabel(item.LabelId).Contains(item) && LabelReleaseProgramme.IsOpen(item)
 			? item.ReservedProduction + item.ReservedMarketing + item.ReservedPressing : 0;
 		if (marketing <= 0) return false;
-		float unreserved = label.cashReserves - (ProgrammeCommitmentReserve(label) - ownHold);
+		float unreserved = label.cashReserves - (ProgrammeCommitmentReserve(label, item.Format) - ownHold);
 		// --hit-follow-up-finance: a hot act's follow-up may sell receivables for the missing cash (no-op otherwise).
 		float factored = 0f;
 		if (unreserved < production + marketing + pressing)

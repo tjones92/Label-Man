@@ -114,17 +114,32 @@ public static class MidTierNationalAr {
 public static class MidTierGoingConcernCash {
 	public const string Switch = "--midtier-going-concern-cash";
 	// The Struggling line in EconomicLabelLifecycle.ReviewMonth: cash below three months' overhead.
-	internal const float Months = 3f;
+	internal const float DefaultMonths = 3f;
+	/// <summary>Opt-in <c>--midtier-opening-cash-months=N</c> (3-12) raises the floor. At 3 it sits exactly on the
+	/// Struggling line, so the first month's bills can push a firm under it. Does nothing without <see cref="Switch"/>.</summary>
+	public const string MonthsSwitch = "--midtier-opening-cash-months=";
 	private static bool configured;
 	public static bool Enabled { get; private set; }
+	public static float Months { get; private set; } = DefaultMonths;
 
 	public static void Configure(IEnumerable<string> arguments) {
 		if (configured) return;
-		Enabled = (arguments ?? Array.Empty<string>()).Contains(Switch);
+		var args = (arguments ?? Array.Empty<string>()).ToArray();
+		Enabled = args.Contains(Switch);
+		Months = ParseMonths(args);
 		configured = true;
 	}
 
-	internal static void SetEnabledForChecks(bool value) { configured = true; Enabled = value; }
+	internal static float ParseMonths(IEnumerable<string> arguments) {
+		string value = arguments.LastOrDefault(a => a.StartsWith(MonthsSwitch, StringComparison.Ordinal));
+		if (value == null) return DefaultMonths;
+		if (!float.TryParse(value[MonthsSwitch.Length..], System.Globalization.NumberStyles.Float,
+			System.Globalization.CultureInfo.InvariantCulture, out float months) || !(months >= DefaultMonths && months <= 12f))
+			throw new ArgumentException($"{MonthsSwitch}N needs a number from 3 to 12, got '{value}'.");
+		return months;
+	}
+
+	internal static void SetEnabledForChecks(bool value, float months = DefaultMonths) { configured = true; Enabled = value; Months = months; }
 
 	internal static void ApplyOpening(AILabel label) {
 		if (!Enabled || label.isPlayerOwned || label.tier != LabelTier.MidTier) return;

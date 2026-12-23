@@ -114,10 +114,10 @@ public partial class PlayerDesk {
 		BookWriterMechanical(writer, amount, units, null, null, null);
 	}
 
-	/// <summary>One writer-mechanical line per act per day; sales book many times a day.</summary>
+	/// <summary>One writer-mechanical line per act, song and record each day; sales book many times a day.</summary>
 	private void BookWriterMechanical(SimulatedArtist writer, float amount, int units, string songId, string title, string recordId) {
 		int day = TodayIndex();
-		var last = publishing.Lines.LastOrDefault(l => l.Kind == PublishingLineKind.WriterMechanical && l.Day == day && l.ArtistId == writer.artistId && l.SongId == songId);
+		var last = publishing.Lines.LastOrDefault(l => l.Kind == PublishingLineKind.WriterMechanical && l.Day == day && l.ArtistId == writer.artistId && l.SongId == songId && l.RecordId == recordId);
 		if (last == null) {
 			last = new PublishingRoyaltyLine { Day = day, Kind = PublishingLineKind.WriterMechanical, ArtistId = writer.artistId, SongId = songId, Title = title ?? writer.stageName, RecordId = recordId };
 			publishing.Lines.Add(last);
@@ -188,13 +188,14 @@ public partial class PlayerDesk {
 
 	/// <summary>What the next statement on or before <paramref name="day"/> would pay the label from performances already logged.</summary>
 	public float PerformanceDueBy(int day) =>
-		MasterDeal.R2(publishing.Lines.Where(l => l.Kind == PublishingLineKind.PerformanceLogged && !l.Settled && l.PayOnDay <= day).Sum(l => l.Amount));
+		MasterDeal.R2(publishing.Lines.Where(l => l.Kind == PublishingLineKind.PerformanceLogged && !l.Settled && l.PayOnDay <= day && !RightsHeld(l.SongId)).Sum(l => l.Amount));
 
 	/// <summary>The 1st of a quarter: the society's statement pays the label its half and the writers theirs.</summary>
 	private void PerformanceStatement(GameDate date) {
 		if (Label == null) return;
 		int today = LocalSceneRoomService.Day(date);
-		var due = publishing.Lines.Where(l => l.Kind == PublishingLineKind.PerformanceLogged && !l.Settled && l.PayOnDay <= today).ToList();
+		// An unregistered song's plays wait in the society's books until its packet is filed.
+		var due = publishing.Lines.Where(l => l.Kind == PublishingLineKind.PerformanceLogged && !l.Settled && l.PayOnDay <= today && !RightsHeld(l.SongId)).ToList();
 		if (due.Count == 0) return;
 		float pub = 0f, writers = 0f; long plays = 0;
 		foreach (var l in due) {
@@ -236,7 +237,7 @@ public partial class PlayerDesk {
 	}
 
 	private IEnumerable<CashOption> PublishingCashOptions(GameDate today, Func<GameDate?, bool> tooLate, Func<GameDate?, string> late) {
-		var next = publishing.Lines.Where(l => l.Kind == PublishingLineKind.PerformanceLogged && !l.Settled).Select(l => l.PayOnDay).DefaultIfEmpty(-1).Min();
+		var next = publishing.Lines.Where(l => l.Kind == PublishingLineKind.PerformanceLogged && !l.Settled && !RightsHeld(l.SongId)).Select(l => l.PayOnDay).DefaultIfEmpty(-1).Min();
 		if (next < 0) yield break;
 		float due = PerformanceDueBy(next);
 		var when = LocalSceneRoomService.Date(next);
