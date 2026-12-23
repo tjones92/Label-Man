@@ -509,6 +509,7 @@ public partial class ChartManager : Node {
 		RecordCampaignSpend.Configure(SimulationArguments.Get());
 		PeriodAiPublishing.Configure(SimulationArguments.Get());
 		CrossCollateralizedRenewal.Configure(SimulationArguments.Get());
+		RoyaltyAccounts.Configure(SimulationArguments.Get());
 		AlbumLaunchReserve.Configure(SimulationArguments.Get());
 		PeriodListPrices.Configure(SimulationArguments.Get());
 		SingleStudioModifier.Configure(SimulationArguments.Get());

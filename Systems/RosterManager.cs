@@ -431,6 +431,7 @@ public partial class RosterManager : Node {
 		artist.careerState = CareerState.NewSigning;
 		artist.royaltyRate = label.CalculateRoyaltyRate(artist);
 		artist.unrecoupedAdvance = advanceRange;
+		artist.royaltyAccountLabelId = label.labelId;
 		artist.contractLength = (int)GameRandom.RandRange(3, 6);
 		// Dated from when the act was actually signed, not from the launch year, so the
 		// seeded roster does not reach its expiry cliff all at once. signedYear is already
@@ -1514,10 +1515,10 @@ public partial class RosterManager : Node {
 	
 	public SimulatedArtist GetArtistForRelease(AILabel label) => label.GetArtistForRelease(TimeManager.Instance?.CurrentDate.year ?? 1960);
 	
-	public void RecordReleased(SimulatedArtist artist, string recordId) {
+	public void RecordReleased(SimulatedArtist artist, string recordId, bool countsTowardContract = true) {
 		artist.weeksSinceLastRelease = 0;
 		artist.totalReleases++;
-		artist.contractReleases++;
+		if (countsTowardContract) artist.contractReleases++;
 		artist.releaseHistory.Add(recordId);
 	}
 	

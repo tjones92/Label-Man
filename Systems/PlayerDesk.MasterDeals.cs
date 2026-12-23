@@ -704,7 +704,7 @@ public partial class PlayerDesk {
 				d.ActUnitsUnsettled += units;
 				return new(0f, 0f, payable);
 			case MasterDealKind.Sale:
-				float act = MasterDeal.R2(units * RoyaltyPerUnit(artist));
+				float act = MasterDeal.R2(units * RoyaltyPerUnit(artist, Label.labelId));
 				return new(act, 0f, act);
 			default:
 				return new(artistPayment, recouped, royaltyExpense + payable);
@@ -770,10 +770,10 @@ public partial class PlayerDesk {
 		float toAct = 0f;
 		if (d.Terms.Kind == MasterDealKind.Lease && d.ActUnitsUnsettled > 0) {
 			var artist = ArtistManager.Instance?.GetArtist(d.ArtistId);
-			float royalty = MasterDeal.R2(d.ActUnitsUnsettled * RoyaltyPerUnit(artist));
-			float rec = artist != null ? MasterDeal.R2(Mathf.Min(Mathf.Max(0f, artist.unrecoupedAdvance), royalty)) : 0f;
+			float royalty = MasterDeal.R2(d.ActUnitsUnsettled * RoyaltyPerUnit(artist, Label.labelId));
+			float rec = artist != null ? MasterDeal.R2(Mathf.Min(RoyaltyAccounts.Unrecouped(artist, Label.labelId), royalty)) : 0f;
 			toAct = MasterDeal.R2(royalty - rec);
-			if (artist != null) { artist.unrecoupedAdvance = Mathf.Max(0f, artist.unrecoupedAdvance - rec); artist.totalRoyaltyEarnings += toAct; }
+			if (artist != null) { RoyaltyAccounts.Adjust(artist, Label.labelId, -rec); artist.totalRoyaltyEarnings += toAct; }
 			if (rec > 0f) { d.ActRecouped = MasterDeal.R2(d.ActRecouped + rec); d.Add(today, MasterLedgerKind.ActRecouped, rec, d.ActUnitsUnsettled); }
 			if (toAct > 0f) { d.ActPaid = MasterDeal.R2(d.ActPaid + toAct); d.Add(today, MasterLedgerKind.ActRoyalty, toAct, d.ActUnitsUnsettled); }
 			d.ActUnitsUnsettled = 0;

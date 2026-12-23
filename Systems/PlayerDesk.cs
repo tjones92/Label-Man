@@ -3821,11 +3821,11 @@ public partial class PlayerDesk : Node {
 		stockOnHand.Remaining -= qty;
 		float gross = qty * OneStopUnitPrice;
 		SimulatedArtist artist = ArtistManager.Instance?.GetArtist(rec.baseRecord.artistId);
-		float accrued = qty * RoyaltyPerUnit(artist);
-		float recouped = artist != null ? Mathf.Min(Mathf.Max(0f, artist.unrecoupedAdvance), accrued) : 0f;
+		float accrued = qty * RoyaltyPerUnit(artist, Label.labelId);
+		float recouped = artist != null ? Mathf.Min(RoyaltyAccounts.Unrecouped(artist, Label.labelId), accrued) : 0f;
 		float royalty = accrued - recouped;
 		if (artist != null) {
-			artist.unrecoupedAdvance = Mathf.Max(0f, artist.unrecoupedAdvance - recouped);
+			RoyaltyAccounts.Adjust(artist, Label.labelId, -recouped);
 			artist.totalRoyaltyEarnings += royalty;
 		}
 		float net = gross - royalty;
@@ -5395,14 +5395,14 @@ public partial class PlayerDesk : Node {
 		CountConvictionChannel(stop, 0, units);
 		float gross = units * (unitPrice ?? ChannelPrice(stop.Kind));
 		SimulatedArtist artist = ArtistManager.Instance?.GetArtist(rec.baseRecord.artistId);
-		float accrued = units * RoyaltyPerUnit(artist);
+		float accrued = units * RoyaltyPerUnit(artist, Label.labelId);
 		// The advance comes back out of the royalty account before the act sees anything -- the trunk
 		// path never recouped at all, so every dollar of advance was paid twice out of the player's
 		// pocket. Mirrors the weekly settlement (CompetitorManager.CalculateLabelRevenue).
-		float recouped = artist != null ? Mathf.Min(Mathf.Max(0f, artist.unrecoupedAdvance), accrued) : 0f;
+		float recouped = artist != null ? Mathf.Min(RoyaltyAccounts.Unrecouped(artist, Label.labelId), accrued) : 0f;
 		float royalty = accrued - recouped;
 		if (artist != null) {
-			artist.unrecoupedAdvance = Mathf.Max(0f, artist.unrecoupedAdvance - recouped);
+			RoyaltyAccounts.Adjust(artist, Label.labelId, -recouped);
 			artist.totalRoyaltyEarnings += royalty;
 		}
 		// The act's royalty is real either way; the RUNNER's cut (if any) comes out of what's left, before
@@ -5537,8 +5537,8 @@ public partial class PlayerDesk : Node {
 
 	/// <summary>Directive §2.4: a flat per-unit royalty off suggested list, independent of channel --
 	/// the act is paid the same whether the disc moved through the trunk, a carton, or a distributor.</summary>
-	public static float RoyaltyPerUnit(SimulatedArtist artist) =>
-		(artist?.royaltyRate ?? 0.05f) * ListPrice * RoyaltyBaseFraction;
+	public static float RoyaltyPerUnit(SimulatedArtist artist, string labelId = null) =>
+		RoyaltyAccounts.Rate(artist, labelId ?? artist?.labelId) * ListPrice * RoyaltyBaseFraction;
 
 	private void FireRelease(PlannedRelease release, GameDate date) {
 		SimulatedArtist artist = ArtistManager.Instance?.GetArtist(release.Master.ArtistId);
@@ -5949,7 +5949,7 @@ public partial class PlayerDesk : Node {
 
 		SimulatedArtist artist = sale.ArtistId != null ? ArtistManager.Instance?.GetArtist(sale.ArtistId) : null;
 		if (artist != null) {
-			artist.unrecoupedAdvance += recoupedRev;
+			RoyaltyAccounts.Adjust(artist, Label.labelId, recoupedRev);
 			artist.totalRoyaltyEarnings = Mathf.Max(0f, artist.totalRoyaltyEarnings - royaltyPaidRev);
 		}
 
@@ -6670,6 +6670,7 @@ public partial class PlayerDesk : Node {
 			}
 			if (artist == null) { missing++; continue; }
 			artist.labelId = label.labelId;
+			artist.royaltyAccountLabelId ??= label.labelId;
 			artist.isPlayerOwned = true;
 			label.roster.Add(artist);
 		}

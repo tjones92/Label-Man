@@ -1364,7 +1364,7 @@ public partial class CompetitorManager : Node {
 			// Inert for AI records (never player-owned).
 			if (runtimeData.baseRecord.isPlayerOwned) pressingCost = 0f;
 			var artist = ArtistManager.Instance?.GetArtist(runtimeData.baseRecord.artistId);
-			float artistRoyalty = artist?.royaltyRate ?? 0.05f;
+			float artistRoyalty = RoyaltyAccounts.Rate(artist, label.labelId);
 			float skimFraction = GetSettlementDistributionSkimFraction(label, runtimeData, weeklyUnits,
 				liveSettlement: GenreMarketV2.Enabled && settlement.SettlementId > 0);
 			float retailGross = weeklyUnits * pricePerUnit;
@@ -1405,14 +1405,14 @@ public partial class CompetitorManager : Node {
 			// price just got booked into retailGross above. AI records, and player albums (out of this
 			// directive's scope), keep the existing retail-based convention untouched.
 			float artistPayment = runtimeData.baseRecord.isPlayerOwned && format == ReleaseFormat.Single
-				? weeklyUnits * PlayerDesk.RoyaltyPerUnit(artist)
+				? weeklyUnits * PlayerDesk.RoyaltyPerUnit(artist, label.labelId)
 				: royaltyBasisGross * artistRoyalty;
 			// RECOUPMENT. The advance is cash the label already paid out (RecordExpense at signing), and
 			// the period convention is that it comes back out of the artist's royalty account before the
 			// artist sees a cent. Both figures below are computed for everyone and the artist-side
 			// bookkeeping is identical for everyone; only who bears the cost differs.
 			float recouped = artist != null
-				? Mathf.Min(Mathf.Max(0f, artist.unrecoupedAdvance), artistPayment)
+				? Mathf.Min(RoyaltyAccounts.Unrecouped(artist, label.labelId), artistPayment)
 				: 0f;
 			float royaltyToArtist = artistPayment - recouped;   // what the act actually banks
 			// The label bears only what the act actually banks; the recouped slice stays with the label
@@ -1631,7 +1631,7 @@ public partial class CompetitorManager : Node {
 			// Artist-side bookkeeping is unchanged for everyone -- this is exactly what the pre-existing
 			// code did, so HasRecoupedCurrentContract and every lifecycle read of it are untouched.
 			if (artist != null) {
-				artist.unrecoupedAdvance = Mathf.Max(0f, artist.unrecoupedAdvance - recouped);
+				RoyaltyAccounts.Adjust(artist, label.labelId, -recouped);
 				artist.totalRoyaltyEarnings += royaltyToArtist;
 			}
 			
@@ -2716,7 +2716,7 @@ public partial class CompetitorManager : Node {
 		CaptureSingleOpportunity(runtimeData, label, date.year);
 		TrackRelease(label.labelId, record.recordId);
 		WeeklySingleReleases++;
-		RecordArtistRelease(artist, record.recordId, record.format);
+		RecordArtistRelease(artist, record.recordId, record.format, record);
 		AiRepertoireService.ObserveSingleRelease(label, artist, record, plan.strategy, date);
 		annualFormatDecisions++;
 		OnCalibrationDecision?.Invoke(new CalibrationDecisionTelemetry {
@@ -3110,7 +3110,7 @@ public partial class CompetitorManager : Node {
 		runtime.albumProjectId = record.albumProjectId;
 		if (role == ProjectRecordRole.LinkedAlbum && projectById.TryGetValue(projectId, out AlbumProject project)) runtime.linkedPromoSingleId = project.promoSingleId;
 		TrackRelease(label.labelId, record.recordId);
-		RecordArtistRelease(artist, record.recordId, record.format);
+		RecordArtistRelease(artist, record.recordId, record.format, record);
 	}
 
 	// RosterManager.RecordReleased already appends to releaseHistory, so the second
@@ -3121,11 +3121,12 @@ public partial class CompetitorManager : Node {
 	// RecordReleased and already appended exactly once. The fallback preserves the
 	// bookkeeping when the RosterManager singleton is unavailable, which is the reason
 	// the redundant append existed at the call sites.
-	internal static void RecordArtistRelease(SimulatedArtist artist, string recordId, ReleaseFormat format) {
+	internal static void RecordArtistRelease(SimulatedArtist artist, string recordId, ReleaseFormat format, Record record = null) {
 		if (artist == null || string.IsNullOrEmpty(recordId)) return;
 		if (LabelReleaseProgramme.Enabled) Instance?.ObserveProgrammeRelease(artist, recordId, format);
 		if (RosterManager.Instance != null) {
-			RosterManager.Instance.RecordReleased(artist, recordId);
+			RosterManager.Instance.RecordReleased(artist, recordId,
+				RoyaltyAccounts.CountsTowardContract(artist, record?.labelId, record?.playerMasterDealId != null));
 		} else {
 			artist.totalReleases++;
 			artist.releaseHistory.Add(recordId);
@@ -6269,7 +6270,7 @@ public partial class CompetitorManager : Node {
 		CaptureSingleOpportunity(runtimeData, label, date.year);
 		TrackRelease(label.labelId, record.recordId);
 		WeeklySingleReleases++;
-		RecordArtistRelease(artist, record.recordId, record.format);
+		RecordArtistRelease(artist, record.recordId, record.format, record);
 		return true;
 	}
 
@@ -6310,7 +6311,7 @@ public partial class CompetitorManager : Node {
 		else AttributeReleaseCampaign(runtimeData, marketingBudget);
 		TrackRelease(buyer.labelId, record.recordId);
 		WeeklySingleReleases++;
-		if (artist != null) RecordArtistRelease(artist, record.recordId, record.format);
+		if (artist != null) RecordArtistRelease(artist, record.recordId, record.format, record);
 		return true;
 	}
 
@@ -6345,7 +6346,7 @@ public partial class CompetitorManager : Node {
 		ApplyReleasePromotion(record, artist, buyer, marketingBudget, perceivedQualityMult);
 		TrackRelease(buyer.labelId, record.recordId);
 		WeeklySingleReleases++;
-		RecordArtistRelease(artist, record.recordId, record.format);
+		RecordArtistRelease(artist, record.recordId, record.format, record);
 		return true;
 	}
 

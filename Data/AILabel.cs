@@ -472,6 +472,7 @@ public partial class AILabel : Resource {
 	/// </summary>
 	public float SignArtist(SimulatedArtist artist, int currentYear, ContractTermSheet sheet) {
 		if (roster == null) roster = new List<SimulatedArtist>();
+		float carried = RoyaltyAccounts.OpenAccount(artist, labelId);
 		artist.labelId = labelId;
 		artist.isPlayerOwned = isPlayerOwned;
 		artist.signedYear = currentYear;
@@ -479,7 +480,7 @@ public partial class AILabel : Resource {
 		// the pre-contract history needed to distinguish first contracts from
 		// experienced free-agent returns.
 		artist.royaltyRate = sheet.RoyaltyRate;
-		artist.unrecoupedAdvance = sheet.Advance;
+		artist.unrecoupedAdvance = carried + sheet.Advance;
 		artist.contractLength = sheet.TermYears;
 		artist.contractExpiresYear = currentYear + artist.contractLength;
 		artist.contractExpiresWeek = (ChartManager.Instance?.GetCurrentChartWeek() ?? 0) + artist.contractLength * 52;

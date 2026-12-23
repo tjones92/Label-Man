@@ -404,7 +404,7 @@ public partial class PlayerDesk {
 				share += MechanicalRoyaltyService.WriterShare * (1f - Math.Clamp(cutIn, 0f, 1f));
 			return Money(units * MechanicalRoyaltyService.RatePerCopy * share);
 		}
-		return new(recordId, SceneDay, units, Money(units * RoyaltyPerUnit(artist)), Money(artist?.unrecoupedAdvance ?? 0f),
+		return new(recordId, SceneDay, units, Money(units * RoyaltyPerUnit(artist, Label.labelId)), Money(RoyaltyAccounts.Unrecouped(artist, Label.labelId)),
 			Mechanical(r.songId, r.publishingControl, r.publishingControllerLabelId, r.publishingControllerArtistId, MechanicalRoyaltyService.LabelCutInShare(r, Label)),
 			Mechanical(r.bSideSongId, r.bSidePublishingControl, r.bSidePublishingControllerLabelId, r.bSidePublishingControllerArtistId, 0f),
 			StockFor(recordId)?.TotalPressed ?? 0);
