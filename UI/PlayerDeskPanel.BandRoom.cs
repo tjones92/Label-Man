@@ -307,7 +307,7 @@ public partial class PlayerDeskPanel {
 		var tour = Btn("BOOK A TOUR (4 wks)");
 		tour.TooltipText = "Weeks on the road: miles, wear and a little momentum. The money is the band's; the label books no dates it can bill.";
 		tour.Pressed += () => Act(() => { desk.BookRoad(captured, 0, 4, out string m); Say(m); return true; });
-		road.AddChild(tour);
+		if (BandLife.RealTours) tour.QueueFree(); else road.AddChild(tour);
 		var cut = Btn("CUT THE LABEL IN");
 		string cutBlock = desk.CutInBlock(act);
 		cut.Disabled = cutBlock != null || desk.CutInSongsLeft(act.artistId) > 0;
@@ -315,9 +315,11 @@ public partial class PlayerDeskPanel {
 		cut.Pressed += () => OpenScheme(desk, desk.NameOffer(captured), () => (desk.CutInOnSongs(captured, out string m), m));
 		road.AddChild(cut);
 		order.AddChild(road);
+		BuildTours(order, desk, act);
 
 		var members = act.members.Where(m => m.isActive).ToList();
 		if (members.Count == 0) return;
+		BuildRehearsalRoom(order, desk, act, members);
 
 		// A writing session: two members, or one member and a staff writer.
 		order.AddChild(WorkOrder.Section("The studio"));
@@ -367,6 +369,110 @@ public partial class PlayerDeskPanel {
 			session.AddChild(hire);
 			order.AddChild(session);
 		}
+	}
+
+	/// <summary>LiveTouringDirective Phase 3: the offer on the desk, or the tour they're on. Offers come to them; you have
+	/// one say.</summary>
+	private void BuildTours(Container order, PlayerDesk desk, SimulatedArtist act) {
+		if (!BandLife.RealTours) return;
+		Label Line(string text) => new() { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+		Tour t = desk.OpenTour(act.artistId);
+		if (t == null) {
+			order.AddChild(Line("No road work on the table. Offers come when somebody wants them."));
+			return;
+		}
+		bool booked = t.Status == TourStatus.Booked;
+		order.AddChild(Line($"{(booked ? "Booked" : "Offered")}: {TourRules.KindWord(t.Kind)} through {t.Agent}, {PlayerDesk.DateSpan(t)}."));
+		order.AddChild(Line(booked ? t.Answer : desk.OfferLetter(t) + $" Their manager answers by {LocalSceneRoomService.Date(t.AnswerDay).ToShortString()}."));
+		order.AddChild(Line(string.Join("  ", t.Dates.Take(10).Select(d => $"{LocalSceneRoomService.Date(d.Day).ToShortString()} {PlayerDesk.TourTown(d.PlaceId)}{(d.Played ? " \u2713" : "")}"))
+			+ (t.Dates.Count > 10 ? $"  and {t.Dates.Count - 10} more" : "")));
+		var row = new HBoxContainer();
+		row.AddThemeConstantOverride("separation", 10);
+		void Say2(string label, System.Func<(bool Ok, string Message)> act2, bool disabled, string why) {
+			var button = Btn(label);
+			button.Disabled = disabled;
+			GreyWhy(button, why);
+			button.Pressed += () => Act(() => { var (ok, m) = act2(); Say(m, ok); return ok; });
+			row.AddChild(button);
+		}
+		if (booked)
+			Say2("ASK THEM TO COME HOME", () => (desk.BringThemHome(t, out string m), m), t.Asked && t.Wish == TourWish.Shorter, "You've asked.");
+		else {
+			foreach (var (label, wish) in new[] { ("KEEP IT SHORT", TourWish.Shorter), ("TAKE MORE DATES", TourWish.Longer),
+				("STAY AND RECORD", TourWish.HoldForStudio), ("I DON'T LIKE IT", TourWish.Object) })
+				Say2(label, () => (desk.SayAboutTour(t, wish, out string m), m), t.Asked, "You've had your say on this one.");
+		}
+		order.AddChild(row);
+	}
+
+	private readonly Dictionary<string, (int Focus, string PersonId, int Subject)> roomPicks = new();
+
+	/// <summary>LiveTouringDirective Phase 2: what you can hear and see about them, and what you can pay for.</summary>
+	private void BuildRehearsalRoom(Container order, PlayerDesk desk, SimulatedArtist act, List<Musician> members) {
+		if (!BandLife.RehearsalRoom) return;
+		order.AddChild(WorkOrder.Section("The rehearsal room"));
+		var notes = desk.ConditionNotes(act);
+		if (notes.Count > 0) order.AddChild(new Label { Text = string.Join(" ", notes), AutowrapMode = TextServer.AutowrapMode.WordSmart });
+		var heard = desk.RemarksFor(act.artistId).Take(4).ToList();
+		if (heard.Count > 0) {
+			order.AddChild(new Label { Text = "What you've heard" });
+			foreach (ActRemark r in heard)
+				order.AddChild(new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart,
+					Text = $"{LocalSceneRoomService.Date(r.Day).ToShortString()}, {r.From}: {r.Text}" });
+		}
+		var pick = roomPicks.TryGetValue(act.artistId, out var saved) ? saved : (Focus: 1, PersonId: members[0].personId, Subject: 0);
+		Musician Picked() => members.FirstOrDefault(m => m.personId == (roomPicks.TryGetValue(act.artistId, out var p) ? p.PersonId : pick.PersonId)) ?? members[0];
+		void Keep(int? focus = null, string person = null, int? subject = null) {
+			var p = roomPicks.TryGetValue(act.artistId, out var now) ? now : pick;
+			roomPicks[act.artistId] = (focus ?? p.Focus, person ?? p.PersonId, subject ?? p.Subject);
+		}
+
+		var rehearse = new HBoxContainer();
+		rehearse.AddThemeConstantOverride("separation", 12);
+		OptionButton focuses = Option();
+		foreach (RehearsalFocus f in Enum.GetValues<RehearsalFocus>()) focuses.AddItem(PlayerDesk.FocusWord(f));
+		focuses.Selected = pick.Focus;
+		focuses.ItemSelected += i => Keep(focus: (int)i);
+		rehearse.AddChild(WorkOrder.Field("A week's rehearsal to", focuses, 260f));
+		var week = Btn($"BOOK THE ROOM  ({Money(desk.RehearsalWeekFee)})");
+		week.SizeFlagsVertical = SizeFlags.ShrinkEnd;
+		week.Disabled = desk.RehearsalWeekFor(act.artistId) != null;
+		GreyWhy(week, "They already have a week booked.");
+		week.Pressed += () => Act(() => { bool ok = desk.BookRehearsalWeek(act, (RehearsalFocus)focuses.Selected, out string m); Say(m, ok); return true; });
+		rehearse.AddChild(week);
+		var home = Btn("SEND THEM HOME (2 wks)");
+		home.SizeFlagsVertical = SizeFlags.ShrinkEnd;
+		home.Disabled = desk.IsSentHome(act.artistId);
+		GreyWhy(home, "They're at home now.");
+		home.TooltipText = "No working week, no rehearsal. They recover; they also rust, and you lose a little momentum.";
+		home.Pressed += () => Act(() => { bool ok = desk.SendHome(act, 2, out string m); Say(m, ok); return true; });
+		rehearse.AddChild(home);
+		order.AddChild(rehearse);
+
+		var person = new HBoxContainer();
+		person.AddThemeConstantOverride("separation", 12);
+		OptionButton who = Option(), what = Option();
+		foreach (Musician m in members) who.AddItem($"{m.firstName} ({PlayerDesk.RoleWord(m.primaryRole)})");
+		who.Selected = Math.Max(0, members.FindIndex(m => m.personId == pick.PersonId));
+		who.ItemSelected += i => { Keep(person: members[(int)i].personId); Act(() => true); };
+		what.AddItem("singing"); what.AddItem("reading music"); what.AddItem("movement");
+		what.Selected = pick.Subject;
+		what.ItemSelected += i => Keep(subject: (int)i);
+		person.AddChild(WorkOrder.Field("For", who, 220f));
+		person.AddChild(WorkOrder.Field("Lessons in", what, 180f));
+		var teach = Btn($"PAY A TEACHER  ({Money(desk.LessonFee)})");
+		teach.SizeFlagsVertical = SizeFlags.ShrinkEnd;
+		teach.Pressed += () => Act(() => { bool ok = desk.PayTeacher(act, Picked(), (LessonSubject)what.Selected, out string m); Say(m, ok); return true; });
+		person.AddChild(teach);
+		bool working = desk.DoesSessionWork(Picked().personId);
+		var sessions = Btn(working ? "STOP SESSION WORK" : "GET THEM SESSION WORK");
+		sessions.SizeFlagsVertical = SizeFlags.ShrinkEnd;
+		string block = working ? null : PlayerDesk.SessionWorkBlock(Picked());
+		sessions.Disabled = block != null;
+		GreyWhy(sessions, block);
+		sessions.Pressed += () => Act(() => { bool ok = desk.SetSessionWork(act, Picked(), !working, out string m); Say(m, ok); return true; });
+		person.AddChild(sessions);
+		order.AddChild(person);
 	}
 
 	private static string KindWord(LineupConstitution kind) => kind switch {

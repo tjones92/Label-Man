@@ -289,6 +289,10 @@ public class SimulatedArtist {
 	/// <summary>Observe-only counterfactual: the year this act WOULD have dissolved. 0 = still together.</summary>
 	public int observedEndYear;
 
+	/// <summary>--musician-work: time each pair of members has played together (the player's acts).</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public List<LineUpPair> playedTogether;
+
 	public void RecalculateStats() {
 		if (members.Count == 0) return;
 		var activeMembers = members.Where(m => m.isActive).ToList();
@@ -318,6 +322,11 @@ public class SimulatedArtist {
 
 		float avgPresence = activeMembers.Average(m => m.stagePresence);
 		float bandTightness = 1f - activeMembers.Average(m => Mathf.Abs(m.technicalSkill - musicianship));
+		// LiveTouringDirective §3.4: tightness is this line-up's time together, not how alike its skills are.
+		if (BandLife.MusicianWork && isPlayerOwned && playedTogether != null)
+			bandTightness = MusicianWorkService.Term(MusicianWorkService.Tightness(this));
+		else if (BandLife.AiLineUpTightness && !isPlayerOwned)
+			bandTightness = MusicianWorkService.Term(MusicianWorkService.EstimatedTightness(this, TimeManager.Instance?.CurrentDate.year ?? 1960));
 		livePerformance = avgPresence * 0.6f + bandTightness * 0.4f;
 
 		studioPerformance = activeMembers.Average(m => m.technicalSkill * 0.4f + m.studioEfficiency * 0.4f + m.reliability * 0.2f);

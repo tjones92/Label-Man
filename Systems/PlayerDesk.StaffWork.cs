@@ -14,7 +14,7 @@ public enum OfficeMix { Punchy, Clean, Experimental }
 /// draws.</summary>
 public partial class PlayerDesk {
 	private const int TermsRetryDays = 84, OutsideEveningLow = 20, OutsideEveningSpan = 16;
-	private const float RepairManFee = 60f, RehearsalRoomFee = 8f;
+	private const float RepairManFee = 60f, RehearsalRoomFee = 8f, HiredRehearsalHours = 3f;
 	private const string OneStopPrefix = "onestop_";
 
 	// ---- Credit terms -----------------------------------------------------------------------------------------------
@@ -226,6 +226,9 @@ public partial class PlayerDesk {
 		OfficeExpense(fee);
 		Office.Rehearsals.RemoveAll(r => SceneDay - r.Day >= 7);
 		Office.Rehearsals.Add(new(artistId, SceneDay));
+		if (BandLife.MusicianWork && ArtistManager.Instance?.GetArtist(artistId) is { } working)
+			MusicianWorkService.Credit(working, working.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active).ToList(),
+				WorkKind.Rehearsal, HiredRehearsalHours, MusicianWorkService.GrowthYear(YearNow));
 		string act = ArtistManager.Instance?.GetArtist(artistId)?.stageName ?? "The act";
 		message = $"{leader.Name} takes {act} through “{song.Title}” tonight, ${fee:F2}. Ready {song.ReadyDate.ToHeadlineString()}.";
 		AddOfficePaper("Rehearsal", message);

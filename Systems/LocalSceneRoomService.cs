@@ -25,6 +25,8 @@ public static partial class LocalSceneRoomService {
     public static bool Eligible(SimulatedArtist act, SceneRoomProfile room, int day) {
         if (room == null || act == null || !LocalScenePersistenceService.Present(act, room.PlaceId, day / 7)) return false;
         if (!SceneEcosystemService.AvailableAt(act.artistId, room.PlaceId, day)) return false;
+        // One body, one place: an act out on a tour plays no rooms at home.
+        if (act.isPlayerOwned && PlayerDesk.Instance?.RoadBlock(act.artistId, day) != null) return false;
         int year = Date(day).year;
         if (year < room.FromYear || year > room.ThroughYear) return false;
         GenreFamily family = GenreCatalog.Get(GenreCatalog.MapLegacy(act.primaryGenre, year)).Family;
@@ -392,6 +394,8 @@ public static partial class LocalSceneRoomService {
                 if (slot.Performance != null && slot.Performance.Audience == null) AttributeSetAudience(bill, slot, act, rank);
                 actShows[slot.ArtistId] = ActShows(slot.ArtistId) + 1;
                 foreach (string person in slot.PersonIds) Account(slot.ArtistId, person, bill.Year).StageHours += slot.EndHour - slot.StartHour;
+                MusicianWorkService.CreditSet(act, slot.PersonIds, slot.EndHour - slot.StartHour, slot.Residency, bill.Day, bill.Year,
+                    room.Kind is SceneRoomKind.Club or SceneRoomKind.Roadhouse);
                 slot.BackingPersonIds?.RemoveAll(p => ArtistManager.Instance.GetMusician(p)?.lifeState != MemberLifeState.Active);
                 foreach (string person in slot.BackingPersonIds ?? new()) {
                     var account = Account(slot.ArtistId, person, bill.Year, backed: true);
@@ -495,6 +499,10 @@ public static partial class LocalSceneRoomService {
     public static (int Nights, int AverageArrivals, float AverageStayed)? DrawAt(string roomId, string artistId) =>
         standing.TryGetValue(StandingKey(roomId, artistId), out var s) && s.DrawSets > 0
             ? (s.DrawSets, (int)Math.Round((double)s.DrawTotal / s.DrawSets), s.StayedTotal / s.DrawSets) : null;
+
+    /// <summary>The same record as running totals, for a booker comparing then with now.</summary>
+    public static (int Sets, int Arrivals, float Stayed) DrawTotals(string roomId, string artistId) =>
+        standing.TryGetValue(StandingKey(roomId, artistId), out var s) ? (s.DrawSets, s.DrawTotal, s.StayedTotal) : (0, 0, 0f);
 
     /// <summary>A person's realized stage hours and room pay for a year (zero without an account).</summary>
     public static (float StageHours, float Pay) Realized(string artist, string person, int year) =>
