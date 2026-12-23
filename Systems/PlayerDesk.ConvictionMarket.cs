@@ -134,6 +134,12 @@ public partial class PlayerDesk {
 		return row == null ? 0 : row.TrunkUnits - (countersOnly ? row.OneStopUnits : 0);
 	}
 
+	/// <summary>This week's trunk copies that reached a buyer: jukebox operators' copies are not fans' purchases.</summary>
+	internal int FanTrunkUnits(string recordId, string region, int week) {
+		var row = ConvictionMarket.PendingRegional.Find(r => r.Week == week && r.RecordId == recordId && r.Region == region);
+		return row == null ? 0 : Math.Max(0, row.TrunkUnits - row.OperatorUnits);
+	}
+
 	private void ReadConvictionMarketWeek(ChartManager charts, GameDate date, int week) {
 		var market = ConvictionMarket;
 		if (week <= market.LastWeek) return;

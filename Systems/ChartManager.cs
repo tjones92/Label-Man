@@ -1653,6 +1653,7 @@ public partial class ChartManager : Node {
 				if (MediaFollowerDemand.Active) {
 					float fans = MediaAtmosphereService.FollowerIntent(record.baseRecord.recordId, region.regionId);
 					observedFollowerIntent = fans;
+					fans = ArtistFanbase.FollowerIntentBeyondFans(record, region.regionId, fans);
 					// Launch followers already sit in the likes and fan cohorts for this single.
 					bool coveredByAudience = FanAttachment.RungResponseApplies(record.baseRecord)
 						&& record.fanAudience?.regions.TryGetValue(region.regionId, out var audience) == true

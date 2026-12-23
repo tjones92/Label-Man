@@ -8,13 +8,16 @@ using System.Linq;
 /// National reach is the sum of regional/segment cohorts. Replaces their share of anonymous demand;
 /// all intent still passes through inventory, store capacity and the existing consumer purse.
 /// --artist-fanbase=0 observes acquisitions with an exact identity demand path. No global RNG.
-/// This first probe covers AI singles, not the player's separately settled daily trunk purchases.
+/// Singles only. --player-fanbase adds the player's records and acts, fed by store and trunk sales alike.
 /// </summary>
 public static class ArtistFanbase {
 	public const string TrialPrefix = "--artist-fanbase=";
 	public const string RecruitPrefix = "--artist-fanbase-recruit=";
 	public const string HalfLifePrefix = "--artist-fanbase-half-life=";
+	public const string PlayerSwitch = "--player-fanbase";
 	public const double CohortCapacityShare = .20;
+	/// <summary>--player-fanbase: the player's acts earn, keep and use returning buyers. Off, they are skipped.</summary>
+	public static bool PlayerActs { get; private set; }
 	public static bool Enabled { get; private set; }
 	public static double TrialRate { get; private set; }
 	public static double Recruitment { get; private set; } = .35;
@@ -34,6 +37,8 @@ public static class ArtistFanbase {
 		Recruitment = Read(args, RecruitPrefix, .35, 0, 1);
 		HalfLife = Read(args, HalfLifePrefix, 104, 13, 520);
 		NamedAppeal.Configure(args);
+		PlayerActs = args.Contains(PlayerSwitch);
+		if (PlayerActs && !Enabled) throw new ArgumentException(PlayerSwitch + " requires " + TrialPrefix);
 		if (!Enabled && args.Any(a => a.StartsWith(RecruitPrefix) || a.StartsWith(HalfLifePrefix)))
 			throw new ArgumentException("Fanbase recruitment/retention requires " + TrialPrefix);
 		configured = true;
@@ -46,12 +51,13 @@ public static class ArtistFanbase {
 			|| !double.IsFinite(v) || v < min || v > max) throw new ArgumentException(prefix + $" requires [{min}, {max}].");
 		return v;
 	}
-	internal static void SetForChecks(bool enabled, double trial = .25, double recruitment = .35, double halfLife = 104) {
-		configured = true; Enabled = enabled; TrialRate = trial; Recruitment = recruitment; HalfLife = halfLife;
+	internal static void SetForChecks(bool enabled, double trial = .25, double recruitment = .35, double halfLife = 104, bool playerActs = false) {
+		configured = true; PlayerActs = playerActs; Enabled = enabled; TrialRate = trial; Recruitment = recruitment; HalfLife = halfLife;
 		attention.Clear(); overlappingSingles.Clear(); routes.Clear(); capacities.Clear();
 	}
 	private static bool Single(RecordRuntimeData record) => record?.baseRecord != null &&
-		record.baseRecord.format == ReleaseFormat.Single && !record.baseRecord.isPlayerOwned;
+		record.baseRecord.format == ReleaseFormat.Single && !Skips(record.baseRecord.isPlayerOwned);
+	private static bool Skips(bool playerOwned) => playerOwned && !PlayerActs;
 	private static int Year => TimeManager.Instance?.CurrentDate.year ?? 1960;
 	private static int Week => ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 	private static double Weight(RecordRuntimeData record) => Math.Pow(.5, Math.Max(0, record.weeksSinceRelease - 1) / 4d);
@@ -218,7 +224,7 @@ public static class ArtistFanbase {
 		attention.Clear();
 		overlappingSingles.Clear();
 		foreach (var artist in artists) {
-			if (artist == null || artist.isPlayerOwned) continue;
+			if (artist == null || Skips(artist.isPlayerOwned)) continue;
 			if (artist.fanbase != null || artist.publicHistory?.Any(e => e.year < 1960) == true)
 				Decay(Ensure(artist, regions, week - 1, year), week, GroupFandomDecay.FanbaseHalfLife(HalfLife, artist));
 		}
@@ -232,11 +238,23 @@ public static class ArtistFanbase {
 		}
 	}
 	public static void CaptureLaunch(RecordRuntimeData record, SimulatedArtist artist, IEnumerable<MarketRegion> regions, int week, int year) {
-		if (!Enabled || !Single(record) || artist == null || artist.isPlayerOwned || week <= 0 ||
+		if (!Enabled || !Single(record) || artist == null || Skips(artist.isPlayerOwned) || week <= 0 ||
 			record.baseRecord.releaseDate <= GameDate.StartDate || record.fanAudience != null) return;
 		var audience = Ensure(artist, regions, week, year);
 		Decay(audience, week, GroupFandomDecay.FanbaseHalfLife(HalfLife, artist));
 		var snapshot = new FanReleaseAudience { launchWeek = week };
+		if (FanAttachment.Enabled && record.baseRecord.isPlayerOwned) {
+			// The fan rung alone: the knows and likes rungs sit on the commercial fit, which player records don't have.
+			// Followers keep their own launch demand (ChartManager nets the two).
+			snapshot.soundContinuity = FanAttachment.Continuity(artist, record.baseRecord, year);
+			foreach (var region in regions) if (audience.regions.TryGetValue(region.regionId, out var fans)) {
+				var own = new FanReleaseRegion();
+				foreach (var pair in fans) if (pair.Value >= 1) own.initial[pair.Key] = pair.Value;
+				if (own.initial.Count > 0) snapshot.regions[region.regionId] = own;
+			}
+			record.fanAudience = snapshot;
+			return;
+		}
 		if (FanAttachment.Applies(record.baseRecord)) {
 			FanAttachment.Capture(snapshot, artist, record.baseRecord, regions.ToArray(), year);
 			record.fanAudience = snapshot;
@@ -281,8 +299,8 @@ public static class ArtistFanbase {
 			cohort.pending.Clear(); cohort.anonymousRaw = originalRaw; cohort.fanRaw = cohort.clearedFans = 0;
 			return originalRaw;
 		}
-		if (FanAttachment.Applies(record.baseRecord) && record.fanAudience.soundContinuity > 0) {
-			double share = Math.Min(1, Weight(record) / Math.Max(Weight(record), attention.GetValueOrDefault(record.baseRecord.artistId)));
+		if (FanRung(record.baseRecord) && record.fanAudience.soundContinuity > 0) {
+			double share = AttentionShare(record);
 			int age = record.weeksSinceRelease;
 			bool rungResponse = FanAttachment.RungResponse && cohort.likeHeads.HasValue && age is >= 1 and <= 26;
 			double likeAttention = rungResponse && age <= LikeOverlapWeeks
@@ -300,6 +318,38 @@ public static class ArtistFanbase {
 		return Blend(cohort, originalRaw, region.GetRecordBuyingPopulation(), quality, awareness, cold,
 			attentionShare, Math.Max(0, Week - record.fanAudience.launchWeek));
 	}
+	private static bool FanRung(Record record) => FanAttachment.Applies(record) ||
+		FanAttachment.Enabled && PlayerActs && record.isPlayerOwned;
+	private static double AttentionShare(RecordRuntimeData record) =>
+		Math.Min(1, Weight(record) / Math.Max(Weight(record), attention.GetValueOrDefault(record.baseRecord.artistId)));
+
+	/// <summary>A week's copies a player record's remaining fans in one region would buy, for the trunk. The same
+	/// response the store engine gives them, die-hards included, on a neutral commercial fit.</summary>
+	internal static double TrunkWeeklyIntent(RecordRuntimeData record, FanReleaseRegion cohort, double population, int age) {
+		double remaining = cohort.initial.Sum(pair => Math.Max(0, pair.Value - cohort.purchased.GetValueOrDefault(pair.Key)));
+		if (remaining <= 0 || TrialRate <= 0 || record.fanAudience.soundContinuity <= 0) return 0;
+		var scratch = new FanReleaseRegion { initial = new() { [""] = remaining } };
+		return FanAttachment.Demand(scratch, 0f, population, record.GetQuality(), 1, record.fanAudience.soundContinuity,
+			TrialRate, AttentionShare(record), age);
+	}
+	/// <summary>Fans served out of the trunk: taken from the cohort now, counted as returning at the week's settlement.</summary>
+	internal static void TrunkBought(FanReleaseRegion cohort, double copies) {
+		var left = cohort.initial.ToDictionary(pair => pair.Key, pair => Math.Max(0, pair.Value - cohort.purchased.GetValueOrDefault(pair.Key)));
+		double total = left.Values.Sum();
+		if (total <= 0 || copies <= 0) return;
+		double taken = Math.Min(total, copies);
+		foreach (var pair in left)
+			if (pair.Value > 0) cohort.purchased[pair.Key] = cohort.purchased.GetValueOrDefault(pair.Key) + taken * pair.Value / total;
+		cohort.trunkFans += taken;
+	}
+
+	/// <summary>A player single's followers and returning buyers overlap, so the title gets the larger of the two, not
+	/// their sum: this is the follower intent left after this week's fan demand. AI records pass through.</summary>
+	internal static float FollowerIntentBeyondFans(RecordRuntimeData record, string regionId, float intent) =>
+		intent > 0f && PlayerActs && record.baseRecord.isPlayerOwned
+			&& record.fanAudience?.regions.TryGetValue(regionId, out var own) == true
+			? (float)Math.Max(0, intent - (own.fanRaw + own.priorityRaw)) : intent;
+
 	internal static float Blend(FanReleaseRegion cohort, float originalRaw, double population, double quality,
 		double awareness, double coldFit, double attentionShare, int age) {
 		cohort.pending.Clear(); cohort.fanRaw = cohort.clearedFans = 0;
@@ -337,25 +387,33 @@ public static class ArtistFanbase {
 		foreach (var record in records) {
 			if (!Single(record)) continue;
 			var artist = ArtistManager.Instance?.GetArtist(record.baseRecord.artistId);
-			if (artist == null || artist.isPlayerOwned || artist.fanbase?.lastSettlementWeek == week) continue;
+			if (artist == null || Skips(artist.isPlayerOwned) || artist.fanbase?.lastSettlementWeek == week) continue;
 			var audience = Ensure(artist, regions, week, year);
 			touched.Add(artist);
 			double q = Math.Clamp(record.GetQuality(), 0, 1);
 			foreach (var pair in record.regionalData) {
 				if (!markets.TryGetValue(pair.Key, out var region)) continue;
-				double cleared = Math.Max(0, LocalPromotion.Units(pair.Value, LocalPromotion.FeedbackGroup.Audience));
+				double stores = Math.Max(0, LocalPromotion.Units(pair.Value, LocalPromotion.FeedbackGroup.Audience));
+				// A trunk sale is a sale: the player's counter copies earn buyers like the store engine's.
+				double trunk = record.baseRecord.isPlayerOwned
+					? PlayerDesk.Instance?.FanTrunkUnits(record.baseRecord.recordId, pair.Key, week) ?? 0 : 0;
+				double cleared = stores + trunk;
 				if (cleared <= 0 && !(FandomExperiment.Learn && record.weeksSinceRelease == 4)) continue;
 				FanReleaseRegion cohort = null;
 				record.fanAudience?.regions.TryGetValue(pair.Key, out cohort);
 				double returning = 0;
-				if (cleared > 0 && cohort != null && record.weeksSinceRelease <= 26)
-					returning = FanAttachment.Applies(record.baseRecord) && record.fanAudience.soundContinuity > 0
+				if (stores > 0 && cohort != null && record.weeksSinceRelease <= 26)
+					returning = FanRung(record.baseRecord) && record.fanAudience.soundContinuity > 0
 						? FanAttachment.Settle(cohort, Math.Max(0, pair.Value.attachmentActualUnits), pair.Value.attachmentPriorityUnits)
-						: SettleCohort(cohort, cleared);
+						: SettleCohort(cohort, stores);
+				if (cohort != null && cohort.trunkFans > 0) {
+					returning += Math.Min(trunk, cohort.trunkFans);
+					cohort.trunkFans = 0;
+				}
 				if (FandomExperiment.Learn && record.weeksSinceRelease == 4 && cohort?.relationshipMix != null)
 					FandomExperiment.Update(audience, pair.Key, week, record.fanAudience, cohort);
 				if (cleared <= 0) continue;
-				if (ActExpectations.Enabled) ActExpectations.Observe(artist, record.baseRecord.performance, pair.Key, week, returning);
+				if (ActExpectations.Enabled && !record.baseRecord.isPlayerOwned) ActExpectations.Observe(artist, record.baseRecord.performance, pair.Key, week, returning);
 				audience.returningPurchasesThisWeek += returning;
 				double acquire = Math.Max(0, cleared - returning) * Recruitment * Math.Clamp((q - .4) / .4, 0, 1);
 				double loss = returning * .25 * Math.Clamp((.6 - q) / .3, 0, 1);
