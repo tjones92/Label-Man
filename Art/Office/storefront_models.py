@@ -6,7 +6,7 @@ import bpy
 from mathutils import Matrix, Vector
 
 import build_office as office
-from build_office import group, mesh, bevel, lathe, tube, link
+from build_office import group, mesh, bevel, card, lathe, tube, link
 
 rng = Random(196001)
 Z = Vector((0, 0, 1))
@@ -22,10 +22,9 @@ wood, walnut, steel, nickel, brass, bronze, enamel, cream, rubber, paper, olive,
     "Walnut panel 1", "Oiled desk and credenza", "Brushed dark steel", "Polished aged nickel",
     "Warm polished brass", "Oxidized brass", "Black-green enamel", "Cream enamelled aluminium",
     "Black rubber", "Cream writing stock", "Office green steel", "Black shellac"))
-wall, red, ochre, ink, kraft, tape, pane, trim, brick, road, paving, blue, teal, bone, wine = map(slot, (
+wall, red, ochre, ink, kraft, tape, pane, trim, teal = map(slot, (
     "Limestone wash", "Vermilion ink", "Gold leaf", "Midnight ink", "Corrugated card", "Gummed tape",
-    "Plate glass", "Satin aluminum", "Tenement", "Asphalt", "Sidewalk", "Reflected sky",
-    "Petrol lacquer", "Porcelain lacquer", "Oxblood lacquer"))
+    "Plate glass", "Satin aluminum", "Petrol lacquer"))
 stocks = [slot(f"Sleeve stock {i+1}") for i in range(8)]
 
 
@@ -92,7 +91,7 @@ def lamp():
     low = base+Z*.043
     elbow = Vector((-1.312,1.927,1.233))
     high = Vector((-1.181,1.924,1.56))
-    arm = block("Walnut lamp upright",(low+elbow)/2,(.064,.054,(elbow-low).length),walnut,.006,grain=(2,0))
+    arm = block("Walnut lamp upright",(low+elbow)/2,(.064,.050,(elbow-low).length),slot("Teak lamp column"),.008,grain=(2,0))
     arm.rotation_euler = (elbow-low).to_track_quat('Z','Y').to_euler()
     for p in (low.lerp(elbow,.03),low.lerp(elbow,.97)):
         block("Upright ferrule",p,(.067,.057,.024),bronze,.003).rotation_euler = arm.rotation_euler
@@ -128,8 +127,8 @@ def lamp():
     lathe("Socket back cap",center,[(.057,.242),(.057,.253),(.053,.261),(.044,.265),
           (.014,.265),(.014,.28),(.001,.28)],brass,axis=axis)
     rod("Porcelain bulb socket",center+axis*.074,center+axis*.25,.038,slot("Ivory shade enamel"),32)
-    lathe("Pear bulb",center,[(.001,-.019),(.031,-.012),(.05,.007),(.055,.032),(.049,.056),
-          (.026,.082),(.025,.103)],slot("Tungsten bulb glass"),axis=axis)
+    lathe("Pear bulb",center,[(max(r,.001),h) for r,h in office.smooth_rows([(.001,-.020),(.018,-.018),(.036,-.009),(.050,.008),(.055,.032),(.049,.056),
+          (.026,.082),(.025,.103)],5)],slot("Tungsten bulb glass"),axis=axis)
     cord = tube("Braided mains lead",[base+Vector((-.147-.36*t,.02*sin(t*6),.006)) for t in
                 [i/24 for i in range(25)]],.005,rubber)
     cord.data.bevel_resolution = 1
@@ -148,10 +147,10 @@ def blinds(a, b):
 
     block("Blind pelmet",p(.5,0,2.596),(span,.109,.093),trim,.008,angle)
     blade = block("Tilted Venetian blade",p(.5,0,2.518),(span,.068,.0035),cream,.001,angle)
-    blade.rotation_euler.x=.28
+    blade.rotation_euler.x=.5
     repeat = blade.modifiers.new("Slat pitch","ARRAY")
     repeat.count, repeat.use_relative_offset, repeat.use_constant_offset = 9, False, True
-    repeat.constant_offset_displace = (0,-.047*sin(.28),-.047*cos(.28))
+    repeat.constant_offset_displace = (0,-.047*sin(.5),-.047*cos(.5))
     for j in range(7):
         block("Nested slat",p(.5,0,2.102-j*.005),(span,.069,.0037),cream,.001,angle)
     block("Blind bottom rail",p(.5,0,2.058),(span,.071,.027),trim,.004,angle)
@@ -183,13 +182,9 @@ def glazing():
             block("Glazing shoe",middle+Z*z,(span,.128,.05),trim,.003,angle)
             block("Rubber bead",middle+Z*z+normal*.034,(span,.014,.068),rubber,.002,angle)
         blinds(a+normal*.135,b+normal*.135)
-    for i,body in enumerate(("RECORD PRODUCTIONS","ARTIST MANAGEMENT","INDEPENDENT MUSIC RELEASES")):
-        z = 1.66-i*.146
-        for y,paint,weight in ((4.715,ink,.085),(4.708,ochre,.022)):
-            sign(body,-.862,y,z,.150,paint,True,width=.68,weight=weight)
-    for x in (-1.625,-.099):
-        rod("Gold leaf stop",(x,4.719,1.66),(x,4.717,1.66),.022,ink)
-        rod("Gold leaf dot",(x,4.717,1.66),(x,4.713,1.66),.016,ochre)
+    left, right, high, low = -1.74, -.20, 1.94, 1.50
+    card("Gold leaf lettering",[(left,4.712,high),(right,4.712,high),(right,4.712,low),(left,4.712,low)],
+         slot("Window lettering"),cuts=1)
     block("Transom",(1.04,4.54,2.4),(.96,.006,.46),pane,0)
     block("Lintel",(1.04,4.54,2.15),(.964,.133,.08),trim)
     block("Threshold",(1.04,4.54,.006),(.962,.187,.012),nickel)
@@ -219,32 +214,47 @@ def glazing():
     block("Thumbturn",(.61,4.457,1.186),(.051,.021,.013),brass,.004)
     block("Hydraulic closer",(1.284,4.468,2.058),(.26,.076,.066),bronze,.01)
     tube("Closer arm",[(1.36,4.45,2.075),(1.36,4.45,2.114),(1.12,4.31,2.114),(1.04,4.48,2.157)],.009,nickel)
-    rod("Enamel sign hook",(1.04,4.54,1.818),(1.04,4.47,1.818),.009,brass)
-    for x in (.882,1.198):
-        rod("Sign cord",(1.04,4.48,1.818),(x,4.48,1.568),.002,ink,8)
-        rod("Sign eyelet",(x,4.48,1.568),(x,4.453,1.568),.008,brass)
-    block("Enamel sign rim",(1.04,4.48,1.47),(.414,.014,.224),teal,.006)
-    block("Enamel sign field",(1.04,4.471,1.47),(.41,.006,.188),cream)
-    sign("OPEN",1.04,4.465,1.47,.183,ink,width=.655,weight=.029)
+    rod("Enamel sign hook",(1.04,4.54,1.955),(1.04,4.47,1.955),.009,brass)
+    for x in (.905,1.175):
+        rod("Sign cord",(1.04,4.48,1.955),(x,4.48,1.770),.002,ink,8)
+        rod("Sign eyelet",(x,4.48,1.770),(x,4.453,1.770),.008,brass)
+    block("Enamel sign rim",(1.04,4.48,1.69),(.352,.014,.190),teal,.006)
+    block("Enamel sign field",(1.04,4.471,1.69),(.348,.006,.160),cream)
+    sign("OPEN",1.04,4.465,1.69,.156,ink,width=.655,weight=.029)
     for obj in list(office.collection.objects):
         if obj != hinge:
             obj.parent = hinge
             obj.matrix_parent_inverse = Matrix.Translation(-hinge.location)
 
+def cover(name, corners, index, lift=0):
+    """One album cover from the printed sheet of sixteen."""
+    u, v = index%4/4, index//4/4
+    return card(name, corners, slot("Album covers"), (u+.003,v+.003,u+.247,v+.247), lift, cuts=1)
+
+
+def upright_cover(x, y, z, size, index, lean=0):
+    """A jacket standing on edge and facing the desk."""
+    half, back = size/2, size*sin(lean)
+    top = z+size*cos(lean)
+    return cover("Album cover",[(x-half,y+back,top),(x+half,y+back,top),(x+half,y,z),(x-half,y,z)],index)
+
+
 def carton(x, y, z, label, opened=False, flaps=False):
+    """A corrugated shipping carton. Label counts along the printed sheet: 45s, singles, returns, LPs, outbound, sleeves."""
     block("Carton bottom",(x,y,z+.006),(.45,.42,.012),kraft)
     for s in (-1,1):
         block("Corrugated side",(x+s*.221,y,z+.181),(.008,.42,.338),kraft,.001)
         block("Folded end",(x,y+s*.206,z+.181),(.434,.008,.338),kraft,.001)
+        block("Taped corner",(x+s*.2235,y-.2085,z+.181),(.006,.006,.334),tape,.001)
     if opened:
+        first = rng.randrange(16)
         for i in range(22):
             h = .32 + rng.uniform(0,.021)
             yy = y-.144+i*.0148
-            block("Promo jacket",(x,yy,z+.14+h/2),(.314,.009,h),rng.choice(stocks),.001,
+            block("Promo jacket",(x+rng.uniform(-.004,.004),yy,z+.14+h/2),(.314,.009,h),rng.choice(stocks),.001,
                   rng.uniform(-.012,.012))
+        upright_cover(x,y-.1500,z+.146,.316,first)
         block("Packing riser",(x,y,z+.076),(.39,.39,.128),kraft)
-        block("Jacket title strip",(x,y-.15,z+.417),(.26,.002,.05),paper,0)
-        sign("HI - FI    /    MONO",x,y-.152,z+.417,.034,ink)
         if flaps:
             for s in (-1,1):
                 block("Open end flap",(x,y+s*.246,z+.384),(.434,.105,.007),kraft,.001).rotation_euler.x=s*.70
@@ -257,12 +267,36 @@ def carton(x, y, z, label, opened=False, flaps=False):
             block("Handle recess",(x,y+s*.211,z+.262),(.091,.003,.028),ink,0)
             for dx in (-.045,.045):
                 rod("Rounded handle end",(x+dx,y+s*.21,z+.262),(x+dx,y+s*.213,z+.262),.014,ink)
-    block("Routing label",(x,y-.211,z+.165),(.244,.002,.143),paper,0)
-    sign(label,x,y-.214,z+.178,.056,ink)
-    sign("D.J.   •   SERVICE",x,y-.214,z+.124,.025,ink)
+    if label is not None:
+        u, v = label%2/2, label//2/3
+        tilt = rng.uniform(-.03,.03)
+        def p(dx,dz):
+            return Vector((x+dx*cos(tilt)-dz*sin(tilt),y-.2115,z+.150+dx*sin(tilt)+dz*cos(tilt)))
+        card("Routing label",[p(-.120,.070),p(.120,.070),p(.120,-.070),p(-.120,-.070)],slot("Carton labels"),
+             (u+.004,v+.005,u+.496,v+.328),cuts=1)
     for dx in (-.197,.197):
         for h in (.045,.301):
             block("Case staple",(x+dx,y-.211,z+h),(.021,.002,.003),steel,0)
+
+
+def pile(name, x, y, z, count, top=None, angle=0, size=.314, edge=.0052):
+    """A stack of jackets, none quite square to the next."""
+    group(name)
+    for i in range(count):
+        turn = angle+rng.uniform(-.06,.06)
+        dx,dy = rng.uniform(-.008,.008),rng.uniform(-.008,.008)
+        if i == count-1:
+            turn, dx, dy = angle, 0, 0
+        stock = rng.choice(stocks)
+        block("Record jacket",(x+dx,y+dy,z+edge*(i+.5)),(size,size,edge*.82),stock,.0008,turn)
+        if i % 3 == 1:
+            block("Disc edge",(x+dx+.004,y+dy-.005,z+edge*(i+.5)+edge*.42),(size*.97,size*.97,.0009),black,0,turn)
+    height = z+edge*count
+    spin = Matrix.Rotation(angle,3,'Z')
+    corners = [Vector((x,y,height+.0004))+spin@Vector((a*size/2,b*size/2,0)) for a,b in ((-1,1),(1,1),(1,-1),(-1,-1))]
+    if top is not None:
+        cover("Top album cover",corners,top)
+    return corners
 
 
 def console():
@@ -274,9 +308,8 @@ def console():
         block("Sliding veneer door",(-1.842,y,.475),(.023,.63,.75),wood,.003,grain=(2,1))
         block("Recessed finger plate",(-1.827,y-.219,.68),(.009,.037,.133),bronze)
         block("Finger recess",(-1.821,y-.219,.68),(.004,.021,.111),ink)
-    for i in range(27):
-        block("Listening copy",(-2.04,2.99,.905+i*.006),(.325,.322,.0055),rng.choice(stocks),
-              .0008,rng.uniform(-.07,.07))
+    pile("Listening copies",-2.05,2.93,.902,30,3,.05)
+    pile("Second listening copies",-2.12,2.52,.902,17,9,-.12)
     group("Portable tape recorder")
     x,y,z = -2.068,3.57,.902
     for dx in (-.133,.133):
@@ -311,6 +344,25 @@ def console():
         block("Loudspeaker slot",(x-.135+i*.019,y-.241,z+.071),(.008,.003,.067),ink,0)
 
 
+def bill(p, w, tilt, index, along):
+    """A show card tacked to a wall, one lower corner lifting."""
+    h, out = w*1.48, along.cross(Z)
+    spin = Matrix.Rotation(-tilt if along == X else tilt,3,out)
+    def at(a,b,lift=.001):
+        return p+spin@(along*a+Z*b)+out*lift
+    u, v = index%3/3, index//3/2
+    sheet = card(f"Concert bill {index+1}",[at(-w/2,h/2),at(w/2,h/2),at(w/2,-h/2),at(-w/2,-h/2)],slot("Handbills"),
+                 (u+.002,v+.002,u+.331,v+.498),cuts=8)
+    for vertex in sheet.data.vertices:
+        d = vertex.co-p
+        a, b = d.dot(along)/w, d.z/h
+        vertex.co += out*(.020*max(0,(a-b)-.55)**2*8)
+    for face in sheet.data.polygons:
+        face.use_smooth = True
+    for s in (-1,1):
+        rod("Bill tack",at(s*w*.43,h*.46,0),at(s*w*.43,h*.46,.005),.005,bronze,10)
+
+
 def walls():
     group("Local handbills")
     block("Masonry pier",(2.201,4.378,1.325),(.54,.146,2.65),slot("Lime mortar"))
@@ -321,180 +373,44 @@ def walls():
             if hi>lo:
                 block("Painted brick",((lo+hi)/2,4.301+rng.uniform(-.002,.002),row*.078+.036),
                       (hi-lo,.029,.07),wall,.004)
-    for i,(x,y,z,w,tilt) in enumerate(((1.77,4.446,1.85,.298,-.05),(2.205,4.281,2.01,.341,.045),
-                                       (1.749,4.446,1.336,.262,.038),(2.048,4.278,1.532,.215,-.08),
-                                       (2.304,4.28,1.309,.225,.064),(1.84,4.446,.948,.16,-.035))):
-        sheet = block(f"Concert bill {i+1}",(x,y,z),(w,.002,w*1.48),slot(f"Letterpress {i+1}"),.0005)
-        sheet.rotation_euler.y = tilt
-        for s in (-1,1):
-            p = Vector((x,y,z))+Matrix.Rotation(tilt,3,'Y') @ Vector((s*w*.39,0,w*.68))
-            rod("Bill tack",p+Y*.01,p-Y*.005,.005,bronze,10)
+    for i,(x,y,z,w,tilt) in enumerate(((1.77,4.446,1.85,.30,-.03),(2.205,4.281,2.01,.34,.025),
+                                       (1.749,4.446,1.345,.262,.02),(2.048,4.278,1.532,.215,-.04),
+                                       (2.304,4.28,1.309,.225,.035),(1.84,4.446,.948,.17,-.02))):
+        bill(Vector((x,y,z)),w,tilt,i,X)
     group("Trade wall")
     block("Cork board backing",(-2.446,3.267,1.834),(.051,1.47,.864),wood,.008)
     block("Cork tile",(-2.417,3.267,1.834),(.012,1.417,.812),slot("Pressed cork"))
-    for i in range(6):
-        y = 2.795+i%3*.459
-        z = 2.02-i//3*.372+rng.uniform(-.038,.038)
-        block("Pinned clipping",(-2.406,y,z),(.26,.003,.316),
-              slot("Record trade front page") if i%2==0 else slot(f"Letterpress {i}"),
-              .001,pi/2).rotation_euler.x = rng.uniform(-.09,.09)
-        rod("Map pin",(-2.42,y,z+.13),(-2.39,y,z+.13),.008,red)
+    for i,(y,z,w,tilt) in enumerate(((2.70,2.03,.20,.04),(2.95,2.00,.215,-.03),(3.22,2.045,.19,.02),
+                                     (2.74,1.66,.21,-.04),(3.02,1.65,.19,.05),(3.27,1.68,.205,-.02))):
+        bill(Vector((-2.409,y,z)),w,tilt,(i*5+1)%6,Y)
+    card("Pinned trade page",[(-2.408,3.60,2.17),(-2.408,3.92,2.18),(-2.408,3.925,1.70),(-2.408,3.605,1.69)],
+         slot("Record trade front page"),cuts=1)
+    rod("Map pin",(-2.41,3.76,2.155),(-2.39,3.76,2.155),.008,red)
+    # The first notice the label ever had, framed.
+    for x,w,h,paint in ((-2.452,.40,.56,wood),(-2.434,.35,.51,paper)):
+        block("Framed notice",(x,4.30,1.80),(.036,w,h),paint,.004)
+    card("Framed notice print",[(-2.4155,4.155,1.99),(-2.4155,4.445,1.99),(-2.4155,4.445,1.61),(-2.4155,4.155,1.61)],
+         slot("Aged newsprint and framed record"),cuts=1)
     y,z = 3.883,1.81
     for x,w,h,paint in ((2.452,.713,.867,wood),(2.416,.67,.825,bronze),(2.408,.653,.805,ink)):
         block("Presentation frame",(x,y,z),(.056 if paint==wood else .012,w,h),paint,.004)
     p = Vector((2.4,y,z+.076))
+    face = [p-X*.0095+Vector((0,.242*cos(i*tau/80),.242*sin(i*tau/80))) for i in range(80)]
     rod("Gilt presentation disc",p,p-X*.009,.242,ochre,80)
-    for i in range(15):
-        r=.096+i*.0094
-        lathe("Stamped track",p,[(r,.0091),(r+.0019,.0092)],bronze,72,axis=-X)
-    rod("Record label",p-X*.009,p-X*.011,.091,paper,48)
-    rod("Spindle bore",p-X*.011,p-X*.014,.008,ink)
+    mesh("Gold-plated face",face,[tuple(reversed(range(80)))],slot("Gold-plated disc"),
+         [(.5-.5*cos(i*tau/80),.5+.5*sin(i*tau/80)) for i in range(80)])
+    rod("Record label",p-X*.0096,p-X*.0115,.091,paper,48)
+    rod("Spindle bore",p-X*.0115,p-X*.014,.008,ink)
     block("Dedication",(2.395,y,z-.271),(.013,.362,.098),brass)
     sign("PRESENTATION COPY",2.385,y,z-.271,.032,ink,angle=-pi/2)
     for i in range(12):
         yy = 3.024+i*.011
         jacket = block("Filed LP",(2.002,yy,1.079),(.31,.01,.316),rng.choice(stocks),.001)
         jacket.rotation_euler.x=.16
-    block("Album art",(2.002,3.014,1.079),(.302,.002,.311),slot("Letterpress 4"),0).rotation_euler.x=.16
-    block("Bookend",(2.002,2.971,1.02),(.217,.008,.20),olive)
-    block("Bookend sole",(2.002,3.026,.923),(.217,.117,.006),olive)
-
-
-def meter(x, y):
-    group("Curbside parking meter")
-    rod("Post",(x,y,0),(x,y,1.074),.029,steel)
-    lathe("Cast foot",(x,y,0),[(.081,0),(.082,.016),(.052,.032),(.039,.066),(.035,.178),(.029,.19)],steel,24)
-    lathe("Coin vault",(x,y,1.01),[(.033,0),(.047,.012),(.065,.071),(.066,.136),(.075,.158)],trim,24)
-    for s in (-1,1):
-        for d,r,m in ((.043,.108,steel),(.048,.093,nickel),(.051,.084,ink),(.052,.062,paper)):
-            rod("Meter dial",(x,y,1.192),(x,y+s*d,1.192),r,m,32)
-        for i in range(11):
-            a = i*pi/10
-            block("Minute mark",(x+.069*cos(a),y+s*.054,1.192+.069*sin(a)),
-                  (.013,.002,.004),cream,0).rotation_euler.y=-a
-        block("Expired flag",(x,y+s*.055,1.188),(.098,.004,.024),red)
-        block("Coin slot",(x,y+s*.066,1.111),(.041,.014,.009),ink)
-    rod("Winding knob",(x,y,1.066),(x,y-.087,1.066),.024,bronze)
-    block("Meter key",(x,y-.087,1.066),(.072,.018,.014),nickel)
-
-
-def sedan(name, x, y, paint, angle):
-    group(name)
-    # Eight-sided plan sections taper at the rockers, belt and window pillars.
-    def shell(part, levels, finish, radius):
-        points = []
-        for z,left,right,w,clip in levels:
-            points += [(u,v,z) for u,v in ((left+clip,-w),(right-clip,-w),(right,-w+clip),
-                        (right,w-clip),(right-clip,w),(left+clip,w),(left,w-clip),(left,-w+clip))]
-        faces = [tuple(reversed(range(8))),tuple(range(len(points)-8,len(points)))]
-        faces += [(j+i,j+(i+1)%8,j+(i+1)%8+8,j+i+8) for j in range(0,len(points)-8,8) for i in range(8)]
-        bevel(mesh(part,points,faces,finish),radius,3)
-    shell("Pressed body",[(.26,-2.23,2.26,.79,.16),(.47,-2.324,2.35,.885,.106),
-          (.774,-2.301,2.35,.902,.093),(.91,-2.183,2.316,.857,.112)],paint,.053)
-    shell("Pillar surround",[(.89,-1.327,1.594,.811,.154),(1.394,-.862,1.095,.714,.155)],trim,.036)
-    shell("Wraparound glazing",[(.936,-1.305,1.57,.816,.151),(1.362,-.921,1.15,.739,.154)],blue,.023)
-    shell("Two tone roof",[(1.354,-.94,1.175,.755,.14),(1.406,-.91,1.13,.749,.16),
-          (1.461,-.76,.946,.659,.178)],bone,.032)
-    block("Undercarriage",(0,0,.255),(3.98,1.52,.123),rubber,.045)
-    for s in (-1,1):
-        for u in (-1.416,1.40):
-            arch = [(u+.369*cos(j*pi/32),s*.899,.19+.369*sin(j*pi/32)) for j in range(2,31)]
-            tube("Wheel opening lip",arch,.014,trim).data.bevel_resolution=1
-            p=Vector((u,s*.784,.19))
-            lathe("Tire",p,[(.001,-.085),(.287,-.085),(.335,-.049),(.345,.01),(.345,.096),
-                  (.328,.138),(.258,.15),(.001,.15)],rubber,40,axis=s*Y)
-            for d,r,m in ((.154,.259,cream),(.159,.224,steel),(.168,.203,paint),(.173,.156,nickel)):
-                rod("Whitewall and rim",p+s*Y*.148,p+s*Y*d,r,m,40)
-            lathe("Domed hubcap",p,[(.151,.173),(.146,.19),(.084,.216),(.001,.222)],trim,32,axis=s*Y)
-        for u in (-.836,.119,.98):
-            rod("Window pillar",(u,s*.814,.913),(u+.018,s*.73,1.373),.025,trim,8)
-        for u in (-.156,.905):
-            block("Door pull",(u,s*.909,.815),(.172,.048,.027),nickel,.009)
-        for u in (-.986,.053,1.134):
-            rod("Shut line",(u,s*.885,.493),(u,s*.901,.777),.006,steel,8)
-        block("Chrome sweep",(0,s*.907,.694),(4.428,.018,.035),nickel,.007)
-        block("Rocker molding",(0,s*.867,.346),(2.103,.038,.034),trim)
-        block("Bumper",(s*2.306,0,.386),(.158,1.79,.134),nickel,.05)
-        block("License plate",(s*2.396,0,.404),(.018,.329,.151),ink)
-        for d,r,m in ((2.318,.132,nickel),(2.343,.104,cream)):
-            rod("Sealed beam",(-2.215,s*.669,.688),(-d,s*.669,.688),r,m,20)
-        block("Tail lamp",(2.348,s*.707,.719),(.064,.229,.115),red,.028)
-    block("Grille recess",(-2.321,0,.649),(.05,1.028,.315),ink,.022)
-    for i in range(6):
-        block("Grille rib",(-2.349,0,.519+i*.05),(.015,1.01,.019),nickel)
-    bpy.context.view_layer.update()
-    move = Matrix.Translation((x,y,0)) @ Matrix.Rotation(angle,4,'Z')
-    for obj in office.collection.objects:
-        obj.matrix_world = move @ obj.matrix_world
-
-
-def avenue():
-    group("Across the avenue")
-    block("Road",(0,11,-.245),(27,14,.18),road,0,grain=(0,1),scale=(3,3))
-    for y in (5.96,14.96):
-        for x in range(-11,12):
-            block("Sidewalk slab",(x,y,-.09),(.993,2.64,.175),paving,.009)
-            block("Granite curb",(x,y+(1.26 if y<10 else -1.26),-.09),(.997,.153,.184),trim,.006)
-    for i,shop in enumerate(("LUNCHEONETTE","MARTIN  &  SONS","CLEANERS","PHARMACY","BAKERY")):
-        x = (i-2)*5
-        paint = (wine,olive,teal,red,olive)[i]
-        block("Brick frontage",(x,17,5),(5,1.6,10),brick if i%2 else slot("Buff brick"),
-              .003,grain=(0,2),scale=(2.44,2.44))
-        block("Display recess",(x,16.15,1.54),(4.68,.14,2.72),ink)
-        for j in range(4):
-            u = x-1.68+1.12*j
-            block("Store glass",(u,16.055,1.49),(1.06,.027,2.45),slot("Shop reflection"),0)
-            if j != i%4:
-                block("Display apron",(u,16.025,.259),(1.08,.104,.514),paint)
-                block("Showcase sill",(u,15.967,.513),(1.13,.206,.05),cream)
-                for k in range(4):
-                    h = rng.uniform(.16,.465)
-                    block("Shop display",(u-.394+k*.26,15.99,.545+h/2),(.226,.054,h),rng.choice(stocks))
-            else:
-                block("Shop door brass rail",(u,15.944,.985),(1.12,.043,.045),brass)
-                block("Shop door kicker",(u,16.008,.128),(1.12,.066,.256),bronze)
-            block("Transom rail",(u,15.992,2.11),(1.12,.132,.056),cream)
-        for j in range(5):
-            block("Display mullion",(x-2.24+j*1.12,16,1.43),(.058,.142,2.85),cream)
-        for z,depth in ((3.66,.432),(3.786,.58),(6.744,.29)):
-            block("Cornice",(x,16.15,z),(4.995,depth,.119),paving,.014)
-        block("Painted fascia",(x,16.021,3.336),(4.786,.249,.552),paint)
-        sign(shop,x,15.89,3.341,.398,cream,width=.891)
-        for j in range(23):
-            u = x-2.332+j*.212
-            textile = cream if j%2==0 else paint
-            block("Canvas stripe",(u,15.521,2.926),(.212,1.115,.033),textile,.003).rotation_euler.x=.313
-            block("Valance",(u,14.994,2.668),(.212,.026,.184),textile)
-            rod("Scallop",(u,14.981,2.576),(u,15.007,2.576),.106,textile,16)
-        for dx in (-1.48,0,1.48):
-            for z in (5.21,8.1):
-                u=x+dx
-                block("Sash recess",(u,16.14,z),(1.111,.16,1.942),steel)
-                for dz in (-.441,.441):
-                    block("Window pane",(u,16.045,z+dz),(.94,.04,.815),blue)
-                    block("Meeting stile",(u,16.009,z+dz),(.031,.04,.815),cream)
-                h = rng.uniform(.19,.839)
-                block("Roller shade",(u,16.018,z+.854-h/2),(.923,.01,h),rng.choice(stocks))
-                block("Sill",(u,16,z-.98),(1.26,.41,.135),paving)
-                block("Lintel",(u,16.079,z+.993),(1.244,.271,.167),paving)
-                if rng.random()<.3:
-                    block("Window air conditioner",(u,15.91,z-.642),(.708,.39,.457),cream)
-                    for j in range(6):
-                        block("Condenser louver",(u,15.709,z-.781+j*.051),(.58,.016,.025),steel)
-        if i%2:
-            for z in (4.26,7.15):
-                block("Escape platform",(x,15.563,z),(3.753,1.103,.085),steel)
-                for j in range(24):
-                    rod("Iron baluster",(x-1.84+j*.16,15.053,z),(x-1.84+j*.16,15.053,z+.921),.015,steel,8)
-                rod("Escape rail",(x-1.88,15.053,z+.921),(x+1.88,15.053,z+.921),.029,steel,8)
-                for u in (-1,1):
-                    rod("Stair stringer",(x-1.24,15.58+.33*u,z),(x+1.24,15.58+.33*u,z+2.89),.057,steel,8)
-                for j in range(15):
-                    block("Stair tread",(x-1.24+j*.165,15.58,z+j*.193),(.17,.676,.039),steel)
-    meter(.503,6.813)
-    sedan("Ivory two-door",-5.246,12.572,bone,pi-.044)
-    sedan("Seafoam sedan",1.82,12.41,slot("Sage lacquer"),.21)
-    sedan("Blue hardtop",5.173,8.614,teal,-.23)
+    upright_cover(1.995,2.975,.924,.314,7,.16)
+    upright_cover(1.90,2.945,.924,.314,12,.20)
+    block("Bookend",(2.002,3.21,1.02),(.217,.008,.20),olive)
+    block("Bookend sole",(2.002,3.15,.923),(.217,.117,.006),olive)
 
 
 def refit():
@@ -529,69 +445,6 @@ def refit():
                 vertex.co.z = .845 if name.endswith("support") else .821
 
 
-
-
-def figure(name, x, y, floor, heading, coat, legs, skin, hair, skirt=False, hat=False, stride=.24, height=1.0):
-    """A passer-by in mid-stride. Modelled facing +X, then turned to their heading."""
-    group(name)
-    shoe = slot("Shoe leather")
-    hip, shoulder = .88, 1.43
-    for side, phase in ((-1, 1), (1, -1)):
-        foot = Vector((phase*stride, side*.085, .075))
-        knee = Vector((phase*stride*.55+.02, side*.085, .48))
-        top = Vector((0, side*.085, hip))
-        if skirt:
-            rod("Calf", foot, knee, .037, skin, 12, .052)
-        else:
-            rod("Trouser shin", foot, knee, .056, legs, 12, .068)
-            rod("Trouser thigh", knee, top, .068, legs, 12, .085)
-        block("Shoe", foot+Vector((.045, 0, -.045)), (.22 if not skirt else .18, .095, .065), shoe, .025)
-        swing = -phase*stride*.62
-        joint = Vector((swing*.35, side*.235, 1.12))
-        hand = Vector((swing, side*.245, .84))
-        rod("Sleeve", Vector((0, side*.19, shoulder-.04)), joint, .06, coat, 12, .048)
-        rod("Forearm", joint, hand, .048, coat, 12, .036)
-        lathe("Hand", hand, [(.001, -.085), (.030, -.06), (.034, -.02), (.028, .002), (.001, .004)], skin, 10, y_scale=.6)
-    if skirt:
-        lathe("Skirt", (0, 0, .46), [(.001, .0), (.205, .005), (.175, .2), (.125, .45), (.12, .5)], legs, 20, y_scale=.86)
-        profile = [(.001, .94), (.128, .945), (.122, 1.05), (.158, 1.3), (.172, 1.4), (.09, 1.47), (.001, 1.48)]
-    else:
-        profile = [(.001, .80), (.172, .805), (.152, 1.0), (.158, 1.12), (.19, 1.36), (.175, 1.44), (.085, 1.48), (.001, 1.49)]
-    lathe("Coat", (0, 0, 0), profile, coat, 24, y_scale=1.22)
-    block("Shirt front", (.168 if not skirt else .14, 0, 1.36), (.02, .07, .14), slot("Shirt cotton"), .008)
-    rod("Neck", (0, 0, 1.45), (.008, 0, 1.55), .048, skin, 12)
-    lathe("Head", (.012, 0, 1.52), [(.001, 0), (.055, .018), (.088, .07), (.094, .13), (.08, .19), (.046, .225), (.001, .232)],
-          skin, 20, y_scale=.88)
-    if skirt:
-        lathe("Set hair", (-.014, 0, 1.54), [(.06, 0), (.11, .04), (.118, .12), (.105, .19), (.062, .235), (.001, .248)],
-              hair, 20, y_scale=.98)
-    else:
-        lathe("Cropped hair", (-.006, 0, 1.63), [(.096, 0), (.097, .04), (.082, .095), (.047, .13), (.001, .137)],
-              hair, 20, y_scale=.92)
-    if hat:
-        lathe("Hat brim", (.012, 0, 1.70), [(.001, .0), (.152, .0), (.156, .012), (.104, .016), (.001, .016)], legs, 24, y_scale=.9)
-        lathe("Hat crown", (.012, 0, 1.71), [(.103, .0), (.094, .075), (.072, .095), (.001, .082)], legs, 24, y_scale=.88)
-        lathe("Hat band", (.012, 0, 1.718), [(.105, 0), (.102, .026)], shoe, 24, y_scale=.89)
-    bpy.context.view_layer.update()
-    move = Matrix.Translation((x, y, floor)) @ Matrix.Rotation(heading, 4, 'Z') @ Matrix.Scale(height, 4)
-    for obj in office.collection.objects:
-        obj.matrix_world = move @ obj.matrix_world
-
-
-def passersby():
-    """Mid-morning foot traffic, mostly on the far sidewalk, as in the concept."""
-    mat = slot
-    walk = -.003
-    for i, (x, y, heading, coat, legs, skin, hair, skirt, hat, stride, height) in enumerate((
-            (-4.75, 14.5, 0, "Stone gabardine", "Brown tweed", "Complexion fair", "Hair brown", False, True, .2, .98),
-            (-3.45, 14.1, pi-.2, "Brown tweed", "Charcoal suiting", "Complexion deep", "Hair black", False, False, .27, 1.02),
-            (-2.35, 15.1, -pi/2+.15, "Camel coating", "Camel coating", "Complexion fair", "Hair auburn", True, False, .15, .96),
-            (-1.55, 14.3, pi, "Charcoal suiting", "Charcoal suiting", "Complexion olive", "Hair black", False, True, .24, 1.0),
-            (-.55, 15.3, 0, "Stone gabardine", "Rose wool", "Complexion fair", "Hair brown", True, False, .17, .95),
-            (2.55, 14.6, pi+.1, "Navy serge", "Navy serge", "Complexion deep", "Hair black", False, True, .22, 1.0),
-            (1.93, 6.95, 0, "Stone gabardine", "Charcoal suiting", "Complexion olive", "Hair brown", True, False, .19, .96))):
-        figure(f"Passer-by {i+1}", x, y, walk, heading, mat(coat), mat(legs), mat(skin), mat(hair),
-               skirt, hat, stride, height)
 
 
 def notepad(scene, u, v):

@@ -215,7 +215,7 @@ def cheque():
     d.text((880, 546), "AUTHORIZED SIGNATURE", green, label)
     d.text((68, 470), "For", green, script)
     d.line((118, 500, 520, 500), green, 2)
-    d.text((70, 566), "|:0460|:  0212  118  3007", INK, font("CourierPrime-Bold.ttf", 34))
+    d.text((70, 566), ":0460:  0212  118  3007", INK, font("CourierPrime-Bold.ttf", 34))
     printed(Image.fromarray(np.clip(base, 0, 255).astype("uint8")), ink, 22).save(out / "cheque.png")
 
 

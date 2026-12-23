@@ -10,7 +10,12 @@ public partial class UIManager {
 	private Node3D storefront;
 	private Transform3D roomShot;
 	private float roomFar;
-	private Vector3 roomRolodex;
+	private Transform3D roomRolodex;
+	private readonly Dictionary<Node3D, Transform3D> upstairsAshtray = new();
+	private Transform3D ashtrayMove;
+	// The street takes its own sun and sky, so only lights that ask for this layer reach it.
+	private const uint StreetLayer = 2;
+	private static readonly string[] UpstairsLights = { "Daylight", "WindowLight", "DeskLamp", "ShadeGlow" };
 
 	// The signed lease is still the upstairs office until the movers actually arrive.
 	// Keep the shared drawer, camera and separately animated ashtray batches in the viewport.
@@ -24,15 +29,22 @@ public partial class UIManager {
 			storefront = model.Instantiate<Node3D>();
 			storefront.Name = "Storefront";
 			storefront.GetNode<Camera3D>("Menu camera").Current = false;
-			storefront.GetNode<Node3D>("Molded glass ashtray").Hide();
-			// Both offices share the original bowl and its save-driven contents.
+			var bowl = room.GetNode<Node3D>("Molded glass ashtray");
+			var shopBowl = storefront.GetNode<Node3D>("Molded glass ashtray");
+			shopBowl.Hide();
+			// Both offices share the original bowl and its save-driven contents, carried to the shop's place for it.
+			ashtrayMove = shopBowl.Transform * bowl.Transform.AffineInverse();
+			foreach (var piece in ashtrayWaste.Append(bowl)) if (piece != null) upstairsAshtray[piece] = piece.Transform;
 			foreach (var child in storefront.GetChildren().OfType<Node3D>())
 				if (child.Name.ToString().StartsWith("OfficeAshtrayWaste", StringComparison.Ordinal)) child.Hide();
 			storefront.GetNode<Node3D>("Desk swivel chair").Hide();
+			foreach (var part in storefront.GetChildren().Where(c => c.Name.ToString().StartsWith("Street", StringComparison.Ordinal))
+				.SelectMany(c => c.FindChildren("*", "VisualInstance3D", true, false).Append(c)).OfType<VisualInstance3D>())
+				part.Layers = StreetLayer;
 			officeViewport.AddChild(storefront);
 			roomShot = officeWideShot;
 			roomFar = officePhoneCamera.Far;
-			roomRolodex = rolodex.Position;
+			roomRolodex = rolodex.Transform;
 		}
 		showingStorefront = active;
 		storefront.Visible = active;
@@ -41,6 +53,10 @@ public partial class UIManager {
 				or "Desk swivel chair" or "Molded glass ashtray" || ashtrayWaste.Contains(child)) continue;
 			child.Visible = !active;
 		}
+		foreach (var (piece, home) in upstairsAshtray) piece.Transform = active ? ashtrayMove * home : home;
+		foreach (string light in UpstairsLights) officeViewport.GetNode<Light3D>(light).Visible = !active;
+		officeViewport.GetNode<Node3D>("StorefrontLights").Visible = active;
+		LightOffice(officeLitHour);
 		var camera = storefront.GetNode<Camera3D>("Menu camera");
 		officeWideShot = active ? camera.GlobalTransform : roomShot;
 		officePhoneCamera.Far = active ? camera.Far : roomFar;
@@ -53,7 +69,7 @@ public partial class UIManager {
 		SetReceiverLift(0);
 		phoneReceiver = (active ? storefront : room).GetNode<Node3D>("OfficePhoneReceiver");
 		receiverRest = phoneReceiver.Position;
-		rolodex.Position = active ? new Vector3(.665f, .82f, -1.61f) : roomRolodex;
+		rolodex.Transform = active ? new Transform3D(new Basis(Vector3.Up, -.256f), new Vector3(1.0f, .82f, -1.40f)) : roomRolodex;
 		officeViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
 
 		// Rectangles are measured in the same 1920 x 1080 space as the original desk.
@@ -64,34 +80,39 @@ public partial class UIManager {
 			control.Position = rect.Position;
 			control.Size = rect.Size;
 		}
-		Place(officeDoor, new(1170, 105, 244, 430));
-		Place(officeBook, new(951, 770, 345, 184));
-		Place(officeWait, new(1340, 805, 492, 223));
-		Place(GetNode<Button>("OfficeDrawer"), new(967, 547, 110, 146));
-		Place(GetNode<Button>("OfficeNoticeboard"), new(1480, 120, 256, 291));
-		Place(GetNode<Button>("OfficePhoneRolodex"), new(1465, 555, 426, 233));
-		Place(ringingPhone, new(1480, 566, 300, 209));
-		Place(propByTab["CATALOG"], new(525, 521, 440, 190));
-		Place(propByTab["LEDGER"], new(1702, 415, 218, 126));
-		Place(propByTab["BOOKS"], new(104, 728, 847, 248));
-		Place(propByTab["ROSTER"], new(377, 977, 958, 101));
-		Place(billboardButton, new(0, 610, 505, 117));
-		Place(calendarButton, new(1078, 566, 393, 155));
-		doorNotesOnFloor.Position = active ? new Vector2(645, 131) : Vector2.Zero;
+		Place(officeDoor, new(1118, 136, 292, 480));
+		Place(officeBook, new(1100, 832, 285, 190));
+		Place(officeWait, new(1399, 854, 432, 222));
+		Place(GetNode<Button>("OfficeDrawer"), new(205, 535, 185, 165));
+		Place(GetNode<Button>("OfficeNoticeboard"), new(1436, 170, 110, 380));
+		Place(GetNode<Button>("OfficePhoneRolodex"), new(1486, 612, 434, 232));
+		Place(ringingPhone, new(1456, 616, 357, 226));
+		Place(propByTab["CATALOG"], new(390, 628, 326, 160));
+		Place(propByTab["LEDGER"], new(1560, 412, 252, 126));
+		Place(propByTab["BOOKS"], new(474, 792, 612, 178));
+		Place(propByTab["ROSTER"], new(596, 975, 800, 104));
+		Place(billboardButton, new(0, 795, 470, 240));
+		Place(calendarButton, new(995, 640, 470, 188));
+		doorNotesOnFloor.Position = active ? new Vector2(1205, 500) - DoorNotesAt : Vector2.Zero;
+		messageSlips.Position = active ? new Vector2(0, 290) : Vector2.Zero;   // taped to the window beside the door
+		paintedGold.Storefront = active;
 		paintedStack.Storefront = paintedRecords.Storefront = active;
 		paintedStack.QueueRedraw();
 		// The calendar lettering pivots around each card's centre.
-		Vector2[] centres = { new(1122, 639), new(1251, 653), new(1383, 667) };
+		Vector2[] centres = { new(1095, 716), new(1232, 723), new(1373, 729) };
 		int[] slots = { 0, 2, 3 };
 		for (int i = 0; i < slots.Length; i++) {
 			var label = calendarCards[slots[i]];
 			var centre = active ? centres[i] : CalendarCardRects[i].Centre;
 			label.Position = centre - label.PivotOffset;
-			label.Scale = active ? Vector2.One * .86f : Vector2.One;
+			label.Scale = active ? Vector2.One * .88f : Vector2.One;
+			label.Rotation = active ? .05f : CalendarCardRects[i].Tilt;
 		}
 		calendarCards[1].Position = (active ? centres[1] : CalendarCardRects[1].Centre)
 			+ new Vector2(0, active ? 32 : 38) - calendarCards[1].PivotOffset;
-		sittingCountdown.Position = (active ? centres[2] : CalendarCardRects[2].Centre) + new Vector2(-71, 32);
+		calendarCards[1].Rotation = active ? .05f : CalendarCardRects[1].Tilt;
+		sittingCountdown.Position = active ? centres[2] + new Vector2(-61, 30) : CalendarCardRects[2].Centre + new Vector2(-71, 32);
+		sittingCountdown.Scale = active ? Vector2.One * .88f : Vector2.One;
 	}
 
 	private readonly Dictionary<Button, Label> roomLabels = new();
@@ -282,8 +303,8 @@ public partial class UIManager {
 		var closePosition = new Vector3(.31f, 1.31f, -.79f);
 		var cornerShot = new Transform3D(Basis.Identity, closePosition).LookingAt(new Vector3(-.03f, .91f, -2.3f), Vector3.Up);
 		if (showingStorefront)
-			cornerShot = new Transform3D(Basis.Identity, new Vector3(.34f, 1.25f, -.63f))
-				.LookingAt(new Vector3(.09f, .86f, -1.54f), Vector3.Up);
+			cornerShot = new Transform3D(Basis.Identity, new Vector3(.35f, 1.27f, -.44f))
+				.LookingAt(new Vector3(.34f, .87f, -1.47f), Vector3.Up);
 		var to = focused ? cornerShot : officeWideShot;
 		officePhoneTween = CreateTween().SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
 		officePhoneTween.TweenMethod(Callable.From<float>(weight => {

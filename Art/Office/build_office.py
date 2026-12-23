@@ -1873,6 +1873,8 @@ def export_scene(out, blend_name="Label Man Office.blend", model_name="office.gl
     bpy.context.view_layer.update()
     depsgraph = bpy.context.evaluated_depsgraph_get()
     bpy.ops.object.select_all(action="DESELECT")
+    # Convert everything, then drop the originals before joining: every join would evaluate all their modifiers again.
+    batches, spent = [], []
     for coll in list(scene.collection.children):
         tools = [o for o in coll.objects if o.get("cutter")]
         objects = [o for o in coll.objects if o.type in {"MESH", "CURVE", "FONT"} and o not in tools]
@@ -1882,9 +1884,15 @@ def export_scene(out, blend_name="Label Man Office.blend", model_name="office.gl
                 continue
             evaluated = obj.evaluated_get(depsgraph)
             data = bpy.data.meshes.new_from_object(evaluated, preserve_all_data_layers=True, depsgraph=depsgraph)
-            export = bpy.data.objects.new(obj.name, data)
+            exports.append((bpy.data.objects.new(obj.name, data), obj.matrix_world.copy()))
+        batches.append((coll, exports))
+        spent += objects + tools
+    bpy.data.batch_remove(spent)
+    for coll, converted in batches:
+        exports = []
+        for export, world in converted:
             coll.objects.link(export)
-            export.matrix_world = obj.matrix_world
+            export.matrix_world = world
             exports.append(export)
         for obj in exports:
             obj.select_set(True)
@@ -1899,7 +1907,6 @@ def export_scene(out, blend_name="Label Man Office.blend", model_name="office.gl
                 world = exports[0].matrix_world.copy()
                 exports[0].parent = hinge
                 exports[0].matrix_world = world
-        bpy.data.batch_remove(objects + tools)
     for obj in scene.objects:
         if obj.type in {"MESH", "CAMERA", "EMPTY"}:
             obj.select_set(True)

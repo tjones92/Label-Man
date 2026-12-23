@@ -3,9 +3,8 @@ using System.Collections.Generic;
 using Godot;
 
 /// <summary>
-/// The painted office kept alive: smoke curling off the ashtray, dust turning in the lamp's light, and the blinds'
-/// slats of sun crossing the back wall in the afternoon. None of it is a node tree or a sprite sheet: one control draws
-/// all three from the clock, so it costs a few polylines a frame. It sits in the painted layer, so the office light
+/// The painted office kept alive: smoke curling off the ashtray and dust turning in the lamp's light. None of it is
+/// a node tree or a sprite sheet: one control draws both from the clock, so it costs a few polylines a frame. It sits in the painted layer, so the office light
 /// tints it with the painting. Everything is placed in the scene's 1920x1080 design space against the painted props.
 ///
 /// Time is the engine's own, and phases come from fixed numbers, never from a random stream, so none of this can move
@@ -31,7 +30,6 @@ public partial class DeskAtmosphere : Control {
 	}
 
 	public override void _Draw() {
-		if (PlayerDesk.Instance?.Office.Storefront != true) DrawBlinds();
 		DrawDust();
 		if (PlayerDesk.Instance?.AshtrayBatches > 0) DrawSmoke();
 	}
@@ -41,7 +39,7 @@ public partial class DeskAtmosphere : Control {
 	/// <summary>Three strands rising from the cigarette, each a polyline that sways, widens and fades as it climbs. Their
 	/// phases are staggered so there is always one at every height, like a real thread of smoke.</summary>
 	private void DrawSmoke() {
-		var offset = PlayerDesk.Instance?.Office.Storefront == true ? new Vector2(-50, 85) : Vector2.Zero;
+		var offset = PlayerDesk.Instance?.Office.Storefront == true ? new Vector2(-68, 115) : Vector2.Zero;
 		const int strands = 3, steps = 26;
 		for (int s = 0; s < strands; s++) {
 			float phase = (float)((clock * 0.11 + s / (float)strands) % 1.0);   // 0..1, how high this strand's head has climbed
@@ -72,15 +70,18 @@ public partial class DeskAtmosphere : Control {
 	/// runs; brightness rises toward evening, when the lamp is the only light there is.</summary>
 	private void DrawDust() {
 		float evening = Mathf.Clamp((hour - 15f) / 5f, 0f, 1f);
+		// The storefront lamp hangs lower and further left, so its cone is shorter.
+		bool shop = PlayerDesk.Instance?.Office.Storefront == true;
+		float top = shop ? 410f : 120f, height = shop ? 470f : 560f;
 		for (int i = 0; i < Motes; i++) {
 			uint h = Portraits.Hash("mote" + i);
 			float u = (h % 1000u) / 1000f, v = ((h / 1000u) % 1000u) / 1000f;
-			float fall = (float)((clock * (3.5f + (h % 5u))) + v * 560f) % 560f;       // falls through the cone and starts over at the lamp
-			float depth = fall / 560f;                                                  // 0 at the lamp, 1 at the desk
+			float fall = (float)((clock * (3.5f + (h % 5u))) + v * height) % height;   // falls through the cone and starts over at the lamp
+			float depth = fall / height;                                                  // 0 at the lamp, 1 at the desk
 			// the cone widens from the lamp (x~330..520) to the desk (x~120..900)
-			float left = Mathf.Lerp(330f, 120f, depth), right = Mathf.Lerp(520f, 900f, depth);
+			float left = Mathf.Lerp(shop ? 130f : 330f, shop ? 40f : 120f, depth), right = Mathf.Lerp(shop ? 440f : 520f, shop ? 720f : 900f, depth);
 			float x = Mathf.Lerp(left, right, u) + Mathf.Sin((float)clock * (0.25f + u * 0.2f) + i) * 12f;
-			float y = 120f + fall;
+			float y = top + fall;
 			float twinkle = 0.55f + 0.45f * Mathf.Sin((float)clock * (0.8f + u) + i * 1.9f);
 			float edge = Mathf.Sin(Mathf.Pi * depth);                                  // fades in under the shade and out at the desk
 			float alpha = (0.18f + 0.30f * evening) * twinkle * edge;
@@ -88,36 +89,6 @@ public partial class DeskAtmosphere : Control {
 			float radius = 0.9f + (h % 7u) * 0.22f;
 			DrawCircle(new Vector2(x, y), radius, new Color(1f, 0.92f, 0.72f, alpha));
 			if (radius > 1.8f) DrawCircle(new Vector2(x, y), radius * 2.4f, new Color(1f, 0.90f, 0.65f, alpha * 0.18f));
-		}
-	}
-
-	// ---- blinds -------------------------------------------------------------------------------------------
-
-	/// <summary>Daylight through the venetian blinds: slanted bands across the back wall that come up in the morning, slide
-	/// down it as the sun climbs and turn amber by five, then go out with the daylight.</summary>
-	public static float DaylightStrength(float hour) =>
-		Mathf.SmoothStep(7f, 10.5f, hour) * (1f - Mathf.SmoothStep(17.5f, 19.5f, hour));
-
-	private void DrawBlinds() {
-		float strength = DaylightStrength(hour);
-		if (strength <= 0.01f) return;
-		float low = Mathf.Clamp((hour - 15f) / 3f, 0f, 1f);                            // 0 midday, 1 low sun
-		Color noon = new(1f, 0.97f, 0.86f), amber = new(1f, 0.74f, 0.42f);
-		Color tint = noon.Lerp(amber, low);
-		float slide = (hour - 12f) * 30f;                                              // the bands move with the sun
-		const float wallTop = 0f, wallBottom = 478f, slant = -150f, pitch = 74f, width = 30f;
-		for (int i = -3; i < 14; i++) {
-			float x0 = 640f + i * pitch + slide;
-			var points = new[] {
-				new Vector2(x0, wallTop), new Vector2(x0 + width, wallTop),
-				new Vector2(x0 + width + slant, wallBottom), new Vector2(x0 + slant, wallBottom)
-			};
-			float a = 0.12f * strength * (0.8f + 0.2f * Mathf.Sin(i * 1.3f));
-			var colors = new[] {
-				new Color(tint, a), new Color(tint, a),
-				new Color(tint, 0f), new Color(tint, 0f)
-			};
-			DrawPolygon(points, colors);
 		}
 	}
 }
@@ -158,10 +129,10 @@ public partial class PaintedStack : Control {
 			Vector2 up = new(0f, -i * SleeveThickness);
 			Vector2 lb = BackLeft + up, rb = BackRight + up, rf = FrontRight + up, lf = FrontLeft + up;
 			if (Storefront) {
-				lb = new Vector2(646, 536) + up;
-				rb = new Vector2(973, 562) + up;
-				rf = new Vector2(839, 623) + up;
-				lf = new Vector2(522, 594) + up;
+				lb = new Vector2(474, 633) + up;
+				rb = new Vector2(709, 630) + up;
+				rf = new Vector2(685, 674) + up;
+				lf = new Vector2(399, 680) + up;
 			}
 			Color stock = new(Stock[(int)(Portraits.Hash("sleeve" + i) % (uint)Stock.Length)]);
 			Vector2 down = new(0f, SleeveThickness + 0.6f);

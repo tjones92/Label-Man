@@ -13,6 +13,8 @@ public partial class PaintedRecordLabels : Control {
 	private static readonly Vector2 StackCentre = new(991f, 347f);
 	private const float StackRadius = 37f;
 	private const float StackSquash = 0.22f;   // the stack is seen almost edge-on
+	private static readonly Vector2 ShopStackCentre = new(570f, 652f);
+	private const float ShopStackRadius = 38f, ShopStackSquash = 0.18f;
 
 	private LabelBrand brand;
 	private string labelName = "";
@@ -46,9 +48,9 @@ public partial class PaintedRecordLabels : Control {
 		if (!Storefront)
 			LabelCrest.DrawDisc45(this, new Rect2(WallCentre - Vector2.One * WallRadius, Vector2.One * WallRadius * 2f), brand, labelName);
 		// The top record of the stack: the same label squashed onto the disc's ellipse.
-		var centre = Storefront ? new Vector2(748, 588) : StackCentre;
-		DrawSetTransform(centre + new Vector2(0f, -stackLift), 0f, new Vector2(1f, StackSquash));
-		LabelCrest.DrawDisc45(this, new Rect2(Vector2.One * -StackRadius, Vector2.One * StackRadius * 2f), brand, labelName);
+		var (centre, radius, squash) = Storefront ? (ShopStackCentre, ShopStackRadius, ShopStackSquash) : (StackCentre, StackRadius, StackSquash);
+		DrawSetTransform(centre + new Vector2(0f, -stackLift), 0f, new Vector2(1f, squash));
+		LabelCrest.DrawDisc45(this, new Rect2(Vector2.One * -radius, Vector2.One * radius * 2f), brand, labelName);
 		DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
 	}
 }

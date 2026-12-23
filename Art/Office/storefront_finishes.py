@@ -3,8 +3,6 @@
 build_storefront calls make() before it imports storefront_models, so the models find
 each finish by name. Names the upstairs office already owns are left alone.
 """
-import math
-
 import bpy
 import numpy as np
 
@@ -35,18 +33,18 @@ def plaster(name, dark, light, seed):
     cloud, mottle, grit = f.noise(5, 5), f.noise(23, 23), f.noise(170, 170)
     tone = .55 + .55*(cloud-.5) + .25*(mottle-.5) + .10*(grit-.5)
     height = .55*grit + .45*f.noise(64, 64)
-    return mapped(name, light, finish(name, palette(dark, light, tone), .86 + .10*grit, height, .55))
+    return mapped(name, light, finish(name, palette(dark, light, tone), .86 + .10*grit, height, .16))
 
 
 def kraft(name):
     f = TextureField(512, 512, 811)
     fibre, cloud = f.noise(46, 260), f.noise(6, 8)
     scuffs = f.marks(70, (.006, .045), (.001, .003))
-    tone = .47 + .50*(cloud-.5) + .32*(fibre-.5) + .34*scuffs
+    tone = .55 + .26*(cloud-.5) + .30*(fibre-.5) + .34*scuffs
     # Shoulders darken where cartons have been carried and stacked.
     edge = np.minimum.reduce((f.u, f.v, 1-f.u, 1-f.v))
-    tone -= .22*np.exp(-(edge/.035)**2)
-    return mapped(name, "a9794e", finish(name, palette("78522f", "c29765", tone), .88 + .06*fibre, .4*fibre, .22))
+    tone -= .10*np.exp(-(edge/.035)**2)
+    return mapped(name, "a9794e", finish(name, palette("8a6540", "c79f70", tone), .88 + .06*fibre, .4*fibre, .22))
 
 
 def brickwork(name, dark, light, joint, seed):
@@ -76,116 +74,76 @@ def aggregate(name, dark, light, seed, grain=150):
     return mapped(name, light, finish(name, palette(dark, light, tone), .88 + .08*stone, stone, .7))
 
 
-def glazed(name, deep, sky, seed, streak):
-    """Opaque window of a far building: a sky gradient and two slanting reflections."""
-    f = TextureField(256, 256, seed)
-    slant = f.u + .55*f.v
-    bands = np.exp(-((slant-.42)/.10)**2) + .6*np.exp(-((slant-1.02)/.05)**2)
-    tone = .10 + .62*f.v**1.4 + streak*bands + .16*(f.noise(7, 9)-.5)
-    return printed(name, palette(deep, sky, tone), .12)
+def picture(name, file, roughness=.62, glow=0, clear=False):
+    """A flat print from make_shop_prints.py. Glow lights it from behind; clear keeps the image's own transparency."""
+    mat = material(name, "bca481", roughness)
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    bsdf = nodes["Principled BSDF"]
+    texture = nodes.new("ShaderNodeTexImage")
+    texture.image = bpy.data.images.load(str(office.here / "prints" / file), check_existing=True)
+    texture.image.pack()
+    links.new(texture.outputs["Color"], bsdf.inputs["Base Color"])
+    if glow:
+        links.new(texture.outputs["Color"], bsdf.inputs["Emission Color"])
+        bsdf.inputs["Emission Strength"].default_value = glow
+    if clear:
+        links.new(texture.outputs["Alpha"], bsdf.inputs["Alpha"])
+        mat.surface_render_method = 'BLENDED'
+    return mat
 
 
-# ---- Letterpress show bills ------------------------------------------------
-
-def glyphs(body):
-    """Triangles of Blender's built-in face, centred on the origin, for drawing into a texture."""
-    data = bpy.data.curves.new("Poster type", 'FONT')
-    data.body, data.size, data.offset = body, 1, .022
-    data.align_x = data.align_y = 'CENTER'
-    obj = bpy.data.objects.new("Poster type", data)
-    scene = bpy.context.scene
-    scene.collection.objects.link(obj)
-    graph = bpy.context.evaluated_depsgraph_get()
-    made = bpy.data.meshes.new_from_object(obj.evaluated_get(graph), depsgraph=graph)
-    made.calc_loop_triangles()
-    points = np.array([v.co[:2] for v in made.vertices], dtype=np.float32)
-    tris = points[np.array([t.vertices for t in made.loop_triangles])]
-    bpy.data.meshes.remove(made)
-    bpy.data.objects.remove(obj)
-    bpy.data.curves.remove(data)
-    lo, hi = tris.reshape(-1, 2).min(0), tris.reshape(-1, 2).max(0)
-    return tris - (lo+hi)/2, hi-lo
-
-
-def stamp(mask, body, cx, cy, height, width):
-    """Set one line in a mask, in fractions of the sheet. Long lines are condensed to fit."""
-    rows, cols = mask.shape
-    tris, size = glyphs(body)
-    sy = height*rows/size[1]
-    sx = min(sy*.82, width*cols/size[0])
-    tris = tris*np.array([sx, sy]) + np.array([cx*cols, cy*rows])
-    for a, b, c in tris:
-        x0, y0 = np.maximum(np.floor(np.minimum.reduce((a, b, c))).astype(int), 0)
-        x1, y1 = np.minimum(np.ceil(np.maximum.reduce((a, b, c))).astype(int)+1, (cols, rows))
-        if x1 <= x0 or y1 <= y0:
-            continue
-        x, y = np.meshgrid(np.arange(x0, x1)+.5, np.arange(y0, y1)+.5)
-        sides = [(q[0]-p[0])*(y-p[1]) - (q[1]-p[1])*(x-p[0]) for p, q in ((a, b), (b, c), (c, a))]
-        inside = np.logical_or(np.all([s >= -.01 for s in sides], 0), np.all([s <= .01 for s in sides], 0))
-        mask[y0:y1, x0:x1] |= inside
+def street_reflection():
+    """Plate glass seen in daylight: pale sky at the top, our own side of the street lower down, and clear between."""
+    w = h = 256
+    f = TextureField(w, h, 61)
+    roofs = .46 + .16*(np.floor(f.noise(9, 1)*5)/5)
+    sky = np.clip((f.v-roofs)/.05, 0, 1)
+    slant = f.u + .5*f.v
+    glare = np.exp(-((slant-.45)/.09)**2) + .6*np.exp(-((slant-1.05)/.05)**2)
+    alpha = .10 + .24*sky + .16*glare
+    rgba = np.empty((h, w, 4), dtype=np.float32)
+    tone = sky[..., None]*np.array([.80, .87, .93]) + (1-sky[..., None])*np.array([.30, .32, .33])
+    rgba[..., :3], rgba[..., 3] = tone, np.clip(alpha, 0, .5)
+    img = bpy.data.images.new("Street reflection", w, h, alpha=True)
+    img.pixels.foreach_set(rgba.ravel())
+    img.pack()
+    mat = material("Street reflection", "b8d0d2", .08)
+    texture = mat.node_tree.nodes.new("ShaderNodeTexImage")
+    texture.image = img
+    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    mat.node_tree.links.new(texture.outputs["Color"], bsdf.inputs["Base Color"])
+    mat.node_tree.links.new(texture.outputs["Alpha"], bsdf.inputs["Alpha"])
+    mat.surface_render_method = 'BLENDED'
 
 
-def publicity_photo(f, figures, box):
-    """A halftone group shot: heads, shoulders and suits against a studio sweep."""
-    x0, y0, x1, y1 = box
-    u, v = (f.u-x0)/(x1-x0), (f.v-y0)/(y1-y0)
-    inside = (u >= 0) & (u <= 1) & (v >= 0) & (v <= 1)
-    shade = .36 + .28*(1-v) - .20*np.exp(-(((u-.5)/.5)**2 + ((v-.7)/.4)**2))
-    for i in range(figures):
-        cx = (i+.5)/figures + f.random.uniform(-.025, .025)
-        r = min(.55/figures, .17)
-        top = .68 + f.random.uniform(-.06, .07)
-        rx, ry = r*.62, r*.80
-        chin = top-ry
-        suit = (v < chin-.015) & (np.abs(u-cx) < r*np.clip((chin-.015-v)*9+.45, .45, 1.25))
-        shade = np.where(suit, .78 + .14*(i % 2), shade)
-        collar = (v < chin-.015) & (v > chin-.20) & (np.abs(u-cx) < (v-chin+.20)*.34)
-        shade = np.where(collar, .06, shade)
-        tie = (v < chin-.04) & (v > chin-.19) & (np.abs(u-cx) < r*.07)
-        shade = np.where(tie, .9, shade)
-        neck = (np.abs(u-cx) < rx*.45) & (v >= chin-.03) & (v < top)
-        shade = np.where(neck, .34, shade)
-        hair = ((u-cx)/(rx*1.16))**2 + ((v-top-ry*.20)/(ry*.98))**2 < 1
-        shade = np.where(hair, .93, shade)
-        face = (((u-cx)/rx)**2 + ((v-top+ry*.10)/(ry*.90))**2 < 1) & (v < top+ry*.48 + (u-cx)*.20)
-        shade = np.where(face, .16 + .26*np.clip((u-cx)/rx, 0, 1), shade)
-        for dx in (-.38, .38):
-            eye = ((u-cx-dx*rx)/(rx*.17))**2 + ((v-top-ry*.02)/(ry*.09))**2 < 1
-            shade = np.where(eye, .92, shade)
-        mouth = ((u-cx)/(rx*.36))**2 + ((v-top+ry*.50)/(ry*.07))**2 < 1
-        shade = np.where(mouth, .80, shade)
-    px, py = f.u*f.width, f.v*f.height
-    screen = .5 + .25*(np.cos(math.tau*(px+py)/6) + np.cos(math.tau*(px-py)/6))
-    return inside, inside & (shade > screen)
+def gilt():
+    """A gold-plated master: fine grooves, with the light drawn out into bright wedges as on any disc."""
+    f = TextureField(768, 768, 1959)
+    x, y = f.u-.5, f.v-.5
+    r, a = np.hypot(x, y)*2, np.arctan2(y, x)
+    sheen = np.abs(np.cos(a-.9))**14 + .55*np.abs(np.cos(a+.35))**26
+    groove = .5+.5*np.sin(r*330+.4*np.sin(r*41))
+    bands = sum(np.exp(-((r-at)/.006)**2) for at in (.46, .58, .69, .80, .90))
+    tone = .34 + .40*sheen + .10*(groove-.5) + .22*bands + .08*(f.noise(6, 6)-.5)
+    rgb = palette("6b4413", "f0c869", tone)
+    mapped("Gold-plated disc", "d9a63e", finish(name="Gold-plated disc", rgb=rgb, roughness=.34-.10*sheen+.1*bands, height=.12*groove, relief_scale=.5), metal=.45)
 
 
-def show_bill(index, stock, ink_tone, act, support, when, figures):
-    f = TextureField(384, 568, 4100+index)
-    pulp, fold = f.noise(120, 180), f.noise(5, 7)
-    paper = np.array(color(stock))*(.90 + .14*fold + .10*(pulp-.5))[..., None]
-    type_mask = np.zeros(f.u.shape, dtype=bool)
-    stamp(type_mask, support, .5, .910, .050, .84)
-    stamp(type_mask, act, .5, .835, .105, .92)
-    stamp(type_mask, when, .5, .165, .070, .88)
-    stamp(type_mask, "ADMISSION $1.25  *  NATIONAL GUARD ARMORY", .5, .080, .028, .90)
-    frame, photo = publicity_photo(f, figures, (.09, .245, .91, .755))
-    rules = ((np.abs(f.v-.775) < .006) | (np.abs(f.v-.222) < .004) | (np.abs(f.v-.125) < .002)) & (np.abs(f.u-.5) < .43)
-    ink = type_mask | photo | rules
-    # Hand-set wood type prints unevenly.
-    cover = np.clip(.95 - 1.1*np.maximum(0, .45-f.noise(70, 105)), 0, 1)
-    rgb = np.where(ink[..., None], paper*(1-cover[..., None]) + np.array(color(ink_tone))*cover[..., None], paper)
-    printed(f"Letterpress {index}", rgb, .84)
-
-
-def bills():
-    for index, args in enumerate((
-            ("d9a39a", "1c1a1c", "THE CARAVELLES", "TEEN DANCE PARTY", "SAT. NIGHT  9 P.M.", 4),
-            ("e3c35e", "201a16", "RUBY LANE", "ONE NIGHT ONLY", "FRIDAY  MAY 13", 1),
-            ("e5dcc4", "7c2418", "THE FIVE CRESTS", "BIG HOLIDAY REVUE", "SUN.  8 P.M.", 5),
-            ("dcd8cc", "17202a", "JIMMY VALE", "AND HIS ORCHESTRA", "EVERY THURSDAY", 1),
-            ("c9ad7c", "231b14", "THE NIGHT OWLS", "RHYTHM & BLUES", "SAT.  JUNE 4", 3),
-            ("9fb4bb", "16212b", "THE DELMARS", "RECORD HOP", "FRI.  7:30", 3)), start=1):
-        show_bill(index, *args)
+def asphalt():
+    """One bay of road, curb to curb: wheel tracks, an oil line down each parking lane, tar seams and patches."""
+    f = TextureField(1024, 1024, 71)
+    stone, cloud = f.noise(420, 420), f.noise(5, 9)
+    tone = .50 + .26*(stone-.5) + .30*(cloud-.5)
+    for centre, width, depth in ((.09, .035, -.22), (.91, .035, -.22), (.27, .030, .14), (.39, .030, .14), (.61, .030, .14), (.73, .030, .14)):
+        tone += depth*np.exp(-((f.v-centre)/width)**2)*(.6+.4*f.noise(12, 3))
+    seams = np.zeros_like(f.u)
+    for k, (at, along) in enumerate(((.18, True), (.62, True), (.333, False), (.80, False))):
+        wander = .010*(f.noise(9, 9)-.5)
+        d = (f.u if along else f.v) - at - wander
+        seams = np.maximum(seams, np.exp(-(d/.0016)**2))
+    patch = ((np.abs(f.u-.42) < .09) & (np.abs(f.v-.30) < .045)) | ((np.abs(f.u-.80) < .06) & (np.abs(f.v-.68) < .06))
+    tone = np.where(patch, tone-.24, tone) - .5*seams
+    return mapped("Asphalt", "6b6965", finish("Patched asphalt", palette("232428", "5d5c59", tone), .90+.06*stone, stone, .5))
 
 
 def make():
@@ -200,18 +158,41 @@ def make():
     pane.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = .055
     pane.surface_render_method = 'BLENDED'
     mapped("Satin aluminum", "a9a9a0", office.hardware_finish(
-        "Satin extruded aluminium", "86867f", "bdbdb2", .36, 4471, brush=True), metal=.62)
+        "Satin extruded aluminium", "9b9b95", "aeaea6", .40, 4471, brush=True), metal=.62)
     brickwork("Tenement", "6d3a2a", "a8674a", "b3a894", 1913)
     brickwork("Buff brick", "8d744f", "c3a878", "c9bfa8", 1927)
-    aggregate("Asphalt", "35363a", "6b6965", 71)
-    aggregate("Sidewalk", "8e897d", "c2bcad", 72, grain=120)
-    glazed("Reflected sky", "26343d", "9db3bf", 61, .34)
-    glazed("Shop reflection", "151c1f", "66797c", 62, .42)
+    brickwork("Umber brick", "54382c", "8a6650", "a39a88", 1931)
+    asphalt()
+    aggregate("Sidewalk", "65615a", "938e83", 72, grain=120)
+    aggregate("Weathered limestone", "857c6a", "beb5a0", 73, grain=90)
+    street_reflection()
     flat("Petrol lacquer", "3f6870", .22, .35)
     flat("Porcelain lacquer", "d6d1bd", .22, .25)
     flat("Sage lacquer", "a3ab94", .22, .30)
     flat("Oxblood lacquer", "722c25", .28, .18)
-    bills()
+    flat("Midnight lacquer", "1d2430", .20, .35)
+    flat("Bright chrome", "c9cbca", .16, .85)
+    flat("Wheel arch", "15151a", .85)
+    flat("Whitewall", "d9d5c8", .70)
+    flat("Car glass", "2b373d", .06, .10)
+    flat("Headlamp glass", "e8e6da", .12)
+    flat("Tail lamp red", "8e1f1a", .18)
+    flat("Plate yellow", "c9a23c", .45)
+    flat("Black ironwork", "24262a", .60, .3)
+    flat("Postal blue", "2c4a78", .35)
+    flat("Traffic paint", "c9c5b6", .80)
+    flat("Traffic yellow", "c99a34", .80)
+    flat("Awning canvas", "e2d9c2", .92)
+    flat("Nylon stocking", "a87d62", .50)
+    picture("Shop signs", "shop_signs.png", .45)
+    picture("Lit shop window", "shop_windows.png", .60, glow=.55)
+    picture("Sash window print", "sash_windows.png", .18)
+    picture("Handbills", "handbills.png", .84)
+    picture("Album covers", "album_covers.png", .34)
+    picture("Carton labels", "carton_labels.png", .78)
+    picture("Window lettering", "window_lettering.png", .38, clear=True)
+    mapped("Teak lamp column", "8a5630", office.walnut_finish("Oiled teak", 512, 256, 77, "4a2a17", "96603a"))
+    gilt()
     # Passers-by
     for name, tone, rough in (
             ("Charcoal suiting", "3c3d40", .92), ("Brown tweed", "6e5a45", .95), ("Camel coating", "a68358", .93),
