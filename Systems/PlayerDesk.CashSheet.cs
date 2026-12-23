@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 /// <summary>What a line on the cash sheet is for. The order here is the order the sheet lists them.</summary>
-public enum CashKind { Wages, Extras, FinalWages, Field, Tolls, Rent, Upkeep, Office, Deposit, PlantCredit, Backer, Lien, Receipt, Royalties, Disputed }
+public enum CashKind { Wages, Extras, FinalWages, Field, Tolls, Rent, Upkeep, Office, Deposit, PlantCredit, Legal, Backer, Lien, Receipt, Royalties, Disputed }
 
 /// <summary>One dated amount. <see cref="Uncovered"/> marks a bill the drawer couldn't meet when it falls due: it is
 /// listed, but not added into any total, since the game wouldn't post it (a clerk goes off the schedule instead).</summary>
@@ -120,6 +120,7 @@ public partial class PlayerDesk {
 		bool Within(int day) => day >= from && day < to;
 		if (plantCredit != null && PlantCreditDueDay() is int due && Within(due))
 			lines.Add(new(CashKind.PlantCredit, "The plant's run", plantCredit.Amount, LocalSceneRoomService.Date(due)));
+		AddLegalBills(lines, from, to);
 		if (Field.Date is { Running: false, Estimate: > 0 } date && Within(date.Day))
 			lines.Add(new(CashKind.Field, $"{date.ActName}'s session, estimated", date.Estimate, LocalSceneRoomService.Date(date.Day)));
 		foreach (var release in planned.Where(p => p.Dated && p.MarketingBudget > 0f && Within(LocalSceneRoomService.Day(p.Date))))

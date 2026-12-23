@@ -37,13 +37,17 @@ public partial class PlayerDesk {
 		string outcome = after < CreditFloor ? "below the overdraft ceiling: the label closes"
 			: after < 0f ? (close ? $"red check {monthsInTheRed + 1} of {MaxMonthsInTheRed}: the label closes" : $"red check {monthsInTheRed + 1} of {MaxMonthsInTheRed}")
 			: monthsInTheRed > 0 ? "in the black: the red count resets" : "in the black";
+		if (CreditorsActive && after < 0f) {
+			close = MastersAtStake(null).Count == 0 && monthsInTheRed + 1 >= BadMonthsToClose;
+			outcome = MastersAtStake(null).Count > 0 ? "short: a master is sold to cover it" : close ? "short again with nothing to sell: the label closes" : "short, with nothing left to sell";
+		}
 		return (first, DaysBetween(today, first), overhead, after, close, outcome, backerPayment, lienPayment);
 	}
 
 	/// <summary>The last date money can still count toward survival: the check that would close the label if cash stays
 	/// where it is (past it, nothing arriving helps). Null while no check in the visible horizon would close it.</summary>
 	public GameDate? ClosureCheckIfNothingChanges() {
-		if (Label == null) return null;
+		if (Label == null || CreditorsActive) return null;
 		var today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		float cash = Label.cashReserves;
 		int red = monthsInTheRed;

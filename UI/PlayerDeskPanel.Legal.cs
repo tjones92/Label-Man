@@ -23,6 +23,8 @@ public partial class PlayerDeskPanel {
 	};
 
 	private void DrawLegal(PlayerDesk desk) {
+		DrawCreditors(desk);
+		DrawBans(desk);
 		Heading("OPEN FOLDERS");
 		var open = desk.OpenMatters.ToList();
 		if (open.Count == 0) Body("Nobody is asking you for anything.");
@@ -38,8 +40,10 @@ public partial class PlayerDeskPanel {
 		}
 		DrawLegalDebts(desk);
 		DrawYourSuits(desk);
+		DrawTradeSuits(desk);
 		DrawBooks(desk);
 		DrawSongPaper(desk);
+		DrawCounsel(desk);
 		if (desk.Legal.Schemes.Count > 0) {
 			Heading("OFF THE RECORD", "What was done, and who knows.");
 			foreach (var scheme in desk.Legal.Schemes.OrderByDescending(s => s.Day).Take(12))
@@ -206,6 +210,8 @@ public partial class PlayerDeskPanel {
 		if (desk.WordOffer(m) is { } word) sheet.AddButton("THE FIXER KNOWS SOMEBODY", () => OpenScheme(desk, word, () => (desk.HaveAWord(number, out string s), s)));
 		if (desk.NeverSignedOffer(m) is { } forged) sheet.AddButton("THE FIXER HAS A PAPER", () => OpenScheme(desk, forged, () => (desk.SayItWasNeverSigned(number, out string s), s)));
 		if (m.Yours && m.Bargained == null) Answer(sheet, Key.O, $"OFFER TO SETTLE FOR ${m.Demand * .5f:N0} (20m)", () => (desk.SettleYourSuit(number, out string s), s));
+		if (m.Kind == MatterKind.Payola && m.Demand <= 0f) Answer(sheet, Key.G, "SIGN THE ORDER AND PROMISE TO STOP (10m)", () => (desk.SignOrder(number, out string s), s));
+		if (m.Kind == MatterKind.Libel) Answer(sheet, Key.W, $"CHANGE THE WORDS · ${PlayerDesk.CleanVersionCost:F0} (1h)", () => (desk.ChangeWords(number, out string s), s));
 		if (m.HearingDay == 0 && !m.Denied)
 			Answer(sheet, Key.F, m.Stage == MatterStage.Filed ? "ANSWER THE SUIT AND FIGHT IT (30m)" : "TELL THEM YOU OWE NOTHING (30m)", () => (desk.FightMatter(number, out string s), s));
 		if (desk.StallBlock(m) == null) Answer(sheet, Key.S, $"ASK FOR TIME · {PlayerDesk.StallDays / 7} WEEKS (10m)", () => (desk.StallMatter(number, out string s), s));

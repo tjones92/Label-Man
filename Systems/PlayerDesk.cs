@@ -1250,6 +1250,8 @@ public partial class PlayerDesk : Node {
 		EnforceLien(date);
 		CloseInstinctFeatYear(date);
 		if (IsGameOver) return;
+		if (CreditorsCarryMonth()) { if (!IsGameOver) { CheckForManagerInterest(); CheckForMaturedContracts(date.year); } Changed?.Invoke(); return; }
+		if ((Label.cashReserves < CreditFloor || Label.cashReserves < 0f && monthsInTheRed + 1 >= MaxMonthsInTheRed) && CreditorsInstead()) return;
 		if (Label.cashReserves < CreditFloor) {
 			GameOver($"You ran past your ${-CreditFloor:N0} credit line. The creditors have closed {Label.labelName} down.");
 			return;
@@ -3086,7 +3088,7 @@ public partial class PlayerDesk : Node {
 	/// <summary>Whether the plant would front a credit run on this title right now: real, geographic
 	/// evidence it's moving (the same open-call backlog press-to-fill reads), and nothing already owed.</summary>
 	public bool PlantCreditEligible(string recordId) =>
-		plantCredit == null && OpenCallDemand(recordId) >= PlantCreditDemandThreshold;
+		plantCredit == null && !CreditorsActive && OpenCallDemand(recordId) >= PlantCreditDemandThreshold;
 
 	/// <summary>What's currently owed on a plant credit run, or null if none is outstanding.</summary>
 	public (string RecordId, float Amount, int WeeksAway)? PlantCreditOwed {
@@ -3107,6 +3109,7 @@ public partial class PlayerDesk : Node {
 		if (Label == null) { message = "You don't have a label yet."; return false; }
 		if (!RequireHome(out message)) return false;
 		if (plantCredit != null) { message = "You still owe the plant for the last credit run."; return false; }
+		if (CreditorsActive || Legal.Matters.Any(m => Live(m) && m.Kind == MatterKind.UnpaidBill)) { message = "The plant wants its money first from you now."; return false; }
 		if (PressingOrderFor(recordId) != null) { message = "A run is already on the way for that single."; return false; }
 		if (OpenCallDemand(recordId) < PlantCreditDemandThreshold) { message = "The plant isn't hearing enough on that one to front you a run."; return false; }
 		if (!Require(PlantCreditHours, out message)) return false;
@@ -3138,6 +3141,7 @@ public partial class PlayerDesk : Node {
 		int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		if (week < plantCredit.DueWeek) return;
 		float amount = plantCredit.Amount;
+		if (PlantBillUnpaid(amount)) { plantCredit = null; return; }
 		Label.cashReserves -= amount;
 		Label.monthlyExpenses += amount;
 		Note($"The plant collected on its credit run -- ${amount:N0} due, paid whether \"{TitleForRecord(plantCredit.RecordId)}\" is still moving or not.");

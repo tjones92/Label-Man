@@ -2605,6 +2605,9 @@ public partial class PlayerDeskPanel : Control {
 		budgetInput.ValueChanged += _ => UpdateDatePreview();
 		UpdateDatePreview();
 
+		if (desk.SomebodyReadsFirst)
+			foreach (var risk in desk.ReleaseRisks(single.Master.Record.recordId, single.BSide?.Record?.recordId)) Body($"{desk.HouseCounsel?.Name ?? "Your attorney"}: “{risk.Text}”");
+
 		var setDate = Primary($"SET THE DATE  ({PlayerDesk.ScheduleHours}h)");
 		setDate.SetMeta("first_week_single", single.Master.Record.recordId);
 		setDate.CustomMinimumSize = new Vector2(300, 44);

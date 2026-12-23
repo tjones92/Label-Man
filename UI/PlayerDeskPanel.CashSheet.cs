@@ -102,6 +102,7 @@ public partial class PlayerDeskPanel {
 		CashKind.Rent => "Rent",
 		CashKind.Upkeep => "Overhead",
 		CashKind.Office => "Office changes booked",
+		CashKind.Legal => "Rulings, creditors and lawyers",
 		CashKind.Deposit => "Deposit (refundable, not an expense)",
 		CashKind.PlantCredit => "Plant credit",
 		CashKind.Backer => "Backer",

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-public enum OfficeRole { ShippingClerk, Distribution, Scout, Arranger, Producer, RoadRep, NationalPromo, Publishing, Engineer }
+public enum OfficeRole { ShippingClerk, Distribution, Scout, Arranger, Producer, RoadRep, NationalPromo, Publishing, Engineer, Legal }
 public enum CollectionStage { Open, Reminded, Demanded, WithCollector }
 
 /// <summary>Approved cartons waiting for someone to pack them. The copies stay reserved on the order until they leave,
@@ -89,7 +89,7 @@ public partial class PlayerDesk {
 	public static string CrewTitle(OfficeRole role) => role switch {
 		OfficeRole.ShippingClerk => "Shipping clerk", OfficeRole.Distribution => "Distribution man", OfficeRole.Scout => "A&R scout",
 		OfficeRole.Arranger => "Arranger", OfficeRole.Producer => "Producer", OfficeRole.RoadRep => "Road representative",
-		OfficeRole.NationalPromo => "National promotion man", OfficeRole.Publishing => "Royalty clerk", _ => "Engineer"
+		OfficeRole.NationalPromo => "National promotion man", OfficeRole.Publishing => "Royalty clerk", OfficeRole.Legal => "House counsel", _ => "Engineer"
 	};
 	public static string[] CrewSkillNames(OfficeRole role) => role switch {
 		OfficeRole.ShippingClerk => new[] { "Count", "Packing", "Routing", "Claims", "Stamina" },
@@ -98,6 +98,7 @@ public partial class PlayerDesk {
 		OfficeRole.RoadRep => new[] { "Station contacts", "Retail routes", "Endurance", "Reporting", "Judgment" },
 		OfficeRole.NationalPromo => new[] { "Contacts", "Telephone pitching", "Timing", "Trade press", "Supervision" },
 		OfficeRole.Publishing => new[] { "Rights research", "Pitching", "Accounting", "Claims", "Diplomacy" },
+		OfficeRole.Legal => new[] { "Contracts", "Letters", "Bargaining", "Courtroom", "Judgment" },
 		_ => new[] { "Tracking", "Mono balance", "Consistency", "Maintenance", "Temperament" }
 	};
 
@@ -111,6 +112,7 @@ public partial class PlayerDesk {
 		OfficeRole.RoadRep => (75, 95, 100, 140, "Route salesman for a bottler", "Field man for a record distributor"),
 		OfficeRole.NationalPromo => (150, 185, 200, 250, "Regional promotion man", "Promotion director at a mid-sized label"),
 		OfficeRole.Publishing => (85, 110, 115, 145, "Ledger clerk at an insurance office", "Copyright clerk at a music publisher"),
+		OfficeRole.Legal => (165, 200, 215, 275, "Two years out of night law school", "Counsel at a music publisher"),
 		_ => (90, 125, 140, 185, "Radio station control operator", "Chief engineer at a commercial studio")
 	};
 

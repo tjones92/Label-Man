@@ -32,7 +32,7 @@ public partial class PlayerDesk {
 	private const float WalkOutLoyalty = .2f;
 	private const int WalkOutCopies = 15000;
 
-	private static SimulatedArtist ActOf(string artistId) => ArtistManager.Instance?.GetArtist(artistId);
+	private static SimulatedArtist ActOf(string artistId) => artistId == null ? null : ArtistManager.Instance?.GetArtist(artistId);
 	private bool OnRoster(SimulatedArtist act) => act != null && Label != null && act.labelId == Label.labelId;
 	private static string SpeaksFor(SimulatedArtist act) => !string.IsNullOrEmpty(act?.managerName) ? act.managerName : act?.stageName ?? "The act";
 	private float LongOverdue(string artistId) => Catalog.Owed.Where(o => o.ArtistId == artistId && SceneDay > RoyaltyDueDay(o.Quarter) + UnpaidPatienceDays).Sum(o => o.Amount);
@@ -478,6 +478,7 @@ public partial class PlayerDesk {
 			stated.Add($"They've heard {other.stageName} had to go to a lawyer to get paid by you.");
 			return -.03f;
 		}
+		if (CreditorsActive) { stated.Add("They've heard you're behind with everybody you owe."); return -.02f; }
 		if (book.Matters.FirstOrDefault(m => Live(m) && !m.Yours && m.Public) is not { } open) return 0f;
 		stated.Add($"They've read that {open.Other} is suing you.");
 		return -.015f;

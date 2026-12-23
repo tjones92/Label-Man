@@ -63,6 +63,8 @@ public sealed record LegalMatter {
 	public bool Public { get; set; }
 	/// <summary>There's a paper in it that was never written.</summary>
 	public bool Forged { get; set; }
+	/// <summary>The stage the house counsel has dealt with, plus one.</summary>
+	public int HouseStage { get; set; }
 	public float Paid { get; set; }
 	public int ClosedDay { get; set; }
 	public List<string> Log { get; set; } = new();
@@ -119,6 +121,19 @@ public sealed record LegalBook {
 	public List<Recut> Recuts { get; set; } = new();
 	/// <summary>Acts signed while another label still had them under contract, and which label.</summary>
 	public Dictionary<string, string> OldPaper { get; set; } = new();
+	public List<RecordBan> Bans { get; set; } = new();
+	public List<PayolaBust> Busts { get; set; } = new();
+	/// <summary>The day the government's order to stop took effect; 0 for none.</summary>
+	public int OrderSigned { get; set; }
+	public List<RivalUnit> Units { get; set; } = new();
+	/// <summary>The day each singer who left on bad terms was first noticed.</summary>
+	public Dictionary<string, int> Left { get; set; } = new();
+	public List<string> NameMoves { get; set; } = new();
+	public bool Retained { get; set; }
+	public int RetainerPaidThrough { get; set; }
+	/// <summary>The most the house counsel settles for without you.</summary>
+	public float HouseLimit { get; set; } = 250f;
+	public CreditorsBook Creditors { get; set; } = new();
 	/// <summary>Claims that have bitten you once. They're explained from then on.</summary>
 	public List<MatterKind> Learned { get; set; } = new();
 }
@@ -232,6 +247,7 @@ public partial class PlayerDesk {
 	public string PayBlock(LegalMatter m, bool byTheMonth) {
 		if (m.Demand <= 0f) return "There's no figure in it to pay.";
 		if (m.Yours) return "It's your suit.";
+		if (byTheMonth && CreditorsActive) return "Nobody gives you time while your creditors are waiting.";
 		if (byTheMonth) return m.Mood >= .8f ? "They're past waiting. It's the whole sum or a judge." : m.Demand < SmallestInstalment * 2f ? "It's too small to split." : null;
 		return Label.cashReserves < m.Demand ? $"The cheque is ${m.Demand:N2} and you have ${Label.cashReserves:N2}." : null;
 	}
@@ -324,20 +340,27 @@ public partial class PlayerDesk {
 		if (m.HearingDay > 0) { message = $"Your answer is in. It's heard on {DayText(m.HearingDay)}."; return false; }
 		if (m.Denied) { message = "You've already told them no."; return false; }
 		DeskSpendMinutes(30);
+		message = AnswerNo(m, m.Stage == MatterStage.Filed ? "Your answer is filed" : $"You've written to {m.Other} that you owe them nothing");
+		Changed?.Invoke();
+		return true;
+	}
+
+	/// <summary>The denial itself, whoever writes it: a letter, or an answer to the court.</summary>
+	private string AnswerNo(LegalMatter m, string done) {
+		string message;
 		if (m.Stage == MatterStage.Filed) {
 			var rules = RulesFor(m.Kind);
 			m.HearingDay = OfficeBusinessDay(SceneDay + rules.HearFrom + (int)(MatterUnit(m, "calendar") * (rules.HearTo - rules.HearFrom)), 1);
 			m.DeadlineDay = m.HearingDay;
-			message = $"Your answer is filed. It's heard on {DayText(m.HearingDay)}.";
+			message = $"{done}. It's heard on {DayText(m.HearingDay)}.";
 		} else {
 			m.Denied = true;
 			m.DeadlineDay = MailDay(SceneDay, 8);
-			message = $"You've written to {m.Other} that you owe them nothing.";
+			message = done + ".";
 		}
 		m.Log.Add($"{DayText(SceneDay)}: {message}");
 		Note(message);
-		Changed?.Invoke();
-		return true;
+		return message;
 	}
 
 	public string StallBlock(LegalMatter m) => m.HearingDay > 0 ? "The court has set the date." : m.Denied ? "You've already told them no." : m.Stalled ? "You've had your extra time." : null;
@@ -362,12 +385,17 @@ public partial class PlayerDesk {
 	private void LegalAtDawn() {
 		if (Label == null) return;
 		if (Legal.Since == 0) StartLegalBook();
+		RetainerAtDawn();
+		LawyerReads();
+		HouseCounselAtDawn();
 		foreach (var m in Legal.Matters.Where(Live).OrderBy(m => m.Number).ToList()) {
 			WatchOrder(m);
 			if (SceneDay >= m.DeadlineDay) AdvanceMatter(m);
 			else if (SceneDay == m.DeadlineDay - 3 && MatterKnown(m) && m.HearingDay == 0 && !m.Denied)
 				FlagSkipStop($"{m.Other} wants an answer by {DayText(m.DeadlineDay)}", EventType.Reminder);
 		}
+		CreditorsAtDawn();
+		if (IsGameOver) return;
 		LegalDebtsAtDawn();
 		LicenceMailAtDawn();
 		PaySongShares();
@@ -377,6 +405,8 @@ public partial class PlayerDesk {
 		WatchRecuts();
 		GuaranteesAtDawn();
 		MinorsAtDawn();
+		WatchBans();
+		WatchNames();
 		FindMatters();
 		if (Legal.Matters.Count(m => !Live(m)) > MaxClosedMatters)
 			foreach (var old in Legal.Matters.Where(m => !Live(m) && SceneDay - m.ClosedDay > LegalMemoryDays).OrderBy(m => m.ClosedDay).Take(5).ToList()) Legal.Matters.Remove(old);
@@ -389,6 +419,7 @@ public partial class PlayerDesk {
 		FindAuthorshipMatters();
 		FindVaultMatters();
 		FindContractMatters();
+		FindScandalMatters();
 	}
 
 	private void AdvanceMatter(LegalMatter m) {
@@ -397,6 +428,7 @@ public partial class PlayerDesk {
 		// A claim they know is thin isn't worth a filing fee.
 		bool thin = m.Strength < .35f && MatterUnit(m, "nerve") > m.Strength * 1.6f + (KnownToPay ? .2f : 0f);
 		if (m.Stage == MatterStage.Filed) { RuleMatter(m, true); return; }
+		if (m.Kind == MatterKind.Payola && !m.Denied && m.Demand <= 0f) { CloseMatter(m, MatterOutcome.Default, "You never answered, so the order was entered without you. If they catch you again it's money."); return; }
 		if (m.Denied && (thin || RulesFor(m.Kind).Weight == MatterWeight.Nuisance)) { CloseMatter(m, MatterOutcome.Dropped, $"{m.Other} never wrote back. They've let it drop."); return; }
 		if (m.Stage == MatterStage.Letter && !m.Denied) {
 			m.Stage = MatterStage.SecondLetter;
@@ -438,7 +470,7 @@ public partial class PlayerDesk {
 	private void HearMatter(LegalMatter m) => RuleMatter(m, false);
 
 	/// <summary>Their chance before a judge: the facts, and who's speaking for you.</summary>
-	private float TheirOdds(LegalMatter m) => Math.Clamp((m.Yours ? 1f - m.Strength : m.Strength) + (m.Counsel ? -.12f : .08f) + SchemeWeight(m), .03f, .97f);
+	private float TheirOdds(LegalMatter m) => Math.Clamp((m.Yours ? 1f - m.Strength : m.Strength) + (m.Counsel ? -.12f - HouseEdge(m) : .08f) + SchemeWeight(m), .03f, .97f);
 
 	private void RuleMatter(LegalMatter m, bool byDefault) {
 		if (!byDefault && ForgeryFound(m)) {
@@ -464,7 +496,7 @@ public partial class PlayerDesk {
 		if (m.Bond > 0f) { m.Paid += Math.Min(award, m.Bond); float over = Money(m.Bond - award); m.Bond = 0f; if (over > 0f) { Label.cashReserves += over; Label.monthlyExpenses -= over; } }
 		if (left > 0f) AddLegalDebt(m, left, 0f, RulesFor(m.Kind).StopsRecord && !started ? m.RecordId : null);
 		string how = byDefault ? m.Forged ? $"The court gave {m.Other} everything they asked for, three times over" : $"Nobody answered {m.Other}'s suit, so the court gave them everything they asked for" : $"The judge found for {m.Other}";
-		CloseMatter(m, byDefault ? MatterOutcome.Default : MatterOutcome.Lost, $"{how}: ${award:N2}." + (left > 0f ? $" {DebtLine(Legal.Debts[^1])}." : ""));
+		CloseMatter(m, byDefault ? MatterOutcome.Default : MatterOutcome.Lost, (award > 0f ? $"{how}: ${award:N2}." : $"{how}.") + (left > 0f ? $" {DebtLine(Legal.Debts[^1])}." : ""));
 	}
 
 	private void ReturnBond(LegalMatter m) {
@@ -516,7 +548,7 @@ public partial class PlayerDesk {
 	public static float LegalDemand(Record record, string regionId) {
 		var desk = Instance;
 		if (desk?.Label == null || record == null || record.labelId != desk.Label.labelId || desk.secretary?.Account?.Legal is not { } book) return 1f;
-		if (!desk.RecordStopped(record.recordId)) return desk.RecutDemand(record.recordId);
+		if (!desk.RecordStopped(record.recordId)) return desk.RecutDemand(record.recordId) * desk.BanDemand(record.recordId, regionId) * desk.UnitShare(record.artistId);
 		var order = book.Matters.FirstOrDefault(m => m.RecordId == record.recordId && desk.OrderInForce(m));
 		return order == null ? 0f : desk.SceneDay - order.OrderDay < 7 ? .6f : desk.SceneDay - order.OrderDay < 14 ? .3f : .05f;
 	}
@@ -626,7 +658,7 @@ public partial class PlayerDesk {
 
 	// ---- extension points for the kinds of claim --------------------------------------------------------------------
 
-	private static string ActName(string artistId) => ArtistManager.Instance?.GetArtist(artistId)?.stageName ?? "the act";
+	private static string ActName(string artistId) => ActOf(artistId)?.stageName ?? "the act";
 
 	/// <summary>Why this offer can't be made in this folder, or null.</summary>
 	private string OfferBlock(LegalMatter m, BargainOffer offer) => offer switch {
@@ -681,7 +713,10 @@ public partial class PlayerDesk {
 
 	private void OnMatterClosed(LegalMatter m) {
 		if (m.Kind == MatterKind.UnlicensedSong) SettleLicenceClaim(m);
+		CloseUnitSuit(m);
 		if (m.Yours) return;
+		CloseBillMatter(m);
+		CloseScandalMatter(m);
 		CloseRoyaltyMatter(m);
 		ClosePaperMatter(m);
 		if (m.Kind is MatterKind.SoundAlike or MatterKind.LivingSource or MatterKind.RealWriter && m.Outcome is MatterOutcome.Lost or MatterOutcome.Default) GiveSongShare(m);
@@ -696,6 +731,9 @@ public partial class PlayerDesk {
 		WalkOuts = book.WalkOuts?.Select(w => w with { }).ToList() ?? new(), Overpaid = new(book.Overpaid ?? new()),
 		ActPapers = book.ActPapers?.Select(p => p with { Struck = p.Struck?.ToList() ?? new(), Minors = p.Minors?.ToList() ?? new() }).ToList() ?? new(),
 		PutBack = book.PutBack?.ToDictionary(x => x.Key, x => x.Value.ToList()) ?? new(), Consents = book.Consents?.ToList() ?? new(), Refusals = new(book.Refusals ?? new()),
-		Unconsented = new(book.Unconsented ?? new()), Recuts = book.Recuts?.Select(r => r with { }).ToList() ?? new(), OldPaper = new(book.OldPaper ?? new())
+		Unconsented = new(book.Unconsented ?? new()), Recuts = book.Recuts?.Select(r => r with { }).ToList() ?? new(), OldPaper = new(book.OldPaper ?? new()),
+		Bans = book.Bans?.Select(b => b with { Regions = b.Regions?.ToList() ?? new() }).ToList() ?? new(), Busts = book.Busts?.Select(b => b with { }).ToList() ?? new(),
+		Units = book.Units?.Select(u => u with { }).ToList() ?? new(), Left = new(book.Left ?? new()), NameMoves = book.NameMoves?.ToList() ?? new(),
+		Creditors = book.Creditors == null ? new() : book.Creditors with { Claims = book.Creditors.Claims?.ToList() ?? new() }
 	};
 }

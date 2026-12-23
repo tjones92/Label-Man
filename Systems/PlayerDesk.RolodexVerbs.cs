@@ -1234,6 +1234,7 @@ public partial class PlayerDesk : Node {
 				TrimLog(entry);
 			}
 			Note($"{scandal.description} -${scandal.financialPenalty:N0}.");
+			if (scandal.severity >= ScandalSeverity.Fine) NotePayolaBust(ChartManager.Instance.GetRadioStation(scandal.stationId)?.callsign ?? "a radio station");
 		}
 	}
 

@@ -44,6 +44,7 @@ public partial class PlayerDeskPanel {
 			if (paper.TrustHeld > 0f) lines.Add($"You hold ${paper.TrustHeld:N2} for them{(paper.TrustDueDay > 0 ? $", due {LocalSceneRoomService.Date(paper.TrustDueDay).ToHeadlineString()}" : " until they're twenty-one")}.");
 			Body(string.Join("\n", lines));
 			if (desk.CourtBlock(id) == null) Do(desk, $"ASK THE COURT TO APPROVE IT · ${PlayerDesk.CourtFee:F0} (1h)", () => (desk.AskCourt(id, out string m), m));
+			if (desk.NameMoveBlock(id) == null) Do(desk, $"LET {act.managerName.ToUpperInvariant()} REPLACE ALL OF THEM (30m)", () => (desk.LetManagerReplaceThem(id, out string m), m));
 			if (paper.TrustDueDay > 0 && paper.TrustHeld > 0f) Do(desk, $"PAY THEM THE ${paper.TrustHeld:N2}", () => (desk.PayTrust(id, out string m), m));
 			if (paper.Guarantee < PlayerDesk.StoppableGuarantee && desk.Label.homeCityId is "los_angeles" or "san_francisco")
 				Do(desk, $"GUARANTEE ${PlayerDesk.StoppableGuarantee:N0} A YEAR (20m)", () => (desk.GuaranteeYear(id, PlayerDesk.StoppableGuarantee, out string m), m));

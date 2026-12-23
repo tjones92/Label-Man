@@ -117,6 +117,7 @@ public partial class PlayerDeskPanel {
 			if (!desk.CanPursue(item, stage)) continue;
 			Answer(paper, key, title, () => (desk.PursueShortPayment(id, stage, out string m), m));
 		}
+		if (desk.ShortSuitBlock(item) == null) Answer(paper, Key.S, $"SUE THEM · ${PlayerDesk.SuitFilingFee:F0} (1h)", () => (desk.SueShortHouse(id, out string m), m));
 		Answer(paper, Key.A, "ACCEPT THE DEDUCTION", () => (desk.AcceptShortPayment(id, out string m), m), PaperModal.ButtonKind.Danger);
 		paper.AddKey(Key.L, "LEAVE FOR LATER", null);
 	}
