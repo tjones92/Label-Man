@@ -78,7 +78,7 @@ public partial class PlayerDeskPanel {
 				var post = desk.MasterPostings.LastOrDefault(p => p.BuyerLabelId == b.Label.labelId && p.RecordId == recordId && !p.NoReply);
 				string state = b.Block ?? passed ?? (post != null ? $"tape posted; word by {LocalSceneRoomService.Date(post.AnswerDay).ToShortString()}" : null);
 				var call = desk.MasterCalls.LastOrDefault(c => c.BuyerLabelId == b.Label.labelId && c.RecordId == recordId && c.AppointmentDay.HasValue);
-				var text = new Label { Text = $"{b.Label.labelName} ({b.Label.tier}, {b.CityName}{(b.OwnSound ? "" : ", near their sound")})" +
+				var text = new Label { Text = $"{b.Label.labelName} ({LabelNameFormatter.Tier(b.Label.tier).ToLowerInvariant()}, {b.CityName}{(b.OwnSound ? "" : ", near their sound")})" +
 					(state != null ? $" · {state}" : "") + (call != null ? $" · appointment {LocalSceneRoomService.Date(call.AppointmentDay.Value).ToShortString()}" : "") };
 				text.AddThemeColorOverride("font_color", Ink);
 				row.AddChild(text);
@@ -191,7 +191,7 @@ public partial class PlayerDeskPanel {
 				var post = desk.PlacementPostings.LastOrDefault(p => p.BuyerLabelId == b.Label.labelId && p.SongId == songId && !p.NoReply);
 				string state = b.Block ?? passed ?? (post != null ? $"tape posted; word by {LocalSceneRoomService.Date(post.AnswerDay).ToShortString()}" : null);
 				var call = desk.PlacementCalls.LastOrDefault(c => c.BuyerLabelId == b.Label.labelId && c.SongId == songId && c.AppointmentDay.HasValue);
-				var text = new Label { Text = $"{b.Label.labelName} ({b.Label.tier}, {b.CityName}{(b.OwnSound ? "" : ", acts near its sound")})" +
+				var text = new Label { Text = $"{b.Label.labelName} ({LabelNameFormatter.Tier(b.Label.tier).ToLowerInvariant()}, {b.CityName}{(b.OwnSound ? "" : ", acts near its sound")})" +
 					(state != null ? $" · {state}" : "") + (call != null ? $" · appointment {LocalSceneRoomService.Date(call.AppointmentDay.Value).ToShortString()}" : "") };
 				text.AddThemeColorOverride("font_color", Ink);
 				row.AddChild(text);

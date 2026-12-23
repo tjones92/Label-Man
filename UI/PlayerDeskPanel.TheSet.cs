@@ -214,7 +214,7 @@ public partial class PlayerDeskPanel {
 		var list = new VBoxContainer();
 		list.AddThemeConstantOverride("separation", 7);
 		setlist.AddChild(list);
-		list.AddChild(GigLabel("SETLIST", PaperTheme.TypedBold, 15, GigAmber));
+		list.AddChild(GigLabel("THE SET", PaperTheme.TypedBold, 15, GigAmber));
 		foreach (var (song, original) in scene.Songs) {
 			var row = new HBoxContainer();
 			row.AddThemeConstantOverride("separation", 16);

@@ -73,7 +73,7 @@ public static class JournalisticDescriptor {
 			DurationSeconds = taxonomy?.durationSeconds,
 			ContentTags = song?.contentTagIds?.ToList() ?? new List<string>(),
 			RadioHeat = record.radioHeat, WordOfMouth = record.wordOfMouth, RegionalBreakouts = record.regionalBreakoutCount,
-			UnitsThisWeek = record.unitsThisWeek, UnitsLastWeek = record.unitsPreviousWeek,
+			UnitsThisWeek = record.unitsThisWeek, UnitsLastWeek = record.unitsPreviousWeek, OwnRecord = r.isPlayerOwned,
 			GrammyNominee = record.isGrammyNominated, GrammyWinner = record.isGrammyWinner,
 			Genre = GenreNameFormatter.Format(r.primaryGenre),
 			SecondGenre = r.secondaryGenre != r.primaryGenre ? GenreNameFormatter.Format(r.secondaryGenre) : null

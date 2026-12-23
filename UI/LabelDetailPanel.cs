@@ -29,7 +29,7 @@ public partial class LabelDetailPanel : Control
 		if (label == null) { GD.PushWarning($"Label not found: {labelId}"); return false; }
 		profile = label.GetPublicProfile();
 		ApplyBrand();
-		chromeLabel.Text = $"{Format(profile.archetype)}  •  {Format(profile.tier)}\n{profile.headquartersCity}  •  Founded {profile.foundedYear}";
+		chromeLabel.Text = $"{LabelNameFormatter.Tier(profile.tier)}  •  {LabelNameFormatter.Archetype(profile.archetype)}\n{profile.headquartersCity}  •  Founded {profile.foundedYear}";
 		character.Visible = owner is { IsGameOver: false, LienMorningPending: false };
 		BuildTabs(); Visible = true; MoveToFront(); close.GrabFocus();
 		return true;

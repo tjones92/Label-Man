@@ -34,6 +34,8 @@ public sealed class RecordFacts {
 	public float RadioHeat, WordOfMouth;
 	public int RegionalBreakouts;
 	public int UnitsThisWeek, UnitsLastWeek;
+	/// <summary>The player's own record: only its own label can say sales have doubled.</summary>
+	public bool OwnRecord;
 	public bool GrammyNominee, GrammyWinner;
 	public string Genre, SecondGenre;
 }
@@ -117,8 +119,8 @@ public static class TradePressPhrases {
 	}
 
 	private static string Hook(RecordFacts r, string k) => Phrase.Pick(k + "|hook",
-		W(r.Hook > .8f, "An undeniable earworm."), W(r.Hook > .8f, "Try getting this one out of your head."),
-		W(r.Hook > .8f, "The hook is absolutely killer."), W(r.Hook > .8f, "Catchier than a summer cold."),
+		W(r.Hook > .8f, "The milkman will be whistling it by Friday."), W(r.Hook > .8f, "Try getting this one out of your head."),
+		W(r.Hook > .8f, "The hook grabs you on the first turn."), W(r.Hook > .8f, "Catchier than a summer cold."),
 		W(r.Hook > .8f && !r.Instrumental, "One listen and you're singing the chorus."),
 		W(r.Hook < .3f, "More of a slow burn."), W(r.Hook < .3f, "Not exactly a sing-along."),
 		W(r.Hook < .3f, "Rewards patient listening."), W(r.Hook < .3f, "The melody takes some getting used to."),
@@ -129,7 +131,7 @@ public static class TradePressPhrases {
 		W(r.Production > .8f, "Immaculately produced."), W(r.Production > .8f, "Studio craftsmanship at its finest."),
 		W(r.Production > .8f, "Every note in its perfect place."), W(r.Production > .8f, "Polished to a mirror shine."),
 		W(r.Production < .3f, "Rough around the edges."), W(r.Production < .3f, "Has a certain raw charm."),
-		W(r.Production < .3f, "The lo-fi sound is... intentional?"),
+		W(r.Production < .3f, "The thin, boxy sound is... intentional?"),
 		W(r.Production < .3f && r.ProductionStyle == "LiveInRoom", "Cut live in the room, warts and all."),
 		W(r.Production >= .3f && r.ProductionStyle == "LiveInRoom", "Cut live in the room, and it shows in the best way."),
 		W(r.ProductionStyle == "Overdubbed", "Built up with overdubs."),
@@ -210,7 +212,7 @@ public static class TradePressPhrases {
 			W(now <= 10000, "A quiet first week in the stores."));
 		float change = (float)now / before;
 		return Phrase.Pick(k + "|sales",
-			W(change >= 2f, "Sales have doubled."), W(change >= 2f, "Can't press them fast enough."),
+			W(change >= 2f && r.OwnRecord, "Sales have doubled."), W(change >= 2f && !r.OwnRecord, "Dealers report heavy reorders."), W(change >= 2f, "Can't press them fast enough."),
 			W(change >= 1.5f && change < 2f, "Sales surging."), W(change >= 1.1f && change < 1.5f, "Store sales still building."),
 			W(change >= .9f && change < 1.1f, "Store sales holding steady."), W(change >= .7f && change < .9f, "Sales starting to cool."), W(change >= .7f && change < .9f, "Store sales easing off."),
 			W(change >= .5f && change < .7f, "Sales losing steam."), W(change < .5f, "Sales have fallen away."));
@@ -319,7 +321,7 @@ public static class TradePressPhrases {
 			W(l.Tier == "MidTier", "A leading independent, big enough to trade blows with the majors."), W(l.Tier == "MidTier", "A serious contender just below the majors."),
 			W(l.Tier == "Independent", "An established independent."), W(l.Tier == "Independent", "Independent, and settled in."),
 			W(l.Tier == "Small", "A small label working its home territory."), W(l.Tier == "Small", "Small, and hungry."),
-			W(l.Tier == "Boutique", "A specialist outfit."), W(l.Tier == "Boutique", "A boutique label with a narrow focus.")) ?? "");
+			W(l.Tier == "Boutique", "A specialist outfit."), W(l.Tier == "Boutique", "A small specialty house with a narrow line.")) ?? "");
 		var families = new List<string> {
 			Phrase.Pick(k + "|founded",
 				W(l.FoundedYear > 0 && l.City != null, $"Operating out of {l.City} since {l.FoundedYear}."),

@@ -223,7 +223,7 @@ public partial class ArtistDetailPanel : Control
 			string details = entry == null ? "" : ActHistory.Describe(entry,ActHistory.Releases(artist),
 				r.baseRecord.creativePlan?.credits?.committed != true);
 			string issued = entry == null ? "" : "Issued ";
-			AddBody($"“{entry?.title ?? r.baseRecord.title}”  —  {issued}{r.baseRecord.releaseDate.ToHeadlineString()}\nPeak {(r.peakPosition > 0 ? "#" + r.peakPosition : "—")}  •  {r.weeksOnChart} {(r.weeksOnChart == 1 ? "week" : "weeks")}  •  {ChartDetailPanel.GetSalesTierDescription(r.totalUnitsSold)}{SessionByline(r.baseRecord)}" + (details.Length > 0 ? "\n"+details : ""));
+			AddBody($"“{entry?.title ?? r.baseRecord.title}”  —  {issued}{r.baseRecord.releaseDate.ToHeadlineString()}\nPeak {(r.peakPosition > 0 ? "#" + r.peakPosition : "—")}  •  {r.weeksOnChart} {(r.weeksOnChart == 1 ? "week" : "weeks")}{ChartDetailPanel.SalesStanding(r, "  •  ")}{SessionByline(r.baseRecord)}" + (details.Length > 0 ? "\n"+details : ""));
 		}
 	}
 	internal static string SessionByline(Record record)
@@ -245,7 +245,7 @@ public partial class ArtistDetailPanel : Control
 		return lines.Count == 0 ? "" : "\n" + string.Join("\n", lines);
 	}
 
-	private void ShowGigography() { AddHeading("ON THE ROAD"); AddBody("Gigography is coming soon. Touring records are not yet kept by the simulation."); }
+	private void ShowGigography() { AddHeading("ON THE ROAD"); AddBody("No road dates on file."); }
 	private void ShowAwards()
 	{
 		AddHeading("AWARDS"); var awards = GetRecords().Where(r => r.isGrammyNominated || r.isGrammyWinner).ToList();

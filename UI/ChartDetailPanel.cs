@@ -434,6 +434,13 @@ public partial class ChartDetailPanel : Control
 	{
 		if (salesSummaryText == null) return;
 
+		// Only the player's own books hold a count. A rival's sales were its own business; the trade went by the chart and
+		// by what dealers reported, so that is all the card says about somebody else's record.
+		if (!record.baseRecord.isPlayerOwned) {
+			salesSummaryText.Text = TradeStanding(record);
+			return;
+		}
+
 		var sb = new StringBuilder();
 		sb.Append($"Sold {FormatNumber(record.unitsThisWeek)} units this week");
 
@@ -455,6 +462,29 @@ public partial class ChartDetailPanel : Control
 		sb.Append(GetSalesTierDescription(record.totalUnitsSold));
 
 		salesSummaryText.Text = sb.ToString();
+	}
+
+	/// <summary>What the trade can say about another label's record: which way it is moving and whether a million or gold award
+	/// was announced. Never a count.</summary>
+	private string TradeStanding(RecordRuntimeData record)
+	{
+		int place = Place, was = OnList ? listRow.LastRank : record.lastWeekPosition;
+		string line = place <= 0 ? "Off the list this week."
+			: was < 0 ? "Dealers report it selling."
+			: was == 0 ? "New on the dealers' reports this week."
+			: place < was ? "Dealers report it moving up."
+			: place > was ? "Dealers report it slowing."
+			: "Dealers report steady sales.";
+		string award = SalesStanding(record, "");
+		return line + (award.Length > 0 ? "\n" + award : "") + "\nThe label keeps its own count.";
+	}
+
+	/// <summary>The sales remark after <paramref name="lead"/>: the ledger's own for the player's record, and for anyone else's
+	/// only an award the label would have advertised. Empty when there is nothing public to say.</summary>
+	public static string SalesStanding(RecordRuntimeData record, string lead)
+	{
+		if (record.baseRecord.isPlayerOwned) return lead + GetSalesTierDescription(record.totalUnitsSold);
+		return record.totalUnitsSold >= 1000000 ? lead + "★ MILLION SELLER ★" : record.totalUnitsSold >= 500000 ? lead + "Gold record." : "";
 	}
 
 	public static string GetSalesTierDescription(int totalSales)
