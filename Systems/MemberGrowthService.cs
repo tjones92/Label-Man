@@ -75,8 +75,6 @@ public static class MemberGrowthService {
 	public const float WriterLessonScale = 25f;
 	// Writers' growth is written relative to the average writer's, so the best rise by others starting lower.
 	private static float writerCentre;
-	private static double passWriterShift;
-	private static int passWriterCount;
 	public static float WriterCentre => writerCentre;
 	public static void RestoreWriterCentre(float writers) => writerCentre = writers;
 
@@ -88,19 +86,34 @@ public static class MemberGrowthService {
 		if (!BandLife.WriterGrowth || m == null) return;
 		MemberAxesService.EnsureWriting(m, year);
 		m.writerLessons += lessons;
-		float gain = RawWriting(m) - writerCentre;
-		m.creativity = Mathf.Clamp(m.creativity - m.writerGain + gain, 0f, 1f);
-		m.writerGain = gain;
+		SetWriterGain(m, RawWriting(m) - writerCentre);
 	}
 
-	private static void AccumulateWriting(Musician m, int year) {
-		if (!BandLife.WriterGrowth || !m.isPrimaryWriter) return;
-		MemberAxesService.EnsureWriting(m, year);
-		passWriterShift += RawWriting(m);
-		passWriterCount++;
+	/// <summary>Creativity is the aged value plus this gain; what clamping cannot apply is not remembered as applied.</summary>
+	private static void SetWriterGain(Musician m, float gain) {
+		float aged = m.creativity - m.writerGain;
+		m.creativity = Mathf.Clamp(aged + gain, 0f, 1f);
+		m.writerGain = m.creativity - aged;
 	}
 
-	internal static void ResetForProbe() { technicalCentre = creativityCentre = stageCentre = studioCentre = writerCentre = 0f; passWriterShift = 0; passWriterCount = 0; passTechnicalShift = passCreativityShift = passStageShift = passStudioShift = 0; passCount = passCraftCount = 0; pendingWrites.Clear(); }
+	/// <summary>
+	/// Weekly: the average writer's growth, weighted by how much each one writes, is taken off everybody. So the world's
+	/// songs hold their level, and whoever learns less than the rest ends up weaker than they would have been.
+	/// </summary>
+	public static void RecentreWriters(IReadOnlyList<(Musician Writer, float Weight)> writers, int year) {
+		if (!BandLife.WriterGrowth || writers.Count == 0) return;
+		double sum = 0, weight = 0;
+		foreach (var (m, w) in writers) {
+			MemberAxesService.EnsureWriting(m, year);
+			sum += RawWriting(m) * w;
+			weight += w;
+		}
+		if (weight <= 0) return;
+		writerCentre = (float)(sum / weight);
+		foreach (var (m, _) in writers) SetWriterGain(m, RawWriting(m) - writerCentre);
+	}
+
+	internal static void ResetForProbe() { technicalCentre = creativityCentre = stageCentre = studioCentre = writerCentre = 0f; passTechnicalShift = passCreativityShift = passStageShift = passStudioShift = 0; passCount = passCraftCount = 0; pendingWrites.Clear(); }
 
 	/// <summary>End of the band-life pass: fix this year's centres, then apply every live write held during the pass.</summary>
 	public static void EndPass(bool weekly = false) {
@@ -109,8 +122,6 @@ public static class MemberGrowthService {
 			studioCentre = (float)(passStudioShift / passCraftCount);
 		}
 		passStageShift = passStudioShift = 0; passCraftCount = 0;
-		if (passWriterCount > 0) writerCentre = (float)(passWriterShift / passWriterCount);
-		passWriterShift = 0; passWriterCount = 0;
 		if (passCount > 0) {
 			technicalCentre = (float)(passTechnicalShift / passCount);
 			creativityCentre = (float)(passCreativityShift / passCount);
@@ -179,7 +190,6 @@ public static class MemberGrowthService {
 			passCreativityShift += row.rawCreativityShift;
 			passCount++;
 			AccumulateCraft(a, m);
-			AccumulateWriting(m, year);
 			if (live) pendingWrites.Add((a, m, row, year));
 		}
 		return rows;
@@ -205,7 +215,6 @@ public static class MemberGrowthService {
 			passCreativityShift += row.rawCreativityShift;
 			passCount++;
 			AccumulateCraft(a, m);
-			AccumulateWriting(m, year);
 			pendingWrites.Add((a, m, row, year));
 		}
 	}
@@ -335,8 +344,8 @@ public static class MemberGrowthService {
 		// --writer-growth: what writing has taught sits on top of the aged value. Zero with the switch off.
 		float gain = BandLife.WriterGrowth && m.ceilingWriting > 0f ? RawWriting(m) - writerCentre : 0f;
 		moved |= Math.Abs(gain - m.writerGain) > 0.0005f;
-		m.writerGain = gain;
 		m.creativity = Mathf.Clamp(row.creativityGrown + gain, 0f, 1f);
+		m.writerGain = m.creativity - row.creativityGrown;
 		return moved;
 	}
 

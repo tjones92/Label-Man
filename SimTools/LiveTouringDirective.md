@@ -652,8 +652,9 @@ card in the Band Room. Checks: `SimTools/MusicianWorkChecks.tscn`.
 - Session work needs technical skill .55 and reading .35. It takes two dates a week and teaches studio craft and reading.
   The pay is the player's.
 - Reading now improves (lessons, sessions, a little in the studio), toward its own hidden ceiling.
-- Writers' growth is counted against the average writer's, to stop it being added on top of the world. **It does not
-  manage that yet:** the average is taken each January, so it is zero in the first year and runs behind afterwards.
+- Writers' growth is counted against the average writer's (author's ruling: make the others weaker). Every week the
+  average growth, weighted by how much each one writes, is taken off every writer, so a writer who learns less than the
+  rest ends up weaker than they would have been.
 
 Not built: "same songs, less learned"; pairing a player with a mentor; a writer's *reach* (only craft grows); teaching by
 producers, publishers or learning covers; loud rooms on the voice; comebacks as a story beyond working rust off; most of
@@ -662,10 +663,9 @@ the listening sources in §3.6 (only hoarse, tired and rusty notes, and the two-
 104 weeks, seed 1001, AI-only. With default switches all 142 output files match the run from Phase 1. With
 `--writer-growth` (one seed):
 
-| Songs finished on the writers' clock | control 1960 / 1961 | writer growth 1960 / 1961 |
-|---|---:|---:|
-| Mean craft | .338 / .348 | .341 / .364 |
-| Mean hook | .419 / .429 | .421 / .448 |
+| Songs finished on the writers' clock, 1960 / 1961 | control | first try (January average) | weekly average |
+|---|---:|---:|---:|
+| Mean craft | .338 / .348 | .341 / .364 | .337 / .351 |
+| Mean hook | .419 / .429 | .421 / .448 | .417 / .434 |
 
-The lower starting craft that §3.9 asks for is owed before this switch goes on. Self-written hits and one-hit groups
-have not been judged.
+The switch is still off. Self-written hits and one-hit groups have not been judged, nor anything past two years.

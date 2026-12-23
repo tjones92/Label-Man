@@ -445,6 +445,17 @@ public static class WriterSongStock {
 		if (reserved.Count > 0) Count("reservation-dropped", reserved.Count);
 		reserved.Clear();
 		previews.Clear();
+		RecentreWriters();
+	}
+
+	private static void RecentreWriters() {
+		if (!BandLife.WriterGrowth) return;
+		var writing = new List<(Musician, float)>(state.Writers.Count);
+		foreach (string pid in state.Writers.Keys.OrderBy(k => k, StringComparer.Ordinal)) {
+			Musician m = ArtistManager.Instance?.GetMusician(pid);
+			if (Available(m)) writing.Add((m, Rate(m)));
+		}
+		MemberGrowthService.RecentreWriters(writing, YearOf(Today));
 	}
 
 	// ---- the player's writing (§4.6) -------------------------------------------------------------------------------------

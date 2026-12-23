@@ -225,6 +225,12 @@ public partial class MusicianWorkChecks : Node {
 			for (int i = 0; i < 40; i++) MemberGrowthService.WriterLesson(writer, 1f, year);
 			Check(writer.creativity >= craft && writer.creativity <= writer.ceilingWriting + .0001f,
 				$"Forty songs teach: {craft:F3} -> {writer.creativity:F3}, ceiling {writer.ceilingWriting:F3}");
+			Musician other = people[0];
+			other.ceilingWriting = 0f; other.writerLessons = 0f; other.writerGain = 0f;
+			float idle = other.creativity, learned = writer.creativity;
+			MemberGrowthService.RecentreWriters(new List<(Musician, float)> { (writer, 1f), (other, 1f) }, year);
+			Check(other.creativity <= idle && writer.creativity <= learned && writer.writerGain + other.writerGain < .002f,
+				$"The average is held: the learner nets {writer.writerGain:+0.000;-0.000}, the other {other.writerGain:+0.000;-0.000}");
 		} finally {
 			BandLife.RestoreSwitches(saved);
 		}
