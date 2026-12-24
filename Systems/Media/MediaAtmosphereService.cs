@@ -172,7 +172,7 @@ public sealed class MediaSaveData {
 	public List<MediaResidencyOffer> ResidencyOffers { get; set; } = new();
 	public List<MediaResidencyPitch> ResidencyPitches { get; set; } = new();
 	// Celebrity fanbase Phase 4 (--observe-follower-demand shadow, --follower-demand causal).
-	/// <summary>Open launch books by recordId: each release's follower intent for its first three clearing weeks (§2.4).</summary>
+	/// <summary>Open launch books by recordId: each release's follower intent for its first three clearing weeks (§2.4), or longer (FollowerPatience).</summary>
 	public Dictionary<string, FollowerLaunch> FollowerLaunches { get; set; } = new();
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
 	public StatureWeeklyShadow ExperimentalStature { get; set; }

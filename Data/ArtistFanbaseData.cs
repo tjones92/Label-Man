@@ -7,7 +7,7 @@ public sealed class ArtistFanbaseData {
 	public Dictionary<string, FandomMemory> fandom;
 	public Dictionary<string, Dictionary<string, double>> regions = new();
 	// Fan cells (BandFameRedesignDirective.md §3.1, Phase 1, observe-only): each region x segment head split by birth
-	// cohort (FanCohorts order). Always rescaled to sum to its regions entry; nothing but telemetry reads it.
+	// cohort (FanCohorts order). Always rescaled to sum to its regions entry.
 	public Dictionary<string, Dictionary<string, double[]>> cells = new();
 	// Female fraction of each birth cohort. Proportional attrition leaves fractions unchanged.
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

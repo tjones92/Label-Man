@@ -458,6 +458,11 @@ public static class SimulationArguments {
         // 2026-12-23: the player's acts earn and use returning buyers like AI acts (store and trunk sales). AI-only
         // runs are unaffected. Control: --no-player-fanbase.
         "--player-fanbase",
+        // 2026-12-24 (FollowerBuyingNotes.md): an act's LP is asked for by its earned buyers far more than by followers who
+        // never bought it, and followers buy as they find the money instead of all within three weeks.
+        // Control: --no-follower-lp-fan-split --no-follower-lp-wait.
+        "--follower-lp-fan-split",
+        "--follower-lp-wait",
     };
 
     private static readonly string[] Profile = StatureFanbaseProfile
