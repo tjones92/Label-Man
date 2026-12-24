@@ -158,20 +158,22 @@ public partial class PlayerDeskPanel {
 			string status = member.Paused ? "PAYROLL ON HOLD" : desk.SceneDay < member.StartDay
 				? "Starts " + LocalSceneRoomService.Date(member.StartDay).ToHeadlineString()
 				: $"Next payday {LocalSceneRoomService.Date(member.PaidThrough).ToHeadlineString()}";
-			Body($"{member.Name} · {title} · ${member.Guarantee:F2} a week · {status}\n{Skills(member)}{CrewTerms(member)}");
-			DrawPromotionOffers(desk, role);
+			var info = PersonnelCard(content, Portraits.Crew(member.Name), member.Name, $"{title.ToUpperInvariant()}, ${member.Guarantee:F2} A WEEK",
+				$"{status}\n{Skills(member)}{CrewTerms(member)}");
+			var actions = CardRow(info);
 			if (member.Paused)
 				OfficeButton(desk, $"PAY ${member.Arrears:F2} AND RESUME", () => Act(() => {
 					bool ok = desk.SettleCrewArrears(role, out string message);
 					Say(message, ok);
 					return ok;
-				}));
+				}), into: actions);
 			OfficeButton(desk, $"RELEASE {member.Name.ToUpperInvariant()}", () => {
 				var paper = PaperModal.Open(this, "END EMPLOYMENT");
 				paper.AddText("Earned wages are due on release. Unfinished tickets stay in the basket.");
 				paper.AddButton("CONFIRM RELEASE", () => desk.DismissCrewMember(role), PaperModal.ButtonKind.Danger);
 				paper.AddButton("KEEP EMPLOYEE", null);
-			});
+			}, into: actions);
+			DrawPromotionOffers(desk, role);
 			return;
 		}
 		var search = desk.OfficeCrewRecruitment;
@@ -181,13 +183,14 @@ public partial class PlayerDeskPanel {
 				return;
 			}
 			foreach (var person in search.Applicants) {
-				Body($"{person.Name} · {title} · ${person.Guarantee:F2} a week · {person.LastJob}\n{Skills(person)}{CrewTerms(person)}");
+				var info = PersonnelCard(content, Portraits.Crew(person.Name), person.Name, $"APPLICATION: {title.ToUpperInvariant()}",
+					$"${person.Guarantee:F2} a week. {person.LastJob}.\n{Skills(person)}{CrewTerms(person)}", clipped: true);
 				string name = person.Name;
 				OfficeButton(desk, $"HIRE {name.ToUpperInvariant()}", () => Act(() => {
 					bool ok = desk.SignCrewMember(name, out string message);
 					Say(message, ok);
 					return ok;
-				}));
+				}), into: CardRow(info));
 			}
 			return;
 		}
@@ -195,12 +198,31 @@ public partial class PlayerDeskPanel {
 			Body($"{title} · {block}");
 			return;
 		}
-		if (search == null)
-			OfficeButton(desk, $"ADVERTISE FOR {("AEIOU".IndexOf(char.ToUpperInvariant(title[0])) >= 0 ? "AN" : "A")} {title.ToUpperInvariant()} · ${PlayerDesk.CrewSearchFee:F0}", () => Act(() => {
-				bool ok = desk.StartCrewSearch(role, out string message);
-				Say(message, ok);
-				return ok;
-			}));
+		if (search == null) AdvertiseButton(desk, role);
+	}
+
+	private void AdvertiseButton(PlayerDesk desk, OfficeRole role, Container into = null) {
+		string title = PlayerDesk.CrewTitle(role);
+		OfficeButton(desk, $"ADVERTISE FOR {("AEIOU".IndexOf(char.ToUpperInvariant(title[0])) >= 0 ? "AN" : "A")} {title.ToUpperInvariant()} · ${PlayerDesk.CrewSearchFee:F0}", () => Act(() => {
+			bool ok = desk.StartCrewSearch(role, out string message);
+			Say(message, ok);
+			return ok;
+		}), into: into);
+	}
+
+	/// <summary>Posts that could be filled from here today, on one card. One search runs at a time.</summary>
+	private void DrawCrewOpenings(PlayerDesk desk) {
+		if (desk.OfficeCrewRecruitment is { } search) {
+			if (desk.OfficeCrew(search.Role) == null) DrawCrewSlot(desk, search.Role);
+			return;
+		}
+		var open = Enum.GetValues<OfficeRole>().Where(r => desk.OfficeCrew(r) == null && desk.CrewHireBlock(r) == null).ToList();
+		if (open.Count == 0) return;
+		HelpWanted("Elsewhere in the office", () => {
+			var row = new HFlowContainer();
+			content.AddChild(row);
+			foreach (var role in open) AdvertiseButton(desk, role, row);
+		});
 	}
 
 	/// <summary>The trait, and whatever the job pays beyond the wage.</summary>
@@ -209,12 +231,15 @@ public partial class PlayerDeskPanel {
 		(person.Points > 0 ? $"\n{person.Points:F0}% of what the label takes in on the sides of dates they run" : "") +
 		(person.Commission > 0 ? $"\n{person.Commission:F0}% of the arrears they collect" : "");
 
-	private void DrawPromotionOffers(PlayerDesk desk, OfficeRole? from) {
+	/// <param name="ready">True for only the desks on offer today, false for only the progress toward the rest.</param>
+	private void DrawPromotionOffers(PlayerDesk desk, OfficeRole? from, bool? ready = null) {
 		foreach (var to in PlayerDesk.PromotionsFrom(from)) {
 			if (desk.AssignmentsToward(from, to) == 0) continue;
 			string title = PlayerDesk.CrewTitle(to);
-			if (desk.PromotionBlock(from, to) is { } block) {
-				Body($"Toward the {title.ToLowerInvariant()}'s desk · {block}");
+			string block = desk.PromotionBlock(from, to);
+			if (ready == (block != null)) continue;
+			if (block != null) {
+				Body($"Toward the {title.ToLowerInvariant()}'s desk: {block}");
 				continue;
 			}
 			float wage = desk.PromotionWage(from, to);

@@ -128,8 +128,7 @@ public partial class FirstWeekUiChecks : Node {
 		Check(start == (clock.CurrentDate, desk.NowMinute, desk.Label.cashReserves), "browsing costs no time or money");
 		panel.OpenAtTab("STAFF");
 		await Frame();
-		await Press("RECRUITING");
-		Check(Shows("RECRUITING"), "staff recruiting opens");
+		Check(Shows("Front desk"), "the roster shows the empty chair at the front desk");
 		await Press("OFFICE");
 		panel.OpenAtTab("DISTRIBUTION");
 		await Frame();

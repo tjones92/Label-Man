@@ -262,6 +262,9 @@ public partial class CallerUiChecks : Node {
 			Check(Shows("Marian Wallace") && Shows("Already paid") && Nodes(panel).OfType<PortraitPhoto>().Any(p => p.IsVisibleInTree()),
 				"the personnel card shows the employee, photo and prepaid status");
 			await Screenshot("06-staff");
+			// The front desk's duties fold out under the card.
+			ButtonNamed("MARIAN’S DESK").EmitSignal(Button.SignalName.Pressed);
+			await Frame();
 			// Accounts sit between the phones and the mail, so the phones go down two places.
 			ButtonNamed("↓").EmitSignal(Button.SignalName.Pressed);
 			await Frame();
