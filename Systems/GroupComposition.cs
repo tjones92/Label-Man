@@ -121,7 +121,7 @@ public static class GroupComposition {
 	/// <summary>Vocal groups with men and women in them, out of those that are not all women: the Platters, Gladys Knight and
 	/// the Pips, the Rooftop Singers.</summary>
 	private static float Mixed(Genre g) => g switch {
-		Genre.DooWop => .10f, Genre.RnB or Genre.Soul or Genre.Motown or Genre.Funk => .12f, Genre.TeenPop => .15f,
+		Genre.DooWop => .10f, Genre.RnB or Genre.Soul or Genre.Motown or Genre.Funk => .12f, Genre.TeenPop => .25f,
 		Genre.TraditionalPop or Genre.EasyListening or Genre.Country => .18f, Genre.Gospel => .28f,
 		Genre.Folk or Genre.ContemporaryFolk or Genre.Jazz or Genre.SunshinePop => .45f, _ => .15f
 	};

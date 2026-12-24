@@ -669,17 +669,17 @@ public sealed class LaborMarketWeeklySnapshot {
 
 	/// <summary>
 	/// The chance a vocal group is all women. Genre-market-v2 canonicalizes GirlGroup and Motown away before an act is
-	/// generated, so the genre can no longer say so. Girl groups were 1.4% of singles entering the Hot 100 in 1960, 2.9% in
-	/// 1961, 3.4% in 1962, 6.6% in 1963, 6.3% in 1964, 4.2% in 1965 and about 2% by 1967. Acts that open the game with a label
-	/// fill the 1960 chart, so few of those are girl groups; the wave comes from the unsigned and the newly formed. The
-	/// split by genre is judgement. See SimTools/NamingFidelityNotes.md.
+	/// generated, so the genre can no longer say so. Set from the vocal groups first reaching the Hot 100 in 1960-64
+	/// (SimTools/vocal_group_sex_census.py): 9, 21, 17, 35 and 38% in teen pop; 12, 9, 21, 29 and 17% in R&B, soul and
+	/// doo-wop together. An act charts about a year after it forms. Acts that open with a label fill the 1960 chart. The
+	/// split between R&B, soul and doo-wop, and the fall after 1964, are judgement.
 	/// </summary>
 	internal static float AllWomanGroupShare(Genre genre, int year, bool signedAtOpening = false) {
-		float share = genre switch {
-			Genre.TeenPop => .45f, Genre.Soul => .35f, Genre.RnB => .25f, Genre.DooWop => .15f, _ => 0f
+		float peak = genre switch {
+			Genre.TeenPop => .38f, Genre.Soul => .35f, Genre.RnB => .30f, Genre.DooWop => .10f, _ => 0f
 		};
-		return share * (signedAtOpening ? .35f : year switch {
-			<= 1960 => 1.5f, <= 1964 => 1.8f, 1965 => 1.1f, 1966 => .75f, _ => .5f
+		return peak * (signedAtOpening ? .3f : year switch {
+			<= 1960 => .5f, 1961 => .65f, <= 1964 => 1f, 1965 => .8f, 1966 => .65f, _ => .5f
 		});
 	}
 
