@@ -182,6 +182,8 @@ namespace LabelMan.Naming {
 		public string[] Forbids;
 		public int GateMinYear = 0, GateMaxYear = 9999;
 		public Locale? GateOrthography;
+		/// <summary>A fact the wording claims ("Meet ..." needs "debut"); see <see cref="NamingContext.Facts"/>.</summary>
+		public string Needs;
 		public string GateVoiceDim; public double GateVoiceMin = double.NegativeInfinity;
 		public Dictionary<string, SlotSpec> Slots = new(StringComparer.OrdinalIgnoreCase);
 		public List<Constraint> Constraints = new();
@@ -310,6 +312,7 @@ namespace LabelMan.Naming {
 				Id = Str(t, "id"), Type = Str(t, "type"), Pattern = Str(t, "pattern"),
 				Weight = Dbl(t, "weight", 1.0),
 			};
+			ct.Needs = Str(t, "needs");
 			if (Curve(t) is { } curve) ct.Years = new[] { curve };
 			if (t.TryGetProperty("words", out var w) && w.GetArrayLength() == 2) { ct.MinWords = w[0].GetInt32(); ct.MaxWords = w[1].GetInt32(); }
 			if (t.TryGetProperty("requires", out var rq)) ct.Requires = rq.EnumerateArray().Select(x => x.GetString()).ToArray();
@@ -405,6 +408,7 @@ namespace LabelMan.Naming {
 			string.Equals(pos, "selfTitle", StringComparison.OrdinalIgnoreCase) ||
 			string.Equals(pos, "leadSingle", StringComparison.OrdinalIgnoreCase) ||
 			string.Equals(pos, "titleTrack", StringComparison.OrdinalIgnoreCase) ||
+			string.Equals(pos, "shortYear", StringComparison.OrdinalIgnoreCase) ||   // "'65"
 			IsLineupPos(pos);
 
 		/// <summary>Slots that name a member of the act. With a Lineup they bind to the real person.</summary>
@@ -756,6 +760,7 @@ namespace LabelMan.Naming {
 
 		public bool GatePasses(ConstraintTemplate t, NamingContext ctx, GenreProfile genre) {
 			if (ctx.Year > 0 && (ctx.Year < t.GateMinYear || ctx.Year > t.GateMaxYear)) return false;
+			if (t.Needs != null && ctx.Facts != null && !ctx.Facts.Contains(t.Needs)) return false;
 			if (ctx.Lineup != null && !t.Cast.Admits(ctx.Lineup)) return false;
 			if (t.GateOrthography.HasValue && genre.Orthography != t.GateOrthography.Value) return false;
 			if (t.GateVoiceDim != null) {
@@ -772,13 +777,22 @@ namespace LabelMan.Naming {
 			if (string.IsNullOrEmpty(s)) return s;
 			var v = genre.Voice; var rng = ctx.Rng;
 			bool actName = outputType == "band" || outputType == "solo";
-			s = ApostropheDrop(s, v.ApostropheDropRate * (outputType == "song" ? 0.65 : 1.0), rng, actName);
+			// An album title quotes names as they are: "William Fleming Plays", never "William Flemin' Plays".
+			var quoted = new List<string>();
+			if (outputType == "album" && ctx.Slots != null)
+				foreach (var slot in new[] { "selfTitle", "leadSingle" })
+					if (ctx.Slots.TryGetValue(slot, out var name) && !string.IsNullOrWhiteSpace(name)) {
+						int at = s.IndexOf(name, StringComparison.Ordinal);
+						if (at >= 0) { s = s.Substring(0, at) + (char)(1 + quoted.Count) + s.Substring(at + name.Length); quoted.Add(name); }
+					}
+			s = ApostropheDrop(s, v.ApostropheDropRate * (outputType == "song" ? 0.65 : outputType == "album" ? 0.3 : 1.0), rng, actName);
 			s = Numerals(s, v.NumeralPreference, rng);
 			s = TitleCase(s);
 			// Act names (band/solo) don't take !/? punctuation — only titles do. A title built around a
 			// bound name (the act, the lead single) does not either: "Meet the Calloways?" is not a title.
 			bool isActName = outputType == "band" || outputType == "solo";
 			if (!isActName && (punctuate || !TitleSelection.Enabled)) s = Punctuation(s, v.PunctuationIntensity, rng);
+			for (int i = 0; i < quoted.Count; i++) s = s.Replace(((char)(1 + i)).ToString(), quoted[i]);
 			return CollapseSpaces(s);
 		}
 

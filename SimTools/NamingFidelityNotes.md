@@ -641,3 +641,41 @@ trains a sharper classifier. The final scores include the block list, which cost
 save/load round trip pass. The desk check passes with the game profile on seed 5005; on 1001, 2002, 3003, 4004, 6006 and 7007
 its world has no unsigned act with two flagged writers, so its fixture cannot be built. The old title data gives the same
 result on all seven seeds. Without the profile it passes on 2002 and 3003 (the runs quoted earlier in this file left it out).
+
+## Album titles, tuned to the LP chart by year (2026-12-24)
+
+**Data.** `album_chart_csv.py` turns the Kaggle Billboard 200 file into the weekly CSV the scorecard reads: 17 Aug 1963 to 1969,
+2,943 albums, casts, soundtracks and various-artists LPs left out. Earlier weeks in that file are one chart copied 32 times.
+It agrees with the utdata file on 99-100 of the top 100 wherever both exist. No licence is stated, so it is only measured
+against: nothing from it is in `Data/`. 1960-62 has no weekly source; those years follow the 1963 mix and the title curves.
+The scorecard now masks the act's name in album titles ("Zact"), so it judges the wording, not whose name it is.
+
+**What was wrong.** The act's name was in 35-46% of titles (real 25-31%), "...and Other..." in 4-8% (real 0-2%), "Sings/Plays"
+and "Songs/Music" at 2-4 times the real rate, one-word titles at 2-5% (real 4-18%), and no "Vol. 2". The generator did not know
+what the record was: a hits package could be "Sings Lullabies" and a studio debut "Greatest Hits" or "Live at ...".
+
+**What changed**
+- `AlbumFacts`: the title is told whether the LP is a studio set, live or a hits package (`Album.albumFormat`) and how many
+  LPs the act has out. Packages use `albumTitle._package`, live LPs mostly `._live`; a pattern can carry `"needs"`: "debut",
+  "earlier", "second" or "singer". A package whose name the act has already used becomes ", Vol. 2".
+- Shared sets `albumTitle._lead/_frames/_words/_phrases/_late/_programs` (words in `lexicon.albums.json`), at each genre's
+  own share with year curves. "!" ends about 10% of titles to 1966 and 2-3% by 1969.
+- A title track drops its part number and usually its parenthetical; half of those over five words are not used.
+- Dances wait for their year in album and song titles (no "Do the Freddie" in 1960). An act's name is quoted whole.
+- Soundtrack and cast LPs are named for a film or show ("Night Train to Istanbul", "The Mayor of Mulberry Street"); score cuts
+  are named cues, and other cuts are songs with names of their own instead of "(cue 6)" and "(song 10)".
+- `reserved.chart.json` also blocks 511 charted LP titles of 1967-69 (three or more words, from the utdata file).
+
+**Result** (mean of the seven yearly classifier scores, seeds 1001 / 2002)
+
+| | before | after |
+|---|---|---|
+| tuning half | .691 / .686 | .606 / .595 |
+| held-back half | .688 / .671 | .627 / .608 |
+| all, seed 1001 | .713 | .650 |
+
+Yearly shape checks off, whole chart: 5-9 of 33 before, 0-4 after.
+In the game: a 12-week game-profile run, save/load, the writers' book check and `--folk-easy-check` pass (that check called a promo
+method with an old argument list; fixed). All 30 packages that charted in the 12 weeks were titled as packages.
+
+The census assumes 10% packages and 6% live LPs, near the real chart. The game's own mix is a matter for the sim, not the titles.

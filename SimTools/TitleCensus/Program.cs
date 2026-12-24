@@ -58,6 +58,12 @@ public static class Program {
 			? args[gi + 1].Split(',').Select(s => (g: Enum.Parse<Genre>(s.Trim(), true), w: 1.0)).ToArray()
 			: Mix;
 		double wsum = mix.Sum(x => x.w);
+		// Charting LPs of 1963-69: about one in ten a hits package, one in twenty live; most by acts with an LP already out.
+		AlbumFacts PickFacts() {
+			double k = popRng.NextDouble(), n = popRng.NextDouble();
+			var kind = k < 0.10 ? AlbumKind.Package : k < 0.16 ? AlbumKind.Live : AlbumKind.Studio;
+			return new(kind, kind == AlbumKind.Studio && n < 0.3 ? 0 : n < 0.5 ? 1 : 3);
+		}
 		Genre PickGenre() { double r = popRng.NextDouble() * wsum; foreach (var x in mix) if ((r -= x.w) < 0) return x.g; return mix[^1].g; }
 
 		// --by-year N --out dir: N songs and N/3 albums for each year 1960-69, in history's genre mix for that year, from one world
@@ -82,7 +88,7 @@ public static class Program {
 					var g = PickYear(year, true);
 					var type = popRng.Chance(0.45) ? (popRng.Chance(0.75) ? ArtistType.SoloMale : ArtistType.SoloFemale) : ArtistType.Band;
 					string act = acts.GenerateActName(g, year, type, null, actRng), single = titles.SongTitle(g, year, $"bylp{year}-{i}", titleRng);
-					albumRows.Add($"{year}\t{g}\t{titles.AlbumTitle(g, year, act, false, single, $"bylp{year}-{i}", albumRng)}\t{act}");
+					albumRows.Add($"{year}\t{g}\t{titles.AlbumTitle(g, year, act, PickFacts(), single, $"bylp{year}-{i}", albumRng)}\t{act}");
 				}
 			}
 			File.WriteAllLines(Path.Combine(outTo, $"title-years-songs-{seed}.tsv"), songRows);
@@ -109,7 +115,7 @@ public static class Program {
 			var type = popRng.Chance(0.45) ? (popRng.Chance(0.75) ? ArtistType.SoloMale : ArtistType.SoloFemale) : ArtistType.Band;
 			string act = acts.GenerateActName(g, year, type, null, actRng);
 			string single = titles.SongTitle(g, year, "lp" + i, titleRng);
-			albums.Add((g, act, single, titles.AlbumTitle(g, year, act, false, single, "lp" + i, albumRng)));
+			albums.Add((g, act, single, titles.AlbumTitle(g, year, act, PickFacts(), single, "lp" + i, albumRng)));
 		}
 		double secs = (DateTime.UtcNow - t0).TotalSeconds;
 

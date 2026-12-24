@@ -150,7 +150,7 @@ namespace LabelMan.Naming {
 			["Sings"] = "Sing", ["Plays"] = "Play", ["Swings"] = "Swing", ["Rocks"] = "Rock", ["Goes"] = "Go",
 			["Meets"] = "Meet", ["Salutes"] = "Salute", ["Celebrates"] = "Celebrate", ["Presents"] = "Present",
 			["Conducts"] = "Conduct", ["Is"] = "Are", ["Has"] = "Have", ["Does"] = "Do", ["Remembers"] = "Remember",
-			["Twists"] = "Twist", ["Strikes"] = "Strike", ["Returns"] = "Return", ["Dances"] = "Dance" };
+			["Twists"] = "Twist", ["Strikes"] = "Strike", ["Rides"] = "Ride", ["Entertains"] = "Entertain", ["Returns"] = "Return", ["Dances"] = "Dance" };
 
 		/// <summary>Fixes for any song or album title: doubled articles; "?" only on a question.</summary>
 		public static string Title(string s) {
@@ -189,6 +189,10 @@ namespace LabelMan.Naming {
 			if (string.IsNullOrWhiteSpace(act)) return s;
 			int i = s.IndexOf(act, StringComparison.OrdinalIgnoreCase);
 			if (i < 0) return s;
+			s = Regex.Replace(s, "(?<=" + Regex.Escape(act) + ")'s\\b", m => act.EndsWith("s", StringComparison.OrdinalIgnoreCase) ? "'" : "'s");   // "The Ravens' Greatest Hits"
+			// "The Sensational the Ravens", "More the Ravens": an act billed with an adjective drops its own article
+			if (i > 0 && act.StartsWith("The ", StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(s.Substring(0, i), @"^(The [\w-]+|More) $"))
+				return s.Substring(0, i) + s.Substring(i + 4);
 			// "Here's The Dean Brothers" -> "Here's the Dean Brothers": the act's article is lower-case mid-title.
 			if (i > 0 && act.StartsWith("The ", StringComparison.Ordinal)) {
 				s = s.Substring(0, i) + "the " + s.Substring(i + 4);

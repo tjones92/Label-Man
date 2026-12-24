@@ -1097,6 +1097,14 @@ public static class CompositionCatalogService {
 	internal static SongComposition AdmitExternalMediaTheme(Record record,int year) {
 		return CreateExternalMediaComposition(record,year,0);
 	}
+	/// <summary>"Theme from ..." and named cues on a score; the title song, then songs of its own, on a cast or song-film LP.</summary>
+	private static string MediaCutTitle(Record record,int year,int cut,bool instrumental,string id) {
+		if(cut==0)return instrumental?"Theme from "+record.title:record.title;
+		if(instrumental)return TitleNaming.CueTitle(record.recordId,cut);
+		bool stage=record.album.externalMedia.sourceType==ExternalMediaSourceType.StageCast;
+		if(stage&&cut==1)return "Overture";
+		return NameGenerator.Instance?.ClaimSongTitle(stage?Genre.TraditionalPop:record.primaryGenre,year,"media|"+id)??$"{record.title} (song {cut+1})";
+	}
 	private static SongComposition CreateExternalMediaComposition(Record record,int year,int cut) {
 		if(record?.album?.externalMedia==null||record.album.albumFormat!=AlbumFormat.Soundtrack||string.IsNullOrEmpty(record.recordId))return null;
 		string id=cut==0?"song_media_theme_"+record.recordId:$"song_media_cut_{record.recordId}_{cut:D2}";
@@ -1104,7 +1112,7 @@ public static class CompositionCatalogService {
 		float U(string salt)=>RepertoireTaxonomy.Unit(id+"|"+salt);
 		var media=record.album.externalMedia;
 		bool instrumental=media.sourceType==ExternalMediaSourceType.FilmScore;
-		var song=new SongComposition {songId=id,title=record.title+(cut==0?" (theme)":instrumental?$" (cue {cut+1})":$" (song {cut+1})"),primaryGenre=Genre.EasyListening,secondaryGenre=Genre.TraditionalPop,
+		var song=new SongComposition {songId=id,title=MediaCutTitle(record,year,cut,instrumental,id),primaryGenre=Genre.EasyListening,secondaryGenre=Genre.TraditionalPop,
 			originYear=year,originKind=cut==0?SongOriginKind.ExternalMediaTheme:SongOriginKind.ExternalMediaComposition,repertoireFirstReleaseYear=year,
 			externalMediaSourceRecordId=record.recordId,externalMediaSourceType=media.sourceType,
 			compositionQuality=.5f+media.criticalPrestige*.3f,melodicStrength=.55f+U("melody")*.25f,lyricQuality=instrumental?0:.5f+U("lyric")*.25f,

@@ -29,11 +29,21 @@ SHAPES = {
     'number': r'\b(\d+|one|two|three|four|five|six|seven|ten|hundred|thousand|million)\b', 'part / theme': r'(\bpart\b|\bpt\b|\btheme\b)',
     'and': r"\b(and|'n'|&)\b", 'colour': r'\b(red|blue|green|white|black|yellow|purple|gold|golden|silver|brown|pink|gray|grey|orange)\b'}
 ALBUM_SHAPES = {
-    'named for the act': None, 'greatest / best / golden hits': r'\b(greatest|best of|hits|golden)\b', 'live / at the / concert': r'\b(live|in concert|at the|in person|on stage)\b',
+    'named for the act': None, 'act named in title': None, 'greatest / best / golden hits': r'\b(greatest|best of|hits|golden)\b', 'live / at the / concert': r'\b(live|in concert|at the|in person|on stage)\b',
     'sings / plays': r'\b(sings?|plays?|swings?)\b', 'soundtrack words': r'\b(soundtrack|original cast|theme|movie|film|music from)\b',
     'songs / music / sound': r'\b(songs?|music|sounds?|melod|ballads?)\b', 'and other': r'\band other\b', 'volume': r'\b(vol\.?|volume)\b', 'christmas': r'\bchristmas\b'}
 clean = lambda t: re.sub(r'\s+', ' ', t.replace('’', "'")).strip()
 words = lambda t: re.findall(r"[a-z]+(?:'[a-z]*)?", t.lower())
+
+
+def mask(title, act):
+    """The act's own name in its album title becomes one word, so a classifier judges the wording, not whose name it is."""
+    for part in sorted((re.sub(r'^the ', '', p, flags=re.I) for p in re.split(r'\s+(?:&|and|with|featuring)\s+|, ', act) if p), key=len, reverse=True):
+        title = re.sub(r'(\bthe )?\b' + re.escape(part) + r'(?!\w)', 'Zact', title, flags=re.I)
+        if len(part.split()) == 2:   # Sinatra's ..., Connie Sings ...
+            for w in part.split():
+                if len(w) > 3: title = re.sub(r'\b' + re.escape(w) + r'(?!\w)', 'Zact', title)
+    return title
 
 
 def load_real(path, lo, hi, part='all'):
@@ -67,6 +77,7 @@ def load_game(paths, lo, hi):
 
 
 def share(rows, name, rx):
+    if name == 'act named in title': return sum('Zact' in mask(t, a) for t, a in rows) / len(rows)
     if rx is None: return sum(a != '' and re.sub(r'\W', '', a.lower()) == re.sub(r'\W', '', t.lower()) for t, a in rows) / len(rows)
     q = re.compile(rx, re.I); return sum(bool(q.search(t)) for t, _ in rows) / len(rows)
 
@@ -122,14 +133,14 @@ def main():
     P(f'title realism: {a.kind}, {years[0]}-{years[-1]}; real {sum(len(H[y]) for y in years)}, generated {sum(len(G[y]) for y in years)}')
 
     P('\n== tell-tale: can a classifier pick out the generated title? (0.50 = no; halves of history against each other = floor)')
-    fakes = []
+    fakes = []; album = a.kind == 'albums'
     for y in years:
-        real, fake = [t for t, _ in H[y]], [t for t, _ in G[y]]
+        real, fake = [mask(t, x) if album else t for t, x in H[y]], [mask(t, x) if album else t for t, x in G[y]]
         s, top = telltale(real, fake, rng); fakes += [(v, y, t) for v, t in top[:40]]
         idx = rng.permutation(len(real)); h = len(real) // 2
         floor, _ = telltale([real[i] for i in idx[:h]], [real[i] for i in idx[h:]], rng)
         P(f'{y}  AUC {s:.3f}   floor {floor:.3f}')
-    allr, allg = [t for y in years for t, _ in H[y]], [t for y in years for t, _ in G[y]]
+    allr, allg = [mask(t, x) if album else t for y in years for t, x in H[y]], [mask(t, x) if album else t for y in years for t, x in G[y]]
     s, top = telltale(allr, allg, rng); P(f'all   AUC {s:.3f}')
     P('most obviously generated: ' + ' | '.join(t for _, t in top[:40]))
     P('least obviously generated: ' + ' | '.join(t for _, t in top[-25:]))

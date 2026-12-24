@@ -627,6 +627,28 @@ public static class Program {
 		True("a clause is not a question", TitlePolish.Title("What a Night?") == "What a Night" && TitlePolish.Title("When You Smile?") == "When You Smile" && TitlePolish.Title("What Did I Do?") == "What Did I Do?" && TitlePolish.Title("Why Can't We Start Over?") == "Why Can't We Start Over?");
 		True("no wrong article in a drawn title", !drawn.Any(t => System.Text.RegularExpressions.Regex.IsMatch(t, @"\b[Aa] [AEI]\w")));
 
+		// album titles say what the record is
+		string[] Lps(AlbumFacts facts, string act, int year = 1965, string lead = "Blue Doorbell", int n = 400) { var t = Make(); return Enumerable.Range(0, n).Select(i => t.AlbumTitle(genres[i % 5], year, act, facts, lead, "lp" + i, Key(i)(0))).ToArray(); }
+		bool Hits(string t) => System.Text.RegularExpressions.Regex.IsMatch(t, @"(Hits|Best of|Gold\b|Golden|Story)");
+		bool LiveAt(string t) => System.Text.RegularExpressions.Regex.IsMatch(t, @"(\bLive\b|in Concert|on Stage|Opening Night)");
+		var debut = Lps(new(AlbumKind.Studio, 0), "The Ravens"); var later = Lps(new(AlbumKind.Studio, 3), "The Ravens"); var packages = Lps(new(AlbumKind.Package, 3), "The Ravens");
+		True("a hits package is titled as one", packages.All(Hits));
+		True("a studio LP is never a hits package of its act", !debut.Concat(later).Any(t => t.Contains("Greatest Hits") || t.Contains("Best of") || t.Contains("Newest Hits")));
+		True("only an act with an LP out comes back with another", !debut.Any(t => t.Contains("Again") || t.Contains("More of") || t.Contains("Vol. 2") || t.StartsWith("The New ")));
+		True("only a debut introduces the act", !later.Any(t => t.StartsWith("Meet ") || t.StartsWith("Introducing ") || t.StartsWith("Presenting ")) && debut.Any(t => t.StartsWith("Meet ") || t.StartsWith("Introducing ")));
+		True("most live LPs say so", Lps(new(AlbumKind.Live, 3), "The Ravens").Count(LiveAt) > 200);
+		True("an act's name is quoted whole and owns its hits", packages.Any(t => t.Contains("The Ravens' ")) && !packages.Any(t => t.Contains("s's")) && !Lps(new(AlbumKind.Studio, 3), "William Fleming").Any(t => t.Contains("Flemin'")));
+		var shelf = Make(); var volumes = Enumerable.Range(0, 60).Select(i => shelf.AlbumTitle(Genre.TeenPop, 1965, "The Ravens", new(AlbumKind.Package, 3), null, "same act", Key(i)(0))).ToArray();
+		True("a second package of the same name is Vol. 2", volumes.Any(t => t.EndsWith("Vol. 2") || t.EndsWith("Vol. 2!")) && volumes.Distinct().Count() == volumes.Length);
+		True("a title track loses its part number", TitleNaming.LeadAsAlbum("Do It Right (Part 1)") == "Do It Right" && TitleNaming.LeadAsAlbum("Forever") == "Forever");
+		True("dances wait for their year", !Lps(new(AlbumKind.Studio, 3), "The Ravens", 1960, null, 1500).Any(t => System.Text.RegularExpressions.Regex.IsMatch(t, @"\b(Frug|Jerk|Swim|Monkey|Freddie|Boogaloo|Limbo)\b")));
+
+		True("an adjective takes the act's article", TitlePolish.Album("The Sensational The Ravens", "The Ravens", null) == "The Sensational Ravens" && TitlePolish.Album("The Best of The Ravens", "The Ravens", null) == "The Best of the Ravens");
+		var screen = Make(); var films = Enumerable.Range(0, 200).Select(i => screen.ScreenTitle(i % 3 == 0, 1963, Key(i)(0))).ToArray();
+		True("films and shows are named once each", films.All(t => !string.IsNullOrWhiteSpace(t)) && films.Distinct(StringComparer.OrdinalIgnoreCase).Count() == films.Length);
+		Console.WriteLine("  " + string.Join(" | ", films.Take(24)));
+		True("a score's cues are all different", Enumerable.Range(0, 50).All(f => Enumerable.Range(1, 15).Select(c => TitleNaming.CueTitle("gen_" + f, c)).Distinct().Count() == 15));
+
 		// a multi-word title is held by one song: a second claim on the same key moves on until the first gives it back
 		int at = Array.FindIndex(drawn, t => Words(t) >= 4);
 		var fresh = Make();

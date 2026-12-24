@@ -330,10 +330,14 @@ public partial class NameGenerator : Node {
 	/// artistId here, matching GenerateSongTitle, while artistName keeps filling the slots.
 	/// Defaults to artistName so existing callers are unchanged.
 	/// </param>
-	public string GenerateAlbumTitle(Genre genre, int year, string artistName, bool isCompilation = false, string leadSingle = null, string artistKey = null) {
+	public string GenerateAlbumTitle(Genre genre, int year, string artistName, AlbumFacts facts, string leadSingle = null, string artistKey = null) {
 		if (_engine == null) return artistName;
-		return _titles.AlbumTitle(genre, year, artistName, isCompilation, leadSingle, artistKey, _albumRng);
+		return _titles.AlbumTitle(genre, year, artistName, facts, leadSingle, artistKey, _albumRng);
 	}
+
+	/// <summary>A film's or show's name, for its soundtrack or cast LP: keyed, so it moves no title stream.</summary>
+	public string ScreenTitle(bool stage, int year, string key) =>
+		_engine == null ? null : _titles.ScreenTitle(stage, year, KeyedTitleRng("screen|" + key, 0));
 
 	public string GenerateInstrumentalTitle(Genre genre, int year) {
 		if (_engine == null) return "Instrumental";

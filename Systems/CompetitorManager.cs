@@ -2014,7 +2014,7 @@ public partial class CompetitorManager : Node {
 			projectRole = ProjectRecordRole.None,
 			albumProjectId = string.Empty
 		};
-		record.title = NameGenerator.Instance?.GenerateSongTitle(genre, date.year, record.artistId) ?? $"Soundtrack {generatedRecordCounter}";
+		record.title = NameGenerator.Instance?.ScreenTitle(profile.sourceType == ExternalMediaSourceType.StageCast, date.year, record.recordId) ?? $"Soundtrack {generatedRecordCounter}";
 		// Set for consistency; a soundtrack carries no roster artistId, so it can never publish
 		// a cultural event -- an externally originated tie-in has no act to be influenced BY.
 		album.artisticMerit = ArtisticMeritService.Evaluate(record, label.productionQuality);
@@ -4368,7 +4368,7 @@ public partial class CompetitorManager : Node {
 		if (format == ReleaseFormat.Album) {
 			record.album = GenerateAlbum(label, artist, year, record.recordId, record.secondaryGenre, openingDate);
 			if (PolarSongBehavior.UsePolarFitSelection && record.album.trackRefs.Length + record.album.nonSingleTracks.Length == 0) return null;
-			record.title = GenerateAlbumTitle(record, year);
+			record.title = GenerateAlbumTitle(record, artist, year);
 			record.hookStrength = record.album.pooledAppeal;
 			record.productionQuality = Mathf.Clamp(record.album.pooledAppeal * 0.75f + label.productionQuality * 0.25f, 0f, 1f);
 			record.danceability = record.album.pooledAppeal;
@@ -4619,7 +4619,7 @@ public partial class CompetitorManager : Node {
 		return album;
 	}
 
-	private static string GenerateAlbumTitle(Record record, int year) {
+	private static string GenerateAlbumTitle(Record record, SimulatedArtist artist, int year) {
 		// The tracklist is already built (GenerateAlbum ran before this), so we can designate a lead
 		// single and route through the genre album sets — "Music for Lovers", "Meet The Ravens",
 		// lead-single-titled — instead of borrowing the song-title generator (doc C).
@@ -4629,9 +4629,20 @@ public partial class CompetitorManager : Node {
 		// the re-key applied to GenerateSongTitle. Collapsing the two -- passing the id for both,
 		// as the song-title call does -- would ship albums called artist_04047.
 		string leadSingle = DesignateLeadSingleTitle(record.album);
+		// The title says what the record is: only a hits package is "Greatest Hits", only a live LP "Live at ...".
+		var kind = record.album?.albumFormat switch {
+			AlbumFormat.Compilation => AlbumKind.Package, AlbumFormat.Live => AlbumKind.Live, _ => AlbumKind.Studio };
 		string generated = NameGenerator.Instance?.GenerateAlbumTitle(record.primaryGenre, year, record.artistName,
-			false, leadSingle, record.artistId);
+			new AlbumFacts(kind, EarlierAlbums(artist)), leadSingle, record.artistId);
 		return string.IsNullOrWhiteSpace(generated) ? $"{record.artistName} Album" : generated;
+	}
+
+	/// <summary>LPs the act already has out: its opening career's and those released since.</summary>
+	private static int EarlierAlbums(SimulatedArtist artist) {
+		if (artist == null) return 0;
+		var singles = new HashSet<string>(artist.releasedSingleIds ?? new List<string>());
+		return (artist.publicHistory?.Count(e => e?.format == ReleaseFormat.Album) ?? 0)
+			+ (artist.releaseHistory?.Count(id => !singles.Contains(id)) ?? 0);
 	}
 
 	/// <summary>Pick the track whose title frames the album: a referenced hit for a compilation, else

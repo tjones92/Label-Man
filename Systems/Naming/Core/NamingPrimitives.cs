@@ -142,11 +142,14 @@ namespace LabelMan.Naming {
 		/// <summary>The act's real members, when naming an act. Person slots bind to them and
 		/// lineup-claiming words are checked against them (see Lineup.cs). Null = draw blind.</summary>
 		public Lineup Lineup;
+		/// <summary>What is true of the thing being named ("debut", "earlier", "singer"): a template that "needs" a fact is
+		/// used only when it is here. Null = nothing known, so nothing is ruled out.</summary>
+		public HashSet<string> Facts;
 
 		public NamingContext Clone() => new NamingContext {
 			Genre = Genre, Year = Year, ArtistType = ArtistType, RegionId = RegionId,
 			LabelArchetype = LabelArchetype, StyleTags = new List<string>(StyleTags),
-			TagSets = TagSets, Slots = Slots, Rng = Rng, Extras = Extras, Lineup = Lineup
+			TagSets = TagSets, Slots = Slots, Rng = Rng, Extras = Extras, Lineup = Lineup, Facts = Facts
 		};
 	}
 }
