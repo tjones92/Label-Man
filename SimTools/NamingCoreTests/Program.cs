@@ -32,6 +32,7 @@ public static class Program {
 		TestTitleSelection();
 		TestClaimedTitles();
 		TestPeople();
+		TestGirlGroups();
 		Console.WriteLine($"\n{total - fails}/{total} passed" + (fails == 0 ? "  ALL GREEN" : $"  ({fails} FAILED)"));
 		Environment.Exit(fails == 0 ? 0 : 1);
 	}
@@ -643,6 +644,29 @@ public static class Program {
 		// a keyed person is the same every time
 		Func<string, double> Keyed(string key) => part => new DeterministicRandom((key + part).Aggregate(14695981039346656037UL, (h, c) => (h ^ c) * 1099511628211UL)).NextDouble();
 		True("a keyed name is stable", Enumerable.Range(0, 50).All(i => people.Worker("club", "chicago", false, Keyed("k" + i)) == people.Worker("club", "chicago", false, Keyed("k" + i))));
+	}
+
+	static void TestGirlGroups() {
+		Console.WriteLine("== Girl groups ==");
+		var d = new System.IO.DirectoryInfo(System.IO.Directory.GetCurrentDirectory());
+		while (d != null && !System.IO.File.Exists(System.IO.Path.Combine(d.FullName, "Data", "Naming", "grammar.json"))) d = d.Parent;
+		if (d == null) { True("Data/Naming found above the working directory", false); return; }
+		var naming = ActNaming.Load(f => {
+			string p = System.IO.Path.Combine(d.FullName, "Data", "Naming", f);
+			return System.IO.File.Exists(p) ? System.IO.File.ReadAllText(p) : null; }, out _);
+		var rng = new DeterministicRandom(5UL);
+		string Symbol(Genre g, ArtistType type, params bool[] female) {
+			var l = new Lineup();
+			for (int i = 0; i < female.Length; i++) l.People.Add(new LineupPerson("Mary" + i, "Jones", female[i]));
+			var ctx = naming.MakeContext(g, 1962, type, rng);
+			ctx.Lineup = l;
+			return naming.ChooseArtistSymbol(g, 1962, type, ctx);
+		}
+		foreach (Genre g in new[] { Genre.TeenPop, Genre.Soul, Genre.RnB, Genre.DooWop })
+			Eq($"{g}: three women", Symbol(g, ArtistType.VocalGroup, true, true, true), "bandName.girlGroup");
+		True("one man in it: not a girl group", Symbol(Genre.TeenPop, ArtistType.VocalGroup, true, true, false) != "bandName.girlGroup");
+		True("a band of women is not a girl group", Symbol(Genre.TeenPop, ArtistType.Band, true, true, true) != "bandName.girlGroup");
+		True("a gospel group keeps gospel billing", Symbol(Genre.Gospel, ArtistType.VocalGroup, true, true, true) != "bandName.girlGroup");
 	}
 
 	static void TestClaimedTitles() {

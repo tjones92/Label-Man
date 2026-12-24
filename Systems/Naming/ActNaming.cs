@@ -280,6 +280,9 @@ public sealed class ActNaming {
 	private string ChooseBandSymbol(Genre genre, int year, ArtistType artistType, NamingContext ctx) {
 		var rng = ctx.Rng;
 		var leader = ctx.Lineup?.Leader;
+		// Three or more women singing pop or rhythm and blues are billed as a girl group.
+		if (IsAllWomanVocalGroup(genre, artistType, ctx.Lineup) && Engine.HasNameSet("bandName.girlGroup"))
+			return "bandName.girlGroup";
 		// Band-leader demographic for $name / $gender. With a lineup the person slots bind to real
 		// members, so only the leader's sex still matters (honorific/nickname gender agreement).
 		bool leaderBlack = IsAfricanAmericanGenre(genre) && rng.Chance(0.8);
@@ -305,6 +308,10 @@ public sealed class ActNaming {
 		}
 		return Router.Resolve("bandName", genre.ToString()) ?? "bandName.default";
 	}
+
+	private static bool IsAllWomanVocalGroup(Genre genre, ArtistType type, Lineup lineup) =>
+		type is ArtistType.VocalGroup or ArtistType.Trio && lineup is { Size: >= 3 } && lineup.People.All(p => p.Female) &&
+		genre is Genre.TeenPop or Genre.Soul or Genre.RnB or Genre.DooWop or Genre.Motown or Genre.GirlGroup;
 
 	private static bool DetermineIfBand(Genre genre, ArtistType artistType, IRandom rng) {
 		if (artistType == ArtistType.SoloMale || artistType == ArtistType.SoloFemale) return false;

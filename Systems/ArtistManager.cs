@@ -623,14 +623,40 @@ public sealed class LaborMarketWeeklySnapshot {
 		}
 	}
 	
+	// --no-girl-groups: the same-seed comparator, leaving vocal groups as they were formed before. Never persisted.
+	internal static bool AuditGirlGroups = !OS.GetCmdlineUserArgs().Contains("--no-girl-groups");
+
+	/// <summary>
+	/// The chance a vocal group forming this year is all women. Genre-market-v2 canonicalizes GirlGroup and Motown away
+	/// before an act is generated, so the genre can no longer say so. All-women acts were 32 of the 113 vocal-group
+	/// entries on the 1960-65 year-end Hot 100s; the split by genre, and the fall after 1965, are judgement.
+	/// </summary>
+	internal static float AllWomanGroupShare(Genre genre, int year) {
+		float share = genre switch {
+			Genre.TeenPop => .45f, Genre.Soul => .35f, Genre.RnB => .25f, Genre.DooWop => .15f, _ => 0f
+		};
+		return share * (year <= 1965 ? 1f : year == 1966 ? .75f : .5f);
+	}
+
+	/// <summary>Keyed on the world seed and the act, so it takes nothing from the population or global stream.</summary>
+	private static bool RollAllWomanGroup(SimulatedArtist artist, Genre genre, int year) =>
+		GenreMarketV2.Enabled && AuditGirlGroups &&
+		RepertoireTaxonomy.Unit($"{SimulationSeedBootstrap.RequestedSeed}|girl-group|{artist.artistId}") < AllWomanGroupShare(genre, year);
+
+	/// <summary>Read from the lineup, so nothing extra is saved.</summary>
+	internal static bool IsAllWomanGroup(SimulatedArtist artist) =>
+		artist?.type == ArtistType.VocalGroup && artist.members.Count > 0 && artist.members.All(m => !m.isMale);
+
 	private void GenerateVocalGroup(SimulatedArtist artist, Genre genre, int year) {
 		bool isGirlGroup = genre == Genre.GirlGroup || (genre == Genre.Motown && Randf() > 0.6f);
+		// Each member's sex is still drawn and then overridden, so the population stream does not move.
+		bool allWoman = !isGirlGroup && RollAllWomanGroup(artist, genre, year);
 		int memberCount = RandInt(3, 6);
 		bool hasLeadDesignated = false;
 		string background = NameGenerator.Instance?.RollActBackground(genre, artist.homeRegion);
 		
 		for (int i = 0; i < memberCount; i++) {
-			bool isMale = !isGirlGroup && (Randf() < 0.85f);
+			bool isMale = !isGirlGroup && (Randf() < 0.85f) && !allWoman;
 			var musician = GenerateMusician(isMale, genre, year, background, artist.homeRegion);
 			
 			if (!hasLeadDesignated && Randf() > 0.3f) {

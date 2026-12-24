@@ -2042,7 +2042,8 @@ public static class BandLifeService {
 			if (p == null) return null;
 			hire = p.person;
 		} else {
-			bool male = departed?.isMale ?? BandLife.Unit($"player-hire|{a.artistId}|{year}|sex") < 0.72f;
+			bool male = departed?.isMale ??
+				(!ArtistManager.IsAllWomanGroup(a) && BandLife.Unit($"player-hire|{a.artistId}|{year}|sex") < 0.72f);
 			hire = GenerateKeyedPerson(a, role, male, year, $"player-hire|{a.artistId}|{departed?.personId}|{year}|{a.members.Count}");
 		}
 		JoinAct(hire, a, role, lead, writer && hire.creativity > 0.55f, year);
