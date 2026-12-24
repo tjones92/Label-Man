@@ -613,3 +613,31 @@ Album faults, 1967-69: "X and Other <adjective> <noun>" 5-7% against under 1%; "
 against 0.1-0.4%; "Sings", "Songs", "with", "Blues Band" too common; one-word titles 2-3% against 8-15% and rising; no
 "Vol. 2"; "Greatest Hits" about two thirds as common as it should be; named for the act 10-12% against 4-7%. Small defect: "An Evening With"
 and "An Evening with" are both produced. The 1967-69 album figures say nothing about 1960-66.
+
+## Everyday songs, tuned to the chart by year (2026-12-24)
+
+**Cause.** The pools of full-sentence titles were tiny (soul 8, doo-wop 8). Once they ran out, nearly everything fell back on
+the "I ... You / ... Me" clause module, so "you" and "me" took over later in the decade and "love", "is" and one-word titles fell.
+
+**What changed**
+- `lexicon.songs.json`: about 2,670 phrase parts that agree with each other, used by four shared modules in `templates.json`:
+  `songTitle._everyday` (he/she/we, is/are/be, love, numbers, your/his/her, if you...), `._dances`, `._soulSides` ("(Part 1)")
+  and `._themes` ("Theme from ..."). Each genre set includes them at its own share.
+- `"years": {"1960": 1, "1966": 0.4}` on a pattern, an include or a word group makes it rise and fall by year (`YearCurve`).
+  Word pools are now cached by year; before, the first year drawn in an epoch set the era weights for the whole epoch.
+- Dropped the soul patterns that put any gerund in any place ("Holding in the Hollow"); cut the weight of "X of Y" patterns.
+- "An" before a vowel; no "?" on a clause ("What a Night", "When You Smile"); "'n'" is rare in song titles.
+- `reserved.chart.json`: every Hot 100 title of 1958-69 with three or more words (4,525) is blocked. Shorter ones may recur.
+
+**Result** (full chart, mean of ten yearly classifier scores, seed 1001): .79 before, .67 after (.67 on seed 2002). Yearly
+shape checks off: 5-12 of 23 before, 0-3 after. Tuned on one fixed half of the chart (`--part tune`); on the half never used
+for tuning (`--part hold`): .74 before, .64 / .63 after. Scores are comparable only at the same history size: a bigger sample
+trains a sharper classifier. The final scores include the block list, which costs a little realism.
+
+**Still off:** he/she about twice the real rate before 1963; "and" half the real rate; dance titles still 2% in 1969 against
+0.4%; one-word titles 17% falling to 4% against a steadier 8-13%, because that pool still thins late in the decade.
+
+**In the game:** the 8-week game-profile run (seed 1001) finished without errors; the writers' book check (45) and the 3-week
+save/load round trip pass. The desk check passes with the game profile on seed 5005; on 1001, 2002, 3003, 4004, 6006 and 7007
+its world has no unsigned act with two flagged writers, so its fixture cannot be built. The old title data gives the same
+result on all seven seeds. Without the profile it passes on 2002 and 3003 (the runs quoted earlier in this file left it out).

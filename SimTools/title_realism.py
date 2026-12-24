@@ -36,7 +36,7 @@ clean = lambda t: re.sub(r'\s+', ' ', t.replace('’', "'")).strip()
 words = lambda t: re.findall(r"[a-z]+(?:'[a-z]*)?", t.lower())
 
 
-def load_real(path, lo, hi):
+def load_real(path, lo, hi, part='all'):
     first = {}
     with open(path, encoding='utf-8-sig', newline='') as f:
         rd = csv.DictReader(f)
@@ -52,6 +52,7 @@ def load_real(path, lo, hi):
     out = defaultdict(list)
     for (t, a), d in first.items():
         y = int(d[:4])
+        if part != 'all' and (zlib.crc32(t.lower().encode()) % 2 == 0) != (part == 'tune'): continue
         if y >= lo or (weeks is None and d >= f'{lo - 1}-12-25'): out[max(y, lo)].append((t, a))   # the chart dated the last days of the year before
     return out
 
@@ -113,9 +114,10 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--kind', choices=['songs', 'albums'], default='songs')
     ap.add_argument('--real', required=True); ap.add_argument('--game', nargs='+', required=True)
     ap.add_argument('--from', dest='lo', type=int, default=1960); ap.add_argument('--to', dest='hi', type=int, default=1969); ap.add_argument('--out')
+    ap.add_argument('--part', choices=['all', 'tune', 'hold'], default='all', help='score against one fixed half of history: tune on one, confirm on the other')
     a = ap.parse_args(); rng = np.random.default_rng(7); lines = []
     def P(s=''): print(s); lines.append(s)
-    H, G = load_real(a.real, a.lo, a.hi), load_game(a.game, a.lo, a.hi)
+    H, G = load_real(a.real, a.lo, a.hi, a.part), load_game(a.game, a.lo, a.hi)
     years = [y for y in sorted(H) if len(H[y]) >= 60 and y in G]
     P(f'title realism: {a.kind}, {years[0]}-{years[-1]}; real {sum(len(H[y]) for y in years)}, generated {sum(len(G[y]) for y in years)}')
 

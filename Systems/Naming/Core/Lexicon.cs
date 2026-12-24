@@ -34,6 +34,7 @@ namespace LabelMan.Naming {
 			public int? eraStart { get; set; }
 			public int? eraEnd { get; set; }
 			public double? weight { get; set; }
+			public Dictionary<string, double> years { get; set; }
 			public string source { get; set; } // provenance only
 		}
 		private sealed class Removal {
@@ -60,6 +61,7 @@ namespace LabelMan.Naming {
 			var file = JsonSerializer.Deserialize<GroupFile>(json, JsonOpts) ?? new GroupFile();
 			foreach (var g in file.groups) {
 				if (string.IsNullOrWhiteSpace(g.pos) || g.words == null) continue;
+				var years = g.years == null ? null : new YearCurve(g.years);
 				var tags = new HashSet<string>(g.tags ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
 				foreach (var w in g.words) {
 					if (string.IsNullOrEmpty(w)) continue;
@@ -70,7 +72,8 @@ namespace LabelMan.Naming {
 						GenreAffinity = g.genreAffinity,
 						EraStart = g.eraStart,
 						EraEnd = g.eraEnd,
-						Weight = g.weight ?? 1.0
+						Weight = g.weight ?? 1.0,
+						Years = years
 					});
 				}
 			}

@@ -170,6 +170,13 @@ namespace LabelMan.Naming {
 		public string Type;                 // band | solo | song | album
 		public string Pattern;              // literal text + %pos#k:inflect% slots
 		public double Weight = 1.0;
+		/// <summary>How common the pattern is by year: its own curve and those of the includes that brought it in.</summary>
+		public YearCurve[] Years = Array.Empty<YearCurve>();
+		public double WeightIn(int year) {
+			double w = Weight <= 0 ? 1 : Weight;
+			foreach (var c in Years) w *= c.At(year);
+			return w;
+		}
 		public int MinWords = 1, MaxWords = 12;
 		public string[] Requires;           // genre must have these pos pools non-empty after filter
 		public string[] Forbids;
@@ -244,9 +251,10 @@ namespace LabelMan.Naming {
 
 		/// <summary>The same template at a different weight (a shared set included into a genre set).
 		/// Shares the compiled segments; the id is unchanged, so the satisfiability cache is shared too.</summary>
-		public ConstraintTemplate Scaled(double scale) {
+		public ConstraintTemplate Scaled(double scale, YearCurve years = null) {
 			var c = (ConstraintTemplate)MemberwiseClone();
 			c.Weight = Weight * scale;
+			if (years != null) c.Years = Years.Append(years).ToArray();
 			return c;
 		}
 
@@ -263,14 +271,14 @@ namespace LabelMan.Naming {
 				CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true });
 			// { "include": "songTitle._loveClauses", "scale": 0.8 } splices a shared set into this one, each
 			// template's weight multiplied by scale (one level deep; shared sets are named "kind._name").
-			var includes = new Dictionary<string, List<(int at, string from, double scale)>>(StringComparer.Ordinal);
+			var includes = new Dictionary<string, List<(int at, string from, double scale, YearCurve years)>>(StringComparer.Ordinal);
 			foreach (var sym in doc.RootElement.EnumerateObject()) {
 				if (sym.Value.ValueKind != System.Text.Json.JsonValueKind.Array) continue;
 				var list = new List<ConstraintTemplate>();
 				foreach (var t in sym.Value.EnumerateArray()) {
 					if (t.TryGetProperty("include", out var inc)) {
 						if (!includes.TryGetValue(sym.Name, out var l)) includes[sym.Name] = l = new();
-						l.Add((list.Count, inc.GetString(), Dbl(t, "scale", 1.0)));
+						l.Add((list.Count, inc.GetString(), Dbl(t, "scale", 1.0), Curve(t)));
 						continue;
 					}
 					list.Add(ParseOne(t));
@@ -285,10 +293,10 @@ namespace LabelMan.Naming {
 				if (!stack.Add(name)) return;   // a cycle: leave the inner reference unspliced
 				var list = result[name];
 				// splice from the back so earlier insertion points stay valid
-				foreach (var (at, from, scale) in incs.OrderByDescending(x => x.at)) {
+				foreach (var (at, from, scale, years) in incs.OrderByDescending(x => x.at)) {
 					Resolve(from, stack);
 					if (!result.TryGetValue(from, out var shared)) continue;
-					list.InsertRange(at, shared.Select(t => t.Scaled(scale)));
+					list.InsertRange(at, shared.Select(t => t.Scaled(scale, years)));
 				}
 				stack.Remove(name);
 				done.Add(name);
@@ -302,6 +310,7 @@ namespace LabelMan.Naming {
 				Id = Str(t, "id"), Type = Str(t, "type"), Pattern = Str(t, "pattern"),
 				Weight = Dbl(t, "weight", 1.0),
 			};
+			if (Curve(t) is { } curve) ct.Years = new[] { curve };
 			if (t.TryGetProperty("words", out var w) && w.GetArrayLength() == 2) { ct.MinWords = w[0].GetInt32(); ct.MaxWords = w[1].GetInt32(); }
 			if (t.TryGetProperty("requires", out var rq)) ct.Requires = rq.EnumerateArray().Select(x => x.GetString()).ToArray();
 			if (t.TryGetProperty("forbids", out var fb)) ct.Forbids = fb.EnumerateArray().Select(x => x.GetString()).ToArray();
@@ -361,6 +370,8 @@ namespace LabelMan.Naming {
 			return made;
 		}
 
+		private static YearCurve Curve(System.Text.Json.JsonElement e) => e.TryGetProperty("years", out var v)
+			? new YearCurve(v.EnumerateObject().Select(p => new KeyValuePair<string, double>(p.Name, p.Value.GetDouble()))) : null;
 		private static string Str(System.Text.Json.JsonElement e, string k) => e.TryGetProperty(k, out var v) ? v.GetString() : null;
 		private static double Dbl(System.Text.Json.JsonElement e, string k, double d) => e.TryGetProperty(k, out var v) && v.TryGetDouble(out var x) ? x : d;
 		private static bool Bool(System.Text.Json.JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.True;
@@ -598,7 +609,7 @@ namespace LabelMan.Naming {
 			// so the pool is a pure function of (pos, filter, epoch, orthography, genre) — memoize it.
 			WordEntry pick = null;
 			if (locked.Count == 0 && !spec.Dynamic) {
-				string key = spec.Pos + "|" + filt.Signature + "|" + NameModels.Epoch(ctx.Year) + "|" + (int)genre.Orthography + "|" + genre.Id;
+				string key = spec.Pos + "|" + filt.Signature + "|" + ctx.Year + "|" + (int)genre.Orthography + "|" + genre.Id;
 				var fp = _pools.GetOrBuild(key, () => BuildPool(pool, filt, genre, ctx.Year));
 				if (fp.Count > 0) pick = fp.Pick(ctx.Rng.NextDouble());
 			}
@@ -617,7 +628,7 @@ namespace LabelMan.Naming {
 				double bias = _mood.BiasMultiplier(e.Moods, locked, genre.Voice.MoodStrictness);
 				if (bias <= 0) continue;                              // forbidden mood pairing
 				double era = (e.EraClass != null && !TagOntology.EraEligible(e.EraClass, ctx.Year)) ? 0.12 : 1.0;
-				double w = (e.Weight <= 0 ? 1 : e.Weight) * aff * bias * era;
+				double w = (e.Weight <= 0 ? 1 : e.Weight) * aff * bias * era * (e.Years?.At(ctx.Year) ?? 1.0);
 				if (w <= 0) continue;
 				cands.Add((e, w)); total += w;
 			}
@@ -672,7 +683,9 @@ namespace LabelMan.Naming {
 				double aff = genre.AffinityFor(e);
 				if (aff <= 0) continue;
 				double era = (e.EraClass != null && !TagOntology.EraEligible(e.EraClass, year)) ? 0.12 : 1.0;
-				scored.Add((e, (e.Weight <= 0 ? 1 : e.Weight) * aff * era));
+				double byYear = e.Years?.At(year) ?? 1.0;
+				if (byYear <= 0) continue;
+				scored.Add((e, (e.Weight <= 0 ? 1 : e.Weight) * aff * era * byYear));
 			}
 			return new FilteredPool(scored);
 		}
@@ -759,7 +772,7 @@ namespace LabelMan.Naming {
 			if (string.IsNullOrEmpty(s)) return s;
 			var v = genre.Voice; var rng = ctx.Rng;
 			bool actName = outputType == "band" || outputType == "solo";
-			s = ApostropheDrop(s, v.ApostropheDropRate, rng, actName);
+			s = ApostropheDrop(s, v.ApostropheDropRate * (outputType == "song" ? 0.65 : 1.0), rng, actName);
 			s = Numerals(s, v.NumeralPreference, rng);
 			s = TitleCase(s);
 			// Act names (band/solo) don't take !/? punctuation — only titles do. A title built around a
@@ -785,11 +798,10 @@ namespace LabelMan.Naming {
 				string w = words[i];
 				if (w.Length > 4 && w.EndsWith("ing", StringComparison.OrdinalIgnoreCase) && IngIsSuffix(w) && rng.Chance(rate))
 					words[i] = w.Substring(0, w.Length - 1) + "'";                // running -> runnin'
-				// "Jerry Ellis 'n' His Orchestra" is not a billing anyone printed. Act names only: the song
-				// path keeps its exact draw sequence (titles are hashed into track traits).
+				// "Jerry Ellis 'n' His Orchestra" is not a billing anyone printed.
 				else if (w.Equals("and", StringComparison.OrdinalIgnoreCase) && actName && i + 1 < words.Length
 						 && (words[i + 1].Equals("His", StringComparison.OrdinalIgnoreCase) || words[i + 1].Equals("Her", StringComparison.OrdinalIgnoreCase))) continue;
-				else if (w.Equals("and", StringComparison.OrdinalIgnoreCase) && rng.Chance(rate * 0.6)
+				else if (w.Equals("and", StringComparison.OrdinalIgnoreCase) && rng.Chance(rate * (actName ? 0.6 : 0.06))   // on the chart "'n'" is 0.1-0.3% of titles, nearly all of them "Rock 'n' Roll"
 						 // "Moon River and Other Great Hits" is a sleeve line, never "'n' Other"
 						 && !(TitleSelection.Enabled && i + 1 < words.Length && words[i + 1].Equals("Other", StringComparison.OrdinalIgnoreCase)))
 					words[i] = "'n'";

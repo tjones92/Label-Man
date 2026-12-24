@@ -22,7 +22,7 @@ public sealed class ActNaming {
 	// ------------------------------------------------------------------ data loading
 	public static readonly string[] LexiconFiles = {
 		"lexicon.json", "lexicon.ontology.json", "lexicon.ontology.base.json", "lexicon.people.json",
-		"lexicon.labels.json", "lexicon.user.json" };
+		"lexicon.labels.json", "lexicon.songs.json", "lexicon.user.json" };
 
 	/// <summary>Build the engine from Data/Naming files. <paramref name="read"/> maps a bare file name
 	/// to its text (null if absent). Shared by the game adapter and the census harness.</summary>
@@ -47,6 +47,7 @@ public sealed class ActNaming {
 		var router = new TemplateRouter(models.Genres, key => engine.HasNameSet(key));
 		var naming = new ActNaming(engine, router);
 		naming.LoadReserved(read("reserved.json"));
+		naming.LoadReserved(read("reserved.chart.json"));   // charted titles of three or more words
 		return naming;
 	}
 

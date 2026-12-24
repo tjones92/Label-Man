@@ -126,12 +126,12 @@ namespace LabelMan.Naming {
 			// candidate list: gate + satisfiable, sorted simplest-last for graceful fallback
 			var cands = new List<ConstraintTemplate>();
 			foreach (var t in all)
-				if (Templates.GatePasses(t, ctx, genre) && Templates.SatisfiableFor(t, genre)) cands.Add(t);
+				if (t.WeightIn(ctx.Year) > 0 && Templates.GatePasses(t, ctx, genre) && Templates.SatisfiableFor(t, genre)) cands.Add(t);
 			if (cands.Count == 0) return "";
 			// weighted pick, then fall through to progressively simpler candidates. A family act leans
 			// hard on its kin billing ("The Hart Brothers"); everything else keeps its authored weight.
 			bool family = ctx.Lineup?.Family == true;
-			var ordered = SortByWeight(cands, ctx.Rng, family ? t => t.Cast.Family ? 6.0 : 1.0 : null);
+			var ordered = SortByWeight(cands, ctx.Year, ctx.Rng, family ? t => t.Cast.Family ? 6.0 : 1.0 : null);
 			foreach (var t in ordered) {
 				string s = Templates.Fill(t, ctx, genre);
 				if (!string.IsNullOrEmpty(s)) return s;
@@ -139,11 +139,11 @@ namespace LabelMan.Naming {
 			return "";
 		}
 
-		private static List<ConstraintTemplate> SortByWeight(List<ConstraintTemplate> cands, IRandom rng, Func<ConstraintTemplate, double> boost = null) {
+		private static List<ConstraintTemplate> SortByWeight(List<ConstraintTemplate> cands, int year, IRandom rng, Func<ConstraintTemplate, double> boost = null) {
 			// weighted shuffle: draw without replacement by weight, so the first pick honors weights
 			var pool = new List<ConstraintTemplate>(cands);
 			var outp = new List<ConstraintTemplate>(cands.Count);
-			double W(ConstraintTemplate t) => (t.Weight <= 0 ? 1 : t.Weight) * (boost?.Invoke(t) ?? 1.0);
+			double W(ConstraintTemplate t) => t.WeightIn(year) * (boost?.Invoke(t) ?? 1.0);
 			while (pool.Count > 0) {
 				double total = 0; foreach (var t in pool) total += W(t);
 				double roll = rng.NextDouble() * total; int idx = pool.Count - 1;

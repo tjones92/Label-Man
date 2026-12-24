@@ -615,6 +615,18 @@ public static class Program {
 		True("an act never repeats its own title", drawn.Select((t, i) => (t: t.ToLowerInvariant(), act: i / 6)).Distinct().Count() == drawn.Length);
 		True("the word list's tag names are not words", !drawn.Contains("OwNoun"));
 
+		// years: patterns and words rise and fall
+		var curve = new YearCurve(new Dictionary<string, double> { ["1964"] = 0.5, ["1960"] = 1.5 });
+		True("a year curve is flat outside its years and straight between them", curve.At(1958) == 1.5 && curve.At(1962) == 1.0 && curve.At(1969) == 0.5 && curve.At(0) == 1.0);
+		double Share(int year, string rx) { var t = Make(); return Enumerable.Range(0, 2500).Count(i => System.Text.RegularExpressions.Regex.IsMatch(t.ClaimSongTitle(genres[i % 5], year, null, Key(i)), rx, System.Text.RegularExpressions.RegexOptions.IgnoreCase)) / 2500.0; }
+		True("dance titles peak with the craze", Share(1962, @"\b(twist|stomp|pony|shimmy|limbo|slop)") > 2 * Share(1969, @"\b(twist|stomp|pony|shimmy|limbo|slop)"));
+		True("songs are about other people too", Share(1964, @"\b(he|she|him|her|his|he's|she's)\b") > 0.015);
+
+		// grammar of the everyday phrases
+		True("a before a vowel sound", TitlePolish.Title("A Upright Man") == "An Upright Man" && TitlePolish.Title("A One-Way Street") == "A One-Way Street" && TitlePolish.Title("Such a Ordinary Day") == "Such an Ordinary Day");
+		True("a clause is not a question", TitlePolish.Title("What a Night?") == "What a Night" && TitlePolish.Title("When You Smile?") == "When You Smile" && TitlePolish.Title("What Did I Do?") == "What Did I Do?" && TitlePolish.Title("Why Can't We Start Over?") == "Why Can't We Start Over?");
+		True("no wrong article in a drawn title", !drawn.Any(t => System.Text.RegularExpressions.Regex.IsMatch(t, @"\b[Aa] [AEI]\w")));
+
 		// a multi-word title is held by one song: a second claim on the same key moves on until the first gives it back
 		int at = Array.FindIndex(drawn, t => Words(t) >= 4);
 		var fresh = Make();
