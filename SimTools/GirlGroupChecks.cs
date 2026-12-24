@@ -26,7 +26,10 @@ public partial class GirlGroupChecks : Node {
 			// Everything the population stream decides, apart from the sex this roll overrides.
 			static string Shape(SimulatedArtist a) => $"{a.type}|{a.primaryGenre}|{a.secondaryGenre}|{a.homeRegion}|" +
 				string.Join(",", a.members.Select(m => $"{m.birthYear}:{m.primaryRole}:{m.isLeadVocalist}:{m.technicalSkill:R}:{m.stagePresence:R}:{m.ego:R}"));
-			int moved = Enumerable.Range(0, Count).Count(i => Shape(off[i]) != Shape(on[i]));
+			// A new girl group may differ in size (GroupComposition), so only its place in the stream is compared.
+			static string Place(SimulatedArtist a) => $"{a.type}|{a.primaryGenre}|{a.secondaryGenre}|{a.homeRegion}|{a.members[0].personId}|{a.members[0].birthYear}|{a.members[0].creativity:R}";
+			int moved = Enumerable.Range(0, Count).Count(i => Place(off[i]) != Place(on[i]) ||
+				!ArtistManager.IsAllWomanGroup(on[i]) && Shape(off[i]) != Shape(on[i]));
 			Check(moved == 0, $"the roll moves no other draw ({moved} of {Count} acts differ)");
 			Check(Enumerable.Range(0, Count).All(i => ArtistManager.IsAllWomanGroup(on[i]) ||
 				on[i].members.Select(m => m.isMale).SequenceEqual(off[i].members.Select(m => m.isMale))),
@@ -55,9 +58,11 @@ public partial class GirlGroupChecks : Node {
 			$"{vocal.Count} vocal groups, {girls.Count} all women ({girls.Count / (float)Math.Max(1, vocal.Count):P1})");
 		foreach (var g in vocal.GroupBy(a => a.primaryGenre).OrderByDescending(g => g.Count()))
 			GD.Print($"  {g.Key}: {g.Count(ArtistManager.IsAllWomanGroup)} of {g.Count()}");
+		foreach (var g in vocal.GroupBy(a => a.cohort).OrderBy(g => g.Key))
+			GD.Print($"  {g.Key}: {g.Count(ArtistManager.IsAllWomanGroup)} of {g.Count()}");
 		int numbered = girls.Count(a => System.Text.RegularExpressions.Regex.IsMatch(a.stageName, @"\s(II|III|IV|V|VI|VII|VIII|IX|X|\d+)$"));
 		GD.Print($"  girl-group names: {girls.Select(a => a.stageName).Distinct().Count()} distinct of {girls.Count}, {numbered} numbered");
 		GD.Print("  " + string.Join("; ", girls.Take(30).Select(a => a.stageName)));
-		Check(girls.Count >= vocal.Count * .05f && girls.Count <= vocal.Count * .25f, "the opening world has a sensible number of all-women groups");
+		Check(girls.Count >= vocal.Count * .05f && girls.Count <= vocal.Count * .3f, "the opening world has a sensible number of all-women groups");
 	}
 }

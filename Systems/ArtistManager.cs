@@ -668,21 +668,26 @@ public sealed class LaborMarketWeeklySnapshot {
 	internal static bool AuditGirlGroups = !OS.GetCmdlineUserArgs().Contains("--no-girl-groups");
 
 	/// <summary>
-	/// The chance a vocal group forming this year is all women. Genre-market-v2 canonicalizes GirlGroup and Motown away
-	/// before an act is generated, so the genre can no longer say so. All-women acts were 32 of the 113 vocal-group
-	/// entries on the 1960-65 year-end Hot 100s; the split by genre, and the fall after 1965, are judgement.
+	/// The chance a vocal group is all women. Genre-market-v2 canonicalizes GirlGroup and Motown away before an act is
+	/// generated, so the genre can no longer say so. Girl groups were 1.4% of singles entering the Hot 100 in 1960, 2.9% in
+	/// 1961, 3.4% in 1962, 6.6% in 1963, 6.3% in 1964, 4.2% in 1965 and about 2% by 1967. Acts that open the game with a label
+	/// fill the 1960 chart, so few of those are girl groups; the wave comes from the unsigned and the newly formed. The
+	/// split by genre is judgement. See SimTools/NamingFidelityNotes.md.
 	/// </summary>
-	internal static float AllWomanGroupShare(Genre genre, int year) {
+	internal static float AllWomanGroupShare(Genre genre, int year, bool signedAtOpening = false) {
 		float share = genre switch {
 			Genre.TeenPop => .45f, Genre.Soul => .35f, Genre.RnB => .25f, Genre.DooWop => .15f, _ => 0f
 		};
-		return share * (year <= 1965 ? 1f : year == 1966 ? .75f : .5f);
+		return share * (signedAtOpening ? .35f : year switch {
+			<= 1960 => 1.5f, <= 1964 => 1.8f, 1965 => 1.1f, 1966 => .75f, _ => .5f
+		});
 	}
 
 	/// <summary>Keyed on the world seed and the act, so it takes nothing from the population or global stream.</summary>
 	private static bool RollAllWomanGroup(SimulatedArtist artist, Genre genre, int year) =>
 		GenreMarketV2.Enabled && AuditGirlGroups &&
-		RepertoireTaxonomy.Unit($"{SimulationSeedBootstrap.RequestedSeed}|girl-group|{artist.artistId}") < AllWomanGroupShare(genre, year);
+		RepertoireTaxonomy.Unit($"{SimulationSeedBootstrap.RequestedSeed}|girl-group|{artist.artistId}") <
+			AllWomanGroupShare(genre, year, artist.cohort == ArtistCohort.InitialLegacy);
 
 	/// <summary>Read from the lineup, so nothing extra is saved.</summary>
 	internal static bool IsAllWomanGroup(SimulatedArtist artist) =>

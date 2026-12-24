@@ -765,3 +765,17 @@ about half of vocal groups were mixed; a quarter of duos were two women. Surf, p
 
 Not measured: the effect on the charts. A group's musicianship and stage scores are averages, so smaller bands vary more and
 bigger ones less. Saved worlds keep the line-ups they have.
+
+## When girl groups arrive (2026-12-24)
+
+Girl groups' share of singles entering the Hot 100, by a list of known acts: 1.4% in 1960, 2.9, 3.4, 6.6 (1963), 6.3, 4.2, 3.0, 2.2,
+2.1, 1.9 (1969). By weekly places: 0.8% in 1960, 3.8, 4.2, 7.2, 6.6, 4.8, 3.0, 2.3, 2.0, 2.0.
+
+With one rate through 1965 the sim had 3.5-3.8% of weekly places in 1960, a year early. Replaying the rates over five runs without
+girl groups (acts' Hot 100 records by when the act was formed or signed) showed the share would then stay flat, about 2.4% every year.
+Acts signed at the opening hold nearly all of the 1960 chart and most of 1961; acts unsigned at the opening arrive from 1961.
+
+So `AllWomanGroupShare` is x0.35 for acts signed at the opening, x1.5 for the unsigned and those formed in 1960, x1.8 for 1961-64,
+then x1.1, x0.75 and x0.5. The replay gives about 0.9, 1.5, 2.5, 2.9% for 1960-63, and it reads about a third low against the measured 1960.
+1963-64 should stay short of history: all vocal groups together hold only about 10% of the sim's Hot 100.
+`act-release-years` now ends with `artistType,allWomanGroup`, so any run can report this.
