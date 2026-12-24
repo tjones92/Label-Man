@@ -76,9 +76,24 @@ public partial class FirstWeekUiChecks : Node {
 		await Press("LEDGER");
 		Check(Shows("undelivered") && !Shows("Shop 90 received"), "routine deliveries collapse while exceptions stay visible");
 		await Screenshot("files-ledger");
-		await Press("1/1/1960   ·   90 DELIVERIES");
+		await Press("90 DELIVERIES");
 		Check(Shows("Shop 90 received") && Shows("Shop 1 received"), "all ninety receipts remain accessible");
 		journal.RemoveRange(0, receipts.Count + 1);
+		int kept = journal.Count;
+		journal.InsertRange(0, new[] {
+			"1/9/1960  Ed Doyle left a note.", "1/9/1960  Ed Doyle left a note.",
+			"1/9/1960  You caught The Larks at Club Royal. Ed Doyle left a separate judgment of this same performance.",
+			"1/9/1960  You're in the room and the set is ready to start.", "1/9/1960  You reach Club Royal at 9:15 PM.",
+			"1/9/1960  You caught The Trebles at the Blue Room.", "1/9/1960  You caught Mae Dunn at the Blue Room.", "1/9/1960  You reach the Blue Room at 8 PM.", "1/8/1960  You reach the office at 9 AM."
+		});
+		await Press("ACTS");
+		Check(Shows("You caught Mae Dunn and The Trebles at the Blue Room; and The Larks at Club Royal.") && Shows("Ed Doyle left a note. (×2)"), "a night out is one line, in the order it was heard");
+		Check(!Shows("You reach") && !Shows("You're in the room") && !Shows("Jan 8"), "getting there isn't an entry, and a day of nothing else has no date");
+		await Press("MONEY");
+		Check(!Shows("You caught"), "the night out is filed under acts");
+		await Press("ALL");
+		Check(journal.Count == kept + 9, "the saved journal keeps every entry");
+		journal.RemoveRange(0, 9);
 		Check(Shows("THE LEDGER"), "statement links to ledger");
 		await Press("FINANCES");
 		Check(Shows("STATEMENT OF ACCOUNTS"), "ledger links back to statement");

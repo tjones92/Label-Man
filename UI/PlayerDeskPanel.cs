@@ -3736,54 +3736,6 @@ public partial class PlayerDeskPanel : Control {
 		content.AddChild(staff);
 	}
 
-	private void PageLedger() {
-		PlayerDesk desk = PlayerDesk.Instance;
-		desk.MarkLogRead();
-		Heading("THE LEDGER");
-		Body("A running account of money, acts, records, and calls.");
-		var filters = new HBoxContainer();
-		foreach (string filter in new[] { "ALL", "MONEY", "ACTS", "RECORDS", "CALLS" }) {
-			string captured = filter;
-			var button = Btn(filter);
-			StyleToggle(button, filter == ledgerFilter);
-			button.Pressed += () => { ledgerFilter = captured; Refresh(); };
-			filters.AddChild(button);
-		}
-		content.AddChild(filters);
-		IEnumerable<string> entries = desk.Log;
-		if (ledgerFilter != "ALL") entries = entries.Where(entry => LedgerCategory(entry) == ledgerFilter);
-		string[] visible = entries.ToArray();
-		if (visible.Length == 0) { Body("Nothing in this section yet."); return; }
-		// Group only known successful receipts in the view. Leave the saved journal and exceptions intact.
-		var runs = visible.ToLookup(DeliveryDay);
-		var drawn = new HashSet<string>();
-		foreach (string entry in visible) {
-			string day = DeliveryDay(entry);
-			if (day == null || runs[day].Count() == 1) { Body(entry); continue; }
-			if (!drawn.Add(day)) continue;
-			if (ExpandFile("deliveries:" + day, $"{day}   ·   {runs[day].Count()} deliveries"))
-				foreach (var receipt in runs[day]) Body(receipt);
-		}
-	}
-
-	internal static string DeliveryDay(string entry) {
-		int split = entry?.IndexOf("  ", StringComparison.Ordinal) ?? -1;
-		if (split <= 0) return null;
-		string note = entry[(split + 2)..];
-		bool delivered = note.StartsWith("Your runner left ", StringComparison.Ordinal) ||
-			(note.StartsWith("Courier receipt ", StringComparison.Ordinal) && note.Contains(" received ", StringComparison.Ordinal));
-		return delivered ? entry[..split] : null;
-	}
-
-	private static string LedgerCategory(string entry) {
-		if (DeliveryDay(entry) != null) return "RECORDS";
-		string value = (entry ?? string.Empty).ToLowerInvariant();
-		if (value.Contains("call") || value.Contains("phone") || value.Contains("called")) return "CALLS";
-		if (value.Contains("record") || value.Contains("master") || value.Contains("press") || value.Contains("release") || value.Contains("single")) return "RECORDS";
-		if (value.Contains("$") || value.Contains("cash") || value.Contains("paid") || value.Contains("cost") || value.Contains("revenue")) return "MONEY";
-		return "ACTS";
-	}
-
 	/// <summary>The office call list, including the orders and offers taken by the secretary.</summary>
 	private void PhoneSection(PlayerDesk desk, bool inPhoneDock = false) {
 		Heading("THE PHONE");

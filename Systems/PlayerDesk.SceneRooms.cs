@@ -106,7 +106,7 @@ public partial class PlayerDesk {
         if (slate.Count > 0) TeachFirstWornRead();
         message = slate.Count == 0 ? "The bill changed while you were there. You paid at the door and heard nothing you can use."
             : slate.Count == 1 ? $"You caught {slate[0].Artist.stageName} at {room.Name}."
-            : $"You caught {slate.Count} acts at {room.Name}.";
+            : $"You caught {string.Join(", ", slate.Take(slate.Count - 1).Select(p => p.Artist.stageName))} and {slate[^1].Artist.stageName} at {room.Name}.";
         if (listener != null && slate.Count > 0) message += $" {listener.Name} left a separate judgment of this same performance.";
         Note(message);   // the ledger and the morning paper list every set, so where the card went is only said on the night
         if (slate.Count > 0) message += slate.Count == 1 ? " Their card is in the box." : " Their cards are in the box.";
