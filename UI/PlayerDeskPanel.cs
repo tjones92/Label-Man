@@ -273,8 +273,8 @@ public partial class PlayerDeskPanel : Control {
 		cashRent.AddThemeColorOverride("font_color", HeaderFade);
 		balance.AddChild(cashRent);
 
-		// The appointment book (onboarding T5), by the clock. No badge and no count: the book never reminds you.
-		bookButton = Btn("THE BOOK");
+		// The diary (onboarding T5), by the clock. No badge and no count: it never reminds you.
+		bookButton = Btn("DIARY");
 		bookButton.ThemeTypeVariation = PaperTheme.Book;
 		bookButton.SizeFlagsVertical = SizeFlags.ShrinkCenter;
 		bookButton.Visible = false;

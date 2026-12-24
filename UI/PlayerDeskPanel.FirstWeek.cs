@@ -207,10 +207,10 @@ public partial class PlayerDeskPanel {
 		FirstWeekStep.Answer when desk.FirstWeekVisit is { } v && PlayerDesk.NeedsATime(v) => new[] { "TALK TO THEM", "END THE DAY" },
 		// Today, but not yet: the sets that fit before it's time to go glow with the wait (HighlightFirstWeekTarget); then
 		// the book, then going there.
-		FirstWeekStep.Answer when desk.FirstWeekVisitLater => new[] { "END THE CONVERSATION", "LET THEM GO", "CLOSE THE BOOK",
+		FirstWeekStep.Answer when desk.FirstWeekVisitLater => new[] { "END THE CONVERSATION", "LET THEM GO", "CLOSE THE DIARY",
 			(desk.FirstWeekLeaveAt ?? 0) - desk.NowMinute >= 180 ? "WAIT 3h" : "WAIT 1h" },
-		FirstWeekStep.Answer when desk.FirstWeekVisitToday => new[] { "GO THERE", "THE BOOK" },
-		FirstWeekStep.Answer when desk.FirstWeekVisit is { } v && PlayerDesk.Booked(v) => new[] { "END THE CONVERSATION", "CLOSE THE BOOK", "END THE DAY" },
+		FirstWeekStep.Answer when desk.FirstWeekVisitToday => new[] { "GO THERE", "DIARY", "THE BOOK" },
+		FirstWeekStep.Answer when desk.FirstWeekVisit is { } v && PlayerDesk.Booked(v) => new[] { "END THE CONVERSATION", "CLOSE THE DIARY", "END THE DAY" },
 		FirstWeekStep.Answer => new[] { "▸  I'll come to Sunday dinner", "▸  I'll sit down with", "MEET THE FAMILY", "SIT DOWN WITH THE MANAGER", "END THE DAY" },
 		FirstWeekStep.Terms => new[] { "▸  Let's sit down on terms.", "SIT DOWN ON TERMS", "TALK TO THEM" },
 		// Too late for the meeting: leave the sheet and end the day. Otherwise the sheet, or the way back to it.

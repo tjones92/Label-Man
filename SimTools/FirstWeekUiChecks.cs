@@ -271,7 +271,7 @@ public partial class FirstWeekUiChecks : Node {
 				// never on going there hours early (playtest 2026-11-27).
 				if (step == FirstWeekStep.Answer && desk.FirstWeekVisitLater && glow != null) {
 					string g = glow.Text.Trim();
-					Check(!g.StartsWith("GO THERE") && g != "THE BOOK", $"A visit at {PlayerDesk.ClockText(desk.FirstWeekVisit.Minute ?? 0)} with {TimeManager.Instance.GetTimeString()} on the clock: no GO THERE yet (glow: {g})");
+					Check(!g.StartsWith("GO THERE") && g is not ("DIARY" or "THE BOOK"), $"A visit at {PlayerDesk.ClockText(desk.FirstWeekVisit.Minute ?? 0)} with {TimeManager.Instance.GetTimeString()} on the clock: no GO THERE yet (glow: {g})");
 					if (g is "GO & WAIT" or "WAIT 1h" or "WAIT 3h") {
 						sparedTheMorning = true;
 						if (g == "GO & WAIT") Check(glow.GetMeta("set_ends").AsInt32() <= desk.SceneDay * 1440 + (desk.FirstWeekLeaveAt ?? 0), "The glowing set is over before it's time to leave");
@@ -345,7 +345,7 @@ public partial class FirstWeekUiChecks : Node {
 				// The appointment book (onboarding T5): their times glow together in The Talk; on the day, the book, then GO THERE.
 				string pressed = glow.Text.Trim();
 				if (pressed.EndsWith("suits me.")) { pickedTime = true; await Screenshot("book-times"); }
-				if (pressed == "THE BOOK") openedBook = true;
+				if (pressed is "DIARY" or "THE BOOK") openedBook = true;
 				var visitBefore = pressed.StartsWith("GO THERE") ? desk.FirstWeekVisit : null;
 				if (pressed.StartsWith("GO THERE")) { wentThere = true; await Screenshot("book-open"); }
 				GD.Print($"  press {glow.Text}");

@@ -305,7 +305,7 @@ public partial class DispositionChecks : Node {
 							desk.AppointmentBook().Any(e => e.Kind == BookEntryKind.PickATime && e.ArtistId == band.artistId && e.Step == s.Kind) &&
 							(desk.StepNeedingATime(band) != s || desk.PendingObjection(band) != null || offered.Any(o => o.Verb == TalkVerb.BookFirst && o.Step == s.Kind && o.Line.EndsWith("suits me."))),
 							$"{s.Kind}: two times offered ({PlayerDesk.OfferedText(s)}), none booked; the book and The Talk say to pick one");
-						Check(desk.BookApproachStep(band.artistId, s.Kind, 0, out message) && s.Minute == s.Offered[0].Minute && s.Day == s.Offered[0].Day && message.StartsWith("In the book"),
+						Check(desk.BookApproachStep(band.artistId, s.Kind, 0, out message) && s.Minute == s.Offered[0].Minute && s.Day == s.Offered[0].Day && message.StartsWith("In your diary"),
 							$"{s.Kind} booked: {message}");
 					}
 					Check(desk.AppointmentBook().Count(e => e.ArtistId == band.artistId && e.Kind is BookEntryKind.SitDown or BookEntryKind.SundayDinner) ==

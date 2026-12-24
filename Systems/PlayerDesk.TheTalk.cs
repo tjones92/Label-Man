@@ -202,7 +202,7 @@ public partial class PlayerDesk {
 					bool gone = t.Day < today || t.Day == today && t.Minute <= now;
 					o.Add(new TalkOption { Verb = i == 0 ? TalkVerb.BookFirst : TalkVerb.BookSecond, Step = pick.Kind,
 						Line = $"{WhenText(t.Day, t.Minute)} suits me.", Enabled = !gone, Why = gone ? "That time has gone." : null,
-						Cost = $"Free. It goes in your book: {VisitHours(pick.Kind)}h {where}. Be in town and free at the hour; nobody will remind you." });
+						Cost = $"Free. It goes in your diary: {VisitHours(pick.Kind)}h {where}. Be in town and free at the hour; nobody will remind you." });
 				}
 			} else if (step != null && step.Kind is ScoutingApproachStepKind.Parents or ScoutingApproachStepKind.Manager) {
 				string town = LocalScenePersistenceService.SceneIdFor(act.geography?.basePlaceId);
@@ -215,7 +215,7 @@ public partial class PlayerDesk {
 						(step.Minute is { } at ? $", from {ClockText(at)}. You go there and wait for the hour." : "."),
 					Enabled = due && here,
 					// Say where, not only when (playtest 2026-11-26: "come back in two days" left the player asking back where).
-					Why = !due && step.Minute is { } booked ? $"In your book: {WhenText(step.Day.Value, booked)}, {(step.Kind == ScoutingApproachStepKind.Parents ? "at the family's" : "at " + (step.Place ?? (step.Female ? "her office" : "his office")))}."
+					Why = !due && step.Minute is { } booked ? $"In your diary: {WhenText(step.Day.Value, booked)}, {(step.Kind == ScoutingApproachStepKind.Parents ? "at the family's" : "at " + (step.Place ?? (step.Female ? "her office" : "his office")))}."
 						: !due ? (step.Kind == ScoutingApproachStepKind.Parents
 							? $"Sunday, {LocalSceneRoomService.Date(step.Day.Value).ToHeadlineString()}, at the family's. Come back to this card that day."
 							: $"{LocalSceneRoomService.Date(step.Day.Value).ToHeadlineString()} or after, at {step.Place ?? (step.Female ? "her office" : "his office")}. Come back to this card that day.")

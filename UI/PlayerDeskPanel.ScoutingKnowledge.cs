@@ -325,8 +325,8 @@ public partial class PlayerDeskPanel {
         var offer = Primary(visit ? ApproachStepVerb(step) : terms ? "SIT DOWN ON TERMS" : "TALK TO THEM");
         offer.CustomMinimumSize = new Vector2(240, 42);
         offer.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        offer.TooltipText = visit && step.Minute is { } at ? $"In your book: {PlayerDesk.WhenText(step.Day ?? 0, at)}, in their town. Takes {PlayerDesk.VisitHours(step.Kind)}h; on the day, you go there and wait for the hour."
-            : pick != null ? "Their side offered two times. Pick one in the conversation, and it goes in your book."
+        offer.TooltipText = visit && step.Minute is { } at ? $"In your diary: {PlayerDesk.WhenText(step.Day ?? 0, at)}, in their town. Takes {PlayerDesk.VisitHours(step.Kind)}h; on the day, you go there and wait for the hour."
+            : pick != null ? "Their side offered two times. Pick one in the conversation, and it goes in your diary."
             : visit ? $"In their town, on or after {ShortDay(step.Day ?? 0)}. Takes {(step.Kind == ScoutingApproachStepKind.Parents ? PlayerDesk.FamilyVisitHours : PlayerDesk.ManagerSitDownHours)}h."
             : terms ? "Open the contract: their ask, your offer, and what it costs the label."
             : "Ask if they'd hear an offer, arrange a rehearsal or a demo, or get a number to call.";
