@@ -93,7 +93,7 @@ public partial class NameGenerator : Node {
 
 	// ------------------------------------------------------------------ loading
 	private void Load() {
-		_acts = ActNaming.Load(f => ReadFile("res://Data/Naming/" + f), out var models);
+		_acts = ActNaming.Load(f => ReadFile("res://Data/Naming/" + f), out var models, People.Names);
 		if (_acts == null) {
 			GD.PushError($"NameGenerator: could not load naming data ({LexiconPath} / {GrammarPath}).");
 			return;
@@ -158,60 +158,24 @@ public partial class NameGenerator : Node {
 	public bool RollFamilyAct(Genre genre, Lineup lineup) => _engine != null && ActNaming.RollFamily(genre, lineup, _actRng);
 
 	/// <summary>
-	/// A person's name, shaded by the music they play. Act stream only.
-	/// <para>
-	/// The genre argument is what stops a doo-wop group being five men called Smith. Stage-only
-	/// first names (mononyms such as "Cher") are redrawn: they are billing, not a legal name.
-	/// </para>
+	/// A member's name, from the family background their act shares or, with none, one of their own. Act stream only.
+	/// The genre and home region say who played that music where: see Data/Naming/people.mix.json.
 	/// </summary>
-	public (string firstName, string lastName) GeneratePersonName(bool isMale,
-		Genre genre = Genre.TraditionalPop, string bandEthnicity = null) {
-		if (_engine == null) return (isMale ? "John" : "Jane", "Doe");
-		return _acts.PersonName(isMale, genre, bandEthnicity, _actRng);
-	}
+	public PersonName GeneratePersonName(bool isMale, Genre genre, string background = null, string region = null) =>
+		_acts == null ? new(isMale ? "John" : "Jane", "Doe", null) : _acts.PersonName(isMale, genre, background, _actRng, region);
 
 	/// <summary>
-	/// Whether a first name reads as a woman's: the lexicon has it tagged female and never male. A pure lookup with no
-	/// draw, so a generated person whose sex was never stored (an act's manager) can still be read right.
+	/// Somebody the acts deal with: a founder, a manager, a deejay. <paramref name="trade"/> is a key of "trades" in
+	/// Data/Naming/people.mix.json. A woman's name is always one no man has, so the name alone says which. Act stream only.
 	/// </summary>
-	public bool IsFemaleFirstName(string first) {
-		if (string.IsNullOrWhiteSpace(first)) return false;
-		EnsureLoaded();
-		if (_engine == null) return false;
-		if (_femaleFirst == null) {
-			var pool = _engine.Lexicon.Pool("firstName");
-			var male = new HashSet<string>(pool.Where(e => e.HasTag("male")).Select(e => e.Word), System.StringComparer.OrdinalIgnoreCase);
-			_femaleFirst = new HashSet<string>(pool.Where(e => e.HasTag("female") && !male.Contains(e.Word)).Select(e => e.Word),
-				System.StringComparer.OrdinalIgnoreCase);
-		}
-		return _femaleFirst.Contains(first.Trim());
-	}
-	private HashSet<string> _femaleFirst;
+	public PersonName GenerateWorkerName(string trade, string place, bool female, string lean = null, bool young = false) =>
+		_acts == null ? new(female ? "Jane" : "John", "Doe", null) : _acts.WorkerName(trade, place, female, _actRng, lean, young);
 
 	/// <summary>
-	/// The background a first name was drawn for: 1 when the lexicon tags it only black, -1 when only white, 0 when it
-	/// carries both or isn't listed. A pure lookup, so a portrait can agree with the name without storing anything.
+	/// The family background a whole lineup shares, drawn once per act so its members read as a group
+	/// rather than as five independent draws; null for a mixed act. Consumes the act stream, never the title stream.
 	/// </summary>
-	public int FirstNameBackground(string name) {
-		if (string.IsNullOrWhiteSpace(name)) return 0;
-		EnsureLoaded();
-		if (_engine == null) return 0;
-		if (_firstBackground == null) {
-			_firstBackground = new Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase);
-			var pool = _engine.Lexicon.Pool("firstName").Where(e => e.HasTag("black") || e.HasTag("white"));
-			foreach (var word in pool.GroupBy(e => e.Word, System.StringComparer.OrdinalIgnoreCase))
-				_firstBackground[word.Key] = (word.Any(e => e.HasTag("black")) ? 1 : 0) - (word.Any(e => e.HasTag("white")) ? 1 : 0);
-		}
-		name = name.Trim();
-		return _firstBackground.TryGetValue(name, out int background) || _firstBackground.TryGetValue(name.Split(' ')[0], out background) ? background : 0;
-	}
-	private Dictionary<string, int> _firstBackground;
-
-	/// <summary>
-	/// The ethnicity a whole lineup shares, drawn once per act so its members read as a group
-	/// rather than as five independent draws. Consumes the act stream, never the title stream.
-	/// </summary>
-	public string RollBandEthnicity(Genre genre) => _engine == null ? null : ActNaming.RollBandEthnicity(genre, _actRng);
+	public string RollActBackground(Genre genre, string region = null) => _acts?.RollActBackground(genre, _actRng, region);
 
 	/// <summary>Mark existing act names (a loaded world) as taken.</summary>
 	public void ReserveActNames(IEnumerable<string> names) { if (_acts != null) _acts.ReserveActNames(names); }
@@ -423,20 +387,6 @@ public partial class NameGenerator : Node {
 		return _engine.ExpandOnce("producer", ctx);
 	}
 
-	public string GenerateBandMemberName(Genre genre, bool isFemale, string bandEthnicity = null) {
-		if (_engine == null) return "Member";
-		var ctx = MakeContext(genre, 1963, ArtistType.Unknown, _actRng);
-		bool isBlack = bandEthnicity == "black" || (ActNaming.IsAfricanAmericanGenre(genre) && _actRng.Chance(0.8));
-		bool isItalian = bandEthnicity == "italian" || (ActNaming.IsEastCoastGenre(genre) && !isBlack && _actRng.Chance(0.3));
-		bool isBritish = genre == Genre.BritishInvasion || bandEthnicity == "british";
-		string ethnicity = isBlack ? "black" : "white";
-		ctx.TagSets["name"] = new List<string> { isFemale ? "female" : "male", ethnicity };
-		string surname = isItalian ? (_actRng.Chance(0.5) ? "italian" : "generic")
-					   : isBritish ? (_actRng.Chance(0.6) ? "british" : "generic") : "generic";
-		ctx.TagSets["surname"] = new List<string> { surname };
-		return _engine.ExpandOnce("bandMember", ctx);
-	}
-
 	// ============================================================ TUNER SUPPORT
 
 	// Synthetic "routed" categories the tuner prepends to the raw grammar symbols. Selecting one
@@ -501,15 +451,18 @@ public partial class NameGenerator : Node {
 				return _engine.ExpandRouted(_router?.Resolve("albumTitle", genre.ToString()) ?? "albumTitle", ctx);
 			}
 			case CatPerson: {
-				// Central people pool: show variety across the four ethnicity categories. An explicit
-				// SoloMale/SoloFemale still forces gender; ethnicity rotates so the pool is visible.
+				// A member of an act in this genre, as the game would name one; every fourth from any background at all, so
+				// the small pools can be seen too. An explicit SoloMale/SoloFemale still forces gender.
 				string g = type == ArtistType.SoloFemale ? "female" : type == ArtistType.SoloMale ? "male"
 						 : (ctx.Rng.Chance(0.5) ? "female" : "male");
-				string eth = new[] { "white", "black", "hispanic", "jewish" }[ctx.Rng.Next(4)];
-				ctx.TagSets["name"] = new List<string> { g, eth };
-				ctx.TagSets["surname"] = new List<string> {
-					eth == "hispanic" ? "hispanic" : eth == "jewish" ? "jewish" : "generic" };
-				return _engine.ExpandOnce(coinSurname ? "personName.coined" : "personName", ctx);
+				if (!coinSurname) {
+					var all = _acts.People.Backgrounds.ToList();
+					string background = ctx.Rng.Chance(0.25) ? all[ctx.Rng.Next(all.Count)] : _acts.RollActBackground(genre, ctx.Rng);
+					return _acts.PersonName(g == "male", genre, background, ctx.Rng).Full;
+				}
+				ctx.TagSets["name"] = new List<string> { g, "white" };
+				ctx.TagSets["surname"] = new List<string> { "generic" };
+				return _engine.ExpandOnce("personName.coined", ctx);
 			}
 			default:
 				ctx.Slots["artist"] = ResolveArtist(artistName, genre, year, ctx);

@@ -628,7 +628,7 @@ because what a player sells changes.
   BOOK, then GO THERE. GO THERE itself now shows what going early costs: **GO THERE · WAIT 7h**. The book still never
   reminds; the glow is first-week teaching, as before.
 - **Women managers.** A generated manager's sex was never stored with the name, so Denise Patterson was "him".
-  `ManagerIdentity` now reads it off the first name (`NameGenerator.IsFemaleFirstName`: tagged female in the lexicon and
+  `ManagerIdentity` now reads it off the first name (`People.IsWoman`: tagged female in the lexicon and
   never male; a lookup, no draw, so older saves read right too). Club bookers' names get the same read. The places and
   lines that said "his" (his office, his publisher's, the diner where he does his business, the Suit's and Street's
   teaching lines, The Talk's friction) follow it. A step saved before this keeps the sex it was saved with.

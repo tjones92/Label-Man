@@ -170,8 +170,7 @@ public partial class PlayerDesk {
 	private const int LivingAuthorYear = 1905;
 	private static string LivingAuthor(SongComposition song) {
 		string key = $"{BandLife.WorldSeed}|source|{song.songId}|";
-		string first = new[] { "Ada", "Elijah", "Hattie", "Moses", "Cora", "Silas", "Della", "Amos" }[(int)(MixedUnit(key + "first") * 8)];
-		return first + " " + new[] { "Pettway", "Goins", "Tackett", "Crowe", "Maddox", "Sizemore", "Vance", "Whitlow" }[(int)(MixedUnit(key + "last") * 8)];
+		return People.Named(key, "source", female: MixedUnit(key + "first") < .5).Full;
 	}
 
 	/// <summary>Writers put up with a cut-in until the song is worth money and somebody in the act has stopped trusting you.</summary>

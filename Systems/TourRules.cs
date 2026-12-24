@@ -18,8 +18,6 @@ public readonly record struct RoadTemper(float Hunger, float Care, float Control
 /// </summary>
 public static class TourRules {
 	public static readonly string[] Agencies = { "Consolidated Artists", "National Talent Bureau", "Continental Booking", "Allied Artists Agency" };
-	private static readonly string[] PromoterFirst = { "Sid", "Murray", "Hal", "Dewey", "Irving", "Buck", "Lonnie", "Manny", "Clyde", "Vic", "Dot", "Bea" };
-	private static readonly string[] PromoterLast = { "Calloway", "Brenner", "Stokes", "Feld", "Mabry", "Kessler", "Dunaway", "Pruitt", "Sorrell", "Vance", "Garber", "Toomey" };
 
 	public static string KindWord(TourKind kind) => kind switch {
 		TourKind.Hops => "record hops and teen dances", TourKind.OneNighters => "one-nighters", TourKind.TheatreWeek => "a theatre week",
@@ -42,8 +40,7 @@ public static class TourRules {
 
 	public static (string Name, float Honesty) Promoter(string regionId, int slot) {
 		string key = $"promoter|{regionId}|{slot}";
-		int Pick(string salt, int count) => Math.Min(count - 1, (int)(BandLife.Unit(key + salt) * count));
-		return ($"{PromoterFirst[Pick("|f", PromoterFirst.Length)]} {PromoterLast[Pick("|l", PromoterLast.Length)]}",
+		return (People.Named($"{BandLife.WorldSeed}|{key}", "promoter", regionId, female: BandLife.Unit(key + "|f") < .12f).Full,
 			0.35f + 0.65f * BandLife.Unit(key + "|honest"));
 	}
 

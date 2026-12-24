@@ -679,3 +679,34 @@ In the game: a 12-week game-profile run, save/load, the writers' book check and 
 method with an old argument list; fixed). All 30 packages that charted in the 12 weeks were titled as packages.
 
 The census assumes 10% packages and 6% live LPs, near the real chart. The game's own mix is a matter for the sim, not the titles.
+
+## People (2026-12-24)
+
+**What was wrong.** Members had about 234 first names and 300 surnames per genre, and "Fabian", "Dion" and "Duane" were the
+commonest names in every white genre. Latin, Tex-Mex, bossa nova, ska and reggae acts were all named like white Americans.
+Bookers, dealers, promoters, producers, applicants, TV hosts and managers' relatives each had their own list of 8 to 46 names.
+
+**What changed**
+- One pool for everybody: `lexicon.people.json` (104 groups, 10,220 words) plus the lists in `lexicon.json`. `firstName` is
+  people born about 1930-50, `elderName` people grown by 1960, `lastName` by background.
+- `PeopleNames` draws a family background first, then both names from it. 22 backgrounds; the shares by genre, trade, city and
+  region are in `people.mix.json`. **The shares are judgement, not a fitted data set.**
+- An act usually shares a background. `Musician.background` is saved, and the portrait's complexion follows it.
+- `People` (Godot side) names keyed people: they draw on no stream. A woman in a trade always has a name no man has, because the
+  game reads her sex off it.
+- Stage names ("Dion", "Champion Jack", "Skeeter") are tagged `billing` and only reach act names.
+- `reserved.json` has 449 real people nobody can be named after.
+- Family acts need members of one background; the odds were raised to hold their rate (382 in 7,000 acts, 360 before).
+
+**Result** (`NamingCensus --people`, 4,000 members per genre)
+
+| | first names | surnames | full name repeated |
+|---|---|---|---|
+| before | ~234 | 279-331 | 3-8.5% |
+| most genres now | 660-890 | 1,180-2,100 | 0.1-2.2% |
+| soul, R&B, blues, Motown now | 460-550 | 680-850 | 3.3-3.7% |
+| ska, reggae, bossa nova now | 290-545 | 167-732 | 8-10% |
+
+**Old saves.** Stored names (members, managers, staff, contacts already met) stay. Names worked out on reading (bookers, dealers,
+promoters, producers, studio owners, press) change, and a member with no stored background gets one guessed from the name, so some
+faces change complexion.

@@ -16,6 +16,8 @@ using LabelMan.Naming;
 public sealed class ActNaming {
 	public NameEngine Engine { get; }
 	public TemplateRouter Router { get; }
+	/// <summary>Who the people are: names by family background.</summary>
+	public PeopleNames People { get; private set; }
 
 	public ActNaming(NameEngine engine, TemplateRouter router) { Engine = engine; Router = router; }
 
@@ -26,7 +28,7 @@ public sealed class ActNaming {
 
 	/// <summary>Build the engine from Data/Naming files. <paramref name="read"/> maps a bare file name
 	/// to its text (null if absent). Shared by the game adapter and the census harness.</summary>
-	public static ActNaming Load(Func<string, string> read, out NameModels models) {
+	public static ActNaming Load(Func<string, string> read, out NameModels models, PeopleNames people = null) {
 		models = null;
 		string lexJson = read("lexicon.json"), grammarJson = read("grammar.json");
 		if (string.IsNullOrEmpty(lexJson) || string.IsNullOrEmpty(grammarJson)) return null;
@@ -45,7 +47,7 @@ public sealed class ActNaming {
 		if (!string.IsNullOrEmpty(templatesJson))
 			foreach (var kv in ConstraintTemplateLoader.Parse(templatesJson)) engine.AddConstraintSet(kv.Key, kv.Value);
 		var router = new TemplateRouter(models.Genres, key => engine.HasNameSet(key));
-		var naming = new ActNaming(engine, router);
+		var naming = new ActNaming(engine, router) { People = people ?? PeopleNames.Load(read) };
 		naming.LoadReserved(read("reserved.json"));
 		naming.LoadReserved(read("reserved.chart.json"));   // charted titles of three or more words
 		return naming;
@@ -154,39 +156,24 @@ public sealed class ActNaming {
 	}
 
 	// ------------------------------------------------------------------ people
-	private HashSet<string> _stageOnlyFirst;
+	private static Func<string, double> Stream(IRandom rng) => _ => rng.NextDouble();
 
 	/// <summary>
-	/// A real person's legal first and last name, shaded by the music they play. Stage-only first names
-	/// (mononyms like "Cher", which the solo templates use as billing) are redrawn: they are billing,
-	/// not what a bass player is called.
+	/// A member's legal first and last name. <paramref name="background"/> is the one their act shares (see
+	/// <see cref="RollActBackground"/>); null draws this person's own. Names that belong on a marquee, such as
+	/// "Champion Jack", are never given: they are billing, not what a bass player is called.
 	/// </summary>
-	public (string first, string last) PersonName(bool isMale, Genre genre, string bandEthnicity, IRandom rng) {
-		_stageOnlyFirst ??= new HashSet<string>(Engine.Lexicon.Pool("firstName").Where(e => e.HasTag("stageMononym")).Select(e => e.Word)
-			.Except(Engine.Lexicon.Pool("firstName").Where(e => !e.HasTag("stageMononym") && (e.HasTag("white") || e.HasTag("black"))).Select(e => e.Word)),
-			StringComparer.Ordinal);
-		var ctx = MakeContext(genre, 1963, isMale ? ArtistType.SoloMale : ArtistType.SoloFemale, rng);
-		bool isBlack = bandEthnicity == "black" || (IsAfricanAmericanGenre(genre) && rng.Chance(0.8));
-		bool isItalian = bandEthnicity == "italian" || (IsEastCoastGenre(genre) && !isBlack && rng.Chance(0.3));
-		bool isBritish = bandEthnicity == "british" || IsBritishGenre(genre);
-		bool isCountry = genre is Genre.Country or Genre.CountryRock;
-		string surnameTag = isItalian ? (rng.Chance(0.5) ? "italian" : "generic")
-			: isBritish ? (rng.Chance(0.6) ? "british" : "generic")
-			: isCountry ? (rng.Chance(0.35) ? "country" : "generic") : "generic";
-		var firstTags = new[] { isMale ? "male" : "female", isBlack ? "black" : "white" };
-		string first = Engine.Lexicon.Query("firstName", firstTags, ctx);
-		for (int i = 0; i < 4 && _stageOnlyFirst.Contains(first); i++) first = Engine.Lexicon.Query("firstName", firstTags, ctx);
-		string last = Engine.Lexicon.Query("lastName", new[] { surnameTag }, ctx);
-		return (first, last);
-	}
+	public PersonName PersonName(bool isMale, Genre genre, string background, IRandom rng, string region = null) =>
+		People.Musician(genre.ToString(), region, background, !isMale, IsBritishGenre(genre), Stream(rng));
 
-	/// <summary>The ethnicity a whole lineup shares, drawn once per act so its members read as a group.</summary>
-	public static string RollBandEthnicity(Genre genre, IRandom rng) {
-		if (IsAfricanAmericanGenre(genre) && rng.Chance(0.8)) return "black";
-		if (IsBritishGenre(genre)) return "british";
-		if (IsEastCoastGenre(genre) && rng.Chance(0.3)) return "italian";
-		return null;
-	}
+	/// <summary>The family background a whole lineup shares, drawn once per act so its members read as a group; null for
+	/// an act whose members come from all over.</summary>
+	public string RollActBackground(Genre genre, IRandom rng, string region = null) =>
+		People.ActBackground(genre.ToString(), region, IsBritishGenre(genre), Stream(rng));
+
+	/// <summary>A founder, a manager, a deejay: somebody the acts deal with, on the caller's stream.</summary>
+	public PersonName WorkerName(string trade, string place, bool female, IRandom rng, string lean = null, bool young = false) =>
+		People.Worker(trade, place, female, Stream(rng), lean, young);
 
 	/// <summary>Reserve act names that already exist (a loaded world) so new acts never repeat them.</summary>
 	public void ReserveActNames(IEnumerable<string> names) => Engine.Reserve("artist", names);
@@ -349,6 +336,9 @@ public sealed class ActNaming {
 			Genre.SurfRock or Genre.TeenPop => 0.05,
 			_ => 0.03
 		};
+		// Only people who could be kin: four backgrounds under one surname isn't a family. The odds make up for the rest.
+		if (lineup.People.Any(m => Kin(m) != Kin(lineup.Leader))) return false;
+		p *= 1.3;
 		if (lineup.Size == 2) p *= 1.6;   // sibling duos were the commonest family act of all
 		if (!rng.Chance(p)) return false;
 		string surname = lineup.Leader.Last;
@@ -356,6 +346,8 @@ public sealed class ActNaming {
 		lineup.Family = true;
 		return true;
 	}
+
+	private static string Kin(LineupPerson m) => m.Background is null or "southern" ? "anglo" : m.Background;
 
 	// ================================================================== LABELS
 	private readonly HashSet<string> _labelCores = new(StringComparer.OrdinalIgnoreCase);

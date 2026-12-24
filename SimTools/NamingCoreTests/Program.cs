@@ -31,6 +31,7 @@ public static class Program {
 		TestLineupBinding();
 		TestTitleSelection();
 		TestClaimedTitles();
+		TestPeople();
 		Console.WriteLine($"\n{total - fails}/{total} passed" + (fails == 0 ? "  ALL GREEN" : $"  ({fails} FAILED)"));
 		Environment.Exit(fails == 0 ? 0 : 1);
 	}
@@ -593,6 +594,57 @@ public static class Program {
 	}
 
 	/// <summary>Stored songs' titles (writers' books, publishing offices, opening histories), on the real data files.</summary>
+	static void TestPeople() {
+		var d = new System.IO.DirectoryInfo(System.IO.Directory.GetCurrentDirectory());
+		while (d != null && !System.IO.File.Exists(System.IO.Path.Combine(d.FullName, "Data", "Naming", "grammar.json"))) d = d.Parent;
+		if (d == null) { True("Data/Naming found above the working directory", false); return; }
+		var people = PeopleNames.Load(f => { string p = System.IO.Path.Combine(d.FullName, "Data", "Naming", f); return System.IO.File.Exists(p) ? System.IO.File.ReadAllText(p) : null; });
+		var rng = new DeterministicRandom(77UL); double Draw(string _) => rng.NextDouble();
+
+		// names older saves hold still say man or woman
+		foreach (string w in "Ruth Evelyn Gloria June Marian Bernice Ada Bea Cora Dora Edna Hattie Ida Inez Lena Lottie Mae Nell Opal Pearl Stella Vera Wilma Dot Della Hazel Irene Viola Gladys Lillian Mabel".Split(' '))
+			True($"{w} is a woman's name", people.IsWoman(w));
+		foreach (string m in "Walter Louis Alfred James Paul Leon Elijah Moses Silas Amos Walt Sid Murray Hal Dewey Irving Buck Lonnie Manny Clyde Vic Lou Eddie Hank Art Sam".Split(' '))
+			True($"{m} is not a woman's name", !people.IsWoman(m));
+
+		foreach (string from in people.Backgrounds) {
+			foreach (bool female in new[] { false, true }) {
+				var some = Enumerable.Range(0, 600).Select(_ => people.Name(from, null, female, elder: rng.NextDouble() < 0.5, plain: true, Draw)).ToList();
+				True($"{from} {(female ? "women" : "men")} are varied", some.Select(p => p.First).Distinct().Count() >= 40 && some.Select(p => p.Last).Distinct().Count() >= 40);
+				True($"{from} names keep their background", some.All(p => p.Background == from && p.First.Length > 1 && p.Last.Length > 1));
+				True($"{from}: no famous names", !some.Any(p => people.IsFamous(p.Full)));
+			}
+		}
+		foreach (string trade in people.Trades) {
+			True($"{trade}: a woman's name says so", Enumerable.Range(0, 400).All(i => people.IsWoman(people.Worker(trade, i % 2 == 0 ? "chicago" : "san_antonio", true, Draw, young: i % 3 == 0).First)));
+			True($"{trade}: a man's name says so", Enumerable.Range(0, 400).All(i => !people.IsWoman(people.Worker(trade, i % 2 == 0 ? "memphis" : "honolulu", false, Draw).First)));
+		}
+
+		double Share(string from, Func<string> draw) => Enumerable.Range(0, 3000).Count(_ => draw() == from) / 3000.0;
+		string Shop(string city) => people.Worker("shop", city, false, Draw).Background;
+		True("San Antonio is more Mexican American than Boston", Share("mexican", () => Shop("san_antonio")) > 0.25 && Share("mexican", () => Shop("boston")) < 0.05);
+		True("Minneapolis is more Scandinavian than Atlanta", Share("scandinavian", () => Shop("minneapolis")) > 2 * Share("scandinavian", () => Shop("atlanta")));
+		True("Honolulu has its own people", Share("japanese", () => Shop("honolulu")) + Share("hawaiian", () => Shop("honolulu")) + Share("chinese", () => Shop("honolulu")) + Share("filipino", () => Shop("honolulu")) > 0.4);
+		True("a British town has no Southerners", Share("southern", () => Shop("gb_london")) == 0);
+		string Act(string genre, bool british = false) => people.ActBackground(genre, null, british, Draw);
+		True("soul acts are mostly Black", Share("black", () => Act("Soul")) > 0.7);
+		True("Tex-Mex acts are mostly Mexican American", Share("mexican", () => Act("TexMex")) > 0.6);
+		True("reggae acts are mostly Jamaican", Share("jamaican", () => Act("Reggae")) > 0.7);
+		True("bossa nova acts are mostly Brazilian", Share("brazilian", () => Act("BossaNova")) > 0.6);
+		True("British acts are British", Share("southern", () => Act("BritishBeat", true)) == 0);
+
+		// billing is not a legal name
+		string[] marquee = { "Fabian", "Dion", "Butter", "Champion Jack", "Skeeter", "Evangelist", "Sister", "Bubba" };
+		var acts = new[] { "TeenPop", "Country", "Blues", "Gospel", "DooWop", "RockAndRoll" }.SelectMany(g => Enumerable.Range(0, 3000).Select(i => people.Musician(g, null, null, i % 3 == 0, false, Draw))).ToList();
+		True("no member is called by a stage name", !acts.Any(p => marquee.Contains(p.First)));
+		True("no first name crowds a genre", acts.Take(3000).GroupBy(p => p.First).Max(g => g.Count()) < 75);
+		True("no member shares a star's name", !acts.Any(p => people.IsFamous(p.Full)));
+
+		// a keyed person is the same every time
+		Func<string, double> Keyed(string key) => part => new DeterministicRandom((key + part).Aggregate(14695981039346656037UL, (h, c) => (h ^ c) * 1099511628211UL)).NextDouble();
+		True("a keyed name is stable", Enumerable.Range(0, 50).All(i => people.Worker("club", "chicago", false, Keyed("k" + i)) == people.Worker("club", "chicago", false, Keyed("k" + i))));
+	}
+
 	static void TestClaimedTitles() {
 		Console.WriteLine("== Claimed song titles ==");
 		var d = new System.IO.DirectoryInfo(System.IO.Directory.GetCurrentDirectory());

@@ -436,8 +436,6 @@ public static partial class MediaOutletCatalog {
 
 	private static readonly string[] LocalShowNames = { "Teen Time", "Dance Party", "Record Hop", "Bandstand Matinee", "Saturday Hop", "Teen Beat Club",
 		"After School Hop", "The Platter Party", "Hi-Fi Club", "The Dance Line", "Spin Time", "Teen Town" };
-	private static readonly string[] LocalHostFirst = { "Jerry", "Bob", "Dale", "Ray", "Hal", "Bill", "Jack", "Don", "Art", "Lee", "Ron", "Gene" };
-	private static readonly string[] LocalHostLast = { "Kane", "Dawson", "Marsh", "Tully", "Brenner", "Crowell", "Fisk", "Hollis", "Lacey", "Mercer", "Pryor", "Stroud" };
 
 	private static void AddFictionalLocals() {
 		// Only a documented dance show displaces the fictional one; a country hour or a talk show in the same town doesn't.
@@ -472,8 +470,7 @@ public static partial class MediaOutletCatalog {
 		string key = "local|" + city + "|" + index;
 		float U(string purpose) => MediaAtmosphere.Unit(key + "|" + purpose);
 		string name = LocalShowNames[(int)(U("name") * LocalShowNames.Length) % LocalShowNames.Length];
-		string host = LocalHostFirst[(int)(U("host-first") * LocalHostFirst.Length) % LocalHostFirst.Length] + " " +
-			LocalHostLast[(int)(U("host-last") * LocalHostLast.Length) % LocalHostLast.Length];
+		string host = People.Named($"{BandLife.WorldSeed}|{key}|host", "broadcast", city, young: true).Full;
 		int channel = new[] { 2, 4, 5, 7, 8, 9, 11, 13 }[(int)(U("channel") * 8) % 8];
 		bool saturday = U("day") < 0.4f;
 		int startYear = U("start") < 0.65f ? 1958 : 1960 + (int)(U("start-year") * 4);

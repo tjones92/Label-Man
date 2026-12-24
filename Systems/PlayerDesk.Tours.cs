@@ -185,7 +185,7 @@ public partial class PlayerDesk {
 		if (towns.Count == 0) towns = new List<string> { home.Id };
 
 		var temper = TourRules.Temper(a);
-		var promoter = TourRules.Promoter(region, (int)(Draw("promoter") * 4));
+		var promoter = TourRules.Promoter(region ?? home.Id, (int)(Draw("promoter") * 4));
 		bool package = kind is TourKind.TeenPackage or TourKind.CountryPackage;
 		var band = package ? TourRules.PackageWeek(heat, year) : TourRules.NightFee(heat, year);
 		// Somebody with nerve gets the better end of the band; somebody without takes what is offered.

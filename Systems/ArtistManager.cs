@@ -429,7 +429,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		// managers on this Randf() (stream-aware) shifts the schedule - the accepted reseed.
 		if (ManagerSystem.Enabled) {
 			artist.manager = RollManagerArchetype(artist);
-			artist.managerName = artist.manager == ManagerArchetype.None ? null : GenerateManagerName();
+			artist.managerName = artist.manager == ManagerArchetype.None ? null : GenerateManagerName(artist);
 		}
 
 		// Both creation paths (initial population and runtime formation) route through
@@ -518,7 +518,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		var ordered = artist.members.Where(m => m != null)
 			.OrderByDescending(m => m.isBandLeader).ThenByDescending(m => m.isLeadVocalist).ToList();
 		var l = new NamingLineup { Instrumental = artist.instrumentalPerformance };
-		foreach (var m in ordered) { l.People.Add(new LabelMan.Naming.LineupPerson(m.firstName, m.lastName, !m.isMale)); l.Source.Add(m); }
+		foreach (var m in ordered) { l.People.Add(new LabelMan.Naming.LineupPerson(m.firstName, m.lastName, !m.isMale) { Background = m.background }); l.Source.Add(m); }
 		return l;
 	}
 
@@ -542,7 +542,7 @@ public sealed class LaborMarketWeeklySnapshot {
 	/// and does not sing. Leaders were men, which is what the "and His Orchestra" billing says.
 	/// </summary>
 	private void GenerateOrchestra(SimulatedArtist artist, Genre genre, int year) {
-		var leader = GenerateMusician(true, genre, year);
+		var leader = GenerateMusician(true, genre, year, NameGenerator.Instance?.RollActBackground(genre, artist.homeRegion), artist.homeRegion);
 		MusicianRole[] roles = genre switch {
 			Genre.Jazz => new[] { MusicianRole.Trumpet, MusicianRole.Saxophone, MusicianRole.Piano },
 			Genre.LatinPop or Genre.BossaNova => new[] { MusicianRole.Trumpet, MusicianRole.Piano, MusicianRole.Saxophone },
@@ -563,7 +563,7 @@ public sealed class LaborMarketWeeklySnapshot {
 	}
 	
 	private void GenerateSoloArtist(SimulatedArtist artist, bool isMale, Genre genre, int year) {
-		var musician = GenerateMusician(isMale, genre, year);
+		var musician = GenerateMusician(isMale, genre, year, NameGenerator.Instance?.RollActBackground(genre, artist.homeRegion), artist.homeRegion);
 		musician.primaryRole = MusicianRole.LeadVocals;
 		musician.isLeadVocalist = true;
 		musician.isPrimaryWriter = Randf() > 0.4f;
@@ -579,14 +579,14 @@ public sealed class LaborMarketWeeklySnapshot {
 		bool member1Male = Randf() > 0.35f;
 		bool member2Male = sameSex ? member1Male : !member1Male;
 		
-		// One ethnicity roll for the act, shared by both halves of the duo.
-		string ethnicity = NameGenerator.Instance?.RollBandEthnicity(genre);
-		var member1 = GenerateMusician(member1Male, genre, year, ethnicity);
+		// One roll for the act, shared by both halves of the duo.
+		string background = NameGenerator.Instance?.RollActBackground(genre, artist.homeRegion);
+		var member1 = GenerateMusician(member1Male, genre, year, background, artist.homeRegion);
 		member1.primaryRole = MusicianRole.LeadVocals;
 		member1.isLeadVocalist = true;
 		member1.isPrimaryWriter = Randf() > 0.5f;
 		
-		var member2 = GenerateMusician(member2Male, genre, year, ethnicity);
+		var member2 = GenerateMusician(member2Male, genre, year, background, artist.homeRegion);
 		member2.primaryRole = genre switch {
 			Genre.Folk or Genre.Country => MusicianRole.RhythmGuitar,
 			Genre.Jazz => MusicianRole.Piano,
@@ -605,11 +605,11 @@ public sealed class LaborMarketWeeklySnapshot {
 		var lineup = GetBandLineup(genre);
 		bool firstMember = true;
 		// Rolled once for the whole lineup so a band reads as a band.
-		string ethnicity = NameGenerator.Instance?.RollBandEthnicity(genre);
+		string background = NameGenerator.Instance?.RollActBackground(genre, artist.homeRegion);
 		
 		foreach (var role in lineup) {
 			bool isMale = role.isMale ?? (Randf() < maleArtistRatio);
-			var musician = GenerateMusician(isMale, genre, year, ethnicity);
+			var musician = GenerateMusician(isMale, genre, year, background, artist.homeRegion);
 			musician.primaryRole = role.role;
 			musician.isLeadVocalist = role.isLead;
 			musician.isBandLeader = firstMember && role.isLead;
@@ -627,11 +627,11 @@ public sealed class LaborMarketWeeklySnapshot {
 		bool isGirlGroup = genre == Genre.GirlGroup || (genre == Genre.Motown && Randf() > 0.6f);
 		int memberCount = RandInt(3, 6);
 		bool hasLeadDesignated = false;
-		string ethnicity = NameGenerator.Instance?.RollBandEthnicity(genre);
+		string background = NameGenerator.Instance?.RollActBackground(genre, artist.homeRegion);
 		
 		for (int i = 0; i < memberCount; i++) {
 			bool isMale = !isGirlGroup && (Randf() < 0.85f);
-			var musician = GenerateMusician(isMale, genre, year, ethnicity);
+			var musician = GenerateMusician(isMale, genre, year, background, artist.homeRegion);
 			
 			if (!hasLeadDesignated && Randf() > 0.3f) {
 				musician.primaryRole = MusicianRole.LeadVocals;
@@ -667,11 +667,11 @@ public sealed class LaborMarketWeeklySnapshot {
 	/// the namer shades first and last names by the music, and without it every musician in the
 	/// game queried the lexicon with the identical <c>{gender, "white"} / {"generic"}</c> tags.
 	/// </param>
-	/// <param name="bandEthnicity">
+	/// <param name="background">
 	/// Rolled once per act by the caller and shared across the lineup, so a group reads as a
-	/// group rather than as N independent draws.
+	/// group rather than as N independent draws. Null for an act whose members come from all over.
 	/// </param>
-	private Musician GenerateMusician(bool isMale, Genre genre, int currentYear, string bandEthnicity = null) {
+	private Musician GenerateMusician(bool isMale, Genre genre, int currentYear, string background, string region) {
 		musicianIdCounter++;
 		string id = $"mus_{musicianIdCounter:D6}";
 		string firstName, lastName;
@@ -679,7 +679,8 @@ public sealed class LaborMarketWeeklySnapshot {
 		// See GenerateStageName: the gate is whether the namer can serve a name without falling
 		// back to GameRandom.Randi(), not which RNG the population happens to be on.
 		if (NameGenerator.Instance?.IsReady() == true) {
-			(firstName, lastName) = NameGenerator.Instance.GeneratePersonName(isMale, genre, bandEthnicity);
+			var name = NameGenerator.Instance.GeneratePersonName(isMale, genre, background, region);
+			(firstName, lastName) = name; background = name.Background;
 		} else {
 			firstName = isMale ? $"John{musicianIdCounter}" : $"Jane{musicianIdCounter}";
 			lastName = $"Doe{musicianIdCounter}";
@@ -690,7 +691,7 @@ public sealed class LaborMarketWeeklySnapshot {
 			: (young ? RandInt(18, 29) : RandInt(29, 42));
 		int birthYear = currentYear - age;
 		
-		var musician = new Musician(id, firstName, lastName, isMale, birthYear);
+		var musician = new Musician(id, firstName, lastName, isMale, birthYear) { background = background };
 		
 		musician.technicalSkill = GenerateStat(0.45f, 0.22f);
 		musician.creativity = GenerateStat(0.40f, 0.25f);
@@ -901,11 +902,11 @@ public sealed class LaborMarketWeeklySnapshot {
 			 : ManagerArchetype.Visionary;
 	}
 
-	private string GenerateManagerName() {
-		if (NameGenerator.Instance == null) return null;
-		var (first, last) = NameGenerator.Instance.GeneratePersonName(Randf() < 0.9f);
-		return $"{first} {last}";
-	}
+	private string GenerateManagerName(SimulatedArtist act) => ManagerNameFor(act, male: Randf() < 0.9f);
+
+	/// <summary>A manager for this act: often somebody from the same neighborhood. Act naming stream only.</summary>
+	internal static string ManagerNameFor(SimulatedArtist act, bool male) =>
+		NameGenerator.Instance?.GenerateWorkerName("manager", act.geography?.basePlaceId ?? act.homeRegion, !male, lean: People.BackgroundOf(act)).Full;
 
 	private float Randf() => UsesPopulationRng ? populationRng.Randf() : GameRandom.Randf();
 	private float RandRange(float min, float max) => UsesPopulationRng ? populationRng.RandfRange(min, max) : (float)GameRandom.RandRange(min, max);

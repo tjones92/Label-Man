@@ -77,13 +77,27 @@ public static class Portraits {
 		return new PortraitSitter(id, female, age, melanin, hair, Pick(female ? look.WomenWear : look.MenWear, wardrobe, "wear"));
 	}
 
-	/// <summary>Complexion from the background tagged on a first name. A name anybody might carry sits in between.</summary>
-	private static int Melanin(string id, int background) {
-		float at = Unit(id, "melanin");
-		return Mathf.RoundToInt(background > 0 ? Mathf.Lerp(58f, 94f, at) : background < 0 ? Mathf.Lerp(3f, 34f, at) : Mathf.Lerp(34f, 60f, at));
+	/// <summary>The range of complexions in a family background, so a face agrees with its name. Unknown sits in between.</summary>
+	private static (float Low, float High) Complexions(string background) => background switch {
+		"black" or "jamaican" => (58f, 94f),
+		"islander" or "brazilian" => (18f, 78f),
+		"mexican" or "native" or "hawaiian" or "filipino" => (26f, 52f),
+		"italian" or "greek" or "levantine" => (10f, 38f),
+		"japanese" or "chinese" => (10f, 32f),
+		null => (34f, 60f),
+		_ => (3f, 34f)
+	};
+	private static int Melanin(string id, string background) {
+		var (low, high) = Complexions(background);
+		return Mathf.RoundToInt(Mathf.Lerp(low, high, Unit(id, "melanin")));
 	}
+	/// <summary>Whether a complexion is one its background has.</summary>
+	internal static bool Agrees(int melanin, string background) => Complexions(background) is var (low, high) && melanin >= Mathf.RoundToInt(low) && melanin <= Mathf.RoundToInt(high);
 
-	private static int Background(string name) => NameGenerator.Instance?.FirstNameBackground(name) ?? 0;
+	private static string Background(string name) {
+		string[] parts = (name ?? "").Trim().Split(' ');
+		return parts[0].Length == 0 ? null : People.Names.Guess(parts[0], parts.Length > 1 ? parts[^1] : null);
+	}
 
 	// ---- the acts ---------------------------------------------------------------------------------------
 
@@ -91,7 +105,7 @@ public static class Portraits {
 		string id = member.personId ?? member.FullName;
 		int year = Year;
 		int age = member.birthYear > 0 ? member.GetAge(year) : 19 + (int)(Unit(id, "age") * 11f) + year - 1960;
-		var sitter = Seat(id, act.artistId ?? act.stageName, !member.isMale, age, Melanin(id, Background(member.firstName)), LookFor(act.primaryGenre));
+		var sitter = Seat(id, act.artistId ?? act.stageName, !member.isMale, age, Melanin(id, People.BackgroundOf(member) ?? People.BackgroundOf(act)), LookFor(act.primaryGenre));
 		// The fringe comes down once the British groups have shown the way.
 		Look look = LookFor(act.primaryGenre);
 		bool young = member.isMale && age < 32 && sitter.Melanin < 56;
@@ -110,11 +124,10 @@ public static class Portraits {
 
 	// ---- everybody else ---------------------------------------------------------------------------------
 
-	private static PortraitSitter Worker(string id, string name, bool female, Look look, int youngest, int oldest, int? background = null) {
+	private static PortraitSitter Worker(string id, string name, bool female, Look look, int youngest, int oldest, string background = null) {
 		// Ages are set for 1960 and move with the calendar.
 		int age = youngest + (int)(Unit(id, "age") * (oldest - youngest + 1)) + Year - 1960;
-		int from = background ?? Background(name);
-		if (from == 0) from = Unit(id, "background") < .16f ? 1 : -1;
+		string from = background ?? Background(name) ?? (Unit(id, "background") < .16f ? "black" : "anglo");
 		var sitter = Seat(id, id, female, age, Melanin(id, from), look);
 		return !female && age >= 56 && sitter.Hair < PorkPie && sitter.Melanin < 56 && Unit(id, "silver") < .4f ? sitter with { Hair = SilverSweep } : sitter;
 	}
@@ -122,13 +135,13 @@ public static class Portraits {
 	/// <summary>Somebody behind a desk: a booker, a plugger, an engineer, a branch manager, an editor.</summary>
 	public static PortraitSitter Businessman(string key, string name, bool female = false) => Worker(key, name, female, OfficeLook, 32, 58);
 	/// <summary>A lien holder's lawyer: five written characters, not generated people.</summary>
-	public static PortraitSitter Lawyer(string name) => Worker("lawyer:" + name, name, false, OfficeLook, 40, 58, -1);
+	public static PortraitSitter Lawyer(string name) => Worker("lawyer:" + name, name, false, OfficeLook, 40, 58, "anglo");
 	public static PortraitSitter Foreman(string key, string name) => Worker(key, name, false, WorkLook, 36, 60);
 	public static PortraitSitter Staff(OfficeApplicant person) => Worker($"staff:{person.Id}:{person.Name}", person.Name, person.Female, OfficeLook, 21, 46);
 
 	public static PortraitSitter Announcer(string key, string name, DJArchetype archetype, StationFormat? format) => Worker("dj:" + key, name, false,
 		format == StationFormat.Country || archetype == DJArchetype.Regional ? CountryLook : format is StationFormat.MOR or StationFormat.FullService ? OfficeLook : JockLook,
-		24, 44, format is StationFormat.RnB or StationFormat.Gospel ? 1 : null);
+		24, 44, format is StationFormat.RnB or StationFormat.Gospel && Background(name) is null or "anglo" ? "black" : null);
 
 	/// <summary>Whoever runs a shop, a jukebox route or a one-stop: the same face on their Rolodex card and at the counter.</summary>
 	public static PortraitSitter Dealer(PlayerDesk.PlayerStop stop) {
@@ -136,8 +149,8 @@ public static class Portraits {
 		Look look = stop.Kind != PlayerDesk.StopKind.Shop ? WorkLook : stop.Repertoire switch {
 			PlayerDesk.ShopRepertoire.Country => CountryLook, PlayerDesk.ShopRepertoire.Folk => FolkLook,
 			PlayerDesk.ShopRepertoire.Jazz => JazzLook, PlayerDesk.ShopRepertoire.Classical => OfficeLook, _ => CounterLook };
-		int? background = stop.Kind == PlayerDesk.StopKind.Shop && stop.Repertoire is PlayerDesk.ShopRepertoire.RhythmAndBlues or PlayerDesk.ShopRepertoire.Gospel ? 1 : null;
-		return Worker("stop:" + stop.StopId, RolodexDirectory.DealerName(stop), female, look, 28, 62, background);
+		var who = RolodexDirectory.Dealer(stop);
+		return Worker("stop:" + stop.StopId, who.Full, female, look, 28, 62, who.Background);
 	}
 
 	/// <summary>An act's manager, dressed for what they do. A relative takes after the member they're related to.</summary>
@@ -149,7 +162,7 @@ public static class Portraits {
 			case ManagerKind.Family:
 				bool brother = who.Title.EndsWith("brother", StringComparison.Ordinal);
 				var kin = act.members.FirstOrDefault(m => m.firstName?.Trim() == who.Member);
-				var sitter = Worker(id, who.Name, who.Female, brother ? TeenLook : CounterLook, brother ? 23 : 42, brother ? 29 : 55, kin == null ? null : Background(kin.firstName));
+				var sitter = Worker(id, who.Name, who.Female, brother ? TeenLook : CounterLook, brother ? 23 : 42, brother ? 29 : 55, kin == null ? null : People.BackgroundOf(kin));
 				return kin == null ? sitter : sitter with { Melanin = Math.Clamp(Member(act, kin).Melanin + (int)(Unit(id, "kin") * 11f) - 5, 0, 100) };
 			case ManagerKind.Deejay: return Worker(id, who.Name, who.Female, JockLook, 24, 40);
 			case ManagerKind.Songwriter: return Worker(id, who.Name, who.Female, BritishLook, 24, 42);

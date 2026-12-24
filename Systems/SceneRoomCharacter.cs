@@ -102,31 +102,16 @@ public static class SceneRoomCharacter {
     };
 
     // ---- the booker -------------------------------------------------------------------------------------------
-    private static readonly string[] FirstNames = {
-        "Ada", "Al", "Bea", "Bernie", "Cal", "Cora", "Dell", "Dora", "Earl", "Edna", "Floyd", "Fran", "Gus", "Hattie",
-        "Hal", "Ida", "Ike", "Inez", "Jack", "June", "Lew", "Lottie", "Mack", "Mae", "Nate", "Nell", "Otto", "Opal",
-        "Pearl", "Rudy", "Ruth", "Sid", "Stella", "Tom", "Vera", "Walt", "Wilma", "Zeke", "Lena", "Manny"
-    };
-    private static readonly HashSet<string> Women = new(StringComparer.Ordinal) {
-        "Ada", "Bea", "Cora", "Dora", "Edna", "Fran", "Hattie", "Ida", "Inez", "June", "Lena", "Lottie", "Mae", "Nell",
-        "Opal", "Pearl", "Ruth", "Stella", "Vera", "Wilma"
-    };
-    /// <summary>Whether a booker's first name is a woman's. Most of this list isn't in the naming lexicon.</summary>
-    internal static bool IsWoman(string firstName) => Women.Contains(firstName);
-    private static readonly string[] Surnames = {
-        "Abbott", "Ashby", "Barlow", "Beaumont", "Booker", "Calloway", "Chavez", "Conley", "Dawson", "Delgado", "Dorsey",
-        "Easley", "Farrow", "Fitch", "Garrison", "Gibbs", "Hale", "Haskins", "Holloway", "Ingram", "Jarvis", "Keene",
-        "Lacey", "Lomax", "Lowe", "Mabry", "Marsh", "McCray", "Nash", "Ortega", "Pace", "Pruett", "Quarles", "Rankin",
-        "Rios", "Sayles", "Shaw", "Slater", "Tate", "Tibbs", "Upshaw", "Varner", "Voss", "Wade", "Whitlock", "Yates"
-    };
-
-    public static string BookerName(string roomId) =>
-        FirstNames[Pick(FirstNames.Length, roomId + "|booker-first")] + " " + Surnames[Pick(Surnames.Length, roomId + "|booker-last")];
-
-    /// <summary>A stable local name for someone keyed on <paramref name="key"/>, from the bookers' name lists. Draws on no
-    /// stream, so naming a person moves nothing else.</summary>
-    public static string PersonName(string key) =>
-        FirstNames[Pick(FirstNames.Length, key + "|person-first")] + " " + Surnames[Pick(Surnames.Length, key + "|person-last")];
+    /// <summary>The booker's name, from who lives in that town and who goes to that kind of room. Keyed on the room, so
+    /// it draws on no stream.</summary>
+    public static string BookerName(string roomId, SceneRoomKind kind) {
+        string city = roomId.Split(':')[0], key = "booker|" + roomId;
+        bool woman = Pick(100, roomId + "|booker-woman") < (kind is SceneRoomKind.CommunityHall or SceneRoomKind.Coffeehouse ? 40 : 20);
+        string lean = kind switch {
+            SceneRoomKind.CommunityHall => city switch { "miami" => "islander", "san_antonio" => "mexican", _ => "black" },
+            SceneRoomKind.Roadhouse => "southern", _ => null };
+        return People.Named(key, kind == SceneRoomKind.TradeEvent ? "publishing" : "club", city, woman, lean).Full;
+    }
 
     /// <summary>The year the booker started booking this room: what their booking memory can cover.</summary>
     public static int BookingSince(string roomId) => 1946 + Pick(14, roomId + "|booker-since");

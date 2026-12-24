@@ -370,7 +370,6 @@ public partial class PlayerDesk {
 		string key = $"{BandLife.WorldSeed}|crew|{Label.labelId}|{SceneDay}|{(int)role}";
 		int Pick(string tag, int slots) => (int)(OfficeUnit(key + "|" + tag) * slots);
 		var search = new OfficeCrewSearch { Role = role, ReadyDay = SceneDay + 7 };
-		int first = Pick("first", ApplicantFirstNames.Length), last = Pick("last", ApplicantLastNames.Length);
 		for (int i = 0; i < 2; i++) {
 			bool seasoned = i == 1;
 			var terms = CrewTerms(role);
@@ -378,7 +377,7 @@ public partial class PlayerDesk {
 				: terms.Low + Pick($"wage{i}", terms.High - terms.Low + 1);
 			var person = new OfficeCrewMember {
 				Role = role,
-				Name = ApplicantFirstNames[(first + 3 + i * 5) % ApplicantFirstNames.Length] + " " + ApplicantLastNames[(last + 3 + i * 7) % ApplicantLastNames.Length],
+				Name = ApplicantName($"{key}|{i}", .4f, search.Applicants.Select(a => a.Name)),
 				LastJob = seasoned ? terms.SeniorJob : terms.LastJob,
 				Trait = RollTraits($"{key}|{i}", CrewTraitPool(role)),
 				Points = role == OfficeRole.Producer ? (seasoned ? 2 : 1) : 0,

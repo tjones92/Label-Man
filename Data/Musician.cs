@@ -10,6 +10,10 @@ public class Musician {
 	public string firstName;
 	public string lastName;
 	public string FullName => $"{firstName} {lastName}";
+	/// <summary>The family background the name was drawn for (a key of Data/Naming/people.mix.json), which the portrait
+	/// agrees with. Null for people from saves made before it existed; read it through People.BackgroundOf.</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public string background;
 	public bool isMale;
 	public int birthYear;
 

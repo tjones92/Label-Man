@@ -219,16 +219,14 @@ public partial class PlayerDesk : Node {
 	/// <summary>Synthesize a DJ radio name at first discovery. Draws from the NameGenerator act stream
 	/// (player action only; never called from the weekly sim, so byte-identity is preserved).</summary>
 	private static string SynthesizeDJName(Deejay dj, RadioStation station) {
-		Genre genreHint = station.format switch {
-			StationFormat.RnB           => Genre.RnB,
-			StationFormat.Country       => Genre.Country,
-			StationFormat.Gospel        => Genre.Gospel,
-			StationFormat.Jazz          => Genre.Jazz,
-			StationFormat.UndergroundFM => Genre.Psychedelic,
-			_                           => Genre.TraditionalPop
+		string trade = station.format switch {
+			StationFormat.RnB or StationFormat.Gospel => "r&b radio",
+			StationFormat.Country => "country radio",
+			StationFormat.Jazz => "jazz radio",
+			_ => station.latinLeaning ? "latin radio" : "broadcast"
 		};
-		(string first, string last) = NameGenerator.Instance?.GeneratePersonName(isMale: true, genre: genreHint)
-			?? ("James", "Williams");
+		(string first, string last) = NameGenerator.Instance?.GenerateWorkerName(trade, DistanceModel.GetCityByName(station.cityName)?.cityId ?? station.regionId, female: false, young: true)
+			?? new LabelMan.Naming.PersonName("James", "Williams", null);
 		return dj.archetype switch {
 			DJArchetype.Personality => $"{PickPersonalityNick()} {last}",
 			DJArchetype.Hustler     => $"{PickHustlerNick()} {last}",

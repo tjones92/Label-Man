@@ -892,7 +892,7 @@ public partial class PlayerDesk : Node {
 			ManagerArchetype archetype = ArtistManager.Instance?.RollManagerArchetypeFor(artist) ?? ManagerArchetype.None;
 			if (archetype == ManagerArchetype.None) continue;   // rolled "still nobody's biting" this pass
 			artist.manager = archetype;
-			artist.managerName = GenerateManagerNameFor();
+			artist.managerName = GenerateManagerNameFor(artist);
 			Note($"{artist.stageName} picked up a manager: {artist.managerName ?? "somebody"}.");
 		}
 	}
@@ -902,9 +902,6 @@ public partial class PlayerDesk : Node {
 	private static bool IsActivelyOnCareerTrack(CareerState state) =>
 		state is CareerState.Rising or CareerState.Established or CareerState.Star or CareerState.Superstar;
 
-	private static string GenerateManagerNameFor() {
-		if (NameGenerator.Instance == null) return null;
-		(string first, string last) = NameGenerator.Instance.GeneratePersonName(GameRandom.Randf() < 0.9f);
-		return $"{first} {last}";
-	}
+	private static string GenerateManagerNameFor(SimulatedArtist act) =>
+		NameGenerator.Instance == null ? null : ArtistManager.ManagerNameFor(act, male: GameRandom.Randf() < 0.9f);
 }

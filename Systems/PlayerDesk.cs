@@ -1659,7 +1659,7 @@ public partial class PlayerDesk : Node {
 		SimulatedArtist pick = slateActs.OrderBy(act => VenueAdvanceAsk(act, ScoutingVenue.IndustryMeets, AskScaleFor(CurrentCityId))).First();
 		float roll = GameRandom.Randf();
 		pick.manager = roll < 0.5f ? ManagerArchetype.Visionary : roll < 0.8f ? ManagerArchetype.Shark : ManagerArchetype.Svengali;
-		pick.managerName = GenerateManagerNameFor();
+		pick.managerName = GenerateManagerNameFor(pick);
 	}
 
 	// A genre the market has essentially no ear for is not on the bill at all -- this is the hard floor

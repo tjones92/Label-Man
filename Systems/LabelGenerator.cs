@@ -89,7 +89,7 @@ public class LabelGenerator {
 	private static void ApplyGeneratedIdentity(AILabel label, int year) {
 		var namer = NameGenerator.Instance;
 		if (namer == null || !namer.IsReady()) return;
-		var (first, last) = namer.GeneratePersonName(true);
+		var (first, last) = namer.GenerateWorkerName("founder", DistanceModel.GetCityByName(label.headquartersCity)?.cityId, female: false);
 		label.founderName = $"{first} {last}";
 		var existing = CompetitorManager.Instance?.GetAllLabels();
 		if (existing != null) namer.ReserveLabelNames(existing.Select(l => l.labelName));

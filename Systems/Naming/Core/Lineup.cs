@@ -23,6 +23,8 @@ namespace LabelMan.Naming {
 		public string First;
 		public string Last;
 		public bool Female;
+		/// <summary>Family background (see PeopleNames), or null when it isn't known.</summary>
+		public string Background;
 		public LineupPerson() { }
 		public LineupPerson(string first, string last, bool female) { First = first; Last = last; Female = female; }
 		public override string ToString() => $"{First} {Last}";

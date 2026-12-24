@@ -131,7 +131,7 @@ public static class MediaPress {
 	};
 	public static string ContactName(PressOutlet outlet, PressRole role) {
 		string key = ContactKey(outlet, role);
-		return RolodexDirectory.PersonName(key, Portraits.Hash(key + "|female") % 3 == 0);
+		return RolodexDirectory.Person(key, "press", outlet.HomeCityId ?? "new_york", Portraits.Hash(key + "|female") % 3 == 0).Full;
 	}
 
 	// ---- issues ----------------------------------------------------------------------------------------------

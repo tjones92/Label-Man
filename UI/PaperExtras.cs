@@ -223,7 +223,7 @@ public static class PaperExtras {
 	public static Control Ad(GameDate date, AILabel label, Color ink) {
 		uint h = Portraits.Hash($"ad:{date.year}-{date.month}-{date.day}");
 		string plant = RolodexDirectory.PlantFirm(label);
-		string foreman = RolodexDirectory.PersonName("plant:" + (label?.labelId ?? ""));
+		string foreman = RolodexDirectory.PlantForeman(label);
 		var publishers = CompositionCatalogService.Publishers;
 		MusicPublisher house = publishers.Count > 0 ? publishers[(int)(h % (uint)publishers.Count)] : null;
 		var ads = new List<(string Head, string Line, string Small)> {

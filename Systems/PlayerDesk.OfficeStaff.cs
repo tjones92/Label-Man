@@ -7,7 +7,7 @@ public enum OfficeShift { Morning, Afternoon, FullWeek, TuesdaySaturday, ShortFu
 
 public sealed record OfficeApplicant {
 	[System.Text.Json.Serialization.JsonIgnore]
-	public bool Female => Name?.Split(' ')[0] is "Ruth" or "Evelyn" or "Gloria" or "June" or "Marian" or "Bernice";
+	public bool Female => People.IsWoman(Name);
 	public string Id { get; set; }
 	public string Name { get; set; }
 	public string LastJob { get; set; }
@@ -63,8 +63,16 @@ public sealed record OfficePayStub(int Day, int CoversFrom, float Guarantee, flo
 public partial class PlayerDesk {
 	private const int MinutesPerDay = 1440;
 	private const int MaxOfficeExtraMinutes = 15 * 60;
-	private static readonly string[] ApplicantFirstNames = { "Ruth", "Evelyn", "Gloria", "June", "Marian", "Bernice", "Walter", "Louis", "Alfred", "James", "Paul", "Leon" };
-	private static readonly string[] ApplicantLastNames = { "Landry", "Benoit", "Reed", "Nelson", "Wallace", "Parker", "Bell", "Green", "Brooks", "Foster", "Simmons", "Price" };
+	/// <summary>Somebody from around town who answers the ad. Nobody shares a first name with another applicant or
+	/// with someone already in the office, since staff sign their notes by it.</summary>
+	private string ApplicantName(string key, float women, IEnumerable<string> applicants) {
+		var taken = applicants.Concat(Office.Crew.Select(c => c.Name)).Append(OfficeEmployee?.Person?.Name).Where(n => n != null).ToList();
+		for (int again = 0; ; again++) {
+			string id = $"{key}|{again}|person";
+			var name = People.Named(id, "clerical", Label.homeCityId, female: MixedUnit(id + "|woman") < women, young: MixedUnit(id + "|young") < .6);
+			if (!taken.Any(t => t.StartsWith(name.First + " ", StringComparison.Ordinal))) return name.Full;
+		}
+	}
 
 	public OfficeEmployment OfficeEmployee => secretary.Employee;
 	public OfficeSearch OfficeRecruitment => secretary.Search is { } s && SceneDay < s.ReadyDay + 7 ? s : null;
@@ -121,8 +129,6 @@ public partial class PlayerDesk {
 		int PickFor(string tag, int applicant, int slots) => (int)(MixedUnit($"{key}|{tag}{applicant}") * slots);
 		var search = new OfficeSearch { ReadyDay = SceneDay + 7 };
 		int number = 2 + Pick("pool", 2);
-		int first = Pick("first", ApplicantFirstNames.Length);
-		int last = Pick("last", ApplicantLastNames.Length);
 		string tradeContact = source == OfficeRecruitingSource.Trade ? OfficeTradeReference()?.displayName : null;
 		for (int i = 0; i < number; i++) {
 			OfficeShift shift = partTime ? (i % 2 == 0 ? OfficeShift.Morning : OfficeShift.Afternoon)
@@ -135,7 +141,7 @@ public partial class PlayerDesk {
 			int Score(string stat, int baseline) => Math.Clamp(baseline + PickFor(stat, i, 4), 1, 10);
 			search.Applicants.Add(new OfficeApplicant {
 				Id = $"office-{SceneDay}-{(int)source}-{i}",
-				Name = ApplicantFirstNames[(first + i * 5) % ApplicantFirstNames.Length] + " " + ApplicantLastNames[(last + i * 7) % ApplicantLastNames.Length],
+				Name = ApplicantName($"{key}|{i}", .65f, search.Applicants.Select(a => a.Name)),
 				LastJob = source switch { OfficeRecruitingSource.Agency => "Business school typing pool", OfficeRecruitingSource.Trade => "Local trade office", OfficeRecruitingSource.Classified => "Department store office", _ => "Neighborhood shop counter" },
 				Reference = tradeContact ?? (source == OfficeRecruitingSource.Agency ? "Placement secretary" : "Former supervisor"),
 				Trait = RollTraits($"{key}|{i}", MusicFanTrait, NoLiftingTrait, NightDispatcherTrait, ChatterboxTrait, SharpReturnsTrait),

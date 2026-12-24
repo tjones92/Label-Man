@@ -1196,7 +1196,7 @@ public partial class PlayerDesk {
 		Musician person = local ?? pooled?.person;
 		float skill = person?.technicalSkill ?? Mathf.Clamp(0.62f + 0.12f * BandLife.Normal(key + "|skill"), 0.35f, 0.95f);
 		float reading = person?.sightReading ?? Mathf.Clamp(0.70f + 0.10f * BandLife.Normal(key + "|read"), 0.4f, 1f);
-		string name = person?.FullName ?? string.Join(" ", BandLifeNames.Person(true, key).First, BandLifeNames.Person(true, key).Last);
+		string name = person?.FullName ?? People.Musician($"{BandLife.WorldSeed}|{key}", a.primaryGenre, Label.homeCityId, null, female: false).Full;
 		float travel = driven.Person != null ? StudioDrivenInTravelFee(driven.Hours, driven.Gas) : 0f;
 		float fee = SessionPlayerFee(reading) + travel;
 		if (Label.cashReserves < fee) { message = $"A session man who reads like that costs ${fee:N0}{(travel > 0 ? $", with ${travel:N0} for the drive" : "")}."; return false; }

@@ -63,12 +63,10 @@ public static class ActCollaborators {
     // never from the current act or the order in which labels make bookings.
     static ProducerProfile Profile(string id, string labelId, string city) {
         float Draw(string axis) => Unit(id+"|"+axis);
-        string[] first = { "Lou","Eddie","Ruth","Hank","Jo","Art","Clyde","Dot","Leon","Sam","Inez","Hal" };
-        string[] last = { "Baird","Lane","Pierce","Moss","Hayes","Porter","Wells","Gaines","Reed","King","Banks","Grant" };
         var genres = Enum.GetValues<Genre>();
         return new ProducerProfile {
             id = id, labelId = labelId, city = city,
-            name = first[(int)(Draw("first")*first.Length)%first.Length]+" "+last[(int)(Draw("last")*last.Length)%last.Length],
+            name = People.Named($"{BandLife.WorldSeed}|{id}", "producer", string.IsNullOrEmpty(city) ? null : city, female: Draw("first") < .12f).Full,
             specialty = genres[(int)(Draw("style")*genres.Length)%genres.Length],
             ear = Draw("ear"), arrangement = Draw("score"), discipline = Draw("time"),
             studioCraft = .3f+.65f*Draw("craft"), groove = Draw("beat"), polish = Draw("finish"), edge = Draw("edge"),
