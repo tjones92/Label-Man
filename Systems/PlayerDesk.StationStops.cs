@@ -162,12 +162,14 @@ public partial class PlayerDesk : Node {
 		float affinity = Mathf.Clamp((dj?.GenreAffinity(genre) ?? 1f) * 0.5f, 0f, 1f);
 		float rapport = Mathf.Clamp(station.rt?.Rapport(Label?.labelId ?? "") ?? 0f, 0f, 1f);
 		float hook = Mathf.Clamp(record.hookStrength, 0f, 1f);
+		// A name he knows gets the record taken: the act's fame and the label's own record. Both 0 for an unknown.
+		float fame = ActFame01(ArtistManager.Instance?.GetArtist(record.artistId)), name = Label == null ? 0f : LabelName01(), town = TownSales01(recordId, station);
 
 		if (format < 0.25f) coolReason = $"a {GenreNameFormatter.Format(genre)} side isn't what {station.callsign} programmes";
-		else if (rapport < 0.10f) coolReason = "he's never heard of you and the stack's already full";
+		else if (rapport < 0.10f && fame < 0.25f && name < 0.35f && town < 0.5f) coolReason = "he's never heard of you and the stack's already full";
 		else if (hook < 0.45f) coolReason = "he listened to eight bars and handed it back";
 
-		return Mathf.Clamp(format * 0.35f + affinity * 0.15f + rapport * 0.20f + hook * 0.30f, 0f, 1f);
+		return Mathf.Clamp(format * 0.35f + affinity * 0.15f + rapport * 0.20f + hook * 0.30f + fame * 0.12f + name * 0.12f + town * 0.12f, 0f, 1f);
 	}
 
 	/// <summary>Directive §4: "Wait for him" -- 3h, 1-2 promo copies, conviction ~0.90, and the pitch

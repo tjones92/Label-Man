@@ -446,7 +446,10 @@ public sealed partial class StationNetwork {
 					FameGatekeepers.NameThreshold, knowsAct ? alternateBid : c.PickScore, knowsAct ? c.PickScore : alternateBid,
 					knowsAct ? nameTrial : alternate.OnName);
 			}
-			c.Admit = picks && f.rec.weeksSinceRelease <= StationPicks.MaxAgeWeeks && !everDropped
+			// A player's side is new to a station from the week its copy lands; a rival's reaches its markets at release.
+			int newFor = SingleCommercialFit.PlayerRecords && f.rec.baseRecord.isPlayerOwned
+				? PlayerDesk.Instance?.CopyAge(f.rec, station.stationId, station.regionId) ?? f.rec.weeksSinceRelease : f.rec.weeksSinceRelease;
+			c.Admit = picks && newFor <= StationPicks.MaxAgeWeeks && !everDropped
 				&& (StationPicks.TrialWeeks == 0 || !incumbent && c.TrialStart < 0);
 			bool localReview = c.LocalHoldWeeks is 1 or 2 && week - c.TrackHoldStart == c.LocalHoldWeeks;
 			if (readsRequests && (localReview || c.ActiveTrial && week - c.TrialStart == 1 &&
@@ -791,8 +794,12 @@ public sealed partial class StationNetwork {
 		nameTrial = false;
 		alternate = default;
 		if (!SingleCommercialFit.Applies(f.rec)) return 0f;
+		// A player's side reaches a programmer when somebody gives him one: the player, the label's people, or the local house.
+		// Without a copy he can still send out for a single by an act he knows (nameCanBridge), as he does for a rival's.
+		bool own = f.rec.baseRecord.isPlayerOwned;
+		if (own) service = PlayerDesk.Instance?.CopyAge(f.rec, station.stationId, station.regionId) != null;
 		// The rep supplies a copy to this programmer only. No change to retail exposure.
-		bool launchExposed = service || RegionalFitExposure.LaunchExposed(f.rec, station.regionId);
+		bool launchExposed = service || !own && RegionalFitExposure.LaunchExposed(f.rec, station.regionId);
 		bool nameCanBridge = FameGatekeepers.RequestExposureBridge;
 		if (!launchExposed && !((knowsAct || captureAudition) && nameCanBridge)) return 0f;
 		bool earEligible = service || launchExposed && (!StationPicks.FitUnserviced || RegionalFitExposure.HeldAtLaunch(f.rec));

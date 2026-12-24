@@ -72,7 +72,7 @@ public static class LocalRadioConsumptionProbe {
 		return value;
 	}
 	public static bool Applies(RecordRuntimeData r) => (Enabled || observe) && SingleCommercialFit.Applies(r)
-		&& !r.baseRecord.isPlayerOwned && r.baseRecord.format != ReleaseFormat.Album;
+		&& (!r.baseRecord.isPlayerOwned || FanAttachment.PlayerActs) && r.baseRecord.format != ReleaseFormat.Album;
 	public static float RadioSignal(RecordRuntimeData r, string region, float original) =>
 		LocalSignal && Applies(r) ? .75f + .5f * ChartManager.Instance.ReporterAirplay(r.baseRecord.recordId, region) : original;
 	public static float Shelf(RecordRuntimeData r, RegionalRecordData d, float original) =>

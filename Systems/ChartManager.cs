@@ -786,7 +786,7 @@ public partial class ChartManager : Node {
 			? (peak <= 10 ? .15f : .10f) * MathF.Pow(.5f, (float)weeksSinceChart / halfLife) : 0;
 
 	private static bool UsesDecayingHitHeat(RecordRuntimeData record) =>
-		FanAttachment.FollowupBalance && !record.baseRecord.isPlayerOwned &&
+		FanAttachment.FollowupBalance && (!record.baseRecord.isPlayerOwned || FanAttachment.PlayerActs) &&
 		record.baseRecord.format == ReleaseFormat.Single && record.currentPosition == 0 &&
 		record.peakPosition is >= 1 and <= 40 && record.lastChartedAge >= 0;
 

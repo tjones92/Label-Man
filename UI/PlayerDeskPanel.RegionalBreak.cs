@@ -39,6 +39,9 @@ public partial class PlayerDeskPanel {
 
 	private Button mailingHeading;
 
+	/// <summary>The single the player means to play the wholesale houses; null = the best case for each market.</summary>
+	private string linePitchSingle;
+
 	private static string RegionalTractionProgress(PlayerDesk desk, string regionId) {
 		int weeks = desk.ReleasedRecords
 			.Select(record => record.regionalData.GetValueOrDefault(regionId)?.tractionWeeks ?? 0)

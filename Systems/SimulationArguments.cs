@@ -458,6 +458,11 @@ public static class SimulationArguments {
         // 2026-12-23: the player's acts earn and use returning buyers like AI acts (store and trunk sales). AI-only
         // runs are unaffected. Control: --no-player-fanbase.
         "--player-fanbase",
+        // 2026-12-24: the player's singles draw a public reception and live in the local systems rivals do
+        // (TownHitsDesign.md phase 1). AI-only runs are unaffected. Controls: --no-player-local-reach, and
+        // --no-player-record-reception (which turns both off).
+        "--player-record-reception",
+        "--player-local-reach",
     };
 
     private static readonly string[] Profile = StatureFanbaseProfile

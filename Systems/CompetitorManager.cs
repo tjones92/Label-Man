@@ -6434,7 +6434,10 @@ public partial class CompetitorManager : Node {
 	/// the trade, exactly the distributor-facing event a review was historically for. Zero by the one
 	/// caller (PlayerDesk.PlaceLine) whenever nothing is currently in print, so behaviour is unchanged
 	/// until §6.1 has something to say.</summary>
-	public IndependentDistributor PlacePlayerLine(AILabel label, string regionId, float acceptBonus, out bool proven, out bool anyHouseAvailable) {
+	/// <summary><paramref name="coldHouse"/> (PlayerDesk.LinePitch): without proof, the house is the one visited and whether it
+	/// takes the line on the label's standing and the single pitched. Null keeps the old flat roll (--flat-cold-line-pitch).</summary>
+	public IndependentDistributor PlacePlayerLine(AILabel label, string regionId, float acceptBonus, out bool proven, out bool anyHouseAvailable,
+		(string HouseId, bool Takes)? coldHouse = null) {
 		proven = false;
 		anyHouseAvailable = false;
 		if (label == null || string.IsNullOrEmpty(regionId)) return null;
@@ -6442,14 +6445,17 @@ public partial class CompetitorManager : Node {
 
 		proven = HasProvenBreakoutIn(label, regionId);
 
+		bool readCase = !proven && coldHouse.HasValue;
 		IndependentDistributor house = GetIndependentDistributorsInRegion(regionId)
-			.FirstOrDefault(candidate => candidate.HasCapacity && !candidate.CarriesLabel(label.labelId));
+			.FirstOrDefault(candidate => candidate.HasCapacity && !candidate.CarriesLabel(label.labelId)
+				&& (!readCase || candidate.distributorId == coldHouse.Value.HouseId));
 		if (house == null) return null;
 		anyHouseAvailable = true;
 
 		// Below the bar, "I don't hear it" is the honest outcome most of the time -- proof is what
 		// turns a warehouse visit into a sure thing.
-		if (!proven && GameRandom.Randf() > UnprovenLineAcceptChance + Mathf.Max(0f, acceptBonus)) return null;
+		if (readCase) { if (!coldHouse.Value.Takes) return null; }
+		else if (!proven && GameRandom.Randf() > UnprovenLineAcceptChance + Mathf.Max(0f, acceptBonus)) return null;
 		if (!house.AddClient(label.labelId)) return null;
 
 		label.independentDistributionRegions.Add(regionId);

@@ -283,6 +283,7 @@ public partial class PlayerDesk : Node {
 			professionallyBurned = entry.professionallyBurned || WintersBurnedCard(entry),
 		};
 		c.region = chart?.GetRegionById(c.station?.regionId ?? Label?.homeRegion ?? "");
+		c.labelName = Label == null ? 0f : LabelName01();
 		c.rapport = c.station?.rt?.Rapport(Label?.labelId ?? "") ?? 0f;
 		c.tier = RolodexEntry.EffectiveTier(entry, c.rapport);
 
@@ -338,6 +339,8 @@ public partial class PlayerDesk : Node {
 			c.artistRecognition = c.artist != null
 				? Mathf.Max(c.artist.publicRecognition, c.artist.momentum * 0.5f)
 				: 0f;
+			c.actFame = ActFame01(c.artist);
+			c.townSales = TownSales01(c.baseRecord.recordId, c.station);
 			c.advocacyAlready = chart?.AdvocacyOn(c.baseRecord.recordId, entry.stationId) ?? 0f;
 
 			// Dealer-margin-and-flip directive §3.4: the flip pitch's own eligibility and quality
@@ -680,7 +683,10 @@ public partial class PlayerDesk : Node {
 			return $"{c.station.callsign} is a {c.station.format} station. \"{c.baseRecord.title}\" is not a {c.station.format} record and nothing said on this call will change that.";
 		if (c.formatAdmittance < 0.30f)
 			return $"The format barely admits this. A spin here would be an exception he has to justify.";
-		return $"\"{c.baseRecord.title}\" fits what {c.station.callsign} plays. Whether he cares is a different question.";
+		string known = c.townSales >= 0.5f ? " The shops in his town have been selling it."
+			: c.actFame >= 0.25f && c.artist != null ? $" He knows who {c.artist.stageName} is."
+			: c.labelName >= 0.35f ? " He knows the name on the label." : "";
+		return $"\"{c.baseRecord.title}\" fits what {c.station.callsign} plays.{known} Whether he cares is a different question.";
 	}
 
 	private string Today() => TimeManager.Instance?.CurrentDate.ToShortString() ?? "?";

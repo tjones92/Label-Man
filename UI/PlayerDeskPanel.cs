@@ -3126,11 +3126,22 @@ public partial class PlayerDeskPanel : Control {
 
 		// --- WHOLESALE HOUSES (the gamble) ---
 		if (distributionPage == DistributionPage.Wholesale && stageHouses) {
-			SectionHeading("wholesale", "WHOLESALE HOUSES — THE GAMBLE", true,
+			SectionHeading("wholesale", "WHOLESALE HOUSES", true,
 				"Some markets are too far to drive a line to. Hand it to a wholesale house out there and they'll press " +
 				"it into shops you'll never reach — but they pay on their own terms months later, skim their cut, and " +
-				"only for what they admit they sold. Without a real regional breakout to show them it's a cold pitch they " +
-				"can turn down, or take on worse terms; break out there first and they come courting instead.");
+				"only for what they admit they sold. Without a real regional breakout to show them it's a cold pitch: they go " +
+				"on your label's name and the single you play them. A house that passes stays passed until the record has more " +
+				"to show. Break out there first and they come courting instead.");
+			var pitchable = desk.LinePitchSingles();
+			if (!pitchable.Any(s => s.RecordId == linePitchSingle)) linePitchSingle = null;
+			if (!PlayerDesk.FlatLinePitch && pitchable.Count > 1) {
+				var single = new OptionButton { SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+				single.AddItem("Take the best single for each market");
+				foreach (var (_, title) in pitchable) single.AddItem($"Take \"{title}\"");
+				single.Selected = linePitchSingle == null ? 0 : 1 + pitchable.ToList().FindIndex(s => s.RecordId == linePitchSingle);
+				single.ItemSelected += index => { linePitchSingle = index <= 0 ? null : pitchable[(int)index - 1].RecordId; Refresh(); };
+				content.AddChild(single);
+			}
 			List<MarketRegion> open = desk.GetPlaceableMarkets().ToList();
 			if (open.Count == 0) { Body("No house anywhere has room for another line right now."); return; }
 			foreach (MarketRegion region in open) {
@@ -3144,6 +3155,9 @@ public partial class PlayerDeskPanel : Control {
 					AutowrapMode = TextServer.AutowrapMode.WordSmart,
 					Text = $"{region.regionName}  —  {Plural.Of(houses, "house")} with room  —  " +
 						(proven ? "they've heard of you here"
+							: !PlayerDesk.FlatLinePitch
+								? $"cold pitch · {desk.LinePitchFacts(region.regionId, desk.LinePitchPick(region.regionId, linePitchSingle))}" +
+									(WholesaleSpreadGate.Enabled ? $" · {RegionalTractionProgress(desk, region.regionId)}" : "")
 							: WholesaleSpreadGate.Enabled
 								? $"cold pitch · {RegionalTractionProgress(desk, region.regionId)}"
 								: "no proof here yet — a cold pitch")
@@ -3151,16 +3165,17 @@ public partial class PlayerDeskPanel : Control {
 				text.AddThemeColorOverride("font_color", proven ? Ink : Rust);
 				row.AddChild(text);
 
-				var place = Btn(proven ? $"TAKE THE MEETING ({PlayerDesk.DistributionHours}h)" : $"GAMBLE A LINE ({PlayerDesk.DistributionHours}h)");
+				var place = Btn(proven ? $"TAKE THE MEETING ({PlayerDesk.DistributionHours}h)" : $"PITCH THE LINE ({PlayerDesk.DistributionHours}h)");
+				if (desk.LinePitchBlock(region.regionId, linePitchSingle) is { } closed) { place.Disabled = true; GreyWhy(place, closed); }
 				place.CustomMinimumSize = new Vector2(220, 40);
 				string capturedId = region.regionId;
-				place.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.PlaceLine(capturedId, out string message); Say(message, ok); return ok; });
+				place.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.PlaceLine(capturedId, out string message, recordId: linePitchSingle); Say(message, ok); return ok; });
 				row.AddChild(place);
 				if (desk.TrunkLineArgument(capturedId) is { } argument) {
 					var counter = Btn("MAKE THE REGIONAL CASE");
 					counter.TooltipText = argument;
 					counter.Pressed += () => Act(() => {
-						bool ok = desk.PlaceLine(capturedId, out string message, convictionCounter: true);
+						bool ok = desk.PlaceLine(capturedId, out string message, convictionCounter: true, recordId: linePitchSingle);
 						Say(message, ok);
 						return ok;
 					});
