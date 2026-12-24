@@ -274,7 +274,8 @@ public partial class CallerUiChecks : Node {
 			Check(!Shows("The new office instructions are on file."), "priority changes do not post a confirmation");
 			ButtonNamed("PERSONNEL FILE").EmitSignal(Button.SignalName.Pressed);
 			await Frame();
-			Check(All().OfType<PaperModal>().Any(m => Nodes(m).OfType<LedgerTable>().Any()), "personnel file opens with qualifications");
+			// Marian's skills are all unset, so the file says one thing about the lot.
+			Check(All().OfType<PaperModal>().Any(m => Shows("Poor all round.")), "personnel file opens with a reference remark");
 			await CloseFolder();
 			Check(desk.RestoreState(upstairs, out message), message);
 			var oldPhoneArea = phoneButton.GetRect();

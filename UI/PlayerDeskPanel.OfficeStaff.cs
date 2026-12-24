@@ -142,13 +142,9 @@ public partial class PlayerDeskPanel {
 		var person = employee.Person;
 		var file = PaperModal.Open(this, "PERSONNEL FILE");
 		PersonnelCard(file.Body, person, desk.OfficeJobTitle(employee).ToUpperInvariant(), $"{person.Trait}\n{person.LastJob}. Reference: {person.Reference}");
-		file.Body.AddChild(new LedgerTable().Set("QUALIFICATIONS", new[] { "Skill", "Rating" }, new[] {
-			LedgerTable.Entry("Switchboard", $"{person.Switchboard} / 10"),
-			LedgerTable.Entry("Bookkeeping", $"{person.Bookkeeping} / 10"),
-			LedgerTable.Entry("Admin speed", $"{person.AdminSpeed} / 10"),
-			LedgerTable.Entry("Backroom grit", $"{person.BackroomGrit} / 10"),
-			LedgerTable.Entry("Loyalty & discretion", $"{person.Loyalty} / 10")
-		}));
+		file.AddText(Remark(new[] { ("the switchboard", person.Switchboard), ("bookkeeping", person.Bookkeeping), ("paperwork", person.AdminSpeed),
+			("back room work", person.BackroomGrit), ("keeping quiet and staying loyal", person.Loyalty) },
+			score => score >= 8 ? "very good" : score >= 6 ? "sound" : score >= 4 ? "fair" : "poor"));
 		file.AddText($"{PlayerDesk.OfficeShiftText(person.Shift)}, ${employee.Guarantee:F2} a week.");
 		if (desk.AtHome) file.AddButton("END EMPLOYMENT", () => {
 			var paper = PaperModal.Open(this, "END EMPLOYMENT");
@@ -157,6 +153,15 @@ public partial class PlayerDeskPanel {
 			paper.AddButton("KEEP EMPLOYEE", null);
 		}, PaperModal.ButtonKind.Danger);
 		file.AddButton("CLOSE FILE", null);
+	}
+
+	/// <summary>A reference in a line: the best thing and the weakest, and nothing the figures don't say.</summary>
+	private static string Remark((string At, int Score)[] skills, Func<int, string> grade) {
+		var best = skills.MaxBy(s => s.Score);
+		var worst = skills.MinBy(s => s.Score);
+		string high = grade(best.Score), low = grade(worst.Score);
+		return high == low ? $"{char.ToUpperInvariant(high[0])}{high[1..]} all round."
+			: $"Best at {best.At} ({high}), weakest at {worst.At} ({low}).";
 	}
 
 	/// <summary>What is waiting at the front desk today, whoever is sitting there.</summary>

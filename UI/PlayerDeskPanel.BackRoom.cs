@@ -153,7 +153,8 @@ public partial class PlayerDeskPanel {
 	private void DrawCrewSlot(PlayerDesk desk, OfficeRole role) {
 		string title = PlayerDesk.CrewTitle(role);
 		var skillNames = PlayerDesk.CrewSkillNames(role);
-		string Skills(OfficeCrewMember m) => string.Join(" · ", m.Skills.Select((s, i) => $"{skillNames[i]} {(s >= 75 ? "strong" : s >= 55 ? "sound" : "green")}"));
+		string Skills(OfficeCrewMember m) => m.Skills.Count == 0 ? "" : Remark(m.Skills.Select((s, i) => (skillNames[i].ToLowerInvariant(), s)).ToArray(),
+			score => score >= 75 ? "strong" : score >= 55 ? "sound" : "green");
 		if (desk.OfficeCrew(role) is { } member) {
 			string status = member.Paused ? "PAYROLL ON HOLD" : desk.SceneDay < member.StartDay
 				? "Starts " + LocalSceneRoomService.Date(member.StartDay).ToHeadlineString()
