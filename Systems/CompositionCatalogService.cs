@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Godot;
 
 /// <summary>
@@ -16,6 +17,20 @@ using Godot;
 /// SimulatedArtist.labelOwnsPublishing). See SimTools/PublishingCoverSongDirective.md.
 /// </summary>
 public static class CompositionCatalogService {
+	private static readonly Regex SeededName = new(@"(?<start>^|[.?!]\s+|\n)?(?<name>Legacy (?:Publisher|Writer)|LEGACY (?:PUBLISHER|WRITER))");
+
+	/// <summary>Screen wording for the stand-in publisher and writer on songs seeded before 1960. Display only: the stored
+	/// names are saved, and the publisher's one also keys how closely he watches his songs.</summary>
+	public static string Billed(string text) {
+		if (text == null || !text.Contains("legacy ", StringComparison.OrdinalIgnoreCase)) return text;
+		return SeededName.Replace(text, m => {
+			string name = m.Groups["name"].Value, plain = "an outside " + name["Legacy ".Length..].ToLowerInvariant();
+			if (name == name.ToUpperInvariant()) plain = plain.ToUpperInvariant();
+			else if (m.Groups["start"].Success) plain = "An" + plain[2..];
+			return m.Groups["start"].Value + plain;
+		});
+	}
+
 	private static readonly Dictionary<string, SongComposition> songs = new(StringComparer.Ordinal);
 	// How many song ids start with each office prefix WriteOfficeSong has asked about. The first ask counts the
 	// catalogue once; after that AddSong keeps the count in step, so a new office song no longer rescans every id.

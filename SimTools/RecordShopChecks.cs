@@ -400,7 +400,7 @@ public partial class RecordShopChecks : Node {
 		panel.OpenCityMap(shop.StopId);
 		await Frame();
 		await Press(panel, "PENCIL IN A VISIT");
-		await Press(panel, "WRITE IN THE BOOK");
+		await Press(panel, "WRITE IN THE DIARY");
 		Check(desk.ErrandAt(shop.StopId)?.Day == desk.SceneDay && desk.NowMinute == now, "Writing a visit in The Book costs no time");
 
 		const string recordId = "record_shop_check";

@@ -33,7 +33,7 @@ public partial class PaperModal : CanvasLayer {
 	/// runs when the player dismisses it with Escape; it is not run when a button closes it.</summary>
 	public static PaperModal Open(Node host, string title, float width = 640, Action onCancel = null) {
 		var modal = new PaperModal { Layer = 60, onCancel = onCancel };
-		modal.Build(title, width);
+		modal.Build(CompositionCatalogService.Billed(title), width);
 		host.AddChild(modal);
 		return modal;
 	}
@@ -157,7 +157,7 @@ public partial class PaperModal : CanvasLayer {
 
 	/// <summary>Wrapped body text in the office's ink.</summary>
 	public Label AddText(string text) {
-		var label = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+		var label = new Label { Text = CompositionCatalogService.Billed(text), AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
 		label.AddThemeFontSizeOverride("font_size", 16);
 		label.AddThemeColorOverride("font_color", Ink);
 		Body.AddChild(label);

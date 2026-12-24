@@ -13,7 +13,7 @@ public partial class PlayerDeskPanel {
 		if (desk?.Label == null) return;
 		OfficeFoley.Play(host ?? this, "paper", -11f);
 		if (appointmentBook != null && IsInstanceValid(appointmentBook)) appointmentBook.Close();
-		var modal = appointmentBook = PaperModal.Open(host ?? this, "THE BOOK", 760);
+		var modal = appointmentBook = PaperModal.Open(host ?? this, "DIARY", 760);
 		var clock = TimeManager.Instance;
 		int today = LocalSceneRoomService.Day(clock.CurrentDate);
 		modal.AddText($"{clock.CurrentDate.DayName}, {clock.CurrentDate.ShortMonthName} {clock.CurrentDate.day}, {PlayerDesk.ClockText(clock.CurrentHour * 60 + clock.CurrentMinute)}. " +
@@ -62,7 +62,7 @@ public partial class PlayerDeskPanel {
 			if (waiting.Count > 8) list.AddChild(FaintLine($"And {waiting.Count - 8} more."));
 			list.AddChild(FaintLine("Nobody picks up while you're out."));
 		}
-		modal.AddButton("CLOSE THE BOOK", () => appointmentBook = null, PaperModal.ButtonKind.Primary);
+		modal.AddButton("CLOSE THE DIARY", () => appointmentBook = null, PaperModal.ButtonKind.Primary);
 	}
 
 	private Control BookRow(PlayerDesk desk, BookEntry e, Node host, List<BookEntry> entries) {

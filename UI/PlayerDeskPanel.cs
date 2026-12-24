@@ -273,8 +273,8 @@ public partial class PlayerDeskPanel : Control {
 		cashRent.AddThemeColorOverride("font_color", HeaderFade);
 		balance.AddChild(cashRent);
 
-		// The appointment book (onboarding T5), by the clock. No badge and no count: the book never reminds you.
-		bookButton = Btn("THE BOOK");
+		// The diary (onboarding T5), by the clock. No badge and no count: it never reminds you.
+		bookButton = Btn("DIARY");
 		bookButton.ThemeTypeVariation = PaperTheme.Book;
 		bookButton.SizeFlagsVertical = SizeFlags.ShrinkCenter;
 		bookButton.Visible = false;
@@ -376,7 +376,7 @@ public partial class PlayerDeskPanel : Control {
 		var pages = new VBoxContainer();
 		paper.AddChild(pages);
 		fileLinks = new HBoxContainer { Visible = false };
-		fileLinks.AddThemeConstantOverride("separation", 14);
+		BuildSectionTabs();
 		pages.AddChild(fileLinks);
 		contentScroll.SizeFlagsVertical = SizeFlags.ExpandFill;
 		pages.AddChild(contentScroll);
@@ -924,6 +924,7 @@ public partial class PlayerDeskPanel : Control {
 
 	private void Say(string message, FeedbackKind kind) {
 		Color accent = kind switch { FeedbackKind.Success => FeedbackGreen, FeedbackKind.Warning => FeedbackRed, _ => Rust };
+		message = CompositionCatalogService.Billed(message);
 		statusLabel.Text = message ?? string.Empty;
 		statusLabel.TooltipText = statusLabel.Text;
 		statusLabel.AddThemeColorOverride("font_color", accent);
@@ -4196,8 +4197,9 @@ public partial class PlayerDeskPanel : Control {
 		var node = new Label { Text = text };
 		bool file = FilesOpen && cashSlip.Visible;
 		node.AddThemeFontSizeOverride("font_size", file ? 21 : 20);
-		node.AddThemeFontOverride("font", file ? PaperTheme.Print : PaperTheme.SansBold);
-		node.AddThemeColorOverride("font_color", file && currentTab is 4 or LedgerTab ? new Color("294937") : Rust);
+		bool books = file && currentTab is 4 or LedgerTab;   // typed, like the dividers above them
+		node.AddThemeFontOverride("font", books ? PaperTheme.Elite : file ? PaperTheme.Print : PaperTheme.SansBold);
+		node.AddThemeColorOverride("font_color", books ? new Color("294937") : Rust);
 		if (formDepth > 0) StyleFormHeading(node);
 		if (help == null) { content.AddChild(node); return node; }
 		var row = new HBoxContainer();
@@ -4235,7 +4237,7 @@ public partial class PlayerDeskPanel : Control {
 
 
 	private void Body(string text, Control parent = null) {
-		var node = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+		var node = new Label { Text = CompositionCatalogService.Billed(text), AutowrapMode = TextServer.AutowrapMode.WordSmart };
 		bool file = FilesOpen && cashSlip.Visible;
 		if (file) node.AddThemeFontOverride("font", PaperTheme.Typed);
 		node.AddThemeFontSizeOverride("font_size", file ? 17 : 16);

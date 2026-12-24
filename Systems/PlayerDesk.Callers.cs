@@ -424,7 +424,7 @@ public partial class PlayerDesk {
 		if (step == null) return;
 		string he = step.Female ? "she" : "he";
 		string said = $"\"I was passing. I still haven't heard when you want to sit down about {a.ArtistName}. {OfferedText(step)}. Which is it?\"";
-		Note($"{step.Who} came by the office about {a.ArtistName}: {OfferedText(step)}. Pick one from their card, or the book.");
+		Note($"{step.Who} came by the office about {a.ArtistName}: {OfferedText(step)}. Pick one from their card, or your diary.");
 		Said(step.Who, said, $"Pick one now and {he}'ll write it down too.");
 		if (lastCallerCard != null) lastCallerCard.ArtistId = a.ArtistId;
 	}
