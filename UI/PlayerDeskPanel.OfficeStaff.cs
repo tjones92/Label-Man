@@ -149,7 +149,7 @@ public partial class PlayerDeskPanel {
 		if (desk.AtHome) file.AddButton("END EMPLOYMENT", () => {
 			var paper = PaperModal.Open(this, "END EMPLOYMENT");
 			paper.AddText("The desk will be empty while you're out. Earned wages and overtime are due on release. Unfinished work remains in the office.");
-			paper.AddButton("CONFIRM RELEASE", desk.DismissSecretary, PaperModal.ButtonKind.Danger);
+			paper.AddButton("CONFIRM RELEASE", () => ActSay(() => (desk.DismissSecretary(out string m), m)), PaperModal.ButtonKind.Danger);
 			paper.AddButton("KEEP EMPLOYEE", null);
 		}, PaperModal.ButtonKind.Danger);
 		file.AddButton("CLOSE FILE", null);
@@ -187,7 +187,10 @@ public partial class PlayerDeskPanel {
 		}
 		if (desk.OfficeMailingInTray is { } mailing) {
 			Body($"Signed mailing of “{desk.TitleForRecord(mailing.RecordId)}”: {mailing.Stations.Count} promo copies set aside, {mailing.MinutesLeft} minutes of work left.");
-			OfficeButton(desk, "CANCEL MAILING", desk.CancelOfficeMailing);
+			Do(desk, "CANCEL MAILING", () => {
+				desk.CancelOfficeMailing();
+				return desk.OfficeMailingInTray == null ? (true, "The mailing is cancelled.") : (false, "The mailing couldn't be cancelled from here.");
+			});
 		}
 		SecretaryMessages(desk);
 		DrawOfficeProofs(desk);
@@ -492,10 +495,17 @@ public partial class PlayerDeskPanel {
 			Body($"Ordered · {PlayerDesk.ServiceNames(order.Services)}\n{PlayerDesk.OfficeAppointmentText(order.Day)} · ${PlayerDesk.ServiceConnection(order.Services):F2} due on connection.");
 		else DrawPhoneServiceOrder(desk);
 		if (desk.OfficeSecondLine) {
-			OfficeButton(desk, desk.Office.PlantOnSecondLine ? "GIVE THE PLANT NO. 1" : "GIVE THE PLANT NO. 2", () =>
-				desk.SetOfficeLineInstructions(!desk.Office.PlantOnSecondLine, desk.Office.KeepOrderLineClear));
-			OfficeButton(desk, desk.Office.KeepOrderLineClear ? "ALLOW OUTGOING CALLS ON NO. 1" : "KEEP NO. 1 CLEAR FOR ORDERS", () =>
-				desk.SetOfficeLineInstructions(desk.Office.PlantOnSecondLine, !desk.Office.KeepOrderLineClear));
+			Do(desk, desk.Office.PlantOnSecondLine ? "GIVE THE PLANT NO. 1" : "GIVE THE PLANT NO. 2", () => {
+				bool second = !desk.Office.PlantOnSecondLine;
+				desk.SetOfficeLineInstructions(second, desk.Office.KeepOrderLineClear);
+				return desk.Office.PlantOnSecondLine == second ? (true, $"The plant has No. {(second ? 2 : 1)}.") : (false, "The lines couldn't be changed.");
+			});
+			Do(desk, desk.Office.KeepOrderLineClear ? "ALLOW OUTGOING CALLS ON NO. 1" : "KEEP NO. 1 CLEAR FOR ORDERS", () => {
+				bool keep = !desk.Office.KeepOrderLineClear;
+				desk.SetOfficeLineInstructions(desk.Office.PlantOnSecondLine, keep);
+				return desk.Office.KeepOrderLineClear == keep ? (true, keep ? "No. 1 is kept clear for orders." : "Outgoing calls may use No. 1.")
+					: (false, "The lines couldn't be changed.");
+			});
 		}
 		foreach (var toll in desk.Office.Tolls)
 			Body($"{LocalSceneRoomService.Date(toll.Day).ToShortString()} · {toll.Caller} called {toll.Destination}{(toll.RecordId == null ? "" : $" about {desk.TitleForRecord(toll.RecordId)}")} · {toll.Minutes}m · ${toll.Cost:F2}{(toll.Billed ? " · billed" : "")}");

@@ -150,7 +150,11 @@ public partial class PlayerDeskPanel {
 				Answer(sheet, Key.D, "TEAR IT UP", () => (desk.SignTerms(paper.Key, false, out string m), m));
 				break;
 			case DeskPaperKind.Slip:
-				sheet.AddKey(Key.F, "FILE THE SLIP", () => { desk.FileSecretarySlip(paper.Key); RefreshKeepingScroll(); });
+				sheet.AddKey(Key.F, "FILE THE SLIP", () => {
+					if (desk.AtHome) desk.FileSecretarySlip(paper.Key);
+					else Say("The slip is at the office.", false);
+					RefreshKeepingScroll();
+				});
 				sheet.AddKey(Key.T, "GO TO THE TELEPHONE", () => GoToTab(StaffTab, () => { OfficeBody(true); PhoneSection(desk); }));
 				break;
 		}

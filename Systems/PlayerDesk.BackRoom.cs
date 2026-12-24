@@ -430,15 +430,19 @@ public partial class PlayerDesk {
 		return Money(member.Guarantee * Math.Min(5, worked) / 5f);
 	}
 
-	public void DismissCrewMember(OfficeRole role) {
-		if (!RequireOfficeStaffAction(out _) || OfficeCrew(role) is not { } member) return;
+	public void DismissCrewMember(OfficeRole role) => DismissCrewMember(role, out _);
+	public bool DismissCrewMember(OfficeRole role, out string message) {
+		if (!RequireOfficeStaffAction(out message)) return false;
+		if (OfficeCrew(role) is not { } member) { message = "There's nobody in that job to release."; return false; }
 		AdvanceOfficeWork(OfficeNow);
 		float owed = AccruedCrewPay(member);
 		secretary.FinalWagesOwed += owed;
 		Office.Crew.Remove(member);
 		RecordDeparture(member.Name, "was released", owed, "");
 		PayFinalOfficeWages();
+		message = secretary.FinalWagesOwed > 0 ? $"{member.Name} has been released. You owe ${secretary.FinalWagesOwed:F2} in final wages." : $"{member.Name} has been released and paid up.";
 		Changed?.Invoke();
+		return true;
 	}
 
 	public bool SettleCrewArrears(OfficeRole role, out string message) {

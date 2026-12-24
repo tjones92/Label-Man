@@ -70,8 +70,10 @@ public partial class PlayerDeskPanel {
 		DrawRehearsals(desk);
 		if (desk.OfficeCrew(OfficeRole.Scout) != null)
 			Do(desk, desk.Field.ScoutNights ? "CALL OFF THE NIGHT SCOUTING" : "SEND THE SCOUT OUT NIGHTS · $3", () => {
-				desk.SetScoutNights(!desk.Field.ScoutNights);
-				return (true, desk.Field.ScoutNights ? "The scout works the rooms on weekday nights." : "No more night rounds.");
+				bool wanted = !desk.Field.ScoutNights;
+				desk.SetScoutNights(wanted);
+				if (desk.Field.ScoutNights != wanted) return (false, "The scout's nights couldn't be changed.");
+				return (true, wanted ? "The scout works the rooms on weekday nights." : "No more night rounds.");
 			});
 		if (desk.DateLeader?.Name is { } leader) DrawProducerDate(desk, desk.Field.Date?.Producer ?? leader);
 	}
@@ -165,7 +167,10 @@ public partial class PlayerDeskPanel {
 		if (desk.OfficeCrew(OfficeRole.NationalPromo) == null) return;
 		if (desk.Field.Campaign is { } campaign) {
 			Body($"Calling stations on “{desk.TitleForRecord(campaign.RecordId)}” · tolls to ${campaign.TollCap:F0} a week");
-			Do(desk, "END THE CAMPAIGN", () => { desk.EndNationalCampaign(); return (true, "The campaign is closed."); });
+			Do(desk, "END THE CAMPAIGN", () => {
+				desk.EndNationalCampaign();
+				return desk.Field.Campaign == null ? (true, "The campaign is closed.") : (false, "The campaign is still running.");
+			});
 		} else if (desk.NationalCampaignBlock(promoRecord) is { } block) Body(block);
 		else Do(desk, "START THE NATIONAL CAMPAIGN · TOLLS TO $50", () => (desk.StartNationalCampaign(promoRecord, 50f, out string m), m));
 		DrawIssueAd(desk);

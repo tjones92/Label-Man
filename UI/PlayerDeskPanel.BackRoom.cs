@@ -68,7 +68,10 @@ public partial class PlayerDeskPanel {
 			Body($"{desk.ShipmentShopName(order.StopId)} · {order.RequestedQty:N0} of “{desk.TitleForRecord(order.RecordId)}”\n{difference}");
 			DrawShippingOrder(desk, order, desk.ShipmentShopName(order.StopId));
 		}
-		OfficeButton(desk, "REVOKE THE STANDING ORDER", desk.RevokeStandingOrder);
+		Do(desk, "REVOKE THE STANDING ORDER", () => {
+			desk.RevokeStandingOrder();
+			return desk.Office.Standing == null ? (true, "Revoked. Cartons go out on your signature again.") : (false, "The standing order is still in force.");
+		});
 	}
 
 	private void DrawMoneyExceptions(PlayerDesk desk) {
@@ -171,7 +174,7 @@ public partial class PlayerDeskPanel {
 			OfficeButton(desk, $"RELEASE {member.Name.ToUpperInvariant()}", () => {
 				var paper = PaperModal.Open(this, "END EMPLOYMENT");
 				paper.AddText("Earned wages are due on release. Unfinished tickets stay in the basket.");
-				paper.AddButton("CONFIRM RELEASE", () => desk.DismissCrewMember(role), PaperModal.ButtonKind.Danger);
+				paper.AddButton("CONFIRM RELEASE", () => ActSay(() => (desk.DismissCrewMember(role, out string m), m)), PaperModal.ButtonKind.Danger);
 				paper.AddButton("KEEP EMPLOYEE", null);
 			}, into: actions);
 			DrawPromotionOffers(desk, role);
