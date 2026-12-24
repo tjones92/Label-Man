@@ -698,33 +698,288 @@
       "slots": {"snThing#1": {"pos": "snThing"}, "snThing#2": {"pos": "snThing"}}}
   ],
 
+  "bandName._girls": [
+    {"id": "_girls_1", "type": "band", "pattern": "The %bnGirl#1%", "weight": 8, "cast": {"gender": "female"}, "slots": {"bnGirl#1": {"pos": "bnGirl"}}},
+    {"id": "_girls_2", "type": "band", "pattern": "%firstName#1% and the %bnGirl#1%", "weight": 3, "cast": {"gender": "female"}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnGirl#1": {"pos": "bnGirl"}}},
+    {"id": "_girls_3", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnGirl#1%", "weight": 1, "cast": {"gender": "female"}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnGirl#1": {"pos": "bnGirl"}}}
+  ],
+
+  "bandName.RnB": [
+    {"id": "rnb_1", "type": "band", "pattern": "The %bnRbPl#1%", "weight": 4, "slots": {"bnRbPl#1": {"pos": "bnRbPl"}}},
+    {"id": "rnb_2", "type": "band", "pattern": "The %bnCoin#1%", "weight": 3, "slots": {"bnCoin#1": {"pos": "bnCoin"}}},
+    {"id": "rnb_3", "type": "band", "pattern": "%firstName#1% and the %bnRbPl#1%", "weight": 0.51, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnRbPl#1": {"pos": "bnRbPl"}}},
+    {"id": "rnb_4", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnRbPl#1%", "weight": 0.272, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnRbPl#1": {"pos": "bnRbPl"}}},
+    {"id": "rnb_5", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnRbPl#1%", "weight": 0.136, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnRbPl#1": {"pos": "bnRbPl"}}},
+    {"id": "rnb_6", "type": "band", "pattern": "%firstName#1% and the %bnCoin#1%", "weight": 0.34, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnCoin#1": {"pos": "bnCoin"}}},
+    {"id": "rnb_7", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnCoin#1%", "weight": 0.136, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnCoin#1": {"pos": "bnCoin"}}},
+    {"id": "rnb_8", "type": "band", "pattern": "%firstName#1% and the %bnRbBack#1%", "weight": 0.272, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnRbBack#1": {"pos": "bnRbBack"}}},
+    {"id": "rnb_9", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnRbBack#1%", "weight": 0.544, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnRbBack#1": {"pos": "bnRbBack"}}},
+    {"id": "rnb_10", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnRbBack#1%", "weight": 0.408, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnRbBack#1": {"pos": "bnRbBack"}}},
+    {"id": "rnb_11", "type": "band", "pattern": "%firstName#1% %lastName#1% and His %bnRbBack#1%", "weight": 0.6, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnRbBack#1": {"pos": "bnRbBack"}}},
+    {"id": "rnb_12", "type": "band", "pattern": "The %countWord#1% %bnSoNum#1%", "weight": 0.7, "cast": {"size": [3, 7]}, "slots": {"countWord#1": {"pos": "countWord"}, "bnSoNum#1": {"pos": "bnSoNum"}}},
+    {"id": "rnb_13", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 10, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"include": "bandName._girls", "scale": 1},
+    {"id": "rnb_15", "type": "band", "pattern": "The %bnRbPl#1%", "weight": 4, "slots": {"bnRbPl#1": {"pos": "bnRbPl"}}},
+    {"id": "rnb_16", "type": "band", "pattern": "The %bnCoin#1%", "weight": 3, "slots": {"bnCoin#1": {"pos": "bnCoin"}}}
+  ],
+
+  "bandName.funk": [
+    {"id": "funk_1", "type": "band", "pattern": "The %bnFuPl#1%", "weight": 3, "slots": {"bnFuPl#1": {"pos": "bnFuPl"}}},
+    {"id": "funk_2", "type": "band", "pattern": "The %bnFuPlace#1% %bnFuBand#1%", "weight": 2.5, "slots": {"bnFuPlace#1": {"pos": "bnFuPlace"}, "bnFuBand#1": {"pos": "bnFuBand"}}},
+    {"id": "funk_3", "type": "band", "pattern": "%firstName#1% and the %bnFuBack#1%", "weight": 1.5, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnFuBack#1": {"pos": "bnFuBack"}}},
+    {"id": "funk_4", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnFuBack#1%", "weight": 1.2, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnFuBack#1": {"pos": "bnFuBack"}}},
+    {"id": "funk_5", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnFuBack#1%", "weight": 1.8, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnFuBack#1": {"pos": "bnFuBack"}}},
+    {"id": "funk_6", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnFuPlace#1% %bnFuBand#1%", "weight": 0.7, "cast": {"size": [4, 12]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnFuPlace#1": {"pos": "bnFuPlace"}, "bnFuBand#1": {"pos": "bnFuBand"}}},
+    {"id": "funk_7", "type": "band", "pattern": "The %bnSoHy#1%", "weight": 1, "slots": {"bnSoHy#1": {"pos": "bnSoHy"}}},
+    {"id": "funk_8", "type": "band", "pattern": "The %bnSoA#1% %bnSoB#1%", "weight": 0.8, "slots": {"bnSoA#1": {"pos": "bnSoA"}, "bnSoB#1": {"pos": "bnSoB"}}},
+    {"id": "funk_9", "type": "band", "pattern": "The %bnSoEmo#1%", "weight": 0.8, "slots": {"bnSoEmo#1": {"pos": "bnSoEmo"}}},
+    {"id": "funk_10", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 6, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"id": "funk_11", "type": "band", "pattern": "The %bnFuPl#1%", "weight": 1.5, "slots": {"bnFuPl#1": {"pos": "bnFuPl"}}},
+    {"id": "funk_12", "type": "band", "pattern": "The %bnFuCity#1% %bnFuCrew#1%", "weight": 2.4, "slots": {"bnFuCity#1": {"pos": "bnFuCity"}, "bnFuCrew#1": {"pos": "bnFuCrew"}}},
+    {"id": "funk_13", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnFuPlace#1% Rhythm Band", "weight": 1.2, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnFuPlace#1": {"pos": "bnFuPlace"}}},
+    {"id": "funk_14", "type": "band", "pattern": "The %firstName#1% %lastName#1% Express", "weight": 0.7, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "funk_15", "type": "band", "pattern": "%lastName#1%-%lastName#2% Unlimited", "weight": 0.6, "cast": {"size": [3, 8]}, "constraints": [{"type": "distinct", "slots": ["lastName#1", "lastName#2"]}], "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "lastName#2": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "funk_16", "type": "band", "pattern": "%bnFuPhon#1%", "weight": 0.7, "gate": {"minYear": 1968}, "slots": {"bnFuPhon#1": {"pos": "bnFuPhon"}}},
+    {"id": "funk_17", "type": "band", "pattern": "%firstName#1% & the %bnFuBack#1%", "weight": 1.2, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnFuBack#1": {"pos": "bnFuBack"}}}
+  ],
+
+  "bandName.BluesRock": [
+    {"id": "bluesrock_1", "type": "band", "pattern": "%bnBlA#1% %bnBlB#1%", "weight": 4, "slots": {"bnBlA#1": {"pos": "bnBlA"}, "bnBlB#1": {"pos": "bnBlB"}}},
+    {"id": "bluesrock_2", "type": "band", "pattern": "The %firstName#1% %lastName#1% Blues Band", "weight": 1.2, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "bluesrock_3", "type": "band", "pattern": "The %bnBlDir#1% Blues Band", "weight": 0.4, "slots": {"bnBlDir#1": {"pos": "bnBlDir"}}},
+    {"id": "bluesrock_4", "type": "band", "pattern": "The %lastName#1%-%lastName#2% Band", "weight": 1.1, "cast": {"size": [3, 12]}, "constraints": [{"type": "distinct", "slots": ["lastName#1", "lastName#2"]}], "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "lastName#2": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "bluesrock_5", "type": "band", "pattern": "The Blues %bnBlProj#1%", "weight": 0.8, "slots": {"bnBlProj#1": {"pos": "bnBlProj"}}},
+    {"id": "bluesrock_6", "type": "band", "pattern": "%firstName#1% %lastName#1%'s %bnBlDir#1% Band", "weight": 0.6, "cast": {"size": [3, 12]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnBlDir#1": {"pos": "bnBlDir"}}},
+    {"id": "bluesrock_7", "type": "band", "pattern": "%firstName#1% and the %bnBlBack#1%", "weight": 0.3, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnBlBack#1": {"pos": "bnBlBack"}}},
+    {"id": "bluesrock_8", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnBlBack#1%", "weight": 0.9, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnBlBack#1": {"pos": "bnBlBack"}}},
+    {"id": "bluesrock_9", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnBlBack#1%", "weight": 0.3, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnBlBack#1": {"pos": "bnBlBack"}}},
+    {"id": "bluesrock_10", "type": "band", "pattern": "The %bnBlPl#1%", "weight": 1, "slots": {"bnBlPl#1": {"pos": "bnBlPl"}}},
+    {"id": "bluesrock_11", "type": "band", "pattern": "%bnHrHeavy#1% %bnBlB#1%", "weight": 0.7, "slots": {"bnHrHeavy#1": {"pos": "bnHrHeavy"}, "bnBlB#1": {"pos": "bnBlB"}}},
+    {"id": "bluesrock_12", "type": "band", "pattern": "The %lastName#1% Blues Band", "weight": 0.7, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}}
+  ],
+
+  "bandName.BritishBlues": [
+    {"id": "britishblues_1", "type": "band", "pattern": "%firstName#1% %lastName#1%'s %bnBbBack#1%", "weight": 1.3, "cast": {"size": [3, 12]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnBbBack#1": {"pos": "bnBbBack"}}},
+    {"id": "britishblues_2", "type": "band", "pattern": "%firstName#1% and the %bnBbBack#1%", "weight": 0.4, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnBbBack#1": {"pos": "bnBbBack"}}},
+    {"id": "britishblues_3", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnBbBack#1%", "weight": 1.4, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnBbBack#1": {"pos": "bnBbBack"}}},
+    {"id": "britishblues_4", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnBbBack#1%", "weight": 1.2, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnBbBack#1": {"pos": "bnBbBack"}}},
+    {"id": "britishblues_5", "type": "band", "pattern": "%bnBbA#1% %bnBbB#1%", "weight": 2.2, "gate": {"minYear": 1965}, "slots": {"bnBbA#1": {"pos": "bnBbA"}, "bnBbB#1": {"pos": "bnBbB"}}},
+    {"id": "britishblues_6", "type": "band", "pattern": "%bnBlA#1% %bnBlB#1%", "weight": 1.8, "gate": {"minYear": 1966}, "slots": {"bnBlA#1": {"pos": "bnBlA"}, "bnBlB#1": {"pos": "bnBlB"}}},
+    {"id": "britishblues_7", "type": "band", "pattern": "The %bnBbPl#1%", "weight": 2.2, "slots": {"bnBbPl#1": {"pos": "bnBbPl"}}},
+    {"id": "britishblues_8", "type": "band", "pattern": "The %firstName#1% %lastName#1% Blues Band", "weight": 0.7, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "britishblues_9", "type": "band", "pattern": "The %bnBbA#1% Blues Band", "weight": 0.6, "slots": {"bnBbA#1": {"pos": "bnBbA"}}},
+    {"id": "britishblues_10", "type": "band", "pattern": "The %lastName#1%-%lastName#2% Blues Band", "weight": 0.3, "cast": {"size": [3, 12]}, "constraints": [{"type": "distinct", "slots": ["lastName#1", "lastName#2"]}], "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "lastName#2": {"pos": "lastName", "filter": "$surname"}}}
+  ],
+
+  "bandName.CountryRock": [
+    {"id": "countryrock_1", "type": "band", "pattern": "The %bnCrA#1% %bnCrB#1% Band", "weight": 0.5, "slots": {"bnCrA#1": {"pos": "bnCrA"}, "bnCrB#1": {"pos": "bnCrB"}}},
+    {"id": "countryrock_2", "type": "band", "pattern": "%bnCrA#1% %bnCrB#1%", "weight": 2.2, "slots": {"bnCrA#1": {"pos": "bnCrA"}, "bnCrB#1": {"pos": "bnCrB"}}},
+    {"id": "countryrock_3", "type": "band", "pattern": "The %bnCrPlace#1% %bnCrBand#1%", "weight": 2.6, "slots": {"bnCrPlace#1": {"pos": "bnCrPlace"}, "bnCrBand#1": {"pos": "bnCrBand"}}},
+    {"id": "countryrock_4", "type": "band", "pattern": "%bnCrPlace#1%", "weight": 0.5, "slots": {"bnCrPlace#1": {"pos": "bnCrPlace"}}},
+    {"id": "countryrock_5", "type": "band", "pattern": "%bnCrOne#1%", "weight": 2, "slots": {"bnCrOne#1": {"pos": "bnCrOne"}}},
+    {"id": "countryrock_6", "type": "band", "pattern": "The %firstName#1% %lastName#1% Band", "weight": 0.7, "cast": {"size": [3, 12]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "countryrock_7", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnCoBack#1%", "weight": 0.8, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnCoBack#1": {"pos": "bnCoBack"}}},
+    {"id": "countryrock_8", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 4, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"id": "countryrock_9", "type": "band", "pattern": "%bnCrRiders#1% of the %bnCrSageA#1% %bnCrSageB#1%", "weight": 0.8, "slots": {"bnCrRiders#1": {"pos": "bnCrRiders"}, "bnCrSageA#1": {"pos": "bnCrSageA"}, "bnCrSageB#1": {"pos": "bnCrSageB"}}},
+    {"id": "countryrock_10", "type": "band", "pattern": "The Sir %firstName#1% %ensemble#1%", "weight": 0.4, "cast": {"size": [3, 6]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name", "groom": "formal"}, "ensemble#1": {"pos": "ensemble"}}},
+    {"id": "countryrock_11", "type": "band", "pattern": "%bnCrPlainA#1% and %bnCrPlainB#1%", "weight": 1.4, "slots": {"bnCrPlainA#1": {"pos": "bnCrPlainA"}, "bnCrPlainB#1": {"pos": "bnCrPlainB"}}},
+    {"id": "countryrock_12", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnCrPlace#1% Band", "weight": 1.6, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnCrPlace#1": {"pos": "bnCrPlace"}}},
+    {"id": "countryrock_13", "type": "band", "pattern": "%lastName#1% & %lastName#2%", "weight": 0.4, "cast": {"size": [2, 2]}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "lastName#2": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "countryrock_14", "type": "band", "pattern": "The %lastName#1:pl%", "weight": 3, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}}
+  ],
+
+  "bandName.RootsRock": [
+    {"id": "rootsrock_1", "type": "band", "pattern": "%bnRtPlace#1% %bnRtB#1%", "weight": 3, "slots": {"bnRtPlace#1": {"pos": "bnRtPlace"}, "bnRtB#1": {"pos": "bnRtB"}}},
+    {"id": "rootsrock_2", "type": "band", "pattern": "The %bnRtPlace#1% %bnRtB#1%", "weight": 0.8, "slots": {"bnRtPlace#1": {"pos": "bnRtPlace"}, "bnRtB#1": {"pos": "bnRtB"}}},
+    {"id": "rootsrock_3", "type": "band", "pattern": "The %bnRtOne#1%", "weight": 1.4, "slots": {"bnRtOne#1": {"pos": "bnRtOne"}}},
+    {"id": "rootsrock_4", "type": "band", "pattern": "%bnCrOne#1%", "weight": 1, "slots": {"bnCrOne#1": {"pos": "bnCrOne"}}},
+    {"id": "rootsrock_5", "type": "band", "pattern": "%bnBlA#1% %bnBlB#1%", "weight": 0.8, "slots": {"bnBlA#1": {"pos": "bnBlA"}, "bnBlB#1": {"pos": "bnBlB"}}},
+    {"id": "rootsrock_6", "type": "band", "pattern": "The %firstName#1% %lastName#1% Band", "weight": 0.9, "cast": {"size": [3, 12]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "rootsrock_7", "type": "band", "pattern": "The %lastName#1%-%lastName#2% Band", "weight": 0.6, "cast": {"size": [3, 12]}, "constraints": [{"type": "distinct", "slots": ["lastName#1", "lastName#2"]}], "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "lastName#2": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "rootsrock_8", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 3, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"id": "rootsrock_9", "type": "band", "pattern": "%bnCrPlainA#1% and %bnCrPlainB#1%", "weight": 0.8, "slots": {"bnCrPlainA#1": {"pos": "bnCrPlainA"}, "bnCrPlainB#1": {"pos": "bnCrPlainB"}}},
+    {"id": "rootsrock_10", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnRtPlace#1% Band", "weight": 1, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnRtPlace#1": {"pos": "bnRtPlace"}}},
+    {"id": "rootsrock_11", "type": "band", "pattern": "%lastName#1% & %lastName#2%", "weight": 0.4, "cast": {"size": [2, 2]}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "lastName#2": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "rootsrock_12", "type": "band", "pattern": "The %lastName#1:pl%", "weight": 2, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}}
+  ],
+
+  "bandName.PopRock": [
+    {"id": "poprock_1", "type": "band", "pattern": "The %bnPrPl#1%", "weight": 2.4, "slots": {"bnPrPl#1": {"pos": "bnPrPl"}}},
+    {"id": "poprock_2", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnPrHist#1%", "weight": 1.5, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnPrHist#1": {"pos": "bnPrHist"}}},
+    {"id": "poprock_3", "type": "band", "pattern": "%firstName#1% and the %bnPrHist#1%", "weight": 0.4, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnPrHist#1": {"pos": "bnPrHist"}}},
+    {"id": "poprock_4", "type": "band", "pattern": "The %bnPrA#1% %bnPrB#1%", "weight": 2.4, "slots": {"bnPrA#1": {"pos": "bnPrA"}, "bnPrB#1": {"pos": "bnPrB"}}},
+    {"id": "poprock_5", "type": "band", "pattern": "%countWord#1% %bnPrDog#1% %bnPrNight#1%", "weight": 1, "cast": {"size": [3, 7]}, "slots": {"countWord#1": {"pos": "countWord"}, "bnPrDog#1": {"pos": "bnPrDog"}, "bnPrNight#1": {"pos": "bnPrNight"}}},
+    {"id": "poprock_6", "type": "band", "pattern": "%bnPrThree#1%, %bnPrThree#2% & %bnPrThree#3%", "weight": 0.45, "gate": {"minYear": 1967}, "constraints": [{"type": "distinct", "slots": ["bnPrThree#1", "bnPrThree#2", "bnPrThree#3"]}], "slots": {"bnPrThree#1": {"pos": "bnPrThree"}, "bnPrThree#2": {"pos": "bnPrThree"}, "bnPrThree#3": {"pos": "bnPrThree"}}},
+    {"id": "poprock_7", "type": "band", "pattern": "%lastName#1%, %lastName#2% & %lastName#3%", "weight": 0.4, "gate": {"minYear": 1967}, "cast": {"size": [3, 3]}, "constraints": [{"type": "distinct", "slots": ["lastName#1", "lastName#2", "lastName#3"]}], "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "lastName#2": {"pos": "lastName", "filter": "$surname"}, "lastName#3": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "poprock_8", "type": "band", "pattern": "The %firstName#1% %lastName#1% Group", "weight": 0.3, "cast": {"size": [3, 8]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"include": "bandName.sunshine", "scale": 0.12},
+    {"id": "poprock_10", "type": "band", "pattern": "The %bnPrPl#1%", "weight": 3, "slots": {"bnPrPl#1": {"pos": "bnPrPl"}}},
+    {"id": "poprock_11", "type": "band", "pattern": "%bnPrIdiom#1%", "weight": 2.4, "slots": {"bnPrIdiom#1": {"pos": "bnPrIdiom"}}},
+    {"id": "poprock_12", "type": "band", "pattern": "%bnPrCity#1% %bnPrAuth#1%", "weight": 0.8, "gate": {"minYear": 1967}, "slots": {"bnPrCity#1": {"pos": "bnPrCity"}, "bnPrAuth#1": {"pos": "bnPrAuth"}}},
+    {"id": "poprock_13", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnPrPl#1%", "weight": 1.2, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnPrPl#1": {"pos": "bnPrPl"}}},
+    {"id": "poprock_14", "type": "band", "pattern": "The %lastName#1:pl%", "weight": 2, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}}
+  ],
+
+  "bandName.BaroquePop": [
+    {"id": "baroquepop_1", "type": "band", "pattern": "The %bnBqA#1% %bnBqB#1%", "weight": 3, "slots": {"bnBqA#1": {"pos": "bnBqA"}, "bnBqB#1": {"pos": "bnBqB"}}},
+    {"id": "baroquepop_2", "type": "band", "pattern": "%bnBqA#1% %bnBqB#1%", "weight": 0.7, "slots": {"bnBqA#1": {"pos": "bnBqA"}, "bnBqB#1": {"pos": "bnBqB"}}},
+    {"id": "baroquepop_3", "type": "band", "pattern": "The %bnBqMis#1%", "weight": 1, "slots": {"bnBqMis#1": {"pos": "bnBqMis"}}},
+    {"id": "baroquepop_4", "type": "band", "pattern": "%bnBqOne#1%", "weight": 1.6, "slots": {"bnBqOne#1": {"pos": "bnBqOne"}}},
+    {"id": "baroquepop_5", "type": "band", "pattern": "The %bnBqOne#1%", "weight": 0.5, "slots": {"bnBqOne#1": {"pos": "bnBqOne"}}},
+    {"include": "bandName.sunshine", "scale": 0.12},
+    {"id": "baroquepop_7", "type": "band", "pattern": "%bnBqMonth#1% %bnBqNoun#1%", "weight": 1.8, "slots": {"bnBqMonth#1": {"pos": "bnBqMonth"}, "bnBqNoun#1": {"pos": "bnBqNoun"}}},
+    {"id": "baroquepop_8", "type": "band", "pattern": "%bnBqBitA#1% %bnBqBitB#1%", "weight": 1.8, "slots": {"bnBqBitA#1": {"pos": "bnBqBitA"}, "bnBqBitB#1": {"pos": "bnBqBitB"}}},
+    {"id": "baroquepop_9", "type": "band", "pattern": "The %bnBqBitA#1% %bnBqBitB#1%", "weight": 0.9, "slots": {"bnBqBitA#1": {"pos": "bnBqBitA"}, "bnBqBitB#1": {"pos": "bnBqBitB"}}},
+    {"id": "baroquepop_10", "type": "band", "pattern": "%bnBqFruit#1%", "weight": 1, "slots": {"bnBqFruit#1": {"pos": "bnBqFruit"}}},
+    {"id": "baroquepop_11", "type": "band", "pattern": "The %bnBqCol#1% %countWord#1%", "weight": 1.2, "cast": {"size": [3, 7]}, "slots": {"bnBqCol#1": {"pos": "bnBqCol"}, "countWord#1": {"pos": "countWord"}}},
+    {"id": "baroquepop_12", "type": "band", "pattern": "The %lastName#1:pl%", "weight": 3, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}}
+  ],
+
+  "bandName.ProgressiveRock": [
+    {"id": "progressiverock_1", "type": "band", "pattern": "%bnPgA#1% %bnPgB#1%", "weight": 4, "slots": {"bnPgA#1": {"pos": "bnPgA"}, "bnPgB#1": {"pos": "bnPgB"}}},
+    {"id": "progressiverock_2", "type": "band", "pattern": "%bnPgOne#1%", "weight": 3.5, "slots": {"bnPgOne#1": {"pos": "bnPgOne"}}},
+    {"id": "progressiverock_3", "type": "band", "pattern": "The %bnPgA#1% %bnPgB#1%", "weight": 0.4, "slots": {"bnPgA#1": {"pos": "bnPgA"}, "bnPgB#1": {"pos": "bnPgB"}}},
+    {"id": "progressiverock_4", "type": "band", "pattern": "The %firstName#1% %lastName#1% %bnHrGroup#1%", "weight": 0.4, "cast": {"size": [3, 12]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnHrGroup#1": {"pos": "bnHrGroup"}}},
+    {"id": "progressiverock_5", "type": "band", "pattern": "%bnPsOne#1%", "weight": 0.8, "slots": {"bnPsOne#1": {"pos": "bnPsOne"}}},
+    {"include": "bandName.hardRock", "scale": 0.08},
+    {"id": "progressiverock_7", "type": "band", "pattern": "%bnPgLat#1%", "weight": 2.2, "slots": {"bnPgLat#1": {"pos": "bnPgLat"}}},
+    {"id": "progressiverock_8", "type": "band", "pattern": "%bnPgPlain#1%", "weight": 2.4, "slots": {"bnPgPlain#1": {"pos": "bnPgPlain"}}},
+    {"id": "progressiverock_9", "type": "band", "pattern": "The %bnPgPlain#1%", "weight": 0.4, "slots": {"bnPgPlain#1": {"pos": "bnPgPlain"}}},
+    {"id": "progressiverock_10", "type": "band", "pattern": "%bnPgName#1% %bnPgBeast#1%", "weight": 0.9, "slots": {"bnPgName#1": {"pos": "bnPgName"}, "bnPgBeast#1": {"pos": "bnPgBeast"}}},
+    {"id": "progressiverock_11", "type": "band", "pattern": "%bnPgDir#1% of %bnPgLand#1%", "weight": 0.7, "slots": {"bnPgDir#1": {"pos": "bnPgDir"}, "bnPgLand#1": {"pos": "bnPgLand"}}}
+  ],
+
+  "bandName.ProtoPunk": [
+    {"id": "protopunk_1", "type": "band", "pattern": "The %bnPkPl#1%", "weight": 4, "slots": {"bnPkPl#1": {"pos": "bnPkPl"}}},
+    {"id": "protopunk_2", "type": "band", "pattern": "The %bnPkA#1% %bnPkB#1%", "weight": 3, "slots": {"bnPkA#1": {"pos": "bnPkA"}, "bnPkB#1": {"pos": "bnPkB"}}},
+    {"id": "protopunk_3", "type": "band", "pattern": "%bnPkA#1% %bnPkB#1%", "weight": 0.6, "slots": {"bnPkA#1": {"pos": "bnPkA"}, "bnPkB#1": {"pos": "bnPkB"}}},
+    {"id": "protopunk_4", "type": "band", "pattern": "%firstName#1% and the %bnPkPl#1%", "weight": 1, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnPkPl#1": {"pos": "bnPkPl"}}},
+    {"id": "protopunk_5", "type": "band", "pattern": "The %bnGrNoise#1% %bnGrMach#1%", "weight": 0.8, "slots": {"bnGrNoise#1": {"pos": "bnGrNoise"}, "bnGrMach#1": {"pos": "bnGrMach"}}},
+    {"id": "protopunk_6", "type": "band", "pattern": "The %bnGrMis#1%", "weight": 0.4, "slots": {"bnGrMis#1": {"pos": "bnGrMis"}}},
+    {"id": "protopunk_7", "type": "band", "pattern": "The %bnPkPl#1%", "weight": 2, "slots": {"bnPkPl#1": {"pos": "bnPkPl"}}},
+    {"id": "protopunk_8", "type": "band", "pattern": "The %bnPkAdj#1%", "weight": 1.6, "slots": {"bnPkAdj#1": {"pos": "bnPkAdj"}}},
+    {"id": "protopunk_9", "type": "band", "pattern": "The %bnPkZ#1%", "weight": 0.8, "slots": {"bnPkZ#1": {"pos": "bnPkZ"}}},
+    {"id": "protopunk_10", "type": "band", "pattern": "The %bnPkJunkA#1% %bnPkJunkB#1%", "weight": 2, "slots": {"bnPkJunkA#1": {"pos": "bnPkJunkA"}, "bnPkJunkB#1": {"pos": "bnPkJunkB"}}},
+    {"id": "protopunk_11", "type": "band", "pattern": "%bnPkJunkA#1% %bnPkJunkB#1%", "weight": 0.8, "slots": {"bnPkJunkA#1": {"pos": "bnPkJunkA"}, "bnPkJunkB#1": {"pos": "bnPkJunkB"}}},
+    {"id": "protopunk_12", "type": "band", "pattern": "The %firstName#1% %lastName#1% Band", "weight": 0.6, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}}
+  ],
+
+  "bandName.Boogaloo": [
+    {"id": "boogaloo_1", "type": "band", "pattern": "%firstName#1% %lastName#1% %ensemble#1%", "weight": 2, "cast": {"size": [3, 8]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "ensemble#1": {"pos": "ensemble"}}},
+    {"id": "boogaloo_2", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnBoPl#1%", "weight": 1.4, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnBoPl#1": {"pos": "bnBoPl"}}},
+    {"id": "boogaloo_3", "type": "band", "pattern": "%firstName#1% and the %bnBoPl#1%", "weight": 1, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnBoPl#1": {"pos": "bnBoPl"}}},
+    {"id": "boogaloo_4", "type": "band", "pattern": "The %bnBoPl#1%", "weight": 3, "slots": {"bnBoPl#1": {"pos": "bnBoPl"}}},
+    {"id": "boogaloo_5", "type": "band", "pattern": "%firstName#1% %lastName#1% %bnLaOrq#1%", "weight": 2, "cast": {"size": [4, 40]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnLaOrq#1": {"pos": "bnLaOrq"}}},
+    {"id": "boogaloo_6", "type": "band", "pattern": "%firstName#1% %lastName#1% and His Orchestra", "weight": 1, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "boogaloo_7", "type": "band", "pattern": "Orquesta %bnLaName#1%", "weight": 0.8, "slots": {"bnLaName#1": {"pos": "bnLaName"}}},
+    {"id": "boogaloo_8", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 4, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"id": "boogaloo_9", "type": "band", "pattern": "La %bnBoLa#1%", "weight": 1.4, "gate": {"minYear": 1966}, "slots": {"bnBoLa#1": {"pos": "bnBoLa"}}},
+    {"id": "boogaloo_10", "type": "band", "pattern": "%firstName#1% %lastName#1% & La %bnBoLa#1%", "weight": 1.2, "gate": {"minYear": 1966}, "cast": {"size": [3, 12]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnBoLa#1": {"pos": "bnBoLa"}}},
+    {"id": "boogaloo_11", "type": "band", "pattern": "The %bnBoCrew#1%", "weight": 2.4, "slots": {"bnBoCrew#1": {"pos": "bnBoCrew"}}},
+    {"id": "boogaloo_12", "type": "band", "pattern": "The %firstName#1% %lastName#1% %ensemble#1%", "weight": 1, "cast": {"size": [3, 8]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "ensemble#1": {"pos": "ensemble"}}},
+    {"id": "boogaloo_13", "type": "band", "pattern": "%lastName#1% & %lastName#2%", "weight": 0.3, "cast": {"size": [2, 2]}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "lastName#2": {"pos": "lastName", "filter": "$surname"}}}
+  ],
+
+  "bandName.TexMex": [
+    {"id": "texmex_1", "type": "band", "pattern": "%firstName#1% and the %bnTxPl#1%", "weight": 2.2, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnTxPl#1": {"pos": "bnTxPl"}}},
+    {"id": "texmex_2", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnTxPl#1%", "weight": 1.4, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnTxPl#1": {"pos": "bnTxPl"}}},
+    {"id": "texmex_3", "type": "band", "pattern": "%firstName#1% %lastName#1% y los %bnTxLos#1%", "weight": 1.2, "cast": {"size": [3, 12]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnTxLos#1": {"pos": "bnTxLos"}}},
+    {"id": "texmex_4", "type": "band", "pattern": "Los %bnTxLos#1%", "weight": 2, "slots": {"bnTxLos#1": {"pos": "bnTxLos"}}},
+    {"id": "texmex_5", "type": "band", "pattern": "Los %bnTxLos#1% del Valle", "weight": 0.4, "slots": {"bnTxLos#1": {"pos": "bnTxLos"}}},
+    {"id": "texmex_6", "type": "band", "pattern": "Conjunto %bnTxCon#1%", "weight": 1.8, "slots": {"bnTxCon#1": {"pos": "bnTxCon"}}},
+    {"id": "texmex_7", "type": "band", "pattern": "%firstName#1% %lastName#1% y Su Conjunto", "weight": 1.2, "cast": {"size": [3, 12]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "texmex_8", "type": "band", "pattern": "The %bnTxPl#1%", "weight": 1.6, "slots": {"bnTxPl#1": {"pos": "bnTxPl"}}},
+    {"id": "texmex_9", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 3, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"id": "texmex_10", "type": "band", "pattern": "Little %firstName#1% & the %bnTxPl#1%", "weight": 1.6, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnTxPl#1": {"pos": "bnTxPl"}}},
+    {"id": "texmex_11", "type": "band", "pattern": "%firstName#1% & the %bnTxPl#1%", "weight": 2, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnTxPl#1": {"pos": "bnTxPl"}}},
+    {"id": "texmex_12", "type": "band", "pattern": "Los %bnTxForce#1% del Norte", "weight": 1.6, "slots": {"bnTxForce#1": {"pos": "bnTxForce"}}},
+    {"id": "texmex_13", "type": "band", "pattern": "Thee %bnTxThee#1%", "weight": 0.7, "gate": {"minYear": 1964}, "slots": {"bnTxThee#1": {"pos": "bnTxThee"}}},
+    {"id": "texmex_14", "type": "band", "pattern": "The Sir %firstName#1% %ensemble#1%", "weight": 0.4, "gate": {"minYear": 1965}, "cast": {"size": [3, 6]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name", "groom": "formal"}, "ensemble#1": {"pos": "ensemble"}}},
+    {"id": "texmex_15", "type": "band", "pattern": "%firstName#1% & the %leaderPun#1%", "weight": 0.6, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "leaderPun#1": {"pos": "leaderPun"}}}
+  ],
+
+  "bandName.BossaNova": [
+    {"id": "bossanova_1", "type": "band", "pattern": "%firstName#1% %lastName#1% %ensemble#1%", "weight": 3, "cast": {"size": [3, 8]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "ensemble#1": {"pos": "ensemble"}}},
+    {"id": "bossanova_2", "type": "band", "pattern": "The %firstName#1% %lastName#1% %ensemble#1%", "weight": 1.4, "cast": {"size": [3, 8]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "ensemble#1": {"pos": "ensemble"}}},
+    {"id": "bossanova_3", "type": "band", "pattern": "%bnBnA#1% %ensemble#1%", "weight": 2.6, "cast": {"size": [3, 6]}, "slots": {"bnBnA#1": {"pos": "bnBnA"}, "ensemble#1": {"pos": "ensemble"}}},
+    {"id": "bossanova_4", "type": "band", "pattern": "Os %bnBnPl#1%", "weight": 2, "slots": {"bnBnPl#1": {"pos": "bnBnPl"}}},
+    {"id": "bossanova_5", "type": "band", "pattern": "%firstName#1% %lastName#1% e Seu Conjunto", "weight": 1, "cast": {"size": [3, 12]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "bossanova_6", "type": "band", "pattern": "Bossa %ensemble#1%", "weight": 0.05, "cast": {"size": [3, 6]}, "slots": {"ensemble#1": {"pos": "ensemble"}}},
+    {"id": "bossanova_7", "type": "band", "pattern": "Conjunto %bnBnA#1%", "weight": 0.8, "slots": {"bnBnA#1": {"pos": "bnBnA"}}},
+    {"id": "bossanova_8", "type": "band", "pattern": "%bnBnW#1% Trio", "weight": 5, "cast": {"size": [3, 3]}, "slots": {"bnBnW#1": {"pos": "bnBnW"}}},
+    {"id": "bossanova_9", "type": "band", "pattern": "%bnBnW#1% Três", "weight": 3.5, "cast": {"size": [3, 3]}, "slots": {"bnBnW#1": {"pos": "bnBnW"}}},
+    {"id": "bossanova_10", "type": "band", "pattern": "Quarteto %bnBnQ#1%", "weight": 3, "cast": {"size": [4, 4]}, "slots": {"bnBnQ#1": {"pos": "bnBnQ"}}},
+    {"id": "bossanova_11", "type": "band", "pattern": "%bnBnW#1% %ensemble#1%", "weight": 1.4, "cast": {"size": [4, 6]}, "slots": {"bnBnW#1": {"pos": "bnBnW"}, "ensemble#1": {"pos": "ensemble"}}},
+    {"id": "bossanova_12", "type": "band", "pattern": "%bnBnA#1% Trio", "weight": 1.5, "cast": {"size": [3, 3]}, "slots": {"bnBnA#1": {"pos": "bnBnA"}}}
+  ],
+
+  "bandName.TraditionalPop": [
+    {"id": "traditionalpop_1", "type": "band", "pattern": "The %countWord#1% %bnTrNum#1%", "weight": 3, "cast": {"size": [3, 6]}, "slots": {"countWord#1": {"pos": "countWord"}, "bnTrNum#1": {"pos": "bnTrNum"}}},
+    {"id": "traditionalpop_2", "type": "band", "pattern": "The %bnTrPl#1%", "weight": 3.5, "slots": {"bnTrPl#1": {"pos": "bnTrPl"}}},
+    {"id": "traditionalpop_3", "type": "band", "pattern": "The %lastName#1% Singers", "weight": 0.8, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "traditionalpop_4", "type": "band", "pattern": "The %firstName#1% %lastName#1% Singers", "weight": 0.6, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "traditionalpop_5", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnTrPl#1%", "weight": 0.8, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnTrPl#1": {"pos": "bnTrPl"}}},
+    {"id": "traditionalpop_6", "type": "band", "pattern": "The %firstName#1% %lastName#1% %ensemble#1%", "weight": 0.8, "cast": {"size": [3, 6]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "ensemble#1": {"pos": "ensemble"}}},
+    {"id": "traditionalpop_7", "type": "band", "pattern": "The %bnEzA#1% %countWord#1%", "weight": 1, "cast": {"size": [3, 6]}, "slots": {"bnEzA#1": {"pos": "bnEzA"}, "countWord#1": {"pos": "countWord"}}},
+    {"id": "traditionalpop_8", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 9, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"include": "bandName.easyListening", "scale": 0.15},
+    {"id": "traditionalpop_10", "type": "band", "pattern": "The %bnTrPl#1%", "weight": 3, "slots": {"bnTrPl#1": {"pos": "bnTrPl"}}}
+  ],
+
+  "bandName.LatinPop": [
+    {"id": "latinpop_1", "type": "band", "pattern": "%firstName#1% %lastName#1% %bnLaOrq#1%", "weight": 3.5, "cast": {"size": [4, 40]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnLaOrq#1": {"pos": "bnLaOrq"}}},
+    {"id": "latinpop_2", "type": "band", "pattern": "%firstName#1% %lastName#1% %ensemble#1%", "weight": 1.6, "cast": {"size": [3, 8]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "ensemble#1": {"pos": "ensemble"}}},
+    {"id": "latinpop_3", "type": "band", "pattern": "Orquesta %bnLaName#1%", "weight": 1.8, "slots": {"bnLaName#1": {"pos": "bnLaName"}}},
+    {"id": "latinpop_4", "type": "band", "pattern": "Conjunto %bnLaName#1%", "weight": 1.2, "slots": {"bnLaName#1": {"pos": "bnLaName"}}},
+    {"id": "latinpop_5", "type": "band", "pattern": "Los %bnLaPl#1%", "weight": 2.6, "slots": {"bnLaPl#1": {"pos": "bnLaPl"}}},
+    {"id": "latinpop_6", "type": "band", "pattern": "Trio Los %bnLaPl#1%", "weight": 1, "slots": {"bnLaPl#1": {"pos": "bnLaPl"}}},
+    {"id": "latinpop_7", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnLaPl#1%", "weight": 0.272, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnLaPl#1": {"pos": "bnLaPl"}}},
+    {"id": "latinpop_8", "type": "band", "pattern": "%firstName#1% %lastName#1% and His Orchestra", "weight": 0.7, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "latinpop_9", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 3, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"id": "latinpop_10", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnLaCity#1% %bnLaInst#1%", "weight": 3, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnLaCity#1": {"pos": "bnLaCity"}, "bnLaInst#1": {"pos": "bnLaInst"}}},
+    {"id": "latinpop_11", "type": "band", "pattern": "The %bnLaCity#1% %bnLaInst#1%", "weight": 1.2, "slots": {"bnLaCity#1": {"pos": "bnLaCity"}, "bnLaInst#1": {"pos": "bnLaInst"}}},
+    {"id": "latinpop_12", "type": "band", "pattern": "Los %bnLaRock#1%", "weight": 2.4, "slots": {"bnLaRock#1": {"pos": "bnLaRock"}}},
+    {"id": "latinpop_13", "type": "band", "pattern": "Los %bnLaRebel#1% del %bnLaDel#1%", "weight": 1.6, "slots": {"bnLaRebel#1": {"pos": "bnLaRebel"}, "bnLaDel#1": {"pos": "bnLaDel"}}},
+    {"id": "latinpop_14", "type": "band", "pattern": "La Sonora %bnLaSon#1%", "weight": 1.2, "cast": {"size": [4, 40]}, "slots": {"bnLaSon#1": {"pos": "bnLaSon"}}},
+    {"id": "latinpop_15", "type": "band", "pattern": "Los Tres %bnLaPl#1%", "weight": 0.8, "cast": {"size": [3, 3]}, "slots": {"bnLaPl#1": {"pos": "bnLaPl"}}},
+    {"id": "latinpop_16", "type": "band", "pattern": "Los Cuatro %bnLaPl#1%", "weight": 0.8, "cast": {"size": [4, 4]}, "slots": {"bnLaPl#1": {"pos": "bnLaPl"}}},
+    {"id": "latinpop_17", "type": "band", "pattern": "Los Cinco %bnLaPl#1%", "weight": 0.8, "cast": {"size": [5, 5]}, "slots": {"bnLaPl#1": {"pos": "bnLaPl"}}},
+    {"id": "latinpop_18", "type": "band", "pattern": "Los Seis %bnLaPl#1%", "weight": 0.8, "cast": {"size": [6, 6]}, "slots": {"bnLaPl#1": {"pos": "bnLaPl"}}},
+    {"id": "latinpop_19", "type": "band", "pattern": "%firstName#1% %lastName#1% & %bnLaYear#1% '65", "weight": 1.4, "gate": {"minYear": 1965, "maxYear": 1965}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnLaYear#1": {"pos": "bnLaYear"}}},
+    {"id": "latinpop_20", "type": "band", "pattern": "%firstName#1% %lastName#1% & %bnLaYear#1% '66", "weight": 1.4, "gate": {"minYear": 1966, "maxYear": 1966}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnLaYear#1": {"pos": "bnLaYear"}}},
+    {"id": "latinpop_21", "type": "band", "pattern": "%firstName#1% %lastName#1% & %bnLaYear#1% '67", "weight": 1.4, "gate": {"minYear": 1967, "maxYear": 1967}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnLaYear#1": {"pos": "bnLaYear"}}},
+    {"id": "latinpop_22", "type": "band", "pattern": "%firstName#1% %lastName#1% & %bnLaYear#1% '68", "weight": 1.4, "gate": {"minYear": 1968, "maxYear": 1968}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnLaYear#1": {"pos": "bnLaYear"}}},
+    {"id": "latinpop_23", "type": "band", "pattern": "%firstName#1% %lastName#1% & %bnLaYear#1% '69", "weight": 1.4, "gate": {"minYear": 1969, "maxYear": 1969}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnLaYear#1": {"pos": "bnLaYear"}}}
+  ],
+
+  "bandName.southernGospel": [
+    {"id": "southerngospel_1", "type": "band", "pattern": "The %bnSgReg#1% %ensemble#1%", "weight": 3, "cast": {"size": [3, 5]}, "slots": {"bnSgReg#1": {"pos": "bnSgReg"}, "ensemble#1": {"pos": "ensemble"}}},
+    {"id": "southerngospel_2", "type": "band", "pattern": "The %bnSgReg#1% Boys", "weight": 2, "slots": {"bnSgReg#1": {"pos": "bnSgReg"}}},
+    {"id": "southerngospel_3", "type": "band", "pattern": "The %bnSgPl#1%", "weight": 2.5, "slots": {"bnSgPl#1": {"pos": "bnSgPl"}}},
+    {"id": "southerngospel_4", "type": "band", "pattern": "The %bnSgPl#1% %ensemble#1%", "weight": 1.6, "cast": {"size": [3, 5]}, "slots": {"bnSgPl#1": {"pos": "bnSgPl"}, "ensemble#1": {"pos": "ensemble"}}},
+    {"id": "southerngospel_5", "type": "band", "pattern": "The %lastName#1% Family", "weight": 9, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "southerngospel_6", "type": "band", "pattern": "The %lastName#1% Brothers", "weight": 9, "cast": {"family": true, "gender": "male"}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "southerngospel_7", "type": "band", "pattern": "The %lastName#1% Trio", "weight": 1, "cast": {"size": [3, 3]}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "southerngospel_8", "type": "band", "pattern": "The %lastName#1:pl%", "weight": 6, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "southerngospel_9", "type": "band", "pattern": "The Happy %lastName#1% Family", "weight": 2, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "southerngospel_10", "type": "band", "pattern": "The %bnSgReg#1% Singers", "weight": 1, "slots": {"bnSgReg#1": {"pos": "bnSgReg"}}}
+  ],
+
   "bandName.doowop": [
-    { "id": "doowop_collective", "type": "band", "pattern": "The %noun#1:pl%", "weight": 6, "words": [2,3],
-      "slots": { "noun#1": { "pos": "noun", "filter": "celestial|gem|bird|animal|royalty|status|vocalGroup" } } },
-    { "id": "doowop_group_noun", "type": "band", "pattern": "The %groupNoun#1%", "weight": 5, "words": [2,3],
-      "slots": { "groupNoun#1": { "pos": "groupNoun", "filter": "doowop|gems|royalty|birds|animals|musical" } } },
-    { "id": "doowop_numbered", "type": "band", "pattern": "The %number#1% %noun#1:pl%", "weight": 3, "words": [3,4],
-      "slots": { "number#1": { "pos": "number", "filter": "vocalGroup" }, "noun#1": { "pos": "noun", "filter": "romance|romantic|celestial|gem|status|vocalGroup" } } },
-    { "id": "doowop_numbered_group", "type": "band", "pattern": "The %number#1% %groupNoun#1%", "weight": 2, "words": [3,4],
-      "slots": { "number#1": { "pos": "number", "filter": "vocalGroup" }, "groupNoun#1": { "pos": "groupNoun", "filter": "doowop|gems|royalty" } } },
-    { "id": "doowop_adjective_collective", "type": "band", "pattern": "The %adjective#1% %noun#1:pl%", "weight": 1, "words": [3,4],
-      "slots": { "adjective#1": { "pos": "adjective", "filter": "color|romantic|dreamy|youthful" }, "noun#1": { "pos": "noun", "filter": "celestial|gem|bird|status|vocalGroup" } },
-      "constraints": [ { "type": "moodInternal", "threshold": 0.35 } ] },
-    { "id": "doowop_lead_firstname", "type": "band", "pattern": "%firstName#1% and the %groupNoun#1%", "weight": 2, "words": [4,5],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "groupNoun#1": { "pos": "groupNoun", "filter": "doowop|royalty|gems" } } },
-    { "id": "doowop_lead_fullname", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %groupNoun#1%", "weight": 1, "words": [5,7],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" }, "groupNoun#1": { "pos": "groupNoun", "filter": "doowop|royalty|gems" } } },
-    { "id": "doowop_nickname_lead", "type": "band", "pattern": "%honorific#1% %firstName#1% and the %groupNoun#1%", "weight": 1, "words": [5,6],
-      "slots": { "honorific#1": { "pos": "honorific", "filter": "stagePrefix & early60s & $gender" }, "firstName#1": { "pos": "firstName", "filter": "$name" }, "groupNoun#1": { "pos": "groupNoun", "filter": "doowop|royalty|gems" } } }
+    {"id": "doowop_1", "type": "band", "pattern": "The %bnDwPl#1%", "weight": 6, "slots": {"bnDwPl#1": {"pos": "bnDwPl"}}},
+    {"id": "doowop_2", "type": "band", "pattern": "The %bnCoin#1%", "weight": 4.5, "slots": {"bnCoin#1": {"pos": "bnCoin"}}},
+    {"id": "doowop_3", "type": "band", "pattern": "The %countWord#1% %bnDwNum#1%", "weight": 2, "cast": {"size": [3, 7]}, "slots": {"countWord#1": {"pos": "countWord"}, "bnDwNum#1": {"pos": "bnDwNum"}}},
+    {"id": "doowop_4", "type": "band", "pattern": "%firstName#1% and the %bnDwPl#1%", "weight": 0.68, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnDwPl#1": {"pos": "bnDwPl"}}},
+    {"id": "doowop_5", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnDwPl#1%", "weight": 0.272, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnDwPl#1": {"pos": "bnDwPl"}}},
+    {"id": "doowop_6", "type": "band", "pattern": "%firstName#1% and the %bnCoin#1%", "weight": 0.544, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnCoin#1": {"pos": "bnCoin"}}},
+    {"id": "doowop_7", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnCoin#1%", "weight": 0.17, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnCoin#1": {"pos": "bnCoin"}}},
+    {"id": "doowop_8", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 6, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"include": "bandName._girls", "scale": 1.2},
+    {"id": "doowop_10", "type": "band", "pattern": "The %bnDwPl#1%", "weight": 5, "slots": {"bnDwPl#1": {"pos": "bnDwPl"}}},
+    {"id": "doowop_11", "type": "band", "pattern": "The %bnCoin#1%", "weight": 4, "slots": {"bnCoin#1": {"pos": "bnCoin"}}}
   ],
 
   "bandName.psych": [
-    {"id": "psych_the_adj", "type": "band", "pattern": "The %adjective#1% %noun#1:pl%", "weight": 0.5, "words": [3, 4], "constraints": [{"type": "moodInternal", "threshold": 0.25}], 
-      "slots": {"adjective#1": {"pos": "adjective", "filter": "dreamy|grand|ominous"}, "noun#1": {"pos": "noun", "filter": "mystical|celestial|flora|cosmic"}}},
-    {"id": "psych_machine", "type": "band", "pattern": "The %groupNoun#1%", "weight": 0.8, "words": [2, 2], 
-      "slots": {"groupNoun#1": {"pos": "groupNoun", "filter": "psych"}}},
-    {"id": "psych_simple", "type": "band", "pattern": "The %noun#1:pl%", "weight": 0.4, "words": [2, 3], 
-      "slots": {"noun#1": {"pos": "noun", "filter": "mystical|flora|celestial"}}},
     {"id": "bnps_compound", "type": "band", "pattern": "The %bnPsA#1% %bnPsB#1%", "weight": 3.5, 
       "slots": {"bnPsA#1": {"pos": "bnPsA"}, "bnPsB#1": {"pos": "bnPsB"}}},
     {"id": "bnps_bare_compound", "type": "band", "pattern": "%bnPsA#1% %bnPsB#1%", "weight": 1, 
@@ -734,94 +989,104 @@
     {"id": "bnps_one", "type": "band", "pattern": "%bnPsOne#1%", "weight": 1.5, 
       "slots": {"bnPsOne#1": {"pos": "bnPsOne"}}},
     {"id": "bnps_people", "type": "band", "pattern": "The %bnPsPeople#1% of %bnPsAbstract#1%", "weight": 1, 
-      "slots": {"bnPsPeople#1": {"pos": "bnPsPeople"}, "bnPsAbstract#1": {"pos": "bnPsAbstract"}}}
+      "slots": {"bnPsPeople#1": {"pos": "bnPsPeople"}, "bnPsAbstract#1": {"pos": "bnPsAbstract"}}},
+    {"id": "psychx_1", "type": "band", "pattern": "%bnPsC#1% %bnPsD#1%", "weight": 2.6, "slots": {"bnPsC#1": {"pos": "bnPsC"}, "bnPsD#1": {"pos": "bnPsD"}}},
+    {"id": "psychx_2", "type": "band", "pattern": "%bnPsMerc#1% %bnPsMid#1% %bnPsSvc#1%", "weight": 0.8, "slots": {"bnPsMerc#1": {"pos": "bnPsMerc"}, "bnPsMid#1": {"pos": "bnPsMid"}, "bnPsSvc#1": {"pos": "bnPsSvc"}}},
+    {"id": "psychx_3", "type": "band", "pattern": "The %bnPsLong#1% %bnPsArt#1% %bnPsArtB#1%", "weight": 0.3, "slots": {"bnPsLong#1": {"pos": "bnPsLong"}, "bnPsArt#1": {"pos": "bnPsArt"}, "bnPsArtB#1": {"pos": "bnPsArtB"}}},
+    {"id": "psychx_4", "type": "band", "pattern": "%firstName#1% and the %bnPsInst#1%", "weight": 0.7, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnPsInst#1": {"pos": "bnPsInst"}}}
   ],
 
   "bandName.soul": [
-    { "id": "soul_collective", "type": "band", "pattern": "The %groupNoun#1%", "weight": 6, "words": [2,3],
-      "slots": { "groupNoun#1": { "pos": "groupNoun", "filter": "aspirational|abstract|motion|musical|gems|royalty" } } },
-    { "id": "soul_first_and_group", "type": "band", "pattern": "%firstName#1% and the %groupNoun#1%", "weight": 3, "words": [4,5],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "male,black" }, "groupNoun#1": { "pos": "groupNoun", "filter": "aspirational|abstract|motion|musical|gems" } } },
-    { "id": "soul_full_leader_and_group", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %groupNoun#1%", "weight": 2, "words": [5,7],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "male,black" }, "lastName#1": { "pos": "lastName", "filter": "generic" }, "groupNoun#1": { "pos": "groupNoun", "filter": "aspirational|abstract|motion|musical" } } },
-    { "id": "soul_full_leader_amp_group", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %groupNoun#1%", "weight": 1, "words": [5,7],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "male,black" }, "lastName#1": { "pos": "lastName", "filter": "generic" }, "groupNoun#1": { "pos": "groupNoun", "filter": "aspirational|abstract|motion|musical" } } },
-    { "id": "soul_duo", "type": "band", "pattern": "%firstName#1% & %firstName#2%", "weight": 2, "words": [3,3],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "male,black" }, "firstName#2": { "pos": "firstName", "filter": "male,black" } },
-      "constraints": [ { "type": "distinct", "slots": ["firstName#1","firstName#2"] } ] },
-    { "id": "soul_numbered_group", "type": "band", "pattern": "The %number#1% %groupNoun#1%", "weight": 1, "words": [3,4],
-      "slots": { "number#1": { "pos": "number", "filter": "smallGroup" }, "groupNoun#1": { "pos": "groupNoun", "filter": "musical|aspirational|motion" } } },
-    { "id": "soul_family_group", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 1, "words": [3,4],
-      "slots": { "lastName#1": { "pos": "lastName", "filter": "generic" }, "kinGroup#1": { "pos": "kinGroup", "filter": "musical" } } }
+    {"id": "soul_1", "type": "band", "pattern": "The %bnSoEmo#1%", "weight": 4.5, "years": {"1960": 0.7, "1965": 1.1, "1969": 1.1}, "slots": {"bnSoEmo#1": {"pos": "bnSoEmo"}}},
+    {"id": "soul_2", "type": "band", "pattern": "The %bnSoHy#1%", "weight": 1.6, "slots": {"bnSoHy#1": {"pos": "bnSoHy"}}},
+    {"id": "soul_3", "type": "band", "pattern": "The %countWord#1% %bnSoNum#1%", "weight": 0.9, "cast": {"size": [3, 7]}, "slots": {"countWord#1": {"pos": "countWord"}, "bnSoNum#1": {"pos": "bnSoNum"}}},
+    {"id": "soul_4", "type": "band", "pattern": "The %bnSoSup#1% %countWord#1%", "weight": 0.5, "cast": {"size": [3, 6]}, "slots": {"bnSoSup#1": {"pos": "bnSoSup"}, "countWord#1": {"pos": "countWord"}}},
+    {"id": "soul_5", "type": "band", "pattern": "The %bnSoA#1% %bnSoB#1%", "weight": 1.6, "gate": {"minYear": 1963}, "slots": {"bnSoA#1": {"pos": "bnSoA"}, "bnSoB#1": {"pos": "bnSoB"}}},
+    {"id": "soul_6", "type": "band", "pattern": "The %bnRbPl#1%", "weight": 1, "years": {"1960": 2, "1964": 1, "1967": 0.3}, "slots": {"bnRbPl#1": {"pos": "bnRbPl"}}},
+    {"id": "soul_7", "type": "band", "pattern": "%firstName#1% and the %bnSoEmo#1%", "weight": 0.476, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnSoEmo#1": {"pos": "bnSoEmo"}}},
+    {"id": "soul_8", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnSoEmo#1%", "weight": 0.306, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnSoEmo#1": {"pos": "bnSoEmo"}}},
+    {"id": "soul_9", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnSoEmo#1%", "weight": 0.306, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnSoEmo#1": {"pos": "bnSoEmo"}}},
+    {"id": "soul_10", "type": "band", "pattern": "%firstName#1% and the %bnSoBack#1%", "weight": 0.136, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnSoBack#1": {"pos": "bnSoBack"}}},
+    {"id": "soul_11", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnSoBack#1%", "weight": 0.34, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnSoBack#1": {"pos": "bnSoBack"}}},
+    {"id": "soul_12", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnSoBack#1%", "weight": 0.374, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnSoBack#1": {"pos": "bnSoBack"}}},
+    {"id": "soul_13", "type": "band", "pattern": "%firstName#1% and the %bnSoHy#1%", "weight": 0.17, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnSoHy#1": {"pos": "bnSoHy"}}},
+    {"id": "soul_14", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnSoHy#1%", "weight": 0.102, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnSoHy#1": {"pos": "bnSoHy"}}},
+    {"id": "soul_15", "type": "band", "pattern": "The %lastName#1% Singers", "weight": 0.25, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "soul_16", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 10, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"include": "bandName._girls", "scale": 0.9},
+    {"id": "soul_18", "type": "band", "pattern": "The %bnSoEmo#1%", "weight": 5, "slots": {"bnSoEmo#1": {"pos": "bnSoEmo"}}},
+    {"id": "soul_19", "type": "band", "pattern": "The %bnRbPl#1%", "weight": 1.5, "slots": {"bnRbPl#1": {"pos": "bnRbPl"}}}
   ],
 
   "bandName.rockAndRoll": [
-    { "id": "rnr_collective", "type": "band", "pattern": "The %groupNoun#1%", "weight": 6, "words": [2,3],
-      "slots": { "groupNoun#1": { "pos": "groupNoun", "filter": "rocknroll|motion|vehicle|animal|celestial|music|youth" } } },
-    { "id": "rnr_plural_noun", "type": "band", "pattern": "The %noun#1:pl%", "weight": 3, "words": [2,3],
-      "slots": { "noun#1": { "pos": "noun", "filter": "groupEligible & motion|vehicle|animal|music|youth" } } },
-    { "id": "rnr_adjective_collective", "type": "band", "pattern": "The %adjective#1% %groupNoun#1%", "weight": 2, "words": [3,4],
-      "slots": { "adjective#1": { "pos": "adjective", "filter": "color|motion|speed|regional|youthful" }, "groupNoun#1": { "pos": "groupNoun", "filter": "rocknroll|vehicle|animal|music|youth" } },
-      "constraints": [ { "type": "moodInternal", "threshold": 0.3 } ] },
-    { "id": "rnr_numbered_collective", "type": "band", "pattern": "The %number#1% %groupNoun#1%", "weight": 1, "words": [3,4],
-      "slots": { "number#1": { "pos": "number", "filter": "smallGroup" }, "groupNoun#1": { "pos": "groupNoun", "filter": "rocknroll|regional|music|motion" } } },
-    { "id": "rnr_first_and_group", "type": "band", "pattern": "%firstName#1% and the %groupNoun#1%", "weight": 2, "words": [4,5],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "groupNoun#1": { "pos": "groupNoun", "filter": "rocknroll|motion|vehicle|animal|music" } } },
-    { "id": "rnr_fullname_and_group", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %groupNoun#1%", "weight": 2, "words": [5,7],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" }, "groupNoun#1": { "pos": "groupNoun", "filter": "rocknroll|motion|vehicle|animal|music" } } }
+    {"id": "rockandroll_1", "type": "band", "pattern": "The %bnRrPl#1%", "weight": 5, "slots": {"bnRrPl#1": {"pos": "bnRrPl"}}},
+    {"id": "rockandroll_2", "type": "band", "pattern": "The %bnRrAdj#1% %bnRrPl#1%", "weight": 0.8, "slots": {"bnRrAdj#1": {"pos": "bnRrAdj"}, "bnRrPl#1": {"pos": "bnRrPl"}}},
+    {"id": "rockandroll_3", "type": "band", "pattern": "%firstName#1% and the %bnRrPl#1%", "weight": 1.19, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnRrPl#1": {"pos": "bnRrPl"}}},
+    {"id": "rockandroll_4", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnRrPl#1%", "weight": 0.68, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnRrPl#1": {"pos": "bnRrPl"}}},
+    {"id": "rockandroll_5", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnRrPl#1%", "weight": 0.272, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnRrPl#1": {"pos": "bnRrPl"}}},
+    {"id": "rockandroll_6", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnRrHis#1%", "weight": 0.34, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnRrHis#1": {"pos": "bnRrHis"}}},
+    {"id": "rockandroll_7", "type": "band", "pattern": "%firstName#1% %lastName#1% and His %bnRrHis#1%", "weight": 1.8, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnRrHis#1": {"pos": "bnRrHis"}}},
+    {"id": "rockandroll_8", "type": "band", "pattern": "The %firstName#1% %lastName#1% %countWord#1%", "weight": 0.6, "cast": {"size": [4, 6]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "countWord#1": {"pos": "countWord"}}},
+    {"id": "rockandroll_9", "type": "band", "pattern": "The %firstName#1% %lastName#1% %ensemble#1%", "weight": 0.4, "cast": {"size": [3, 6]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "ensemble#1": {"pos": "ensemble"}}},
+    {"id": "rockandroll_10", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 6, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"include": "bandName._girls", "scale": 0.5},
+    {"id": "rockandroll_12", "type": "band", "pattern": "The %bnRrPl#1%", "weight": 6, "slots": {"bnRrPl#1": {"pos": "bnRrPl"}}}
   ],
 
   "//": "=== bandName.teenPop (naming-genre-templates directive): kept deliberately small and conservative — teen pop was overwhelmingly solo singers; most vocal groups belong in doo-wop/girl-group, later ones in bubblegum. ===",
 
   "bandName.teenPop": [
-    { "id": "teen_collective", "type": "band", "pattern": "The %groupNoun#1%", "weight": 2, "words": [2,3],
-      "slots": { "groupNoun#1": { "pos": "groupNoun", "filter": "teenPop|youth|dance|romantic|aspirational" } } },
-    { "id": "teen_adjective_collective", "type": "band", "pattern": "The %adjective#1% %groupNoun#1%", "weight": 1, "words": [3,4],
-      "slots": { "adjective#1": { "pos": "adjective", "filter": "color|youthful|joyful|romantic" }, "groupNoun#1": { "pos": "groupNoun", "filter": "teenPop|youth|dance|aspirational" } },
-      "constraints": [ { "type": "moodInternal", "threshold": 0.35 } ] },
-    { "id": "teen_leader_and_group", "type": "band", "pattern": "%firstName#1% and the %groupNoun#1%", "weight": 3, "words": [3,4],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "groupNoun#1": { "pos": "groupNoun", "filter": "teenPop|youth|dance|romantic|aspirational" } } }
+    {"id": "teenpop_1", "type": "band", "pattern": "The %bnTpPl#1%", "weight": 4, "slots": {"bnTpPl#1": {"pos": "bnTpPl"}}},
+    {"id": "teenpop_2", "type": "band", "pattern": "%firstName#1% and the %bnTpPl#1%", "weight": 4, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name", "groom": "diminutive"}, "bnTpPl#1": {"pos": "bnTpPl"}}},
+    {"id": "teenpop_3", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnTpPl#1%", "weight": 0.8, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnTpPl#1": {"pos": "bnTpPl"}}},
+    {"id": "teenpop_4", "type": "band", "pattern": "The %bnTpCo#1% %countWord#1%", "weight": 0.8, "cast": {"size": [3, 6]}, "slots": {"bnTpCo#1": {"pos": "bnTpCo"}, "countWord#1": {"pos": "countWord"}}},
+    {"id": "teenpop_5", "type": "band", "pattern": "The %countWord#1% %bnTpNum#1%", "weight": 0.9, "cast": {"size": [3, 6]}, "slots": {"countWord#1": {"pos": "countWord"}, "bnTpNum#1": {"pos": "bnTpNum"}}},
+    {"id": "teenpop_6", "type": "band", "pattern": "The %bnCoin#1%", "weight": 1, "slots": {"bnCoin#1": {"pos": "bnCoin"}}},
+    {"id": "teenpop_7", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 6, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"include": "bandName._girls", "scale": 1.2},
+    {"id": "teenpop_9", "type": "band", "pattern": "The %bnTpPl#1%", "weight": 5, "slots": {"bnTpPl#1": {"pos": "bnTpPl"}}},
+    {"id": "teenpop_10", "type": "band", "pattern": "The %bnCoin#1%", "weight": 1.5, "slots": {"bnCoin#1": {"pos": "bnCoin"}}},
+    {"id": "teenpop_11", "type": "band", "pattern": "The %countWord#1% %bnTpPl#1%", "weight": 1, "cast": {"size": [3, 6]}, "slots": {"countWord#1": {"pos": "countWord"}, "bnTpPl#1": {"pos": "bnTpPl"}}},
+    {"id": "teenpop_12", "type": "band", "pattern": "%firstName#1% & the %bnTpPl#1%", "weight": 1, "constraints": [{"type": "alliterate", "slots": ["firstName#1", "bnTpPl#1"], "budget": 40}], "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnTpPl#1": {"pos": "bnTpPl"}}}
   ],
 
   "bandName.easyListening": [
-    { "id": "easy_surname_orchestra", "type": "band", "pattern": "The %lastName#1% Orchestra", "weight": 3, "words": [3,4],
-      "slots": { "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "easy_surname_strings", "type": "band", "pattern": "The %lastName#1% Strings", "weight": 2, "words": [3,4],
-      "slots": { "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "easy_surname_singers", "type": "band", "pattern": "The %lastName#1% Singers", "weight": 2, "words": [3,4],
-      "slots": { "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "easy_adjective_ensemble", "type": "band", "pattern": "The %adjective#1% %groupNoun#1%", "weight": 1, "words": [3,4],
-      "slots": { "adjective#1": { "pos": "adjective", "filter": "continental|elegant|serene|grand" }, "groupNoun#1": { "pos": "groupNoun", "filter": "instrumentalEnsemble & namedEnsemble" } },
-      "constraints": [ { "type": "moodInternal", "threshold": 0.45 } ] },
-    { "id": "easy_regional_ensemble", "type": "band", "pattern": "The %noun#1% %groupNoun#1%", "weight": 2, "words": [3,5],
-      "slots": { "noun#1": { "pos": "noun", "filter": "regionalModifier|placeName & attributive" }, "groupNoun#1": { "pos": "groupNoun", "filter": "brass|strings|instrumentalEnsemble" } } }
+    {"id": "easylistening_1", "type": "band", "pattern": "The %lastName#1% Orchestra", "weight": 0.8, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "easylistening_2", "type": "band", "pattern": "The %lastName#1% Strings", "weight": 0.8, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "easylistening_3", "type": "band", "pattern": "The %lastName#1% Singers", "weight": 1.4, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "easylistening_4", "type": "band", "pattern": "The %bnEzA#1% %bnEzB#1%", "weight": 4.5, "slots": {"bnEzA#1": {"pos": "bnEzA"}, "bnEzB#1": {"pos": "bnEzB"}}},
+    {"id": "easylistening_5", "type": "band", "pattern": "The %firstName#1% %lastName#1% Singers", "weight": 0.9, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "easylistening_6", "type": "band", "pattern": "The %firstName#1% %lastName#1% Orchestra", "weight": 0.7, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "easylistening_7", "type": "band", "pattern": "The %firstName#1% %lastName#1% Chorale", "weight": 0.4, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "easylistening_8", "type": "band", "pattern": "The %firstName#1% %lastName#1% %ensemble#1%", "weight": 0.8, "cast": {"size": [3, 6]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "ensemble#1": {"pos": "ensemble"}}},
+    {"id": "easylistening_9", "type": "band", "pattern": "The %countWord#1% %bnTrNum#1%", "weight": 0.5, "cast": {"size": [3, 6]}, "slots": {"countWord#1": {"pos": "countWord"}, "bnTrNum#1": {"pos": "bnTrNum"}}},
+    {"id": "easylistening_10", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 3, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}}
   ],
 
   "bandName.girlGroup": [
-    { "id": "girl_gems", "type": "band", "pattern": "The %groupNoun#1%", "weight": 3, "words": [2,2],
-      "slots": { "groupNoun#1": { "pos": "groupNoun", "filter": "gems|birds" } } },
-    { "id": "girl_leader", "type": "band", "pattern": "%firstName#1% and the %groupNoun#1%", "weight": 2, "words": [4,5],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "female,black" }, "groupNoun#1": { "pos": "groupNoun", "filter": "gems|birds" } } },
-    { "id": "girl_adj", "type": "band", "pattern": "The %adjective#1% %noun#1:pl%", "weight": 1, "words": [3,4],
-      "slots": { "adjective#1": { "pos": "adjective", "filter": "romantic|dreamy" }, "noun#1": { "pos": "noun", "filter": "celestial|gem" } } }
+    {"include": "bandName._girls", "scale": 2},
+    {"id": "girlgroup_2", "type": "band", "pattern": "The %bnTpPl#1%", "weight": 2, "slots": {"bnTpPl#1": {"pos": "bnTpPl"}}},
+    {"id": "girlgroup_3", "type": "band", "pattern": "The %bnRbPl#1%", "weight": 1.5, "slots": {"bnRbPl#1": {"pos": "bnRbPl"}}},
+    {"id": "girlgroup_4", "type": "band", "pattern": "%firstName#1% and the %bnRbPl#1%", "weight": 0.34, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnRbPl#1": {"pos": "bnRbPl"}}},
+    {"id": "girlgroup_5", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnRbPl#1%", "weight": 0.068, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnRbPl#1": {"pos": "bnRbPl"}}},
+    {"id": "girlgroup_6", "type": "band", "pattern": "The %countWord#1% %bnSoNum#1%", "weight": 0.3, "cast": {"size": [3, 5]}, "slots": {"countWord#1": {"pos": "countWord"}, "bnSoNum#1": {"pos": "bnSoNum"}}},
+    {"id": "girlgroup_7", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 8, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"id": "girlgroup_8", "type": "band", "pattern": "The %bnTpPl#1%", "weight": 2, "slots": {"bnTpPl#1": {"pos": "bnTpPl"}}}
   ],
 
   "bandName.surf": [
-    { "id": "surf_group", "type": "band", "pattern": "The %groupNoun#1%", "weight": 3, "words": [2,2],
-      "slots": { "groupNoun#1": { "pos": "groupNoun", "filter": "surf" } } },
-    { "id": "surf_adj", "type": "band", "pattern": "The %adjective#1% %noun#1:pl%", "weight": 2, "words": [3,4],
-      "slots": { "adjective#1": { "pos": "adjective", "filter": "joyful|defiant|playful" }, "noun#1": { "pos": "noun", "filter": "nautical|vehicle" } } },
-    { "id": "surf_simple", "type": "band", "pattern": "The %noun#1:pl%", "weight": 1, "words": [2,3],
-      "slots": { "noun#1": { "pos": "noun", "filter": "nautical|vehicle" } } }
+    {"id": "surf_1", "type": "band", "pattern": "The %bnSuPl#1%", "weight": 7, "slots": {"bnSuPl#1": {"pos": "bnSuPl"}}},
+    {"id": "surf_2", "type": "band", "pattern": "The %bnSuMis#1%", "weight": 1.8, "slots": {"bnSuMis#1": {"pos": "bnSuMis"}}},
+    {"id": "surf_3", "type": "band", "pattern": "%firstName#1% and the %bnSuBack#1%", "weight": 0.34, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnSuBack#1": {"pos": "bnSuBack"}}},
+    {"id": "surf_4", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnSuBack#1%", "weight": 0.204, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnSuBack#1": {"pos": "bnSuBack"}}},
+    {"id": "surf_5", "type": "band", "pattern": "%firstName#1% %lastName#1% and His %bnSuBack#1%", "weight": 1, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnSuBack#1": {"pos": "bnSuBack"}}},
+    {"id": "surf_6", "type": "band", "pattern": "The %bnSuOnes#1% Ones", "weight": 0.35, "slots": {"bnSuOnes#1": {"pos": "bnSuOnes"}}},
+    {"id": "surf_7", "type": "band", "pattern": "The %bnRrPl#1%", "weight": 0.6, "slots": {"bnRrPl#1": {"pos": "bnRrPl"}}},
+    {"id": "surf_8", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 3, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"id": "surf_9", "type": "band", "pattern": "The %bnSuPl#1%", "weight": 4, "slots": {"bnSuPl#1": {"pos": "bnSuPl"}}}
   ],
 
   "bandName.garage": [
-    {"id": "garage_adj", "type": "band", "pattern": "The %adjective#1% %noun#1:pl%", "weight": 0.5, "words": [3, 4], "constraints": [{"type": "moodInternal", "threshold": 0.25}], 
-      "slots": {"adjective#1": {"pos": "adjective", "filter": "aggressive|defiant|gritty"}, "noun#1": {"pos": "noun", "filter": "conflict|grit|fauna|weather"}}},
-    {"id": "garage_animals", "type": "band", "pattern": "The %groupNoun#1%", "weight": 2, "words": [2, 2], 
-      "slots": {"groupNoun#1": {"pos": "groupNoun", "filter": "animals|psych"}}},
-    {"id": "garage_simple", "type": "band", "pattern": "The %noun#1:pl%", "weight": 0.5, "words": [2, 3], 
-      "slots": {"noun#1": {"pos": "noun", "filter": "conflict|fauna|grit"}}},
     {"id": "bngr_outsider", "type": "band", "pattern": "The %bnGrOutsider#1%", "weight": 2.5, 
       "slots": {"bnGrOutsider#1": {"pos": "bnGrOutsider"}}},
     {"id": "bngr_of", "type": "band", "pattern": "The %bnGrHead#1% of %bnGrOf#1%", "weight": 1.5, 
@@ -833,7 +1098,13 @@
     {"id": "bngr_count", "type": "band", "pattern": "Count %countWord#1%", "weight": 0.3, 
       "slots": {"countWord#1": {"pos": "countWord"}}},
     {"id": "bngr_machine", "type": "band", "pattern": "The %bnGrNoise#1% %bnGrMach#1%", "weight": 1, 
-      "slots": {"bnGrNoise#1": {"pos": "bnGrNoise"}, "bnGrMach#1": {"pos": "bnGrMach"}}}
+      "slots": {"bnGrNoise#1": {"pos": "bnGrNoise"}, "bnGrMach#1": {"pos": "bnGrMach"}}},
+    {"id": "garagex_1", "type": "band", "pattern": "The %bnGePl2#1%", "weight": 5, "slots": {"bnGePl2#1": {"pos": "bnGePl2"}}},
+    {"id": "garagex_2", "type": "band", "pattern": "The %bnGrMis#1%", "weight": 1.4, "slots": {"bnGrMis#1": {"pos": "bnGrMis"}}},
+    {"id": "garagex_3", "type": "band", "pattern": "The %bnGeAdj#1% %bnGrOutsider#1%", "weight": 0.4, "slots": {"bnGeAdj#1": {"pos": "bnGeAdj"}, "bnGrOutsider#1": {"pos": "bnGrOutsider"}}},
+    {"id": "garagex_4", "type": "band", "pattern": "%firstName#1% and the %bnGrOutsider#1%", "weight": 0.272, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnGrOutsider#1": {"pos": "bnGrOutsider"}}},
+    {"id": "garagex_5", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnGrOutsider#1%", "weight": 0.204, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnGrOutsider#1": {"pos": "bnGrOutsider"}}},
+    {"id": "garagex_6", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnGrOutsider#1%", "weight": 0.102, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnGrOutsider#1": {"pos": "bnGrOutsider"}}}
   ],
   "bandName.garageEarly": [
     {"id": "garageE_animals", "type": "band", "pattern": "The %groupNoun#1%", "weight": 1.2, "words": [2, 2], 
@@ -859,64 +1130,80 @@
     {"id": "bnge_place", "type": "band", "pattern": "The %bnGePlace#1% %bnGeBack#1%", "weight": 0.8, 
       "slots": {"bnGePlace#1": {"pos": "bnGePlace"}, "bnGeBack#1": {"pos": "bnGeBack"}}},
     {"id": "bnge_noise", "type": "band", "pattern": "The %bnGeNoise#1%", "weight": 1.5, 
-      "slots": {"bnGeNoise#1": {"pos": "bnGeNoise"}}}
+      "slots": {"bnGeNoise#1": {"pos": "bnGeNoise"}}},
+    {"id": "garageearlyx_1", "type": "band", "pattern": "The %bnGePl2#1%", "weight": 7, "slots": {"bnGePl2#1": {"pos": "bnGePl2"}}}
   ],
 
   "bandName.british": [
-    { "id": "british_group", "type": "band", "pattern": "The %groupNoun#1%", "weight": 3, "words": [2,2],
-      "slots": { "groupNoun#1": { "pos": "groupNoun", "filter": "british|animals|birds" } } },
-    { "id": "british_leader", "type": "band", "pattern": "%firstName#1% and the %groupNoun#1%", "weight": 2, "words": [4,5],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "male,white" }, "groupNoun#1": { "pos": "groupNoun", "filter": "british|animals" } } },
-    { "id": "british_cheeky", "type": "band", "pattern": "The %adjective#1% %groupNoun#1%", "weight": 1, "words": [3,4],
-      "slots": { "adjective#1": { "pos": "adjective", "filter": "cheeky|playful|defiant" }, "groupNoun#1": { "pos": "groupNoun", "filter": "british|animals" } } }
+    {"id": "british_1", "type": "band", "pattern": "The %bnBrPl#1%", "weight": 5, "slots": {"bnBrPl#1": {"pos": "bnBrPl"}}},
+    {"id": "british_2", "type": "band", "pattern": "%firstName#1% and the %bnBrPl#1%", "weight": 0.816, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnBrPl#1": {"pos": "bnBrPl"}}},
+    {"id": "british_3", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnBrPl#1%", "weight": 0.612, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnBrPl#1": {"pos": "bnBrPl"}}},
+    {"id": "british_4", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnBrPl#1%", "weight": 0.272, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnBrPl#1": {"pos": "bnBrPl"}}},
+    {"id": "british_5", "type": "band", "pattern": "%firstName#1%'s %bnBrPoss#1%", "weight": 1.6, "cast": {"size": [3, 8]}, "constraints": [{"type": "alliterate", "slots": ["firstName#1", "bnBrPoss#1"], "budget": 40}], "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnBrPoss#1": {"pos": "bnBrPoss"}}},
+    {"id": "british_6", "type": "band", "pattern": "The %firstName#1% %lastName#1% %countWord#1%", "weight": 0.9, "cast": {"size": [4, 6]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "countWord#1": {"pos": "countWord"}}},
+    {"id": "british_7", "type": "band", "pattern": "The %bnBrA#1% %bnBrB#1%", "weight": 1.8, "slots": {"bnBrA#1": {"pos": "bnBrA"}, "bnBrB#1": {"pos": "bnBrB"}}},
+    {"id": "british_8", "type": "band", "pattern": "The %bnBrThe#1%", "weight": 2.5, "gate": {"minYear": 1966}, "slots": {"bnBrThe#1": {"pos": "bnBrThe"}}},
+    {"id": "british_9", "type": "band", "pattern": "The %firstName#1% %lastName#1% Group", "weight": 0.3, "gate": {"minYear": 1963}, "cast": {"size": [3, 8]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "british_10", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 3, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"id": "british_11", "type": "band", "pattern": "The %bnBrPl#1%", "weight": 6, "slots": {"bnBrPl#1": {"pos": "bnBrPl"}}}
   ],
 
   "bandName.country": [
-    { "id": "country_family_brothers", "type": "band", "pattern": "The %lastName#1% Brothers", "weight": 3, "words": [3,4],
-      "slots": { "lastName#1": { "pos": "lastName", "filter": "country" } } },
-    { "id": "country_family_sisters", "type": "band", "pattern": "The %lastName#1% Sisters", "weight": 1, "words": [3,4],
-      "slots": { "lastName#1": { "pos": "lastName", "filter": "country" } } },
-    { "id": "country_family_duo", "type": "band", "pattern": "%firstName#1% and %firstName#2%", "weight": 1, "words": [3,3],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "male,country" }, "firstName#2": { "pos": "firstName", "filter": "male,country" } },
-      "constraints": [ { "type": "distinct", "slots": ["firstName#1","firstName#2"] } ] },
-    { "id": "country_regional_boys", "type": "band", "pattern": "The %noun#1% Boys", "weight": 2, "words": [3,5],
-      "slots": { "noun#1": { "pos": "noun", "filter": "terrain|state|ruralPlace & attributive" } } },
-    { "id": "country_place_group", "type": "band", "pattern": "The %noun#1% %groupNoun#1%", "weight": 2, "words": [3,5],
-      "slots": { "noun#1": { "pos": "noun", "filter": "terrain|state|ruralPlace & attributive" }, "groupNoun#1": { "pos": "groupNoun", "filter": "country & instrumentalEnsemble" } } },
-    { "id": "country_collective", "type": "band", "pattern": "The %groupNoun#1%", "weight": 2, "words": [2,3],
-      "slots": { "groupNoun#1": { "pos": "groupNoun", "filter": "country|western|travel|rural & groupEligible" } } }
+    {"id": "country_1", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 9, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"id": "country_2", "type": "band", "pattern": "%firstName#1% and the %bnCoBack#1%", "weight": 1, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnCoBack#1": {"pos": "bnCoBack"}}},
+    {"id": "country_3", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnCoBack#1%", "weight": 3, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnCoBack#1": {"pos": "bnCoBack"}}},
+    {"id": "country_4", "type": "band", "pattern": "%firstName#1% %lastName#1% and His %bnCoBack#1%", "weight": 1.8, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnCoBack#1": {"pos": "bnCoBack"}}},
+    {"id": "country_5", "type": "band", "pattern": "The %bnCoPlace#1% %bnCoGrp#1%", "weight": 3, "slots": {"bnCoPlace#1": {"pos": "bnCoPlace"}, "bnCoGrp#1": {"pos": "bnCoGrp"}}},
+    {"id": "country_6", "type": "band", "pattern": "The %bnCoBack#1%", "weight": 1.6, "slots": {"bnCoBack#1": {"pos": "bnCoBack"}}},
+    {"id": "country_7", "type": "band", "pattern": "%firstName#1% %lastName#1% and His %bnCoPlace#1% %bnCoGrp#1%", "weight": 1.2, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnCoPlace#1": {"pos": "bnCoPlace"}, "bnCoGrp#1": {"pos": "bnCoGrp"}}},
+    {"id": "country_8", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnCoPlace#1% %bnCoGrp#1%", "weight": 1, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnCoPlace#1": {"pos": "bnCoPlace"}, "bnCoGrp#1": {"pos": "bnCoGrp"}}},
+    {"include": "bandName._girls", "scale": 0.05},
+    {"id": "country_10", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %leaderPun#1%", "weight": 3, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "leaderPun#1": {"pos": "leaderPun"}}},
+    {"id": "country_11", "type": "band", "pattern": "%firstName#1% %lastName#1% and His %leaderPun#1%", "weight": 1.5, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "leaderPun#1": {"pos": "leaderPun"}}},
+    {"id": "country_12", "type": "band", "pattern": "%firstName#1% and the %leaderPun#1%", "weight": 0.5, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "leaderPun#1": {"pos": "leaderPun"}}},
+    {"id": "country_13", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnCoBack#1%", "weight": 1.6, "constraints": [{"type": "alliterate", "slots": ["lastName#1", "bnCoBack#1"], "budget": 40}], "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnCoBack#1": {"pos": "bnCoBack"}}},
+    {"id": "country_14", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnCoGent#1%", "weight": 1.2, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnCoGent#1": {"pos": "bnCoGent"}}},
+    {"id": "country_15", "type": "band", "pattern": "The %bnCoGent#1%", "weight": 0.8, "slots": {"bnCoGent#1": {"pos": "bnCoGent"}}},
+    {"id": "country_16", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnCoSouth#1% %countWord#1%", "weight": 0.6, "cast": {"size": [3, 6]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnCoSouth#1": {"pos": "bnCoSouth"}, "countWord#1": {"pos": "countWord"}}},
+    {"id": "country_17", "type": "band", "pattern": "The %lastName#1% Trio", "weight": 0.9, "cast": {"size": [3, 3]}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "country_18", "type": "band", "pattern": "The %lastName#1:pl%", "weight": 5, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}}
   ],
 
   "bandName.gospel": [
-    { "id": "gospel_singers", "type": "band", "pattern": "The %adjective#1% %groupNoun#1%", "weight": 3, "words": [3,4],
-      "slots": { "adjective#1": { "pos": "adjective", "filter": "spiritual|grand" }, "groupNoun#1": { "pos": "groupNoun", "filter": "gospel" } } },
-    { "id": "gospel_leader", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %groupNoun#1%", "weight": 2, "words": [5,6],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "male,black" }, "lastName#1": { "pos": "lastName", "filter": "generic" }, "groupNoun#1": { "pos": "groupNoun", "filter": "gospel" } } },
-    { "id": "gospel_simple", "type": "band", "pattern": "The %groupNoun#1%", "weight": 2, "words": [2,2],
-      "slots": { "groupNoun#1": { "pos": "groupNoun", "filter": "gospel" } } }
+    {"id": "gospel_1", "type": "band", "pattern": "The %bnGoSolo#1%", "weight": 2, "slots": {"bnGoSolo#1": {"pos": "bnGoSolo"}}},
+    {"id": "gospel_2", "type": "band", "pattern": "The %bnGoA#1% %bnGoPl#1%", "weight": 4, "slots": {"bnGoA#1": {"pos": "bnGoA"}, "bnGoPl#1": {"pos": "bnGoPl"}}},
+    {"id": "gospel_3", "type": "band", "pattern": "The %bnGoA#1% %bnGoPl#1% of %bnGoCity#1%", "weight": 1, "slots": {"bnGoA#1": {"pos": "bnGoA"}, "bnGoPl#1": {"pos": "bnGoPl"}, "bnGoCity#1": {"pos": "bnGoCity"}}},
+    {"id": "gospel_4", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnGoLead#1%", "weight": 1.8, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnGoLead#1": {"pos": "bnGoLead"}}},
+    {"id": "gospel_5", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnGoA#1% %bnGoPl#1%", "weight": 0.5, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnGoA#1": {"pos": "bnGoA"}, "bnGoPl#1": {"pos": "bnGoPl"}}},
+    {"id": "gospel_6", "type": "band", "pattern": "The %lastName#1% Singers", "weight": 1, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "gospel_7", "type": "band", "pattern": "The %countWord#1% %bnGoPl#1% of %bnGoCity#1%", "weight": 0.25, "cast": {"size": [4, 6]}, "slots": {"countWord#1": {"pos": "countWord"}, "bnGoPl#1": {"pos": "bnGoPl"}, "bnGoCity#1": {"pos": "bnGoCity"}}},
+    {"id": "gospel_8", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 6, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"id": "gospel_9", "type": "band", "pattern": "The %bnGoEmo#1% %bnGoNoun#1%", "weight": 4, "slots": {"bnGoEmo#1": {"pos": "bnGoEmo"}, "bnGoNoun#1": {"pos": "bnGoNoun"}}},
+    {"id": "gospel_10", "type": "band", "pattern": "The %bnGoOfA#1% of %bnGoOfB#1%", "weight": 2.5, "slots": {"bnGoOfA#1": {"pos": "bnGoOfA"}, "bnGoOfB#1": {"pos": "bnGoOfB"}}},
+    {"id": "gospel_11", "type": "band", "pattern": "The %firstName#1% %lastName#1% Singers", "weight": 2.5, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "gospel_12", "type": "band", "pattern": "Rev. %firstName#1% %lastName#1% & the %bnGoRev#1%", "weight": 1.6, "cast": {"leader": "male"}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnGoRev#1": {"pos": "bnGoRev"}}},
+    {"id": "gospel_13", "type": "band", "pattern": "The %countWord#1% %bnGoNoun#1%", "weight": 1, "cast": {"size": [4, 6]}, "slots": {"countWord#1": {"pos": "countWord"}, "bnGoNoun#1": {"pos": "bnGoNoun"}}}
   ],
 
   "bandName.hardRock": [
-    {"id": "hard_single", "type": "band", "pattern": "%noun#1%", "weight": 0.4, "words": [1, 1], 
-      "slots": {"noun#1": {"pos": "noun", "filter": "mystical|cosmic|conflict|weather|fauna"}}},
-    {"id": "hard_coined", "type": "band", "pattern": "%noun#1%", "weight": 0.5, "words": [1, 1], 
-      "slots": {"noun#1": {"pos": "noun", "markov": true}}},
-    {"id": "hard_the", "type": "band", "pattern": "The %adjective#1% %noun#1:pl%", "weight": 0.3, "words": [3, 4], 
-      "slots": {"adjective#1": {"pos": "adjective", "filter": "aggressive|ominous"}, "noun#1": {"pos": "noun", "filter": "conflict|weather|fauna"}}},
     {"id": "bnhr_pair", "type": "band", "pattern": "%bnHrHeavy#1% %bnHrLight#1%", "weight": 3.5, 
       "slots": {"bnHrHeavy#1": {"pos": "bnHrHeavy"}, "bnHrLight#1": {"pos": "bnHrLight"}}},
     {"id": "bnhr_one", "type": "band", "pattern": "%bnHrOne#1%", "weight": 2.5, 
       "slots": {"bnHrOne#1": {"pos": "bnHrOne"}}},
-    {"id": "bnhr_gang", "type": "band", "pattern": "The %bnHrPlace#1% %bnHrGang#1%", "weight": 1.5, 
+    {"id": "bnhr_gang", "type": "band", "pattern": "The %bnHrPlace#1% %bnHrGang#1%", "weight": 0.525, 
       "slots": {"bnHrPlace#1": {"pos": "bnHrPlace"}, "bnHrGang#1": {"pos": "bnHrGang"}}},
-    {"id": "bnhr_count", "type": "band", "pattern": "The %bnHrPlace#1% %countWord#1%", "weight": 0.4, 
+    {"id": "bnhr_count", "type": "band", "pattern": "The %bnHrPlace#1% %countWord#1%", "weight": 0.14, 
       "slots": {"bnHrPlace#1": {"pos": "bnHrPlace"}, "countWord#1": {"pos": "countWord"}}},
     {"id": "bnhr_rail", "type": "band", "pattern": "%bnHrHeavy#1% %bnHrRail#1%", "weight": 1.2, 
       "slots": {"bnHrHeavy#1": {"pos": "bnHrHeavy"}, "bnHrRail#1": {"pos": "bnHrRail"}}},
     {"id": "bnhr_title", "type": "band", "pattern": "%bnHrTitle#1% %bnHrTitled#1%", "weight": 0.8, 
       "slots": {"bnHrTitle#1": {"pos": "bnHrTitle"}, "bnHrTitled#1": {"pos": "bnHrTitled"}}},
     {"id": "bnhr_group", "type": "band", "pattern": "The %firstName#1% %lastName#1% %bnHrGroup#1%", "weight": 1, "cast": {"size": [3, 12]}, 
-      "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnHrGroup#1": {"pos": "bnHrGroup"}}}
+      "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnHrGroup#1": {"pos": "bnHrGroup"}}},
+    {"id": "hardrockx_1", "type": "band", "pattern": "%bnHrPhrase#1%", "weight": 1.3, "slots": {"bnHrPhrase#1": {"pos": "bnHrPhrase"}}},
+    {"id": "hardrockx_2", "type": "band", "pattern": "%bnHrCode#1%", "weight": 0.3, "slots": {"bnHrCode#1": {"pos": "bnHrCode"}}},
+    {"id": "hardrockx_3", "type": "band", "pattern": "The %firstName#1% %lastName#1% Gang", "weight": 0.2, "cast": {"size": [3, 12]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "hardrockx_4", "type": "band", "pattern": "%bnCrOne#1%", "weight": 0.2, "slots": {"bnCrOne#1": {"pos": "bnCrOne"}}}
   ],
 
   "//album": "Album slots use broad, evocative DOMAIN/MOOD filters (not the whole pool) so style-only words (Blessing/Creaking/Copper) don't leak in; the per-genre AFFINITY then flavors the choice within.",
@@ -1086,10 +1373,6 @@
   ],
 
   "bandName.reggae": [
-    {"id": "reggae_group", "type": "band", "pattern": "The %noun#1:pl%", "weight": 0.6, "words": [2, 3], 
-      "slots": {"noun#1": {"pos": "noun", "filter": "identity|faith|mythic"}}},
-    {"id": "reggae_royals", "type": "band", "pattern": "The %adjective#1% %groupNoun#1%", "weight": 0.5, "words": [3, 4], 
-      "slots": {"adjective#1": {"pos": "adjective", "filter": "spiritual|defiant"}, "groupNoun#1": {"pos": "groupNoun", "filter": "royalty"}}},
     {"id": "bnrg_tones", "type": "band", "pattern": "The %bnRgTones#1%", "weight": 2.5, 
       "slots": {"bnRgTones#1": {"pos": "bnRgTones"}}},
     {"id": "bnrg_flatter", "type": "band", "pattern": "The %bnRgFlatter#1%", "weight": 3, 
@@ -1103,10 +1386,6 @@
   ],
 
   "bandName.bubblegum": [
-    {"id": "bg_animals", "type": "band", "pattern": "The %groupNoun#1%", "weight": 1, "words": [2, 2], 
-      "slots": {"groupNoun#1": {"pos": "groupNoun", "filter": "animals|birds"}}},
-    {"id": "bg_candy", "type": "band", "pattern": "The %adjective#1% %noun#1:pl%", "weight": 0.5, "words": [3, 4], 
-      "slots": {"adjective#1": {"pos": "adjective", "filter": "playful|joyful"}, "noun#1": {"pos": "noun", "filter": "candy"}}},
     {"id": "bnbg_company", "type": "band", "pattern": "The %bnBgYear#1% %bnBgSweet#1% Company", "weight": 1.5, 
       "slots": {"bnBgYear#1": {"pos": "bnBgYear"}, "bnBgSweet#1": {"pos": "bnBgSweet"}}},
     {"id": "bnbg_express", "type": "band", "pattern": "The %bnBgPlace#1% %bnBgTrain#1%", "weight": 2, 
@@ -1118,14 +1397,15 @@
     {"id": "bnbg_explosion", "type": "band", "pattern": "The %bnBgNoise#1% %bnBgBoom#1%", "weight": 1.2, 
       "slots": {"bnBgNoise#1": {"pos": "bnBgNoise"}, "bnBgBoom#1": {"pos": "bnBgBoom"}}},
     {"id": "bnbg_one", "type": "band", "pattern": "%bnBgOne#1%", "weight": 0.6, 
-      "slots": {"bnBgOne#1": {"pos": "bnBgOne"}}}
+      "slots": {"bnBgOne#1": {"pos": "bnBgOne"}}},
+    {"id": "bubblegumx_1", "type": "band", "pattern": "%bnPsLeaderTitle#1% %firstName#1% and the %bnBgA#1% %bnBgNoise#1% %bnBgBoom#1%", "weight": 0.5, "cast": {"size": [3, 12]}, "slots": {"bnPsLeaderTitle#1": {"pos": "bnPsLeaderTitle"}, "firstName#1": {"pos": "firstName", "filter": "$name"}, "bnBgA#1": {"pos": "bnBgA"}, "bnBgNoise#1": {"pos": "bnBgNoise"}, "bnBgBoom#1": {"pos": "bnBgBoom"}}},
+    {"id": "bubblegumx_2", "type": "band", "pattern": "Professor %firstName#1%'s %bnBgOne#1% %bnBgBoom#1%", "weight": 0.4, "cast": {"size": [3, 12]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnBgOne#1": {"pos": "bnBgOne"}, "bnBgBoom#1": {"pos": "bnBgBoom"}}},
+    {"id": "bubblegumx_3", "type": "band", "pattern": "Captain %firstName#1% and the %bnBgSweet#1% Army", "weight": 0.3, "cast": {"size": [3, 12]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnBgSweet#1": {"pos": "bnBgSweet"}}},
+    {"id": "bubblegumx_5", "type": "band", "pattern": "The %bnBgSweet#1% %bnBgBoom#1%", "weight": 0.9, "slots": {"bnBgSweet#1": {"pos": "bnBgSweet"}, "bnBgBoom#1": {"pos": "bnBgBoom"}}},
+    {"id": "bubblegumx_6", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnTpPl#1%", "weight": 0.5, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnTpPl#1": {"pos": "bnTpPl"}}}
   ],
 
   "bandName.sunshine": [
-    {"id": "sun_the", "type": "band", "pattern": "The %adjective#1% %noun#1:pl%", "weight": 0.4, "words": [3, 4], "constraints": [{"type": "moodInternal", "threshold": 0.3}], 
-      "slots": {"adjective#1": {"pos": "adjective", "filter": "joyful|dreamy|romantic"}, "noun#1": {"pos": "noun", "filter": "celestial|flora|seasonal"}}},
-    {"id": "sun_group", "type": "band", "pattern": "The %groupNoun#1%", "weight": 0.6, "words": [2, 2], 
-      "slots": {"groupNoun#1": {"pos": "groupNoun", "filter": "birds|musical"}}},
     {"id": "bnsn_compound", "type": "band", "pattern": "The %bnSnA#1% %bnSnB#1%", "weight": 3, 
       "slots": {"bnSnA#1": {"pos": "bnSnA"}, "bnSnB#1": {"pos": "bnSnB"}}},
     {"id": "bnsn_abstract", "type": "band", "pattern": "The %bnSnAbstract#1%", "weight": 2, 
@@ -1137,7 +1417,11 @@
     {"id": "bnsn_sign", "type": "band", "pattern": "%snSign#1%", "weight": 0.4, 
       "slots": {"snSign#1": {"pos": "snSign"}}},
     {"id": "bnsn_kin", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 0.6, "cast": {"family": true}, 
-      "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}}
+      "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"id": "sunshinex_1", "type": "band", "pattern": "The %bnSnMis#1%", "weight": 0.7, "slots": {"bnSnMis#1": {"pos": "bnSnMis"}}},
+    {"id": "sunshinex_2", "type": "band", "pattern": "%bnSnPossA#1%'s %bnSnPossB#1%", "weight": 0.9, "slots": {"bnSnPossA#1": {"pos": "bnSnPossA"}, "bnSnPossB#1": {"pos": "bnSnPossB"}}},
+    {"id": "sunshinex_3", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnSnSoc#1%", "weight": 0.8, "cast": {"size": [4, 12]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnSnSoc#1": {"pos": "bnSnSoc"}}},
+    {"id": "sunshinex_4", "type": "band", "pattern": "%firstName#1% and the %bnSnSoc#1%", "weight": 0.3, "cast": {"size": [4, 12]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnSnSoc#1": {"pos": "bnSnSoc"}}}
   ],
 
   "//": "=== Two-person billing. Routed for any act whose lineup is two people (ActNaming.ChooseBandSymbol). Person slots bind to the real members; the cast gate keeps kin billing to sibling acts. ===",
@@ -1151,28 +1435,21 @@
     { "id": "duo_surnames", "type": "band", "pattern": "%lastName#1% & %lastName#2%", "weight": 1, "words": [3,4], "cast": { "size": [2,2] }, "gate": { "minYear": 1963 },
       "slots": { "lastName#1": { "pos": "lastName", "filter": "$surname" }, "lastName#2": { "pos": "lastName", "filter": "$surname" } } },
     { "id": "duo_kin", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 3, "words": [3,4], "cast": { "size": [2,2], "family": true },
-      "slots": { "lastName#1": { "pos": "lastName", "filter": "$surname" }, "kinGroup#1": { "pos": "kinGroup", "filter": "musical" } } }
+      "slots": { "lastName#1": { "pos": "lastName", "filter": "$surname" }, "kinGroup#1": { "pos": "kinGroup", "filter": "musical" } } },
+    {"id": "duox_1", "type": "band", "pattern": "%firstName#1% & %firstName#2%", "weight": 7, "cast": {"size": [2, 2]}, "constraints": [{"type": "alliterate", "slots": ["firstName#1", "firstName#2"], "budget": 40}], "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "firstName#2": {"pos": "firstName", "filter": "$name"}}},
+    {"id": "duox_2", "type": "band", "pattern": "%firstName#1% & %firstName#2% %lastName#2%", "weight": 3, "cast": {"size": [2, 2], "family": true}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "firstName#2": {"pos": "firstName", "filter": "$name"}, "lastName#2": {"pos": "lastName", "filter": "$surname"}}}
   ],
 
   "bandName.jazz": [
-    { "id": "jazz_leader_trio", "type": "band", "pattern": "%firstName#1% %lastName#1% Trio", "weight": 4, "words": [3,4],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "jazz_leader_quartet", "type": "band", "pattern": "%firstName#1% %lastName#1% Quartet", "weight": 5, "words": [3,4],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "jazz_leader_quintet", "type": "band", "pattern": "%firstName#1% %lastName#1% Quintet", "weight": 4, "words": [3,4],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "jazz_leader_sextet", "type": "band", "pattern": "%firstName#1% %lastName#1% Sextet", "weight": 2, "words": [3,4],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "jazz_leader_ensemble", "type": "band", "pattern": "%firstName#1% %lastName#1% Ensemble", "weight": 1, "words": [3,4],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } }, "gate": { "minYear": 1963 } },
-    { "id": "jazz_named_quartet", "type": "band", "pattern": "The %adjective#1% Jazz Quartet", "weight": 1, "words": [4,5],
-      "slots": { "adjective#1": { "pos": "adjective", "filter": "modern|regional|temporal & ensembleModifier" } } },
-    { "id": "jazz_named_ensemble", "type": "band", "pattern": "The %noun#1% Jazz Ensemble", "weight": 1, "words": [4,6],
-      "slots": { "noun#1": { "pos": "noun", "filter": "regionalModifier|placeName|music & attributive" } } },
-    { "id": "jazz_orchestra", "type": "band", "pattern": "The %firstName#1% %lastName#1% Orchestra", "weight": 1, "words": [4,5],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "jazz_big_band", "type": "band", "pattern": "The %firstName#1% %lastName#1% Big Band", "weight": 1, "words": [5,6],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } }, "gate": { "minYear": 1962 } }
+    {"id": "jazz_1", "type": "band", "pattern": "The %firstName#1% %lastName#1% %ensemble#1%", "weight": 7, "cast": {"size": [3, 8]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name", "groom": "formal"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "ensemble#1": {"pos": "ensemble"}}},
+    {"id": "jazz_2", "type": "band", "pattern": "%firstName#1% %lastName#1% %ensemble#1%", "weight": 5, "cast": {"size": [3, 8]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name", "groom": "formal"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "ensemble#1": {"pos": "ensemble"}}},
+    {"id": "jazz_3", "type": "band", "pattern": "%firstName#1% %lastName#1% and the Jazz %bnJzPl#1%", "weight": 0.9, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnJzPl#1": {"pos": "bnJzPl"}}},
+    {"id": "jazz_4", "type": "band", "pattern": "The Jazz %bnJzPl#1%", "weight": 0.8, "slots": {"bnJzPl#1": {"pos": "bnJzPl"}}},
+    {"id": "jazz_5", "type": "band", "pattern": "The %countWord#1% %bnJzNum#1%", "weight": 0.5, "cast": {"size": [3, 5]}, "slots": {"countWord#1": {"pos": "countWord"}, "bnJzNum#1": {"pos": "bnJzNum"}}},
+    {"id": "jazz_6", "type": "band", "pattern": "The %bnJzA#1% Jazz %ensemble#1%", "weight": 1.6, "cast": {"size": [3, 8]}, "slots": {"bnJzA#1": {"pos": "bnJzA"}, "ensemble#1": {"pos": "ensemble"}}},
+    {"id": "jazz_7", "type": "band", "pattern": "%firstName#1% %lastName#1% Jazz Workshop", "weight": 0.3, "cast": {"size": [4, 12]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "jazz_8", "type": "band", "pattern": "The %bnJzIn#1% of %bnJzCity#1%", "weight": 0.4, "gate": {"minYear": 1965}, "slots": {"bnJzIn#1": {"pos": "bnJzIn"}, "bnJzCity#1": {"pos": "bnJzCity"}}},
+    {"id": "jazz_9", "type": "band", "pattern": "The %firstName#1% %lastName#1% Orchestra", "weight": 0.5, "cast": {"size": [6, 40]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}}
   ],
 
   "bandName.folk": [
@@ -1189,7 +1466,17 @@
     {"id": "bnfk_place_four", "type": "band", "pattern": "The %bnFkPlace#1% %ensemble#1%", "weight": 0.6, 
       "slots": {"bnFkPlace#1": {"pos": "bnFkPlace"}, "ensemble#1": {"pos": "ensemble"}}},
     {"id": "bnfk_kin", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 1, "cast": {"family": true}, 
-      "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}}
+      "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"id": "folkx_1", "type": "band", "pattern": "The %bnFkNum#1% %countWord#1%", "weight": 0.9, "cast": {"size": [3, 6]}, "slots": {"bnFkNum#1": {"pos": "bnFkNum"}, "countWord#1": {"pos": "countWord"}}},
+    {"id": "folkx_2", "type": "band", "pattern": "The %countWord#1% %bnFkNum#1%", "weight": 0.6, "cast": {"size": [3, 6]}, "slots": {"countWord#1": {"pos": "countWord"}, "bnFkNum#1": {"pos": "bnFkNum"}}},
+    {"id": "folkx_3", "type": "band", "pattern": "The %bnFkPlace#1% Boys", "weight": 1.2, "slots": {"bnFkPlace#1": {"pos": "bnFkPlace"}}},
+    {"id": "folkx_4", "type": "band", "pattern": "The %bnFkJug#1% Jug Band", "weight": 0.9, "gate": {"minYear": 1962}, "slots": {"bnFkJug#1": {"pos": "bnFkJug"}}},
+    {"id": "folkx_5", "type": "band", "pattern": "%firstName#1% %lastName#1% Jug Band", "weight": 0.3, "gate": {"minYear": 1962}, "cast": {"size": [4, 12]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "folkx_6", "type": "band", "pattern": "The %bnFkAdj#1% %bnFkTravel#1%", "weight": 1.4, "slots": {"bnFkAdj#1": {"pos": "bnFkAdj"}, "bnFkTravel#1": {"pos": "bnFkTravel"}}},
+    {"id": "folkx_7", "type": "band", "pattern": "The %bnFkPl#1%", "weight": 7, "slots": {"bnFkPl#1": {"pos": "bnFkPl"}}},
+    {"id": "folkx_8", "type": "band", "pattern": "The %bnFkPlace#1% Singers", "weight": 1, "slots": {"bnFkPlace#1": {"pos": "bnFkPlace"}}},
+    {"id": "folkx_9", "type": "band", "pattern": "The %lastName#1:pl%", "weight": 3, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "folkx_10", "type": "band", "pattern": "The %firstName#1% %lastName#1% %ensemble#1%", "weight": 0.7, "cast": {"size": [3, 5]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "ensemble#1": {"pos": "ensemble"}}}
   ],
 
   "bandName.folkRock": [
@@ -1210,7 +1497,14 @@
     {"id": "bnfr_leader", "type": "band", "pattern": "%firstName#1% and the %bnFrNature#1%", "weight": 0.5, 
       "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnFrNature#1": {"pos": "bnFrNature"}}},
     {"id": "bnfr_travel", "type": "band", "pattern": "The %bnFkTravel#1%", "weight": 0.6, 
-      "slots": {"bnFkTravel#1": {"pos": "bnFkTravel"}}}
+      "slots": {"bnFkTravel#1": {"pos": "bnFkTravel"}}},
+    {"id": "folkrockx_1", "type": "band", "pattern": "The %bnFrAnimals#1%", "weight": 4, "slots": {"bnFrAnimals#1": {"pos": "bnFrAnimals"}}},
+    {"id": "folkrockx_2", "type": "band", "pattern": "The %bnFkPl#1%", "weight": 2.5, "slots": {"bnFkPl#1": {"pos": "bnFkPl"}}},
+    {"id": "folkrockx_3", "type": "band", "pattern": "The %bnFrAdj#1% %bnFrObj#1%", "weight": 2, "slots": {"bnFrAdj#1": {"pos": "bnFrAdj"}, "bnFrObj#1": {"pos": "bnFrObj"}}},
+    {"id": "folkrockx_4", "type": "band", "pattern": "%bnFrOne#1%", "weight": 0.9, "gate": {"minYear": 1966}, "slots": {"bnFrOne#1": {"pos": "bnFrOne"}}},
+    {"id": "folkrockx_5", "type": "band", "pattern": "%lastName#1%, %lastName#2% & %lastName#3%", "weight": 0.9, "gate": {"minYear": 1966}, "cast": {"size": [3, 3]}, "constraints": [{"type": "distinct", "slots": ["lastName#1", "lastName#2", "lastName#3"]}], "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "lastName#2": {"pos": "lastName", "filter": "$surname"}, "lastName#3": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "folkrockx_6", "type": "band", "pattern": "%firstName#1% and the %bnPsInst#1%", "weight": 0.4, "gate": {"minYear": 1966}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnPsInst#1": {"pos": "bnPsInst"}}},
+    {"id": "folkrockx_7", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 3, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}}
   ],
 
   "bandName.folkDuo": [
@@ -1238,25 +1532,27 @@
     {"id": "fktrio_singers", "type": "band", "pattern": "The %bnFkVenue#1% %bnFkSingers#1%", "weight": 0.8, 
       "slots": {"bnFkVenue#1": {"pos": "bnFkVenue"}, "bnFkSingers#1": {"pos": "bnFkSingers"}}},
     {"id": "fktrio_kin", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 1, "cast": {"family": true}, 
-      "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}}
+      "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}},
+    {"id": "folktriox_1", "type": "band", "pattern": "The %bnFkPl#1%", "weight": 5, "slots": {"bnFkPl#1": {"pos": "bnFkPl"}}},
+    {"id": "folktriox_2", "type": "band", "pattern": "The %firstName#1% %lastName#1% Trio", "weight": 1.6, "cast": {"size": [3, 3]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "folktriox_3", "type": "band", "pattern": "The %bnFkAdj#1% %bnFkTravel#1%", "weight": 0.7, "slots": {"bnFkAdj#1": {"pos": "bnFkAdj"}, "bnFkTravel#1": {"pos": "bnFkTravel"}}},
+    {"id": "folktriox_4", "type": "band", "pattern": "The %bnFkNum#1% Three", "weight": 0.5, "cast": {"size": [3, 3]}, "slots": {"bnFkNum#1": {"pos": "bnFkNum"}}}
   ],
 
   "bandName.blues": [
-    { "id": "blues_surname_band", "type": "band", "pattern": "The %lastName#1% Blues Band", "weight": 2, "words": [4,5],
-      "slots": { "lastName#1": { "pos": "lastName", "filter": "generic" } }, "gate": { "minYear": 1964 } },
-    { "id": "blues_fullname_band", "type": "band", "pattern": "The %firstName#1% %lastName#1% Blues Band", "weight": 2, "words": [5,6],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "male,black" }, "lastName#1": { "pos": "lastName", "filter": "generic" } }, "gate": { "minYear": 1964 } },
-    { "id": "blues_place_band", "type": "band", "pattern": "The %place#1% Blues Band", "weight": 2, "words": [4,7],
-      "slots": { "place#1": { "pos": "place", "filter": "bluesPlace" } }, "gate": { "minYear": 1964 } },
-    { "id": "blues_adjective_band", "type": "band", "pattern": "The %adjective#1% Blues Band", "weight": 1, "words": [4,5],
-      "slots": { "adjective#1": { "pos": "adjective", "filter": "gritty|restless|regional|color" } }, "gate": { "minYear": 1965 } },
-    { "id": "blues_collective", "type": "band", "pattern": "The %groupNoun#1%", "weight": 2, "words": [2,4],
-      "slots": { "groupNoun#1": { "pos": "groupNoun", "filter": "blues & groupEligible" } } },
-    { "id": "blues_noun_collective", "type": "band", "pattern": "The %noun#1% %groupNoun#1%", "weight": 1, "words": [3,5],
-      "slots": { "noun#1": { "pos": "noun", "filter": "vice|supernatural & attributive" }, "groupNoun#1": { "pos": "groupNoun", "filter": "blues & groupEligible" } },
-      "constraints": [ { "type": "moodInternal" } ] },
-    { "id": "blues_leader_trio", "type": "band", "pattern": "%firstName#1% %lastName#1% Trio", "weight": 2, "words": [3,4],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "male,black" }, "lastName#1": { "pos": "lastName", "filter": "generic" } } }
+    {"id": "blues_1", "type": "band", "pattern": "The %firstName#1% %lastName#1% Blues Band", "weight": 1.6, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "blues_2", "type": "band", "pattern": "%firstName#1% %lastName#1% Blues Band", "weight": 1, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "blues_3", "type": "band", "pattern": "%firstName#1% %lastName#1%'s %bnBlDir#1% Blues Band", "weight": 1.1, "cast": {"size": [3, 12]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnBlDir#1": {"pos": "bnBlDir"}}},
+    {"id": "blues_4", "type": "band", "pattern": "%firstName#1% and the %bnBlBack#1%", "weight": 1, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnBlBack#1": {"pos": "bnBlBack"}}},
+    {"id": "blues_5", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnBlBack#1%", "weight": 3, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnBlBack#1": {"pos": "bnBlBack"}}},
+    {"id": "blues_6", "type": "band", "pattern": "%firstName#1% %lastName#1% & the %bnBlBack#1%", "weight": 0.8, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnBlBack#1": {"pos": "bnBlBack"}}},
+    {"id": "blues_7", "type": "band", "pattern": "%firstName#1% %lastName#1% and His %bnBlHis#1%", "weight": 1.4, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnBlHis#1": {"pos": "bnBlHis"}}},
+    {"id": "blues_8", "type": "band", "pattern": "The %firstName#1% %lastName#1% %ensemble#1%", "weight": 0.8, "cast": {"size": [3, 6]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "ensemble#1": {"pos": "ensemble"}}},
+    {"id": "blues_9", "type": "band", "pattern": "The %firstName#1% %lastName#1% Show", "weight": 0.25, "cast": {"size": [4, 12]}, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "blues_10", "type": "band", "pattern": "The %bnBlPl#1%", "weight": 1.8, "slots": {"bnBlPl#1": {"pos": "bnBlPl"}}},
+    {"id": "blues_11", "type": "band", "pattern": "The %bnBlDir#1% Blues Band", "weight": 0.6, "slots": {"bnBlDir#1": {"pos": "bnBlDir"}}},
+    {"id": "blues_12", "type": "band", "pattern": "%bnBlA#1% %bnBlB#1%", "weight": 0.8, "gate": {"minYear": 1966}, "slots": {"bnBlA#1": {"pos": "bnBlA"}, "bnBlB#1": {"pos": "bnBlB"}}},
+    {"id": "blues_13", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 3, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}}
   ],
 
   "songTitle.jazz": [
@@ -1385,33 +1681,32 @@
   ],
 
   "bandName.classical": [
-    { "id": "class_orch", "type": "band", "pattern": "The %lastName#1% %groupNoun#1%", "weight": 3, "words": [3,3],
-      "slots": { "lastName#1": { "pos": "lastName", "filter": "generic" }, "groupNoun#1": { "pos": "groupNoun", "filter": "ensemble" } } },
-    { "id": "class_grand", "type": "band", "pattern": "The %adjective#1% %groupNoun#1%", "weight": 1, "words": [3,3],
-      "slots": { "adjective#1": { "pos": "adjective", "filter": "grand|elegant" }, "groupNoun#1": { "pos": "groupNoun", "filter": "ensemble" } } }
+    {"id": "classical_1", "type": "band", "pattern": "The %lastName#1% String Quartet", "weight": 1.5, "cast": {"size": [4, 4]}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "classical_2", "type": "band", "pattern": "The %lastName#1% %ensemble#1%", "weight": 1.6, "cast": {"size": [3, 8]}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "ensemble#1": {"pos": "ensemble"}}},
+    {"id": "classical_3", "type": "band", "pattern": "The %bnClA#1% %bnClB#1%", "weight": 4, "slots": {"bnClA#1": {"pos": "bnClA"}, "bnClB#1": {"pos": "bnClB"}}},
+    {"id": "classical_4", "type": "band", "pattern": "The %lastName#1% Chamber Players", "weight": 0.8, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}}},
+    {"id": "classical_5", "type": "band", "pattern": "The %bnClA#1% %ensemble#1%", "weight": 1, "cast": {"size": [3, 8]}, "slots": {"bnClA#1": {"pos": "bnClA"}, "ensemble#1": {"pos": "ensemble"}}}
   ],
 
   "bandName.comedy": [
-    { "id": "com_leader", "type": "band", "pattern": "%firstName#1% and the %noun#1:pl%", "weight": 3, "words": [4,5],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "male,white" }, "noun#1": { "pos": "noun", "filter": "nonsense|fauna" } } },
-    { "id": "com_the", "type": "band", "pattern": "The %adjective#1% %groupNoun#1%", "weight": 2, "words": [3,3],
-      "slots": { "adjective#1": { "pos": "adjective", "filter": "absurd|playful" }, "groupNoun#1": { "pos": "groupNoun", "filter": "animals" } } }
+    {"id": "comedy_1", "type": "band", "pattern": "%firstName#1% and the %bnCmBack#1%", "weight": 1.5, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnCmBack#1": {"pos": "bnCmBack"}}},
+    {"id": "comedy_2", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnCmBack#1%", "weight": 1.5, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnCmBack#1": {"pos": "bnCmBack"}}},
+    {"id": "comedy_3", "type": "band", "pattern": "The %bnCmA#1% %bnCmB#1%", "weight": 3, "slots": {"bnCmA#1": {"pos": "bnCmA"}, "bnCmB#1": {"pos": "bnCmB"}}},
+    {"id": "comedy_4", "type": "band", "pattern": "The %countWord#1% %bnCmBack#1%", "weight": 1, "cast": {"size": [3, 6]}, "slots": {"countWord#1": {"pos": "countWord"}, "bnCmBack#1": {"pos": "bnCmBack"}}},
+    {"id": "comedy_5", "type": "band", "pattern": "The %bnCmBack#1%", "weight": 1.2, "slots": {"bnCmBack#1": {"pos": "bnCmBack"}}},
+    {"id": "comedy_6", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 3, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}}
   ],
 
   "bandName.childrens": [
-    { "id": "kids_band", "type": "band", "pattern": "The %noun#1:pl%", "weight": 3, "words": [2,3],
-      "slots": { "noun#1": { "pos": "noun", "filter": "candy|fauna & playful" } } },
-    { "id": "kids_band_adj", "type": "band", "pattern": "The %adjective#1% %groupNoun#1%", "weight": 1, "words": [3,3],
-      "slots": { "adjective#1": { "pos": "adjective", "filter": "playful|joyful" }, "groupNoun#1": { "pos": "groupNoun", "filter": "animals|birds" } } }
+    {"id": "childrens_1", "type": "band", "pattern": "The %bnKdPl#1%", "weight": 3, "slots": {"bnKdPl#1": {"pos": "bnKdPl"}}},
+    {"id": "childrens_2", "type": "band", "pattern": "The %bnKdA#1% %bnKdPl#1%", "weight": 2, "slots": {"bnKdA#1": {"pos": "bnKdA"}, "bnKdPl#1": {"pos": "bnKdPl"}}},
+    {"id": "childrens_3", "type": "band", "pattern": "%firstName#1% and the %bnKdPl#1%", "weight": 2, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "bnKdPl#1": {"pos": "bnKdPl"}}},
+    {"id": "childrens_4", "type": "band", "pattern": "%firstName#1% %lastName#1% and the %bnKdPl#1%", "weight": 0.7, "slots": {"firstName#1": {"pos": "firstName", "filter": "$name"}, "lastName#1": {"pos": "lastName", "filter": "$surname"}, "bnKdPl#1": {"pos": "bnKdPl"}}},
+    {"id": "childrens_5", "type": "band", "pattern": "The %lastName#1% %kinGroup#1%", "weight": 3, "cast": {"family": true}, "slots": {"lastName#1": {"pos": "lastName", "filter": "$surname"}, "kinGroup#1": {"pos": "kinGroup", "filter": "musical"}}}
   ],
 
   "bandName.latin": [
-    { "id": "latin_named", "type": "band", "pattern": "%firstName#1% %lastName#1%", "weight": 3, "words": [2,2],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "male,hispanic" }, "lastName#1": { "pos": "lastName", "filter": "hispanic" } } },
-    { "id": "latin_orch", "type": "band", "pattern": "%firstName#1% %lastName#1% %groupNoun#1%", "weight": 2, "words": [3,3],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "male,hispanic" }, "lastName#1": { "pos": "lastName", "filter": "hispanic" }, "groupNoun#1": { "pos": "groupNoun", "filter": "ensemble" } } },
-    { "id": "latin_leader", "type": "band", "pattern": "%firstName#1% and the %noun#1:pl%", "weight": 1, "words": [4,5],
-      "slots": { "firstName#1": { "pos": "firstName", "filter": "male,hispanic" }, "noun#1": { "pos": "noun", "filter": "party|dance" } } }
+    {"include": "bandName.LatinPop", "scale": 1}
   ],
 
   "//": "=== NAMING v2 song-title sets (docs A/F): split the overloaded early60s/jazz/hardRock buckets + add the sets that were hitting grammar fallback (british/garage/protoPunk/funk). Routed via the TemplateRouter ancestry walk. ===",
@@ -1695,15 +1990,15 @@
   "//": "=== NAMING v2 solo-act sets (doc B): keyed soloAct.<genre>.<strategy>. The adapter picks a strategy (weighted per genre) then routes here via the ancestry walk. firstName filter \"$name\" and lastName \"$surname\" bind to the person the adapter rolled (gender+ethnicity); honorific \"<tag> & $gender\" auto-agrees with that gender (replaces doc B's genderAgree constraint). \"groom\" reshapes the first name (Robert->Bobby / Bob->Robert). ===",
 
   "soloAct.doowop.realName": [
-    { "id": "doowop_solo_real", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 8, "words": [2,3],
+    { "id": "doowop_solo_real", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 8, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "diminutive" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
   "soloAct.doowop.honorific": [
     { "id": "doowop_little_full", "type": "solo", "pattern": "%honorific#1% %firstName#1% %lastName#1%", "weight": 2, "words": [3,4],
       "slots": { "honorific#1": { "pos": "honorific", "filter": "stagePrefix & early60s & $gender" }, "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "doowop_nickname_full", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 2, "words": [2,3],
+    { "id": "doowop_nickname_full", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 2, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "forceDiminutive" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "doowop_honorific_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,3],
+    { "id": "doowop_honorific_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
 
@@ -1718,7 +2013,7 @@
       "slots": { "nickname#1": { "pos": "nickname", "filter": "blues & instrumentEpithet & $gender" }, "firstName#1": { "pos": "firstName", "filter": "$name" } } },
     { "id": "blues_quoted_nickname", "type": "solo", "pattern": "%firstName#1% \"%nickname#1%\" %lastName#1%", "weight": 1, "words": [3,5],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "nickname#1": { "pos": "nickname", "filter": "blues & personalEpithet & $gender" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "blues_nickname_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,3],
+    { "id": "blues_nickname_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
   "soloAct.blues.mononym": [
@@ -1728,9 +2023,9 @@
       "slots": { "nickname#1": { "pos": "nickname", "filter": "blues & standalone" } } }
   ],
   "soloAct.blues.realName": [
-    { "id": "blues_real", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 8, "words": [2,3],
+    { "id": "blues_real", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 8, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "blues_familiar_name", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 3, "words": [2,3],
+    { "id": "blues_familiar_name", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 3, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "diminutive" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
   "soloAct.blues.credited": [
@@ -1738,19 +2033,19 @@
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name & male" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
     { "id": "blues_and_the_band", "type": "solo", "pattern": "%firstName#1% %lastName#1% and the %groupNoun#1%", "weight": 2, "words": [5,8],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" }, "groupNoun#1": { "pos": "groupNoun", "filter": "blues & backingGroup" } } },
-    { "id": "blues_credited_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,3],
+    { "id": "blues_credited_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
 
   "soloAct.funk.nickname": [
-    { "id": "funk_persona", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 1, "words": [2,2],
+    { "id": "funk_persona", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 1, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
     { "id": "funk_thefunky", "type": "solo", "pattern": "%nickname#1% %lastName#1%", "weight": 3, "words": [2,3],
       "slots": { "nickname#1": { "pos": "nickname", "filter": "funk" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
 
   "soloAct.soul.realName": [
-    { "id": "soul_real_name", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 10, "words": [2,3],
+    { "id": "soul_real_name", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 10, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
   "soloAct.soul.honorific": [
@@ -1758,7 +2053,7 @@
       "slots": { "honorific#1": { "pos": "honorific", "filter": "stagePrefix & soul & $gender" }, "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
     { "id": "soul_stage_prefix_short", "type": "solo", "pattern": "%honorific#1% %firstName#1%", "weight": 1, "words": [2,3],
       "slots": { "honorific#1": { "pos": "honorific", "filter": "stagePrefix & soul & $gender" }, "firstName#1": { "pos": "firstName", "filter": "$name" } } },
-    { "id": "soul_honorific_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,3],
+    { "id": "soul_honorific_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
 
@@ -1767,18 +2062,18 @@
       "slots": { "honorific#1": { "pos": "honorific", "filter": "gospel & $gender" }, "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
     { "id": "gospel_sister_first", "type": "solo", "pattern": "%honorific#1% %firstName#1%", "weight": 1, "words": [2,3],
       "slots": { "honorific#1": { "pos": "honorific", "filter": "gospel & $gender" }, "firstName#1": { "pos": "firstName", "filter": "$name" } } },
-    { "id": "gospel_hon_fb", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 1, "words": [2,2],
+    { "id": "gospel_hon_fb", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 1, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
   "soloAct.gospel.realName": [
-    { "id": "gospel_real", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 1, "words": [2,2],
+    { "id": "gospel_real", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 1, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
 
   "soloAct.country.realName": [
-    { "id": "country_real", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 8, "words": [2,3],
+    { "id": "country_real", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 8, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "country" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "country_real_formal", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 3, "words": [2,3],
+    { "id": "country_real_formal", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 3, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
   "soloAct.country.nickname": [
@@ -1788,7 +2083,7 @@
       "slots": { "nickname#1": { "pos": "nickname", "filter": "country & personalEpithet & $gender" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
     { "id": "country_quoted_nickname", "type": "solo", "pattern": "%firstName#1% \"%nickname#1%\" %lastName#1%", "weight": 1, "words": [3,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "nickname#1": { "pos": "nickname", "filter": "country & personalEpithet & $gender" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "country_nickname_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,3],
+    { "id": "country_nickname_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "country" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
   "soloAct.country.credited": [
@@ -1796,29 +2091,29 @@
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name & male", "groom": "country" }, "lastName#1": { "pos": "lastName", "filter": "$surname" }, "groupNoun#1": { "pos": "groupNoun", "filter": "country & backingGroup" } } },
     { "id": "country_and_the_group", "type": "solo", "pattern": "%firstName#1% %lastName#1% and the %groupNoun#1%", "weight": 2, "words": [5,7],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "country" }, "lastName#1": { "pos": "lastName", "filter": "$surname" }, "groupNoun#1": { "pos": "groupNoun", "filter": "country & backingGroup" } } },
-    { "id": "country_credited_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,3],
+    { "id": "country_credited_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "country" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
 
   "soloAct.teenPop.realName": [
-    { "id": "teen_real_formal", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 6, "words": [2,3],
+    { "id": "teen_real_formal", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 6, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "teen_real_familiar", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 3, "words": [2,3],
+    { "id": "teen_real_familiar", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 3, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "diminutive" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
   "soloAct.teenPop.nickname": [
-    { "id": "teen_forced_diminutive", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 3, "words": [2,3],
+    { "id": "teen_forced_diminutive", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 3, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "forceDiminutive" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
     { "id": "teen_stage_first", "type": "solo", "pattern": "%firstName#1%", "weight": 1, "words": [1,2],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name & stageMononym", "groom": "diminutive" } } },
-    { "id": "teen_nickname_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 3, "words": [2,3],
+    { "id": "teen_nickname_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 3, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
 
   "soloAct.rockAndRoll.realName": [
-    { "id": "rnr_real_name", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 10, "words": [2,3],
+    { "id": "rnr_real_name", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 10, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "rnr_diminutive_name", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 2, "words": [2,3],
+    { "id": "rnr_diminutive_name", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 2, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "diminutive" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
   "soloAct.rockAndRoll.nickname": [
@@ -1830,7 +2125,7 @@
       "slots": { "nickname#1": { "pos": "nickname", "filter": "rocknroll & personalEpithet & $gender" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
     { "id": "rnr_nickname_full", "type": "solo", "pattern": "%firstName#1% \"%nickname#1%\" %lastName#1%", "weight": 1, "words": [3,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "nickname#1": { "pos": "nickname", "filter": "rocknroll & personalEpithet & $gender" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "rnr_nickname_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,3],
+    { "id": "rnr_nickname_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
   "soloAct.rockAndRoll.credited": [
@@ -1838,7 +2133,7 @@
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name & male" }, "lastName#1": { "pos": "lastName", "filter": "$surname" }, "groupNoun#1": { "pos": "groupNoun", "filter": "rocknroll|motion|vehicle|animal|music" } } },
     { "id": "rnr_and_the_group", "type": "solo", "pattern": "%firstName#1% %lastName#1% and the %groupNoun#1%", "weight": 2, "words": [5,7],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" }, "groupNoun#1": { "pos": "groupNoun", "filter": "rocknroll|motion|vehicle|animal|music" } } },
-    { "id": "rnr_credited_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,3],
+    { "id": "rnr_credited_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
 
@@ -1855,15 +2150,15 @@
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name & male", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
     { "id": "trad_bandleader_named_orchestra", "type": "solo", "pattern": "The %firstName#1% %lastName#1% Orchestra", "weight": 2, "words": [4,5],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "trad_credited_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 5, "words": [2,3],
+    { "id": "trad_credited_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 5, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
   "soloAct.traditionalPop.realName": [
-    { "id": "trad_real", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 10, "words": [2,3],
+    { "id": "trad_real", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 10, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
   "soloAct.easyListening.realName": [
-    { "id": "easy_real", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 8, "words": [2,3],
+    { "id": "easy_real", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 8, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
   "soloAct.easyListening.credited": [
@@ -1885,18 +2180,18 @@
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" }, "instrument#1": { "pos": "instrument", "filter": "featuredSolo" } } },
     { "id": "easy_named_ensemble", "type": "solo", "pattern": "%firstName#1% %lastName#1% and the %groupNoun#1%", "weight": 2, "words": [5,7],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" }, "groupNoun#1": { "pos": "groupNoun", "filter": "easyListening & instrumentalEnsemble" } } },
-    { "id": "easy_credited_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,3],
+    { "id": "easy_credited_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
   "soloAct.classical.credited": [
-    { "id": "class_conductor", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 2, "words": [2,2],
+    { "id": "class_conductor", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 2, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
 
   "soloAct.jazz.realName": [
-    { "id": "jazz_real", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 9, "words": [2,3],
+    { "id": "jazz_real", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 9, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "formal" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "jazz_familiar_name", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 2, "words": [2,3],
+    { "id": "jazz_familiar_name", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 2, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name", "groom": "diminutive" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
   "soloAct.jazz.nickname": [
@@ -1904,14 +2199,14 @@
       "slots": { "nickname#1": { "pos": "nickname", "filter": "jazz & surnameEpithet & $gender" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
     { "id": "jazz_quoted_nickname", "type": "solo", "pattern": "%firstName#1% \"%nickname#1%\" %lastName#1%", "weight": 1, "words": [3,5],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "nickname#1": { "pos": "nickname", "filter": "jazz & personalEpithet & $gender" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } },
-    { "id": "jazz_nickname_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,3],
+    { "id": "jazz_nickname_fallback", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 4, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
 
   "soloAct.reggae.honorific": [
     { "id": "reggae_hon", "type": "solo", "pattern": "%honorific#1% %firstName#1%", "weight": 2, "words": [2,3],
       "slots": { "honorific#1": { "pos": "honorific", "filter": "reggae & $gender" }, "firstName#1": { "pos": "firstName", "filter": "$name" } } },
-    { "id": "reggae_hon_fb", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 1, "words": [2,2],
+    { "id": "reggae_hon_fb", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 1, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
   "soloAct.reggae.nickname": [
@@ -1921,7 +2216,7 @@
   "soloAct.latin.honorific": [
     { "id": "latin_el", "type": "solo", "pattern": "%honorific#1% %firstName#1%", "weight": 2, "words": [2,3],
       "slots": { "honorific#1": { "pos": "honorific", "filter": "latin & $gender" }, "firstName#1": { "pos": "firstName", "filter": "$name" } } },
-    { "id": "latin_hon_fb", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 1, "words": [2,2],
+    { "id": "latin_hon_fb", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 1, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
 
@@ -1931,7 +2226,7 @@
   ],
 
   "soloAct.default.realName": [
-    { "id": "default_real", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 1, "words": [2,2],
+    { "id": "default_real", "type": "solo", "pattern": "%firstName#1% %lastName#1%", "weight": 1, "words": [2,4],
       "slots": { "firstName#1": { "pos": "firstName", "filter": "$name" }, "lastName#1": { "pos": "lastName", "filter": "$surname" } } }
   ],
 

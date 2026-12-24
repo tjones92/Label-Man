@@ -99,6 +99,21 @@ namespace LabelMan.Naming {
 		}
 	}
 
+	/// <summary>Every slot starts with the same letter: "Herman's Hermits".</summary>
+	public sealed class AlliterateConstraint : Constraint {
+		public string[] Slots;
+		public override IReadOnlyList<string> Violations(FillState s) {
+			char? first = null;
+			var bad = new List<string>();
+			foreach (var sr in Slots) {
+				if (!s.Lemma.TryGetValue(sr, out var w) || string.IsNullOrEmpty(w)) continue;
+				char c = char.ToUpperInvariant(w[0]);
+				if (first == null) first = c; else if (c != first) bad.Add(sr);
+			}
+			return bad;
+		}
+	}
+
 	public sealed class SameConstraint : Constraint {          // reduplication (Bubblegum, DooWop)
 		public string[] Slots;
 		public override IReadOnlyList<string> Violations(FillState s) {
@@ -359,6 +374,7 @@ namespace LabelMan.Naming {
 			Constraint made = type?.ToLowerInvariant() switch {
 				"distinct" => new DistinctConstraint { Slots = cslots, Stem = Bool(c, "stem") },
 				"same" => new SameConstraint { Slots = cslots },
+				"alliterate" => new AlliterateConstraint { Slots = cslots },
 				"moodinternal" => new MoodConstraint { Threshold = c.TryGetProperty("threshold", out var th) ? th.GetDouble() : (double?)null },
 				"mooddirected" => new MoodConstraint { Target = c.GetProperty("target").EnumerateArray().Select(x => x.GetString()).ToArray(),
 													   Threshold = c.TryGetProperty("threshold", out var th2) ? th2.GetDouble() : (double?)null },
@@ -420,7 +436,8 @@ namespace LabelMan.Naming {
 		/// Two/Three/Four... Without a lineup (the tuner) they draw a plausible size.</summary>
 		private static bool IsLineupPos(string pos) =>
 			string.Equals(pos, "ensemble", StringComparison.OrdinalIgnoreCase) ||
-			string.Equals(pos, "countWord", StringComparison.OrdinalIgnoreCase);
+			string.Equals(pos, "countWord", StringComparison.OrdinalIgnoreCase) ||
+			string.Equals(pos, "leaderPun", StringComparison.OrdinalIgnoreCase);
 
 		/// <summary>"firstName#2" -> 2; a bare ref is #1.</summary>
 		internal static int SlotIndex(string slotRef) {
@@ -432,6 +449,7 @@ namespace LabelMan.Naming {
 		/// (draw normally), "" when it is bound but cannot be satisfied (template must fail).</summary>
 		private string BindFromLineup(SlotSpec spec, string slotRef, NamingContext ctx) {
 			var l = ctx.Lineup;
+			if (string.Equals(spec.Pos, "leaderPun", StringComparison.OrdinalIgnoreCase)) return l?.Leader == null ? "" : BandPun.Of(l.Leader, ctx.Rng);
 			if (IsLineupPos(spec.Pos)) {
 				int size = l?.Size ?? ctx.Rng.Range(3, 5);
 				string w = string.Equals(spec.Pos, "ensemble", StringComparison.OrdinalIgnoreCase)
@@ -788,6 +806,8 @@ namespace LabelMan.Naming {
 			s = ApostropheDrop(s, v.ApostropheDropRate * (outputType == "song" ? 0.65 : outputType == "album" ? 0.3 : 1.0), rng, actName);
 			s = Numerals(s, v.NumeralPreference, rng);
 			s = TitleCase(s);
+			// Spanish and Portuguese billings keep their little words small: "Tito Rosado y Su Orquesta".
+			if (actName) s = s.Replace(" Y Su ", " y Su ").Replace(" Y Los ", " y los ").Replace(" E Seu ", " e Seu ").Replace(" Del ", " del ");
 			// Act names (band/solo) don't take !/? punctuation — only titles do. A title built around a
 			// bound name (the act, the lead single) does not either: "Meet the Calloways?" is not a title.
 			bool isActName = outputType == "band" || outputType == "solo";
@@ -806,16 +826,15 @@ namespace LabelMan.Naming {
 
 		// contextual: only -ing gerunds and "and" -> "'n'" (doc 1 §5 rule 1)
 		private static string ApostropheDrop(string s, double rate, IRandom rng, bool actName = false) {
-			if (rate <= 0) return s;
+			// Billings are printed in full: "Wilbert and the Meteors", "The Sewing Circle". A name that drops its g
+			// ("The Swingin' Medallions") says so in its word pool.
+			if (rate <= 0 || actName) return s;
 			var words = s.Split(' ');
 			for (int i = 0; i < words.Length; i++) {
 				string w = words[i];
 				if (w.Length > 4 && w.EndsWith("ing", StringComparison.OrdinalIgnoreCase) && IngIsSuffix(w) && rng.Chance(rate))
 					words[i] = w.Substring(0, w.Length - 1) + "'";                // running -> runnin'
-				// "Jerry Ellis 'n' His Orchestra" is not a billing anyone printed.
-				else if (w.Equals("and", StringComparison.OrdinalIgnoreCase) && actName && i + 1 < words.Length
-						 && (words[i + 1].Equals("His", StringComparison.OrdinalIgnoreCase) || words[i + 1].Equals("Her", StringComparison.OrdinalIgnoreCase))) continue;
-				else if (w.Equals("and", StringComparison.OrdinalIgnoreCase) && rng.Chance(rate * (actName ? 0.6 : 0.06))   // on the chart "'n'" is 0.1-0.3% of titles, nearly all of them "Rock 'n' Roll"
+				else if (w.Equals("and", StringComparison.OrdinalIgnoreCase) && rng.Chance(rate * 0.06)   // on the chart "'n'" is 0.1-0.3% of titles, nearly all of them "Rock 'n' Roll"
 						 // "Moon River and Other Great Hits" is a sleeve line, never "'n' Other"
 						 && !(TitleSelection.Enabled && i + 1 < words.Length && words[i + 1].Equals("Other", StringComparison.OrdinalIgnoreCase)))
 					words[i] = "'n'";

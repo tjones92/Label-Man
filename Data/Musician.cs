@@ -236,10 +236,3 @@ public class Musician {
 		return (soloUrge + successPull) > (groupTies + SoloTiesBase);
 	}
 }
-
-public enum MusicianRole {
-	LeadVocals, BackingVocals, LeadGuitar, RhythmGuitar, Bass, Drums, Piano, Organ, 
-	Saxophone, Trumpet, Harmonica, Violin, Percussion, MultiInstrumentalist,
-	/// <summary>No part: only meaningful as a second role. Last, so saved roles keep their numbers.</summary>
-	None
-}

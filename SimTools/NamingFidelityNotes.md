@@ -710,3 +710,58 @@ Bookers, dealers, promoters, producers, applicants, TV hosts and managers' relat
 **Old saves.** Stored names (members, managers, staff, contacts already met) stay. Names worked out on reading (bookers, dealers,
 promoters, producers, studio owners, press) change, and a member with no stored background gets one guessed from the name, so some
 faces change complexion.
+
+## Group names by genre (2026-12-24)
+
+**What was wrong.** Cowboy names in R&B (15%), rock & roll (16%), Motown, funk and soul; about half of Latin groups billed as one
+man; "The Four Starlight"; blues-rock, prog, country rock, British blues, pop rock, baroque pop and proto-punk borrowing another
+genre's names; 10-15 different last words per 240 groups in blues, gospel and teen pop; 34 real charted acts minted.
+
+**What changed**
+- `lexicon.bands.json`: 125 group-name pools, 2,600 words, written from the author's per-genre lists. The `bandName.*` sets for 31
+  genres are new; folk, folk rock, psychedelic, garage, bubblegum, sunshine and hard rock keep their sets with additions.
+- Own sets for R&B, funk, blues rock, British blues, country rock, roots rock, pop rock, baroque pop, prog, proto-punk,
+  traditional pop, Latin pop, boogaloo, Tex-Mex and bossa nova. R&B and prog no longer redirect.
+- British beat and pop have the Pacemakers / Dreamers / Hermits shapes; rock & roll keeps the Comets / Rebels ones. The
+  `alliterate` constraint makes "Alan's Aces".
+- `bandName._girls` (-ettes, -elles, fabrics, flowers) needs an all-woman line-up.
+- "'n'" and dropped g's no longer happen to act names by chance; the word pools say where they belong.
+- `reserved.chart.json` blocks every act on the Hot 100 of 1958-69 and its backing group; `reserved.json` has 250 more that never charted.
+- Solo singers with a double first name ("Bobby Joe Gage") could be named `soloAct.default.realName`: the pattern allowed two words.
+
+**Result** (`NamingCensus`, about 300 groups a genre)
+
+| | before | after |
+|---|---|---|
+| western words in R&B / rock & roll / Motown | 15 / 16 / 9% | 0 |
+| Latin groups billed as one person | 45-53% | 0 |
+| real charted acts, backing groups | 34, 181 | 0, 0 |
+| different last words, blues / gospel / teen pop | 13 / 10 / 15 | 50 / 50 / 84 |
+
+**Second pass, from the author's lists for the other genres**
+- Pools grew to 176 and 5,650 words. Small pools were why plain names were rare: each used or reserved word forced a redraw, and
+  the redraws drifted to "X and the Ys". Plain "The Ys" is now 34% of groups (Hot 100 1960-63: 39%; first pass: 15%), and
+  "X and the Ys" 20% (real 27%). The census mix has more country, jazz and gospel than the singles chart.
+- Country backing bands are puns on the leader's name (`BandPun`, slot `%leaderPun%`): Tom Jennings & the Tomaroos.
+- White gospel groups draw `bandName.southernGospel` (The Ozark Boys, The Happy Stokes Family), by the leader's background.
+- Kin acts can be a plural surname ("The Lowries"). Duos whose names alliterate are usually billed that way.
+- Pop Rock leans to the late-60s soft side (Neil Diamond, Three Dog Night), as the game defines the genre.
+
+## Who is in a group (2026-12-24)
+
+**What was wrong.** Every band in a genre had one fixed line-up: jazz six, soul and country five, most rock four, folk three;
+Classical bands had a lead singer, guitar, bass and drums. Vocal groups rolled 3-6 evenly. Each singer's sex was rolled alone, so
+about half of vocal groups were mixed; a quarter of duos were two women. Surf, psychedelic and hard rock singers were always men.
+
+**What changed** (`Systems/GroupComposition.cs`, Godot-free, used by the game and the census)
+- 3 to 9 weighted line-ups per genre; vocal-group sizes, mixed groups, all-woman groups (gospel, traditional pop, country) and duo
+  pairings by genre; how often a woman fronts or plays. **The shares are judgement from well-known acts, not a fitted count.**
+- The singer of a guitarless trio plays guitar (piano in jazz) as a second part.
+- The population stream still draws the old fixed line-up. Seats beyond it are drawn privately (`mus_x5_000123`), and players a
+  group does not carry are dropped, so no other act moves. The manager's sex is now keyed too: it was a stream draw made only for
+  acts with a manager, which depends on the line-up's quality. That reshuffles the population once against older runs. `--fixed-group-line-ups` is the same-seed comparator.
+- Checks: `TestGroupComposition` in NamingCoreTests; `SimTools/GroupLineUpChecks.tscn` for the game's own population.
+- Act type by genre (solo, duo, group, band) was already fitted to the year-end charts (`PeriodArtistTypeMix`) and is unchanged.
+
+Not measured: the effect on the charts. A group's musicianship and stage scores are averages, so smaller bands vary more and
+bigger ones less. Saved worlds keep the line-ups they have.

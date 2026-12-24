@@ -29,6 +29,8 @@ public static class Program {
 		TestBlend();
 		TestNameEngineIntegration();
 		TestLineupBinding();
+		TestBandNames();
+		TestGroupComposition();
 		TestTitleSelection();
 		TestClaimedTitles();
 		TestPeople();
@@ -534,6 +536,73 @@ public static class Program {
 	}
 
 	// Act names bound to a real lineup (Systems/Naming/Core/Lineup.cs).
+	/// <summary>Line-ups: no genre has one fixed size, and most vocal groups are one sex.</summary>
+	static void TestGroupComposition() {
+		Console.WriteLine("== Group line-ups ==");
+		var rng = new DeterministicRandom(1964UL);
+		Func<string, float> u = _ => (float)rng.NextDouble();
+		foreach (Genre g in Enum.GetValues(typeof(Genre))) {
+			var bands = Enumerable.Range(0, 300).Select(_ => GroupComposition.Band(g, u)).ToList();
+			int top = bands.GroupBy(b => b.Count).Max(x => x.Count());
+			True($"{g} bands vary in size", bands.Select(b => b.Count).Distinct().Count() >= 3 && top < 240);
+			True($"{g} bands are three to eight people", bands.All(b => b.Count is >= 3 and <= 8));
+			True($"{g} bands have at most one lead voice, in front", bands.All(b => b.Skip(1).All(s => !s.Lead)));
+			var vocal = Enumerable.Range(0, 300).Select(_ => GroupComposition.VocalGroupWomen(g, false, u)).ToList();
+			True($"{g} vocal groups are mostly one sex", vocal.Count(v => v.Distinct().Count() == 1) > 135 && vocal.All(v => v.Count is >= 3 and <= 6));
+		}
+		True("a girl group is all women", Enumerable.Range(0, 100).All(_ => GroupComposition.VocalGroupWomen(Genre.TeenPop, true, u).All(x => x)));
+		var duos = Enumerable.Range(0, 1000).Select(_ => GroupComposition.DuoWomen(Genre.TeenPop, u)).ToList();
+		True("two women are the rarest duo", duos.Count(d => d.First && d.Second) < 160 && duos.Count(d => d.First != d.Second) > 350);
+		var trio = new List<Seat> { new(MusicianRole.LeadVocals, false, true), new(MusicianRole.Bass, false, false), new(MusicianRole.Drums, false, false) };
+		True("a power trio's singer plays guitar", GroupComposition.FrontDoubles(trio, Genre.HardRock) == MusicianRole.LeadGuitar);
+	}
+
+	/// <summary>The shipped group-name sets: right genre, English, and nobody real.</summary>
+	static void TestBandNames() {
+		Console.WriteLine("== Band names ==");
+		var d = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+		while (d != null && !System.IO.File.Exists(System.IO.Path.Combine(d.FullName, "Data", "Naming", "grammar.json"))) d = d.Parent;
+		if (d == null) { True("band names: Data/Naming found", false); return; }
+		var naming = ActNaming.Load(f => { string p = System.IO.Path.Combine(d.FullName, "Data", "Naming", f); return System.IO.File.Exists(p) ? System.IO.File.ReadAllText(p) : null; }, out _);
+		var rng = new DeterministicRandom(1961UL);
+		Lineup Four(string last, params string[] firsts) { var l = new Lineup(); foreach (var f in firsts) l.People.Add(new LineupPerson(f, last + firsts.ToList().IndexOf(f), false)); return l; }
+		string Name(Genre g, int y) => naming.GenerateActName(g, y, ArtistType.Band, Four("Quill", "Dale", "Ray", "Lou", "Tom"), rng);
+
+		foreach (var n in new[] { "The Pharaohs", "Sam Quill and the Pips", "The Limeliters", "Herman's Hermits", "Fever Tree", "The Bluesbreakers" })
+			True("real act is reserved: " + n, naming.IsReservedAct(n));
+		var western = new[] { "Cowpokes", "Herders", "Drovers", "Wranglers", "Buckaroos", "Cowhands" };
+		foreach (var g in new[] { Genre.RnB, Genre.Soul, Genre.Funk, Genre.RockAndRoll, Genre.Jazz }) {
+			bool cow = false, andn = false;
+			for (int i = 0; i < 80; i++) { string n = Name(g, 1962); cow |= western.Any(n.Contains); andn |= n.Contains("'n'"); }
+			True($"no cowboys in {g}", !cow); True($"no 'n' billings in {g}", !andn);
+		}
+		bool small = true, one = false;
+		for (int i = 0; i < 120; i++) { string n = Name(Genre.LatinPop, 1963); small &= !n.Contains(" Y ") && !n.Contains(" Del "); one |= n == "Dale Quill0"; }
+		True("Spanish little words stay small", small); True("a Latin group is not billed as one man", !one);
+		bool allit = true; int poss = 0;
+		for (int i = 0; i < 300; i++) { string n = Name(Genre.BritishBeat, 1964); int k = n.StartsWith("Dale's ") ? 4 : -1; if (k > 0) { poss++; allit &= n[0] == n[k + 3]; } }
+		True("\"Herman's Hermits\" shapes alliterate", poss > 0 && allit);
+		var plain = new System.Text.RegularExpressions.Regex(@"^The [\w'-]+s$"); int ys = 0;
+		for (int i = 0; i < 300; i++) if (plain.IsMatch(naming.GenerateActName(Genre.RnB, 1961, ArtistType.Band, Four("Quill" + i, "Dale", "Ray", "Lou", "Tom"), rng))) ys++;
+		True("most R&B groups are plain \"The Somethings\", as on the chart", ys > 130);
+		Lineup Of(string background) { var l = Four("Quill", "Dale", "Ray", "Lou", "Tom"); foreach (var p in l.People) p.Background = background; return l; }
+		bool southern = false, black = false;
+		for (int i = 0; i < 80; i++) {
+			southern |= naming.GenerateActName(Genre.Gospel, 1962, ArtistType.VocalGroup, Of("southern"), rng).EndsWith(" Quartet");
+			black |= naming.GenerateActName(Genre.Gospel, 1962, ArtistType.VocalGroup, Of("black"), rng).Contains(" of ");
+		}
+		True("Southern gospel has its quartets, Black gospel its Stars of Faith", southern && black);
+		var puns = new HashSet<string>();
+		foreach (var (f, last) in new[] { ("Buck", "Owens"), ("Porter", "Wagoner"), ("Waylon", "Jones") }) for (int i = 0; i < 40; i++) puns.Add(BandPun.Of(new LineupPerson(f, last, false), rng));
+		foreach (var want in new[] { "Buckaroos", "Wagonmasters", "Waylors", "Jones Boys" }) True("leader pun: " + want, puns.Contains(want));
+		True("a name that will not bend makes no pun", BandPun.Of(new LineupPerson("Al", "St. Cyr", false), rng) == "");
+		var solo = new Lineup(); solo.People.Add(new LineupPerson("Bobby Joe", "Gage", false));
+		foreach (Genre g in Enum.GetValues(typeof(Genre))) {
+			string n = naming.GenerateActName(g, 1966, ArtistType.SoloMale, solo, rng);
+			True($"a double first name still bills in {g}", !n.Contains('.') || !n.StartsWith("solo", StringComparison.OrdinalIgnoreCase));
+		}
+	}
+
 	static void TestLineupBinding() {
 		Console.WriteLine("== Lineup binding ==");
 		var lex = new Lexicon();

@@ -578,6 +578,10 @@ public sealed class LaborMarketWeeklySnapshot {
 		bool sameSex = Randf() > 0.3f;
 		bool member1Male = Randf() > 0.35f;
 		bool member2Male = sameSex ? member1Male : !member1Male;
+		if (!AuditFixedLineUps) {
+			var (first, second) = GroupComposition.DuoWomen(genre, LineUpUnit(artist));
+			member1Male = !first; member2Male = !second;
+		}
 		
 		// One roll for the act, shared by both halves of the duo.
 		string background = NameGenerator.Instance?.RollActBackground(genre, artist.homeRegion);
@@ -601,39 +605,87 @@ public sealed class LaborMarketWeeklySnapshot {
 		artist.AddMember(member2, year, true);
 	}
 	
+	/// <summary>--fixed-group-line-ups: the same-seed comparator, with the constant line-up per genre. Never persisted.</summary>
+	internal static bool AuditFixedLineUps = OS.GetCmdlineUserArgs().Contains("--fixed-group-line-ups");
+
+	/// <summary>Draws for <see cref="GroupComposition"/>, keyed on the world seed and the act.</summary>
+	private static Func<string, float> LineUpUnit(SimulatedArtist artist) => salt => RepertoireTaxonomy.Unit(
+		$"{SimulationSeedBootstrap.RequestedSeed}|line-up|{artist.artistId}|{salt}|");
+
+	/// <summary>
+	/// A member past the number the population stream pays for. The person is drawn like any other but from a private stream,
+	/// and has an id of its own (<c>mus_x2_000123</c>), so a bigger group moves nothing for the acts formed after it.
+	/// </summary>
+	private Musician GenerateExtraMusician(SimulatedArtist artist, int index, bool isMale, Genre genre, int year, string background) {
+		string id = $"mus_x{index}_{artist.members[0].personId.Replace("mus_", "")}";
+		var savedPopulation = populationRng;
+		int savedCounter = musicianIdCounter;
+		ulong savedGlobal = GameRandom.State;
+		try {
+			ulong hash = 14695981039346656037UL;
+			foreach (char ch in id) { hash ^= ch; hash *= 1099511628211UL; }
+			populationRng = new PcgRandom { Seed = (SimulationSeedBootstrap.RequestedSeed ?? 0UL) ^ hash };
+			return GenerateMusician(isMale, genre, year, background, artist.homeRegion, id);
+		} finally {
+			populationRng = savedPopulation;
+			musicianIdCounter = savedCounter;
+			GameRandom.State = savedGlobal;
+		}
+	}
+
 	private void GenerateBand(SimulatedArtist artist, Genre genre, int year) {
-		var lineup = GetBandLineup(genre);
-		bool firstMember = true;
+		var paid = GetBandLineup(genre);
+		var seats = AuditFixedLineUps ? null : GroupComposition.Band(genre, LineUpUnit(artist));
 		// Rolled once for the whole lineup so a band reads as a band.
 		string background = NameGenerator.Instance?.RollActBackground(genre, artist.homeRegion);
 		
-		foreach (var role in lineup) {
-			bool isMale = role.isMale ?? (Randf() < maleArtistRatio);
-			var musician = GenerateMusician(isMale, genre, year, background, artist.homeRegion);
-			musician.primaryRole = role.role;
-			musician.isLeadVocalist = role.isLead;
-			musician.isBandLeader = firstMember && role.isLead;
-			
-			if (firstMember || (role.role == MusicianRole.LeadGuitar && Randf() > 0.5f)) {
-				musician.isPrimaryWriter = Randf() > 0.3f;
-			}
-			
+		// The population stream still draws the old fixed line-up, person by person. The seats decide who those people are and
+		// how many stay; a band bigger than that draws the rest privately.
+		for (int i = 0; i < Math.Max(paid.Count, seats?.Count ?? 0); i++) {
+			bool kept = seats == null || i < seats.Count;
+			Musician musician;
+			if (i < paid.Count) {
+				bool rolledMale = paid[i].isMale ?? (Randf() < maleArtistRatio);
+				musician = GenerateMusician(seats == null ? rolledMale : !kept || !seats[i].Female, genre, year, background, artist.homeRegion);
+				if (i == 0 || (paid[i].role == MusicianRole.LeadGuitar && Randf() > 0.5f)) musician.isPrimaryWriter = Randf() > 0.3f;
+			} else musician = GenerateExtraMusician(artist, i, !seats[i].Female, genre, year, background);
+			if (!kept) { musicianRegistry.Remove(musician.personId); continue; }
+			musician.primaryRole = seats == null ? paid[i].role : seats[i].Role;
+			musician.isLeadVocalist = seats == null ? paid[i].isLead : seats[i].Lead;
+			musician.isBandLeader = i == 0;
 			artist.AddMember(musician, year, true);
-			firstMember = false;
 		}
+		if (seats == null) return;
+		if (GroupComposition.FrontDoubles(seats, genre) is MusicianRole doubled) {
+			artist.members[0].secondaryRole = doubled;
+			artist.members[0].secondaryRoleVersion = MemberRoleService.CurrentVersion;
+		}
+		// A string quartet, a piano trio, an organ combo: nobody sings.
+		if (!seats[0].Lead) artist.instrumentalPerformance = true;
 	}
-	
+
 	private void GenerateVocalGroup(SimulatedArtist artist, Genre genre, int year) {
 		bool isGirlGroup = genre == Genre.GirlGroup || (genre == Genre.Motown && Randf() > 0.6f);
-		int memberCount = RandInt(3, 6);
-		bool hasLeadDesignated = false;
+		int paidCount = RandInt(3, 6);
+		List<bool> women = AuditFixedLineUps ? null : GroupComposition.VocalGroupWomen(genre, isGirlGroup, LineUpUnit(artist));
+		int memberCount = women?.Count ?? paidCount;
+		bool hasLeadDesignated = false, leadRolled = false;
 		string background = NameGenerator.Instance?.RollActBackground(genre, artist.homeRegion);
 		
-		for (int i = 0; i < memberCount; i++) {
-			bool isMale = !isGirlGroup && (Randf() < 0.85f);
-			var musician = GenerateMusician(isMale, genre, year, background, artist.homeRegion);
+		// As in GenerateBand: the stream pays for paidCount people, whatever the size of the group.
+		for (int i = 0; i < Math.Max(paidCount, memberCount); i++) {
+			Musician musician;
+			bool lead = false;
+			if (i < paidCount) {
+				bool isMale = !isGirlGroup && (Randf() < 0.85f);
+				if (women != null) isMale = i >= memberCount || !women[i];
+				musician = GenerateMusician(isMale, genre, year, background, artist.homeRegion);
+				lead = !leadRolled && Randf() > 0.3f;
+				leadRolled |= lead;
+			} else musician = GenerateExtraMusician(artist, i, !women[i], genre, year, background);
+			if (i >= memberCount) { musicianRegistry.Remove(musician.personId); continue; }
 			
-			if (!hasLeadDesignated && Randf() > 0.3f) {
+			if (lead) {
 				musician.primaryRole = MusicianRole.LeadVocals;
 				musician.isLeadVocalist = true;
 				musician.isBandLeader = true;
@@ -671,9 +723,9 @@ public sealed class LaborMarketWeeklySnapshot {
 	/// Rolled once per act by the caller and shared across the lineup, so a group reads as a
 	/// group rather than as N independent draws. Null for an act whose members come from all over.
 	/// </param>
-	private Musician GenerateMusician(bool isMale, Genre genre, int currentYear, string background, string region) {
+	private Musician GenerateMusician(bool isMale, Genre genre, int currentYear, string background, string region, string extraId = null) {
 		musicianIdCounter++;
-		string id = $"mus_{musicianIdCounter:D6}";
+		string id = extraId ?? $"mus_{musicianIdCounter:D6}";
 		string firstName, lastName;
 
 		// See GenerateStageName: the gate is whether the namer can serve a name without falling
@@ -902,7 +954,9 @@ public sealed class LaborMarketWeeklySnapshot {
 			 : ManagerArchetype.Visionary;
 	}
 
-	private string GenerateManagerName(SimulatedArtist act) => ManagerNameFor(act, male: Randf() < 0.9f);
+	// Keyed: an act gets a manager partly on its quality, so a stream draw here let one line-up move every later act.
+	private string GenerateManagerName(SimulatedArtist act) => ManagerNameFor(act, male: RepertoireTaxonomy.Unit(
+		$"{SimulationSeedBootstrap.RequestedSeed}|manager-sex|{act.artistId}|") < 0.9f);
 
 	/// <summary>A manager for this act: often somebody from the same neighborhood. Act naming stream only.</summary>
 	internal static string ManagerNameFor(SimulatedArtist act, bool male) =>

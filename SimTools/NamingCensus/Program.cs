@@ -185,16 +185,18 @@ public static class Program {
 	// Lineup shapes mirror ArtistManager.GenerateMembers: solo = 1; duo = 2; vocal group 3-6;
 	// band = the genre's role list (4-6). Names come from the same call GeneratePersonName makes.
 	static Lineup MakeLineup(ActNaming naming, Genre g, ArtistType type, IRandom pop, IRandom act) {
-		int size = type switch {
-			ArtistType.SoloMale or ArtistType.SoloFemale => 1, ArtistType.Duo => 2,
-			ArtistType.VocalGroup => pop.Range(3, 6),
-			_ => g switch { Genre.Jazz => 6, Genre.Folk or Genre.FolkRock => 3, Genre.Soul or Genre.RnB or Genre.Country or Genre.SurfRock or Genre.PsychedelicRock => 5, _ => 4 }
+		// The game's own line-up rules (GroupComposition), with its girl-group shares written out.
+		Func<string, float> unit = _ => (float)pop.NextDouble();
+		bool girls = type == ArtistType.VocalGroup && pop.Chance(g switch { Genre.GirlGroup => 1.0, Genre.TeenPop => .45, Genre.Soul or Genre.Motown => .35, Genre.RnB => .25, Genre.DooWop => .15, _ => 0 });
+		var duo = GroupComposition.DuoWomen(g, unit);
+		List<bool> women = type switch {
+			ArtistType.SoloMale => new() { false }, ArtistType.SoloFemale => new() { true }, ArtistType.Duo => new() { duo.First, duo.Second },
+			ArtistType.VocalGroup => GroupComposition.VocalGroupWomen(g, girls, unit),
+			_ => GroupComposition.Band(g, unit).Select(x => x.Female).ToList()
 		};
-		bool girlGroup = type == ArtistType.VocalGroup && (g == Genre.GirlGroup || pop.Chance(0.2));
 		var l = new Lineup();
 		string eth = naming.RollActBackground(g, act);
-		for (int i = 0; i < size; i++) {
-			bool female = type == ArtistType.SoloFemale || girlGroup || (type == ArtistType.SoloMale ? false : i == 0 ? pop.Chance(0.15) : pop.Chance(type == ArtistType.Duo ? 0.3 : 0.05));
+		foreach (bool female in women) {
 			var name = naming.PersonName(!female, g, eth, act);
 			l.People.Add(new LineupPerson(name.First, name.Last, female) { Background = name.Background });
 		}

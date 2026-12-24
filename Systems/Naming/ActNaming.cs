@@ -24,7 +24,7 @@ public sealed class ActNaming {
 	// ------------------------------------------------------------------ data loading
 	public static readonly string[] LexiconFiles = {
 		"lexicon.json", "lexicon.ontology.json", "lexicon.ontology.base.json", "lexicon.people.json",
-		"lexicon.labels.json", "lexicon.songs.json", "lexicon.albums.json", "lexicon.user.json" };
+		"lexicon.labels.json", "lexicon.bands.json", "lexicon.songs.json", "lexicon.albums.json", "lexicon.user.json" };
 
 	/// <summary>Build the engine from Data/Naming files. <paramref name="read"/> maps a bare file name
 	/// to its text (null if absent). Shared by the game adapter and the census harness.</summary>
@@ -95,7 +95,7 @@ public sealed class ActNaming {
 	public bool IsReservedAct(string name) {
 		string core = ActCore(name);
 		if (_reservedActs.Contains(core)) return true;
-		foreach (var sep in new[] { " and the ", " 'n' the ", " with the " }) {
+		foreach (var sep in new[] { " and the ", " 'n' the ", " with the ", " and his " }) {
 			int i = core.IndexOf(sep, StringComparison.OrdinalIgnoreCase);
 			if (i > 0 && _reservedActs.Contains(core.Substring(i + sep.Length))) return true;
 		}
@@ -193,6 +193,7 @@ public sealed class ActNaming {
 			yield break;
 		}
 		string core = baseName.StartsWith("The ", StringComparison.Ordinal) ? baseName.Substring(4) : null;
+		if (core != null && p.Last.Length > 0 && core.Contains(p.Last)) yield break;   // it names them already: no "Hart's Dale Hart Four"
 		if (core != null && l.Size >= 3) {
 			yield return $"{p.First} and the {core}";
 			yield return $"{p.First} {p.Last} and the {core}";
@@ -290,13 +291,16 @@ public sealed class ActNaming {
 
 		// A two-person act is billed as two people far more often than as a group noun (Sam & Dave,
 		// Mickey & Sylvia, Jan & Dean, the Everly Brothers).
-		if ((artistType == ArtistType.Duo || size == 2) && Engine.HasNameSet("bandName.duo") && rng.Chance(0.6))
+		if ((artistType == ArtistType.Duo || size == 2) && Engine.HasNameSet("bandName.duo") && rng.Chance(0.85))
 			return "bandName.duo";
 
 		// --- genuinely contextual routing (year / artist-type) the genre router can't express ---
 		if (year >= 1967 && IsPsychedelicGenre(genre)) return "bandName.psych";
 		if (year >= 1964 && year <= 1966 && genre == Genre.RockAndRoll && rng.Chance(0.35))
 			return "bandName.british";
+		// White Southern quartets and families had their own names ("The Blue Ridge Quartet"), not the Black gospel groups'.
+		if (genre == Genre.Gospel && leader?.Background is string kin && kin != "black" && Engine.HasNameSet("bandName.southernGospel"))
+			return "bandName.southernGospel";
 		if (genre == Genre.GarageRock && year < 1966) return "bandName.garageEarly";
 		if (genre == Genre.Folk || genre == Genre.FolkRock || genre == Genre.ContemporaryFolk) {
 			if (artistType == ArtistType.Duo || size == 2) return "bandName.folkDuo";
