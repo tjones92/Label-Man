@@ -237,8 +237,11 @@ public partial class CallerUiChecks : Node {
 			Check(deck.Focus == (firstCard + 1) % publishers.Count, "right arrow flips the front card");
 			await Screenshot("06-phone-rolodex");
 			Input.ParseInputEvent(new InputEventKey { Keycode = Key.Escape, Pressed = true });
-			await ToSignal(GetTree().CreateTimer(.25), Timer.SignalName.Timeout);
-			Check(!panel.Visible && phoneButton.IsVisibleInTree() && camera.GlobalTransform.IsEqualApprox(wideShot), "Esc returns to the wide office shot");
+			// The camera takes 0.2 s to pull back, longer when the machine drops frames.
+			bool Returned() => !panel.Visible && phoneButton.IsVisibleInTree() && camera.GlobalTransform.IsEqualApprox(wideShot);
+			ulong pressed = Time.GetTicksMsec();
+			while (!Returned() && Time.GetTicksMsec() - pressed < 2000) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+			Check(Returned(), $"Esc returns to the wide office shot, in {Time.GetTicksMsec() - pressed} ms");
 
 			clock.EndDay();
 			await Frame();
