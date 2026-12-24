@@ -574,3 +574,42 @@ Like every title change this re-baselines the sim (titles feed track traits).
   0.5/0.0, happy 0.5/0.0, he's 0.4/0.0, big 0.6/0.1, "(Part 1)" 1.3/0.0. "he's" and "cried" are in no naming file.
 * The generator writes to "you" and rarely about "he", "she" or the singer's own state.
 * No full chart is held for 1965-69, only top tens for 1968-69 and year-end lists.
+
+### Engine checks on the final title paths
+
+A world resumed from its week-4 checkpoint matched the straight run in 71 week-stamped output files (58,296 rows). The files
+that differed are ones a resumed run does not rebuild in full (yearly and career ledgers); every title compared across the two
+runs was the same. Save/load round trip and `--writer-song-stock-check` pass. The desk check passes on seeds 2002 and 3003;
+on 1001 no unsigned act has two flagged writers, so its fixture cannot be set up.
+
+### The realism scorecard (`SimTools/title_realism.py`)
+
+`TitleCensus 0 0 <seed> --by-year 1500 --out <dir>` writes 1,500 songs and 500 albums per year, 1960-69, in history's genre
+mix for that year. `title_realism.py` compares them with a weekly chart file: title shapes by year, over- and underused words,
+drift, and a classifier told to pick out the generated title (0.50 = cannot tell). Baseline before any tuning, songs 1960-64,
+seeds 1001 / 2002:
+
+| | 1960 | 1961 | 1962 | 1963 | 1964 |
+|---|---|---|---|---|---|
+| Classifier | .738 / .746 | .766 / .797 | .781 / .778 | .801 / .795 | .811 / .804 |
+| Real against real | .42 | .46 | .51 | .48 | .49 |
+
+Largest faults: a gerund or noun forced onto a place ("Holding in the Hollow"); almost no he/she/him/her (0.1% against 2-4%)
+or we/us; "is/are/be" at half the real rate; no "(Part 1)" or "Theme from"; few numbers; "love" fading when history's grew;
+"a" rare and "the", "me", "in" too common. One-word titles fall from 20% to 4% because the one-word pool runs dry in the test.
+
+**All ten years.** Chart files: `SimLogs/Research/billboard-utdata/` (utdata/rwd-billboard-data, MIT, downloaded 2026-12-24).
+Hot 100: every week of 1960-69 has 100 rows, and 99.8% of 1960-64 positions match the local billboard.com copy. Albums begin
+15 April 1967; records already charting then are dated from their weeks on the chart, and those from before 1967 are left out.
+
+| Classifier, seeds 1001 / 2002 | 1960 | 1961 | 1962 | 1963 | 1964 | 1965 | 1966 | 1967 | 1968 | 1969 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Songs | .71/.71 | .78/.80 | .80/.77 | .80/.80 | .83/.80 | .78/.79 | .83/.79 | .79/.80 | .80/.80 | .77/.81 |
+| Albums | | | | | | | | .78/.79 | .79/.81 | .80/.80 |
+
+Real against real runs .45-.54 for both. The score rises from 1960 to 1961-64 and is then flat, within about .04 seed noise.
+
+Album faults, 1967-69: "X and Other <adjective> <noun>" 5-7% against under 1%; "Do the <dance>" and other dance words 3-5%
+against 0.1-0.4%; "Sings", "Songs", "with", "Blues Band" too common; one-word titles 2-3% against 8-15% and rising; no
+"Vol. 2"; "Greatest Hits" about two thirds as common as it should be; named for the act 10-12% against 4-7%. Small defect: "An Evening With"
+and "An Evening with" are both produced. The 1967-69 album figures say nothing about 1960-66.

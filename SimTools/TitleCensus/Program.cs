@@ -8,6 +8,7 @@
 //     the Redemption", "Songs of Shack", "The Calloways Sings", "Blue Jeanses", "Sprin'", "Meet the
 //     Calloways?"), each with examples;
 //   * real titles: generated titles that are exactly a real 1960-64 hit.
+// Or, for SimTools/title_realism.py: TitleCensus 0 0 seed --by-year 1500 --out dir
 // Usage: TitleCensus [songs=4300] [albums=1500] [seed=1001] [--legacy] [--samples] [--hist path]
 //   --legacy turns the grammar layer and world-wide title uniqueness off (the pre-census engine).
 
@@ -58,6 +59,37 @@ public static class Program {
 			: Mix;
 		double wsum = mix.Sum(x => x.w);
 		Genre PickGenre() { double r = popRng.NextDouble() * wsum; foreach (var x in mix) if ((r -= x.w) < 0) return x.g; return mix[^1].g; }
+
+		// --by-year N --out dir: N songs and N/3 albums for each year 1960-69, in history's genre mix for that year, from one world
+		// that runs out of titles as it goes. SimTools/title_realism.py scores the two files against the real charts.
+		int yi = Array.IndexOf(args, "--by-year"), oi = Array.IndexOf(args, "--out");
+		if (yi >= 0) {
+			int perYear = int.Parse(args[yi + 1]); string outTo = oi >= 0 ? args[oi + 1] : Directory.GetCurrentDirectory();
+			var yearMix = LoadYearMix(FindUpFrom(dir, Path.Combine("SimTools", "AdjustedHistoricalGenreShareTargets.csv")), FindUpFrom(dir, Path.Combine("Data", "GenreCatalog.cs")));
+			Genre PickYear(int year, bool album) {
+				var weights = yearMix.Select(x => (x.g, w: x.Weight(year, album))).ToArray();
+				double r = popRng.NextDouble() * weights.Sum(x => x.w);
+				foreach (var x in weights) if ((r -= x.w) < 0) return x.g;
+				return weights[^1].g;
+			}
+			var songRows = new List<string>(); var albumRows = new List<string>();
+			for (int year = 1960; year < 1970; year++) {
+				for (int i = 0; i < perYear; i++) {
+					var g = PickYear(year, false);
+					songRows.Add($"{year}\t{g}\t{titles.SongTitle(g, year, $"by{year}-{i / 5}", titleRng)}");
+				}
+				for (int i = 0; i < perYear / 3; i++) {
+					var g = PickYear(year, true);
+					var type = popRng.Chance(0.45) ? (popRng.Chance(0.75) ? ArtistType.SoloMale : ArtistType.SoloFemale) : ArtistType.Band;
+					string act = acts.GenerateActName(g, year, type, null, actRng), single = titles.SongTitle(g, year, $"bylp{year}-{i}", titleRng);
+					albumRows.Add($"{year}\t{g}\t{titles.AlbumTitle(g, year, act, false, single, $"bylp{year}-{i}", albumRng)}\t{act}");
+				}
+			}
+			File.WriteAllLines(Path.Combine(outTo, $"title-years-songs-{seed}.tsv"), songRows);
+			File.WriteAllLines(Path.Combine(outTo, $"title-years-albums-{seed}.tsv"), albumRows);
+			Console.WriteLine($"wrote {songRows.Count} songs and {albumRows.Count} albums to {outTo}");
+			return 0;
+		}
 
 		// ---- songs: ~5 per act, a decade of years
 		// --catalog draws through CatalogTitle (the pre-game standards a player browses in TEACH A COVER), 1959.
@@ -255,6 +287,33 @@ public static class Program {
 		if (!string.IsNullOrEmpty(single)) t = t.Replace(single, "<single>");
 		if (!string.IsNullOrEmpty(act)) t = t.Replace(act, "<act>");
 		return t;
+	}
+
+	/// <summary>A genre's historical market share by year, split by its singles/LP leaning. The mix is history's and not the
+	/// simulation's, so a comparison with the real charts judges the titles and not the genre balance.</summary>
+	sealed record YearGenre(Genre g, double Singles, double[] Share) {
+		public double Weight(int year, bool album) => Share[year - 1960] * (album ? 1 - Singles : Singles);
+	}
+
+	static List<YearGenre> LoadYearMix(string targets, string catalogue) {
+		var inv = System.Globalization.CultureInfo.InvariantCulture;
+		// The fourth number after the family is the single orientation (the catalogue class itself needs Godot).
+		var singles = Regex.Matches(File.ReadAllText(catalogue), @"^\s*Add\(""[^""]+"", Genre\.(\w+), GenreFamily\.\w+, [^,]+, [^,]+, [^,]+, ([\d.]+)f,", RegexOptions.Multiline)
+			.ToDictionary(m => Enum.Parse<Genre>(m.Groups[1].Value), m => double.Parse(m.Groups[2].Value, inv));
+		var list = new List<YearGenre>();
+		foreach (string line in File.ReadLines(targets).Skip(1)) {
+			var f = line.Split(',');
+			if (f.Length < 13) continue;
+			var g = (Genre)int.Parse(f[0], inv);
+			list.Add(new YearGenre(g, singles[g], f.Skip(3).Take(10).Select(v => double.Parse(v, inv)).ToArray()));
+		}
+		if (list.Count < 20) throw new InvalidDataException($"read {list.Count} genres from {targets}");
+		return list;
+	}
+
+	static string FindUpFrom(string from, string rel) {
+		for (var d = new DirectoryInfo(from); d != null; d = d.Parent) if (File.Exists(Path.Combine(d.FullName, rel))) return Path.Combine(d.FullName, rel);
+		throw new FileNotFoundException(rel);
 	}
 
 	static List<string> LoadHist(string path) {
