@@ -228,6 +228,25 @@ it, so each world is its own control. 30 weeks, seeds 1001 / 2002 / 3003; the on
 
 The game matches the paper model (2-3% off, 4-5% at 3.5 weeks). Every setting is below history, which itself leans high. The earlier 40% counted each record once across all towns.
 
+### Other levers on never-charting lines (2026-12-24)
+
+`TownChartsChecks --levers` ranks the same weeks several ways. Averages of seeds 1001 / 2002 / 3003, 40 weeks, home pull 3.5. Fade N: after four weeks a record's score is
+multiplied by exp(-(age - 4) / N). Sales are untouched.
+
+| Measure | History | Now | Fade 8 | Fade 4 | Fade 3 | Fade 2 |
+|---|--:|--:|--:|--:|--:|--:|
+| Town Top 40 lines that never chart | 16.5% | 5.4% | 8.0% | 11.2% | 13.5% | 17.7% |
+| Top 20 | 8.9% | 3.0% | 4.9% | 7.2% | 8.7% | 11.8% |
+| Top 10 | 5.7% | 2.2% | 3.7% | 5.6% | 6.9% | 9.1% |
+| Places 31-40 held by one | 14.4% | 6.7% | 9.6% | 12.8% | 14.9% | 19.3% |
+| Weeks a line stays listed | 4.5 | 7.1 | 6.7 | 6.2 | 5.9 | 5.3 |
+| Weeks, Top 10 lines | 7.2 | 10.5 | 10.0 | 9.4 | 9.0 | 8.2 |
+| Two towns' Top 10s shared | 39% | 38% | 37% | 36% | 35% | 35% |
+| Breakouts that later chart | 51% | 48% | 45% | 47% | 46% | 44% |
+
+Fade 3 was turned on by default on 2026-12-24 (`--town-fade=3`; `--town-fade=0` turns it off). The box stays at about 10 a week under every setting. Airplay weight (1 or 3 for 0.25), marking down unspun records and zero weight for unreached places left the Top 40
+figure at about 5%. History weeks-listed figures are from `SimLogs/regional-hit/surveys.pkl`.
+
 ## Decisions (author, 2026-12-24)
 
 1. **Towns near home do not open free for the player.** Driving to them is the early game. Rivals keep their 250 miles.

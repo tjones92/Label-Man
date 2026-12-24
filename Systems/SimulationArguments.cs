@@ -468,6 +468,8 @@ public static class SimulationArguments {
         "--town-charts",
         // A new single leans to its home town within its own region, fading over these weeks. Control: --town-home-pull=0.
         "--town-home-pull=3.5",
+        // Old records slide down the town lists after their fourth week. Control: --town-fade=0.
+        "--town-fade=3",
     };
 
     private static readonly string[] Profile = StatureFanbaseProfile

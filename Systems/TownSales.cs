@@ -31,6 +31,13 @@ public sealed class TownSalesSaveData {
 /// is made or moved. Nothing in the simulation reads these lists, there are no draws, and nothing is kept without a
 /// player label. On in the default profile.
 /// </summary>
+/// <summary>What ranks a town's list, so a check can score other settings on the same week's sales. The defaults are the game's.</summary>
+/// <param name="Airplay">A town station's top rotation adds this share to a record's score.</param>
+/// <param name="Unreached">The weight of a place the record has not reached.</param>
+/// <param name="FadeWeeks">After four weeks a record's score falls by exp(-weeks past / this); 0 is no fade.</param>
+/// <param name="Unplayed">Multiplier on a record no station in town is spinning; 1 is none.</param>
+internal readonly record struct TownLevers(float Airplay = TownSales.AirplayBonus, float Unreached = TownSales.UnreachedShare, float FadeWeeks = 0f, float Unplayed = 1f);
+
 public static class TownSales {
 	public const string Switch = "--town-charts";
 	public const int ListSize = 40, BreakoutRank = 20, BreakoutSize = 10, KeptWeeks = 4;
@@ -47,6 +54,13 @@ public static class TownSales {
 	private static float? homePull;
 	public static float HomePullWeeks => homePull ??= SimulationArguments.Get().FirstOrDefault(a => a.StartsWith(HomePullPrefix, StringComparison.Ordinal)) is { } a
 		? float.Parse(a[HomePullPrefix.Length..], System.Globalization.CultureInfo.InvariantCulture) : 0f;
+
+	/// <summary>--town-fade=WEEKS: after four weeks a record's score on a town list falls by exp(-weeks past / WEEKS), as a
+	/// station dropped old records. 3 in the default profile; 0 is off.</summary>
+	public const string FadePrefix = "--town-fade=";
+	private static float? fade;
+	public static float FadeWeeks => fade ??= SimulationArguments.Get().FirstOrDefault(a => a.StartsWith(FadePrefix, StringComparison.Ordinal)) is { } a
+		? float.Parse(a[FadePrefix.Length..], System.Globalization.CultureInfo.InvariantCulture) : 0f;
 
 	private static TownSalesSaveData state = new();
 
@@ -89,9 +103,11 @@ public static class TownSales {
 
 	/// <summary>Singles that have never been on the Hot 100 and stand in a town's Top <see cref="BreakoutRank"/>, each with its
 	/// best town: the ones new this week first, then the highest placed.</summary>
-	public static List<(string RecordId, string CityId, int Rank)> Breakouts(Func<string, bool> neverCharted) {
-		var now = Candidates(Latest, neverCharted);
-		var before = Candidates(Previous, neverCharted);
+	public static List<(string RecordId, string CityId, int Rank)> Breakouts(Func<string, bool> neverCharted) => Breakouts(Latest, Previous, neverCharted);
+
+	internal static List<(string RecordId, string CityId, int Rank)> Breakouts(TownSurveyWeek latest, TownSurveyWeek previous, Func<string, bool> neverCharted) {
+		var now = Candidates(latest, neverCharted);
+		var before = Candidates(previous, neverCharted);
 		return now.Select(p => (RecordId: p.Key, p.Value.CityId, p.Value.Rank))
 			.OrderBy(c => before.ContainsKey(c.RecordId)).ThenBy(c => c.Rank).ThenBy(c => c.RecordId, StringComparer.Ordinal)
 			.Take(BreakoutSize).ToList();
@@ -113,6 +129,21 @@ public static class TownSales {
 	internal static void Settle(ChartManager charts, IReadOnlyList<RecordRuntimeData> records, int week, int year) {
 		if (!Enabled || charts == null || PlayerDesk.Instance?.Label == null) return;
 		if (Latest != null && week <= Latest.Week) state = new() { PendingTrunk = state.PendingTrunk };
+		TownSurveyWeek survey = Build(charts, records, week, year, new TownLevers(AirplayBonus, UnreachedShare, FadeWeeks));
+		var mine = records.Where(r => r?.baseRecord?.isPlayerOwned == true).Select(r => r.baseRecord.recordId).ToHashSet(StringComparer.Ordinal);
+		foreach (var town in survey.Towns)
+			for (int i = 0; i < town.Value.Count; i++) {
+				if (!mine.Contains(town.Value[i].RecordId)) continue;
+				string key = town.Value[i].RecordId + "|" + town.Key;
+				if (!state.PlayerBest.TryGetValue(key, out int best) || i + 1 < best) state.PlayerBest[key] = i + 1;
+			}
+		state.Weeks.Add(survey);
+		if (state.Weeks.Count > KeptWeeks) state.Weeks.RemoveAt(0);
+		state.PendingTrunk.Clear();
+	}
+
+	/// <summary>The lists for one settled week, with nothing kept.</summary>
+	internal static TownSurveyWeek Build(ChartManager charts, IReadOnlyList<RecordRuntimeData> records, int week, int year, TownLevers levers) {
 
 		var places = RegionalGenreTaste.Places();
 		var byRegion = places.Select((p, i) => (p, i)).GroupBy(x => x.p.RegionId)
@@ -153,7 +184,7 @@ public static class TownSales {
 				foreach (var (p, i, town) in region) {
 					float taste = town == null ? RegionalGenreTaste.Demand(genre, genre, p.RegionId, year)
 						: RegionalGenreTaste.Station(genre, town.name, p.RegionId, year);
-					weights[i] = p.Population * taste * (CityReach.PlaceReached(record, i) ? 1f : UnreachedShare);
+					weights[i] = p.Population * taste * (CityReach.PlaceReached(record, i) ? 1f : levers.Unreached);
 					total += weights[i];
 				}
 				if (total <= 0f) continue;
@@ -181,24 +212,16 @@ public static class TownSales {
 				}
 				if (!towns.TryGetValue(pair.Key, out var rows)) towns[pair.Key] = rows = new();
 				rows.Add(new TownRow { RecordId = single.recordId, Copies = pair.Value,
-					Score = pair.Value * (1f + AirplayBonus * airplay.GetValueOrDefault((pair.Key, single.recordId))),
+					Score = pair.Value * (1f + levers.Airplay * airplay.GetValueOrDefault((pair.Key, single.recordId)))
+						* (airplay.ContainsKey((pair.Key, single.recordId)) ? 1f : levers.Unplayed)
+						* (levers.FadeWeeks > 0f && record.weeksSinceRelease > 4 ? MathF.Exp(-(record.weeksSinceRelease - 4) / levers.FadeWeeks) : 1f),
 					Local = pair.Key == actHome || pair.Key == charts.GetLabelById(single.labelId)?.homeCityId });
 			}
 		}
 
 		var survey = new TownSurveyWeek { Week = week };
-		var mine = records.Where(r => r?.baseRecord?.isPlayerOwned == true).Select(r => r.baseRecord.recordId).ToHashSet(StringComparer.Ordinal);
-		foreach (var town in towns) {
-			var rows = town.Value.OrderByDescending(r => r.Score).ThenBy(r => r.RecordId, StringComparer.Ordinal).Take(ListSize).ToList();
-			survey.Towns[town.Key] = rows;
-			for (int i = 0; i < rows.Count; i++) {
-				if (!mine.Contains(rows[i].RecordId)) continue;
-				string key = rows[i].RecordId + "|" + town.Key;
-				if (!state.PlayerBest.TryGetValue(key, out int best) || i + 1 < best) state.PlayerBest[key] = i + 1;
-			}
-		}
-		state.Weeks.Add(survey);
-		if (state.Weeks.Count > KeptWeeks) state.Weeks.RemoveAt(0);
-		state.PendingTrunk.Clear();
+		foreach (var town in towns)
+			survey.Towns[town.Key] = town.Value.OrderByDescending(r => r.Score).ThenBy(r => r.RecordId, StringComparer.Ordinal).Take(ListSize).ToList();
+		return survey;
 	}
 }

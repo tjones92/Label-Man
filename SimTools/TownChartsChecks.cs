@@ -34,10 +34,22 @@ public partial class TownChartsChecks : Node {
 			// One line per town and record, as the history counts a station's list: (first week listed, best place).
 			var pairs = new Dictionary<(string Town, string Id), (int First, int Best)>();
 			var places_ = new List<(string Id, int Week, int Rank)>();
+			// --levers: other rankings of the same weeks, each tallied as above. The lists feed nothing back, so the worlds are identical.
+			var labs = !OS.GetCmdlineUserArgs().Contains("--levers") ? new List<Lab>() : new List<Lab> {
+				new("game", new TownLevers(TownSales.AirplayBonus, TownSales.UnreachedShare, TownSales.FadeWeeks)),
+				new("nofade", new TownLevers(TownSales.AirplayBonus, TownSales.UnreachedShare)),
+				new("fade8", new TownLevers(TownSales.AirplayBonus, TownSales.UnreachedShare, FadeWeeks: 8f)),
+				new("fade4", new TownLevers(TownSales.AirplayBonus, TownSales.UnreachedShare, FadeWeeks: 4f)),
+				new("fade3", new TownLevers(TownSales.AirplayBonus, TownSales.UnreachedShare, FadeWeeks: 3f)),
+				new("fade2", new TownLevers(TownSales.AirplayBonus, TownSales.UnreachedShare, FadeWeeks: 2f)),
+				new("fade4+unplayed.5", new TownLevers(TownSales.AirplayBonus, TownSales.UnreachedShare, FadeWeeks: 4f, Unplayed: .5f)),
+				new("fade3+unplayed.5", new TownLevers(TownSales.AirplayBonus, TownSales.UnreachedShare, FadeWeeks: 3f, Unplayed: .5f)) };
 			var timer = new Stopwatch(); double settleMs = 0, weekMs = 0;
 			while (chart.GetCurrentChartWeek() < weeks) {
 				timer.Restart(); clock.DebugAdvanceWeek(); weekMs += timer.Elapsed.TotalMilliseconds;
 				TownSurveyWeek survey = TownSales.Latest;
+				foreach (Lab lab in labs) lab.Add(TownSales.Build(chart, chart.GetAllRecords(), chart.GetCurrentChartWeek(), clock.CurrentDate.year, lab.Levers));
+				foreach (var r in chart.GetAllRecords()) if (r.peakPosition > 0) charted.Add(r.baseRecord.recordId);
 				Check0(survey != null && survey.Week == chart.GetCurrentChartWeek(), "A survey for every week");
 				surveys++;
 				foreach (var r in chart.GetAllRecords()) if (r.currentPosition > 0 && r.currentPosition <= 100) charted.Add(r.baseRecord.recordId);
@@ -140,10 +152,55 @@ public partial class TownChartsChecks : Node {
 			GD.Print($"PAIRS lines={early.Count} neverTop40={Lines(40, _ => true)} neverTop20={Lines(20, _ => true)} neverTop10={Lines(10, _ => true)} " +
 				$"historyCities={Lines(40, history.Contains)} distinctRecords={Share(early.Select(p => p.Key.Id).Distinct().Select(id => !charted.Contains(id)))} " +
 				"places " + string.Join(" ", new[] { 1, 11, 21, 31 }.Select(lo => $"{lo}-{lo + 9}={Share(places_.Where(x => x.Week <= weeks - 12 && x.Rank >= lo && x.Rank < lo + 10).Select(x => !charted.Contains(x.Id)))}")));
+			foreach (Lab lab in labs) GD.Print(lab.Report(weeks, charted));
 			GD.Print($"TIMING settleMs={settleMs:F0} meanWeekMs={weekMs / surveys:F0}");
 			GD.Print($"TOWN_CHARTS_CHECKS_PASS checks={checks}");
 			GetTree().Quit(0);
 		} catch (Exception e) { GD.PushError("TOWN_CHARTS_CHECKS_FAIL " + e); GetTree().Quit(3); }
+	}
+
+	/// <summary>One ranking's tally over the run, in the history's terms.</summary>
+	private sealed class Lab {
+		private readonly string name;
+		public readonly TownLevers Levers;
+		private readonly Dictionary<(string Town, string Id), (int First, int Best)> pairs = new();
+		private readonly Dictionary<(string Town, string Id), int> listedWeeks = new();
+		private readonly List<(string Id, int Week, int Rank)> places = new();
+		private readonly HashSet<string> boxed = new();
+		private TownSurveyWeek previous;
+		private double shared, boxRows; private int sharedCount, weeksSeen;
+
+		public Lab(string name, TownLevers levers) { this.name = name; Levers = levers; }
+
+		public void Add(TownSurveyWeek survey) {
+			weeksSeen++;
+			foreach (var town in survey.Towns)
+				for (int i = 0; i < town.Value.Count; i++) {
+					var key = (town.Key, town.Value[i].RecordId);
+					pairs[key] = pairs.TryGetValue(key, out var held) ? (held.First, Math.Min(held.Best, i + 1)) : (survey.Week, i + 1);
+					listedWeeks[key] = listedWeeks.GetValueOrDefault(key) + 1;
+					places.Add((key.Item2, survey.Week, i + 1));
+				}
+			var tens = survey.Towns.Values.Select(rows => rows.Take(10).Select(r => r.RecordId).ToHashSet()).Where(s => s.Count == 10).ToList();
+			for (int i = 0; i < tens.Count; i++)
+				for (int j = i + 1; j < tens.Count; j++) { shared += tens[i].Count(tens[j].Contains) / 10.0; sharedCount++; }
+			var box = TownSales.Breakouts(survey, previous, id => ChartManager.Instance.GetRecordRuntimeData(id) is { } r && r.peakPosition == 0);
+			boxRows += box.Count;
+			foreach (var b in box) boxed.Add(b.RecordId);
+			previous = survey;
+		}
+
+		public string Report(int weeks, HashSet<string> charted) {
+			string Share(IEnumerable<bool> flags) { var l = flags.ToList(); return l.Count == 0 ? "-" : $"{(double)l.Count(x => x) / l.Count:P1}"; }
+			var early = pairs.Where(p => p.Value.First <= weeks - 12).ToList();
+			string Lines(int best) => Share(early.Where(p => p.Value.Best <= best).Select(p => !charted.Contains(p.Key.Id)));
+			// Weeks a line stayed listed: history 4.5 on average, 7.2 for Top 10 lines, 2.6 for never-charting ones.
+			string Stay(Func<KeyValuePair<(string Town, string Id), (int First, int Best)>, bool> which) =>
+				early.Where(p => p.Value.First >= 2 && which(p)).Select(p => (double)listedWeeks[p.Key]).DefaultIfEmpty(0).Average().ToString("F1");
+			return $"LEVER {name} weeks={Stay(_ => true)} weeksTop10={Stay(p => p.Value.Best <= 10)} weeksNever={Stay(p => !charted.Contains(p.Key.Id))} neverTop40={Lines(40)} neverTop20={Lines(20)} neverTop10={Lines(10)} boxPerWeek={boxRows / weeksSeen:F1} " +
+				$"boxedLaterChart={Share(boxed.Select(charted.Contains))} topTenShared={shared / Math.Max(1, sharedCount):P0} " +
+				$"places31-40={Share(places.Where(x => x.Week <= weeks - 12 && x.Rank > 30).Select(x => !charted.Contains(x.Id)))}";
+		}
 	}
 
 	// A check repeated every week prints only when it fails.
