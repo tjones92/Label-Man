@@ -2844,6 +2844,23 @@ public partial class PlayerDeskPanel : Control {
 
 	}
 
+	/// <summary>What the first release has opened so far.</summary>
+	private static (bool Mail, bool Houses, GameDate FirstOut) DistributionStages(PlayerDesk desk) {
+		// Playtest 2026-11-04: release day opened about thirteen sections at once after a month of gentle unlocks. The
+		// desk now opens in three stages: the town first; the mail-order work once copies are out (or after a few
+		// days); the houses, deals and buy-ins once a record has two weeks behind it or has broken out somewhere.
+		bool hasReleased = desk.ReleasedRecords.Any(record => record?.baseRecord != null);
+		GameDate todayDist = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
+		var releasedDates = desk.ReleasedRecords.Where(r => r?.baseRecord != null && r.baseRecord.releaseDate.year > 0).Select(r => r.baseRecord.releaseDate).ToList();
+		GameDate firstOut = releasedDates.Count > 0 ? releasedDates.OrderBy(d => d.year).ThenBy(d => d.month).ThenBy(d => d.day).First() : todayDist;
+		int daysOut = Mathf.Max(0, DaysBetween(firstOut, todayDist));
+		bool copiesOut = desk.StopStock().Any() || desk.OpenBalancesByStop().Any();
+		bool brokeOut = desk.ReleasedRecords.Any(r => r?.baseRecord != null && desk.BreakoutRegionNames(r.baseRecord.recordId).Any());
+		bool stageMail = hasReleased && (copiesOut || daysOut >= DistributionMailStageDays);
+		bool stageHouses = hasReleased && (daysOut >= DistributionHouseStageDays || brokeOut);
+		return (stageMail, stageHouses, firstOut);
+	}
+
 	private void DistributionBody() {
 		PlayerDesk desk = PlayerDesk.Instance;
 		AILabel label = desk.Label;
@@ -2855,17 +2872,7 @@ public partial class PlayerDeskPanel : Control {
 		bool hasReleased = desk.ReleasedRecords.Any(record => record?.baseRecord != null);
 		if (!hasReleased)
 			Body("Mailing and wholesale inquiries follow your first release.");
-		// Playtest 2026-11-04: release day opened about thirteen sections at once after a month of gentle unlocks. The
-		// desk now opens in three stages: the town first; the mail-order work once copies are out (or after a few
-		// days); the houses, deals and buy-ins once a record has two weeks behind it or has broken out somewhere.
-		GameDate todayDist = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
-		var releasedDates = desk.ReleasedRecords.Where(r => r?.baseRecord != null && r.baseRecord.releaseDate.year > 0).Select(r => r.baseRecord.releaseDate).ToList();
-		GameDate firstOut = releasedDates.Count > 0 ? releasedDates.OrderBy(d => d.year).ThenBy(d => d.month).ThenBy(d => d.day).First() : todayDist;
-		int daysOut = Mathf.Max(0, DaysBetween(firstOut, todayDist));
-		bool copiesOut = desk.StopStock().Any() || desk.OpenBalancesByStop().Any();
-		bool brokeOut = desk.ReleasedRecords.Any(r => r?.baseRecord != null && desk.BreakoutRegionNames(r.baseRecord.recordId).Any());
-		bool stageMail = hasReleased && (copiesOut || daysOut >= DistributionMailStageDays);
-		bool stageHouses = hasReleased && (daysOut >= DistributionHouseStageDays || brokeOut);
+		var (stageMail, stageHouses, firstOut) = DistributionStages(desk);
 		if (hasReleased && !stageHouses) {
 			string Day(int days) => LocalSceneRoomService.Date(LocalSceneRoomService.Day(firstOut) + days).ToHeadlineString();
 			Body(!stageMail
@@ -2886,7 +2893,7 @@ public partial class PlayerDeskPanel : Control {
 			DrawPromotion(desk, hasReleased, stageMail);
 			return;
 		}
-		if (distributionPage == DistributionPage.Wholesale && !stageHouses) return;
+		if (distributionPage == DistributionPage.Wholesale) return;
 		DrawDistributionTerms(desk, label, stageHouses);
 	}
 
@@ -3120,52 +3127,6 @@ public partial class PlayerDeskPanel : Control {
 				pitchBtn.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.PursueDistributionDeal(out string message); Say(message, ok); return ok; });
 				content.AddChild(pitchBtn);
 				if (!ready && !string.IsNullOrEmpty(notYet)) content.AddChild(FaintLine(notYet));
-			}
-		}
-
-		// --- WHOLESALE HOUSES (the gamble) ---
-		if (distributionPage == DistributionPage.Wholesale && stageHouses) {
-			SectionHeading("wholesale", "WHOLESALE HOUSES — THE GAMBLE", true,
-				"Some markets are too far to drive a line to. Hand it to a wholesale house out there and they'll press " +
-				"it into shops you'll never reach — but they pay on their own terms months later, skim their cut, and " +
-				"only for what they admit they sold. Without a real regional breakout to show them it's a cold pitch they " +
-				"can turn down, or take on worse terms; break out there first and they come courting instead.");
-			List<MarketRegion> open = desk.GetPlaceableMarkets().ToList();
-			if (open.Count == 0) { Body("No house anywhere has room for another line right now."); return; }
-			foreach (MarketRegion region in open) {
-				var row = new HBoxContainer();
-				row.AddThemeConstantOverride("separation", 12);
-				int houses = CompetitorManager.Instance?.GetIndependentDistributorsInRegion(region.regionId)
-					.Count(house => house.HasCapacity && !house.CarriesLabel(label.labelId)) ?? 0;
-				bool proven = desk.IsProvenInRegion(region.regionId);
-				var text = new Label {
-					SizeFlagsHorizontal = SizeFlags.ExpandFill,
-					AutowrapMode = TextServer.AutowrapMode.WordSmart,
-					Text = $"{region.regionName}  —  {Plural.Of(houses, "house")} with room  —  " +
-						(proven ? "they've heard of you here"
-							: WholesaleSpreadGate.Enabled
-								? $"cold pitch · {RegionalTractionProgress(desk, region.regionId)}"
-								: "no proof here yet — a cold pitch")
-				};
-				text.AddThemeColorOverride("font_color", proven ? Ink : Rust);
-				row.AddChild(text);
-
-				var place = Btn(proven ? $"TAKE THE MEETING ({PlayerDesk.DistributionHours}h)" : $"GAMBLE A LINE ({PlayerDesk.DistributionHours}h)");
-				place.CustomMinimumSize = new Vector2(220, 40);
-				string capturedId = region.regionId;
-				place.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.PlaceLine(capturedId, out string message); Say(message, ok); return ok; });
-				row.AddChild(place);
-				if (desk.TrunkLineArgument(capturedId) is { } argument) {
-					var counter = Btn("MAKE THE REGIONAL CASE");
-					counter.TooltipText = argument;
-					counter.Pressed += () => Act(() => {
-						bool ok = desk.PlaceLine(capturedId, out string message, convictionCounter: true);
-						Say(message, ok);
-						return ok;
-					});
-					row.AddChild(counter);
-				}
-				content.AddChild(row);
 			}
 		}
 	}

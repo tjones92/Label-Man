@@ -137,6 +137,7 @@ public partial class RecordShopChecks : Node {
 				"The office opens after a return trip that counts toward the late finish");
 			await CheckSellingWeek(desk, panel, act);
 			await CheckWorkingDay(desk, panel, shop, station);
+			await CheckTerritoryCard(desk, panel);
 			await CheckOneStopReferral(desk, panel, shop);
 			await CheckRegionalOffer(desk, panel, act.artistId);
 			await CheckLocalTradePaths(desk, panel, act);
@@ -419,6 +420,15 @@ public partial class RecordShopChecks : Node {
 		await Frame();
 		Check(Shows(panel, "PENCILLED") && Shows(panel, "DUE BY") && Shows(panel, contact.displayName),
 			"The Book distinguishes a pencilled visit and a named DJ’s deadline");
+		bool On(string part, string words) => panel.FindChild(part, true, false) is Control sheet && Shows(sheet, words);
+		int today = desk.SceneDay, due = desk.AppointmentBook().Single(e => e.Kind == BookEntryKind.DjListen).Day;
+		Check(On("DiaryLeft", "PENCILLED") && On("DiarySlip", contact.displayName), "Today's visit is on today's page and what's owed is on the loose sheet");
+		await PressDay(panel, due);
+		Check(On("DiaryLeft", "LAST DAY") && On("DiaryLeft", LocalSceneRoomService.Date(due).DayName), "The deadline is marked on its own day's page");
+		await Press(panel, "TURN THE PAGE");
+		Check(On("DiaryLeft", LocalSceneRoomService.Date(due + 2).DayName) && On("DiaryRight", LocalSceneRoomService.Date(due + 3).DayName), "The page turns two days on");
+		await Press(panel, "TODAY");
+		Check(On("DiaryLeft", LocalSceneRoomService.Date(today).DayName) && On("DiaryRight", "Tomorrow") && desk.NowMinute == now, "Reading the diary costs no time");
 		var open = Nodes(panel).OfType<Button>().Single(b => b.IsVisibleInTree() && b.HasMeta("book_destination")
 			&& b.GetMeta("book_destination").AsString() == station.StopId);
 		open.EmitSignal(Button.SignalName.Pressed);
@@ -432,6 +442,30 @@ public partial class RecordShopChecks : Node {
 		await Frame();
 		await Press(panel, "CROSS OFF");
 		Check(desk.ErrandAt(shop.StopId) == null, "Crossing off a visit removes it from the route");
+	}
+
+	private async Task PressDay(PlayerDeskPanel panel, int day) {
+		Nodes(panel).OfType<Button>().First(b => b.IsVisibleInTree() && b.HasMeta("diary_day") && b.GetMeta("diary_day").AsInt32() == day).EmitSignal(Button.SignalName.Pressed);
+		await Frame();
+	}
+
+	private async Task CheckTerritoryCard(PlayerDesk desk, PlayerDeskPanel panel) {
+		TimeManager.Instance.RestoreClock(TimeManager.Instance.CurrentDate, 9);
+		panel.OpenAtTab("DISTRIBUTION");
+		await Frame();
+		typeof(PlayerDeskPanel).GetMethod("DrawTerritoryCard", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+			.Invoke(panel, new object[] { desk, desk.Label });
+		await Frame();
+		var card = (Control)panel.FindChild("TerritoryCard", true, false);
+		Check(ChartManager.Instance.GetAllRegions().All(r => Shows(card, r.regionName)), "The territory card has a line for every market");
+		var calls = Nodes(card).OfType<Button>().Where(b => b.HasMeta("territory")).ToList();
+		Check(calls.Select(b => b.GetMeta("territory").AsString()).OrderBy(id => id, StringComparer.Ordinal)
+			.SequenceEqual(desk.GetPlaceableMarkets().Select(r => r.regionId).OrderBy(id => id, StringComparer.Ordinal)) && calls.Count > 0,
+			"You can call on exactly the markets with a house that has room");
+		int before = desk.NowMinute;
+		calls[0].EmitSignal(Button.SignalName.Pressed);
+		await Frame();
+		Check(desk.NowMinute == before + PlayerDesk.DistributionHours * 60, "A pitch from the card takes its four hours");
 	}
 
 	private async Task CheckSellingWeek(PlayerDesk desk, PlayerDeskPanel panel, SimulatedArtist act) {

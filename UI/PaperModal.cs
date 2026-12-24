@@ -48,6 +48,14 @@ public partial class PaperModal : CanvasLayer {
 		return modal;
 	}
 
+	/// <summary>The same dimmed room and Escape, with no card or title: the body is the thing itself, such as the diary.</summary>
+	public static PaperModal OpenBare(Node host, float width, Action onCancel = null) {
+		var modal = new PaperModal { Layer = 60, onCancel = onCancel };
+		modal.Build(null, width);
+		host.AddChild(modal);
+		return modal;
+	}
+
 	private void Build(string title, float width, bool clipboard = false) {
 		// A CanvasLayer does not inherit the window's theme, so the modal carries the office theme itself.
 		var root = new Control { MouseFilter = Control.MouseFilterEnum.Stop, Theme = PaperTheme.Build() };
@@ -81,6 +89,7 @@ public partial class PaperModal : CanvasLayer {
 
 		var card = new PanelContainer { CustomMinimumSize = new Vector2(width, 0) };
 		if (clipboard) card.AddThemeStyleboxOverride("panel", new ClipboardStyle());
+		else if (title == null) card.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
 		else {
 			var sheet = PaperStyleBox.Sheet(Paper, 28, 22, 18, Rust).Decorated(clip: false, ring: false, seed: 2);
 			sheet.BorderWidth = 2; sheet.Radius = 3; sheet.ShadowAlpha = 0.5f;
@@ -96,9 +105,10 @@ public partial class PaperModal : CanvasLayer {
 		var heading = new Label { Text = title, AutowrapMode = TextServer.AutowrapMode.WordSmart };
 		heading.AddThemeFontSizeOverride("font_size", 22);
 		heading.AddThemeColorOverride("font_color", Rust);
+		heading.Visible = title != null;
 		column.AddChild(heading);
 
-		var rule = new ColorRect { Color = new Color("b99759"), CustomMinimumSize = new Vector2(0, 2) };
+		var rule = new ColorRect { Color = new Color("b99759"), CustomMinimumSize = new Vector2(0, 2), Visible = title != null };
 		column.AddChild(rule);
 
 		Body = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };

@@ -66,6 +66,7 @@ public partial class PlayerDeskPanel {
 			}));
 		}
 		PlayerDesk desk = PlayerDesk.Instance;
+		if (distributionPage == DistributionPage.Wholesale && DistributionStages(desk).Houses) { DrawTerritoryCard(desk, desk.Label); return; }
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		// A shipping ticket is urgent while the phone is ringing for stock; away from home it is stamped to say so.
 		string stamp = desk.OpenInboundCallCount > 0 ? "RUSH" : !desk.AtHome ? "ON THE ROAD" : null;

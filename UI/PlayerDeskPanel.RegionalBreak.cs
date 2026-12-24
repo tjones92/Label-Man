@@ -39,12 +39,6 @@ public partial class PlayerDeskPanel {
 
 	private Button mailingHeading;
 
-	private static string RegionalTractionProgress(PlayerDesk desk, string regionId) {
-		int weeks = desk.ReleasedRecords
-			.Select(record => record.regionalData.GetValueOrDefault(regionId)?.tractionWeeks ?? 0)
-			.DefaultIfEmpty().Max();
-		return $"local traction {System.Math.Min(weeks, WholesaleSpreadGate.SustainedTractionWeeks)}/{WholesaleSpreadGate.SustainedTractionWeeks} qualifying weeks for direct wholesale proof";
-	}
 
 	private void DrawRegionalChoices(PlayerDesk desk, string recordId) {
 		if (ChartManager.Instance?.GetRecordRuntimeData(recordId) is { } record) {
