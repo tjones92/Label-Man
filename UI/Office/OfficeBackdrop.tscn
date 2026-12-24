@@ -28,9 +28,21 @@ background_mode = 2
 sky = SubResource("Sky_office")
 ambient_light_source = 3
 ambient_light_color = Color(0.49, 0.44, 0.37, 1)
-ambient_light_energy = 0.43
+ambient_light_energy = 0.62
 reflected_light_source = 2
-tonemap_mode = 2
+tonemap_mode = 4
+tonemap_exposure = 1.3
+tonemap_white = 16.0
+ssao_enabled = true
+ssao_radius = 0.22
+ssao_intensity = 1.1
+ssao_power = 1.3
+fog_mode = 1
+fog_light_color = Color(0.8, 0.84, 0.86, 1)
+fog_density = 0.2
+fog_sky_affect = 0.0
+fog_depth_begin = 6.0
+fog_depth_end = 45.0
 
 [node name="OfficeBackdrop" type="TextureRect"]
 anchors_preset = 15
@@ -71,8 +83,9 @@ environment = SubResource("Environment_office")
 [node name="Daylight" type="DirectionalLight3D" parent="RoomViewport"]
 rotation_degrees = Vector3(-28, -32, 0)
 light_color = Color(1, 0.91, 0.78, 1)
-light_energy = 0.47
+light_energy = 0.14
 shadow_enabled = true
+shadow_blur = 4.0
 shadow_bias = 0.18
 shadow_normal_bias = 0.75
 directional_shadow_mode = 0
@@ -89,7 +102,7 @@ omni_range = 2.1
 position = Vector3(-1.3602, 1.46824, -1.565)
 rotation_degrees = Vector3(-52, -138, 0)
 light_color = Color(1, 0.79, 0.53, 1)
-light_energy = 0.30
+light_energy = 0.25
 light_specular = 0.34
 spot_range = 2.05
 spot_attenuation = 0.80
@@ -106,12 +119,75 @@ light_energy = 0.10
 omni_range = 1.55
 omni_attenuation = 1.0
 
-[node name="RoomBounce" type="OmniLight3D" parent="RoomViewport"]
-position = Vector3(0.8, 1.58, -0.58)
-light_color = Color(0.76, 0.80, 1, 1)
-light_energy = 0.16
-omni_range = 3.6
+[node name="WindowLight" type="OmniLight3D" parent="RoomViewport"]
+position = Vector3(-1.1, 1.85, 0.55)
+light_color = Color(1, 0.97, 0.91, 1)
+light_energy = 0.55
+omni_range = 6.0
 omni_attenuation = 0.83
+
+[node name="StorefrontLights" type="Node3D" parent="RoomViewport"]
+visible = false
+
+[node name="StreetSun" type="DirectionalLight3D" parent="RoomViewport/StorefrontLights"]
+rotation_degrees = Vector3(-50, -34, 0)
+light_color = Color(1, 0.94, 0.84, 1)
+light_energy = 0.82
+layers = 6
+light_cull_mask = 6
+shadow_enabled = true
+shadow_bias = 0.06
+shadow_blur = 1.5
+shadow_caster_mask = 6
+directional_shadow_max_distance = 40.0
+
+[node name="StreetSky" type="DirectionalLight3D" parent="RoomViewport/StorefrontLights"]
+rotation_degrees = Vector3(-58, 168, 0)
+light_color = Color(0.82, 0.90, 1, 1)
+light_energy = 0.6
+layers = 6
+light_cull_mask = 6
+light_specular = 0.2
+
+[node name="ShopWindow" type="OmniLight3D" parent="RoomViewport/StorefrontLights"]
+position = Vector3(-0.5, 1.9, -3.9)
+light_color = Color(0.96, 0.98, 1, 1)
+light_energy = 0.6
+light_cull_mask = 1
+light_specular = 0.3
+omni_range = 7.0
+omni_attenuation = 0.8
+
+[node name="ShopCeiling" type="OmniLight3D" parent="RoomViewport/StorefrontLights"]
+position = Vector3(0.2, 2.3, 0.2)
+light_color = Color(1, 0.90, 0.76, 1)
+light_energy = 0.9
+light_cull_mask = 1
+light_specular = 0.2
+omni_range = 6.5
+omni_attenuation = 0.8
+
+[node name="ShopLamp" type="SpotLight3D" parent="RoomViewport/StorefrontLights"]
+position = Vector3(-0.68, 1.24, -1.31)
+rotation_degrees = Vector3(-72, -119, 0)
+light_color = Color(1, 0.79, 0.53, 1)
+light_energy = 0.35
+light_specular = 0.34
+light_cull_mask = 1
+spot_range = 2.05
+spot_attenuation = 0.8
+spot_angle = 67.0
+spot_angle_attenuation = 0.75
+shadow_enabled = true
+shadow_bias = 0.15
+shadow_normal_bias = 0.7
+
+[node name="ShopLampGlow" type="OmniLight3D" parent="RoomViewport/StorefrontLights"]
+position = Vector3(-0.68, 1.24, -1.31)
+light_color = Color(1, 0.71, 0.4, 1)
+light_energy = 0.12
+light_cull_mask = 1
+omni_range = 1.4
 
 [node name="IntroHallLight" type="OmniLight3D" parent="RoomViewport"]
 visible = false

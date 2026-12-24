@@ -8,12 +8,28 @@ using Godot;
 /// with a brass plaque naming the title and the label, which had it made: an official award meant an audit of the books. A label with several keeps one frame for the best seller and
 /// says how many are behind it. It lives in the painted layer, so the office light tints it with the painting.
 ///
-/// Nothing is drawn until a record qualifies; the painted wall is bare there.
+/// Nothing is drawn until a record qualifies; the painted wall is bare there. The storefront already has a gold disc
+/// hanging on its right-hand wall, so there only the label and the engraving are added, turned to lie on that wall.
 /// </summary>
 public partial class PaintedGoldRecord : Control {
 	// The frame's centre and size in the scene's 1920x1080 design space (the wall right of the framed record).
 	private static readonly Vector2 FrameCentre = new(1700f, 214f);
 	private const float FrameSize = 150f, DiscRadius = 52f;
+	// The storefront's disc and plaque: a centre, and where one unit right and one unit down fall across the turned wall.
+	private static readonly Transform2D ShopLabel = new(new Vector2(0.877f, -0.223f), new Vector2(-0.086f, 1.409f), new Vector2(1779f, 203f));
+	private static readonly Transform2D ShopPlaque = new(new Vector2(0.586f, -0.065f), new Vector2(-0.059f, 0.965f), new Vector2(1772f, 320.6f));
+	private static readonly Rect2 ShopFrame = new(1716f, 66f, 172f, 306f);
+
+	private bool storefront;
+	public bool Storefront {
+		get => storefront;
+		set {
+			storefront = value;
+			hotspot.Position = value ? ShopFrame.Position : FrameCentre - new Vector2(FrameSize / 2f + 2f, FrameSize / 2f);
+			hotspot.Size = value ? ShopFrame.Size : new Vector2(FrameSize + 4f, FrameSize + 40f);
+			QueueRedraw();
+		}
+	}
 
 	private static readonly Color Walnut = new("3b2514"), WalnutLight = new("6b4528"), Velvet = new("2c1f19");
 	private static readonly Color Gold = new("d9a935"), GoldDark = new("8a6414"), GoldLight = new("f6dc86");
@@ -75,6 +91,7 @@ public partial class PaintedGoldRecord : Control {
 
 	public override void _Draw() {
 		if (goldCount == 0) return;
+		if (storefront) { DrawOnShopWall(); return; }
 		var frame = new Rect2(FrameCentre - new Vector2(FrameSize / 2f, FrameSize / 2f), new Vector2(FrameSize, FrameSize));
 		// Shadow on the panelling, then the walnut frame with a bevel, then the velvet.
 		DrawRect(new Rect2(frame.Position + new Vector2(4f, 7f), frame.Size), new Color(0f, 0f, 0f, 0.42f));
@@ -112,6 +129,22 @@ public partial class PaintedGoldRecord : Control {
 		DrawRect(plaque, new Color("b98f3c"));
 		DrawRect(plaque, new Color("5f4412"), false, 1.2f);
 		DrawRect(new Rect2(plaque.Position + new Vector2(1f, 1f), new Vector2(plaque.Size.X - 2f, 2f)), new Color(GoldLight, 0.7f));
+		Engrave(plaque);
+	}
+
+	private void DrawOnShopWall() {
+		DrawSetTransformMatrix(ShopLabel);
+		if (brand != null) LabelCrest.DrawDisc45(this, new Rect2(-22f, -22f, 44f, 44f), brand, labelName);
+		DrawCircle(Vector2.Zero, 2f, new Color("120e0b"));
+		var plaque = new Rect2(-66f, -17f, 132f, 34f);
+		DrawSetTransformMatrix(ShopPlaque);
+		DrawRect(plaque, new Color("b98f3c"));
+		DrawRect(plaque, new Color("5f4412"), false, 1.2f);
+		Engrave(plaque);
+		DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+	}
+
+	private void Engrave(Rect2 plaque) {
 		Font font = PaperTheme.TypedBold;
 		string name = Trim($"\"{title}\"", font, 10, plaque.Size.X - 10f);
 		string count = Trim(plaqueLine, font, 9, plaque.Size.X - 10f);
