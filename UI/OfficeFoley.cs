@@ -104,6 +104,14 @@ public static class OfficeFoley {
 				s.Click(.069f, .32f);
 				s.Wood(.079f, .17f, 354);
 				break;
+			case "match":
+				// A kitchen match: the scrape, the flare, then the flame settling.
+				s.Rub(0, .16f, .62f, .19f, .88f);
+				s.Click(.128f, .24f);
+				s.Rub(.12f, .34f, .95f, .035f, .52f);
+				s.Rub(.26f, .72f, .34f, .012f, .16f);
+				for (int i = 0; i < 9; i++) s.Click(.36f+i*.061f, .05f);
+				break;
 			case "paper":
 				s.Leaf(0, .87f);
 				s.Leaf(.108f, .57f);
