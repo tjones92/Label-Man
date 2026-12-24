@@ -463,6 +463,10 @@ public static class SimulationArguments {
         // Control: --no-follower-lp-fan-split --no-follower-lp-wait.
         "--follower-lp-fan-split",
         "--follower-lp-wait",
+        // 2026-12-24 (FollowerBuyingNotes.md): an LP that reached the top 5 fades half as fast while it stands below it, so hits
+        // last as long as Billboard's. Control: --lp-hit-life-tail-top=0.
+        "--lp-hit-life-tail-top=5",
+        "--lp-hit-life-tail=0.965",
     };
 
     private static readonly string[] Profile = StatureFanbaseProfile

@@ -333,6 +333,14 @@ public static class GameyAuditSwitchChecks {
 				float tailAge = 20f - hl.albumHitLifePausedWeeks;
 				Check(Near(Mathf.Pow(LpDemandProbe.WeeklyDecay, tailAge - 8f), Mathf.Pow(LpDemandProbe.WeeklyDecay, 11f) * 0.98f),
 					"a past-peak week outside the top N decays at D");
+				string savedHit = System.Text.Json.JsonSerializer.Serialize(RuntimeRecordSaveData.From(hl), SaveGameService.TestJsonOptions);
+				RecordRuntimeData loadedHit = System.Text.Json.JsonSerializer.Deserialize<RuntimeRecordSaveData>(savedHit, SaveGameService.TestJsonOptions).ToRuntime();
+				Check(hl.albumHitLifePausedWeeks > 0f && loadedHit.albumHitLifePausedWeeks == hl.albumHitLifePausedWeeks
+					&& loadedHit.albumHitLifeHeldWeeks == hl.albumHitLifeHeldWeeks
+					&& LpHitLife.DecayAge(loadedHit, 20) == LpHitLife.DecayAge(hl, 20), "a hit's slower fade survives a save and load");
+				hl.albumHitLifePausedWeeks = 0f; hl.albumHitLifeHeldWeeks = 0;
+				Check(!System.Text.Json.JsonSerializer.Serialize(RuntimeRecordSaveData.From(hl), SaveGameService.TestJsonOptions).Contains("albumHitLife"),
+					"an LP with an ordinary fade is saved as before");
 				hl.albumHitLifePausedWeeks = 0f; hl.peakPosition = 11;
 				LpHitLife.Advance(hl, 8f);
 				Check(hl.albumHitLifePausedWeeks == 0f, "an LP that never reached the top N keeps the normal decay");

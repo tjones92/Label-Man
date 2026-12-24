@@ -70,3 +70,43 @@ Sources, and their limits:
 - **1961 has no weekly source here.**
 
 The 106-week arms above also ran two weeks longer than their controls, so the closure counts are not strictly like for like.
+
+### Result: 260-week pair, seed 1001 (`fb260-on-1001`, `fb260-off-1001`)
+
+| | Billboard | On | Off |
+|---|---:|---:|---:|
+| 1960 action rule, still there 4 weeks on (Billboard Jul-Aug; game year mean) | 80% | 78% | 76% |
+| Same, game weeks 27 to 31 | 80% | 90% | 85% |
+| 1962 new titles a week, 50 places (Billboard stereo, two issues) | 4 and 2 | 2.9 | 3.7 |
+| 1964 top 10, new a week | 1.0 | 0.6 | 0.8 |
+| 1964 top 40, new a week | 2.6 | 2.2 | 3.3 |
+| 1964 top 40, median weeks in the first 26 | 11 | 15 | 6 |
+| 1964 top 40, still there 4 weeks on | 73% | 79% | 71% |
+| 1964 all 150, new a week | 7.7 | 6.7 | 7.9 |
+| 1964 all 150, places held by titles 40+ weeks on (Billboard Sep-Dec, counted from Aug 1963) | 18% | 6% | 7% |
+
+The game was too fast in the top 40 and is now a little too slow; the top 10 moved further from Billboard. One seed.
+
+## Hit LPs fade too soon: top-5 slow tail screen (2026-12-24)
+
+`SimTools/analyze_lp_run_length.py`: weeks in the top 50 (first 78 weeks) by peak, act LPs. Billboard entries Oct 1963 to
+end 1965; game entries weeks 9-105 (`ENTER_BY=105`). Runs of 182 weeks; the seed 1001 control is `fb260-on-1001`.
+Every act LP decays at 0.93 a week from week 8 whatever its peak. Existing switch, no code change:
+`--lp-hit-life-tail-top=5 --lp-hit-life-tail=D`.
+
+| Median weeks | Billboard | control 1001 / 2002 | D 0.98, 1001 | D 0.965, 1001 / 2002 |
+|---|---:|---:|---:|---:|
+| No. 1 | 42 | 32 / 26 | 46 | 46 / 40 |
+| 2-5 | 28 | 24 / 24 | 32 | 27 / 30 |
+| 6-10 | 19 | 20 / 20 | 19 | 20 / 21 |
+| 11-20 | 13 | 16 / 17 | 15 | 16 / 16 |
+| 21-50 | 6 | 8 / 7 | 8 | 9 / 9 |
+| 2-5 lasting 40+ weeks | 20% | 0 / 0% | 42% | 11 / 21% |
+| Longest No. 1 run | 13 (1960) | 13 / 24 | 27 | 13 / 24 |
+| 1960 act LPs at 1M+ in their first charted year | | 4 / 0 | 6 | 5 / 5 |
+| Top-50 places, act LPs 40+ weeks, weeks 79-182 | 16-20% (two 1963 issues) | 0.3 / 0% | 8.9% | 2.1 / 2.6% |
+
+November's tail reached the top 10 at 0.98 (LpGenreAllocationFollowup.md §77-83); peaks of 6-10 already last long enough.
+Candidate: top 5 at 0.965. **Before adoption:** `albumHitLifePausedWeeks` is not in the save, so a reload would drop old
+hits; add it to the record save. Not tested: weeks past 182.
+Separate and not caused by this: one LP held No. 1 for 98 of 182 weeks in the seed 2002 control (63 with the tail).
