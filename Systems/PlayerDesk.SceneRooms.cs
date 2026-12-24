@@ -35,7 +35,7 @@ public partial class PlayerDesk {
             && a.StartHour * 60 < now + ScoutHours * 60).ToArray();
         if (slots.Length == 0) { message = "That appearance is not playing now. You can wait for its announced start."; return false; }
         slots = slots.Where(a => !HasObservedPerformance(ScenePerformanceService.EventId(bill, a))).ToArray();
-        if (slots.Length == 0) { message = "This performance is already in your notebook. Another date can answer a new question."; return false; }
+        if (slots.Length == 0) { message = "This set is already on their card. Another date can answer a new question."; return false; }
         var hearable = LocalSceneRoomService.Hear(bill, now / 60, (int)Math.Ceiling((now + ScoutHours * 60) / 60.0)).Select(a => a.artistId).ToHashSet();
         slots = slots.Where(a => hearable.Contains(a.ArtistId)).ToArray();
         if (slots.Length == 0) { message = "The announced lineup cannot go ahead. No replacement act has been created."; return false; }
@@ -105,10 +105,12 @@ public partial class PlayerDesk {
         RememberSceneContact(room, bill);
         if (slate.Count > 0) TeachFirstWornRead();
         message = slate.Count == 0 ? "The bill changed while you were there. You paid at the door and heard nothing you can use."
-            : slate.Count == 1 ? $"You caught {slate[0].Artist.stageName} at {room.Name}. It's all in your notebook."
-            : $"You caught {slate.Count} acts at {room.Name}. They're all in your notebook.";
+            : slate.Count == 1 ? $"You caught {slate[0].Artist.stageName} at {room.Name}."
+            : $"You caught {slate.Count} acts at {room.Name}.";
         if (listener != null && slate.Count > 0) message += $" {listener.Name} left a separate judgment of this same performance.";
-        Note(message); Changed?.Invoke(); return true;
+        Note(message);   // the ledger and the morning paper list every set, so where the card went is only said on the night
+        if (slate.Count > 0) message += slate.Count == 1 ? " Their card is in the box." : " Their cards are in the box.";
+        Changed?.Invoke(); return true;
     }
     private bool HasObservedPerformance(string eventId) => scoutingKnowledge.Dossiers.Any(d => d.Observations.Any(o => o.EventId == eventId && o.Kind == ScoutingEvidenceKind.Performance));
     public float AdmissionForVisit(SceneBill bill, SceneRoomProfile room, int now) =>

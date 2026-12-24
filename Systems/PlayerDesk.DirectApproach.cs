@@ -464,10 +464,10 @@ public partial class PlayerDesk {
                 a.Status = ScoutingApproachStatus.Ready;
                 var next = NextReachableScoutingSet(a.ArtistId);
                 string where = ActNumber(a.ArtistId) is { } number
-                    ? $"Open their card in the act notebook to talk terms, or ring {number.PersonName} to set up a meeting."
+                    ? $"Open their card in the card box to talk terms, or ring {number.PersonName} to set up a meeting."
                     : next == null
-                    ? "Open their card in the act notebook to talk terms. To meet them, catch a set or ask a booker for their number."
-                    : $"Open their card in the act notebook to talk terms. Their next set: {next.RoomName}, {Headline(next.Day)}, {next.StartMinute / 60:00}:{next.StartMinute % 60:00}.";
+                    ? "Open their card in the card box to talk terms. To meet them, catch a set or ask a booker for their number."
+                    : $"Open their card in the card box to talk terms. Their next set: {next.RoomName}, {Headline(next.Day)}, {next.StartMinute / 60:00}:{next.StartMinute % 60:00}.";
                 Note($"{a.ArtistName}'s side: they'll hear an offer from you now. {where} Other labels can hear of it too.");
             } else if (today > a.UntilDay) {
                 a.Status = ScoutingApproachStatus.Lapsed;

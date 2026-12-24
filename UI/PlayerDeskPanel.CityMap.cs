@@ -267,9 +267,11 @@ public partial class PlayerDeskPanel {
 			DrawRoutePreview(desk, time);
 			Heading("PLAYING TODAY");
 			if (sets.Count == 0) Body("No more sets to catch today.");
-			foreach (var set in sets) ScoutingSetPreview(desk, set, linkVenue: false, compact: true);
+			else content.AddChild(FaintLine("Pick a set to go to it."));
+			TiredEar(desk, sets);
+			foreach (var set in sets) { ScoutingSetPreview(desk, set, linkVenue: false, compact: true); PressRule(1, 0.25f); }
 			StreetScoutingLink("ALL UPCOMING SETS / VENUES", "FIND A SET");
-			StreetScoutingLink("ACT NOTEBOOK", "ACT NOTEBOOK");
+			StreetScoutingLink("CARD BOX", "CARD BOX");
 			streetShortcuts.Show();
 			if (!desk.AtHome) DrawDriveHome(desk);
 			return;
@@ -306,7 +308,7 @@ public partial class PlayerDeskPanel {
 				Body($"Usual hours {Hour12(room.OpenHour)}–{Hour12(room.CloseHour)}");
 				var bill = sets.Where(set => set.RoomId == room.Id).ToArray();
 				Heading(bill.Length > 0 ? "PLAYING TODAY" : "NO MORE SETS TO CATCH TODAY");
-				foreach (var set in bill) ScoutingSetPreview(desk, set, linkVenue: false, compact: true);
+				foreach (var set in bill) ScoutingSetPreview(desk, set, linkVenue: false, compact: true, alone: bill.Length == 1);
 				if (present) {
 					DrawRoomTrade(desk, time, room);
 					DrawMapRoomTable(desk, time, room);

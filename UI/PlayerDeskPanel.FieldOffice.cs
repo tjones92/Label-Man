@@ -55,12 +55,12 @@ public partial class PlayerDeskPanel {
 			Body($"{visit.Name} · {LocalSceneRoomService.Date(visit.Day).ToShortString()} · {how}\n{read}");
 			int number = visit.Number;
 			if (visit.State == WalkInState.Waiting && visit.Tape) Do(desk, $"HEAR {visit.Name.ToUpperInvariant()} · 15m", () => (desk.HearWalkIn(number, out string m), m));
-			Do(desk, $"PUT {visit.Name.ToUpperInvariant()} IN THE NOTEBOOK", () => (desk.NoteWalkIn(number, out string m), m));
+			Do(desk, $"MAKE A CARD FOR {visit.Name.ToUpperInvariant()}", () => (desk.NoteWalkIn(number, out string m), m));
 			Do(desk, visit.Tape ? "SEND THE TAPE BACK" : "FILE THE CARD", () => (desk.ReturnWalkIn(number, out string m), m));
 		}
 		if (ExpandFile("rejectpile", "DEALT WITH", Plural.Of(desk.Field.WalkIns.Count - desk.Field.WalkIns.Count(w => w.State is WalkInState.Waiting or WalkInState.Heard), "card")))
 			foreach (var visit in desk.Field.WalkIns.Where(w => w.State is WalkInState.Returned or WalkInState.Noted))
-				Body($"{visit.Name} · {(visit.State == WalkInState.Noted ? "in the notebook" : "returned")}{(visit.Verdict != null ? $" · {visit.Verdict.ToLowerInvariant()}" : "")}");
+				Body($"{visit.Name} · {(visit.State == WalkInState.Noted ? "in the card box" : "returned")}{(visit.Verdict != null ? $" · {visit.Verdict.ToLowerInvariant()}" : "")}");
 	}
 
 	private void DrawArtistsAndRepertoire(PlayerDesk desk) {

@@ -96,7 +96,7 @@ public partial class PlayerDesk {
         var act = ArtistManager.Instance?.GetArtist(artistId);
         if (act == null || string.IsNullOrEmpty(act.labelId) || act.labelId == Label?.labelId) return null;
         var leads = ScoutingAlternativeLeads(artistId);
-        return leads.Count == 0 ? "Other leads: no other active unsigned act you heard locally is on the active notebook. Check announced bills or ask a booker for a listening tip."
+        return leads.Count == 0 ? "Other leads: no other active unsigned act you heard locally has a card in the box. Check announced bills or ask a booker for a listening tip."
             : "Other leads already heard locally: " + string.Join(", ", leads.Select(l => l.ArtistName)) +
                 ". Your earlier notes remain available. Listening does not establish interest in a deal or reserve an act.";
     }

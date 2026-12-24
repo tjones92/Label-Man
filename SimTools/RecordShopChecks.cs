@@ -43,9 +43,9 @@ public partial class RecordShopChecks : Node {
 			var inspector = (Control)panel.FindChild("CityMapInspector", true, false);
 			float mapShare = map.Size.X / (map.Size.X + inspector.Size.X);
 			Check(mapShare >= .60f && mapShare <= .70f, $"The map and inspector share the overlay ({mapShare:P0} map)");
-			await Press(panel, "ACT NOTEBOOK");
-			Check(Shows(panel, "A&R NOTEBOOK") && !Nodes(panel).OfType<Button>().Any(b => b.IsVisibleInTree() && b.Text is "ROSTER" or "DISTRIBUTION" or "BOOKS"),
-				"The notebook opens within the street overlay");
+			await Press(panel, "CARD BOX");
+			Check(Shows(panel, "WORK THE SCENE") && !Nodes(panel).OfType<Button>().Any(b => b.IsVisibleInTree() && b.Text is "ROSTER" or "DISTRIBUTION" or "BOOKS"),
+				"The card box opens within the street overlay");
 			await Press(panel, "‹ CITY MAP");
 			await Press(panel, "RADIO");
 			map = Nodes(panel).OfType<CityShopMap>().Single();

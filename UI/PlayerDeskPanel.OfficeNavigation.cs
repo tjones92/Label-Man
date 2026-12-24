@@ -28,18 +28,22 @@ public partial class PlayerDeskPanel {
 	private void BuildSectionTabs() {
 		fileLinks.AddThemeConstantOverride("separation", 4);
 		fileLinks.ChildEnteredTree += CutDividerTab;
-		fileLinks.SortChildren += fileLinks.QueueRedraw;
-		fileLinks.Draw += () => {
-			// The rule breaks under the open divider.
-			float y = fileLinks.Size.Y - 1f, from = 0f;
-			void Rule(float to) { if (to > from) fileLinks.DrawLine(new Vector2(from, y), new Vector2(to, y), PaperTheme.Edge, 2f); }
-			foreach (Node node in fileLinks.FindChildren("*", "Button", true, false))
+		RuleUnderTabs(fileLinks);
+	}
+
+	/// <summary>The ruled line a row of divider tabs stands on; it breaks under the open one.</summary>
+	private static void RuleUnderTabs(Container tabs) {
+		tabs.SortChildren += tabs.QueueRedraw;
+		tabs.Draw += () => {
+			float y = tabs.Size.Y - 1f, from = 0f;
+			void Rule(float to) { if (to > from) tabs.DrawLine(new Vector2(from, y), new Vector2(to, y), PaperTheme.Edge, 2f); }
+			foreach (Node node in tabs.FindChildren("*", "Button", true, false))
 				if (node is Button tab && !tab.IsQueuedForDeletion() && tab.ThemeTypeVariation == PaperTheme.IndexTabOpen) {
-					float left = tab.GlobalPosition.X - fileLinks.GlobalPosition.X;
+					float left = tab.GlobalPosition.X - tabs.GlobalPosition.X;
 					Rule(left);
 					from = left + tab.Size.X;
 				}
-			Rule(fileLinks.Size.X);
+			Rule(tabs.Size.X);
 		};
 	}
 

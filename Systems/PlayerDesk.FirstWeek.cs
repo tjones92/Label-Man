@@ -216,7 +216,7 @@ public partial class PlayerDesk {
 				: "One of them's not sure. Go to their next set and stand where they can see you."),
 			FirstWeekStep.Hear => (ExecutiveVoice.Ear, StrongVoice(ExecutiveVoice.Ear)
 				? "Handbills lie and so do managers. A set doesn't. Pick a room tonight, stand near the back, and I'll tell you what I heard."
-				: "Don't ask me who's good. I can tell you who was loud. Go hear a set anyway: what we hear goes in the notebook, and that's more than a handbill gives you."),
+				: "Don't ask me who's good. I can tell you who was loud. Go hear a set anyway: what we hear goes on a card, and that's more than a handbill gives you."),
 			FirstWeekStep.Ask => (ExecutiveVoice.Street, StrongVoice(ExecutiveVoice.Street)
 				? "Most acts on a bill would jump at a record, but there's always something: a kid whose mother has to sign, a manager who wants his sit-down, a steady job. So ask if they'd hear an offer. It's free, and they'll tell you straight. If somebody's already shopping, skip the asking and sit down on terms."
 				: "I couldn't tell you who's shopping in this town. Nobody can till you ask. It's free, and they'll tell you why if it's no."),
@@ -292,10 +292,10 @@ public partial class PlayerDesk {
 		if (target is "DIARY" or "THE BOOK")
 			return (ExecutiveVoice.Street, "Check your diary. It's today, isn't it? It won't tell you. You have to look.");
 		// Hours to spare before today's visit: use them, and be back to leave on time.
-		if (FirstWeekVisitLater && FirstWeekVisit is { } later && (several || target is "GO & WAIT" or "LISTEN" or "WAIT 1h" or "WAIT 3h")) {
+		if (FirstWeekVisitLater && FirstWeekVisit is { } later && (several || target is "PICK A SET" or "GO & WAIT" or "LISTEN" or "WAIT 1h" or "WAIT 3h")) {
 			string at = ClockText(later.Minute ?? 0), leave = ClockText(FirstWeekLeaveAt ?? 0);
 			string who = later.Kind == ScoutingApproachStepKind.Parents ? "Dinner" : later.Who.Split(' ')[0];
-			return (ExecutiveVoice.Suit, several || target == "GO & WAIT"
+			return (ExecutiveVoice.Suit, several || target is "PICK A SET" or "GO & WAIT"
 				? $"{who} isn't till {at}. The day's yours till {leave}: hear a set that's done by then. Don't sit in a waiting room all day."
 				: target == "LISTEN" ? $"Listen, then get out. You leave for {who} at {leave}."
 				: $"Nothing on that's over by {leave}. Sit by the phone till it's time to go.");
@@ -306,9 +306,11 @@ public partial class PlayerDesk {
 			return (ExecutiveVoice.Fixer, "It's in the diary. Nothing to do about it till the day. Go home.");
 		if (step == FirstWeekStep.Sign && FatigueSigningBlock != null && target is "NOT NOW" or "END THE CONVERSATION" or "END THE DAY")
 			return FatigueTableTomorrow();
-		if (target is "TALK TO THEM" or "SIT DOWN ON TERMS" or "LET THEM GO")
-			return (ExecutiveVoice.Street, "You can talk to them now, or leave their name in the notebook and hear somebody else.");
-		if (several || target is "GO & WAIT")
+		if (target is "TALK TO THEM" or "SIT DOWN ON TERMS" or "KEEP THE CARD" or "TOSS IT" or "LET THEM GO")
+			return (ExecutiveVoice.Street, "You can talk to them now, or put their card in the box and hear somebody else.");
+		if (target == "GO & WAIT" && !several)
+			return (ExecutiveVoice.Street, "That one? Fine. Get your coat. If they're not on yet, you stand there till they are.");
+		if (several || target == "PICK A SET")
 			return (ExecutiveVoice.Street, step == FirstWeekStep.Hear && !scoutingKnowledge.Dossiers.Any(d => HasScoutingEvidence(d.ArtistId))
 				? "You have no clue how this all works, do you? We need to sign a fuckin' act! Pick a room. Any of them."
 				: "Somebody else, then. Pick a set and get out the door.");

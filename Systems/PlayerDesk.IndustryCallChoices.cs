@@ -143,7 +143,7 @@ public partial class PlayerDesk {
 			SourceName = "Office audition", RoomName = "Your office", PersonIds = voices.Select(v => v.personId).ToList(),
 			OccurredDay = SceneDay, AcquiredDay = SceneDay, AcquiredMinute = NowMinute, StartMinute = start, EndMinute = NowMinute,
 			Coverage = .55f, Interpretation = read, Conditions = "One song under office conditions.", Credibility = "short private audition" });
-		message = $"You heard {act.stageName}. {AxisDescription(read.Vocals ?? read.Execution)}. The audition is in the scouting notebook.";
+		message = $"You heard {act.stageName}. {AxisDescription(read.Vocals ?? read.Execution)}. Their card is in the box.";
 		return true;
 	}
 

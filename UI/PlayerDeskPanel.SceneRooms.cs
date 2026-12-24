@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
@@ -13,13 +14,15 @@ public partial class PlayerDeskPanel {
     private int inlineVenueWeeks;
     private void SceneRoomsBoard(PlayerDesk desk) {
         ScoutingMeetingAgenda(desk);
-        var modes = new HFlowContainer();
-        modes.AddThemeConstantOverride("h_separation", 6);
-        var browse = ChoiceButton("VENUES & CALENDARS", !showScoutingItinerary, () => { showScoutingItinerary = false; Refresh(); });
+        var modes = new HBoxContainer { Theme = PaperTheme.Files(), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        modes.AddThemeConstantOverride("separation", 4);
+        RuleUnderTabs(modes);
+        var browse = FileChoice("VENUES & CALENDARS", !showScoutingItinerary, () => { showScoutingItinerary = false; Refresh(); });
         browse.TooltipText = "Each local venue's room, booker and posted calendar.";
-        var sets = ChoiceButton("NEXT SETS", showScoutingItinerary, () => { showScoutingItinerary = true; Refresh(); });
+        var sets = FileChoice("NEXT SETS", showScoutingItinerary, () => { showScoutingItinerary = true; Refresh(); });
         sets.TooltipText = "The next sets you can reach today, soonest first.";
-        modes.AddChild(browse); modes.AddChild(sets); content.AddChild(modes);
+        CutDividerTab(browse); CutDividerTab(sets);
+        modes.AddChild(sets); modes.AddChild(browse); content.AddChild(modes);
         if (showScoutingItinerary && LocalScenes.ScoutingExperience && !LocalScenes.ScoutingExperienceObserver) ScoutingItineraryBoard(desk);
         else ScoutingVenueBoard(desk);
         // The other work at the rooms only matters once it applies (an act to book, records to sell, a demo someone can pay
@@ -189,7 +192,7 @@ public partial class PlayerDeskPanel {
             Body(news.Count == 0 ? "LOCAL SCENE — no unread reports." : "LOCAL SCENE — since your last recap");
             foreach (var item in news) Body($"{LocalSceneRoomService.Date(item.AvailableDay).ToHeadlineString()} · {item.Source}: {item.Text}" +
                 (item.ArtistId != null && desk.SceneDiscoveries.Any(d => d.ArtistId == item.ArtistId) ? " You have heard this act before." : ""));
-            if (news.Count > 0) { var read = Btn(LocalScenes.ScoutingExperience && !LocalScenes.ScoutingExperienceObserver ? "SAVE LOCAL REPORTS & MARK READ" : "MARK LOCAL REPORTS READ"); read.TooltipText = "Save public signing reports for acts already in your notebook, including archived notes. No time or money spent; reports do not grant a hold."; read.Pressed += () => { desk.MarkSceneNewsRead(); Refresh(); }; content.AddChild(read); }
+            if (news.Count > 0) { var read = Btn(LocalScenes.ScoutingExperience && !LocalScenes.ScoutingExperienceObserver ? "SAVE LOCAL REPORTS & MARK READ" : "MARK LOCAL REPORTS READ"); read.TooltipText = "Save public signing reports on the cards you already have, including the back of the box. No time or money spent; reports do not grant a hold."; read.Pressed += () => { desk.MarkSceneNewsRead(); Refresh(); }; content.AddChild(read); }
             foreach (string lead in desk.SceneLeadNotes()) Body(lead);
             if (ContactNetworkService.Enabled) {
                 foreach (string contactTip in desk.ContactTipNotes()) Body(contactTip);
@@ -272,27 +275,27 @@ public partial class PlayerDeskPanel {
         // nightly, so without this the list kept offering the act that had just turned you down.
         // An act that asked you to come and hear them again comes before all of them: that's the set they're waiting for you at.
         bool AskedBack(ScoutingOpportunity o) => ArtistManager.Instance.GetArtist(o.ArtistId) is { } act && desk.WaitingToBeHeardAgain(act);
+        // An act you kept is worth another hour; one you tossed isn't.
+        var cards = desk.ScoutingDossiers.ToDictionary(d => d.ArtistId, d => d.Priority);
         int Fresh(ScoutingOpportunity o) {
             var act = ArtistManager.Instance.GetArtist(o.ArtistId);
-            return act == null ? 0 : desk.WaitingToBeHeardAgain(act) ? -1 : desk.StillDeclining(act) ? 2 : desk.HasScoutingEvidence(o.ArtistId) ? 1 : 0;
+            return act == null ? 0 : desk.WaitingToBeHeardAgain(act) ? -1 : desk.StillDeclining(act) || cards.GetValueOrDefault(o.ArtistId) == ScoutingPriority.Archived ? 2
+                : cards.GetValueOrDefault(o.ArtistId) is ScoutingPriority.Watch or ScoutingPriority.Pursue ? 0 : desk.HasScoutingEvidence(o.ArtistId) ? 1 : 0;
         }
         var free = reachable.Where(o => !UnderContract(o)).ToList();
         var options = free.Take(24).Concat(free.Where(AskedBack).Take(3)).DistinctBy(o => o.EventId)
             .Select((o, i) => (o, i, fresh: Fresh(o), talk: desk.LeadsFor(o.ArtistId, o.CityId, o.Day).Count > 0))
-            .OrderBy(x => x.fresh).ThenByDescending(x => x.talk).ThenBy(x => x.i).DistinctBy(x => x.o.ArtistId).Take(3).Select(x => x.o).ToArray();
+            .OrderBy(x => x.fresh).ThenByDescending(x => x.talk).ThenBy(x => x.i).DistinctBy(x => x.o.ArtistId).Take(desk.FirstWeekLooking ? FirstWeekListedSets : ListedSets).Select(x => x.o).ToArray();
         int signedLeftOff = reachable.Count(UnderContract);
         bool circuit = options.Length == 0 && signedLeftOff == 0;
         if (circuit) options = desk.ScoutingItinerary(true).Where(o => o.Affordable && o.TravelMinutes > 0 && !UnderContract(o)).DistinctBy(o => o.CityId).Take(2).ToArray();
-        ScoutingText(circuit ? "NEARBY TOWNS" : "NEXT SETS", 16, ScoutingVenueInk, PaperTheme.SansBold);
         // On the first week's hearing line, the voices on tonight's rooms, so the player picks (audit §3.5).
         if (!circuit) foreach (var (voice, text) in desk.FirstWeekSetNotes(options)) content.AddChild(FirstWeekVoiceLine(voice, text));
-        if (!circuit && signedLeftOff > 0)
-            ScoutingText("Acts already signed to a label are left off. VENUES & CALENDARS shows every posted set.", 13, Heard);
         if (options.Length == 0) {
             Body(local.Count > 0 ? $"Lowest local price: {CoverText(local.Min(o => o.Admission))}. Check your cash or browse venues."
-                : "No unheard local set fits your working hours. Browse venues, check nearby towns, or review a notebook act.");
+                : "No unheard local set fits your working hours. Browse venues, check nearby towns, or look through the card box.");
             return;
         }
-        foreach (var option in options) ScoutingSetPreview(desk, option, circuit);
+        GigListing(desk, options, circuit, !circuit && signedLeftOff > 0);
     }
 }

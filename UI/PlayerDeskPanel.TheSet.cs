@@ -239,7 +239,7 @@ public partial class PlayerDeskPanel {
 			talk.Pressed += () => {
 				if (terms) {
 					DismissTheSet();
-					scoutingView = "ACT NOTEBOOK";
+					scoutingView = "CARD BOX";
 					FocusScoutingAct(id);
 				}
 				PressScoutingPrimary(desk, dossier, terms);
@@ -260,13 +260,12 @@ public partial class PlayerDeskPanel {
 		}
 
 		string next = theSetQueue.Count > 1 ? desk.ScoutingDossiers.FirstOrDefault(d => d.ArtistId == theSetQueue[1])?.ArtistName : null;
-		var go = GigChoice(decisions, "LET THEM GO", next == null ? null : $"Next on the bill · {next}");
-		go.Pressed += () => {
+		DrawSetSorting(desk, dossier, artist, decisions, next, () => {
 			theSetQueue.Remove(id);
 			ResetSetBeat();
 			if (theSetQueue.Count == 0) scoutingView = "FIND A SET";
 			Refresh();
-		};
+		});
 	}
 
 	private (Control Opening, Control LastReply) DrawGigTalk(PlayerDesk desk, TalkScene talk, VBoxContainer beats, VBoxContainer decisions) {
@@ -290,7 +289,7 @@ public partial class PlayerDeskPanel {
 			choice.Disabled = !option.Enabled;
 			choice.TooltipText = option.Enabled ? option.Cost ?? "" : option.Why ?? "";
 			choice.AddThemeColorOverride("font_disabled_color", GigMuted);
-			choice.AddThemeStyleboxOverride("disabled", GigPanel(GigGround, new Color("493039"), 1, 8));
+			choice.AddThemeStyleboxOverride("disabled", GigPanel(GigGround, new Color("493039"), 2, 8));
 			if (option.Voice != ExecutiveVoice.None && option.Enabled)
 				choice.AddThemeColorOverride("font_color", GigVoiceColor(option.Voice));
 			var answer = new VBoxContainer();
@@ -304,7 +303,7 @@ public partial class PlayerDeskPanel {
 			if (option.Enabled) choice.Pressed += () => SayTalkLine(desk, talk.ArtistId, verb);
 		}
 		var end = GigButton("END THE CONVERSATION");
-		end.TooltipText = "Return to their card in the act notebook.";
+		end.TooltipText = "Return to their card in the card box.";
 		end.Pressed += () => EndTheTalk(desk, talk.ArtistId);
 		decisions.AddChild(end);
 		return (setting, lastReply);
@@ -353,7 +352,7 @@ public partial class PlayerDeskPanel {
 	public override void _UnhandledKeyInput(InputEvent input) {
 		if (liveSet?.IsVisibleInTree() != true || !setRevealed || PaperModal.IsOpen ||
 			input is not InputEventKey { Pressed: true, Echo: false, AltPressed: false, CtrlPressed: false, MetaPressed: false } key) return;
-		int index = key.Keycode switch { Key.Key1 => 0, Key.Key2 => 1, Key.Key3 => 2, Key.Key4 => 3, _ => -1 };
+		int index = key.Keycode switch { Key.Key1 => 0, Key.Key2 => 1, Key.Key3 => 2, Key.Key4 => 3, Key.Key5 => 4, Key.Key6 => 5, _ => -1 };
 		if (index < 0 || index >= setChoices.Count) return;
 		GetViewport().SetInputAsHandled();
 		setChoices[index].EmitSignal(Button.SignalName.Pressed);
@@ -378,6 +377,7 @@ public partial class PlayerDeskPanel {
 		ContentMarginLeft = inset, ContentMarginRight = inset, ContentMarginTop = inset, ContentMarginBottom = inset
 	};
 
+	// The rule is 2px: at 1px, a window smaller than 1080p drops one edge of some boxes and they look cut off.
 	private static Button GigButton(string caption, bool primary = false) {
 		var button = new Button { Text = caption, Alignment = HorizontalAlignment.Left, CustomMinimumSize = new Vector2(110, 35),
 			AutowrapMode = TextServer.AutowrapMode.WordSmart, MouseDefaultCursorShape = CursorShape.PointingHand };
@@ -385,10 +385,10 @@ public partial class PlayerDeskPanel {
 		button.AddThemeFontSizeOverride("font_size", 15);
 		button.AddThemeColorOverride("font_color", primary ? GigAmber : GigInk);
 		foreach (string state in new[] { "hover", "pressed", "focus" }) button.AddThemeColorOverride("font_" + state + "_color", GigInk);
-		button.AddThemeStyleboxOverride("normal", GigPanel(primary ? new Color("39272b") : GigTape, new Color("765346"), 1, 8));
-		button.AddThemeStyleboxOverride("hover", GigPanel(new Color("49323a"), GigAmber, 1, 8));
-		button.AddThemeStyleboxOverride("pressed", GigPanel(new Color("523e3d"), GigAmber, 1, 8));
-		button.AddThemeStyleboxOverride("focus", GigPanel(new Color(0, 0, 0, 0), GigAmber, 1, 8));
+		button.AddThemeStyleboxOverride("normal", GigPanel(primary ? new Color("39272b") : GigTape, new Color("765346"), 2, 8));
+		button.AddThemeStyleboxOverride("hover", GigPanel(new Color("49323a"), GigAmber, 2, 8));
+		button.AddThemeStyleboxOverride("pressed", GigPanel(new Color("523e3d"), GigAmber, 2, 8));
+		button.AddThemeStyleboxOverride("focus", GigPanel(new Color(0, 0, 0, 0), GigAmber, 2, 8));
 		return button;
 	}
 }

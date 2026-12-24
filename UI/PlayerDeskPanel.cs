@@ -1222,19 +1222,19 @@ public partial class PlayerDeskPanel : Control {
 		Heading("A&R — WORK THE SCENE");
 		var scoutingTabs = new HFlowContainer();
 		scoutingTabs.AddThemeConstantOverride("h_separation", 6);
-		foreach (string view in new[] { "FIND A SET", "ACT NOTEBOOK" }) {
+		foreach (string view in new[] { "FIND A SET", "CARD BOX" }) {
 			var tab = ChoiceButton(view, scoutingView == view, () => { scoutingView = view; Refresh(); });
 			tab.CustomMinimumSize = new Vector2(150, 36);
 			scoutingTabs.AddChild(tab);
 		}
 		content.AddChild(scoutingTabs);
-		if (scoutingView == "ACT NOTEBOOK") { ScoutingActsPage(desk); return; }
+		if (scoutingView == "CARD BOX") { ScoutingActsPage(desk); return; }
 		FirstWeekTeaching(desk, FirstWeekPlace.FindASet);
 		// A first-day player needs the one idea the page is built on; after the first listen it is a plain prompt.
 		bool firstListen = desk.ScoutingDossiers.Count == 0 && !desk.Roster.Any();
 		Body(LocalScenes.Rooms
             ? firstListen
-				? "Every signing starts in a club. Go and hear a set: what you notice is saved to your ACT NOTEBOOK, and if you like an act, you talk to them after their set."
+				? "Every signing starts in a club. Go and hear a set: what you notice goes on a card in your CARD BOX, and if you like an act, you talk to them after their set."
 				: "Pick a set to hear, or browse the venues' posted calendars."
             : $"Pick a room and go hear who's playing it. Costs {PlayerDesk.ScoutHours} hours, and each room only draws a crowd at its own hours. Your ear shapes the impression; judging the act is your decision.");
 		if (LocalScenes.Rooms) SceneRoomsBoard(desk);
@@ -1293,7 +1293,7 @@ public partial class PlayerDeskPanel : Control {
 		scout.Pressed += () => Act(() => {
 			bool ok = PlayerDesk.Instance.ScoutVenue(venue, out string message);
 			if (ok) {
-				scoutingView = "ACT NOTEBOOK";
+				scoutingView = "CARD BOX";
 				if (streetPage == StreetPage.Map) streetPage = StreetPage.Sets;
 			}
 			Say(message, ok);
@@ -1305,15 +1305,13 @@ public partial class PlayerDeskPanel : Control {
 	private string scoutingView = "FIND A SET";
 	private void ScoutingActsPage(PlayerDesk desk) {
 		ScoutingMeetingAgenda(desk);
-		if (desk.Slate.Count == 0 && desk.ScoutingDossiers.Count == 0) Body("Hear a set to start your notebook. Every act you hear is saved here automatically.");
+		if (desk.Slate.Count == 0 && desk.ScoutingDossiers.Count == 0) Body("The box is empty. Every act you hear gets a card.");
 		else {
 			foreach (PlayerDesk.Prospect prospect in desk.Slate.ToList())
 				if (!desk.ScoutingDossiers.Any(d => d.ArtistId == prospect.Artist.artistId)) ProspectCard(prospect);
 		}
 
-		int scoutingActs = desk.ScoutingDossiers.Count(d => !SignedByPlayer(desk, d.ArtistId));
-		Heading($"A&R NOTEBOOK  ({scoutingActs} {(scoutingActs == 1 ? "act" : "acts")})");
-		ScoutingNotebook(desk);
+		CardBox(desk);
 		foreach (PlayerDesk.WatchNote entry in desk.Notebook.ToList()) {
             if (desk.ScoutingDossiers.Any(d => d.ArtistId == entry.Artist?.artistId)) continue;
 			SimulatedArtist artist = entry.Artist;

@@ -207,7 +207,7 @@ public partial class PlayerDeskPanel {
 		FirstWeekStep.Answer when desk.FirstWeekVisit is { } v && PlayerDesk.NeedsATime(v) => new[] { "TALK TO THEM", "END THE DAY" },
 		// Today, but not yet: the sets that fit before it's time to go glow with the wait (HighlightFirstWeekTarget); then
 		// the book, then going there.
-		FirstWeekStep.Answer when desk.FirstWeekVisitLater => new[] { "END THE CONVERSATION", "LET THEM GO", "CLOSE THE DIARY",
+		FirstWeekStep.Answer when desk.FirstWeekVisitLater => new[] { "END THE CONVERSATION", KeepCard, LetThemGo, "CLOSE THE DIARY",
 			(desk.FirstWeekLeaveAt ?? 0) - desk.NowMinute >= 180 ? "WAIT 3h" : "WAIT 1h" },
 		FirstWeekStep.Answer when desk.FirstWeekVisitToday => new[] { "GO THERE", "DIARY" },
 		FirstWeekStep.Answer when desk.FirstWeekVisit is { } v && PlayerDesk.Booked(v) => new[] { "END THE CONVERSATION", "CLOSE THE DIARY", "END THE DAY" },
@@ -266,7 +266,7 @@ public partial class PlayerDeskPanel {
 		}
 		// Both paths after a set are real choices, including when the Ear warned against this act.
 		if (modal.Count == 0 && desk.FirstWeekLooking && !VenueTalkActive && stagedSet != null && setRevealed) {
-			var choices = buttons.Where(b => b.Text is "TALK TO THEM" or "SIT DOWN ON TERMS" or "LET THEM GO").Cast<Control>().ToList();
+			var choices = buttons.Where(b => b.Text is "TALK TO THEM" or "SIT DOWN ON TERMS" || LeavesTheSet(b)).Cast<Control>().ToList();
 			if (choices.Count > 0) { GlowOnAll(choices); return; }
 		}
 		// The set the player chose and walked to: its LISTEN is the next thing to press.
@@ -275,15 +275,15 @@ public partial class PlayerDeskPanel {
 		// Choosing who to hear: with the sets listed, every one of them glows and the player picks (playtest 2026-11-26: a
 		// glowing FIND A SET over the open finder was a press that did nothing).
 		if (modal.Count == 0 && (step == FirstWeekStep.Hear || step == FirstWeekStep.Answer && desk.FirstWeekNeedsAnotherAct && theTalkArtistId == null)) {
-			var sets = buttons.Where(b => b.HasMeta("scouting_artist") && (b.Text is "GO & WAIT" or "LISTEN")
-				&& (streetPage != StreetPage.Map || b.HasMeta("first_week_map_set"))).Cast<Control>().ToList();
+			var sets = SetsToPointAt(buttons.Where(b => b.HasMeta("scouting_artist") && GoesToASet(b)
+				&& (streetPage != StreetPage.Map || b.HasMeta("first_week_map_set"))));
 			if (sets.Count > 0) { GlowOnAll(sets); return; }
 		}
 		// An act that asked to be heard again: its next set, then (at The Set) talking to it when it comes off the stand.
 		if (desk.FirstWeekHearAgainId is { } again && modal.Count == 0) {
-			bool atTheSet = buttons.Any(b => b.Text == "LET THEM GO");
+			bool atTheSet = buttons.Any(LeavesTheSet);
 			hit = atTheSet
-				? buttons.FirstOrDefault(b => theSetQueue.FirstOrDefault() == again ? b.Text is "TALK TO THEM" or "SIT DOWN ON TERMS" : b.Text == "LET THEM GO")
+				? buttons.FirstOrDefault(b => theSetQueue.FirstOrDefault() == again ? b.Text is "TALK TO THEM" or "SIT DOWN ON TERMS" : LeavesTheSet(b))
 				: buttons.FirstOrDefault(b => b.HasMeta("scouting_artist") && b.GetMeta("scouting_artist").AsString() == again);
 			// The sets are listed and theirs isn't among them yet: a day on.
 			if (hit == null && !atTheSet && buttons.Any(b => b.HasMeta("scouting_artist"))) hit = CalendarTrigger;
@@ -332,7 +332,7 @@ public partial class PlayerDeskPanel {
 		// A visit later today: every set that's over before it's time to leave glows, with the wait beside them.
 		if (step == FirstWeekStep.Answer && desk.FirstWeekVisitLater && modal.Count == 0 && buttons.Any(b => b.HasMeta("set_ends"))) {
 			int leave = desk.SceneDay * 24 * 60 + (desk.FirstWeekLeaveAt ?? 0);
-			var fits = buttons.Where(b => b.HasMeta("set_ends") && b.GetMeta("set_ends").AsInt32() <= leave && b.Text is "GO & WAIT" or "LISTEN").Cast<Control>().ToList();
+			var fits = SetsToPointAt(buttons.Where(b => b.HasMeta("set_ends") && b.GetMeta("set_ends").AsInt32() <= leave && GoesToASet(b)));
 			if (CalendarTrigger.IsVisibleInTree() && !CalendarTrigger.Disabled) fits.Add(CalendarTrigger);
 			if (fits.Count > 0) { GlowOnAll(fits); return; }
 		}
