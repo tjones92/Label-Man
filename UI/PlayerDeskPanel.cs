@@ -376,7 +376,7 @@ public partial class PlayerDeskPanel : Control {
 		var pages = new VBoxContainer();
 		paper.AddChild(pages);
 		fileLinks = new HBoxContainer { Visible = false };
-		fileLinks.AddThemeConstantOverride("separation", 14);
+		BuildSectionTabs();
 		pages.AddChild(fileLinks);
 		contentScroll.SizeFlagsVertical = SizeFlags.ExpandFill;
 		pages.AddChild(contentScroll);
@@ -4216,8 +4216,9 @@ public partial class PlayerDeskPanel : Control {
 		var node = new Label { Text = text };
 		bool file = FilesOpen && cashSlip.Visible;
 		node.AddThemeFontSizeOverride("font_size", file ? 21 : 20);
-		node.AddThemeFontOverride("font", file ? PaperTheme.Print : PaperTheme.SansBold);
-		node.AddThemeColorOverride("font_color", file && currentTab is 4 or LedgerTab ? new Color("294937") : Rust);
+		bool books = file && currentTab is 4 or LedgerTab;   // typed, like the dividers above them
+		node.AddThemeFontOverride("font", books ? PaperTheme.Elite : file ? PaperTheme.Print : PaperTheme.SansBold);
+		node.AddThemeColorOverride("font_color", books ? new Color("294937") : Rust);
 		if (formDepth > 0) StyleFormHeading(node);
 		if (help == null) { content.AddChild(node); return node; }
 		var row = new HBoxContainer();
