@@ -25,7 +25,7 @@ public partial class PlayerDeskPanel {
 
 		Heading("THE BAND ROOM");
 		if (!BandLife.RosterChurn) {
-			Body("Your acts keep their troubles to themselves in this build (lineup churn is switched off).");
+			Body("Nobody is waiting to see you.");
 			return;
 		}
 		Body("Who's waiting to see you, and how everyone in your acts is getting on. What you do in here changes " +
