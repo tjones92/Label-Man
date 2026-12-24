@@ -7,6 +7,8 @@ public partial class PlayerDeskPanel {
 	private StaffView staffView;
 	// The application form keeps its picks when the page rebuilds.
 	private int recruitSchedule, recruitSource;
+	// So does the promo man's briefing: changing the size of the push rebuilds it.
+	private string promoManRecord, promoManTown;
 
 	private static Label PersonnelLine(Container parent, string text, Font font, int size, Color ink) {
 		var line = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart,

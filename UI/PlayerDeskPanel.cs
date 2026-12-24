@@ -4040,6 +4040,8 @@ public partial class PlayerDeskPanel : Control {
 			var recPick = Option();
 			recPick.CustomMinimumSize = new Vector2(260, 36);
 			foreach (RecordRuntimeData r in released) recPick.AddItem($"\"{r.baseRecord.title}\"");
+			recPick.Selected = Math.Max(0, released.FindIndex(r => r.baseRecord.recordId == promoManRecord));
+			recPick.ItemSelected += i => promoManRecord = released[(int)i].baseRecord.recordId;
 			recRow.AddChild(recPick);
 			content.AddChild(recRow);
 
@@ -4049,6 +4051,8 @@ public partial class PlayerDeskPanel : Control {
 			var cityPick = Option();
 			cityPick.CustomMinimumSize = new Vector2(260, 36);
 			foreach (MarketCity c in cities) cityPick.AddItem(c.name);
+			cityPick.Selected = Math.Max(0, cities.FindIndex(c => c.cityId == promoManTown));
+			cityPick.ItemSelected += i => promoManTown = cities[(int)i].cityId;
 			cityRow.AddChild(cityPick);
 			content.AddChild(cityRow);
 
