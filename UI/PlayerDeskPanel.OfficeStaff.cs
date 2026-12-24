@@ -386,53 +386,33 @@ public partial class PlayerDeskPanel {
 		content.AddChild(sheet);
 		var rows = new VBoxContainer();
 		sheet.AddChild(rows);
-		void Assignment(string number, string task, string needed, string covered, string risk, OfficeDuty? movable = null, int place = 0) {
-			var row = new HBoxContainer();
-			rows.AddChild(row);
-			bool heading = number == "NO.";
-			void Cell(string value, int width, Color ink) {
-				var label = PersonnelLine(row, value, heading ? PaperTheme.SansBold : PaperTheme.Typed, heading ? 12 : 15, ink);
-				label.CustomMinimumSize = new Vector2(width, 0);
-				label.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-				if (width != 0) label.SizeFlagsHorizontal = SizeFlags.Fill;
-			}
-			Cell(number, 34, PaperTheme.Rust);
-			Cell(task, 0, PaperTheme.Ink);
-			Cell(needed, 98, PaperTheme.Ink);
-			Cell(covered, 119, PaperTheme.Ink);
-			Cell(risk, 135, heading || risk == "—" ? PaperTheme.Fade : PaperTheme.Oxblood);
-			if (movable is OfficeDuty duty) {
-				foreach (bool up in new[] { true, false }) {
-					var move = Btn(up ? "↑" : "↓");
-					move.CustomMinimumSize = new Vector2(36, 30);
-					move.Disabled = !desk.AtHome || (up ? place == 0 : place == 3);
-					move.TooltipText = up ? "Move up" : "Move down";
-					move.Pressed += () => Act(() => {
-						bool ok = desk.MoveOfficeDuty(duty, up ? -1 : 1, out string message);
-						if (!ok) Say(message, false);
-						return ok;
-					});
-					row.AddChild(move);
-				}
-			} else Cell(heading ? "MOVE" : "—", 76, PaperTheme.Rust);
-			rows.AddChild(new HSeparator());
-		}
-		Assignment("NO.", "ASSIGNMENT", "NEEDED", "COVERED", "AT RISK");
 		int mail = desk.OfficeMailingInTray?.MinutesLeft ?? 0;
-		int tickets = desk.Office.PickTickets.Count;
 		var duties = desk.OfficeDuties;
 		bool mailAhead = mail > 0 && duties.ToList().IndexOf(OfficeDuty.Mail) < duties.ToList().IndexOf(OfficeDuty.Phones);
 		for (int i = 0; i < duties.Count; i++) {
 			var duty = duties[i];
-			var (needed, covered, risk) = duty switch {
-				OfficeDuty.Phones => ("As needed", mailAhead ? "After mail" : "On shift", mailAhead ? "Lost orders" : "—"),
-				OfficeDuty.Accounts => ("As due", desk.OfficeCrew(OfficeRole.Distribution)?.Name ?? (employee.Authority is { Count: > 0 } ? "By the card" : "Owner"), "—"),
-				OfficeDuty.Mail => ($"{mail} min", mail == 0 ? "Tray empty" : mailAhead ? "First" : "Between calls", mail > 0 && !mailAhead ? "Late mailing" : "—"),
-				_ => (tickets > 0 ? Plural.Of(tickets, "ticket") : "Per order", desk.OfficeCrew(OfficeRole.ShippingClerk)?.Name ?? "When free", "—")
-			};
-			Assignment((i + 1).ToString(), PlayerDesk.DutyTitle(duty), needed, covered, risk, duty, i);
+			int place = i;
+			var row = new HBoxContainer();
+			rows.AddChild(row);
+			PersonnelLine(row, $"{i + 1}.  {PlayerDesk.DutyTitle(duty)}", PaperTheme.Typed, 16, PaperTheme.Ink).SizeFlagsVertical = SizeFlags.ShrinkCenter;
+			foreach (bool up in new[] { true, false }) {
+				var move = Btn(up ? "↑" : "↓");
+				move.CustomMinimumSize = new Vector2(36, 30);
+				move.Disabled = !desk.AtHome || (up ? place == 0 : place == duties.Count - 1);
+				move.TooltipText = up ? "Move up" : "Move down";
+				move.Pressed += () => Act(() => {
+					bool ok = desk.MoveOfficeDuty(duty, up ? -1 : 1, out string message);
+					if (!ok) Say(message, false);
+					return ok;
+				});
+				row.AddChild(move);
+			}
+			// Only a duty actually at risk says so.
+			string risk = duty == OfficeDuty.Phones && mailAhead ? "Orders may be lost while the mail goes first."
+				: duty == OfficeDuty.Mail && mail > 0 && !mailAhead ? "This mailing may go out late." : null;
+			if (risk != null) PersonnelLine(rows, risk, PaperTheme.Typed, 14, PaperTheme.Oxblood);
 		}
-		PersonnelLine(content, $"{desk.OfficeScheduledHours} h scheduled   ·   {employee.ProductiveMinutes} min worked   ·   {employee.ExtraMinutes} min overtime   ·   Strain {employee.Strain}", PaperTheme.Typed, 15, PaperTheme.Fade);
+		PersonnelLine(content, WeekSoFar(desk, employee), PaperTheme.Typed, 15, PaperTheme.Fade);
 		if (desk.OfficeLunchMinute is int lunchAt) {
 			PersonnelLine(content, "Lunch hour. Move it to keep the telephone covered when you're out.", PaperTheme.Typed, 15, PaperTheme.Fade);
 			var hours = new HFlowContainer();
@@ -457,6 +437,17 @@ public partial class PlayerDeskPanel {
 				return ok;
 			}));
 		}
+	}
+
+	/// <summary>The week's hours in a sentence. Strain is only mentioned once there is some.</summary>
+	private static string WeekSoFar(PlayerDesk desk, OfficeEmployment employee) {
+		static string Span(int minutes) => minutes < 60 ? Plural.Of(minutes, "minute")
+			: Plural.Of(minutes / 60, "hour") + (minutes % 60 > 0 ? " " + Plural.Of(minutes % 60, "minute") : "");
+		string line = $"{employee.Person.Name.Split(' ')[0]} is down for {desk.OfficeScheduledHours} hours this week";
+		if (employee.ProductiveMinutes > 0) line += $" and has worked {Span(employee.ProductiveMinutes)}";
+		if (employee.ExtraMinutes > 0) line += $", {Span(employee.ExtraMinutes)} of it overtime";
+		return line + (employee.Strain >= 6 ? ", and is worn out." : employee.Strain >= 4 ? ", and is asking for a lighter week."
+			: employee.Strain > 0 ? ", and is showing a little strain." : ".");
 	}
 
 	private void ChangeOfficeInstructions(PlayerDesk desk, bool mailFirst, bool extra, bool announceSuccess = true) => Act(() => {
