@@ -111,7 +111,7 @@ The sixteen titles and stable IDs below carry forward the handoff. Entries marke
 | **This Time For Sure** `this_time_for_sure` **(Prototype)** | Three consecutive flops. Commit to lean studio work or pressing. | Faster release prep, less precise Ear reads on those releases. | A lean Top 40 success versus two further flops. |
 | **Pay-Ooh-La** `pay_ooh_la` | Use payola after an in-game warning. Resolve a relevant station or DJ deal. | More leverage from that deal, greater scandal exposure. | Chart results for pushed singles and any recorded scandal. |
 | **Two Steps to Gold** `two_steps_to_gold` | A novelty dance single makes the Top 40. Pitch the dance record or book a related appearance. | Better novelty promotion for modest acts, faster decay. | Novelty dance Top 40 presence, with a two-quarter drought for contradiction. |
-| **Ink Outlasts Flesh** `ink_outlasts_flesh` | Sign a publishing-heavy deal or collect a first outside cover royalty. Negotiate publishing or pitch a catalog song. | Stronger publishing terms, colder interest from established acts. | Publishing’s share of label income and documented disputes or walkouts. |
+| **Ink Outlasts Flesh** `ink_outlasts_flesh` | Win publishing an act asked to keep, or collect $50 in outside cover royalties. Negotiate publishing or pitch a catalog song. | Stronger publishing terms, colder interest from established acts. | Publishing’s share of label income and documented disputes or walkouts. |
 
 ## 5. The office drawer
 

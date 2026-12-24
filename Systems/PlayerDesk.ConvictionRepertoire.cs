@@ -13,6 +13,8 @@ public sealed class ConvictionRepertoireEvidence {
 	public int StaffHits { get; set; }
 	public int PendingRadioDrops { get; set; }
 	public float PendingPlacementIncome { get; set; }
+	// Outside covers' publishing money toward Ink Outlasts Flesh; starts over once the card is offered.
+	public float OutsideRoyalties { get; set; }
 	public List<ConvictionPublishingWeek> PublishingWeeks { get; set; } = new();
 	public List<ConvictionPublishingDispute> PublishingDisputes { get; set; } = new();
 
@@ -21,6 +23,7 @@ public sealed class ConvictionRepertoireEvidence {
 		StaffHits = StaffHits,
 		PendingRadioDrops = PendingRadioDrops,
 		PendingPlacementIncome = PendingPlacementIncome,
+		OutsideRoyalties = OutsideRoyalties,
 		PublishingWeeks = new(PublishingWeeks ?? new()),
 		PublishingDisputes = new(PublishingDisputes ?? new())
 	};
@@ -31,6 +34,8 @@ public partial class PlayerDesk {
 	public const string PaintedMicrophonesId = "singers_painted_microphones";
 	public const string TwoStepsId = "two_steps_to_gold";
 	public const string InkOutlastsId = "ink_outlasts_flesh";
+	// About 5,000 copies of somebody else's record at the publisher's penny.
+	internal const float InkRoyaltyBar = 50f;
 
 	private ConvictionRepertoireEvidence ConvictionRepertoire => ConvictionMarket.Repertoire;
 
@@ -139,17 +144,21 @@ public partial class PlayerDesk {
 	private void ConsiderPublishingSigning(SimulatedArtist artist, ContractTermSheet sheet, ContractTermSheet? ask) {
 		if (sheet.LabelOwnsPublishing)
 			CreditConvictionWork(InkOutlastsId, 3, $"closing publishing terms with {artist.stageName}");
-		if (CanEarnConviction(InkOutlastsId, ConvictionDate) && sheet.LabelOwnsPublishing &&
-			(ask?.LabelOwnsPublishing == false || sheet.TermYears >= 2 && OwnMaterialAct(artist))) {
+		// Most acts leave the publishing with the label unasked, so only publishing the act wanted to keep earns the card.
+		if (CanEarnConviction(InkOutlastsId, ConvictionDate) && sheet.LabelOwnsPublishing && ask?.LabelOwnsPublishing == false) {
 			OfferConviction(new(InkOutlastsId, "Ink Outlasts Flesh", ExecutiveVoice.Fixer, ConvictionDate, artist.artistId, artist.stageName),
-				$"The Fixer offers Ink Outlasts Flesh. The label secured the publishing on {artist.stageName}’s deal.");
+				$"The Fixer offers Ink Outlasts Flesh. {artist.stageName} wanted to keep the publishing, and signed it over.");
 		}
 	}
 
 	internal void RecordOutsideCoverRoyalty(string songId, string title, string buyer, float amount) {
 		if (amount <= 0f || Label == null || !CanEarnConviction(InkOutlastsId, ConvictionDate)) return;
+		ConvictionRepertoire.OutsideRoyalties += amount;
+		float total = ConvictionRepertoire.OutsideRoyalties;
+		if (total < InkRoyaltyBar) return;
+		ConvictionRepertoire.OutsideRoyalties = 0f;
 		OfferConviction(new(InkOutlastsId, "Ink Outlasts Flesh", ExecutiveVoice.Fixer, ConvictionDate, songId, title),
-			$"The Fixer offers Ink Outlasts Flesh. An outside cut of “{title}” brought in ${amount:N2} in publishing money from {buyer}.");
+			$"The Fixer offers Ink Outlasts Flesh. Other labels’ records of your songs have paid you ${total:N2} in publishing money, the latest from {buyer} for “{title}”.");
 	}
 
 	private void CreditPublishingNegotiation(ContractTalk talk, ContractTermSheet offer) {

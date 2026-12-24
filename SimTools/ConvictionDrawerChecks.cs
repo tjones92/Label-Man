@@ -541,8 +541,10 @@ public partial class ConvictionDrawerChecks : Node {
 		desk.ReadRepertoireWeek(market, new() { blood, dance }, date.AddDays(7));
 		Check(!desk.ConvictionOffers.Any(offer => offer.Id == PlayerDesk.PaintedMicrophonesId), "staff hits count distinct singles");
 		desk.ReadRepertoireWeek(market, new() { flip }, date.AddDays(14));
-		desk.RecordOutsideCoverRoyalty("drawer-placed-song", "Still Singing", "Another Label", 12f);
-		desk.RecordOutsideCoverRoyalty("drawer-placed-song", "Still Singing", "Another Label", 14f);
+		desk.RecordOutsideCoverRoyalty("drawer-placed-song", "Still Singing", "Another Label", 2.67f);
+		Check(!desk.ConvictionOffers.Any(offer => offer.Id == PlayerDesk.InkOutlastsId), "a few dollars of outside royalties do not earn a conviction");
+		desk.RecordOutsideCoverRoyalty("drawer-placed-song", "Still Singing", "Another Label", PlayerDesk.InkRoyaltyBar);
+		desk.RecordOutsideCoverRoyalty("drawer-placed-song", "Still Singing", "Another Label", PlayerDesk.InkRoyaltyBar);
 		string[] ids = { PlayerDesk.BloodGroovesId, PlayerDesk.PaintedMicrophonesId, PlayerDesk.TwoStepsId, PlayerDesk.InkOutlastsId };
 		Check(ids.All(id => desk.ConvictionOffers.Count(offer => offer.Id == id) == 1),
 			"the chart, distinct staff hits and outside royalty each unlock their respective card once");

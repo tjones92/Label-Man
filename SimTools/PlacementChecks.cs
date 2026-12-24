@@ -129,7 +129,7 @@ public partial class PlacementChecks : Node {
 			// Sign from the office: the advance comes out of the buyer's cash; the song is held for its acts.
 			// Too late in the day to make it back: sleep in town and drive in the morning.
 			if (!desk.AtHome && !desk.DriveHome(out _)) { clock.EndDay(); Check(desk.DriveHome(out var drive), "Drive home the next morning: " + drive); }
-			if (clock.CurrentHour + PlayerDesk.MasterSignHours > 22) clock.EndDay();
+			if (clock.CurrentHour + PlayerDesk.MasterSignHours > clock.HardStopHour) clock.EndDay();
 			cash = Money(desk); float bankCash = label.cashReserves, buyerCash = X.cashReserves;
 			Check(desk.AcceptPlacementOffer(offer.Id, out var signed), "Sign: " + signed);
 			var deal = desk.Placements.Last();
