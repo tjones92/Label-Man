@@ -466,6 +466,8 @@ public static class SimulationArguments {
         // 2026-12-24: town Top 40s and the Breakouts box (TownHitsDesign.md phase 2). Read only by the trade paper, and only
         // with a player label. Control: --no-town-charts.
         "--town-charts",
+        // A new single leans to its home town within its own region, fading over these weeks. Control: --town-home-pull=0.
+        "--town-home-pull=3.5",
     };
 
     private static readonly string[] Profile = StatureFanbaseProfile

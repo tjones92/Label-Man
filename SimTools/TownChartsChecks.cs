@@ -30,6 +30,10 @@ public partial class TownChartsChecks : Node {
 			// record -> whether it was ever on the Hot 100, for every record a town list or the box printed
 			var listed = new HashSet<string>(); var boxed = new HashSet<string>(); var charted = new HashSet<string>();
 			double sharedSum = 0; int sharedCount = 0, boxRows = 0, surveys = 0, newBoxed = 0;
+			int localTens = 0, tenRows = 0;
+			// One line per town and record, as the history counts a station's list: (first week listed, best place).
+			var pairs = new Dictionary<(string Town, string Id), (int First, int Best)>();
+			var places_ = new List<(string Id, int Week, int Rank)>();
 			var timer = new Stopwatch(); double settleMs = 0, weekMs = 0;
 			while (chart.GetCurrentChartWeek() < weeks) {
 				timer.Restart(); clock.DebugAdvanceWeek(); weekMs += timer.Elapsed.TotalMilliseconds;
@@ -56,6 +60,14 @@ public partial class TownChartsChecks : Node {
 						Check0(pair.Value <= sold + .5f, $"{region.Key}: towns {pair.Value:F0} within the region's {sold}");
 					}
 				}
+				foreach (var rows in survey.Towns.Values) foreach (var row in rows.Take(10)) { tenRows++; if (row.Local) localTens++; }
+				foreach (var town in survey.Towns)
+					for (int i = 0; i < town.Value.Count; i++) {
+						var key = (town.Key, town.Value[i].RecordId);
+						pairs[key] = pairs.TryGetValue(key, out var held) ? (held.First, Math.Min(held.Best, i + 1)) : (survey.Week, i + 1);
+						places_.Add((key.Item2, survey.Week, i + 1));
+					}
+				foreach (var r in chart.GetAllRecords()) if (r.peakPosition > 0) charted.Add(r.baseRecord.recordId);
 				var tens = survey.Towns.Values.Select(rows => rows.Take(10).Select(r => r.RecordId).ToHashSet()).Where(s => s.Count == 10).ToList();
 				for (int i = 0; i < tens.Count; i++)
 					for (int j = i + 1; j < tens.Count; j++) { sharedSum += tens[i].Count(tens[j].Contains) / 10.0; sharedCount++; }
@@ -119,7 +131,15 @@ public partial class TownChartsChecks : Node {
 			int Never(HashSet<string> set) => set.Count(id => !charted.Contains(id));
 			GD.Print($"MEASURE weeks={weeks} townListRecords={listed.Count} neverChartNationally={(double)Never(listed) / Math.Max(1, listed.Count):P1} " +
 				$"topTenShared={sharedSum / Math.Max(1, sharedCount):P0} boxedRecords={boxed.Count} boxedLaterChart={1 - (double)Never(boxed) / Math.Max(1, boxed.Count):P0} " +
-				$"boxPerWeek={(double)boxRows / surveys:F1} newPerWeek={(double)newBoxed / surveys:F1}");
+				$"boxPerWeek={(double)boxRows / surveys:F1} newPerWeek={(double)newBoxed / surveys:F1} localInTopTens={(double)localTens / Math.Max(1, tenRows):P1} pull={TownSales.HomePullWeeks}");
+			// Only lines first listed with at least 12 weeks left to chart in.
+			string Share(IEnumerable<bool> never) { var l = never.ToList(); return l.Count == 0 ? "-" : $"{(double)l.Count(x => x) / l.Count:P1}"; }
+			var early = pairs.Where(p => p.Value.First <= weeks - 12).ToList();
+			string Lines(int best, Func<string, bool> town) => Share(early.Where(p => p.Value.Best <= best && town(p.Key.Town)).Select(p => !charted.Contains(p.Key.Id)));
+			string[] history = { "los_angeles", "chicago", "minneapolis", "new_york" };
+			GD.Print($"PAIRS lines={early.Count} neverTop40={Lines(40, _ => true)} neverTop20={Lines(20, _ => true)} neverTop10={Lines(10, _ => true)} " +
+				$"historyCities={Lines(40, history.Contains)} distinctRecords={Share(early.Select(p => p.Key.Id).Distinct().Select(id => !charted.Contains(id)))} " +
+				"places " + string.Join(" ", new[] { 1, 11, 21, 31 }.Select(lo => $"{lo}-{lo + 9}={Share(places_.Where(x => x.Week <= weeks - 12 && x.Rank >= lo && x.Rank < lo + 10).Select(x => !charted.Contains(x.Id)))}")));
 			GD.Print($"TIMING settleMs={settleMs:F0} meanWeekMs={weekMs / surveys:F0}");
 			GD.Print($"TOWN_CHARTS_CHECKS_PASS checks={checks}");
 			GetTree().Quit(0);

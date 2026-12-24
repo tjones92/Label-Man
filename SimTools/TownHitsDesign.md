@@ -204,6 +204,30 @@ Checks: `SimTools/TownChartsChecks.tscn`. One world (seed 1001), 30 weeks, **no 
 - The town step takes about 8 ms in a week of about 3 s (early 1960; a late-decade world was not timed). The survey adds about 350 KB to a save.
 - A 12-week world with no player is byte-identical with the switch on. The DJ's line is not covered by a check.
 
+### Home pull, tried (2026-12-24)
+
+`--town-home-pull=WEEKS`, on at 3.5 by default (`--town-home-pull=0` turns it off). In the home town's own region the home town takes exp(-age / WEEKS) of what its neighbours would have had. Sales are identical with and without
+it, so each world is its own control. 30 weeks, seeds 1001 / 2002 / 3003; the one-week fade ran on 1001 only.
+
+| Measure | History | Off | 1 week | 3.5 weeks |
+|---|--:|--:|--:|--:|
+| Records listed anywhere that never chart (each counted once; not comparable with history) | | 10-12% | 26% | 40-45% |
+| Two towns' Top 10s shared | 39% | 41-45% | 44% | 35-40% |
+| Breakouts that later chart | 51% | 50-80% (10-14 records) | 49% | 42-54% |
+| Breakouts box per week | about 7 | 0.6-0.8 | 3.5 | 9.5-10 |
+| Local records among town Top 10 places | | 8-9% | 9% | 16-19% |
+
+**Never charting, counted as the history counts it** (one line per town and record; lines first listed by week 28 of 40, so each had 12 weeks to chart):
+
+| Lines that never chart | History | Off | 1 week (1001) | 3.5 weeks |
+|---|--:|--:|--:|--:|
+| Town Top 40 | 16.5% | 1.4-2.2% | 3.4% | 5.1-5.8% |
+| Top 20 | 8.9% | 0.1-0.4% | 1.0% | 2.6-3.7% |
+| Top 10 | 5.7% | 0.0-0.1% | 0.4% | 1.9-2.6% |
+| Los Angeles, Chicago, Minneapolis, New York | 16.5% | 0.9-1.8% | 2.0% | 2.5-3.5% |
+
+The game matches the paper model (2-3% off, 4-5% at 3.5 weeks). Every setting is below history, which itself leans high. The earlier 40% counted each record once across all towns.
+
 ## Decisions (author, 2026-12-24)
 
 1. **Towns near home do not open free for the player.** Driving to them is the early game. Rivals keep their 250 miles.

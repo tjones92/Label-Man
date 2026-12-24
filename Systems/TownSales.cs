@@ -41,6 +41,13 @@ public static class TownSales {
 	/// <summary>Checks only; null reads the command line again.</summary>
 	internal static void SetForChecks(bool? on) => enabled = on;
 
+	/// <summary>--town-home-pull=WEEKS: in its own region a new single's copies lean to the act's home town, by
+	/// exp(-age / WEEKS): all of them in the release week, fading to the plain split. 3.5 in the default profile; 0 is off.</summary>
+	public const string HomePullPrefix = "--town-home-pull=";
+	private static float? homePull;
+	public static float HomePullWeeks => homePull ??= SimulationArguments.Get().FirstOrDefault(a => a.StartsWith(HomePullPrefix, StringComparison.Ordinal)) is { } a
+		? float.Parse(a[HomePullPrefix.Length..], System.Globalization.CultureInfo.InvariantCulture) : 0f;
+
 	private static TownSalesSaveData state = new();
 
 	internal static TownSalesSaveData Capture() =>
@@ -130,6 +137,12 @@ public static class TownSales {
 			Record single = record?.baseRecord;
 			if (single == null || single.format == ReleaseFormat.Album) continue;
 			copies.Clear();
+			string home = null;
+			float pull = 0f;
+			if (HomePullWeeks > 0f && record.regionalData.Count > 0) {
+				home = CityReach.HomeCityId(charts.GetLabelById(single.labelId), ArtistManager.Instance?.GetArtist(single.artistId));
+				pull = MathF.Exp(-record.weeksSinceRelease / HomePullWeeks);
+			}
 			Genre genre = GenreCatalog.MapLegacy(single.primaryGenre, year);
 			foreach (var pair in record.regionalData) {
 				int units = LocalPromotion.Units(pair.Value, LocalPromotion.FeedbackGroup.Audience);
@@ -144,8 +157,16 @@ public static class TownSales {
 					total += weights[i];
 				}
 				if (total <= 0f) continue;
-				foreach (var (p, i, town) in region)
-					if (town != null) copies[town.cityId] = copies.GetValueOrDefault(town.cityId) + units * weights[i] / total;
+				float homeShare = 0f;
+				if (pull > 0f)
+					foreach (var (p, i, town) in region) if (town?.cityId == home) homeShare = weights[i] / total;
+				foreach (var (p, i, town) in region) {
+						if (town == null) continue;
+						float share = weights[i] / total;
+						// Only in the home town's own region: it gains what its neighbours give up.
+						if (homeShare > 0f) share = town.cityId == home ? share + (1f - share) * pull : share * (1f - pull);
+						copies[town.cityId] = copies.GetValueOrDefault(town.cityId) + units * share;
+					}
 			}
 			if (trunk.TryGetValue(single.recordId, out var sold))
 				foreach (var pair in sold) copies[pair.Key] = copies.GetValueOrDefault(pair.Key) + pair.Value;
