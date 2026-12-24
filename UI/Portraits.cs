@@ -159,6 +159,21 @@ public static class Portraits {
 		}
 	}
 
+	/// <summary>The people the player is likely to see next, likeliest first: the roster and its managers, the shops in town,
+	/// the Rolodex, then the acts on the scouting pad. A read of what's there already, for painting ahead.</summary>
+	public static IEnumerable<PortraitSitter> Likely(PlayerDesk desk) {
+		if (desk?.Label == null) yield break;
+		var roster = desk.Roster.Where(a => a != null).ToList();
+		foreach (var act in roster) foreach (var sitter in Act(act)) yield return sitter;
+		foreach (var act in roster) if (ManagerIdentity.Today(act) is { } who) yield return Manager(act, who);
+		foreach (var stop in desk.StopsInCity(desk.CurrentCityId)) if (stop.Kind == PlayerDesk.StopKind.Shop) yield return Dealer(stop);
+		foreach (var entry in desk.Rolodex)
+			yield return PlayerDeskPanel.DjSitter(entry, ChartManager.Instance?.GetDeejay(entry.djId), ChartManager.Instance?.GetRadioStation(entry.stationId));
+		foreach (RolodexRole role in Enum.GetValues<RolodexRole>())
+			foreach (var card in RolodexDirectory.Cards(desk, role)) if (card.Sitter.Id != null) yield return card.Sitter;
+		foreach (var note in desk.Notebook) if (note.Artist != null) foreach (var sitter in Act(note.Artist)) yield return sitter;
+	}
+
 	/// <summary>A plain painted backdrop for a color portrait, one per person.</summary>
 	public static Color Backdrop(string key) => BackdropPaint[(int)(Unit(key, "backdrop") * BackdropPaint.Length)];
 	private static readonly Color[] BackdropPaint = { new("7b929d"), new("b28658"), new("719b94"), new("8a9a78"), new("bd9960"), new("a88572") };

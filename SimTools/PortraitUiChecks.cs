@@ -105,6 +105,36 @@ public partial class PortraitUiChecks : Node {
 			Check(bookers.Where(w => w.Name.StartsWith("Wilma ") || w.Name.StartsWith("Nell ")).All(w => w.Female) && bookers.Where(w => w.Name.StartsWith("Walt ")).All(w => !w.Female),
 				"a booker's name and pronouns agree");
 
+			// ── packing ──
+			var plain = Image.CreateEmpty(420, 480, false, Image.Format.Rgba8);
+			for (int y = 0; y < 480; y++) for (int x = 0; x < 420; x++) {
+				float cover = Mathf.Clamp((x + y - 200) / 60f, 0f, 1f), tooth = ((x * 7 + y * 13) % 11 - 5) / 200f;
+				plain.SetPixel(x, y, new Color((0.85f * y / 480f + tooth) * cover, (0.3f + 0.3f * x / 420f + tooth) * cover, (0.25f + tooth) * cover, cover));
+			}
+			plain.GenerateMipmaps();
+			PortraitPacker.Pack(plain); // the first call also compiles it
+			ulong packStart = Time.GetTicksUsec();
+			var packed = PortraitPacker.Pack(plain);
+			GD.Print($"  packed in {(Time.GetTicksUsec() - packStart) / 1000f:0.0} ms");
+			Check(packed.GetData().Length < plain.GetData().Length / 3.9f, "a packed portrait takes a quarter of the memory");
+			packed.Decompress();
+			for (int level = 0; level < 5; level++) {
+				byte[] was = plain.GetData(), now = packed.GetData();
+				int from = (int)plain.GetMipmapOffset(level), size = (420 >> level) * (480 >> level) * 4, at = (int)packed.GetMipmapOffset(level);
+				double miss = Enumerable.Range(0, size).Sum(i => Math.Pow(was[from + i] - now[at + i], 2)) / size;
+				if (Math.Sqrt(miss) > 6) throw new InvalidOperationException($"packing changes the picture: level {level} is off by {Math.Sqrt(miss):0.0}");
+				GD.Print($"  level {level} off by {Math.Sqrt(miss):0.00} of 255");
+			}
+			Check(true, "and still looks the same at every size");
+
+			// ── painting ahead ──
+			if (Windowed) {
+				PortraitStudio.Open();
+				ulong opened = Time.GetTicksMsec();
+				while (!shops.All(s => PortraitStudio.Has(Portraits.Dealer(s))) && Time.GetTicksMsec() - opened < 30000) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+				Check(shops.All(s => PortraitStudio.Has(Portraits.Dealer(s))), $"the {shops.Count} shop owners in town are painted before anybody asks, in {Time.GetTicksMsec() - opened} ms");
+			}
+
 			// ── contact sheets ──
 			PortraitPhoto Color(PortraitSitter sitter, Color backdrop) => new PortraitPhoto().Set(sitter, new Vector2(140, 175), PhotoFinish.Color, null, backdrop);
 			var managed = acts.Select(a => (Act: a, Who: ManagerIdentity.Today(a))).Where(x => x.Who != null).GroupBy(x => x.Who.Kind).OrderBy(g => g.Key).ToList();

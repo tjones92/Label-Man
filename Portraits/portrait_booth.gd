@@ -1,7 +1,9 @@
 extends SubViewport
-## Returns a cropped 2D texture. Multiple edits in one frame produce one capture.
+## Poses a sitter and photographs them on a transparent ground. The texture is live.
+## Multiple edits in one frame produce one picture.
 
-signal portrait_ready(texture: ImageTexture)
+## The sitter is posed and this viewport draws in the frame now being prepared.
+signal posed
 
 const Head = preload("res://Portraits/portrait_head.gd")
 const DNA = preload("res://Portraits/portrait_dna.gd")
@@ -12,9 +14,6 @@ const CAMERA_DISTANCE := 4.0
 const VIEW_HEIGHT := 0.440
 const DEFAULT_ANGLE := -360 # Seeded candid pose. Other values are angles in degrees.
 
-## Raw captures kept for quick returns while editing.
-var cache_limit := 24
-
 var _head := Head.new()
 var _camera := Camera3D.new()
 var _requested_genes := PackedInt32Array()
@@ -22,9 +21,7 @@ var _requested_seed := ""
 var _requested_angle := DEFAULT_ANGLE
 var _requested_hair := 0
 var _requested_outfit := 0
-var _requested_key := ""
-var _cache: Dictionary[String, ImageTexture] = {}
-var _recent: Array[String] = []
+var _waiting := false
 
 
 func _ready() -> void:
@@ -34,7 +31,6 @@ func _ready() -> void:
 	own_world_3d = true
 	msaa_3d = Viewport.MSAA_2X
 	render_target_update_mode = SubViewport.UPDATE_DISABLED
-	set_process(false)
 	add_child(_head)
 	_camera.fov = rad_to_deg(2.0 * atan(VIEW_HEIGHT * 0.5 / CAMERA_DISTANCE))
 	_camera.near = 1.0
@@ -55,37 +51,22 @@ func request_portrait(genes: PackedInt32Array, angle: int, seed_text := "", hair
 	_requested_angle = angle
 	_requested_hair = hair
 	_requested_outfit = outfit
-	_requested_key = "%d:%d:%d:%s:%s" % [angle, hair, outfit, seed_text.sha256_text(), str(genes)]
-	set_process(true)
+	if not _waiting:
+		_waiting = true
+		_pose.call_deferred()
 
 
-func _process(_delta: float) -> void:
-	set_process(false)
-	var key := _requested_key
+func _pose() -> void:
+	_waiting = false
 	if DisplayServer.get_name() == "headless":
 		return
-	var capture: ImageTexture = _cache.get(key)
-	if capture == null:
-		_head.apply_dna(_requested_genes, _requested_seed)
-		_head.set_wardrobe(_requested_hair, _requested_outfit)
-		if _requested_angle == DEFAULT_ANGLE:
-			_head.pose(DNA.bell(_requested_seed, "turn", Head.MAX_TURN),
-				lerpf(-2.0, 2.0, DNA.roll(_requested_seed, "tilt")),
-				lerpf(-2.5, 2.5, DNA.roll(_requested_seed, "roll")))
-		else:
-			_head.pose(-_requested_angle, 0.0, 0.0)
-		render_target_update_mode = SubViewport.UPDATE_ONCE
-		await RenderingServer.frame_post_draw
-		var image := get_texture().get_image()
-		if image == null or image.is_empty():
-			push_error("The portrait viewport returned an empty frame.")
-			return
-		capture = ImageTexture.create_from_image(image)
-		_cache[key] = capture
-
-	_recent.erase(key)
-	_recent.append(key)
-	while _recent.size() > cache_limit:
-		_cache.erase(_recent.pop_front())
-	if key == _requested_key:
-		portrait_ready.emit(capture)
+	_head.apply_dna(_requested_genes, _requested_seed)
+	_head.set_wardrobe(_requested_hair, _requested_outfit)
+	if _requested_angle == DEFAULT_ANGLE:
+		_head.pose(DNA.bell(_requested_seed, "turn", Head.MAX_TURN),
+			lerpf(-2.0, 2.0, DNA.roll(_requested_seed, "tilt")),
+			lerpf(-2.5, 2.5, DNA.roll(_requested_seed, "roll")))
+	else:
+		_head.pose(-_requested_angle, 0.0, 0.0)
+	render_target_update_mode = SubViewport.UPDATE_ONCE
+	posed.emit()

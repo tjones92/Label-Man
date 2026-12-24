@@ -33,7 +33,6 @@ func _run() -> void:
 
 	await _crowd_sheet(renderer, directory)
 
-	# The crowd has pushed this sitter out of the booth cache.
 	for i in 2:
 		renderer.request_character(Studio.SAMPLE_SEEDS[0])
 		var again: Image = await _capture(renderer)

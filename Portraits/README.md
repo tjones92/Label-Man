@@ -31,13 +31,19 @@ Then run the baker, which needs Python with numpy, scipy and Pillow. Everything 
 python Portraits/Tools/bake_paint.py
 ```
 
+The neutral head itself is `Paint/head.res`. `Tools/bake_head.gd` cuts it from `Art/Characters/defaultmale.glb`; rerun that only if the model, its weights or the cut change.
+
+```powershell
+godot --headless --path . --script res://Portraits/Tools/bake_head.gd
+```
+
 It also saves `tmp/portrait-registration.png`, the average of each cast. Blurred eyes or lips there mean a misplaced landmark.
 
 New charts must import with **Fix Alpha Border** off, because alpha holds data. Copy the `.import` settings of a neighboring chart. Adding a face or hairstyle changes which one existing seeds pick.
 
 ## Rendering outside the studio
 
-Reuse one renderer in a graphical Godot scene. Supply a persistent character ID and optionally an age in years. The default age comes from the seed. The renderer coalesces rapid changes, so await each result before requesting another character in a batch. The booth caches 24 raw captures. Copy the live finished texture to keep multiple portraits on screen.
+Reuse one renderer in a graphical Godot scene. Supply a persistent character ID and optionally an age in years. The default age comes from the seed. The renderer coalesces rapid changes, so await each result before requesting another character in a batch. All passes draw in one frame. Copy the live finished texture to keep multiple portraits on screen.
 
 ```gdscript
 var renderer := preload("res://Portraits/portrait_renderer.gd").new()
@@ -51,13 +57,20 @@ The optional third and fourth arguments select hair and outfit. Use -1 for seede
 
 ## In the game
 
-`UI/Portraits.cs` casts people: who they are, their age on today's date, and hair and clothes for their music or job. `UI/PortraitStudio.cs` paints them one at a time through `portrait_renderer.gd` and keeps the recent prints. `PortraitPhoto` shows up to four sitters through `portrait_print.gdshader` in one of three finishes:
+`UI/Portraits.cs` casts people: who they are, their age on today's date, and hair and clothes for their music or job. `UI/PortraitStudio.cs` paints them one at a time through `portrait_renderer.gd` and keeps the last 256 prints. `PortraitPhoto` shows up to four sitters through `portrait_print.gdshader` in one of three finishes:
 
 - `Glossy`: black and white, for files, sleeves, Rolodex cards and anyone on the phone.
 - `Color`: people in the room with the player.
 - `Newsprint`: the glossy through a dot screen, for the morning paper.
 
 A person's ID carries the face, so use the same ID everywhere that person appears. Complexion follows the background the naming lexicon gives their first name. Nothing is saved and no random stream is used. Headless runs show the backdrop only.
+
+A new face takes about 50 ms and holds up no frame:
+
+- `portrait_shelf.gd` loads paint files in the background. It is GDScript because the C# garbage collector can collide with refetching a resource it is letting go.
+- `portrait_shrink.gdshader` scales the finish to print size in the same frame. The game reads the print back a frame later, when that no longer stalls.
+- `UI/PortraitPacker.cs` packs each print as DXT5, 0.27 MB instead of 1.07. Godot's own `Image.compress` only works in the editor, not in an exported game.
+- With nobody waiting, the studio paints the people the player is likely to meet (`Portraits.Likely`): the roster and its managers, shops in town, the Rolodex and the scouting pad.
 
 `SimTools/PortraitUiChecks.tscn` checks the casting and saves contact sheets and page screenshots to `SimLogs/portraits-*.png`.
 

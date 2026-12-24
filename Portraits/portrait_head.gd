@@ -3,7 +3,8 @@ extends Node3D
 ## and reshaped in the vertex shader. Paint/ is baked by Tools/bake_paint.py.
 
 const DNA = preload("res://Portraits/portrait_dna.gd")
-const MODEL = preload("res://Art/Characters/defaultmale.glb")
+# The neutral head with its eyes, baked by Tools/bake_head.gd.
+const SKULL = preload("res://Portraits/Paint/head.res")
 const SKIN_SHADER = preload("res://Portraits/portrait_skin.gdshader")
 const HAIR_SHADER = preload("res://Portraits/portrait_hair.gdshader")
 const BUST_SHADER = preload("res://Portraits/portrait_bust.gdshader")
@@ -18,13 +19,6 @@ const PAINT := "res://Portraits/Paint/%s.png"
 const DYES := [Color("#7c3b36"), Color("#7c4a2c"), Color("#40555a"), Color("#c07c24"),
 	Color("#6f858a"), Color("#b9583d"), Color("#696740"), Color("#5f3f4c")]
 
-# Godot reports zero for the mesh-level defaults of this GLB.
-const AUTHORED_WEIGHTS := {
-	"$md-$as-$ma-$yn": 0.3267660140991211,
-	"$md-$ca-$ma-$yn": 0.3267660140991211,
-	"$md-$af-$ma-$yn": 0.3267660140991211,
-	"$md-universal-$ma-$yn-$av$mu-$av$wg": 0.9901999831199646,
-}
 const EYE_LINE := 1.6205
 # Windows match the baker: left, top, width and height in millimeters.
 const HAIR_WINDOW := Rect2(-145, 165, 290, 280)
@@ -58,15 +52,7 @@ func _ready() -> void:
 	_skin.set_shader_parameter("mustache_paint", MUSTACHE)
 	add_child(_head)
 
-	var model := MODEL.instantiate()
-	for source: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-		match source.get_active_material(0).resource_name:
-			"Human.body":
-				_add_mesh(_head, _head_mesh(source), _skin)
-			"Human.low-poly":
-				# The eyes continue the same painting behind the lids.
-				_add_mesh(_head, _paintable(source.mesh.surface_get_arrays(0)), _skin)
-	model.free()
+	_add_mesh(_head, SKULL, _skin)
 	var contour := _skin.duplicate() as ShaderMaterial
 	contour.set_shader_parameter("backing", true)
 	_backing = contour
@@ -107,6 +93,28 @@ func apply_dna(genes: PackedInt32Array, seed_text := "") -> void:
 	_bust.set_shader_parameter("dye", Vector3(dye.r, dye.g, dye.b))
 
 
+static func face_files() -> PackedStringArray:
+	var files := PackedStringArray()
+	for i in DNA.PLATE_TONES.size():
+		files.append(PAINT % ("face_%02d" % i))
+	return files
+
+
+## Everything apply_dna and set_wardrobe will load for this sitter.
+static func paint_files(genes: PackedInt32Array, seed_text: String, hair: int, outfit: int) -> PackedStringArray:
+	var plates := DNA.plates(genes, seed_text)
+	var files := PackedStringArray()
+	for part in ["head", "eyes", "nose", "mouth"]:
+		var face := PAINT % ("face_%02d" % plates[part])
+		if face not in files:
+			files.append(face)
+	for piece in ["hair_%02d" % (hair - 1), "bust_%02d" % (maxi(outfit, 1) - 1)]:
+		for file: String in [PAINT % piece, PAINT % (piece + "_mask")]:
+			if ResourceLoader.exists(file):
+				files.append(file)
+	return files
+
+
 ## Zero leaves a slot empty. Positive numbers pick from the name lists.
 func set_wardrobe(hair: int, outfit: int) -> void:
 	# Women's hair falls in front of the ears.
@@ -138,45 +146,6 @@ func pose(turn: float, tilt: float, roll: float) -> void:
 func _set_all(paint: ShaderMaterial, values: Dictionary) -> void:
 	for key: String in values:
 		paint.set_shader_parameter(key, values[key])
-
-
-func _head_mesh(body: MeshInstance3D) -> ArrayMesh:
-	var mesh := body.mesh as ArrayMesh
-	var arrays := mesh.surface_get_arrays(0)
-	var basis: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var vertices := basis.duplicate()
-	var shapes := mesh.surface_get_blend_shape_arrays(0)
-	for i in shapes.size():
-		var key := mesh.get_blend_shape_name(i)
-		var weight: float = AUTHORED_WEIGHTS.get(key, 0.0 if key.begins_with("$md-$fe-") else body.get_blend_shape_value(i))
-		if is_zero_approx(weight):
-			continue
-		var target: PackedVector3Array = shapes[i][Mesh.ARRAY_VERTEX]
-		for v in vertices.size():
-			vertices[v] += weight * (target[v] - basis[v])
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	# The painted bust replaces everything under the jaw.
-	var kept := PackedInt32Array()
-	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-	for i in range(0, indices.size(), 3):
-		if vertices[indices[i]].y > 1.48 and absf(vertices[indices[i]].x) < 0.12:
-			kept.append_array(indices.slice(i, i + 3))
-	arrays[Mesh.ARRAY_INDEX] = kept
-	return _paintable(arrays)
-
-
-func _paintable(source: Array) -> ArrayMesh:
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	for channel in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_INDEX]:
-		arrays[channel] = source[channel]
-	var landmarks := PackedVector2Array()
-	for point: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
-		landmarks.append(Vector2(point.x, point.y - EYE_LINE) * 1000.0)
-	arrays[Mesh.ARRAY_TEX_UV2] = landmarks
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
 
 
 func _shell(window: Rect2, cells: Vector2i, depth: Callable) -> ArrayMesh:

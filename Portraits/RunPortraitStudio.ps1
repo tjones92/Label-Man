@@ -19,8 +19,7 @@ if (-not $Godot) {
 
 $repo = Split-Path -Parent $PSScriptRoot
 $studio = Join-Path $repo 'tmp/portrait-studio'
-$assets = Join-Path $repo 'Art/Characters'
-New-Item -ItemType Directory -Force -Path (Join-Path $studio 'Portraits/Paint'), (Join-Path $studio 'Art/Characters') | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $studio 'Portraits/Paint') | Out-Null
 
 # Drop copies of files that have since been renamed or removed here.
 foreach ($folder in 'Portraits', 'Portraits/Paint') {
@@ -35,8 +34,6 @@ Get-ChildItem -LiteralPath $PSScriptRoot -File |
     Copy-Item -Destination (Join-Path $studio 'Portraits') -Force
 Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'Paint') -File |
     Copy-Item -Destination (Join-Path $studio 'Portraits/Paint') -Force
-Get-ChildItem -LiteralPath $assets -File -Filter 'defaultmale.glb*' |
-    Copy-Item -Destination (Join-Path $studio 'Art/Characters') -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'standalone.godot.txt') -Destination (Join-Path $studio 'project.godot') -Force
 
 & $Godot --headless --path $studio --import

@@ -278,7 +278,7 @@ public partial class PlayerDeskPanel {
 		return RolodexDeck.Card(body);
 	}
 
-	private static PortraitSitter DjSitter(RolodexEntry entry, Deejay dj, RadioStation station) =>
+	internal static PortraitSitter DjSitter(RolodexEntry entry, Deejay dj, RadioStation station) =>
 		Portraits.Announcer(entry.djId ?? entry.displayName, entry.displayName, dj?.archetype ?? DJArchetype.CompanyMan, station?.format);
 
 	private HBoxContainer CardHeader(PortraitSitter sitter, string key, string name, string line1, string line2, Color accent, string line2Tip = null) {
