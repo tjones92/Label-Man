@@ -924,6 +924,7 @@ public partial class PlayerDeskPanel : Control {
 
 	private void Say(string message, FeedbackKind kind) {
 		Color accent = kind switch { FeedbackKind.Success => FeedbackGreen, FeedbackKind.Warning => FeedbackRed, _ => Rust };
+		message = CompositionCatalogService.Billed(message);
 		statusLabel.Text = message ?? string.Empty;
 		statusLabel.TooltipText = statusLabel.Text;
 		statusLabel.AddThemeColorOverride("font_color", accent);
@@ -4256,7 +4257,7 @@ public partial class PlayerDeskPanel : Control {
 
 
 	private void Body(string text, Control parent = null) {
-		var node = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+		var node = new Label { Text = CompositionCatalogService.Billed(text), AutowrapMode = TextServer.AutowrapMode.WordSmart };
 		bool file = FilesOpen && cashSlip.Visible;
 		if (file) node.AddThemeFontOverride("font", PaperTheme.Typed);
 		node.AddThemeFontSizeOverride("font_size", file ? 17 : 16);

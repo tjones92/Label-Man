@@ -247,7 +247,7 @@ public partial class ArtistDetailPanel : Control
 		var writers = (record.album == null ? record.songwriterNames ?? Array.Empty<string>() :
 			record.album.GetAllTracks().SelectMany(t => t.songwriterNames ?? Array.Empty<string>()))
 			.Where(name => !string.IsNullOrWhiteSpace(name)).Distinct().ToArray();
-		if (writers.Length > 0) lines.Add("Written by " + string.Join(", ", writers));
+		if (writers.Length > 0) lines.Add(CompositionCatalogService.Billed("Written by " + string.Join(", ", writers)));
 		var crew = c.crewNames.Zip(c.roles, (name, role) => string.IsNullOrWhiteSpace(name) ? null : $"{name} ({Format(role)})")
 			.Where(value => value != null).ToArray();
 		if (crew.Length > 0) lines.Add("Session players  •  " + string.Join(", ", crew));
