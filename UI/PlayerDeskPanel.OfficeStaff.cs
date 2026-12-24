@@ -341,7 +341,7 @@ public partial class PlayerDeskPanel {
 		paper.AddButton("BACK TO APPLICATIONS", null);
 	}
 
-	/// <summary>Notice is on the card; this is the authority card, the manager's appointment.</summary>
+	/// <summary>The authority card and the manager's appointment.</summary>
 	private void DrawStaffPapers(PlayerDesk desk, OfficeEmployment employee) {
 		string card = employee.Authority == null ? "Not countersigned: everything comes to you." : employee.Authority.Count == 0 ? "Everything comes to you."
 			: string.Join(", ", employee.Authority.Select(PlayerDesk.AuthorityTitle)) + (employee.ExpenseLimit > 0 ? $". Up to ${employee.ExpenseLimit:F0} a week in expenses." : ".");

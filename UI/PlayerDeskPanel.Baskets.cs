@@ -30,10 +30,6 @@ public partial class PlayerDeskPanel {
 	private void DrawBaskets(PlayerDesk desk) {
 		Heading("WIRE BASKETS");
 		Body(desk.PostingNote());
-		var views = new HFlowContainer();
-		content.AddChild(views);
-		views.AddChild(FileChoice("TRAYS", !basketsPlain, () => { basketsPlain = false; RefreshKeepingScroll(); }));
-		views.AddChild(FileChoice("PLAIN TEXT", basketsPlain, () => { basketsPlain = true; RefreshKeepingScroll(); }));
 		DrawCallIn(desk);
 
 		var papers = desk.DeskBaskets();
@@ -52,12 +48,14 @@ public partial class PlayerDeskPanel {
 				(DeskTray.ForSignature, "FOR SIGNATURE", "Nothing needs your name."),
 				(DeskTray.Out, "OUT", "Nothing is out.") }) {
 			var held = papers.Where(p => p.Tray == tray).ToList();
-			Heading($"{title} · {held.Count}");
-			if (held.Count == 0) { Body(empty); continue; }
+			Container into = content;
+			if (basketsPlain) Heading(title);
+			else into = BasketTray(title);
+			if (held.Count == 0) { Body(empty, into); continue; }
 			foreach (var paper in held) {
 				string due = DueText(desk, paper);
 				if (basketsPlain && tray != DeskTray.ForSignature) {
-					Body($"{paper.Title}{(due == null ? "" : $" · {due}")}\n{paper.Detail}");
+					Body($"{paper.Title}{(due == null ? "" : $" · {due}")}\n{paper.Detail}", into);
 					continue;
 				}
 				var item = paper;
@@ -68,10 +66,29 @@ public partial class PlayerDeskPanel {
 				button.Alignment = HorizontalAlignment.Left;
 				if (digit > 0) button.Shortcut = PaperModal.KeyShortcut(Key.Key0 + digit);
 				button.Pressed += () => OpenDeskPaper(desk, item);
-				content.AddChild(button);
-				if (basketsPlain) Body(paper.Detail);
+				into.AddChild(button);
+				if (basketsPlain) Body(paper.Detail, into);
 			}
 		}
+		// Kept for anyone who reads better without the furniture.
+		var plain = Btn(basketsPlain ? "SHOW THE TRAYS" : "PLAIN TEXT");
+		plain.ThemeTypeVariation = PaperTheme.Pencil;
+		plain.AddThemeFontSizeOverride("font_size", 13);
+		plain.Pressed += () => { basketsPlain = !basketsPlain; RefreshKeepingScroll(); };
+		content.AddChild(plain);
+	}
+
+	/// <summary>One wire tray with its card on the front.</summary>
+	private VBoxContainer BasketTray(string title) {
+		var tray = new PanelContainer();
+		var paper = PaperStyleBox.Sheet(new Color("e4d3a8"), 16, 10, 3, new Color("6f5732"));
+		paper.Stack = true;
+		tray.AddThemeStyleboxOverride("panel", paper);
+		content.AddChild(tray);
+		var inside = new VBoxContainer();
+		tray.AddChild(inside);
+		PersonnelLine(inside, title, PaperTheme.SansBold, 15, PaperTheme.Rust);
+		return inside;
 	}
 
 	private void OpenBatch(PlayerDesk desk) {
