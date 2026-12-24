@@ -26,20 +26,20 @@ public partial class TapeBoxStyle : StyleBox {
 /// <summary>The steel shelving in the vault. The boxes' grid draws its own shelf edges (<see cref="Shelves"/>), since only it
 /// knows where each row ends.</summary>
 public static class VaultShelving {
-	public static StyleBoxFlat Bay() {
-		var bay = new StyleBoxFlat { BgColor = new Color("2b302d"), BorderColor = new Color("6e7871"), ContentMarginLeft = 22, ContentMarginRight = 22, ContentMarginTop = 18, ContentMarginBottom = 20,
+	public static StyleBoxFlat Bay(bool wood = false) {
+		var bay = new StyleBoxFlat { BgColor = new Color(wood ? "2a1a10" : "2b302d"), BorderColor = new Color(wood ? "6b4526" : "6e7871"), ContentMarginLeft = 22, ContentMarginRight = 22, ContentMarginTop = 18, ContentMarginBottom = 20,
 			ShadowColor = new Color(0, 0, 0, .35f), ShadowSize = 6, ShadowOffset = new Vector2(1, 3) };
 		bay.BorderWidthLeft = bay.BorderWidthRight = 8;
 		bay.BorderWidthTop = 3;
 		return bay;
 	}
 
-	public static void Shelves(GridContainer grid) => grid.Draw += () => {
+	public static void Shelves(GridContainer grid, bool wood = false) => grid.Draw += () => {
 		for (int first = 0; first < grid.GetChildCount(); first += grid.Columns) {
 			float end = 0f;
 			for (int i = first; i < Mathf.Min(first + grid.Columns, grid.GetChildCount()); i++) if (grid.GetChild(i) is Control box) end = Mathf.Max(end, box.Position.Y + box.Size.Y);
-			grid.DrawRect(new Rect2(-14, end, grid.Size.X + 28, 4), new Color("98a39b"));
-			grid.DrawRect(new Rect2(-14, end + 4, grid.Size.X + 28, 6), new Color("5e6861"));
+			grid.DrawRect(new Rect2(-14, end, grid.Size.X + 28, 4), new Color(wood ? "9a6a3c" : "98a39b"));
+			grid.DrawRect(new Rect2(-14, end + 4, grid.Size.X + 28, 6), new Color(wood ? "6b4526" : "5e6861"));
 			grid.DrawRect(new Rect2(-14, end + 10, grid.Size.X + 28, 5), new Color(0, 0, 0, .35f));
 		}
 	};
