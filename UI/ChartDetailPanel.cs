@@ -207,12 +207,10 @@ public partial class ChartDetailPanel : Control
 		if (stampRow == null) return;
 		foreach (Node child in stampRow.GetChildren()) { stampRow.RemoveChild(child); child.QueueFree(); }
 		void Stamp(string text, Color colour, float tilt) => stampRow.AddChild(new RubberStamp().Set(text, colour, tilt, 15));
-		if (Place == 1) Stamp(OnList ? $"No. 1 {listName}" : "No. 1", RubberStamp.Red, -0.08f);
-		if (NewThisWeek) Stamp("New entry", RubberStamp.Blue, 0.05f);
+		// No. 1 and a new entry already read off the circled place and the movement mark; gold is told in the sales box.
 		// Bullet and anchor are Hot 100 movement marks; a list ranked on a week's sales does not award them.
 		if (!OnList && record.isBullet) Stamp("Bullet", new Color("2f6b2a"), -0.04f);
 		if (!OnList && record.isAnchor) Stamp("Anchor", RubberStamp.Red, 0.04f);
-		if (GoldRecordAward.IsGold(record.baseRecord, record.totalUnitsSold)) Stamp("Gold record", new Color("9c6a00"), 0.05f);
 		stampRow.Visible = stampRow.GetChildCount() > 0;
 	}
 
@@ -319,7 +317,6 @@ public partial class ChartDetailPanel : Control
 				// where the same record stands on the Hot 100.
 				sb.Append($"{listName} list");
 				if (listRow.LastRank > 0) sb.Append($"  |  Last Week: #{listRow.LastRank}");
-				else if (listRow.LastRank == 0) sb.Append("  |  NEW ENTRY");
 				sb.Append('\n');
 				if (record.currentPosition > 0)
 					sb.Append($"Hot 100: #{record.currentPosition}  |  Peak: #{record.peakPosition}  |  Weeks: {record.weeksOnChart}");
@@ -344,11 +341,6 @@ public partial class ChartDetailPanel : Control
 			{
 				if (sb.Length > 0) sb.Append("  |  ");
 				sb.Append($"Last Week: #{record.lastWeekPosition}");
-			}
-			else if (record.weeksOnChart == 1)
-			{
-				if (sb.Length > 0) sb.Append("  |  ");
-				sb.Append("NEW ENTRY");
 			}
 
 			chartStatsText.Text = sb.ToString();
@@ -529,8 +521,7 @@ public partial class ChartDetailPanel : Control
 		var tags = new List<ReputationTag>();
 		var r = record.baseRecord;
 
-		if (Place == 1) tags.Add(ReputationTag.HitMachine);
-		else if (record.peakPosition > 0 && record.peakPosition <= 10 && record.weeksOnChart >= 10) tags.Add(ReputationTag.MainstreamAppeal);
+		if (Place != 1 && record.peakPosition > 0 && record.peakPosition <= 10 && record.weeksOnChart >= 10) tags.Add(ReputationTag.MainstreamAppeal);
 
 		if (!OnList && record.isBullet) tags.Add(ReputationTag.RisingStar);
 		if (record.weeksOnChart >= 20) tags.Add(ReputationTag.Established);
