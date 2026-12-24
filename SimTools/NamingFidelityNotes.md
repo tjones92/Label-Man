@@ -777,5 +777,8 @@ Acts signed at the opening hold nearly all of the 1960 chart and most of 1961; a
 
 So `AllWomanGroupShare` is x0.35 for acts signed at the opening, x1.5 for the unsigned and those formed in 1960, x1.8 for 1961-64,
 then x1.1, x0.75 and x0.5. The replay gives about 0.9, 1.5, 2.5, 2.9% for 1960-63, and it reads about a third low against the measured 1960.
-1963-64 should stay short of history: all vocal groups together hold only about 10% of the sim's Hot 100.
+
+Measured, one seed (`girltime-1001-209`, 209 weeks): 2.1, 2.4, 3.1, 5.1% of acts' Hot 100 records in 1960-63, from 7, 10, 12 and 23
+acts. History (new entries): 1.4, 2.9, 3.4, 6.6%. All vocal groups held 10.5-14.8%. Not run: other seeds, and 1964 on. Of groups formed
+in 1962, 84% are all women in Teen Pop, 60% in Soul and 47% in R&B, which is about as far as the rate can go.
 `act-release-years` now ends with `artistType,allWomanGroup`, so any run can report this.
