@@ -108,8 +108,7 @@ public partial class ArtistDetailPanel : Control
 	{
 		AddHeading("PUBLIC FILE"); AddBody(JournalisticDescriptor.DescribeArtist(profile));
 		AddHeading("CHART RECORD");
-		content.AddChild(TypedFields.Row(("Chart entries", profile.totalCharted.ToString()), ("Top 40", profile.top40Hits.ToString()), ("Top 10", profile.top10Hits.ToString()), ("#1 hits", profile.numberOneHits.ToString())));
-		AddHeading("LINEUP AT A GLANCE"); AddBody(string.Join("\n", profile.personnel.Where(p => p.isActive).Select(p => $"{p.name} — {Format(p.role)}")));
+		AddBody(ChartLine());
 		ShowStanding();
 		if (ActHistory.Enabled) {
 			if (LocalSceneRoomService.PublicRoomHistory(artist.artistId) is { } room) {
@@ -125,6 +124,16 @@ public partial class ArtistDetailPanel : Control
 		// The public file's tags, plus whatever the career arc itself earned.
 		var tags = profile.reputationTags.Concat(ArtistDiscographyService.DeriveTags(artist)).Distinct().ToList();
 		if (tags.Count > 0) AddBody("REPUTATION: " + string.Join("  •  ", tags.Select(t => t.ToDisplayString())));
+	}
+
+	/// <summary>The chart record in one line; a count of nothing isn't printed.</summary>
+	private string ChartLine() {
+		if (profile.totalCharted == 0) return "No chart entries yet.";
+		string line = Plural.Of(profile.totalCharted, "chart entry");
+		if (profile.top40Hits > 0) line += $", {profile.top40Hits:N0} in the Top 40";
+		if (profile.top10Hits > 0) line += $", {profile.top10Hits:N0} in the Top 10";
+		if (profile.numberOneHits > 0) line += $", {profile.numberOneHits:N0} at No. 1";
+		return line + ".";
 	}
 
 	// Presentation (directive §9): surface the recognition the simulation now carries but nothing
@@ -288,7 +297,6 @@ public partial class ArtistDetailPanel : Control
 			who.Pressed += () => ManagerNote(this, artist);
 			content.AddChild(who);
 		}
-		AddHeading("A&R IMPRESSION"); AddBody(JournalisticDescriptor.DescribeArtist(profile));
 	}
 	/// <summary>The deal is signed: the house stamp, in the signing label's ink, pressed at the top of the page.</summary>
 	private void AddSignedStamp()
