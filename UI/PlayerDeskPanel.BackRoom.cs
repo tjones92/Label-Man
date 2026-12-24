@@ -194,12 +194,13 @@ public partial class PlayerDeskPanel {
 			}
 			return;
 		}
-		if (desk.CrewHireBlock(role) is { } block) {
-			Body($"{title} · {block}");
-			return;
-		}
-		if (search == null) AdvertiseButton(desk, role);
+		// A post that can't be filled is left out; the roster says why once.
+		if (search == null && desk.CrewHireBlock(role) == null) AdvertiseButton(desk, role);
 	}
+
+	/// <summary>Whether DrawCrewSlot has anything to put on the page for this role.</summary>
+	private static bool ShowsCrew(PlayerDesk desk, OfficeRole role) => desk.OfficeCrew(role) != null || desk.OfficeCrewRecruitment?.Role == role ||
+		desk.OfficeCrewRecruitment == null && desk.CrewHireBlock(role) == null;
 
 	private void AdvertiseButton(PlayerDesk desk, OfficeRole role, Container into = null) {
 		string title = PlayerDesk.CrewTitle(role);

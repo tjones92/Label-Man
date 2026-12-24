@@ -39,7 +39,6 @@ public partial class PlayerDeskPanel {
 	// ---- FIELD ------------------------------------------------------------------------------------------------------
 
 	private void DrawOfficeField(PlayerDesk desk) {
-		Body($"{desk.OfficeStaffCount} of {PlayerDesk.PremisesStaffCap(desk.OfficePremisesLevel)} on the payroll for this office.");
 		DrawCallers(desk);
 		DrawArtistsAndRepertoire(desk);
 		DrawRoad(desk);
@@ -65,7 +64,8 @@ public partial class PlayerDeskPanel {
 	}
 
 	private void DrawArtistsAndRepertoire(PlayerDesk desk) {
-		Heading("A&R");
+		if (new[] { OfficeRole.Scout, OfficeRole.Arranger, OfficeRole.Producer }.Any(r => ShowsCrew(desk, r)) || desk.DateLeader != null ||
+				desk.Roster.Any(a => desk.IsRehearsing(a.artistId))) Heading("A&R");
 		foreach (var role in new[] { OfficeRole.Scout, OfficeRole.Arranger, OfficeRole.Producer }) DrawCrewSlot(desk, role);
 		DrawRehearsals(desk);
 		if (desk.OfficeCrew(OfficeRole.Scout) != null)
@@ -123,6 +123,7 @@ public partial class PlayerDeskPanel {
 	}
 
 	private void DrawRoad(PlayerDesk desk) {
+		if (!ShowsCrew(desk, OfficeRole.RoadRep)) return;
 		Heading("THE ROAD", "He checks the shops before he asks anybody to play it.");
 		DrawCrewSlot(desk, OfficeRole.RoadRep);
 		if (desk.OfficeCrew(OfficeRole.RoadRep) == null) return;
