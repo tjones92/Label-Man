@@ -124,7 +124,12 @@ public static class Portraits {
 	/// <summary>A lien holder's lawyer: five written characters, not generated people.</summary>
 	public static PortraitSitter Lawyer(string name) => Worker("lawyer:" + name, name, false, OfficeLook, 40, 58, -1);
 	public static PortraitSitter Foreman(string key, string name) => Worker(key, name, false, WorkLook, 36, 60);
-	public static PortraitSitter Staff(OfficeApplicant person) => Worker($"staff:{person.Id}:{person.Name}", person.Name, person.Female, OfficeLook, 21, 46);
+	// Keyed by name, so a typist keeps her face when she takes a desk in the back.
+	public static PortraitSitter Staff(OfficeApplicant person) => Worker($"staff:{person.Name}", person.Name, person.Female, OfficeLook, 21, 46);
+	public static PortraitSitter Crew(string name) => Staff(new OfficeApplicant { Name = name });
+	// The runner and the promo men are never named.
+	public static PortraitSitter Runner(string key) => Worker("runner:" + key, "", false, CounterLook, 19, 34);
+	public static PortraitSitter PromoMan(string key) => Businessman("promo:" + key, "");
 
 	public static PortraitSitter Announcer(string key, string name, DJArchetype archetype, StationFormat? format) => Worker("dj:" + key, name, false,
 		format == StationFormat.Country || archetype == DJArchetype.Regional ? CountryLook : format is StationFormat.MOR or StationFormat.FullService ? OfficeLook : JockLook,

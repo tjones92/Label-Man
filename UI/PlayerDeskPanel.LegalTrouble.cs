@@ -60,7 +60,7 @@ public partial class PlayerDeskPanel {
 		else if (desk.OnRetainer) Body($"The attorney is on retainer until {LocalSceneRoomService.Date(desk.Legal.RetainerPaidThrough).ToHeadlineString()}. He reads everything first, and answers when you're out.");
 		else Body("You do, or an attorney by the job.");
 		if (desk.HouseCounsel != null)
-			Choices("Settles without you", PlayerDesk.HouseLimits.Select(v => (v <= 0f ? "NOTHING" : $"${v:N0}", Mathf.IsEqualApprox(v, desk.Legal.HouseLimit), (Action)(() => desk.SetHouseLimit(v, out _)))));
+			Choices("Settles without you", PlayerDesk.HouseLimits.Select(v => (v <= 0f ? "NOTHING" : $"${v:N0}", Mathf.IsEqualApprox(v, desk.Legal.HouseLimit), (Action)(() => { desk.SetHouseLimit(v, out string m); Say(m, true); }))));
 		if (desk.Legal.Retained) Do(desk, "END THE RETAINER", () => (desk.EndRetainer(out string m), m));
 		else if (desk.HouseCounsel == null) OfficeButton(desk, $"PUT THE ATTORNEY ON RETAINER · ${desk.RetainerFee:F0} A MONTH (45m)", () => ActSay(() => (desk.SignRetainer(out string m), m)));
 		DrawCrewSlot(desk, OfficeRole.Legal);

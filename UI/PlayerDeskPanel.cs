@@ -3992,67 +3992,43 @@ public partial class PlayerDeskPanel : Control {
 		}
 	}
 
-	/// <summary>Office payroll and the label's contractors.</summary>
+	/// <summary>The commission runner's carton and route, folded under his card on the roster.</summary>
 	private void StaffSection(PlayerDesk desk) {
-		if (staffSlot == StaffSlot.Promotion) { DrawPromotionSlot(desk); return; }
-		// --- COMMISSION RUNNER ---
-		Heading("COMMISSION RUNNER");
-		if (!desk.HasRunner) {
-			if (!desk.RunnerUnlocked)
-				Body($"Needs {PlayerDesk.RunnerUnlockReorders} reorders in one town or inquiries from {PlayerDesk.RunnerUnlockCities} towns in a week.");
-			else {
-				Body("He takes his cut when the shop pays.");
-				var hire = Btn("HIRE A COMMISSION RUNNER");
-				hire.CustomMinimumSize = new Vector2(280, 40);
-				hire.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.HireRunner(out string message); Say(message, ok); return ok; });
-				content.AddChild(hire);
-			}
-		} else {
-			Body($"{PlayerDesk.RunnerCommission:P0} on collections   ·   No salary   ·   Weekly route");
-			string cartonTitle = desk.RunnerCartonRecordId != null
-				? desk.PressableSingles().FirstOrDefault(s => s.RecordId == desk.RunnerCartonRecordId).Title ?? desk.RunnerCartonRecordId
-				: null;
-			Body(desk.RunnerCartonRemaining > 0
-				? $"Carrying {desk.RunnerCartonRemaining:N0} of \"{cartonTitle}\"."
-				: "Carton's empty -- hand him stock, or he sits idle.");
-			if (desk.RunnerCartonRemaining > 0)
-				OfficeButton(desk, $"TAKE THE CARTON BACK ({PlayerDesk.RunnerHandoffHours}h)", () => Act(() => {
-					bool ok = PlayerDesk.Instance.TakeCartonFromRunner(out string message);
-					Say(message, ok);
-					return true;
-				}));
+		if (desk.RunnerCartonRemaining > 0)
+			OfficeButton(desk, $"TAKE THE CARTON BACK ({PlayerDesk.RunnerHandoffHours}h)", () => Act(() => {
+				bool ok = PlayerDesk.Instance.TakeCartonFromRunner(out string message);
+				Say(message, ok);
+				return true;
+			}));
 
-			List<(string RecordId, string Title, int OnHand)> onHand = desk.PressedSinglesOnHand().ToList();
-			if (onHand.Count > 0) {
-				var row = new HBoxContainer();
-				row.AddThemeConstantOverride("separation", 10);
-				row.AddChild(FormLabel("Hand him"));
-				var pick = Option();
-				pick.CustomMinimumSize = new Vector2(260, 36);
-				foreach (var (_, title, inHand) in onHand) pick.AddItem($"\"{title}\" -- {inHand:N0} on hand");
-				row.AddChild(pick);
-				var qty = Spin(1, 5000, 1, 100);
-				row.AddChild(qty);
-				var hand = Btn($"HAND OFF ({PlayerDesk.RunnerHandoffHours}h)");
-				hand.Pressed += () => Act(() => {
-					(string recordId, _, _) = onHand[Mathf.Clamp(pick.Selected, 0, onHand.Count - 1)];
-					bool ok = PlayerDesk.Instance.HandCartonToRunner(recordId, (int)qty.Value, out string message);
-					Say(message, ok);
-					return true;
-				});
-				row.AddChild(hand);
-				content.AddChild(row);
-			}
-
-			RunnerRouteSection(desk);
+		List<(string RecordId, string Title, int OnHand)> onHand = desk.PressedSinglesOnHand().ToList();
+		if (onHand.Count > 0) {
+			var row = new HBoxContainer();
+			row.AddThemeConstantOverride("separation", 10);
+			row.AddChild(FormLabel("Hand him"));
+			var pick = Option();
+			pick.CustomMinimumSize = new Vector2(260, 36);
+			foreach (var (_, title, inHand) in onHand) pick.AddItem($"\"{title}\" -- {inHand:N0} on hand");
+			row.AddChild(pick);
+			var qty = Spin(1, 5000, 1, 100);
+			row.AddChild(qty);
+			var hand = Btn($"HAND OFF ({PlayerDesk.RunnerHandoffHours}h)");
+			hand.Pressed += () => Act(() => {
+				(string recordId, _, _) = onHand[Mathf.Clamp(pick.Selected, 0, onHand.Count - 1)];
+				bool ok = PlayerDesk.Instance.HandCartonToRunner(recordId, (int)qty.Value, out string message);
+				Say(message, ok);
+				return true;
+			});
+			row.AddChild(hand);
+			content.AddChild(row);
 		}
 
+		RunnerRouteSection(desk);
 	}
 
 	private void DrawPromotionSlot(PlayerDesk desk) {
 		// --- PROJECT PROMO ---
-		Heading("INDEPENDENT PLUGGER");
-		Body("One town, one record. He can buy spins, never sales. If word gets out, the town goes cold.");
+		Body("A promo man works one record in one town. He can buy spins, never sales. If word gets out, the town goes cold.");
 		List<RecordRuntimeData> released = desk.ReleasedRecords.Where(r => r.baseRecord != null).ToList();
 		List<MarketCity> cities = desk.WorkedCities.Select(DistanceModel.GetCityById).Where(c => c != null).ToList();
 		if (released.Count == 0 || cities.Count == 0)
@@ -4064,6 +4040,8 @@ public partial class PlayerDeskPanel : Control {
 			var recPick = Option();
 			recPick.CustomMinimumSize = new Vector2(260, 36);
 			foreach (RecordRuntimeData r in released) recPick.AddItem($"\"{r.baseRecord.title}\"");
+			recPick.Selected = Math.Max(0, released.FindIndex(r => r.baseRecord.recordId == promoManRecord));
+			recPick.ItemSelected += i => promoManRecord = released[(int)i].baseRecord.recordId;
 			recRow.AddChild(recPick);
 			content.AddChild(recRow);
 
@@ -4073,6 +4051,8 @@ public partial class PlayerDeskPanel : Control {
 			var cityPick = Option();
 			cityPick.CustomMinimumSize = new Vector2(260, 36);
 			foreach (MarketCity c in cities) cityPick.AddItem(c.name);
+			cityPick.Selected = Math.Max(0, cities.FindIndex(c => c.cityId == promoManTown));
+			cityPick.ItemSelected += i => promoManTown = cities[(int)i].cityId;
 			cityRow.AddChild(cityPick);
 			content.AddChild(cityRow);
 
