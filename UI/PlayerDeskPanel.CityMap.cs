@@ -352,7 +352,7 @@ public partial class PlayerDeskPanel {
 				content.AddChild(studio);
 				break;
 			case MapKind.BandRoom:
-				Body(!BandLife.RosterChurn ? "Lineup churn is switched off."
+				Body(!BandLife.RosterChurn ? "Nobody is waiting to see you."
 					: !desk.Roster.Any() ? "Sign an act to start working with the band."
 					: $"{Plural.Of(desk.PendingVisits().Count, "visit")} waiting.");
 				if (!present) break;

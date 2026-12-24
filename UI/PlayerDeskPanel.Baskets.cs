@@ -55,12 +55,12 @@ public partial class PlayerDeskPanel {
 			foreach (var paper in held) {
 				string due = DueText(desk, paper);
 				if (basketsPlain && tray != DeskTray.ForSignature) {
-					Body($"{paper.Title}{(due == null ? "" : $" · {due}")}\n{paper.Detail}", into);
+					Body($"{CompositionCatalogService.Billed(paper.Title)}{(due == null ? "" : $" · {due}")}\n{paper.Detail}", into);
 					continue;
 				}
 				var item = paper;
 				int digit = tray == DeskTray.ForSignature && number < 9 ? ++number : 0;
-				var button = Btn($"{(digit > 0 ? $"[{digit}]  " : "")}{paper.Title}{(due == null ? "" : $" · {due}")}");
+				var button = Btn($"{(digit > 0 ? $"[{digit}]  " : "")}{CompositionCatalogService.Billed(paper.Title)}{(due == null ? "" : $" · {due}")}");
 				button.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 				button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 				button.Alignment = HorizontalAlignment.Left;

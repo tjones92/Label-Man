@@ -142,7 +142,7 @@ public partial class UIManager {
 	private void BuildOfficeNavigation() {
 		officeDoor = AddRoomHotspot("OfficeDoor", "GO OUT", new Rect2(530, 150, 213, 230), OpenOfficeDoor);
 		GlowOnHover(officeDoor);
-		officeBook = AddRoomHotspot("OfficeBook", "THE BOOK", new Rect2(974, 680, 286, 185),
+		officeBook = AddRoomHotspot("OfficeBook", "DIARY", new Rect2(974, 680, 286, 185),
 			() => deskPanel?.OpenAppointmentBook(PlayerDesk.Instance, this));
 		officeWait = AddRoomHotspot("OfficeAshtray", "WAIT", new Rect2(1443, 752, 475, 244), () => ShowCalendarPopup(officeWait));
 		AddRoomHotspot("OfficeDrawer", "THE PAPER", new Rect2(797, 479, 468, 77), () => OpenOfficeAt("THE PAPER"));

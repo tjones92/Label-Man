@@ -62,7 +62,7 @@ public partial class LabelDetailPanel : Control
 		letterheadRule = new ColorRect { CustomMinimumSize = new Vector2(0, 4), Color = new Color("8a7048") }; root.AddChild(letterheadRule);
 		character = new Button { Text = "←  LABEL MAN" }; character.Pressed += () => CharacterRequested?.Invoke(); header.AddChild(character);
 		close = new Button { Text = "CLOSE  ×" }; close.Pressed += ClosePanel; header.AddChild(close);
-		chromeLabel = new Label(); chromeLabel.AddThemeFontSizeOverride("font_size", 17); root.AddChild(chromeLabel);
+		chromeLabel = new Label(); chromeLabel.AddThemeFontSizeOverride("font_size", 17); chromeLabel.AddThemeColorOverride("font_color", PaperTheme.Ink); root.AddChild(chromeLabel);
 		tabs = new HBoxContainer(); tabs.AddThemeConstantOverride("separation", 4); root.AddChild(tabs);
 		var paper = new PanelContainer { SizeFlagsVertical = SizeFlags.ExpandFill }; paper.AddThemeStyleboxOverride("panel", PaperStyleBox.Sheet(new Color("f1e5c8"), 28, 24, 6).Decorated(clip: false, ring: false, seed: 11)); root.AddChild(paper);
 		var scroll = new ScrollContainer(); paper.AddChild(scroll); content = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; content.AddThemeConstantOverride("separation", 12); scroll.AddChild(content);
@@ -72,8 +72,7 @@ public partial class LabelDetailPanel : Control
 	private void ActivateTab(int index, Action page) { for (int i = 0; i < tabButtons.Count; i++) tabButtons[i].SetActive(i == index); Clear(content); page(); }
 	private void ShowOverview()
 	{
-		AddTyped(label.CurrentRosterSize == 0 ? "No acts signed." : $"{Plural.Of(label.CurrentRosterSize, "act")} signed.");
-		AddTyped(RecordLine());
+		AddTyped((label.CurrentRosterSize == 0 ? "No acts signed. " : $"{Plural.Of(label.CurrentRosterSize, "act")} signed. ") + RecordLine());
 		VBoxContainer trade = content;
 		if (owner != null) {
 			var spread = new HBoxContainer();
