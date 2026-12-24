@@ -1235,7 +1235,7 @@ public partial class PlayerDeskPanel : Control {
 		Body(LocalScenes.Rooms
             ? firstListen
 				? "Every signing starts in a club. Go and hear a set: what you notice goes on a card in your CARD BOX, and if you like an act, you talk to them after their set."
-				: "Pick a set to hear, or browse the venues' posted calendars."
+				: "Pick a set to hear, or look at the venues' posters."
             : $"Pick a room and go hear who's playing it. Costs {PlayerDesk.ScoutHours} hours, and each room only draws a crowd at its own hours. Your ear shapes the impression; judging the act is your decision.");
 		if (LocalScenes.Rooms) SceneRoomsBoard(desk);
         else {

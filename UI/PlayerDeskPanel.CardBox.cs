@@ -302,7 +302,7 @@ public partial class PlayerDeskPanel {
 				() => { if (dossier.Priority != ScoutingPriority.Pursue) desk.SetScoutingPriority(dossier.ArtistId, ScoutingPriority.Watch); });
 			Choice(Half(), TossCard, "Back of the box", () => desk.SetScoutingPriority(dossier.ArtistId, ScoutingPriority.Archived));
 		}
-		if (next != null) decisions.AddChild(GigLabel($"{next} is on next.", PaperTheme.SerifItalic, 16, GigMuted));
+		if (next != null) decisions.AddChild(GigLabel($"{next} is on next.", PaperTheme.SerifItalic, 16, new Color("5b4b35")));
 	}
 
 	private static bool LeavesTheSet(Button button) => button.Text is KeepCard or TossCard or LetThemGo;

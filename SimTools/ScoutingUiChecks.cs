@@ -86,26 +86,23 @@ public partial class ScoutingUiChecks : Node {
             Check(Nodes(panel).OfType<Button>().Count(b => b.Text == "GO & WAIT" || b.Text == "LISTEN") == 1, "Only the picked set shows its button");
             Check(Nodes(panel).OfType<Button>().Where(b => b.Text == "GO & WAIT" || b.Text == "LISTEN").All(b => b.TooltipText.Contains("Cash after admission") && b.SizeFlagsHorizontal == Control.SizeFlags.ShrinkBegin), "Compact actions disclose cash quotes on hover");
             await Press("VENUES & CALENDARS");
-            // The venues are a row of room buttons with the picked room's calendar inline (no handbills, no modal).
+            // The venues are a wall of small posters with the picked room's own poster beneath (no modal).
             Check(Nodes(panel).OfType<Button>().Any(b => b.HasMeta("scouting_room_id")), "Room calendars remain accessible");
             var venue = Nodes(panel).OfType<Button>().Single(b => b.HasMeta("scouting_room_id") && b.GetMeta("scouting_room_id").AsString() == bill.RoomId);
             Check(!desk.KnowsSceneBooker(bill.RoomId), "Listening alone does not introduce a booker");
             venue.EmitSignal(Button.SignalName.Pressed); await Frame();
             var room = SceneRoomCatalog.Get(bill.RoomId);
             Check(Nodes(panel).OfType<Label>().All(l => !l.Text.Contains(room.ContactName)), "Unmet booker identity is hidden");
-            Check(Nodes(panel).OfType<Label>().Any(l => l.Text.Contains(first.ArtistName) && l.Text.Contains("Heard / past")), "Earlier heard sets are not marked cancelled");
+            Check(Nodes(panel).OfType<Label>().Any(l => l.Text.Contains(first.ArtistName) && l.Text.Contains("you heard this set")), "Earlier heard sets are not marked cancelled");
             string calendarState = JsonSerializer.Serialize(desk.CaptureState(), SaveGameService.TestJsonOptions);
-            int firstVisibleDay = Nodes(panel).OfType<Button>().Where(b => b.HasMeta("scouting_day")).Min(b => b.GetMeta("scouting_day").AsInt32());
-            var nextWeek = Nodes(panel).OfType<Button>().Single(b => b.TooltipText == "Next week of posted dates");
-            if (!nextWeek.Disabled) {
-                nextWeek.EmitSignal(Button.SignalName.Pressed); await Frame();
-                Check(Nodes(panel).OfType<Button>().Where(b => b.HasMeta("scouting_day")).Min(b => b.GetMeta("scouting_day").AsInt32()) > firstVisibleDay, "Calendar advances to later posted weeks");
-                var previousWeek = Nodes(panel).OfType<Button>().Single(b => b.TooltipText == "Previous week");
-                previousWeek.EmitSignal(Button.SignalName.Pressed); await Frame();
-                Check(Nodes(panel).OfType<Button>().Where(b => b.HasMeta("scouting_day")).Min(b => b.GetMeta("scouting_day").AsInt32()) == firstVisibleDay, "Calendar returns to the current week");
-            }
-            var dayButton = Nodes(panel).OfType<Button>().First(b => b.HasMeta("scouting_day") && b.GetMeta("scouting_day").AsInt32() == bill.Day + 1);
-            dayButton.EmitSignal(Button.SignalName.Pressed); await Frame();
+            var printed = Nodes(panel).OfType<Button>().Where(b => b.HasMeta("scouting_day")).Select(b => b.GetMeta("scouting_day").AsInt32()).ToArray();
+            var posted = LocalSceneRoomService.AnnouncedCalendar(room.PlaceId, clock.CurrentDate).Where(b => b.RoomId == room.Id).Select(b => b.Day).Distinct().OrderBy(d => d).ToArray();
+            Check(posted.Length > 1 && printed.SequenceEqual(posted), $"The poster prints every announced night and no other ({printed.Length} of {posted.Length})");
+            var poster = (Control)panel.FindChild("VenuePoster", true, false);
+            Check(poster != null && Nodes(poster).OfType<Label>().Where(l => l.IsVisibleInTree()).All(l => poster.GetGlobalRect().Grow(1).Encloses(l.GetGlobalRect())), "Everything printed stays on the poster");
+            int another = posted.First(d => d != bill.Day);
+            Nodes(panel).OfType<Button>().Single(b => b.HasMeta("scouting_day") && b.GetMeta("scouting_day").AsInt32() == another).EmitSignal(Button.SignalName.Pressed); await Frame();
+            Check(Nodes(panel).OfType<Label>().Any(l => l.Text == $"{LocalSceneRoomService.Date(another).DayName}, {LocalSceneRoomService.Date(another).ToHeadlineString()}"), "Picking a date on the poster brings up that night's sets");
             Check(JsonSerializer.Serialize(desk.CaptureState(), SaveGameService.TestJsonOptions) == calendarState, "Calendar selection does not advance time or evidence");
             await Screenshot("venue");
             int introMinute = clock.CurrentHour * 60 + clock.CurrentMinute; float introCash = desk.Label.cashReserves;

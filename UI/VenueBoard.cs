@@ -1,7 +1,7 @@
 using Godot;
 
-/// <summary>The four rooms an A&amp;R man can work, as the linocut cut for each handbill.</summary>
-public enum VenueGlyph { Club, Theatre, HonkyTonk, Meet }
+/// <summary>The rooms an A&amp;R man can work, as the linocut cut for each handbill or poster.</summary>
+public enum VenueGlyph { Club, Theatre, HonkyTonk, Meet, Piano, Coffee, Hall }
 
 /// <summary>
 /// A linocut of a room: the roadhouse with its sign lit, the theatre's bulbed marquee, the honky-tonk's swing doors under
@@ -74,6 +74,37 @@ public partial class VenueIcon : Control {
 				Cut(new[] { .36f, .50f, .36f, .80f }, .022f, 6); Cut(new[] { .64f, .50f, .64f, .80f }, .022f, 7);
 				Block(new[] { .05f, .86f, .95f, .86f, .95f, .91f, .05f, .91f }, Ink, 8);                           // the hitching rail
 				break; }
+			case VenueGlyph.Piano:
+				Block(new[] { .10f, .52f, .12f, .30f, .24f, .12f, .40f, .10f, .52f, .22f, .66f, .34f, .90f, .40f, .92f, .52f }, Ink);   // the raised lid
+				Cut(new[] { .19f, .46f, .21f, .31f, .30f, .20f, .39f, .19f, .48f, .30f, .62f, .42f, .82f, .47f }, .022f, 1);
+				Block(new[] { .06f, .52f, .94f, .52f, .94f, .66f, .06f, .66f }, Ink, 2);                           // the case
+				Block(new[] { .12f, .565f, .88f, .565f, .88f, .625f, .12f, .625f }, paper, 3);                     // the keys
+				for (int key = 0; key < 9; key++) Line(new[] { .17f + key * .082f, .56f, .17f + key * .082f, .60f }, .026f, 10 + key);
+				Block(new[] { .14f, .66f, .22f, .66f, .20f, .94f, .16f, .94f }, Ink, 4);                           // legs
+				Block(new[] { .78f, .66f, .86f, .66f, .84f, .94f, .80f, .94f }, Ink, 5);
+				Block(new[] { .47f, .66f, .53f, .66f, .53f, .90f, .47f, .90f }, Ink, 6);                           // the pedal lyre
+				break;
+			case VenueGlyph.Coffee:
+				Block(new[] { .16f, .42f, .74f, .42f, .71f, .66f, .62f, .79f, .28f, .79f, .19f, .66f }, Ink);      // the cup
+				DrawArc(P(.75f, .55f, 1), .11f * s, -1.5f, 1.7f, 14, Ink, Mathf.Max(2f, .055f * s), true);         // its handle
+				Block(new[] { .06f, .83f, .86f, .83f, .78f, .92f, .14f, .92f }, Ink, 2);                           // the saucer
+				Cut(new[] { .26f, .50f, .28f, .66f }, .03f, 3);
+				for (int curl = 0; curl < 3; curl++) {
+					float x = .30f + curl * .15f;
+					Line(new[] { x, .36f, x + .04f, .29f, x - .02f, .21f, x + .03f, .12f }, .032f, 4 + curl);        // steam
+				}
+				break;
+			case VenueGlyph.Hall:
+				Block(new[] { .05f, .42f, .50f, .10f, .95f, .42f }, Ink);                                          // the gable
+				Block(new[] { .12f, .42f, .88f, .42f, .88f, .90f, .12f, .90f }, Ink, 1);
+				DrawCircle(P(.50f, .30f, 2), .055f * s, paper);                                                    // the round window
+				Block(new[] { .42f, .60f, .58f, .60f, .58f, .90f, .42f, .90f }, paper, 3);                         // the doors
+				Line(new[] { .50f, .60f, .50f, .90f }, .022f, 4);
+				Block(new[] { .20f, .54f, .32f, .54f, .32f, .76f, .20f, .76f }, paper, 5);
+				Block(new[] { .68f, .54f, .80f, .54f, .80f, .76f, .68f, .76f }, paper, 6);
+				Cut(new[] { .16f, .47f, .84f, .47f }, .022f, 7);
+				Block(new[] { .04f, .90f, .96f, .90f, .96f, .96f, .04f, .96f }, Ink, 8);                           // the step
+				break;
 			case VenueGlyph.Meet:
 				DrawCircle(P(.50f, .28f, 0), .19f * s, Ink);                                                       // the microphone head
 				Cut(new[] { .34f, .22f, .66f, .22f }, .024f, 1); Cut(new[] { .33f, .29f, .67f, .29f }, .024f, 2); Cut(new[] { .36f, .36f, .64f, .36f }, .024f, 3);

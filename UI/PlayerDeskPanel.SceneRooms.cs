@@ -11,7 +11,6 @@ public partial class PlayerDeskPanel {
     private bool showScoutingItinerary = true;
     private string inlineVenueId;
     private int? inlineVenueDay;
-    private int inlineVenueWeeks;
     private void SceneRoomsBoard(PlayerDesk desk) {
         ScoutingMeetingAgenda(desk);
         var modes = new HBoxContainer { Theme = PaperTheme.Files(), SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -221,45 +220,6 @@ public partial class PlayerDeskPanel {
                         desk.ReviewSourceDemos(place, out result) : desk.ArrangeSourceIntroduction(place, out result); Say(result, ok); return ok; });
                 sourceRow.AddChild(office); sourceRow.AddChild(source); content.AddChild(sourceRow);
             }
-        });
-    }
-
-    /// <summary>One button per local venue, and the picked venue's card beneath: the room, its booker and its calendar.
-    /// Fixed-height buttons, so picking a venue never moves the row under the cursor.</summary>
-    private void ScoutingVenueBoard(PlayerDesk desk) {
-        var date = TimeManager.Instance.CurrentDate;
-        int hour = TimeManager.Instance.CurrentHour, today = LocalSceneRoomService.Day(date);
-        var rooms = SceneRoomCatalog.ForPlace(desk.CurrentCityId).ToArray();
-        if (rooms.Length == 0) { ScoutingText("No venues posted in this town.", 14, Heard); return; }
-        var calendar = LocalSceneRoomService.Calendar(desk.CurrentCityId, date);
-        SceneBill NextBill(SceneRoomProfile room) => calendar.Where(b => b.RoomId == room.Id && (b.Day > today || b.Day == today && b.EndHour > hour))
-            .OrderBy(b => b.Day).ThenBy(b => b.StartHour).FirstOrDefault();
-        // Default: the room playing now, else the soonest posted bill.
-        if (rooms.All(r => r.Id != inlineVenueId)) {
-            inlineVenueId = rooms.OrderBy(r => NextBill(r) is { } b ? b.Day * 24 + b.StartHour : int.MaxValue).First().Id;
-            inlineVenueDay = null; inlineVenueWeeks = 0;
-        }
-        var picker = new HFlowContainer(); picker.AddThemeConstantOverride("h_separation", 6); picker.AddThemeConstantOverride("v_separation", 6);
-        foreach (var room in rooms) {
-            var next = NextBill(room);
-            bool open = LocalSceneRoomService.CurrentBill(room.Id, date, hour) != null;
-            string when = open ? "playing now" : next == null ? "no bill posted" : next.Day == today ? $"tonight {Hour12(next.StartHour)}"
-                : $"{LocalSceneRoomService.Date(next.Day).ShortMonthName} {LocalSceneRoomService.Date(next.Day).day} {Hour12(next.StartHour)}";
-            string id = room.Id;
-            var pick = ChoiceButton($"{room.Name}\n{when}",inlineVenueId == id, () => { inlineVenueId = id; inlineVenueDay = null; inlineVenueWeeks = 0; RefreshKeepingScroll(); });
-            pick.CustomMinimumSize = new Vector2(200, 54);
-            pick.SetMeta("scouting_room_id", id);
-            pick.TooltipText = $"{SceneRoomCharacter.KindName(room.Kind)} · about {SceneLiveEconomics.Capacity(room)} people · {room.Programming(date.year)}";
-            picker.AddChild(pick);
-        }
-        content.AddChild(picker);
-        var selected = SceneRoomCatalog.Get(inlineVenueId);
-        int day = inlineVenueDay ?? (NextBill(selected) is { } nb && inlineVenueWeeks == 0 ? nb.Day : today + inlineVenueWeeks * 7);
-        var card = ScoutingPaperCard(ScoutingVenueInk);
-        WithinScouting(card, () => {
-            ScoutingText(selected.Name, 22, ScoutingVenueInk, PaperTheme.Serif);
-            ScoutingVenueSheet(desk, selected, day, d => { inlineVenueDay = d; RefreshKeepingScroll(); }, null, inlineVenueWeeks,
-                step => { inlineVenueWeeks = Math.Max(0, inlineVenueWeeks + step); inlineVenueDay = today + inlineVenueWeeks * 7; RefreshKeepingScroll(); }, RefreshKeepingScroll, calendarFirst: true);
         });
     }
 

@@ -46,8 +46,9 @@ public partial class PlayerDeskPanel {
 
 	/// <summary>One set, in one printed line: when, who, where, what it costs, and the button that takes you.
 	/// Click a line and its buttons come out; <paramref name="alone"/> has nothing to pick between, so they're out already.
-	/// <paramref name="compact"/> is the town map's narrow column, which breaks the line in two.</summary>
-	private void ScoutingSetPreview(PlayerDesk desk, ScoutingOpportunity option, bool circuit = false, Action afterAction = null, bool linkVenue = true, bool compact = false, bool dated = false, bool alone = false) {
+	/// <paramref name="compact"/> is the town map's narrow column, which breaks the line in two;
+	/// <paramref name="atRoom"/> is a list for one venue, where naming it on every line says nothing.</summary>
+	private void ScoutingSetPreview(PlayerDesk desk, ScoutingOpportunity option, bool circuit = false, Action afterAction = null, bool linkVenue = true, bool compact = false, bool dated = false, bool alone = false, bool atRoom = false) {
 		var act = ArtistManager.Instance.GetArtist(option.ArtistId);
 		// Contract status rides on the name line, so a signed act is flagged before the hour is spent.
 		string signedTo = act?.labelId is { Length: > 0 } labelId
@@ -93,12 +94,12 @@ public partial class PlayerDeskPanel {
 		}
 		var price = GigLabel(SetFinePrint(desk, option, circuit), PaperTheme.Typed, compact ? 14 : 15, Heard);
 		if (compact) {
-			entry.AddChild(room);
+			if (atRoom) room.Free(); else entry.AddChild(room);
 			entry.AddChild(price);
 		} else {
 			room.AutowrapMode = price.AutowrapMode = TextServer.AutowrapMode.Off;
 			room.SizeFlagsVertical = price.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-			line.AddChild(room);
+			if (atRoom) room.Free(); else line.AddChild(room);
 			line.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
 			price.HorizontalAlignment = HorizontalAlignment.Right;
 			line.AddChild(price);

@@ -223,23 +223,6 @@ public partial class PlayerDeskPanel {
 		pins.Add(new(StudioPin, "Studio", MapKind.Studio, Active: desk.Session != null, Muted: desk.Session == null));
 		pins.Add(new(BandRoomPin, "Band Room", MapKind.BandRoom, Muted: !bandAvailable));
 
-		var filters = new HFlowContainer();
-		filters.AddThemeConstantOverride("h_separation", 8);
-		streetMapColumn.AddChild(filters);
-		void Filter(string caption, MapKind? kind) {
-			filters.AddChild(ChoiceButton(caption, kind == streetFilter, () => {
-				streetFilter = kind;
-				selectedTownPin = null;
-				afterTownReturn = null;
-				ShowStreetPage(StreetPage.Map);
-			}));
-		}
-		Filter("ALL", null);
-		Filter("VENUES", MapKind.Venue);
-		Filter("RECORD SHOPS", MapKind.Shop);
-		if (pins.Any(pin => pin.Category == MapKind.Trade)) Filter("TRADE", MapKind.Trade);
-		Filter("RADIO", MapKind.Radio);
-		Filter("STUDIO & BAND ROOM", MapKind.Studio);
 		if (streetFilter == MapKind.Radio && !pins.Any(pin => pin.Category == MapKind.Radio)) {
 			var phones = Btn(desk.AtHome ? "NO RADIO CONTACTS · WORK THE PHONES" : "NO KNOWN RADIO CONTACTS IN THIS TOWN");
 			phones.Disabled = !desk.AtHome;
@@ -252,11 +235,27 @@ public partial class PlayerDeskPanel {
 		map.SetLocations(desk.TownLayout(desk.CurrentCityId), pins, desk.TownLocation, selectedTownPin, initial,
 			stop => stop.Id == desk.TownLocation || streetFilter == null || stop.Category == MapKind.Office || stop.Category == streetFilter
 				|| streetFilter == MapKind.Studio && stop.Category == MapKind.BandRoom,
-			id => { afterTownReturn = null; selectedTownPin = id; ShowStreetPage(StreetPage.Map); });
-		streetMapColumn.AddChild(map);
-		var legend = FaintLine($"{initial} Office    ·    ◆ Venues    ·    ● Record shops    ·    ▲ Radio    ·    ■ Studio / Band room" +
-			(pins.Any(pin => pin.Category == MapKind.Trade) ? "    ·    ◇ Trade" : ""));
-		streetMapColumn.AddChild(legend);
+			id => { afterTownReturn = null; selectedTownPin = id; ShowStreetPage(StreetPage.Map); }, desk.CurrentCity?.name);
+		var printed = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+		printed.AddThemeConstantOverride("separation", 0);
+		streetMapColumn.AddChild(printed);
+		printed.AddChild(map);
+		// The key is printed under the map, and it's also how you pick which pins to look at.
+		var mapKey = new MapKeyStrip();
+		printed.AddChild(mapKey);
+		void Key(string caption, MapKind? kind) => mapKey.Add(caption, kind, kind is { } k ? CityShopMap.Glyph(k, initial) : null, kind == streetFilter, () => {
+			streetFilter = kind;
+			selectedTownPin = null;
+			afterTownReturn = null;
+			ShowStreetPage(StreetPage.Map);
+		});
+		Key("ALL", null);
+		Key("VENUES", MapKind.Venue);
+		Key("RECORD SHOPS", MapKind.Shop);
+		if (pins.Any(pin => pin.Category == MapKind.Trade)) Key("TRADE", MapKind.Trade);
+		Key("RADIO", MapKind.Radio);
+		Key("STUDIO & BAND ROOM", MapKind.Studio);
+		mapKey.Add(desk.AtHome ? "OFFICE" : "DEPOT", MapKind.Office, initial, false, null);
 		var road = Btn("REGIONAL TRAVEL & OTHER STOPS");
 		road.Pressed += () => ShowStreetPage(StreetPage.Road);
 		streetMapColumn.AddChild(road);
@@ -308,7 +307,7 @@ public partial class PlayerDeskPanel {
 				Body($"Usual hours {Hour12(room.OpenHour)}–{Hour12(room.CloseHour)}");
 				var bill = sets.Where(set => set.RoomId == room.Id).ToArray();
 				Heading(bill.Length > 0 ? "PLAYING TODAY" : "NO MORE SETS TO CATCH TODAY");
-				foreach (var set in bill) ScoutingSetPreview(desk, set, linkVenue: false, compact: true, alone: bill.Length == 1);
+				foreach (var set in bill) ScoutingSetPreview(desk, set, linkVenue: false, compact: true, alone: bill.Length == 1, atRoom: true);
 				if (present) {
 					DrawRoomTrade(desk, time, room);
 					DrawMapRoomTable(desk, time, room);
