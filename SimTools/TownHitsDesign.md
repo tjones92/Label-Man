@@ -1,6 +1,6 @@
 # Town hits: design
 
-2026-12-24. **Design approved by the author. Phases 0 and 1 are built and on by default (see "Phase 0 and 1 results").** Evidence: `RegionalHitLifecycleAudit.md`.
+2026-12-24. **Design approved by the author. Phases 0 and 1 are built and on by default; phase 2 is built and on by default (see the results sections).** Evidence: `RegionalHitLifecycleAudit.md`.
 
 ## What it is for
 
@@ -186,6 +186,23 @@ Phase 0 is done (city reach is kept in every save). Phase 1 (`--player-local-rea
 Home share is over the whole 182 days, not the first 8 weeks as the check asks (the runs do not keep region sales by week), and it is by region, not town.
 Weighted by copies it is 41% to 62% (ordinary) and 23% to 37% (strong): the biggest sellers still sell mostly away from home.
 The one record that lost its chart place with the switch on was at #98. A 12-week world with no player is byte-identical with the switch on. The save round trip and line-pitch checks pass with it on. Weekly time was not measured.
+
+## Phase 2 results (2026-12-24)
+
+Built behind `--town-charts`, on by default since 2026-12-24 (`--no-town-charts` turns it off): `Systems/TownSales.cs`, the TOWN SURVEY and BREAKOUTS tabs, the paper's box, and a line from a DJ whose town printed the record.
+Checks: `SimTools/TownChartsChecks.tscn`. One world (seed 1001), 30 weeks, **no home pull**:
+
+| Measure | History | Paper model | Built |
+|---|--:|--:|--:|
+| Town-list records that never chart nationally | up to 16.5% | 4-5% | 10.1% |
+| Two towns' Top 10s shared | 39% | 27-46% | 45% |
+| Breakouts that later chart | 51% | about 50% | 50% (14 records) |
+| Breakouts box per week | about 7 | 4-7 new | 0.7 rows |
+
+- The first three are close enough that home pull was not added. The box is far thinner than Billboard's; home pull is the obvious lever if that matters.
+- The box takes records that have **never** been on the Hot 100, not merely those off it this week.
+- The town step takes about 8 ms in a week of about 3 s (early 1960; a late-decade world was not timed). The survey adds about 350 KB to a save.
+- A 12-week world with no player is byte-identical with the switch on. The DJ's line is not covered by a check.
 
 ## Decisions (author, 2026-12-24)
 

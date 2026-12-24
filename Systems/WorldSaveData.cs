@@ -32,6 +32,9 @@ public sealed class WorldSaveData {
 	public ShadowContinuationSaveData ShadowContinuation { get; set; }
 	/// <summary>--city-reach: where each live single has been reached, in every save. Null when off and in older saves.</summary>
 	public CityReachContinuationSaveData CityReach { get; set; }
+	// --town-charts: the town lists and the player's best places. Null when off.
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public TownSalesSaveData TownSales { get; set; }
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
 	public SongPurchaseSaturation.Snapshot SongPurchases { get; set; }
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -322,7 +325,8 @@ public static class WorldStateService {
 			ChartWeekEndingYear = ending.year,
 			ChartWeekEndingMonth = ending.month,
 			ChartWeekEndingDay = ending.day,
-			CityReach = global::CityReach.CaptureContinuation()
+			CityReach = global::CityReach.CaptureContinuation(),
+			TownSales = global::TownSales.Capture()
 		};
 		ArtistManager.Instance?.CaptureWorld(world);
 		ChartManager.Instance?.CaptureLabels(world);
@@ -385,6 +389,7 @@ public static class WorldStateService {
 		SongPurchaseSaturation.RestoreWorld(world?.SongPurchases);
 		// Always, so a load never keeps the reach of the game that was running. Older checkpoints carry it in the continuation.
 		global::CityReach.RestoreContinuation(world?.CityReach ?? world?.ShadowContinuation?.CityReach);
+		global::TownSales.Restore(world?.TownSales);
 		if (world == null) {
 			if (deferSceneRelink) {
                 LocalScenePersistenceService.BeginRestore(null);

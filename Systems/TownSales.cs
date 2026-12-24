@@ -1,0 +1,183 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json.Serialization;
+
+/// <summary>One printed line of a town's list. Copies are fractional: rivals' are a split of their regional sales.</summary>
+public sealed class TownRow {
+	public string RecordId { get; set; }
+	public float Copies { get; set; }
+	public float Score { get; set; }
+	public bool Local { get; set; }
+}
+
+public sealed class TownSurveyWeek {
+	public int Week { get; set; }
+	public Dictionary<string, List<TownRow>> Towns { get; set; } = new(StringComparer.Ordinal);
+}
+
+public sealed class TownSalesSaveData {
+	public List<TownSurveyWeek> Weeks { get; set; } = new();
+	/// <summary>"recordId|cityId" to the player's single's best place in that town.</summary>
+	public Dictionary<string, int> PlayerBest { get; set; } = new(StringComparer.Ordinal);
+	/// <summary>"recordId|cityId" to copies sold from the trunk since the last survey.</summary>
+	public Dictionary<string, int> PendingTrunk { get; set; } = new(StringComparer.Ordinal);
+}
+
+/// <summary>
+/// Town Top 40s (SimTools/TownHitsDesign.md phase 2). After each settled week every region's reported single sales are
+/// divided over its places by population, the town's taste for the genre and whether the record has reached it; the
+/// player's trunk copies go to the town where they were sold. A region's places add up to the region's own total: no copy
+/// is made or moved. Nothing in the simulation reads these lists, there are no draws, and nothing is kept without a
+/// player label. On in the default profile.
+/// </summary>
+public static class TownSales {
+	public const string Switch = "--town-charts";
+	public const int ListSize = 40, BreakoutRank = 20, BreakoutSize = 10, KeptWeeks = 4;
+	public const float MinimumCopies = 10f, UnreachedShare = .25f, AirplayBonus = .25f;
+
+	private static bool? enabled;
+	public static bool Enabled => enabled ??= SimulationArguments.Get().Contains(Switch);
+	/// <summary>Checks only; null reads the command line again.</summary>
+	internal static void SetForChecks(bool? on) => enabled = on;
+
+	private static TownSalesSaveData state = new();
+
+	internal static TownSalesSaveData Capture() =>
+		!Enabled || state.Weeks.Count == 0 && state.PendingTrunk.Count == 0 ? null : new TownSalesSaveData {
+			Weeks = state.Weeks.ToList(),
+			PlayerBest = new(state.PlayerBest, StringComparer.Ordinal),
+			PendingTrunk = new(state.PendingTrunk, StringComparer.Ordinal)
+		};
+
+	internal static void Restore(TownSalesSaveData saved) => state = saved == null ? new() : new() {
+		Weeks = saved.Weeks?.ToList() ?? new(),
+		PlayerBest = new(saved.PlayerBest ?? new(), StringComparer.Ordinal),
+		PendingTrunk = new(saved.PendingTrunk ?? new(), StringComparer.Ordinal)
+	};
+
+	internal static void CountTrunk(string recordId, string cityId, int units) {
+		if (!Enabled || recordId == null || cityId == null || units == 0) return;
+		string key = recordId + "|" + cityId;
+		state.PendingTrunk[key] = state.PendingTrunk.GetValueOrDefault(key) + units;
+	}
+
+	// ---- the lists ----
+
+	public static TownSurveyWeek Latest => state.Weeks.Count > 0 ? state.Weeks[^1] : null;
+	public static TownSurveyWeek Previous => state.Weeks.Count > 1 ? state.Weeks[^2] : null;
+
+	public static IReadOnlyList<TownRow> List(string cityId) =>
+		cityId != null && Latest?.Towns.GetValueOrDefault(cityId) is { } rows ? rows : Array.Empty<TownRow>();
+
+	/// <summary>The record's place on a town's latest list, 0 when it isn't on it.</summary>
+	public static int Place(string recordId, string cityId) => PlaceIn(Latest, recordId, cityId);
+
+	private static int PlaceIn(TownSurveyWeek week, string recordId, string cityId) =>
+		cityId != null && week?.Towns.GetValueOrDefault(cityId) is { } rows ? rows.FindIndex(r => r.RecordId == recordId) + 1 : 0;
+
+	public static int PreviousPlace(string recordId, string cityId) => PlaceIn(Previous, recordId, cityId);
+
+	public static int Best(string recordId, string cityId) => state.PlayerBest.GetValueOrDefault(recordId + "|" + cityId);
+
+	/// <summary>Singles that have never been on the Hot 100 and stand in a town's Top <see cref="BreakoutRank"/>, each with its
+	/// best town: the ones new this week first, then the highest placed.</summary>
+	public static List<(string RecordId, string CityId, int Rank)> Breakouts(Func<string, bool> neverCharted) {
+		var now = Candidates(Latest, neverCharted);
+		var before = Candidates(Previous, neverCharted);
+		return now.Select(p => (RecordId: p.Key, p.Value.CityId, p.Value.Rank))
+			.OrderBy(c => before.ContainsKey(c.RecordId)).ThenBy(c => c.Rank).ThenBy(c => c.RecordId, StringComparer.Ordinal)
+			.Take(BreakoutSize).ToList();
+	}
+
+	private static Dictionary<string, (string CityId, int Rank)> Candidates(TownSurveyWeek week, Func<string, bool> neverCharted) {
+		var best = new Dictionary<string, (string CityId, int Rank)>(StringComparer.Ordinal);
+		if (week == null) return best;
+		foreach (var town in week.Towns.OrderBy(t => t.Key, StringComparer.Ordinal))
+			for (int i = 0; i < Math.Min(BreakoutRank, town.Value.Count); i++) {
+				string id = town.Value[i].RecordId;
+				if (neverCharted(id) && (!best.TryGetValue(id, out var held) || i + 1 < held.Rank)) best[id] = (town.Key, i + 1);
+			}
+		return best;
+	}
+
+	// ---- the weekly survey ----
+
+	internal static void Settle(ChartManager charts, IReadOnlyList<RecordRuntimeData> records, int week, int year) {
+		if (!Enabled || charts == null || PlayerDesk.Instance?.Label == null) return;
+		if (Latest != null && week <= Latest.Week) state = new() { PendingTrunk = state.PendingTrunk };
+
+		var places = RegionalGenreTaste.Places();
+		var byRegion = places.Select((p, i) => (p, i)).GroupBy(x => x.p.RegionId)
+			.ToDictionary(g => g.Key, g => g.Select(x => (x.p, x.i, Town: x.p.Id.EndsWith(":rest", StringComparison.Ordinal)
+				? null : DistanceModel.GetCityById(x.p.CityId))).ToArray(), StringComparer.Ordinal);
+		// Each town's stations: the best rotation any of them gives a record.
+		var airplay = new Dictionary<(string CityId, string RecordId), float>();
+		foreach (RadioStation station in charts.AllReporterStations) {
+			if (station.rt == null || DistanceModel.GetCityByName(station.cityName)?.cityId is not { } city) continue;
+			foreach (var spin in station.rt.playlist) {
+				float weight = spin.Value switch { SpinTier.High => 1f, SpinTier.Mid => .6f, SpinTier.Light => .3f, _ => 0f };
+				if (weight > airplay.GetValueOrDefault((city, spin.Key))) airplay[(city, spin.Key)] = weight;
+			}
+		}
+		var trunk = state.PendingTrunk.Select(p => (Key: p.Key.Split('|'), p.Value))
+			.GroupBy(x => x.Key[0]).ToDictionary(g => g.Key, g => g.ToDictionary(x => x.Key[1], x => x.Value), StringComparer.Ordinal);
+
+		var towns = new Dictionary<string, List<TownRow>>(StringComparer.Ordinal);
+		var weights = new float[places.Count];
+		var copies = new Dictionary<string, float>(StringComparer.Ordinal);
+		foreach (RecordRuntimeData record in records) {
+			Record single = record?.baseRecord;
+			if (single == null || single.format == ReleaseFormat.Album) continue;
+			copies.Clear();
+			Genre genre = GenreCatalog.MapLegacy(single.primaryGenre, year);
+			foreach (var pair in record.regionalData) {
+				int units = LocalPromotion.Units(pair.Value, LocalPromotion.FeedbackGroup.Audience);
+				if (units <= 0 || !byRegion.TryGetValue(pair.Key, out var region)) continue;
+				// A town can't hold more than its region sold, so a region this small prints nowhere.
+				if (units < MinimumCopies && !trunk.ContainsKey(single.recordId)) continue;
+				float total = 0f;
+				foreach (var (p, i, town) in region) {
+					float taste = town == null ? RegionalGenreTaste.Demand(genre, genre, p.RegionId, year)
+						: RegionalGenreTaste.Station(genre, town.name, p.RegionId, year);
+					weights[i] = p.Population * taste * (CityReach.PlaceReached(record, i) ? 1f : UnreachedShare);
+					total += weights[i];
+				}
+				if (total <= 0f) continue;
+				foreach (var (p, i, town) in region)
+					if (town != null) copies[town.cityId] = copies.GetValueOrDefault(town.cityId) + units * weights[i] / total;
+			}
+			if (trunk.TryGetValue(single.recordId, out var sold))
+				foreach (var pair in sold) copies[pair.Key] = copies.GetValueOrDefault(pair.Key) + pair.Value;
+
+			string actHome = null;
+			bool homeRead = false;
+			foreach (var pair in copies) {
+				if (pair.Value < MinimumCopies) continue;
+				if (!homeRead) {
+					actHome = CityReach.HomeCityId(charts.GetLabelById(single.labelId), ArtistManager.Instance?.GetArtist(single.artistId));
+					homeRead = true;
+				}
+				if (!towns.TryGetValue(pair.Key, out var rows)) towns[pair.Key] = rows = new();
+				rows.Add(new TownRow { RecordId = single.recordId, Copies = pair.Value,
+					Score = pair.Value * (1f + AirplayBonus * airplay.GetValueOrDefault((pair.Key, single.recordId))),
+					Local = pair.Key == actHome || pair.Key == charts.GetLabelById(single.labelId)?.homeCityId });
+			}
+		}
+
+		var survey = new TownSurveyWeek { Week = week };
+		var mine = records.Where(r => r?.baseRecord?.isPlayerOwned == true).Select(r => r.baseRecord.recordId).ToHashSet(StringComparer.Ordinal);
+		foreach (var town in towns) {
+			var rows = town.Value.OrderByDescending(r => r.Score).ThenBy(r => r.RecordId, StringComparer.Ordinal).Take(ListSize).ToList();
+			survey.Towns[town.Key] = rows;
+			for (int i = 0; i < rows.Count; i++) {
+				if (!mine.Contains(rows[i].RecordId)) continue;
+				string key = rows[i].RecordId + "|" + town.Key;
+				if (!state.PlayerBest.TryGetValue(key, out int best) || i + 1 < best) state.PlayerBest[key] = i + 1;
+			}
+		}
+		state.Weeks.Add(survey);
+		if (state.Weeks.Count > KeptWeeks) state.Weeks.RemoveAt(0);
+		state.PendingTrunk.Clear();
+	}
+}

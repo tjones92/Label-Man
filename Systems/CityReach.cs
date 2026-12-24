@@ -148,12 +148,16 @@ public static class CityReach {
 		return Fraction(record, regionId) > 0f;
 	}
 
+	/// <summary>Whether the record has reached one place, by its index in the place list; true when off or untracked.</summary>
+	internal static bool PlaceReached(RecordRuntimeData record, int place) =>
+		!Enabled || record?.baseRecord == null || !states.TryGetValue(record.baseRecord.recordId, out State state) || (state.Reached & (1UL << place)) != 0;
+
 	/// <summary>A reached place's pull on its neighbours from the record's sales rank in its region.</summary>
 	private static float Standing(int localSalesRank) =>
 		localSalesRank <= 0 ? 0f : localSalesRank <= 10 ? 1f : localSalesRank <= 25 ? .5f : localSalesRank <= 40 ? .2f : 0f;
 
 	/// <summary>The act's scene city, else the label's home city, else the hub of the act's home region.</summary>
-	private static string HomeCityId(AILabel label, SimulatedArtist artist) {
+	internal static string HomeCityId(AILabel label, SimulatedArtist artist) {
 		string scene = ScenePlaceRegistry.Get(artist?.geography?.basePlaceId)?.PlayableCityId;
 		if (!string.IsNullOrEmpty(scene) && DistanceModel.GetCityById(scene) != null) return scene;
 		if (!string.IsNullOrEmpty(label.homeCityId) && DistanceModel.GetCityById(label.homeCityId) != null) return label.homeCityId;

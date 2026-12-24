@@ -1544,6 +1544,8 @@ public partial class ChartManager : Node {
 			FameGatekeepers.RequestExposureBridge
 				? (recordId, regionId) => stationNetwork?.HasRequestContinuation(recordId, regionId) == true : null);
 		currentChart = sortedByPoints.Take(chartSize).ToList();
+		// --town-charts: the week's sales divided over the towns, for the trade paper. Nothing in the market reads it. Off: nothing.
+		if (genreMarketLive) TownSales.Settle(this, allRecords, currentChartWeek, year);
 		OnChartCalculated?.Invoke(new List<RecordRuntimeData>(currentChart));
 
 		int albumChartSize = GetAlbumChartSize(TimeManager.Instance?.CurrentDate ?? new GameDate(year, 1, 1));

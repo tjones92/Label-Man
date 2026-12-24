@@ -92,6 +92,7 @@ public partial class PlayerDesk {
 		int i = rows.FindIndex(r => r.RecordId == recordId && r.Region == region);
 		var row = i >= 0 ? rows[i] : new ConvictionRegionalWeek(-1, recordId, region, 0, 0);
 		if (stop.Kind == StopKind.OneStop) units = Math.Max(-row.OneStopUnits, units);
+		TownSales.CountTrunk(recordId, stop.CityId, units);
 		row = row with {
 			TrunkUnits = row.TrunkUnits + units,
 			OperatorUnits = row.OperatorUnits + (stop.Kind == StopKind.Op && countsAsOperatorSale ? units : 0),

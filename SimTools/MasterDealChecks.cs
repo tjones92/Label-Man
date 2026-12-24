@@ -132,8 +132,8 @@ public partial class MasterDealChecks : Node {
 				"CASH OPTIONS: the open offer, agreed if you sign, signable here in their town");
 
 			// Sign the lease from the office: the advance comes out of the buyer's cash; the master leaves the shelf.
-			if (!desk.AtHome) Check(desk.DriveHome(out _), "Drive home");
-			if (clock.CurrentHour + PlayerDesk.MasterSignHours > 22) { clock.EndDay(); }
+			if (!desk.AtHome) { clock.EndDay(); bool home = desk.DriveHome(out var drive); Check(home, "Drive home next morning: " + drive); }
+			if (clock.CurrentHour + PlayerDesk.MasterSignHours > 20) { clock.EndDay(); }
 			cash = Money(desk); float bankCash = label.cashReserves, buyerCash = X.cashReserves;
 			int leaseIndex = offer.Terms.FindIndex(t => t.Kind == MasterDealKind.Lease);
 			Check(desk.AcceptMasterOffer(offer.Id, leaseIndex, out var signed), "Sign the lease: " + signed);

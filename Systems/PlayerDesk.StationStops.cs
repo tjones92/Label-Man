@@ -127,6 +127,7 @@ public partial class PlayerDesk : Node {
 		message = copies > 1
 			? $"{station.callsign} took {copies} -- he wanted a spare for the other shift."
 			: $"Left one with {station.callsign}. It's in the pile.";
+		message += TownPlacementLine(recordId, station);
 		Changed?.Invoke();
 		return true;
 	}
@@ -207,7 +208,7 @@ public partial class PlayerDesk : Node {
 		var call = new RolodexCall { entry = entry, ctx = ctx, recordId = recordId, stage = CallStage.Open, inPersonBonus = WaitForHimInPersonBonus };
 		call.Say(RolodexSceneBeat.Opening, $"He takes the record out of your hand and looks at the label before he looks at you. \"All right,\" he says. \"You drove out here, so I'm listening. What is it?\"");
 		ActiveCall = call;
-		message = $"He's listening, in person, at {station.callsign}.";
+		message = $"He's listening, in person, at {station.callsign}." + TownPlacementLine(recordId, station);
 		Changed?.Invoke();
 		return call;
 	}
@@ -226,7 +227,7 @@ public partial class PlayerDesk : Node {
 
 		string title = TitleForRecord(recordId);
 		Note($"Left a copy of \"{title}\" with the front desk at {station.callsign} -- nobody you could put a name to.");
-		message = $"Left with the desk at {station.callsign}. It's in the building, for what that's worth.";
+		message = $"Left with the desk at {station.callsign}. It's in the building, for what that's worth." + TownPlacementLine(recordId, station);
 		Changed?.Invoke();
 		return true;
 	}

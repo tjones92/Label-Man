@@ -463,6 +463,9 @@ public static class SimulationArguments {
         // --no-player-record-reception (which turns both off).
         "--player-record-reception",
         "--player-local-reach",
+        // 2026-12-24: town Top 40s and the Breakouts box (TownHitsDesign.md phase 2). Read only by the trade paper, and only
+        // with a player label. Control: --no-town-charts.
+        "--town-charts",
     };
 
     private static readonly string[] Profile = StatureFanbaseProfile

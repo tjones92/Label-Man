@@ -63,7 +63,8 @@ public partial class PlayerDesk : Node {
 				if (chart.Count >= PaperTopChartLines) {
 					paperChartWeek = week;
 					AddChartNews(charts, chart);
-					AddBreakoutNews(charts, chart);
+					if (TownSales.Enabled) AddBreakoutBox(charts);
+					else AddBreakoutNews(charts, chart);
 					AddLawsuitNews(chart);
 				}
 			}
@@ -89,6 +90,13 @@ public partial class PlayerDesk : Node {
 
 		RecordRuntimeData mine = chart.FirstOrDefault(record => record.baseRecord?.isPlayerOwned == true);
 		if (mine != null) tradeNews.Add($"Yours: \"{mine.baseRecord.title}\" is at #{mine.currentPosition}.");
+	}
+
+	/// <summary>--town-charts: the Breakouts box, singles doing well in one town that have never been on the Hot 100.</summary>
+	private void AddBreakoutBox(ChartManager charts) {
+		var lines = TradeCharts.Build(TradeChartKind.Breakouts, null, TimeManager.Instance?.CurrentDate ?? GameDate.StartDate).Rows
+			.Select(row => $"\"{row.Record.baseRecord.title}\" by {row.Record.baseRecord.artistName} ({row.Mark})").ToList();
+		if (lines.Count > 0) tradeNews.Add("BREAKOUTS: " + string.Join("; ", lines) + ".");
 	}
 
 	/// <summary>One regional breakout among the charting records the label does not own -- the player's own
