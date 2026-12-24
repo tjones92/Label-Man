@@ -223,7 +223,7 @@ public static class WriterSongStock {
 		var song = new BookSong {
 			SongId = id, ArtistId = artist.artistId, Genre = genre, WrittenDay = day, Ordinal = d.Ordinal, Opening = opening,
 			Craft = d.Craft, Hook = d.Hook, Lyric = d.Lyric, Originality = d.Originality, State = BookSongState.Unrecorded,
-			Title = NameGenerator.Instance?.KeyedSongTitle(artist.primaryGenre, year, "wss|" + id) ?? $"Untitled {d.Ordinal + 1}"
+			Title = NameGenerator.Instance?.ClaimSongTitle(artist.primaryGenre, year, "wss|" + id, artist.artistId) ?? $"Untitled {d.Ordinal + 1}"
 		};
 		song.Writers.Add(m.personId); song.WriterNames.Add(m.FullName); song.Shares.Add(co == null ? 1f : 0.5f);
 		if (co != null) { song.Writers.Add(co.personId); song.WriterNames.Add(co.FullName); song.Shares.Add(0.5f); }
@@ -269,6 +269,7 @@ public static class WriterSongStock {
 	private static void Shelve(BookSong song, string reason) {
 		foreach (string pid in song.Writers) if (state.Writers.TryGetValue(pid, out var w)) w.Book.Remove(song.SongId);
 		state.Songs.Remove(song.SongId);
+		NameGenerator.Instance?.ReleaseSongTitle(song.ArtistId, song.Title);
 		Count("shelved:" + reason);
 	}
 
@@ -541,7 +542,10 @@ public static class WriterSongStock {
 		state = world?.WriterSongStock ?? new WriterSongStockSaveData();
 	}
 
-	public static void Reset() { state = new WriterSongStockSaveData(); reserved.Clear(); previews.Clear(); }
+	public static void Reset() {
+		foreach (BookSong s in state.Songs.Values) NameGenerator.Instance?.ReleaseSongTitle(s.ArtistId, s.Title);
+		state = new WriterSongStockSaveData(); reserved.Clear(); previews.Clear();
+	}
 
 	// ---- audit -------------------------------------------------------------------------------------------------------------
 

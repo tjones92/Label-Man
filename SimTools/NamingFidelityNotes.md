@@ -529,3 +529,48 @@ full-notes coffeehouse "band drive" caveat on a solo act.
   Terms were never presence-gated (the card's TALK TO THEM); the "catch their next set to talk terms" news now says so.
 * **Minutes, not hours.** Booker question 10 min, tip 15, past label decisions 20, number 5 (act) / 10 (booker), call
   10. Arranged meetings keep their real length.
+
+# Every title path through the engine (2026-12-24)
+
+Audit on a real playthrough's autosave (18 Feb 1960). The title census only ran `SongTitle`, which most songs don't use:
+
+* **Publishing offices** (`WriteOfficeSong`, the `AddedOffices` loop) joined random halves of real hits ("Rock Around" +
+  "the Clock"): 1,168 songs, 434 distinct titles, 67 of them real hits word for word, plus "Get a On", "Sea of Night Away".
+* **Writers' books and opening histories** used `KeyedSongTitle`, which checked neither duplicates nor real hits: 43% of
+  3,588 book songs shared a title ("Angel" x14); a replica reached 66% at 40,000 songs, with 1.2% real hits.
+
+What changed:
+
+* `ClaimSongTitle` (stored songs): still keyed, so it moves no title stream, but it tries up to 24 variants of the key,
+  refuses real hits, and is checked against and recorded in the world's used titles. Book songs, office songs, opening
+  histories and the native repertoire use it. A song dropped from a full book gives its title back.
+* `KeyedSongTitle` (a scene act's unrecorded song, recomputed on every read) stays pure and now refuses real hits. It can
+  still repeat across acts, because it records nothing.
+* The spliced banks are gone. Office songs still spend the two draws they took, so their traits are unchanged.
+* **World limit:** a one-word title may belong to three songs, a longer one to one, and an act never repeats its own. With no
+  repeats at all, one-word titles nearly vanished. 14% of real 1960-64 entries share a title; the runtime path now gives 13.5%.
+* Ordinary saves don't store used titles, so a load rebuilds them from the world's songs, counting each song id once.
+* Data: "owNoun" and "words" were listed as words, so a song could be called "OwNoun". "One Steps to..." is "One Step to...".
+* `TitleCensus` reports every path by default (`--books N`), and how title shapes drift as titles run out.
+
+Like every title change this re-baselines the sim (titles feed track traits).
+
+## What the real Hot 100 says, by year (3,434 title/act entries, 1960-64)
+
+| % of titles | 1960 | 1961 | 1962 | 1963 | 1964 |
+|---|---|---|---|---|---|
+| mean words | 3.38 | 3.42 | 3.68 | 3.52 | 3.79 |
+| one word | 12.2 | 13.5 | 8.5 | 9.4 | 8.8 |
+| you/your | 12.2 | 11.7 | 12.8 | 11.9 | 17.8 |
+| opens with I | 4.3 | 7.0 | 6.9 | 6.0 | 9.3 |
+| "baby" | 1.6 | 2.9 | 3.1 | 3.9 | 4.0 |
+| dance words | 2.5 | 3.0 | 7.5 | 3.6 | 2.1 |
+| theme/from | 1.7 | 1.0 | 0.9 | 0.6 | 0.4 |
+| night/moon/dream/star | 4.6 | 6.2 | 4.2 | 2.4 | 2.4 |
+
+* Overused by the generator (real % vs game %): romance 0.0/1.0, after 0.1/1.6, sweetheart 0.1/1.3, darling 0.1/1.1,
+  luck 0.1/1.1, at 0.6/2.3, down 0.7/2.1, precious 0.0/0.6.
+* Missing or rare: be 2.0/0.5, what 1.7/0.4, good 1.1/0.2, lonely 0.9/0.2, cry 0.9/0.2, you're 0.9/0.2, world 0.8/0.0, him
+  0.5/0.0, happy 0.5/0.0, he's 0.4/0.0, big 0.6/0.1, "(Part 1)" 1.3/0.0. "he's" and "cried" are in no naming file.
+* The generator writes to "you" and rarely about "he", "she" or the singer's own state.
+* No full chart is held for 1965-69, only top tens for 1968-69 and year-end lists.

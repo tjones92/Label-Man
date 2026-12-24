@@ -152,6 +152,7 @@ namespace LabelMan.Naming {
 		public static string Title(string s) {
 			if (string.IsNullOrWhiteSpace(s)) return s;
 			s = DoubleArticle.Replace(s, m => m.Value.Substring(0, m.Groups[1].Length));
+			if (s.StartsWith("One Steps ", StringComparison.Ordinal)) s = "One Step " + s.Substring(10);
 			if (s.EndsWith("?") && !IsQuestion(s)) s = s.TrimEnd('?', ' ');
 			return s;
 		}

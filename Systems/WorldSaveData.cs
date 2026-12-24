@@ -303,6 +303,20 @@ public static class WorldStateService {
 	/// section (session memory, label momentum, the station panel's runtime, research ledgers) so --continue-checkpoint
 	/// picks the world up where it stopped. Ordinary saves leave it off and keep their reload behaviour.</summary>
 	internal static bool CaptureContinuation;
+	/// <summary>Every song title a loaded world holds, with the act it belongs to where one does: the catalogue, the
+	/// writers' books, and what the acts have released. One song can appear in all three, under one song id.</summary>
+	private static IEnumerable<(string songId, string artistKey, string title)> SongTitles(WorldSaveData world) {
+		foreach (var (songId, title) in CompositionCatalogService.AllTitles()) yield return (songId, null, title);
+		foreach (BookSong s in global::WriterSongStock.Songs.Values) yield return (s.SongId, s.ArtistId, s.Title);
+		foreach (var runtime in world.Records ?? new()) {
+			Record record = runtime?.baseRecord;
+			if (record == null) continue;
+			if (record.album == null) { yield return (record.songId, record.artistId, record.title); continue; }
+			foreach (AlbumTrack track in record.album.nonSingleTracks ?? System.Array.Empty<AlbumTrack>())
+				if (track != null) yield return (track.songId, record.artistId, track.title);
+		}
+	}
+
 	/// <summary>Snapshots the live AI world into a serializable DTO. Null-safe if a subsystem isn't ready.</summary>
 	public static WorldSaveData Capture() {
 		GameDate ending = ChartManager.Instance?.ChartWeekEndingDate ?? default;
@@ -416,6 +430,7 @@ public static class WorldStateService {
 		MediaAtmosphereService.RehydrateWorld(world);
 		AiRepertoireService.RehydrateWorld(world);
 		global::WriterSongStock.RehydrateWorld(world);
+		NameGenerator.Instance?.RestoreSongTitles(SongTitles(world));
 		ChartManager.Instance?.RestoreChartWeek(world.ChartWeek);
 		// Restore the frozen "for week ending" date. A pre-fix save (year 0) never stored it, so recover the most
 		// recent week-ending Saturday from the restored calendar date.

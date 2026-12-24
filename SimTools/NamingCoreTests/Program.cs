@@ -30,6 +30,7 @@ public static class Program {
 		TestNameEngineIntegration();
 		TestLineupBinding();
 		TestTitleSelection();
+		TestClaimedTitles();
 		Console.WriteLine($"\n{total - fails}/{total} passed" + (fails == 0 ? "  ALL GREEN" : $"  ({fails} FAILED)"));
 		Environment.Exit(fails == 0 ? 0 : 1);
 	}
@@ -589,6 +590,48 @@ public static class Program {
 		True("head count word is the lineup size", sawThree);
 		Eq("polish collapses a doubled article", ActNamePolish.Run("The the Ozarks Players"), "The Ozarks Players");
 		True("no lineup = legacy draw (unbound)", eng.FillConstraint("band.t", new NamingContext { Genre = "RockAndRoll", Year = 1962, Rng = new DeterministicRandom(2UL), ArtistType = "Band" }).Length > 0);
+	}
+
+	/// <summary>Stored songs' titles (writers' books, publishing offices, opening histories), on the real data files.</summary>
+	static void TestClaimedTitles() {
+		Console.WriteLine("== Claimed song titles ==");
+		var d = new System.IO.DirectoryInfo(System.IO.Directory.GetCurrentDirectory());
+		while (d != null && !System.IO.File.Exists(System.IO.Path.Combine(d.FullName, "Data", "Naming", "grammar.json"))) d = d.Parent;
+		if (d == null) { True("Data/Naming found above the working directory", false); return; }
+		TitleNaming Make() => new(ActNaming.Load(f => {
+			string p = System.IO.Path.Combine(d.FullName, "Data", "Naming", f);
+			return System.IO.File.Exists(p) ? System.IO.File.ReadAllText(p) : null; }, out _));
+		Func<int, IRandom> Key(int i) => k => new DeterministicRandom(0x9E3779B97F4A7C15UL ^ (ulong)i << 8 ^ (ulong)k);
+		int Words(string t) => t.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+		var genres = new[] { Genre.TeenPop, Genre.RnB, Genre.Country, Genre.RockAndRoll, Genre.TraditionalPop };
+		string[] Draw(TitleNaming t) => Enumerable.Range(0, 3000).Select(i => t.ClaimSongTitle(genres[i % 5], 1960, "act" + i / 6, Key(i))).ToArray();
+
+		var titles = Make(); var drawn = Draw(titles);
+		True("every claimed song has a title", drawn.All(t => !string.IsNullOrWhiteSpace(t)));
+		True("same keys, same order, same titles", drawn.SequenceEqual(Draw(Make())));
+		var counts = drawn.GroupBy(t => t, StringComparer.OrdinalIgnoreCase).ToList();
+		True("no title goes past its world limit", counts.All(g => g.Count() <= TitleNaming.WorldLimit(g.Key)));
+		True("one-word titles do recur", counts.Any(g => g.Count() > 1 && Words(g.Key) == 1));
+		True("an act never repeats its own title", drawn.Select((t, i) => (t: t.ToLowerInvariant(), act: i / 6)).Distinct().Count() == drawn.Length);
+		True("the word list's tag names are not words", !drawn.Contains("OwNoun"));
+
+		// a multi-word title is held by one song: a second claim on the same key moves on until the first gives it back
+		int at = Array.FindIndex(drawn, t => Words(t) >= 4);
+		var fresh = Make();
+		string held = fresh.ClaimSongTitle(genres[at % 5], 1960, "a", Key(at)), next = fresh.ClaimSongTitle(genres[at % 5], 1960, "b", Key(at));
+		True("a taken title is passed over", held != next);
+		fresh.ReleaseSongTitle("a", held);
+		True("a released title can be claimed again", fresh.ClaimSongTitle(genres[at % 5], 1960, "c", Key(at)) == held);
+		fresh.RestoreSongTitles(new[] { ("s1", "a", held) });
+		True("a loaded world's titles count as taken", fresh.ClaimSongTitle(genres[at % 5], 1960, "d", Key(at)) != held);
+		// one song in the catalogue, a book and the charts is one use of a one-word title, not three
+		int one = Enumerable.Range(0, 3000).First(i => Words(fresh.PureSongTitle(genres[i % 5], 1960, Key(i))) == 1);
+		string word = fresh.PureSongTitle(genres[one % 5], 1960, Key(one));
+		fresh.RestoreSongTitles(new (string, string, string)[] { ("s1", null, word), ("s1", "a", word), ("s1", "a", word), (null, "a", word) });
+		True("a loaded song counts once however often it is listed", fresh.ClaimSongTitle(genres[one % 5], 1960, "b", Key(one)) == word);
+		fresh.RestoreSongTitles(new (string, string, string)[] { ("s1", null, word), ("s2", "a", word), ("s3", "c", word) });
+		True("three songs fill a one-word title", fresh.ClaimSongTitle(genres[one % 5], 1960, "b", Key(one)) != word);
+		True("a pure title doesn't depend on what is taken", fresh.PureSongTitle(genres[at % 5], 1960, Key(at)) == Make().PureSongTitle(genres[at % 5], 1960, Key(at)));
 	}
 
 	static void TestTitleSelection() {

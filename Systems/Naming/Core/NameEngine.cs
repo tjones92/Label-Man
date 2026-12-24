@@ -177,7 +177,7 @@ namespace LabelMan.Naming {
 
 		/// <summary>
 		/// Uniqueness options. Act and label names use Finalize/Accept/ExactBucket/Variants; song titles
-		/// use SoftBucket (soft world-wide reuse avoidance). Titles are hashed into track traits, so any
+		/// use SoftTaken (soft world-wide reuse avoidance). Titles are hashed into track traits, so any
 		/// change to what reaches them re-baselines the sim.
 		/// </summary>
 		public sealed class UniqueOptions {
@@ -189,9 +189,11 @@ namespace LabelMan.Naming {
 			public string ExactBucket;
 			/// <summary>Ordered last-resort variants of an exhausted base name, tried before Roman numerals.</summary>
 			public Func<string, IEnumerable<string>> Variants;
-			/// <summary>A wider bucket whose names are avoided only while <see cref="SoftAttempts"/> draws remain:
+			/// <summary>Names used too often in a wider scope, avoided only while <see cref="SoftAttempts"/> draws remain:
 			/// a soft, world-wide uniqueness (song titles may repeat across acts, but rarely).</summary>
-			public string SoftBucket;
+			public Func<string, bool> SoftTaken;
+			/// <summary>Called with the accepted name, to record it in that wider scope.</summary>
+			public Action<string> SoftRecord;
 			public int SoftAttempts = 20;
 		}
 
@@ -216,12 +218,22 @@ namespace LabelMan.Naming {
 			foreach (var n in names) { string k = Normalize(n ?? ""); if (k.Length > 0) exact.Add(k); }
 		}
 
+		/// <summary>Is this name already taken in a bucket?</summary>
+		public bool IsTaken(string bucket, string name) => _used.TryGetValue(bucket, out var set) && set.Contains(Normalize(name ?? ""));
+
+		/// <summary>Give a name back to a bucket (a song nobody will ever hear).</summary>
+		public void Release(string bucket, string name) { if (_used.TryGetValue(bucket, out var set)) set.Remove(Normalize(name ?? "")); }
+
+		/// <summary>Forget every bucket whose key starts with <paramref name="prefix"/>.</summary>
+		public void ForgetBuckets(string prefix) {
+			foreach (var key in _used.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList()) _used.Remove(key);
+		}
+
 		/// <summary>Shared uniqueness loop: draw candidates from <paramref name="produce"/>, reject
 		/// exact (and optionally near-) duplicates within a bucket, disambiguate as a last resort.</summary>
 		private string GenerateUnique(Func<string> produce, string symbol, string bucket, bool nearDup, int attempts, NamingContext ctx, UniqueOptions opts = null) {
 			var exact = Bucket(_used, opts?.ExactBucket ?? bucket);
 			var fuzzy = nearDup ? Bucket(_usedFuzzy, bucket) : null;
-			var soft = opts?.SoftBucket != null ? Bucket(_used, opts.SoftBucket) : null;
 			if (opts?.Finalize != null) { var raw = produce; produce = () => { string s = raw(); return string.IsNullOrWhiteSpace(s) ? s : opts.Finalize(s); }; }
 
 			string last = null;
@@ -232,14 +244,14 @@ namespace LabelMan.Naming {
 				last = candidate;
 				string key = Normalize(candidate);
 				if (key.Length == 0 || exact.Contains(key)) continue;
-				if (soft != null && i < opts.SoftAttempts && soft.Contains(key)) continue;
+				if (opts?.SoftTaken != null && i < opts.SoftAttempts && opts.SoftTaken(candidate)) continue;
 				if (fuzzy != null) {
 					string fk = FuzzyKey(candidate);
 					// allow near-dups only after we've tried a while (avoid pathological starvation)
 					if (fuzzy.Contains(fk) && i < attempts - 5) continue;
 					fuzzy.Add(fk);
 				}
-				soft?.Add(key);
+				opts?.SoftRecord?.Invoke(candidate);
 				exact.Add(key);
 				return candidate;
 			}

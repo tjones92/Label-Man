@@ -177,13 +177,49 @@ public static class Program {
 			File.WriteAllLines(Path.Combine(dumpDir, $"title-census-songs-{seed}.tsv"), songs.Select(s => $"{s.g}\t{s.year}\t{s.t}"));
 			File.WriteAllLines(Path.Combine(dumpDir, $"title-census-albums-{seed}.tsv"), albums.Select(x => $"{x.g}\t{x.act}\t{x.single}\t{x.t}"));
 		}
+		// ---- every other way the game titles a song. The runtime path above scored 100% distinct while the writers' books
+		// (43% shared) and the publishing offices (spliced real hits) went unmeasured, so all of them run by default, against
+		// one world of used titles, at about the size of a year's play. --books N sets the number of book songs.
+		{
+			int bi = Array.IndexOf(args, "--books");
+			int nBooks = bi >= 0 && bi + 1 < args.Length && int.TryParse(args[bi + 1], out var bn) ? bn : 12000;
+			var wActs = ActNaming.Load(f => { string p = Path.Combine(dir, f); return File.Exists(p) ? File.ReadAllText(p) : null; }, out _);
+			var world = new TitleNaming(wActs);
+			var catRng = new DeterministicRandom(seed ^ 0x636174616C74746CUL);
+			IRandom Keyed(int path, int i, int k) => new DeterministicRandom(seed * 0x9E3779B97F4A7C15UL ^ (ulong)path << 56 ^ (ulong)i << 8 ^ (ulong)k);
+			var native = new[] { Genre.Folk, Genre.Classical, Genre.Comedy, Genre.Childrens, Genre.LatinPop, Genre.TexMex,
+				Genre.BossaNova, Genre.ContemporaryFolk, Genre.SurfRock, Genre.EasyListening };
+			var paths = new List<(string path, Genre g, string t)>();
+			for (int i = 0; i < 2900; i++) { var g = PickGenre(); paths.Add(("catalogue", g, world.CatalogTitle(g, 1959, catRng))); }
+			for (int i = 0; i < 1200; i++) { var g = PickGenre(); paths.Add(("publishing office", g, world.ClaimSongTitle(g, 1960, null, k => Keyed(1, i, k)))); }
+			for (int i = 0; i < 800; i++) { var g = native[i % native.Length]; paths.Add(("native repertoire", g, world.ClaimSongTitle(g, 1959, null, k => Keyed(2, i, k)))); }
+			for (int i = 0; i < nBooks; i++) { var g = PickGenre(); paths.Add(("writer's book", g, world.ClaimSongTitle(g, 1960 + i * 10 / Math.Max(1, nBooks), "act" + i / 6, k => Keyed(3, i, k)))); }
+			for (int i = 0; i < 1000; i++) { var g = PickGenre(); paths.Add(("scene original (pure)", g, world.PureSongTitle(g, 1960, k => Keyed(4, i, k)))); }
+			var used = paths.Where(x => x.path != "scene original (pure)").GroupBy(x => Norm(x.t ?? "")).ToDictionary(gr => gr.Key, gr => gr.Count());
+			P(); P($"== every title path ({paths.Count} songs; 'shared' = another stored song has the title)");
+			foreach (var gr in paths.GroupBy(x => x.path)) {
+				var l = gr.ToList();
+				bool pure = gr.Key == "scene original (pure)";
+				int shared = pure ? l.GroupBy(x => Norm(x.t ?? "")).Where(c => c.Count() > 1).Sum(c => c.Count()) : l.Count(x => used[Norm(x.t ?? "")] > 1);
+				P($"{gr.Key,-24} n={l.Count,-6} shared {Pct(shared, l.Count),6}  reserved real songs {l.Count(x => wActs.IsReservedSong(x.t))}  empty {l.Count(x => string.IsNullOrWhiteSpace(x.t))}  "
+				  + string.Join(" | ", l.Where((_, i) => i % Math.Max(1, l.Count / 8) == 0).Take(8).Select(x => x.t)));
+			}
+			P("worst repeats: " + string.Join(", ", used.OrderByDescending(x => x.Value).ThenBy(x => x.Key, StringComparer.Ordinal).Take(8).Select(x => $"{x.Key} x{x.Value}")));
+			var bookTitles = paths.Where(x => x.path == "writer's book").Select(x => x.t ?? "").ToList();
+			var early = bookTitles.Take(bookTitles.Count / 4).ToList(); var late = bookTitles.Skip(bookTitles.Count * 3 / 4).ToList();
+			P($"{"shape drift as titles run out",-30} {"first¼",7} {"last¼",7}");
+			foreach (var (name, rx) in Shapes) {
+				var re = new Regex(rx, RegexOptions.IgnoreCase);
+				P($"{name,-30} {Pct(early.Count(re.IsMatch), early.Count),7} {Pct(late.Count(re.IsMatch), late.Count),7}");
+			}
+		}
 		if (args.Contains("--native")) {
-			// CompositionCatalogService.GenerateNativeRepertoire titles: KeyedSongTitle, one fresh rng per song id.
+			// CompositionCatalogService.GenerateNativeRepertoire titles, one fresh rng per song id.
 			P(); P("== native repertoire (keyed titles, 1959)");
 			foreach (var g in new[] { Genre.Folk, Genre.Classical, Genre.Comedy, Genre.Childrens, Genre.LatinPop, Genre.TexMex,
 					Genre.BossaNova, Genre.ContemporaryFolk, Genre.SurfRock, Genre.EasyListening })
 				P($"{g,-18} " + string.Join(" | ", Enumerable.Range(0, 10).Select(i =>
-					titles.KeyedSongTitle(g, 1959, new DeterministicRandom(seed * 7919UL + (ulong)(g.GetHashCode() * 131 + i))) ?? "(null)")));
+					titles.PureSongTitle(g, 1959, k => new DeterministicRandom(seed * 7919UL + (ulong)(g.GetHashCode() * 131 + i + k * 1000003))) ?? "(null)")));
 		}
 		if (samples) {
 			P(); P("== samples");

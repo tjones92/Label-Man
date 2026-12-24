@@ -431,10 +431,11 @@ public static class CompositionCatalogService {
 			for (int i = 0; i < o.Writers; i++) AddWriter(pub);
 			for (int serial = 1; serial <= 45; serial++) {
 				Genre primary = o.Focus[r.RandiRange(0, o.Focus.Length - 1)];
-				var bank = primary is Genre.RnB or Genre.DooWop or Genre.Soul ? SoulTitles : RockTitles;
+				string songId = $"song_{o.Id}_{serial:D5}";
+				SkipTitleDraws(r);
 				var song = new SongComposition {
-					songId = $"song_{o.Id}_{serial:D5}",
-					title = $"{bank.Openers[r.RandiRange(0, bank.Openers.Length - 1)]} {bank.Closers[r.RandiRange(0, bank.Closers.Length - 1)]}",
+					songId = songId,
+					title = OfficeTitle(primary, startYear, songId),
 					primaryGenre = ProfessionalSongBalance.FileGenre(primary),
 					secondaryGenre = ProfessionalSongBalance.FileGenre(o.Focus.Length > 1 ? o.Focus[1] : primary),
 					originYear = startYear - r.RandiRange(0, 3),
@@ -475,11 +476,11 @@ public static class CompositionCatalogService {
 			return Mathf.Clamp(mean + Mathf.Sqrt(-2f * Mathf.Log(u1)) * Mathf.Cos(2f * Mathf.Pi * u2) * sd, 0f, 1f);
 		}
 		Genre primary = focus[r.RandiRange(0, focus.Length - 1)];
-		var bank = primary is Genre.RnB or Genre.DooWop or Genre.Soul ? SoulTitles : RockTitles;
+		SkipTitleDraws(r);
 		var song = new SongComposition {
 			songId = $"{prefix}{serial:D5}",
 			writingAssignmentFamiliarity = familiarity,
-			title = $"{bank.Openers[r.RandiRange(0, bank.Openers.Length - 1)]} {bank.Closers[r.RandiRange(0, bank.Closers.Length - 1)]}",
+			title = OfficeTitle(primary, year, $"{prefix}{serial:D5}"),
 			primaryGenre = ProfessionalSongBalance.FileGenre(primary),
 			secondaryGenre = ProfessionalSongBalance.FileGenre(focus.Length > 1 ? focus[1] : primary),
 			originYear = year,
@@ -1119,12 +1120,11 @@ public static class CompositionCatalogService {
 	}
 	private static void GenerateNativeRepertoire(int startYear) {
 		// A separate keyed stream: extending supply never consumes the established catalogue or global RNG.
-		var nativeTitles=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		foreach(var scene in PolarRepertoireTable.Current.Supply)for(int i=0;i<scene.Count;i++) {
 			string id=$"song_native_{scene.Genre}_{i:D4}";
 			float U(string salt)=>RepertoireTaxonomy.Unit(id+"|"+salt);
 			int year=scene.FromYear+(int)(U("year")*(scene.ToYear-scene.FromYear+1));
-			string title=NativeTitle(Enum.Parse<Genre>(scene.Genre),Math.Clamp(year,1920,startYear),id,nativeTitles)??$"{scene.Family} {i+1}";
+			string title=NameGenerator.Instance?.ClaimSongTitle(Enum.Parse<Genre>(scene.Genre),Math.Clamp(year,1920,startYear),id)??$"{scene.Family} {i+1}";
 			var song=new SongComposition {songId=id,title=title,primaryGenre=Enum.Parse<Genre>(scene.Genre),secondaryGenre=Enum.Parse<Genre>(scene.Secondary),
 				originYear=year,originKind=scene.Traditional?SongOriginKind.Traditional:SongOriginKind.PreGameCatalog,
 				compositionQuality=.50f+U("craft")*.30f,melodicStrength=.50f+U("melody")*.30f,lyricQuality=.45f+U("lyric")*.30f,
@@ -1138,26 +1138,6 @@ public static class CompositionCatalogService {
 			song.credits.Add(new SongwriterCredit {writerType=scene.Traditional?WriterEntityType.Traditional:WriterEntityType.HouseCredit,writerName=scene.Traditional?"Traditional":"Catalogue Writer",share=1});
 			Register(song);RegisterCoverableHit(song);RepertoireProvenance.Admit(song,"seedFamily",scene.Family,startYear);
 		}
-	}
-	/// <summary>
-	/// A native-repertoire title keyed on the song id: a pure function of the world seed that draws from no title stream
-	/// and fills no engine bucket, so it cannot move the catalogue or AI titles. Keyed titles carry no uniqueness of
-	/// their own (a small set like Comedy repeated "The Monster" three times in ten) and skip the reserved-hit filter,
-	/// so the next key variant is tried while a title is taken or real. Null without the naming autoload; the caller
-	/// then falls back to the family label ("Folk Standards 133"), which only headless tools should ever show.
-	/// </summary>
-	private static string NativeTitle(Genre genre,int year,string id,HashSet<string> taken) {
-		var names=NameGenerator.Instance;
-		if(names==null)return null;
-		string first=null;
-		for(int k=0;k<12;k++) {
-			string t=names.KeyedSongTitle(genre,year,k==0?id:$"{id}|{k}");
-			if(string.IsNullOrWhiteSpace(t))continue;
-			if(names.IsReservedSongTitle(t))continue;
-			first??=t;
-			if(taken.Add(t))return t;
-		}
-		return first;
 	}
 	internal static void ApplyRepertoireAuditPhase(int phase,int startYear) {
 		if(phase!=LiveRepertoire.AuditPhase+1)throw new InvalidOperationException("Causal probe phases must advance sequentially");
@@ -1293,6 +1273,7 @@ public static class CompositionCatalogService {
 		pool.Clear();
 		foreach (var kv in saved ?? new Dictionary<int, List<string>>()) pool[(GenreFamily)kv.Key] = ResolveSongs(kv.Value);
 	}
+	internal static IEnumerable<(string songId, string title)> AllTitles() => songs.Values.Select(s => (s.songId, s.title));
 	private static List<SongComposition> ResolveSongs(List<string> ids) {
 		var list = new List<SongComposition>();
 		foreach (string id in ids ?? new List<string>()) if (id != null && songs.TryGetValue(id, out SongComposition s)) list.Add(s);
@@ -1314,58 +1295,19 @@ public static class CompositionCatalogService {
 		return Mathf.Clamp(mean + normal * stdDev, 0f, 1f);
 	}
 
-	// Placeholder titling; replaced by naming v2 in a later pass.
-	// A period, genre-tinted 45 title. In the running game this comes from the full naming engine on
-	// its own dedicated catalog stream + bucket (NameGenerator.GenerateCatalogTitle), which is provably
-	// inert to the economy -- so these legacy songs read exactly like every runtime title. The word-bank
-	// below is only a fallback for headless tools that run the catalog without the naming autoload.
+	// A period, genre-tinted 45 title from the naming engine's own catalog stream + bucket (NameGenerator.
+	// GenerateCatalogTitle), which is inert to the economy. Without the naming autoload (headless tools) the song is
+	// numbered; it used to be spliced from halves of real hits.
 	private static string GenerateRealTitle(Genre genre) {
 		string engineTitle = NameGenerator.Instance?.GenerateCatalogTitle(genre, 1959);
-		if (!string.IsNullOrWhiteSpace(engineTitle)) return engineTitle;
-		string style = genre switch {
-			Genre.Country or Genre.Folk or Genre.TexMex => "country",
-			Genre.RnB or Genre.Soul or Genre.Motown or Genre.Blues or Genre.Gospel or Genre.DooWop => "soul",
-			Genre.Jazz or Genre.TraditionalPop or Genre.EasyListening => "pop",
-			_ => "rock"
-		};
-		return style switch {
-			"country" => Pick(CountryTitles),
-			"soul"    => Pick(SoulTitles),
-			"pop"     => Pick(PopTitles),
-			_         => Pick(RockTitles)
-		};
+		return string.IsNullOrWhiteSpace(engineTitle) ? $"{genre} Song {songs.Count + 1}" : engineTitle;
 	}
 
-	// Two-part titles ("{opener} {closer}") give a few hundred plausible combinations per style off a
-	// short bank -- enough that repeats read like the era's real title churn rather than a bug.
-	private static string Pick((string[] Openers, string[] Closers) bank) =>
-		$"{bank.Openers[titleRng.RandiRange(0, bank.Openers.Length - 1)]} " +
-		$"{bank.Closers[titleRng.RandiRange(0, bank.Closers.Length - 1)]}";
+	/// <summary>A publishing office song's title, keyed on its song id and claimed against the world's used titles.</summary>
+	private static string OfficeTitle(Genre genre, int year, string songId) =>
+		NameGenerator.Instance?.ClaimSongTitle(genre, year, "office|" + songId) ?? $"{genre} Song {songId}";
 
-	private static readonly (string[] Openers, string[] Closers) PopTitles = (
-		new[] { "Moonlight", "Autumn", "Stardust", "Blue", "Sweet", "My Foolish", "The Nearness of", "Dream",
-			"Someone to", "Till", "Because of", "A Kiss to", "Stella by", "September", "Lover's", "The Song Is" },
-		new[] { "Serenade", "Leaves", "Melody", "Moon", "Lorraine", "Heart", "You", "a Little Dream", "Watch Over Me",
-			"the End of Time", "Build a Dream", "Remember", "Starlight", "in the Rain", "Reverie", "Ended" });
-
-	private static readonly (string[] Openers, string[] Closers) SoulTitles = (
-		new[] { "Since I Met", "That's the Way", "Ain't That", "I'll Be", "Rockin'", "Good Lovin'", "Baby, Don't",
-			"Do You", "Come On", "Have Mercy", "Fever for", "Trouble in", "Shake, Rattle and", "Let the Good Times",
-			"Money", "Nobody but" },
-		new[] { "You", "Love Goes", "a Shame", "Around", "Tonight", "Baby", "Leave Me", "Love Me", "Over Here",
-			"Miss Clawdy", "My Baby", "Mind", "Roll", "Roll On", "Honey", "Me" });
-
-	private static readonly (string[] Openers, string[] Closers) CountryTitles = (
-		new[] { "Lonesome", "Honky Tonk", "Your Cheatin'", "I Walk", "Wild Side of", "Six Days on",
-			"Half as", "Cold, Cold", "There Stands", "Waltz Across", "The Wild Side of", "Faded", "Ramblin'",
-			"Big River", "Green, Green Grass of", "Blue Kentucky" },
-		new[] { "Whistle", "Angel", "Heart", "the Line", "Life", "the Road", "Much", "Heart Again", "the Glass",
-			"Texas", "Love", "Love", "Man", "Rising", "Home", "Girl" });
-
-	private static readonly (string[] Openers, string[] Closers) RockTitles = (
-		new[] { "Rock Around", "Long Tall", "Splish", "Runnin'", "Twistin' the", "Summertime", "Wake Up",
-			"Whole Lotta", "Great Balls of", "Peggy", "Get a", "Rave", "Party", "Teenage", "Sea of",
-			"Somethin' Else" },
-		new[] { "the Clock", "Sally", "Splash", "Bear", "Night Away", "Blues", "Little Susie", "Shakin'",
-			"Fire", "Sue", "Job", "On", "Doll", "Heaven", "Love", "Tonight" });
+	/// <summary>Office titles used to take two draws from the stream their traits come from; still spend them, so the
+	/// songs' traits are unchanged.</summary>
+	private static void SkipTitleDraws(PcgRandom r) { r.RandiRange(0, 15); r.RandiRange(0, 15); }
 }

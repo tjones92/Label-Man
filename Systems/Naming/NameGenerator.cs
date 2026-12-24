@@ -261,17 +261,32 @@ public partial class NameGenerator : Node {
 	/// title. It draws nothing from the runtime or catalog title streams and records nothing in the uniqueness
 	/// buckets, so it is safe inside world systems that must not move the AI's title stream (whose titles feed
 	/// <c>GetDeterministicTrackTraits</c>). For a scene act's own unrecorded songs, which used to carry the literal
-	/// placeholder "Unrecorded original" all the way onto a released master. Null when the engine isn't up.
+	/// placeholder "Unrecorded original" all the way onto a released master. Never a real hit. It may repeat across acts,
+	/// so a song that is stored should use <see cref="ClaimSongTitle"/>. Null when the engine isn't up.
 	/// </summary>
 	public string KeyedSongTitle(Genre genre, int year, string key) {
 		if (_engine == null) return null;
-		double unit = LocalSceneIdentityService.AssignmentUnit(LocalSceneIdentityService.KeyedSeed, "song-title-v1|" + key);
-		var rng = new DeterministicRandom((ulong)(unit * 9007199254740992.0));
-		return _titles.KeyedSongTitle(genre, year, rng);
+		return _titles.PureSongTitle(genre, year, k => KeyedTitleRng(key, k));
 	}
 
-	/// <summary>True for a real hit title in reserved.json's song list (the generator must never mint one).</summary>
-	public bool IsReservedSongTitle(string title) => _acts != null && _acts.IsReservedSong(title);
+	private static IRandom KeyedTitleRng(string key, int variant) {
+		string full = "song-title-v1|" + key + (variant == 0 ? "" : "|" + variant);
+		double unit = LocalSceneIdentityService.AssignmentUnit(LocalSceneIdentityService.KeyedSeed, full);
+		return new DeterministicRandom((ulong)(unit * 9007199254740992.0));
+	}
+
+	/// <summary>
+	/// The title of a song that is stored once: keyed like <see cref="KeyedSongTitle"/> (it draws from no title stream)
+	/// but checked against, and recorded in, the world's used titles. Null when the engine isn't up.
+	/// </summary>
+	public string ClaimSongTitle(Genre genre, int year, string key, string artistKey = null) =>
+		_engine == null ? null : _titles.ClaimSongTitle(genre, year, artistKey, k => KeyedTitleRng(key, k));
+
+	/// <summary>Give back the title of a song that was set aside unheard.</summary>
+	public void ReleaseSongTitle(string artistKey, string title) => _titles?.ReleaseSongTitle(artistKey, title);
+
+	/// <summary>Rebuild the used-title record from a loaded world's songs; ordinary saves don't store it.</summary>
+	internal void RestoreSongTitles(IEnumerable<(string songId, string artistKey, string title)> songs) => _titles?.RestoreSongTitles(songs);
 
 	/// <summary>
 	/// A song title for a pre-game catalog composition (legacy standard / recent-hit cover). Same
