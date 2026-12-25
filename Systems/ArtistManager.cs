@@ -690,7 +690,9 @@ public sealed class LaborMarketWeeklySnapshot {
 			: (young ? RandInt(18, 29) : RandInt(29, 42));
 		int birthYear = currentYear - age;
 		
-		var musician = new Musician(id, firstName, lastName, isMale, birthYear);
+		var musician = new Musician(id, firstName, lastName, isMale, birthYear) {
+			ethnicity = bandEthnicity
+		};
 		
 		musician.technicalSkill = GenerateStat(0.45f, 0.22f);
 		musician.creativity = GenerateStat(0.40f, 0.25f);

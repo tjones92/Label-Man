@@ -169,6 +169,14 @@ public partial class MusicianWorkChecks : Node {
 
 			WorkTheTourChecks(desk, clock, act);
 
+			HardRoadChecks(desk, clock, act);
+
+			ShowsInTownChecks(desk, clock, act);
+
+			EthnicityAndLateSixtiesChecks(desk, clock, act);
+
+			AiTouringChecks(act);
+
 			GD.Print($"MUSICIAN_WORK_CHECKS_PASS checks={checks}");
 			GetTree().Quit(0);
 		} catch (Exception e) {
@@ -431,6 +439,249 @@ public partial class MusicianWorkChecks : Node {
 		Check(open != null, "A room with time today");
 		Check(desk.StartSession(act, song, open.Tier, PlayerDesk.MinSessionHours, out var cut, overrideRefusal: true, roomId: open.Room.Id), "Recorded on the road: " + cut);
 		Check(people.Average(m => m.tiredness) > tired, "And they're the worse for it");
+	}
+
+	// ---- Phase 5: the hard road ----------------------------------------------------------------------------------------
+	private void HardRoadChecks(PlayerDesk desk, TimeManager clock, SimulatedArtist act) {
+		if (desk.InStudio) desk.ScrapSession();
+		Check(BandLife.HardRoad, "The profile turns hard road on");
+		var beforeLaw = new GameDate(1962, 6, 15);
+		var afterLaw = new GameDate(1965, 6, 15);
+		var jacksonBefore = HardRoadRules.FactsFor("jackson_ms", beforeLaw, ActRoadGroup.Black);
+		var jacksonAfter = HardRoadRules.FactsFor("jackson_ms", afterLaw, ActRoadGroup.Black);
+		Check(!jacksonBefore.AfterCivilRightsAct && jacksonBefore.Seating == RoomSeating.Segregated, "Jackson pre-1964: segregated before the law");
+		Check(jacksonAfter.AfterCivilRightsAct && jacksonAfter.Seating == RoomSeating.Segregated, "Practice lags unevenly after July 2, 1964");
+		Check(jacksonBefore.HasCircuitHub && jacksonBefore.RoomingHouse != null, "Deep South hub has a welcoming circuit room and rooming house");
+		var ny = HardRoadRules.FactsFor("new_york", beforeLaw, ActRoadGroup.Black);
+		Check(ny.Seating == RoomSeating.Integrated && ny.Policing == PolicingLevel.Routine && ny.HasCircuitHub, "Northern hub: integrated, routine, welcoming");
+		var general = HardRoadRules.FactsFor("jackson_ms", beforeLaw, ActRoadGroup.General);
+		Check(general.Seating == RoomSeating.Integrated && general.Lodging == LodgingKind.OpenHotel && general.Policing == PolicingLevel.Routine,
+			"General act faces routine conditions");
+		var shoals = HardRoadRules.FactsFor("muscle_shoals", beforeLaw, ActRoadGroup.Black);
+		Check(shoals.Lodging == LodgingKind.LateDrive, "No friendly lodging in Muscle Shoals pre-1964 forces a late drive");
+		Check(HardRoadRules.TroubleChance(ny, false, true) == 0f, "Safe routes have zero trouble chance");
+		Check(HardRoadRules.TroubleChance(jacksonBefore, true, true) < HardRoadRules.TroubleChance(jacksonBefore, false, false),
+			"Circuit driver and rooming house lower road trouble risk");
+		Check(HardRoadRules.HardRoadFactsSafeCopy(), "All sober wording helper sanity");
+
+		// Exercise offer warning, backing refusal (trust gain, zero bonus), integrated clause, circuit driver, and pressure (trust loss).
+		desk.Label.cashReserves = 5000f;
+		var people = act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active).ToList();
+		Genre savedGenre = act.primaryGenre;
+		string savedBase = act.geography.basePlaceId;
+		act.primaryGenre = Genre.RnB;
+		act.geography.basePlaceId = "jackson_ms";
+		int Today() => LocalSceneRoomService.Day(clock.CurrentDate);
+		while (desk.OpenTour(act.artistId) != null) clock.EndDay();
+		Tour offer = desk.MakeOffer(act, Today(), TourKind.OneNighters);
+		Check(offer != null, "Hard-road offer created");
+		Check(HardRoadRules.GroupOf(act) == ActRoadGroup.Black, "R&B act rides the Black circuit");
+		// Force a segregated date on the offer so every branch is tested deterministically.
+		offer.Status = TourStatus.Offered;
+		offer.Dates[0].PlaceId = "jackson_ms";
+		offer.Dates[0].Day = LocalSceneRoomService.Day(new GameDate(1963, 4, 10));
+		offer.Dates[0].CircuitNight = false;
+		offer.Dates[0].Played = false;
+		offer.Dates[0].Refused = false;
+		Check(desk.SegregatedDates(offer).Count >= 1, "Segregated date detected on offer");
+		Check(desk.AskIntegratedClause(offer, out var clauseMsg) && offer.IntegratedClause, "Integrated clause: " + clauseMsg);
+		float travelCash = desk.Label.cashReserves;
+		Check(desk.ArrangeCircuitTravel(offer, out var travelMsg) && offer.CircuitTravel && desk.Label.cashReserves < travelCash, "Circuit travel: " + travelMsg);
+		float trustBefore = people.Average(m => desk.TrustOf(m.personId));
+		Check(desk.BackRefusal(offer, out var backMsg) && offer.LabelBackedRefusal, "Backed refusal: " + backMsg);
+		Check(people.Average(m => desk.TrustOf(m.personId)) > trustBefore, "Backing refusal raises trust");
+
+		// Exercise pressuring a booked segregated date: immediate trust loss, remembered, zero bonus.
+		offer.Status = TourStatus.Booked;
+		int pDay = Today() + 5;
+		var pressuredDate = new TourDate { Day = pDay, PlaceId = "jackson_ms", Fee = 100f };
+		offer.Dates.Add(pressuredDate);
+		float trustBeforePressure = people.Average(m => desk.TrustOf(m.personId));
+		Check(desk.PressureForDate(offer, pDay, out var pressureMsg) && offer.LabelPressured, "Pressured date: " + pressureMsg);
+		Check(people.Average(m => desk.TrustOf(m.personId)) < trustBeforePressure, "Pressuring costs trust immediately");
+		offer.Status = TourStatus.Finished;
+
+		// Test refusing a bad promoter.
+		while (desk.OpenTour(act.artistId) != null) clock.EndDay();
+		Tour bad = desk.MakeOffer(act, Today(), TourKind.OneNighters);
+		bad.Promoter = "Test Shorty";
+		bad.PromoterAlly = false;
+		desk.MarkShortedForChecks("Test Shorty", 120f, act.artistId);
+		Check(desk.IsKnownBadPromoter("Test Shorty") && desk.PromoterWord(bad).Contains("owes"), "Promoter reputation reports debt before departure");
+		Check(desk.RefuseBadPromoter(bad, out var refMsg) && bad.Status == TourStatus.Refused, "Refuse known bad promoter: " + refMsg);
+		Check(desk.PressPromoter("Test Shorty", out var collectMsg), "Chase payment: " + collectMsg);
+
+		// Restore act state cleanly.
+		act.primaryGenre = savedGenre;
+		act.geography.basePlaceId = savedBase;
+
+		// Promoter record survives a save round trip.
+		var json = new JsonSerializerOptions { IncludeFields = true };
+		var rec = new PromoterRecord { Name = "Dewey", TimesBooked = 3, TimesShorted = 1, AmountOwed = 85f, Ally = false };
+		var recBack = JsonSerializer.Deserialize<PromoterRecord>(JsonSerializer.Serialize(rec, json), json);
+		Check(recBack.Name == "Dewey" && recBack.AmountOwed == 85f && recBack.TimesShorted == 1, "Promoter record survives a save");
+	}
+
+	// ---- Phase 6: shows in your town -----------------------------------------------------------------------------------
+	private void ShowsInTownChecks(PlayerDesk desk, TimeManager clock, SimulatedArtist act) {
+		Check(BandLife.ShowsInTown, "The profile turns shows in town on");
+		desk.Label.cashReserves = 5000f;
+		int Today() => LocalSceneRoomService.Day(clock.CurrentDate);
+		string city = desk.CurrentCityId;
+		// Pick a real signed AI act with active members outside our city.
+		var visitor = ArtistManager.Instance.GetAllArtists().First(a => a.isActive && !string.IsNullOrEmpty(a.labelId)
+			&& a.labelId != desk.Label.labelId && a.geography?.basePlaceId != city
+			&& a.members.Any(m => m.isActive && m.lifeState == MemberLifeState.Active));
+		Genre savedGenre = act.primaryGenre;
+		act.primaryGenre = visitor.primaryGenre;
+		var show = desk.BringVisitingShow(city, Today(), visitor, forcedPosition: 8);
+		Check(show != null && show.ArtistId == visitor.artistId, "Visiting show scheduled in town: " + show?.ArtistName);
+		Check(desk.VisitingShowsNow(city).Any(s => s.Id == show.Id), "Show appears in town calendar");
+		Check(visitor.sceneParticipations?.Any(p => p.relationship == SceneRelationship.TouringGuest && p.sceneId == city) == true,
+			"TouringGuest presence recorded in LocalScenePersistenceService");
+
+		// Separate local competition (during) and afterglow (after).
+		var during = desk.TownCompetitionEffect(city, visitor.primaryGenre, show.ArrivalDay);
+		var after = desk.TownCompetitionEffect(city, visitor.primaryGenre, show.DepartureDay + 2);
+		Check(during.Drain > 0f && during.Afterglow == 0f, "Big show drains similar rooms while in town");
+		Check(after.Drain == 0f && after.Afterglow > 0f, "Separate temporary afterglow after it leaves");
+
+		// Backstage requires someone you know; meeting the road creates a real contact and unlocks it.
+		Check(!desk.GoBackstage(show, out var blocked), "Backstage blocked without a connection: " + blocked);
+		Check(desk.MeetRoadPerson(show, out var met) && desk.RoadContacts.Count > 0, "Meet the road: " + met);
+		Check(desk.BackstageConnection(show) != null, "Road contact opens backstage door");
+		Check(desk.GoBackstage(show, out var heard) && show.BackstageDone, "Went backstage: " + heard);
+
+		// Tampering carries real legal/reputation risk (opens a matter or records a consequence).
+		float cashBeforeTamper = desk.Label.cashReserves;
+		Check(desk.TamperBackstage(show, out var tamp) && show.Tampered, "Backstage pitch: " + tamp);
+		Check(desk.Label.cashReserves <= cashBeforeTamper, "Tampering stays grounded in real state");
+
+		// Opening slot & borrowing a player (respects fatigue, union permit fee, creates real session booking).
+		var starMember = visitor.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active)
+			.OrderByDescending(m => m.technicalSkill).First();
+		starMember.tiredness = .9f;
+		Check(!desk.BorrowVisitingPlayer(show, act, true, out var tiredMsg), "Tired visitor declines sit-in: " + tiredMsg);
+		starMember.tiredness = 0f;
+		float cashBeforeBorrow = desk.Label.cashReserves;
+		Check(desk.BorrowVisitingPlayer(show, act, true, out var borrowMsg) && desk.Label.cashReserves < cashBeforeBorrow, "Borrowed session player: " + borrowMsg);
+
+		// Attempt getting on the opening bill (same genre family boosts odds; works cleanly either way).
+		desk.GetOnVisitingBill(show, act, out var billMsg);
+		Check(!string.IsNullOrEmpty(billMsg), "Opening slot pitched: " + billMsg);
+
+		act.primaryGenre = savedGenre;
+
+		// RoadContact and TownShow survive save round-trip.
+		var json = new JsonSerializerOptions { IncludeFields = true };
+		var rc = desk.RoadContacts[0];
+		var rcBack = JsonSerializer.Deserialize<RoadContact>(JsonSerializer.Serialize(rc, json), json);
+		Check(rcBack.Name == rc.Name && rcBack.Role == rc.Role, "Road contact survives a save");
+		var showBack = JsonSerializer.Deserialize<TownShow>(JsonSerializer.Serialize(show, json), json);
+		Check(showBack.ArtistId == show.ArtistId && showBack.BorrowedPersonId == show.BorrowedPersonId, "Visiting show survives a save");
+	}
+
+	// ---- Persisted Musician.ethnicity + Phase 7: the late sixties -------------------------------------------------------
+	private void EthnicityAndLateSixtiesChecks(PlayerDesk desk, TimeManager clock, SimulatedArtist act) {
+		// 1. Persisted Musician.ethnicity directly drives Black / Mixed / General without guessing.
+		var people = act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active).ToList();
+		var savedEth = people.Select(m => m.ethnicity).ToList();
+		try {
+			foreach (var m in people) m.ethnicity = "black";
+			Check(HardRoadRules.GroupOf(act) == ActRoadGroup.Black, "All-Black persisted ethnicity -> Black");
+			if (people.Count >= 2) {
+				people[0].ethnicity = "british";
+				Check(HardRoadRules.GroupOf(act) == ActRoadGroup.Mixed, "Mixed persisted ethnicities -> Mixed");
+			}
+			foreach (var m in people) m.ethnicity = "italian";
+			Check(HardRoadRules.GroupOf(act) == ActRoadGroup.General, "Non-Black persisted ethnicities -> General");
+			var json = new JsonSerializerOptions { IncludeFields = true };
+			var copy = JsonSerializer.Deserialize<Musician>(JsonSerializer.Serialize(people[0], json), json);
+			Check(copy.ethnicity == "italian", "Musician.ethnicity survives a save");
+		} finally {
+			for (int i = 0; i < people.Count; i++) people[i].ethnicity = savedEth[i];
+		}
+
+		// 2. Smooth era change (no New Year's Day cliff), crews, sets, ballroom weekends, and regional promoters.
+		Check(BandLife.LateSixties, "The profile turns late sixties on");
+		var y60 = new GameDate(1960, 6, 1);
+		var dec65 = new GameDate(1965, 12, 31);
+		var jan66 = new GameDate(1966, 1, 1);
+		var y69 = new GameDate(1969, 6, 1);
+		Check(LateSixtiesRules.EraProgress(y60) == 0f && LateSixtiesRules.EraProgress(y69) > .95f, "Era progress spans 1965-1969");
+		Check(Math.Abs(LateSixtiesRules.PackageWeight(jan66) - LateSixtiesRules.PackageWeight(dec65)) < .01f, "Nothing flips on New Year's Day");
+		Check(LateSixtiesRules.PackageWeight(y69) < LateSixtiesRules.PackageWeight(y60), "Packages thin out gradually");
+		Check(LateSixtiesRules.BallroomChance(y60) == 0f && LateSixtiesRules.BallroomChance(y69) > .3f, "Ballroom weekends emerge late");
+		Check(LateSixtiesRules.SetMinutesFor(TourKind.TeenPackage, y69) > LateSixtiesRules.SetMinutesFor(TourKind.TeenPackage, y60), "Sets grow longer late");
+		Check(LateSixtiesRules.CrewCostPerDate(TourKind.BallroomWeekend, y69, 2) > LateSixtiesRules.CrewCostPerDate(TourKind.BallroomWeekend, y60, 2), "Crews grow costlier late");
+		Check(LateSixtiesRules.StrongholdWord(6) == "a stronghold for them", "Strongholds report in plain words");
+
+		// 3. In-house machine: management veto ONLY when managed, booking desk frost, prep program, revue, and save round-trip.
+		int year = clock.CurrentDate.year;
+		var extra = ArtistManager.Instance.GetAllArtists()
+			.Where(a => a.isActive && string.IsNullOrEmpty(a.labelId) && a.members.Any(m => m.isActive && m.lifeState == MemberLifeState.Active))
+			.Take(2).ToList();
+		foreach (var e in extra) {
+			desk.Label.SignArtist(e, year, desk.Label.GenerateTermSheet(e, year));
+			ArtistManager.Instance.SignArtist(e, desk.Label.labelId, year);
+		}
+		desk.Label.cashReserves = 20000f;
+		// Start a fresh day for the desk hours needed to open each department.
+		clock.EndDay();
+		// Ordinary record contract cannot veto a tour.
+		var ord = desk.MakeOffer(act, LocalSceneRoomService.Day(clock.CurrentDate), TourKind.BallroomWeekend);
+		Check(!desk.VetoTour(ord, out var noVeto), "Ordinary contract has no veto: " + noVeto);
+		Check(desk.OpenManagementDesk(out var mgmt), "Management desk: " + mgmt);
+		Check(desk.SignManagement(act, out var signed), "Signed to management: " + signed);
+		float trustBefore = people.Average(m => desk.TrustOf(m.personId));
+		Check(desk.VetoTour(ord, out var vetoed) && ord.Status == TourStatus.Refused, "Managed act veto works: " + vetoed);
+		Check(people.Average(m => desk.TrustOf(m.personId)) < trustBefore, "Using a management veto costs trust");
+		clock.EndDay();
+		Check(desk.OpenBookingDesk(out var bk) && desk.Machine.AgencyFrost > 0f, "Booking desk opens with agency frost: " + bk);
+		Check(desk.OpenPrepProgram(out var pr), "Prep program: " + pr);
+		Check(desk.TogglePrepAct(act, out var enr), "Enrolled in prep: " + enr);
+		clock.EndDay();
+		Check(desk.LaunchRevue(act, extra, true, out var rev) && desk.Machine.RevueUsesOutsideAgent, "Own revue launched (outside agent): " + rev);
+		var mJson = new JsonSerializerOptions { IncludeFields = true };
+		var mBack = JsonSerializer.Deserialize<LabelMachine>(JsonSerializer.Serialize(desk.Machine, mJson), mJson);
+		Check(mBack.ManagementDesk && mBack.BookingDesk && mBack.PrepProgram && mBack.OwnRevue, "Label machine survives a save");
+	}
+
+	// ---- Phase 8: the rest of the industry (--ai-touring) --------------------------------------------------------------
+	private void AiTouringChecks(SimulatedArtist act) {
+		Check(!BandLife.AiTouring, "AI touring ships off in the default profile");
+		var ai = ArtistManager.Instance.GetAllArtists().First(a => a.isActive && !a.isPlayerOwned && a.members.Count(m => m.isActive) >= 2);
+		var idle = AiTouringService.EstimateWeek(ai, 0.02f, 0, 1962, 4);
+		Check(idle.Nights == 0f && idle.AwarenessLift == 0f && !idle.Working, "Idle AI act plays no nights and gets no lift");
+		var noRec = AiTouringService.EstimateWeek(ai, 0.50f, 0, 1962, 4);
+		Check(noRec.Nights > 0f && noRec.AwarenessLift == 0f, "Touring with no record out adds no awareness");
+		var y60 = AiTouringService.EstimateWeek(ai, 0.60f, 1, 1960, 4);
+		var y69 = AiTouringService.EstimateWeek(ai, 0.60f, 1, 1969, 4);
+		Check(y60.AwarenessLift > 0f && y60.AwarenessLift <= AiTouringService.MaxWeeklyAwarenessLift, "Active record gets bounded awareness lift");
+		Check(y69.FeePerNight > y60.FeePerNight && y69.CrewPerNight > y60.CrewPerNight, "1969 AI fees and crews beat 1960");
+
+		// Verify OnActWeek runs cleanly behind its switch and restores cleanly.
+		BandLife.Switches saved = BandLife.CaptureSwitches();
+		var members = ai.members.Where(m => m.isActive).ToList();
+		var savedRust = members.Select(m => (m.handRust, m.handIdleDays, m.wealth, m.lastYearLiveIncome)).ToList();
+		try {
+			BandLife.RestoreSwitches(new BandLife.Switches(true, true, false, LineupChurnScope.World, true, true, false, true, true,
+				continuousStrain: true, aiTour: true));
+			foreach (var m in members) { m.handRust = 0f; m.handIdleDays = 20; }
+			AiTouringService.OnActWeek(ai, members, 0.01f, 0, 1962);
+			Check(members.All(m => m.handRust > 0f), "Idle AI act gently accumulates rust");
+			AiTouringService.OnActWeek(ai, members, 0.60f, 1, 1962);
+			Check(members.All(m => m.handRust < 0.05f), "Working AI act recovers rust quickly");
+		} finally {
+			for (int i = 0; i < members.Count; i++) {
+				members[i].handRust = savedRust[i].handRust;
+				members[i].handIdleDays = savedRust[i].handIdleDays;
+				members[i].wealth = savedRust[i].wealth;
+				members[i].lastYearLiveIncome = savedRust[i].lastYearLiveIncome;
+			}
+			BandLife.RestoreSwitches(saved);
+		}
+		Check(!BandLife.AiTouring, "AI touring switch restored off cleanly");
 	}
 
 	private void RehearsalRoomChecks(PlayerDesk desk, TimeManager clock, SimulatedArtist act, int year) {

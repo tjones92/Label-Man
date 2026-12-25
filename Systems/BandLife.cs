@@ -49,6 +49,10 @@ public static class BandLife {
 	private static bool liveFans;
 	private static bool supportSlots;
 	private static bool workTheTour;
+	private static bool hardRoad;
+	private static bool showsInTown;
+	private static bool lateSixties;
+	private static bool aiTouring;
 	private static bool aiLineUpTightness;
 	private static bool growthShadow;
 	private static bool polarMemberAxes;
@@ -110,6 +114,19 @@ public static class BandLife {
 	/// <summary>--work-the-tour (Phase 4; needs real tours): what the label can do about a date, what each town did, a
 	/// booked studio date against a tour, and recording on the road.</summary>
 	public static bool WorkTheTour => workTheTour && RealTours;
+	/// <summary>--hard-road (Phase 5; needs real tours): circuits, segregation, bad promoters, safety and refusal for the
+	/// player's acts.</summary>
+	public static bool HardRoad => hardRoad && RealTours;
+	/// <summary>--shows-in-town (Phase 6; needs real tours): AI touring acts pass through the player's town as
+	/// TouringGuest, with local opening slots, competition/afterglow, backstage talk, tampering, sit-ins and road contacts.</summary>
+	public static bool ShowsInTown => showsInTown && RealTours;
+	/// <summary>--late-sixties (Phase 7; needs real tours): era change (packages thinning, regional promoters, ballrooms,
+	/// larger crews, album touring), town strongholds, and the label's own machine (management, booking, prep, revue).</summary>
+	public static bool LateSixties => lateSixties && RealTours;
+	/// <summary>--ai-touring (Phase 8; needs --continuous-band-life): cheap weekly touring outcome estimate for AI acts
+	/// (net road income, bounded record awareness lift, gentle rust when idle, late-sixties crew costs). Ships off until
+	/// a paired decade test passes.</summary>
+	public static bool AiTouring => aiTouring && ContinuousStrain;
 	/// <summary>Phase 5 shadow pass: grown skill is computed beside the live fields and reported, never written.</summary>
 	public static bool GrowthShadow => growthShadow || musicianGrowth;
 	/// <summary>Phase 5b: PolarActProfileDeriver reads the split member axes.</summary>
@@ -274,6 +291,10 @@ public static class BandLife {
 				case "--live-fans": liveFans = true; break;
 				case "--support-slots": supportSlots = true; break;
 				case "--work-the-tour": workTheTour = true; break;
+				case "--hard-road": hardRoad = true; break;
+				case "--shows-in-town": showsInTown = true; break;
+				case "--late-sixties": lateSixties = true; break;
+				case "--ai-touring": aiTouring = true; break;
 				case "--ai-line-up-tightness": aiLineUpTightness = true; break;
 				case "--enable-team-writing": teamWriting = true; explicitTeam = true; break;
 				case "--enable-musician-growth": musicianGrowth = true; explicitAxesReader = true; break;
@@ -352,14 +373,14 @@ public static class BandLife {
 	internal readonly struct Switches {
 		public readonly bool Cowriting, MemberAxes, Observe, TeamWriting, Growth, GrowthShadow, PolarAxes, Identity;
 		public readonly bool WealthObserve, WealthReaders, RoadFatigue, LifeExits, ContinuousStrain;
-		public readonly bool Work, AiGrowth, AiTightness, Room, Writers, Tours, LiveFans, Support, Working;
+		public readonly bool Work, AiGrowth, AiTightness, Room, Writers, Tours, LiveFans, Support, Working, Hard, InTown, Late, AiTour;
 		public readonly LineupChurnScope Scope;
 		public Switches(bool cowriting, bool memberAxes, bool observe, LineupChurnScope scope, bool teamWriting,
 			bool growth, bool growthShadow, bool polarAxes, bool identity, bool wealthObserve = false, bool wealthReaders = false,
 			bool roadFatigue = false, bool lifeExits = false, bool continuousStrain = false,
 			bool work = false, bool aiGrowth = false, bool aiTightness = false,
-			bool room = false, bool writers = false, bool tours = false, bool fans = false, bool support = false, bool working = false) {
-			Support = support; Working = working;
+			bool room = false, bool writers = false, bool tours = false, bool fans = false, bool support = false, bool working = false, bool hard = false, bool inTown = false, bool late = false, bool aiTour = false) {
+			Support = support; Working = working; Hard = hard; InTown = inTown; Late = late; AiTour = aiTour;
 			Room = room; Writers = writers; Tours = tours; LiveFans = fans;
 			Work = work; AiGrowth = aiGrowth; AiTightness = aiTightness;
 			Cowriting = cowriting; MemberAxes = memberAxes; Observe = observe; Scope = scope; TeamWriting = teamWriting;
@@ -371,7 +392,7 @@ public static class BandLife {
 
 	internal static Switches CaptureSwitches() => new(cowriting, memberAxes, observe, churnScope, teamWriting,
 		musicianGrowth, growthShadow, polarMemberAxes, memberIdentity, wealthObserve, wealthReaders, roadFatigue, lifeExits,
-		continuousStrain, musicianWork, aiLiveGrowth, aiLineUpTightness, rehearsalRoom, writerGrowth, realTours, liveFans, supportSlots, workTheTour);
+		continuousStrain, musicianWork, aiLiveGrowth, aiLineUpTightness, rehearsalRoom, writerGrowth, realTours, liveFans, supportSlots, workTheTour, hardRoad, showsInTown, lateSixties, aiTouring);
 
 	/// <summary>Checks only: set the solo gate's two bars, returning the previous pair.</summary>
 	internal static (float headliner, float share) SetSoloGateForProbe(float headliner, float share) {
@@ -391,7 +412,7 @@ public static class BandLife {
 		wealthObserve = s.WealthObserve; wealthReaders = s.WealthReaders; roadFatigue = s.RoadFatigue; lifeExits = s.LifeExits;
 		continuousStrain = s.ContinuousStrain;
 		musicianWork = s.Work; aiLiveGrowth = s.AiGrowth; aiLineUpTightness = s.AiTightness;
-		rehearsalRoom = s.Room; writerGrowth = s.Writers; realTours = s.Tours; liveFans = s.LiveFans; supportSlots = s.Support; workTheTour = s.Working;
+		rehearsalRoom = s.Room; writerGrowth = s.Writers; realTours = s.Tours; liveFans = s.LiveFans; supportSlots = s.Support; workTheTour = s.Working; hardRoad = s.Hard; showsInTown = s.InTown; lateSixties = s.Late; aiTouring = s.AiTour;
 	}
 
 	/// <summary>Checks only. Also pins the strain clock (annual unless <paramref name="continuousOn"/>): the default profile
@@ -404,6 +425,6 @@ public static class BandLife {
 		teamWriting = false; musicianGrowth = false; growthShadow = false; polarMemberAxes = false; memberIdentity = false;
 		lifeExits = false; continuousStrain = continuousOn;
 		musicianWork = false; aiLiveGrowth = false; aiLineUpTightness = false;
-		rehearsalRoom = false; writerGrowth = false; realTours = false; liveFans = false; supportSlots = false; workTheTour = false;
+		rehearsalRoom = false; writerGrowth = false; realTours = false; liveFans = false; supportSlots = false; workTheTour = false; hardRoad = false; showsInTown = false; lateSixties = false; aiTouring = false;
 	}
 }

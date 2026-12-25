@@ -12,6 +12,10 @@ public class Musician {
 	public string FullName => $"{firstName} {lastName}";
 	public bool isMale;
 	public int birthYear;
+	/// <summary>Rolled band ethnicity ("black", "british", "italian", or null when unspecified / legacy save). Never drawn
+	/// separately from name generation.</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public string ethnicity;
 
 	public MusicianRole primaryRole;
 	/// <summary>What else this person plays or sings (None for nothing). Assigned by MemberRoleService; read it through

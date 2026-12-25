@@ -4,7 +4,7 @@ using System.Linq;
 using Godot;
 
 /// <summary>The kind of road work offered (LiveTouringDirective.md §4.1). Saved by number: add at the end.</summary>
-public enum TourKind { Hops, OneNighters, TheatreWeek, TeenPackage, CountryPackage, CollegeDates, SupportSlot }
+public enum TourKind { Hops, OneNighters, TheatreWeek, TeenPackage, CountryPackage, CollegeDates, SupportSlot, BallroomWeekend }
 
 /// <summary>
 /// The manager as a person (§4.1, author's ruling: the job doesn't decide the person). Six separate qualities, keyed on the
@@ -23,7 +23,8 @@ public static class TourRules {
 
 	public static string KindWord(TourKind kind) => kind switch {
 		TourKind.Hops => "record hops and teen dances", TourKind.OneNighters => "one-nighters", TourKind.TheatreWeek => "a theatre week",
-		TourKind.TeenPackage => "a package tour", TourKind.CountryPackage => "a country package", TourKind.SupportSlot => "an opening spot", _ => "college dates"
+		TourKind.TeenPackage => "a package tour", TourKind.CountryPackage => "a country package", TourKind.SupportSlot => "an opening spot",
+		TourKind.BallroomWeekend => "a ballroom weekend", _ => "college dates"
 	};
 
 	public static RoadTemper Temper(SimulatedArtist act) {
@@ -68,7 +69,7 @@ public static class TourRules {
 
 	public static int Capacity(TourKind kind) => kind switch {
 		TourKind.Hops => 300, TourKind.OneNighters => 700, TourKind.TheatreWeek => 1500,
-		TourKind.TeenPackage => 2500, TourKind.CountryPackage => 1800, _ => 800
+		TourKind.TeenPackage => 2500, TourKind.CountryPackage => 1800, TourKind.BallroomWeekend => 1600, _ => 800
 	};
 
 	/// <summary>Opening for somebody else: the house is theirs, sized by where their record stood (§4.1: larger late).</summary>

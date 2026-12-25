@@ -1568,6 +1568,13 @@ public partial class PlayerDesk {
 		TownCircuit = new Dictionary<string, TownCircuit>(townCircuit),
 		RoadLoans = new Dictionary<string, float>(roadLoans),
 		ShortedBy = shortedBy.OrderBy(n => n, StringComparer.Ordinal).ToList(),
+		Promoters = new Dictionary<string, PromoterRecord>(promoters),
+		TownShows = townShows.ToList(),
+		RoadContacts = roadContacts.ToList(),
+		TownCompetitions = townCompetitions.ToList(),
+		Strongholds = new Dictionary<string, TownStronghold>(strongholds),
+		RegionalPromoters = new Dictionary<string, RegionalPromoterStanding>(regionalPromoters),
+		Machine = machine,
 	};
 
 	private void RestoreBandRoom(BandRoomSaveData s) {
@@ -1575,12 +1582,21 @@ public partial class PlayerDesk {
 		knewAndHid.Clear(); requestCooldownWeek.Clear(); sessionPlayers.Clear(); writingSessions.Clear();
 		musicianWorkDay = s?.WorkDay ?? -1;
 		rehearsalWeeks.Clear(); lessons.Clear(); sessionWork.Clear(); remarks.Clear();
-		tours.Clear(); liveSongs.Clear(); townNights.Clear(); shortedBy.Clear(); townCircuit.Clear(); roadLoans.Clear();
+		tours.Clear(); liveSongs.Clear(); townNights.Clear(); shortedBy.Clear(); townCircuit.Clear(); roadLoans.Clear(); promoters.Clear();
+		townShows.Clear(); roadContacts.Clear(); townCompetitions.Clear();
+		strongholds.Clear(); regionalPromoters.Clear();
+		machine = s?.Machine ?? new LabelMachine();
 		tours.AddRange(s?.Tours ?? new List<Tour>());
 		foreach (var pair in s?.LiveSongs ?? new()) liveSongs[pair.Key] = pair.Value;
 		foreach (var pair in s?.TownNights ?? new()) townNights[pair.Key] = pair.Value;
 		foreach (var pair in s?.TownCircuit ?? new()) townCircuit[pair.Key] = pair.Value;
 		foreach (var pair in s?.RoadLoans ?? new()) roadLoans[pair.Key] = pair.Value;
+		foreach (var pair in s?.Promoters ?? new()) promoters[pair.Key] = pair.Value;
+		townShows.AddRange(s?.TownShows ?? new List<TownShow>());
+		roadContacts.AddRange(s?.RoadContacts ?? new List<RoadContact>());
+		townCompetitions.AddRange(s?.TownCompetitions ?? new List<TownCompetition>());
+		foreach (var pair in s?.Strongholds ?? new()) strongholds[pair.Key] = pair.Value;
+		foreach (var pair in s?.RegionalPromoters ?? new()) regionalPromoters[pair.Key] = pair.Value;
 		shortedBy.UnionWith(s?.ShortedBy ?? new List<string>());
 		remarks.AddRange(s?.Remarks ?? new List<ActRemark>());
 		rehearsalWeeks.AddRange(s?.RehearsalWeeks ?? new List<RehearsalWeek>());
@@ -1629,6 +1645,13 @@ public sealed class BandRoomSaveData {
 	public Dictionary<string, TownCircuit> TownCircuit { get; set; } = new();
 	public Dictionary<string, float> RoadLoans { get; set; } = new();
 	public List<string> ShortedBy { get; set; } = new();
+	public Dictionary<string, PromoterRecord> Promoters { get; set; } = new();
+	public List<TownShow> TownShows { get; set; } = new();
+	public List<RoadContact> RoadContacts { get; set; } = new();
+	public List<TownCompetition> TownCompetitions { get; set; } = new();
+	public Dictionary<string, TownStronghold> Strongholds { get; set; } = new();
+	public Dictionary<string, RegionalPromoterStanding> RegionalPromoters { get; set; } = new();
+	public LabelMachine Machine { get; set; } = new();
 }
 
 public sealed class WritingSessionSaveData {
