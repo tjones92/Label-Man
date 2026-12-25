@@ -491,6 +491,22 @@ public static class SimulationArguments {
         "--soundtrack-blockbuster-renews",
         "--opening-soundtrack-spent=0.2",
         "--rack-proven-catalogue=50:1",
+        // 2026-12-24: the player's singles draw a public reception and live in the local systems rivals do
+        // (TownHitsDesign.md phase 1). AI-only runs are unaffected. Controls: --no-player-local-reach, and
+        // --no-player-record-reception (which turns both off).
+        "--player-record-reception",
+        "--player-local-reach",
+        // 2026-12-24: town Top 40s and the Breakouts box (TownHitsDesign.md phase 2). Read only by the trade paper, and only
+        // with a player label. Control: --no-town-charts.
+        "--town-charts",
+        // A new single leans to its home town within its own region, fading over these weeks. Control: --town-home-pull=0.
+        "--town-home-pull=3.5",
+        // Old records slide down the town lists after their fourth week. Control: --town-fade=0.
+        "--town-fade=3",
+        // A town place eases wholesale doubt and DJ pitches, speeds a house's payment and brings master buyers. Control: --no-town-doors.
+        "--town-doors",
+        // Rivals act on their home-town places: pickups and a neighbouring wholesale line. Control: --no-town-rivals.
+        "--town-rivals",
     };
 
     private static readonly string[] Profile = StatureFanbaseProfile

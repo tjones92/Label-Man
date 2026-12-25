@@ -204,6 +204,9 @@ public static class AiMasterDeals {
 			if (runtime.weeksSinceRelease < PickupMinWeek || runtime.weeksSinceRelease > PickupMaxWeek) continue;
 			if (runtime.currentPosition > 0 && runtime.currentPosition <= 40) continue;
 			int markets = PickupMarkets(runtime, RegionalHitGate);
+			// --town-rivals: a home-town Top 10 is evidence too, worth one market.
+			bool townEvidence = markets == 0 && TownSales.HomeTop10(record.recordId);
+			if (townEvidence) markets = 1;
 			if (markets == 0) continue;
 			if (pickupEvidence.TryGetValue(record.recordId, out int seen) && seen >= markets) continue;
 			pickupEvidence[record.recordId] = markets;
@@ -237,6 +240,7 @@ public static class AiMasterDeals {
 					StartWeek = week, EndWeek = week + PlayerDesk.MasterLeaseWeeks, UnitsAtStart = runtime.totalUnitsSold, LastStatementWeek = week });
 			}
 			Log("pickup", sell ? "sale" : "lease", seller, best.Buyer, record.recordId, advance, sell ? 0f : best.Offer.Rate, week);
+			if (townEvidence) GD.Print($"TOWN_RIVAL_PICKUP week={week} record={record.recordId} seller={seller.labelId} buyer={best.Buyer.labelId}");
 			GD.Print($"AI_MASTER_PICKUP_EVIDENCE week={week} record={record.recordId} age={runtime.weeksSinceRelease} " +
 				$"units={runtime.unitsThisWeek} totalUnits={runtime.totalUnitsSold} stageMarkets={PlayerDesk.BreakoutMarkets(runtime)} " +
 				$"hitMarkets={PickupMarkets(runtime, true)} sellerCash={seller.cashReserves:F0} sellerReach={seller.effectiveNationalReach:F3} " +

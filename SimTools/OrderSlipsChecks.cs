@@ -42,6 +42,21 @@ public partial class OrderSlipsChecks : StaffPagesChecks {
 		desk.DebugSetPressStock("osc0", 800, 40, 840, 0f);
 		desk.DebugSetPressStock("osc1", 300, 0, 300, 0f);
 
+		// ---- the territory card -------------------------------------------------------------------------------------------
+		await Turn("WHOLESALE");
+		var play = List("best single");
+		Check(play.ItemCount == 3 && play.Selected == 0, "the founder can say which of two singles to play the houses");
+		string market = desk.GetPlaceableMarkets().First(r => !desk.IsProvenInRegion(r.regionId)).regionId;
+		Check(Shows(desk.LinePitchFacts(market, desk.LinePitchPick(market))), "the card says what a house there will go on");
+		Choose(play, Enumerable.Range(0, 3).First(i => play.GetItemText(i).Contains("Rain")));
+		await Frame(.3);
+		Check(List("best single").Text.Contains("Rain") && Shows(desk.LinePitchFacts(market, "osc1")), "choosing a single changes the case on the card");
+		foreach (var button in Nodes(Page).OfType<Button>().Where(b => b.HasMeta("territory"))) {
+			string id = button.GetMeta("territory").AsString();
+			Check(button.Disabled == (desk.LinePitchBlock(id, "osc1") != null), "the call is open only where a house will hear it: " + id);
+		}
+		Tidy("Territory card"); await Photos("Territory");
+
 		// ---- promotion --------------------------------------------------------------------------------------------------
 		await Turn("PROMOTION");
 		foreach (string says in new[] { "MAIL THE LIST", "SUBMIT IT", "QUARTER", "SEND THE DISC", "SEND THE SHEET" }) Check(Shows(says), "promotion shows " + says);

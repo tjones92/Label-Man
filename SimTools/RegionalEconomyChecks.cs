@@ -55,6 +55,7 @@ public static class RegionalEconomyChecks {
 			Require(!remote.awaitingArrival && remote.unitsInStores == 250, "national chart proof must still deliver held stock");
 
 			RegionalAudience.ConfigureForProbe(true, arrival: true, retail: true);
+			PlayerDesk.SetLocalReachForChecks(false); // the old launch path; LocalReachChecks covers the player's single with it on
 			foreach (bool player in new[] { false, true }) {
 				record = Release();
 				record.baseRecord.isPlayerOwned = player;

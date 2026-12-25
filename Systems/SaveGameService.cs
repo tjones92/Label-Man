@@ -510,6 +510,11 @@ public sealed class PlayerSaveData {
 	public List<RecordServicingSaveData> Servicing { get; set; } = new();
 	// Promo mechanic directive §6.1: who's been sent to the trade review desk and what came back.
 	public List<TradeSubmissionSaveData> TradeSubmissions { get; set; } = new();
+	// Wholesale houses that heard a single and passed (PlayerDesk.LinePitch). Absent in older saves: nobody has passed yet.
+	public List<LinePass> LinePasses { get; set; } = new();
+	public Dictionary<string, int> LineWeeks { get; set; } = new();
+	// --player-local-reach: recent regional sales, for the eight-week proof a distant house asks for. Null when off.
+	public Dictionary<string, List<int>> RegionSalesHistory { get; set; }
 	// Promo mechanic directive §5: mailings spent but not yet resolved (see PendingMailing.cs).
 	public List<PendingMailingSaveData> PendingMailings { get; set; } = new();
 	// Promo mechanic directive §6.2: live paid trade ads.

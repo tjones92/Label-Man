@@ -11,8 +11,8 @@ using System.Linq;
 /// of its places reached. Before a place is reached its stations cannot add the record; a region's share of the
 /// national awareness blend, its chart floors and its rotation target scale with its reach, keeping a hearsay floor.
 /// Launch stock and launch awareness are not held, so out-of-territory launch sales are kept. Reads settled state
-/// only; no draws. Ordinary saves omit this probe state; persisted-shadow checkpoints retain it.
-/// A record without state reads as fully reached.
+/// only; no draws. Every save keeps the reached places and exposure (WorldSaveData.CityReach).
+/// A record without state reads as fully reached, which is how a save from before that loads.
 /// </summary>
 public static class CityReach {
 	private const string Flag = "--city-reach";
@@ -40,7 +40,7 @@ public static class CityReach {
 		if (saved == null) return;
 		EnsurePlaces();
 		if (!saved.PlaceIds.SequenceEqual(places.Select(p => p.Id), StringComparer.Ordinal))
-			throw new InvalidOperationException("Saved shadow city-reach places differ from the current world.");
+			throw new InvalidOperationException("Saved city-reach places differ from the current world.");
 		foreach (var p in saved.Records) {
 			if (p.Value.Exposure.Length != places.Count) throw new InvalidOperationException("Invalid saved city-reach exposure.");
 			states.Add(p.Key, new State { Reached = p.Value.Reached, Exposure = (float[])p.Value.Exposure.Clone() });
@@ -60,8 +60,16 @@ public static class CityReach {
 	/// <summary>Seed a live AI single's reach at launch.</summary>
 	public static void Launch(RecordRuntimeData record, AILabel label, SimulatedArtist artist) {
 		if (!Enabled || record?.baseRecord == null || label == null) return;
-		if (record.baseRecord.format == ReleaseFormat.Album || record.baseRecord.isPlayerOwned) return;
+		if (record.baseRecord.format == ReleaseFormat.Album) return;
 		EnsurePlaces();
+		if (record.baseRecord.isPlayerOwned) {
+			// --player-local-reach: the player's starts where he has been, not with a territory (TownHitsDesign.md phase 1).
+			if (!PlayerDesk.LocalReachApplies(record)) return;
+			var own = new State { Exposure = new float[places.Count] };
+			states[record.baseRecord.recordId] = own;
+			OpenPlayerTowns(record, own);
+			return;
+		}
 		string home = HomeCityId(label, artist);
 		var state = new State { Exposure = new float[places.Count] };
 		for (int i = 0; i < places.Count; i++) {
@@ -76,10 +84,29 @@ public static class CityReach {
 		states[record.baseRecord.recordId] = state;
 	}
 
+	/// <summary>The player's own openings: the home town, a town whose station holds a copy or where people bought one, and
+	/// every town of a market whose wholesale house carries the record. A town stays open once reached.</summary>
+	private static void OpenPlayerTowns(RecordRuntimeData record, State state) {
+		if (!PlayerDesk.LocalReachApplies(record) || PlayerDesk.Instance is not { Label: { } label } desk) return;
+		ulong all = places.Count >= 64 ? ulong.MaxValue : (1UL << places.Count) - 1;
+		if (state.Reached == all) return;
+		string recordId = record.baseRecord.recordId;
+		var (bought, serviced) = desk.TownsWorked(recordId);
+		for (int i = 0; i < places.Count; i++) {
+			bool open = label.HasDistributionInRegionForRecord(places[i].RegionId, recordId);
+			// The remainder of a market is nobody's town: only a line or the spread reaches it.
+			if (!open && !places[i].Id.EndsWith(":rest", StringComparison.Ordinal))
+				open = places[i].CityId == label.homeCityId || bought.Contains(places[i].CityId) ||
+					serviced.Contains(DistanceModel.GetCityById(places[i].CityId).name);
+			if (open) state.Reached |= 1UL << i;
+		}
+	}
+
 	/// <summary>Weekly spread, after the breakout pass and before demand. National top 40 reaches everywhere.</summary>
 	public static void Spread(RecordRuntimeData record) {
 		if (!Enabled || record?.baseRecord == null || !states.TryGetValue(record.baseRecord.recordId, out State state)) return;
 		if (record.weeksSinceRelease > ForgetAfterWeeks) { states.Remove(record.baseRecord.recordId); return; }
+		if (record.baseRecord.isPlayerOwned) OpenPlayerTowns(record, state);
 		ulong all = places.Count >= 64 ? ulong.MaxValue : (1UL << places.Count) - 1;
 		if (state.Reached == all) return;
 		if (record.currentPosition >= 1 && record.currentPosition <= 40) { state.Reached = all; return; }
@@ -103,6 +130,7 @@ public static class CityReach {
 	/// <summary>Population share of the region's places the record has reached; 1 when off or untracked.</summary>
 	public static float Fraction(RecordRuntimeData record, string regionId) {
 		if (!Enabled || record?.baseRecord == null || !states.TryGetValue(record.baseRecord.recordId, out State state)) return 1f;
+		if (record.baseRecord.isPlayerOwned) OpenPlayerTowns(record, state);
 		float reached = 0f;
 		for (int i = 0; i < places.Count; i++)
 			if (places[i].RegionId == regionId && (state.Reached & (1UL << i)) != 0) reached += places[i].Population;
@@ -115,16 +143,21 @@ public static class CityReach {
 	/// <summary>Whether a station's city has the record; a city outside the place list falls back to its region.</summary>
 	public static bool CityReached(RecordRuntimeData record, string cityName, string regionId) {
 		if (!Enabled || record?.baseRecord == null || !states.TryGetValue(record.baseRecord.recordId, out State state)) return true;
+		if (record.baseRecord.isPlayerOwned) OpenPlayerTowns(record, state);
 		if (cityName != null && placeByCityName.TryGetValue(cityName, out int i)) return (state.Reached & (1UL << i)) != 0;
 		return Fraction(record, regionId) > 0f;
 	}
+
+	/// <summary>Whether the record has reached one place, by its index in the place list; true when off or untracked.</summary>
+	internal static bool PlaceReached(RecordRuntimeData record, int place) =>
+		!Enabled || record?.baseRecord == null || !states.TryGetValue(record.baseRecord.recordId, out State state) || (state.Reached & (1UL << place)) != 0;
 
 	/// <summary>A reached place's pull on its neighbours from the record's sales rank in its region.</summary>
 	private static float Standing(int localSalesRank) =>
 		localSalesRank <= 0 ? 0f : localSalesRank <= 10 ? 1f : localSalesRank <= 25 ? .5f : localSalesRank <= 40 ? .2f : 0f;
 
 	/// <summary>The act's scene city, else the label's home city, else the hub of the act's home region.</summary>
-	private static string HomeCityId(AILabel label, SimulatedArtist artist) {
+	internal static string HomeCityId(AILabel label, SimulatedArtist artist) {
 		string scene = ScenePlaceRegistry.Get(artist?.geography?.basePlaceId)?.PlayableCityId;
 		if (!string.IsNullOrEmpty(scene) && DistanceModel.GetCityById(scene) != null) return scene;
 		if (!string.IsNullOrEmpty(label.homeCityId) && DistanceModel.GetCityById(label.homeCityId) != null) return label.homeCityId;

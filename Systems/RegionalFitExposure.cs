@@ -174,6 +174,10 @@ public static class RegionalFitExposure {
 			if (record.baseRecord.format == ReleaseFormat.Album || !SingleCommercialFit.Applies(record)) continue;
 			int age = record.weeksSinceRelease;
 			bool pending = false;
+			// A market the player has worked (a wholesale line, or the record in its stations' hands) hears the record.
+			if (record.baseRecord.isPlayerOwned && PlayerDesk.Instance is { } desk)
+				foreach (var pair in record.regionalData)
+					if (pair.Value.fitExposureAge > age + 1 && desk.HasWorkedMarket(record.baseRecord.recordId, pair.Key)) Schedule(pair.Value, age + 1, "player-worked");
 			foreach (var data in record.regionalData.Values) pending |= data.fitExposureAge > age;
 			if (!pending) continue;
 			bool eligible = EvidenceSpread || SingleCommercialFit.Connected(record, labelOf(record.baseRecord.labelId));

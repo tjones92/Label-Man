@@ -252,6 +252,7 @@ public partial class SaveLoadRoundTripRunner : Node {
 			StatureCareerDisplayChecks.CheckLiveState();
 
 			if (integration) { RunIntegration(weeks); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--city-reach-save-check")) { CityReachSaveChecks.Run(); GetTree().Quit(0); return; }
 
 			JsonSerializerOptions opts = SaveGameService.TestJsonOptions;
 			if (LabelReleaseProgramme.Enabled) LabelReleaseProgrammeChecks.CheckLiveState();
@@ -943,7 +944,8 @@ public partial class SaveLoadRoundTripRunner : Node {
 			GD.Print($"PENDING_OFFER_ROUNDTRIP found={pendingOffer1 != null} distributor={pendingOffer1?.distributorId} ok={pendingOfferOk}");
 
 			DistributionDeal activeDeal1 = PlayerDesk.Instance.Label?.activeDeal;
-			bool activeDealOk = activeDeal1 != null && activeDeal1.distributorId == "probe_distributor_2"
+			bool activeDealOk = activeDeal1 != null && activeDeal1.distributorId == (LabelReleaseProgramme.Enabled
+					? CompetitorManager.Instance.GetAllLabels().First(l => l.IsActive && l.tier == LabelTier.Major && !l.isPlayerOwned).labelId : "probe_distributor_2")
 				&& Math.Abs(activeDeal1.advance - 800f) < 0.01f && activeDeal1.termWeeks == 104
 				&& activeDeal1.origin == DealOrigin.DistributorCourted && activeDeal1.ownsMasters;
 			GD.Print($"ACTIVE_DEAL_ROUNDTRIP found={activeDeal1 != null} distributor={activeDeal1?.distributorId} ownsMasters={activeDeal1?.ownsMasters} ok={activeDealOk}");

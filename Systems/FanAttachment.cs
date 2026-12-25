@@ -24,6 +24,12 @@ public static class FanAttachment {
 	internal static double DieHardShare { get; private set; } = DefaultDieHardShare;
 	private static double strangerFamiliarity, strangerSlope, strangerHalfSaturation;
 	private static bool capConnectedFans, rampConnectedFans, smoothCohortCap;
+	/// <summary>The player's acts are known, liked and remembered like rivals' (SimTools/OpeningHitAudit.md): their singles open to the people
+	/// who already know or like the act, programmers who know the act will try the next one, listeners ring in for it, and airplay
+	/// turns into local buyers. Needs the public reception those groups are built on. Off, an act's earlier hit
+	/// brings its next player single only its committed fans.</summary>
+	public const string PlayerActsSwitch = "--player-act-recognition";
+	internal static bool PlayerActs { get; private set; }
 	public static bool Enabled { get; private set; }
 	internal static bool RungResponse { get; private set; }
 	internal static bool MatchedAudit { get; private set; }
@@ -91,6 +97,10 @@ public static class FanAttachment {
 		}
 		if (enabled && (!ArtistFanbase.Enabled || ArtistFanbase.TrialRate <= 0 || !NamedAppeal.Draw || !GenreMarketV2.Enabled))
 			throw new ArgumentException(Switch + " requires live genre demand, named appeal's draw and positive fanbase response.");
+		PlayerActs = args.Contains(PlayerActsSwitch);
+		if (PlayerActs && (!rungResponse || !SingleCommercialFit.PlayerRecords || !ArtistFanbase.PlayerActs))
+			throw new ArgumentException(PlayerActsSwitch + " requires " + RungResponseSwitch + ", " + SingleCommercialFit.PlayerRecordsSwitch
+				+ " and " + ArtistFanbase.PlayerSwitch + ".");
 		Enabled = enabled;
 		RungResponse = rungResponse;
 		DieHardShare = share;
@@ -102,7 +112,7 @@ public static class FanAttachment {
 		smoothCohortCap = smoothCap;
 	}
 
-	internal static bool Applies(Record record) => Enabled && record is { format: ReleaseFormat.Single, isPlayerOwned: false };
+	internal static bool Applies(Record record) => Enabled && record is { format: ReleaseFormat.Single } && (!record.isPlayerOwned || PlayerActs);
 
 	internal static bool RungResponseApplies(Record record) => RungResponse && Applies(record);
 

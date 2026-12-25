@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 /// <summary>The lists a 1960s trade paper actually printed.</summary>
-public enum TradeChartKind { Hot100, TopLps, RnB, Country, EasyListening, Regional, RegionalCounter }
+public enum TradeChartKind { Hot100, TopLps, RnB, Country, EasyListening, Regional, RegionalCounter, TownSurvey, Breakouts }
 
 /// <summary>One printed line of a trade list. <see cref="LastRank"/> is 0 for a new entry, -1 where the list has no
 /// week-on-week memory (regional action), which prints a dash and never a NEW flag.</summary>
@@ -11,6 +11,8 @@ public sealed class TradeChartRow {
 	public RecordRuntimeData Record;
 	public int Rank, LastRank;
 	public string Evidence;
+	/// <summary>A short tag printed on the line itself (a town list's local acts, a breakout's town); null for none.</summary>
+	public string Mark;
 }
 
 /// <summary>A list ready to print: its title, what it ranks, and the rows (empty with a note when the list is not
@@ -56,6 +58,8 @@ public static class TradeCharts {
 		TradeChartKind.Country => "COUNTRY",
 		TradeChartKind.EasyListening => "EASY LISTENING",
 		TradeChartKind.RegionalCounter => "COUNTER SALES",
+		TradeChartKind.TownSurvey => "TOWN SURVEY",
+		TradeChartKind.Breakouts => "BREAKOUTS",
 		_ => "REGIONAL",
 	};
 
@@ -99,6 +103,12 @@ public static class TradeCharts {
 			case TradeChartKind.RegionalCounter:
 				return BuildRegional(manager, regionId, countersOnly: true);
 
+			case TradeChartKind.TownSurvey:
+				return BuildTownSurvey(manager, regionId);
+
+			case TradeChartKind.Breakouts:
+				return BuildBreakouts(manager);
+
 			default:
 				return BuildGenre(manager, kind, today);
 		}
@@ -138,6 +148,38 @@ public static class TradeCharts {
 		for (int i = 0; i < now.Count; i++)
 			view.Rows.Add(new TradeChartRow { Record = now[i], Rank = i + 1, LastRank = firstBack ? -1 : before.TryGetValue(now[i], out int was) && was <= size ? was : 0 });
 		if (view.Rows.Count == 0) view.Note = "NOTHING OF THIS KIND SOLD THIS WEEK.";
+		return view;
+	}
+
+	/// <summary>--town-charts: one town's Top 40; <paramref name="cityId"/> travels in Build's region slot.</summary>
+	private static TradeChartView BuildTownSurvey(ChartManager manager, string cityId) {
+		MarketCity city = DistanceModel.GetCityById(cityId);
+		string name = city?.name ?? "THE TOWNS";
+		var view = new TradeChartView { Title = $"{TradeName} TOWN SURVEY — {name.ToUpperInvariant()}", Noun = "SINGLES", ListName = $"{name} survey" };
+		IReadOnlyList<TownRow> rows = TownSales.List(cityId);
+		for (int i = 0; i < rows.Count; i++) {
+			RecordRuntimeData record = manager.GetRecordRuntimeData(rows[i].RecordId);
+			if (record?.baseRecord == null) continue;
+			bool own = record.baseRecord.isPlayerOwned;
+			int was = TownSales.PreviousPlace(rows[i].RecordId, cityId), best = TownSales.Best(rows[i].RecordId, cityId);
+			string evidence = $"#{i + 1} of {rows.Count} listed" + (rows[i].Local ? " · a local record" : "") +
+				(own ? $" · about {rows[i].Copies:N0} copies here · best here #{best}" : "");
+			view.Rows.Add(new TradeChartRow { Record = record, Rank = i + 1, LastRank = TownSales.Previous == null ? -1 : was,
+				Evidence = evidence, Mark = own ? "YOURS" : rows[i].Local ? "LOCAL" : null });
+		}
+		if (view.Rows.Count == 0) view.Note = "NO LIST PRINTED FOR THIS TOWN THIS WEEK.";
+		return view;
+	}
+
+	private static TradeChartView BuildBreakouts(ChartManager manager) {
+		var view = new TradeChartView { Title = $"{TradeName} BREAKOUTS", Noun = "SINGLES", ListName = "Breakouts" };
+		bool NeverCharted(string id) => manager.GetRecordRuntimeData(id) is { } r && r.peakPosition == 0;
+		foreach (var (id, cityId, rank) in TownSales.Breakouts(NeverCharted)) {
+			string town = DistanceModel.GetCityById(cityId)?.name ?? cityId;
+			view.Rows.Add(new TradeChartRow { Record = manager.GetRecordRuntimeData(id), Rank = view.Rows.Count + 1, LastRank = -1,
+				Mark = $"{town} No. {rank}", Evidence = $"Breaking in {town}: No. {rank} on the town survey, not yet on the Hot 100" });
+		}
+		if (view.Rows.Count == 0) view.Note = "NOTHING IS BREAKING OUT THIS WEEK.";
 		return view;
 	}
 

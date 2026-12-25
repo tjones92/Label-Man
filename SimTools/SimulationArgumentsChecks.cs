@@ -11,7 +11,7 @@ public static class SimulationArgumentsChecks {
         }
         var ordinary = SimulationArguments.Resolve(Array.Empty<string>(), true);
         static string Key(string arg) => arg.Split('=')[0];
-        Check(ordinary.Length == 389 && ordinary.Select(Key).Distinct().Count() == ordinary.Length,
+        Check(ordinary.Length == 396 && ordinary.Select(Key).Distinct().Count() == ordinary.Length,
             "Complete ordinary-game profile, one value per key");
         var stature = SimulationArguments.Resolve(new[] { SimulationArguments.StatureFanbaseSwitch }, false)
             .Where(arg => arg != SimulationArguments.StatureFanbaseSwitch).ToArray();

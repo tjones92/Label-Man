@@ -30,6 +30,11 @@ public sealed class WorldSaveData {
 	// Opt-in observation checkpoints retain causal runtime inputs as well as the shadow itself.
 	// Ordinary saves keep the existing reload behavior and omit this section.
 	public ShadowContinuationSaveData ShadowContinuation { get; set; }
+	/// <summary>--city-reach: where each live single has been reached, in every save. Null when off and in older saves.</summary>
+	public CityReachContinuationSaveData CityReach { get; set; }
+	// --town-charts: the town lists and the player's best places. Null when off.
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public TownSalesSaveData TownSales { get; set; }
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
 	public SongPurchaseSaturation.Snapshot SongPurchases { get; set; }
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -333,7 +338,9 @@ public static class WorldStateService {
 			RegionalSalesRngSeed = RegionalSalesRandom.SavedSeed,
 			ChartWeekEndingYear = ending.year,
 			ChartWeekEndingMonth = ending.month,
-			ChartWeekEndingDay = ending.day
+			ChartWeekEndingDay = ending.day,
+			CityReach = global::CityReach.CaptureContinuation(),
+			TownSales = global::TownSales.Capture()
 		};
 		ArtistManager.Instance?.CaptureWorld(world);
 		ChartManager.Instance?.CaptureLabels(world);
@@ -359,7 +366,6 @@ public static class WorldStateService {
 				PlayerOperatingRosterTarget = PlayerDesk.Instance?.Label?.operatingRosterTarget,
 				LabelGeneratorNames = LabelLifecycleManager.Instance?.CaptureGeneratorNames(),
 				MasterPickupEvidence = AiMasterDeals.CapturePickupEvidence(),
-				CityReach = CityReach.CaptureContinuation(),
 				PendingLiveCrowds = MediaAtmosphereService.CapturePendingLiveCrowds(),
 				Naming = NameGenerator.Instance?.CaptureContinuation(),
 				Culture = CulturalMemoryService.CaptureContinuation(),
@@ -395,6 +401,9 @@ public static class WorldStateService {
 		ProfessionalWritingMarket.RequireSaved(world?.Composition?.WritingMarket);
         SceneAttentionFeedback.Reset(); // derived prior-week cache must not survive a load/rollback
 		SongPurchaseSaturation.RestoreWorld(world?.SongPurchases);
+		// Always, so a load never keeps the reach of the game that was running. Older checkpoints carry it in the continuation.
+		global::CityReach.RestoreContinuation(world?.CityReach ?? world?.ShadowContinuation?.CityReach);
+		global::TownSales.Restore(world?.TownSales);
 		if (world == null) {
 			if (deferSceneRelink) {
                 LocalScenePersistenceService.BeginRestore(null);
@@ -451,7 +460,6 @@ public static class WorldStateService {
 			MajorOffChartSingles.RestoreMomentum(continuation.OffChartMomentum);
 			RecordClubChannel.RestoreMomentum(continuation.RecordClubMomentum);
 			AiMasterDeals.RestorePickupEvidence(continuation.MasterPickupEvidence);
-			CityReach.RestoreContinuation(continuation.CityReach);
 			MediaAtmosphereService.RestorePendingLiveCrowds(continuation.PendingLiveCrowds);
 			NameGenerator.Instance?.RestoreContinuation(continuation.Naming);
 			CulturalMemoryService.RestoreContinuation(continuation.Culture);

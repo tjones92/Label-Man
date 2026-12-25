@@ -245,21 +245,40 @@ public partial class PlayerDesk : Node {
 		if (c.djGreed > 0.55f && c.rapport < 0.15f)                        return Objection.WhatsInItForMe;
 		if (c.HasRecord && production < 0.38f)                             return Objection.ProductionRough;
 		if (c.regionalGenreAcceptance < 0.38f)                             return Objection.NoLocalAudience;
-		if (c.artistRecognition < 0.12f && c.unitsTotal < 200)             return Objection.UnknownArtist;
-		if (c.HasRecord && (c.salesSupport < 0.35f || c.unitsTotal < 50))  return Objection.NoSalesSupport;
+		if (c.artistRecognition < 0.12f && c.unitsTotal < 200 && Mathf.Max(c.townSales, c.surveyProof) < 0.5f)             return Objection.UnknownArtist;
+		if (c.HasRecord && (c.salesSupport < 0.35f || c.unitsTotal < 50) && Mathf.Max(c.townSales, c.surveyProof) < 0.5f)  return Objection.NoSalesSupport;
 		return GameRandom.Randf() < 0.5f ? Objection.PlaylistFull : Objection.UnknownArtist;
 	}
+
+	// What a song pitch rests on besides the DJ (author, 2026-12-24): the side itself, the act's fame and the label's own record.
+	// The song's weight pivots so an ordinary first single (hook .65, production .55, originality .50) keeps the odds it had at .40.
+	internal const float PitchSongWeight = 0.70f, PitchSongPivot = 0.53f, PitchActFame = 0.16f, PitchLabelName = 0.16f, PitchTownSales = 0.12f, TownSalesFull = 30f;
+
+	/// <summary>The part of a pitch about the record: the song, his taste and ear, how he knows you, who the act and the label are.</summary>
+	internal static float SongPitch(float quality, RolodexCallContext c) =>
+		(quality - PitchSongPivot) * PitchSongWeight
+		+ (c.djGenreAffinity - 1f) * 0.30f
+		+ (c.djTaste - 0.5f) * 0.20f
+		+ c.rapport * 0.30f
+		+ c.instincts.TheEar * 0.045f
+		+ c.actFame * PitchActFame
+		+ Mathf.Max(c.townSales, c.surveyProof) * PitchTownSales
+		+ c.labelName * PitchLabelName;
+
+	/// <summary>Whether kids in the station's own town have been buying the record over the counters the player stocks: 30 copies, three
+	/// shops with ten buyers each, is all a small-town disc jockey needs to hear.</summary>
+	private float TownSales01(string recordId, RadioStation station) => HomeFirst && DistanceModel.GetCityByName(station?.cityName)?.cityId is { } city
+		? Mathf.Clamp(CopiesBoughtIn(recordId, cityId: city) / TownSalesFull, 0f, 1f) : 0f;
+
+	/// <summary>How much of a name the act is to a programmer: 0 until he would have heard of them, full for an act everybody knows.</summary>
+	internal static float ActFame01(SimulatedArtist act) => act == null ? 0f
+		: Mathf.Clamp((Mathf.Max(act.publicRecognition, act.momentum * 0.5f) - 0.12f) / 0.48f, 0f, 1f);
 
 	/// <summary>The chance before any counter. Every term is a real number from the context.</summary>
 	private float BaseChance(RolodexApproach approach, RolodexCallContext c, object payload) {
 		float chance = approach switch {
 			RolodexApproach.PersonalPitch =>
-				0.22f
-				+ (c.recordQuality - 0.5f) * 0.40f
-				+ (c.djGenreAffinity - 1f) * 0.30f
-				+ (c.djTaste - 0.5f) * 0.20f
-				+ c.rapport * 0.30f
-				+ c.instincts.TheEar * 0.045f,
+				0.22f + SongPitch(c.recordQuality, c),
 			RolodexApproach.CommercialPitch =>
 				0.42f
 				+ c.rapport * 0.20f
@@ -287,12 +306,7 @@ public partial class PlayerDesk : Node {
 			// the music argues for it. No SuitUnderwrite/OfferPayola equivalents -- money buys a look at
 			// the record he was sent, not a second guess about which side of it to play.
 			RolodexApproach.WorkTheFlip =>
-				0.20f
-				+ (c.bSideQuality - 0.5f) * 0.40f
-				+ (c.djGenreAffinity - 1f) * 0.30f
-				+ (c.djTaste - 0.5f) * 0.20f
-				+ c.rapport * 0.30f
-				+ c.instincts.TheEar * 0.045f,
+				0.20f + SongPitch(c.bSideQuality, c),
 			_ => 0.5f,
 		};
 		// Format is not an argument you can win. It is the wall. WorkTheFlip argues the B-side's own

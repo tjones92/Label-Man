@@ -78,6 +78,10 @@ public static class SingleCommercialFit {
 	private const string PerformanceKey = "performance";
 	private const string ActKey = "act-national";
 	private const string NationalKey = "national";
+	/// <summary>The player's live singles draw a public reception too, by the rules rivals' do (SimTools/OpeningHitAudit.md). Off, every
+	/// player single gets an average reception for good: it can't miss and it can't take off, and no programmer's ear can pick it.</summary>
+	public const string PlayerRecordsSwitch = "--player-record-reception";
+	public static bool PlayerRecords { get; private set; }
 	private static bool configured;
 	public static float Sigma { get; private set; }
 	public static float RegionalSigma { get; private set; }
@@ -111,6 +115,7 @@ public static class SingleCommercialFit {
 		fitForAwareBuyers = args.Contains("--fit-for-aware-buyers");
 		if (fitForAwareBuyers && !args.Contains(RegionalFitExposure.Flag))
 			throw new ArgumentException("--fit-for-aware-buyers requires " + RegionalFitExposure.Flag);
+		PlayerRecords = args.Contains(PlayerRecordsSwitch);
 		Sigma = Read(args, SigmaPrefix, 0f, 0f, 3f);
 		RegionalSigma = Read(args, RegionalPrefix, Sigma * .5f, 0f, 3f);
 		Scale = Read(args, ScalePrefix, 1f, .25f, 4f);
@@ -467,9 +472,10 @@ public static class SingleCommercialFit {
 		}
 	}
 
-	/// <summary>Whether the record meets the market cold and so carries a commercial fit: a live AI release.</summary>
+	/// <summary>Whether the record meets the market cold and so carries a commercial fit: a live AI release, or the player's
+	/// with <see cref="PlayerRecordsSwitch"/>.</summary>
 	public static bool Applies(RecordRuntimeData record) => Enabled && record?.baseRecord != null &&
-		!record.baseRecord.isPlayerOwned && record.baseRecord.releaseDate > GameDate.StartDate;
+		(!record.baseRecord.isPlayerOwned || PlayerRecords) && record.baseRecord.releaseDate > GameDate.StartDate;
 
 	/// <summary>§9s: whether the record's own national draw connected, i.e. is above <see cref="UnexposedCapLog"/>.</summary>
 	public static bool Connected(RecordRuntimeData record, AILabel label) =>

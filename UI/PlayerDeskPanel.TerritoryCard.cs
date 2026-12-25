@@ -34,10 +34,24 @@ public partial class PlayerDeskPanel {
 				field.AddChild(line);
 			}
 		}
+		var pitchable = desk.LinePitchSingles().ToList();
+		if (!pitchable.Any(p => p.RecordId == linePitchSingle)) linePitchSingle = null;
 		head.AddChild(HelpBadge("Some markets are too far to drive a line to. Hand it to a wholesale house out there and they'll press " +
 			"it into shops you'll never reach, but they pay on their own terms months later, skim their cut, and " +
-			"only for what they admit they sold. Without steady sales to show them it's a cold pitch they " +
-			"can turn down, or take on worse terms. Sell well there first and they come courting instead."));
+			"only for what they admit they sold. Without steady sales to show them it's a cold pitch: they go on your " +
+			"label's name and the single you play them. A house that passes stays passed until the record has more to show. " +
+			"Sell well there first and they come courting instead."));
+		if (!PlayerDesk.FlatLinePitch && pitchable.Count > 1) {
+			var single = Option();
+			single.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+			single.SetMeta("pitch-single", true);
+			single.AddItem("Take the best single for each market");
+			foreach (var (_, name) in pitchable) single.AddItem($"Take \"{name}\"");
+			single.Selected = linePitchSingle == null ? 0 : 1 + pitchable.FindIndex(p => p.RecordId == linePitchSingle);
+			single.ItemSelected += index => { linePitchSingle = index <= 0 ? null : pitchable[(int)index - 1].RecordId; Refresh(); };
+			sheet.AddChild(Spacer(8));
+			sheet.AddChild(single);
+		}
 		sheet.AddChild(Spacer(8));
 		sheet.AddChild(PosterRule(CardPrint, 3));
 		sheet.AddChild(TerritoryRow(4, 4, new[] { "TERRITORY", "WHOLESALE HOUSES", WholesaleSpreadGate.Enabled ? "GOOD WEEKS THERE" : "PROOF", "CALL" }
@@ -91,7 +105,12 @@ public partial class PlayerDeskPanel {
 		string whom = carrying != null ? $"{carrying.distributorName} carries you" : covered ? "Your records are carried here"
 			: houses.Count == 0 ? "No independent house works this market" : room.Length == 0 ? "No house has room for another line"
 			: string.Join(", ", room.Select(h => h.distributorName));
-		var who = PosterLine(whom, covered ? PaperTheme.SerifBold : PaperTheme.Serif, 15, covered ? CardPrint : ink, false);
+		var who = new VBoxContainer();
+		who.AddThemeConstantOverride("separation", 0);
+		who.AddChild(PosterLine(whom, covered ? PaperTheme.SerifBold : PaperTheme.Serif, 15, covered ? CardPrint : ink, false));
+		// What a house that doesn't know the label will go on.
+		if (open && !proven && !PlayerDesk.FlatLinePitch)
+			who.AddChild(PosterLine(desk.LinePitchFacts(id, desk.LinePitchPick(id, linePitchSingle)), PaperTheme.SerifItalic, 14, Rust, false));
 
 		var proof = new VBoxContainer();
 		proof.AddThemeConstantOverride("separation", 0);
@@ -109,17 +128,18 @@ public partial class PlayerDeskPanel {
 		call.AddThemeConstantOverride("separation", 4);
 		if (open) {
 			if (proven) call.AddChild(PosterLine("They've heard of you", PaperTheme.SerifItalic, 15, StampGreen, false));
-			var place = Btn(proven ? $"TAKE THE MEETING ({PlayerDesk.DistributionHours}h)" : $"GAMBLE A LINE ({PlayerDesk.DistributionHours}h)");
+			var place = Btn(proven ? $"TAKE THE MEETING ({PlayerDesk.DistributionHours}h)" : $"PITCH THE LINE ({PlayerDesk.DistributionHours}h)");
 			place.CustomMinimumSize = new Vector2(TerritoryColumns[3], 36);
 			place.SetMeta("territory", id);
-			place.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.PlaceLine(id, out string message); Say(message, ok); return ok; });
+			if (desk.LinePitchBlock(id, linePitchSingle) is { } closed) { place.Disabled = true; GreyWhy(place, closed); }
+			place.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.PlaceLine(id, out string message, recordId: linePitchSingle); Say(message, ok); return ok; });
 			call.AddChild(place);
 			if (desk.TrunkLineArgument(id) is { } argument) {
 				var counter = Btn("MAKE THE REGIONAL CASE");
 				counter.CustomMinimumSize = new Vector2(TerritoryColumns[3], 36);
 				counter.TooltipText = argument;
 				counter.Pressed += () => Act(() => {
-					bool ok = desk.PlaceLine(id, out string message, convictionCounter: true);
+					bool ok = desk.PlaceLine(id, out string message, convictionCounter: true, recordId: linePitchSingle);
 					Say(message, ok);
 					return ok;
 				});

@@ -259,8 +259,9 @@ public static class ArtistFanbase {
 		var audience = Ensure(artist, regions, week, year);
 		Decay(audience, week, GroupFandomDecay.FanbaseHalfLife(HalfLife, artist));
 		var snapshot = new FanReleaseAudience { launchWeek = week };
-		if (FanAttachment.Enabled && record.baseRecord.isPlayerOwned) {
-			// The fan rung alone: the knows and likes rungs sit on the commercial fit, which player records don't have.
+		if (FanAttachment.Enabled && record.baseRecord.isPlayerOwned && !FanAttachment.Applies(record.baseRecord)) {
+			// The fan rung alone: the knows and likes rungs sit on the commercial fit, which player records have only under
+			// --player-record-reception; --player-act-recognition then takes the full capture below.
 			// Followers keep their own launch demand (ChartManager nets the two).
 			snapshot.soundContinuity = FanAttachment.Continuity(artist, record.baseRecord, year);
 			foreach (var region in regions) if (audience.regions.TryGetValue(region.regionId, out var fans)) {

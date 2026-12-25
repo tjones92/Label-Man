@@ -490,7 +490,7 @@ public static class ChartSimulator {
 		bool awaitingArrival = stagedLiveDemand && regionalData.awaitingArrival;
 		if (awaitingArrival)
 			effectiveAwareness = regionalData.awareness * 0.6f + nationalAwareness * 0.4f * RegionalAudience.HearsayShare;
-		else if (stagedLiveDemand && RegionalAudience.RegionalCampaignFocus && !record.baseRecord.isPlayerOwned)
+		else if (stagedLiveDemand && RegionalAudience.RegionalCampaignFocus && (!record.baseRecord.isPlayerOwned || PlayerDesk.LocalReachApplies(record)))
 			effectiveAwareness += regionalData.campaignAwarenessThisWeek;
 
 		// §9d city reach: the national blend and the chart floors reach only the share of the region that has the
@@ -740,6 +740,8 @@ public static class ChartSimulator {
 		bool captureBreakoutDiagnostic = !record.baseRecord.isPlayerOwned &&
 			record.weeksSinceRelease >= 1 &&
 			record.weeksSinceRelease <= 14;
+		// Listener requests read this week's demand by its age stamp (FameGatekeepers.ListenerRequests).
+		if (record.baseRecord.isPlayerOwned && FanAttachment.PlayerActs) regionalData.breakoutDiagnosticAge = record.weeksSinceRelease;
 		if (captureBreakoutDiagnostic) {
 			regionalData.breakoutDiagnosticAge = record.weeksSinceRelease;
 			regionalData.breakoutWeekStartStock = regionalData.unitsInStores;

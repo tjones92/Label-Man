@@ -961,6 +961,7 @@ public partial class CompetitorManager : Node {
 		ProcessWeeklySoundtrackOrigination(date);
 		if (RecordCampaignSpend.Enabled) ProcessRecordCampaigns();
 		AiMasterDeals.ProcessWeek(this, date);
+		PlaceTownHitLines();
 		AiBackers.ProcessWeek(this, date);
 		PlaceChartProvenLinesWeekly();
 		StatureReplayDiagnostics.Mark("competitor:complete");
@@ -1166,6 +1167,8 @@ public partial class CompetitorManager : Node {
 		int currentWeek = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		long wholesaleUnits = 0, totalUnits = 0;
 		var unitsByRegion = new Dictionary<string, long>(System.StringComparer.Ordinal);
+		// The player's units on singles placing in a town there, which that house pays for sooner (--town-doors).
+		var soonByRegion = new Dictionary<string, long>(System.StringComparer.Ordinal);
 		foreach (ChartManager.CompletedWeekSettlementEntry entry in settlement.EntriesForLabel(label.labelId)) {
 			if (entry.Regions == null) continue;
 			foreach (ChartManager.CompletedWeekSettlementRegion region in entry.Regions) {
@@ -1174,6 +1177,8 @@ public partial class CompetitorManager : Node {
 				if (!label.independentDistributionRegions.Contains(region.RegionId)) continue;
 				wholesaleUnits += region.FinalCleared;
 				unitsByRegion[region.RegionId] = unitsByRegion.GetValueOrDefault(region.RegionId) + region.FinalCleared;
+				if (label.isPlayerOwned && PlayerDesk.Instance?.TownPaysSooner(entry.RecordId, region.RegionId) == true)
+					soonByRegion[region.RegionId] = soonByRegion.GetValueOrDefault(region.RegionId) + region.FinalCleared;
 			}
 		}
 		if (wholesaleUnits <= 0 || totalUnits <= 0) return 0f;
@@ -1216,8 +1221,9 @@ public partial class CompetitorManager : Node {
 			float receivable = collectable - withheld;
 			// Terms the player's distribution man got shortened (PlayerDesk.StaffWork). AI labels keep the house's own.
 			int termWeeks = label.isPlayerOwned && PlayerDesk.Instance is { } books ? books.PlayerHouseTermWeeks(house) : house.paymentTermWeeks;
-			label.wholesaleReceivables.Add(new WholesaleReceivable(
-				currentWeek + termWeeks, house.distributorId, receivable));
+			float soon = termWeeks > PlayerDesk.FasterPayWeeks ? receivable * (soonByRegion.GetValueOrDefault(pair.Key) / (float)pair.Value) : 0f;
+			if (soon > 0f) label.wholesaleReceivables.Add(new WholesaleReceivable(currentWeek + PlayerDesk.FasterPayWeeks, house.distributorId, soon));
+			if (receivable - soon > 0f) label.wholesaleReceivables.Add(new WholesaleReceivable(currentWeek + termWeeks, house.distributorId, receivable - soon));
 			label.outstandingWholesaleReceivables += receivable;
 		}
 		return deferred;
@@ -6451,7 +6457,10 @@ public partial class CompetitorManager : Node {
 	/// the trade, exactly the distributor-facing event a review was historically for. Zero by the one
 	/// caller (PlayerDesk.PlaceLine) whenever nothing is currently in print, so behaviour is unchanged
 	/// until §6.1 has something to say.</summary>
-	public IndependentDistributor PlacePlayerLine(AILabel label, string regionId, float acceptBonus, out bool proven, out bool anyHouseAvailable) {
+	/// <summary><paramref name="coldHouse"/> (PlayerDesk.LinePitch): without proof, the house is the one visited and whether it
+	/// takes the line on the label's standing and the single pitched. Null keeps the old flat roll (--flat-cold-line-pitch).</summary>
+	public IndependentDistributor PlacePlayerLine(AILabel label, string regionId, float acceptBonus, out bool proven, out bool anyHouseAvailable,
+		(string HouseId, bool Takes)? coldHouse = null) {
 		proven = false;
 		anyHouseAvailable = false;
 		if (label == null || string.IsNullOrEmpty(regionId)) return null;
@@ -6459,14 +6468,17 @@ public partial class CompetitorManager : Node {
 
 		proven = HasProvenBreakoutIn(label, regionId);
 
+		bool readCase = !proven && coldHouse.HasValue;
 		IndependentDistributor house = GetIndependentDistributorsInRegion(regionId)
-			.FirstOrDefault(candidate => candidate.HasCapacity && !candidate.CarriesLabel(label.labelId));
+			.FirstOrDefault(candidate => candidate.HasCapacity && !candidate.CarriesLabel(label.labelId)
+				&& (!readCase || candidate.distributorId == coldHouse.Value.HouseId));
 		if (house == null) return null;
 		anyHouseAvailable = true;
 
 		// Below the bar, "I don't hear it" is the honest outcome most of the time -- proof is what
 		// turns a warehouse visit into a sure thing.
-		if (!proven && GameRandom.Randf() > UnprovenLineAcceptChance + Mathf.Max(0f, acceptBonus)) return null;
+		if (readCase) { if (!coldHouse.Value.Takes) return null; }
+		else if (!proven && GameRandom.Randf() > UnprovenLineAcceptChance + Mathf.Max(0f, acceptBonus)) return null;
 		if (!house.AddClient(label.labelId)) return null;
 
 		label.independentDistributionRegions.Add(regionId);
