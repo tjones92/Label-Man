@@ -108,7 +108,7 @@ public partial class PlayerDeskPanel {
 	private void OpenShortPayment(PlayerDesk desk, OfficeShortPayment item) {
 		string id = item.Id;
 		var paper = PaperModal.Open(this, "SHORT REMITTANCE");
-		paper.AddText($"{item.House} paid ${item.Face - item.Owed:F2} on a ${item.Face:F2} invoice.");
+		paper.AddText($"{item.House} paid ${item.Face - item.Owed:F2} on a ${item.Face:F2} invoice — {PlayerDesk.ShortPaymentKindText(item.Kind)}.");
 		paper.AddText("A reminder is polite and can be followed up. A firm demand collects more often, and ends the matter if refused. " +
 			$"A collector keeps {desk.CollectorShare(item):P0} of what he recovers and may sour the house on you.");
 		paper.AddText(desk.PostingNote());
@@ -117,7 +117,13 @@ public partial class PlayerDeskPanel {
 			if (!desk.CanPursue(item, stage)) continue;
 			Answer(paper, key, title, () => (desk.PursueShortPayment(id, stage, out string m), m));
 		}
-		if (desk.ShortSuitBlock(item) == null) Answer(paper, Key.S, $"SUE THEM · ${PlayerDesk.SuitFilingFee:F0} (1h)", () => (desk.SueShortHouse(id, out string m), m));
+		bool foreignHouse = desk.IsOutOfStateHouse(item.DistributorId);
+		if (foreignHouse)
+			paper.AddText($"Out-of-state distributor: home-court suits are dismissed for lack of personal jurisdiction. Suing requires local counsel in their state (${PlayerDesk.SuitFilingFee:F0} filing + ${PlayerDesk.LocalCounselRetainer:F0} retainer).");
+		if (desk.ShortSuitBlock(item) == null)
+			Answer(paper, Key.S, foreignHouse ? $"SUE IN THEIR STATE · ${desk.ShortSuitCost(item):F0} (1h)" : $"SUE THEM · ${desk.ShortSuitCost(item):F0} (1h)", () => (desk.SueShortHouse(id, out string m), m));
+		else if (foreignHouse)
+			paper.AddText(desk.ShortSuitBlock(item));
 		Answer(paper, Key.A, "ACCEPT THE DEDUCTION", () => (desk.AcceptShortPayment(id, out string m), m), PaperModal.ButtonKind.Danger);
 		paper.AddKey(Key.L, "LEAVE FOR LATER", null);
 	}

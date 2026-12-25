@@ -87,6 +87,10 @@ public partial class PlayerDesk {
 	internal void CrewForChecks(OfficeRole role, string name, int skill) => Office.Crew.Add(new() { Role = role, Name = name, Skills = new() { skill, skill, skill, skill, skill }, Guarantee = 1f, StartDay = SceneDay, PaidThrough = SceneDay + 4000 });
 	internal void OpenMatterForChecks(LegalMatter m) => OpenMatter(m);
 	internal void LegalDawnForChecks() => CreditorsAtDawn();
+	internal void AccrueExciseForChecks(int week, float gross, GameDate date) => AccruePlayerExciseWeek(week, gross, date);
+	internal void AccruePayrollForChecks(float wages) => AccruePayrollWithholding(wages);
+	internal void TaxesAtDawnForChecks() => TaxesAtDawn();
+	internal void AddVisitForChecks(BandVisit v) => bandVisits.Add(v);
 	internal void SetInstinctForChecks(ExecutiveVoice v, int value) => SetInstinct(BaseInstinctProfile, v, value);
 
 	public static readonly ExecutiveVoice[] InstinctVoices = { ExecutiveVoice.Ear, ExecutiveVoice.Street, ExecutiveVoice.Suit, ExecutiveVoice.Fixer };

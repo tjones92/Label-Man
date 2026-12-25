@@ -383,6 +383,7 @@ public partial class PlayerDesk {
 
 	private void IssueOfficeCheck(OfficeEmployment employee, int due, float guarantee, float extras) {
 		OfficeExpense(guarantee + extras);
+		AccruePayrollWithholding(guarantee + extras);
 		if (guarantee + extras > 0) employee.LastCheck = new(SceneDay, due - 7, guarantee, extras);
 		employee.Arrears = 0f;
 		employee.ExtraMinutes = 0;

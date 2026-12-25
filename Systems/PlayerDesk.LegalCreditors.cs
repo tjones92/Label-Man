@@ -214,9 +214,10 @@ public partial class PlayerDesk {
 		if (Label.cashReserves >= amount) return false;
 		if (CreditorsActive) return false;
 		string title = TitleForRecord(plantCredit.RecordId);
+		FreezePlantVault(plantCredit.RecordId);
 		OpenMatter(new LegalMatter { Kind = MatterKind.UnpaidBill, Other = "The pressing plant", RecordId = plantCredit.RecordId,
-			Cause = $"The plant ran {PlantCreditQuantity:N0} of “{title}” on credit. ${amount:N2} came due and you had ${Math.Max(0f, Label.cashReserves):N2}.",
-			Claim = $"Our invoice for ${amount:N2} for pressing “{title}” is past due. We extended these terms as a courtesy. Unless we have your remittance we shall turn the account over for collection.",
+			Cause = $"The plant ran {PlantCreditQuantity:N0} of “{title}” on credit. ${amount:N2} came due and you had ${Math.Max(0f, Label.cashReserves):N2}. Metal fathers, mothers, and stampers are held in the plant vault.",
+			Claim = $"Our invoice for ${amount:N2} for pressing “{title}” is past due. We extended these terms as a courtesy while holding metal parts in our vault. Unless we have your remittance we shall turn the account over for collection.",
 			Principal = amount, Demand = amount, Exposure = amount * 1.25f + 100f, Strength = .95f }, "Credit Department");
 		Note($"The plant's ${amount:N0} for “{title}” is due, and you haven't got it. They've written.");
 		return true;
@@ -234,9 +235,11 @@ public partial class PlayerDesk {
 		foreach (var debt in Legal.Debts) Dated($"{debt.Payee}, by the month", debt.Remaining, debt.Instalment, debt.DueDay);
 		if (Creditors.Stage == CreditorStage.Running) Dated("Your creditors", Creditors.Remaining, Creditors.Instalment, Creditors.DueDay);
 		if (Legal.Retained) Dated("The attorney's retainer", float.MaxValue, RetainerFee, Legal.RetainerPaidThrough);
+		AddTaxBills(lines, from, to);
 	}
 
 	private void CloseBillMatter(LegalMatter m) {
+		ClosePlantVaultOnBill(m);
 		if (m.Kind == MatterKind.UnpaidBill && m.Outcome is MatterOutcome.Lost or MatterOutcome.Default && Legal.Debts.FirstOrDefault(d => d.Matter == m.Number) is { } debt && debt.Remaining > Label.cashReserves)
 			CallCreditors($"{m.Other} has a judgment against you");
 	}

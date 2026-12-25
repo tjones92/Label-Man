@@ -6,7 +6,7 @@ using System.Linq;
 public enum MatterKind {
 	UnlicensedSong, SoundAlike, RealWriter, LivingSource,
 	UnpaidRoyalties, Audit, MissingTrust, OfAge, TwoContracts, VaultRelease, ActName, RivalUnit,
-	Counterfeit, UnpaidBill, MastersClause, Payola, Libel, Sleeve, LooseTalk, WalkOut, FalseCount
+	Counterfeit, UnpaidBill, MastersClause, Payola, Libel, Sleeve, LooseTalk, WalkOut, FalseCount, IrsTax
 }
 public enum MatterStage { Letter, SecondLetter, Filed, Closed }
 public enum MatterOutcome { Open, Paid, Settled, Dropped, Won, Lost, Default, Withdrawn }
@@ -134,6 +134,27 @@ public sealed record LegalBook {
 	/// <summary>The most the house counsel settles for without you.</summary>
 	public float HouseLimit { get; set; } = 250f;
 	public CreditorsBook Creditors { get; set; } = new();
+	public TaxBook Taxes { get; set; } = new();
+	/// <summary>Stations for which the label signed a written "no-payola" affidavit (post-Sept 1960).</summary>
+	public List<string> NoPayolaAffidavits { get; set; } = new();
+	/// <summary>Titles whose metal fathers/mothers/stampers are held in the pressing plant's vault over arrears.</summary>
+	public List<string> PlantVaultFrozen { get; set; } = new();
+	/// <summary>Regional hubs holding a duplicate metal stamper for a title (recordId -> list of regionIds).</summary>
+	public Dictionary<string, List<string>> RegionalStampers { get; set; } = new();
+	/// <summary>Cumulative accrued AFM trust-fund arrears (MPTF / EPF / SPF) for signed union dates.</summary>
+	public float UnionFundArrears { get; set; }
+	/// <summary>Organized crime visits triggered by payola exposure, Fixer schemes, debt/hit, or Germain's network.</summary>
+	public List<MobVisit> MobVisits { get; set; } = new();
+	/// <summary>Cumulative cash/value conceded to organized crime visits.</summary>
+	public float SyndicateCut { get; set; }
+	/// <summary>True once the label cooperated with the District Attorney / McClellan Committee.</summary>
+	public bool SyndicateReported { get; set; }
+	/// <summary>Imprint abandonment, hit-boom overexpansion, partner deadlock, owner illness, and song-shark schemes.</summary>
+	public LabelLifecycleBook Lifecycle { get; set; } = new();
+	/// <summary>Player royalty contract deductions: LP packaging allowance and return reserves.</summary>
+	public RoyaltyTermsBook RoyaltyTerms { get; set; } = new();
+	/// <summary>Annual trade-paper subscriptions (Billboard $15/yr, Cash Box $16/yr).</summary>
+	public TradeSubscriptionsBook TradeSubs { get; set; } = new();
 	/// <summary>Claims that have bitten you once. They're explained from then on.</summary>
 	public List<MatterKind> Learned { get; set; } = new();
 }
@@ -179,6 +200,7 @@ public partial class PlayerDesk {
 		MatterKind.Sleeve => new("A face on the sleeve", MatterWeight.Costly, true, false, 45, 120, false, new[] { BargainOffer.LessMoney }),
 		MatterKind.LooseTalk => new("Something said to a reporter", MatterWeight.Nuisance, false, false, 45, 120, false, new[] { BargainOffer.LessMoney }),
 		MatterKind.WalkOut => new("An act that walked out", MatterWeight.Dangerous, false, true, 45, 150, false, new[] { BargainOffer.LessMoney }),
+		MatterKind.IrsTax => new("Federal tax claim", MatterWeight.Ruinous, false, false, 45, 120, false, Array.Empty<BargainOffer>()),
 		_ => new("A distributor's count", MatterWeight.Costly, false, false, 60, 180, true, new[] { BargainOffer.LessMoney })
 	};
 
@@ -395,7 +417,12 @@ public partial class PlayerDesk {
 				FlagSkipStop($"{m.Other} wants an answer by {DayText(m.DeadlineDay)}", EventType.Reminder);
 		}
 		CreditorsAtDawn();
+		TaxesAtDawn();
 		if (IsGameOver) return;
+		OrganizedCrimeAtDawn();
+		LifecycleAtDawn();
+		RoyaltyTermsAtDawn();
+		TradeSubscriptionsAtDawn();
 		LegalDebtsAtDawn();
 		LicenceMailAtDawn();
 		PaySongShares();
@@ -719,6 +746,7 @@ public partial class PlayerDesk {
 		CloseScandalMatter(m);
 		CloseRoyaltyMatter(m);
 		ClosePaperMatter(m);
+		CloseTaxMatter(m);
 		if (m.Kind is MatterKind.SoundAlike or MatterKind.LivingSource or MatterKind.RealWriter && m.Outcome is MatterOutcome.Lost or MatterOutcome.Default) GiveSongShare(m);
 	}
 
@@ -734,6 +762,17 @@ public partial class PlayerDesk {
 		Unconsented = new(book.Unconsented ?? new()), Recuts = book.Recuts?.Select(r => r with { }).ToList() ?? new(), OldPaper = new(book.OldPaper ?? new()),
 		Bans = book.Bans?.Select(b => b with { Regions = b.Regions?.ToList() ?? new() }).ToList() ?? new(), Busts = book.Busts?.Select(b => b with { }).ToList() ?? new(),
 		Units = book.Units?.Select(u => u with { }).ToList() ?? new(), Left = new(book.Left ?? new()), NameMoves = book.NameMoves?.ToList() ?? new(),
-		Creditors = book.Creditors == null ? new() : book.Creditors with { Claims = book.Creditors.Claims?.ToList() ?? new() }
+		Creditors = book.Creditors == null ? new() : book.Creditors with { Claims = book.Creditors.Claims?.ToList() ?? new() },
+		Taxes = book.Taxes == null ? new() : book.Taxes with { },
+		NoPayolaAffidavits = book.NoPayolaAffidavits?.ToList() ?? new(),
+		PlantVaultFrozen = book.PlantVaultFrozen?.ToList() ?? new(),
+		RegionalStampers = book.RegionalStampers?.ToDictionary(x => x.Key, x => x.Value.ToList()) ?? new(),
+		UnionFundArrears = book.UnionFundArrears,
+		MobVisits = book.MobVisits?.Select(v => v with { }).ToList() ?? new(),
+		SyndicateCut = book.SyndicateCut,
+		SyndicateReported = book.SyndicateReported,
+		Lifecycle = book.Lifecycle == null ? new() : book.Lifecycle with { AbandonedImprints = book.Lifecycle.AbandonedImprints?.ToList() ?? new() },
+		RoyaltyTerms = book.RoyaltyTerms == null ? new() : book.RoyaltyTerms with { },
+		TradeSubs = book.TradeSubs == null ? new() : book.TradeSubs with { }
 	};
 }

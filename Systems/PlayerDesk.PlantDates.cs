@@ -217,19 +217,27 @@ public partial class PlayerDesk {
 		return true;
 	}
 
-	/// <summary>The run was pressed with whatever was wrong with the sample. Nobody at the office counts bad copies in a sealed box.</summary>
+	/// <summary>The run was pressed with whatever was wrong with the sample. Nobody at the office counts bad copies in a sealed box.
+	/// Injection-molded styrene adds a 2% crack/warp defect rate vs. compression-molded PVC vinyl.</summary>
 	private void MarkBadCopies(PressOrder order, PressStock stock) {
+		int sellable = order.Quantity - Math.Clamp(order.PromoQuantity, 0, order.Quantity);
+		if (order.Medium == PressMedium.Styrene) {
+			stock.HasStyrene = true;
+			stock.BadCopies += (int)Math.Round(sellable * StyreneDefectRate);
+		}
 		var fault = FaultOf(order);
 		if (fault == TestPressingFault.Clean || order.SampleAnswer == TestPressingAnswer.SentBack) return;
 		if (order.SampleDay > TestPressingAnswerBy(order)) return;   // moved up the queue before the sample could come
 		stock.BadFault = fault;
-		stock.BadCopies += (int)Math.Round((order.Quantity - Math.Clamp(order.PromoQuantity, 0, order.Quantity)) * BadShare(fault));
+		stock.BadCopies += (int)Math.Round(sellable * BadShare(fault));
 	}
+
+	internal void MarkBadCopiesForChecks(PressOrder order, PressStock stock) => MarkBadCopies(order, stock);
 
 	/// <summary>Customers bring some of the day's sales back and the shop swaps them off the shelf: copies gone that nobody pays for.</summary>
 	private void SwapBadCopies(PlayerStop stop, string recordId, ConsignmentLot lot, int sold, GameDate today) {
 		if (lot.Remaining <= 0 || StockFor(recordId) is not { BadCopies: > 0 } stock) return;
-		float expected = sold * BadShare(stock.BadFault);
+		float expected = sold * (BadShare(stock.BadFault) + (stock.HasStyrene ? StyreneDefectRate : 0f));
 		int back = (int)expected;
 		if (MixedUnit($"{BandLife.WorldSeed}|bad-copy|{recordId}|{stop.StopId}|{LocalSceneRoomService.Day(today)}") < expected - back) back++;
 		back = Math.Min(back, Math.Min(lot.Remaining, stock.BadCopies));

@@ -50,8 +50,14 @@ public partial class PlayerDesk : Node {
 		if (rec != null && rec.peakPosition > 0) chance += MailingChartedHistoryBonus;
 		if (rolodex.Any(e => e.stationId == stationId)) chance += MailingRolodexRelationshipBonus;
 		chance += TradeMailingLandingBonus(recordId);
+		chance += TradeSubscriptionMailingBonus;
+		if (BoomExpanded) chance += 0.10f;
+		// Post-Sept. 13, 1960: stations demanded written no-payola affidavits before trusting indie promo mailings.
+		if (CriminalPayolaLaw) chance += HasNoPayolaAffidavit(stationId) ? 0.12f : -0.08f;
 		return Mathf.Clamp(chance, 0f, 1f);
 	}
+
+	internal float MailingLandingChanceForChecks(string recordId, string stationId) => MailingLandingChance(recordId, stationId);
 
 	// Bug report: "when mailing, it should NOT tell me how much 'mailed', how much 'landed', the
 	// second I click to mail. I should not know for weeks, if ever." How long before a mailing's

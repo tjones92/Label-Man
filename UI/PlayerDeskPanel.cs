@@ -2440,11 +2440,18 @@ public partial class PlayerDeskPanel : Control {
 		// A first run opens on roughly a quarter promo (capped); a repress opens at zero (SuggestedPromoCount).
 		var promoInput = Spin(0, initialMin, 1, desk.SuggestedPromoCount(recordId, initialMin));
 		runSizeRow.AddChild(WorkOrder.Field("Promo (of qty)", promoInput));
-		// What the plant prints on every 45 order: the speed, and both sides of the one disc.
+		// What the plant prints on every 45 order: the speed, both sides, and the disc stock.
 		runSizeRow.AddChild(WorkOrder.Typed("Speed", "45 rpm", 96f));
 		runSizeRow.AddChild(WorkOrder.Typed("Sides", "A + B", 96f));
+		var mediumSelect = new OptionButton { CustomMinimumSize = new Vector2(116, 32) };
+		mediumSelect.AddItem("Vinyl", (int)PressMedium.Vinyl);
+		mediumSelect.AddItem("Styrene", (int)PressMedium.Styrene);
+		mediumSelect.TooltipText = $"Injection-molded styrene saves ${PlayerDesk.StyreneUnitSavings:F3}/disc on 45s vs. PVC vinyl, but adds {PlayerDesk.StyreneDefectRate:P0} crack/warp defect risk and {PlayerDesk.StyreneScuffMultiplier:0.#}× return scuffing.";
+		runSizeRow.AddChild(WorkOrder.Field("Stock", mediumSelect));
 		content.AddChild(runSizeRow);
 		DrawPressLicences(desk, recordId);
+
+		PressMedium SelectedMedium() => (PressMedium)mediumSelect.GetSelectedId();
 
 		var runCost = new Label { SizeFlagsHorizontal = SizeFlags.ExpandFill, AutowrapMode = TextServer.AutowrapMode.WordSmart };
 		runCost.AddThemeColorOverride("font_color", Rust);
@@ -2455,17 +2462,23 @@ public partial class PlayerDeskPanel : Control {
 			PlayerDesk.PressOrder inPlant = desk.PressingOrderFor(recordId);
 			bool repress = desk.HasBeenPressed(recordId);
 			int qty = (int)qtyInput.Value;
-			float cost = desk.PlayerPressingQuote(qty, repress);
+			PressMedium medium = SelectedMedium();
+			float stamperFee = repress ? desk.StamperWearFee(recordId, qty) : 0f;
+			float cost = desk.PlayerPressingQuoteWithMedium(qty, repress, medium, recordId) + stamperFee;
 			int promoCap = desk.MaxPromoCount(recordId, qty);
 			promoInput.MaxValue = promoCap;
 			if (promoInput.Value > promoCap) promoInput.Value = promoCap;
 			int promo = (int)promoInput.Value;
 			float balance = desk.Label.cashReserves - cost;
 			var bank = desk.NextSolvencyCheck(balance);
+			string extraNote = (stamperFee > 0f ? $"   ·   +${stamperFee:N0} fresh stamper" : "")
+				+ (qty >= PlayerDesk.Bulk45Threshold ? "   ·   Bulk 8k+ floor" : "")
+				+ (medium == PressMedium.Styrene ? "   ·   Styrene" : "");
 			runCost.Text =
 				(inPlant != null ? $"SECOND RUN   ·   {inPlant.Quantity:N0} already on order, {inPlant.DueLine(TimeManager.Instance?.CurrentDate ?? GameDate.StartDate)}\n" : "") +
 				$"{qty - promo:N0} for sale  +  {promo:N0} promo" +
 				(repress ? "   ·   No lacquer fee" : $"   ·   Promo limit {promoCap:N0} ({PlayerDesk.PressPromoCapFraction:P0})") +
+				extraNote +
 				$"   ·   Total ${cost:N0} (${cost / Math.Max(1.0, qty):F2}/disc)\n" +
 				$"Cash left {Money(balance)}   ·   {bank.Date.ShortMonthName} {bank.Date.day} after bills {Money(bank.CashAfter)}" +
 				(bank.CashAfter < 0 || desk.MonthsInTheRed > 0 ? $"   ·   {bank.Outcome}" : "");
@@ -2474,25 +2487,29 @@ public partial class PlayerDeskPanel : Control {
 		}
 		qtyInput.ValueChanged += _ => UpdateRunCost();
 		promoInput.ValueChanged += _ => UpdateRunCost();
+		mediumSelect.ItemSelected += _ => UpdateRunCost();
 		UpdateRunCost();
 
 		void SubmitPress(bool confirmAdditionalRun, int runQuantity, int runPromo, bool convictionCounter = false, bool singlesCounter = false) => Act(() => {
-			bool ordered = PlayerDesk.Instance.OrderPressing(recordId, runQuantity, runPromo, out string message, confirmAdditionalRun, convictionCounter, singlesCounter);
+			bool ordered = PlayerDesk.Instance.OrderPressing(recordId, runQuantity, runPromo, out string message, confirmAdditionalRun, convictionCounter, singlesCounter, SelectedMedium());
 			Say(message, ordered);
 			if (ordered) openPressForms.Remove(recordId);
 			return true;
 		});
+		var orderRow = new HBoxContainer();
+		orderRow.AddThemeConstantOverride("separation", 10);
 		var order = Primary(desk.PressingOrderFor(recordId) != null ? "ORDER ANOTHER PRESSING…" : "ORDER PRESSING");
 		order.SetMeta("first_week_single", recordId);
 		order.CustomMinimumSize = new Vector2(240, 42);
 		order.TooltipText = $"A first pressing needs {PlayerDesk.PressMinimumOrder}. About {PlayerDesk.PressVinylPerUnit + PlayerDesk.PressSleeveLabelPerUnit:F2}/disc " +
 			$"plus ${PlayerDesk.PressLacquerSetup:N0} lacquer setup (once per title) and ${PlayerDesk.PressShipping:N0} for sleeves, labels and freight. " +
-			$"Once a title's stampers are cut, a repress can run as low as {PlayerDesk.PressReorderMinimum} with no lacquer fee. " +
-			"A run is a whole 45, both sides on the one disc, and the plant takes weeks to turn it round.";
+			$"Runs of {PlayerDesk.Bulk45Threshold:N0}+ drop to Rite's bulk floor ($0.09/disc). " +
+			$"Once a title's stampers are cut, a repress can run as low as {PlayerDesk.PressReorderMinimum} with no lacquer fee.";
 		order.Pressed += () => {
 			PlayerDesk.PressOrder pending = desk.PressingOrderFor(recordId);
 			int runQty = (int)qtyInput.Value, runPromo = (int)promoInput.Value;
-			float runPrice = desk.PlayerPressingQuote(runQty, desk.HasBeenPressed(recordId));
+			bool repressNow = desk.HasBeenPressed(recordId);
+			float runPrice = desk.PlayerPressingQuoteWithMedium(runQty, repressNow, SelectedMedium(), recordId) + (repressNow ? desk.StamperWearFee(recordId, runQty) : 0f);
 			if (pending == null) {
 				if (!WarnIfUnderOverhead($"A run of {runQty:N0}", runPrice, $"PRESS IT — ${runPrice:N0}", () => SubmitPress(false, runQty, runPromo)))
 					SubmitPress(false, runQty, runPromo);
@@ -2507,7 +2524,30 @@ public partial class PlayerDeskPanel : Control {
 			confirm.AddButton("NOT NOW", null);
 			confirm.AddButton($"ORDER ANOTHER ${runPrice:N0}", () => SubmitPress(true, runQty, runPromo), PaperModal.ButtonKind.Primary).Disabled = !canAfford;
 		};
-		content.AddChild(order);
+		orderRow.AddChild(order);
+		// Only surface regional stamper shipping once a title has real volume (1,000+ pressed) and isn't vault-frozen.
+		if (desk.HasBeenPressed(recordId) && (desk.StockFor(recordId)?.TotalPressed ?? 0) >= 1000 && !desk.PlantVaultFrozen(recordId)) {
+			var stamperBtn = Btn($"SEND STAMPER… (${PlayerDesk.RegionalStamperShipCost:F0})");
+			stamperBtn.CustomMinimumSize = new Vector2(190, 42);
+			stamperBtn.TooltipText = $"Grow and ship a duplicate metal stamper to a regional custom presser to cut {PlayerDesk.RegionalStamperLeadDaysCut} days off repress turnaround.";
+			stamperBtn.Pressed += () => {
+				var modal = PaperModal.Open(this, $"SHIP STAMPER · {title.ToUpperInvariant()}", 560);
+				modal.AddText($"Duplicate metal stampers cut {PlayerDesk.RegionalStamperLeadDaysCut} days off future represses (${PlayerDesk.RegionalStamperShipCost:F0} each).");
+				foreach (var (regionId, plantName, vaulted) in desk.RegionalStamperOptions(recordId)) {
+					if (vaulted) { modal.AddText($"✓ {plantName} — already vaulted"); continue; }
+					string captured = regionId;
+					var btn = modal.AddButton($"{plantName} · ${PlayerDesk.RegionalStamperShipCost:F0}", () => Act(() => {
+						bool ok = desk.ShipRegionalStamper(recordId, captured, out string msg);
+						Say(msg, ok);
+						return true;
+					}));
+					btn.Disabled = desk.Label.cashReserves < PlayerDesk.RegionalStamperShipCost;
+				}
+				modal.AddKey(Key.L, "NOT NOW", null);
+			};
+			orderRow.AddChild(stamperBtn);
+		}
+		content.AddChild(orderRow);
 		if (desk.SinglesPlantArgument(recordId) is { } repeatArgument) {
 			var counter = Btn("ASK FOR A REPEAT RATE (5m)");
 			counter.TooltipText = repeatArgument + " The run goes ahead at the quoted price if the foreman refuses.";

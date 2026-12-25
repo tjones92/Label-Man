@@ -215,6 +215,22 @@ public partial class PlayerDeskPanel {
 			int quarter = bill.Quarter;
 			if (bill.Closed) Do(desk, $"SIGN THE {bill.Name} CHEQUES · ${bill.Amount:N2}", () => (desk.PayRoyalties(quarter, out string m), m));
 		}
+		var rt = desk.RoyaltyTerms;
+		Choices("LP packaging deduction", new[] { 0f, 0.25f, 0.50f }.Select(v => ($"${v:F2}/LP", Mathf.IsEqualApprox(v, rt.LpPackagingDeduction), (Action)(() => { desk.SetLpPackagingDeduction(v, out string m); Say(m); }))));
+		Choices("Return reserves", new[] { 0f, 0.15f, 0.25f }.Select(v => (v <= 0f ? "None" : $"{v:P0}", Mathf.IsEqualApprox(v, rt.ReturnReserveRate), (Action)(() => { desk.SetReturnReserveRate(v, out string m); Say(m); }))));
+		if (rt.HeldReturnReserve >= 0.01f) {
+			string rDue = rt.ReserveReleaseDay > 0 ? $" (matures {LocalSceneRoomService.Date(rt.ReserveReleaseDay).ToShortString()})" : "";
+			Do(desk, $"LIQUIDATE RETURN RESERVE · ${rt.HeldReturnReserve:N2}{rDue}", () => (desk.ReleaseReturnReserve(out string m), m));
+		}
+		foreach (var (id, title) in ReleasedTitles(desk)) {
+			float over = desk.ExcessFreeGoodsExposure(id);
+			if (over >= 0.50f) Body($"Free-goods cap note: “{title}” carries promo stock past the 10% royalty-free cap (${over:N2} audit exposure).");
+		}
+		Heading("TRADE PAPERS", "Annual desk subscriptions for earlier sleeper movers, regional breakout tips, and mailing pull.");
+		if (desk.HasBillboardSub) Body($"Billboard subscribed through {LocalSceneRoomService.Date(desk.TradeSubs.BillboardPaidUntilDay).ToShortString()}.");
+		else Do(desk, $"SUBSCRIBE BILLBOARD · ${PlayerDesk.BillboardAnnualFee:F0}/yr (5m)", () => (desk.SubscribeBillboard(out string m), m));
+		if (desk.HasCashBoxSub) Body($"Cash Box subscribed through {LocalSceneRoomService.Date(desk.TradeSubs.CashBoxPaidUntilDay).ToShortString()}.");
+		else Do(desk, $"SUBSCRIBE CASH BOX · ${PlayerDesk.CashBoxAnnualFee:F0}/yr (5m)", () => (desk.SubscribeCashBox(out string m), m));
 		Heading("ROYALTY STATEMENTS");
 		foreach (var (id, title) in ReleasedTitles(desk)) {
 			if (desk.Catalog.Statements.FirstOrDefault(s => s.RecordId == id) is { } statement)
