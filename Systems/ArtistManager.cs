@@ -19,7 +19,7 @@ public partial class ArtistManager : Node {
 	// so these fixed conversion-aware weights calibrate initial artist identity
 	// to the downstream commercial system. Runtime never reads analysis outputs,
 	// and the bands exclude Surf Rock and Blues Rock before emergence.
-	private static readonly (float Upper, Genre Genre)[] EnabledInitial1960GenreBands = {
+	private static readonly (float Upper, Genre Genre)[] AuthoredInitial1960GenreBands = {
 		// Soul cut 14.9% -> 9.3% (2026-10-14): the 1960 Soul overshoot came from this table,
 		// not the keyframes. The freed weight is spread proportionally over every other genre.
 		(.0959f, Genre.TraditionalPop), (.2723f, Genre.RockAndRoll), (.3826f, Genre.TeenPop),
@@ -29,6 +29,10 @@ public partial class ArtistManager : Node {
 		(.9746f, Genre.Gospel), (.9843f, Genre.LatinPop), (.9928f, Genre.Comedy),
 		(.9975f, Genre.Childrens), (1f, Genre.TexMex)
 	};
+	// --opening-rock-pool and --period-singles-mix change Rock and Roll's band; without them this is the authored table itself.
+	private static readonly (float Upper, Genre Genre)[] EnabledInitial1960GenreBands =
+		PeriodSinglesMix.ApplyPool(OpeningGenrePool.Apply(AuthoredInitial1960GenreBands,
+			OpeningGenrePool.Read(SimulationArguments.Get())), PeriodSinglesMix.Pool);
 	public static ArtistManager Instance { get; private set; }
 	
 	[ExportGroup("Configuration")]
@@ -298,6 +302,12 @@ public sealed class LaborMarketWeeklySnapshot {
 	private bool generatingInitialPool;
 
 	private void GenerateInitialArtists(int count, int year) {
+		if (PeriodSinglesMix.Any)
+			GD.Print($"PERIOD_SINGLES_MIX pool={PeriodSinglesMix.Pool} tradPopOrientation={GenreCatalog.Get(Genre.TraditionalPop).SingleOrientation} " +
+				$"rockKeyframes={string.Join("/", GenreCatalog.Get(Genre.RockAndRoll).BaselineKeyframes)} " +
+				$"popKeyframes={string.Join("/", GenreCatalog.Get(Genre.TraditionalPop).BaselineKeyframes)}");
+		if (!ReferenceEquals(EnabledInitial1960GenreBands, AuthoredInitial1960GenreBands))
+			GD.Print("OPENING_GENRE_POOL " + string.Join(" ", GetEnabledInitialPrimaryGenrePrior().Select(p => $"{p.Key}={p.Value:0.0000}")));
 		int soloMales = Mathf.RoundToInt(count * 0.25f);
 		int soloFemales = Mathf.RoundToInt(count * 0.12f);
 		int bands = Mathf.RoundToInt(count * 0.40f);
