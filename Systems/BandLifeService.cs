@@ -333,7 +333,7 @@ public static class BandLifeService {
 			// --ai-live-growth: this week's share of the act's year.
 			MemberGrowthService.OnActWeek(a, ctx.present, ctx.roadLoad, ctx.releasesNow, year);
 			// --ai-touring (Phase 8): cheap weekly touring outcome estimate, off by default until decade test passes.
-			AiTouringService.OnActWeek(a, ctx.present, ctx.roadLoad, ctx.releasesNow, year);
+			AiTouringService.OnActWeek(a, ctx.present, ctx.roadLoad, ctx.releasesNow, year, week);
 			if (PlayerDailyClock && a.isPlayerOwned) continue;   // the desk runs these every day (OnPlayerDay)
 			if (solo && !lifeExits) continue;
 			// --weekly-life-exits: deaths, the draft and the life exits roll this week, for solo acts too.

@@ -913,3 +913,11 @@ Also watch `--writer-growth` mean and top-end hook by year as noted in §12.
 - 1960-62 totals against six earlier runs without touring: breakups, departures, studio-only exits and ultimatums are inside their range.
   New substance users are above it (92 and 82 against 63-72), which fits the extra money.
 - Rust never reaches AI acts: their road load is never under `IdleRoadLoad`.
+
+### Booking and fees, 2026-12-25 (after the two decades above)
+
+- **Bookings replace load.** `AiTouringService.Book` decides each week: a tour, a summer package, weekends near home or nothing. It reads the
+  act's draw, a record just out, the season, the genre, the members' ages and the manager's hunger and care. Road load only says whether
+  the act works at all. Nothing here is a sourced nightly count; the shapes follow [TouringResearch.md](TouringResearch.md) §3-§4.
+- **No hit is for life.** `TourRules.Draw` (0 to 3) takes the larger of current buzz (hit clocks halving every 39 weeks, or a record on the
+  chart) and renown (recognition, which fades), plus a little of the other. Player offers use the same rule.

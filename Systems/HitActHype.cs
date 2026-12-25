@@ -78,6 +78,13 @@ public static class HitActHype {
 		return Mathf.Max(Decay(artist.hypeLastTop10Week, week), Top40Share * Decay(artist.hypeLastTop40Week, week));
 	}
 
+	/// <summary>Weeks since the act's last Top 10 entry (seeded from public history); int.MaxValue if it never had one.</summary>
+	internal static int WeeksSinceTop10(SimulatedArtist artist, int week) {
+		if (artist == null) return int.MaxValue;
+		if (artist.hypeLastTop10Week == Unset) artist.hypeLastTop10Week = SeedWeek(artist, 10);
+		return artist.hypeLastTop10Week == NeverHit ? int.MaxValue : Math.Max(0, week - artist.hypeLastTop10Week);
+	}
+
 	/// <summary>
 	/// A hit clock moved <paramref name="shift"/> weeks into the past. Every hit clock's sentinels (Unset, and hype's
 	/// NeverHit) sit at the bottom of int, so they are left alone: subtracting from them would wrap to a hit this week.

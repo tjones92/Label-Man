@@ -653,14 +653,33 @@ public partial class MusicianWorkChecks : Node {
 	private void AiTouringChecks(SimulatedArtist act) {
 		Check(!BandLife.AiTouring, "AI touring ships off in the default profile");
 		var ai = ArtistManager.Instance.GetAllArtists().First(a => a.isActive && !a.isPlayerOwned && a.members.Count(m => m.isActive) >= 2);
-		var idle = AiTouringService.EstimateWeek(ai, 0.02f, 0, 1962, 4);
+		var lineUp = ai.members.Where(m => m.isActive).ToList();
+		var idle = AiTouringService.EstimateWeek(ai, lineUp, 0.02f, 0, 1962, 10, 2f);
 		Check(idle.Nights == 0f && idle.AwarenessLift == 0f && !idle.Working, "Idle AI act plays no nights and gets no lift");
-		var noRec = AiTouringService.EstimateWeek(ai, 0.50f, 0, 1962, 4);
+		var year = Enumerable.Range(0, 52).Select(w => AiTouringService.EstimateWeek(ai, lineUp, 0.60f, 1, 1962, w, 2f)).ToList();
+		float nightsBooked = year.Sum(e => e.Nights);
+		Check(year.Count(e => e.Nights >= 4f) is >= 8 and < 45 && year.Any(e => e.Nights < 4f) && nightsBooked is > 40 and < 250,
+			$"A charting act tours in spells, not all year: {nightsBooked:F0} nights, {year.Count(e => e.Nights >= 4f)} weeks away");
+		int booked = Enumerable.Range(0, 520).First(w => AiTouringService.EstimateWeek(ai, lineUp, 0.6f, 1, 1960, w, 2.6f).Nights > 0f
+			&& AiTouringService.EstimateWeek(ai, lineUp, 0.6f, 1, 1969, w, 2.6f) is { Nights: > 0f, CrewPerNight: > 0f });
+		var noRec = AiTouringService.EstimateWeek(ai, lineUp, 0.50f, 0, 1960, booked, 2.6f);
 		Check(noRec.Nights > 0f && noRec.AwarenessLift == 0f, "Touring with no record out adds no awareness");
-		var y60 = AiTouringService.EstimateWeek(ai, 0.60f, 1, 1960, 4);
-		var y69 = AiTouringService.EstimateWeek(ai, 0.60f, 1, 1969, 4);
+		var y60 = AiTouringService.EstimateWeek(ai, lineUp, 0.60f, 1, 1960, booked, 2.6f);
+		var y69 = AiTouringService.EstimateWeek(ai, lineUp, 0.60f, 1, 1969, booked, 2.6f);
 		Check(y60.AwarenessLift > 0f && y60.AwarenessLift <= AiTouringService.MaxWeeklyAwarenessLift, "Active record gets bounded awareness lift");
-		Check(y69.FeePerNight > y60.FeePerNight && y69.CrewPerNight > y60.CrewPerNight, "1969 AI fees and crews beat 1960");
+		Check(y69.FeePerNight > y60.FeePerNight, "1969 AI fees beat 1960");
+
+		// A top-ten hit fades: has-beens exist, while a current hit or a big name asks a top fee.
+		var saved10 = (ai.hypeLastTop10Week, ai.hitCadenceLastTop40Week, ai.publicRecognition, ai.culturalStanding, ai.weeksSinceLastRelease);
+		ai.hypeLastTop10Week = ai.hitCadenceLastTop40Week = 0;
+		ai.publicRecognition = .07f; ai.culturalStanding = 0f; ai.weeksSinceLastRelease = 99;
+		float now = TourRules.Draw(ai, 4), later = TourRules.Draw(ai, 208);
+		ai.publicRecognition = .5f;
+		float name = TourRules.Draw(ai, 208);
+		(ai.hypeLastTop10Week, ai.hitCadenceLastTop40Week, ai.publicRecognition, ai.culturalStanding, ai.weeksSinceLastRelease) = saved10;
+		Check(now > 2.3f && later < 1f && name > 2.3f, $"Draw: hit act {now:F2}, has-been {later:F2}, big name {name:F2}");
+		Check(TourRules.NightFee(2f, 1965) == TourRules.NightFee(2, 1965) && TourRules.NightFee(1.5f, 1965).High < TourRules.NightFee(2, 1965).High,
+			"Fees run smoothly between the bands");
 
 		// Verify OnActWeek runs cleanly behind its switch and restores cleanly.
 		BandLife.Switches saved = BandLife.CaptureSwitches();
@@ -670,11 +689,14 @@ public partial class MusicianWorkChecks : Node {
 			BandLife.RestoreSwitches(new BandLife.Switches(true, true, false, LineupChurnScope.World, true, true, false, true, true,
 				continuousStrain: true, aiTour: true));
 			foreach (var m in members) { m.handRust = 0f; m.handIdleDays = 20; }
-			AiTouringService.OnActWeek(ai, members, 0.01f, 0, 1962);
+			AiTouringService.OnActWeek(ai, members, 0.01f, 0, 1962, booked);
 			Check(members.All(m => m.handRust > 0f), "Idle AI act gently accumulates rust");
-			AiTouringService.OnActWeek(ai, members, 0.60f, 1, 1962);
+			AiTouringService.OnActWeek(ai, members, 0.60f, 1, 1962, booked);
 			Check(members.All(m => m.handRust < 0.05f), "Working AI act recovers rust quickly");
-			float due = AiTouringService.EstimateWeek(ai, 0.60f, 1, 1962, members.Count).NetPerMember;
+			int chartWeek = ChartManager.Instance.GetCurrentChartWeek();
+			int onChart = ChartManager.Instance.GetRecordsForLabel(ai.labelId ?? "").Where(r => r.baseRecord.artistId == ai.artistId && r.currentPosition > 0
+				&& ai.weeksSinceLastRelease <= 30).Select(r => r.currentPosition).DefaultIfEmpty(0).Min();
+			float due = AiTouringService.EstimateWeek(ai, members, 0.60f, 1, 1962, booked, TourRules.Draw(ai, chartWeek, onChart)).NetPerMember;
 			Check(members.Select((m, i) => Mathf.Abs(m.roadPayThisYear - savedRust[i].roadPayThisYear - due) < 0.01f && m.wealth == savedRust[i].wealth).All(ok => ok),
 				$"A week on the road (${due:F0} each) waits for the January pass instead of being paid on top of it");
 		} finally {

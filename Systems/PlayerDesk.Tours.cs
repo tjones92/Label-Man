@@ -117,20 +117,21 @@ public partial class PlayerDesk {
 
 	// ---- what there is to go on --------------------------------------------------------------------------------
 
-	/// <summary>Why anyone would want them: the label's own records' chart run and regional awareness. There is no hidden
-	/// tour level.</summary>
+	/// <summary>Why anyone would want them: the act's name, its recent hits and its records on the chart, and where it
+	/// has been heard. There is no hidden tour level.</summary>
 	private (int Heat, List<(string Region, float Awareness)> Regions) RoadHeat(SimulatedArtist a) {
-		int heat = 0;
+		int onChart = 0;
 		var regions = new Dictionary<string, float>(StringComparer.Ordinal);
 		foreach (var runtime in ChartManager.Instance?.GetRecordsForLabel(Label.labelId) ?? Array.Empty<RecordRuntimeData>()) {
 			if (runtime.baseRecord.artistId != a.artistId || runtime.weeksSinceRelease > 30) continue;
-			if (runtime.peakPosition is > 0 and <= 10) heat = Math.Max(heat, 3);
-			else if (runtime.peakPosition > 0) heat = Math.Max(heat, 2);
+			if (runtime.currentPosition > 0 && (onChart == 0 || runtime.currentPosition < onChart)) onChart = runtime.currentPosition;
 			foreach (var pair in runtime.regionalData) {
 				string id = SceneRegionAdapter.ToId(pair.Key);
 				if (id != null && pair.Value.awareness >= .2f) regions[id] = Math.Max(regions.GetValueOrDefault(id), pair.Value.awareness);
 			}
 		}
+		// Renown and current buzz, not a lifetime tally: see TourRules.Draw.
+		int heat = (int)(TourRules.Draw(a, ChartManager.Instance?.GetCurrentChartWeek() ?? 0, onChart) + .5f);
 		if (heat == 0 && regions.Count > 0) heat = 1;
 		if (BandLife.LateSixties && heat == 0 && HasRecentAlbum(a)) heat = 1;
 		return (heat, regions.OrderByDescending(p => p.Value).ThenBy(p => p.Key, StringComparer.Ordinal).Select(p => (p.Key, p.Value)).ToList());

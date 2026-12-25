@@ -58,6 +58,38 @@ public static class TourRules {
 			: Blend(y65[heat], y69[heat], Mathf.Clamp((year - 1965) / 4f, 0f, 1f));
 	}
 
+	/// <summary>The same bands for a draw between two of them (see <see cref="Draw"/>).</summary>
+	public static (float Low, float High) NightFee(float draw, int year) {
+		draw = Mathf.Clamp(draw, 0f, 3f);
+		int under = (int)draw;
+		var a = NightFee(under, year);
+		var b = NightFee(Math.Min(3, under + 1), year);
+		return (Mathf.Lerp(a.Low, b.Low, draw - under), Mathf.Lerp(a.High, b.High, draw - under));
+	}
+
+	/// <summary>Weeks for a hit's heat to halve.</summary>
+	public const float BuzzHalfLifeWeeks = 39f;
+	/// <summary>Recognition at which a name alone draws like a top act.</summary>
+	public const float FullRenown = .5f;
+
+	/// <summary>
+	/// What an act can ask at the door, 0 (nobody knows them) to 3 (top of the bill): the larger of what it is now
+	/// (hits in the last year or two, a record on the chart) and what it has been (recognition, which fades), with a
+	/// little of the other. No hit counts for life: a one-hit act is back on the local rooms in a few years, while a
+	/// big name can still sell a house without a current record. <paramref name="livePosition"/> is the best place any
+	/// of its records holds on the chart this week, 0 for none.
+	/// </summary>
+	public static float Draw(SimulatedArtist a, int week, int livePosition = 0) {
+		if (a == null) return 0f;
+		static float Faded(int weeks) => weeks == int.MaxValue ? 0f : Mathf.Pow(.5f, weeks / BuzzHalfLifeWeeks);
+		float buzz = 2.5f * Math.Max(Faded(HitActHype.WeeksSinceTop10(a, week)), .6f * Faded(HitActCadence.WeeksSinceTop40(a, week)));
+		if (livePosition > 0) buzz = Math.Max(buzz, livePosition <= 10 ? 2.5f : livePosition <= 40 ? 1.7f : 1.5f);
+		bool newRecord = a.weeksSinceLastRelease <= 10;
+		if (newRecord && a.regionalBreakouts > 0) buzz = Math.Max(buzz, 1f);
+		float renown = 2.6f * Mathf.Clamp(ArtistRecognitionService.EffectiveRecognition(a) / FullRenown, 0f, 1f);
+		return Mathf.Clamp(Math.Max(buzz, renown) + .35f * Math.Min(buzz, renown) + (newRecord ? .2f : 0f), 0f, 3f);
+	}
+
 	/// <summary>A lower-billed act's week on a package.</summary>
 	public static (float Low, float High) PackageWeek(int heat, int year) {
 		float t = Mathf.Clamp((year - 1960) / 5f, 0f, 1f), lift = heat >= 3 ? 2f : 1f;
