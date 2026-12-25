@@ -22,6 +22,13 @@ public static class ArtistPopulationLifecycleProbeSuite {
 	private const int Cooldown = ArtistManager.PerformanceDropCooldownWeeks;
 
 	public static IReadOnlyList<string> Run() {
+		// These checks walk the state changes on the fixed 78/52-week clocks; ActPatienceChecks covers the personal ones.
+		bool personal = ActPatience.Personal;
+		ActPatience.Personal = false;
+		try { return RunOnFixedClocks(); } finally { ActPatience.Personal = personal; }
+	}
+
+	private static IReadOnlyList<string> RunOnFixedClocks() {
 		if (!ArtistPopulationLifecycle.Enabled) throw new InvalidOperationException("D6 probes require the lifecycle toggle.");
 		var results = new List<string>();
 		ProbeContractHistoricalSeparation();                 // 1

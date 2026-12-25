@@ -85,7 +85,7 @@ public partial class ArtistManager : Node {
 	// remain frozen while this cooldown candidate is evaluated.
 	public const int PerformanceDropCooldownWeeks = 13;
 	public const int RepeatPerformanceDropCooldownWeeks = 52;
-	private const int InactivityHorizonWeeks = 78;
+	private const int InactivityHorizonWeeks = ActPatience.TypicalSearchWeeks;
 	// A career ends when the market has finished with it, not when a clock runs out.
 	// A search spell only completes while an artist is Seeking, and an artist is only
 	// Seeking because activation found industry demand for them, so three completed
@@ -101,7 +101,7 @@ public partial class ArtistManager : Node {
 	// Seeking, none of them could reach a terminal exit either. A year off the market
 	// and then another spell is both how a real career behaves and what turns the
 	// reservoir back into supply the market can actually see.
-	private const int LatentRotationWeeks = 52;
+	private const int LatentRotationWeeks = ActPatience.TypicalRestWeeks;
 	private readonly Dictionary<Genre, int> recentRuntimeFormationCounts = new();
 	private PcgRandom populationRng;
 	private double formationAccumulator;
@@ -354,9 +354,14 @@ public sealed class LaborMarketWeeklySnapshot {
 		// The legacy launch allocation stays searchable if it survived initial
 		// roster allocation. The new reserve remains population, not a shelf.
 		foreach (SimulatedArtist artist in unsignedArtists.Where(artist => artist.contractSequence == 0 &&
-			artist.cohort == ArtistCohort.InitialLegacy).ToArray()) artist.prospectMarketStatus = ProspectMarketStatus.Seeking;
+			artist.cohort == ArtistCohort.InitialLegacy).ToArray()) {
+			artist.prospectMarketStatus = ProspectMarketStatus.Seeking;
+			if (ActPatience.Personal) artist.prospectSeekingWeeks = (int)(ActPatience.SearchWeeks(artist, year) * ActPatience.OpeningProgress(artist));
+		}
 		foreach (SimulatedArtist artist in artistRegistry.Values.Where(artist => artist.cohort == ArtistCohort.EnabledInitialReserve)) {
 			artist.prospectMarketStatus = ProspectMarketStatus.Latent;
+			// Everyone at 0 rests, looks and gives up in step: about 4,000 acts arrive in week 52 and leave in week 130.
+			if (ActPatience.Personal) artist.prospectLatentWeeks = (int)(ActPatience.RestWeeks(artist, year) * ActPatience.OpeningProgress(artist));
 			MarkUnsignedPoolRemoval(artist);
 		}
 		ReconcileEnabledUnsignedPool();
@@ -1029,7 +1034,7 @@ public sealed class LaborMarketWeeklySnapshot {
 			MaterializeRuntimeFormation(date);
 		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.PopulationProspects)) {
 			ExpireCompletedProspectSearchSpells(date.year);
-			RotateRestedLatentProspects();
+			RotateRestedLatentProspects(date.year);
 			ActivateProspectsForHiringOpportunities();
 		}
 		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.PopulationOwnership))
@@ -1092,12 +1097,14 @@ public sealed class LaborMarketWeeklySnapshot {
 	private void ExpireCompletedProspectSearchSpells(int year) {
 		int expirations = 0;
 		foreach (SimulatedArtist artist in artistRegistry.Values.Where(IsSeekingProspect).ToArray()) {
-			if (!AdvanceProspectSearchWeekForProbe(artist)) continue;
+			if (!AdvanceProspectSearchWeekForProbe(artist, year)) continue;
 			MarkUnsignedPoolRemoval(artist);
 			expirations++;
 			// The completed spell is the only place a career can end. Everyone else
 			// stays held in the reservoir at the cost of one spell's seniority.
 			if (ShouldApplyTerminalExit(artist, year)) ApplyTerminalExit(artist, year);
+			else if (ActPatience.GivesUpForGood(artist, year) && RosterManager.Instance?.IsHeldForPlayer(artist.artistId) != true)
+				ApplyTerminalExit(artist, year, "Gave up looking for a deal", "gave up looking for a deal");
 			else EmitPopulationEvent("prospect-search-expired", artist);
 		}
 		FlushUnsignedPoolRemovals();
@@ -1110,10 +1117,10 @@ public sealed class LaborMarketWeeklySnapshot {
 	/// only guarantees that being passed over is a spell out of the market rather than
 	/// a permanent disappearance from it.
 	/// </summary>
-	private void RotateRestedLatentProspects() {
+	private void RotateRestedLatentProspects(int year) {
 		int rotations = 0;
 		foreach (SimulatedArtist artist in artistRegistry.Values.Where(IsLatentProspect).ToArray()) {
-			if (++artist.prospectLatentWeeks < LatentRotationWeeks) continue;
+			if (++artist.prospectLatentWeeks < ActPatience.RestWeeks(artist, year)) continue;
 			ReturnProspectToSearchableMarket(artist);
 			rotations++;
 			EmitPopulationEvent("prospect-rotated", artist);
@@ -1245,10 +1252,10 @@ public sealed class LaborMarketWeeklySnapshot {
 	internal static IReadOnlyList<SimulatedArtist> OrderLatentProspects(IEnumerable<SimulatedArtist> latent) => latent
 		.OrderBy(artist => artist.prospectMarketSpellCount).ThenBy(artist => GetProspectActivationKey(artist.artistId))
 		.ThenBy(artist => artist.artistId, StringComparer.Ordinal).ToArray();
-	internal static bool AdvanceProspectSearchWeekForProbe(SimulatedArtist artist) {
+	internal static bool AdvanceProspectSearchWeekForProbe(SimulatedArtist artist, int year = 1960) {
 		if (!IsSeekingProspect(artist)) return false;
 		artist.prospectSeekingWeeks++;
-		if (artist.prospectSeekingWeeks < InactivityHorizonWeeks) return false;
+		if (artist.prospectSeekingWeeks < ActPatience.SearchWeeks(artist, year)) return false;
 		artist.prospectMarketStatus = ProspectMarketStatus.Latent;
 		artist.prospectSeekingWeeks = 0;
 		artist.prospectMarketSpellCount++;
@@ -1432,7 +1439,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		foreach (SimulatedArtist artist in artistRegistry.Values.Where(candidate => candidate.lifecycleStatus == ArtistLifecycleStatus.Active &&
 			string.IsNullOrEmpty(candidate.labelId) && HasPriorContractForInactivityExit(candidate) &&
 			candidate.prospectMarketStatus == ProspectMarketStatus.NotProspect &&
-			candidate.weeksContinuouslyUnowned >= InactivityHorizonWeeks).ToArray()) {
+			candidate.weeksContinuouslyUnowned >= ActPatience.SearchWeeks(candidate, year)).ToArray()) {
 			if (HasLiveRecordOrPendingProject(artist)) continue;
 			artist.careerEvents.Add($"{year}: Entered the talent reservoir after {artist.weeksContinuouslyUnowned} unowned weeks");
 			EnterProspectReservoir(artist, year, "reservoir-entry");
@@ -1470,7 +1477,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		return lead != null && lead.GetAge(year) >= MinimumTerminalExitAge;
 	}
 
-	private void ApplyTerminalExit(SimulatedArtist artist, int year) {
+	private void ApplyTerminalExit(SimulatedArtist artist, int year, string reason = "Lifecycle inactivity", string how = "after prolonged inactivity") {
 		bool group = IsGroupAct(artist);
 		// Band-member simulation: measured as a quiet dissolution in every scope; where lineups apply, the
 		// people with careers to continue go to the pool instead of evaporating with the act (§2.12).
@@ -1481,9 +1488,9 @@ public sealed class LaborMarketWeeklySnapshot {
 		artist.prospectSeekingWeeks = 0;
 		artist.prospectLatentWeeks = 0;
 		artist.isActive = false;
-		artist.disbandReason = "Lifecycle inactivity";
+		artist.disbandReason = reason;
 		foreach (Musician member in artist.members.Where(member => member.isActive)) { member.isActive = false; member.reasonLeft = artist.lifecycleStatus.ToString(); }
-		artist.careerEvents.Add($"{year}: {artist.lifecycleStatus} after prolonged inactivity");
+		artist.careerEvents.Add($"{year}: {artist.lifecycleStatus}: {how}");
 		MarkUnsignedPoolRemoval(artist);
 		EmitPopulationEvent(group ? "disbandment" : "retirement", artist);
 	}

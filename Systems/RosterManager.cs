@@ -491,6 +491,7 @@ public partial class RosterManager : Node {
 		WeeklyScoutingRolls = 0;
 		WeeklySignings = 0;
 		weeklyLifecycleFlowByTier.Clear();
+		if (ActPatience.WeeklyContractEnds) SettleContractsThisWeek(date);
 		// Enabled scouting is serviced by OnDayStarted.  Keep the latest daily
 		// observations available until the chart capture, but preserve the frozen
 		// disabled weekly telemetry reset.
@@ -1375,6 +1376,11 @@ public partial class RosterManager : Node {
 			.ToList();
 	}
 	
+	/// <summary>--weekly-contract-ends: each deal is settled in the week it runs out.</summary>
+	private void SettleContractsThisWeek(GameDate date) {
+		foreach (AILabel label in GetAllLabels()?.Where(l => !l.isPlayerOwned).ToList() ?? new List<AILabel>()) ProcessContractExpirations(label, date);
+	}
+
 	private void OnMonthChanged(GameDate date) {
 		var labels = GetAllLabels();
 		if (labels == null) return;
@@ -1383,7 +1389,7 @@ public partial class RosterManager : Node {
 		foreach (var label in labels) {
 			// Renewals and drops on the player's roster are the player's calls.
 			if (label.isPlayerOwned) continue;
-			ProcessContractExpirations(label, date);
+			if (!ActPatience.WeeklyContractEnds) ProcessContractExpirations(label, date);
 			if (GameRandom.Randf() < monthlyRosterReviewChance) ProcessRosterReview(label, date.year);
 		}
 	}
