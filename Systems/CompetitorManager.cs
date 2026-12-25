@@ -2070,10 +2070,14 @@ public partial class CompetitorManager : Node {
 			runtimeData.revenueMemoryEligible = false;
 			runtimeData.projectRole = ProjectRecordRole.None;
 			int year = date.year;
+			// --opening-soundtrack-spent: what stores and racks have sold by this age. Off (0): half of one store audience.
+			float spent = SoundtrackBlockbusters.OpeningSpent(runtimeData);
 			foreach (MarketRegion region in ChartManager.Instance.GetAllRegions()) {
 				if (!runtimeData.regionalData.TryGetValue(region.regionId, out RegionalRecordData data)) continue;
 				data.awareness = Mathf.Max(data.awareness, runtimeData.awareness * (float)GameRandom.RandRange(0.8, 1.05));
-				data.unitsSoldTotal = Mathf.RoundToInt(region.GetSoundtrackAlbumMarketSize(profile, year) * OpeningSoundtrackCatalogue.SpentPool);
+				data.unitsSoldTotal = Mathf.RoundToInt(region.GetSoundtrackAlbumMarketSize(profile, year) * (spent > 0f ? spent : OpeningSoundtrackCatalogue.SpentPool));
+				if (spent > 0f && RackJobberChannel.Enabled)
+					data.rackUnitsTotal = Mathf.RoundToInt(RackJobberChannel.ShopperPool(region, year) * RackJobberChannel.GenreWeight(record: runtimeData, year: year) * spent);
 				runtimeData.totalUnitsSold += data.unitsSoldTotal;
 			}
 		}

@@ -151,6 +151,22 @@ public static class ArtistFanbase {
 		return data.cells[region][segment];
 	}
 
+	/// <summary>Read-only: an act's returning buyers in a region, split at the age the audience ledger calls an adult
+	/// follower. A head with no stored birth cohorts reads its segment's.</summary>
+	internal static (float Young, float Adult) HeadsByAge(ArtistFanbaseData data, string region, int year) {
+		if (data?.regions == null || !data.regions.TryGetValue(region, out var heads)) return (0f, 0f);
+		double young = 0, adult = 0;
+		foreach (var pair in heads) {
+			if (pair.Value <= 0) continue;
+			double[] stored = null;
+			if (data.cells?.TryGetValue(region, out var bySegment) == true) bySegment.TryGetValue(pair.Key, out stored);
+			var mix = stored?.Length == FanCohorts.Count && stored.Sum() > 0 ? stored : FanCohorts.Mix(region, pair.Key, year);
+			double sum = mix.Sum(), under = 0;
+			for (int c = 0; c < mix.Length; c++) if (AudienceLedger.MidAge(c, year) < AudienceLedger.AdultFollowerAge) under += mix[c];
+			young += pair.Value * under / sum; adult += pair.Value * (1 - under / sum);
+		}
+		return ((float)young, (float)adult);
+	}
 	/// <summary>Rescales every cell to its head and drops cells whose head is gone. Telemetry calls it before reading.</summary>
 	public static void SyncCells(ArtistFanbaseData data, int year) {
 		if (data == null) return;
@@ -347,6 +363,7 @@ public static class ArtistFanbase {
 	/// their sum: this is the follower intent left after this week's fan demand. AI records pass through.</summary>
 	internal static float FollowerIntentBeyondFans(RecordRuntimeData record, string regionId, float intent) =>
 		intent > 0f && PlayerActs && record.baseRecord.isPlayerOwned
+			&& MediaAtmosphereService.FollowerLaunchOf(record.baseRecord.recordId)?.FansApart != true
 			&& record.fanAudience?.regions.TryGetValue(regionId, out var own) == true
 			? (float)Math.Max(0, intent - (own.fanRaw + own.priorityRaw)) : intent;
 

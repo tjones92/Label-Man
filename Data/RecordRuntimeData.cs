@@ -41,8 +41,8 @@ public class RecordRuntimeData {
 	public int albumActNetPosition;
 	public int albumActNetCareerPeak;
 	public float albumActNetBlend;
-	// --lp-hit-life-top / -share: decay weeks removed from the LP's clock while it was held, and the count of held weeks.
-	// Written only on; runtime only (a fresh-world switch).
+	// --lp-hit-life-top / -share / -tail: decay weeks removed from the LP's clock, and the count of weeks that did so.
+	// Written only on; saved, so a reload does not drop an old hit.
 	public float albumHitLifePausedWeeks;
 	public int albumHitLifeHeldWeeks;
 	// --album-chart-blend: the LP's trailing-blend chart points. Written only on; runtime only (not saved).
