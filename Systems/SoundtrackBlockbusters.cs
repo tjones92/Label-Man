@@ -3,7 +3,7 @@ using Godot;
 
 /// <summary>
 /// How big soundtracks last and arrive (SimTools/SoundtrackBlockbusterNotes.md). Five switches, no extra draws; the game
-/// profile has all but the pace on since 2026-12-24:
+/// profile has four on since 2026-12-24 and the pace since 2026-12-25:
 ///   --rack-soundtrack-fade              racks fade a soundtrack on the same box-office path stores use. Without it rack demand
 ///                                       has no time decay, and --soundtrack-hit-tail renews it as fast as it is spent, so a hit
 ///                                       sells the same number on racks every week for ever.

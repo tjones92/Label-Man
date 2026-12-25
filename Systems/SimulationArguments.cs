@@ -507,6 +507,15 @@ public static class SimulationArguments {
         "--town-doors",
         // Rivals act on their home-town places: pickups and a neighbouring wholesale line. Control: --no-town-rivals.
         "--town-rivals",
+        // 2026-12-25 (OpeningHitAudit.md): after a hit, DJs, buyers and listeners remember the player's act as they do a
+        // rival's. AI-only runs are unaffected. Control: --no-player-act-recognition.
+        "--player-act-recognition",
+        // 2026-12-25 (FollowerBuyingNotes.md): a player single's casual followers buy over a season. Recognition covers the
+        // singles it applies to, so this only acts where that does not. Control: --no-player-single-follower-wait.
+        "--player-single-follower-wait",
+        // 2026-12-25 (SoundtrackBlockbusterNotes.md): the decade's three giant soundtracks are spread evenly, so one can still
+        // arrive in 1965. Control: --soundtrack-blockbuster-pace=0.
+        "--soundtrack-blockbuster-pace=0.3",
     };
 
     private static readonly string[] Profile = StatureFanbaseProfile

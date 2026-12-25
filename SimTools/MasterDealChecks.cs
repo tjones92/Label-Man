@@ -48,6 +48,8 @@ public partial class MasterDealChecks : Node {
 			Check(act != null, $"An unsigned act in a nearby label's sound: {act?.stageName} ({act?.primaryGenre})");
 			act.labelId = label.labelId; label.roster.Add(act);
 			act.unrecoupedAdvance = 100f;
+			// Two years to run: with no dates the deal reads as already up, and a rival can sign the act away mid-check.
+			act.contractLength = 2; act.contractExpiresYear = year + 2; act.contractExpiresWeek = (ChartManager.Instance?.GetCurrentChartWeek() ?? 0) + 104;
 			act.royaltyRate = .05f;   // a hand-signed act has no contract rate of its own
 			float actEarned0 = act.totalRoyaltyEarnings;
 			var strong = desk.StageShelfMasterForChecks(act, "chk_strong", "Strong Side", .95f, .95f);
@@ -165,7 +167,7 @@ public partial class MasterDealChecks : Node {
 			Check(Near(deal.Earned, deal.Units * lease.CentsPerUnit, .05f) && Near(deal.Recouped, Mathf.Min(lease.Advance, deal.Earned)) && deal.LedgerAgrees(),
 				$"${deal.Earned:F2} earned at {lease.CentsPerUnit * 100f:F1}c, ${deal.Recouped:F2} against the advance; ledger agrees");
 			Check(Near(act.totalRoyaltyEarnings, actEarned0) && Near(act.unrecoupedAdvance, 100f) && deal.ActUnitsUnsettled == deal.Units,
-				"The buyer paid the act nothing; you owe it on those units, on the statement");
+				$"The buyer paid the act nothing; you owe it on those units, on the statement (earned {actEarned0:F2} to {act.totalRoyaltyEarnings:F2}, advance {act.unrecoupedAdvance:F2} of 100, {deal.ActUnitsUnsettled} of {deal.Units} units)");
 
 			// The statement: what's owed is paid over; the act's royalty is settled against its advance.
 			deal.NextStatementDay = Today();

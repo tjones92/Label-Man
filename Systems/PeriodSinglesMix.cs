@@ -10,7 +10,7 @@ using System.Linq;
 /// in the table, so every other genre keeps its share and the draw count is the same. Under the family type mix the draw is
 /// made per act type, so a few other acts still land on a different genre.</item>
 /// <item><c>format</c>: Traditional Pop's SingleOrientation .45 to .60, so the added acts sell singles more than LPs.</item>
-/// <item><c>rock</c>: Rock and Roll's 1960/62/64 demand keyframes .45/.42/.42 to .39/.36/.27; 1966 on is untouched.</item>
+/// <item><c>rock</c>: Rock and Roll's 1960/62/64 demand keyframes .45/.42/.42 to .39/.36/.27, with .365 in 1963; 1966 on is untouched.</item>
 /// <item><c>pop</c>: Traditional Pop's 1964 demand keyframe .44 to .36, level with 1966, instead of rising from 1962.</item>
 /// </list>
 /// </summary>
@@ -18,6 +18,9 @@ public static class PeriodSinglesMix {
 	public const string Switch = "--period-singles-mix";
 	public const float TraditionalPopPool = .135f, TraditionalPopOrientation = .60f;
 	private static readonly float[] RockKeyframes = { .39f, .36f, .27f };
+	/// <summary>Rock and Roll's own 1963 level. The midpoint of 1962 and 1964 (.315) left it 6.9% of units over three five-year
+	/// runs against 10.0 in the table; units go as about the 2.5th power of the level, which puts 10.0 at .365.</summary>
+	internal const float Rock1963 = .365f;
 	private const float TraditionalPop1964 = .36f;
 	private static readonly string[] Parts = { "pool", "format", "rock", "pop" };
 	private static readonly HashSet<string> Live = Read(SimulationArguments.Get());
@@ -49,6 +52,8 @@ public static class PeriodSinglesMix {
 		result[0] = (TraditionalPopPool, Genre.TraditionalPop);
 		return result;
 	}
+
+	internal static float? Level1963(Genre genre, bool on) => on && genre == Genre.RockAndRoll ? Rock1963 : null;
 
 	internal static float Orientation(Genre genre, float authored, bool on) =>
 		on && genre == Genre.TraditionalPop ? TraditionalPopOrientation : authored;

@@ -1,7 +1,7 @@
 # Blockbuster soundtracks: how long they last and when they arrive
 
 Code: `Systems/SoundtrackBlockbusters.cs`. **On by default since 2026-12-24** (the Screen 2
-candidate); only `--soundtrack-blockbuster-pace` is still off. Controls are in `SimulationArguments.cs`. Checks: `--gamey-audit-switches-check` on
+candidate); `--soundtrack-blockbuster-pace=0.3` joined it on 2026-12-25, before any long run. Controls are in `SimulationArguments.cs`. Checks: `--gamey-audit-switches-check` on
 `SimTools/SaveLoadRoundTripRunner.tscn` (run it without the game profile).
 
 Author's requirement (2026-12-24): soundtracks generated in the game must be able to have a *Sound of Music*-like impact.

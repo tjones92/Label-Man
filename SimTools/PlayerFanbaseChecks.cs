@@ -29,7 +29,8 @@ public partial class PlayerFanbaseChecks : LegalCheckBase {
 		Check(audience?.soundContinuity > 0 && audience.regions.TryGetValue(region, out var found) && found.initial.Values.Sum() > 0,
 			"the next release launches to the act's returning buyers");
 		var cohort = audience.regions[region];
-		Check(cohort.likeHeads == null, "the fan rung only: no knows or likes rungs on a player record");
+		// --player-act-recognition gives a player record the knows and likes rungs a rival's has; off, only its fans.
+		Check((cohort.likeHeads != null) == FanAttachment.PlayerActs, $"a player record has the knows and likes rungs only with recognition on ({FanAttachment.PlayerActs})");
 
 		var market = ChartManager.Instance.GetAllRegions().First(r => r.regionId == region);
 		double weekly = ArtistFanbase.TrunkWeeklyIntent(Rec("fan_two"), cohort, market.GetRecordBuyingPopulation(), 1);

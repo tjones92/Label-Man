@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using Godot;
 
 /// <summary>The follower buying switches (FollowerBuyingNotes.md): who asks for an LP, how long they wait, and a player
 /// single's casual followers. Run with the game profile:
@@ -10,7 +11,8 @@ public partial class FollowerPatienceChecks : LegalCheckBase {
 	protected override string Tag => "FOLLOWER_PATIENCE";
 
 	protected override void Run() {
-		Check(FollowerPatience.Split && FollowerPatience.Wait && !FollowerPatience.PlayerSingles, "the game profile has both LP switches on and the player-single one off");
+		Check(FollowerPatience.Split && FollowerPatience.Wait && FollowerPatience.PlayerSingles == !OS.GetCmdlineUserArgs().Contains("--no-player-single-follower-wait"),
+			"the game profile has both LP switches and the player-single one on");
 		Arithmetic();
 		var act = Sign(0, a => a.fanbase == null);
 		string region = DistanceModel.GetCityById(City).parentRegionId;

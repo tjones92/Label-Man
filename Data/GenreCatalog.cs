@@ -26,8 +26,13 @@ public sealed class GenreProfile {
 	// local array literal allocated on every call.
 	private static readonly int[] BaselineYears = { 1960, 1962, 1964, 1966, 1967, 1968, 1969 };
 
+	/// <summary>A level of its own for 1963, between the 1962 and 1964 keyframes. Null: the midpoint, as every genre had.</summary>
+	public float? Baseline1963 { get; init; }
+
 	public float GetBaseline(float year) {
 		float clamped = Mathf.Clamp(year, 1960f, 1969f);
+		if (Baseline1963 is { } own && clamped > 1962f && clamped < 1964f)
+			return clamped <= 1963f ? Mathf.Lerp(BaselineKeyframes[1], own, clamped - 1962f) : Mathf.Lerp(own, BaselineKeyframes[2], clamped - 1963f);
 		int[] years = BaselineYears;
 		for (int i = 0; i < years.Length - 1; i++) if (clamped <= years[i + 1]) return Mathf.Lerp(BaselineKeyframes[i], BaselineKeyframes[i + 1], (clamped - years[i]) / (years[i + 1] - years[i]));
 		return BaselineKeyframes[^1];
@@ -581,7 +586,7 @@ public static class GenreCatalog {
 			for (int i = 0; i < baseline.Length && i < years.Length; i++)
 				if (KeyframeScaleProbe.TryGetValue((genre, years[i]), out float scale)) baseline[i] *= scale;
 		}
-		GenreProfile profile = new(id, genre, family, emergence, death, audience, orientation, baseline);
+		GenreProfile profile = new(id, genre, family, emergence, death, audience, orientation, baseline) { Baseline1963 = PeriodSinglesMix.Level1963(genre, PeriodSinglesMix.Rock) };
 		if (!Profiles.TryAdd(genre, profile) || !ProfilesById.TryAdd(id, profile)) throw new InvalidOperationException($"Duplicate canonical genre '{id}'.");
 	}
 }
