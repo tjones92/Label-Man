@@ -811,7 +811,7 @@ Dormant labels still closed on the 1st in those three; since fixed (`natd-1001`,
 Open: 1960 has about 260 first signings against 900 in 1961. Rosters open full, and most opening acts start their contract with a clean record,
 so firings run 3, 2, 23, 52 a quarter in 1960 and about 200 from 1961. Not run: 1964 on.
 
-## Opening acts start partway through their deal (2026-12-25, `--opening-contract-history`, off by default)
+## Opening acts start partway through their deal (2026-12-25, `--opening-contract-history`, on by default; control `--no-opening-contract-history`)
 
 Cause of the slow 1960: every opening act opened with no singles and no flops on its contract, so no first-contract act
 could reach the drop bar (four completed runs, four straight flops) for most of the year. `Systems/OpeningContractHistory.cs`

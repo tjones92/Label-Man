@@ -469,6 +469,10 @@ public static class SimulationArguments {
         "--label-own-calendars",
         "--varied-single-gap",
         "--period-type-mix-later-acts",
+        // 2026-12-25: unproven opening acts start partway through their deal, so first-contract firings do not wait most of
+        // 1960 and then arrive together (OpeningContractHistory). Three 209-week worlds: SimTools/NamingFidelityNotes.md.
+        // Control: --no-opening-contract-history.
+        "--opening-contract-history",
     };
 
     private static readonly string[] Profile = StatureFanbaseProfile

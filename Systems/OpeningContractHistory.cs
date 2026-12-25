@@ -4,9 +4,10 @@ using System.Linq;
 using Godot;
 
 /// <summary>
-/// --opening-contract-history (opt-in). The opening roster's unproven acts start partway through their deal. Without it
-/// every one of them opens with no singles and no flops on the contract, so no first-contract act can reach the drop bar
-/// (four completed runs, four straight flops) for most of 1960, and then a crowd reaches it together.
+/// --opening-contract-history (on by default; control --no-opening-contract-history). The opening roster's unproven
+/// acts start partway through their deal. Without it every one of them opens with no singles and no flops on the
+/// contract, so no first-contract act can reach the drop bar (four completed runs, four straight flops) for most of
+/// 1960, and then a crowd reaches it together.
 /// <para>
 /// The deal's age is the one --anniversary-opening-contracts dates it from. From it, a release gap and a chart chance,
 /// the act's singles on this deal are laid out and each one flops or places low. An act that would have reached the bar

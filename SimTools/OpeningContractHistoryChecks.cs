@@ -5,8 +5,8 @@ using Godot;
 
 /// <summary>
 /// --opening-contract-history: the spread of opening deals, that it agrees with each act's career, and that the switch off
-/// leaves the opening world as it was. Run without the switch; the checks turn it on for the loaded world.
-///   --path . SimTools/OpeningContractHistoryChecks.tscn -- --seed=1001 --default-simulation-profile --enable-genre-market-v2 --enable-artist-population-lifecycle
+/// leaves the opening world as it was. Run with the switch off; the checks turn it on for the loaded world.
+///   --path . SimTools/OpeningContractHistoryChecks.tscn -- --seed=1001 --default-simulation-profile --enable-genre-market-v2 --enable-artist-population-lifecycle --no-opening-contract-history
 /// </summary>
 public partial class OpeningContractHistoryChecks : Node {
 	private int checks;
