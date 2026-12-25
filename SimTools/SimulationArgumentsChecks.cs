@@ -11,11 +11,11 @@ public static class SimulationArgumentsChecks {
         }
         var ordinary = SimulationArguments.Resolve(Array.Empty<string>(), true);
         static string Key(string arg) => arg.Split('=')[0];
-        Check(ordinary.Length == 364 && ordinary.Select(Key).Distinct().Count() == ordinary.Length,
+        Check(ordinary.Length == 379 && ordinary.Select(Key).Distinct().Count() == ordinary.Length,
             "Complete ordinary-game profile, one value per key");
         var stature = SimulationArguments.Resolve(new[] { SimulationArguments.StatureFanbaseSwitch }, false)
             .Where(arg => arg != SimulationArguments.StatureFanbaseSwitch).ToArray();
-        Check(stature.Length == 317 && stature.Contains("--post-peak-demand-decay=0.8") &&
+        Check(stature.Length == 323 && stature.Contains("--post-peak-demand-decay=0.8") &&
             !stature.Contains("--fame-claims") && !stature.Contains("--weekly-chart-recognition") && !stature.Contains("--act-history"),
             "Archived stature-fanbase controls retain their original settings");
         Check(ordinary.Contains("--post-peak-demand-decay=0.72") && ordinary.Contains("--named-appeal-act-share=0.45") &&
@@ -23,6 +23,10 @@ public static class SimulationArgumentsChecks {
             ordinary.Contains("--group-writer-roll") && ordinary.Contains("--act-history") && ordinary.Contains("--lp-act-genre") &&
             !ordinary.Contains("--voice-change") && !ordinary.Any(arg => arg.StartsWith("--promotion30", StringComparison.Ordinal)),
             "Adopted act development and p55 settings");
+        foreach (string own in new[] { "--personal-search-clocks", "--unsigned-acts-quit", "--weekly-contract-ends", "--seasonal-formation",
+            "--seasonal-signing", "--label-own-calendars", "--varied-single-gap", "--period-type-mix-later-acts" })
+            Check(ordinary.Contains(own) && !stature.Contains(own) &&
+                !SimulationArguments.Resolve(new[] { "--no-" + own[2..] }, true).Contains(own), $"{own}: on by default, off on request, not in archived profiles");
         Check(ordinary.Contains("--causal-media-atmosphere") && ordinary.Contains("--professional-writing-market") &&
             ordinary.Contains("--lp-assembly-gate-uncredited") && ordinary.Contains("--media-demand-press") &&
             ordinary.Contains("--response-auditions=response") && !ordinary.Contains("--dj-word-of-mouth") &&
@@ -85,6 +89,8 @@ public static class SimulationArgumentsChecks {
         catch (ArgumentException) { rejected = true; }
         Check(rejected, "Default and archived stature-fanbase profiles rejected together");
         if (OS.GetCmdlineUserArgs().Contains(SimulationArguments.DefaultSwitch)) {
+            Check(ActPatience.Personal && ActPatience.Quits && ActPatience.WeeklyContractEnds && FormationSeason.Enabled && SigningSeason.Enabled &&
+                LabelCalendar.Enabled && LabelCalendar.VariedSingleGap && PeriodArtistTypeMix.LaterActsEnabled, "Act and label calendars are live by default");
             Check(FameClaims.Transfer && CellExposure.Enabled && ArtistRecognition.WeeklyChartCredit &&
                 GroupWriterRealism.CraftEnabled && GroupWriterRealism.RollEnabled && ActHistory.Enabled &&
                 ActCollaborators.Enabled && ActExpectations.Enabled && ActCareerArcs.Enabled && ActPersona.Enabled &&

@@ -458,6 +458,17 @@ public static class SimulationArguments {
         // 2026-12-23: the player's acts earn and use returning buyers like AI acts (store and trunk sales). AI-only
         // runs are unaffected. Control: --no-player-fanbase.
         "--player-fanbase",
+        // 2026-12-24: acts and labels keep their own calendars instead of sharing fixed dates (ActPatience, FormationSeason,
+        // LabelCalendar), and more of the acts formed after the opening are vocal groups (PeriodArtistTypeMix). Three
+        // 209-week worlds, nat-1001/2002/3003, to the end of 1963: SimTools/NamingFidelityNotes.md. Control: --no- before each.
+        "--personal-search-clocks",
+        "--unsigned-acts-quit",
+        "--weekly-contract-ends",
+        "--seasonal-formation",
+        "--seasonal-signing",
+        "--label-own-calendars",
+        "--varied-single-gap",
+        "--period-type-mix-later-acts",
     };
 
     private static readonly string[] Profile = StatureFanbaseProfile
