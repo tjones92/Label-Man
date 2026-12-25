@@ -14,9 +14,8 @@ public partial class PlayerDeskPanel {
 	internal void OpenFirstReleaseMailing(string recordId) {
 		distributionPage = DistributionPage.Promotion;
 		mailingRecordId = recordId;
-		sectionOpen["mailing"] = true;
 		OpenAtTab("DISTRIBUTION");
-		var heading = mailingHeading;
+		var heading = mailingSlip;
 		var scroll = contentScroll;
 		GetTree().CreateTimer(0.03).Timeout += () => {
 			if (IsInstanceValid(heading) && !heading.IsQueuedForDeletion()) scroll.EnsureControlVisible(heading);
@@ -37,14 +36,7 @@ public partial class PlayerDeskPanel {
 		content.AddChild(actions);
 	}
 
-	private Button mailingHeading;
-
-	private static string RegionalTractionProgress(PlayerDesk desk, string regionId) {
-		int weeks = desk.ReleasedRecords
-			.Select(record => record.regionalData.GetValueOrDefault(regionId)?.tractionWeeks ?? 0)
-			.DefaultIfEmpty().Max();
-		return $"local traction {System.Math.Min(weeks, WholesaleSpreadGate.SustainedTractionWeeks)}/{WholesaleSpreadGate.SustainedTractionWeeks} qualifying weeks for direct wholesale proof";
-	}
+	private Control mailingSlip;
 
 	private void DrawRegionalChoices(PlayerDesk desk, string recordId) {
 		if (ChartManager.Instance?.GetRecordRuntimeData(recordId) is { } record) {
@@ -86,7 +78,7 @@ public partial class PlayerDeskPanel {
 			DrawDistributionSalesEvidence(desk, distribution, recordId);
 			Body($"If signed, {Money(distribution.advance)} advance · {CashAndBills(desk, distribution.advance)}.{AdvanceRecoupment(distribution)}");
 			var terms = Btn("REVIEW P&D OFFER");
-			terms.Pressed += () => { distributionPage = DistributionPage.Deals; sectionOpen["pnd"] = true; OpenAtTab("DISTRIBUTION"); };
+			terms.Pressed += () => { distributionPage = DistributionPage.Deals; OpenAtTab("DISTRIBUTION"); };
 			content.AddChild(terms);
 		}
 	}

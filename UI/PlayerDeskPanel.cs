@@ -273,8 +273,8 @@ public partial class PlayerDeskPanel : Control {
 		cashRent.AddThemeColorOverride("font_color", HeaderFade);
 		balance.AddChild(cashRent);
 
-		// The appointment book (onboarding T5), by the clock. No badge and no count: the book never reminds you.
-		bookButton = Btn("THE BOOK");
+		// The diary (onboarding T5), by the clock. No badge and no count: it never reminds you.
+		bookButton = Btn("DIARY");
 		bookButton.ThemeTypeVariation = PaperTheme.Book;
 		bookButton.SizeFlagsVertical = SizeFlags.ShrinkCenter;
 		bookButton.Visible = false;
@@ -376,7 +376,7 @@ public partial class PlayerDeskPanel : Control {
 		var pages = new VBoxContainer();
 		paper.AddChild(pages);
 		fileLinks = new HBoxContainer { Visible = false };
-		fileLinks.AddThemeConstantOverride("separation", 14);
+		BuildSectionTabs();
 		pages.AddChild(fileLinks);
 		contentScroll.SizeFlagsVertical = SizeFlags.ExpandFill;
 		pages.AddChild(contentScroll);
@@ -924,6 +924,7 @@ public partial class PlayerDeskPanel : Control {
 
 	private void Say(string message, FeedbackKind kind) {
 		Color accent = kind switch { FeedbackKind.Success => FeedbackGreen, FeedbackKind.Warning => FeedbackRed, _ => Rust };
+		message = CompositionCatalogService.Billed(message);
 		statusLabel.Text = message ?? string.Empty;
 		statusLabel.TooltipText = statusLabel.Text;
 		statusLabel.AddThemeColorOverride("font_color", accent);
@@ -1029,102 +1030,6 @@ public partial class PlayerDeskPanel : Control {
 	};
 
 	// ========================================================================
-	// SAVE / LOAD
-	// ========================================================================
-
-	private void PageSaves(PlayerDesk desk) {
-		var back = Btn("RESUME  •  ESC");
-		back.CustomMinimumSize = new Vector2(160, 36);
-		back.Pressed += ClosePanel;
-		content.AddChild(back);
-		var exit = Btn("EXIT GAME");
-		exit.Pressed += () => {
-			var confirm = PaperModal.Open(this, "EXIT GAME?", 540);
-			confirm.AddText("Exit to the desktop? Progress since your last save will be lost.");
-			confirm.AddButton("STAY HERE", null);
-			confirm.AddButton("EXIT GAME", () => GetTree().Quit(), PaperModal.ButtonKind.Danger);
-		};
-		content.AddChild(exit);
-
-		Heading("SAVE");
-		if (desk.HasLabel && !desk.IsGameOver) {
-			Body("Save names allow letters, numbers, spaces, periods, apostrophes, parentheses, hyphens, and underscores. Existing names require confirmation before they are replaced.");
-			var row = new HBoxContainer();
-			row.AddThemeConstantOverride("separation", 10);
-			var nameEdit = new LineEdit {
-				PlaceholderText = "Save name", Text = desk.Label.labelName, CustomMinimumSize = new Vector2(500, 38),
-				MaxLength = 48
-			};
-			StyleField(nameEdit);
-			row.AddChild(nameEdit);
-			var save = Btn("SAVE");
-			save.CustomMinimumSize = new Vector2(140, 38);
-			save.Pressed += () => {
-				string saveName = nameEdit.Text.Trim();
-				if (!SaveGameService.IsValidSlotName(saveName, out string reason)) { Say(reason, false); return; }
-				void SaveNamedSlot() {
-					bool ok = SaveGameService.Save(saveName, out string message);
-					Say(message, ok);
-					Refresh();
-				}
-				if (SaveGameService.HasSave(saveName)) {
-					var overwrite = PaperModal.Open(this, "REPLACE THIS SAVE?", 560);
-					overwrite.AddText($"A save named \"{saveName}\" already exists. Replace it with the current label and date?");
-					overwrite.AddButton("KEEP THE OLD SAVE", null);
-					overwrite.AddButton("REPLACE IT", SaveNamedSlot, PaperModal.ButtonKind.Primary);
-				} else SaveNamedSlot();
-			};
-			row.AddChild(save);
-			content.AddChild(row);
-		} else Body(desk.IsGameOver
-			? "The label has folded — you can only load from here."
-			: "Open a label before you can save.");
-
-		Heading("LOAD");
-		// The slot you are playing on first, then the rolling autosaves, then everything else newest-first.
-		string currentSlot = SaveGameService.CurrentSlot;
-		List<SaveGameService.SaveInfo> saves = SaveGameService.ListSaves()
-			.OrderBy(info => info.Slot == currentSlot ? 0 : SaveGameService.IsAutosaveSlot(info.Slot) ? 1 : 2)
-			.ThenByDescending(info => info.SavedAtUtc)
-			.ToList();
-		if (saves.Count == 0) { Body("No saves on disk yet."); return; }
-		foreach (SaveGameService.SaveInfo info in saves) {
-			var row = new HBoxContainer();
-			row.AddThemeConstantOverride("separation", 10);
-			row.AddChild(new LabelCrest().Set(info.Brand, info.LabelName, 38));
-			string tag = info.Slot == currentSlot ? "CURRENT  •  " : SaveGameService.IsAutosaveSlot(info.Slot) ? "AUTOSAVE  •  " : "";
-			var text = new Label {
-				SizeFlagsHorizontal = SizeFlags.ExpandFill,
-				Text = $"{tag}{info.Slot}  —  {info.LabelName}, {info.InGameDate.ToHeadlineString()}   •   saved {info.SavedAtUtc.ToLocalTime():g}"
-			};
-			text.AddThemeColorOverride("font_color", Ink);
-			row.AddChild(text);
-			string slot = info.Slot;
-			var load = Btn("LOAD");
-			load.CustomMinimumSize = new Vector2(120, 36);
-			load.Pressed += () => {
-				bool ok = SaveGameService.Load(slot, out string message); Say(message, ok);
-				if (ok) { UIManager.Instance?.OnClick_CloseAll(); ClosePanel(); } else Refresh();
-			};
-			row.AddChild(load);
-			var del = Btn("DELETE");
-			del.CustomMinimumSize = new Vector2(120, 36);
-			del.Pressed += () => {
-				var confirm = PaperModal.Open(this, "DELETE THIS SAVE?", 520);
-				confirm.AddText($"Permanently delete the save \"{slot}\"? This can't be undone.");
-				confirm.AddButton("KEEP IT", null);
-				confirm.AddButton("DELETE IT", () => {
-					bool deleted = SaveGameService.Delete(slot);
-					Say(deleted ? $"Deleted \"{slot}\"." : $"Couldn't delete \"{slot}\".", deleted);
-					Refresh();
-				}, PaperModal.ButtonKind.Danger);
-			};
-			row.AddChild(del);
-			content.AddChild(row);
-		}
-	}
-
-	// ========================================================================
 	// GAME OVER
 	// ========================================================================
 
@@ -1221,20 +1126,20 @@ public partial class PlayerDeskPanel : Control {
 		Heading("A&R — WORK THE SCENE");
 		var scoutingTabs = new HFlowContainer();
 		scoutingTabs.AddThemeConstantOverride("h_separation", 6);
-		foreach (string view in new[] { "FIND A SET", "ACT NOTEBOOK" }) {
+		foreach (string view in new[] { "FIND A SET", "CARD BOX" }) {
 			var tab = ChoiceButton(view, scoutingView == view, () => { scoutingView = view; Refresh(); });
 			tab.CustomMinimumSize = new Vector2(150, 36);
 			scoutingTabs.AddChild(tab);
 		}
 		content.AddChild(scoutingTabs);
-		if (scoutingView == "ACT NOTEBOOK") { ScoutingActsPage(desk); return; }
+		if (scoutingView == "CARD BOX") { ScoutingActsPage(desk); return; }
 		FirstWeekTeaching(desk, FirstWeekPlace.FindASet);
 		// A first-day player needs the one idea the page is built on; after the first listen it is a plain prompt.
 		bool firstListen = desk.ScoutingDossiers.Count == 0 && !desk.Roster.Any();
 		Body(LocalScenes.Rooms
             ? firstListen
-				? "Every signing starts in a club. Go and hear a set: what you notice is saved to your ACT NOTEBOOK, and if you like an act, you talk to them after their set."
-				: "Pick a set to hear, or browse the venues' posted calendars."
+				? "Every signing starts in a club. Go and hear a set: what you notice goes on a card in your CARD BOX, and if you like an act, you talk to them after their set."
+				: "Pick a set to hear, or look at the venues' posters."
             : $"Pick a room and go hear who's playing it. Costs {PlayerDesk.ScoutHours} hours, and each room only draws a crowd at its own hours. Your ear shapes the impression; judging the act is your decision.");
 		if (LocalScenes.Rooms) SceneRoomsBoard(desk);
         else {
@@ -1292,7 +1197,7 @@ public partial class PlayerDeskPanel : Control {
 		scout.Pressed += () => Act(() => {
 			bool ok = PlayerDesk.Instance.ScoutVenue(venue, out string message);
 			if (ok) {
-				scoutingView = "ACT NOTEBOOK";
+				scoutingView = "CARD BOX";
 				if (streetPage == StreetPage.Map) streetPage = StreetPage.Sets;
 			}
 			Say(message, ok);
@@ -1304,15 +1209,13 @@ public partial class PlayerDeskPanel : Control {
 	private string scoutingView = "FIND A SET";
 	private void ScoutingActsPage(PlayerDesk desk) {
 		ScoutingMeetingAgenda(desk);
-		if (desk.Slate.Count == 0 && desk.ScoutingDossiers.Count == 0) Body("Hear a set to start your notebook. Every act you hear is saved here automatically.");
+		if (desk.Slate.Count == 0 && desk.ScoutingDossiers.Count == 0) Body("The box is empty. Every act you hear gets a card.");
 		else {
 			foreach (PlayerDesk.Prospect prospect in desk.Slate.ToList())
 				if (!desk.ScoutingDossiers.Any(d => d.ArtistId == prospect.Artist.artistId)) ProspectCard(prospect);
 		}
 
-		int scoutingActs = desk.ScoutingDossiers.Count(d => !SignedByPlayer(desk, d.ArtistId));
-		Heading($"A&R NOTEBOOK  ({scoutingActs} {(scoutingActs == 1 ? "act" : "acts")})");
-		ScoutingNotebook(desk);
+		CardBox(desk);
 		foreach (PlayerDesk.WatchNote entry in desk.Notebook.ToList()) {
             if (desk.ScoutingDossiers.Any(d => d.ArtistId == entry.Artist?.artistId)) continue;
 			SimulatedArtist artist = entry.Artist;
@@ -2845,6 +2748,23 @@ public partial class PlayerDeskPanel : Control {
 
 	}
 
+	/// <summary>What the first release has opened so far.</summary>
+	private static (bool Mail, bool Houses, GameDate FirstOut) DistributionStages(PlayerDesk desk) {
+		// Playtest 2026-11-04: release day opened about thirteen sections at once after a month of gentle unlocks. The
+		// desk now opens in three stages: the town first; the mail-order work once copies are out (or after a few
+		// days); the houses, deals and buy-ins once a record has two weeks behind it or has broken out somewhere.
+		bool hasReleased = desk.ReleasedRecords.Any(record => record?.baseRecord != null);
+		GameDate todayDist = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
+		var releasedDates = desk.ReleasedRecords.Where(r => r?.baseRecord != null && r.baseRecord.releaseDate.year > 0).Select(r => r.baseRecord.releaseDate).ToList();
+		GameDate firstOut = releasedDates.Count > 0 ? releasedDates.OrderBy(d => d.year).ThenBy(d => d.month).ThenBy(d => d.day).First() : todayDist;
+		int daysOut = Mathf.Max(0, DaysBetween(firstOut, todayDist));
+		bool copiesOut = desk.StopStock().Any() || desk.OpenBalancesByStop().Any();
+		bool brokeOut = desk.ReleasedRecords.Any(r => r?.baseRecord != null && desk.BreakoutRegionNames(r.baseRecord.recordId).Any());
+		bool stageMail = hasReleased && (copiesOut || daysOut >= DistributionMailStageDays);
+		bool stageHouses = hasReleased && (daysOut >= DistributionHouseStageDays || brokeOut);
+		return (stageMail, stageHouses, firstOut);
+	}
+
 	private void DistributionBody() {
 		PlayerDesk desk = PlayerDesk.Instance;
 		AILabel label = desk.Label;
@@ -2856,17 +2776,7 @@ public partial class PlayerDeskPanel : Control {
 		bool hasReleased = desk.ReleasedRecords.Any(record => record?.baseRecord != null);
 		if (!hasReleased)
 			Body("Mailing and wholesale inquiries follow your first release.");
-		// Playtest 2026-11-04: release day opened about thirteen sections at once after a month of gentle unlocks. The
-		// desk now opens in three stages: the town first; the mail-order work once copies are out (or after a few
-		// days); the houses, deals and buy-ins once a record has two weeks behind it or has broken out somewhere.
-		GameDate todayDist = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
-		var releasedDates = desk.ReleasedRecords.Where(r => r?.baseRecord != null && r.baseRecord.releaseDate.year > 0).Select(r => r.baseRecord.releaseDate).ToList();
-		GameDate firstOut = releasedDates.Count > 0 ? releasedDates.OrderBy(d => d.year).ThenBy(d => d.month).ThenBy(d => d.day).First() : todayDist;
-		int daysOut = Mathf.Max(0, DaysBetween(firstOut, todayDist));
-		bool copiesOut = desk.StopStock().Any() || desk.OpenBalancesByStop().Any();
-		bool brokeOut = desk.ReleasedRecords.Any(r => r?.baseRecord != null && desk.BreakoutRegionNames(r.baseRecord.recordId).Any());
-		bool stageMail = hasReleased && (copiesOut || daysOut >= DistributionMailStageDays);
-		bool stageHouses = hasReleased && (daysOut >= DistributionHouseStageDays || brokeOut);
+		var (stageMail, stageHouses, firstOut) = DistributionStages(desk);
 		if (hasReleased && !stageHouses) {
 			string Day(int days) => LocalSceneRoomService.Date(LocalSceneRoomService.Day(firstOut) + days).ToHeadlineString();
 			Body(!stageMail
@@ -2875,20 +2785,7 @@ public partial class PlayerDeskPanel : Control {
 				: $"Distribution deals, the wholesale houses and artist buy-ins open on {Day(DistributionHouseStageDays)}, or sooner if a record breaks out somewhere.");
 		}
 
-		if (distributionPage == DistributionPage.Routes) {
-			DrawRoutes(desk);
-			return;
-		}
-		if (distributionPage == DistributionPage.Deals) {
-			if (stageHouses) ArtistBuyInSection(desk);
-			if (!stageHouses && label.activeDeal == null && desk.PendingDistributionOffer == null) return;
-		}
-		if (distributionPage == DistributionPage.Promotion) {
-			DrawPromotion(desk, hasReleased, stageMail);
-			return;
-		}
-		if (distributionPage == DistributionPage.Wholesale && !stageHouses) return;
-		DrawDistributionTerms(desk, label, stageHouses);
+		if (distributionPage == DistributionPage.Routes) DrawRoutes(desk);
 	}
 
 	private void DrawRoutes(PlayerDesk desk) {
@@ -2903,317 +2800,6 @@ public partial class PlayerDeskPanel : Control {
 		content.AddChild(goOut);
 		DrawTownShopSummary(desk);
 		DrawTownBalances(desk);
-	}
-
-	private void DrawPromotion(PlayerDesk desk, bool hasReleased, bool stageMail) {
-		List<(string RecordId, string Title, int PromoOnHand)> promoOnHand = desk.PromoSinglesOnHand().ToList();
-		var mailingRecords = desk.MailingRecords().ToList();
-
-		// --- THE MAILING (office only, directive §5): the only way to touch a market you can't drive to ---
-		if (mailingRecords.Count > 0 && (stageMail || mailingRecords.Any(record => record.RecordId == mailingRecordId))) {
-			mailingHeading = SectionHeading("mailing", $"THE MAILING   ·   {mailingRecords.Count} available", false,
-				$"Office only. {ActionCosts.Planning}h for up to {PlayerDesk.MailingFreePieces} pieces, plus an hour per further " +
-				$"{PlayerDesk.MailingPiecesPerExtraHour}. About ${PlayerDesk.MailerCostPerCopy:F2}/copy for the mailer and postage. " +
-				"The only way to touch a market you can't drive to. Most of it lands in the bin — what lands only just gets him listening.");
-			if (!desk.AtHome) {
-				Body("You mail from the office — drive home to work the list.");
-			} else {
-				List<MarketRegion> regions = (ChartManager.Instance?.GetAllRegions() ?? Enumerable.Empty<MarketRegion>())
-					.OrderBy(r => r.regionName).ToList();
-				if (regions.Count == 0) Body("No market data.");
-				else {
-					var mailRow = new HBoxContainer();
-					mailRow.AddThemeConstantOverride("separation", 10);
-					var mailSinglePick = Option();
-					mailSinglePick.CustomMinimumSize = new Vector2(320, 36);
-					foreach ((string _, string title, int inHand) in mailingRecords)
-						mailSinglePick.AddItem($"\"{title}\" — {inHand:N0} promo on hand");
-					mailSinglePick.Select(Math.Max(0, mailingRecords.FindIndex(record => record.RecordId == mailingRecordId)));
-					mailSinglePick.ItemSelected += index => mailingRecordId = mailingRecords[(int)index].RecordId;
-					mailRow.AddChild(mailSinglePick);
-
-					var regionPick = Option();
-					regionPick.CustomMinimumSize = new Vector2(240, 36);
-					foreach (MarketRegion r in regions) regionPick.AddItem(r.regionName);
-					regionPick.Select(Math.Max(0, regions.FindIndex(region => region.regionId == (mailingRegionId ?? desk.Label.homeRegion))));
-					regionPick.ItemSelected += index => mailingRegionId = regions[(int)index].regionId;
-					mailRow.AddChild(regionPick);
-
-					mailRow.AddChild(FormLabel("Copies"));
-					var mailCount = Spin(1, 500, 1, 25);
-					mailRow.AddChild(mailCount);
-					content.AddChild(mailRow);
-
-					// The spinner is capped by available stations and unreserved promo stock.
-					var listNote = FormLabel("");
-					content.AddChild(listNote);
-					var mailBtn = Btn("MAIL THE LIST");
-					Button delegateButton = desk.CanAssignOfficeMailing ? Btn("SIGN MAILING FOR STAFF") : null;
-					void RefreshList() {
-						var (recordId, _, onHand) = mailingRecords[mailSinglePick.Selected];
-						MarketRegion region = regions[Mathf.Clamp(regionPick.Selected, 0, regions.Count - 1)];
-						var status = desk.MailingStatus(recordId, region.regionId);
-						int names = status.Unsent;
-						int most = Mathf.Min(names, onHand);
-						mailCount.MaxValue = Mathf.Max(1, most);
-						mailCount.Value = Mathf.Clamp((int)mailCount.Value, 1, Mathf.Max(1, most));
-						mailCount.Editable = most > 0;
-						mailBtn.Disabled = most == 0;
-						if (delegateButton != null) delegateButton.Disabled = most == 0;
-						listNote.Text = $"{names} available to mail or retry · {status.Queued} queued · {status.Transit} in transit · {status.Serviced} serviced";
-					}
-					mailSinglePick.ItemSelected += _ => RefreshList();
-					regionPick.ItemSelected += _ => RefreshList();
-					RefreshList();
-
-					mailBtn.CustomMinimumSize = new Vector2(200, 42);
-					mailBtn.Pressed += () => Act(() => {
-						string recordId = mailingRecords[mailSinglePick.Selected].RecordId;
-						string regionId = regions[Mathf.Clamp(regionPick.Selected, 0, regions.Count - 1)].regionId;
-						bool ok = PlayerDesk.Instance.MailPromoCopies(recordId, regionId, (int)mailCount.Value, out string message);
-						Say(message, ok);
-						return true;
-					});
-					content.AddChild(mailBtn);
-					if (delegateButton != null) {
-						delegateButton.Pressed += () => Act(() => {
-							string id = mailingRecords[mailSinglePick.Selected].RecordId;
-							bool ok = desk.AssignOfficeMailing(id, regions[regionPick.Selected].regionId, (int)mailCount.Value, out string message);
-							Say(message, ok);
-							return ok;
-						});
-						content.AddChild(delegateButton);
-					}
-				}
-			}
-		}
-
-		// --- THE TRADES (office only, directive §6.1/§6.3): the review desk and the breakout column ---
-		if (stageMail) {
-			SectionHeading("trades", "THE TRADES", false,
-				$"One submission per record, {ActionCosts.Paperwork}h and one promo copy plus ${PlayerDesk.TradeReviewPostage:F2} postage. " +
-				"A week or two later you hear back — most records got nothing. A real pick talks to distributors " +
-				"and one-stops, not to the public.");
-			if (!desk.AtHome) {
-				Body("You work the trades from the office.");
-			} else {
-				List<RecordRuntimeData> tradeReleased = desk.ReleasedRecords.Where(r => r?.baseRecord != null).ToList();
-				if (tradeReleased.Count == 0) Body("Nothing released yet to submit.");
-				else {
-					foreach (RecordRuntimeData rec in tradeReleased) {
-						string recordId = rec.baseRecord.recordId;
-						string title = rec.baseRecord.title;
-						var row = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-						row.AddThemeConstantOverride("separation", 4);
-						var titleLabel = new Label { Text = $"    \"{title}\"", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-						titleLabel.AddThemeColorOverride("font_color", Ink);
-						row.AddChild(titleLabel);
-
-						string status;
-						if (desk.HasPendingTradeSubmission(recordId)) status = "at the desk, waiting to hear back";
-						else {
-							TradeOutcome outcome = desk.ActiveTradeOutcome(recordId);
-							status = outcome != TradeOutcome.Nothing ? $"{PlayerDesk.TradeOutcomeLabel(outcome)} — live"
-								: desk.HasEverSubmittedToTrade(recordId) ? "came back with nothing" : "not submitted";
-						}
-						List<string> breakouts = desk.BreakoutRegionNames(recordId).ToList();
-						if (breakouts.Count > 0) status += $"  ·  BREAKOUT: {string.Join(", ", breakouts)}";
-						TradeAdTier? activeAd = desk.ActiveTradeAdTier(recordId);
-						if (activeAd.HasValue) status += $"  ·  {PlayerDesk.TradeAdTierName(activeAd.Value)} ad running";
-						var statusLabel = new Label {
-							Text = status, SizeFlagsHorizontal = SizeFlags.ExpandFill,
-							AutowrapMode = TextServer.AutowrapMode.WordSmart
-						};
-						statusLabel.AddThemeColorOverride("font_color", Ink);
-						row.AddChild(statusLabel);
-
-						if (!desk.HasEverSubmittedToTrade(recordId)) {
-							var submitBtn = Btn("SUBMIT TO REVIEW DESK");
-							submitBtn.CustomMinimumSize = new Vector2(220, 32);
-							submitBtn.Pressed += () => Act(() => {
-								bool ok = PlayerDesk.Instance.SubmitToReviewDesk(recordId, out string message);
-								Say(message, ok);
-								return true;
-							});
-							row.AddChild(submitBtn);
-						}
-						content.AddChild(row);
-
-						// Directive §6.2: a guaranteed, paid version of the same signal -- $75/$250/$600, era
-						// rate, not a genuine gamble tier. A full page is most of an $800 label's cash in one line.
-						var adRow = new HBoxContainer();
-						adRow.AddThemeConstantOverride("separation", 10);
-						var adLabel = FormLabel("        Trade ad:");
-						adLabel.CustomMinimumSize = new Vector2(120, 28);
-						adRow.AddChild(adLabel);
-						foreach (TradeAdTier tier in new[] { TradeAdTier.QuarterPage, TradeAdTier.HalfPage, TradeAdTier.FullPage }) {
-							var adBtn = Btn($"{PlayerDesk.TradeAdTierName(tier).ToUpper()} (${PlayerDesk.TradeAdCost(tier):N0})");
-							adBtn.CustomMinimumSize = new Vector2(160, 28);
-							adBtn.Pressed += () => Act(() => {
-								bool ok = PlayerDesk.Instance.BuyTradeAd(recordId, tier, out string message);
-								Say(message, ok);
-								return true;
-							});
-							adRow.AddChild(adBtn);
-						}
-						content.AddChild(adRow);
-					}
-				}
-
-				List<(string LabelName, string Title, string RegionName)> rivalBreakouts = desk.RivalBreakoutListings().Take(6).ToList();
-				if (rivalBreakouts.Count > 0) {
-					Body("This week's breakout column, elsewhere:");
-					foreach ((string labelName, string title, string regionName) in rivalBreakouts)
-						Body($"    {labelName} — \"{title}\" breaking out in {regionName}");
-				}
-			}
-		}
-
-		// --- PRESS & TELEVISION (media directive Phase 2): producers, editors, standards, reporters on deadline ---
-		if (!hasReleased || stageMail) MediaSection(desk);
-
-	}
-
-	private void DrawDistributionTerms(PlayerDesk desk, AILabel label, bool stageHouses) {
-		// --- P&D DISTRIBUTION DEAL (directive §9) ---
-		if (distributionPage == DistributionPage.Deals && (stageHouses || label.activeDeal != null || desk.PendingDistributionOffer != null)) {
-			SectionHeading("pnd", "P&D DISTRIBUTION DEAL", label.activeDeal != null || desk.PendingDistributionOffer != null,
-				"A pressing-and-distribution deal carries the record that earned the offer and new releases during the term. " +
-				"The distributor takes a share and may ask for the masters in exchange for its network.");
-			if (label.activeDeal != null) {
-				var deal = label.activeDeal;
-				string distName = CompetitorManager.Instance?.GetLabel(deal.distributorId)?.labelName ?? deal.distributorId;
-				int weeksLeft = Mathf.Max(0, deal.signedWeek + deal.termWeeks - (ChartManager.Instance?.GetCurrentChartWeek() ?? 0));
-				Body($"Under contract to {distName} — {deal.marginSkim:P0} skim, {Plural.Of(weeksLeft, "week")} left on the term" +
-					(deal.ownsMasters ? "." : ", masters still yours.") +
-					(deal.unrecoupedAdvance > 0.5f ? $" ${deal.unrecoupedAdvance:N0} of the advance still unrecouped." : ""));
-				if (deal.ownsMasters) {
-					var pledged = desk.PledgedMasterIds.Select(id => $"“{desk.TitleForRecord(id)}”").ToList();
-					Body($"When it runs out, {distName} keeps the masters of every record it carried" + (pledged.Count > 0 ? $": {string.Join(", ", pledged)} so far." : ".") + " Until then you can't lease or sell them.");
-				}
-				DrawRenewalPaper(desk, distName);
-			} else if (desk.PendingDistributionOffer != null) {
-				var offer = desk.PendingDistributionOffer;
-				string distName = desk.PendingDistributionOfferDistributorName ?? offer.distributorId;
-				DrawDistributionOfferEvidence(desk, offer);
-				Body($"{distName} is offering: {offer.marginSkim:P0} skim, {offer.termWeeks}-week term" +
-					(offer.advance > 0f ? $", ${offer.advance:N0} advance" : ", no advance") +
-					(offer.ownsMasters ? ". When it ends they keep the masters of this record and everything you release under it." : ", masters stay yours.") +
-					" Decide before pursuing anything else.");
-				var offerRow = new HBoxContainer();
-				offerRow.AddThemeConstantOverride("separation", 10);
-				var acceptBtn = Btn("SIGN");
-				acceptBtn.CustomMinimumSize = new Vector2(140, 40);
-				acceptBtn.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.AcceptDistributionOffer(out string message); Say(message, ok); return ok; });
-				offerRow.AddChild(acceptBtn);
-				var declineBtn = Btn("WALK AWAY");
-				declineBtn.CustomMinimumSize = new Vector2(140, 40);
-				declineBtn.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.DeclineDistributionOffer(out string message); Say(message, ok); return ok; });
-				offerRow.AddChild(declineBtn);
-				content.AddChild(offerRow);
-			} else {
-				// Ask the pitch's own readiness check before the click, so a closed door says why up front.
-				string notYet = null;
-				bool ready = CompetitorManager.Instance?.PlayerDealReadiness(label, out notYet) ?? false;
-				var pitchBtn = Btn($"PITCH FOR A DEAL ({PlayerDesk.SignHours}h)");
-				pitchBtn.CustomMinimumSize = new Vector2(220, 40);
-				pitchBtn.Disabled = !ready; GreyWhy(pitchBtn, notYet ?? "Not ready for a distribution deal yet.");
-				pitchBtn.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.PursueDistributionDeal(out string message); Say(message, ok); return ok; });
-				content.AddChild(pitchBtn);
-				if (!ready && !string.IsNullOrEmpty(notYet)) content.AddChild(FaintLine(notYet));
-			}
-		}
-
-		// --- WHOLESALE HOUSES (the gamble) ---
-		if (distributionPage == DistributionPage.Wholesale && stageHouses) {
-			SectionHeading("wholesale", "WHOLESALE HOUSES — THE GAMBLE", true,
-				"Some markets are too far to drive a line to. Hand it to a wholesale house out there and they'll press " +
-				"it into shops you'll never reach — but they pay on their own terms months later, skim their cut, and " +
-				"only for what they admit they sold. Without a real regional breakout to show them it's a cold pitch they " +
-				"can turn down, or take on worse terms; break out there first and they come courting instead.");
-			List<MarketRegion> open = desk.GetPlaceableMarkets().ToList();
-			if (open.Count == 0) { Body("No house anywhere has room for another line right now."); return; }
-			foreach (MarketRegion region in open) {
-				var row = new HBoxContainer();
-				row.AddThemeConstantOverride("separation", 12);
-				int houses = CompetitorManager.Instance?.GetIndependentDistributorsInRegion(region.regionId)
-					.Count(house => house.HasCapacity && !house.CarriesLabel(label.labelId)) ?? 0;
-				bool proven = desk.IsProvenInRegion(region.regionId);
-				var text = new Label {
-					SizeFlagsHorizontal = SizeFlags.ExpandFill,
-					AutowrapMode = TextServer.AutowrapMode.WordSmart,
-					Text = $"{region.regionName}  —  {Plural.Of(houses, "house")} with room  —  " +
-						(proven ? "they've heard of you here"
-							: WholesaleSpreadGate.Enabled
-								? $"cold pitch · {RegionalTractionProgress(desk, region.regionId)}"
-								: "no proof here yet — a cold pitch")
-				};
-				text.AddThemeColorOverride("font_color", proven ? Ink : Rust);
-				row.AddChild(text);
-
-				var place = Btn(proven ? $"TAKE THE MEETING ({PlayerDesk.DistributionHours}h)" : $"GAMBLE A LINE ({PlayerDesk.DistributionHours}h)");
-				place.CustomMinimumSize = new Vector2(220, 40);
-				string capturedId = region.regionId;
-				place.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.PlaceLine(capturedId, out string message); Say(message, ok); return ok; });
-				row.AddChild(place);
-				if (desk.TrunkLineArgument(capturedId) is { } argument) {
-					var counter = Btn("MAKE THE REGIONAL CASE");
-					counter.TooltipText = argument;
-					counter.Pressed += () => Act(() => {
-						bool ok = desk.PlaceLine(capturedId, out string message, convictionCounter: true);
-						Say(message, ok);
-						return ok;
-					});
-					row.AddChild(counter);
-				}
-				content.AddChild(row);
-			}
-		}
-	}
-
-	/// <summary>Directive §3.3's "one-stop with legs": an act buys a run of its own pressed single
-	/// outright, cash to the label now, at a discount instead of a stop or a royalty. Office-only, like
-	/// the rest of the plant/stock side of this window. Lives here rather than under an individual act's
-	/// MANAGE window because it's a distribution channel, not a repertoire/studio decision -- and it
-	/// spans the whole roster instead of forcing the player to click into each act to find who's eligible.</summary>
-	private void ArtistBuyInSection(PlayerDesk desk) {
-		if (!desk.AtHome) return;
-		List<(SimulatedArtist Artist, string RecordId, string Title, int OnHand)> eligible = desk.BuyInEligible().ToList();
-		if (eligible.Count == 0) return;
-
-		SectionHeading("buyin", $"ARTIST BUY-IN   ·   {eligible.Count} eligible", desk.Label.cashReserves < 0f,
-			$"An act will take {PlayerDesk.ArtistBuyInMin}-{PlayerDesk.ArtistBuyInMax} of its own single off your hands " +
-			$"outright, cash on the spot -- ${PlayerDesk.ArtistBuyInPrice:F2}/copy, a discount for the volume, and it's theirs " +
-			"to work on their own.");
-
-		var pickRow = new HBoxContainer();
-		pickRow.AddThemeConstantOverride("separation", 10);
-		pickRow.AddChild(FormLabel("Act / single"));
-		var singlePick = Option();
-		singlePick.CustomMinimumSize = new Vector2(360, 36);
-		foreach ((SimulatedArtist artist, string _, string title, int onHand) in eligible)
-			singlePick.AddItem($"{artist.stageName} — \"{title}\" — {onHand:N0} on hand");
-		pickRow.AddChild(singlePick);
-		pickRow.AddChild(FormLabel("Qty"));
-		int firstMax = Mathf.Min(PlayerDesk.ArtistBuyInMax, eligible[0].OnHand);
-		var qtyInput = Spin(PlayerDesk.ArtistBuyInMin, firstMax, 5, firstMax);
-		pickRow.AddChild(qtyInput);
-		singlePick.ItemSelected += index => {
-			int max = Mathf.Min(PlayerDesk.ArtistBuyInMax, eligible[Mathf.Clamp((int)index, 0, eligible.Count - 1)].OnHand);
-			qtyInput.MaxValue = max;
-			qtyInput.Value = Mathf.Min(qtyInput.Value, max);
-		};
-		content.AddChild(pickRow);
-
-		var buyIn = Btn($"BUY IN  ({PlayerDesk.ArtistBuyInHours}h)");
-		buyIn.CustomMinimumSize = new Vector2(200, 40);
-		buyIn.Pressed += () => Act(() => {
-			(SimulatedArtist artist, string recordId, _, _) = eligible[Mathf.Clamp(singlePick.Selected, 0, eligible.Count - 1)];
-			bool ok = PlayerDesk.Instance.ArtistBuyIn(artist, recordId, (int)qtyInput.Value, out string message);
-			Say(message, ok);
-			return true;
-		});
-		content.AddChild(buyIn);
 	}
 
 	// ========================================================================
@@ -3776,54 +3362,6 @@ public partial class PlayerDeskPanel : Control {
 		content.AddChild(staff);
 	}
 
-	private void PageLedger() {
-		PlayerDesk desk = PlayerDesk.Instance;
-		desk.MarkLogRead();
-		Heading("THE LEDGER");
-		Body("A running account of money, acts, records, and calls.");
-		var filters = new HBoxContainer();
-		foreach (string filter in new[] { "ALL", "MONEY", "ACTS", "RECORDS", "CALLS" }) {
-			string captured = filter;
-			var button = Btn(filter);
-			StyleToggle(button, filter == ledgerFilter);
-			button.Pressed += () => { ledgerFilter = captured; Refresh(); };
-			filters.AddChild(button);
-		}
-		content.AddChild(filters);
-		IEnumerable<string> entries = desk.Log;
-		if (ledgerFilter != "ALL") entries = entries.Where(entry => LedgerCategory(entry) == ledgerFilter);
-		string[] visible = entries.ToArray();
-		if (visible.Length == 0) { Body("Nothing in this section yet."); return; }
-		// Group only known successful receipts in the view. Leave the saved journal and exceptions intact.
-		var runs = visible.ToLookup(DeliveryDay);
-		var drawn = new HashSet<string>();
-		foreach (string entry in visible) {
-			string day = DeliveryDay(entry);
-			if (day == null || runs[day].Count() == 1) { Body(entry); continue; }
-			if (!drawn.Add(day)) continue;
-			if (ExpandFile("deliveries:" + day, $"{day}   ·   {runs[day].Count()} deliveries"))
-				foreach (var receipt in runs[day]) Body(receipt);
-		}
-	}
-
-	internal static string DeliveryDay(string entry) {
-		int split = entry?.IndexOf("  ", StringComparison.Ordinal) ?? -1;
-		if (split <= 0) return null;
-		string note = entry[(split + 2)..];
-		bool delivered = note.StartsWith("Your runner left ", StringComparison.Ordinal) ||
-			(note.StartsWith("Courier receipt ", StringComparison.Ordinal) && note.Contains(" received ", StringComparison.Ordinal));
-		return delivered ? entry[..split] : null;
-	}
-
-	private static string LedgerCategory(string entry) {
-		if (DeliveryDay(entry) != null) return "RECORDS";
-		string value = (entry ?? string.Empty).ToLowerInvariant();
-		if (value.Contains("call") || value.Contains("phone") || value.Contains("called")) return "CALLS";
-		if (value.Contains("record") || value.Contains("master") || value.Contains("press") || value.Contains("release") || value.Contains("single")) return "RECORDS";
-		if (value.Contains("$") || value.Contains("cash") || value.Contains("paid") || value.Contains("cost") || value.Contains("revenue")) return "MONEY";
-		return "ACTS";
-	}
-
 	/// <summary>The office call list, including the orders and offers taken by the secretary.</summary>
 	private void PhoneSection(PlayerDesk desk, bool inPhoneDock = false) {
 		Heading("THE PHONE");
@@ -3992,67 +3530,43 @@ public partial class PlayerDeskPanel : Control {
 		}
 	}
 
-	/// <summary>Office payroll and the label's contractors.</summary>
+	/// <summary>The commission runner's carton and route, folded under his card on the roster.</summary>
 	private void StaffSection(PlayerDesk desk) {
-		if (staffSlot == StaffSlot.Promotion) { DrawPromotionSlot(desk); return; }
-		// --- COMMISSION RUNNER ---
-		Heading("COMMISSION RUNNER");
-		if (!desk.HasRunner) {
-			if (!desk.RunnerUnlocked)
-				Body($"Needs {PlayerDesk.RunnerUnlockReorders} reorders in one town or inquiries from {PlayerDesk.RunnerUnlockCities} towns in a week.");
-			else {
-				Body("He takes his cut when the shop pays.");
-				var hire = Btn("HIRE A COMMISSION RUNNER");
-				hire.CustomMinimumSize = new Vector2(280, 40);
-				hire.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.HireRunner(out string message); Say(message, ok); return ok; });
-				content.AddChild(hire);
-			}
-		} else {
-			Body($"{PlayerDesk.RunnerCommission:P0} on collections   ·   No salary   ·   Weekly route");
-			string cartonTitle = desk.RunnerCartonRecordId != null
-				? desk.PressableSingles().FirstOrDefault(s => s.RecordId == desk.RunnerCartonRecordId).Title ?? desk.RunnerCartonRecordId
-				: null;
-			Body(desk.RunnerCartonRemaining > 0
-				? $"Carrying {desk.RunnerCartonRemaining:N0} of \"{cartonTitle}\"."
-				: "Carton's empty -- hand him stock, or he sits idle.");
-			if (desk.RunnerCartonRemaining > 0)
-				OfficeButton(desk, $"TAKE THE CARTON BACK ({PlayerDesk.RunnerHandoffHours}h)", () => Act(() => {
-					bool ok = PlayerDesk.Instance.TakeCartonFromRunner(out string message);
-					Say(message, ok);
-					return true;
-				}));
+		if (desk.RunnerCartonRemaining > 0)
+			OfficeButton(desk, $"TAKE THE CARTON BACK ({PlayerDesk.RunnerHandoffHours}h)", () => Act(() => {
+				bool ok = PlayerDesk.Instance.TakeCartonFromRunner(out string message);
+				Say(message, ok);
+				return true;
+			}));
 
-			List<(string RecordId, string Title, int OnHand)> onHand = desk.PressedSinglesOnHand().ToList();
-			if (onHand.Count > 0) {
-				var row = new HBoxContainer();
-				row.AddThemeConstantOverride("separation", 10);
-				row.AddChild(FormLabel("Hand him"));
-				var pick = Option();
-				pick.CustomMinimumSize = new Vector2(260, 36);
-				foreach (var (_, title, inHand) in onHand) pick.AddItem($"\"{title}\" -- {inHand:N0} on hand");
-				row.AddChild(pick);
-				var qty = Spin(1, 5000, 1, 100);
-				row.AddChild(qty);
-				var hand = Btn($"HAND OFF ({PlayerDesk.RunnerHandoffHours}h)");
-				hand.Pressed += () => Act(() => {
-					(string recordId, _, _) = onHand[Mathf.Clamp(pick.Selected, 0, onHand.Count - 1)];
-					bool ok = PlayerDesk.Instance.HandCartonToRunner(recordId, (int)qty.Value, out string message);
-					Say(message, ok);
-					return true;
-				});
-				row.AddChild(hand);
-				content.AddChild(row);
-			}
-
-			RunnerRouteSection(desk);
+		List<(string RecordId, string Title, int OnHand)> onHand = desk.PressedSinglesOnHand().ToList();
+		if (onHand.Count > 0) {
+			var row = new HBoxContainer();
+			row.AddThemeConstantOverride("separation", 10);
+			row.AddChild(FormLabel("Hand him"));
+			var pick = Option();
+			pick.CustomMinimumSize = new Vector2(260, 36);
+			foreach (var (_, title, inHand) in onHand) pick.AddItem($"\"{title}\" -- {inHand:N0} on hand");
+			row.AddChild(pick);
+			var qty = Spin(1, 5000, 1, 100);
+			row.AddChild(qty);
+			var hand = Btn($"HAND OFF ({PlayerDesk.RunnerHandoffHours}h)");
+			hand.Pressed += () => Act(() => {
+				(string recordId, _, _) = onHand[Mathf.Clamp(pick.Selected, 0, onHand.Count - 1)];
+				bool ok = PlayerDesk.Instance.HandCartonToRunner(recordId, (int)qty.Value, out string message);
+				Say(message, ok);
+				return true;
+			});
+			row.AddChild(hand);
+			content.AddChild(row);
 		}
 
+		RunnerRouteSection(desk);
 	}
 
 	private void DrawPromotionSlot(PlayerDesk desk) {
 		// --- PROJECT PROMO ---
-		Heading("INDEPENDENT PLUGGER");
-		Body("One town, one record. He can buy spins, never sales. If word gets out, the town goes cold.");
+		Body("A promo man works one record in one town. He can buy spins, never sales. If word gets out, the town goes cold.");
 		List<RecordRuntimeData> released = desk.ReleasedRecords.Where(r => r.baseRecord != null).ToList();
 		List<MarketCity> cities = desk.WorkedCities.Select(DistanceModel.GetCityById).Where(c => c != null).ToList();
 		if (released.Count == 0 || cities.Count == 0)
@@ -4064,6 +3578,8 @@ public partial class PlayerDeskPanel : Control {
 			var recPick = Option();
 			recPick.CustomMinimumSize = new Vector2(260, 36);
 			foreach (RecordRuntimeData r in released) recPick.AddItem($"\"{r.baseRecord.title}\"");
+			recPick.Selected = Math.Max(0, released.FindIndex(r => r.baseRecord.recordId == promoManRecord));
+			recPick.ItemSelected += i => promoManRecord = released[(int)i].baseRecord.recordId;
 			recRow.AddChild(recPick);
 			content.AddChild(recRow);
 
@@ -4073,6 +3589,8 @@ public partial class PlayerDeskPanel : Control {
 			var cityPick = Option();
 			cityPick.CustomMinimumSize = new Vector2(260, 36);
 			foreach (MarketCity c in cities) cityPick.AddItem(c.name);
+			cityPick.Selected = Math.Max(0, cities.FindIndex(c => c.cityId == promoManTown));
+			cityPick.ItemSelected += i => promoManTown = cities[(int)i].cityId;
 			cityRow.AddChild(cityPick);
 			content.AddChild(cityRow);
 
@@ -4216,8 +3734,9 @@ public partial class PlayerDeskPanel : Control {
 		var node = new Label { Text = text };
 		bool file = FilesOpen && cashSlip.Visible;
 		node.AddThemeFontSizeOverride("font_size", file ? 21 : 20);
-		node.AddThemeFontOverride("font", file ? PaperTheme.Print : PaperTheme.SansBold);
-		node.AddThemeColorOverride("font_color", file && currentTab is 4 or LedgerTab ? new Color("294937") : Rust);
+		bool books = file && currentTab is 4 or LedgerTab;   // typed, like the dividers above them
+		node.AddThemeFontOverride("font", books ? PaperTheme.Elite : file ? PaperTheme.Print : PaperTheme.SansBold);
+		node.AddThemeColorOverride("font_color", books ? new Color("294937") : Rust);
 		if (formDepth > 0) StyleFormHeading(node);
 		if (help == null) { content.AddChild(node); return node; }
 		var row = new HBoxContainer();
@@ -4255,7 +3774,7 @@ public partial class PlayerDeskPanel : Control {
 
 
 	private void Body(string text, Control parent = null) {
-		var node = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+		var node = new Label { Text = CompositionCatalogService.Billed(text), AutowrapMode = TextServer.AutowrapMode.WordSmart };
 		bool file = FilesOpen && cashSlip.Visible;
 		if (file) node.AddThemeFontOverride("font", PaperTheme.Typed);
 		node.AddThemeFontSizeOverride("font_size", file ? 17 : 16);
@@ -4371,7 +3890,7 @@ public partial class PlayerDeskPanel : Control {
 			}
 			if (o.Route == "Artist buy-in") {
 				var buy = Btn("VIEW ARTIST BUY-IN  ›");
-				buy.Pressed += () => { sectionOpen["buyin"] = true; distributionPage = DistributionPage.Deals; OpenAtTab("DISTRIBUTION"); };
+				buy.Pressed += () => { distributionPage = DistributionPage.Deals; OpenAtTab("DISTRIBUTION"); };
 				detail.AddChild(buy);
 			}
 			content.AddChild(detail);

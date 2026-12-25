@@ -16,93 +16,97 @@ public partial class PlayerDeskPanel {
 	}
 
 	private void DrawStockBook(PlayerDesk desk) {
-		Heading("STOCK BOOK", "Reserved copies are spoken for but still in the office. Shelf counts stay with the shops until you call.");
-		Body($"{desk.OfficeCopiesOnSite:N0} of {desk.OfficeStorageCapacity:N0} copies on the premises" +
-			(desk.OfficeOverflowWeekly > 0 ? $" · overflow storage ${desk.OfficeOverflowWeekly:F0} a week" : ""));
-		if (desk.StorageWarning() is { } warning) Body(warning);
+		Section("STOCK BOOK", "Reserved copies are spoken for but still in the office. Shelf counts stay with the shops until you call.");
 		var rows = desk.OfficeStockBook().Select(r => LedgerTable.Entry(r.Title, $"{r.Free:N0}", $"{r.Promo:N0}", $"{r.Reserved:N0}",
-			$"{r.InTransit:N0}", $"{r.AtPlant:N0}")).ToArray();
-		if (rows.Length > 0)
-			content.AddChild(new LedgerTable().Set("COPIES", new[] { "Title", "Free", "Promo", "Reserved", "In transit", "At plant" }, rows));
+			$"{r.InTransit:N0}", $"{r.AtPlant:N0}")).ToList();
+		if (rows.Count == 0) rows.Add(LedgerTable.Entry("Nothing pressed yet", "—", "—", "—", "—", "—"));
+		content.AddChild(new LedgerTable().Stationery(accounts: true).Set($"{desk.OfficeCopiesOnSite:N0} of {desk.OfficeStorageCapacity:N0} copies on the premises",
+			new[] { "Title", "Free", "Promo", "Reserved", "In transit", "At plant" }, rows));
+		if (desk.OfficeOverflowWeekly > 0) Line($"Overflow storage ${desk.OfficeOverflowWeekly:F0} a week.");
+		if (desk.StorageWarning() is { } warning) Line(warning, 16, null, Rust);
 	}
 
 	private void DrawPickTickets(PlayerDesk desk) {
-		Heading("PICK TICKETS");
+		Section("PICK TICKETS");
 		if (desk.Office.PickTickets.Count == 0) {
-			Body("Nothing waiting to be packed. Reserve copies on a shop's reorder, then hand the carton to the help.");
+			Line("Nothing waiting to be packed. Reserve copies on a shop's reorder, then hand the carton to the help.");
 			return;
 		}
-		foreach (var ticket in desk.Office.PickTickets.OrderBy(t => t.Number).ToArray()) {
-			int copies = desk.ReservedOfficeCopies(ticket.RecordId);
-			var order = desk.OrdersAt(ticket.StopId, ticket.RecordId).FirstOrDefault();
-			if (order != null) copies = order.ReservedCopies;
-			string progress = ticket.Worker == null ? "Waiting for someone to pack it"
-				: $"{ticket.Worker} · {Math.Max(0, ticket.Minutes - ticket.MinutesDone)}m left";
-			Body($"Ticket {ticket.Number} · {copies:N0} of “{desk.TitleForRecord(ticket.RecordId)}” for {desk.ShipmentShopName(ticket.StopId)} · {progress}");
-			int number = ticket.Number;
-			OfficeButton(desk, $"PULL TICKET {number}", () => Act(() => {
-				bool ok = desk.PullPickTicket(number, out string message);
-				Say(message, ok);
-				return ok;
-			}));
-		}
+		SideBySide(2, () => {
+			foreach (var ticket in desk.Office.PickTickets.OrderBy(t => t.Number).ToArray()) {
+				int copies = desk.ReservedOfficeCopies(ticket.RecordId), number = ticket.Number;
+				var order = desk.OrdersAt(ticket.StopId, ticket.RecordId).FirstOrDefault();
+				if (order != null) copies = order.ReservedCopies;
+				OnPaper(ShippingTagStyle.Make(), () => {
+					SlipHead($"TICKET {number}", new Color("6b3a1c"));
+					Line(desk.ShipmentShopName(ticket.StopId), 18, PaperTheme.Elite);
+					Line($"{copies:N0} of “{desk.TitleForRecord(ticket.RecordId)}”");
+					Line(ticket.Worker == null ? "Waiting for someone to pack it." : $"{ticket.Worker}, {Math.Max(0, ticket.Minutes - ticket.MinutesDone)}m left.", 15, PaperTheme.SerifItalic);
+					SlipDo(desk, $"PULL TICKET {number}", () => (desk.PullPickTicket(number, out string m), m));
+				}).SizeFlagsVertical = SizeFlags.Fill;
+			}
+		});
 	}
 
 	private void DrawSignatureBasket(PlayerDesk desk) {
-		Heading("SIGNATURE BASKET");
-		if (desk.Office.Standing == null) {
-			Body($"With a standing order the help may release reorders: {PlayerDesk.StandingDailyCopies} copies an account a day, " +
-				$"established cash accounts, carriage to ${PlayerDesk.StandingFreightLimit:F0}, no substitutions. Anything else waits here.");
-			OfficeButton(desk, "SIGN THE STANDING ORDER", () => Act(() => {
-				bool ok = desk.SignStandingOrder(out string message);
-				Say(message, ok);
-				return ok;
-			}));
-			return;
-		}
-		Body($"Standing order signed {LocalSceneRoomService.Date(desk.Office.Standing.SignedDay).ToHeadlineString()} · " +
-			$"{desk.Office.Standing.DailyCopies} copies an account a day · carriage to ${desk.Office.Standing.FreightLimit:F0}");
-		var waiting = desk.OfficeSignatureBasket().ToArray();
-		if (waiting.Length == 0) Body("Nothing outside the rule.");
+		var standing = desk.Office.Standing;
+		var waiting = standing == null ? Array.Empty<(PlayerDesk.InboundCall, string)>() : desk.OfficeSignatureBasket().ToArray();
+		Section("SIGNATURE BASKET");
 		foreach (var (order, difference) in waiting) {
-			Body($"{desk.ShipmentShopName(order.StopId)} · {order.RequestedQty:N0} of “{desk.TitleForRecord(order.RecordId)}”\n{difference}");
-			DrawShippingOrder(desk, order, desk.ShipmentShopName(order.StopId));
+			OnPaper(Slip("f4efda"), () => {
+				SlipHead("SHOP REORDER", CardPrint, "Your signature", RubberStamp.Blue);
+				Line(desk.ShipmentShopName(order.StopId), 18, PaperTheme.Elite);
+				Line($"{order.RequestedQty:N0} of “{desk.TitleForRecord(order.RecordId)}”");
+				Line(difference, 15, null, Rust);
+				DrawShippingOrder(desk, order, desk.ShipmentShopName(order.StopId));
+			});
 		}
-		OfficeButton(desk, "REVOKE THE STANDING ORDER", desk.RevokeStandingOrder);
+		WithForm(HouseForm(desk.Label, "Standing order", WorkOrder.Serial("standing:" + desk.Label.labelId), standing == null ? null : "IN FORCE", new Color("23603d")), () => {
+			if (standing == null) {
+				Line($"With this signed the help may release reorders: {PlayerDesk.StandingDailyCopies} copies an account a day, " +
+					$"established cash accounts, carriage to ${PlayerDesk.StandingFreightLimit:F0}, no substitutions. Anything else waits here.", 16);
+				Do(desk, "SIGN THE STANDING ORDER", () => (desk.SignStandingOrder(out string m), m));
+				return;
+			}
+			Line($"{standing.DailyCopies} copies an account a day, carriage to ${standing.FreightLimit:F0}. Signed {LocalSceneRoomService.Date(standing.SignedDay).ToHeadlineString()}.", 16);
+			if (waiting.Length == 0) Line("Nothing outside the rule.", 16);
+			Do(desk, "REVOKE THE STANDING ORDER", () => {
+				desk.RevokeStandingOrder();
+				return desk.Office.Standing == null ? (true, "Revoked. Cartons go out on your signature again.") : (false, "The standing order is still in force.");
+			});
+		});
 	}
 
 	private void DrawMoneyExceptions(PlayerDesk desk) {
 		if (desk.Office.Claims.Count == 0 && desk.Office.ShortPayments.Count == 0) return;
-		Heading("DISPUTES", "A short payment is already off your books. Getting any of it back takes a letter, and sometimes a collector's cut.");
-		foreach (var claim in desk.Office.Claims.ToArray()) {
-			Body($"Receipt {claim.Number} · {claim.Copies:N0} broken for {desk.ShipmentShopName(claim.StopId)} · ${claim.Charge:F2} carriage");
-			int number = claim.Number;
-			OfficeButton(desk, "FILE THE CARRIER CLAIM · 10m", () => Act(() => {
-				bool ok = desk.FileTransitClaim(number, out string message);
-				Say(message, ok);
-				return ok;
-			}));
-			if (desk.SecretaryCanDoBooks) OfficeButton(desk, $"HAVE {desk.OfficeEmployee.Person.Name.ToUpperInvariant()} FILE IT", () => Act(() => {
-				bool ok = desk.SecretaryFileClaim(number, out string message);
-				Say(message, ok);
-				return ok;
-			}));
-		}
-		foreach (var item in desk.Office.ShortPayments.ToArray()) {
-			string state = item.AnswerDay > 0 ? $"answer due {LocalSceneRoomService.Date(item.AnswerDay).ToHeadlineString()}"
-				: item.Stage == CollectionStage.Reminded ? "reminder ignored" : "for your decision";
-			Body($"{item.House} · invoice ${item.Face:F2} · ${item.Owed:F2} deducted · {state}" +
-				(item.FlaggedBy != null ? $"\n{item.FlaggedBy}: this deduction was already taken once." : ""));
-			string id = item.Id;
-			if (desk.SecretaryCanDoBooks && desk.CanPursue(item, CollectionStage.Reminded))
-				OfficeButton(desk, $"HAVE {desk.OfficeEmployee.Person.Name.ToUpperInvariant()} SEND A REMINDER", () => Act(() => {
-					bool ok = desk.SecretaryRemind(id, out string message);
-					Say(message, ok);
-					return ok;
-				}));
-			var held = item;
-			OfficeButton(desk, $"REVIEW {item.House.ToUpperInvariant()} · ${item.Owed:F2}", () => OpenShortPayment(desk, held));
-		}
+		Section("DISPUTES", "A short payment is already off your books. Getting any of it back takes a letter, and sometimes a collector's cut.");
+		SideBySide(2, () => {
+			foreach (var claim in desk.Office.Claims.ToArray()) {
+				int number = claim.Number;
+				OnPaper(Slip("ead39a", "8a6a34"), () => {
+					SlipHead($"CARRIER RECEIPT {number}", new Color("6b3a1c"), "Broken");
+					Line(desk.ShipmentShopName(claim.StopId), 18, PaperTheme.Elite);
+					Line($"{claim.Copies:N0} broken, ${claim.Charge:F2} carriage.");
+					SlipDo(desk, "FILE THE CARRIER CLAIM · 10m", () => (desk.FileTransitClaim(number, out string m), m));
+					if (desk.SecretaryCanDoBooks) SlipDo(desk, $"HAVE {desk.OfficeEmployee.Person.Name.ToUpperInvariant()} FILE IT", () => (desk.SecretaryFileClaim(number, out string m), m));
+				}).SizeFlagsVertical = SizeFlags.Fill;
+			}
+			foreach (var item in desk.Office.ShortPayments.ToArray()) {
+				var held = item;
+				string id = item.Id;
+				string state = item.AnswerDay > 0 ? $"Answer due {LocalSceneRoomService.Date(item.AnswerDay).ToHeadlineString()}."
+					: item.Stage == CollectionStage.Reminded ? "Reminder ignored." : "For your decision.";
+				OnPaper(Slip("d9e2cb", "6b7f58"), () => {
+					SlipHead("REMITTANCE", CardPrint, "Short");
+					Line(item.House, 18, PaperTheme.Elite);
+					Line($"${item.Owed:F2} taken off a ${item.Face:F2} invoice. {state}");
+					if (item.FlaggedBy != null) Line($"{item.FlaggedBy}: this deduction was already taken once.", 15, PaperTheme.SerifItalic, Rust);
+					if (desk.SecretaryCanDoBooks && desk.CanPursue(item, CollectionStage.Reminded))
+						SlipDo(desk, $"HAVE {desk.OfficeEmployee.Person.Name.ToUpperInvariant()} SEND A REMINDER", () => (desk.SecretaryRemind(id, out string m), m));
+					SlipButton(desk, $"REVIEW {item.House.ToUpperInvariant()} · ${item.Owed:F2}", () => OpenShortPayment(desk, held));
+				}).SizeFlagsVertical = SizeFlags.Fill;
+			}
+		});
 	}
 
 	private void OpenShortPayment(PlayerDesk desk, OfficeShortPayment item) {
@@ -123,11 +127,15 @@ public partial class PlayerDeskPanel {
 	}
 
 	private void DrawBackRoomHelp(PlayerDesk desk) {
-		Heading("BACK ROOM HELP");
-		foreach (var role in new[] { OfficeRole.ShippingClerk, OfficeRole.Distribution }) DrawCrewSlot(desk, role);
+		Section("BACK ROOM HELP");
+		CrewSlots(desk, "For the back room", OfficeRole.ShippingClerk, OfficeRole.Distribution);
 		if (desk.OfficeCrew(OfficeRole.Distribution) != null) DrawAccountTerms(desk);
 		if (desk.Office.Packer is { } packer)
-			Body($"{packer.Name} · Saturday packing · {LocalSceneRoomService.Date(packer.Day).ToHeadlineString()} · Paid ${packer.Pay:F2}");
+			OnPaper(Slip("f4efda"), () => {
+				SlipHead("SATURDAY PACKING", CardPrint, "Paid", new Color("23603d"));
+				Line(packer.Name, 18, PaperTheme.Elite);
+				Line($"{LocalSceneRoomService.Date(packer.Day).ToHeadlineString()}, ${packer.Pay:F2}");
+			});
 		else {
 			var quote = desk.OfficePackerQuote();
 			OfficeButton(desk, $"BOOK A SATURDAY PACKER · ${quote.Pay:F2}", () => Act(() => {
@@ -142,7 +150,7 @@ public partial class PlayerDeskPanel {
 	private void DrawAccountTerms(PlayerDesk desk) {
 		var accounts = desk.TermsAccounts().ToList();
 		if (accounts.Count == 0) return;
-		Heading("TERMS OF ACCOUNT", "For what ships from now on. The new paper needs your signature.");
+		Section("TERMS OF ACCOUNT", "For what ships from now on. The new paper needs your signature.");
 		foreach (var (id, name) in accounts) {
 			if (desk.TermsBlock(id) is { } block) Body($"{name} · {block}");
 			else Do(desk, id.StartsWith("onestop_", StringComparison.Ordinal) ? $"PUT {name.ToUpperInvariant()} ON CASH" : $"ASK {name.ToUpperInvariant()} FOR SHORTER TERMS",
@@ -153,25 +161,28 @@ public partial class PlayerDeskPanel {
 	private void DrawCrewSlot(PlayerDesk desk, OfficeRole role) {
 		string title = PlayerDesk.CrewTitle(role);
 		var skillNames = PlayerDesk.CrewSkillNames(role);
-		string Skills(OfficeCrewMember m) => string.Join(" · ", m.Skills.Select((s, i) => $"{skillNames[i]} {(s >= 75 ? "strong" : s >= 55 ? "sound" : "green")}"));
+		string Skills(OfficeCrewMember m) => m.Skills.Count == 0 ? "" : Remark(m.Skills.Select((s, i) => (skillNames[i].ToLowerInvariant(), s)).ToArray(),
+			score => score >= 75 ? "strong" : score >= 55 ? "sound" : "green");
 		if (desk.OfficeCrew(role) is { } member) {
 			string status = member.Paused ? "PAYROLL ON HOLD" : desk.SceneDay < member.StartDay
 				? "Starts " + LocalSceneRoomService.Date(member.StartDay).ToHeadlineString()
 				: $"Next payday {LocalSceneRoomService.Date(member.PaidThrough).ToHeadlineString()}";
-			Body($"{member.Name} · {title} · ${member.Guarantee:F2} a week · {status}\n{Skills(member)}{CrewTerms(member)}");
-			DrawPromotionOffers(desk, role);
+			var info = PersonnelCard(content, Portraits.Crew(member.Name), member.Name, $"{title.ToUpperInvariant()}, ${member.Guarantee:F2} A WEEK",
+				$"{status}\n{Skills(member)}{CrewTerms(member)}");
+			var actions = CardRow(info);
 			if (member.Paused)
 				OfficeButton(desk, $"PAY ${member.Arrears:F2} AND RESUME", () => Act(() => {
 					bool ok = desk.SettleCrewArrears(role, out string message);
 					Say(message, ok);
 					return ok;
-				}));
+				}), into: actions);
 			OfficeButton(desk, $"RELEASE {member.Name.ToUpperInvariant()}", () => {
 				var paper = PaperModal.Open(this, "END EMPLOYMENT");
 				paper.AddText("Earned wages are due on release. Unfinished tickets stay in the basket.");
-				paper.AddButton("CONFIRM RELEASE", () => desk.DismissCrewMember(role), PaperModal.ButtonKind.Danger);
+				paper.AddButton("CONFIRM RELEASE", () => ActSay(() => (desk.DismissCrewMember(role, out string m), m)), PaperModal.ButtonKind.Danger);
 				paper.AddButton("KEEP EMPLOYEE", null);
-			});
+			}, into: actions);
+			DrawPromotionOffers(desk, role);
 			return;
 		}
 		var search = desk.OfficeCrewRecruitment;
@@ -181,26 +192,61 @@ public partial class PlayerDeskPanel {
 				return;
 			}
 			foreach (var person in search.Applicants) {
-				Body($"{person.Name} · {title} · ${person.Guarantee:F2} a week · {person.LastJob}\n{Skills(person)}{CrewTerms(person)}");
+				var info = PersonnelCard(content, Portraits.Crew(person.Name), person.Name, $"APPLICATION: {title.ToUpperInvariant()}",
+					$"${person.Guarantee:F2} a week. {person.LastJob}.\n{Skills(person)}{CrewTerms(person)}", clipped: true);
 				string name = person.Name;
 				OfficeButton(desk, $"HIRE {name.ToUpperInvariant()}", () => Act(() => {
 					bool ok = desk.SignCrewMember(name, out string message);
 					Say(message, ok);
 					return ok;
-				}));
+				}), into: CardRow(info));
 			}
 			return;
 		}
-		if (desk.CrewHireBlock(role) is { } block) {
-			Body($"{title} · {block}");
+		// A post that can't be filled is left out; the roster says why once.
+		if (search == null && desk.CrewHireBlock(role) == null) AdvertiseButton(desk, role);
+	}
+
+	/// <summary>Whoever holds these posts, then one help-wanted card for the ones that could be filled today.</summary>
+	private void CrewSlots(PlayerDesk desk, string post, params OfficeRole[] roles) {
+		bool Open(OfficeRole role) => desk.OfficeCrew(role) == null && desk.OfficeCrewRecruitment == null && desk.CrewHireBlock(role) == null;
+		foreach (var role in roles.Where(r => !Open(r))) DrawCrewSlot(desk, role);
+		var open = roles.Where(Open).ToList();
+		if (open.Count == 0) return;
+		HelpWanted(post, () => {
+			var row = new HFlowContainer();
+			row.AddThemeConstantOverride("h_separation", 10);
+			content.AddChild(row);
+			foreach (var role in open) AdvertiseButton(desk, role, row);
+		});
+	}
+
+	/// <summary>Whether DrawCrewSlot has anything to put on the page for this role.</summary>
+	private static bool ShowsCrew(PlayerDesk desk, OfficeRole role) => desk.OfficeCrew(role) != null || desk.OfficeCrewRecruitment?.Role == role ||
+		desk.OfficeCrewRecruitment == null && desk.CrewHireBlock(role) == null;
+
+	private void AdvertiseButton(PlayerDesk desk, OfficeRole role, Container into = null) {
+		string title = PlayerDesk.CrewTitle(role);
+		OfficeButton(desk, $"ADVERTISE FOR {("AEIOU".IndexOf(char.ToUpperInvariant(title[0])) >= 0 ? "AN" : "A")} {title.ToUpperInvariant()} · ${PlayerDesk.CrewSearchFee:F0}", () => Act(() => {
+			bool ok = desk.StartCrewSearch(role, out string message);
+			Say(message, ok);
+			return ok;
+		}), into: into);
+	}
+
+	/// <summary>Posts that could be filled from here today, on one card. One search runs at a time.</summary>
+	private void DrawCrewOpenings(PlayerDesk desk) {
+		if (desk.OfficeCrewRecruitment is { } search) {
+			if (desk.OfficeCrew(search.Role) == null) DrawCrewSlot(desk, search.Role);
 			return;
 		}
-		if (search == null)
-			OfficeButton(desk, $"ADVERTISE FOR {("AEIOU".IndexOf(char.ToUpperInvariant(title[0])) >= 0 ? "AN" : "A")} {title.ToUpperInvariant()} · ${PlayerDesk.CrewSearchFee:F0}", () => Act(() => {
-				bool ok = desk.StartCrewSearch(role, out string message);
-				Say(message, ok);
-				return ok;
-			}));
+		var open = Enum.GetValues<OfficeRole>().Where(r => desk.OfficeCrew(r) == null && desk.CrewHireBlock(r) == null).ToList();
+		if (open.Count == 0) return;
+		HelpWanted("Elsewhere in the office", () => {
+			var row = new HFlowContainer();
+			content.AddChild(row);
+			foreach (var role in open) AdvertiseButton(desk, role, row);
+		});
 	}
 
 	/// <summary>The trait, and whatever the job pays beyond the wage.</summary>
@@ -209,12 +255,15 @@ public partial class PlayerDeskPanel {
 		(person.Points > 0 ? $"\n{person.Points:F0}% of what the label takes in on the sides of dates they run" : "") +
 		(person.Commission > 0 ? $"\n{person.Commission:F0}% of the arrears they collect" : "");
 
-	private void DrawPromotionOffers(PlayerDesk desk, OfficeRole? from) {
+	/// <param name="ready">True for only the desks on offer today, false for only the progress toward the rest.</param>
+	private void DrawPromotionOffers(PlayerDesk desk, OfficeRole? from, bool? ready = null) {
 		foreach (var to in PlayerDesk.PromotionsFrom(from)) {
 			if (desk.AssignmentsToward(from, to) == 0) continue;
 			string title = PlayerDesk.CrewTitle(to);
-			if (desk.PromotionBlock(from, to) is { } block) {
-				Body($"Toward the {title.ToLowerInvariant()}'s desk · {block}");
+			string block = desk.PromotionBlock(from, to);
+			if (ready == (block != null)) continue;
+			if (block != null) {
+				Body($"Toward the {title.ToLowerInvariant()}'s desk: {block}");
 				continue;
 			}
 			float wage = desk.PromotionWage(from, to);
@@ -234,7 +283,14 @@ public partial class PlayerDeskPanel {
 	private void DrawOfficePapers(PlayerDesk desk) {
 		if (desk.Office.Papers.Count == 0) return;
 		if (!ExpandFile("officepapers", "FILED CARBONS", Plural.Of(desk.Office.Papers.Count, "paper"))) return;
-		foreach (var paper in desk.Office.Papers)
-			Body($"{LocalSceneRoomService.Date(paper.Day).ToShortString()} · {paper.Title}\n{paper.Text}");
+		SideBySide(2, () => {
+			int copy = 0;
+			foreach (var paper in desk.Office.Papers)
+				OnPaper(Slip(copy++ % 2 == 0 ? "f3e3a0" : "eec9bd", "a08a5c"), () => {
+					SlipHead(LocalSceneRoomService.Date(paper.Day).ToHeadlineString().ToUpperInvariant(), Heard);
+					Line(paper.Title, 16, PaperTheme.TypedBold, new Color("33405e"));
+					Line(paper.Text, 14, null, new Color("33405e"));   // the blue of the carbon, not the ribbon
+				}).SizeFlagsVertical = SizeFlags.Fill;
+		});
 	}
 }

@@ -1727,8 +1727,8 @@ public partial class PlayerDesk : Node {
 
 	public bool AddToNotebook(Prospect prospect, out string message) {
 		if (prospect?.Artist == null) { message = "No act selected."; return false; }
-		if (notebook.Any(entry => entry.Artist?.artistId == prospect.Artist.artistId)) { message = "Already in your notebook."; return false; }
-		if (notebook.Count >= 6) { message = "The notebook is full. Remove an act before adding another."; return false; }
+		if (notebook.Any(entry => entry.Artist?.artistId == prospect.Artist.artistId)) { message = "They already have a card."; return false; }
+		if (notebook.Count >= 6) { message = "There's no room for another card. Remove one first."; return false; }
 		var entry = new WatchNote {
 			Artist = prospect.Artist, Venue = prospect.Venue, CityId = prospect.CityId, SceneRoomId = prospect.SceneRoomId, SceneBillId = prospect.SceneBillId, SourceConnectionId = prospect.SourceConnectionId,
 			LastSeen = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate,
@@ -1741,8 +1741,8 @@ public partial class PlayerDesk : Node {
 		entry.FirstNoted = entry.LastSeen;
 		entry.Rough = prospect.Rough;
 		notebook.Add(entry);
-		Note($"Added {prospect.Artist.stageName} to the A&R notebook.");
-		message = $"{prospect.Artist.stageName} is in your notebook.";
+		Note($"Made a card for {prospect.Artist.stageName}.");
+		message = $"{prospect.Artist.stageName} has a card in the box.";
 		Changed?.Invoke();
 		return true;
 	}
@@ -1757,7 +1757,7 @@ public partial class PlayerDesk : Node {
 	public bool RevisitNotebookAct(string artistId, out string message) {
 		if (HasScoutingEvidence(artistId)) return OpenScoutingDossier(artistId, out message);
         WatchNote entry = notebook.FirstOrDefault(item => item?.Artist?.artistId == artistId);
-		if (entry?.Artist == null) { message = "That act is no longer in the notebook."; return false; }
+		if (entry?.Artist == null) { message = "That act is no longer in the box."; return false; }
 		if (!string.IsNullOrEmpty(entry.Artist.labelId)) { message = $"{entry.Artist.stageName} signed with another label."; return false; }
 		if (slate.Any(prospect => prospect.Artist?.artistId == artistId)) { message = "They're already on the pad."; return true; }
 		if (!VenueOpenNow(entry.Venue, out message)) return false;

@@ -206,17 +206,17 @@ public partial class PlayerDesk {
 		return step switch {
 			// The first appointment teaches the book, once (§4c): pick a time, write it down, and turn up. Nobody reminds you.
 			FirstWeekStep.Answer when pending == ScoutingApproachStepKind.Parents => (ExecutiveVoice.Street, StrongVoice(ExecutiveVoice.Street)
-				? "That's a yes, but somebody in that act is under 21, and in this business the mother signs. Pick a Sunday and write it in the book: a mother doesn't set a place twice, and nobody in this office is going to remind you. Eat what's put in front of you and tell her the truth about the money."
-				: "They said yes, but one of them's under 21, so a parent signs. Pick a Sunday, write it in the book, and don't miss it."),
+				? "That's a yes, but somebody in that act is under 21, and in this business the mother signs. Pick a Sunday and write it in your diary: a mother doesn't set a place twice, and nobody in this office is going to remind you. Eat what's put in front of you and tell her the truth about the money."
+				: "They said yes, but one of them's under 21, so a parent signs. Pick a Sunday, write it in your diary, and don't miss it."),
 			FirstWeekStep.Answer when pending == ScoutingApproachStepKind.Manager => (ExecutiveVoice.Suit, StrongVoice(ExecutiveVoice.Suit)
-				? $"A yes with a manager attached means the paper goes through {him}. {He}'ll give you two times: take one and write it in the book, because nobody in this office is going to remind you. Then be there on the hour. Listen more than you talk: whatever {he} asks for, {he}'ll ask for again at the table."
-				: $"They've got a manager, so it goes through {him}. Take one of {his} times, write it in the book, and turn up."),
+				? $"A yes with a manager attached means the paper goes through {him}. {He}'ll give you two times: take one and write it in your diary, because nobody in this office is going to remind you. Then be there on the hour. Listen more than you talk: whatever {he} asks for, {he}'ll ask for again at the table."
+				: $"They've got a manager, so it goes through {him}. Take one of {his} times, write it in your diary, and turn up."),
 			FirstWeekStep.Answer when pending == ScoutingApproachStepKind.Holdout => (ExecutiveVoice.Ear, StrongVoice(ExecutiveVoice.Ear)
 				? "One of them isn't sold, and a band moves at the speed of its slowest yes. Be in the room for their next set. A holdout comes round for a label that turns up."
 				: "One of them's not sure. Go to their next set and stand where they can see you."),
 			FirstWeekStep.Hear => (ExecutiveVoice.Ear, StrongVoice(ExecutiveVoice.Ear)
 				? "Handbills lie and so do managers. A set doesn't. Pick a room tonight, stand near the back, and I'll tell you what I heard."
-				: "Don't ask me who's good. I can tell you who was loud. Go hear a set anyway: what we hear goes in the notebook, and that's more than a handbill gives you."),
+				: "Don't ask me who's good. I can tell you who was loud. Go hear a set anyway: what we hear goes on a card, and that's more than a handbill gives you."),
 			FirstWeekStep.Ask => (ExecutiveVoice.Street, StrongVoice(ExecutiveVoice.Street)
 				? "Most acts on a bill would jump at a record, but there's always something: a kid whose mother has to sign, a manager who wants his sit-down, a steady job. So ask if they'd hear an offer. It's free, and they'll tell you straight. If somebody's already shopping, skip the asking and sit down on terms."
 				: "I couldn't tell you who's shopping in this town. Nobody can till you ask. It's free, and they'll tell you why if it's no."),
@@ -289,13 +289,13 @@ public partial class PlayerDesk {
 		// The appointment book: their times, the book itself, and the day it's for.
 		if (target.EndsWith("suits me.", System.StringComparison.Ordinal))
 			return (ExecutiveVoice.Street, "Pick one and write it down. Nobody in this office is going to remind you.");
-		if (target == "THE BOOK")
-			return (ExecutiveVoice.Street, "Check the book. It's today, isn't it? The book won't tell you. You have to look.");
+		if (target is "DIARY" or "THE BOOK")
+			return (ExecutiveVoice.Street, "Check your diary. It's today, isn't it? It won't tell you. You have to look.");
 		// Hours to spare before today's visit: use them, and be back to leave on time.
-		if (FirstWeekVisitLater && FirstWeekVisit is { } later && (several || target is "GO & WAIT" or "LISTEN" or "WAIT 1h" or "WAIT 3h")) {
+		if (FirstWeekVisitLater && FirstWeekVisit is { } later && (several || target is "PICK A SET" or "GO & WAIT" or "LISTEN" or "WAIT 1h" or "WAIT 3h")) {
 			string at = ClockText(later.Minute ?? 0), leave = ClockText(FirstWeekLeaveAt ?? 0);
 			string who = later.Kind == ScoutingApproachStepKind.Parents ? "Dinner" : later.Who.Split(' ')[0];
-			return (ExecutiveVoice.Suit, several || target == "GO & WAIT"
+			return (ExecutiveVoice.Suit, several || target is "PICK A SET" or "GO & WAIT"
 				? $"{who} isn't till {at}. The day's yours till {leave}: hear a set that's done by then. Don't sit in a waiting room all day."
 				: target == "LISTEN" ? $"Listen, then get out. You leave for {who} at {leave}."
 				: $"Nothing on that's over by {leave}. Sit by the phone till it's time to go.");
@@ -303,12 +303,14 @@ public partial class PlayerDesk {
 		if (Is("GO THERE"))
 			return (ExecutiveVoice.Suit, "Time to go. Early is on time.");
 		if (target == "END THE DAY" && FirstWeekVisit is { } visit && Booked(visit))
-			return (ExecutiveVoice.Fixer, "It's in the book. Nothing to do about it till the day. Go home.");
+			return (ExecutiveVoice.Fixer, "It's in the diary. Nothing to do about it till the day. Go home.");
 		if (step == FirstWeekStep.Sign && FatigueSigningBlock != null && target is "NOT NOW" or "END THE CONVERSATION" or "END THE DAY")
 			return FatigueTableTomorrow();
-		if (target is "TALK TO THEM" or "SIT DOWN ON TERMS" or "LET THEM GO")
-			return (ExecutiveVoice.Street, "You can talk to them now, or leave their name in the notebook and hear somebody else.");
-		if (several || target is "GO & WAIT")
+		if (target is "TALK TO THEM" or "SIT DOWN ON TERMS" or "KEEP THE CARD" or "TOSS IT" or "LET THEM GO")
+			return (ExecutiveVoice.Street, "You can talk to them now, or put their card in the box and hear somebody else.");
+		if (target == "GO & WAIT" && !several)
+			return (ExecutiveVoice.Street, "That one? Fine. Get your coat. If they're not on yet, you stand there till they are.");
+		if (several || target == "PICK A SET")
 			return (ExecutiveVoice.Street, step == FirstWeekStep.Hear && !scoutingKnowledge.Dossiers.Any(d => HasScoutingEvidence(d.ArtistId))
 				? "You have no clue how this all works, do you? We need to sign a fuckin' act! Pick a room. Any of them."
 				: "Somebody else, then. Pick a set and get out the door.");

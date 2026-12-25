@@ -61,6 +61,8 @@ public partial class PlayerDesk {
     }
     public bool HasScoutingEvidence(string artistId) => scoutingKnowledge.Dossiers.Any(d => d.ArtistId == artistId &&
         d.Observations.Any(o => o.Kind == ScoutingEvidenceKind.Performance));
+    /// <summary>The player kept this act's card: worth another listen.</summary>
+    public bool IsKeeper(string artistId) => scoutingKnowledge.Dossiers.Any(d => d.ArtistId == artistId && d.Priority is ScoutingPriority.Watch or ScoutingPriority.Pursue);
     public bool SetScoutingPriority(string artistId, ScoutingPriority priority) {
         var dossier = scoutingKnowledge.Dossiers.FirstOrDefault(d => d.ArtistId == artistId);
         if (dossier == null || !Enum.IsDefined(priority)) return false;
@@ -213,6 +215,13 @@ public partial class PlayerDesk {
         return ScoutingImpressionPhrases.Describe(facts).Select(a => (a.Axis, a.Read, a.RoomNote,
             kind.HasValue && a.RoomNote != null ? SceneRoomCharacter.Masks(kind.Value, AxisQuestion(a.Axis)) : null)).ToArray();
     }
+    /// <summary>The one line on an act's card: the best and worst of the last set heard, in a scout's shorthand. Null before a set.</summary>
+    public string ScoutingCardLine(string artistId) {
+        var dossier = scoutingKnowledge.Dossiers.FirstOrDefault(d => d.ArtistId == artistId);
+        var last = dossier == null ? null : ScoutingComparison.Performances(dossier).LastOrDefault();
+        return last?.Interpretation == null ? null : ScoutingImpressionPhrases.CardLine(ImpressionFactsFor(last, ArtistManager.Instance?.GetArtist(artistId)));
+    }
+    public bool HasFoundingAct => scoutingKnowledge.FoundingAct != null;
     private static ScoutingQuestion AxisQuestion(string axis) => axis switch {
         "Vocals" => ScoutingQuestion.Vocals, "Material" => ScoutingQuestion.Material, "Stage presence" => ScoutingQuestion.Stage, _ => ScoutingQuestion.Ensemble
     };

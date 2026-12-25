@@ -159,7 +159,7 @@ public static class ActHistory {
         if (includeCredits) {
             if (!string.IsNullOrWhiteSpace(s?.producerName) && s.takeId == null) lines.Add("Produced by "+s.producerName);
             var writers = entry.writerNames?.Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().ToArray();
-            if (writers?.Length > 0) lines.Add("Written by "+string.Join(", ",writers));
+            if (writers?.Length > 0) lines.Add(CompositionCatalogService.Billed("Written by "+string.Join(", ",writers)));
             if (s?.credits?.Length > 0) lines.Add(string.Join(", ",s.credits));
         }
         return lines;

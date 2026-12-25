@@ -11,11 +11,30 @@ public partial class PlayerDeskPanel {
 	private float routeLimit = 70f, promoRate = 75f;
 	private readonly List<string> dateSongs = new(), routeTowns = new(), promoTowns = new(), pianoSongs = new();
 
+	/// <summary>A question on a printed form: what's asked on the left, and a box to tick by each answer.</summary>
 	private HFlowContainer Choices(string caption, IEnumerable<(string Text, bool Selected, Action Pick)> items) {
-		if (caption != null) Body(caption);
-		var row = new HFlowContainer();
-		foreach (var (text, selected, pick) in items) row.AddChild(FileChoice(text, selected, () => { pick(); RefreshKeepingScroll(); }));
-		content.AddChild(row);
+		var line = new HBoxContainer();
+		line.AddThemeConstantOverride("separation", 12);
+		content.AddChild(line);
+		if (caption != null) {
+			var asked = PosterLine(caption, PaperTheme.SansSemiBold, 15, Ink, false);
+			asked.CustomMinimumSize = new Vector2(150, 0);
+			asked.SizeFlagsVertical = SizeFlags.ShrinkBegin;
+			asked.AddThemeStyleboxOverride("normal", new StyleBoxEmpty { ContentMarginTop = 5 });
+			line.AddChild(asked);
+		}
+		var row = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+		foreach (var (text, selected, pick) in items) {
+			var box = Btn(text);
+			box.CustomMinimumSize = new Vector2(0, 32);
+			box.AddThemeFontOverride("font", PaperTheme.Typed);
+			box.AddThemeFontSizeOverride("font_size", 16);
+			box.AddThemeStyleboxOverride("normal", TickBoxStyle.Make(selected));
+			foreach (string state in new[] { "hover", "pressed", "hover_pressed" }) box.AddThemeStyleboxOverride(state, TickBoxStyle.Make(selected, hot: true));
+			box.Pressed += () => { pick(); RefreshKeepingScroll(); };
+			row.AddChild(box);
+		}
+		line.AddChild(row);
 		return row;
 	}
 
@@ -39,7 +58,6 @@ public partial class PlayerDeskPanel {
 	// ---- FIELD ------------------------------------------------------------------------------------------------------
 
 	private void DrawOfficeField(PlayerDesk desk) {
-		Body($"{desk.OfficeStaffCount} of {PlayerDesk.PremisesStaffCap(desk.OfficePremisesLevel)} on the payroll for this office.");
 		DrawCallers(desk);
 		DrawArtistsAndRepertoire(desk);
 		DrawRoad(desk);
@@ -47,31 +65,43 @@ public partial class PlayerDeskPanel {
 	}
 
 	private void DrawCallers(PlayerDesk desk) {
-		Heading("AT THE DOOR", "Unannounced callers and the scout's reports. A tape waits until somebody plays it.");
+		Section("AT THE DOOR", "Unannounced callers and the scout's reports. A tape waits until somebody plays it.");
 		var open = desk.Field.WalkIns.Where(w => w.State is WalkInState.Waiting or WalkInState.Heard).Take(8).ToList();
-		if (open.Count == 0) Body("Nobody waiting.");
-		foreach (var visit in open) {
-			string how = visit.Scouted ? $"reported by {visit.ReceivedBy}" : $"received by {visit.ReceivedBy}";
-			string read = visit.State == WalkInState.Heard ? $"{visit.Verdict} — {visit.HeardBy}" : visit.Tape ? "Tape not played yet" : "Left a name, no tape";
-			Body($"{visit.Name} · {LocalSceneRoomService.Date(visit.Day).ToShortString()} · {how}\n{read}");
-			int number = visit.Number;
-			if (visit.State == WalkInState.Waiting && visit.Tape) Do(desk, $"HEAR {visit.Name.ToUpperInvariant()} · 15m", () => (desk.HearWalkIn(number, out string m), m));
-			Do(desk, $"PUT {visit.Name.ToUpperInvariant()} IN THE NOTEBOOK", () => (desk.NoteWalkIn(number, out string m), m));
-			Do(desk, visit.Tape ? "SEND THE TAPE BACK" : "FILE THE CARD", () => (desk.ReturnWalkIn(number, out string m), m));
-		}
-		if (ExpandFile("rejectpile", "DEALT WITH", Plural.Of(desk.Field.WalkIns.Count - desk.Field.WalkIns.Count(w => w.State is WalkInState.Waiting or WalkInState.Heard), "card")))
+		if (open.Count == 0) Line("Nobody waiting.");
+		else SideBySide(2, () => { foreach (var visit in open) CallerSlip(desk, visit); });
+		int dealt = desk.Field.WalkIns.Count(w => w.State is WalkInState.Returned or WalkInState.Noted);
+		if (dealt > 0 && ExpandFile("rejectpile", "DEALT WITH", Plural.Of(dealt, "card")))
 			foreach (var visit in desk.Field.WalkIns.Where(w => w.State is WalkInState.Returned or WalkInState.Noted))
-				Body($"{visit.Name} · {(visit.State == WalkInState.Noted ? "in the notebook" : "returned")}{(visit.Verdict != null ? $" · {visit.Verdict.ToLowerInvariant()}" : "")}");
+				Line($"{visit.Name}, {(visit.State == WalkInState.Noted ? "in the card box" : "returned")}{(visit.Verdict != null ? $". {visit.Verdict}" : "")}");
+	}
+
+	/// <summary>The pink slip the front desk fills in when somebody turns up.</summary>
+	private void CallerSlip(PlayerDesk desk, OfficeWalkIn visit) {
+		int number = visit.Number;
+		bool heard = visit.State == WalkInState.Heard;
+		OnPaper(Slip("efc4b8", "a86a5c"), () => {
+			SlipHead(visit.Scouted ? "FROM THE SCOUT" : "WHILE YOU WERE BUSY", new Color("7a2f26"), visit.Tape && !heard ? "Tape" : null, RubberStamp.Blue);
+			content.AddChild(PosterRule(new Color("7a2f26", .7f), 2));
+			Line(visit.Name, 20, PaperTheme.Elite);
+			Line($"{LocalSceneRoomService.Date(visit.Day).ToHeadlineString()}, {(visit.Scouted ? "reported" : "received")} by {visit.ReceivedBy}.", 14);
+			Line(heard ? $"{visit.Verdict}. {visit.HeardBy}" : visit.Tape ? "Tape not played yet." : "Left a name, no tape.", 17, PaperTheme.SerifItalic, CardPen);
+			if (visit.State == WalkInState.Waiting && visit.Tape) SlipDo(desk, $"HEAR {visit.Name.ToUpperInvariant()} · 15m", () => (desk.HearWalkIn(number, out string m), m));
+			SlipDo(desk, $"MAKE A CARD FOR {visit.Name.ToUpperInvariant()}", () => (desk.NoteWalkIn(number, out string m), m));
+			SlipDo(desk, visit.Tape ? "SEND THE TAPE BACK" : "FILE THE CARD", () => (desk.ReturnWalkIn(number, out string m), m));
+		}).SizeFlagsVertical = SizeFlags.Fill;
 	}
 
 	private void DrawArtistsAndRepertoire(PlayerDesk desk) {
-		Heading("A&R");
-		foreach (var role in new[] { OfficeRole.Scout, OfficeRole.Arranger, OfficeRole.Producer }) DrawCrewSlot(desk, role);
+		if (new[] { OfficeRole.Scout, OfficeRole.Arranger, OfficeRole.Producer }.Any(r => ShowsCrew(desk, r)) || desk.DateLeader != null ||
+				desk.Roster.Any(a => desk.IsRehearsing(a.artistId))) Section("A&R");
+		CrewSlots(desk, "For A&R", OfficeRole.Scout, OfficeRole.Arranger, OfficeRole.Producer);
 		DrawRehearsals(desk);
 		if (desk.OfficeCrew(OfficeRole.Scout) != null)
 			Do(desk, desk.Field.ScoutNights ? "CALL OFF THE NIGHT SCOUTING" : "SEND THE SCOUT OUT NIGHTS · $3", () => {
-				desk.SetScoutNights(!desk.Field.ScoutNights);
-				return (true, desk.Field.ScoutNights ? "The scout works the rooms on weekday nights." : "No more night rounds.");
+				bool wanted = !desk.Field.ScoutNights;
+				desk.SetScoutNights(wanted);
+				if (desk.Field.ScoutNights != wanted) return (false, "The scout's nights couldn't be changed.");
+				return (true, wanted ? "The scout works the rooms on weekday nights." : "No more night rounds.");
 			});
 		if (desk.DateLeader?.Name is { } leader) DrawProducerDate(desk, desk.Field.Date?.Producer ?? leader);
 	}
@@ -90,7 +120,11 @@ public partial class PlayerDeskPanel {
 	}
 
 	private void DrawProducerDate(PlayerDesk desk, string leader) {
-		Heading("A DATE WITHOUT YOU", $"{leader} runs it while you're elsewhere. The act, its people and the room are held from the moment you sign.");
+		WithForm(HouseForm(desk.Label, "Session order: a date without you", WorkOrder.Serial("date:" + desk.Label.labelId), desk.Field.Date == null ? null : "BOOKED", RubberStamp.Blue), () => ProducerDateForm(desk, leader));
+	}
+
+	private void ProducerDateForm(PlayerDesk desk, string leader) {
+		SmallPrint($"{leader} runs it while you're elsewhere. The act, its people and the room are held from the moment you sign.");
 		if (desk.Field.Date is { } booked) {
 			Body($"{booked.ActName} · {booked.RoomName} · {LocalSceneRoomService.Date(booked.Day).ToHeadlineString()} {PlayerDesk.ClockText(booked.Start)}, {booked.Hours}h · " +
 				$"not over ${booked.Budget:N0}{(booked.Running ? " · in the studio now" : "")}\n{string.Join(" / ", booked.Songs.Select(s => s.Title))}");
@@ -123,9 +157,14 @@ public partial class PlayerDeskPanel {
 	}
 
 	private void DrawRoad(PlayerDesk desk) {
-		Heading("THE ROAD", "He checks the shops before he asks anybody to play it.");
-		DrawCrewSlot(desk, OfficeRole.RoadRep);
+		if (!ShowsCrew(desk, OfficeRole.RoadRep)) return;
+		Section("THE ROAD", "He checks the shops before he asks anybody to play it.");
+		CrewSlots(desk, "For the road", OfficeRole.RoadRep);
 		if (desk.OfficeCrew(OfficeRole.RoadRep) == null) return;
+		WithForm(HouseForm(desk.Label, "Route sheet", WorkOrder.Serial("route:" + desk.Label.labelId), desk.Field.Route?.OutTown != null ? "OUT" : null, RubberStamp.Blue), () => RouteSheet(desk));
+	}
+
+	private void RouteSheet(PlayerDesk desk) {
 		if (desk.Field.Route is { } route) {
 			Body($"“{desk.TitleForRecord(route.RecordId)}” · {string.Join(", ", route.Towns.Select(CityLabel))} · up to ${route.ExpenseLimit:F0} a week, ${route.Spent:F2} spent" +
 				(route.OutTown != null ? $"\nOut in {CityLabel(route.OutTown)}, back about {PlayerDesk.ClockText(route.BackAt % 1440)}{(route.OwnersCar ? " — in your car" : "")}." : ""));
@@ -144,10 +183,17 @@ public partial class PlayerDeskPanel {
 	}
 
 	private void DrawPromotion(PlayerDesk desk) {
-		Heading("PROMOTION");
+		Section("PROMOTION");
 		var records = ReleasedTitles(desk).ToList();
-		if (records.Count == 0) { Body("Nothing released to promote."); DrawCrewSlot(desk, OfficeRole.NationalPromo); return; }
+		if (records.Count == 0) { Line("Nothing released to promote."); CrewSlots(desk, "For promotion", OfficeRole.NationalPromo); return; }
 		if (records.All(r => r.Id != promoRecord)) promoRecord = records[0].Id;
+		WithForm(HouseForm(desk.Label, "Contract promotion", WorkOrder.Serial("promo:" + desk.Label.labelId), desk.Field.Promo == null ? null : "SIGNED", RubberStamp.Blue), () => PromotionForm(desk, records));
+		CrewSlots(desk, "For promotion", OfficeRole.NationalPromo);
+		if (desk.OfficeCrew(OfficeRole.NationalPromo) == null) return;
+		OnPaper(Slip("f4efda", x: 22, y: 16), () => NationalPromotion(desk), 8);
+	}
+
+	private void PromotionForm(PlayerDesk desk, List<(string Id, string Title)> records) {
 		Choices("Record", records.Select(r => (r.Title, r.Id == promoRecord, (Action)(() => promoRecord = r.Id))));
 		if (desk.Field.Promo is { } promo) {
 			Body($"Contract on “{desk.TitleForRecord(promo.RecordId)}”: {string.Join(", ", promo.Cities.Select(CityLabel))} · ${promo.Cities.Count * promo.WeeklyPerCity:N0} a week · " +
@@ -155,16 +201,22 @@ public partial class PlayerDeskPanel {
 			Do(desk, "CANCEL THE CONTRACT", () => (desk.CancelContractPromo(out string m), m));
 		} else {
 			var towns = desk.WorkedCities.OrderBy(id => id, StringComparer.Ordinal).ToList();
+			if (towns.Count == 0) { Line("The promoter will only work a town you've called on yourself.", 16); return; }
 			Choices("Towns, up to four", towns.Select(id => (CityLabel(id), promoTowns.Contains(id), (Action)(() => Toggle(promoTowns, id, 4)))));
 			Choices("A town, a week", new[] { 50f, 75f, 100f }.Select(v => ($"${v:F0}", v == promoRate, (Action)(() => promoRate = v))));
 			int cities = promoTowns.Count;
 			Do(desk, $"SIGN FOUR WEEKS · ${PlayerDesk.ContractPromoCost(cities, promoRate):N0}", () => (desk.SignContractPromo(promoRecord, promoTowns, promoRate, out string m), m));
 		}
-		DrawCrewSlot(desk, OfficeRole.NationalPromo);
-		if (desk.OfficeCrew(OfficeRole.NationalPromo) == null) return;
+	}
+
+	private void NationalPromotion(PlayerDesk desk) {
+		SlipHead($"NATIONAL CAMPAIGN: “{desk.TitleForRecord(promoRecord).ToUpperInvariant()}”", CardPrint, desk.Field.Campaign == null ? null : "Running", RubberStamp.Blue);
 		if (desk.Field.Campaign is { } campaign) {
 			Body($"Calling stations on “{desk.TitleForRecord(campaign.RecordId)}” · tolls to ${campaign.TollCap:F0} a week");
-			Do(desk, "END THE CAMPAIGN", () => { desk.EndNationalCampaign(); return (true, "The campaign is closed."); });
+			Do(desk, "END THE CAMPAIGN", () => {
+				desk.EndNationalCampaign();
+				return desk.Field.Campaign == null ? (true, "The campaign is closed.") : (false, "The campaign is still running.");
+			});
 		} else if (desk.NationalCampaignBlock(promoRecord) is { } block) Body(block);
 		else Do(desk, "START THE NATIONAL CAMPAIGN · TOLLS TO $50", () => (desk.StartNationalCampaign(promoRecord, 50f, out string m), m));
 		DrawIssueAd(desk);
@@ -172,6 +224,8 @@ public partial class PlayerDeskPanel {
 
 	/// <summary>Stock on the shelves by territory, and space taken ahead in a dated issue.</summary>
 	private void DrawIssueAd(PlayerDesk desk) {
+		content.AddChild(PosterRule(new Color("a08a5c", .6f), 2));
+		SlipHead("SPACE IN THE TRADES", CardPrint);
 		var stock = desk.CampaignStock(promoRecord);
 		Body(stock.Count == 0 ? "On the shelves: none yet." : "On the shelves: " + string.Join(" · ",
 			stock.Select(s => $"{ChartManager.Instance?.GetRegionById(s.RegionId)?.regionName ?? s.RegionId} {s.Copies:N0}")) + ". Fridays are the stock date.");

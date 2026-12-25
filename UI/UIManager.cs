@@ -400,6 +400,8 @@ public partial class UIManager : Control
 				sittingCountdown.Text = days > 0 ? $"{days} DAYS TO SITTING" : "SITTING OPEN";
 			}
 		}
+		UpdateDeskCard(desk, covered);
+		if (!covered && desk?.TakeSettledConviction() is { } settled) ShowAnnouncement(settled);
 		UpdateOfficeNavigation(desk, covered);
 		if (showHud) {
 			mainHud.Refresh(desk, time);
@@ -801,7 +803,7 @@ public partial class UIManager : Control
 
 	public override void _Input(InputEvent input) {
 		if (ConvictionDrawerActive && !PaperModal.IsOpen && input.IsActionPressed("ui_cancel")) {
-			CloseConvictionDrawer();
+			if (convictionReveal != null) CloseConvictionReveal(toDrawer: false); else CloseConvictionDrawer();
 			GetViewport().SetInputAsHandled();
 			return;
 		}

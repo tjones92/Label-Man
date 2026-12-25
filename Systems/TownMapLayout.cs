@@ -58,6 +58,7 @@ internal sealed partial class TownMapLayout {
 
 	internal TownMapLayout(string cityId, IEnumerable<(string Id, bool IsShop)> stops) {
 		Plan = Sheets.GetValueOrDefault(cityId) ?? AdditionalSheets.GetValueOrDefault(cityId, TownPlan);
+		StreetNames = Streets.GetValueOrDefault(cityId) ?? Array.Empty<string>();
 		var positions = new Dictionary<string, Vector2>(StringComparer.Ordinal);
 		int shopIndex = 0, anchorIndex = 0;
 		foreach (var (id, isShop) in stops) {

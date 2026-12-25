@@ -262,6 +262,9 @@ public partial class CallerUiChecks : Node {
 			Check(Shows("Marian Wallace") && Shows("Already paid") && Nodes(panel).OfType<PortraitPhoto>().Any(p => p.IsVisibleInTree()),
 				"the personnel card shows the employee, photo and prepaid status");
 			await Screenshot("06-staff");
+			// The front desk's duties fold out under the card.
+			ButtonNamed("MARIAN’S DESK").EmitSignal(Button.SignalName.Pressed);
+			await Frame();
 			// Accounts sit between the phones and the mail, so the phones go down two places.
 			ButtonNamed("↓").EmitSignal(Button.SignalName.Pressed);
 			await Frame();
@@ -271,7 +274,8 @@ public partial class CallerUiChecks : Node {
 			Check(!Shows("The new office instructions are on file."), "priority changes do not post a confirmation");
 			ButtonNamed("PERSONNEL FILE").EmitSignal(Button.SignalName.Pressed);
 			await Frame();
-			Check(All().OfType<PaperModal>().Any(m => Nodes(m).OfType<LedgerTable>().Any()), "personnel file opens with qualifications");
+			// Marian's skills are all unset, so the file says one thing about the lot.
+			Check(All().OfType<PaperModal>().Any(m => Shows("Poor all round.")), "personnel file opens with a reference remark");
 			await CloseFolder();
 			Check(desk.RestoreState(upstairs, out message), message);
 			var oldPhoneArea = phoneButton.GetRect();
