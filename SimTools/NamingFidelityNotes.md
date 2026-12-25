@@ -782,3 +782,31 @@ Measured, one seed (`girltime-1001-209`, 209 weeks): 2.1, 2.4, 3.1, 5.1% of acts
 acts. History (new entries): 1.4, 2.9, 3.4, 6.6%. All vocal groups held 10.5-14.8%. Not run: other seeds, and 1964 on. Of groups formed
 in 1962, 84% are all women in Teen Pop, 60% in Soul and 47% in R&B, which is about as far as the rate can go.
 `act-release-years` now ends with `artistType,allWomanGroup`, so any run can report this.
+
+### Rates cut to moderate ones, and acts and labels taken off fixed dates (later on 2026-12-24)
+
+The multipliers above made 84% of 1962's Teen Pop groups all women, so they were replaced. `AllWomanGroupShare` now peaks at .50 Teen Pop,
+.42 Soul, .38 R&B and .12 Doo-Wop (1961-63), x.25 for acts signed at the opening, x.8 for the reserve, x.75 for 1960, then x.8, x.6, x.4 from
+1964. These still exceed the shares among first-time charting groups. One seed cannot compare rates (4 and 18 girl-group hits in 1963 at the
+same rates): use `girl_group_projection.py`, which weights every vocal group's results by its all-woman chance.
+
+`--period-type-mix-act-basis` put vocal groups at 24-26% of 1960-62 records, because it also changed the opening rosters.
+`--period-type-mix-later-acts` changes only the acts after them.
+
+Three worlds (`nat-1001`, `nat-2002`, `nat-3003`, 209 weeks) with `--personal-search-clocks --unsigned-acts-quit --weekly-contract-ends
+--seasonal-formation --seasonal-signing --label-own-calendars --varied-single-gap --period-type-mix-later-acts`; share of Hot 100 records:
+
+| | 1960 | 1961 | 1962 | 1963 |
+|---|---|---|---|---|
+| Vocal groups | 13.3% | 15.5% | 18.2% | 18.4% |
+| Real | 12.9% | 19.7% | 15.9% | 21.0% |
+| Girl groups, own hits | 0.6% | 1.1% | 2.3% | 3.7% |
+| Girl groups, projected | 1.0% | 1.6% | 2.6% | 3.2% |
+| Real | 1.4% | 2.9% | 3.4% | 6.6% |
+
+Against `vg-pat-1001` (label calendars and single gap off): busiest week of tier changes 58 -> 7-9; firings on days 1-7 35% -> 23-24%;
+solo acts quitting around New Year 2.7x -> 1.4-1.5x; follow-ups at exactly six weeks 12.8% -> out of the top six gaps; singles -1.9% to +0.9%.
+Dormant labels still closed on the 1st in those three; since fixed (`natd-1001`, 78 weeks: acts dropped on the 1st 41 -> 13).
+
+Open: 1960 has about 260 first signings against 900 in 1961. Rosters open full, and most opening acts start their contract with a clean record,
+so firings run 3, 2, 23, 52 a quarter in 1960 and about 200 from 1961. Not run: 1964 on.

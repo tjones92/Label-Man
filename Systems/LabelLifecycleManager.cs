@@ -271,6 +271,10 @@ public partial class LabelLifecycleManager : Node {
 			KillLabel(label, "Bankruptcy");
 		foreach (AILabel label in activeLabels.Where(l => l.IsActive && l.parentClosureDue && StudioParentLabels.IsStudioLabel(l) && LabelCalendar.ShutsBy(l, date)).ToList())
 			KillLabel(label, "ParentClosure");
+		// A founder decides whether to wind up a quiet label on its closing day; the review itself runs once a month.
+		foreach (AILabel label in activeLabels.Where(l => l.IsActive && LabelCalendar.ShutsBy(l, date)).ToList())
+			if (FounderLabelLifecycle.ReviewMonth(label, date.year * 12 + date.month - 2,
+				CompetitorManager.Instance?.HasOpenFounderCommitments(label.labelId) == true)) KillLabel(label, "Dormancy");
 		for (int nth = 0; nth < maxMonthlyBirths; nth++) if (LabelCalendar.OpensToday(nth, date)) TryBirth(nth);
 	}
 
@@ -297,7 +301,7 @@ public partial class LabelLifecycleManager : Node {
 		
 		foreach (var label in activeLabels.Where(l => l.IsActive).ToList()) {
 			UpdateLabelHealth(label);
-			if (FounderLabelLifecycle.ReviewMonth(label, year * 12 + month - 2,
+			if (!LabelCalendar.Enabled && FounderLabelLifecycle.ReviewMonth(label, year * 12 + month - 2,
 				CompetitorManager.Instance?.HasOpenFounderCommitments(label.labelId) == true)) {
 				KillLabel(label, "Dormancy");
 				continue;
