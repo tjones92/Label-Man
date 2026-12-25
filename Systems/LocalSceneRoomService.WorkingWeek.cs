@@ -50,7 +50,7 @@ public static partial class LocalSceneRoomService {
     public static bool GonePro(SimulatedArtist act) {
         int year = Date(Math.Max(0, State.LastResolvedDay)).year;
         var people = act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active).ToArray();
-        return people.Length > 0 && people.All(m => m.ambition >= ProAmbition && m.birthYear > 0 && year - m.birthYear <= ProMaxAge);
+        return people.Length > 0 && people.All(m => m.ambition >= ProAmbition && m.birthYear > 0 && m.GetAge(year) <= ProMaxAge);
     }
     /// <summary>Live room shows an act has played, every room (a derived index over standing; never saved). Pre-rolled
     /// history is left out, as in the booker's own count, so a prewarm never moves a live bill.</summary>

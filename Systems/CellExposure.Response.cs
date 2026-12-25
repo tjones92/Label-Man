@@ -133,7 +133,7 @@ internal static partial class CellExposure {
 		foreach (var m in artist.members) {
 			if (m == null || !m.isActive || m.birthYear <= 0) continue;
 			double weight = m.isLeadVocalist ? 4 : m.isBandLeader ? 2 : 1;
-			int performerAge = year - m.birthYear;
+			int performerAge = m.GetAge(year);
 			double youth = Math.Clamp((32 - performerAge) / 9d, 0, 1);
 			double proximity = Math.Clamp((12 - Math.Abs(performerAge - age - 3)) / 8, 0, 1);
 			double presence = Math.Clamp((m.stagePresence - .4) / .6, 0, 1);

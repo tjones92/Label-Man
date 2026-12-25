@@ -1883,7 +1883,7 @@ public static class BandLifeService {
 	public static Musician GenerateKeyedPerson(SimulatedArtist a, MusicianRole role, bool isMale, int year, string key) {
 		string id = ArtistManager.Instance.NextMusicianId();
 		var name = People.Musician($"{BandLife.WorldSeed}|{key}", a.primaryGenre, a.geography?.basePlaceId ?? a.homeRegion, People.BackgroundOf(a), !isMale);
-		var m = new Musician(id, name.First, name.Last, isMale, year - (19 + (int)(BandLife.Unit(key + "|age") * 10f))) { background = name.Background };
+		var m = new Musician(id, name.First, name.Last, isMale, Musician.BirthYearFor(id, 19 + (int)(BandLife.Unit(key + "|age") * 10f), year)) { background = name.Background };
 		float Stat(string k, float mean, float sd) => Mathf.Clamp(mean + sd * BandLife.Normal(key + "|" + k), 0f, 1f);
 		m.technicalSkill = Stat("tech", 0.48f, 0.18f);
 		m.creativity = Stat("cre", 0.40f, 0.22f);

@@ -288,9 +288,9 @@ public sealed class LaborMarketWeeklySnapshot {
 	
 	public void GenerateInitialPool(int year) {
 		GD.Print($"ArtistManager: Generating launch roster pool of {initialPoolSize} artists...");
-		generatingInitialPool = true;
+		generatingInitialPool = PeriodArtistTypeMix.MakingOpeningRosters = true;
 		try { GenerateInitialArtists(initialPoolSize, year); }
-		finally { generatingInitialPool = false; }
+		finally { generatingInitialPool = PeriodArtistTypeMix.MakingOpeningRosters = false; }
 		
 		if (debugMode) PrintPoolStats();
 		GD.Print($"ArtistManager: Generated {artistRegistry.Count} artists with {musicianRegistry.Count} musicians");
@@ -674,25 +674,28 @@ public sealed class LaborMarketWeeklySnapshot {
 
 	/// <summary>
 	/// The chance a vocal group is all women. Genre-market-v2 canonicalizes GirlGroup and Motown away before an act is
-	/// generated, so the genre can no longer say so. Set from the vocal groups first reaching the Hot 100 in 1960-64
-	/// (SimTools/vocal_group_sex_census.py): 9, 21, 17, 35 and 38% in teen pop; 12, 9, 21, 29 and 17% in R&B, soul and
-	/// doo-wop together. An act charts about a year after it forms. Acts that open with a label fill the 1960 chart. The
-	/// split between R&B, soul and doo-wop, and the fall after 1964, are judgement.
+	/// generated, so the genre can no longer say so. Of the vocal groups first reaching the Hot 100 in 1960-64, women
+	/// were 9, 21, 17, 35 and 38% in teen pop and 12, 9, 21, 29 and 17% in R&B, soul and doo-wop together
+	/// (SimTools/vocal_group_sex_census.py). The peaks sit about a third above that, and a year earlier, because an act
+	/// waits a year or more for a deal and groups signed before the wave still make half the vocal-group hits in 1963
+	/// (SimTools/girl_group_projection.py). Acts that open with a label fill the 1960 chart; the opening's unsigned acts
+	/// sign in 1961-63, so they belong to the wave. The genre split and the fall after 1964 are judgement.
 	/// </summary>
-	internal static float AllWomanGroupShare(Genre genre, int year, bool signedAtOpening = false) {
+	internal static float AllWomanGroupShare(Genre genre, int year, ArtistCohort cohort = ArtistCohort.RuntimeFormation) {
 		float peak = genre switch {
-			Genre.TeenPop => .38f, Genre.Soul => .35f, Genre.RnB => .30f, Genre.DooWop => .10f, _ => 0f
+			Genre.TeenPop => .50f, Genre.Soul => .42f, Genre.RnB => .38f, Genre.DooWop => .12f, _ => 0f
 		};
-		return peak * (signedAtOpening ? .3f : year switch {
-			<= 1960 => .5f, 1961 => .65f, <= 1964 => 1f, 1965 => .8f, 1966 => .65f, _ => .5f
+		return peak * (cohort == ArtistCohort.InitialLegacy ? .25f : cohort == ArtistCohort.EnabledInitialReserve ? .8f : year switch {
+			<= 1960 => .75f, <= 1963 => 1f, 1964 => .8f, 1965 => .6f, _ => .4f
 		});
 	}
+
 
 	/// <summary>Keyed on the world seed and the act, so it takes nothing from the population or global stream.</summary>
 	private static bool RollAllWomanGroup(SimulatedArtist artist, Genre genre, int year) =>
 		GenreMarketV2.Enabled && AuditGirlGroups &&
 		RepertoireTaxonomy.Unit($"{SimulationSeedBootstrap.RequestedSeed}|girl-group|{artist.artistId}") <
-			AllWomanGroupShare(genre, year, artist.cohort == ArtistCohort.InitialLegacy);
+			AllWomanGroupShare(genre, year, artist.cohort);
 
 	/// <summary>Read from the lineup, so nothing extra is saved.</summary>
 	internal static bool IsAllWomanGroup(SimulatedArtist artist) =>
@@ -777,7 +780,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		bool young = Randf() < 0.85f;
 		int age = OpeningCareers.IsTeenIdolGenre(genre) ? (young ? RandInt(17, 21) : RandInt(22, 26))
 			: (young ? RandInt(18, 29) : RandInt(29, 42));
-		int birthYear = currentYear - age;
+		int birthYear = Musician.BirthYearFor(id, age, currentYear);
 		
 		var musician = new Musician(id, firstName, lastName, isMale, birthYear) { background = background };
 		
@@ -1047,7 +1050,7 @@ public sealed class LaborMarketWeeklySnapshot {
 			lastLatentProspects);
 		formationYearPeakTarget = Mathf.Max(formationYearPeakTarget, annualTarget);
 		int count = CalculateCalendarFormationCount(ref formationAccumulator, formedYtd, annualTarget,
-			formationYearPeakTarget);
+			formationYearPeakTarget, FormationSeason.Enabled ? FormationSeason.WeekRate(RuntimeFormationSupply(date.year), date) : 1f);
 		// THE SERVO SEAM (SimTools/BandMemberSimulationDirective.md §2.19). Solo spin-outs built at the year
 		// boundary already filled a vacancy, so the servo forms that many fewer fresh acts. They count toward
 		// the year's quota exactly as a fresh formation does: lineup churn changes who forms, never how many.
@@ -1069,7 +1072,7 @@ public sealed class LaborMarketWeeklySnapshot {
 				// This scope includes every runtime-formation decision.  In
 				// particular, genre and artist-type selection must not consume the
 				// global simulation stream before attribute generation begins.
-				Genre primary = ChooseRuntimeFormationGenre(date.year);
+				Genre primary = ChooseRuntimeFormationGenre(date.year, date);
 				float secondaryDraw = ActPersona.Enabled ? Randf() : 0;
 				Genre secondary = ActPersona.Enabled ? primary : ChooseRuntimeSecondaryGenre(primary, date.year);
 				ArtistType type = ChooseRuntimeArtistType(date.year, primary);
@@ -1284,12 +1287,12 @@ public sealed class LaborMarketWeeklySnapshot {
 	// enough to stay inside it by luck, so this read as a probe failure rather than as
 	// the precision limit it is.
 	internal static int CalculateCalendarFormationCount(ref double accumulator, int formedYtd,
-		int annualTarget = BaseAnnualRuntimeFormationCount, int yearPeakTarget = 0) {
+		int annualTarget = BaseAnnualRuntimeFormationCount, int yearPeakTarget = 0, float season = 1f) {
 		int target = Mathf.Clamp(annualTarget, BaseAnnualRuntimeFormationCount, MaximumAnnualRuntimeFormationCount);
 		int ceiling = Mathf.Max(target, Mathf.Clamp(yearPeakTarget, BaseAnnualRuntimeFormationCount,
 			MaximumAnnualRuntimeFormationCount));
 		int remaining = Mathf.Max(0, ceiling - formedYtd);
-		accumulator += target / (double)NominalRuntimeFormationWeeks;
+		accumulator += target / (double)NominalRuntimeFormationWeeks * season;
 		if (remaining == 0) return 0;
 		int count = Math.Min(remaining, (int)Math.Floor(accumulator + 1e-9d));
 		accumulator -= count;
@@ -1340,14 +1343,15 @@ public sealed class LaborMarketWeeklySnapshot {
 			roll < .77f ? ArtistType.Band : roll < .95f ? ArtistType.VocalGroup : ArtistType.Duo;
 	}
 
-	private Genre ChooseRuntimeFormationGenre(int year) {
+	private Genre ChooseRuntimeFormationGenre(int year, GameDate? date = null) {
 		IReadOnlyList<Genre> genres = GenreSupplyService.GetAvailableGenres(year);
 		if (genres.Count == 0) return Genre.TraditionalPop;
+		float Season(Genre genre) => date is { } day ? FormationSeason.GenreRate(genre, day) : 1f;
 		float total = genres.Sum(genre => GenreSupplyService.GetSupplyWeight(genre, null, null, null, year,
-			recentRuntimeFormationCounts, recentRuntimeFormationCounts));
+			recentRuntimeFormationCounts, recentRuntimeFormationCounts) * Season(genre));
 		float target = Randf() * total;
 		foreach (Genre genre in genres) {
-			target -= GenreSupplyService.GetSupplyWeight(genre, null, null, null, year, recentRuntimeFormationCounts, recentRuntimeFormationCounts);
+			target -= GenreSupplyService.GetSupplyWeight(genre, null, null, null, year, recentRuntimeFormationCounts, recentRuntimeFormationCounts) * Season(genre);
 			if (target <= 0f) return genre;
 		}
 		return genres[^1];

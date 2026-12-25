@@ -504,6 +504,9 @@ public partial class RosterManager : Node {
 	}
 
 	private void OnDayStarted(GameDate date) {
+		// --label-own-calendars: each label looks over its roster on its own day of the month.
+		if (LabelCalendar.Enabled) foreach (AILabel label in GetAllLabels()?.Where(l => l.IsActive && !l.isPlayerOwned &&
+			LabelCalendar.ReviewsRosterToday(l, date, monthlyRosterReviewChance)).ToList() ?? new List<AILabel>()) ProcessRosterReview(label, date.year);
 		if (!IsLiveGenreMarket()) return;
 		var profileStart = SimulationPerformanceProfiler.Begin();
 		ProcessDailyTalentMarket(date);
@@ -553,7 +556,7 @@ public partial class RosterManager : Node {
 			if (IsRuntimeBirthWeekBlocked(label, chartWeek)) {
 				appointment.Outcome = "NotYetEligibleBirthWeek";
 				label.lastScoutingOutcome = appointment.Outcome;
-				label.SetNextScoutingDate(date.AddDays(7));
+				label.SetNextScoutingDate(SigningSeason.NextVisit(label, date));
 				continue;
 			}
 			TalentServiceState service = GetTalentServiceState(label, date.year);
@@ -622,7 +625,7 @@ public partial class RosterManager : Node {
 		}
 
 		foreach (AILabel label in due) {
-			if (HasDailyVacancy(label)) label.SetNextScoutingDate(date.AddDays(7));
+			if (HasDailyVacancy(label)) label.SetNextScoutingDate(SigningSeason.NextVisit(label, date));
 			else { label.ClearScoutingAppointment(); label.lastScoutingOutcome = "ServiceSatisfied"; }
 		}
 		RecordScoutingMarketDecisions(appointments);
@@ -694,7 +697,8 @@ public partial class RosterManager : Node {
 		if (label.HasNextScoutingDate) return;
 		label.vacancyGeneration = Math.Max(1, label.vacancyGeneration + 1);
 		label.SetVacancyOpenedDate(date);
-		GameDate scheduled = date.AddDays(GetDailyScoutingOffsetForProbe(SimulationSeedBootstrap.RequestedSeed ?? 0UL, label.labelId, label.vacancyGeneration));
+		int wait = GetDailyScoutingOffsetForProbe(SimulationSeedBootstrap.RequestedSeed ?? 0UL, label.labelId, label.vacancyGeneration);
+		GameDate scheduled = SigningSeason.Enabled ? SigningSeason.FirstVisit(wait, date) : date.AddDays(wait);
 		while (label.populationOrigin == LabelPopulationOrigin.RuntimeFounded && CalendarChartWeek(scheduled) <= label.runtimeBirthWeek) scheduled = scheduled.AddDays(7);
 		label.SetNextScoutingDate(scheduled);
 	}
@@ -1390,7 +1394,7 @@ public partial class RosterManager : Node {
 			// Renewals and drops on the player's roster are the player's calls.
 			if (label.isPlayerOwned) continue;
 			if (!ActPatience.WeeklyContractEnds) ProcessContractExpirations(label, date);
-			if (GameRandom.Randf() < monthlyRosterReviewChance) ProcessRosterReview(label, date.year);
+			if (!LabelCalendar.Enabled && GameRandom.Randf() < monthlyRosterReviewChance) ProcessRosterReview(label, date.year);
 		}
 	}
 	

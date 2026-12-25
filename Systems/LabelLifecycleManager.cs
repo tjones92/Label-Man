@@ -197,11 +197,11 @@ public partial class LabelLifecycleManager : Node {
 	}
 
 	public override void _Ready() {
-		if (TimeManager.Instance != null) TimeManager.Instance.OnMonthChanged += OnMonthChanged;
+		if (TimeManager.Instance != null) { TimeManager.Instance.OnMonthChanged += OnMonthChanged; TimeManager.Instance.OnDayStarted += OnDayStarted; }
 	}
 
 	public override void _ExitTree() {
-		if (TimeManager.Instance != null) TimeManager.Instance.OnMonthChanged -= OnMonthChanged;
+		if (TimeManager.Instance != null) { TimeManager.Instance.OnMonthChanged -= OnMonthChanged; TimeManager.Instance.OnDayStarted -= OnDayStarted; }
 	}
 	
 	private int GetTargetLabelCount(int year) {
@@ -263,6 +263,26 @@ public partial class LabelLifecycleManager : Node {
 		ProcessMonth(date.year, date.month);
 		SimulationPerformanceProfiler.EndLabelLifecycleMonth(profileStart);
 	}
+	/// <summary>--label-own-calendars: labels open and close through the month, not all on the first.</summary>
+	private void OnDayStarted(GameDate date) {
+		if (!LabelCalendar.Enabled || !processingEnabled) return;
+		(currentYear, currentMonth) = (date.year, date.month);
+		foreach (AILabel label in activeLabels.Where(l => l.status == LabelStatus.Bankrupt && LabelCalendar.ShutsBy(l, date)).ToList())
+			KillLabel(label, "Bankruptcy");
+		foreach (AILabel label in activeLabels.Where(l => l.IsActive && l.parentClosureDue && StudioParentLabels.IsStudioLabel(l) && LabelCalendar.ShutsBy(l, date)).ToList())
+			KillLabel(label, "ParentClosure");
+		for (int nth = 0; nth < maxMonthlyBirths; nth++) if (LabelCalendar.OpensToday(nth, date)) TryBirth(nth);
+	}
+
+	/// <summary>One of the month's chances of a new label, on the terms <see cref="CheckForBirths"/> sets.</summary>
+	private void TryBirth(int nth) {
+		int missing = GetTargetLabelCount(currentYear) - TotalActiveLabels;
+		if (missing <= 0 || nth >= Mathf.Max(1, Mathf.CeilToInt(missing / 12f))) return;
+		float chance = Mathf.Clamp(monthlyBirthChance + missing / 20f, 0f, 1f);
+		if (currentYear is >= 1964 and <= 1966) chance = Mathf.Min(1f, chance * 1.3f);
+		if (GameRandom.Randf() < chance) SpawnNewLabel();
+	}
+
 	public void SetProcessingEnabled(bool enabled) => processingEnabled = enabled;
 	
 	public void ProcessMonth(int year, int month) {
@@ -271,7 +291,7 @@ public partial class LabelLifecycleManager : Node {
 		currentMonth = month;
 		
 		if (month == 1) { DefunctThisYear = 0; FoundedThisYear = 0; }
-		foreach (var label in activeLabels.Where(l => l.status == LabelStatus.Bankrupt).ToList()) {
+		if (!LabelCalendar.Enabled) foreach (var label in activeLabels.Where(l => l.status == LabelStatus.Bankrupt).ToList()) {
 			KillLabel(label, "Bankruptcy");
 		}
 		
@@ -283,16 +303,16 @@ public partial class LabelLifecycleManager : Node {
 				continue;
 			}
 			// --studio-parent-labels: the parent's annual review decided to close it (StudioParentLabels.ReviewYear).
-			if (StudioParentLabels.IsStudioLabel(label) && label.parentClosureDue) {
+			if (!LabelCalendar.Enabled && StudioParentLabels.IsStudioLabel(label) && label.parentClosureDue) {
 				KillLabel(label, "ParentClosure");
 				continue;
 			}
 			CheckForDeath(label);
 		}
 		
-		CheckForBirths();
+		if (!LabelCalendar.Enabled) CheckForBirths();
 		
-		if (month % 3 == 0) ProcessQuarterlyChanges();
+		if (LabelCalendar.Enabled || month % 3 == 0) ProcessQuarterlyChanges(month);
 	}
 	
 	private void UpdateLabelHealth(AILabel label) {
@@ -448,8 +468,8 @@ public partial class LabelLifecycleManager : Node {
 	internal static LabelTier SelectRuntimeFoundingTier(float roll, float smallShare) =>
 		roll < Mathf.Clamp(smallShare, 0f, 1f) ? LabelTier.Small : LabelTier.Independent;
 	
-	private void ProcessQuarterlyChanges() {
-		foreach (var label in activeLabels.Where(l => l.IsActive).ToList()) {
+	private void ProcessQuarterlyChanges(int month) {
+		foreach (var label in activeLabels.Where(l => l.IsActive && LabelCalendar.ReviewsThisMonth(l, month)).ToList()) {
 			CheckForTierChange(label);
 			if (!label.IsActive) continue;
 			TryAuthorizeOrganicGrowth(label);
@@ -659,7 +679,7 @@ public partial class LabelLifecycleManager : Node {
 	private bool TryPromoteLabel(AILabel label) {
 		int chartingLastYear = CompetitorManager.Instance?.GetRecentChartingRecordCount(label.labelId) ?? 0;
 		switch (label.tier) {
-			case LabelTier.Small when label.sustainedCapabilityQuarters >= 2 && label.monthsActive > 18 &&
+			case LabelTier.Small when label.sustainedCapabilityQuarters >= 2 && label.monthsActive > LabelCalendar.PromotionMonths(label, 18) &&
 				chartingLastYear >= IndependentPromotionMinimumRecentChartingRecords:
 				PromoteLabel(label, LabelTier.Independent);
 				return true;
@@ -674,7 +694,7 @@ public partial class LabelLifecycleManager : Node {
 			// proven by a stronger recent charting showing than the Small->Independent bar, not a
 			// full roster. The operating-months and sustained-capability gates are unchanged and
 			// still guard against the launch population promoting en masse on seeded state.
-			case LabelTier.Boutique when label.sustainedCapabilityQuarters >= 2 && label.monthsActive > 18 &&
+			case LabelTier.Boutique when label.sustainedCapabilityQuarters >= 2 && label.monthsActive > LabelCalendar.PromotionMonths(label, 18) &&
 				IsBoutiqueGrowthArchetype(label.archetype) &&
 				chartingLastYear >= BoutiquePivotMinimumRecentChartingRecords:
 				PromoteLabel(label, LabelTier.Independent);
@@ -705,7 +725,7 @@ public partial class LabelLifecycleManager : Node {
 	// launch population from promoting en masse at its second quarterly review.
 	internal static bool IsIndependentReadyForMidTier(AILabel label, int chartingLastYear) {
 		if (label == null || label.tier != LabelTier.Independent || !label.IsActive) return false;
-		if (label.monthsActive <= MidTierPromotionMinimumOperatingMonths ||
+		if (label.monthsActive <= LabelCalendar.PromotionMonths(label, MidTierPromotionMinimumOperatingMonths) ||
 			label.sustainedCapabilityQuarters < MidTierPromotionMinimumSustainedQuarters ||
 			label.CurrentRosterSize < MidTierPromotionMinimumRoster ||
 			chartingLastYear < MidTierPromotionMinimumRecentChartingRecords) return false;

@@ -5167,7 +5167,7 @@ public partial class CompetitorManager : Node {
 			financials = new LabelFinancialHistory();
 			labelFinancials[label.labelId] = financials;
 		}
-		float overhead = label.GetMonthlyOverhead();
+		float overhead = label.GetMonthlyOverhead() * LabelCalendar.OverheadShare(label, date);
 		LabelCompanyAccounts.OverheadPaid(label, overhead);
 		label.monthlyExpenses += overhead;
 		financials.lastMonthExpenses += overhead;

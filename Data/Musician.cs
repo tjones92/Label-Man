@@ -210,7 +210,28 @@ public class Musician {
 		this.isActive = true;
 	}
 
-	public int GetAge(int currentYear) => currentYear - birthYear;
+	/// <summary>Age in <paramref name="year"/>: today's age when that is the current year, otherwise the age reached by its end.
+	/// People turn a year older on their own birthday, not all together on the first of January.</summary>
+	public int GetAge(int year) => year - birthYear - (BirthdayAhead(year, personId, ref birthday, ref birthdaySeed) ? 1 : 0);
+
+	/// <summary>The birth year that makes somebody <paramref name="age"/> today, whenever their birthday falls.</summary>
+	public static int BirthYearFor(string personId, int age, int year) {
+		int day = 0; ulong seed = 0;
+		return year - age - (BirthdayAhead(year, personId, ref day, ref seed) ? 1 : 0);
+	}
+
+	// month * 100 + day, worked out once from the person's id. Private, so it is not saved.
+	private int birthday;
+	private ulong birthdaySeed;
+	private static bool BirthdayAhead(int year, string personId, ref int day, ref ulong seed) {
+		GameDate? today = TimeManager.Instance?.CurrentDate;
+		if (today is not { } now || now.year != year) return false;
+		if (day == 0 || seed != BandLife.WorldSeed) {
+			var (month, dayOfMonth) = PlayerDesk.BirthdayOf(personId);
+			(day, seed) = (month * 100 + dayOfMonth, BandLife.WorldSeed);
+		}
+		return day > now.month * 100 + now.day;
+	}
 
 	public float GetOverallTalent() => (technicalSkill * 0.4f) + (creativity * 0.3f) + (stagePresence * 0.3f);
 
