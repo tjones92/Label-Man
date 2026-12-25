@@ -24,6 +24,9 @@ public partial class PlayerDeskPanel {
 
 	private void DrawLegal(PlayerDesk desk) {
 		DrawCreditors(desk);
+		DrawTaxes(desk);
+		DrawMobVisits(desk);
+		DrawLifecycleEvents(desk);
 		DrawBans(desk);
 		Section("OPEN FOLDERS");
 		var open = desk.OpenMatters.ToList();
@@ -269,6 +272,8 @@ public partial class PlayerDeskPanel {
 		if (desk.NeverSignedOffer(m) is { } forged) sheet.AddButton("THE FIXER HAS A PAPER", () => OpenScheme(desk, forged, () => (desk.SayItWasNeverSigned(number, out string s), s)));
 		if (m.Yours && m.Bargained == null) Answer(sheet, Key.O, $"OFFER TO SETTLE FOR ${m.Demand * .5f:N0} (20m)", () => (desk.SettleYourSuit(number, out string s), s));
 		if (m.Kind == MatterKind.Payola && m.Demand <= 0f) Answer(sheet, Key.G, "SIGN THE ORDER AND PROMISE TO STOP (10m)", () => (desk.SignOrder(number, out string s), s));
+		if (m.Kind == MatterKind.IrsTax && desk.PayTaxesBlock() == null) Answer(sheet, Key.T, $"PAY IRS IN FULL · ${desk.TaxesTotalOwed:N2} (10m)", () => (desk.PayTaxes(out string s), s));
+		if (m.Kind == MatterKind.IrsTax && desk.Taxes.OfficerPenalty >= 1f && !desk.Taxes.PenaltyContested) Answer(sheet, Key.K, $"CONTEST § 6672 (STEELE SUIT) · ${Math.Min(PlayerDesk.SteeleMinPrepay, desk.Taxes.OfficerPenalty):N2} (45m)", () => (desk.ContestTaxPenalty(out string s), s));
 		if (m.Kind == MatterKind.Libel) Answer(sheet, Key.W, $"CHANGE THE WORDS · ${PlayerDesk.CleanVersionCost:F0} (1h)", () => (desk.ChangeWords(number, out string s), s));
 		if (m.HearingDay == 0 && !m.Denied)
 			Answer(sheet, Key.F, m.Stage == MatterStage.Filed ? "ANSWER THE SUIT AND FIGHT IT (30m)" : "TELL THEM YOU OWE NOTHING (30m)", () => (desk.FightMatter(number, out string s), s));

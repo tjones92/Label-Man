@@ -6,7 +6,7 @@ using Godot;
 /// <summary>Where an offer or tour stands. Saved by number: add at the end.</summary>
 public enum TourStatus { Offered, Booked, Refused, Finished, CutShort }
 /// <summary>What the label said about an offer (§4.2). Saved by number: add at the end.</summary>
-public enum TourWish { LeaveIt, Shorter, Longer, HoldForStudio, Object, Route, FreeDate }
+public enum TourWish { LeaveIt, Shorter, Longer, HoldForStudio, Object, Route, FreeDate, IntegratedClause, UseCircuit, BackRefusal, RefusePromoter }
 /// <summary>How the label is helping with a tour's costs (§4.6). Saved by number: add at the end.</summary>
 public enum RoadHelp { None, Gift, Loan }
 
@@ -26,6 +26,15 @@ public sealed class TourDate {
 	public int Sold { get; set; }
 	public bool Settled { get; set; }
 	public string Ledger { get; set; }
+	/// <summary>--hard-road: factual state of the night, kept plain and sober.</summary>
+	public bool Refused { get; set; }
+	public bool CircuitNight { get; set; }
+	public bool RoomingHouse { get; set; }
+	public bool LateDrive { get; set; }
+	public bool Pressured { get; set; }
+	public bool IntegratedClause { get; set; }
+	public bool Shorted { get; set; }
+	public bool Defaulted { get; set; }
 }
 
 public sealed class Tour {
@@ -66,6 +75,15 @@ public sealed class Tour {
 	public int RoomSize { get; set; }
 	public List<TownShipment> Shipments { get; set; } = new();
 	public int Room => RoomSize > 0 ? RoomSize : TourRules.Capacity(Kind);
+	/// <summary>--hard-road: circuit travel, contract clause, promoter reputation, and refusal history.</summary>
+	public bool CircuitTravel { get; set; }
+	public bool IntegratedClause { get; set; }
+	public bool PromoterAlly { get; set; }
+	public bool ActRefusedSome { get; set; }
+	public bool LabelBackedRefusal { get; set; }
+	public bool LabelPressured { get; set; }
+	public float CancellationCost { get; set; }
+	public string RoadWarning { get; set; }
 }
 
 /// <summary>A song's life in the live set.</summary>
@@ -114,6 +132,7 @@ public partial class PlayerDesk {
 			}
 		}
 		if (heat == 0 && regions.Count > 0) heat = 1;
+		if (BandLife.LateSixties && heat == 0 && HasRecentAlbum(a)) heat = 1;
 		return (heat, regions.OrderByDescending(p => p.Value).ThenBy(p => p.Key, StringComparer.Ordinal).Select(p => (p.Key, p.Value)).ToList());
 	}
 
@@ -124,6 +143,7 @@ public partial class PlayerDesk {
 		if (a.members.Count(m => m.isActive && m.lifeState == MemberLifeState.Active) == 0) return;
 		var (heat, _) = RoadHeat(a);
 		float chance = .10f + .12f * heat + .05f * Mathf.Min(3, townNights.Keys.Count(k => k.StartsWith(a.artistId + "|", StringComparison.Ordinal)) / 4);
+		if (BandLife.LateSixties && machine.BookingDesk && !machine.RevueUsesOutsideAgent) chance *= 1f - .3f * machine.AgencyFrost;
 		if (!BandLife.Chance($"tour-offer|{a.artistId}|{day}", chance)) return;
 		MakeOffer(a, day, null);
 	}
@@ -143,10 +163,14 @@ public partial class PlayerDesk {
 		if (family == GenreFamily.Country) choices.Add(TourKind.CountryPackage);
 		if (family is GenreFamily.Folk or GenreFamily.Jazz) choices.Add(TourKind.CollegeDates);
 		if (heat >= 2 && year <= 1967 && family != GenreFamily.Country) choices.Add(TourKind.TeenPackage);
+		GameDate offerDate = LocalSceneRoomService.Date(day);
+		if (BandLife.LateSixties && (heat >= 1 || HasRecentAlbum(a)) && BandLife.Unit(key + "|ballroom") < LateSixtiesRules.BallroomChance(offerDate))
+			choices.Add(TourKind.BallroomWeekend);
 		var headliner = BandLife.SupportSlots ? PickHeadliner(a, key, home.CountryCode, year) : null;
 		if (headliner != null) choices.Add(TourKind.SupportSlot);
 		if (forced == TourKind.SupportSlot && headliner == null) return null;
-		TourKind kind = forced ?? (heat >= 2 && choices.Contains(TourKind.TeenPackage) && Draw("kind") < .5f ? TourKind.TeenPackage
+		bool usePkg = heat >= 2 && choices.Contains(TourKind.TeenPackage) && Draw("kind") < .5f * (BandLife.LateSixties ? LateSixtiesRules.PackageWeight(offerDate) : 1f);
+		TourKind kind = forced ?? (usePkg ? TourKind.TeenPackage
 			: choices[Math.Min(choices.Count - 1, (int)(Draw("pick") * choices.Count))]);
 
 		string region = hot.Count > 0 ? hot[0].Region : home.MarketRegionId;
@@ -173,10 +197,14 @@ public partial class PlayerDesk {
 			case TourKind.CollegeDates:
 				towns = Towns(region).Concat(Towns(home.MarketRegionId)).Distinct().ToList();
 				nights = 3 + (int)(Draw("len") * 6); setMinutes = 60; break;
+			case TourKind.BallroomWeekend:
+				towns = Towns(region).Concat(Towns(home.MarketRegionId)).Distinct().ToList();
+				nights = 2 + (int)(Draw("len") * 3); shows = 2; setMinutes = 55; break;
 			default:
 				towns = Towns(region).ToList();
 				nights = 5 + (int)(Draw("len") * 14); break;
 		}
+		if (BandLife.LateSixties) setMinutes = LateSixtiesRules.SetMinutesFor(kind, offerDate);
 		// One-nighters don't stop at a region line: anything a short drive from home is fair game.
 		if (kind == TourKind.OneNighters) towns = towns.Concat(ScenePlaceRegistry.All.Where(p => p.CountryCode == "US" && TourRules.Miles(home.Id, p.Id) <= 200)
 			.Select(p => p.Id)).Distinct().ToList();
@@ -208,6 +236,10 @@ public partial class PlayerDesk {
 			tour.HeadlinerPosition = position;
 			tour.RoomSize = TourRules.HeadlinerRoom(position, year);
 		}
+		if (BandLife.LateSixties && kind == TourKind.BallroomWeekend && towns.Count > 0) {
+			var rp = RegionalPromoterFor(towns[0]);
+			if (rp != null) { tour.Promoter = rp.Name; tour.Honesty = Math.Clamp(.75f + .2f * rp.Goodwill, .4f, .98f); }
+		}
 		var route = TourRules.Route(home.Id, towns, nights, temper.KnowHow, key);
 		int date = day + OfferLeadDays + (int)(Draw("start") * 14), run = 0;
 		foreach (string town in route) {
@@ -217,6 +249,7 @@ public partial class PlayerDesk {
 			tour.Dates.Add(new TourDate { Day = date++, PlaceId = town, Fee = MathF.Round(fee) });
 			run++;
 		}
+		if (BandLife.HardRoad) PrepareHardRoadOffer(a, tour, day);
 		tours.Add(tour);
 		string line = $"{a.stageName}: {tour.Agent} has {TourRules.KindWord(kind)} for them, {DateSpan(tour)}.";
 		AddOfficePaper("Road offer", line + " " + OfferLetter(tour));
@@ -254,11 +287,14 @@ public partial class PlayerDesk {
 		string where = towns.Count <= 4 ? string.Join(", ", towns) : $"{string.Join(", ", towns.Take(3))} and {towns.Count - 3} more towns";
 		string money = t.Kind is TourKind.TeenPackage or TourKind.CountryPackage
 			? $"about ${t.Dates[0].Fee * 6f:N0} a week, third on the bill or lower" : $"${t.Dates[0].Fee:N0} a night";
-		string word = shortedBy.Contains(t.Promoter) ? $" {t.Promoter} paid you short before." : $" {t.Promoter} is promoting.";
+		string word = BandLife.HardRoad ? PromoterWord(t)
+			: shortedBy.Contains(t.Promoter) ? $" {t.Promoter} paid you short before." : $" {t.Promoter} is promoting.";
 		if (t.Kind == TourKind.SupportSlot)
 			money += $", opening for {t.HeadlinerName}, who {(t.HeadlinerPosition <= 10 ? "are in the Top Ten" : "have a record on the charts")}";
 		if (t.Status == TourStatus.Offered && StudioDayInside(t) is { } booked)
 			word += $" They're down for the studio on {LocalSceneRoomService.Date(booked).ToShortString()}.";
+		if (BandLife.HardRoad && !string.IsNullOrEmpty(t.RoadWarning))
+			word += $" {t.RoadWarning}";
 		return $"{where}. {money}, {t.SetMinutes} minutes{(t.Shows > 1 ? $", {t.Shows} shows a day" : "")}. The band pays its own way.{word}";
 	}
 
@@ -313,14 +349,19 @@ public partial class PlayerDesk {
 			t.Dates.RemoveRange(keep, t.Dates.Count - keep);
 			t.Status = TourStatus.Booked;
 			string changes = GrantChanges(a, t, ear, temper) + KeepStudioDay(a, t);
-			if (t.Help != RoadHelp.None) changes += " " + PayTheirWayNow(a, t);
-			t.Answer = $"{who} takes it{(cut ? $", but only {DateSpan(t)}" : $": {DateSpan(t)}")}."
-				+ (t.Wish == TourWish.HoldForStudio ? " The studio can wait, apparently." : "")
-				+ (t.Wish == TourWish.Object ? " Your objection is noted." : "") + changes;
-			// The annual road load and the dates room bookings see.
-			RoadBooking b = BookingFor(a);
-			b.TourWeeks = Mathf.Clamp(b.TourWeeks + Math.Max(1, (t.Dates[^1].Day - t.Dates[0].Day + 1) / 7), 0, 40);
-			rehearsalWeeks.RemoveAll(w => w.ArtistId == a.artistId && w.ThroughDay >= t.Dates[0].Day);
+			if (BandLife.HardRoad) changes += EvaluateHardRoadAnswer(a, t, people);
+			if (t.Status == TourStatus.Booked) {
+				if (t.Help != RoadHelp.None) changes += " " + PayTheirWayNow(a, t);
+				t.Answer = $"{who} takes it{(cut ? $", but only {DateSpan(t)}" : $": {DateSpan(t)}")}."
+					+ (t.Wish == TourWish.HoldForStudio ? " The studio can wait, apparently." : "")
+					+ (t.Wish == TourWish.Object ? " Your objection is noted." : "") + changes;
+				// The annual road load and the dates room bookings see.
+				RoadBooking b = BookingFor(a);
+				b.TourWeeks = Mathf.Clamp(b.TourWeeks + Math.Max(1, (t.Dates[^1].Day - t.Dates[0].Day + 1) / 7), 0, 40);
+				rehearsalWeeks.RemoveAll(w => w.ArtistId == a.artistId && w.ThroughDay >= t.Dates[0].Day);
+			} else {
+				t.Answer = $"{who} passes.{changes}";
+			}
 		}
 		AddOfficePaper("Road", $"{a.stageName}: {t.Answer}");
 		Note($"{a.stageName}: {t.Answer}");
@@ -405,6 +446,8 @@ public partial class PlayerDesk {
 			? LiveSetting.CommunityHall : LiveAudience.Of(t.Kind);
 		var turnout = LiveTurnout(a, date.PlaceId, setting, date.Day);
 		if (BandLife.WorkTheTour) share = Mathf.Clamp(share + WorkDateBefore(a, t, date, people, year), .03f, 1f);
+		PlaceRoadFacts roadFacts = null;
+		if (BandLife.HardRoad) share = Mathf.Clamp(share + HardRoadBeforeDate(a, t, date, out roadFacts), .03f, 1f);
 		date.Crowd = Math.Min(t.Room, (int)(t.Room * share) + turnout.Came + turnout.Friends);
 		var slot = new SceneAppearance { ArtistId = a.artistId, PersonIds = people.Select(m => m.personId).ToList(), StartHour = 20 };
 		float quality = BandLife.LiveFans || BandLife.WorkTheTour
@@ -414,21 +457,28 @@ public partial class PlayerDesk {
 			var night = PlayToCrowd(a, date.PlaceId, setting, date.Day, slot.StartHour, date.Crowd, turnout, quality, t.SetMinutes, headliner);
 			if (LiveWord(night, date.Crowd, town) is { } word && BandLife.Chance($"{t.Id}|word|{date.Day}", .35f)) t.WeekNotes.Add(word);
 		}
+		if (BandLife.LateSixties) LateSixtiesAfterDate(a, t, date, quality, date.Day, year);
 		townNights[standing] = before + 1;
 
-		// The money. A promoter who is not honest pays short, and you remember the name.
-		float paid = date.Fee;
-		if (BandLife.Unit($"{t.Id}|paid|{date.Day}") < (1f - t.Honesty) * .25f) {
+		// The money. A promoter who is not honest pays short (or, under --hard-road, can skip out), and you remember the name.
+		float paid = date.Fee, lodgingPerHead = RoomPerHead;
+		if (BandLife.HardRoad) {
+			(paid, lodgingPerHead) = HardRoadSettleDate(a, t, date, people, roadFacts, town);
+		} else if (BandLife.Unit($"{t.Id}|paid|{date.Day}") < (1f - t.Honesty) * .25f) {
 			paid *= ShortPay;
 			shortedBy.Add(t.Promoter);
 			t.WeekNotes.Add($"{t.Promoter} paid half in {town} and said the door was light.");
 		}
 		date.Paid = paid;
 		date.Played = true;
-		float costs = (RoomPerHead + FoodPerHead) * people.Count + (package ? 0f : (float)miles * TourGasPerMile);
+		float crew = BandLife.LateSixties ? LateSixtiesRules.CrewCostPerDate(t.Kind, LocalSceneRoomService.Date(date.Day), t.Heat) : 0f;
+		float costs = (lodgingPerHead + FoodPerHead) * people.Count + (package ? 0f : (float)miles * TourGasPerMile) + crew;
 		float covered = Math.Min(t.Support, costs);
 		t.Support -= covered;
-		float keep = paid * (1f - AgentShare - (a.manager == ManagerArchetype.None ? 0f : ManagerShare)) - costs + covered;
+		float agentCut = BandLife.LateSixties && machine.BookingDesk && !machine.RevueUsesOutsideAgent ? LateSixtiesRules.InHouseAgentShare : AgentShare;
+		float mgmtCut = a.manager == ManagerArchetype.None && !ManagesAct(a.artistId) ? 0f : ManagerShare;
+		if (ManagesAct(a.artistId)) { float comm = paid * ManagerShare; Label.cashReserves += comm; Label.monthlyRevenue += comm; }
+		float keep = paid * (1f - agentCut - mgmtCut) - costs + covered;
 		keep -= RepayRoadLoan(a, keep);
 		foreach (Musician m in people) m.wealth += keep / people.Count;
 		t.WeekTake += keep;

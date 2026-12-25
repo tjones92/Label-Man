@@ -4,6 +4,8 @@ using System.Linq;
 
 public enum OfficeRole { ShippingClerk, Distribution, Scout, Arranger, Producer, RoadRep, NationalPromo, Publishing, Engineer, Legal }
 public enum CollectionStage { Open, Reminded, Demanded, WithCollector }
+/// <summary>The four margin-erosion valves documented in Tiffany Records v. M. B. Krupp (1959–1965).</summary>
+public enum ShortPaymentKind { Unspecified, PhantomReturn, UnearnedDiscount, NoChargeOrder, PromoOverAllowance }
 
 /// <summary>Approved cartons waiting for someone to pack them. The copies stay reserved on the order until they leave,
 /// so a ticket never holds stock of its own.</summary>
@@ -76,6 +78,8 @@ public sealed record OfficeShortPayment {
 	public string Handler { get; set; }
 	/// <summary>Who caught that the house had taken this deduction once already.</summary>
 	public string FlaggedBy { get; set; }
+	/// <summary>Which Tiffany Records margin-erosion valve produced this deduction.</summary>
+	public ShortPaymentKind Kind { get; set; }
 }
 
 public sealed record OfficePaper(int Day, string Title, string Text);
@@ -472,6 +476,7 @@ public partial class PlayerDesk {
 				continue;
 			}
 			OfficeExpense(member.Guarantee);
+			AccruePayrollWithholding(member.Guarantee);
 			Note($"Paid {member.Name} ${member.Guarantee:F2} for the week.");
 			member.LastCheck = new(SceneDay, member.PaidThrough - 7, member.Guarantee, 0);
 			// The week now starting is paid at no less than the floor in force when it starts.
@@ -523,22 +528,34 @@ public partial class PlayerDesk {
 			$"{claim.Copies:N0} broken for {ShipmentShopName(claim.StopId)}. Carrier refunded ${claim.Charge:F2} carriage; the copies are written off.");
 	}
 
+	public static string ShortPaymentKindText(ShortPaymentKind kind) => kind switch {
+		ShortPaymentKind.PhantomReturn => "claimed credit for \"returned\" records that never physically arrived",
+		ShortPaymentKind.UnearnedDiscount => "deducted an excess / unearned off-invoice discount",
+		ShortPaymentKind.NoChargeOrder => "booked bonus cartons as zero-charge \"free goods\"",
+		ShortPaymentKind.PromoOverAllowance => "over-deducted freight, local advertising, and radio-promo allowances",
+		_ => "paid less than invoice face"
+	};
+
 	/// <summary>Called when a house settles the player's invoice for less than its face.</summary>
 	internal void RecordHouseShortPayment(string distributorId, float face, float paid) {
 		float owed = Money(face - paid);
 		if (Label == null || owed < 1f) return;
 		string house = HouseFor(distributorId)?.distributorName ?? "A wholesale house";
-		var item = new OfficeShortPayment { Id = $"short|{SceneDay}|{distributorId}|{++Office.TicketNumber}", House = house, DistributorId = distributorId,
-			Face = face, Owed = owed, Day = SceneDay };
+		int idNum = ++Office.TicketNumber;
+		string itemId = $"short|{SceneDay}|{distributorId}|{idNum}";
+		var kind = (ShortPaymentKind)(1 + (int)(OfficeUnit($"{BandLife.WorldSeed}|tiffany|{itemId}") * 4));
+		var item = new OfficeShortPayment { Id = itemId, House = house, DistributorId = distributorId,
+			Face = face, Owed = owed, Day = SceneDay, Kind = kind };
 		string caught = "";
 		// Some deductions have been taken once before. It takes somebody who checks the numbers to see it.
 		if (OfficeUnit($"{BandLife.WorldSeed}|twice|{item.Id}") < DuplicateDeductionChance && (StaffWith(SharpReturnsTrait) ?? ManagerName) is { } sharp) {
 			item.FlaggedBy = sharp;
-			caught = $" {sharp} checked the number: {house} has deducted invoice {Office.TicketNumber} twice.";
+			caught = $" {sharp} checked the number: {house} has deducted invoice {idNum} twice.";
 		}
 		Office.ShortPayments.Add(item);
-		AddOfficePaper("Short remittance", $"{house} paid ${paid:F2} on a ${face:F2} invoice. ${owed:F2} deducted.{caught}");
-		Note($"{house} paid ${paid:N2} on a ${face:N2} invoice. The ${owed:N2} difference is on the desk.");
+		string reason = ShortPaymentKindText(kind);
+		AddOfficePaper("Short remittance", $"{house} paid ${paid:F2} on a ${face:F2} invoice — {reason}. ${owed:F2} deducted.{caught}");
+		Note($"{house} paid ${paid:N2} on a ${face:N2} invoice ({reason}). The ${owed:N2} difference is on the desk.");
 		Changed?.Invoke();
 	}
 
@@ -601,7 +618,13 @@ public partial class PlayerDesk {
 	}
 
 	private void AnswerCollection(OfficeShortPayment item) {
-		float chance = item.Stage switch { CollectionStage.Reminded => .30f, CollectionStage.Demanded => .50f, _ => .55f } + (item.Skill - 50) / 200f;
+		float kindMod = item.Kind switch {
+			ShortPaymentKind.PhantomReturn => 0.12f,       // easy to prove wrong against signed carrier receipts
+			ShortPaymentKind.NoChargeOrder => -0.10f,      // hard to fight without formal written distribution contracts
+			ShortPaymentKind.PromoOverAllowance => -0.05f,
+			_ => 0f
+		};
+		float chance = item.Stage switch { CollectionStage.Reminded => .30f, CollectionStage.Demanded => .50f, _ => .55f } + (item.Skill - 50) / 200f + kindMod;
 		if (item.FlaggedBy != null) chance = DuplicateRecoveryChance;
 		bool paid = OfficeUnit($"{BandLife.WorldSeed}|collect|{item.Id}|{(int)item.Stage}") < chance;
 		item.AnswerDay = 0;

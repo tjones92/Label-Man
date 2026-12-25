@@ -41,14 +41,16 @@ public partial class PlayerDesk {
 		shop.OnHand.TryGetValue(recordId, out var lot) &&
 		(lot.ReturnRequested || (lot.Remaining > 0 && (lot.ConsignmentTerms || lot.RunnerSourced)));
 
-	public FreightQuote OfficeFreightQuote(string stopId, int copies) {
+	public FreightQuote OfficeFreightQuote(string stopId, int copies, string recordId = null) {
 		string city = GetStop(stopId)?.CityId;
 		if (city == null || city == Label.homeCityId) return new(FreightMethod.Courier, "Local courier", LocalShipmentCharge, 1);
+		string region = DistanceModel.GetCityById(city)?.parentRegionId;
+		float stamperMult = recordId != null ? RegionalStamperFreightMultiplier(recordId, region) : 1f;
 		float miles = RoadMiles(Label.homeCityId, city);
 		int hundreds = Math.Max(1, (copies + 99) / 100);
 		if (miles <= BusExpressMiles)
-			return new(FreightMethod.BusExpress, "Bus package express", Money(1.10f + hundreds * (.25f + miles * .0015f)), miles <= 300f ? 1 : 2);
-		return new(FreightMethod.MotorFreight, "Motor freight", Money(4.50f + hundreds * (.60f + miles * .001f)), 2 + (int)MathF.Ceiling(miles / 500f));
+			return new(FreightMethod.BusExpress, "Bus package express", Money((1.10f + hundreds * (.25f + miles * .0015f)) * stamperMult), miles <= 300f ? 1 : 2);
+		return new(FreightMethod.MotorFreight, "Motor freight", Money((4.50f + hundreds * (.60f + miles * .001f)) * stamperMult), 2 + (int)MathF.Ceiling(miles / 500f));
 	}
 
 	/// <summary>When a carton handed over at this instant reaches the shop. The bus runs daily; the trucks and the courier
@@ -158,7 +160,7 @@ public partial class PlayerDesk {
 			message = "That carton is on a pick ticket. Pull the ticket before packing it yourself.";
 			return false;
 		}
-		var quote = OfficeFreightQuote(order.StopId, copies);
+		var quote = OfficeFreightQuote(order.StopId, copies, order.RecordId);
 		carrierPickup &= quote.Method == FreightMethod.BusExpress;
 		float charge = quote.Charge + (carrierPickup ? CarrierPickupCharge : 0f);
 		if (OfficeArrivalDay(quote, OfficeNow) > LocalSceneRoomService.Day(GameDate.EndDate)) {

@@ -541,6 +541,9 @@ public partial class PlayerDesk {
 		if (termIndex < 0 || termIndex >= offer.Terms.Count) return "Pick one of their contracts.";
 		var buyer = CompetitorManager.Instance?.GetLabel(offer.BuyerLabelId);
 		if (buyer == null || !buyer.IsActive) return $"{offer.BuyerName} has gone under.";
+		// Signatory major labels required AFM/AFTRA clearance checklists before acquiring outside masters.
+		if (UnionRefuses && buyer.tier == LabelTier.Major)
+			return $"{offer.BuyerName} requires AFM/AFTRA clearance before acquiring outside masters. Settle the local's bill first.";
 		var (record, _, block) = ShoppableMaster(offer.RecordId);
 		if (record == null) return block;
 		if (ReservedOfficeCopies(offer.RecordId) > 0 || Office.Shipments.Any(p => p.RecordId == offer.RecordId))

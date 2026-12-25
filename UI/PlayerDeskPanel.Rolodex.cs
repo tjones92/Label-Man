@@ -387,6 +387,22 @@ public partial class PlayerDeskPanel {
 				Body("You don't know the hours yet. Call and find out the hard way.");
 			}
 		}
+		if (station != null && desk.CriminalPayolaLaw) {
+			if (desk.HasNoPayolaAffidavit(station.stationId)) {
+				content.AddChild(FaintLine("No-payola affidavit on file."));
+			} else {
+				var affidavit = Btn("SIGN AFFIDAVIT (5m)");
+				affidavit.CustomMinimumSize = new Vector2(170, 28);
+				affidavit.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+				affidavit.TooltipText = "Stations demand written no-payola affidavits after Sept. 13, 1960 (+rapport & promo mailing acceptance). Paying cash after signing risks willful 47 U.S.C. § 508 charges.";
+				affidavit.Pressed += () => {
+					bool ok = desk.SignNoPayolaAffidavit(station.stationId, out string msg);
+					Say(msg, ok);
+					Refresh();
+				};
+				content.AddChild(affidavit);
+			}
+		}
 		content = cardContent;
 
 		if (dj != null && entry.callbackDate != null) {

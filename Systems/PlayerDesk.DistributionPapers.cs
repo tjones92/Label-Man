@@ -187,6 +187,8 @@ public partial class PlayerDesk {
 	/// <summary>Sign the label over. This ends the run, as a sale through the lien does.</summary>
 	public bool SellLabelToDistributor(out string message) {
 		if (!RequirePhysicalOffice(out message)) return false;
+		if (IrsTaxLienActive) { message = $"A federal tax lien (NFTL) blocks selling the label until ${TaxesTotalOwed:N2} is paid to the IRS."; return false; }
+		if (PartnerDeadlockActive) { message = "A partner deadlock blocks selling the label until resolved under STAFF → LEGAL."; return false; }
 		if (RenewalPaper is not { BuyOut: > 0f, Signed: false } paper) { message = "Nobody has offered to buy the label."; return false; }
 		var buyer = DistributorOf(paper.DistributorId);
 		var date = TimeManager.Instance.CurrentDate;

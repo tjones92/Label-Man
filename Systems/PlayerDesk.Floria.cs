@@ -102,7 +102,7 @@ public partial class PlayerDesk {
 	}
 
 	private (FloriaBid Forced, FloriaBid Rival) FloriaBids(GameDate date) {
-		if (!FloriaSittingSeason(date) || !FloriaOfferYear()) return (null, null);
+		if (!FloriaSittingSeason(date) || !FloriaOfferYear() || IrsTaxLienActive || PartnerDeadlockActive) return (null, null);
 		var chart = ChartManager.Instance;
 		var manager = CompetitorManager.Instance;
 		var major = chart?.GetLabelById(lien.FloriaMajorId);

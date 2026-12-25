@@ -16,6 +16,10 @@ public class Musician {
 	public string background;
 	public bool isMale;
 	public int birthYear;
+	/// <summary>Rolled band ethnicity ("black", "british", "italian", or null when unspecified / legacy save). Never drawn
+	/// separately from name generation.</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public string ethnicity;
 
 	public MusicianRole primaryRole;
 	/// <summary>What else this person plays or sings (None for nothing). Assigned by MemberRoleService; read it through
@@ -156,6 +160,10 @@ public class Musician {
 	public float liveCovered;                 // share of that year already credited as it happened
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
 	public float handRust;
+	/// <summary>--ai-touring: this member's road pay since the last January pass, after lodging, food, gas and crew.
+	/// <see cref="MemberWealthService"/> books it with the year's other live pay and clears it.</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float roadPayThisYear;
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
 	public float stageRust;
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]

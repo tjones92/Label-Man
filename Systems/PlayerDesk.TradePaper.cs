@@ -84,12 +84,16 @@ public partial class PlayerDesk : Node {
 		RecordRuntimeData mover = chart
 			.Where(record => record.baseRecord != null && record.lastWeekPosition > 0 && record.currentPosition > 0)
 			.OrderByDescending(record => record.lastWeekPosition - record.currentPosition).FirstOrDefault();
-		if (mover != null && mover.lastWeekPosition - mover.currentPosition >= PaperMoverFloor)
-			tradeNews.Add($"Biggest climber: \"{mover.baseRecord.title}\" by {mover.baseRecord.artistName}, " +
+		int moverFloor = HasBillboardSub ? 5 : PaperMoverFloor;
+		if (mover != null && mover.lastWeekPosition - mover.currentPosition >= moverFloor) {
+			bool teener = mover.baseRecord.primaryGenre is Genre.TeenPop or Genre.RockAndRoll;
+			string kind = teener ? "teener platter" : "sleeper topside";
+			tradeNews.Add($"Biggest climber ({kind}): \"{mover.baseRecord.title}\" by {mover.baseRecord.artistName}, " +
 				$"up {mover.lastWeekPosition - mover.currentPosition} to #{mover.currentPosition}.");
+		}
 
 		RecordRuntimeData mine = chart.FirstOrDefault(record => record.baseRecord?.isPlayerOwned == true);
-		if (mine != null) tradeNews.Add($"Yours: \"{mine.baseRecord.title}\" is at #{mine.currentPosition}.");
+		if (mine != null) tradeNews.Add($"Yours: \"{mine.baseRecord.title}\" (the diskery's current topside) is at #{mine.currentPosition}.");
 	}
 
 	/// <summary>--town-charts: the Breakouts box, singles doing well in one town that have never been on the Hot 100.</summary>
@@ -99,17 +103,20 @@ public partial class PlayerDesk : Node {
 		if (lines.Count > 0) tradeNews.Add("BREAKOUTS: " + string.Join("; ", lines) + ".");
 	}
 
-	/// <summary>One regional breakout among the charting records the label does not own -- the player's own
-	/// breakouts already lead the paper (<see cref="CheckBreakoutHeadlines"/>), with what to do about them.</summary>
+	/// <summary>Regional breakouts among rival platters -- Cash Box subscribers see up to two sleeper tips per issue.</summary>
 	private void AddBreakoutNews(ChartManager charts, List<RecordRuntimeData> chart) {
+		int shown = 0, limit = HasCashBoxSub ? 2 : 1;
 		foreach (RecordRuntimeData record in chart) {
 			if (record.baseRecord == null || record.baseRecord.isPlayerOwned || record.regionalData == null) continue;
 			foreach (var pair in record.regionalData) {
 				if (pair.Value == null || pair.Value.breakoutStage < RegionalBreakoutStage.RegionalBreakout) continue;
 				if (!paperBreakoutsShown.Add($"{record.baseRecord.recordId}|{pair.Key}")) continue;
 				string region = charts.GetRegionById(pair.Key)?.regionName ?? pair.Key;
-				tradeNews.Add($"Breaking out in {region}: \"{record.baseRecord.title}\" by {record.baseRecord.artistName}.");
-				return;
+				string rival = charts.GetLabelById(record.baseRecord.labelId)?.labelName;
+				string prexy = !string.IsNullOrEmpty(rival) ? $" from {rival} prexy's slate" : "";
+				tradeNews.Add($"Breaking out in {region}: \"{record.baseRecord.title}\" by {record.baseRecord.artistName}{prexy}.");
+				if (++shown >= limit) return;
+				break;
 			}
 		}
 	}

@@ -325,6 +325,8 @@ public partial class PlayerDeskPanel {
 		road.AddChild(cut);
 		order.AddChild(road);
 		BuildTours(order, desk, act);
+		if (BandLife.LateSixties) BuildLabelMachine(order, desk, act);
+		if (BandLife.ShowsInTown) BuildShowsInTown(order, desk, act);
 
 		var members = act.members.Where(m => m.isActive).ToList();
 		if (members.Count == 0) return;
@@ -392,6 +394,17 @@ public partial class PlayerDeskPanel {
 			order.AddChild(Line(line));
 		float owed = desk.RoadLoanOwed(act.artistId);
 		if (owed >= 1f) order.AddChild(Line($"They still owe you ${owed:N0} in road money."));
+		if (BandLife.HardRoad) {
+			foreach (var due in desk.PromotersOwing()) {
+				var rowDue = new HBoxContainer();
+				rowDue.AddThemeConstantOverride("separation", 10);
+				rowDue.AddChild(Line($"{due.Name} still owes ${due.AmountOwed:N0} from a short night."));
+				var chase = Btn("PRESS FOR PAYMENT");
+				chase.Pressed += () => Act(() => { bool ok = desk.PressPromoter(due.Name, out string m); Say(m, ok); return ok; });
+				rowDue.AddChild(chase);
+				order.AddChild(rowDue);
+			}
+		}
 		if (t == null) {
 			order.AddChild(Line("No road work on the table. Offers come when somebody wants them."));
 			return;
@@ -458,6 +471,125 @@ public partial class PlayerDeskPanel {
 			order.AddChild(help);
 		}
 		if (booked && BandLife.WorkTheTour) BuildWorkTheTour(order, desk, act, t);
+		if (BandLife.HardRoad) BuildHardRoad(order, desk, act, t, booked);
+		if (BandLife.LateSixties && desk.ManagesAct(act.artistId)) {
+			var veto = Btn("VETO TOUR (MGMT)");
+			veto.Pressed += () => Act(() => { bool ok = desk.VetoTour(t, out string m); Say(m, ok); return ok; });
+			order.AddChild(veto);
+		}
+	}
+
+	/// <summary>LiveTouringDirective Phase 7: the label's own machine (management, booking, prep, revue).</summary>
+	private void BuildLabelMachine(Container order, PlayerDesk desk, SimulatedArtist act) {
+		var m = desk.Machine;
+		order.AddChild(WorkOrder.Section("The house machine"));
+		var row = new HFlowContainer();
+		row.AddThemeConstantOverride("h_separation", 10);
+		void MBtn(string label, System.Func<(bool Ok, string Message)> action, bool disabled = false, string why = null) {
+			var b = Btn(label); b.Disabled = disabled; GreyWhy(b, why);
+			b.Pressed += () => Act(() => { var (ok, msg) = action(); Say(msg, ok); return ok; });
+			row.AddChild(b);
+		}
+		if (!m.ManagementDesk)
+			MBtn($"MANAGEMENT DESK (${LateSixtiesRules.ManagementDeskSetup:N0})", () => (desk.OpenManagementDesk(out string msg), msg));
+		else if (!desk.ManagesAct(act.artistId))
+			MBtn("SIGN TO MANAGEMENT", () => (desk.SignManagement(act, out string msg), msg));
+		else
+			order.AddChild(FormLine("Managed in-house (15% commission; you can veto a tour, and lawyers notice the overlap)."));
+
+		if (!m.BookingDesk)
+			MBtn($"BOOKING DESK (${LateSixtiesRules.BookingDeskSetup:N0})", () => (desk.OpenBookingDesk(out string msg), msg));
+		else
+			order.AddChild(FormLine("Booking desk open (outside agencies are cooler on your calls)."));
+
+		if (!m.PrepProgram)
+			MBtn($"PREP PROGRAM (${LateSixtiesRules.PrepProgramSetup:N0})", () => (desk.OpenPrepProgram(out string msg), msg));
+		else
+			MBtn(desk.PrepsAct(act.artistId) ? "LEAVE PREP PROGRAM" : "ENROLL IN PREP", () => (desk.TogglePrepAct(act, out string msg), msg));
+
+		if (!m.OwnRevue)
+			MBtn($"LAUNCH REVUE (${LateSixtiesRules.RevueBusSetup:N0})", () =>
+				(desk.LaunchRevue(act, desk.Roster.Where(o => o.isActive && o.artistId != act.artistId).Take(2).ToList(), true, out string msg), msg));
+		else
+			order.AddChild(FormLine("Label revue on the road."));
+
+		if (row.GetChildCount() > 0) order.AddChild(row);
+	}
+
+	/// <summary>LiveTouringDirective Phase 5: plain facts about seating, lodging, policing and promoters, and the choice to
+	/// back a refusal, ask for an integrated-room clause, use a circuit driver, or refuse a bad promoter.</summary>
+	private void BuildHardRoad(Container order, PlayerDesk desk, SimulatedArtist act, Tour t, bool booked) {
+		var facts = desk.HardRoadFactsFor(t);
+		if (facts.Count > 0) {
+			order.AddChild(FormLine("On the route:"));
+			foreach (string line in facts.Take(6)) order.AddChild(FormLine("  " + line));
+		}
+		if (t.CircuitTravel) order.AddChild(FormLine("Travelling with a circuit driver and booked rooming houses."));
+		if (t.IntegratedClause) order.AddChild(FormLine("Asked for an integrated-room clause."));
+		if (t.LabelBackedRefusal) order.AddChild(FormLine("You backed their refusal on segregated dates."));
+		if (t.LabelPressured) order.AddChild(FormLine("You leaned on them to keep a date they wanted off the sheet."));
+
+		var row = new HFlowContainer();
+		row.AddThemeConstantOverride("h_separation", 10);
+		void AddBtn(string label, System.Func<(bool Ok, string Message)> action, bool disabled = false, string why = null) {
+			var b = Btn(label);
+			b.Disabled = disabled;
+			GreyWhy(b, why);
+			b.Pressed += () => Act(() => { var (ok, m) = action(); Say(m, ok); return ok; });
+			row.AddChild(b);
+		}
+		var seg = desk.SegregatedDates(t);
+		if (seg.Count > 0 || t.ActRefusedSome) {
+			AddBtn("BACK REFUSAL", () => (desk.BackRefusal(t, out string m), m));
+			if (!booked)
+				AddBtn("INTEGRATED CLAUSE", () => (desk.AskIntegratedClause(t, out string m), m), t.IntegratedClause, "Already asked.");
+		}
+		if (HardRoadRules.IsCircuitAct(HardRoadRules.GroupOf(act)) && !t.CircuitTravel && desk.CircuitTravelCost(t) is var travelCost && travelCost > 0f) {
+			AddBtn($"CIRCUIT DRIVER (${travelCost:N0})", () => (desk.ArrangeCircuitTravel(t, out string m), m),
+				desk.Label.cashReserves < travelCost, "You don't have it.");
+		}
+		if (!booked && desk.IsKnownBadPromoter(t.Promoter))
+			AddBtn("REFUSE PROMOTER", () => (desk.RefuseBadPromoter(t, out string m), m));
+		if (booked && seg.Count > 0)
+			AddBtn($"PRESSURE FOR {PlayerDesk.TourTown(seg[0].PlaceId).ToUpperInvariant()}", () => (desk.PressureForDate(t, seg[0].Day, out string m), m),
+				seg[0].Pressured, "Already pressured.");
+		if (row.GetChildCount() > 0) order.AddChild(row);
+	}
+
+	/// <summary>LiveTouringDirective Phase 6: AI touring acts passing through your town as TouringGuest.</summary>
+	private void BuildShowsInTown(Container order, PlayerDesk desk, SimulatedArtist act) {
+		var shows = desk.VisitingShowsNow();
+		string comp = desk.TownCompetitionWord(desk.CurrentCityId, act.primaryGenre, LocalSceneRoomService.Day(TimeManager.Instance.CurrentDate));
+		if (comp != null) order.AddChild(FormLine(comp));
+		if (shows.Count == 0 && desk.RoadContacts.Count == 0) return;
+		order.AddChild(WorkOrder.Section("Shows in town"));
+		if (desk.RoadContacts.Count > 0)
+			order.AddChild(FormLine("Road contacts: " + string.Join(", ", desk.RoadContacts.Take(4).Select(c => c.Name))));
+		foreach (var show in shows.Take(3)) {
+			string when = LocalSceneRoomService.Date(show.ArrivalDay).ToShortString();
+			string head = $"{show.ArtistName} at {PlayerDesk.TourTown(show.PlaceId)}, {when} ({show.Promoter} promoting).";
+			order.AddChild(FormLine(head));
+			if (show.HeardLine != null) order.AddChild(FormLine($"  Backstage ({show.BackstageVia}): {show.HeardLine}"));
+			var row = new HFlowContainer();
+			row.AddThemeConstantOverride("h_separation", 10);
+			void SBtn(string label, System.Func<(bool Ok, string Message)> action, bool disabled = false, string why = null) {
+				var b = Btn(label);
+				b.Disabled = disabled;
+				GreyWhy(b, why);
+				b.Pressed += () => Act(() => { var (ok, m) = action(); Say(m, ok); return ok; });
+				row.AddChild(b);
+			}
+			SBtn("GET ON BILL", () => (desk.GetOnVisitingBill(show, act, out string m), m), show.OpenedByArtistId != null, "Slot filled.");
+			string via = desk.BackstageConnection(show);
+			SBtn("GO BACKSTAGE", () => (desk.GoBackstage(show, out string m), m), show.BackstageDone || via == null,
+				show.BackstageDone ? "Already visited." : "Nobody you know can get you in.");
+			if (show.BackstageDone && !show.Tampered && !string.IsNullOrEmpty(show.LabelId) && show.LabelId != desk.Label.labelId)
+				SBtn("TALK CONTRACT (RISK)", () => (desk.TamperBackstage(show, out string m), m));
+			SBtn("SIT-IN", () => (desk.BorrowVisitingPlayer(show, act, false, out string m), m), show.BorrowedPersonId != null, "Already borrowed.");
+			SBtn("SESSION PLAYER", () => (desk.BorrowVisitingPlayer(show, act, true, out string m), m), show.BorrowedPersonId != null, "Already borrowed.");
+			SBtn("MEET THE ROAD", () => (desk.MeetRoadPerson(show, out string m), m), show.MetRoad, "Already met.");
+			order.AddChild(row);
+		}
 	}
 
 	// The date picked for each act, kept across Refresh().

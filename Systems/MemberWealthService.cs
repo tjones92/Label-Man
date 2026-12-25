@@ -84,7 +84,11 @@ public static class MemberWealthService {
 		int players = present.Count(x => x.lifeState == MemberLifeState.Active);
 		foreach (Musician m in present) {
 			float writer = WriterIncomeSinceSnapshot(m);
-			float live = SceneLiveEconomics.MemberLiveIncome(a, m, liveHours, players, year);
+			// --ai-touring: a year on the road pays what the road paid, beside any dated nights, not assumed club nights as well.
+			bool toured = BandLife.AiTouring && !a.isPlayerOwned && m.roadPayThisYear != 0f;
+			float live = SceneLiveEconomics.MemberLiveIncome(a, m, toured ? 0f : liveHours, players, year)
+				+ (toured ? Mathf.Max(0f, m.roadPayThisYear) : 0f);
+			m.roadPayThisYear = 0f;
 			// Television scale is performer income like a session (media §5.4); zero outside causal play.
 			float session = SessionEmploymentService.Pay(m.personId, year) + MediaAtmosphereService.PerformerFeesPaid(m.personId, year);
 			float income = pay.GetValueOrDefault(m) + writer + SceneLiveEconomics.LiveSavingsShare * (live + session);

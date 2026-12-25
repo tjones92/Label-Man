@@ -792,7 +792,8 @@ public sealed class LaborMarketWeeklySnapshot {
 			: (young ? RandInt(18, 29) : RandInt(29, 42));
 		int birthYear = Musician.BirthYearFor(id, age, currentYear);
 		
-		var musician = new Musician(id, firstName, lastName, isMale, birthYear) { background = background };
+		// ethnicity is what the road rules read (HardRoadRules.GroupOf); it is the background the name was drawn for.
+		var musician = new Musician(id, firstName, lastName, isMale, birthYear) { background = background, ethnicity = background };
 		
 		musician.technicalSkill = GenerateStat(0.45f, 0.22f);
 		musician.creativity = GenerateStat(0.40f, 0.25f);

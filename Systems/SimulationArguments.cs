@@ -516,6 +516,12 @@ public static class SimulationArguments {
         // 2026-12-25 (SoundtrackBlockbusterNotes.md): the decade's three giant soundtracks are spread evenly, so one can still
         // arrive in 1965. Control: --soundtrack-blockbuster-pace=0.
         "--soundtrack-blockbuster-pace=0.3",
+        // LiveTouringDirective.md Phase 5, the player's acts only. Control: --no-hard-road.
+        "--hard-road",
+        // LiveTouringDirective.md Phase 6, the player's acts only. Control: --no-shows-in-town.
+        "--shows-in-town",
+        // LiveTouringDirective.md Phase 7, the player's acts only. Control: --no-late-sixties.
+        "--late-sixties",
     };
 
     private static readonly string[] Profile = StatureFanbaseProfile

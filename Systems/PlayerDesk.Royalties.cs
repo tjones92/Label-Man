@@ -87,7 +87,9 @@ public partial class PlayerDesk {
 			found += cut;
 		}
 		Catalog.Owed.RemoveAll(o => o.Amount <= .0001f);
-		NoteOverpaid(artistId, amount - found);
+		float remainder = amount - found;
+		if (remainder > 0f) remainder -= AbsorbReturnAgainstReserve(remainder);
+		NoteOverpaid(artistId, Math.Max(0f, remainder));
 		return found;
 	}
 
@@ -109,9 +111,27 @@ public partial class PlayerDesk {
 		if (Label.cashReserves < bill.Amount) { message = $"The cheques come to ${bill.Amount:N2} and you have ${Label.cashReserves:N2}."; return false; }
 		if (!DeskSpendMinutes(5)) { message = "There isn't time to sign them today."; return false; }
 		float held = HoldTrusts(quarter);
-		LabelCompanyAccounts.ChangeCash(Label, held - bill.Amount, LabelCashKind.Financing);
+		float reserveHeld = Money(Math.Max(0f, bill.Amount - held) * RoyaltyTerms.ReturnReserveRate);
+		if (reserveHeld > 0f) {
+			RoyaltyTerms.HeldReturnReserve = Money(RoyaltyTerms.HeldReturnReserve + reserveHeld);
+			if (RoyaltyTerms.ReserveReleaseDay <= 0) RoyaltyTerms.ReserveReleaseDay = SceneDay + ReturnReserveHoldDays;
+			RoyaltyTerms.ReserveAlerted = false;
+			RoyaltyTerms.ReservePenalized = false;
+		}
+		if (RoyaltyTerms.ReturnReserveRate >= 0.25f) {
+			foreach (var act in Label.roster ?? Enumerable.Empty<SimulatedArtist>())
+				foreach (var m in act.members.Where(x => x.isActive)) m.loyalty = Math.Max(0f, m.loyalty - 0.02f);
+		}
+		if (RoyaltyTerms.LpPackagingDeduction >= MaxLpPackagingDeduction && ReleasedRecords.Any(r => r.baseRecord?.format == ReleaseFormat.Album)) {
+			foreach (var act in Label.roster ?? Enumerable.Empty<SimulatedArtist>())
+				foreach (var m in act.members.Where(x => x.isActive)) m.loyalty = Math.Max(0f, m.loyalty - 0.02f);
+		}
+		float totalHeld = held + reserveHeld;
+		LabelCompanyAccounts.ChangeCash(Label, totalHeld - bill.Amount, LabelCashKind.Financing);
 		Catalog.Owed.RemoveAll(o => o.Quarter == quarter);
-		message = $"Signed and posted the {bill.Name} royalty cheques: ${bill.Amount - held:N2}." + (held > 0f ? $" ${held:N2} is held for a minor by order of the court." : "");
+		message = $"Signed and posted the {bill.Name} royalty cheques: ${bill.Amount - totalHeld:N2}." +
+			(held > 0f ? $" ${held:N2} is held for a minor by order of the court." : "") +
+			(reserveHeld > 0f ? $" ${reserveHeld:N2} held in return reserves ({RoyaltyTerms.ReturnReserveRate:P0}) for {ReturnReserveHoldDays} days." : "");
 		AddOfficePaper($"Royalty cheques · {bill.Name}", message);
 		Note(message);
 		Changed?.Invoke();

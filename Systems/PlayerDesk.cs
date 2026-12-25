@@ -665,6 +665,8 @@ public partial class PlayerDesk : Node {
 		public int BadCopies;
 		public TestPressingFault BadFault;
 		public bool BadNoted;
+		/// <summary>True once any run of this title was injection-molded in styrene (higher scuff/crack fragility).</summary>
+		public bool HasStyrene;
 	}
 
 	/// <summary>A pressing run in the pipeline: paid for, mailed off, and working its way back from the
@@ -695,6 +697,7 @@ public partial class PlayerDesk : Node {
 		public int SampleDay, SampleBy;
 		public bool SampleNoted, SampleHeard;
 		public TestPressingAnswer SampleAnswer;
+		public PressMedium Medium;
 	}
 
 	/// <summary>Directive §11's plant credit: the plant fronts a run with nothing charged up front, and
@@ -2995,11 +2998,12 @@ public partial class PlayerDesk : Node {
 			: Mathf.Min(MaxPromoCount(recordId, quantity), Mathf.RoundToInt(quantity * PressPromoSuggestedFraction));
 
 	public bool OrderPressing(string recordId, int quantity, int promoCount, out string message, bool confirmAdditionalRun = false,
-		bool convictionCounter = false, bool singlesCounter = false) {
+		bool convictionCounter = false, bool singlesCounter = false, PressMedium medium = PressMedium.Vinyl) {
 		if (Label == null) { message = "You don't have a label yet."; return false; }
 		if (!RequireHome(out message)) return false;
 		if (string.IsNullOrEmpty(recordId)) { message = "No single selected."; return false; }
 		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to press right now -- {OutReason(recordId)}."; return false; }
+		if (PlantVaultFrozen(recordId)) { message = $"The pressing plant is holding the metal fathers, mothers, and stampers for \"{TitleForRecord(recordId)}\" in its vault over an unpaid bill."; return false; }
 		PressOrder alreadyInPlant = PressingOrderFor(recordId);
 		if (alreadyInPlant != null && !confirmAdditionalRun) {
 			message = $"A run of \"{TitleForRecord(recordId)}\" is already on order ({alreadyInPlant.DueLine(PlantToday)}). Confirm another run before ordering it.";
@@ -3020,7 +3024,8 @@ public partial class PlayerDesk : Node {
 			return false;
 		}
 
-		float cost = PlayerPressingQuote(quantity, repress);
+		float stamperFee = repress ? StamperWearFee(recordId, quantity) : 0f;
+		float cost = PlayerPressingQuoteWithMedium(quantity, repress, medium, recordId) + stamperFee;
 		if (Label.cashReserves < cost) {
 			message = $"You're ${cost - Label.cashReserves:N0} short of a ${cost:N0} run.";
 			return false;
@@ -3050,7 +3055,7 @@ public partial class PlayerDesk : Node {
 		Label.monthlyExpenses += cost;
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		bool leanConviction = ThisTimeHeld && !repress && alreadyInPlant == null && quantity == PressMinimumOrder;
-		PressOrder order = CreatePressOrder(recordId, quantity, promoCount, cost, today, leanConviction, counterAccepted);
+		PressOrder order = CreatePressOrder(recordId, quantity, promoCount, cost, today, leanConviction, counterAccepted, medium);
 		if (leanConviction && !ThisTimeCard.LeanPreparedRecordIds.Contains(recordId))
 			ThisTimeCard.LeanPreparedRecordIds.Add(recordId);
 		int lead = today.CompareTo(order.Arrives) <= 0 ? new DateTime(order.Arrives.year, order.Arrives.month, order.Arrives.day).Subtract(new DateTime(today.year, today.month, today.day)).Days : 0;
@@ -3065,7 +3070,9 @@ public partial class PlayerDesk : Node {
 
 		string title = TitleForRecord(recordId);
 		string promoNote = promoCount > 0 ? $" ({promoCount:N0} struck as promo)" : "";
-		Note($"{(repress ? "Repressed" : "Ordered")} {quantity:N0} of \"{title}\"{promoNote} for ${cost:N0} -- the plant quotes {lead} days, in by {arrives.ToHeadlineString()}.");
+		string mediumNote = medium == PressMedium.Styrene ? ", styrene" : "";
+		string stamperNote = stamperFee > 0f ? $", incl. ${stamperFee:N0} fresh stamper" : "";
+		Note($"{(repress ? "Repressed" : "Ordered")} {quantity:N0} of \"{title}\"{promoNote}{mediumNote} for ${cost:N0}{stamperNote} -- the plant quotes {lead} days, in by {arrives.ToHeadlineString()}.");
 		string counterReply = convictionCounter ? counterAccepted
 			? " The foreman agrees to move it one day up the queue."
 			: " The foreman won't promise a quicker place in the queue." : "";
@@ -3159,7 +3166,7 @@ public partial class PlayerDesk : Node {
 		plantCredit = null;
 	}
 
-	private PressOrder CreatePressOrder(string recordId, int quantity, int promoQuantity, float cost, GameDate today, bool leanConviction = false, bool counterAccepted = false) {
+	private PressOrder CreatePressOrder(string recordId, int quantity, int promoQuantity, float cost, GameDate today, bool leanConviction = false, bool counterAccepted = false, PressMedium medium = PressMedium.Vinyl) {
 		int mail = (int)GameRandom.RandRange(PressMailDaysMin, PressMailDaysMax);
 		int plating = (int)GameRandom.RandRange(PressPlatingDaysMin, PressPlatingDaysMax);
 		int queue = (int)GameRandom.RandRange(PressQueueDaysMin, PressQueueDaysMax);
@@ -3174,11 +3181,12 @@ public partial class PlayerDesk : Node {
 		int queueDays = Mathf.RoundToInt(queue * backlog);
 		int finalQueue = leanConviction ? LeanPressQueueDays(queueDays, CurrentConvictionVerdict) : queueDays;
 		if (counterAccepted) finalQueue = Math.Max(1, finalQueue - 1);
+		if (HasBeenPressed(recordId)) finalQueue = Math.Max(1, finalQueue - RegionalStamperDaysSaved(recordId));
 		GameDate queued = plated.AddDays(finalQueue);
 		return new PressOrder {
 			RecordId = recordId, Quantity = quantity, PromoQuantity = promoQuantity, Cost = cost,
 			Ordered = today, Mailed = mailed, PlatingComplete = plated, QueueComplete = queued,
-			Arrives = queued.AddDays(ship)
+			Arrives = queued.AddDays(ship), Medium = medium
 		};
 	}
 
@@ -5554,7 +5562,13 @@ public partial class PlayerDesk : Node {
 	// Dealer-margin-and-flip directive §2.1: the period's 45 ladder. ListPrice is what the kid pays;
 	// every other line is what somebody in the trade pays the label. Only a table sale with no dealer
 	// in the room (StopKind.Venue) ever books at ListPrice -- every other channel keeps its own cut.
-	public const float ListPrice = 0.98f;     // suggested list on a 45 (directive §1.1)
+	// ListPrice stays const 0.98f for AI baseline invariance (EconomyAuditC, LabelPressingEconomics);
+	// player-facing sales/royalties use CurrentSingleListPrice ($0.94 after the mid-1965 excise repeal).
+	public const float ListPrice = 0.98f;     // suggested list on a 45, 1959–mid-1965 (directive §1.1)
+	public const float PostRepealListPrice = 0.94f; // Billboard post-excise-repeal 45 list price (mid-1965+)
+	public static readonly GameDate ExciseRepealDate = new(1965, 6, 22);
+	public static float SingleListPrice(GameDate date) => date >= ExciseRepealDate ? PostRepealListPrice : ListPrice;
+	public static float CurrentSingleListPrice => SingleListPrice(TimeManager.Instance?.CurrentDate ?? GameDate.StartDate);
 	public const float DealerPrice = 0.63f;   // a shop buying direct from the label
 	public const float OperatorPrice = 0.58f; // a jukebox op, through the one-stop trade
 	// Directive §7: the act pays a hair above what a distributor nets from a dealer-price unit
@@ -5574,13 +5588,13 @@ public partial class PlayerDesk : Node {
 		StopKind.Shop => DealerPrice,
 		StopKind.Op => OperatorPrice,
 		StopKind.OneStop => OneStopUnitPrice,
-		_ => ListPrice,
+		_ => CurrentSingleListPrice,
 	};
 
 	/// <summary>Directive §2.4: a flat per-unit royalty off suggested list, independent of channel --
 	/// the act is paid the same whether the disc moved through the trunk, a carton, or a distributor.</summary>
 	public static float RoyaltyPerUnit(SimulatedArtist artist, string labelId = null) =>
-		RoyaltyAccounts.Rate(artist, labelId ?? artist?.labelId) * ListPrice * RoyaltyBaseFraction;
+		RoyaltyAccounts.Rate(artist, labelId ?? artist?.labelId) * CurrentSingleListPrice * RoyaltyBaseFraction;
 
 	private void FireRelease(PlannedRelease release, GameDate date) {
 		SimulatedArtist artist = ArtistManager.Instance?.GetArtist(release.Master.ArtistId);
@@ -6158,6 +6172,7 @@ public partial class PlayerDesk : Node {
 		// label actually kept this week.
 		float trunkNet = weeklyTrunkGross - weeklyTrunkRoyalty - weeklyRunnerCommission - weeklyMechanicalRoyalty;
 		BookConvictionPublishingWeek(date, trunkNet);
+		AccruePlayerExciseWeek(ChartManager.Instance?.GetCurrentChartWeek() ?? 0, Label.weeklyGrossRevenue + weeklyTrunkGross, date);
 		float cash = Label.cashReserves;
 		books.Insert(0, new WeekBooks {
 			Week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0,

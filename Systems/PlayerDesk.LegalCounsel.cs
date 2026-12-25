@@ -79,6 +79,7 @@ public partial class PlayerDesk {
 		MatterKind.Sleeve => "You printed somebody's face or name without asking. It's fixed with money and new sleeves.",
 		MatterKind.LooseTalk => "Something you or the act said in print. An apology usually ends it.",
 		MatterKind.WalkOut => "The act is under contract to you and recording for somebody else. A judge can stop that, sometimes.",
+		MatterKind.IrsTax => "Unpaid federal manufacturer's excise tax (pre-mid-1965) or Form 941 payroll withholdings. Paying other creditors ahead of Form 941 triggers 100% personal officer liability under IRC § 6672, and a federal tax lien blocks selling the label.",
 		_ => "A distributor's figures don't agree with what was shipped."
 	};
 

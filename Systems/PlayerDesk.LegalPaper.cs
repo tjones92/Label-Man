@@ -273,9 +273,14 @@ public partial class PlayerDesk {
 		return $"{names} {(young.Count == 1 ? "is" : "are")} under twenty-one. A parent signs beside {(young.Count == 1 ? "them" : "each of them")}.";
 	}
 
-	public string CourtBlock(string artistId) => Label?.homeCityId != "new_york" ? "Only the New York courts do this." : YearNow < 1961 ? "There's no such law yet."
-		: PaperFor(artistId) is not { Minors.Count: > 0 } paper || !OnRoster(ActOf(artistId)) ? "There's nobody under twenty-one on that contract." : paper.CourtApproved ? "The court has approved it."
-		: paper.CourtDay > 0 ? $"It's before the judge on {DayText(paper.CourtDay)}." : Label.cashReserves < CourtFee ? $"It costs ${CourtFee:F0}." : null;
+	public string CourtBlock(string artistId) {
+		bool california = Label?.homeCityId is "los_angeles" or "san_francisco";
+		bool newYork = Label?.homeCityId == "new_york";
+		if (!california && !newYork) return "Only the New York and California courts do this.";
+		if (newYork && YearNow < 1961) return "There's no such law in New York until 1961.";
+		return PaperFor(artistId) is not { Minors.Count: > 0 } paper || !OnRoster(ActOf(artistId)) ? "There's nobody under twenty-one on that contract." : paper.CourtApproved ? "The court has approved it."
+			: paper.CourtDay > 0 ? $"It's before the judge on {DayText(paper.CourtDay)}." : Label.cashReserves < CourtFee ? $"It costs ${CourtFee:F0}." : null;
+	}
 
 	/// <summary>Asks the court to approve a minor's contract. It holds past twenty-one, and in return the judge caps it at three
 	/// years and has a quarter of the royalties put aside.</summary>

@@ -13,10 +13,12 @@ public sealed record OfficeReturn(int Number, string StopId, string RecordId, in
 public partial class PlayerDesk {
 	public System.Collections.Generic.IReadOnlyList<OfficeReturn> OfficeReturns => Office.Returns;
 
-	/// <summary>Copies past selling out of a returned lot: one in twenty, with the odd fraction decided by a keyed draw so a
-	/// handful of copies doesn't always lose one.</summary>
-	internal int ScuffedCopies(int units, string stopId, string recordId) => Math.Clamp((int)MathF.Floor(units * ReturnScuffLossFraction +
-		MixedUnit($"{BandLife.WorldSeed}|scuff|{stopId}|{recordId}|{SceneDay}|{units}")), 0, units);
+	/// <summary>Copies past selling out of a returned lot: one in twenty (1.6× higher for fragile styrene 45s), with the odd
+	/// fraction decided by a keyed draw so a handful of copies doesn't always lose one.</summary>
+	internal int ScuffedCopies(int units, string stopId, string recordId) {
+		float rate = ReturnScuffLossFraction * (StockFor(recordId)?.HasStyrene == true ? StyreneScuffMultiplier : 1f);
+		return Math.Clamp((int)MathF.Floor(units * rate + MixedUnit($"{BandLife.WorldSeed}|scuff|{stopId}|{recordId}|{SceneDay}|{units}")), 0, units);
+	}
 
 	public FreightQuote ReturnFreightQuote(string stopId, int copies) => OfficeFreightQuote(stopId, copies);
 
