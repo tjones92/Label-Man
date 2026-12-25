@@ -810,3 +810,34 @@ Dormant labels still closed on the 1st in those three; since fixed (`natd-1001`,
 
 Open: 1960 has about 260 first signings against 900 in 1961. Rosters open full, and most opening acts start their contract with a clean record,
 so firings run 3, 2, 23, 52 a quarter in 1960 and about 200 from 1961. Not run: 1964 on.
+
+## Opening acts start partway through their deal (2026-12-25, `--opening-contract-history`, off by default)
+
+Cause of the slow 1960: every opening act opened with no singles and no flops on its contract, so no first-contract act
+could reach the drop bar (four completed runs, four straight flops) for most of the year. `Systems/OpeningContractHistory.cs`
+gives each rival label's unproven opening act (first rung, no Top 40, no stamped opening career) the singles its deal's
+age implies, at about the game's own rate for new signings (one every 20-44 weeks, about one in eight charting). Nobody
+opens more than three flops deep: a fourth would have ended the deal, so it placed low instead. All draws are keyed.
+Checks: `SimTools/OpeningContractHistoryChecks.tscn` (14). About 2,500 acts a seed: 38% open with no flop in a row,
+37% one, 15% two, 9% three.
+
+209 weeks, seeds 1001 / 2002 / 3003, control `nat-*` against `och-*`:
+
+| Performance firings | 1960 Q1 | Q2 | Q3 | Q4 | 1961 (year) |
+|---|---|---|---|---|---|
+| Control | 3 / 6 / 7 | 2 / 3 / 0 | 23 / 12 / 19 | 52 / 63 / 63 | 853 / 840 / 874 |
+| Switch on | 20 / 19 / 24 | 54 / 50 / 54 | 99 / 106 / 113 | 145 / 144 / 162 | 894 / 982 / 977 |
+
+| First signings | 1960 Q1 | Q2 | Q3 | Q4 | 1961 (year) |
+|---|---|---|---|---|---|
+| Control | 29 / 39 / 37 | 39 / 44 / 39 | 85 / 56 / 87 | 107 / 101 / 103 | 906 / 917 / 923 |
+| Switch on | 30 / 35 / 39 | 62 / 60 / 64 | 131 / 107 / 129 | 150 / 158 / 158 | 1025 / 1111 / 1075 |
+
+No January wave (1-4 firings that month, as before). 1962-63 match the control. Over 1960: contract-end drops of opening
+acts fall from 175-185 to 121-131 and re-signings rise from 87-107 to 127-148; breakups +2 to +12; signed acts about
+1% lower; vocal groups' share of 1960 Hot 100 records 11-13% against 11-15%. Labels active, singles released, Hot 100
+share by label tier and hits by opening acts are within the spread between seeds. Not run: 1964 on.
+
+Still slow in the first half of 1960: an act has to release a single and see its run end before it can be let go, and a
+new signing releases about 1.6 singles a year. Closing that would take unresolved pre-1960 singles in the opening
+catalogue for these acts.

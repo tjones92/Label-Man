@@ -770,6 +770,8 @@ public partial class CompetitorManager : Node {
 		}
 		// --opening-evergreen-lps: the 1956-59 artist LPs of Billboard's Essential Inventory, still selling at the start. Off: not read.
 		if (OpeningEvergreenLps.Enabled) SeedOpeningEvergreenLps(year);
+		// --opening-contract-history: unproven opening acts start partway through their deal. Off: not read.
+		OpeningContractHistory.Seed(aiLabels, year);
 		foreach (var label in aiLabels)
 			foreach (var artist in label.roster)
 				OpeningCareerService.RestoreCountedSingles(artist, label.labelName, year, artist.releaseHistory.Count);
