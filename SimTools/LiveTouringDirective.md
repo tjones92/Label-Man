@@ -903,3 +903,13 @@ watching roster survival, act quality, breakups, live income, chart shares, and 
 - Treatment B: `--default-simulation-profile --ai-live-growth --ai-line-up-tightness --ai-touring --seed=1001`
 
 Also watch `--writer-growth` mean and top-end hook by year as noted in §12.
+
+### Two decades with `--ai-touring`, 2026-12-25 (seeds 1001, 2002; no paired controls)
+
+- Road pay now waits for the January pass and replaces the assumed club nights; it had been paid on top of them.
+- **Not ready for default: top road pay is far too high.** At the end of 1969, last year's live pay per person was $113-128k at the
+  99th percentile, about $800k at the 99.9th and $1.2-1.3M at most. `HeatOf` gives any act that ever had a top-ten hit the top fee for
+  life, and `EstimateWeek` books a signed act for at least 1.5 nights a week, all 52 weeks. Heat should fade with time since the last hit.
+- 1960-62 totals against six earlier runs without touring: breakups, departures, studio-only exits and ultimatums are inside their range.
+  New substance users are above it (92 and 82 against 63-72), which fits the extra money.
+- Rust never reaches AI acts: their road load is never under `IdleRoadLoad`.

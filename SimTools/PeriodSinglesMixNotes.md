@@ -60,3 +60,15 @@ Pop's LP chart share 24.0 / 27.2 (switch-off `mdc-on` seeds 23.7 / 28.7). Single
 - Units, firms charting and Major share stay in the controls' range.
 
 Not tested: later than 1964, or the parts one at a time. Analysis: `SimTools/analyze_period_singles_mix.py`.
+
+## Decades on the merged game, 2026-12-25 (all four parts on, `--ai-touring` on, no controls)
+
+Rock and Roll, seeds 1001 / 2002 (history or table):
+
+| | 1960 | 1961 | 1962 | 1963 | 1964 |
+|---|---:|---:|---:|---:|---:|
+| Units, % | 14.9 / 12.7 (14) | 12.7 / 11.6 (13) | 12.6 / 11.6 (11) | 12.6 / 12.7 (10) | 8.2 / 6.7 (7) |
+| Year-end places | 20 / 18 (13) | 21 / 18 (11) | 16 / 14 (11) | 19 / 21 (10) | 11 / 10 (8) |
+
+1963 ran at .365, which overshot; the level is now .34 and has not been run. Its share of singles released matched the earlier
+four-part runs, but each record sells more on the merged game, so units before the merge are not comparable.

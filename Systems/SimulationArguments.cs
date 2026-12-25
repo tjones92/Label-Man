@@ -513,8 +513,8 @@ public static class SimulationArguments {
         // 2026-12-25 (FollowerBuyingNotes.md): a player single's casual followers buy over a season. Recognition covers the
         // singles it applies to, so this only acts where that does not. Control: --no-player-single-follower-wait.
         "--player-single-follower-wait",
-        // 2026-12-25 (SoundtrackBlockbusterNotes.md): the decade's three giant soundtracks are spread evenly, so one can still
-        // arrive in 1965. Control: --soundtrack-blockbuster-pace=0.
+        // 2026-12-25 (SoundtrackBlockbusterNotes.md): a giant soundtrack is equally likely in any year, so one can arrive in
+        // 1965. It sets the odds only: one 2026-12-25 decade drew all three in 1963, the other drew one, in 1960. Control: --soundtrack-blockbuster-pace=0.
         "--soundtrack-blockbuster-pace=0.3",
         // LiveTouringDirective.md Phase 5, the player's acts only. Control: --no-hard-road.
         "--hard-road",
