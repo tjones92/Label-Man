@@ -467,6 +467,15 @@ public static class SimulationArguments {
         // last as long as Billboard's. Control: --lp-hit-life-tail-top=0.
         "--lp-hit-life-tail-top=5",
         "--lp-hit-life-tail=0.965",
+        // 2026-12-24 (SoundtrackBlockbusterNotes.md): racks fade soundtracks as stores do, opening ones start part-sold, and a
+        // generated blockbuster can be as big as The Sound of Music; racks keep stocking LPs by acts that reached No. 1.
+        // Control: --no-rack-soundtrack-fade --soundtrack-blockbuster-appeal=0 --no-soundtrack-blockbuster-renews
+        // --opening-soundtrack-spent=0 --rack-proven-catalogue=0:1.
+        "--rack-soundtrack-fade",
+        "--soundtrack-blockbuster-appeal=0.86",
+        "--soundtrack-blockbuster-renews",
+        "--opening-soundtrack-spent=0.2",
+        "--rack-proven-catalogue=50:1",
     };
 
     private static readonly string[] Profile = StatureFanbaseProfile

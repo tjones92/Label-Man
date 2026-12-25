@@ -110,3 +110,7 @@ November's tail reached the top 10 at 0.98 (LpGenreAllocationFollowup.md §77-83
 Candidate: top 5 at 0.965. **Before adoption:** `albumHitLifePausedWeeks` is not in the save, so a reload would drop old
 hits; add it to the record save. Not tested: weeks past 182.
 Separate and not caused by this: one LP held No. 1 for 98 of 182 weeks in the seed 2002 control (63 with the tail).
+
+**Correction (2026-12-24):** the 16-20% target for act LPs 40+ weeks on the chart came from two 1963 issues. Weekly charts
+(counted from Aug 1963) give 11.8% (Sep-Dec 1964), 6.5% (1965), 9.1% (1966) and 12.2% (1967) of top-50 places; soundtrack and
+cast albums hold another 1.7-6.5%. Use 7-12% for acts.

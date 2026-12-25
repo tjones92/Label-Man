@@ -319,7 +319,7 @@ public static class RackJobberChannel {
 				// --lp-hit-life-renewal: a proven artist LP's audience renews for racks too. Off: not read.
 				if (LpHitLife.RenewalEnabled) penetration /= LpHitLife.Renewal(c.Record);
 				c.Demand = titlePool * Exposure(c.Tier, c.Rank, c.Record.awareness) * Conversion(c.Record, year, month, liveTick) *
-					AlbumSimulator.CalculateAlbumExhaustion(penetration);
+					AlbumSimulator.CalculateAlbumExhaustion(penetration) * SoundtrackBlockbusters.RackFade(c.Record, month);
 				c.Demand = BoundByStoreStanding(LpDemandCalibration.ApplyNonStore(c.Demand), c.StoreUnits);
 				racked.Add(c);
 				c.AutonomousDemand = c.Demand;
