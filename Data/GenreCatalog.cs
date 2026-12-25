@@ -565,6 +565,8 @@ public static class GenreCatalog {
 		}
 	}
 	private static void Add(string id, Genre genre, GenreFamily family, float emergence, float? death, float audience, float orientation, params float[] baseline) {
+		orientation = PeriodSinglesMix.Orientation(genre, orientation, PeriodSinglesMix.Format);
+		baseline = PeriodSinglesMix.Baseline(genre, baseline, PeriodSinglesMix.Rock, PeriodSinglesMix.Pop);
 		// Census R&S retune (LpGenreAllocationFollowup.md §30, adopted 2026-11-16): on the census base with census Black
 		// shares and the buyer-weighted taste normalizer, RnB sat 1.5 points under the control; ×1.15 (1960) and ×1.08
 		// (1962) return it. Same float multiply as the --genre-keyframe-scale probe it replaces, so cenbwr reproduces.
