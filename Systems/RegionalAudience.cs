@@ -163,8 +163,12 @@ public static class RegionalAudience {
 	/// The cancelled remote deposit cannot also land when that market is later serviced. No tier, cash or sales
 	/// target enters this allocation; a national launch has nothing to move.
 	/// </summary>
+	private static readonly List<(RegionalRecordData Data, float Buyers)> launchAudienceScratch = new();
+	private static readonly List<(RegionalRecordData Data, float Headroom)> campaignAudienceScratch = new();
+
 	internal static void ConcentrateLaunchAudience(RecordRuntimeData record, IEnumerable<MarketRegion> regions) {
-		var markets = new List<(RegionalRecordData Data, float Buyers)>();
+		var markets = launchAudienceScratch;
+		markets.Clear();
 		double budget = 0, headroom = 0;
 		foreach (MarketRegion region in regions) {
 			if (!record.regionalData.TryGetValue(region.regionId, out var data)) continue;
@@ -193,7 +197,8 @@ public static class RegionalAudience {
 	internal static void PrepareCampaignAudience(RecordRuntimeData record, IEnumerable<MarketRegion> regions) {
 		foreach (var data in record.regionalData.Values) data.campaignAwarenessThisWeek = 0f;
 		if (!regionalCampaignFocus || record.baseRecord.format == ReleaseFormat.Album || record.baseRecord.isPlayerOwned && !PlayerDesk.LocalReachApplies(record)) return;
-		var markets = new List<(RegionalRecordData Data, float Headroom)>();
+		var markets = campaignAudienceScratch;
+		markets.Clear();
 		double budget = 0, headroom = 0;
 		foreach (MarketRegion region in regions) {
 			if (!record.regionalData.TryGetValue(region.regionId, out var data)) continue;

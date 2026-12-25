@@ -95,21 +95,54 @@ public static class SceneRecruitmentService {
         double Key(SimulatedArtist artist) => -Math.Log(Math.Max(1e-12, LocalSceneIdentityService.FinishAssignment(
             LocalSceneIdentityService.AppendAssignment(LocalSceneIdentityService.AppendAssignment(keyPrefix, artist.artistId.AsSpan()), windowSuffix.AsSpan()))));
         double Seen(SimulatedArtist artist) => ActVisibility?.Invoke(artist) ?? 1d;
-        if (!LocalScenes.AttentionFeedback)
-            return accessible.OrderBy(x => Key(x.Artist) / (x.Access.Weight * Seen(x.Artist)))
-                .ThenBy(x => x.Artist.artistId, StringComparer.Ordinal).Take(count).Select(x => x.Artist).ToList();
-        var feedback = SceneAttentionFeedback.Capture(week);
+        if (!LocalScenes.AttentionFeedbackAudit) {
+            if (count <= 0 || accessible.Count == 0) return new List<SimulatedArtist>();
+            var feedback = LocalScenes.AttentionFeedback ? SceneAttentionFeedback.Capture(week) : null;
+            int cap = Math.Min(count, accessible.Count);
+            var top = new List<(double Score, string Id, SimulatedArtist Artist)>(cap);
+            for (int i = 0; i < accessible.Count; i++) {
+                var item = accessible[i];
+                double weight = item.Access.Weight * (feedback == null
+                    ? Seen(item.Artist)
+                    // The scene's attention and the player's visible pursuit both say "people are looking here"; the larger counts, never both.
+                    : Math.Max(feedback.Multiplier(item.Access.BasePlaceId, item.Artist.primaryGenre), Seen(item.Artist)));
+                double score = Key(item.Artist) / weight;
+                string id = item.Artist.artistId;
+                if (top.Count < cap) {
+                    top.Add((score, id, item.Artist));
+                    int idx = top.Count - 1;
+                    while (idx > 0 && (top[idx].Score < top[idx - 1].Score ||
+                        top[idx].Score == top[idx - 1].Score && StringComparer.Ordinal.Compare(top[idx].Id, top[idx - 1].Id) < 0)) {
+                        (top[idx], top[idx - 1]) = (top[idx - 1], top[idx]);
+                        idx--;
+                    }
+                } else {
+                    var last = top[cap - 1];
+                    if (score < last.Score || score == last.Score && StringComparer.Ordinal.Compare(id, last.Id) < 0) {
+                        int idx = cap - 1;
+                        top[idx] = (score, id, item.Artist);
+                        while (idx > 0 && (top[idx].Score < top[idx - 1].Score ||
+                            top[idx].Score == top[idx - 1].Score && StringComparer.Ordinal.Compare(top[idx].Id, top[idx - 1].Id) < 0)) {
+                            (top[idx], top[idx - 1]) = (top[idx - 1], top[idx]);
+                            idx--;
+                        }
+                    }
+                }
+            }
+            var result = new List<SimulatedArtist>(top.Count);
+            for (int i = 0; i < top.Count; i++) result.Add(top[i].Artist);
+            return result;
+        }
+        var auditFeedback = SceneAttentionFeedback.Capture(week);
         var weighted = accessible.Select(x => (x.Artist, x.Access,
             // The scene's attention and the player's visible pursuit both say "people are looking here"; the larger counts, never both.
-            Multiplier: Math.Max(feedback.Multiplier(x.Access.BasePlaceId, x.Artist.primaryGenre), Seen(x.Artist)), Key: Key(x.Artist))).ToArray();
+            Multiplier: Math.Max(auditFeedback.Multiplier(x.Access.BasePlaceId, x.Artist.primaryGenre), Seen(x.Artist)), Key: Key(x.Artist))).ToArray();
         var selected = weighted.OrderBy(x => x.Key / (x.Access.Weight * x.Multiplier))
             .ThenBy(x => x.Artist.artistId, StringComparer.Ordinal).Take(count).ToArray();
-        if (LocalScenes.AttentionFeedbackAudit) {
-            var baseline = weighted.OrderBy(x => x.Key / x.Access.Weight)
-                .ThenBy(x => x.Artist.artistId, StringComparer.Ordinal).Take(count);
-            SceneAttentionFeedback.Observe(weighted.Select(x => x.Multiplier), selected.Select(x => x.Multiplier),
-                baseline.Select(x => x.Artist.artistId), selected.Select(x => x.Artist.artistId));
-        }
+        var baseline = weighted.OrderBy(x => x.Key / x.Access.Weight)
+            .ThenBy(x => x.Artist.artistId, StringComparer.Ordinal).Take(count);
+        SceneAttentionFeedback.Observe(weighted.Select(x => x.Multiplier), selected.Select(x => x.Multiplier),
+            baseline.Select(x => x.Artist.artistId), selected.Select(x => x.Artist.artistId));
         return selected.Select(x => x.Artist).ToList();
     }
 

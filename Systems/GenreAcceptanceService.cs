@@ -89,6 +89,22 @@ public static class GenreAcceptanceService {
 	}
 	internal static RegionalDemandEvaluation MemoizeRegionalDemand() => new();
 	private readonly record struct SpecialistSingleNormalizerKey(Genre Primary, Genre Secondary, int Year);
+	private static readonly string[] SegmentNames = BuildSegmentNames();
+	private static string[] BuildSegmentNames() {
+		AudienceSegment[] values = Enum.GetValues<AudienceSegment>();
+		var names = new string[values.Length];
+		for (int i = 0; i < values.Length; i++) names[(int)values[i]] = values[i].ToString();
+		return names;
+	}
+	private static string SegmentName(AudienceSegment segment) => SegmentNames[(int)segment];
+
+	private readonly record struct AnchorRegionSnapshot(ulong InstanceId, float EconomicPopulation, float BuyingPercentage,
+		float Integration, float Progressivism, float ChurchNetworkStrength, SegmentCapacityModel SegmentCapacities,
+		Dictionary<Genre, float> CurrentGenreAcceptance);
+	private static AnchorRegionSnapshot[] cachedAnchorRegions;
+	private static bool cachedAnchorCensusPriors;
+	private static (float enabled, float accepted) cachedAnchorOpportunity;
+
 	private static readonly Dictionary<SpecialistSingleNormalizerKey, float> SpecialistSingleNormalizerCache = new();
 
 	public static GenreAcceptanceExplanation Evaluate(Genre genre, MarketRegion region, AudienceSegment segment, float year, float legacyMomentum) {
@@ -96,7 +112,7 @@ public static class GenreAcceptanceService {
 		GenreProfile profile = GenreCatalog.Get(canonical);
 		float baseline = profile.GetBaseline(year);
 		float capacity = region.segmentCapacities?.Shares.TryGetValue(segment, out float share) == true ? share : 0f;
-		float reach = profile.SegmentWeights.TryGetValue(segment.ToString(), out float weight) ? weight : 0f;
+		float reach = profile.SegmentWeights.TryGetValue(SegmentName(segment), out float weight) ? weight : 0f;
 		float regional = GetRegionalFactor(canonical, region, segment, year);
 		float weightedMean = GetWeightedSegmentReach(profile, region);
 		float routing = Mathf.Max(.25f, 1f + (reach - weightedMean) * 1.25f);
@@ -121,15 +137,14 @@ public static class GenreAcceptanceService {
 	private static float GetRegionalDemandAcceptance(Genre primary, Genre secondary, MarketRegion region, float year,
 		float legacyMomentum, bool includeCenteredSpecialistTexture) {
 		int yearBits = BitConverter.SingleToInt32Bits(year);
+		var key = new RegionalDemandKey(primary, secondary, region.CachedInstanceId, yearBits, BitConverter.SingleToInt32Bits(legacyMomentum),
+			includeCenteredSpecialistTexture);
+		if (activeEvaluation?.Values.TryGetValue(key, out float cached) == true) return cached;
 		if (yearBits != cacheYearBits) {
 			RegionalDemandCache.Clear();
 			cacheYearBits = yearBits;
 		}
-		var key = new RegionalDemandKey(primary, secondary, region.CachedInstanceId, yearBits, BitConverter.SingleToInt32Bits(legacyMomentum),
-			includeCenteredSpecialistTexture);
-		if (RegionalDemandCache.TryGetValue(key, out float cached)) return cached;
-		if (activeEvaluation?.Values.TryGetValue(key, out cached) == true)
-			return RegionalDemandCache[key] = cached;
+		if (RegionalDemandCache.TryGetValue(key, out cached)) return cached;
 		float secondaryWeight = primary == secondary ? 0f : .20f;
 		float primaryWeight = 1f - secondaryWeight;
 		Genre canonicalPrimary = GenreCatalog.MapLegacy(primary, (int)MathF.Floor(year));
@@ -178,7 +193,7 @@ public static class GenreAcceptanceService {
 			if (capacity <= 0f) continue;
 			float primaryBaseline = primaryProfile.GetBaseline(year);
 			float primaryRegional = primaryBaseline * GetRegionalFactor(canonicalPrimary, region, segment, year, includeCenteredSpecialistTexture);
-			float primaryRouting = Mathf.Max(.25f, 1f + (primaryProfile.SegmentWeights.GetValueOrDefault(segment.ToString()) - primaryMean) * 1.25f);
+			float primaryRouting = Mathf.Max(.25f, 1f + (primaryProfile.SegmentWeights.GetValueOrDefault(SegmentName(segment)) - primaryMean) * 1.25f);
 			float primaryRouted = primaryRegional * primaryRouting;
 			float primaryUnclamped = primaryRouted * (1f + momentumFactor);
 			float primaryEffective = Mathf.Clamp(primaryUnclamped, 0f, 1f);
@@ -186,7 +201,7 @@ public static class GenreAcceptanceService {
 			if (secondaryProfile != null) {
 				secondaryBaseline = secondaryProfile.GetBaseline(year);
 				secondaryRegional = secondaryBaseline * GetRegionalFactor(canonicalSecondary, region, segment, year, includeCenteredSpecialistTexture);
-				float secondaryRouting = Mathf.Max(.25f, 1f + (secondaryProfile.SegmentWeights.GetValueOrDefault(segment.ToString()) - secondaryMean) * 1.25f);
+				float secondaryRouting = Mathf.Max(.25f, 1f + (secondaryProfile.SegmentWeights.GetValueOrDefault(SegmentName(segment)) - secondaryMean) * 1.25f);
 				secondaryRouted = secondaryRegional * secondaryRouting;
 				secondaryUnclamped = secondaryRouted * (1f + momentumFactor);
 				secondaryEffective = Mathf.Clamp(secondaryUnclamped, 0f, 1f);
@@ -244,7 +259,7 @@ public static class GenreAcceptanceService {
 		IEnumerable<MarketRegion> regions, float year) {
 		MarketRegion[] regionArray = regions?.Where(region => region != null).ToArray() ?? Array.Empty<MarketRegion>();
 		(float enabled, float accepted) current = CalculateSuppliedSingleOpportunity(regionArray, year);
-		(float enabled, float accepted) anchor = CalculateSuppliedSingleOpportunity(regionArray, 1960f);
+		(float enabled, float accepted) anchor = GetCachedAnchorSingleOpportunity(regionArray);
 		float currentRatio = current.enabled / Mathf.Max(.000001f, current.accepted);
 		float anchorRatio = anchor.enabled / Mathf.Max(.000001f, anchor.accepted);
 		float boundedNormalization = Mathf.Clamp(anchorRatio / Mathf.Max(.000001f, currentRatio),
@@ -497,13 +512,68 @@ public static class GenreAcceptanceService {
 	internal static float GetCenteredSpecialistTextureForProbe(Genre genre, float year, string regionId) =>
 		GetCenteredSpecialistTexture(genre, year, regionId);
 
+	private static (float enabled, float accepted) GetCachedAnchorSingleOpportunity(MarketRegion[] regions) {
+		bool censusPriors = CensusSpecialistPriorsEnabled;
+		if (cachedAnchorRegions != null && cachedAnchorCensusPriors == censusPriors && cachedAnchorRegions.Length == regions.Length) {
+			bool match = true;
+			for (int i = 0; i < regions.Length; i++) {
+				MarketRegion r = regions[i];
+				AnchorRegionSnapshot s = cachedAnchorRegions[i];
+				if (r.CachedInstanceId != s.InstanceId ||
+					r.EconomicPopulation != s.EconomicPopulation ||
+					r.GetBuyingPopulationPercentage() != s.BuyingPercentage ||
+					r.currentIntegration != s.Integration ||
+					r.currentProgressivism != s.Progressivism ||
+					r.churchNetworkStrength != s.ChurchNetworkStrength ||
+					!ReferenceEquals(r.segmentCapacities, s.SegmentCapacities) ||
+					!ReferenceEquals(r.currentGenreAcceptance, s.CurrentGenreAcceptance)) {
+					match = false;
+					break;
+				}
+			}
+			if (match) return cachedAnchorOpportunity;
+		}
+		var result = CalculateSuppliedSingleOpportunity(regions, 1960f);
+		var snapshot = new AnchorRegionSnapshot[regions.Length];
+		for (int i = 0; i < regions.Length; i++) {
+			MarketRegion r = regions[i];
+			snapshot[i] = new AnchorRegionSnapshot(r.CachedInstanceId, r.EconomicPopulation, r.GetBuyingPopulationPercentage(),
+				r.currentIntegration, r.currentProgressivism, r.churchNetworkStrength, r.segmentCapacities, r.currentGenreAcceptance);
+		}
+		cachedAnchorRegions = snapshot;
+		cachedAnchorCensusPriors = censusPriors;
+		return cachedAnchorOpportunity = result;
+	}
+
+	private static float SpecialistPriorPopulationTotal => SpecialistPopulationTotalValue;
+	private static readonly float SpecialistPopulationTotalValue = SumSpecialistPopulationTotal();
+	private static readonly float SpecialistWeightedCountryTarget = SumSpecialistWeightedTarget(Genre.Country);
+	private static readonly float SpecialistWeightedTexMexTarget = SumSpecialistWeightedTarget(Genre.TexMex);
+	private static readonly float SpecialistWeightedBoogalooTarget = SumSpecialistWeightedTarget(Genre.Boogaloo);
+
+	private static float SumSpecialistPopulationTotal() {
+		double total = 0d;
+		foreach (float value in SpecialistBuyingPopulationPriors.Values) total += value;
+		return (float)total;
+	}
+
+	private static float SumSpecialistWeightedTarget(Genre genre) {
+		double total = 0d;
+		foreach (var pair in SpecialistBuyingPopulationPriors)
+			total += pair.Value * GetAuthoredSpecialistTarget(genre, 1960f, pair.Key);
+		return (float)total;
+	}
+
 	private static float GetCenteredSpecialistTexture(Genre genre, float year, string regionId) {
-		if (genre is not (Genre.Country or Genre.TexMex or Genre.Boogaloo)) return 1f;
+		float weightedTarget = genre switch {
+			Genre.Country => SpecialistWeightedCountryTarget,
+			Genre.TexMex => SpecialistWeightedTexMexTarget,
+			Genre.Boogaloo => SpecialistWeightedBoogalooTarget,
+			_ => -1f
+		};
+		if (weightedTarget < 0f) return 1f;
 		float target = GetAuthoredSpecialistTarget(genre, year, regionId);
-		float weightedTarget = SpecialistBuyingPopulationPriors.Sum(pair =>
-			pair.Value * GetAuthoredSpecialistTarget(genre, year, pair.Key));
-		float totalPopulation = SpecialistBuyingPopulationPriors.Values.Sum();
-		return weightedTarget > 0f ? target * totalPopulation / weightedTarget : 1f;
+		return weightedTarget > 0f ? target * SpecialistPriorPopulationTotal / weightedTarget : 1f;
 	}
 
 	private static float GetAuthoredSpecialistTarget(Genre genre, float year, string regionId) {
@@ -526,7 +596,7 @@ public static class GenreAcceptanceService {
 	private static GenreAcceptanceExplanation Evaluate(Genre canonical, GenreProfile profile, float weightedMean, MarketRegion region,
 		AudienceSegment segment, float year, float legacyMomentum, bool includeCenteredSpecialistTexture = true) {
 		float capacity = region.segmentCapacities?.Shares.TryGetValue(segment, out float share) == true ? share : 0f;
-		float reach = profile.SegmentWeights.TryGetValue(segment.ToString(), out float weight) ? weight : 0f;
+		float reach = profile.SegmentWeights.TryGetValue(SegmentName(segment), out float weight) ? weight : 0f;
 		float routing = Mathf.Max(.25f, 1f + (reach - weightedMean) * 1.25f);
 		return new GenreAcceptanceExplanation(profile.GetBaseline(year), reach, capacity,
 			GetRegionalFactor(canonical, region, segment, year, includeCenteredSpecialistTexture),
@@ -535,9 +605,13 @@ public static class GenreAcceptanceService {
 
 	private static float GetWeightedSegmentReach(GenreProfile profile, MarketRegion region) {
 		float weightedMean = 0f;
-		foreach (AudienceSegment candidate in SegmentCapacityModel.All) {
-			float candidateCapacity = region.segmentCapacities?.Shares.TryGetValue(candidate, out float candidateShare) == true ? candidateShare : 0f;
-			float candidateReach = profile.SegmentWeights.TryGetValue(candidate.ToString(), out float candidateWeight) ? candidateWeight : 0f;
+		var shares = region.segmentCapacities?.Shares;
+		var weights = profile.SegmentWeights;
+		var all = SegmentCapacityModel.All;
+		for (int i = 0; i < all.Count; i++) {
+			AudienceSegment candidate = all[i];
+			float candidateCapacity = shares != null && shares.TryGetValue(candidate, out float candidateShare) ? candidateShare : 0f;
+			float candidateReach = weights.TryGetValue(SegmentName(candidate), out float candidateWeight) ? candidateWeight : 0f;
 			weightedMean += candidateCapacity * candidateReach;
 		}
 		return weightedMean;

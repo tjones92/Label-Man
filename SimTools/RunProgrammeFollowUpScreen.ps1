@@ -12,7 +12,8 @@ $screenDir=Join-Path $screenRoot "SimLogs/$RunTag"
 New-Item -ItemType Directory -Force -Path $screenDir | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $screenDir 'userdata') | Out-Null
 $env:APPDATA=Join-Path $screenDir 'userdata'
-$env:LABELMAN_WORKSTATION_GC='1'; $env:DOTNET_gcServer='0'; $env:DOTNET_GCHeapHardLimit='A0000000'
+. (Join-Path $PSScriptRoot 'AuditGcEnvironment.ps1')
+$env:DOTNET_GCHeapHardLimit='A0000000'
 $screenAssembly=Join-Path $screenRoot '.godot/mono/temp/bin/Debug/Label Man.dll'
 $screenHash=(Get-FileHash $screenAssembly).Hash
 $screenCommon=@('--enable-genre-market-v2','--enable-artist-population-lifecycle',

@@ -39,22 +39,84 @@ public static class ActPatience {
 
 	/// <summary>The act's resolve against the average act's, about -.5 to .5. A group leans on its least willing member.</summary>
 	public static float Resolve(SimulatedArtist act, int year) {
-		List<float> will = act?.members?.Where(m => m.isActive).Select(m => Drive(m) - TypicalDrive - .6f * (Pull(m, year) - TypicalPull)).ToList();
-		return will == null || will.Count == 0 ? 0f : .7f * will.Average() + .3f * will.Min();
+		var members = act?.members;
+		if (members == null || members.Count == 0) return 0f;
+		int count = 0;
+		double sum = 0d;
+		float min = float.PositiveInfinity;
+		for (int i = 0; i < members.Count; i++) {
+			Musician m = members[i];
+			if (!m.isActive) continue;
+			float will = Drive(m) - TypicalDrive - .6f * (Pull(m, year) - TypicalPull);
+			sum += will;
+			if (will < min) min = will;
+			count++;
+		}
+		return count == 0 ? 0f : .7f * (float)(sum / count) + .3f * min;
+	}
+
+	private static ulong ComputeMemberKey(SimulatedArtist act, int year) {
+		const ulong offset = 14695981039346656037UL, prime = 1099511628211UL;
+		ulong hash = offset;
+		var members = act?.members;
+		if (members != null) {
+			for (int i = 0; i < members.Count; i++) {
+				Musician m = members[i];
+				if (!m.isActive) continue;
+				hash = MixUlong(hash, (ulong)BitConverter.SingleToInt32Bits(m.ambition), prime);
+				hash = MixUlong(hash, (ulong)BitConverter.SingleToInt32Bits(m.loyalty), prime);
+				hash = MixUlong(hash, (ulong)BitConverter.SingleToInt32Bits(m.reliability), prime);
+				hash = MixUlong(hash, (ulong)(m.GetAge(year) & 0xFFFF), prime);
+				hash = MixUlong(hash, m.hasChildren ? 2UL : (m.partner?.state == PartnerState.Married ? 1UL : 0UL), prime);
+			}
+		}
+		return hash;
+	}
+
+	private static ulong MixUlong(ulong hash, ulong value, ulong prime) {
+		hash ^= value;
+		return hash * prime;
+	}
+
+	private static void EnsurePatienceCache(SimulatedArtist act, int year) {
+		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		ulong memberKey = ComputeMemberKey(act, year);
+		if (act.patienceCacheSeed == seed && act.patienceCacheYear == year &&
+			act.patienceCacheSpell == act.prospectMarketSpellCount &&
+			act.patienceCachePersonal == Personal &&
+			act.patienceCacheMemberKey == memberKey &&
+			act.patienceCacheSearchWeeks >= 0 && act.patienceCacheRestWeeks >= 0) {
+			return;
+		}
+		float resolve = Resolve(act, year);
+		act.patienceCacheSeed = seed;
+		act.patienceCacheYear = year;
+		act.patienceCacheSpell = act.prospectMarketSpellCount;
+		act.patienceCachePersonal = Personal;
+		act.patienceCacheMemberKey = memberKey;
+		act.patienceCacheResolve = resolve;
+		act.patienceCacheSearchWeeks = Mathf.Clamp(Mathf.RoundToInt(TypicalSearchWeeks * Mathf.Exp(1.6f * resolve + .45f * SearchLuck(act)) *
+			Mathf.Pow(.85f, act.prospectMarketSpellCount)), MinSearchWeeks, MaxSearchWeeks);
+		act.patienceCacheRestWeeks = Mathf.Clamp(Mathf.RoundToInt(TypicalRestWeeks * Mathf.Exp(-1.6f * resolve + .5f * RestLuck(act))), MinRestWeeks, MaxRestWeeks);
 	}
 
 	/// <summary>Weeks this act looks for a deal before stopping. Each failed search makes the next one shorter.</summary>
-	public static int SearchWeeks(SimulatedArtist act, int year) => !Personal ? TypicalSearchWeeks :
-		Mathf.Clamp(Mathf.RoundToInt(TypicalSearchWeeks * Mathf.Exp(1.6f * Resolve(act, year) + .45f * Luck(act, "search")) *
-			Mathf.Pow(.85f, act.prospectMarketSpellCount)), MinSearchWeeks, MaxSearchWeeks);
+	public static int SearchWeeks(SimulatedArtist act, int year) {
+		if (!Personal) return TypicalSearchWeeks;
+		EnsurePatienceCache(act, year);
+		return act.patienceCacheSearchWeeks;
+	}
 
 	/// <summary>Weeks this act lies low before looking again. The determined come back sooner.</summary>
-	public static int RestWeeks(SimulatedArtist act, int year) => !Personal ? TypicalRestWeeks :
-		Mathf.Clamp(Mathf.RoundToInt(TypicalRestWeeks * Mathf.Exp(-1.6f * Resolve(act, year) + .5f * Luck(act, "rest"))), MinRestWeeks, MaxRestWeeks);
+	public static int RestWeeks(SimulatedArtist act, int year) {
+		if (!Personal) return TypicalRestWeeks;
+		EnsurePatienceCache(act, year);
+		return act.patienceCacheRestWeeks;
+	}
 
 	/// <summary>Chance that a search that ended with nothing is the act's last.</summary>
 	public static float QuitChance(SimulatedArtist act, int year) =>
-		Mathf.Clamp(.4f - 1.4f * Resolve(act, year) + .1f * Mathf.Max(0, act.prospectMarketSpellCount - 1), .05f, .95f);
+		Mathf.Clamp(.4f - 1.4f * Resolve(act, year) + .1f * Math.Max(0, act.prospectMarketSpellCount - 1), .05f, .95f);
 
 	public static bool GivesUpForGood(SimulatedArtist act, int year) => Quits && act != null && act.contractSequence == 0 &&
 		!act.isPlayerOwned && Unit(act, "quit") < QuitChance(act, year);
@@ -62,8 +124,84 @@ public static class ActPatience {
 	/// <summary>How far through its first search or rest an act already is when the game opens, 0 up to 1.</summary>
 	public static float OpeningProgress(SimulatedArtist act) => Unit(act, "opening");
 
-	private static float Unit(SimulatedArtist act, string what) =>
-		RepertoireTaxonomy.Unit($"{SimulationSeedBootstrap.RequestedSeed}|patience-{what}|{act.prospectMarketSpellCount}|{act.artistId}|");
+	private static float SearchLuck(SimulatedArtist act) {
+		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		if (act.patienceSearchLuckValid && act.patienceLuckSeed == seed &&
+			act.patienceLuckSpell == act.prospectMarketSpellCount &&
+			string.Equals(act.patienceLuckArtistId, act.artistId, StringComparison.Ordinal))
+			return act.patienceSearchLuck;
+		float luck = Luck(act, "search");
+		if (act.patienceLuckSeed != seed || act.patienceLuckSpell != act.prospectMarketSpellCount ||
+			!string.Equals(act.patienceLuckArtistId, act.artistId, StringComparison.Ordinal)) {
+			act.patienceLuckSeed = seed;
+			act.patienceLuckSpell = act.prospectMarketSpellCount;
+			act.patienceLuckArtistId = act.artistId;
+			act.patienceRestLuckValid = false;
+		}
+		act.patienceSearchLuck = luck;
+		act.patienceSearchLuckValid = true;
+		return luck;
+	}
+
+	private static float RestLuck(SimulatedArtist act) {
+		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		if (act.patienceRestLuckValid && act.patienceLuckSeed == seed &&
+			act.patienceLuckSpell == act.prospectMarketSpellCount &&
+			string.Equals(act.patienceLuckArtistId, act.artistId, StringComparison.Ordinal))
+			return act.patienceRestLuck;
+		float luck = Luck(act, "rest");
+		if (act.patienceLuckSeed != seed || act.patienceLuckSpell != act.prospectMarketSpellCount ||
+			!string.Equals(act.patienceLuckArtistId, act.artistId, StringComparison.Ordinal)) {
+			act.patienceLuckSeed = seed;
+			act.patienceLuckSpell = act.prospectMarketSpellCount;
+			act.patienceLuckArtistId = act.artistId;
+			act.patienceSearchLuckValid = false;
+		}
+		act.patienceRestLuck = luck;
+		act.patienceRestLuckValid = true;
+		return luck;
+	}
+
+	private static ulong Fnv(ulong hash, string text) {
+		if (text != null) {
+			for (int i = 0; i < text.Length; i++) { hash ^= text[i]; hash *= 1099511628211UL; }
+		}
+		return hash;
+	}
+
+	private static ulong FnvInt(ulong hash, int value) {
+		if (value < 0) {
+			hash ^= '-'; hash *= 1099511628211UL;
+			return FnvUlong(hash, (ulong)(-(long)value));
+		}
+		return FnvUlong(hash, (ulong)value);
+	}
+
+	private static ulong FnvUlong(ulong hash, ulong value) {
+		if (value == 0UL) { hash ^= '0'; hash *= 1099511628211UL; return hash; }
+		Span<char> buf = stackalloc char[20];
+		int pos = buf.Length;
+		while (value > 0UL) {
+			buf[--pos] = (char)('0' + (value % 10UL));
+			value /= 10UL;
+		}
+		for (int i = pos; i < buf.Length; i++) { hash ^= buf[i]; hash *= 1099511628211UL; }
+		return hash;
+	}
+
+	private static float Unit(SimulatedArtist act, string what) {
+		ulong hash = 14695981039346656037UL;
+		if (SimulationSeedBootstrap.RequestedSeed.HasValue)
+			hash = FnvUlong(hash, SimulationSeedBootstrap.RequestedSeed.Value);
+		hash = Fnv(hash, "|patience-");
+		hash = Fnv(hash, what);
+		hash = Fnv(hash, "|");
+		hash = FnvInt(hash, act.prospectMarketSpellCount);
+		hash = Fnv(hash, "|");
+		hash = Fnv(hash, act.artistId);
+		hash = Fnv(hash, "|");
+		return RepertoireTaxonomy.FinishUnit(hash);
+	}
 	/// <summary>A keyed bell curve, cut at two and a half deviations.</summary>
 	private static float Luck(SimulatedArtist act, string what) {
 		float u = Mathf.Max(1e-6f, Unit(act, what + "-a")), v = Unit(act, what + "-b");

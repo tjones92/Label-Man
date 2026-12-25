@@ -20,7 +20,7 @@ public partial class CompetitorManager {
 			if (GetDeterministicIndependentDistributionRoll(label.labelId, "town" + recordId, 0) >= independentDistributionMonthlyChance) continue;
 			string home = CityReach.HomeCityId(label, ArtistManager.Instance?.GetArtist(record.artistId));
 			var neighbours = DistanceModel.GetAdjacentRegions(DistanceModel.GetCityById(home)?.parentRegionId)
-				.Where(r => GetIndependentDistributorsInRegion(r).Count() > 0).OrderBy(r => r, StringComparer.Ordinal).ToList();
+				.Where(r => GetIndependentDistributorsInRegion(r).Count > 0).OrderBy(r => r, StringComparer.Ordinal).ToList();
 			if (neighbours.Count == 0) continue;
 			string target = neighbours[Mathf.Clamp((int)(GetDeterministicIndependentDistributionRoll(label.labelId, "townpick" + recordId, 0)
 				* neighbours.Count), 0, neighbours.Count - 1)];

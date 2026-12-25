@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Godot;
 
 /// <summary>
@@ -61,6 +62,7 @@ public sealed partial class StationNetwork {
 
 			rt.reputation = Mathf.Min(1f, rt.reputation + award);
 			rt.reachModifier = 0.85f + rt.reputation * 0.30f;
+			reporterPlayCacheValid = false;
 
 			// The DJ who broke it shares the acclaim -- makes a good ear a cultivable asset.
 			Deejay dj = GetDeejay(station.leadDjId);
@@ -71,25 +73,40 @@ public sealed partial class StationNetwork {
 	/// <summary>Prune per-station state for a retired record (keeps the ~63 dictionaries lean over a decade).</summary>
 	public void OnRecordRetired(string recordId) {
 		if (recordId == null) return;
-		foreach (RadioStation s in AllStations()) {
-			StationRuntime rt = s.rt;
-			if (rt == null) continue;
-			rt.breakClaims.Remove(recordId);
-			rt.weeksInPlaylist.Remove(recordId);
-			rt.droppedOnWeek.Remove(recordId);
-			rt.playlist.Remove(recordId);
-			rt.activeNameTrials.Remove(recordId);
-			rt.requestContinuations.Remove(recordId);
-			rt.trackRecordWeek.Remove(recordId);
+		djEarByRecord.Remove(recordId);
+		StationRegionalSupport.PruneRecord(recordId);
+		reporterPlayCacheValid = false;
+		foreach (List<RadioStation> roster in stationsByRegion.Values) {
+			for (int i = 0; i < roster.Count; i++) {
+				RadioStation s = roster[i];
+				responseTrials.Remove((s.stationId, recordId));
+				StationRuntime rt = s.rt;
+				if (rt == null) continue;
+				rt.breakClaims.Remove(recordId);
+				rt.weeksInPlaylist.Remove(recordId);
+				rt.droppedOnWeek.Remove(recordId);
+				rt.playlist.Remove(recordId);
+				rt.activeTrials.Remove(recordId);
+				rt.activeNameTrials.Remove(recordId);
+				rt.requestContinuations.Remove(recordId);
+				rt.trackRecordWeek.Remove(recordId);
+				rt.trialStartedWeek.Remove(recordId);
+				rt.heardDjTips.Remove(recordId);
+				rt.sustainedWeeks.Remove(recordId);
+			}
 		}
 		foreach (StationRuntime rt in shadowRuntimes.Values) {
 			rt.breakClaims.Remove(recordId);
 			rt.weeksInPlaylist.Remove(recordId);
 			rt.droppedOnWeek.Remove(recordId);
 			rt.playlist.Remove(recordId);
+			rt.activeTrials.Remove(recordId);
 			rt.activeNameTrials.Remove(recordId);
 			rt.requestContinuations.Remove(recordId);
 			rt.trackRecordWeek.Remove(recordId);
+			rt.trialStartedWeek.Remove(recordId);
+			rt.heardDjTips.Remove(recordId);
+			rt.sustainedWeeks.Remove(recordId);
 		}
 	}
 }

@@ -234,11 +234,13 @@ namespace LabelMan.Naming {
 		private string GenerateUnique(Func<string> produce, string symbol, string bucket, bool nearDup, int attempts, NamingContext ctx, UniqueOptions opts = null) {
 			var exact = Bucket(_used, opts?.ExactBucket ?? bucket);
 			var fuzzy = nearDup ? Bucket(_usedFuzzy, bucket) : null;
-			if (opts?.Finalize != null) { var raw = produce; produce = () => { string s = raw(); return string.IsNullOrWhiteSpace(s) ? s : opts.Finalize(s); }; }
+			var finalize = opts?.Finalize;
 
 			string last = null;
 			for (int i = 0; i < attempts; i++) {
 				string candidate = produce();
+				if (string.IsNullOrWhiteSpace(candidate)) continue;
+				if (finalize != null) candidate = finalize(candidate);
 				if (string.IsNullOrWhiteSpace(candidate)) continue;
 				if (opts?.Accept != null && !opts.Accept(candidate)) continue;
 				last = candidate;
@@ -258,7 +260,11 @@ namespace LabelMan.Naming {
 			// Exhausted the pattern space: disambiguate so we NEVER return an exact duplicate.
 			// (Re-rolling a different pattern already failed above; this is the last resort,
 			// replacing the old " (City)" mutation with tribute-style suffixes.)
-			string basename = last ?? produce();
+			string basename = last;
+			if (basename == null) {
+				string raw = produce();
+				basename = string.IsNullOrWhiteSpace(raw) ? raw : (finalize != null ? finalize(raw) : raw);
+			}
 			if (string.IsNullOrWhiteSpace(basename)) return symbol;
 			if (opts?.Variants != null)
 				foreach (var v in opts.Variants(basename)) {

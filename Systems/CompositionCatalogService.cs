@@ -58,6 +58,7 @@ public static class CompositionCatalogService {
 	// originals would drown the pre-existing material and make selection fall back to ArtistWritten,
 	// worsening over the run and corrupting the decade transition curve.
 	private static readonly Dictionary<Genre, List<SongComposition>> professionalByGenre = new();
+	private static int professionalByGenreVersion;
 	private static readonly Dictionary<Genre, List<SongComposition>> traditionalByGenre = new();
 	private static readonly Dictionary<Genre, List<SongComposition>> coverableHitsByGenre = new();
 	// Family-keyed cover pools: early rock covered R&B/blues, soul covered gospel/blues, etc. Selection
@@ -133,6 +134,7 @@ public static class CompositionCatalogService {
 		standardsByGenre.Clear();
 		catalogByGenre.Clear();
 		professionalByGenre.Clear();
+		professionalByGenreVersion++;
 		traditionalByGenre.Clear();
 		coverableHitsByGenre.Clear();
 		standardsByFamily.Clear();
@@ -516,9 +518,9 @@ public static class CompositionCatalogService {
 		if (ProfessionalWriting.Enabled) {
 			ResolveProfessionalCreditNames(song);
 			if (standingTeam) {
-				var lead = professionalWriters.First(w => w.writerId == writerId);
-				var partner = professionalWriters.FirstOrDefault(w => w.writerId == lead.teamPartnerId && w.teamPartnerId == lead.writerId);
-				if (partner != null) {
+				var lead = GetProfessionalWriter(writerId) ?? throw new InvalidOperationException($"Unknown professional writer: {writerId}");
+				var partner = lead.teamPartnerId != null ? GetProfessionalWriter(lead.teamPartnerId) : null;
+				if (partner != null && partner.teamPartnerId == lead.writerId) {
 					song.credits[0].share = .5f;
 					song.credits.Add(new SongwriterCredit { writerType = WriterEntityType.ProfessionalSongwriter, writerId = partner.writerId, writerName = partner.name, share = .5f });
 				}
@@ -543,7 +545,7 @@ public static class CompositionCatalogService {
 
 	private static void ResolveProfessionalCreditNames(SongComposition song) {
 		foreach (var credit in song.credits) {
-			var writer = professionalWriters.FirstOrDefault(w => w.writerId == credit.writerId);
+			var writer = GetProfessionalWriter(credit.writerId);
 			if (writer != null) credit.writerName = writer.name;
 		}
 	}
@@ -686,18 +688,19 @@ public static class CompositionCatalogService {
 	public static IReadOnlyList<SongComposition> GetProfessionalForGenre(Genre genre) =>
 		professionalByGenre.TryGetValue(genre, out var list) ? list : emptySongs;
 
-	private static readonly Dictionary<Genre, (int Signature, List<SongComposition> Songs)> professionalFamilyCache = new();
+	private static readonly Dictionary<Genre, (int Version, List<SongComposition> Songs)> professionalFamilyCache = new();
 	/// <summary>The professional pool an AI act can be pitched from. Under --professional-family-pool it is the act's
 	/// genre followed by the rest of its family in genre order, as cover pools already fall back to the family;
-	/// otherwise exactly <see cref="GetProfessionalForGenre"/>. Pools only grow, so a count signature keeps the cache honest.</summary>
+	/// otherwise exactly <see cref="GetProfessionalForGenre"/>. Pools only grow, so a version counter keeps the cache honest.</summary>
 	public static IReadOnlyList<SongComposition> GetProfessionalForAct(Genre genre) {
-		if (!ProfessionalSongBalance.FamilyPool || !GenreCatalog.TryGet(genre, out var profile)) return GetProfessionalForGenre(genre);
+		if (!ProfessionalSongBalance.FamilyPool) return GetProfessionalForGenre(genre);
+		if (professionalFamilyCache.TryGetValue(genre, out var cached) && cached.Version == professionalByGenreVersion) return cached.Songs;
+		if (!GenreCatalog.TryGet(genre, out var profile)) return GetProfessionalForGenre(genre);
 		var members = professionalByGenre.Where(kv => kv.Key == genre || GenreCatalog.TryGet(kv.Key, out var p) && p.Family == profile.Family)
-			.OrderBy(kv => kv.Key == genre ? -1 : (int)kv.Key).Select(kv => kv.Value).ToArray();
-		int signature = members.Sum(m => m.Count);
-		if (professionalFamilyCache.TryGetValue(genre, out var cached) && cached.Signature == signature) return cached.Songs;
-		var songs = members.SelectMany(m => m).ToList();
-		professionalFamilyCache[genre] = (signature, songs);
+			.OrderBy(kv => kv.Key == genre ? -1 : (int)kv.Key).Select(kv => kv.Value).ToList();
+		var songs = new List<SongComposition>();
+		foreach (var m in members) songs.AddRange(m);
+		professionalFamilyCache[genre] = (professionalByGenreVersion, songs);
 		return songs;
 	}
 
@@ -810,7 +813,10 @@ public static class CompositionCatalogService {
 		GenreFamily fam = FamilyOf(song.primaryGenre);
 		if(song.isStandard || song.isTraditional) LiveRepertoire.Index(song);
 		if (song.isStandard) { AddToPool(standardsByGenre, song.primaryGenre, song); AddToPool(standardsByFamily, fam, song); }
-		if (song.originKind == SongOriginKind.ProfessionalOffice) AddToPool(professionalByGenre, song.primaryGenre, song);
+		if (song.originKind == SongOriginKind.ProfessionalOffice) {
+			AddToPool(professionalByGenre, song.primaryGenre, song);
+			professionalByGenreVersion++;
+		}
 		if (song.originKind == SongOriginKind.ProfessionalOffice) RepertoireProvenance.Admit(song, "professionalCatalogue");
 		if (song.isTraditional || LiveRepertoire.AuditPhase<5&&song.isPublicDomain) { AddToPool(traditionalByGenre, song.primaryGenre, song); AddToPool(traditionalByFamily, fam, song); }
 	}
@@ -1248,6 +1254,7 @@ public static class CompositionCatalogService {
 		RebuildGenrePool(standardsByGenre, c.StandardsByGenre);
 		RebuildGenrePool(catalogByGenre, c.CatalogByGenre);
 		RebuildGenrePool(professionalByGenre, c.ProfessionalByGenre);
+		professionalByGenreVersion++;
 		RebuildGenrePool(traditionalByGenre, c.TraditionalByGenre);
 		RebuildGenrePool(coverableHitsByGenre, c.CoverableHitsByGenre);
 		RebuildFamilyPool(standardsByFamily, c.StandardsByFamily);

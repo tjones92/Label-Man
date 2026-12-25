@@ -185,7 +185,7 @@ public static partial class LocalSceneRoomService {
         slot.BackingPersonIds = null;
         slot.Residency = false;
         slot.CancellationReason = null;
-        slot.Set = SetFor(act, bill.Id, bill.Year, new(), new());
+        slot.Set = SetFor(act, bill.Id, bill.Year, new());
         bill.Appearances = bill.Appearances.OrderBy(a => a.StartHour).ToList();
         for (int i = 0; i < bill.Appearances.Count; i++)
             bill.Appearances[i].Role = i == 0 ? "opening set" : i == bill.Appearances.Count - 1 ? "closing set" : "middle set";

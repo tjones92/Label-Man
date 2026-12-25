@@ -58,9 +58,22 @@ public static class PolarSongBehavior {
 		return Mathf.Lerp(1, quality, table.N("promotionRealizationWeight"));
 	}
 	private static Dictionary<Genre, MarketTasteSnapshot> tastes = new();
+	private static readonly Dictionary<Genre, HashSet<string>> observedIdSets = new();
+	private static readonly Dictionary<Genre, string[]> observedIdArrays = new();
+	private static readonly Dictionary<(Genre Genre, PolarSongTable Table), MarketTasteSnapshot> shrunkTasteCache = new();
 	public static Dictionary<Genre, MarketTasteSnapshot> CaptureTaste() => new(tastes);
-	public static void RestoreTaste(Dictionary<Genre, MarketTasteSnapshot> saved) => tastes = new(saved ?? new());
-	public static void ResetTaste() => tastes.Clear();
+	public static void RestoreTaste(Dictionary<Genre, MarketTasteSnapshot> saved) {
+		tastes = new(saved ?? new());
+		observedIdSets.Clear();
+		observedIdArrays.Clear();
+		shrunkTasteCache.Clear();
+	}
+	public static void ResetTaste() {
+		tastes.Clear();
+		observedIdSets.Clear();
+		observedIdArrays.Clear();
+		shrunkTasteCache.Clear();
+	}
 	public static MarketTasteSnapshot ShrinkTaste(MarketTasteSnapshot raw, Genre genre, PolarSongTable table, float? pseudoCount = null) {
 		if (raw == null) return null; // No evidence retains the existing constant startup moment.
 		float k = pseudoCount ?? table.N("tastePseudoCount");
@@ -75,7 +88,16 @@ public static class PolarSongBehavior {
 	private static MarketTasteSnapshot TasteFor(Genre genre, PolarSongTable table) {
 		var key = (genre, table);
 		if (activeEvaluation != null && activeEvaluation.Tastes.TryGetValue(key, out var cached)) return cached;
-		var taste = PolarSongTable.AuditLegacyRepair ? tastes.GetValueOrDefault(genre) : ShrinkTaste(tastes.GetValueOrDefault(genre), genre, table);
+		MarketTasteSnapshot taste;
+		if (PolarSongTable.AuditLegacyRepair) {
+			taste = tastes.GetValueOrDefault(genre);
+		} else {
+			if (!shrunkTasteCache.TryGetValue(key, out taste)) {
+				taste = ShrinkTaste(tastes.GetValueOrDefault(genre), genre, table);
+				if (shrunkTasteCache.Count >= 1024) shrunkTasteCache.Clear();
+				shrunkTasteCache[key] = taste;
+			}
+		}
 		if (activeEvaluation != null) activeEvaluation.Tastes.Add(key, taste);
 		return taste;
 	}
@@ -132,27 +154,57 @@ public static class PolarSongBehavior {
 			SongMaterialSelectionService.LiveKey($"live:{artist.artistId}:{year}:{song.songId}", artist.primaryGenre), artist.primaryGenre, year).PolarProposal;
 	internal static IEnumerable<SongComposition> RankLive(IEnumerable<SongComposition> pool, SimulatedArtist artist, int year) {
 		if(LiveRepertoire.AuditPhase<3)return LegacyAuditRanking(pool,artist,year);
-		var candidates=pool.Where(s=>s!=null&&s.originYear<=year&&LiveRepertoire.EligibleLive(s,artist)).DistinctBy(s=>s.songId).Select(s=>new {
-			Song=s,Score=SelectionScore(UsePolarFitSelection ? LiveProposal(s,artist,year).fit : Fit(s,artist,artist.primaryGenre,year))
-		}).ToArray();
+		int month = TimeManager.Instance?.CurrentDate.month ?? 1;
+		var candidates=pool.Where(s=>s!=null&&s.originYear<=year&&LiveRepertoire.EligibleLive(s,artist)).DistinctBy(s=>s.songId).Select(s=>(
+			Song: s,
+			Score: SelectionScore(UsePolarFitSelection ? LiveProposal(s,artist,year).fit : Fit(s,artist,artist.primaryGenre,year)),
+			Pref: LiveRepertoire.Preference(s,artist,year,month),
+			Hash: RepertoireTaxonomy.Hash(artist.artistId+"|collision|"+s.songId),
+			Ballad: s.demoTaxonomy?.pace=="slow"
+		)).ToArray();
 		if(candidates.Length==0)return Array.Empty<SongComposition>();
-		float best=candidates.Max(x=>x.Score),window=PolarRepertoireTable.Current.N("suitabilityWindow");
+		float best=candidates[0].Score;
+		for(int i=1;i<candidates.Length;i++) if(candidates[i].Score>best) best=candidates[i].Score;
+		float window=PolarRepertoireTable.Current.N("suitabilityWindow");
+		float balladBalance=PolarRepertoireTable.Current.N("balladBalance");
+		bool smooth=LiveRepertoire.Affinity(artist)!=null&&LiveRepertoire.AuditSmoothRanking;
 		return Ranked();
 		System.Collections.Generic.IEnumerable<SongComposition> Ranked() {
-		var remaining=candidates.ToList();int chosen=0;bool hasBallad=false;
-		while(remaining.Count>0) {
-			bool Ballad(SongComposition song)=>song.demoTaxonomy?.pace=="slow";
-			bool smooth=LiveRepertoire.Affinity(artist)!=null&&LiveRepertoire.AuditSmoothRanking;
-			float Preference(SongComposition song)=>LiveRepertoire.Preference(song,artist,year,TimeManager.Instance?.CurrentDate.month??1)+
-				(chosen>0&&!hasBallad&&Ballad(song)?PolarRepertoireTable.Current.N("balladBalance"):0);
-			// Continuous ranking is an ablation only: it increased Gospel concentration.
-			// Normal play keeps the existing fit bands and personal song preferences.
-			var next=remaining.OrderByDescending(x=>smooth?x.Score+window*Preference(x.Song):-(int)((best-x.Score)/window))
-				.ThenByDescending(x=>LiveRepertoire.Preference(x.Song,artist,year,TimeManager.Instance?.CurrentDate.month??1)+
-					(chosen>0&&!hasBallad&&Ballad(x.Song)?PolarRepertoireTable.Current.N("balladBalance"):0))
-				.ThenBy(x=>RepertoireTaxonomy.Hash(artist.artistId+"|collision|"+x.Song.songId)).First();
-			chosen++;hasBallad|=Ballad(next.Song);remaining.Remove(next);yield return next.Song;
-		}
+			var remaining=new List<(SongComposition Song, float Score, float Pref, ulong Hash, bool Ballad)>(candidates);
+			int chosen=0;bool hasBallad=false;
+			while(remaining.Count>0) {
+				if(hasBallad || (chosen>0 && balladBalance==0f)) {
+					// Once a ballad is chosen (or bonus is zero), the ordering never changes again.
+					remaining.Sort((a,b) => {
+						float pa = smooth ? a.Score + window * a.Pref : -(int)((best - a.Score) / window);
+						float pb = smooth ? b.Score + window * b.Pref : -(int)((best - b.Score) / window);
+						int cmp = pb.CompareTo(pa);
+						if(cmp!=0) return cmp;
+						cmp = b.Pref.CompareTo(a.Pref);
+						if(cmp!=0) return cmp;
+						return a.Hash.CompareTo(b.Hash);
+					});
+					for(int i=0;i<remaining.Count;i++) yield return remaining[i].Song;
+					yield break;
+				}
+				float bonus = chosen>0 ? balladBalance : 0f;
+				int bestIdx = 0;
+				float bestPref = remaining[0].Pref + (remaining[0].Ballad ? bonus : 0f);
+				float bestPrimary = smooth ? remaining[0].Score + window * bestPref : -(int)((best - remaining[0].Score) / window);
+				ulong bestHash = remaining[0].Hash;
+				for(int i=1;i<remaining.Count;i++) {
+					var c = remaining[i];
+					float pref = c.Pref + (c.Ballad ? bonus : 0f);
+					float primary = smooth ? c.Score + window * pref : -(int)((best - c.Score) / window);
+					if(primary > bestPrimary || (primary == bestPrimary && (pref > bestPref || (pref == bestPref && c.Hash < bestHash)))) {
+						bestIdx = i; bestPrimary = primary; bestPref = pref; bestHash = c.Hash;
+					}
+				}
+				var next = remaining[bestIdx];
+				remaining.RemoveAt(bestIdx);
+				chosen++; hasBallad |= next.Ballad;
+				yield return next.Song;
+			}
 		}
 	}
 	// Kept solely as the causal comparator; never reached by normal play.
@@ -198,14 +250,37 @@ public static class PolarSongBehavior {
 			if (!PolarSongTable.AuditLegacyRepair) {
 				taste.observationSchemaVersion = 1;
 				taste.legacyObservationCount = prior == null ? 0 : prior.observationSchemaVersion > 0 ? prior.legacyObservationCount : prior.observations;
-				taste.observedRecordIds = (prior?.observedRecordIds ?? Array.Empty<string>()).Concat(group.Select(r => r.baseRecord.recordId))
-					.Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToArray();
+				if (!observedIdSets.TryGetValue(group.Key, out var idSet)) {
+					idSet = new HashSet<string>(prior?.observedRecordIds ?? Array.Empty<string>(), StringComparer.Ordinal);
+					observedIdSets[group.Key] = idSet;
+				}
+				bool added = false;
+				foreach (var r in group) {
+					if (idSet.Add(r.baseRecord.recordId)) added = true;
+				}
+				if (added || !observedIdArrays.TryGetValue(group.Key, out var sortedIds)) {
+					sortedIds = new string[idSet.Count];
+					idSet.CopyTo(sortedIds);
+					Array.Sort(sortedIds, StringComparer.Ordinal);
+					observedIdArrays[group.Key] = sortedIds;
+				}
+				taste.observedRecordIds = sortedIds;
 			}
 			for (int i = 0; i < SongProfile.IdentityCount; i++) {
 				float mean = profiles.Average(p => p.axes[SongProfile.DemandCount + i]);
 				taste.identity[i] = prior == null ? mean : SongProfileDeriver.Lerp(prior.identity[i], mean, table.N("tasteDrift"));
 			}
 			tastes[group.Key] = taste;
+			// Invalidate cached shrunk snapshots for this genre (typically 1 entry per active table).
+			if (shrunkTasteCache.Count > 0) {
+				shrunkTasteCache.Remove((group.Key, table));
+				if (shrunkTasteCache.Count > 0) {
+					List<(Genre, PolarSongTable)> stale = null;
+					foreach (var k in shrunkTasteCache.Keys)
+						if (k.Genre == group.Key) (stale ??= new()).Add(k);
+					if (stale != null) foreach (var k in stale) shrunkTasteCache.Remove(k);
+				}
+			}
 		}
 	}
 	public static PolarFitSnapshot CommittedFit(Record record) => UsePolarFitSelection && record?.format == ReleaseFormat.Single

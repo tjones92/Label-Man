@@ -219,6 +219,30 @@ public static partial class MediaAtmosphereService {
 	// Booking-pass indexes, rebuilt from state at the start of each pass (never saved).
 	private static Dictionary<string, List<MediaAppearance>> byArtist;
 	private static HashSet<string> episodeIds;
+	private static List<MediaAppearance> pendingAppearances;
+	private static MediaSaveData pendingAppearancesState;
+	private static readonly Dictionary<GenreFamily, (int Count, List<SongComposition> Known)> standardsCache = new();
+	private static readonly Dictionary<(string ProgramId, BillLane Lane, bool ChartLane, int Year), List<Candidate>> standingCandidateCache = new();
+
+	private static Dictionary<string, List<MediaAppearance>> BuildByArtist() {
+		var map = new Dictionary<string, List<MediaAppearance>>(StringComparer.Ordinal);
+		foreach (MediaAppearance a in state.Appearances) {
+			if (!map.TryGetValue(a.ArtistId, out var list)) map[a.ArtistId] = list = new List<MediaAppearance>();
+			list.Add(a);
+		}
+		return map;
+	}
+
+	private static void EnsurePendingAppearances() {
+		if (ReferenceEquals(pendingAppearancesState, state) && pendingAppearances != null) return;
+		pendingAppearancesState = state;
+		pendingAppearances = new List<MediaAppearance>();
+		foreach (MediaAppearance a in state.Appearances) {
+			for (int i = 0; i < a.Airings.Count; i++) {
+				if (!a.Airings[i].Tallied) { pendingAppearances.Add(a); break; }
+			}
+		}
+	}
 
 	public static IReadOnlyList<MediaEpisode> Episodes => state.Episodes;
 	public static IReadOnlyList<MediaAppearance> Appearances => state.Appearances;
@@ -249,6 +273,7 @@ public static partial class MediaAtmosphereService {
 		if (MediaMemberFame.Active || MediaRecognition.Registration) (attentionExcess, attentionTotalExcess) = AttentionExcess();
 		if (MediaMemberFame.Active) MemberFameWeekStart(weekEnd);
 		TallyAiredThrough(weekEnd);
+		byArtist = BuildByArtist();
 		var evidence = new Evidence(charts);
 		// The order is the contract (§15.1): what aired is tallied, the frozen chart is read, the fans respond to the
 		// completed week, rival labels plan, headline dates are announced, the press writes about all of it, and only then
@@ -418,7 +443,8 @@ public static partial class MediaAtmosphereService {
 		int firstDay = Math.Max(state.BookedThroughDay + 1, BroadcastExposure.DayIndex(firstCandidate));
 		int lastDay = BroadcastExposure.DayIndex(last);
 		if (lastDay < firstDay) return;
-		byArtist = state.Appearances.GroupBy(a => a.ArtistId, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+		byArtist ??= BuildByArtist();
+		standingCandidateCache.Clear();
 		episodeIds = new HashSet<string>(state.Episodes.Select(e => e.Id), StringComparer.Ordinal);
 		pitchedTv = new HashSet<string>(state.AiPitches.Where(p => p.Kind == PitchKind.Television && p.Status == PitchStatus.Sent).Select(p => p.RecordId + "|" + p.ProgramId), StringComparer.Ordinal);
 		for (int day = firstDay; day <= lastDay; day++) {
@@ -512,13 +538,35 @@ public static partial class MediaAtmosphereService {
 
 		private readonly List<RecordRuntimeData> all;
 		public IReadOnlyList<RecordRuntimeData> All => all;
+		private Dictionary<string, List<RecordRuntimeData>> byArtistAll;
 		private List<StandingAct> standing;
+		private Dictionary<string, StandingAct> standingById;
+		private Dictionary<string, string> bestHitByArtist;
 		private HashSet<string> top40Artists;
+
+		public IReadOnlyList<RecordRuntimeData> RecordsOf(string artistId) {
+			if (artistId == null) return Array.Empty<RecordRuntimeData>();
+			if (byArtistAll == null) {
+				byArtistAll = new Dictionary<string, List<RecordRuntimeData>>(StringComparer.Ordinal);
+				foreach (RecordRuntimeData r in all) {
+					string id = r?.baseRecord?.artistId;
+					if (string.IsNullOrEmpty(id)) continue;
+					if (!byArtistAll.TryGetValue(id, out var list)) byArtistAll[id] = list = new List<RecordRuntimeData>();
+					list.Add(r);
+				}
+			}
+			return byArtistAll.TryGetValue(artistId, out var found) ? found : Array.Empty<RecordRuntimeData>();
+		}
 
 		/// <summary>Acts on this week's national top 40: a current hit is the chart lane's business.</summary>
 		public bool OnTop40(string artistId) {
 			top40Artists ??= new HashSet<string>(Chart.Where(r => r.currentPosition is > 0 and <= 40).Select(r => r.baseRecord.artistId), StringComparer.Ordinal);
 			return top40Artists.Contains(artistId);
+		}
+
+		public StandingAct StandingById(string artistId) {
+			if (standing == null) StandingActs();
+			return artistId != null && standingById.TryGetValue(artistId, out var s) ? s : null;
 		}
 
 		/// <summary>
@@ -539,6 +587,7 @@ public static partial class MediaAtmosphereService {
 				if (r.peakPosition is > 0 and <= 40) lastHit[rec.artistId] = Math.Max(lastHit.GetValueOrDefault(rec.artistId), rec.releaseDate.year);
 			}
 			standing = new List<StandingAct>();
+			standingById = new Dictionary<string, StandingAct>(StringComparer.Ordinal);
 			foreach (var (id, vehicle) in latest.OrderBy(p => p.Key, StringComparer.Ordinal)) {
 				SimulatedArtist artist = ArtistManager.Instance?.GetArtist(id);
 				if (artist == null || !artist.isActive || artist.isPlayerOwned || string.IsNullOrEmpty(artist.labelId)) continue;
@@ -549,16 +598,20 @@ public static partial class MediaAtmosphereService {
 					foreach (PublicReleaseEntry e in artist.publicHistory)
 						if (e.peakPosition is > 0 and <= 40) hit = Math.Max(hit, e.year);
 				if (artist.hitCadenceLastTop40Week != HitActCadence.Unset) hit = Math.Max(hit, 1960 + artist.hitCadenceLastTop40Week / 52);
-				standing.Add(new StandingAct {
+				var act = new StandingAct {
 					Artist = artist, Vehicle = vehicle, Recognition = recognition, LastHitYear = hit,
 					Comedy = artist.primaryGenre == Genre.Comedy || vehicle.baseRecord.primaryGenre == Genre.Comedy,
-				});
+				};
+				standing.Add(act);
+				standingById[id] = act;
 			}
 			return standing;
 		}
 
 		/// <summary>The act's best-known chart record by title: its opening-career history or a live record that charted.</summary>
 		public string BestKnownHit(SimulatedArtist artist) {
+			if (artist?.artistId == null) return null;
+			if (bestHitByArtist != null && bestHitByArtist.TryGetValue(artist.artistId, out string cached)) return cached;
 			string best = null;
 			int bestPeak = int.MaxValue, bestWeeks = 0;
 			void Consider(string title, int peak, int weeks) {
@@ -567,8 +620,10 @@ public static partial class MediaAtmosphereService {
 			}
 			if (artist.publicHistory != null)
 				foreach (PublicReleaseEntry e in artist.publicHistory) Consider(e.title, e.peakPosition, e.weeksCharted);
-			foreach (RecordRuntimeData r in all)
-				if (r?.baseRecord?.artistId == artist.artistId) Consider(r.baseRecord.title, r.peakPosition, r.weeksOnChart);
+			foreach (RecordRuntimeData r in RecordsOf(artist.artistId))
+				Consider(r.baseRecord.title, r.peakPosition, r.weeksOnChart);
+			bestHitByArtist ??= new Dictionary<string, string>(StringComparer.Ordinal);
+			bestHitByArtist[artist.artistId] = best;
 			return best;
 		}
 	}
@@ -696,7 +751,7 @@ public static partial class MediaAtmosphereService {
 		if (bill.Comedy > 0) { Ledger("slots-comedy-filled", chosen.Count(c => c.Lane == BillLane.Comedy)); Ledger("slots-comedy-empty", free[2]); }
 		foreach (Candidate c in chosen) Ledger("song-" + c.Lane + "-" + c.Song);
 		foreach (Candidate c in chosen.Where(c => c.Lane == BillLane.Standing && program.BooksNationally)) {
-			int hit = evidence.StandingActs().FirstOrDefault(s => s.Artist.artistId == c.Record.baseRecord.artistId)?.LastHitYear ?? 0;
+			int hit = evidence.StandingById(c.Record.baseRecord.artistId)?.LastHitYear ?? 0;
 			Ledger("standing-lasthit-" + (hit <= 0 ? "never" : (date.year - hit) switch { <= 1 => "0-1y", <= 3 => "2-3y", _ => "4y+" }));
 		}
 		// Phase 3a: the series regulars, outside the bill.
@@ -861,6 +916,11 @@ public static partial class MediaAtmosphereService {
 		state.Appearances.Add(appearance);
 		if (!byArtist.TryGetValue(appearance.ArtistId, out var list)) byArtist[appearance.ArtistId] = list = new List<MediaAppearance>();
 		list.Add(appearance);
+		if (ReferenceEquals(pendingAppearancesState, state) && pendingAppearances != null) {
+			for (int i = 0; i < appearance.Airings.Count; i++) {
+				if (!appearance.Airings[i].Tallied) { pendingAppearances.Add(appearance); break; }
+			}
+		}
 	}
 
 	private static void AddAirings(MediaAppearance appearance, TvProgram program, BroadcastScheduleVersion version, float guestDraw, float novelty,
@@ -936,8 +996,10 @@ public static partial class MediaAtmosphereService {
 	/// bill has one. Each candidate carries the act's latest live record as the campaign the date is charged to.
 	/// </summary>
 	private static List<Candidate> StandingCandidates(TvProgram program, GameDate date, Evidence evidence, BillLane lane) {
-		var list = new List<Candidate>();
 		bool chartLane = program.BillOn(date).Chart > 0;
+		var key = (program.Id, lane, chartLane, date.year);
+		if (standingCandidateCache.TryGetValue(key, out var cached)) return cached;
+		var list = new List<Candidate>();
 		// A local program's standing guests are its own region's names; a network or national talk show calls anyone.
 		string region = program.BooksNationally ? null : DistanceModel.GetCityById(program.HomeCityId)?.parentRegionId;
 		foreach (StandingAct s in evidence.StandingActs()) {
@@ -950,6 +1012,7 @@ public static partial class MediaAtmosphereService {
 			float recency = 1f / (1f + 0.12f * years);
 			list.Add(new Candidate { Record = s.Vehicle, Score = 2f * s.Recognition * fit * recency, Lane = lane });
 		}
+		standingCandidateCache[key] = list;
 		return list;
 	}
 
@@ -991,8 +1054,20 @@ public static partial class MediaAtmosphereService {
 		}
 		// The songbook: the act's family's best-known standards, read from the catalog without touching its draws.
 		var book = CompositionCatalogService.GetStandardsForFamily(family);
-		if (book == null || book.Count == 0) book = CompositionCatalogService.GetStandardsForFamily(GenreFamily.Pop);
-		var known = book?.Where(s => !string.IsNullOrEmpty(s.title)).OrderByDescending(s => s.adultFamiliarity).ThenBy(s => s.songId, StringComparer.Ordinal).Take(40).ToList();
+		GenreFamily resolvedFamily = family;
+		if (book == null || book.Count == 0) {
+			resolvedFamily = GenreFamily.Pop;
+			book = CompositionCatalogService.GetStandardsForFamily(resolvedFamily);
+		}
+		List<SongComposition> known = null;
+		if (book != null && book.Count > 0) {
+			if (!standardsCache.TryGetValue(resolvedFamily, out var entry) || entry.Count != book.Count) {
+				known = book.Where(s => !string.IsNullOrEmpty(s.title)).OrderByDescending(s => s.adultFamiliarity).ThenBy(s => s.songId, StringComparer.Ordinal).Take(40).ToList();
+				standardsCache[resolvedFamily] = (book.Count, known);
+			} else {
+				known = entry.Known;
+			}
+		}
 		if (known != null && known.Count > 0) {
 			c.Song = PerformedSong.Standard;
 			c.SongTitle = known[(int)(MediaAtmosphere.Unit("standard|" + key) * known.Count) % known.Count].title;
@@ -1005,7 +1080,7 @@ public static partial class MediaAtmosphereService {
 	/// <summary>Producer judgment: fit and evidence, with a keyed spread so the same chart doesn't book the same bill
 	/// everywhere. Keyed on program, date and record, so a reload or a second read gives the same answer.</summary>
 	private static float Rank(Candidate c, TvProgram program, GameDate date, string purpose) =>
-		c.Score * Interest(c, program) * (0.55f + 0.9f * MediaAtmosphere.Unit(program.Id + "|" + BroadcastExposure.DayIndex(date) + "|" + c.Record.baseRecord.recordId + "|" + purpose));
+		c.Score * Interest(c, program) * (0.55f + 0.9f * MediaAtmosphere.UnitPipe(program.Id, BroadcastExposure.DayIndex(date), c.Record.baseRecord.recordId, purpose));
 
 	/// <summary>What makes a booker look twice (§5.2, §10.2): a disc on the desk from the label, and fans already asking.</summary>
 	private static float Interest(Candidate c, TvProgram program) {
@@ -1037,7 +1112,7 @@ public static partial class MediaAtmosphereService {
 		if (MediaFans.EventHype && program.Kind == TvProgramKind.PrimetimeVariety
 			&& state.Holds.Any(h => h.Rising && h.ArtistId == artist && h.Day >= today && !(h.ProgramId == program.Id && h.Day == today))) return false;
 		if (program.BooksNationally && state.ProgramMemory.TryGetValue("network:" + program.Network + "|" + artist, out var review)
-			&& review.ExcludedUntilDay > today && MediaAtmosphere.Unit("network-review|" + program.Id + "|" + artist + "|" + today) < 0.5f) return false;
+			&& review.ExcludedUntilDay > today && MediaAtmosphere.UnitPipe("network-review", program.Id, artist, today) < 0.5f) return false;
 		// Phase 3a: a program's own regular isn't also booked as its guest.
 		if (ResidentOn(program.Id, artist, today)) return false;
 		if (!byArtist.TryGetValue(artist, out var mine)) return true;
@@ -1061,10 +1136,17 @@ public static partial class MediaAtmosphereService {
 	private static void TallyAiredThrough(GameDate weekEnd) {
 		int cutoff = BroadcastExposure.DayIndex(weekEnd);
 		airedThisWeek.Clear();
+		EnsurePendingAppearances();
+		if (pendingAppearances.Count == 0) return;
 		double population = (ChartManager.Instance?.GetAllRegions() ?? new List<MarketRegion>()).Sum(r => r.EconomicPopulation) * 1e6;
-		foreach (MediaAppearance a in state.Appearances) {
-			foreach (MediaAiring airing in a.Airings) {
-				if (airing.Tallied || BroadcastExposure.DayIndex(airing.Date) > cutoff) continue;
+		int write = 0;
+		for (int ai = 0; ai < pendingAppearances.Count; ai++) {
+			MediaAppearance a = pendingAppearances[ai];
+			bool hasUntallied = false;
+			for (int j = 0; j < a.Airings.Count; j++) {
+				MediaAiring airing = a.Airings[j];
+				if (airing.Tallied) continue;
+				if (BroadcastExposure.DayIndex(airing.Date) > cutoff) { hasUntallied = true; continue; }
 				airing.Tallied = true;
 				airedThisWeek.Add((a, airing));
 				if (!state.Tallies.TryGetValue(a.ArtistId, out MediaActTally t))
@@ -1099,7 +1181,10 @@ public static partial class MediaAtmosphereService {
 				ResidentAiring(a, airing);
 				if (MediaMemberFame.Active && !a.Cut) MemberFameAiring(a, airing, t, fresh, population);
 			}
+			if (hasUntallied) pendingAppearances[write++] = a;
 		}
+		if (write < pendingAppearances.Count)
+			pendingAppearances.RemoveRange(write, pendingAppearances.Count - write);
 	}
 
 	// ---- media → recognition, shadow (MediaRecognition; SimTools/MediaRecognitionAdapterDesign.md) --------------------
@@ -1374,10 +1459,23 @@ public static partial class MediaAtmosphereService {
 	}
 	public static void RehydrateWorld(WorldSaveData world) {
 		state = world?.Media ?? new MediaSaveData();
+		byArtist = null;
+		pendingAppearancesState = null;
+		pendingAppearances = null;
+		standardsCache.Clear();
+		standingCandidateCache.Clear();
 		ArtistStature.RestoreReader(state.StatureReader);
 		transientStatureShadow = new(); RestoreVehicles();
 	}
-	internal static void ResetForProbe() { state = new MediaSaveData(); transientStatureShadow = new(); RestoreVehicles(); }
+	internal static void ResetForProbe() {
+		state = new MediaSaveData();
+		byArtist = null;
+		pendingAppearancesState = null;
+		pendingAppearances = null;
+		standardsCache.Clear();
+		standingCandidateCache.Clear();
+		transientStatureShadow = new(); RestoreVehicles();
+	}
 
 	public static GameDate FromDayIndex(int day) {
 		DateTime d = new DateTime(1960, 1, 1).AddDays(day);

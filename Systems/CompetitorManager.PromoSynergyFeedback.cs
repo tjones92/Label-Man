@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 public sealed class PromoSynergyDecisionTelemetry {
@@ -18,6 +19,8 @@ public partial class CompetitorManager {
 	public event Action<PromoSynergyDecisionTelemetry> OnPromoSynergyDecision;
 	public event Action<PromoSynergyOutcomeTelemetry> OnPromoSynergyOutcome;
 	private int promoFeedbackVersion, promoFeedbackCacheWeek = -1, promoFeedbackCacheVersion = -1;
+	private readonly List<AlbumProject> promoFeedbackProjects = new();
+	private bool promoFeedbackProjectsValid;
 	private readonly (float Recruitment, float Cannibalization, float Weight)[] promoFeedbackCache =
 		new (float, float, float)[PromoSynergyFeedback.CareerCohorts];
 
@@ -26,7 +29,15 @@ public partial class CompetitorManager {
 	private (float Recruitment, float Cannibalization, float Weight) GetPromoSynergyScales(int careerBand, int currentWeek) {
 		if (careerBand < 0 || careerBand >= PromoSynergyFeedback.CareerCohorts) return (1f, 1f, 0f);
 		if (promoFeedbackCacheWeek != currentWeek || promoFeedbackCacheVersion != promoFeedbackVersion) {
-			var evidence = albumProjects.Select(project => project.promoFeedback).Where(e => e?.finalWeek != null).ToList();
+			if (!promoFeedbackProjectsValid) {
+				promoFeedbackProjects.Clear();
+				foreach (var project in albumProjects)
+					if (project.promoFeedback != null) promoFeedbackProjects.Add(project);
+				promoFeedbackProjectsValid = true;
+			}
+			var evidence = new System.Collections.Generic.List<PromoSynergyEvidence>();
+			foreach (var project in promoFeedbackProjects)
+				if (project.promoFeedback?.finalWeek != null) evidence.Add(project.promoFeedback);
 			for (int band = 0; band < PromoSynergyFeedback.CareerCohorts; band++)
 				promoFeedbackCache[band] = PromoSynergyFeedback.Estimate(evidence, currentWeek, band);
 			promoFeedbackCacheWeek = currentWeek;
@@ -38,9 +49,9 @@ public partial class CompetitorManager {
 	internal (float Recruitment, float Cannibalization, float Weight) PromoSynergyScalesForProbe(int careerBand, int currentWeek) =>
 		GetPromoSynergyScales(careerBand, currentWeek);
 
-	internal void InvalidatePromoSynergyCacheForProbe() => promoFeedbackVersion++;
-	internal void AddAlbumProjectForProbe(AlbumProject project) { albumProjects.Add(project); promoFeedbackVersion++; }
-	internal void RemoveAlbumProjectForProbe(AlbumProject project) { albumProjects.Remove(project); ResetOpenAlbumProjects(); promoFeedbackVersion++; }
+	internal void InvalidatePromoSynergyCacheForProbe() { promoFeedbackProjectsValid = false; promoFeedbackVersion++; }
+	internal void AddAlbumProjectForProbe(AlbumProject project) { albumProjects.Add(project); promoFeedbackProjectsValid = false; promoFeedbackVersion++; }
+	internal void RemoveAlbumProjectForProbe(AlbumProject project) { albumProjects.Remove(project); ResetOpenAlbumProjects(); promoFeedbackProjectsValid = false; promoFeedbackVersion++; }
 
 	private void AttachPromoSynergyEvidence(AlbumProject project, AILabel label, SimulatedArtist artist, ReleasePlan plan) {
 		if (!plan.promoFeedbackEvaluated || project.strategy != ReleaseStrategy.AlbumWithPromo || project.promoSingleRecord == null) return;
@@ -51,7 +62,9 @@ public partial class CompetitorManager {
 			albumMarginPerUnit = plan.albumMarginPerUnit,
 			recruitmentScale = plan.promoRecruitmentScale, cannibalizationScale = plan.promoCannibalizationScale
 		};
-		OnPromoSynergyDecision?.Invoke(new() {
+		if (promoFeedbackProjectsValid) promoFeedbackProjects.Add(project);
+		if (OnPromoSynergyDecision != null)
+		OnPromoSynergyDecision.Invoke(new() {
 			Week = pipelineWeek, CareerBand = plan.promoFeedbackCareerBand, LabelId = label.labelId, ArtistId = artist.artistId,
 			ProjectId = project.projectId, Strategy = project.strategy.ToString(), ExpectedPromoLift = plan.expectedPromoLift,
 			PromoSynergyGain = plan.promoSynergyGain, CannibalizationLoss = plan.cannibalizationLoss,
@@ -68,7 +81,8 @@ public partial class CompetitorManager {
 		evidence.realizedRecruitmentUnits = Math.Max(0d, raw - shadow);
 		evidence.realizedSuppressedUnits = Math.Max(0d, album.suppressedAlbumDemand);
 		promoFeedbackVersion++;
-		OnPromoSynergyOutcome?.Invoke(new() {
+		if (OnPromoSynergyOutcome != null)
+		OnPromoSynergyOutcome.Invoke(new() {
 			Week = evidence.finalWeek.Value, CareerBand = evidence.careerBand, PromoPeak = project.promoPeakAtDrop,
 			ProjectId = project.projectId, LabelId = album.baseRecord.labelId, AlbumRecordId = album.baseRecord.recordId,
 			CreditedRecruitment = evidence.creditedRecruitment, ModeledCannibalization = evidence.modeledCannibalization,

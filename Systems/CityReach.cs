@@ -21,7 +21,13 @@ public static class CityReach {
 	private static bool configured;
 	public static bool Enabled { get; private set; }
 
-	private sealed class State { public ulong Reached; public float[] Exposure; }
+	private sealed class State {
+		public ulong Reached;
+		public float[] Exposure;
+		public float[] Fractions;
+		public ulong FractionsMask = ulong.MaxValue;
+		public bool FractionsValid;
+	}
 	private static readonly Dictionary<string, State> states = new(StringComparer.Ordinal);
 
 	internal static CityReachContinuationSaveData CaptureContinuation() {
@@ -47,7 +53,10 @@ public static class CityReach {
 		}
 	}
 	private static IReadOnlyList<(string Id, string RegionId, string CityId, float Population)> places;
-	private static float[,] miles;
+	private static float[,] expDecay;
+	private static int[] placeRegionIndex;
+	private static float[] regionPopTotals;
+	private static readonly Dictionary<string, int> regionIndexById = new(StringComparer.Ordinal);
 	private static readonly Dictionary<string, int> placeByCityName = new(StringComparer.Ordinal);
 	private static readonly Dictionary<string, float> regionPopulation = new(StringComparer.Ordinal);
 
@@ -121,7 +130,7 @@ public static class CityReach {
 		for (int p = 0; p < places.Count; p++) {
 			if ((state.Reached & (1UL << p)) != 0) continue;
 			float add = 0f;
-			for (int q = 0; q < places.Count; q++) if (strength[q] > 0f) add += strength[q] * MathF.Exp(-miles[p, q] / SpreadMiles);
+			for (int q = 0; q < places.Count; q++) if (strength[q] > 0f) add += strength[q] * expDecay[p, q];
 			state.Exposure[p] += add;
 			if (state.Exposure[p] >= 1f) state.Reached |= 1UL << p;
 		}
@@ -131,10 +140,18 @@ public static class CityReach {
 	public static float Fraction(RecordRuntimeData record, string regionId) {
 		if (!Enabled || record?.baseRecord == null || !states.TryGetValue(record.baseRecord.recordId, out State state)) return 1f;
 		if (record.baseRecord.isPlayerOwned) OpenPlayerTowns(record, state);
-		float reached = 0f;
-		for (int i = 0; i < places.Count; i++)
-			if (places[i].RegionId == regionId && (state.Reached & (1UL << i)) != 0) reached += places[i].Population;
-		return regionPopulation.TryGetValue(regionId, out float total) && total > 0f ? reached / total : 1f;
+		if (!regionIndexById.TryGetValue(regionId, out int regIdx)) return 1f;
+		if (!state.FractionsValid || state.FractionsMask != state.Reached) {
+			float[] fracs = state.Fractions ??= new float[regionPopTotals.Length];
+			Array.Clear(fracs, 0, fracs.Length);
+			for (int i = 0; i < places.Count; i++)
+				if ((state.Reached & (1UL << i)) != 0) fracs[placeRegionIndex[i]] += places[i].Population;
+			for (int r = 0; r < fracs.Length; r++)
+				fracs[r] = regionPopTotals[r] > 0f ? fracs[r] / regionPopTotals[r] : 1f;
+			state.FractionsMask = state.Reached;
+			state.FractionsValid = true;
+		}
+		return state.Fractions[regIdx];
 	}
 
 	/// <summary>The share of the national awareness blend a region sees: a hearsay floor plus its reach.</summary>
@@ -169,12 +186,27 @@ public static class CityReach {
 		if (places != null) return;
 		places = RegionalGenreTaste.Places();
 		if (places.Count > 64) throw new InvalidOperationException("City reach holds at most 64 places.");
-		miles = new float[places.Count, places.Count];
+		expDecay = new float[places.Count, places.Count];
+		placeRegionIndex = new int[places.Count];
+		regionIndexById.Clear();
+		regionPopulation.Clear();
+		placeByCityName.Clear();
+		var popList = new List<float>();
 		for (int p = 0; p < places.Count; p++) {
-			regionPopulation[places[p].RegionId] = regionPopulation.GetValueOrDefault(places[p].RegionId) + places[p].Population;
+			string regId = places[p].RegionId;
+			if (!regionIndexById.TryGetValue(regId, out int regIdx)) {
+				regIdx = popList.Count;
+				regionIndexById[regId] = regIdx;
+				popList.Add(0f);
+			}
+			placeRegionIndex[p] = regIdx;
+			popList[regIdx] += places[p].Population;
+			regionPopulation[regId] = popList[regIdx];
 			if (!places[p].Id.EndsWith(":rest", StringComparison.Ordinal))
 				placeByCityName[DistanceModel.GetCityById(places[p].CityId).name] = p;
-			for (int q = 0; q < places.Count; q++) miles[p, q] = DistanceModel.GetRoadMilesBetween(places[p].CityId, places[q].CityId);
+			for (int q = 0; q < places.Count; q++)
+				expDecay[p, q] = MathF.Exp(-DistanceModel.GetRoadMilesBetween(places[p].CityId, places[q].CityId) / SpreadMiles);
 		}
+		regionPopTotals = popList.ToArray();
 	}
 }

@@ -6,10 +6,10 @@ using Godot;
 public partial class ChartAuditRunner {
     /// <summary>Separate diagnostics; exclude only this file from matched economic hash comparisons.</summary>
     private void WriteSceneIdentityCensus(string phase) {
-        if (!OS.GetCmdlineUserArgs().Contains("--local-scene-identity-audit")) return;
+        if (!CmdlineUserArgs.Contains("--local-scene-identity-audit")) return;
         string dir = ProjectSettings.GlobalizePath("res://SimLogs");
         Directory.CreateDirectory(dir);
-        using var writer = new StreamWriter(Path.Combine(dir, $"{runName}-scene-identity-{phase}.csv"));
+        using var writer = CreateWriter(Path.Combine(dir, $"{runName}-scene-identity-{phase}.csv"));
         writer.WriteLine("entity,id,legacyRegion,originPlaceId,basePlaceId,originEvidence,baseEvidence,assignmentSource");
         void Row(string type, string id, string region, GeographicIdentity geo) => writer.WriteLine(string.Join(",", new[] {
             type, Csv(id), Csv(region), Csv(geo?.originPlaceId), Csv(geo?.basePlaceId),

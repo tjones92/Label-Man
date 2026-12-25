@@ -28,10 +28,22 @@ public static class LabelCalendar {
 		Enabled && label.populationOrigin != LabelPopulationOrigin.RuntimeFounded ? usual + OpeningSpread(label.labelId) : usual;
 	internal static int OpeningSpread(string labelId) => -10 + Math.Min(20, (int)(21 * Unit("proving-months", labelId, 0)));
 
+	private static ulong cachedSeed;
+	private static readonly System.Collections.Generic.Dictionary<(string LabelId, int YearMonth), (int Day, float HeldRoll)> rosterReviewCache = new();
+
 	/// <summary>The one day this month the label looks over its roster, and whether it gets round to it.</summary>
-	public static bool ReviewsRosterToday(AILabel label, GameDate date, float chance) =>
-		DayOfMonth("roster-day", label.labelId, date.year, date.month) == date.day &&
-		Unit("roster-held", label.labelId, date.year * 12 + date.month) < chance;
+	public static bool ReviewsRosterToday(AILabel label, GameDate date, float chance) {
+		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
+		if (seed != cachedSeed) { rosterReviewCache.Clear(); cachedSeed = seed; }
+		int ym = date.year * 12 + date.month;
+		var key = (label.labelId, ym);
+		if (!rosterReviewCache.TryGetValue(key, out var entry)) {
+			if (rosterReviewCache.Count >= 4096) rosterReviewCache.Clear();
+			entry = (DayOfMonth("roster-day", label.labelId, date.year, date.month), Unit("roster-held", label.labelId, ym));
+			rosterReviewCache[key] = entry;
+		}
+		return entry.Day == date.day && entry.HeldRoll < chance;
+	}
 
 	/// <summary>A failed label shuts on its own day of the month the books gave out, once that day has come.</summary>
 	public static bool ShutsBy(AILabel label, GameDate date) => date.day >= DayOfMonth("closing-day", label.labelId, date.year, date.month);

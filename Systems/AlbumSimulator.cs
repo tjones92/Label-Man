@@ -91,14 +91,30 @@ public static class AlbumSimulator {
 	}
 
 	public static int CalculateRegionalSales(RecordRuntimeData record, MarketRegion region, RegionalRecordData data, int year, int month, bool liveTick, AILabel label) {
+		float appeal = record.GetQuality();
+		float appealPow = Mathf.Pow(appeal, 2.5f);
+		Album album = record.baseRecord.album;
+		float catalogDecayMultiplier = LpHitLife.Enabled
+			? GetAlbumTimeDecayMultiplier(album, record.weeksSinceRelease, month, LpHitLife.DecayAge(record, record.weeksSinceRelease))
+			: GetAlbumTimeDecayMultiplier(album, record.weeksSinceRelease, month);
+		float seasonality = MarketSeasonality.GetAlbumSalesMultiplier(year, month, liveTick);
+		float momentum = ChartManager.Instance?.GetGenreMomentum(record.baseRecord.primaryGenre) ?? 0f;
+		return CalculateRegionalSalesHoisted(record, region, data, year, month, liveTick, label,
+			appealPow, catalogDecayMultiplier, seasonality, AlbumModel.GetAlbumEraWeight(year), momentum);
+	}
+
+	internal static int CalculateRegionalSalesHoisted(RecordRuntimeData record, MarketRegion region, RegionalRecordData data,
+		int year, int month, bool liveTick, AILabel label,
+		float appealPow, float catalogDecayMultiplier, float seasonality, float albumEraWeight, float momentum) {
 		Album album = record.baseRecord.album;
 		bool genreMarketLive = GenreMarketV2.Enabled && ChartManager.Instance?.IsGenreMarketV2Live == true;
-		float appeal = record.GetQuality();
 		// Soundtracks bypass genre-bound album demand for a demographic (adult/family) buyer pool, so a
 		// small-genre soundtrack (SurfRock beach film, TradPop/Comedy cast album) can still chart.
 		float buyerPool = album?.albumFormat == AlbumFormat.Soundtrack && album.externalMedia != null
 			? region.GetSoundtrackAlbumMarketSize(album.externalMedia, year)
-			: region.GetAlbumMarketSize(record.baseRecord.primaryGenre, year);
+			: genreMarketLive
+				? region.GetAlbumMarketSizeLive(record.baseRecord.primaryGenre, year, momentum, region.GetAlbumPurchaseWillingness(year))
+				: region.GetAlbumMarketSize(record.baseRecord.primaryGenre, year);
 		// --hit-package-demand: a hits package also sells to the buyers of the singles it carries. Off: not read.
 		// --act-lp-audience: the act's recent singles buyers; the larger of that and the hit-package term, so they count once. Off: not read.
 		if (ActLpAudience.Enabled) {
@@ -132,17 +148,13 @@ public static class AlbumSimulator {
 		// --lp-hit-life-renewal: the same renewal for an artist LP that peaked at the bar. Off: not read.
 		if (LpHitLife.StoreRenewalEnabled) penetration /= LpHitLife.Renewal(record);
 		float exhaustion = CalculateAlbumExhaustion(penetration);
-		float conversion = BasePurchaseRate * Mathf.Pow(appeal, 2.5f) * exhaustion;
+		float conversion = BasePurchaseRate * appealPow * exhaustion;
 		conversion *= (LpFloorProbe.Enabled && LpFloorProbe.Wom(record.baseRecord.artistId) ? 0f : 0.72f) + record.wordOfMouth * 0.45f;
 		conversion *= 0.85f + Mathf.Max(0f, data.sentiment) * 0.25f;
-		conversion *= 1f + AlbumModel.GetAlbumEraWeight(year) * (album?.packaging ?? 0f) * 0.12f;
+		conversion *= 1f + albumEraWeight * (album?.packaging ?? 0f) * 0.12f;
 		conversion *= record.weeksSinceRelease switch { <= 2 => 0.72f, <= 6 => 1.05f, <= 12 => 1f, _ => 0.92f };
-		// --lp-hit-life-top / -share: the decay reads the LP's clock net of its held weeks. Off: the legacy call.
-		float catalogDecayMultiplier = LpHitLife.Enabled
-			? GetAlbumTimeDecayMultiplier(album, record.weeksSinceRelease, month, LpHitLife.DecayAge(record, record.weeksSinceRelease))
-			: GetAlbumTimeDecayMultiplier(album, record.weeksSinceRelease, month);
 		conversion *= catalogDecayMultiplier;
-		conversion *= MarketSeasonality.GetAlbumSalesMultiplier(year, month, liveTick);
+		conversion *= seasonality;
 		float formatTilt = GenreAcceptanceService.GetLiveFormatMultiplier(record.baseRecord.primaryGenre,
 			record.baseRecord.secondaryGenre, ReleaseFormat.Album, year,
 			region.GetAlbumOpportunityWeight(record.baseRecord.primaryGenre, year, genreMarketLive), genreMarketLive);

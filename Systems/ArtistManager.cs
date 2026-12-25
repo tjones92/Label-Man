@@ -53,6 +53,40 @@ public partial class ArtistManager : Node {
 	private int musicianIdCounter = 0;
 	
 	private List<SimulatedArtist> unsignedArtists = new List<SimulatedArtist>();
+	private readonly HashSet<SimulatedArtist> unsignedArtistSet = new();
+	private readonly List<SimulatedArtist> prospectCandidatesBuffer = new();
+	private readonly List<SimulatedArtist> seekingBuffer = new();
+	private readonly List<SimulatedArtist> latentBuffer = new();
+	private readonly List<float> activationQualityBuffer = new();
+	private static readonly string[] HomeRegions = { "East Coast", "Great Lakes", "Great Plains", "Deep South", "Southwest", "Rockies", "West Coast" };
+	private static readonly (MusicianRole role, bool isLead, bool? isMale)[] BandLineupRock = {
+		(MusicianRole.LeadVocals, true, null), (MusicianRole.LeadGuitar, false, true), (MusicianRole.Bass, false, true), (MusicianRole.Drums, false, true)
+	};
+	private static readonly (MusicianRole role, bool isLead, bool? isMale)[] BandLineupSurf = {
+		(MusicianRole.LeadVocals, true, true), (MusicianRole.LeadGuitar, false, true), (MusicianRole.RhythmGuitar, false, true), (MusicianRole.Bass, false, true), (MusicianRole.Drums, false, true)
+	};
+	private static readonly (MusicianRole role, bool isLead, bool? isMale)[] BandLineupSoul = {
+		(MusicianRole.LeadVocals, true, null), (MusicianRole.Piano, false, null), (MusicianRole.Bass, false, true), (MusicianRole.Drums, false, true), (MusicianRole.Saxophone, false, true)
+	};
+	private static readonly (MusicianRole role, bool isLead, bool? isMale)[] BandLineupJazz = {
+		(MusicianRole.LeadVocals, true, null), (MusicianRole.Piano, false, null), (MusicianRole.Bass, false, true), (MusicianRole.Drums, false, true), (MusicianRole.Saxophone, false, true), (MusicianRole.Trumpet, false, true)
+	};
+	private static readonly (MusicianRole role, bool isLead, bool? isMale)[] BandLineupFolk = {
+		(MusicianRole.LeadVocals, true, null), (MusicianRole.RhythmGuitar, false, null), (MusicianRole.Bass, false, true)
+	};
+	private static readonly (MusicianRole role, bool isLead, bool? isMale)[] BandLineupCountry = {
+		(MusicianRole.LeadVocals, true, null), (MusicianRole.LeadGuitar, false, true), (MusicianRole.Bass, false, true), (MusicianRole.Drums, false, true), (MusicianRole.Violin, false, null)
+	};
+	private static readonly (MusicianRole role, bool isLead, bool? isMale)[] BandLineupPsych = {
+		(MusicianRole.LeadVocals, true, true), (MusicianRole.LeadGuitar, false, true), (MusicianRole.Organ, false, true), (MusicianRole.Bass, false, true), (MusicianRole.Drums, false, true)
+	};
+	private static readonly (MusicianRole role, bool isLead, bool? isMale)[] BandLineupBluesRock = {
+		(MusicianRole.LeadVocals, true, true), (MusicianRole.LeadGuitar, false, true), (MusicianRole.Bass, false, true), (MusicianRole.Drums, false, true)
+	};
+	private void AddUnsignedArtist(SimulatedArtist artist) {
+		unsignedArtists.Add(artist);
+		unsignedArtistSet.Add(artist);
+	}
 	// Formation was a hard 300/yr regardless of how much talent the industry was
 	// absorbing, which is inconsistent with the population the simulation is seeded
 	// with. A standing population equilibrates at (formation rate x mean career
@@ -326,7 +360,7 @@ public sealed class LaborMarketWeeklySnapshot {
 			int[] counts = { soloMales, soloFemales, duos, vocalGroups, bands, orchestras };
 			for (int k = 0; k < counts.Length; k++)
 				for (int i = 0; i < counts[k]; i++)
-					unsignedArtists.Add(GenerateArtist(PeriodArtistTypeMix.Order6[k],
+					AddUnsignedArtist(GenerateArtist(PeriodArtistTypeMix.Order6[k],
 						PeriodArtistTypeMix.OpeningGenreByFamily(Randf(), bandsTable, cond, k), year, null));
 			return;
 		}
@@ -336,20 +370,20 @@ public sealed class LaborMarketWeeklySnapshot {
 			float q = PeriodArtistTypeMix.InGenreOrchestraShare(PeriodArtistTypeMix.OrchestraShare(year),
 				PeriodArtistTypeMix.OrchestralShareOf(general));
 			Genre Draw(IReadOnlyList<(float, Genre)> t, bool orch) => PeriodArtistTypeMix.OpeningGenre(Randf(), t, orch, q);
-			for (int i = 0; i < soloMales; i++) unsignedArtists.Add(GenerateArtist(ArtistType.SoloMale, Draw(general, false), year, null));
-			for (int i = 0; i < soloFemales; i++) unsignedArtists.Add(GenerateArtist(ArtistType.SoloFemale, Draw(general, false), year, null));
-			for (int i = 0; i < bands; i++) unsignedArtists.Add(GenerateArtist(ArtistType.Band, Draw(general, false), year, null));
-			for (int i = 0; i < vocalGroups; i++) unsignedArtists.Add(GenerateArtist(ArtistType.VocalGroup, Draw(vocal, false), year, null));
-			for (int i = 0; i < duos; i++) unsignedArtists.Add(GenerateArtist(ArtistType.Duo, Draw(general, false), year, null));
-			for (int i = 0; i < orchestras; i++) unsignedArtists.Add(GenerateArtist(ArtistType.Orchestra, Draw(general, true), year, null));
+			for (int i = 0; i < soloMales; i++) AddUnsignedArtist(GenerateArtist(ArtistType.SoloMale, Draw(general, false), year, null));
+			for (int i = 0; i < soloFemales; i++) AddUnsignedArtist(GenerateArtist(ArtistType.SoloFemale, Draw(general, false), year, null));
+			for (int i = 0; i < bands; i++) AddUnsignedArtist(GenerateArtist(ArtistType.Band, Draw(general, false), year, null));
+			for (int i = 0; i < vocalGroups; i++) AddUnsignedArtist(GenerateArtist(ArtistType.VocalGroup, Draw(vocal, false), year, null));
+			for (int i = 0; i < duos; i++) AddUnsignedArtist(GenerateArtist(ArtistType.Duo, Draw(general, false), year, null));
+			for (int i = 0; i < orchestras; i++) AddUnsignedArtist(GenerateArtist(ArtistType.Orchestra, Draw(general, true), year, null));
 			return;
 		}
 
-		for (int i = 0; i < soloMales; i++) unsignedArtists.Add(GenerateArtist(ArtistType.SoloMale, GetRandomGenre(), year, null));
-		for (int i = 0; i < soloFemales; i++) unsignedArtists.Add(GenerateArtist(ArtistType.SoloFemale, GetRandomGenre(), year, null));
-		for (int i = 0; i < bands; i++) unsignedArtists.Add(GenerateArtist(ArtistType.Band, GetRandomGenre(), year, null));
-		for (int i = 0; i < vocalGroups; i++) unsignedArtists.Add(GenerateArtist(ArtistType.VocalGroup, GetVocalGroupGenre(), year, null));
-		for (int i = 0; i < duos; i++) unsignedArtists.Add(GenerateArtist(ArtistType.Duo, GetRandomGenre(), year, null));
+		for (int i = 0; i < soloMales; i++) AddUnsignedArtist(GenerateArtist(ArtistType.SoloMale, GetRandomGenre(), year, null));
+		for (int i = 0; i < soloFemales; i++) AddUnsignedArtist(GenerateArtist(ArtistType.SoloFemale, GetRandomGenre(), year, null));
+		for (int i = 0; i < bands; i++) AddUnsignedArtist(GenerateArtist(ArtistType.Band, GetRandomGenre(), year, null));
+		for (int i = 0; i < vocalGroups; i++) AddUnsignedArtist(GenerateArtist(ArtistType.VocalGroup, GetVocalGroupGenre(), year, null));
+		for (int i = 0; i < duos; i++) AddUnsignedArtist(GenerateArtist(ArtistType.Duo, GetRandomGenre(), year, null));
 	}
 
 	public void MaterializeEnabledInitialUnsignedReserve(int year) {
@@ -818,37 +852,17 @@ public sealed class LaborMarketWeeklySnapshot {
 		return Mathf.Clamp(mean + normal * stdDev, 0f, 1f);
 	}
 	
-	private List<(MusicianRole role, bool isLead, bool? isMale)> GetBandLineup(Genre genre) {
-		return genre switch {
-			Genre.RockAndRoll or Genre.BritishInvasion or Genre.GarageRock => new List<(MusicianRole, bool, bool?)> {
-				(MusicianRole.LeadVocals, true, null), (MusicianRole.LeadGuitar, false, true), (MusicianRole.Bass, false, true), (MusicianRole.Drums, false, true)
-			},
-			Genre.SurfRock => new List<(MusicianRole, bool, bool?)> {
-				(MusicianRole.LeadVocals, true, true), (MusicianRole.LeadGuitar, false, true), (MusicianRole.RhythmGuitar, false, true), (MusicianRole.Bass, false, true), (MusicianRole.Drums, false, true)
-			},
-			Genre.Soul or Genre.RnB or Genre.Motown => new List<(MusicianRole, bool, bool?)> {
-				(MusicianRole.LeadVocals, true, null), (MusicianRole.Piano, false, null), (MusicianRole.Bass, false, true), (MusicianRole.Drums, false, true), (MusicianRole.Saxophone, false, true)
-			},
-			Genre.Jazz => new List<(MusicianRole, bool, bool?)> {
-				(MusicianRole.LeadVocals, true, null), (MusicianRole.Piano, false, null), (MusicianRole.Bass, false, true), (MusicianRole.Drums, false, true), (MusicianRole.Saxophone, false, true), (MusicianRole.Trumpet, false, true)
-			},
-			Genre.Folk or Genre.FolkRock => new List<(MusicianRole, bool, bool?)> {
-				(MusicianRole.LeadVocals, true, null), (MusicianRole.RhythmGuitar, false, null), (MusicianRole.Bass, false, true)
-			},
-			Genre.Country or Genre.CountryRock => new List<(MusicianRole, bool, bool?)> {
-				(MusicianRole.LeadVocals, true, null), (MusicianRole.LeadGuitar, false, true), (MusicianRole.Bass, false, true), (MusicianRole.Drums, false, true), (MusicianRole.Violin, false, null)
-			},
-			Genre.Psychedelic or Genre.AcidRock or Genre.ProgressiveRock => new List<(MusicianRole, bool, bool?)> {
-				(MusicianRole.LeadVocals, true, true), (MusicianRole.LeadGuitar, false, true), (MusicianRole.Organ, false, true), (MusicianRole.Bass, false, true), (MusicianRole.Drums, false, true)
-			},
-			Genre.BluesRock or Genre.HardRock => new List<(MusicianRole, bool, bool?)> {
-				(MusicianRole.LeadVocals, true, true), (MusicianRole.LeadGuitar, false, true), (MusicianRole.Bass, false, true), (MusicianRole.Drums, false, true)
-			},
-			_ => new List<(MusicianRole, bool, bool?)> {
-				(MusicianRole.LeadVocals, true, null), (MusicianRole.LeadGuitar, false, true), (MusicianRole.Bass, false, true), (MusicianRole.Drums, false, true)
-			}
-		};
-	}
+	private IReadOnlyList<(MusicianRole role, bool isLead, bool? isMale)> GetBandLineup(Genre genre) => genre switch {
+		Genre.RockAndRoll or Genre.BritishInvasion or Genre.GarageRock => BandLineupRock,
+		Genre.SurfRock => BandLineupSurf,
+		Genre.Soul or Genre.RnB or Genre.Motown => BandLineupSoul,
+		Genre.Jazz => BandLineupJazz,
+		Genre.Folk or Genre.FolkRock => BandLineupFolk,
+		Genre.Country or Genre.CountryRock => BandLineupCountry,
+		Genre.Psychedelic or Genre.AcidRock or Genre.ProgressiveRock => BandLineupPsych,
+		Genre.BluesRock or Genre.HardRock => BandLineupBluesRock,
+		_ => BandLineupRock
+	};
 	
 	private Genre GetRandomGenre() {
 		float roll = Randf();
@@ -965,12 +979,10 @@ public sealed class LaborMarketWeeklySnapshot {
 		return Genre.TraditionalPop;
 	}
 	
+	private Genre RandomPick(Genre a, Genre b, Genre c) => RandInt(0, 2) switch { 0 => a, 1 => b, _ => c };
 	private Genre RandomPick(params Genre[] options) => options[RandInt(0, options.Length - 1)];
 	
-	private string GetRandomRegion() {
-		string[] regions = { "East Coast", "Great Lakes", "Great Plains", "Deep South", "Southwest", "Rockies", "West Coast" };
-		return regions[RandInt(0, regions.Length - 1)];
-	}
+	private string GetRandomRegion() => HomeRegions[RandInt(0, HomeRegions.Length - 1)];
 
 	/// <summary>
 	/// Manager rarity is correlated to the ACT, not uniform: a higher-quality act attracts a better
@@ -1047,6 +1059,13 @@ public sealed class LaborMarketWeeklySnapshot {
 		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.PopulationFormation))
 			MaterializeRuntimeFormation(date);
 		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.PopulationProspects)) {
+			prospectCandidatesBuffer.Clear();
+			foreach (SimulatedArtist artist in artistRegistry.Values) {
+				if (artist != null && artist.prospectMarketStatus != ProspectMarketStatus.NotProspect &&
+					artist.lifecycleStatus == ArtistLifecycleStatus.Active && string.IsNullOrEmpty(artist.labelId)) {
+					prospectCandidatesBuffer.Add(artist);
+				}
+			}
 			ExpireCompletedProspectSearchSpells(date.year);
 			RotateRestedLatentProspects(date.year);
 			ActivateProspectsForHiringOpportunities();
@@ -1097,7 +1116,7 @@ public sealed class LaborMarketWeeklySnapshot {
 				// Recombination (world-scope lineup churn only): staff part of the new act from pooled people
 				// whose scenes adjoin this genre. Generated first, so the population stream is unchanged.
 				BandLifeService.TryRecombine(artist, date.year);
-				unsignedArtists.Add(artist);
+				AddUnsignedArtist(artist);
 				recentRuntimeFormationCounts[primary] = recentRuntimeFormationCounts.GetValueOrDefault(primary) + 1;
 				formedThisWeek++;
 				if (quota) formedYtd++;
@@ -1110,7 +1129,9 @@ public sealed class LaborMarketWeeklySnapshot {
 
 	private void ExpireCompletedProspectSearchSpells(int year) {
 		int expirations = 0;
-		foreach (SimulatedArtist artist in artistRegistry.Values.Where(IsSeekingProspect).ToArray()) {
+		for (int i = 0; i < prospectCandidatesBuffer.Count; i++) {
+			SimulatedArtist artist = prospectCandidatesBuffer[i];
+			if (!IsSeekingProspect(artist)) continue;
 			if (!AdvanceProspectSearchWeekForProbe(artist, year)) continue;
 			MarkUnsignedPoolRemoval(artist);
 			expirations++;
@@ -1133,7 +1154,9 @@ public sealed class LaborMarketWeeklySnapshot {
 	/// </summary>
 	private void RotateRestedLatentProspects(int year) {
 		int rotations = 0;
-		foreach (SimulatedArtist artist in artistRegistry.Values.Where(IsLatentProspect).ToArray()) {
+		for (int i = 0; i < prospectCandidatesBuffer.Count; i++) {
+			SimulatedArtist artist = prospectCandidatesBuffer[i];
+			if (!IsLatentProspect(artist)) continue;
 			if (++artist.prospectLatentWeeks < ActPatience.RestWeeks(artist, year)) continue;
 			ReturnProspectToSearchableMarket(artist);
 			rotations++;
@@ -1149,7 +1172,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		artist.prospectMarketStatus = ProspectMarketStatus.Seeking;
 		artist.prospectSeekingWeeks = 0;
 		artist.prospectLatentWeeks = 0;
-		unsignedArtists.Add(artist);
+		AddUnsignedArtist(artist);
 	}
 
 	/// <summary>
@@ -1179,63 +1202,149 @@ public sealed class LaborMarketWeeklySnapshot {
 	}
 
 	private void ActivateProspectsForHiringOpportunities() {
-		SimulatedArtist[] seeking = artistRegistry.Values.Where(IsSeekingProspect).ToArray();
-		SimulatedArtist[] latent = artistRegistry.Values.Where(IsLatentProspect).ToArray();
-		int opportunities = (ChartManager.Instance?.GetAllLabels() ?? new List<AILabel>()).Sum(GetAffordableHiringVacancies);
+		seekingBuffer.Clear();
+		latentBuffer.Clear();
+		int freshSeekingCount = 0;
+		int freshLatentCount = 0;
+		for (int i = 0; i < prospectCandidatesBuffer.Count; i++) {
+			SimulatedArtist artist = prospectCandidatesBuffer[i];
+			if (IsSeekingProspect(artist)) {
+				seekingBuffer.Add(artist);
+				if (IsFirstContractProspect(artist)) freshSeekingCount++;
+			} else if (IsLatentProspect(artist)) {
+				latentBuffer.Add(artist);
+				if (IsFirstContractProspect(artist)) freshLatentCount++;
+			}
+		}
+		int opportunities = 0;
+		List<AILabel> labels = ChartManager.Instance?.GetAllLabels();
+		if (labels != null)
+			for (int i = 0; i < labels.Count; i++) opportunities += GetAffordableHiringVacancies(labels[i]);
 		lastHiringOpportunities = opportunities;
-		lastSeekingProspects = seeking.Count(IsFirstContractProspect);
-		lastLatentProspects = latent.Count(IsFirstContractProspect);
-		int requested = CalculateProspectActivationCount(latent.Length, seeking.Length, opportunities);
+		lastSeekingProspects = freshSeekingCount;
+		lastLatentProspects = freshLatentCount;
+		int requested = CalculateProspectActivationCount(latentBuffer.Count, seekingBuffer.Count, opportunities);
 		// A concrete approach from a label that has heard the act is demand for THAT act. The player's desk supplies the
 		// acts it approached, already capped by its own open roster slots; they come back first and on top of the AI's
 		// budget, so they take nobody else's activation. Null in a world without a player: the pass is unchanged.
 		var approached = DirectApproachProvider?.Invoke();
-		SimulatedArtist[] considered = approached == null || approached.Count == 0 ? Array.Empty<SimulatedArtist>()
-			: latent.Where(a => approached.Contains(a.artistId)).OrderBy(a => a.artistId, StringComparer.Ordinal).ToArray();
-		if (considered.Length > 0) latent = latent.Except(considered).ToArray();
-		SimulatedArtist[] activated = considered.Concat(OrderLatentProspects(latent).Take(requested)).ToArray();
-		foreach (SimulatedArtist artist in activated) {
-			ReturnProspectToSearchableMarket(artist);
-			EmitPopulationEvent("prospect-activated", artist);
+		List<SimulatedArtist> activated = null;
+		if (approached != null && approached.Count > 0) {
+			List<SimulatedArtist> considered = null;
+			for (int i = 0; i < latentBuffer.Count; i++) {
+				SimulatedArtist a = latentBuffer[i];
+				if (approached.Contains(a.artistId)) (considered ??= new()).Add(a);
+			}
+			if (considered != null) {
+				considered.Sort((a, b) => string.CompareOrdinal(a.artistId, b.artistId));
+				activated = considered;
+				if (requested > 0) {
+					var consideredSet = new HashSet<SimulatedArtist>(considered);
+					var remainingLatent = new List<SimulatedArtist>(latentBuffer.Count - considered.Count);
+					for (int i = 0; i < latentBuffer.Count; i++)
+						if (!consideredSet.Contains(latentBuffer[i])) remainingLatent.Add(latentBuffer[i]);
+					IReadOnlyList<SimulatedArtist> ordered = OrderLatentProspects(remainingLatent);
+					int take = Math.Min(requested, ordered.Count);
+					for (int i = 0; i < take; i++) activated.Add(ordered[i]);
+				}
+			}
+		}
+		if (activated == null && requested > 0 && latentBuffer.Count > 0) {
+			IReadOnlyList<SimulatedArtist> ordered = OrderLatentProspects(latentBuffer);
+			int take = Math.Min(requested, ordered.Count);
+			activated = new List<SimulatedArtist>(take);
+			for (int i = 0; i < take; i++) activated.Add(ordered[i]);
+		}
+		if (activated != null) {
+			for (int i = 0; i < activated.Count; i++) {
+				SimulatedArtist artist = activated[i];
+				ReturnProspectToSearchableMarket(artist);
+				EmitPopulationEvent("prospect-activated", artist);
+			}
 		}
 		int rotations = laborMarketWeekly.latentRotations;
-		laborMarketWeekly = BuildLaborMarketSnapshot(opportunities, requested, activated);
+		laborMarketWeekly = BuildLaborMarketSnapshot(opportunities, requested, (IReadOnlyList<SimulatedArtist>)activated ?? Array.Empty<SimulatedArtist>());
 		laborMarketWeekly.latentRotations = rotations;
 	}
 
 	private LaborMarketWeeklySnapshot BuildLaborMarketSnapshot(int opportunities, int requested, IReadOnlyList<SimulatedArtist> activated) {
-		SimulatedArtist[] all = artistRegistry.Values.ToArray();
-		SimulatedArtist[] seeking = all.Where(IsSeekingProspect).ToArray();
-		SimulatedArtist[] latent = all.Where(IsLatentProspect).ToArray();
-		float[] activationQuality = activated.Select(artist => artist.CalculateBaseQuality()).OrderBy(value => value).ToArray();
+		int registryPopulation = 0;
+		int initialLegacyPopulation = 0;
+		int enabledInitialReservePopulation = 0;
+		int runtimeFormationPopulation = 0;
+		int activeRostered = 0;
+		int experiencedFreeAgents = 0;
+		int seekingProspects = 0;
+		int latentProspects = 0;
+		int freshSeeking = 0;
+		int freshLatent = 0;
+		double seekingQualitySum = 0d;
+		double latentQualitySum = 0d;
+		int maxProspectMarketSpellCount = 0;
+		bool hasAnyArtist = false;
+		int seekingMissingFromUnsignedPool = 0;
+		int prospectStatusContractConflicts = 0;
+
+		foreach (SimulatedArtist artist in artistRegistry.Values) {
+			registryPopulation++;
+			hasAnyArtist = true;
+			switch (artist.cohort) {
+				case ArtistCohort.InitialLegacy: initialLegacyPopulation++; break;
+				case ArtistCohort.EnabledInitialReserve: enabledInitialReservePopulation++; break;
+				case ArtistCohort.RuntimeFormation: runtimeFormationPopulation++; break;
+			}
+			bool active = artist.lifecycleStatus == ArtistLifecycleStatus.Active;
+			bool unowned = string.IsNullOrEmpty(artist.labelId);
+			if (active && !unowned) activeRostered++;
+			if (artist.contractSequence > 0 && unowned && active) experiencedFreeAgents++;
+			if (artist.prospectMarketStatus == ProspectMarketStatus.Seeking && active && unowned) {
+				seekingProspects++;
+				if (artist.contractSequence == 0) freshSeeking++;
+				seekingQualitySum += artist.CalculateBaseQuality();
+				if (!unsignedArtistSet.Contains(artist)) seekingMissingFromUnsignedPool++;
+			} else if (artist.prospectMarketStatus == ProspectMarketStatus.Latent && active && unowned) {
+				latentProspects++;
+				if (artist.contractSequence == 0) freshLatent++;
+				latentQualitySum += artist.CalculateBaseQuality();
+			}
+			if (artist.prospectMarketSpellCount > maxProspectMarketSpellCount) maxProspectMarketSpellCount = artist.prospectMarketSpellCount;
+			if (artist.prospectMarketStatus != ProspectMarketStatus.NotProspect && (!unowned || !active))
+				prospectStatusContractConflicts++;
+		}
+
+		activationQualityBuffer.Clear();
+		double activationQualitySum = 0d;
+		for (int i = 0; i < activated.Count; i++) {
+			float q = activated[i].CalculateBaseQuality();
+			activationQualityBuffer.Add(q);
+			activationQualitySum += q;
+		}
+		if (activationQualityBuffer.Count > 1) activationQualityBuffer.Sort();
+		int latentUnsignedPoolEntries = 0;
+		for (int i = 0; i < unsignedArtists.Count; i++)
+			if (IsLatentProspect(unsignedArtists[i])) latentUnsignedPoolEntries++;
+
 		return new LaborMarketWeeklySnapshot {
-			registryPopulation = all.Length,
-			initialLegacyPopulation = all.Count(artist => artist.cohort == ArtistCohort.InitialLegacy),
-			enabledInitialReservePopulation = all.Count(artist => artist.cohort == ArtistCohort.EnabledInitialReserve),
-			runtimeFormationPopulation = all.Count(artist => artist.cohort == ArtistCohort.RuntimeFormation),
-			activeRostered = all.Count(artist => artist.lifecycleStatus == ArtistLifecycleStatus.Active && !string.IsNullOrEmpty(artist.labelId)),
-			experiencedFreeAgents = all.Count(artist => artist.contractSequence > 0 && string.IsNullOrEmpty(artist.labelId) && artist.lifecycleStatus == ArtistLifecycleStatus.Active),
-			seekingProspects = seeking.Length, latentProspects = latent.Length,
-			freshSeeking = seeking.Count(IsFirstContractProspect), freshLatent = latent.Count(IsFirstContractProspect),
+			registryPopulation = registryPopulation,
+			initialLegacyPopulation = initialLegacyPopulation,
+			enabledInitialReservePopulation = enabledInitialReservePopulation,
+			runtimeFormationPopulation = runtimeFormationPopulation,
+			activeRostered = activeRostered,
+			experiencedFreeAgents = experiencedFreeAgents,
+			seekingProspects = seekingProspects, latentProspects = latentProspects,
+			freshSeeking = freshSeeking, freshLatent = freshLatent,
 			affordableHiringVacancies = opportunities,
 			requestedProspectActivations = requested, actualProspectActivations = activated.Count,
 			prospectSearchSpellExpirations = laborMarketWeekly.prospectSearchSpellExpirations,
-			meanSeekingQuality = MeanQuality(seeking), meanLatentQuality = MeanQuality(latent), activationMeanQuality = MeanQuality(activated),
-			activationQ1 = Quartile(activationQuality, .25f), activationQ2 = Quartile(activationQuality, .50f),
-			activationQ3 = Quartile(activationQuality, .75f), activationQ4 = Quartile(activationQuality, 1f),
-			maxProspectMarketSpellCount = all.Select(artist => artist.prospectMarketSpellCount).DefaultIfEmpty(0).Max(),
-			duplicateSeekingEntries = GetDuplicateSeekingEntries(), latentUnsignedPoolEntries = unsignedArtists.Count(IsLatentProspect),
-			// List.Contains per seeking artist is O(seeking x pool); both scale with the
-			// formation rate, so this integrity counter alone was quadratic.
-			seekingMissingFromUnsignedPool = CountSeekingMissingFromUnsignedPool(seeking),
-			// Revisited invariant. The reservoir now holds experienced free agents as
-			// well as first-timers, so a prospect status on a prior-contract artist is
-			// the expected state rather than a conflict. What must never coexist with a
-			// prospect status is current ownership or a non-Active lifecycle, because
-			// both mean the artist is not available to be activated, and that is what
-			// this counts instead.
-			prospectStatusContractConflicts = all.Count(artist => artist.prospectMarketStatus != ProspectMarketStatus.NotProspect &&
-				(!string.IsNullOrEmpty(artist.labelId) || artist.lifecycleStatus != ArtistLifecycleStatus.Active))
+			meanSeekingQuality = seekingProspects == 0 ? 0f : (float)(seekingQualitySum / seekingProspects),
+			meanLatentQuality = latentProspects == 0 ? 0f : (float)(latentQualitySum / latentProspects),
+			activationMeanQuality = activated.Count == 0 ? 0f : (float)(activationQualitySum / activated.Count),
+			activationQ1 = Quartile(activationQualityBuffer, .25f), activationQ2 = Quartile(activationQualityBuffer, .50f),
+			activationQ3 = Quartile(activationQualityBuffer, .75f), activationQ4 = Quartile(activationQualityBuffer, 1f),
+			maxProspectMarketSpellCount = hasAnyArtist ? maxProspectMarketSpellCount : 0,
+			duplicateSeekingEntries = GetDuplicateSeekingEntries(), latentUnsignedPoolEntries = latentUnsignedPoolEntries,
+			seekingMissingFromUnsignedPool = seekingMissingFromUnsignedPool,
+			prospectStatusContractConflicts = prospectStatusContractConflicts
 		};
 	}
 
@@ -1254,7 +1363,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		float[] values = artists.Select(artist => artist.CalculateBaseQuality()).ToArray();
 		return values.Length == 0 ? 0f : values.Average();
 	}
-	private static float Quartile(float[] ordered, float fraction) => ordered.Length == 0 ? 0f : ordered[Mathf.Clamp(Mathf.CeilToInt(ordered.Length * fraction) - 1, 0, ordered.Length - 1)];
+	private static float Quartile(IReadOnlyList<float> ordered, float fraction) => ordered.Count == 0 ? 0f : ordered[Mathf.Clamp(Mathf.CeilToInt(ordered.Count * fraction) - 1, 0, ordered.Count - 1)];
 	internal static ulong GetProspectActivationKey(string artistId) {
 		const ulong offset = 14695981039346656037UL, prime = 1099511628211UL;
 		ulong hash = offset;
@@ -1264,7 +1373,7 @@ public sealed class LaborMarketWeeklySnapshot {
 	internal static int CalculateProspectActivationCount(int latentCount, int seekingCount, int hiringOpportunities) =>
 		Mathf.Min(Mathf.Max(0, latentCount), Mathf.Max(0, hiringOpportunities - Mathf.Max(0, seekingCount)));
 	internal static IReadOnlyList<SimulatedArtist> OrderLatentProspects(IEnumerable<SimulatedArtist> latent) => latent
-		.OrderBy(artist => artist.prospectMarketSpellCount).ThenBy(artist => GetProspectActivationKey(artist.artistId))
+		.OrderBy(artist => artist.prospectMarketSpellCount).ThenBy(artist => artist.GetProspectActivationKeyCached())
 		.ThenBy(artist => artist.artistId, StringComparer.Ordinal).ToArray();
 	internal static bool AdvanceProspectSearchWeekForProbe(SimulatedArtist artist, int year = 1960) {
 		if (!IsSeekingProspect(artist)) return false;
@@ -1624,7 +1733,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		solo.careerEvents.Add($"{year}: {person.FullName} went solo from {from.stageName}");
 		ArtistEvolutionService.Initialize(solo, year);
 		artistRegistry[solo.artistId] = solo;
-		unsignedArtists.Add(solo);
+		AddUnsignedArtist(solo);
 		EmitPopulationEvent("solo-spinout", solo);
 		return solo;
 	}
@@ -1687,6 +1796,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		artistRegistry.Clear();
 		musicianRegistry.Clear();
 		unsignedArtists.Clear();
+		unsignedArtistSet.Clear();
 
 		foreach (SimulatedArtist artist in w.Artists ?? new List<SimulatedArtist>()) {
 			if (artist == null || string.IsNullOrEmpty(artist.artistId)) continue;
@@ -1700,7 +1810,7 @@ public sealed class LaborMarketWeeklySnapshot {
 			MemberRoleService.Ensure(artist, TimeManager.Instance?.CurrentDate.year ?? artist.formedYear);
 		}
 		foreach (string id in w.UnsignedArtistIds ?? new List<string>())
-			if (id != null && artistRegistry.TryGetValue(id, out SimulatedArtist artist)) unsignedArtists.Add(artist);
+			if (id != null && artistRegistry.TryGetValue(id, out SimulatedArtist artist)) AddUnsignedArtist(artist);
 		// The namer's uniqueness memory is not saved; acts formed after a load must not repeat a name
 		// already in the world.
 		NameGenerator.Instance?.ReserveActNames(artistRegistry.Values.Select(a => a.stageName));
@@ -1733,7 +1843,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		if (!LocalScenes.Persisting || string.IsNullOrEmpty(artistId) || !artistRegistry.TryGetValue(artistId, out var artist)) return false;
 		LocalSceneIdentityService.EnsureArtist(artist);
 		if (IsEligibleUnsignedCandidate(artist) && IsProspectSearchEligible(artist) && artist.lifecycleStatus == ArtistLifecycleStatus.Active &&
-			!unsignedArtists.Contains(artist)) unsignedArtists.Add(artist);
+			!unsignedArtistSet.Contains(artist)) AddUnsignedArtist(artist);
 		return true;
 	}
 	public bool RemoveUnsignedArtist(string artistId) {
@@ -1898,8 +2008,7 @@ public sealed class LaborMarketWeeklySnapshot {
 	/// </summary>
 	private int CountSeekingMissingFromUnsignedPool(IReadOnlyCollection<SimulatedArtist> seeking) {
 		if (seeking.Count == 0) return 0;
-		var pool = new HashSet<SimulatedArtist>(unsignedArtists);
-		return seeking.Count(artist => !pool.Contains(artist));
+		return seeking.Count(artist => !unsignedArtistSet.Contains(artist));
 	}
 
 	private void MarkUnsignedPoolRemoval(SimulatedArtist artist) {
@@ -1910,20 +2019,27 @@ public sealed class LaborMarketWeeklySnapshot {
 	}
 	private void FlushUnsignedPoolRemovals() {
 		if (pendingUnsignedRemovals.Count == 0) return;
-		unsignedArtists.RemoveAll(pendingUnsignedRemovals.Contains);
+		bool anyPresent = false;
+		foreach (SimulatedArtist artist in pendingUnsignedRemovals) {
+			if (unsignedArtistSet.Contains(artist)) { anyPresent = true; break; }
+		}
+		if (anyPresent) {
+			unsignedArtists.RemoveAll(pendingUnsignedRemovals.Contains);
+			foreach (SimulatedArtist artist in pendingUnsignedRemovals) unsignedArtistSet.Remove(artist);
+		}
 		pendingUnsignedRemovals.Clear();
 	}
 
 	/// <summary>Live-path integrity sweep: a pool entry is unique and unowned.</summary>
 	public void ReconcileEnabledUnsignedPool() {
 		FlushUnsignedPoolRemovals();
-		var seen = new HashSet<SimulatedArtist>();
-		unsignedArtists.RemoveAll(artist => !IsEligibleUnsignedCandidate(artist) || !IsProspectSearchEligible(artist) || !seen.Add(artist));
+		unsignedArtistSet.Clear();
+		unsignedArtists.RemoveAll(artist => !IsEligibleUnsignedCandidate(artist) || !IsProspectSearchEligible(artist) || !unsignedArtistSet.Add(artist));
 	}
 	
 	public SigningTransition SignArtist(SimulatedArtist artist, string labelId, int year) {
 		int chartWeek = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
-		SigningTransition transition = ReconcileSignedArtist(artist, unsignedArtists, labelId, year, chartWeek);
+		SigningTransition transition = ReconcileSignedArtist(artist, unsignedArtists, labelId, year, chartWeek, unsignedArtistSet);
 		if (LabelReleaseProgramme.DevelopmentEnabled && !transition.IsReSigning && chartWeek > 0)
 			CompetitorManager.Instance?.AssignDevelopment(artist, chartWeek);
 		EmitPopulationEvent(transition.IsReSigning ? "re-signing" : "signing", artist);
@@ -1948,7 +2064,7 @@ public sealed class LaborMarketWeeklySnapshot {
 			(artist?.careerState == CareerState.Dropped || artist?.contractSequence > 0 || artist?.prospectMarketStatus == ProspectMarketStatus.Seeking));
 
 	private static SigningTransition ReconcileSignedArtist(SimulatedArtist artist, List<SimulatedArtist> unsignedPool,
-		string labelId, int year, int currentWeek) {
+		string labelId, int year, int currentWeek, HashSet<SimulatedArtist> unsignedSet = null) {
 		if (artist == null || unsignedPool == null) return default;
 		// AILabel applies commercial terms before this atomic ownership seam and
 		// may already have changed Unsigned to NewSigning. Pool membership is the
@@ -1958,7 +2074,8 @@ public sealed class LaborMarketWeeklySnapshot {
 		ArtistDropReason priorDropReason = artist.lastDropReason;
 		ProspectMarketStatus priorProspectMarketStatus = artist.prospectMarketStatus;
 		bool droppedFreeAgent = priorCareerState == CareerState.Dropped;
-		bool freeAgentSigning = unsignedPool.Contains(artist) || droppedFreeAgent;
+		bool inPool = unsignedSet != null ? unsignedSet.Contains(artist) : unsignedPool.Contains(artist);
+		bool freeAgentSigning = inPool || droppedFreeAgent;
 		bool isReSigning = priorContractSequence > 0 || droppedFreeAgent;
 		bool firstContractProspect = priorContractSequence == 0 && priorProspectMarketStatus == ProspectMarketStatus.Seeking;
 		artist.prospectMarketStatusBeforeContract = artist.prospectMarketStatus;
@@ -1988,7 +2105,8 @@ public sealed class LaborMarketWeeklySnapshot {
 			artist.prospectMarketStatus = ProspectMarketStatus.NotProspect;
 			artist.prospectSeekingWeeks = 0;
 		}
-		unsignedPool.RemoveAll(candidate => candidate == artist);
+		if (inPool) unsignedPool.RemoveAll(candidate => candidate == artist);
+		unsignedSet?.Remove(artist);
 		artist.careerEvents.Add($"{year}: Signed to {labelId}");
 		return new SigningTransition(priorContractSequence, priorCareerState, priorDropReason, priorProspectMarketStatus,
 			droppedFreeAgent, firstContractProspect, freeAgentSigning, isReSigning);
@@ -2004,7 +2122,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		if (artist == null) return;
 		artist.labelId = null;
 		artist.careerState = CareerState.Dropped;
-		unsignedArtists.Add(artist);
+		AddUnsignedArtist(artist);
 		artist.careerEvents.Add($"{year}: Dropped from label");
 	}
 
@@ -2015,7 +2133,7 @@ public sealed class LaborMarketWeeklySnapshot {
 	/// event or a duplicate free-agent entry.
 	/// </summary>
 	public bool DropArtist(SimulatedArtist artist, int year, AILabel owner, ArtistDropReason reason) {
-		bool changed = ReconcileDroppedArtist(artist, owner, unsignedArtists, year, reason);
+		bool changed = ReconcileDroppedArtist(artist, owner, unsignedArtists, year, reason, unsignedArtistSet);
 		if (changed) EmitPopulationEvent(artist.lastDropReason == ArtistDropReason.PerformanceExhaustion
 			? "performance-exhaustion" : reason == ArtistDropReason.Performance ? "performance-departure" : "drop", artist);
 		return changed;
@@ -2029,7 +2147,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		ReconcileDroppedArtist(artist, owner, unsignedPool, year, reason);
 
 	private static bool ReconcileDroppedArtist(SimulatedArtist artist, AILabel owner,
-		List<SimulatedArtist> unsignedPool, int year, ArtistDropReason reason) {
+		List<SimulatedArtist> unsignedPool, int year, ArtistDropReason reason, HashSet<SimulatedArtist> unsignedSet = null) {
 		if (artist == null || unsignedPool == null) return false;
 		int rosterEntries = owner?.roster?.Count(candidate => candidate == artist) ?? 0;
 		bool ownershipTransition = artist.careerState != CareerState.Dropped || !string.IsNullOrEmpty(artist.labelId) || rosterEntries > 0;
@@ -2053,7 +2171,9 @@ public sealed class LaborMarketWeeklySnapshot {
 				artist.usesRepeatPerformanceRecovery = artist.performanceDropCount > 1;
 			}
 		}
-		unsignedPool.RemoveAll(candidate => candidate == artist);
+		bool inPool = unsignedSet != null ? unsignedSet.Contains(artist) : true;
+		if (inPool) unsignedPool.RemoveAll(candidate => candidate == artist);
+		unsignedSet?.Remove(artist);
 		// Exhaustion used to be immediate permanent removal: CareerState.Retired and an
 		// Inactive lifecycle on the spot, with no clock and no appeal. It now costs the
 		// artist their place in the active market and one search spell, which puts them
@@ -2069,6 +2189,7 @@ public sealed class LaborMarketWeeklySnapshot {
 			return ownershipTransition;
 		}
 		unsignedPool.Add(artist);
+		unsignedSet?.Add(artist);
 		if (ownershipTransition) {
 			string labelName = owner?.labelName ?? "label";
 			artist.careerEvents.Add($"{year}: Released from {labelName} ({reason})");

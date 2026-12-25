@@ -57,7 +57,8 @@ public static partial class LocalSceneRoomService {
     });
     internal static IEnumerable<SimulatedArtist> OrderBookings(IReadOnlyCollection<SimulatedArtist> members,
             Func<SimulatedArtist, double> key, HashSet<string> regularIds) {
-        var entries = new (SimulatedArtist Element, BookingPriority Priority)[members.Count];
+        int count = members.Count;
+        var entries = new (SimulatedArtist Element, BookingPriority Priority)[count];
         int index = 0, topIndex = -1;
         foreach (var artist in members) {
             var priority = new BookingPriority(key(artist), artist.artistId, index);
@@ -67,11 +68,31 @@ public static partial class LocalSceneRoomService {
         }
         return Ordered();
         IEnumerable<SimulatedArtist> Ordered() {
-            var top = topIndex < 0 ? null : entries[topIndex].Element;
-            if (top != null) yield return top;
-            var queue = new PriorityQueue<SimulatedArtist, BookingPriority>(entries, bookingComparer);
-            while (queue.TryDequeue(out var artist, out _))
-                if (top == null || !ReferenceEquals(artist, top)) yield return artist;
+            if (topIndex >= 0) yield return entries[topIndex].Element;
+            const int FastPrefix = 4;
+            int totalToYield = count - (topIndex >= 0 ? 1 : 0);
+            int u0 = -1, u1 = -1, u2 = -1, u3 = -1;
+            int emitted = 0;
+            while (emitted < FastPrefix && emitted < totalToYield) {
+                int best = -1;
+                for (int i = 0; i < count; i++) {
+                    if (i == topIndex || i == u0 || i == u1 || i == u2 || i == u3) continue;
+                    if (best < 0 || bookingComparer.Compare(entries[i].Priority, entries[best].Priority) < 0) best = i;
+                }
+                if (best < 0) yield break;
+                if (emitted == 0) u0 = best;
+                else if (emitted == 1) u1 = best;
+                else if (emitted == 2) u2 = best;
+                else u3 = best;
+                emitted++;
+                yield return entries[best].Element;
+            }
+            if (totalToYield <= emitted) yield break;
+            var remaining = new List<(SimulatedArtist Element, BookingPriority Priority)>(totalToYield - emitted);
+            for (int i = 0; i < count; i++)
+                if (i != topIndex && i != u0 && i != u1 && i != u2 && i != u3) remaining.Add(entries[i]);
+            remaining.Sort((a, b) => bookingComparer.Compare(a.Priority, b.Priority));
+            for (int i = 0; i < remaining.Count; i++) yield return remaining[i].Element;
         }
     }
 

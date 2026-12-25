@@ -149,10 +149,11 @@ public static class MemberGrowthService {
 	/// <summary>One act's year, after the band-life life events (only people still present work). Returns per-person
 	/// rows for telemetry when a growth mode is on; null otherwise.</summary>
 	public static Dictionary<Musician, GrowthRow> OnActYear(SimulatedArtist a, List<Musician> present, float roadLoad,
-		int releasesNow, int year) {
+		int releasesNow, int year, bool recordRows = true) {
 		if (!BandLife.GrowthShadow || a == null || present == null || present.Count == 0) return null;
 		bool live = BandLife.GrowthEnabled;
-		var rows = new Dictionary<Musician, GrowthRow>();
+		bool needRows = recordRows || live;
+		var rows = recordRows ? new Dictionary<Musician, GrowthRow>() : null;
 		bool dated = BandLife.MusicianWork && a.isPlayerOwned;
 		(float hours, float weighted) = Hours(a, roadLoad, releasesNow);
 		// A player act's days are credited as they pass; what is left of its year is the time before it was signed.
@@ -182,15 +183,31 @@ public static class MemberGrowthService {
 			if (works) m.effectiveHours += personHours * m.developmentRate * Plasticity(m.GetAge(year));
 			if (works && (dated || (BandLife.AiLiveGrowth && !a.isPlayerOwned))) CreditCraft(m, a, roadLoad, releasesNow, year, left);
 			if (m.liveYear == year) m.liveCovered = 0f;
-			GrowthRow row = Grown(m, year);
-			row.hours = works ? memberHours : 0f;
-			row.weightedHours = works ? personHours : 0f;
-			rows[m] = row;
-			passTechnicalShift += row.rawTechnicalShift;
-			passCreativityShift += row.rawCreativityShift;
-			passCount++;
-			AccumulateCraft(a, m);
-			if (live) pendingWrites.Add((a, m, row, year));
+			if (needRows) {
+				GrowthRow row = Grown(m, year);
+				row.hours = works ? memberHours : 0f;
+				row.weightedHours = works ? personHours : 0f;
+				if (rows != null) rows[m] = row;
+				passTechnicalShift += row.rawTechnicalShift;
+				passCreativityShift += row.rawCreativityShift;
+				passCount++;
+				AccumulateCraft(a, m);
+				if (live) pendingWrites.Add((a, m, row, year));
+			} else {
+				float g = 1f - Mathf.Exp(-m.effectiveHours / HoursScale);
+				float inst = Mathf.Clamp(m.formationInstrumental + Mathf.Max(0f, m.ceilingInstrumental - m.formationInstrumental) * g
+					- InstrumentalDeclinePerYear * DeclineYears(m, year, InstrumentalDeclineStartAge), 0f, 1f);
+				float vocalDecline = VocalDeclinePerYear * DeclineYears(m, year, VocalDeclineStartAge) * (1f + m.roadYears / 8f);
+				float vp = Mathf.Clamp(m.formationVocalPower + Mathf.Max(0f, m.ceilingVocal - m.formationVocalPower) * g - vocalDecline, 0f, 1f);
+				float vc = Mathf.Clamp(m.formationVocalControl + Mathf.Max(0f, m.ceilingVocal - m.formationVocalControl) * g - 0.5f * vocalDecline, 0f, 1f);
+				bool singer = MemberAxesService.IsSinger(m);
+				float primaryNow = singer ? 0.5f * (vp + vc) : inst;
+				float primaryFormed = singer ? 0.5f * (m.formationVocalPower + m.formationVocalControl) : m.formationInstrumental;
+				passTechnicalShift += primaryNow - primaryFormed;
+				passCreativityShift += -Mathf.Min(CreativityDeclineCap, CreativityDeclinePerYear * DeclineYears(m, year, CreativityDeclineStartAge));
+				passCount++;
+				AccumulateCraft(a, m);
+			}
 		}
 		return rows;
 	}

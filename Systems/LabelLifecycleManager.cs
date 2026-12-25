@@ -267,14 +267,23 @@ public partial class LabelLifecycleManager : Node {
 	private void OnDayStarted(GameDate date) {
 		if (!LabelCalendar.Enabled || !processingEnabled) return;
 		(currentYear, currentMonth) = (date.year, date.month);
-		foreach (AILabel label in activeLabels.Where(l => l.status == LabelStatus.Bankrupt && LabelCalendar.ShutsBy(l, date)).ToList())
-			KillLabel(label, "Bankruptcy");
-		foreach (AILabel label in activeLabels.Where(l => l.IsActive && l.parentClosureDue && StudioParentLabels.IsStudioLabel(l) && LabelCalendar.ShutsBy(l, date)).ToList())
-			KillLabel(label, "ParentClosure");
+		List<AILabel> bankrupt = null, parentClose = null, dormancy = null;
+		foreach (AILabel l in activeLabels) {
+			if (!LabelCalendar.ShutsBy(l, date)) continue;
+			if (l.status == LabelStatus.Bankrupt) (bankrupt ??= new List<AILabel>()).Add(l);
+			if (l.IsActive) {
+				if (l.parentClosureDue && StudioParentLabels.IsStudioLabel(l)) (parentClose ??= new List<AILabel>()).Add(l);
+				(dormancy ??= new List<AILabel>()).Add(l);
+			}
+		}
+		if (bankrupt != null) foreach (AILabel label in bankrupt) KillLabel(label, "Bankruptcy");
+		if (parentClose != null) foreach (AILabel label in parentClose) if (label.IsActive) KillLabel(label, "ParentClosure");
 		// A founder decides whether to wind up a quiet label on its closing day; the review itself runs once a month.
-		foreach (AILabel label in activeLabels.Where(l => l.IsActive && LabelCalendar.ShutsBy(l, date)).ToList())
+		if (dormancy != null) foreach (AILabel label in dormancy) {
+			if (!label.IsActive) continue;
 			if (FounderLabelLifecycle.ReviewMonth(label, date.year * 12 + date.month - 2,
 				CompetitorManager.Instance?.HasOpenFounderCommitments(label.labelId) == true)) KillLabel(label, "Dormancy");
+		}
 		for (int nth = 0; nth < maxMonthlyBirths; nth++) if (LabelCalendar.OpensToday(nth, date)) TryBirth(nth);
 	}
 
@@ -434,17 +443,17 @@ public partial class LabelLifecycleManager : Node {
 		if (currentYear >= 1964 && currentYear <= 1966) adjustedChance = Mathf.Min(1f, adjustedChance * 1.3f);
 		int attempts = Mathf.Min(maxMonthlyBirths, Mathf.Max(1, Mathf.CeilToInt((targetCount - currentCount) / 12f)));
 		for (int attempt = 0; attempt < attempts && TotalActiveLabels < targetCount; attempt++) {
-			StatureReplayDiagnostics.Mark("label-birth:before:" + attempt);
+			if (StatureReplayDiagnostics.Observer != null) StatureReplayDiagnostics.Mark("label-birth:before:" + attempt);
 			if (GameRandom.Randf() < adjustedChance) SpawnNewLabel();
-			StatureReplayDiagnostics.Mark("label-birth:after:" + attempt);
+			if (StatureReplayDiagnostics.Observer != null) StatureReplayDiagnostics.Mark("label-birth:after:" + attempt);
 		}
 	}
 	
 	private void SpawnNewLabel() {
 		LabelTier tier = SelectRuntimeFoundingTier(GameRandom.Randf(), runtimeSmallFoundingShare);
-		StatureReplayDiagnostics.Mark("label-birth:tier:" + tier);
+		if (StatureReplayDiagnostics.Observer != null) StatureReplayDiagnostics.Mark("label-birth:tier:" + tier);
 		AILabel newLabel = generator.GenerateSingleLabel(regions, currentYear, tier, legacyIdentity: !ArtistPopulationLifecycle.Enabled);
-		StatureReplayDiagnostics.Mark("label-birth:generated:" + newLabel.labelName);
+		if (StatureReplayDiagnostics.Observer != null) StatureReplayDiagnostics.Mark("label-birth:generated:" + newLabel.labelName);
 		if (ArtistPopulationLifecycle.Enabled) {
 			GameDate birthDate = TimeManager.Instance?.CurrentDate ?? new GameDate(currentYear, currentMonth, 1);
 			newLabel.populationOrigin = LabelPopulationOrigin.RuntimeFounded;
@@ -474,11 +483,12 @@ public partial class LabelLifecycleManager : Node {
 	
 	private void ProcessQuarterlyChanges(int month) {
 		foreach (var label in activeLabels.Where(l => l.IsActive && LabelCalendar.ReviewsThisMonth(l, month)).ToList()) {
-			CheckForTierChange(label);
+			int chartingLastYear = CompetitorManager.Instance?.GetRecentChartingRecordCount(label.labelId, 52) ?? 0;
+			CheckForTierChange(label, chartingLastYear);
 			if (!label.IsActive) continue;
-			TryAuthorizeOrganicGrowth(label);
+			TryAuthorizeOrganicGrowth(label, chartingLastYear);
 			DriftAttributes(label);
-			TryApplyCompetitiveExit(label);
+			TryApplyCompetitiveExit(label, chartingLastYear);
 		}
 	}
 
@@ -488,10 +498,9 @@ public partial class LabelLifecycleManager : Node {
 	/// those marginal labels exit without removing daily scouting, runtime entry,
 	/// or the ordinary signing/release paths from viable labels.
 	/// </summary>
-	private void TryApplyCompetitiveExit(AILabel label) {
+	private void TryApplyCompetitiveExit(AILabel label, int chartingLastYear) {
 		if (EconomicLabelLifecycle.Enabled) return;
 		if (!ArtistPopulationLifecycle.Enabled) return;
-		int chartingLastYear = CompetitorManager.Instance?.GetRecentChartingRecordCount(label.labelId, 52) ?? 0;
 		float chance = GetCompetitiveExitChance(label, chartingLastYear);
 		if (chance <= 0f) return;
 		ulong seed = SimulationSeedBootstrap.RequestedSeed ?? 0UL;
@@ -536,10 +545,9 @@ public partial class LabelLifecycleManager : Node {
 		return (hash >> 40) * (1f / 16777216f);
 	}
 
-	private void TryAuthorizeOrganicGrowth(AILabel label) {
+	private void TryAuthorizeOrganicGrowth(AILabel label, int chartingCount) {
 		if (!ArtistPopulationLifecycle.Enabled || !IsOrganicGrowthEligibleOrigin(label)) return;
 		int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
-		int chartingCount = CompetitorManager.Instance?.GetRecentChartingRecordCount(label.labelId, 52) ?? 0;
 		int recentReleaseCount = CompetitorManager.Instance?.GetRecentReleasedRecordCount(label.labelId, 52) ?? 0;
 		// --earned-roster-capacity: the hard capacity is what the label's earnings fund, reviewed each quarter.
 		int? earnedCapacity = EarnedRosterCapacity.Enabled ? EarnedRosterCapacity.Capacity(label) : null;
@@ -619,8 +627,7 @@ public partial class LabelLifecycleManager : Node {
 		return label.OperatingRosterTarget == priorTarget + 1;
 	}
 	
-	private void CheckForTierChange(AILabel label) {
-		int chartingLastYear = CompetitorManager.Instance?.GetRecentChartingRecordCount(label.labelId) ?? 0;
+	private void CheckForTierChange(AILabel label, int chartingLastYear) {
 		float capability = label.CalculateCapabilityScore();
 		float promotionFloor = GetPromotionFloor(label.tier);
 		if (promotionFloor >= 0f && capability >= promotionFloor) label.sustainedCapabilityQuarters++;
@@ -661,7 +668,7 @@ public partial class LabelLifecycleManager : Node {
 			label.sustainedLowChartingQuarters = 0;
 		}
 
-		if (TryPromoteLabel(label)) return;
+		if (TryPromoteLabel(label, chartingLastYear)) return;
 		if (label.tier == LabelTier.Boutique) return;
 		if (label.sustainedLowCapabilityQuarters >= 2 || label.consecutiveLossMonths > 12 ||
 			label.sustainedLowChartingQuarters >= MidTierDemotionSustainedQuarters) {
@@ -680,8 +687,7 @@ public partial class LabelLifecycleManager : Node {
 	// One record is the same signal the exit rule already credits through
 	// CompetitiveExitOneChartMultiplier, and the operating-months and sustained-capability
 	// gates below still carry the evidence requirement.
-	private bool TryPromoteLabel(AILabel label) {
-		int chartingLastYear = CompetitorManager.Instance?.GetRecentChartingRecordCount(label.labelId) ?? 0;
+	private bool TryPromoteLabel(AILabel label, int chartingLastYear) {
 		switch (label.tier) {
 			case LabelTier.Small when label.sustainedCapabilityQuarters >= 2 && label.monthsActive > LabelCalendar.PromotionMonths(label, 18) &&
 				chartingLastYear >= IndependentPromotionMinimumRecentChartingRecords:
@@ -877,8 +883,8 @@ public partial class LabelLifecycleManager : Node {
 	private void EmitTargetEvent(AILabel label, LabelOperatingTargetReason reason, int priorTarget, int newTarget,
 		string eligibilityResult, string blockingReason, int chartingCount, int weeksSincePreviousOrganicIncrease = 0,
 		int recentReleaseCount = 0) {
-		if (!ArtistPopulationLifecycle.Enabled) return;
-		OnOperatingRosterTargetChanged?.Invoke(new OperatingRosterTargetEvent {
+		if (!ArtistPopulationLifecycle.Enabled || OnOperatingRosterTargetChanged == null) return;
+		OnOperatingRosterTargetChanged.Invoke(new OperatingRosterTargetEvent {
 			Label = label, Reason = reason, PriorTarget = priorTarget, NewTarget = newTarget,
 			Week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0,
 			Date = TimeManager.Instance?.CurrentDate ?? new GameDate(currentYear, currentMonth, 1),

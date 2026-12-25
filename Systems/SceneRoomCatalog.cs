@@ -42,6 +42,43 @@ public static class SceneRoomCatalog {
         new("portland", "River Lantern", "Rose City Room", "Northwest Coffeehouse", "Neighborhood Music Hall", "Columbia Roadhouse", "Regional Players Exchange", "R&B and Northwest dance bands", "garage beside continuing jazz and R&B", "Portland historic-resource study and Northwest histories")
     };
     public static IReadOnlyList<SceneRoomProfile> All { get; } = Build();
+    private static readonly Dictionary<string, SceneRoomProfile> ById = BuildById();
+    private static readonly Dictionary<string, IReadOnlyList<SceneRoomProfile>> ByPlace = BuildByPlace();
+    private static readonly DayOfWeek[] ClubWeek = { DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday };
+    private static readonly SceneRoomProfile[][] OpenByDayCalibrated = BuildOpenByDay(calibrated: true);
+    private static readonly SceneRoomProfile[][] OpenByDayRaw = BuildOpenByDay(calibrated: false);
+    private static Dictionary<string, SceneRoomProfile> BuildById() {
+        var map = new Dictionary<string, SceneRoomProfile>(All.Count, StringComparer.Ordinal);
+        foreach (var room in All) map[room.Id] = room;
+        return map;
+    }
+    private static Dictionary<string, IReadOnlyList<SceneRoomProfile>> BuildByPlace() {
+        var temp = new Dictionary<string, List<SceneRoomProfile>>(StringComparer.Ordinal);
+        foreach (var room in All) {
+            if (!temp.TryGetValue(room.PlaceId, out var list)) temp[room.PlaceId] = list = new();
+            list.Add(room);
+        }
+        var map = new Dictionary<string, IReadOnlyList<SceneRoomProfile>>(temp.Count, StringComparer.Ordinal);
+        foreach (var kv in temp) map[kv.Key] = Array.AsReadOnly(kv.Value.ToArray());
+        return map;
+    }
+    private static SceneRoomProfile[][] BuildOpenByDay(bool calibrated) {
+        var result = new SceneRoomProfile[7][];
+        for (int i = 0; i < 7; i++) {
+            var day = (DayOfWeek)i;
+            var list = new List<SceneRoomProfile>();
+            foreach (var room in All) {
+                bool open = calibrated && room.Kind == SceneRoomKind.Club
+                    ? Array.IndexOf(ClubWeek, day) >= 0
+                    : room.Nights.Contains(day);
+                if (open) list.Add(room);
+            }
+            result[i] = list.ToArray();
+        }
+        return result;
+    }
+    internal static SceneRoomProfile[] RoomsByDayOfWeek(DayOfWeek day) =>
+        (SceneLiveEconomics.Calibrated ? OpenByDayCalibrated : OpenByDayRaw)[(int)day];
     private static IReadOnlyList<SceneRoomProfile> Build() {
         var rooms = new List<SceneRoomProfile>();
         foreach (var city in Cities) {
@@ -74,7 +111,7 @@ public static class SceneRoomCatalog {
         }
         return Array.AsReadOnly(rooms.OrderBy(r => r.Id, StringComparer.Ordinal).ToArray());
     }
-    public static SceneRoomProfile Get(string id) => All.FirstOrDefault(r => r.Id == id);
+    public static SceneRoomProfile Get(string id) => id != null && ById.TryGetValue(id, out var room) ? room : null;
     internal const int NightOpeningHour = 20, NightClosingHour = 24;
 
     internal static bool HasNightHours(SceneRoomProfile room, DayOfWeek day) =>
@@ -83,6 +120,8 @@ public static class SceneRoomCatalog {
     internal static int ClosingHour(SceneRoomProfile room, SceneBill bill) =>
         bill.StartHour == NightOpeningHour && HasNightHours(room, LocalSceneRoomService.Date(bill.Day).DayOfWeek)
             ? NightClosingHour : Math.Max(room.CloseHour, bill.EndHour);
-    public static IReadOnlyList<SceneRoomProfile> ForPlace(string placeId) => Array.AsReadOnly(All
-        .Where(r => r.PlaceId == LocalScenePersistenceService.SceneIdFor(placeId)).ToArray());
+    public static IReadOnlyList<SceneRoomProfile> ForPlace(string placeId) {
+        string scene = LocalScenePersistenceService.SceneIdFor(placeId);
+        return scene != null && ByPlace.TryGetValue(scene, out var rooms) ? rooms : Array.Empty<SceneRoomProfile>();
+    }
 }

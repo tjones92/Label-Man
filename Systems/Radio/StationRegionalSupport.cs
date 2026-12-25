@@ -159,6 +159,35 @@ public static class StationRegionalSupport {
 		return value;
 	}
 
+	internal static void ResetNormalCache() {
+		stationRankNormalCache.Clear();
+		normalCacheSeed = BandLife.WorldSeed;
+	}
+
+	internal static void PruneRecord(string recordId) {
+		if (recordId != null) stationRankNormalCache.Remove(recordId);
+	}
+
+	private static ulong normalCacheSeed;
+	private static readonly Dictionary<string, Dictionary<string, float>> stationRankNormalCache = new(StringComparer.Ordinal);
+
+	private static float CachedStationRankNormal(string stationId, string recordId) {
+		ulong seed = BandLife.WorldSeed;
+		if (seed != normalCacheSeed) {
+			stationRankNormalCache.Clear();
+			normalCacheSeed = seed;
+		}
+		if (!stationRankNormalCache.TryGetValue(recordId, out Dictionary<string, float> byStation)) {
+			byStation = new Dictionary<string, float>(StringComparer.Ordinal);
+			stationRankNormalCache[recordId] = byStation;
+		}
+		if (!byStation.TryGetValue(stationId, out float z)) {
+			z = BandLife.Normal("station-rank|" + stationId + "|" + recordId);
+			byStation[stationId] = z;
+		}
+		return z;
+	}
+
 	internal static void SetForChecks(SupportMode mode) { configured = true; Mode = mode; }
 
 	internal static float ComputeStanding(StandingMode curve, float localRank, float localUnits, int regionLeaderUnits,
@@ -195,7 +224,7 @@ public static class StationRegionalSupport {
 		if (Mode == SupportMode.Ratio) return ratio;
 		float noiseZ = 0f;
 		if (StandingRankNoise > 0f && (StandingCurve == StandingMode.VolumeSqrt ? localUnits > 0f && regionLeaderUnits > 0 : data.localSalesRank > 0))
-			noiseZ = StandingRankNoise * BandLife.Normal("station-rank|" + stationId + "|" + record.baseRecord.recordId);
+			noiseZ = StandingRankNoise * CachedStationRankNormal(stationId, record.baseRecord.recordId);
 		float standing = ComputeStanding(StandingCurve, data.localSalesRank, localUnits, regionLeaderUnits,
 			noiseZ, StandingRankScale, StandingRankPlateau, StandingFloor, StandingBlend);
 		return ratio * standing;

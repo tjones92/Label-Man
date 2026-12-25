@@ -4,6 +4,7 @@ using System.Linq;
 
 public partial class CompetitorManager {
 	internal ReleaseProgrammeState ProgrammeState { get; private set; }
+	private static readonly ReleaseFormat[] BothFormats = { ReleaseFormat.Single, ReleaseFormat.Album };
 	private ReleaseSlateItem issuingSlateItem;
 	private ReleaseSlateItem preparingSlateItem;
 	internal bool IsPreparingProgrammeItem(ReleaseSlateItem item) => preparingSlateItem == item;
@@ -55,10 +56,15 @@ public partial class CompetitorManager {
 		LabelReleaseProgramme.Roll(ProgrammeLabelKey(label), artist == null ? "" : ProgrammeClockFor(artist).Identity, slot, week, domain);
 
 	private void EmitProgrammeResources(AILabel label, GameDate date, int attempts, int successes) {
+		// Preserve lazy ProgrammeClockFor initialization for every roster act even when no telemetry listener is attached.
+		if (OnProgrammeResources == null) {
+			foreach (SimulatedArtist a in label.roster) ProgrammeClockFor(a);
+			return;
+		}
 		int dueWeeks = HitActCadence.DueWeeksFor(label);
 		var due = label.roster.Where(a => pipelineWeek - ProgrammeClockFor(a).SingleWeek >= dueWeeks &&
 			HitActCadence.WeeksSinceTop40(a, pipelineWeek) <= HitActCadence.HotWindowWeeks).ToList();
-		OnProgrammeResources?.Invoke(new ProgrammeResourceTelemetry { Week = pipelineWeek, Year = date.year, LabelId = label.labelId, Tier = label.tier.ToString(),
+		OnProgrammeResources.Invoke(new ProgrammeResourceTelemetry { Week = pipelineWeek, Year = date.year, LabelId = label.labelId, Tier = label.tier.ToString(),
 			Attempts = WeeklyReleaseRollsFired - attempts, Successes = WeeklySuccessfulReleases - successes,
 			OpenItems = ProgrammeState.ItemsForLabel(label.labelId).Count(i => LabelReleaseProgramme.IsOpen(i)),
 			DueFollowUps = due.Count, UnplannedFollowUps = due.Count(a => !ProgrammeState.ItemsForArtist(a.artistId).Any(i => i.Format == ReleaseFormat.Single && LabelReleaseProgramme.IsOpen(i))),
@@ -201,16 +207,28 @@ public partial class CompetitorManager {
 	internal float PromotionAuditRoom(AILabel label) => AvailableProgrammeCampaign(label, pipelineWeek + 1);
 	private float AvailableProgrammeCampaign(AILabel label, int week, ReleaseSlateItem exclude = null) {
 		if (!LabelReleaseProgramme.CapacityEnabled) return float.PositiveInfinity;
-		float remaining = ProgrammePromotionPool(label);
-		// Filter once, in list order, so each week's Sum visits the same values in the same order as a full scan.
-		// Only bookings whose four weeks touch the window can count; the rest of the label's history is skipped.
-		var campaigns = ProgrammeState.CampaignsForLabel(label.labelId)
-			.Where(c => c.Week > week - LabelReleaseProgramme.CampaignWeeks && c.Week < week + LabelReleaseProgramme.CampaignWeeks).ToList();
-		var holds = ProgrammeState.ItemsForLabel(label.labelId).Where(i => LabelReleaseProgramme.IsOpen(i) && i != issuingSlateItem && i != exclude).ToList();
-		for (int w = week; w < week + LabelReleaseProgramme.CampaignWeeks; w++) {
-			float booked = campaigns.Where(c => c.Week <= w && w < c.Week + LabelReleaseProgramme.CampaignWeeks).Sum(c => c.Spend);
-			booked += holds.Where(i => i.DueWeek <= w && w < i.DueWeek + LabelReleaseProgramme.CampaignWeeks).Sum(i => i.ReservedMarketing);
-			remaining = Math.Min(remaining, ProgrammePromotionPool(label) - booked);
+		float pool = ProgrammePromotionPool(label);
+		float remaining = pool;
+		int span = LabelReleaseProgramme.CampaignWeeks;
+		Span<double> campaignTotals = span <= 16 ? stackalloc double[span] : new double[span];
+		Span<double> holdTotals = span <= 16 ? stackalloc double[span] : new double[span];
+		foreach (var c in ProgrammeState.CampaignsForLabel(label.labelId)) {
+			if (c.Week <= week - span || c.Week >= week + span) continue;
+			for (int k = 0; k < span; k++) {
+				int w = week + k;
+				if (c.Week <= w && w < c.Week + span) campaignTotals[k] += c.Spend;
+			}
+		}
+		foreach (var i in ProgrammeState.ItemsForLabel(label.labelId)) {
+			if (!LabelReleaseProgramme.IsOpen(i) || i == issuingSlateItem || i == exclude) continue;
+			for (int k = 0; k < span; k++) {
+				int w = week + k;
+				if (i.DueWeek <= w && w < i.DueWeek + span) holdTotals[k] += i.ReservedMarketing;
+			}
+		}
+		for (int k = 0; k < span; k++) {
+			float booked = (float)campaignTotals[k] + (float)holdTotals[k];
+			remaining = Math.Min(remaining, pool - booked);
 		}
 		return Math.Max(0, remaining);
 	}
@@ -294,10 +312,12 @@ public partial class CompetitorManager {
 	private void PlanProgramme(AILabel label, GameDate date, int? from = null) {
 		// Snapshot today's national following once; future intentions must not read future audiences.
 		float nationalSingleOrders = ProgrammeFollowUpScheduling.Enabled ? ProgrammeNationalAudienceOrders() : 0f;
+		Dictionary<(string LabelId, string ArtistId, int IntendedYear, int Week), float> judgeCache =
+			LabelReleaseProgramme.ProjectJudgementEnabled ? new() : null;
 		int start = from ?? Math.Max(pipelineWeek + LabelReleaseProgramme.PreparationWeeks, ProgrammeState.PlannedThrough.GetValueOrDefault(label.labelId) + 1);
 		for (int week = start; week <= pipelineWeek + LabelReleaseProgramme.Horizon; week++) {
 			GameDate intended = date.AddDays((week - pipelineWeek) * 7);
-			foreach (ReleaseFormat format in new[] { ReleaseFormat.Single, ReleaseFormat.Album }) {
+			foreach (ReleaseFormat format in BothFormats) {
 				if (format == ReleaseFormat.Album && !enableAlbums) continue;
 				int slots = LabelReleaseProgramme.Slots(ProgrammeWeeklyRate(label, intended, format), ProgrammeRoll(label, null, format.ToString(), week, 0));
 				// --hit-follow-up-finance: dedicated slots after the base ones, open only to acts with a recent Top 40.
@@ -340,7 +360,12 @@ public partial class CompetitorManager {
 						var acts = eligible.ToList();
 						eligible = acts;
 						materialReads = new(StringComparer.Ordinal);
-						foreach (var a in acts) materialReads[a.artistId] = AiRepertoireService.Judge(label, a, intended.year, pipelineWeek).BestPerceived;
+						foreach (var a in acts) {
+							var judgeKey = (label.labelId, a.artistId, intended.year, pipelineWeek);
+							if (!judgeCache.TryGetValue(judgeKey, out float bestPerceived))
+								judgeCache[judgeKey] = bestPerceived = AiRepertoireService.Judge(label, a, intended.year, pipelineWeek).BestPerceived;
+							materialReads[a.artistId] = bestPerceived;
+						}
 						materialMean = SlotMaterialMean(materialReads.Values);
 					}
 					var candidates = eligible
@@ -555,7 +580,7 @@ public partial class CompetitorManager {
 		var preparedNow = new HashSet<ReleaseSlateItem>();
 		// --slate-work-budget: the planned intentions are the budget, so their sessions and issues take no second draw.
 		bool budget = LabelReleaseProgramme.UsesWorkBudget(label);
-		foreach (var format in new[] { ReleaseFormat.Single, ReleaseFormat.Album }) {
+		foreach (var format in BothFormats) {
 			if (budget) { remainingSlots[format] = preparationSlots[format] = int.MaxValue / 2; continue; }
 			remainingSlots[format] = LabelReleaseProgramme.Slots(ProgrammeWeeklyRate(label, date, format),
 				ProgrammeRoll(label, null, format.ToString(), pipelineWeek, 0));
@@ -566,10 +591,20 @@ public partial class CompetitorManager {
 			remainingSlots[format] += HitFollowUpSlots(label, pipelineWeek);
 			preparationSlots[format] += HitFollowUpSlots(label, pipelineWeek + 1);
 		}
+		Dictionary<string, SimulatedArtist> rosterById = null;
+		int rosterByIdCount = label.roster.Count;
+		if (rosterByIdCount > 8) {
+			rosterById = new Dictionary<string, SimulatedArtist>(rosterByIdCount, StringComparer.Ordinal);
+			foreach (var a in label.roster) if (a?.artistId != null) rosterById.TryAdd(a.artistId, a);
+		}
+		SimulatedArtist FindRosterArtist(string artistId) =>
+			rosterById != null && label.roster.Count == rosterByIdCount
+				? (artistId != null && rosterById.TryGetValue(artistId, out var found) ? found : null)
+				: label.roster.FirstOrDefault(a => a.artistId == artistId);
 		foreach (var item in ProgrammeWorkQueue(label, ProgrammeState.ItemsForLabel(label.labelId).Where(i => LabelReleaseProgramme.IsOpen(i) && i.State != ReleaseSlateState.AwaitingDelivery).OrderBy(i => i.IntendedWeek).ThenByDescending(i => i.Score))) {
 			// A preceding LP advance can have closed another item in this materialized queue.
 			if (!LabelReleaseProgramme.IsOpen(item)) continue;
-			var artist = label.roster.FirstOrDefault(a => a.artistId == item.ArtistId);
+			var artist = FindRosterArtist(item.ArtistId);
 			if (artist == null || artist.contractSequence != item.ContractSequence || !GenreSupplyService.IsEligibleExistingArtistForEnabledRelease(artist)) {
 				ReviewSlate(item, ReleaseSlateState.Cancelled, "rights-or-artist-unavailable"); continue;
 			}
@@ -628,7 +663,7 @@ public partial class CompetitorManager {
 			.OrderBy(i => i.DueWeek).ThenByDescending(i => i.Score), idle: true)) {
 			if (!LabelReleaseProgramme.IsOpen(item)) continue;
 			if (preparationSlots[item.Format] <= 0 && remainingSlots[item.Format] <= 0) continue;
-			var artist = label.roster.FirstOrDefault(a => a.artistId == item.ArtistId);
+			var artist = FindRosterArtist(item.ArtistId);
 			if (artist == null || artist.contractSequence != item.ContractSequence || !GenreSupplyService.IsEligibleExistingArtistForEnabledRelease(artist)) continue;
 			if (item.PreparedRecord == null) {
 				if (preparationSlots[item.Format] <= 0) continue;
@@ -809,7 +844,11 @@ public partial class CompetitorManager {
 			i.State == ReleaseSlateState.Issued && i.Reason == "issued-advance-single-lp-to-follow")) {
 			// v28 saves from the earlier implementation prematurely marked these LPs issued.
 			if (item.State == ReleaseSlateState.Issued) AwaitProgrammeDelivery(item);
-			ReconcileProgrammeDelivery(item, albumProjects.FirstOrDefault(p => p.albumRecord?.recordId == item.RecordId));
+			AlbumProject proj = item.RecordId != null && projectByRecordId.TryGetValue(item.RecordId, out var indexed) &&
+				indexed.albumRecord?.recordId == item.RecordId
+				? indexed
+				: albumProjects.FirstOrDefault(p => p.albumRecord?.recordId == item.RecordId);
+			ReconcileProgrammeDelivery(item, proj);
 		}
 		foreach (var item in ProgrammeState.Items.Where(LabelReleaseProgramme.IsOpen)) {
 			// Contract/ownership changes are handled by the existing project transfer/delivery service.
@@ -821,8 +860,9 @@ public partial class CompetitorManager {
 		}
 		// Keep terminal reviews for 52 weeks; campaigns retain only scalar history needed by live records.
 		ProgrammeState.Items.RemoveAll(i => !LabelReleaseProgramme.IsOpen(i) && pipelineWeek - i.LastReviewWeek > 52);
-		var active = ChartManager.Instance.GetAllRecords().Select(r => r.baseRecord.recordId).ToHashSet(StringComparer.Ordinal);
-		ProgrammeState.Campaigns.RemoveAll(c => !active.Contains(c.RecordId) && pipelineWeek >= c.Week + LabelReleaseProgramme.CampaignWeeks);
+		ChartManager cm = ChartManager.Instance;
+		ProgrammeState.Campaigns.RemoveAll(c => pipelineWeek >= c.Week + LabelReleaseProgramme.CampaignWeeks &&
+			(cm == null || cm.GetRecordRuntimeData(c.RecordId) == null));
 		var artists = aiLabels.SelectMany(l => l.roster).Select(a => a.artistId).ToHashSet(StringComparer.Ordinal);
 		foreach (string id in ProgrammeState.Clocks.Keys.Where(id => !artists.Contains(id)).ToList()) ProgrammeState.Clocks.Remove(id);
 	}

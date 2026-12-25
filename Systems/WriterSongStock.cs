@@ -275,9 +275,12 @@ public static class WriterSongStock {
 
 	/// <summary>The day a writer first enters the book world: the later of the world's start, their act's formation and
 	/// their joining, never after today.</summary>
+	private static readonly Dictionary<int, int> yearEntryDayCache = new();
 	internal static int DefaultEntryDay(Musician m, SimulatedArtist artist, int today) {
 		int year = Math.Max(GameDate.StartDate.year, Math.Max(m.joinedYear, artist?.formedYear ?? 0));
-		return Math.Min(today, DayOf(new GameDate(year, 1, 1)));
+		if (!yearEntryDayCache.TryGetValue(year, out int day))
+			yearEntryDayCache[year] = day = DayOf(new GameDate(year, 1, 1));
+		return Math.Min(today, day);
 	}
 
 	/// <summary>
@@ -353,6 +356,24 @@ public static class WriterSongStock {
 	}
 
 	internal static BookSong Best(SimulatedArtist artist, ICollection<string> exclude = null, int skip = 0) {
+		if (exclude == null && skip == 0) {
+			if (!Enabled || artist == null) return null;
+			int today = Today;
+			var writers = CreditedWriters(artist, out _);
+			foreach (Musician m in writers) {
+				WriterBook book = EnsureWriter(m, artist, DefaultEntryDay(m, artist, today));
+				Advance(book, m, artist, today);
+			}
+			BookSong best = null;
+			foreach (Musician m in writers) {
+				foreach (string id in state.Writers[m.personId].Book) {
+					if (reserved.ContainsKey(id) || !state.Songs.TryGetValue(id, out var s) || s.State != BookSongState.Unrecorded) continue;
+					if (best == null || s.Hook > best.Hook || s.Hook == best.Hook && string.CompareOrdinal(s.SongId, best.SongId) < 0)
+						best = s;
+				}
+			}
+			return best;
+		}
 		foreach (BookSong s in ActBook(artist)) if ((exclude == null || !exclude.Contains(s.SongId)) && skip-- <= 0) return s;
 		return null;
 	}

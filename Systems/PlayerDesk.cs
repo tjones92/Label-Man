@@ -1212,13 +1212,14 @@ public partial class PlayerDesk : Node {
 
 	private bool announcingCallbacks;
 	private void OnHourChanged(int hour) {
+		if (Label == null) return;
 		announcingCallbacks = true;
 		try { LetItRing(); ResolveRings(AtTheDeskNow); ExpireDecisionCalls(); AnnounceDueCallbacks(); SweepMissedAppointments(); } finally { announcingCallbacks = false; }
 		Changed?.Invoke();
 	}
 
 	private void OnRivalTalentMarketAppointment(RosterManager.DailyTalentMarketAppointment appointment) {
-		if (appointment?.SelectedArtist == null || appointment.Label == null || appointment.Label.isPlayerOwned) return;
+		if (Label == null || appointment?.SelectedArtist == null || appointment.Label == null || appointment.Label.isPlayerOwned) return;
 		RecordRivalSigning(appointment);
 		RecordRivalLook(appointment);
         // Internal nominations are not sourced player knowledge in the expanded notebook.
@@ -5160,10 +5161,7 @@ public partial class PlayerDesk : Node {
 		// You are not still holding a man on the line at nine the next morning.
 		ActiveCall = null;
 		skipStops.Clear();
-		if (Label == null) {
-			if (date > GameDate.StartDate) RefreshMorningDigest(date.AddDays(-1), date);
-			return;
-		}
+		if (Label == null) return;
 		// What was left of yesterday after his last move passed wherever he was: at home, by the phone. A phone left
 		// ringing when the day ended rang out.
 		AdvanceConvictionMulling(date);
@@ -5539,7 +5537,7 @@ public partial class PlayerDesk : Node {
 	/// <summary>Pulls this record's accumulated trunk units for the week and resets the tally. Read once at
 	/// weekly settlement so the units fold into the chart total exactly once.</summary>
 	public int TakeWeeklyTrunkUnits(string recordId) {
-		if (recordId == null || !weeklyTrunkUnits.TryGetValue(recordId, out int units)) return 0;
+		if (Label == null || recordId == null || !weeklyTrunkUnits.TryGetValue(recordId, out int units)) return 0;
 		weeklyTrunkUnits.Remove(recordId);
 		return units;
 	}

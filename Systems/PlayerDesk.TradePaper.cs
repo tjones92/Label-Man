@@ -35,7 +35,7 @@ public partial class PlayerDesk : Node {
 	/// <summary>Called from the AI talent-market feed: remember a rival's notable signing for the paper.
 	/// Only a signing that actually landed counts, and only the most notable few are kept.</summary>
 	private void RecordRivalSigning(RosterManager.DailyTalentMarketAppointment appointment) {
-		if (appointment?.SelectedArtist == null || appointment.Label == null || appointment.Label.isPlayerOwned) return;
+		if (Label == null || appointment?.SelectedArtist == null || appointment.Label == null || appointment.Label.isPlayerOwned) return;
 		if (appointment.Outcome is not ("AcceptedUncontested" or "AcceptedArtistChoice")) return;
 		AILabel winner = appointment.WinnerLabelId == null || appointment.WinnerLabelId == appointment.Label.labelId
 			? appointment.Label

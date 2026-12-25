@@ -105,8 +105,12 @@ public static partial class MediaAtmosphereService {
 	}
 
 	private static void PruneDemandRoots(int today) {
-		foreach (string root in state.DemandRoots.Where(p => p.Value.Day < today - DemandRootDays).Select(p => p.Key).ToList())
-			state.DemandRoots.Remove(root);
+		List<string> stale = null;
+		int cutoff = today - DemandRootDays;
+		foreach (var p in state.DemandRoots)
+			if (p.Value.Day < cutoff) (stale ??= new List<string>()).Add(p.Key);
+		if (stale != null)
+			for (int i = 0; i < stale.Count; i++) state.DemandRoots.Remove(stale[i]);
 	}
 
 	private static void AddDemandRequest(string recordId, IEnumerable<string> regionIds, float q) {

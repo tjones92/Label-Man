@@ -130,6 +130,7 @@ public partial class PlayerDesk {
 	}
 
 	internal int SettledRegionalTrunkUnits(string recordId, string region, int week, bool countersOnly) {
+		if (Label == null) return 0;
 		var row = ConvictionMarket.RecentRegional.Find(r => r.Week == week && r.RecordId == recordId && r.Region == region) ??
 			ConvictionMarket.PendingRegional.Find(r => r.Week == week && r.RecordId == recordId && r.Region == region);
 		return row == null ? 0 : row.TrunkUnits - (countersOnly ? row.OneStopUnits : 0);
@@ -137,6 +138,7 @@ public partial class PlayerDesk {
 
 	/// <summary>This week's trunk copies that reached a buyer: jukebox operators' copies are not fans' purchases.</summary>
 	internal int FanTrunkUnits(string recordId, string region, int week) {
+		if (Label == null) return 0;
 		var row = ConvictionMarket.PendingRegional.Find(r => r.Week == week && r.RecordId == recordId && r.Region == region);
 		return row == null ? 0 : Math.Max(0, row.TrunkUnits - row.OperatorUnits);
 	}
