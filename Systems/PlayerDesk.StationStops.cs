@@ -164,7 +164,7 @@ public partial class PlayerDesk : Node {
 		float rapport = Mathf.Clamp(station.rt?.Rapport(Label?.labelId ?? "") ?? 0f, 0f, 1f);
 		float hook = Mathf.Clamp(record.hookStrength, 0f, 1f);
 		// A name he knows gets the record taken: the act's fame and the label's own record. Both 0 for an unknown.
-		float fame = ActFame01(ArtistManager.Instance?.GetArtist(record.artistId)), name = Label == null ? 0f : LabelName01(), town = TownSales01(recordId, station);
+		float fame = ActFame01(ArtistManager.Instance?.GetArtist(record.artistId)), name = Label == null ? 0f : LabelName01(), town = Mathf.Max(TownSales01(recordId, station), SurveyFor(recordId, station).Proof);
 
 		if (format < 0.25f) coolReason = $"a {GenreNameFormatter.Format(genre)} side isn't what {station.callsign} programmes";
 		else if (rapport < 0.10f && fame < 0.25f && name < 0.35f && town < 0.5f) coolReason = "he's never heard of you and the stack's already full";

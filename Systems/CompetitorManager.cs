@@ -1164,6 +1164,8 @@ public partial class CompetitorManager : Node {
 		int currentWeek = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		long wholesaleUnits = 0, totalUnits = 0;
 		var unitsByRegion = new Dictionary<string, long>(System.StringComparer.Ordinal);
+		// The player's units on singles placing in a town there, which that house pays for sooner (--town-doors).
+		var soonByRegion = new Dictionary<string, long>(System.StringComparer.Ordinal);
 		foreach (ChartManager.CompletedWeekSettlementEntry entry in settlement.EntriesForLabel(label.labelId)) {
 			if (entry.Regions == null) continue;
 			foreach (ChartManager.CompletedWeekSettlementRegion region in entry.Regions) {
@@ -1172,6 +1174,8 @@ public partial class CompetitorManager : Node {
 				if (!label.independentDistributionRegions.Contains(region.RegionId)) continue;
 				wholesaleUnits += region.FinalCleared;
 				unitsByRegion[region.RegionId] = unitsByRegion.GetValueOrDefault(region.RegionId) + region.FinalCleared;
+				if (label.isPlayerOwned && PlayerDesk.Instance?.TownPaysSooner(entry.RecordId, region.RegionId) == true)
+					soonByRegion[region.RegionId] = soonByRegion.GetValueOrDefault(region.RegionId) + region.FinalCleared;
 			}
 		}
 		if (wholesaleUnits <= 0 || totalUnits <= 0) return 0f;
@@ -1214,8 +1218,9 @@ public partial class CompetitorManager : Node {
 			float receivable = collectable - withheld;
 			// Terms the player's distribution man got shortened (PlayerDesk.StaffWork). AI labels keep the house's own.
 			int termWeeks = label.isPlayerOwned && PlayerDesk.Instance is { } books ? books.PlayerHouseTermWeeks(house) : house.paymentTermWeeks;
-			label.wholesaleReceivables.Add(new WholesaleReceivable(
-				currentWeek + termWeeks, house.distributorId, receivable));
+			float soon = termWeeks > PlayerDesk.FasterPayWeeks ? receivable * (soonByRegion.GetValueOrDefault(pair.Key) / (float)pair.Value) : 0f;
+			if (soon > 0f) label.wholesaleReceivables.Add(new WholesaleReceivable(currentWeek + PlayerDesk.FasterPayWeeks, house.distributorId, soon));
+			if (receivable - soon > 0f) label.wholesaleReceivables.Add(new WholesaleReceivable(currentWeek + termWeeks, house.distributorId, receivable - soon));
 			label.outstandingWholesaleReceivables += receivable;
 		}
 		return deferred;

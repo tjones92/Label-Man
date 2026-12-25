@@ -470,6 +470,8 @@ public static class SimulationArguments {
         "--town-home-pull=3.5",
         // Old records slide down the town lists after their fourth week. Control: --town-fade=0.
         "--town-fade=3",
+        // A town place eases wholesale doubt and DJ pitches, speeds a house's payment and brings master buyers. Control: --no-town-doors.
+        "--town-doors",
     };
 
     private static readonly string[] Profile = StatureFanbaseProfile

@@ -25,6 +25,8 @@ public partial class MasterDealChecks : Node {
 
 	public override void _Ready() {
 		try {
+			// This check fakes breakout stages; --town-doors reads town places instead (TownDoorsChecks).
+			PlayerDesk.SetTownDoorsForChecks(false);
 			var desk = PlayerDesk.Instance; var clock = TimeManager.Instance;
 			Check(desk.FoundLabel("Master Checks", "detroit", FoundingArchetype.ExMusician, out var message), "Found: " + message);
 			desk.SetCarForChecks(PlayerDesk.CarKind.Original); // these checks are not about the bus

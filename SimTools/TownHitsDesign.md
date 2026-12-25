@@ -121,6 +121,22 @@ Each of these replaces a breakout-stage test **for the player only**. `AiMasterD
 
 A place counts while it is on the list and for 4 weeks after, so an old hit doesn't open doors for ever.
 
+### Phase 3 results (2026-12-24)
+
+Built behind `--town-doors`, on by default since 2026-12-24 (`--no-town-doors` turns it off), in `Systems/PlayerDesk.TownDoors.cs`. A printed place is graded for the disc jockey as for the house (half, most, all). "Places held" for a master buyer is read as markets where a town
+has the record Top 20. `TownDoorsChecks` passes 22; `MasterDealChecks` pins the switch off. 37 paired openings, 182 days:
+
+| Measure | Off | On |
+|---|--:|--:|
+| Ordinary openings closed (16) | 8 | 7 |
+| Ordinary openings, median cash | -$79 | -$73 |
+| Strong openings closed (21) | 1 | 1 |
+| Strong openings that chart | 5 | 5 |
+| Strong openings, median cash | $463 | $586 |
+| Chart peaks | 14, 25, 53, 62, 68 | 12, 25, 52, 53, 66 |
+
+11 ordinary and 13 strong runs are unchanged. Cash moves most in runs that charted (faster payment): $43k to $88k, $11k to $41k, $5.6k to $15k. Wholesale lines placed do not rise in strong runs (117 both).
+
 ## Phase 4: rivals act on their local hits
 
 - **Deals:** `AiMasterDeals.PickupMarkets` also accepts a home-town Top 10 held in the last 4 weeks.

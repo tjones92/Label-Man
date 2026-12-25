@@ -245,8 +245,8 @@ public partial class PlayerDesk : Node {
 		if (c.djGreed > 0.55f && c.rapport < 0.15f)                        return Objection.WhatsInItForMe;
 		if (c.HasRecord && production < 0.38f)                             return Objection.ProductionRough;
 		if (c.regionalGenreAcceptance < 0.38f)                             return Objection.NoLocalAudience;
-		if (c.artistRecognition < 0.12f && c.unitsTotal < 200 && c.townSales < 0.5f)             return Objection.UnknownArtist;
-		if (c.HasRecord && (c.salesSupport < 0.35f || c.unitsTotal < 50) && c.townSales < 0.5f)  return Objection.NoSalesSupport;
+		if (c.artistRecognition < 0.12f && c.unitsTotal < 200 && Mathf.Max(c.townSales, c.surveyProof) < 0.5f)             return Objection.UnknownArtist;
+		if (c.HasRecord && (c.salesSupport < 0.35f || c.unitsTotal < 50) && Mathf.Max(c.townSales, c.surveyProof) < 0.5f)  return Objection.NoSalesSupport;
 		return GameRandom.Randf() < 0.5f ? Objection.PlaylistFull : Objection.UnknownArtist;
 	}
 
@@ -262,7 +262,7 @@ public partial class PlayerDesk : Node {
 		+ c.rapport * 0.30f
 		+ c.instincts.TheEar * 0.045f
 		+ c.actFame * PitchActFame
-		+ c.townSales * PitchTownSales
+		+ Mathf.Max(c.townSales, c.surveyProof) * PitchTownSales
 		+ c.labelName * PitchLabelName;
 
 	/// <summary>Whether kids in the station's own town have been buying the record over the counters the player stocks: 30 copies, three

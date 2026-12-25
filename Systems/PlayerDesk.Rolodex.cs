@@ -341,6 +341,7 @@ public partial class PlayerDesk : Node {
 				: 0f;
 			c.actFame = ActFame01(c.artist);
 			c.townSales = TownSales01(c.baseRecord.recordId, c.station);
+			(c.surveyProof, c.surveyTown, c.surveyRank) = SurveyFor(c.baseRecord.recordId, c.station);
 			c.advocacyAlready = chart?.AdvocacyOn(c.baseRecord.recordId, entry.stationId) ?? 0f;
 
 			// Dealer-margin-and-flip directive §3.4: the flip pitch's own eligibility and quality
@@ -686,6 +687,7 @@ public partial class PlayerDesk : Node {
 		string known = c.townSales >= 0.5f ? " The shops in his town have been selling it."
 			: c.actFame >= 0.25f && c.artist != null ? $" He knows who {c.artist.stageName} is."
 			: c.labelName >= 0.35f ? " He knows the name on the label." : "";
+		if (c.townSales < 0.5f && c.surveyTown != null) known += $" You can show him the {c.surveyTown} survey: it made No. {c.surveyRank}.";
 		return $"\"{c.baseRecord.title}\" fits what {c.station.callsign} plays.{known} Whether he cares is a different question.";
 	}
 

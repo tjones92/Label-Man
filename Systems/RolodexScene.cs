@@ -144,6 +144,9 @@ public sealed class RolodexCallContext {
 	public float artistRecognition;
 	public float actFame;                  // 0-1 above the point where a jock says he has never heard of them
 	public float townSales;                // 0-1, what the shops and tables in his own town have sold of this record from the player's trunk
+	public float surveyProof;              // 0-1, what a printed town place within 250 miles is worth to him (--town-doors)
+	public string surveyTown;
+	public int surveyRank;
 	public float labelName;                // 0-1, what the label's own record says (PlayerDesk.LabelName01)
 
 	// Contact facts.

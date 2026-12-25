@@ -72,7 +72,8 @@ public partial class PlayerDesk {
 		var act = ArtistManager.Instance?.GetArtist(record.artistId);
 		float name = LabelName01(), fame = ActFame01(act);
 		return new LineCase(recordId, TitleForRecord(recordId),
-			Distance: LineHold(regionId) * (1f - Mathf.Max(Mathf.Max(local, peak > 0 ? 1f : LineProofElsewhere(runtime, regionId)), Mathf.Max(name, fame))),
+			Distance: LineHold(regionId) * (1f - Mathf.Max(Mathf.Max(local, peak > 0 ? 1f : LineProofElsewhere(runtime, regionId)),
+				Mathf.Max(Mathf.Max(name, fame), TownProofFor(recordId, regionId).Proof))),
 			Track: LineTrackWeight * Mathf.Clamp((record.hookStrength * 0.65f + record.productionQuality * 0.35f - LineTrackFloor) / LineTrackSpan, 0f, 1f),
 			Fit: LineFitWeight * Mathf.Clamp(region?.GetGenreAcceptance(record.primaryGenre, year) ?? 0f, 0f, 1f),
 			Local: LineLocalWeight * local,
@@ -100,7 +101,7 @@ public partial class PlayerDesk {
 			bool recent = LocalReachApplies(runtime);
 			float copies = Mathf.Max(recent ? RecentRegionSales(runtime.baseRecord.recordId, other, data.unitsSoldTotal) : data.unitsSoldTotal,
 				CopiesBoughtIn(runtime.baseRecord.recordId, regionId: other));
-			float proof = Mathf.Clamp(Mathf.Max(copies / LineProofCopies, recent ? 0f : data.peakBreakoutScore / LineProofBreakout), 0f, 1f);
+			float proof = Mathf.Clamp(Mathf.Max(copies / LineProofCopies, recent || TownDoors ? 0f : data.peakBreakoutScore / LineProofBreakout), 0f, 1f);
 			best = Mathf.Max(best, next.Contains(other) ? proof : proof * LineFarProof);
 		}
 		return best;
@@ -164,6 +165,7 @@ public partial class PlayerDesk {
 		facts.Add(pitch.Local >= LineLocalWeight * 0.6f ? "it's moving here" : pitch.Local > 0.01f ? "a little action here" : "no action here yet");
 		if (ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == recordId)?.peakPosition is int peak and > 0) facts.Add($"charted at #{peak}");
 		if (pitch.Trades > 0f) facts.Add("a pick in the trades");
+		if (TownProofFor(recordId, regionId).Place is { } placed) facts.Add($"No. {placed.Rank} on the {TownName(placed.CityId)} survey");
 		if (pitch.Distance > 0.02f) facts.Add(pitch.Distance >= LineHold(regionId) * 0.7f ? "they'll want to see it sell nearer home first" : "word of it is getting here");
 		return string.Join(" · ", facts);
 	}
