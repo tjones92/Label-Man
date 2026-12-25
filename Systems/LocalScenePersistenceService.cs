@@ -23,15 +23,36 @@ public static class LocalScenePersistenceService {
 
     public static void ObserveArtist(SimulatedArtist act) {
         if (!LocalScenes.Persisting || restoring || act == null || string.IsNullOrEmpty(act.artistId)) return;
-        string scene = SceneIdFor(act.geography?.basePlaceId);
+        string basePlaceId = act.geography?.basePlaceId;
+        string scene = SceneIdFor(basePlaceId);
         var history = act.sceneParticipations;
         if (history == null && scene == null) return; // Unknown geography remains unknown.
+        bool living = LivingAct(act);
+        if (history != null) {
+            bool needsClose = false;
+            bool hasCurrentResident = false;
+            bool hasActiveRow = false;
+            int week = Week;
+            for (int i = 0; i < history.Count; i++) {
+                var row = history[i];
+                if (row.relationship == SceneRelationship.Resident && !row.endWeek.HasValue) {
+                    if (!living || row.sceneId != scene || row.placeId != basePlaceId) needsClose = true;
+                    else hasCurrentResident = true;
+                    if (row.sceneId != null) hasActiveRow = true;
+                } else if (row.relationship != SceneRelationship.Alumnus && row.relationship != SceneRelationship.Resident &&
+                    (!row.endWeek.HasValue || row.endWeek.Value >= week) && row.sceneId != null) {
+                    hasActiveRow = true;
+                }
+            }
+            bool needsAdd = living && scene != null && !hasCurrentResident;
+            if (!needsClose && !needsAdd && indexedScenes.ContainsKey(act.artistId) == (living && hasActiveRow)) return;
+        }
         history ??= act.sceneParticipations = new List<SceneParticipation>();
         foreach (var row in history.Where(p => p.relationship == SceneRelationship.Resident && !p.endWeek.HasValue))
-            if (!LivingAct(act) || row.sceneId != scene || row.placeId != act.geography?.basePlaceId) row.endWeek = Week;
-        if (LivingAct(act) && scene != null && !history.Any(p => p.relationship == SceneRelationship.Resident && !p.endWeek.HasValue && p.sceneId == scene)) {
+            if (!living || row.sceneId != scene || row.placeId != basePlaceId) row.endWeek = Week;
+        if (living && scene != null && !history.Any(p => p.relationship == SceneRelationship.Resident && !p.endWeek.HasValue && p.sceneId == scene)) {
             double draw = LocalSceneIdentityService.AssignmentUnit(LocalSceneIdentityService.KeyedSeed, "participation-v1|" + act.artistId);
-            history.Add(new SceneParticipation { sceneId = scene, placeId = act.geography.basePlaceId,
+            history.Add(new SceneParticipation { sceneId = scene, placeId = basePlaceId,
                 relationship = SceneRelationship.Resident, performanceLevel = draw < .1 ? ScenePerformanceLevel.Latent :
                     draw < .35 ? ScenePerformanceLevel.Occasional : ScenePerformanceLevel.Working,
                 startYear = Year, startWeek = Week, provenance = "Observed working base; provisional participation prior v1" });
@@ -40,9 +61,10 @@ public static class LocalScenePersistenceService {
     }
     private static void Reindex(SimulatedArtist act) {
         ForgetArtist(act.artistId);
-        if (!LivingAct(act)) return;
-        foreach (var row in act.sceneParticipations ?? new List<SceneParticipation>()) {
-            if (row.relationship == SceneRelationship.Alumnus || row.relationship == SceneRelationship.Resident && row.endWeek.HasValue || row.endWeek.HasValue && row.endWeek.Value < Week) continue;
+        if (!LivingAct(act) || act.sceneParticipations == null) return;
+        int week = Week;
+        foreach (var row in act.sceneParticipations) {
+            if (row.relationship == SceneRelationship.Alumnus || row.relationship == SceneRelationship.Resident && row.endWeek.HasValue || row.endWeek.HasValue && row.endWeek.Value < week) continue;
             if (row.sceneId == null) continue;
             if (!byScene.TryGetValue(row.sceneId, out var ids)) byScene[row.sceneId] = ids = new(StringComparer.Ordinal);
             ids.Add(act.artistId);
@@ -101,26 +123,64 @@ public static class LocalScenePersistenceService {
     /// <summary>Deterministic candidate cast. Does not claim that a dated gig has occurred (Phase 3).</summary>
     public static IReadOnlyList<string> PreviewCast(string scene, PlayerDesk.ScoutingVenue venue, int week, int year) {
         if (!LocalScenes.Persisting || scene == null) return Array.Empty<string>();
+        if (!byScene.TryGetValue(scene, out var ids) || ids.Count == 0) return Array.Empty<string>();
         ulong seed = LocalSceneIdentityService.KeyedSeed;
-        var candidates = MembersOf(scene).Select(id => ArtistManager.Instance?.GetArtist(id))
-            .Where(a => Present(a, scene, week) && Fits(a, venue, year));
+        int venueInt = (int)venue;
         bool PublicThisWeek(SimulatedArtist a) {
-            var rows = a.sceneParticipations.Where(p => p.sceneId == scene && p.startWeek <= week && (!p.endWeek.HasValue || p.endWeek.Value >= week));
-            ScenePerformanceLevel level = rows.Select(p => p.performanceLevel).DefaultIfEmpty(ScenePerformanceLevel.Latent).Max();
+            var rows = a.sceneParticipations;
+            ScenePerformanceLevel level = ScenePerformanceLevel.Latent;
+            bool any = false;
+            if (rows != null) {
+                for (int i = 0; i < rows.Count; i++) {
+                    var p = rows[i];
+                    if (p.sceneId == scene && p.startWeek <= week && (!p.endWeek.HasValue || p.endWeek.Value >= week)) {
+                        if (!any || p.performanceLevel > level) { level = p.performanceLevel; any = true; }
+                    }
+                }
+            }
             double chance = level == ScenePerformanceLevel.Latent ? .1 : level == ScenePerformanceLevel.Occasional ? .5 : 1;
             return LocalSceneIdentityService.AssignmentUnit(seed, $"public-week-v1|{a.artistId}|{week}") < chance;
         }
-        int target = 2 + (int)(LocalSceneIdentityService.AssignmentUnit(seed, $"cast-size-v1|{scene}|{(int)venue}|{week}") *
+        int target = 2 + (int)(LocalSceneIdentityService.AssignmentUnit(seed, $"cast-size-v1|{scene}|{venueInt}|{week}") *
             (venue == PlayerDesk.ScoutingVenue.IndustryMeets ? 2 : 3));
-        return Array.AsReadOnly(candidates.Where(PublicThisWeek)
-            .OrderBy(a => LocalSceneIdentityService.AssignmentUnit(seed, $"cast-v1|{scene}|{(int)venue}|{week}|{a.artistId}"))
-            .ThenBy(a => a.artistId, StringComparer.Ordinal).Take(target).Select(a => a.artistId).ToArray());
+        var castPrefix = LocalSceneIdentityService.AppendAssignment(LocalSceneIdentityService.BeginAssignment(seed),
+            $"cast-v1|{scene}|{venueInt}|{week}|".AsSpan());
+        var selected = new List<(double Score, string Id)>(target);
+        foreach (string id in ids) {
+            var a = ArtistManager.Instance?.GetArtist(id);
+            if (!Present(a, scene, week) || !Fits(a, venue, year) || !PublicThisWeek(a)) continue;
+            double score = LocalSceneIdentityService.FinishAssignment(LocalSceneIdentityService.AppendAssignment(castPrefix, a.artistId.AsSpan()));
+            if (selected.Count < target) {
+                selected.Add((score, a.artistId));
+                int idx = selected.Count - 1;
+                while (idx > 0 && (selected[idx].Score < selected[idx - 1].Score ||
+                    selected[idx].Score == selected[idx - 1].Score && StringComparer.Ordinal.Compare(selected[idx].Id, selected[idx - 1].Id) < 0)) {
+                    (selected[idx], selected[idx - 1]) = (selected[idx - 1], selected[idx]);
+                    idx--;
+                }
+            } else {
+                var last = selected[target - 1];
+                if (score < last.Score || score == last.Score && StringComparer.Ordinal.Compare(a.artistId, last.Id) < 0) {
+                    int idx = target - 1;
+                    selected[idx] = (score, a.artistId);
+                    while (idx > 0 && (selected[idx].Score < selected[idx - 1].Score ||
+                        selected[idx].Score == selected[idx - 1].Score && StringComparer.Ordinal.Compare(selected[idx].Id, selected[idx - 1].Id) < 0)) {
+                        (selected[idx], selected[idx - 1]) = (selected[idx - 1], selected[idx]);
+                        idx--;
+                    }
+                }
+            }
+        }
+        if (selected.Count == 0) return Array.Empty<string>();
+        var result = new string[selected.Count];
+        for (int i = 0; i < selected.Count; i++) result[i] = selected[i].Id;
+        return Array.AsReadOnly(result);
     }
     /// <summary>One world-owned pass per chart week. Advances every place whether visited or not.</summary>
     public static void Advance(int week, int year) {
         if (!LocalScenes.Persisting || restoring || week <= State.LastProcessedWeek) return;
         using var profile = SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.SceneWindows);
-        Reconcile();
+        if (byScene.Count == 0 && (ArtistManager.Instance?.GetAllArtists().Count ?? 0) > 0) Reconcile();
         State.Windows.Clear();
         foreach (string scene in ScenePlaceRegistry.All.Select(p => SceneIdFor(p.Id)).Where(s => s != null).Distinct().OrderBy(s => s, StringComparer.Ordinal))
             foreach (PlayerDesk.ScoutingVenue venue in Enum.GetValues<PlayerDesk.ScoutingVenue>())
@@ -155,6 +215,6 @@ public static class LocalScenePersistenceService {
     public static void CompleteRestore() { restoring = false; if (LocalScenes.Persisting) Reconcile(); previousState = null; }
     public static void CancelRestore() {
         if (!restoring) return; restoring = false; state = previousState; previousState = null;
-        byScene.Clear(); indexedScenes.Clear();
+        if (LocalScenes.Persisting) Reconcile(); else { byScene.Clear(); indexedScenes.Clear(); }
     }
 }

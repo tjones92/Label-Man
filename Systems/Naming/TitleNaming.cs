@@ -23,13 +23,22 @@ public sealed class TitleNaming {
 	/// <summary>Avoid a title already used anywhere in the world while the draw budget allows.
 	/// Off reproduces the pre-census behaviour (per-act uniqueness only); the census uses it for the baseline.</summary>
 	public bool WorldUniqueness = true;
+	private NameEngine.UniqueOptions _cachedSongOpts;
+	private bool _cachedSongOptsWorldUnique;
+	private bool _cachedSongOptsTitleSel;
 	private NameEngine.UniqueOptions SongOpts {
 		get {
-			if (!WorldUniqueness && !TitleSelection.Enabled) return null;
-			return new NameEngine.UniqueOptions {
-				SoftTaken = WorldUniqueness ? WorldFull : null, SoftRecord = WorldUniqueness ? RecordWorld : null, SoftAttempts = 24,
-				Finalize = TitleSelection.Enabled ? TitlePolish.Title : null,
-				Accept = TitleSelection.Enabled ? t => !_acts.IsReservedSong(t) : null,
+			bool world = WorldUniqueness;
+			bool sel = TitleSelection.Enabled;
+			if (!world && !sel) return null;
+			if (_cachedSongOpts != null && _cachedSongOptsWorldUnique == world && _cachedSongOptsTitleSel == sel)
+				return _cachedSongOpts;
+			_cachedSongOptsWorldUnique = world;
+			_cachedSongOptsTitleSel = sel;
+			return _cachedSongOpts = new NameEngine.UniqueOptions {
+				SoftTaken = world ? WorldFull : null, SoftRecord = world ? RecordWorld : null, SoftAttempts = 24,
+				Finalize = sel ? TitlePolish.Title : null,
+				Accept = sel ? t => !_acts.IsReservedSong(t) : null,
 			};
 		}
 	}

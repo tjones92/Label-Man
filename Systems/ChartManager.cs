@@ -325,10 +325,73 @@ public partial class ChartManager : Node {
 	// These private scratch objects never leave a clearing pass. Reuse them rather
 	// than allocating one object per active record per region every week.
 	private readonly List<MarketIntent> marketIntentScratch = new();
+	private readonly Dictionary<string, List<MarketIntent>> intentsByRegionScratch = new(StringComparer.Ordinal);
+	private readonly List<MarketIntent> singleScratch = new();
+	private readonly List<MarketIntent> albumScratch = new();
+	[ThreadStatic] private static List<MarketIntent> positiveScratch;
+	private readonly List<MarketIntent> residualScratch = new();
+	[ThreadStatic] private static List<MarketIntent> largestRemainderResult;
 	private readonly List<int> localPromotionLimits = new(), localPromotionServiceable = new();
 	private readonly List<string> localPromotionRegions = new();
 	// Per region this week: shifted minus pre-shift single serviceable intent (0 when off).
 	private readonly Dictionary<string, long> localPromotionShift = new(StringComparer.Ordinal);
+	// Reusable clearing/ranking/cull scratch collections.
+	private readonly Dictionary<string, MarketClearingRegionalSummary> summariesByRegionScratch = new(StringComparer.Ordinal);
+	private readonly Dictionary<Genre, float> albumSubstitutionByGenreScratch = new();
+	private readonly List<RecordRuntimeData> localSalesRankSinglesScratch = new();
+	private readonly List<(int Units, string Id, RegionalRecordData Data)> localSalesRankScratch = new();
+	private readonly List<RecordRuntimeData> cullExpiredScratch = new();
+	private readonly List<RecordRuntimeData> cullToRetireScratch = new();
+	private readonly HashSet<RecordRuntimeData> cullRetiredScratch = new();
+	private readonly List<RecordRuntimeData> rankingSinglesScratch = new();
+	private readonly List<(RecordRuntimeData Record, float Points, int Units)> rawRankingScratch = new();
+	private readonly List<(RecordRuntimeData Record, int RawPosition, int EffectivePosition)> inertiaRankingScratch = new();
+	private readonly List<RecordRuntimeData> albumRankingScratch = new();
+	private readonly Dictionary<RecordRuntimeData, float> albumPointsCacheScratch = new();
+	private readonly List<SpilloverFlowEdge>[] spilloverGraphScratch = BuildSpilloverGraph(9);
+	private int[] spilloverParentNode = new int[9];
+	private int[] spilloverParentEdge = new int[9];
+	private readonly Queue<int> spilloverQueue = new();
+	private readonly List<SpilloverFlowEdge> spilloverTransferEdges = new();
+	private readonly List<MarketClearingRegionalSummary> spilloverDonors = new();
+	private readonly List<MarketClearingRegionalSummary> spilloverRecipients = new();
+	private readonly Dictionary<string, int> spilloverDonorIndex = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, int> spilloverRecipientIndex = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, int> spilloverImports = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, List<MarketSpilloverTransfer>> spilloverByRecipient = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, MarketRegion> regionById = new(StringComparer.Ordinal);
+	private string[] sortedRegionIds = Array.Empty<string>();
+	private string[] hubCityIds = Array.Empty<string>();
+	private readonly Dictionary<(AILabel, int), float> restockReachCache = new();
+	private static readonly string[] LabelTierNames = BuildEnumNames<LabelTier>();
+	private static readonly string[] GenreNames = BuildEnumNames<Genre>();
+	private static string[] BuildEnumNames<T>() where T : struct, Enum {
+		var values = Enum.GetValues<T>();
+		int max = 0;
+		foreach (var v in values) {
+			int i = Convert.ToInt32(v);
+			if (i > max) max = i;
+		}
+		var names = new string[max + 1];
+		foreach (var v in values) {
+			int i = Convert.ToInt32(v);
+			if (i >= 0) names[i] = v.ToString();
+		}
+		return names;
+	}
+	private static string LabelTierName(LabelTier tier) {
+		int idx = (int)tier;
+		return (uint)idx < (uint)LabelTierNames.Length ? LabelTierNames[idx] ?? tier.ToString() : tier.ToString();
+	}
+	private static string GenreName(Genre genre) {
+		int idx = (int)genre;
+		return (uint)idx < (uint)GenreNames.Length ? GenreNames[idx] ?? genre.ToString() : genre.ToString();
+	}
+	private static List<SpilloverFlowEdge>[] BuildSpilloverGraph(int size) {
+		var g = new List<SpilloverFlowEdge>[size];
+		for (int i = 0; i < size; i++) g[i] = new List<SpilloverFlowEdge>();
+		return g;
+	}
 
 	internal readonly struct FormatClearingBudget {
 		public readonly int Single, Album;
@@ -346,6 +409,9 @@ public partial class ChartManager : Node {
 
 	// Artist heat cache
 	private Dictionary<string, float> artistHeatCache = new Dictionary<string, float>();
+	private readonly Dictionary<string, float> artistAuraCache = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, List<RecordRuntimeData>> artistRecordsScratch = new(StringComparer.Ordinal);
+	private readonly List<string> artistRecordOrderScratch = new();
 	private Dictionary<string, ArtistHeatAttribution.HeatSplit> artistHeatAttributionCache = new Dictionary<string, ArtistHeatAttribution.HeatSplit>();
 	private int artistHeatCacheWeek = -1;
 
@@ -671,9 +737,29 @@ public partial class ChartManager : Node {
 
 	private void InitializeRegions() {
 		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
+		RebuildRegionCaches();
 		foreach (var region in allRegions) {
 			region.InitializeRuntimeState(year);
 		}
+	}
+
+	private void RebuildRegionCaches() {
+		regionById.Clear();
+		if (allRegions == null || allRegions.Length == 0) {
+			sortedRegionIds = Array.Empty<string>();
+			hubCityIds = Array.Empty<string>();
+			return;
+		}
+		var ids = new string[allRegions.Length];
+		hubCityIds = new string[allRegions.Length];
+		for (int i = 0; i < allRegions.Length; i++) {
+			MarketRegion r = allRegions[i];
+			regionById[r.regionId] = r;
+			ids[i] = r.regionId;
+			hubCityIds[i] = DistanceModel.GetHubCityIdForRegion(r.regionId);
+		}
+		Array.Sort(ids, StringComparer.Ordinal);
+		sortedRegionIds = ids;
 	}
 
 	private void GenerateAILabelsIfNeeded() {
@@ -765,7 +851,8 @@ public partial class ChartManager : Node {
 	}
 
 	public MarketRegion GetRegionById(string regionId) {
-		return allRegions.FirstOrDefault(r => r.regionId == regionId);
+		if (regionById.Count == 0 && allRegions != null && allRegions.Length > 0) RebuildRegionCaches();
+		return regionId != null && regionById.TryGetValue(regionId, out MarketRegion region) ? region : null;
 	}
 
 	// ========================================================================
@@ -800,6 +887,7 @@ public partial class ChartManager : Node {
 	private float CalculateArtistHeat(string artistId, ReleaseFormat format, RecordRuntimeData self = null) {
 		if (artistHeatCacheWeek != currentChartWeek) {
 			artistHeatCache.Clear();
+			artistAuraCache.Clear();
 			artistHeatAttributionCache.Clear();
 			artistHeatParts.Clear();
 			artistHeatCacheWeek = currentChartWeek;
@@ -811,17 +899,32 @@ public partial class ChartManager : Node {
 						OffChartHitHeat(hit.peakPosition, currentChartWeek - hit.lastChartedWeek.Value, HitHeatHalfLife);
 			}
 
-			var artistRecords = allRecords
-				.Where(r => r.currentPosition > 0 || r.peakPosition > 0)
-				.GroupBy(r => r.baseRecord.artistId);
+			for (int i = 0; i < artistRecordOrderScratch.Count; i++)
+				artistRecordsScratch[artistRecordOrderScratch[i]].Clear();
+			artistRecordOrderScratch.Clear();
+			for (int i = 0; i < allRecords.Count; i++) {
+				RecordRuntimeData r = allRecords[i];
+				if (r.currentPosition <= 0 && r.peakPosition <= 0) continue;
+				string aid = r.baseRecord.artistId;
+				if (!artistRecordsScratch.TryGetValue(aid, out var list)) {
+					artistRecordsScratch[aid] = list = new List<RecordRuntimeData>();
+				}
+				if (list.Count == 0) artistRecordOrderScratch.Add(aid);
+				list.Add(r);
+			}
 
-			foreach (var group in artistRecords) {
+			bool needAttribution = (ArtistHeatAttribution.AdjustsSingles && IsGenreMarketV2Live) || ArtistHeatAttribution.TraceWeek(currentChartWeek);
+			int year = needAttribution ? (TimeManager.Instance?.CurrentDate.year ?? 1960) : 1960;
+			for (int g = 0; g < artistRecordOrderScratch.Count; g++) {
+				string groupKey = artistRecordOrderScratch[g];
+				List<RecordRuntimeData> group = artistRecordsScratch[groupKey];
 				float heat = 0f;
 				int hitCount = 0;
 
-				foreach (var record in group) {
+				for (int j = 0; j < group.Count; j++) {
+					var record = group[j];
 					if (UsesDecayingHitHeat(record)) {
-						retiredHitHeat[group.Key] = retiredHitHeat.GetValueOrDefault(group.Key) +
+						retiredHitHeat[groupKey] = retiredHitHeat.GetValueOrDefault(groupKey) +
 							OffChartHitHeat(record.peakPosition, GetWeeksSinceLastCharted(record), HitHeatHalfLife);
 						continue;
 					}
@@ -842,13 +945,13 @@ public partial class ChartManager : Node {
 					}
 				}
 
-				if (SelfExcludedArtistHeat.Enabled) artistHeatParts[group.Key] = (heat, hitCount);
+				if (SelfExcludedArtistHeat.Enabled) artistHeatParts[groupKey] = (heat, hitCount);
 				heat += Mathf.Min(hitCount * 0.05f, 0.3f);
-				artistHeatCache[group.Key] = Mathf.Clamp(heat, 0f, 1f);
-				if ((ArtistHeatAttribution.AdjustsSingles && IsGenreMarketV2Live) || ArtistHeatAttribution.TraceWeek(currentChartWeek)) {
+				artistHeatCache[groupKey] = Mathf.Clamp(heat, 0f, 1f);
+				if (needAttribution) {
 					var split = ArtistHeatAttribution.Describe(group.Where(record => !UsesDecayingHitHeat(record)), heat);
-					artistHeatAttributionCache[group.Key] = split;
-					ArtistHeatAttribution.CaptureHeat(currentChartWeek, TimeManager.Instance?.CurrentDate.year ?? 1960, group.Key, split);
+					artistHeatAttributionCache[groupKey] = split;
+					ArtistHeatAttribution.CaptureHeat(currentChartWeek, year, groupKey, split);
 				}
 			}
 		}
@@ -884,13 +987,16 @@ public partial class ChartManager : Node {
 		return radioHeat;
 	}
 
-	private static float ApplyArtistHeatAura(string artistId, float baseHeat) {
+	private float ApplyArtistHeatAura(string artistId, float baseHeat) {
 		// The Shark's promotion machine adds a standing push (Scouting Mechanic Phase 5), reaching even
 		// a not-yet-charting act the cache above omits. Inert (None -> +0) when managers are off.
-		SimulatedArtist heatArtist = ArtistManager.Instance?.GetArtist(artistId);
-		if (heatArtist != null)
-			baseHeat = Mathf.Clamp(baseHeat + ManagerProfile.Of(heatArtist.manager).ChartVisibilityAura, 0f, 1f);
-		return baseHeat;
+		if (artistId == null) return baseHeat;
+		if (!artistAuraCache.TryGetValue(artistId, out float aura)) {
+			SimulatedArtist heatArtist = ArtistManager.Instance?.GetArtist(artistId);
+			aura = heatArtist != null ? ManagerProfile.Of(heatArtist.manager).ChartVisibilityAura : 0f;
+			artistAuraCache[artistId] = aura;
+		}
+		return aura != 0f ? Mathf.Clamp(baseHeat + aura, 0f, 1f) : baseHeat;
 	}
 
 	// ========================================================================
@@ -1028,40 +1134,85 @@ public partial class ChartManager : Node {
 	}
 
 	private void FreezeCompletedWeekSettlement(GameDate date) {
+		if (sortedRegionIds.Length == 0 && allRegions != null && allRegions.Length > 0) RebuildRegionCaches();
+		bool includeCharted = currentChartWeek % 4 == 0;
+		var entries = new CompletedWeekSettlementEntry[allRecords.Count];
+		for (int i = 0; i < allRecords.Count; i++) {
+			RecordRuntimeData record = allRecords[i];
+			Record baseRec = record.baseRecord;
+			AILabel label = GetLabelById(baseRec.labelId);
+			CompletedWeekSettlementRegion[] regions;
+			var rd = record.regionalData;
+			if (rd.Count == sortedRegionIds.Length) {
+				regions = new CompletedWeekSettlementRegion[sortedRegionIds.Length];
+				int outIdx = 0;
+				bool allMatched = true;
+				for (int r = 0; r < sortedRegionIds.Length; r++) {
+					string regId = sortedRegionIds[r];
+					if (!rd.TryGetValue(regId, out RegionalRecordData rv)) { allMatched = false; break; }
+					regions[outIdx++] = new CompletedWeekSettlementRegion {
+						RegionId = regId,
+						RawIntent = Mathf.RoundToInt(rv.rawDemandThisWeek),
+						ServiceableIntent = rv.serviceableIntentThisWeek,
+						FinalCleared = rv.unitsSoldThisWeek,
+						LocalCleared = rv.localClearedThisWeek,
+						SpilloverCleared = rv.spilloverClearedThisWeek,
+						PhysicalBackorders = rv.unitsBackordered,
+						MarketDisplacedDemand = rv.marketDisplacedDemandThisWeek,
+						InventoryMovement = rv.unitsSoldThisWeek,
+						RackUnits = rv.rackUnitsThisWeek
+					};
+				}
+				if (!allMatched) {
+					regions = BuildSortedSettlementRegions(rd);
+				}
+			} else {
+				regions = BuildSortedSettlementRegions(rd);
+			}
+			entries[i] = new CompletedWeekSettlementEntry {
+				Record = record,
+				RecordId = baseRec.recordId,
+				LabelId = baseRec.labelId,
+				LabelTier = label != null ? LabelTierName(label.tier) : "Unknown",
+				Genre = GenreName(baseRec.primaryGenre),
+				Format = baseRec.format,
+				Units = record.unitsThisWeek,
+				RackUnits = record.rackUnitsThisWeek,
+				RetiredAfterSettlement = IsRecordRetirable(record, includeCharted),
+				Regions = regions
+			};
+		}
+		Array.Sort(entries, (a, b) => string.CompareOrdinal(a.RecordId, b.RecordId));
 		lastCompletedWeekSettlement = new CompletedWeekSettlement {
 			SettlementId = currentChartWeek,
 			// Audit checkpoints describe the state reached by this completed tick.
 			// TimeManager advances to that next-week checkpoint after the synchronous
 			// Friday callback, so key settlement years to the same calendar boundary.
 			Date = date.AddDays(7),
-			Entries = allRecords.Select(record => {
-				bool retirementEligible = IsRecordRetirable(record, currentChartWeek % 4 == 0);
-				var entry = new CompletedWeekSettlementEntry {
-					Record = record,
-					RecordId = record.baseRecord.recordId,
-					LabelId = record.baseRecord.labelId,
-					LabelTier = GetLabelById(record.baseRecord.labelId)?.tier.ToString() ?? "Unknown",
-					Genre = record.baseRecord.primaryGenre.ToString(),
-					Format = record.baseRecord.format,
-					Units = record.unitsThisWeek,
-					RackUnits = record.rackUnitsThisWeek,
-					RetiredAfterSettlement = retirementEligible,
-					Regions = record.regionalData.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => new CompletedWeekSettlementRegion {
-						RegionId = pair.Key,
-						RawIntent = Mathf.RoundToInt(pair.Value.rawDemandThisWeek),
-						ServiceableIntent = pair.Value.serviceableIntentThisWeek,
-						FinalCleared = pair.Value.unitsSoldThisWeek,
-						LocalCleared = pair.Value.localClearedThisWeek,
-						SpilloverCleared = pair.Value.spilloverClearedThisWeek,
-						PhysicalBackorders = pair.Value.unitsBackordered,
-						MarketDisplacedDemand = pair.Value.marketDisplacedDemandThisWeek,
-						InventoryMovement = pair.Value.unitsSoldThisWeek,
-						RackUnits = pair.Value.rackUnitsThisWeek
-					}).ToArray()
-				};
-				return entry;
-			}).OrderBy(entry => entry.RecordId, StringComparer.Ordinal).ToArray()
+			Entries = entries
 		};
+	}
+
+	private static CompletedWeekSettlementRegion[] BuildSortedSettlementRegions(Dictionary<string, RegionalRecordData> rd) {
+		var regions = new CompletedWeekSettlementRegion[rd.Count];
+		int idx = 0;
+		foreach (var pair in rd) {
+			RegionalRecordData rv = pair.Value;
+			regions[idx++] = new CompletedWeekSettlementRegion {
+				RegionId = pair.Key,
+				RawIntent = Mathf.RoundToInt(rv.rawDemandThisWeek),
+				ServiceableIntent = rv.serviceableIntentThisWeek,
+				FinalCleared = rv.unitsSoldThisWeek,
+				LocalCleared = rv.localClearedThisWeek,
+				SpilloverCleared = rv.spilloverClearedThisWeek,
+				PhysicalBackorders = rv.unitsBackordered,
+				MarketDisplacedDemand = rv.marketDisplacedDemandThisWeek,
+				InventoryMovement = rv.unitsSoldThisWeek,
+				RackUnits = rv.rackUnitsThisWeek
+			};
+		}
+		Array.Sort(regions, (a, b) => string.CompareOrdinal(a.RegionId, b.RegionId));
+		return regions;
 	}
 
 	public void AcknowledgeSettlementAudit(CompletedWeekSettlement settlement) {
@@ -1309,7 +1460,8 @@ public partial class ChartManager : Node {
 		float acceptanceYear = GetContinuousSimulationYear();
 		float singleOpportunityNormalization = GenreAcceptanceService.GetLiveSingleOpportunityNormalization(
 			allRegions, acceptanceYear, genreMarketLive);
-		var albumSubstitutionByGenre = new Dictionary<Genre, float>();
+		var albumSubstitutionByGenre = albumSubstitutionByGenreScratch;
+		albumSubstitutionByGenre.Clear();
 
 		// === STEP 1: Update global record state ===
 		var stateProfileStart = SimulationPerformanceProfiler.Begin();
@@ -1482,25 +1634,35 @@ public partial class ChartManager : Node {
 		// -- once per record, before anything reads a point total -- is what keeps the ranking, the
 		// mid-chart exit log and the audit telemetry all looking at the same numbers.
 		var chartPoints = new Dictionary<RecordRuntimeData, float>();
-		foreach (var record in allRecords.Where(record => record.baseRecord.format != ReleaseFormat.Album)) {
+		var rankingSingles = rankingSinglesScratch;
+		rankingSingles.Clear();
+		for (int i = 0; i < allRecords.Count; i++) {
+			RecordRuntimeData record = allRecords[i];
+			if (record.baseRecord.format == ReleaseFormat.Album) continue;
+			rankingSingles.Add(record);
 			record.surveySampleThisWeek = ChartSimulator.DrawSurveySample(record.unitsThisWeek, record);
 		}
 		// --chart-regional-rank: each region's ranked sales list, scored once before any point total is read. Off: nothing.
 		RegionalChartRank.UpdateWeek(allRecords, allRegions);
-		foreach (var record in allRecords.Where(record => record.baseRecord.format != ReleaseFormat.Album)) {
+		var rawRankingPairs = rawRankingScratch;
+		rawRankingPairs.Clear();
+		for (int i = 0; i < rankingSingles.Count; i++) {
+			RecordRuntimeData record = rankingSingles[i];
 			float points = ChartSimulator.CalculateChartPoints(record, allRegions);
 			if (record.unitsThisWeek == 0 && points > 0) points *= 0.1f;
 			if (points > 0) {
 				chartPoints[record] = points;
+				rawRankingPairs.Add((record, points, record.unitsThisWeek));
 			}
 		}
 
 		// === STEP 5: Sort by points ===
-		var rawRanking = chartPoints
-			.OrderByDescending(kvp => kvp.Value)
-			.ThenByDescending(kvp => kvp.Key.unitsThisWeek)
-			.Select(kvp => kvp.Key)
-			.ToList();
+		rawRankingPairs.Sort((a, b) => {
+			int cmp = b.Points.CompareTo(a.Points);
+			return cmp != 0 ? cmp : b.Units.CompareTo(a.Units);
+		});
+		var rawRanking = new List<RecordRuntimeData>(rawRankingPairs.Count);
+		for (int i = 0; i < rawRankingPairs.Count; i++) rawRanking.Add(rawRankingPairs[i].Record);
 		// --chart-faller-report-depth: singles past their sales peak and ranked below the depth go unreported. Off: unchanged.
 		var reported = ChartFallerReportDepth.Filter(rawRanking);
 		if (fillOpeningChart && reported.Count < chartSize && reported.Count < rawRanking.Count) {
@@ -1512,27 +1674,23 @@ public partial class ChartManager : Node {
 		}
 		rawRanking = reported;
 
-		var rawPositions = rawRanking
-			.Select((record, index) => new { record, position = index + 1 })
-			.ToDictionary(x => x.record, x => x.position);
-
 		// Rank by the best of raw position and the sales-gated inertia cap. This
 		// preserves relative point order when no record qualifies for protection.
-		var sortedByPoints = rawRanking
-			.Select(record => {
-				int previousPosition = GetInternalPreviousPosition(record);
-				int rawPosition = rawPositions[record];
-				return new {
-					record,
-					rawPosition,
-					effectivePosition = ChartSimulator.GetInertiaPositionCap(record, previousPosition, rawPosition)
-				};
-			})
-			.OrderBy(x => x.effectivePosition)
-			.ThenBy(x => x.rawPosition)
-			.Take(chartSize + BubblingUnderSize)
-			.Select(x => x.record)
-			.ToList();
+		var inertiaRanking = inertiaRankingScratch;
+		inertiaRanking.Clear();
+		for (int i = 0; i < rawRanking.Count; i++) {
+			RecordRuntimeData record = rawRanking[i];
+			int previousPosition = GetInternalPreviousPosition(record);
+			int rawPosition = i + 1;
+			inertiaRanking.Add((record, rawPosition, ChartSimulator.GetInertiaPositionCap(record, previousPosition, rawPosition)));
+		}
+		inertiaRanking.Sort((a, b) => {
+			int cmp = a.EffectivePosition.CompareTo(b.EffectivePosition);
+			return cmp != 0 ? cmp : a.RawPosition.CompareTo(b.RawPosition);
+		});
+		int sortedCount = Math.Min(chartSize + BubblingUnderSize, inertiaRanking.Count);
+		var sortedByPoints = new List<RecordRuntimeData>(sortedCount);
+		for (int i = 0; i < sortedCount; i++) sortedByPoints.Add(inertiaRanking[i].Record);
 
 		LogMidChartExits(chartPoints, rawRanking, sortedByPoints);
 
@@ -1550,12 +1708,17 @@ public partial class ChartManager : Node {
 
 		int albumChartSize = GetAlbumChartSize(TimeManager.Instance?.CurrentDate ?? new GameDate(year, 1, 1));
 		Func<RecordRuntimeData, float> albumPoints = AlbumSimulator.CalculateChartPoints;
+		var albumPointsCache = albumPointsCacheScratch;
+		albumPointsCache.Clear();
 		// --album-chart-blend: rank LPs on a trailing blend of their weekly points. Off: not read.
 		if (AlbumChartBlend.Enabled) {
-			foreach (var record in allRecords) {
+			for (int i = 0; i < allRecords.Count; i++) {
+				RecordRuntimeData record = allRecords[i];
 				if (record.baseRecord.format != ReleaseFormat.Album) continue;
+				float rawPts = AlbumSimulator.CalculateChartPoints(record);
+				if (AlbumChartBlend.FloorsRaw) albumPointsCache[record] = rawPts;
 				bool seed = AlbumChartBlend.Seeds(record.albumChartBlendSeen, record.weeksSinceRelease);
-				record.albumChartBlend = AlbumChartBlend.Next(record.albumChartBlend, AlbumSimulator.CalculateChartPoints(record), seed);
+				record.albumChartBlend = AlbumChartBlend.Next(record.albumChartBlend, rawPts, seed);
 				// --act-lp-audience-net-credit: the same trailing blend over the net points. Off: not written.
 				if (ActLpAudience.NetCredit) record.albumActNetBlend = AlbumChartBlend.Next(record.albumActNetBlend, ActNetAlbumPoints(record), seed);
 				record.albumChartBlendSeen = true;
@@ -1563,24 +1726,56 @@ public partial class ChartManager : Node {
 			albumPoints = record => record.albumChartBlend;
 			// --album-chart-blend-floors-raw: keep the unblended sales rank for the album demand's chart reads.
 			if (AlbumChartBlend.FloorsRaw) {
+				var rawAlbums = albumRankingScratch;
+				rawAlbums.Clear();
+				for (int i = 0; i < allRecords.Count; i++) {
+					RecordRuntimeData record = allRecords[i];
+					if (record.baseRecord.format == ReleaseFormat.Album) rawAlbums.Add(record);
+				}
+				rawAlbums.Sort((a, b) => {
+					float pa = a.unitsThisWeek > 0 ? albumPointsCache[a] : -1f;
+					float pb = b.unitsThisWeek > 0 ? albumPointsCache[b] : -1f;
+					int cmp = pb.CompareTo(pa);
+					return cmp != 0 ? cmp : b.unitsThisWeek.CompareTo(a.unitsThisWeek);
+				});
 				int rank = 0;
-				foreach (var record in allRecords
-					.Where(record => record.baseRecord.format == ReleaseFormat.Album)
-					.OrderByDescending(record => record.unitsThisWeek > 0 ? AlbumSimulator.CalculateChartPoints(record) : -1f)
-					.ThenByDescending(record => record.unitsThisWeek))
+				for (int i = 0; i < rawAlbums.Count; i++) {
+					RecordRuntimeData record = rawAlbums[i];
 					record.albumRawRank = record.unitsThisWeek > 0 && ++rank <= albumChartSize ? rank : 0;
+				}
 			}
 		}
-		var albumRanking = allRecords
-			.Where(record => record.baseRecord.format == ReleaseFormat.Album && record.unitsThisWeek > 0)
-			.OrderByDescending(albumPoints)
-			.ThenByDescending(record => record.unitsThisWeek)
-			.Take(albumChartSize + BubblingUnderSize)
-			.ToList();
+		var albumRanking = albumRankingScratch;
+		albumRanking.Clear();
+		if (AlbumChartBlend.Enabled) {
+			for (int i = 0; i < allRecords.Count; i++) {
+				RecordRuntimeData record = allRecords[i];
+				if (record.baseRecord.format == ReleaseFormat.Album && record.unitsThisWeek > 0) albumRanking.Add(record);
+			}
+			albumRanking.Sort((a, b) => {
+				int cmp = b.albumChartBlend.CompareTo(a.albumChartBlend);
+				return cmp != 0 ? cmp : b.unitsThisWeek.CompareTo(a.unitsThisWeek);
+			});
+		} else {
+			for (int i = 0; i < allRecords.Count; i++) {
+				RecordRuntimeData record = allRecords[i];
+				if (record.baseRecord.format == ReleaseFormat.Album && record.unitsThisWeek > 0) {
+					albumRanking.Add(record);
+					albumPointsCache[record] = AlbumSimulator.CalculateChartPoints(record);
+				}
+			}
+			albumRanking.Sort((a, b) => {
+				int cmp = albumPointsCache[b].CompareTo(albumPointsCache[a]);
+				return cmp != 0 ? cmp : b.unitsThisWeek.CompareTo(a.unitsThisWeek);
+			});
+		}
+		int albumTake = Math.Min(albumChartSize + BubblingUnderSize, albumRanking.Count);
+		var albumRankingList = new List<RecordRuntimeData>(albumTake);
+		for (int i = 0; i < albumTake; i++) albumRankingList.Add(albumRanking[i]);
 		// --act-lp-audience-net-credit: each LP's position net of its act-audience buyers, read by the act's career. Off: not run.
-		if (ActLpAudience.NetCredit) AssignActNetAlbumPositions(allRecords, albumRanking, albumPoints, albumChartSize);
-		AssignChartPositions(albumRanking, triggerEvents, ReleaseFormat.Album, albumChartSize, albumBubblingUnderPositions);
-		currentAlbumChart = albumRanking.Take(albumChartSize).ToList();
+		if (ActLpAudience.NetCredit) AssignActNetAlbumPositions(allRecords, albumRankingList, albumPoints, albumChartSize);
+		AssignChartPositions(albumRankingList, triggerEvents, ReleaseFormat.Album, albumChartSize, albumBubblingUnderPositions);
+		currentAlbumChart = albumRankingList.Take(albumChartSize).ToList();
 		OnAlbumChartCalculated?.Invoke(new List<RecordRuntimeData>(currentAlbumChart));
 		OfferAlbumChartToLandmarkRule(year);
 		UpdateRecordRelevanceClocks();
@@ -1597,7 +1792,12 @@ public partial class ChartManager : Node {
 		SinglesPhenomenon.AdvanceWeek(currentChartWeek);
 		lastMarketClearingSummaries.Clear();
 		lastMarketSpilloverTransfers.Clear();
-		var intentsByRegion = allRegions.ToDictionary(region => region.regionId, _ => new List<MarketIntent>(allRecords.Count), StringComparer.Ordinal);
+		var intentsByRegion = intentsByRegionScratch;
+		foreach (MarketRegion region in allRegions) {
+			if (!intentsByRegion.TryGetValue(region.regionId, out var list))
+				intentsByRegion[region.regionId] = list = new List<MarketIntent>(allRecords.Count);
+			else list.Clear();
+		}
 		localPromotionShift.Clear();
 		BudgetLpChannel.Prepare(allRecords, GetLabelById, currentChartWeek);
 		bool applyFollowerIntent = MediaFollowerDemand.PurchaseIntentCausal;
@@ -1728,7 +1928,9 @@ public partial class ChartManager : Node {
 		// Media's one demand writer (§12.3): after serviceable intent and physical limits, before format budgets.
 		if (MediaDemand.Active && MediaAtmosphereService.HasDemandRequests) ApplyMediaDemand(intentsByRegion, year);
 		var clearingProfileStart = SimulationPerformanceProfiler.Begin();
-		var summariesByRegion = new Dictionary<string, MarketClearingRegionalSummary>(StringComparer.Ordinal);
+		var summariesByRegion = summariesByRegionScratch;
+		summariesByRegion.Clear();
+		long nationalAlbumChannelCapacity = RecordClubChannel.HoldUnits ? NationalAlbumChannelCapacity(allRegions, year) : 0L;
 		// Stage A: retain the accepted common local clearing unchanged.
 		foreach (MarketRegion region in allRegions) {
 			List<MarketIntent> intents = intentsByRegion[region.regionId];
@@ -1740,7 +1942,7 @@ public partial class ChartManager : Node {
 				(AlbumChannelShareEraC0 + AlbumChannelShareEraC1 * albumEra + AlbumChannelShareEraC2 * albumEra * albumEra);
 			int albumChannelCapacity = Mathf.RoundToInt(baseCapacity * albumChannelShare);
 			if (RecordClubChannel.HoldUnits) albumChannelCapacity = RecordClubChannel.HeldAlbumChannelCapacity(albumChannelCapacity,
-				NationalAlbumChannelCapacity(allRegions, year), year);
+				nationalAlbumChannelCapacity, year);
 			int capacity = baseCapacity + albumChannelCapacity;
 			var summary = new MarketClearingRegionalSummary {
 				RegionId = region.regionId,
@@ -1778,16 +1980,27 @@ public partial class ChartManager : Node {
 			summary.AlbumFormatBudget = budget.Album;
 			summary.EffectiveAlbumIntent = budget.EffectiveAlbum;
 			summary.AlbumOverlapPressure = CalculateAlbumIntentOverlapPressure(albumChannelMaturity);
-			var singles = intents.Where(intent => intent.Record.baseRecord.format == ReleaseFormat.Single).ToList();
-			AllocateLocalSingles(singles, budget.Single, summary);
-			AllocateProportionalLocal(intents.Where(intent =>
-				intent.Record.baseRecord.format == ReleaseFormat.Album).ToList(), budget.Album);
-			foreach (MarketIntent intent in intents) {
-				intent.Data.localClearedThisWeek = intent.Cleared;
-				if (intent.Record.baseRecord.format == ReleaseFormat.Album) summary.LocalClearedAlbumUnits += intent.Cleared;
-				else summary.LocalClearedSingleUnits += intent.Cleared;
+			singleScratch.Clear();
+			albumScratch.Clear();
+			for (int i = 0; i < intents.Count; i++) {
+				MarketIntent intent = intents[i];
+				ReleaseFormat fmt = intent.Record.baseRecord.format;
+				if (fmt == ReleaseFormat.Single) singleScratch.Add(intent);
+				else if (fmt == ReleaseFormat.Album) albumScratch.Add(intent);
 			}
-			summary.LocalClearedUnits = intents.Sum(intent => intent.Cleared);
+			AllocateLocalSingles(singleScratch, budget.Single, summary);
+			AllocateProportionalLocal(albumScratch, budget.Album);
+			int localClearedTotal = 0;
+			checked {
+				for (int i = 0; i < intents.Count; i++) {
+					MarketIntent intent = intents[i];
+					intent.Data.localClearedThisWeek = intent.Cleared;
+					if (intent.Record.baseRecord.format == ReleaseFormat.Album) summary.LocalClearedAlbumUnits += intent.Cleared;
+					else summary.LocalClearedSingleUnits += intent.Cleared;
+					localClearedTotal += intent.Cleared;
+				}
+			}
+			summary.LocalClearedUnits = localClearedTotal;
 			summary.UnusedAfterLocal = Mathf.Max(0, capacity - summary.LocalClearedUnits);
 			// The shared policy keeps unused LP purchasing in the LP purse. Only
 			// genuinely idle Single purchasing can back an additional Single sale.
@@ -1951,7 +2164,9 @@ public partial class ChartManager : Node {
 					? audienceUnits : LocalPromotion.LedgerUnits(intent.Cleared, intent.Serviceable, intent.PreShift));
 				if (!album) SinglesPhenomenon.AddSingleUnits(intent.Record.baseRecord, intent.Cleared);
 			}
-			summary.ReconciliationDelta = intents.Sum(intent => intent.Cleared) - summary.ClearedTotalUnits;
+			int intentClearedSum = 0;
+			checked { for (int i = 0; i < intents.Count; i++) intentClearedSum += intents[i].Cleared; }
+			summary.ReconciliationDelta = intentClearedSum - summary.ClearedTotalUnits;
 			if (applyFollowerIntent) BookFanDisplacedBuyers(intents, summary);
 			if (LpCapacityScreen.Audit && summary.ClearedSingleUnits != summary.SingleBeforeLpAddition)
 				throw new InvalidOperationException("LP-only purchasing changed same-state single allocation.");
@@ -1969,7 +2184,8 @@ public partial class ChartManager : Node {
 		// Rack jobbers sell to their own shoppers after the stores have cleared; their units bypass every summary above.
 		if (!BudgetLpChannel.Enabled) RackJobberChannel.ClearWeek(allRecords, allRegions, GetLabelById, currentChartWeek, year, month, triggerEvents);
 		foreach (RecordRuntimeData record in allRecords) {
-			int totalSales = record.regionalData.Values.Sum(data => data.unitsSoldThisWeek);
+			int totalSales = 0;
+			checked { foreach (RegionalRecordData data in record.regionalData.Values) totalSales += data.unitsSoldThisWeek; }
 			ChartSimulator.FinalizeWeeklySales(record, totalSales, followerUnitsThisWeek.GetValueOrDefault(record));
 			if (record.baseRecord.format != ReleaseFormat.Album) ChartSimulator.UpdateSaturation(record, allRegions);
 		}
@@ -2048,38 +2264,66 @@ public partial class ChartManager : Node {
 
 	private void ApplyBoundedRegionalSpillover(Dictionary<string, List<MarketIntent>> intentsByRegion,
 		Dictionary<string, MarketClearingRegionalSummary> summaries) {
-		var donors = summaries.Values.Where(row => row.ExportBudget > 0).OrderBy(row => row.RegionId, StringComparer.Ordinal).ToList();
-		var recipients = summaries.Values.Where(row => row.ImportLimit > 0 &&
-			GetAllocatableResidual(intentsByRegion[row.RegionId], row) > 0)
-			.OrderBy(row => row.RegionId, StringComparer.Ordinal).ToList();
+		var donors = spilloverDonors; donors.Clear();
+		var recipients = spilloverRecipients; recipients.Clear();
+		foreach (MarketClearingRegionalSummary row in summaries.Values) {
+			if (row.ExportBudget > 0) donors.Add(row);
+			if (row.ImportLimit > 0 && GetAllocatableResidual(intentsByRegion[row.RegionId], row) > 0) recipients.Add(row);
+		}
 		if (donors.Count == 0 || recipients.Count == 0) return;
-		var donorIndex = donors.Select((row, index) => (row.RegionId, Node: index + 1)).ToDictionary(pair => pair.RegionId, pair => pair.Node, StringComparer.Ordinal);
-		var recipientIndex = recipients.Select((row, index) => (row.RegionId, Node: index + 1 + donors.Count)).ToDictionary(pair => pair.RegionId, pair => pair.Node, StringComparer.Ordinal);
+		donors.Sort((a, b) => string.CompareOrdinal(a.RegionId, b.RegionId));
+		recipients.Sort((a, b) => string.CompareOrdinal(a.RegionId, b.RegionId));
+		var donorIndex = spilloverDonorIndex; donorIndex.Clear();
+		var recipientIndex = spilloverRecipientIndex; recipientIndex.Clear();
+		for (int i = 0; i < donors.Count; i++) donorIndex[donors[i].RegionId] = i + 1;
+		for (int i = 0; i < recipients.Count; i++) recipientIndex[recipients[i].RegionId] = i + 1 + donors.Count;
 		int source = 0, sink = donors.Count + recipients.Count + 1;
-		var graph = Enumerable.Range(0, sink + 1).Select(_ => new List<SpilloverFlowEdge>()).ToArray();
-		foreach (MarketClearingRegionalSummary donor in donors) AddSpilloverFlowEdge(graph, source, donorIndex[donor.RegionId], donor.ExportBudget);
-		foreach (MarketClearingRegionalSummary recipient in recipients) {
+		var graph = spilloverGraphScratch;
+		int nodeCount = sink + 1;
+		if (nodeCount > spilloverParentNode.Length) {
+			spilloverParentNode = new int[nodeCount];
+			spilloverParentEdge = new int[nodeCount];
+		}
+		if (nodeCount > graph.Length) {
+			graph = BuildSpilloverGraph(nodeCount);
+		} else {
+			for (int i = 0; i < nodeCount; i++) graph[i].Clear();
+		}
+		for (int i = 0; i < donors.Count; i++) {
+			MarketClearingRegionalSummary donor = donors[i];
+			AddSpilloverFlowEdge(graph, source, donorIndex[donor.RegionId], donor.ExportBudget);
+		}
+		for (int i = 0; i < recipients.Count; i++) {
+			MarketClearingRegionalSummary recipient = recipients[i];
 			int residual = GetAllocatableResidual(intentsByRegion[recipient.RegionId], recipient);
 			AddSpilloverFlowEdge(graph, recipientIndex[recipient.RegionId], sink, Mathf.Min(residual, recipient.ImportLimit));
 		}
-		var transferEdges = new List<SpilloverFlowEdge>();
-		foreach (MarketClearingRegionalSummary donor in donors) {
-			foreach (string neighborId in GetNeighborRegionIds(donor.RegionId).OrderBy(id => id, StringComparer.Ordinal)) {
+		var transferEdges = spilloverTransferEdges; transferEdges.Clear();
+		for (int i = 0; i < donors.Count; i++) {
+			MarketClearingRegionalSummary donor = donors[i];
+			int donorNode = donorIndex[donor.RegionId];
+			string[] neighbors = GetNeighborRegionIds(donor.RegionId);
+			for (int j = 0; j < neighbors.Length; j++) {
+				string neighborId = neighbors[j];
 				if (!recipientIndex.TryGetValue(neighborId, out int recipientNode)) continue;
-				transferEdges.Add(AddSpilloverFlowEdge(graph, donorIndex[donor.RegionId], recipientNode, donor.ExportBudget,
+				transferEdges.Add(AddSpilloverFlowEdge(graph, donorNode, recipientNode, donor.ExportBudget,
 					donor.RegionId, neighborId));
 			}
 		}
 		// Edmonds-Karp is compact, deterministic under the sorted graph construction,
 		// and exact for this small fixed regional graph.
+		int[] parentNode = spilloverParentNode;
+		int[] parentEdge = spilloverParentEdge;
+		Queue<int> queue = spilloverQueue;
 		while (true) {
-			var parentNode = Enumerable.Repeat(-1, graph.Length).ToArray();
-			var parentEdge = Enumerable.Repeat(-1, graph.Length).ToArray();
-			var queue = new Queue<int>(); queue.Enqueue(source); parentNode[source] = source;
+			Array.Fill(parentNode, -1, 0, nodeCount);
+			Array.Fill(parentEdge, -1, 0, nodeCount);
+			queue.Clear(); queue.Enqueue(source); parentNode[source] = source;
 			while (queue.Count > 0 && parentNode[sink] < 0) {
 				int node = queue.Dequeue();
-				for (int edgeIndex = 0; edgeIndex < graph[node].Count; edgeIndex++) {
-					SpilloverFlowEdge edge = graph[node][edgeIndex];
+				var edges = graph[node];
+				for (int edgeIndex = 0; edgeIndex < edges.Count; edgeIndex++) {
+					SpilloverFlowEdge edge = edges[edgeIndex];
 					if (edge.Capacity <= 0 || parentNode[edge.To] >= 0) continue;
 					parentNode[edge.To] = node; parentEdge[edge.To] = edgeIndex; queue.Enqueue(edge.To);
 				}
@@ -2092,8 +2336,9 @@ public partial class ChartManager : Node {
 				edge.Capacity -= pushed; graph[node][edge.Reverse].Capacity += pushed;
 			}
 		}
-		var imports = new Dictionary<string, int>(StringComparer.Ordinal);
-		foreach (SpilloverFlowEdge edge in transferEdges) {
+		var imports = spilloverImports; imports.Clear();
+		for (int i = 0; i < transferEdges.Count; i++) {
+			SpilloverFlowEdge edge = transferEdges[i];
 			int transfer = edge.InitialCapacity - edge.Capacity;
 			if (transfer <= 0) continue;
 			MarketClearingRegionalSummary donor = summaries[edge.DonorRegionId], recipient = summaries[edge.RecipientRegionId];
@@ -2105,22 +2350,50 @@ public partial class ChartManager : Node {
 				RecipientImportLimit = recipient.ImportLimit,
 				TransferredCapacity = transfer });
 		}
+		var residualIntents = residualScratch;
 		foreach (var pair in imports.OrderBy(pair => pair.Key, StringComparer.Ordinal)) {
 			MarketClearingRegionalSummary summary = summaries[pair.Key];
-			int remainingAlbumBudget = Mathf.Max(0, summary.AlbumFormatBudget -
-				intentsByRegion[pair.Key].Where(intent => intent.Record.baseRecord.format == ReleaseFormat.Album)
-					.Sum(intent => intent.Cleared));
-			List<MarketIntent> residualIntents = intentsByRegion[pair.Key]
-				.Where(intent => SpilloverResidual(intent) > 0 &&
-					(intent.Record.baseRecord.format != ReleaseFormat.Album || remainingAlbumBudget > 0)).ToList();
+			List<MarketIntent> regIntents = intentsByRegion[pair.Key];
+			int albumClearedSum = 0;
+			checked {
+				for (int i = 0; i < regIntents.Count; i++)
+					if (regIntents[i].Record.baseRecord.format == ReleaseFormat.Album) albumClearedSum += regIntents[i].Cleared;
+			}
+			int remainingAlbumBudget = Mathf.Max(0, summary.AlbumFormatBudget - albumClearedSum);
+			residualIntents.Clear();
+			for (int i = 0; i < regIntents.Count; i++) {
+				MarketIntent intent = regIntents[i];
+				if (SpilloverResidual(intent) > 0 &&
+					(intent.Record.baseRecord.format != ReleaseFormat.Album || remainingAlbumBudget > 0))
+					residualIntents.Add(intent);
+			}
 			AllocateProportionalSpillover(residualIntents, pair.Value);
-			summary.SpilloverClearedUnits = residualIntents.Sum(intent => intent.SpilloverCleared);
+			int spillSum = 0;
+			checked { for (int i = 0; i < residualIntents.Count; i++) spillSum += residualIntents[i].SpilloverCleared; }
+			summary.SpilloverClearedUnits = spillSum;
 		}
 		// Attribute recipient format results across its inbound edges deterministically.
-		foreach (IGrouping<string, MarketSpilloverTransfer> group in lastMarketSpilloverTransfers.GroupBy(row => row.RecipientRegionId)) {
-			int single = intentsByRegion[group.Key].Where(intent => intent.Record.baseRecord.format == ReleaseFormat.Single).Sum(intent => intent.SpilloverCleared);
-			single = Mathf.Clamp(single, 0, group.Sum(row => row.TransferredCapacity));
-			AllocateTransferFormats(group.OrderBy(row => row.DonorRegionId, StringComparer.Ordinal).ToList(), single);
+		var byRecipient = spilloverByRecipient;
+		foreach (var list in byRecipient.Values) list.Clear();
+		for (int i = 0; i < lastMarketSpilloverTransfers.Count; i++) {
+			MarketSpilloverTransfer row = lastMarketSpilloverTransfers[i];
+			if (!byRecipient.TryGetValue(row.RecipientRegionId, out var list))
+				byRecipient[row.RecipientRegionId] = list = new List<MarketSpilloverTransfer>();
+			list.Add(row);
+		}
+		foreach (var pair in byRecipient) {
+			List<MarketSpilloverTransfer> group = pair.Value;
+			if (group.Count == 0) continue;
+			List<MarketIntent> regIntents = intentsByRegion[pair.Key];
+			int single = 0, transferred = 0;
+			checked {
+				for (int i = 0; i < regIntents.Count; i++)
+					if (regIntents[i].Record.baseRecord.format == ReleaseFormat.Single) single += regIntents[i].SpilloverCleared;
+				for (int i = 0; i < group.Count; i++) transferred += group[i].TransferredCapacity;
+			}
+			single = Mathf.Clamp(single, 0, transferred);
+			group.Sort((a, b) => string.CompareOrdinal(a.DonorRegionId, b.DonorRegionId));
+			AllocateTransferFormats(group, single);
 		}
 	}
 
@@ -2212,7 +2485,8 @@ public partial class ChartManager : Node {
 	}
 
 	private static void AllocateProportionalSpillover(List<MarketIntent> intents, int capacity, bool spillover = true) {
-		int total = intents.Sum(SpilloverResidual);
+		int total = 0;
+		checked { for (int i = 0; i < intents.Count; i++) total += SpilloverResidual(intents[i]); }
 		int allocated = Mathf.Min(Mathf.Max(0, capacity), total);
 		if (allocated == 0 || total == 0) return;
 		int assigned = 0;
@@ -2234,11 +2508,34 @@ public partial class ChartManager : Node {
 
 	// The intents that take the leftover units: largest fraction first, then record id. Fractions are never negative, so
 	// when enough are positive the winners are all among them and the zero-fraction catalogue need not be sorted.
-	private static IEnumerable<MarketIntent> LargestRemainders(List<MarketIntent> intents, int remaining) {
-		if (remaining <= 0) return Enumerable.Empty<MarketIntent>();
-		List<MarketIntent> positive = intents.Where(intent => intent.Fraction > 0f).ToList();
-		return (positive.Count >= remaining ? positive : intents).OrderByDescending(intent => intent.Fraction)
-			.ThenBy(intent => intent.Record.baseRecord.recordId, StringComparer.Ordinal).Take(remaining);
+	private static List<MarketIntent> LargestRemainders(List<MarketIntent> intents, int remaining) {
+		var result = largestRemainderResult ??= new();
+		result.Clear();
+		if (remaining <= 0) return result;
+		var positive = positiveScratch ??= new();
+		positive.Clear();
+		for (int i = 0; i < intents.Count; i++) {
+			MarketIntent intent = intents[i];
+			if (intent.Fraction > 0f) positive.Add(intent);
+		}
+		List<MarketIntent> source = positive.Count >= remaining ? positive : intents;
+		if (ReferenceEquals(source, positive)) {
+			source.Sort((a, b) => {
+				int cmp = b.Fraction.CompareTo(a.Fraction);
+				return cmp != 0 ? cmp : string.CompareOrdinal(a.Record.baseRecord.recordId, b.Record.baseRecord.recordId);
+			});
+		} else {
+			positive.Clear();
+			positive.AddRange(intents);
+			positive.Sort((a, b) => {
+				int cmp = b.Fraction.CompareTo(a.Fraction);
+				return cmp != 0 ? cmp : string.CompareOrdinal(a.Record.baseRecord.recordId, b.Record.baseRecord.recordId);
+			});
+			source = positive;
+		}
+		int count = Math.Min(remaining, source.Count);
+		for (int i = 0; i < count; i++) result.Add(source[i]);
+		return result;
 	}
 
 	/// <summary>
@@ -2269,7 +2566,8 @@ public partial class ChartManager : Node {
 	}
 
 	private static void AllocateProportionalLocal(List<MarketIntent> intents, int budget, float exponent = 1f, bool phenomenon = false) {
-		int total = intents.Sum(intent => intent.Serviceable);
+		int total = 0;
+		checked { for (int i = 0; i < intents.Count; i++) total += intents[i].Serviceable; }
 		int allocated = Mathf.Min(Mathf.Max(0, budget), total);
 		if (allocated == 0 || total == 0) return;
 		int assigned = 0;
@@ -2366,15 +2664,31 @@ public partial class ChartManager : Node {
 		Mathf.FloorToInt(Mathf.Max(0, unusedAfterLocal) * SpilloverMaximumExportShare);
 
 	private static void AllocateTransferFormats(List<MarketSpilloverTransfer> transfers, int singleUnits) {
-		int total = transfers.Sum(row => row.TransferredCapacity), assigned = 0;
-		var fractions = new Dictionary<MarketSpilloverTransfer, float>();
-		foreach (MarketSpilloverTransfer transfer in transfers) {
-			float exact = transfer.TransferredCapacity * (float)singleUnits / Mathf.Max(1, total);
-			transfer.ClearedSingleUnits = Mathf.FloorToInt(exact); transfer.ClearedAlbumUnits = transfer.TransferredCapacity - transfer.ClearedSingleUnits;
-			assigned += transfer.ClearedSingleUnits; fractions[transfer] = exact - transfer.ClearedSingleUnits;
+		int total = 0, assigned = 0;
+		checked { for (int i = 0; i < transfers.Count; i++) total += transfers[i].TransferredCapacity; }
+		var fractions = new float[transfers.Count];
+		int denom = Mathf.Max(1, total);
+		for (int i = 0; i < transfers.Count; i++) {
+			MarketSpilloverTransfer transfer = transfers[i];
+			float exact = transfer.TransferredCapacity * (float)singleUnits / denom;
+			transfer.ClearedSingleUnits = Mathf.FloorToInt(exact);
+			transfer.ClearedAlbumUnits = transfer.TransferredCapacity - transfer.ClearedSingleUnits;
+			assigned += transfer.ClearedSingleUnits;
+			fractions[i] = exact - transfer.ClearedSingleUnits;
 		}
-		foreach (MarketSpilloverTransfer transfer in transfers.OrderByDescending(row => fractions[row]).ThenBy(row => row.DonorRegionId, StringComparer.Ordinal).Take(singleUnits - assigned)) {
-			transfer.ClearedSingleUnits++; transfer.ClearedAlbumUnits--;
+		int remaining = singleUnits - assigned;
+		if (remaining <= 0) return;
+		var order = new int[transfers.Count];
+		for (int i = 0; i < order.Length; i++) order[i] = i;
+		Array.Sort(order, (a, b) => {
+			int cmp = fractions[b].CompareTo(fractions[a]);
+			return cmp != 0 ? cmp : string.CompareOrdinal(transfers[a].DonorRegionId, transfers[b].DonorRegionId);
+		});
+		int take = Math.Min(remaining, order.Length);
+		for (int i = 0; i < take; i++) {
+			MarketSpilloverTransfer transfer = transfers[order[i]];
+			transfer.ClearedSingleUnits++;
+			transfer.ClearedAlbumUnits--;
 		}
 	}
 
@@ -2406,13 +2720,19 @@ public partial class ChartManager : Node {
 	/// ranked LPs can place: an unranked LP's net points sit below every ranked one.</summary>
 	private static void AssignActNetAlbumPositions(List<RecordRuntimeData> allRecords, List<RecordRuntimeData> ranking,
 		Func<RecordRuntimeData, float> points, int chartSize) {
-		foreach (var record in allRecords)
-			if (record.baseRecord.format == ReleaseFormat.Album) record.albumActNetPosition = 0;
-		float[] rankedPoints = ranking.Select(points).ToArray();
-		for (int i = 0; i < ranking.Count; i++) {
+		for (int i = 0; i < allRecords.Count; i++)
+			if (allRecords[i].baseRecord.format == ReleaseFormat.Album) allRecords[i].albumActNetPosition = 0;
+		int count = ranking.Count;
+		if (count == 0) return;
+		float[] rankedPoints = new float[count];
+		for (int i = 0; i < count; i++) rankedPoints[i] = points(ranking[i]);
+		float[] others = count > 1 ? new float[count - 1] : Array.Empty<float>();
+		for (int i = 0; i < count; i++) {
 			var record = ranking[i];
+			if (i > 0) Array.Copy(rankedPoints, 0, others, 0, i);
+			if (i + 1 < count) Array.Copy(rankedPoints, i + 1, others, i, count - i - 1);
 			float net = AlbumChartBlend.Enabled ? record.albumActNetBlend : ActNetAlbumPoints(record);
-			record.albumActNetPosition = ActLpAudience.NetPosition(net, rankedPoints.Where((_, j) => j != i), chartSize);
+			record.albumActNetPosition = ActLpAudience.NetPosition(net, others, chartSize);
 		}
 	}
 
@@ -2447,20 +2767,37 @@ public partial class ChartManager : Node {
 
 	internal event System.Action<RegionalRecordData, bool, int, int, int> RestockReported;
 	private void RestockHotRecords() {
+		restockReachCache.Clear();
+		if (hubCityIds.Length != allRegions.Length) RebuildRegionCaches();
+		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
+		float rackEraWeight = ChartSimulator.GetRackJobberEraWeight(year);
+		float albumMaturity = AlbumModel.GetRetailFulfillmentMaturity(year);
+		bool live = GenreMarketV2.Enabled && IsGenreMarketV2Live;
 		foreach (var record in allRecords) {
 			AILabel label = GetLabelById(record.baseRecord.labelId);
 			if (label == null) continue;
+			string recordId = record.baseRecord?.recordId;
+			bool isPlayerOwned = record.baseRecord.isPlayerOwned;
+			bool isAlbum = record.baseRecord.format == ReleaseFormat.Album;
+			var grantedRegions = label.activeDeal?.grantedRegions;
+			bool captureBreakoutDiagnostic = !isPlayerOwned &&
+				record.weeksSinceRelease >= 1 &&
+				record.weeksSinceRelease <= 14;
+			bool albumUnchartedEligible = isAlbum && live &&
+				(record.weeksSinceRelease < Mathf.Max(0, albumChartedToleranceWeeks * 3) ||
+				 (record.weeksOnChart > 0 && GetWeeksSinceLastCharted(record) < Mathf.Max(0, albumNeverChartedToleranceWeeks)));
 
-			foreach (var region in allRegions) {
+			for (int rIdx = 0; rIdx < allRegions.Length; rIdx++) {
+				MarketRegion region = allRegions[rIdx];
 				if (!record.regionalData.TryGetValue(region.regionId, out var data)) continue;
-				bool isCovered = label.HasDistributionInRegionForRecord(region.regionId, record.baseRecord?.recordId);
+				bool isCovered = label.HasDistributionInRegionForRecord(region.regionId, recordId);
 
 				// A player record reaches a region's shops only where the label placed a wholesale line (covered);
 				// everywhere else it sells out of the trunk, settled in PlayerDesk, not the store engine. The
 				// rack-jobber restock below would otherwise refill an uncovered region's shelves once the record
 				// proved out on the chart -- reintroducing the phantom national sales (and distributor skim) that
 				// the release-time seed guard removes. Inert for AI records (never player-owned).
-				if (record.baseRecord.isPlayerOwned && !isCovered) continue;
+				if (isPlayerOwned && !isCovered) continue;
 				// Regional sync 5a: nothing ships to a region the record has not reached; its held stock lands on arrival.
 				if (data.awaitingArrival) continue;
 				// --away-restock-lag (§105): a small label's reorder outside its footprint lands L weeks on; none while one is in transit.
@@ -2469,21 +2806,16 @@ public partial class ChartManager : Node {
 
 				// --earned-indie-coverage: a charted non-Major record's uncovered regions move toward covered service. 0 when off.
 				float earnedCoverage = isCovered ? 0f : EarnedIndieCoverage.For(label, record.currentPosition);
-				int stockBeforeSales = data.unitsInStores + LocalPromotion.Units(data, LocalPromotion.FeedbackGroup.Restock);
 				// LocalRetailExposure: one-stops and rack jobbers reorder a single on their own territory's sales list.
-				int retailPosition = LocalRetailExposure.Enabled && IsGenreMarketV2Live && record.baseRecord.format != ReleaseFormat.Album
+				int retailPosition = LocalRetailExposure.Enabled && IsGenreMarketV2Live && !isAlbum
 					? LocalRetailExposure.TradePosition(record.currentPosition, data) : record.currentPosition;
 				bool specialistUnchartedService = IsSpecialistUnchartedRestockEligible(record.baseRecord.primaryGenre,
-					GenreMarketV2.Enabled && IsGenreMarketV2Live, data.unitsBackordered, data.rawDemandThisWeek);
-				bool albumUnchartedService = IsAlbumUnchartedRestockEligible(record.baseRecord.format,
-					GenreMarketV2.Enabled && IsGenreMarketV2Live, data.unitsBackordered, data.rawDemandThisWeek,
-					record.weeksSinceRelease, record.weeksOnChart > 0, GetWeeksSinceLastCharted(record),
-					albumChartedToleranceWeeks * 3, albumNeverChartedToleranceWeeks);
-				bool livePhysicalBackorder = GenreMarketV2.Enabled && IsGenreMarketV2Live &&
-					data.unitsBackordered > 0 && data.rawDemandThisWeek > 0f;
+					live, data.unitsBackordered, data.rawDemandThisWeek);
+				bool albumUnchartedService = isAlbum && live && data.unitsBackordered > 0 && data.rawDemandThisWeek > 0f && albumUnchartedEligible;
+				bool livePhysicalBackorder = live && data.unitsBackordered > 0 && data.rawDemandThisWeek > 0f;
 				bool preChartDemandNeedsRestock = retailPosition == 0 &&
 					(data.breakoutScore >= 0.20f || specialistUnchartedService || albumUnchartedService ||
-					 (label.activeDeal?.grantedRegions?.Contains(region.regionId) ?? false)) &&
+					 (grantedRegions?.Contains(region.regionId) ?? false)) &&
 					(data.unitsBackordered > 250 || data.rawDemandThisWeek > data.unitsInStores * 0.45f);
 				bool chartedNeedsRestock = retailPosition > 0 &&
 					(data.unitsBackordered > 500 ||
@@ -2491,9 +2823,8 @@ public partial class ChartManager : Node {
 				bool needsRestock = chartedNeedsRestock || preChartDemandNeedsRestock ||
 					(IsGenreMarketV2Live && LaunchStocking.NeedsReorder(record, data.unitsBackordered, data.rawDemandThisWeek));
 				if (restockInTransit) needsRestock = false;
-				bool captureBreakoutDiagnostic = !record.baseRecord.isPlayerOwned &&
-					record.weeksSinceRelease >= 1 &&
-					record.weeksSinceRelease <= 14;
+				int maxCapacity = 0;
+				bool hasMaxCapacity = false;
 				if (captureBreakoutDiagnostic) {
 					data.breakoutDiagnosticObserved = true;
 					data.breakoutPreRestockStock = data.unitsInStores;
@@ -2501,9 +2832,11 @@ public partial class ChartManager : Node {
 					data.breakoutRequestedRestock = 0;
 					data.breakoutAppliedRestock = 0;
 					float physicalCapacity = RegionalPhysicalCapacity(region, record, data, isCovered, retailPosition);
-					data.breakoutMaxCapacity = Mathf.RoundToInt(physicalCapacity * (isCovered
+					maxCapacity = Mathf.RoundToInt(physicalCapacity * (isCovered
 						? 0.55f + label.distributionStrength * 0.65f
 						: EarnedIndieCoverage.Blend(0.20f, 0.55f + label.distributionStrength * 0.65f, earnedCoverage)));
+					hasMaxCapacity = true;
+					data.breakoutMaxCapacity = maxCapacity;
 					data.breakoutCapacityCapped = false;
 				}
 
@@ -2523,24 +2856,29 @@ public partial class ChartManager : Node {
 					// to retail of section 33.1 stage 2, and it is why a regional label could
 					// have a national hit without a major's branch distribution. It lifts an
 					// uncovered proven record toward -- never past -- a distributed one.
-					float rackService = ChartSimulator.GetRackJobberAccess(retailPosition, data.peakBreakoutScore) *
-						ChartSimulator.GetRackJobberEraWeight(TimeManager.Instance?.CurrentDate.year ?? 1960);
+					float rackService = ChartSimulator.GetRackJobberAccess(retailPosition, data.peakBreakoutScore) * rackEraWeight;
 					if (!isCovered && rackService > 0f)
 						serviceLevel = Mathf.Max(serviceLevel, rackService * ChartSimulator.RackServiceShareOfDistributed *
 							(0.70f + (label.distributionStrength * 0.80f)));
 					if (earnedCoverage > 0f)
 						serviceLevel = EarnedIndieCoverage.Blend(serviceLevel, 0.70f + (label.distributionStrength * 0.80f), earnedCoverage);
 					// DISTANCE-4B: neutral in 4a; 4b applies city-distance reach to restock service.
-					serviceLevel *= DistanceModel.GetEffectiveReach(label, DistanceModel.GetHubCityIdForRegion(region.regionId));
+					var reachKey = (label, rIdx);
+					if (!restockReachCache.TryGetValue(reachKey, out float effectiveReach)) {
+						effectiveReach = DistanceModel.GetEffectiveReach(label, hubCityIds[rIdx]);
+						restockReachCache[reachKey] = effectiveReach;
+					}
+					serviceLevel *= effectiveReach;
 					int restockAmount = CalculateRestockAmount(data.rawDemandThisWeek, data.unitsBackordered,
-						demandSignal, serviceLevel, albumUnchartedService,
-						AlbumModel.GetRetailFulfillmentMaturity(TimeManager.Instance?.CurrentDate.year ?? 1960));
+						demandSignal, serviceLevel, albumUnchartedService, albumMaturity);
 					int requestedRestock = restockAmount;
 
-					float physicalCapacity = RegionalPhysicalCapacity(region, record, data, isCovered, retailPosition);
-					int maxCapacity = Mathf.RoundToInt(physicalCapacity * (isCovered
-						? 0.55f + label.distributionStrength * 0.65f
-						: EarnedIndieCoverage.Blend(0.20f, 0.55f + label.distributionStrength * 0.65f, earnedCoverage)));
+					if (!hasMaxCapacity) {
+						float physicalCapacity = RegionalPhysicalCapacity(region, record, data, isCovered, retailPosition);
+						maxCapacity = Mathf.RoundToInt(physicalCapacity * (isCovered
+							? 0.55f + label.distributionStrength * 0.65f
+							: EarnedIndieCoverage.Blend(0.20f, 0.55f + label.distributionStrength * 0.65f, earnedCoverage)));
+					}
 					restockAmount = Mathf.Min(restockAmount, maxCapacity - data.unitsInStores);
 					obsSignal = demandSignal; obsService = serviceLevel; obsRequested = requestedRestock;
 					obsMax = maxCapacity; obsAfterCeiling = restockAmount;
@@ -2565,7 +2903,7 @@ public partial class ChartManager : Node {
 				}
 				RestockReported?.Invoke(data, isCovered, obsStockBefore, obsRequested, obsShipped);
 				if (RestockObserve.Wants(record, data))
-					RestockObserve.Row(currentChartWeek, TimeManager.Instance?.CurrentDate.year ?? 1960, record, region, data,
+					RestockObserve.Row(currentChartWeek, year, record, region, data,
 						isCovered, label.distributionStrength, needsRestock, livePhysicalBackorder, obsStockBefore, obsBackorders,
 						obsSignal, obsService, obsRequested, obsMax, obsAfterCeiling, obsShipped);
 			}
@@ -2665,6 +3003,8 @@ public partial class ChartManager : Node {
 		float carriedPanelWeight = 0f, totalPanelWeight = 0f;
 		SimulatedArtist heardArtist = (NameRecognitionFloor.Tracking || CellExposure.Enabled) && currentChartWeek > 0
 			&& record.baseRecord.format == ReleaseFormat.Single ? ArtistManager.Instance?.GetArtist(record.baseRecord.artistId) : null;
+		AILabel heardLabel = heardArtist != null && CellExposure.Enabled && CellExposure.BuzzLiking && !CellExposure.BuzzSmooth
+			? GetLabelById(record.baseRecord.labelId) : null;
 		foreach (var region in allRegions) {
 			if (!record.regionalData.TryGetValue(region.regionId, out RegionalRecordData data)) {
 				data = new RegionalRecordData(region.regionId);
@@ -2774,9 +3114,9 @@ public partial class ChartManager : Node {
 					reporterPanelWeight > 0f && stationNetwork != null ? reporterPanelWeight : 0f, data.jukeboxPlay,
 					CellExposure.BuzzLiking && SingleCommercialFit.Applies(record)
 						? CellExposure.BuzzSmooth ? SingleCommercialFit.SmoothBuzz(record, region.regionId)
-							: SingleCommercialFit.Multiplier(record, region.regionId, GetLabelById(record.baseRecord.labelId)) / SingleCommercialFit.Scale
+							: SingleCommercialFit.Multiplier(record, region.regionId, heardLabel ?? GetLabelById(record.baseRecord.labelId)) / SingleCommercialFit.Scale
 						: 1f, CellExposure.DemographicResponse && CellExposure.BuzzLiking
-							? SingleCommercialFit.GroupBuzz(record, region.regionId, GetLabelById(record.baseRecord.labelId)) : null,
+							? SingleCommercialFit.GroupBuzz(record, region.regionId, heardLabel ?? GetLabelById(record.baseRecord.labelId)) : null,
 					CellExposure.ActAffinity ? record.fanAudience?.drawShifts : null);
 			if (RegionalRadioBuildObserve.Wants(record, data))
 				RegionalRadioBuildObserve.Row(currentChartWeek, year, record, region, data, obsBuildAge, obsBuild, obsHeat, obsReach,
@@ -2953,13 +3293,19 @@ public partial class ChartManager : Node {
 	/// seller, ties broken by record id; a single with no sales there is unranked (0). Sorting only, no draws.
 	/// </summary>
 	private void UpdateLocalSalesRanks() {
-		var singles = new List<RecordRuntimeData>();
-		foreach (var record in allRecords) if (record.baseRecord.format != ReleaseFormat.Album) singles.Add(record);
-		var ranked = new List<(int Units, string Id, RegionalRecordData Data)>(singles.Count);
+		var singles = localSalesRankSinglesScratch;
+		singles.Clear();
+		for (int i = 0; i < allRecords.Count; i++) {
+			RecordRuntimeData record = allRecords[i];
+			if (record.baseRecord.format != ReleaseFormat.Album) singles.Add(record);
+		}
+		var ranked = localSalesRankScratch;
 		foreach (MarketRegion region in allRegions) {
 			ranked.Clear();
-			foreach (var record in singles) {
-				if (!record.regionalData.TryGetValue(region.regionId, out RegionalRecordData data)) continue;
+			string regionId = region.regionId;
+			for (int i = 0; i < singles.Count; i++) {
+				RecordRuntimeData record = singles[i];
+				if (!record.regionalData.TryGetValue(regionId, out RegionalRecordData data)) continue;
 				data.localSalesRank = 0;
 				int localUnits = RegionalAudience.LocalSignalUnits(data);
 				if (localUnits > 0) ranked.Add((localUnits, record.baseRecord.recordId, data));
@@ -2995,6 +3341,8 @@ public partial class ChartManager : Node {
 		int velocityCount = 0;
 		int unmetDemand = 0;
 		int coveredCount = 0;
+		SimulatedArtist breakoutArtist = ActHistory.Enabled && record.baseRecord.artistId != null
+			? ArtistManager.Instance?.GetArtist(record.baseRecord.artistId) : null;
 
 		foreach (MarketRegion region in allRegions) {
 			if (!record.regionalData.TryGetValue(region.regionId, out RegionalRecordData data)) continue;
@@ -3075,8 +3423,8 @@ public partial class ChartManager : Node {
 
 			if (data.breakoutStage >= RegionalBreakoutStage.RegionalBreakout) {
 				breakoutMarkets++;
-				if (ActHistory.Enabled && covered && record.baseRecord.artistId != null)
-					ActHistory.Breakout(ArtistManager.Instance?.GetArtist(record.baseRecord.artistId),
+				if (ActHistory.Enabled && covered && breakoutArtist != null)
+					ActHistory.Breakout(breakoutArtist,
 						record.baseRecord.recordId, region.regionId, covered, chartWeekEndingDate);
 				if (tracksRecognition) record.recognitionBreakoutRegions.Add(region.regionId);
 			}
@@ -3198,14 +3546,22 @@ public partial class ChartManager : Node {
 		return stock - before;
 	}
 
+	private static readonly string[] NeighborsEastCoast = { "deepsouth", "greatlakes" };
+	private static readonly string[] NeighborsGreatLakes = { "deepsouth", "eastcoast", "greatplains" };
+	private static readonly string[] NeighborsGreatPlains = { "greatlakes", "rockies", "southwest" };
+	private static readonly string[] NeighborsDeepSouth = { "eastcoast", "greatlakes", "southwest" };
+	private static readonly string[] NeighborsSouthwest = { "deepsouth", "greatplains", "rockies", "westcoast" };
+	private static readonly string[] NeighborsRockies = { "greatplains", "southwest", "westcoast" };
+	private static readonly string[] NeighborsWestCoast = { "rockies", "southwest" };
+
 	public static string[] GetNeighborRegionIds(string regionId) => regionId switch {
-		"eastcoast" => new[] { "greatlakes", "deepsouth" },
-		"greatlakes" => new[] { "eastcoast", "deepsouth", "greatplains" },
-		"greatplains" => new[] { "greatlakes", "rockies", "southwest" },
-		"deepsouth" => new[] { "eastcoast", "greatlakes", "southwest" },
-		"southwest" => new[] { "deepsouth", "rockies", "westcoast", "greatplains" },
-		"rockies" => new[] { "greatplains", "southwest", "westcoast" },
-		"westcoast" => new[] { "rockies", "southwest" },
+		"eastcoast" => NeighborsEastCoast,
+		"greatlakes" => NeighborsGreatLakes,
+		"greatplains" => NeighborsGreatPlains,
+		"deepsouth" => NeighborsDeepSouth,
+		"southwest" => NeighborsSouthwest,
+		"rockies" => NeighborsRockies,
+		"westcoast" => NeighborsWestCoast,
 		_ => Array.Empty<string>()
 	};
 
@@ -3436,20 +3792,30 @@ public partial class ChartManager : Node {
 		// cultural reads is the retirement path (a charting one gets there via OnRecordLeftChart), so a
 		// blanket exemption would quietly cost the player's flops their acclaim/evolution/song feedback.
 		// Settling and culling are therefore split: the player's dead stock is settled and kept.
-		var expired = allRecords.Where(record => IsRecordRetirable(record, includeChartedRecords)).ToList();
-		var recordsToRetire = new List<RecordRuntimeData>(expired.Count);
-		foreach (var record in expired) {
+		var expired = cullExpiredScratch;
+		expired.Clear();
+		for (int i = 0; i < allRecords.Count; i++) {
+			RecordRuntimeData record = allRecords[i];
+			if (IsRecordRetirable(record, includeChartedRecords)) expired.Add(record);
+		}
+		var recordsToRetire = cullToRetireScratch;
+		recordsToRetire.Clear();
+		for (int i = 0; i < expired.Count; i++) {
+			RecordRuntimeData record = expired[i];
 			if (record.baseRecord.isPlayerOwned) { SettlePlayerRecordRun(record); continue; }
 			recordsToRetire.Add(record);
 		}
 
-		foreach (var record in recordsToRetire) RetireRecord(record);
+		for (int i = 0; i < recordsToRetire.Count; i++) RetireRecord(recordsToRetire[i]);
 		// RetireRecord no longer removes from allRecords one-by-one (List.Remove is O(N), so retiring R
 		// records was O(R*N) -- the accidental quadratic that made this phase grow ~N^2.8 with album
 		// count). Batch the removal into a single O(N) pass with the same net result and record order.
 		if (recordsToRetire.Count > 0) {
-			var retired = new HashSet<RecordRuntimeData>(recordsToRetire);
+			var retired = cullRetiredScratch;
+			retired.Clear();
+			for (int i = 0; i < recordsToRetire.Count; i++) retired.Add(recordsToRetire[i]);
 			allRecords.RemoveAll(retired.Contains);
+			retired.Clear();
 			recordsVersion++;
 		}
 
@@ -3515,6 +3881,7 @@ public partial class ChartManager : Node {
 		}
 
 		CompetitorManager.Instance?.RecordRetired(record);
+		BoundedAudienceProbe.Forget(record);
 		// allRecords removal is batched by the caller (CullDeadRecords) to avoid O(R*N) list scans.
 		recordById.Remove(record.baseRecord.recordId);
 	}
@@ -3675,6 +4042,7 @@ public partial class ChartManager : Node {
 	internal StationContinuationSaveData CaptureShadowRadio() => stationNetwork?.CaptureContinuation();
 	internal void RestoreShadowRegionalMode(int savedChartWeek, int year) {
 		UpdateBaseZeitgeist(year);
+		RebuildRegionCaches();
 		foreach (var region in allRegions) {
 			region.InitializeRuntimeState(year);
 			region.SetGenreMarketV2Live(savedChartWeek > 0);
@@ -4010,45 +4378,41 @@ public partial class ChartManager : Node {
 	}
 
 	public void AddAwareness(string recordId, string regionId, float amount) {
-		var record = allRecords.FirstOrDefault(r => r.baseRecord.recordId == recordId);
-		if (record != null && record.regionalData.ContainsKey(regionId)) {
-			record.regionalData[regionId].awareness = Mathf.Clamp(
-				record.regionalData[regionId].awareness + amount, 0f, 1f
-			);
+		var record = GetRecordRuntimeData(recordId);
+		if (record != null && record.regionalData.TryGetValue(regionId, out var data)) {
+			data.awareness = Mathf.Clamp(data.awareness + amount, 0f, 1f);
 		}
 	}
 
 	public void SetSentiment(string recordId, string regionId, float value) {
-		var record = allRecords.FirstOrDefault(r => r.baseRecord.recordId == recordId);
-		if (record != null && record.regionalData.ContainsKey(regionId)) {
-			record.regionalData[regionId].sentiment = Mathf.Clamp(value, -1f, 1f);
+		var record = GetRecordRuntimeData(recordId);
+		if (record != null && record.regionalData.TryGetValue(regionId, out var data)) {
+			data.sentiment = Mathf.Clamp(value, -1f, 1f);
 		}
 	}
 
 	public void ModifySentiment(string recordId, string regionId, float delta) {
-		var record = allRecords.FirstOrDefault(r => r.baseRecord.recordId == recordId);
-		if (record != null && record.regionalData.ContainsKey(regionId)) {
-			record.regionalData[regionId].sentiment = Mathf.Clamp(
-				record.regionalData[regionId].sentiment + delta, -1f, 1f
-			);
+		var record = GetRecordRuntimeData(recordId);
+		if (record != null && record.regionalData.TryGetValue(regionId, out var data)) {
+			data.sentiment = Mathf.Clamp(data.sentiment + delta, -1f, 1f);
 		}
 	}
 
 	public void ShipRecords(string recordId, string regionId, int units) {
-		var record = allRecords.FirstOrDefault(r => r.baseRecord.recordId == recordId);
-		if (record != null && record.regionalData.ContainsKey(regionId)) {
+		var record = GetRecordRuntimeData(recordId);
+		if (record != null && record.regionalData.TryGetValue(regionId, out var data)) {
 			if (PhysicalPressingInventory.Applies(record)) {
 				PhysicalPressingInventory.BeginWeek(record, GetLabelById(record.baseRecord.labelId), currentChartWeek);
 				units = PhysicalPressingInventory.Ship(record, units, currentChartWeek);
 			}
-			record.regionalData[regionId].unitsInStores += units;
+			data.unitsInStores += units;
 		}
 	}
 
 	public RegionalRecordData GetRegionalData(string recordId, string regionId) {
-		var record = allRecords.FirstOrDefault(r => r.baseRecord.recordId == recordId);
-		if (record != null && record.regionalData.ContainsKey(regionId)) {
-			return record.regionalData[regionId];
+		var record = GetRecordRuntimeData(recordId);
+		if (record != null && record.regionalData.TryGetValue(regionId, out var data)) {
+			return data;
 		}
 		return null;
 	}

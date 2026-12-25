@@ -51,11 +51,13 @@ public static class RegionalGenreTaste {
 		["deepsouth"] = (.25f, .01f), ["rockies"] = (.22f, .08f), ["southwest"] = (.25f, .15f),
 	};
 
+	private static (string Id, string RegionId, string CityId, float Population)[] placeInfos;
+
 	/// <summary>Every place (31 cities and seven "rest of region" remainders, located at the region hub), for
 	/// <see cref="CityReach"/>: id, region, the <see cref="DistanceModel"/> city it sits at, population (millions).</summary>
 	internal static IReadOnlyList<(string Id, string RegionId, string CityId, float Population)> Places() {
 		EnsureBuilt();
-		return places.Select(p => (p.Id, p.RegionId, p.CityId, p.Population)).ToList();
+		return placeInfos;
 	}
 
 	private sealed class Place {
@@ -82,7 +84,7 @@ public static class RegionalGenreTaste {
 	}
 
 	internal static void SetForChecks(float k, IEnumerable<MarketRegion> regions, bool buyerWeight = false) {
-		configured = true; K = k; BuyerWeight = buyerWeight; places = null; regionCache.Clear(); cityCache.Clear(); normalizer.Clear();
+		configured = true; K = k; BuyerWeight = buyerWeight; places = null; placeInfos = null; regionCache.Clear(); cityCache.Clear(); normalizer.Clear();
 		Build(regions);
 	}
 
@@ -175,6 +177,11 @@ public static class RegionalGenreTaste {
 			places.Add(new Place { Id = region.regionId + ":rest", RegionId = region.regionId,
 				CityId = DistanceModel.GetHubCityIdForRegion(region.regionId), Population = rest, Weight = rest * buyers,
 				Black = Math.Max(BlackShareFloor, (region.blackPopulation * (cityPop + rest) - cityBlack) / rest), Country = country, Latin = latin });
+		}
+		placeInfos = new (string Id, string RegionId, string CityId, float Population)[places.Count];
+		for (int i = 0; i < places.Count; i++) {
+			Place p = places[i];
+			placeInfos[i] = (p.Id, p.RegionId, p.CityId, p.Population);
 		}
 	}
 }

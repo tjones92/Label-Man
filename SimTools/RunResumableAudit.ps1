@@ -58,7 +58,8 @@ while (-not $state.done) {
     $from=$state.resumeFrom
     $runArgs=@($AuditArgs)+@("--checkpoint-world=$Tag","--run=$run")
     if ($k -gt 0) { $runArgs+=@("--resume-world=$($from.world)",'--continue-checkpoint') }
-    $env:LABELMAN_WORKSTATION_GC='1'; $env:DOTNET_gcServer='0'; $env:DOTNET_GCHeapHardLimit=([long]$ManagedMB*1MB).ToString('X')
+    . (Join-Path $PSScriptRoot 'AuditGcEnvironment.ps1')
+    $env:DOTNET_GCHeapHardLimit=([long]$ManagedMB*1MB).ToString('X')
     $arguments=@('--headless','--path','.','SimTools/ChartAuditRunner.tscn','--')+$runArgs
     $console=Join-Path $OutputDir "$run-console.log"
     $segment=[ordered]@{run=$run;arguments=$arguments;startedUtc=[datetime]::UtcNow.ToString('o');resumedFrom=$from;

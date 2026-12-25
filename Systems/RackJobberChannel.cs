@@ -154,8 +154,11 @@ public static class RackJobberChannel {
 		configured = true;
 	}
 
-	internal static void ResetForChecks() { configured = false; Enabled = false; SharedExhaustion = false; ReturnRate = 0f; ShopperScale = DefaultShopperScale; Turnover = UnitsPerRackWeek; StoreStandingBound = 0f; SoundtrackWeight = SoundtrackGenreWeight; GenreFlatten = 0f; ProvenCatalogueSlots = 0; ProvenCataloguePeak = 0; ResetTelemetry(); }
-	internal static void SetGenreFlattenForChecks(float flatten) => GenreFlatten = flatten;
+	private static readonly Dictionary<(Genre, int), float> genreWeightCache = new();
+	private static float genreWeightCacheFlatten = -1f;
+
+	internal static void ResetForChecks() { configured = false; Enabled = false; SharedExhaustion = false; ReturnRate = 0f; ShopperScale = DefaultShopperScale; Turnover = UnitsPerRackWeek; StoreStandingBound = 0f; SoundtrackWeight = SoundtrackGenreWeight; GenreFlatten = 0f; ProvenCatalogueSlots = 0; ProvenCataloguePeak = 0; genreWeightCache.Clear(); genreWeightCacheFlatten = -1f; ResetTelemetry(); }
+	internal static void SetGenreFlattenForChecks(float flatten) { GenreFlatten = flatten; genreWeightCache.Clear(); genreWeightCacheFlatten = -1f; }
 	internal static void SetStoreBoundForChecks(float bound) => StoreStandingBound = bound;
 	internal static float BoundByStoreStanding(float demand, int storeUnits) =>
 		StoreStandingBound > 0f ? Mathf.Min(demand, StoreStandingBound * Mathf.Max(0, storeUnits)) : demand;
@@ -190,11 +193,20 @@ public static class RackJobberChannel {
 	public static float GenreWeight(RecordRuntimeData record, int year) {
 		Album album = record.baseRecord.album;
 		if (album?.albumFormat == AlbumFormat.Soundtrack && album.externalMedia != null) return SoundtrackWeight;
-		GenreProfile profile = GenreCatalog.Get(GenreCatalog.MapLegacy(record.baseRecord.primaryGenre, year));
+		if (genreWeightCacheFlatten != GenreFlatten) {
+			genreWeightCache.Clear();
+			genreWeightCacheFlatten = GenreFlatten;
+		}
+		Genre genre = record.baseRecord.primaryGenre;
+		var key = (genre, year);
+		if (genreWeightCache.TryGetValue(key, out float cached)) return cached;
+		GenreProfile profile = GenreCatalog.Get(GenreCatalog.MapLegacy(genre, year));
 		float tilt = 0f;
 		foreach (var pair in profile.SegmentWeights) tilt += pair.Value * SegmentTilt.GetValueOrDefault(pair.Key);
 		float weight = Mathf.Clamp(profile.GetBaseline(year) * tilt, 0f, 1f);
-		return GenreFlatten > 0f ? FlattenGenreWeight(weight, GenreFlatten) : weight;
+		float result = GenreFlatten > 0f ? FlattenGenreWeight(weight, GenreFlatten) : weight;
+		genreWeightCache[key] = result;
+		return result;
 	}
 
 	/// <summary>A genre weight moved geometrically toward <see cref="FlatGenreWeight"/> by F (0 unchanged, 1 flat).</summary>
@@ -236,11 +248,20 @@ public static class RackJobberChannel {
 		foreach (var c in candidates) { c.Tier = TierNone; c.Rank = 0; }
 		List<Candidate> Fill(List<Candidate> pool, int size, int tier) {
 			int keepDepth = Mathf.CeilToInt(size * HysteresisFactor);
-			var chosen = new List<Candidate>();
-			for (int i = 0; i < pool.Count && i < keepDepth; i++) if (previous[pool[i]] == tier) chosen.Add(pool[i]);
-			for (int i = 0; i < pool.Count && chosen.Count < size; i++) if (!chosen.Contains(pool[i])) chosen.Add(pool[i]);
-			chosen = chosen.OrderBy(pool.IndexOf).Take(size).ToList();
-			for (int i = 0; i < chosen.Count; i++) { chosen[i].Tier = tier; chosen[i].Rank = i + 1; }
+			var selected = new bool[pool.Count];
+			int count = 0;
+			for (int i = 0; i < pool.Count && i < keepDepth; i++)
+				if (previous[pool[i]] == tier) { selected[i] = true; count++; }
+			for (int i = 0; i < pool.Count && count < size; i++)
+				if (!selected[i]) { selected[i] = true; count++; }
+			var chosen = new List<Candidate>(Math.Min(count, size));
+			for (int i = 0; i < pool.Count && chosen.Count < size; i++)
+				if (selected[i]) {
+					Candidate c = pool[i];
+					c.Tier = tier;
+					c.Rank = chosen.Count + 1;
+					chosen.Add(c);
+				}
 			return chosen;
 		}
 		Fill(ranked, hitTitles, TierHit);

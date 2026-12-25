@@ -62,7 +62,8 @@ public partial class CompetitorManager {
 		plan.cannibalizationLoss = plan.cannibalizationCharged = cannibalization;
 		plan.promoAdvantage = net;
 		plan.projectedAlbumWithPromoNet = plan.projectedAlbumStandaloneNet + net;
-		OnAlbumPracticeDecision?.Invoke(new AlbumPracticeTelemetry {
+		if (OnAlbumPracticeDecision != null)
+		OnAlbumPracticeDecision.Invoke(new AlbumPracticeTelemetry {
 			Year = date.year, Week = pipelineWeek, LabelId = label.labelId, ArtistId = artist.artistId,
 			AlbumId = album.recordId, Genre = album.primaryGenre.ToString(), Format = album.album.albumFormat.ToString(),
 			Route = approved ? "AdvanceAlbumSingle" : "AlbumOnly", Reason = reason,
@@ -128,7 +129,8 @@ public partial class CompetitorManager {
 			plan.priorSingleNet = contribution - preparation - (ReleaseAllInEconomics.IsLive ? campaign : 0f);
 			plan.projectedSingleNet = plan.projectedOrphanSingleNet = plan.priorSingleNet;
 			plan.singleProductionCost = preparation;
-			OnAlbumPracticeDecision?.Invoke(new AlbumPracticeTelemetry {
+			if (OnAlbumPracticeDecision != null)
+			OnAlbumPracticeDecision.Invoke(new AlbumPracticeTelemetry {
 				Year = date.year, Week = pipelineWeek, LabelId = label.labelId, ArtistId = artist.artistId,
 				AlbumId = album.recordId, SingleId = single.recordId, Genre = single.primaryGenre.ToString(),
 				Format = album.album.albumFormat.ToString(), Route = "PostAlbumSingle", Reason = "observed-album-success",
@@ -154,7 +156,8 @@ public partial class CompetitorManager {
 		// independently due singles slot. Normal single A&R can make a new master
 		// or choose an eligible older LP cut; it cannot extract from this new LP.
 		bool released = TryReleaseRecord(label, date, singlesOnly: true, scheduledSingleArtist: artist);
-		OnAlbumPracticeDecision?.Invoke(new AlbumPracticeTelemetry {
+		if (OnAlbumPracticeDecision != null)
+		OnAlbumPracticeDecision.Invoke(new AlbumPracticeTelemetry {
 			Year = date.year, Week = pipelineWeek, LabelId = label.labelId, AlbumId = albumId, Genre = genre.ToString(),
 			Route = "IndependentSinglesOpportunity", Reason = released ? "funded-and-released" : "no-funded-eligible-single",
 			CommissionProbability = probability, Roll = roll

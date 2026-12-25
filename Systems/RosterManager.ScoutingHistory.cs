@@ -8,6 +8,14 @@ public partial class RosterManager {
     // Observer mode still records world facts. No scoring, RNG, access, money or ownership writes.
     internal static void RecordScoutingMarketDecisions(IEnumerable<DailyTalentMarketAppointment> appointments) {
         if (!LocalScenes.ScoutingMarketHistory) return;
+        HashSet<(string ArtistId, string LabelId, GameDate Date)> accepted = null;
+        foreach (var item in appointments) {
+            if (item?.SelectedArtist == null || item.Label == null || item.Label.isPlayerOwned) continue;
+            if (item.Outcome is "AcceptedUncontested" or "AcceptedArtistChoice") {
+                accepted ??= new();
+                accepted.Add((item.SelectedArtist.artistId, item.Label.labelId, item.Date));
+            }
+        }
         foreach (var item in appointments) {
             if (item?.SelectedArtist == null || item.Label == null || item.Label.isPlayerOwned ||
                 !ReferenceEquals(ArtistManager.Instance?.GetArtist(item.SelectedArtist.artistId), item.SelectedArtist) ||
@@ -29,8 +37,7 @@ public partial class RosterManager {
             if (act.sceneMarketHistory.Any(h => h.Id == id)) continue;
             string selected = item.WinnerLabelId;
             bool completed = !string.IsNullOrEmpty(selected) && act.labelId == selected &&
-                appointments.Any(a => a.SelectedArtist?.artistId == act.artistId && a.Label?.labelId == selected &&
-                    a.Date == item.Date && a.Outcome is "AcceptedUncontested" or "AcceptedArtistChoice");
+                accepted != null && accepted.Contains((act.artistId, selected, item.Date));
             act.sceneMarketHistory.Add(new() { Id = id, ArtistId = act.artistId, LabelId = item.Label.labelId,
                 LabelName = item.Label.labelName, Day = day, Kind = kind, SelectedLabelId = selected,
                 SelectedLabelName = ChartManager.Instance.GetLabelName(selected), SelectedDealCompleted = completed });

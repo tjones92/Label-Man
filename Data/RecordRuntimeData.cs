@@ -166,6 +166,21 @@ public class RecordRuntimeData {
 	// Not saved; NaN until first read.
 	[System.Text.Json.Serialization.JsonIgnore]
 	public float lpReception = float.NaN;
+	// Runtime-only caches for SingleCommercialFit's immutable keyed normal draws.
+	[System.Text.Json.Serialization.JsonIgnore]
+	internal ulong cachedFitSeed, cachedFitRegionalSeed;
+	[System.Text.Json.Serialization.JsonIgnore]
+	internal string cachedFitRecordId, cachedFitArtistId, cachedFitSongId, cachedFitRegionalRecordId;
+	[System.Text.Json.Serialization.JsonIgnore]
+	internal bool cachedFitRecentCover, cachedFitRecentCoverNovelty, cachedFitNamedDraw;
+	[System.Text.Json.Serialization.JsonIgnore]
+	internal float cachedFitActShare = float.NaN;
+	[System.Text.Json.Serialization.JsonIgnore]
+	internal double cachedFitSongShare = double.NaN, cachedFitPerformanceShare = double.NaN, cachedFitNamedActShare = double.NaN;
+	[System.Text.Json.Serialization.JsonIgnore]
+	internal double cachedNationalZ = double.NaN, cachedSongZ = double.NaN, cachedPerformanceZ = double.NaN;
+	[System.Text.Json.Serialization.JsonIgnore]
+	internal Dictionary<string, double> cachedRegionalZ;
 	// B5 (--record-campaign-spend): this single's own campaign multiplier on label push, and its
 	// follow-up tranches (-1 once cut). Null on every record launched without the switch.
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

@@ -19,8 +19,9 @@ public static class SongMaterialSelectionService {
 	// Read-only observation hook. No subscriber in ordinary gameplay; legacy decisions remain unchanged.
 	public static event System.Action<PolarMaterialCandidateObservation> OnPolarCandidate;
 	private static void Observe(SimulatedArtist artist, Record record, SongComposition song, Genre genre, int year, string phase, string source, string referenceId = null) {
+		if (OnPolarCandidate == null) return;
 		if (PolarSongBehavior.UsePolarFitSelection && song != null && referenceId == null) referenceId = PolarSongBehavior.Reference(song, year)?.masterId;
-		OnPolarCandidate?.Invoke(new PolarMaterialCandidateObservation(artist, record, song, genre, year, phase, source, referenceId));
+		OnPolarCandidate.Invoke(new PolarMaterialCandidateObservation(artist, record, song, genre, year, phase, source, referenceId));
 	}
 	public static bool Enabled = true;
 	// Optional audit observer; decision counters never feed back into selection.
@@ -69,7 +70,7 @@ public static class SongMaterialSelectionService {
 			MaterialCandidate forced = BuildForSource(forcedSource.Value, label, artist, record, genre, year, chartWeek);
 			if (forced?.Material?.Song != null && !Rejected(forced.Material, artist, record, genre, year, label) && AcquireProfessional(forced.Material, label, artist)
 				&& (!WriterSongStock.Enabled || WriterSongStock.Claim(forced.Material.Song, artist, record.recordId, year))) {
-				Observe(artist, record, forced.Material.Song, genre, year, "forced", forced.Material.Source.ToString(), forced.Material.OriginalRecordId);
+				if (OnPolarCandidate != null) Observe(artist, record, forced.Material.Song, genre, year, "forced", forced.Material.Source.ToString(), forced.Material.OriginalRecordId);
 				var prepared = PolarSongBehavior.Prepare(forced.Material, artist, record, genre, year, label);
 				RepertoireInfluenceService.OnSelected(prepared, artist, record, year);
 				return prepared;
@@ -103,13 +104,13 @@ public static class SongMaterialSelectionService {
 			// --self-writing-craft-gate: a weak writer is handed songs. Off: multiplier 1.
 			if (candidate.Material.Source == SongMaterialSource.ArtistWritten && record.format != ReleaseFormat.Album && label?.isPlayerOwned != true)
 				candidate.Score *= SelfWritingCraftGate.Multiplier(ArtistWriterCraft(artist));
-			Observe(artist, record, candidate.Material.Song, genre, year, "source", candidate.Material.Source.ToString(), candidate.Material.OriginalRecordId);
+			if (OnPolarCandidate != null) Observe(artist, record, candidate.Material.Song, genre, year, "source", candidate.Material.Source.ToString(), candidate.Material.OriginalRecordId);
 		}
 		var selected = WeightedPick(candidates, artist, record, year);
 		if (!AcquireProfessional(selected, label, artist)) selected = artistWritten?.Material;
 		// --writer-song-stock: only the chosen original is registered and held for this master; nothing is spent here.
 		if (WriterSongStock.Enabled && (selected == null || !WriterSongStock.Claim(selected.Song, artist, record.recordId, year))) return null;
-		Observe(artist, record, selected.Song, genre, year, "selected", selected.Source.ToString(), selected.OriginalRecordId);
+		if (OnPolarCandidate != null) Observe(artist, record, selected.Song, genre, year, "selected", selected.Source.ToString(), selected.OriginalRecordId);
 		RepertoireInfluenceService.OnSelected(selected, artist, record, year);
 		return selected;
 	}
@@ -141,7 +142,7 @@ public static class SongMaterialSelectionService {
 			: RepertoireProvenance.GameplayStandard(song,year) ? SongMaterialSource.CoverStandard
 			: SongMaterialSource.CoverRecentHit;
 		int last = song.recordings.Count - 1;
-		Observe(artist, record, song, genre, year, "player-cover", source.ToString(), last >= 0 ? song.recordings[last].recordId : null);
+		if (OnPolarCandidate != null) Observe(artist, record, song, genre, year, "player-cover", source.ToString(), last >= 0 ? song.recordings[last].recordId : null);
 		var material = new SelectedSongMaterial {
 			Song = song, Source = source, IsCover = true,
 			OriginalRecordId = last >= 0 ? song.recordings[last].recordId : null,
@@ -675,6 +676,10 @@ public static class SongMaterialSelectionService {
 	private static readonly GenreFamily[] BluesSrc = { GenreFamily.Blues, GenreFamily.RhythmAndSoul };
 	private static readonly GenreFamily[] JazzSrc = { GenreFamily.Jazz, GenreFamily.Pop };
 	private static readonly GenreFamily[] GospelSrc = { GenreFamily.Gospel, GenreFamily.RhythmAndSoul };
+	private static readonly GenreFamily[] LatinSrc = { GenreFamily.Latin };
+	private static readonly GenreFamily[] ClassicalSrc = { GenreFamily.Classical };
+	private static readonly GenreFamily[] NonMusicSrc = { GenreFamily.NonMusic };
+	private static readonly GenreFamily[] CaribbeanSrc = { GenreFamily.Caribbean, GenreFamily.Latin };
 
 	internal static GenreFamily[] CoverSourceFamilies(Genre genre) {
 		if(genre==Genre.EasyListening && LiveRepertoire.AuditPhase>=5)return EasyListeningSrc;
@@ -689,10 +694,10 @@ public static class SongMaterialSelectionService {
 			GenreFamily.Blues => BluesSrc,
 			GenreFamily.Jazz => JazzSrc,
 			GenreFamily.Gospel => GospelSrc,
-			GenreFamily.Latin => new[] { GenreFamily.Latin },
-			GenreFamily.Classical => new[] { GenreFamily.Classical },
-			GenreFamily.NonMusic => new[] { GenreFamily.NonMusic },
-			GenreFamily.Caribbean => new[] { GenreFamily.Caribbean, GenreFamily.Latin },
+			GenreFamily.Latin => LatinSrc,
+			GenreFamily.Classical => ClassicalSrc,
+			GenreFamily.NonMusic => NonMusicSrc,
+			GenreFamily.Caribbean => CaribbeanSrc,
 			_ => new[] { fam }
 		};
 	}
@@ -1022,8 +1027,8 @@ public static class SongMaterialSelectionService {
 		return ReportLiveFill(result, artist, year, count);
 	}
 	private static IReadOnlyList<SongComposition> ReportLiveFill(IReadOnlyList<SongComposition> songs, SimulatedArtist artist, int year, int requested) {
-		if (PolarSongBehavior.UsePolarFitSelection && songs.Count < requested)
-			for (int i = songs.Count; i < requested; i++) OnRefusalAvoidance?.Invoke(artist,
+		if (OnRefusalAvoidance != null && PolarSongBehavior.UsePolarFitSelection && songs.Count < requested)
+			for (int i = songs.Count; i < requested; i++) OnRefusalAvoidance.Invoke(artist,
 				new Record { recordId = $"live:{artist.artistId}:{year}:unfilled:{i}", primaryGenre = artist.primaryGenre }, "live-unfilled");
 		return songs;
 	}
@@ -1142,11 +1147,27 @@ public static class SongMaterialSelectionService {
 
 	// FNV-1a over (artist, record, year, salt) folded to [0,1). Same style as ScoutingPerception;
 	// the record id makes each release an independent draw, so successive releases can diverge.
+	private static ulong HashChars(ulong hash, string s) {
+		if (s != null) foreach (char c in s) { hash ^= c; hash *= 1099511628211UL; }
+		return hash;
+	}
+	private static ulong HashChar(ulong hash, char c) => (hash ^ c) * 1099511628211UL;
+	private static ulong HashInt(ulong hash, int v) {
+		System.Span<char> buf = stackalloc char[16];
+		v.TryFormat(buf, out int len, provider: System.Globalization.CultureInfo.InvariantCulture);
+		for (int i = 0; i < len; i++) { hash ^= buf[i]; hash *= 1099511628211UL; }
+		return hash;
+	}
 	private static float StableUnit(string artistId, string recordId, int year, string salt) {
-		const ulong offset = 14695981039346656037UL;
-		const ulong prime = 1099511628211UL;
-		ulong hash = offset;
-		foreach (char value in $"{artistId}|{recordId}|{year}|{salt}|SongMaterialV1") { hash ^= value; hash *= prime; }
+		ulong hash = 14695981039346656037UL;
+		hash = HashChars(hash, artistId);
+		hash = HashChar(hash, '|');
+		hash = HashChars(hash, recordId);
+		hash = HashChar(hash, '|');
+		hash = HashInt(hash, year);
+		hash = HashChar(hash, '|');
+		hash = HashChars(hash, salt);
+		hash = HashChars(hash, "|SongMaterialV1");
 		return (hash >> 40) * (1f / 16777216f);
 	}
 }

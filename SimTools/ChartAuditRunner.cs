@@ -335,6 +335,10 @@ public partial class ChartAuditRunner : Node {
 	// acts are called. Prints at end of run; touches nothing in the simulation.
 	private bool scoutingReport;
 	private bool profilePerformance;
+	private bool profileLiveHeap;
+	private static bool minimalTelemetry;
+	private static string[] cachedCmdlineUserArgs;
+	private static string[] CmdlineUserArgs => cachedCmdlineUserArgs ??= OS.GetCmdlineUserArgs();
 	private bool forceDistributionDeal;
 	private bool disableLabelLifecycle;
 	private bool disableDistributionDeals;
@@ -514,7 +518,7 @@ public partial class ChartAuditRunner : Node {
 			}
 			if (requestedWeeks % 52 != 0)
 				WritePerformanceYear(TimeManager.Instance.CurrentDate.year, annualWallTime.Elapsed.TotalSeconds, requestedWeeks % 52);
-			if (OS.GetCmdlineUserArgs().Contains("--polar-final-audit") && requestedWeeks == 521) {
+			if (CmdlineUserArgs.Contains("--polar-final-audit") && requestedWeeks == 521) {
 				while (TimeManager.Instance.CurrentDate < GameDate.EndDate) TimeManager.Instance.DebugAdvanceDay();
 				GD.Print($"POLAR_FINAL_DATE date={TimeManager.Instance.CurrentDate.ToShortString()} enabled={PolarSongBehavior.UsePolarFitSelection}");
 			}
@@ -586,7 +590,7 @@ public partial class ChartAuditRunner : Node {
 	private static void AdvanceOneChartWeek() {
 		int startingChartWeek = ChartManager.Instance.GetCurrentChartWeek();
 		while (ChartManager.Instance.GetCurrentChartWeek() == startingChartWeek && !TimeManager.Instance.IsGameOver) {
-			TimeManager.Instance.DebugAdvanceWeek();
+			TimeManager.Instance.DebugAdvanceWeek(quiet: true);
 		}
 
 		if (ChartManager.Instance.GetCurrentChartWeek() == startingChartWeek) {
@@ -595,7 +599,7 @@ public partial class ChartAuditRunner : Node {
 	}
 
 	private void ParseArguments() {
-		foreach (string argument in OS.GetCmdlineUserArgs()) {
+		foreach (string argument in CmdlineUserArgs) {
 			if (argument.StartsWith("--weeks=", StringComparison.Ordinal)) {
 				requestedWeeks = int.Parse(argument[8..], CultureInfo.InvariantCulture);
 			} else if (argument.StartsWith("--run=", StringComparison.Ordinal)) {
@@ -667,6 +671,12 @@ public partial class ChartAuditRunner : Node {
 				stationPlaylists = true;
 			} else if (argument == "--profile-performance") {
 				profilePerformance = true;
+			} else if (argument == "--profile-live-heap") {
+				profileLiveHeap = true;
+			} else if (argument == "--minimal-telemetry") {
+				minimalTelemetry = true;
+				leanProbe = true;
+				aggregateOnly = true;
 			} else if (argument == "--force-distribution-deal") {
 				forceDistributionDeal = true;
 			} else if (argument.StartsWith("--force-deal-resolution=", StringComparison.Ordinal)) {
@@ -1225,7 +1235,7 @@ public partial class ChartAuditRunner : Node {
 		OpenPromotionAudit(outputDirectory);
 		recordWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-records.csv"));
 		songMaterialWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-song-material.csv"));
-		if (OS.GetCmdlineUserArgs().Contains("--polar-song-shadow")) polarSongShadow = new PolarSongShadowTelemetry(outputDirectory, runName);
+		if (CmdlineUserArgs.Contains("--polar-song-shadow")) polarSongShadow = new PolarSongShadowTelemetry(outputDirectory, runName);
 		weekWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-weeks.csv"));
 		lifecycleWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-lifecycles.csv"));
 		recordActWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-record-acts.csv"));
@@ -1246,7 +1256,7 @@ public partial class ChartAuditRunner : Node {
 		albumCompositionWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-album-composition.csv"));
 		formatMixWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-format-mix.csv"));
 		retiredTrackWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-retired-track-availability.csv"));
-		releaseStrategyWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-release-strategy.csv"));
+		releaseStrategyWriter = minimalTelemetry ? null : CreateWriter(Path.Combine(outputDirectory, $"{runName}-release-strategy.csv"));
 		traditionalPopFallbackWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-traditional-pop-fallbacks.csv"));
 		genreShapeWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-genre-decade-shape.csv"));
 		yearEndHot100Writer = CreateWriter(Path.Combine(outputDirectory, $"{runName}-year-end-hot100.csv"));
@@ -1296,21 +1306,21 @@ public partial class ChartAuditRunner : Node {
 						supported ? "1" : "0", conversion.ToString("R", CultureInfo.InvariantCulture), Csv(seat), Csv(baseline)));
 			}
 		}
-		if (ActExpectations.Enabled || OS.GetCmdlineUserArgs().Contains(StationTrackRecord.Switch)) {
+		if (ActExpectations.Enabled || CmdlineUserArgs.Contains(StationTrackRecord.Switch)) {
 			stationTrackRecordWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-station-track-record.csv"));
 			stationTrackRecordWriter.WriteLine("week,stationId,regionId,recordId,artistId,credit,addAge,outcome,outcomeWeek,score,cutoff");
 			StationTrackRecord.OutcomeSink = (station, week, record, artist, credit, age, outcome, outcomeWeek, score, cutoff) =>
 				stationTrackRecordWriter.WriteLine(string.Join(",", week, Csv(station.stationId), Csv(station.regionId), Csv(record),
 					Csv(artist), F((float)credit), age, outcome, outcomeWeek, F(score), F(cutoff)));
 		}
-		if (OS.GetCmdlineUserArgs().Any(a => a == NameRecognitionFloor.Switch || a.StartsWith(NameRecognitionFloor.Switch + "=", StringComparison.Ordinal))) {
+		if (CmdlineUserArgs.Any(a => a == NameRecognitionFloor.Switch || a.StartsWith(NameRecognitionFloor.Switch + "=", StringComparison.Ordinal))) {
 			nameFloorWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-name-recognition-floor.csv"));
 			nameFloorWriter.WriteLine("week,recordId,artistId,regionId,heard,currency,continuity,knowsShare,floor");
 			NameRecognitionFloor.LaunchSink = (week, record, artist, region, heard, currency, continuity, knows, floor) =>
 				nameFloorWriter.WriteLine(string.Join(",", week, Csv(record), Csv(artist), Csv(region), F(heard), F(currency),
 					F(continuity), F(knows), F(floor)));
 		}
-		if (OS.GetCmdlineUserArgs().Any(a => a == CellExposure.Switch || a.StartsWith(CellExposure.Switch + "=", StringComparison.Ordinal))) {
+		if (CmdlineUserArgs.Any(a => a == CellExposure.Switch || a.StartsWith(CellExposure.Switch + "=", StringComparison.Ordinal))) {
 			cellKnowsWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-cell-knows-launch.csv"));
 			cellKnowsWriter.WriteLine("week,recordId,artistId,ageGroup,sex,race,persons,knowsShare");
 			string[] ageGroups = { "under12", "12-19", "20-29", "30plus" };
@@ -1318,7 +1328,7 @@ public partial class ChartAuditRunner : Node {
 				cellKnowsWriter.WriteLine(string.Join(",", week, Csv(record), Csv(artist), ageGroups[age], DemographicCells.SexKeys[sex],
 					DemographicCells.RaceKeys[race], F(persons), F(knows)));
 		}
-		if (stationPlaylists) {
+		if (stationPlaylists && !minimalTelemetry) {
 			stationPlaylistWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-station-playlists.csv"));
 			stationPlaylistWriter.WriteLine("week,year,stationId,callsign,city,regionId,format,rank,tier,recordId");
 			StationNetwork.PlaylistSink = WriteStationPlaylist;
@@ -1380,11 +1390,11 @@ public partial class ChartAuditRunner : Node {
 			artistLaborMarketWeeklyWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-artist-labor-market-weekly.csv"));
 			artistCohortAnnualWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-artist-cohort-annual.csv"));
 			artistProjectIdentityWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-artist-project-identity.csv"));
-			if (ActCareerArcs.Enabled) {
+			if (ActCareerArcs.Enabled && !minimalTelemetry) {
 				arcWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-act-arcs.csv"));
 				arcWriter.WriteLine("week,artistId,genre,era,phase,chapterWeek,reason,source,openingHits,newHits,projects,weakRuns,resting,lineupChange");
 			}
-			if (ActPersona.Enabled) {
+			if (ActPersona.Enabled && !minimalTelemetry) {
 				personaWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-act-persona-audit.csv"));
 				personaWriter.WriteLine("week,artistId,recordId,format,genre,intent,groove,tempo,polish,edge,danceability,controversy,originality,source,production,albumFormat,cohesion,ambition,concept,auteur,livePerformance,reference" +
 					(ActExpectations.Enabled ? ",previousSimilarity,formula,observedMarkets,meanContinuityShift" : "") +
@@ -1423,7 +1433,7 @@ public partial class ChartAuditRunner : Node {
 			followupCareerWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-followup-careers.csv"));
 			followupCareerWriter.WriteLine("week,firstHitWeek,artistId,labelId,careerState,lifecycleStatus,cohort,formedYear,publicRecognition,culturalStanding,momentum,reputation,totalReleases,charted,top40Hits,top10Hits,numberOnes");
 		}
-		if (ArtistFanbase.Enabled) {
+		if (ArtistFanbase.Enabled && !minimalTelemetry) {
 			fanbaseWriter = CreateWriter(Path.Combine(outputDirectory, $"{runName}-artist-fanbase-weekly.csv"));
 			fanbaseWriter.WriteLine("week,year,artistId,labelId,careerState,cohort,attachedHeads,activeRegions,newHeadsThisWeek,returningPurchasesThisWeek,openingHeads,recruitedHeads,departedHeads,publicRecognition,regionalHeads");
 			// Fan cells (BandFameRedesignDirective.md §3.1, Phase 1): every 13 weeks, AI fan heads by region x segment x birth
@@ -1475,7 +1485,7 @@ public partial class ChartAuditRunner : Node {
 		albumCompositionWriter.WriteLine("week,year,recordId,artistId,genre,albumFormat,thematicCohesion,cohesionCeiling,statementExcellence,bodyOfWork,artisticMerit,pooledAppeal,trackCount,reusedSingleTracks,nonSingleTracks,compTrackShare,runtimeMinutes,packaging,isStereo,originalTracksWithSong,originalSelfWrittenShare,originalStaffShare,originalCoverShare");
 		formatMixWriter.WriteLine("period,week,year,releaseFormat,releases,releaseShare,units,unitShare,gross,revenueShare,cogs,distributionSkim,artistRoyalty,labelNet");
 		retiredTrackWriter.WriteLine("week,year,resolutionAttempts,retiredArchiveHits,unarchivedMisses,cumulativeAttempts,cumulativeRetiredArchiveHits,cumulativeUnarchivedMisses");
-		releaseStrategyWriter.WriteLine("week,year,recordId,labelId,tier,artistId,genre,rawSecondaryGenre,careerState,projectedSingleNet,projectedAlbumNet,confidenceSingle,confidenceAlbum,chosenFormat,projectId,strategy,projectedOrphanSingleNet,projectedAlbumStandaloneNet,projectedAlbumWithPromoNet,promoSingleId,bucketMeanNet,singleProductionCost,singleNetMarginPerUnit,expectedSingleUnits,albumDemandFactor,substitutionK,substitutionCap,substitutionPropensity,expectedOverlapFraction,divertedUnits,albumMarginPerUnit,cannibalizationLoss,cannibalizationCharged,expectedPromoLift,expectedPromoSingleNet,promoAdvantage,albumChoiceProbability,formatChoiceRoll,albumCapacityReroute");
+		releaseStrategyWriter?.WriteLine("week,year,recordId,labelId,tier,artistId,genre,rawSecondaryGenre,careerState,projectedSingleNet,projectedAlbumNet,confidenceSingle,confidenceAlbum,chosenFormat,projectId,strategy,projectedOrphanSingleNet,projectedAlbumStandaloneNet,projectedAlbumWithPromoNet,promoSingleId,bucketMeanNet,singleProductionCost,singleNetMarginPerUnit,expectedSingleUnits,albumDemandFactor,substitutionK,substitutionCap,substitutionPropensity,expectedOverlapFraction,divertedUnits,albumMarginPerUnit,cannibalizationLoss,cannibalizationCharged,expectedPromoLift,expectedPromoSingleNet,promoAdvantage,albumChoiceProbability,formatChoiceRoll,albumCapacityReroute");
 		releaseOutcomeWriter.WriteLine("week,year,labelId,recordId,format,genre,memoryEligible,lifetimeLabelNet,sunkProductionCost,realizedNet,unitsPressed,pressingBookSold,sunkMarketingCost,bookedContributionBeforeMarketing,bookedContributionAfterMarketing");
 		singleReleaseLaneWriter?.WriteLine("week,year,recordId,projectId,releaseLane,labelId,tier,artistId,genre,careerState,hookStrength,productionQuality,danceability,quality,enabledOpportunityMass,acceptedOpportunityMass,cohortNormalizer,normalizerSource,coldStartFallback");
 		if (followerStockAudit) {
@@ -2200,7 +2210,7 @@ public partial class ChartAuditRunner : Node {
 			ChartManager.Instance.IsGenreMarketV2Live || AlbumPriorRecalibration.IsLive);
 		float albumDemandFactor = CompetitorManager.CalculateAlbumDemandFactor(strategy.genre, year);
 		string hitInventoryCohort = HasSingleReleasedBeforeYear(strategy.artistId, year) ? "carryover" : "newEntrant";
-		releaseStrategyWriter.WriteLine(string.Join(",", new[] {
+		releaseStrategyWriter?.WriteLine(string.Join(",", new[] {
 			currentAuditWeek.ToString(CultureInfo.InvariantCulture), year.ToString(CultureInfo.InvariantCulture),
 			Csv(strategy.recordId), Csv(strategy.labelId), Csv(strategy.tier.ToString()), Csv(strategy.artistId),
 			Csv(strategy.genre.ToString()), Csv(strategy.secondaryGenre.ToString()), Csv(strategy.careerState.ToString()), F(strategy.projectedSingleNet),
@@ -2502,10 +2512,10 @@ public partial class ChartAuditRunner : Node {
 	private static StreamWriter CreateWriter(string path) {
 		var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 		if (SkipTelemetry(path)) return new StreamWriter(Stream.Null, encoding);
-		gzipTelemetry ??= OS.GetCmdlineUserArgs().Contains(GzipTelemetrySwitch);
+		gzipTelemetry ??= CmdlineUserArgs.Contains(GzipTelemetrySwitch);
 		if (gzipTelemetry != true) return new(path, false, encoding, 64 * 1024);
 		var file = new FileStream(path + ".gz", FileMode.Create, System.IO.FileAccess.Write, FileShare.Read, 64 * 1024);
-		var writer = new StreamWriter(new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionLevel.Optimal), encoding, 64 * 1024);
+		var writer = new StreamWriter(new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionLevel.Fastest), encoding, 64 * 1024);
 		lock (gzipWriters) gzipWriters.Add(writer);
 		return writer;
 	}
@@ -2546,13 +2556,26 @@ public partial class ChartAuditRunner : Node {
 	/// </summary>
 	private const string SkipTelemetrySwitch = "--skip-telemetry=";
 	private static HashSet<string> skipTelemetry;
+	private static readonly string[] MinimalTelemetrySkippedSuffixes = {
+		"-single-demand-stages.csv", "-records.csv", "-completed-week-settlement.csv",
+		"-completed-week-settlement-regional.csv", "-album-realization-bridge.csv",
+		"-artist-fanbase-weekly.csv", "-audience-ledger-launch.csv", "-audience-ledger-cohorts.csv",
+		"-audience-ledger-regions.csv", "-station-playlists.csv", "-response-auditions.csv",
+		"-media-demand.csv", "-act-arcs.csv", "-act-persona-audit.csv",
+		"-release-strategy.csv", "-release-slate.csv", "-song-material.csv",
+		"-record-genre-explanation.csv", "-album-demand-explanation.csv", "-breakout-funnel.csv"
+	};
 	private static bool SkipTelemetry(string path) {
-		skipTelemetry ??= new HashSet<string>(OS.GetCmdlineUserArgs()
+		skipTelemetry ??= new HashSet<string>(CmdlineUserArgs
 			.Where(a => a.StartsWith(SkipTelemetrySwitch, StringComparison.Ordinal))
 			.SelectMany(a => a.Substring(SkipTelemetrySwitch.Length).Split(',', StringSplitOptions.RemoveEmptyEntries)),
 			StringComparer.Ordinal);
-		if (skipTelemetry.Count == 0) return false;
 		string name = Path.GetFileName(path);
+		if (minimalTelemetry)
+			foreach (string suffix in MinimalTelemetrySkippedSuffixes)
+				if (name.EndsWith(suffix, StringComparison.Ordinal))
+					return true;
+		if (skipTelemetry.Count == 0) return false;
 		foreach (string skip in skipTelemetry)
 			if (name.EndsWith("-" + skip + ".csv", StringComparison.Ordinal) || name.EndsWith("-" + skip + ".jsonl", StringComparison.Ordinal))
 				return true;
@@ -2716,18 +2739,20 @@ public partial class ChartAuditRunner : Node {
 			int exits = previousChartIds.Count(id => !chartIds.Contains(id));
 			int newRecords = activeIds.Count(id => !previousActiveIds.Contains(id));
 			int retiredRecords = previousActiveIds.Count(id => !activeIds.Contains(id));
-			WriteSceneDynamicsRows(week, date);
-			WriteTierVolumeRows(week, records);
-			WriteLabelFinanceRows(week, date.year);
-			WriteMarketRevenueRows(week, date.year, records);
-			WriteReleaseCapacityRow(week, date.year);
-			WriteRosterLifecycleRows(week, date.year);
-			WriteLabelScoutingVacancyRows(week, date.year);
-			WriteArtistPopulationRows(week, date.year, records);
-			WriteAlbumRows(week, date, records, albumChart);
-			WriteRevenueMemoryRows(week, date.year);
-			WriteGeographyMetricRows(week, date.year, records);
-			WriteGenreMarketRows(week, date, records);
+			if (!minimalTelemetry) {
+				WriteSceneDynamicsRows(week, date);
+				WriteTierVolumeRows(week, records);
+				WriteLabelFinanceRows(week, date.year);
+				WriteMarketRevenueRows(week, date.year, records);
+				WriteReleaseCapacityRow(week, date.year);
+				WriteRosterLifecycleRows(week, date.year);
+				WriteLabelScoutingVacancyRows(week, date.year);
+				WriteArtistPopulationRows(week, date.year, records);
+				WriteAlbumRows(week, date, records, albumChart);
+				WriteRevenueMemoryRows(week, date.year);
+				WriteGeographyMetricRows(week, date.year, records);
+				WriteGenreMarketRows(week, date, records);
+			}
 			// The detailed causal seams are established by the fully instrumented
 			// 52-week checkpoints. Decade lean runs retain aggregate genre history but
 			// suppress these high-volume per-record decompositions.
@@ -2903,14 +2928,43 @@ public partial class ChartAuditRunner : Node {
 		}
 	}
 
+	private static readonly LabelTier[] RosterLifecycleTiers = { LabelTier.Major, LabelTier.MidTier, LabelTier.Independent, LabelTier.Small, LabelTier.Boutique };
+
 	private void WriteRosterLifecycleRows(int week, int year) {
 		if (rosterLifecycleWriter == null) return;
-		AILabel[] labels = ChartManager.Instance.GetAllLabels().Where(label => label?.roster != null).ToArray();
 		var membershipCounts = new Dictionary<SimulatedArtist, int>();
-		foreach (AILabel label in labels) {
-			foreach (SimulatedArtist artist in label.roster.Where(artist => artist != null))
+		var firstLabelIdByTier = new Dictionary<SimulatedArtist, string>[RosterLifecycleTiers.Length];
+		var rosterSizeByTier = new int[RosterLifecycleTiers.Length];
+		var emptyRostersByTier = new int[RosterLifecycleTiers.Length];
+		var eligibleByTier = new int[RosterLifecycleTiers.Length];
+		var terminalRosteredByTier = new int[RosterLifecycleTiers.Length];
+		var ownershipConflictsByTier = new int[RosterLifecycleTiers.Length];
+		var tierRosterEntries = new List<(int TierIndex, SimulatedArtist Artist)>();
+		for (int i = 0; i < RosterLifecycleTiers.Length; i++) firstLabelIdByTier[i] = new Dictionary<SimulatedArtist, string>();
+
+		foreach (AILabel label in ChartManager.Instance.GetAllLabels()) {
+			if (label?.roster == null) continue;
+			int tierIndex = Array.IndexOf(RosterLifecycleTiers, label.tier);
+			if (tierIndex >= 0) {
+				if (label.roster.Count == 0) emptyRostersByTier[tierIndex]++;
+				eligibleByTier[tierIndex] += label.CountArtistsEligibleForRelease(year);
+			}
+			foreach (SimulatedArtist artist in label.roster) {
+				if (artist == null) continue;
 				membershipCounts[artist] = membershipCounts.GetValueOrDefault(artist) + 1;
+				if (tierIndex >= 0) {
+					rosterSizeByTier[tierIndex]++;
+					if (GenreSupplyService.IsTerminalCareerState(artist.careerState)) terminalRosteredByTier[tierIndex]++;
+					firstLabelIdByTier[tierIndex].TryAdd(artist, label.labelId);
+					tierRosterEntries.Add((tierIndex, artist));
+				}
+			}
 		}
+		foreach ((int tierIndex, SimulatedArtist artist) in tierRosterEntries) {
+			if (artist.labelId != firstLabelIdByTier[tierIndex][artist] || membershipCounts.GetValueOrDefault(artist) != 1)
+				ownershipConflictsByTier[tierIndex]++;
+		}
+
 		ArtistManager artists = ArtistManager.Instance;
 		RosterManager roster = RosterManager.Instance;
 		CompetitorManager competitors = CompetitorManager.Instance;
@@ -2934,15 +2988,13 @@ public partial class ChartAuditRunner : Node {
 		int totalAttempts = 0;
 		int totalSuccessful = 0;
 		int totalSelectionFailures = 0;
-		foreach (LabelTier tier in new[] { LabelTier.Major, LabelTier.MidTier, LabelTier.Independent, LabelTier.Small, LabelTier.Boutique }) {
-			AILabel[] tierLabels = labels.Where(label => label.tier == tier).ToArray();
-			SimulatedArtist[] tierArtists = tierLabels.SelectMany(label => label.roster).Where(artist => artist != null).ToArray();
-			int rosterSize = tierArtists.Length;
-			int emptyRosters = tierLabels.Count(label => label.roster.Count == 0);
-			int eligible = tierLabels.Sum(label => label.CountArtistsEligibleForRelease(year));
-			int terminalRostered = tierArtists.Count(artist => GenreSupplyService.IsTerminalCareerState(artist.careerState));
-			int ownershipConflicts = tierArtists.Count(artist => artist.labelId != tierLabels.FirstOrDefault(label => label.roster.Contains(artist))?.labelId ||
-				membershipCounts.GetValueOrDefault(artist) != 1);
+		for (int i = 0; i < RosterLifecycleTiers.Length; i++) {
+			LabelTier tier = RosterLifecycleTiers[i];
+			int rosterSize = rosterSizeByTier[i];
+			int emptyRosters = emptyRostersByTier[i];
+			int eligible = eligibleByTier[i];
+			int terminalRostered = terminalRosteredByTier[i];
+			int ownershipConflicts = ownershipConflictsByTier[i];
 			RosterManager.RosterLifecycleFlow rosterFlow = roster?.GetWeeklyLifecycleFlow(tier) ?? default;
 			CompetitorManager.ReleaseLifecycleFlow releaseFlow = competitors?.GetWeeklyReleaseLifecycleFlow(tier) ?? default;
 			WriteRosterLifecycleRow(week, year, tier.ToString(), rosterSize, emptyRosters, eligible, rosterFlow, freeAgentPoolSize,
@@ -3212,37 +3264,100 @@ public partial class ChartAuditRunner : Node {
 				h.DistinctHits == 0 && h.projects.Count == 0 && c.phase == ArtistArcPhase.Formative) continue;
 			arcWriter.WriteLine(FormattableString.Invariant($"{week},{Csv(a.artistId)},{a.primaryGenre},{c.era},{c.phase},{c.week},{Csv(c.reason)},{Csv(c.record ?? "")},{h.openingHits},{h.hits.Count},{h.projects.Count},{h.weakRuns},{ActCareerArcs.Resting(a)},{h.lineupChange}"));
 		}
-		AILabel[] labels = ChartManager.Instance.GetAllLabels().Where(label => label != null).ToArray();
-		var memberships = labels.SelectMany(label => label.roster ?? new List<SimulatedArtist>())
-			.Where(artist => artist != null).GroupBy(artist => artist).ToDictionary(group => group.Key, group => group.Count());
+		var memberships = new Dictionary<SimulatedArtist, int>();
+		var tierOrder = new List<LabelTier>();
+		var tierIndexByTier = new Dictionary<LabelTier, int>();
+		var artistTierMasks = new Dictionary<SimulatedArtist, ulong>();
+		foreach (AILabel label in ChartManager.Instance.GetAllLabels()) {
+			if (label == null) continue;
+			if (!tierIndexByTier.TryGetValue(label.tier, out int tierIndex)) {
+				tierIndex = tierOrder.Count;
+				tierIndexByTier[label.tier] = tierIndex;
+				tierOrder.Add(label.tier);
+			}
+			if (label.roster == null) continue;
+			ulong bit = 1UL << tierIndex;
+			foreach (SimulatedArtist artist in label.roster) {
+				if (artist == null) continue;
+				memberships[artist] = memberships.GetValueOrDefault(artist) + 1;
+				artistTierMasks[artist] = artistTierMasks.GetValueOrDefault(artist) | bit;
+			}
+		}
 		int currentWeek = ChartManager.Instance.GetCurrentChartWeek();
-		IEnumerable<(string Tier, SimulatedArtist[] Scope)> scopes = new[] { ("All", artists) }.Concat(
-			labels.GroupBy(label => label.tier).Select(group => (group.Key.ToString(), artists.Where(artist => labels.Any(label => label.tier == group.Key && label.roster.Contains(artist))).ToArray())));
-		foreach ((string tier, SimulatedArtist[] scope) in scopes) {
-			int rostered = scope.Count(artist => !string.IsNullOrEmpty(artist.labelId));
-			int eligibleDropped = scope.Count(artist => artist.careerState == CareerState.Dropped && manager.IsEligibleForPopulationSigning(artist, currentWeek));
-			int cooldown = scope.Count(artist => artist.careerState == CareerState.Dropped && artist.lastDropReason == ArtistDropReason.Performance && !manager.IsEligibleForPopulationSigning(artist, currentWeek));
-			int duplicates = memberships.Where(pair => pair.Value > 1 && scope.Contains(pair.Key)).Sum(pair => pair.Value - 1);
-			RosterManager.RosterLifecycleFlow flow = tier == "All"
+		int scopeCount = 1 + tierOrder.Count;
+		var scopeTotal = new int[scopeCount];
+		var scopeActive = new int[scopeCount];
+		var scopeRostered = new int[scopeCount];
+		var scopeUnsigned = new int[scopeCount];
+		var scopeEligibleDropped = new int[scopeCount];
+		var scopeCooldown = new int[scopeCount];
+		var scopeInactive = new int[scopeCount];
+		var scopeRetired = new int[scopeCount];
+		var scopeDisbanded = new int[scopeCount];
+		var scopeDuplicates = new int[scopeCount];
+		var scopeTerminalRostered = new int[scopeCount];
+		var scopeTerminalReleaseEligible = new int[scopeCount];
+
+		foreach (SimulatedArtist artist in artists) {
+			bool isRostered = !string.IsNullOrEmpty(artist.labelId);
+			bool isActive = artist.lifecycleStatus == ArtistLifecycleStatus.Active;
+			bool isUnsigned = artist.careerState == CareerState.Unsigned && !isRostered;
+			bool isDropped = artist.careerState == CareerState.Dropped;
+			bool isEligibleDropped = isDropped && manager.IsEligibleForPopulationSigning(artist, currentWeek);
+			bool isCooldown = isDropped && artist.lastDropReason == ArtistDropReason.Performance && !manager.IsEligibleForPopulationSigning(artist, currentWeek);
+			bool isInactive = artist.lifecycleStatus == ArtistLifecycleStatus.Inactive;
+			bool isRetired = artist.lifecycleStatus == ArtistLifecycleStatus.Retired;
+			bool isDisbanded = artist.lifecycleStatus == ArtistLifecycleStatus.Disbanded;
+			bool isTerminalState = GenreSupplyService.IsTerminalCareerState(artist.careerState);
+			bool isTerminalRostered = isRostered && (isTerminalState || isRetired || isDisbanded);
+			bool isTerminalReleaseEligible = isTerminalState && GenreSupplyService.IsEligibleExistingArtistForEnabledRelease(artist);
+			int dupCount = memberships.TryGetValue(artist, out int m) && m > 1 ? m - 1 : 0;
+
+			void Accumulate(int idx) {
+				scopeTotal[idx]++;
+				if (isActive) scopeActive[idx]++;
+				if (isRostered) scopeRostered[idx]++;
+				if (isUnsigned) scopeUnsigned[idx]++;
+				if (isEligibleDropped) scopeEligibleDropped[idx]++;
+				if (isCooldown) scopeCooldown[idx]++;
+				if (isInactive) scopeInactive[idx]++;
+				if (isRetired) scopeRetired[idx]++;
+				if (isDisbanded) scopeDisbanded[idx]++;
+				scopeDuplicates[idx] += dupCount;
+				if (isTerminalRostered) scopeTerminalRostered[idx]++;
+				if (isTerminalReleaseEligible) scopeTerminalReleaseEligible[idx]++;
+			}
+			Accumulate(0);
+			if (artistTierMasks.TryGetValue(artist, out ulong mask)) {
+				while (mask != 0) {
+					int tierIndex = System.Numerics.BitOperations.TrailingZeroCount(mask);
+					Accumulate(1 + tierIndex);
+					mask &= mask - 1;
+				}
+			}
+		}
+
+		string poolOwnershipConflictsStr = manager.GetEnabledPoolOwnershipConflicts().ToString(CultureInfo.InvariantCulture);
+		string duplicatePoolEntriesStr = manager.GetEnabledDuplicatePoolEntries().ToString(CultureInfo.InvariantCulture);
+		for (int i = 0; i < scopeCount; i++) {
+			bool isAll = i == 0;
+			string tier = isAll ? "All" : tierOrder[i - 1].ToString();
+			RosterManager.RosterLifecycleFlow flow = isAll
 				? RosterManager.Instance.GetAggregateWeeklyLifecycleFlow()
-				: RosterManager.Instance.GetWeeklyLifecycleFlow(Enum.Parse<LabelTier>(tier));
-			int terminalRostered = scope.Count(artist => !string.IsNullOrEmpty(artist.labelId) &&
-				(GenreSupplyService.IsTerminalCareerState(artist.careerState) || artist.lifecycleStatus is ArtistLifecycleStatus.Retired or ArtistLifecycleStatus.Disbanded));
-			int terminalReleaseEligible = scope.Count(artist => GenreSupplyService.IsTerminalCareerState(artist.careerState) &&
-				GenreSupplyService.IsEligibleExistingArtistForEnabledRelease(artist));
+				: RosterManager.Instance.GetWeeklyLifecycleFlow(tierOrder[i - 1]);
 			artistPopulationWeeklyWriter.WriteLine(string.Join(",", new[] {
-				week.ToString(CultureInfo.InvariantCulture), year.ToString(CultureInfo.InvariantCulture), Csv(tier), scope.Length.ToString(CultureInfo.InvariantCulture),
-				scope.Count(artist => artist.lifecycleStatus == ArtistLifecycleStatus.Active).ToString(CultureInfo.InvariantCulture), rostered.ToString(CultureInfo.InvariantCulture),
-				scope.Count(artist => artist.careerState == CareerState.Unsigned && string.IsNullOrEmpty(artist.labelId)).ToString(CultureInfo.InvariantCulture), eligibleDropped.ToString(CultureInfo.InvariantCulture), cooldown.ToString(CultureInfo.InvariantCulture),
-				scope.Count(artist => artist.lifecycleStatus == ArtistLifecycleStatus.Inactive).ToString(CultureInfo.InvariantCulture), scope.Count(artist => artist.lifecycleStatus == ArtistLifecycleStatus.Retired).ToString(CultureInfo.InvariantCulture), scope.Count(artist => artist.lifecycleStatus == ArtistLifecycleStatus.Disbanded).ToString(CultureInfo.InvariantCulture),
-				(tier == "All" ? manager.FormedThisWeek : 0).ToString(CultureInfo.InvariantCulture), (tier == "All" ? manager.FormedYtd : 0).ToString(CultureInfo.InvariantCulture),
+				week.ToString(CultureInfo.InvariantCulture), year.ToString(CultureInfo.InvariantCulture), Csv(tier), scopeTotal[i].ToString(CultureInfo.InvariantCulture),
+				scopeActive[i].ToString(CultureInfo.InvariantCulture), scopeRostered[i].ToString(CultureInfo.InvariantCulture),
+				scopeUnsigned[i].ToString(CultureInfo.InvariantCulture), scopeEligibleDropped[i].ToString(CultureInfo.InvariantCulture), scopeCooldown[i].ToString(CultureInfo.InvariantCulture),
+				scopeInactive[i].ToString(CultureInfo.InvariantCulture), scopeRetired[i].ToString(CultureInfo.InvariantCulture), scopeDisbanded[i].ToString(CultureInfo.InvariantCulture),
+				(isAll ? manager.FormedThisWeek : 0).ToString(CultureInfo.InvariantCulture), (isAll ? manager.FormedYtd : 0).ToString(CultureInfo.InvariantCulture),
 				flow.FirstTimeSignings.ToString(CultureInfo.InvariantCulture), flow.ReSignings.ToString(CultureInfo.InvariantCulture),
 				flow.PerformanceDrops.ToString(CultureInfo.InvariantCulture), flow.OtherDepartures.ToString(CultureInfo.InvariantCulture),
 				flow.RecentPerformanceReSignings.ToString(CultureInfo.InvariantCulture), flow.PrematureProbationDrops.ToString(CultureInfo.InvariantCulture),
 				flow.NoEligibleCandidatePasses.ToString(CultureInfo.InvariantCulture), flow.ScoreRejections.ToString(CultureInfo.InvariantCulture),
-				flow.AffordabilityRejections.ToString(CultureInfo.InvariantCulture), manager.GetEnabledPoolOwnershipConflicts().ToString(CultureInfo.InvariantCulture),
-				duplicates.ToString(CultureInfo.InvariantCulture), manager.GetEnabledDuplicatePoolEntries().ToString(CultureInfo.InvariantCulture),
-				terminalRostered.ToString(CultureInfo.InvariantCulture), terminalReleaseEligible.ToString(CultureInfo.InvariantCulture)
+				flow.AffordabilityRejections.ToString(CultureInfo.InvariantCulture), poolOwnershipConflictsStr,
+				scopeDuplicates[i].ToString(CultureInfo.InvariantCulture), duplicatePoolEntriesStr,
+				scopeTerminalRostered[i].ToString(CultureInfo.InvariantCulture), scopeTerminalReleaseEligible[i].ToString(CultureInfo.InvariantCulture)
 			}));
 		}
 		foreach (RecordRuntimeData record in records.Where(record => record?.baseRecord != null && observedPopulationProjectIds.Add(record.baseRecord.recordId))) {
@@ -4181,6 +4296,8 @@ public partial class ChartAuditRunner : Node {
 		double albumNet = decadeAnnual.Album.LabelNet;
 		List<int> albumAges = decadeAnnual.AlbumAges;
 		List<int> albumUnits = decadeAnnual.AlbumUnits;
+		albumAges.Sort();
+		albumUnits.Sort();
 		// ClosedTop40Weeks accumulates in closure order; Statistic requires a sorted list.
 		List<int> closedTop40Weeks = decadeAnnual.ClosedTop40Weeks.OrderBy(value => value).ToList();
 		int albumsBelowFloor = albumUnits.Count(value => value < 10);
@@ -4243,11 +4360,19 @@ public partial class ChartAuditRunner : Node {
 	}
 
 	private void CaptureRetirementCohortSnapshot(List<RecordRuntimeData> records) {
-		decadeAnnual.ActiveSingles = records.Count(record => record.baseRecord.format == ReleaseFormat.Single);
-		var albums = records.Where(record => record.baseRecord.format == ReleaseFormat.Album).ToList();
-		decadeAnnual.ActiveAlbums = albums.Count;
-		decadeAnnual.AlbumAges = albums.Select(record => record.weeksSinceRelease).OrderBy(value => value).ToList();
-		decadeAnnual.AlbumUnits = albums.Select(record => record.unitsThisWeek).OrderBy(value => value).ToList();
+		int activeSingles = 0, activeAlbums = 0;
+		decadeAnnual.AlbumAges.Clear();
+		decadeAnnual.AlbumUnits.Clear();
+		foreach (RecordRuntimeData record in records) {
+			if (record.baseRecord.format == ReleaseFormat.Single) activeSingles++;
+			else if (record.baseRecord.format == ReleaseFormat.Album) {
+				activeAlbums++;
+				decadeAnnual.AlbumAges.Add(record.weeksSinceRelease);
+				decadeAnnual.AlbumUnits.Add(record.unitsThisWeek);
+			}
+		}
+		decadeAnnual.ActiveSingles = activeSingles;
+		decadeAnnual.ActiveAlbums = activeAlbums;
 		decadeAnnual.AlbumsEverReleased = observedAlbumIds.Count;
 		decadeAnnual.AlbumsRetired = retiredAlbumIds.Count;
 	}
@@ -4315,9 +4440,9 @@ public partial class ChartAuditRunner : Node {
 			F((GC.GetAllocatedBytesForCurrentThread() - gcBaselineThreadAllocated) / 1048576d),
 			string.Join(",", SimulationPerformanceProfiler.TakePhaseAllocatedMBAndReset().Select(value => F(value))),
 			string.Join(",", SimulationPerformanceProfiler.TakeSpanAllocatedMBAndReset().Select(value => F(value))),
-			// Reachable heap after a forced full collection; heapMB above includes whatever garbage the last GC left.
-			// Taken last and outside the wall/GC baselines, so it changes no other column.
-			F(GC.GetTotalMemory(forceFullCollection: true) / 1048576d)
+			// Reachable heap after a forced full collection; gated behind --profile-live-heap so default runs avoid
+			// an extra stop-the-world Gen2 pause each year. Taken last and outside the wall/GC baselines.
+			F(profileLiveHeap ? GC.GetTotalMemory(forceFullCollection: true) / 1048576d : 0d)
 		}));
 		performanceProfileWriter.Flush();
 		GD.Print($"SIMULATION_PROFILE run={runName} year={year} wallSeconds={wallSeconds:F3} records={liveRecords.Count}");

@@ -137,10 +137,12 @@ public static class AiRepertoireService {
 		// Scarce writing capacity and first-recording demos must not always reach the
 		// earliest label/roster IDs first. Rotate acts across labels with a keyed weekly
 		// order; outside the finite market, stable OrderBy preserves the legacy traversal.
-		var clients = ChartManager.Instance.GetAllLabels().Where(Trackable).OrderBy(l => l.labelId, StringComparer.Ordinal)
+		var ordered = ChartManager.Instance.GetAllLabels().Where(Trackable).OrderBy(l => l.labelId, StringComparer.Ordinal)
 			.SelectMany(l => l.roster.Where(a => a != null && a.members != null && a.members.Count > 0)
-				.OrderBy(a => a.artistId, StringComparer.Ordinal).Select(a => (Label: l, Artist: a)))
-			.OrderBy(p => ProfessionalWritingMarket.Enabled ? ProfessionalWritingMarket.AccessOrder(p.Artist.artistId, week) : 0f);
+				.OrderBy(a => a.artistId, StringComparer.Ordinal).Select(a => (Label: l, Artist: a)));
+		IEnumerable<(AILabel Label, SimulatedArtist Artist)> clients = ProfessionalWritingMarket.Enabled
+			? ordered.OrderBy(p => ProfessionalWritingMarket.AccessOrder(p.Artist.artistId, week))
+			: ordered;
 		foreach (var client in clients) {
 			AILabel label = client.Label;
 			SimulatedArtist artist = client.Artist;
@@ -177,7 +179,7 @@ public static class AiRepertoireService {
 		int week = ProfessionalWritingMarket.Week;
 		state.ConfigVersion = ReleaseJudgement.ConfigVersion;
 		var act = Ensure(label, artist, week, date.year);
-		order.DeliveryOffered = true;
+		ProfessionalWritingMarket.MarkDeliveryOffered(order);
 		if (act.Candidates.Any(c => c.SongId == song.songId)) return true;
 		var candidate = new ShadowCandidate { Id = "writing-delivery:" + order.Id, ArtistId = artist.artistId, SongId = song.songId,
 			Source = SongMaterialSource.ExternalProfessional, Provenance = "commission-delivery", ArrivalWeek = week, ReadyWeek = week,
@@ -284,25 +286,128 @@ public static class AiRepertoireService {
 		return demo;
 	}
 
+	private static ulong unitPrefixSeed;
+	private static ulong unitPrefixHash;
+	private static bool unitPrefixValid;
+	private static ulong UnitPrefix() {
+		ulong seed = BandLife.WorldSeed;
+		if (!unitPrefixValid || unitPrefixSeed != seed) {
+			ulong h = RepertoireTaxonomy.BeginHash();
+			Span<char> buf = stackalloc char[24];
+			seed.TryFormat(buf, out int len, provider: System.Globalization.CultureInfo.InvariantCulture);
+			h = RepertoireTaxonomy.AppendHash(h, buf[..len]);
+			h = RepertoireTaxonomy.AppendHash(h, "|release-judgement|v");
+			ReleaseJudgement.StreamVersion.TryFormat(buf, out len, provider: System.Globalization.CultureInfo.InvariantCulture);
+			h = RepertoireTaxonomy.AppendHash(h, buf[..len]);
+			h = RepertoireTaxonomy.AppendHash(h, "|");
+			unitPrefixSeed = seed;
+			unitPrefixHash = h;
+			unitPrefixValid = true;
+		}
+		return unitPrefixHash;
+	}
+	private static ulong AppendInt(ulong hash, int value) {
+		Span<char> buf = stackalloc char[16];
+		value.TryFormat(buf, out int len, provider: System.Globalization.CultureInfo.InvariantCulture);
+		return RepertoireTaxonomy.AppendHash(hash, buf[..len]);
+	}
+	private static string SourceName(SongMaterialSource source) => source switch {
+		SongMaterialSource.ArtistWritten => "ArtistWritten",
+		SongMaterialSource.ExternalProfessional => "ExternalProfessional",
+		SongMaterialSource.CoverStandard => "CoverStandard",
+		SongMaterialSource.CoverRecentHit => "CoverRecentHit",
+		SongMaterialSource.TraditionalPublicDomain => "TraditionalPublicDomain",
+		_ => source.ToString()
+	};
+	private static float UnitArrive(string artistId, int week, SongMaterialSource source) {
+		ulong h = RepertoireTaxonomy.AppendHash(UnitPrefix(), "arrive|");
+		h = RepertoireTaxonomy.AppendHash(h, artistId);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = AppendInt(h, week);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = RepertoireTaxonomy.AppendHash(h, SourceName(source));
+		return RepertoireTaxonomy.FinishUnit(h);
+	}
+	private static float UnitBias(string labelId, string artistId) {
+		ulong h = RepertoireTaxonomy.AppendHash(UnitPrefix(), "bias|");
+		h = RepertoireTaxonomy.AppendHash(h, labelId);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = RepertoireTaxonomy.AppendHash(h, artistId);
+		return RepertoireTaxonomy.FinishUnit(h);
+	}
+	private static float UnitRead(string labelId, string candidateId, int evidenceVersion) {
+		ulong h = RepertoireTaxonomy.AppendHash(UnitPrefix(), "read|");
+		h = RepertoireTaxonomy.AppendHash(h, labelId);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = RepertoireTaxonomy.AppendHash(h, candidateId);
+		h = RepertoireTaxonomy.AppendHash(h, "|e");
+		h = AppendInt(h, evidenceVersion);
+		return RepertoireTaxonomy.FinishUnit(h);
+	}
+	private static float UnitPick(string artistId, string key, int attempt) {
+		ulong h = RepertoireTaxonomy.AppendHash(UnitPrefix(), "pick|");
+		h = RepertoireTaxonomy.AppendHash(h, artistId);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = RepertoireTaxonomy.AppendHash(h, key);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = AppendInt(h, attempt);
+		return RepertoireTaxonomy.FinishUnit(h);
+	}
+
 	private static void Arrive(ShadowActRepertoire act, AILabel label, SimulatedArtist artist, int week, int year) {
+		Genre genre = ProjectGenre(artist, year);
+		float craft = SongMaterialSelectionService.ArtistWriterCraft(artist);
+		SourceShares baseShares = SelfWritingCraftGate.Apply(SongMaterialSelectionService.GetSourceMixShares(genre, year, artist.primaryGenre), craft);
+		bool checkVisibility = RockHitOfficePlacement.Enabled && baseShares.Pro > 0f && baseShares.Pro < 1f;
+		bool anyProVisible = !checkVisibility || RockHitOfficePlacement.AnyVisible(PoolFor(SongMaterialSource.ExternalProfessional, genre), label);
+		float b = ReleaseJudgement.Parameters.BaseArrivalRate;
+		float proAvail = SongMaterialSelectionService.GetProfessionalMaterialAvailability(genre, year);
 		foreach (SongMaterialSource source in ArrivalSources) {
-			float rate = ArrivalRate(source, label, artist, year);
-			if (rate <= 0f || ReleaseJudgement.Unit($"arrive|{artist.artistId}|{week}|{source}") >= rate) continue;
-			Create(act, label, artist, source, week, year, "arrival", $"w{week}|{source}");
+			SourceShares shares = baseShares;
+			if (checkVisibility && !anyProVisible) {
+				float scale = 1f / (1f - shares.Pro);
+				shares = new SourceShares { Aw = shares.Aw * scale, Std = shares.Std * scale, Hit = shares.Hit * scale, Trad = shares.Trad * scale };
+			}
+			float rate = source switch {
+				SongMaterialSource.ArtistWritten => b * shares.Aw * (0.4f + 1.2f * craft),
+				SongMaterialSource.ExternalProfessional => proAvail <= 0.01f ? 0f : b * shares.Pro * (0.5f + LabelAccess(label)),
+				SongMaterialSource.CoverStandard => b * shares.Std,
+				SongMaterialSource.CoverRecentHit => b * shares.Hit,
+				SongMaterialSource.TraditionalPublicDomain => b * shares.Trad,
+				_ => 0f
+			};
+			if (rate <= 0f || UnitArrive(artist.artistId, week, source) >= rate) continue;
+			var created = Create(act, label, artist, source, week, year, "arrival", $"w{week}|{source}");
+			if (created != null && source == SongMaterialSource.ExternalProfessional && checkVisibility)
+				anyProVisible = RockHitOfficePlacement.AnyVisible(PoolFor(SongMaterialSource.ExternalProfessional, genre), label);
 		}
 	}
 
 	private static void EnforceCap(ShadowActRepertoire act, AILabel label, SimulatedArtist artist, int week) {
-		while (act.Candidates.Count(c => c.Disposition == ShadowDisposition.Active) > ReleaseJudgement.Parameters.ShortlistCap) {
-			ShadowCandidate weakest = act.Candidates.Where(c => c.Disposition == ShadowDisposition.Active)
-				.OrderBy(c => Read(c, label, artist, out _)).ThenBy(c => c.Id, StringComparer.Ordinal).First();
-			Archive(weakest, act, week, "passed-over");
+		int cap = ReleaseJudgement.Parameters.ShortlistCap;
+		int activeCount = 0;
+		foreach (var c in act.Candidates) if (c.Disposition == ShadowDisposition.Active) activeCount++;
+		if (activeCount <= cap) return;
+		var scored = new List<(ShadowCandidate Candidate, float Score)>(activeCount);
+		foreach (var c in act.Candidates)
+			if (c.Disposition == ShadowDisposition.Active) scored.Add((c, Read(c, label, artist, out _)));
+		int toArchive = activeCount - cap;
+		for (int n = 0; n < toArchive; n++) {
+			int worstIdx = 0;
+			for (int i = 1; i < scored.Count; i++) {
+				var cur = scored[i];
+				var worst = scored[worstIdx];
+				if (cur.Score < worst.Score || cur.Score == worst.Score && StringComparer.Ordinal.Compare(cur.Candidate.Id, worst.Candidate.Id) < 0)
+					worstIdx = i;
+			}
+			Archive(scored[worstIdx].Candidate, act, week, "passed-over");
+			scored.RemoveAt(worstIdx);
 		}
 	}
 
 	private static void Prune(int week, HashSet<string> signed) {
 		var drop = new List<string>();
-		foreach (var pair in state.Acts.OrderBy(p => p.Key, StringComparer.Ordinal)) {
+		foreach (var pair in state.Acts) {
 			pair.Value.Candidates.RemoveAll(c => c.Disposition != ShadowDisposition.Active && c.Disposition != ShadowDisposition.Recorded &&
 				week - c.DispositionWeek > ReleaseJudgement.Parameters.ArchiveRetentionWeeks);
 			if (!signed.Contains(pair.Key) && week - pair.Value.LastSignedWeek > ReleaseJudgement.Parameters.UntrackAfterWeeks) drop.Add(pair.Key);
@@ -459,7 +564,7 @@ public static class AiRepertoireService {
 		if (source == SongMaterialSource.ExternalProfessional) pool = ProfessionalSongBalance.OwnGenreFirst(pool, poolGenre);
 		if (pool.Count == 0) return null;
 		for (int attempt = 0; attempt < 4; attempt++) {
-			int index = Math.Min(pool.Count - 1, (int)(ReleaseJudgement.Unit($"pick|{artist.artistId}|{key}|{attempt}") * pool.Count));
+			int index = Math.Min(pool.Count - 1, (int)(UnitPick(artist.artistId, key, attempt) * pool.Count));
 			SongComposition song = pool[index];
 			if (song == null || song.originYear > year) continue;
 			if (source != SongMaterialSource.ExternalProfessional && ProfessionalWritingMarket.NeedsFirstRecordingLicense(song)) continue;
@@ -541,8 +646,8 @@ public static class AiRepertoireService {
 		band = ReadBand(label, c);
 		float expected = ExpectedRecording(c, artist, label, out _, out _, out _);
 		float share = ReleaseJudgement.Parameters.BiasShare;
-		float bias = (ReleaseJudgement.Unit($"bias|{label.labelId}|{artist.artistId}") * 2f - 1f) * band * share;
-		float error = (ReleaseJudgement.Unit($"read|{label.labelId}|{c.Id}|e{c.EvidenceVersion}") * 2f - 1f) * band * (1f - share);
+		float bias = (UnitBias(label.labelId, artist.artistId) * 2f - 1f) * band * share;
+		float error = (UnitRead(label.labelId, c.Id, c.EvidenceVersion) * 2f - 1f) * band * (1f - share);
 		return Mathf.Clamp(expected + bias + error, 0f, 1f);
 	}
 

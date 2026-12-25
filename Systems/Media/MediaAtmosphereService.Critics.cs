@@ -80,9 +80,22 @@ public static partial class MediaAtmosphereService {
 				}
 		}
 		CriticsLedger("lpsReviewed", reviewed.Count);
-		foreach (string key in state.ReviewColumn.Keys.Where(k => int.Parse(k[(k.LastIndexOf('|') + 1)..]) < today - 90).ToList()) state.ReviewColumn.Remove(key);
-		if (weekEnd.month == 12 && weekEnd.day >= 25)
-			foreach (string id in state.Reviews.Where(p => p.Value.LastDay < today - MediaCritics.LedgerDays).Select(p => p.Key).ToList()) state.Reviews.Remove(id);
+		List<string> staleKeys = null;
+		foreach (string key in state.ReviewColumn.Keys) {
+			int sep = key.LastIndexOf('|');
+			if (sep >= 0 && int.TryParse(key.AsSpan(sep + 1), out int colDay) && colDay < today - 90)
+				(staleKeys ??= new List<string>()).Add(key);
+		}
+		if (staleKeys != null)
+			for (int i = 0; i < staleKeys.Count; i++) state.ReviewColumn.Remove(staleKeys[i]);
+		if (weekEnd.month == 12 && weekEnd.day >= 25) {
+			List<string> staleReviews = null;
+			foreach (var p in state.Reviews)
+				if (p.Value.LastDay < today - MediaCritics.LedgerDays)
+					(staleReviews ??= new List<string>()).Add(p.Key);
+			if (staleReviews != null)
+				for (int i = 0; i < staleReviews.Count; i++) state.Reviews.Remove(staleReviews[i]);
+		}
 	}
 
 	/// <summary>

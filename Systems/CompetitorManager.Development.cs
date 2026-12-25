@@ -135,13 +135,18 @@ public partial class CompetitorManager {
 
 	// A quote lives only for this one ordinary slot. Losing bids never hold cash.
 	private string DevelopmentBid(AILabel label, SimulatedArtist artist, ReleaseFormat format, GameDate intended,
-		bool financed, Dictionary<string,float> bids) {
+		bool financed, Dictionary<string,float> bids, HashSet<(string Label, int Desk)> busyDesks = null) {
 		if (ProgrammeState.Development?.GetValueOrDefault(artist.artistId) is not { } p ||
 			p.Label != label.labelId || p.Sequence != artist.contractSequence) return null;
 		if (p.OrdinaryLp(format, LabelReleaseProgramme.ParallelLp)) return null;
 		if (p.Slot != null || financed || format != p.Format || pipelineWeek < p.Earliest) return "development-plan";
-		if (p.Desk == 0 || ProgrammeState.Development.Values.Any(q => q.Label == p.Label && q.Desk == p.Desk && q.Slot != null))
-			return "development-desk-busy";
+		if (p.Desk == 0) return "development-desk-busy";
+		if (busyDesks != null) {
+			if (busyDesks.Contains((p.Label, p.Desk))) return "development-desk-busy";
+		} else {
+			foreach (var q in ProgrammeState.Development.Values)
+				if (q.Label == p.Label && q.Desk == p.Desk && q.Slot != null) return "development-desk-busy";
+		}
 		var decision = BuildDecisionContext(label, artist, intended.year, intended.month);
 		float cost = format == ReleaseFormat.Single ? decision.singleProductionCost :
 			CalculateAlbumPriorCost(label, artist, intended.year, decision);

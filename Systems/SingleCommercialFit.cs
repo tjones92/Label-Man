@@ -236,8 +236,8 @@ public static class SingleCommercialFit {
 
 	// A gentler, continuous national slope for word of mouth only. Keep the same regional taste draw.
 	internal static float SmoothBuzz(RecordRuntimeData record, string regionId) =>
-		(float)Math.Exp(Lognormal(.5f, NationalZ(record.baseRecord, record.recentCoverAtLaunch))
-			+ Lognormal(RegionalSigma, Normal(record.baseRecord.recordId, regionId, RegionalDecision)));
+		(float)Math.Exp(Lognormal(.5f, CachedNationalZ(record))
+			+ Lognormal(RegionalSigma, CachedRegionalZ(record, regionId)));
 
 	// Reallocate residual taste variance, preserving the shared song and performance.
 	internal static void AddGroupTaste(Record record, float[] shifts, bool uniform = false) {
@@ -253,9 +253,9 @@ public static class SingleCommercialFit {
 	// Request propensity per contact. No inventory, retail ramp, purchase rate or purchased-to-date.
 	internal static float EnthusiasmRate(RecordRuntimeData record, string region, float quality, FanReleaseRegion cohort) {
 		if (!Applies(record) || cohort?.buyerMix is not { } mix || record.fanAudience.drawShifts is not { } shifts) return 0;
-		double z = NationalZ(record.baseRecord, record.recentCoverAtLaunch);
-		double regional = Lognormal(RegionalSigma, Normal(record.baseRecord.recordId, region, RegionalDecision));
-		double fans = cohort.initial.Values.Sum(), likes = cohort.likeHeads ?? 0, knows = cohort.knowsOnlyHeads ?? 0;
+		double z = CachedNationalZ(record);
+		double regional = Lognormal(RegionalSigma, CachedRegionalZ(record, region));
+		double fans = SumValues(cohort.initial), likes = cohort.likeHeads ?? 0, knows = cohort.knowsOnlyHeads ?? 0;
 		double scale = cohort.knowsShare / Math.Max(1, fans + likes + knows);
 		double rate = 0;
 		for (int i = 0; i < mix.Length; i++) {
@@ -273,7 +273,7 @@ public static class SingleCommercialFit {
 		if (!CellExposure.DemographicResponse || !CellExposure.BuzzLiking || !Applies(record)
 			|| record.fanAudience?.drawShifts is not { } shifts) return null;
 		var (z, push) = NationalInputs(record, label);
-		double regional = Lognormal(RegionalSigma, Normal(record.baseRecord.recordId, regionId, RegionalDecision));
+		double regional = Lognormal(RegionalSigma, CachedRegionalZ(record, regionId));
 		bool capped = !fitForAwareBuyers && RegionalFitExposure.Enabled && !RegionalFitExposure.Exposed(record, regionId);
 		var weights = new float[shifts.Length];
 		var affinity = record.fanAudience.regions.GetValueOrDefault(regionId)?.affinity;
@@ -300,7 +300,7 @@ public static class SingleCommercialFit {
 		if (!Applies(record)) return (1f, 1f, 1f, 1f, 1f, 0f, false, 1f, 1f, 1f, 1f, 0f);
 		var (baseZ, push) = NationalInputs(record, label);
 		float awareness = record.initialLaunchAwareness;
-		double regional = Lognormal(RegionalSigma, Normal(record.baseRecord.recordId, regionId, RegionalDecision));
+		double regional = Lognormal(RegionalSigma, CachedRegionalZ(record, regionId));
 		double threshold = ConnectionThreshold(awareness, push);
 		double plateau = National(threshold, awareness, push);
 		if (!CellExposure.DemographicResponse || record.fanAudience?.drawShifts is not { } shifts
@@ -488,12 +488,12 @@ public static class SingleCommercialFit {
 	/// <summary>Audit read: the latent national draw and launch push that <see cref="NationalLog"/> combines with launch
 	/// awareness. Keyed, so reading it draws nothing.</summary>
 	public static (double Z, float Push) NationalInputs(RecordRuntimeData record, AILabel label) =>
-		(NationalZ(record.baseRecord, record.recentCoverAtLaunch),
+		(CachedNationalZ(record),
 			ActEarnedCampaignImpact.Apply(ChartSimulator.GetCampaignImpact(label), record.baseRecord.recordId) * RecordCampaignSpend.PushFactor(record));
 
 	private static double RawNationalLog(RecordRuntimeData record, AILabel label) {
 		float push = ActEarnedCampaignImpact.Apply(ChartSimulator.GetCampaignImpact(label), record.baseRecord.recordId) * RecordCampaignSpend.PushFactor(record);
-		return National(NationalZ(record.baseRecord, record.recentCoverAtLaunch), record.initialLaunchAwareness, push,
+		return National(CachedNationalZ(record), record.initialLaunchAwareness, push,
 			record.actChartRecordAtLaunch ?? 0f);
 	}
 
@@ -528,12 +528,85 @@ public static class SingleCommercialFit {
 		if (applyHitSupport && HitActFitSupport.Enabled && !FameGatekeepers.Applies(record.baseRecord)
 			&& !FanAttachment.RungResponseApplies(record.baseRecord))
 			nationalLog = HitActFitSupport.Apply(record, nationalLog);
-		double log = nationalLog + Lognormal(RegionalSigma, Normal(id, regionId, RegionalDecision));
+		double log = nationalLog + Lognormal(RegionalSigma, CachedRegionalZ(record, regionId));
 		return (float)(Scale * Math.Exp(log));
 	}
 
 	/// <summary>Log of a mean-one lognormal factor.</summary>
 	private static double Lognormal(float sigma, double z) => sigma * z - .5 * sigma * sigma;
+
+	private static double SumValues(Dictionary<string, double> values) {
+		double sum = 0d;
+		foreach (double v in values.Values) sum += v;
+		return sum;
+	}
+
+	private static double CachedRegionalZ(RecordRuntimeData record, string regionId) {
+		ulong currentSeed = Seed;
+		string recordId = record.baseRecord.recordId;
+		if (record.cachedFitRegionalSeed != currentSeed || record.cachedFitRegionalRecordId != recordId) {
+			record.cachedFitRegionalSeed = currentSeed;
+			record.cachedFitRegionalRecordId = recordId;
+			record.cachedRegionalZ = null;
+		}
+		var map = record.cachedRegionalZ ??= new Dictionary<string, double>(StringComparer.Ordinal);
+		if (map.TryGetValue(regionId, out double cached)) return cached;
+		double z = Normal(recordId, regionId, RegionalDecision);
+		map[regionId] = z;
+		return z;
+	}
+
+	private static void EnsureCachedFitDraws(RecordRuntimeData record) {
+		ulong currentSeed = Seed;
+		Record r = record.baseRecord;
+		bool namedDraw = NamedAppeal.Draw;
+		bool novelty = SongPurchaseSaturation.RecentCoverNovelty;
+		if (!double.IsNaN(record.cachedNationalZ) &&
+			record.cachedFitSeed == currentSeed &&
+			record.cachedFitRecordId == r.recordId &&
+			record.cachedFitArtistId == r.artistId &&
+			record.cachedFitSongId == r.songId &&
+			record.cachedFitRecentCover == record.recentCoverAtLaunch &&
+			record.cachedFitRecentCoverNovelty == novelty &&
+			record.cachedFitActShare == ActShare &&
+			record.cachedFitNamedDraw == namedDraw &&
+			record.cachedFitSongShare == NamedAppeal.SongShare &&
+			record.cachedFitPerformanceShare == NamedAppeal.PerformanceShare &&
+			record.cachedFitNamedActShare == NamedAppeal.ActShare)
+			return;
+
+		record.cachedFitSeed = currentSeed;
+		record.cachedFitRecordId = r.recordId;
+		record.cachedFitArtistId = r.artistId;
+		record.cachedFitSongId = r.songId;
+		record.cachedFitRecentCover = record.recentCoverAtLaunch;
+		record.cachedFitRecentCoverNovelty = novelty;
+		record.cachedFitActShare = ActShare;
+		record.cachedFitNamedDraw = namedDraw;
+		record.cachedFitSongShare = NamedAppeal.SongShare;
+		record.cachedFitPerformanceShare = NamedAppeal.PerformanceShare;
+		record.cachedFitNamedActShare = NamedAppeal.ActShare;
+		record.cachedSongZ = double.NaN;
+		record.cachedPerformanceZ = double.NaN;
+		record.cachedNationalZ = NationalZ(r, record.recentCoverAtLaunch);
+	}
+
+	private static double CachedNationalZ(RecordRuntimeData record) {
+		EnsureCachedFitDraws(record);
+		return record.cachedNationalZ;
+	}
+
+	private static double CachedSongZ(RecordRuntimeData record) {
+		EnsureCachedFitDraws(record);
+		if (double.IsNaN(record.cachedSongZ)) record.cachedSongZ = SongZ(record.baseRecord, record.recentCoverAtLaunch);
+		return record.cachedSongZ;
+	}
+
+	private static double CachedPerformanceZ(RecordRuntimeData record) {
+		EnsureCachedFitDraws(record);
+		if (double.IsNaN(record.cachedPerformanceZ)) record.cachedPerformanceZ = PerformanceZ(record.baseRecord);
+		return record.cachedPerformanceZ;
+	}
 
 	/// <summary>Box-Muller over two counter draws; week 0 because the response never changes.</summary>
 	/// <summary>The record's standard normal national draw; with the act share, part of it is the act's own keyed draw.</summary>
@@ -566,7 +639,7 @@ public static class SingleCommercialFit {
 		float push = ActEarnedCampaignImpact.Apply(ChartSimulator.GetCampaignImpact(label), r.recordId) * RecordCampaignSpend.PushFactor(record);
 		double act = NamedAppeal.EarAct && NamedAppeal.ActShare > 0d && !string.IsNullOrEmpty(r.artistId)
 			? Normal(r.artistId, ActKey, ActDecision) : 0d;
-		double ear = NamedAppeal.Ear(SongZ(r, record.recentCoverAtLaunch), PerformanceZ(r), Normal(r.recordId, "ear|" + listenerId, EarDecision), act);
+		double ear = NamedAppeal.Ear(CachedSongZ(record), CachedPerformanceZ(record), Normal(r.recordId, "ear|" + listenerId, EarDecision), act);
 		return National(ear, record.initialLaunchAwareness, push, 0f);
 	}
 

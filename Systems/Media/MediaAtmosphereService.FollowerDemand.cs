@@ -97,6 +97,9 @@ public static partial class MediaAtmosphereService {
 		FollowerDemandLedger("stocked", book.StockedUnits);
 	}
 
+	private static readonly List<string> followerRemoveBuffer = new();
+	private static readonly List<FollowerLaunch> followerCloseBuffer = new();
+
 	/// <summary>
 	/// Before a week's demand: open books for the week's new releases, date each new book to this clearing week, close books
 	/// past their third week, and set each live book's share for the week.
@@ -114,21 +117,26 @@ public static partial class MediaAtmosphereService {
 			FollowerLaunch book = released > day - 7 ? FollowerLaunchFor(b, day) : FollowerLaunchOf(b.recordId);
 			if (book != null && book.LaunchWeek < 0) book.LaunchWeek = chartWeek;
 		}
-		foreach (string id in state.FollowerLaunches.Keys.ToList()) {
-			FollowerLaunch book = state.FollowerLaunches[id];
+		followerRemoveBuffer.Clear();
+		followerCloseBuffer.Clear();
+		foreach (var (id, book) in state.FollowerLaunches) {
 			if (book.LaunchWeek < 0) {
 				// Staged but never on sale: let it go once its look has aged out.
-				if (!state.FollowerLaunchSeen.ContainsKey(id)) state.FollowerLaunches.Remove(id);
+				if (!state.FollowerLaunchSeen.ContainsKey(id)) followerRemoveBuffer.Add(id);
 				continue;
 			}
 			int week = chartWeek - book.LaunchWeek;
 			bool waits = book.YoungIntent != null;
-			if (week >= (waits ? book.OpenWeeks : MediaFollowerDemand.WeeksFor(book.Format))) { CloseFollowerLaunch(book, today); continue; }
+			if (week >= (waits ? book.OpenWeeks : MediaFollowerDemand.WeeksFor(book.Format))) { followerCloseBuffer.Add(book); continue; }
 			float factor = waits ? 1f : MediaFollowerDemand.WeekFactor(week, book.Loss, book.Format);
 			if (factor > 0f) followerWeek[id] = (book, factor, week);
 		}
-		foreach (var (id, seen) in state.FollowerLaunchSeen.ToList())
-			if (seen < day - FollowerSeenDays) state.FollowerLaunchSeen.Remove(id);
+		foreach (string id in followerRemoveBuffer) state.FollowerLaunches.Remove(id);
+		foreach (FollowerLaunch book in followerCloseBuffer) CloseFollowerLaunch(book, today);
+		followerRemoveBuffer.Clear();
+		foreach (var (id, seen) in state.FollowerLaunchSeen)
+			if (seen < day - FollowerSeenDays) followerRemoveBuffer.Add(id);
+		foreach (string id in followerRemoveBuffer) state.FollowerLaunchSeen.Remove(id);
 	}
 
 	/// <summary>The followers' intent on a record in a region this clearing week, in units (0 for a record with no live book).</summary>

@@ -410,7 +410,7 @@ namespace LabelMan.Naming {
 		// but FillConstraint re-runs it for every candidate template on every single Generate() call --
 		// with 14-24 templates per genre's songTitle set and ~4,800 launch-catalog title draws, that
 		// re-scan was the dominant cost of world generation (measured ~60s of a ~100s launch). Memoize it.
-		private readonly Dictionary<string, bool> _satisfiableCache = new(StringComparer.Ordinal);
+		private readonly Dictionary<(string TemplateId, string GenreId, int MinPoolDepth), bool> _satisfiableCache = new();
 
 		public TemplateEngine(Lexicon lex, TagOntology ont, MoodGraph mood, Inflection infl, IWordCoiner coiner = null, Diminutives dim = null) {
 			_lex = lex; _ont = ont; _mood = mood; _infl = infl; _coiner = coiner; _dim = dim;
@@ -741,7 +741,7 @@ namespace LabelMan.Naming {
 
 		// ---- load-time validation (doc 2 §10, doc 3 §11) --------------------------
 		public bool SatisfiableFor(ConstraintTemplate t, GenreProfile genre, int minPoolDepth = 4) {
-			string cacheKey = t.Id + "|" + genre.Id + "|" + minPoolDepth;
+			var cacheKey = (t.Id, genre.Id, minPoolDepth);
 			if (_satisfiableCache.TryGetValue(cacheKey, out var cached)) return cached;
 			bool result = SatisfiableForUncached(t, genre, minPoolDepth);
 			_satisfiableCache[cacheKey] = result;
@@ -791,28 +791,40 @@ namespace LabelMan.Naming {
 
 	// ---- Layer 1 §5: the ordered post-processor pipeline --------------------------
 	public static class PostProcessor {
+		private static readonly char[] Vowels = { 'a', 'e', 'i', 'o', 'u', 'y', 'A', 'E', 'I', 'O', 'U', 'Y' };
+		private static readonly string[] QuotedSlots = { "selfTitle", "leadSingle" };
+		private static readonly HashSet<string> SmallWords = new(StringComparer.OrdinalIgnoreCase) { "a","an","the","and","but","or","for","nor","of","in","on","at","to","by","with","from" };
+
 		public static string Run(string s, GenreProfile genre, NamingContext ctx, FillState st, string outputType = null, bool punctuate = true) {
 			if (string.IsNullOrEmpty(s)) return s;
 			var v = genre.Voice; var rng = ctx.Rng;
 			bool actName = outputType == "band" || outputType == "solo";
 			// An album title quotes names as they are: "William Fleming Plays", never "William Flemin' Plays".
-			var quoted = new List<string>();
+			List<string> quoted = null;
 			if (outputType == "album" && ctx.Slots != null)
-				foreach (var slot in new[] { "selfTitle", "leadSingle" })
-					if (ctx.Slots.TryGetValue(slot, out var name) && !string.IsNullOrWhiteSpace(name)) {
+				for (int q = 0; q < QuotedSlots.Length; q++)
+					if (ctx.Slots.TryGetValue(QuotedSlots[q], out var name) && !string.IsNullOrWhiteSpace(name)) {
 						int at = s.IndexOf(name, StringComparison.Ordinal);
-						if (at >= 0) { s = s.Substring(0, at) + (char)(1 + quoted.Count) + s.Substring(at + name.Length); quoted.Add(name); }
+						if (at >= 0) {
+							quoted ??= new List<string>(2);
+							s = s.Substring(0, at) + (char)(1 + quoted.Count) + s.Substring(at + name.Length);
+							quoted.Add(name);
+						}
 					}
-			s = ApostropheDrop(s, v.ApostropheDropRate * (outputType == "song" ? 0.65 : outputType == "album" ? 0.3 : 1.0), rng, actName);
-			s = Numerals(s, v.NumeralPreference, rng);
-			s = TitleCase(s);
+			// Split once across ApostropheDrop, Numerals, and TitleCase.
+			var words = s.Split(' ');
+			double dropRate = v.ApostropheDropRate * (outputType == "song" ? 0.65 : outputType == "album" ? 0.3 : 1.0);
+			if (dropRate > 0 && !actName) ApostropheDrop(words, dropRate, rng);
+			Numerals(words, v.NumeralPreference, rng);
+			TitleCase(words);
+			s = string.Join(" ", words);
 			// Spanish and Portuguese billings keep their little words small: "Tito Rosado y Su Orquesta".
 			if (actName) s = s.Replace(" Y Su ", " y Su ").Replace(" Y Los ", " y los ").Replace(" E Seu ", " e Seu ").Replace(" Del ", " del ");
 			// Act names (band/solo) don't take !/? punctuation — only titles do. A title built around a
 			// bound name (the act, the lead single) does not either: "Meet the Calloways?" is not a title.
-			bool isActName = outputType == "band" || outputType == "solo";
-			if (!isActName && (punctuate || !TitleSelection.Enabled)) s = Punctuation(s, v.PunctuationIntensity, rng);
-			for (int i = 0; i < quoted.Count; i++) s = s.Replace(((char)(1 + i)).ToString(), quoted[i]);
+			if (!actName && (punctuate || !TitleSelection.Enabled)) s = Punctuation(s, v.PunctuationIntensity, rng);
+			if (quoted != null)
+				for (int i = 0; i < quoted.Count; i++) s = s.Replace(((char)(1 + i)).ToString(), quoted[i]);
 			return CollapseSpaces(s);
 		}
 
@@ -820,16 +832,13 @@ namespace LabelMan.Naming {
 		/// it is never dropped to "Sprin'".</summary>
 		private static bool IngIsSuffix(string w) {
 			if (!TitleSelection.Enabled) return true;
-			string stem = w.Substring(0, w.Length - 3);
-			return stem.IndexOfAny(new[] { 'a', 'e', 'i', 'o', 'u', 'y', 'A', 'E', 'I', 'O', 'U', 'Y' }) >= 0;
+			return w.IndexOfAny(Vowels, 0, w.Length - 3) >= 0;
 		}
 
 		// contextual: only -ing gerunds and "and" -> "'n'" (doc 1 §5 rule 1)
-		private static string ApostropheDrop(string s, double rate, IRandom rng, bool actName = false) {
+		private static void ApostropheDrop(string[] words, double rate, IRandom rng) {
 			// Billings are printed in full: "Wilbert and the Meteors", "The Sewing Circle". A name that drops its g
 			// ("The Swingin' Medallions") says so in its word pool.
-			if (rate <= 0 || actName) return s;
-			var words = s.Split(' ');
 			for (int i = 0; i < words.Length; i++) {
 				string w = words[i];
 				if (w.Length > 4 && w.EndsWith("ing", StringComparison.OrdinalIgnoreCase) && IngIsSuffix(w) && rng.Chance(rate))
@@ -839,34 +848,29 @@ namespace LabelMan.Naming {
 						 && !(TitleSelection.Enabled && i + 1 < words.Length && words[i + 1].Equals("Other", StringComparison.OrdinalIgnoreCase)))
 					words[i] = "'n'";
 			}
-			return string.Join(" ", words);
 		}
 
 		private static readonly string[] Ones = { "zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve" };
-		private static string Numerals(string s, double pref, IRandom rng) {
+		private static void Numerals(string[] words, double pref, IRandom rng) {
 			// prob of DIGITS = pref; when low, spell small numbers out
-			var words = s.Split(' ');
 			for (int i = 0; i < words.Length; i++) {
 				string w = words[i];
 				if (int.TryParse(w, out var n) && n >= 0 && n <= 12 && !rng.Chance(pref))
 					words[i] = Cap(Ones[n]);
 			}
-			return string.Join(" ", words);
 		}
 
-		private static string TitleCase(string s) {
-			var words = s.Split(' ');
-			var small = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "a","an","the","and","but","or","for","nor","of","in","on","at","to","by","with","from" };
+		private static void TitleCase(string[] words) {
+			bool paren = TitleSelection.Enabled;
 			for (int i = 0; i < words.Length; i++) {
-				if (words[i].Length == 0) continue;
+				string w = words[i];
+				if (w.Length == 0) continue;
 				// a parenthetical is its own title: "Stay (Just a Little Bit Longer)", "(I Wanna) Love You"
-				bool paren = TitleSelection.Enabled;
-				bool first = i == 0 || i == words.Length - 1 || (paren && (words[i][0] == '(' || words[i].EndsWith(")")
+				bool first = i == 0 || i == words.Length - 1 || (paren && (w[0] == '(' || w.EndsWith(")")
 							 || (i > 0 && words[i - 1].EndsWith(")"))));
-				string bare = paren ? words[i].Trim('(', ')') : words[i];
-				words[i] = (!first && small.Contains(bare)) ? words[i].ToLowerInvariant() : Cap(words[i]);
+				string bare = paren ? w.Trim('(', ')') : w;
+				words[i] = (!first && SmallWords.Contains(bare)) ? w.ToLowerInvariant() : Cap(w);
 			}
-			return string.Join(" ", words);
 		}
 
 		private static string Punctuation(string s, double intensity, IRandom rng) {

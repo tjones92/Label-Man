@@ -20,6 +20,7 @@ public partial class TimeManager : Node {
 	[Export] private int maxOvertimeHours = 3;
 
 	private List<ScheduledEvent> scheduledEvents = new List<ScheduledEvent>();
+	private int nextEventIndex;
 
 	public GameDate CurrentDate => currentDate;
 	public int CurrentHour => currentHour;
@@ -91,6 +92,8 @@ public partial class TimeManager : Node {
 
 		ScheduleChartDays();
 		ScheduleGrammyAwards();
+		scheduledEvents = scheduledEvents.OrderBy(e => e.date).ToList();
+		nextEventIndex = 0;
 
 		OnDayStarted?.Invoke(currentDate);
 	}
@@ -102,6 +105,7 @@ public partial class TimeManager : Node {
 		currentDate = date;
 		currentHour = hour;
 		currentMinute = Mathf.Clamp(minute, 0, 59);
+		nextEventIndex = 0;
 		OnClockRestored?.Invoke(currentDate);
 	}
 
@@ -296,20 +300,32 @@ public partial class TimeManager : Node {
 		return null;
 	}
 
+	private void AdvanceEventCursor(GameDate date) {
+		while (nextEventIndex < scheduledEvents.Count && scheduledEvents[nextEventIndex].date < date)
+			nextEventIndex++;
+	}
+
 	private ScheduledEvent GetInterruptEventForDate(GameDate date, EventPriority minimumPriority) {
-		return scheduledEvents
-			.Where(e => e.date == date && e.interruptsSkip && e.priority >= minimumPriority)
-			.OrderByDescending(e => e.priority)
-			.FirstOrDefault();
+		AdvanceEventCursor(date);
+		ScheduledEvent best = null;
+		for (int i = nextEventIndex; i < scheduledEvents.Count; i++) {
+			ScheduledEvent e = scheduledEvents[i];
+			if (e.date > date) break;
+			if (e.date == date && e.interruptsSkip && e.priority >= minimumPriority && (best == null || e.priority > best.priority))
+				best = e;
+		}
+		return best;
 	}
 
 	public void ScheduleEvent(ScheduledEvent evt) {
 		scheduledEvents.Add(evt);
 		scheduledEvents = scheduledEvents.OrderBy(e => e.date).ToList();
+		nextEventIndex = 0;
 	}
 
 	public void CancelEvent(string eventId) {
 		scheduledEvents.RemoveAll(e => e.eventId == eventId);
+		nextEventIndex = 0;
 	}
 
 	public List<ScheduledEvent> GetEventsForDate(GameDate date) {
@@ -326,15 +342,38 @@ public partial class TimeManager : Node {
 	}
 
 	private ScheduledEvent GetInterruptEventForDate(GameDate date) {
-		return scheduledEvents.Where(e => e.date == date && e.interruptsSkip).OrderByDescending(e => e.priority).FirstOrDefault();
+		AdvanceEventCursor(date);
+		ScheduledEvent best = null;
+		for (int i = nextEventIndex; i < scheduledEvents.Count; i++) {
+			ScheduledEvent e = scheduledEvents[i];
+			if (e.date > date) break;
+			if (e.date == date && e.interruptsSkip && (best == null || e.priority > best.priority))
+				best = e;
+		}
+		return best;
 	}
 
 	private void TriggerEventsForDate(GameDate date) {
-		var todaysEvents = GetEventsForDate(date);
-		foreach (var evt in todaysEvents) {
-			OnEventTriggered?.Invoke(evt);
+		AdvanceEventCursor(date);
+		List<ScheduledEvent> todaysEvents = null;
+		for (int i = nextEventIndex; i < scheduledEvents.Count; i++) {
+			ScheduledEvent e = scheduledEvents[i];
+			if (e.date > date) break;
+			if (e.date == date) (todaysEvents ??= new List<ScheduledEvent>()).Add(e);
 		}
-		scheduledEvents.RemoveAll(e => e.date == date && e.eventType != EventType.ChartDay);
+		if (todaysEvents == null) return;
+		for (int i = 0; i < todaysEvents.Count; i++) {
+			OnEventTriggered?.Invoke(todaysEvents[i]);
+		}
+		bool removed = false;
+		for (int i = scheduledEvents.Count - 1; i >= 0; i--) {
+			ScheduledEvent e = scheduledEvents[i];
+			if (e.date == date && e.eventType != EventType.ChartDay) {
+				scheduledEvents.RemoveAt(i);
+				removed = true;
+			}
+		}
+		if (removed) nextEventIndex = Math.Min(nextEventIndex, scheduledEvents.Count);
 	}
 
 	private void ScheduleChartDays() {
@@ -402,9 +441,11 @@ public partial class TimeManager : Node {
 		GD.Print($"Advanced to {currentDate.ToLongString()}");
 	}
 
-	public void DebugAdvanceWeek() {
+	public void DebugAdvanceWeek() => DebugAdvanceWeek(quiet: false);
+
+	public void DebugAdvanceWeek(bool quiet) {
 		SkipDays(7);
-		GD.Print($"Advanced to {currentDate.ToLongString()}");
+		if (!quiet) GD.Print($"Advanced to {currentDate.ToLongString()}");
 	}
 
 	public void DebugSkipToFriday() {

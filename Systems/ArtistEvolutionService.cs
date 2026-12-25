@@ -121,18 +121,57 @@ public static class ArtistEvolutionService {
 	/// <summary>Order-independent FNV-1a over the active members' person ids, ordinal-sorted. Never 0, so 0
 	/// can mean "not yet derived" on a profile from an old save.</summary>
 	internal static ulong ActiveLineupHash(SimulatedArtist artist) {
+		var members = artist?.members;
+		if (members == null) return 14695981039346656037UL;
+		int memberCount = members.Count;
+		if (ReferenceEquals(artist.cachedActiveLineupSource, members) &&
+			artist.cachedActiveLineupListCount == memberCount &&
+			artist.cachedActiveLineupRawIds != null) {
+			string[] cachedIds = artist.cachedActiveLineupRawIds;
+			int activeIdx = 0;
+			bool match = true;
+			for (int i = 0; i < memberCount; i++) {
+				Musician member = members[i];
+				if (member == null || !member.isActive) continue;
+				if (activeIdx >= cachedIds.Length || !string.Equals(cachedIds[activeIdx], member.personId ?? string.Empty, StringComparison.Ordinal)) {
+					match = false;
+					break;
+				}
+				activeIdx++;
+			}
+			if (match && activeIdx == cachedIds.Length) return artist.cachedActiveLineupHash;
+		}
 		const ulong offset = 14695981039346656037UL, prime = 1099511628211UL;
-		var ids = new List<string>();
-		if (artist?.members != null)
-			foreach (Musician member in artist.members)
-				if (member != null && member.isActive) ids.Add(member.personId ?? string.Empty);
-		ids.Sort(StringComparer.Ordinal);
+		int activeCount = 0;
+		for (int i = 0; i < memberCount; i++) {
+			Musician member = members[i];
+			if (member != null && member.isActive) activeCount++;
+		}
+		string[] rawIds = activeCount == 0 ? Array.Empty<string>() : new string[activeCount];
+		string[] sortedIds = activeCount == 0 ? Array.Empty<string>() : new string[activeCount];
+		int write = 0;
+		for (int i = 0; i < memberCount; i++) {
+			Musician member = members[i];
+			if (member != null && member.isActive) {
+				string id = member.personId ?? string.Empty;
+				rawIds[write] = id;
+				sortedIds[write] = id;
+				write++;
+			}
+		}
+		if (sortedIds.Length > 1) Array.Sort(sortedIds, StringComparer.Ordinal);
 		ulong hash = offset;
-		foreach (string id in ids) {
-			foreach (char c in id) { hash ^= c; hash *= prime; }
+		for (int i = 0; i < sortedIds.Length; i++) {
+			string id = sortedIds[i];
+			for (int c = 0; c < id.Length; c++) { hash ^= id[c]; hash *= prime; }
 			hash ^= '|'; hash *= prime;
 		}
-		return hash == 0UL ? 1UL : hash;
+		ulong result = hash == 0UL ? 1UL : hash;
+		artist.cachedActiveLineupSource = members;
+		artist.cachedActiveLineupListCount = memberCount;
+		artist.cachedActiveLineupRawIds = rawIds;
+		artist.cachedActiveLineupHash = result;
+		return result;
 	}
 
 	internal static void EmitObservation(ArtistEvolutionTelemetry telemetry) => OnEvolutionObservation?.Invoke(telemetry);

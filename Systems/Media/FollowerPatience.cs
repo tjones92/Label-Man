@@ -24,9 +24,39 @@ public static class FollowerPatience {
 	public const int AlbumWeeks = 52, SingleWeeks = 26;
 	private static readonly float[] DefaultRates = { 0.20f, 0.03f, 0.47f, 0.19f }, DefaultWaits = { 4f, 7f }, DefaultSingleWait = { 4f };
 	private static float[] rates, waits, singleWait;
+	private static double[] adultWaitTable, youngWaitTable, singleWaitTable;
+	private static float adultWaitHalf, youngWaitHalf, singleWaitHalf;
 	public static bool Split => rates != null;
 	public static bool Wait => waits != null;
 	public static bool PlayerSingles => singleWait != null;
+
+	private static double[] BuildBoughtTable(float half, int openWeeks) {
+		var table = new double[openWeeks + 1];
+		double denom = 1d - Math.Pow(.5, openWeeks / (double)half);
+		for (int w = 1; w < openWeeks; w++)
+			table[w] = (1d - Math.Pow(.5, w / (double)half)) / denom;
+		table[openWeeks] = 1d;
+		return table;
+	}
+
+	private static void RebuildBoughtTables() {
+		if (waits != null) {
+			adultWaitHalf = waits[0];
+			youngWaitHalf = waits[1];
+			adultWaitTable = BuildBoughtTable(adultWaitHalf, AlbumWeeks);
+			youngWaitTable = BuildBoughtTable(youngWaitHalf, AlbumWeeks);
+		} else {
+			adultWaitTable = youngWaitTable = null;
+			adultWaitHalf = youngWaitHalf = 0f;
+		}
+		if (singleWait != null) {
+			singleWaitHalf = singleWait[0];
+			singleWaitTable = BuildBoughtTable(singleWaitHalf, SingleWeeks);
+		} else {
+			singleWaitTable = null;
+			singleWaitHalf = 0f;
+		}
+	}
 
 	internal static void Configure(IEnumerable<string> arguments, bool purchaseIntent) {
 		var args = (arguments ?? Array.Empty<string>()).ToArray();
@@ -37,6 +67,7 @@ public static class FollowerPatience {
 			throw new ArgumentException("Follower patience switches require causal follower purchase intent.");
 		if (Wait && MediaFollowerDemand.AlbumCasualShare > 0f)
 			throw new ArgumentException($"{WaitSwitch} and {MediaFollowerDemand.AlbumCasualPrefix} both time the LP book; use one.");
+		RebuildBoughtTables();
 	}
 
 	private static float[] Read(string[] args, string name, float[] fallback, float min, float max) {
@@ -54,6 +85,7 @@ public static class FollowerPatience {
 
 	internal static void SetForChecks(bool split = false, bool wait = false, bool playerSingles = false) {
 		rates = split ? DefaultRates : null; waits = wait ? DefaultWaits : null; singleWait = playerSingles ? DefaultSingleWait : null;
+		RebuildBoughtTables();
 	}
 
 	/// <summary>What one region's LP book asks for, young and adult, given how many of each age are earned buyers.</summary>
@@ -99,8 +131,17 @@ public static class FollowerPatience {
 	}
 
 	/// <summary>Share of a waiting book bought by the end of its first <paramref name="weeks"/> clearing weeks.</summary>
-	internal static double Bought(int weeks, float half, int openWeeks) => weeks <= 0 ? 0d : weeks >= openWeeks ? 1d
-		: (1d - Math.Pow(.5, weeks / (double)half)) / (1d - Math.Pow(.5, openWeeks / (double)half));
+	internal static double Bought(int weeks, float half, int openWeeks) {
+		if (weeks <= 0) return 0d;
+		if (weeks >= openWeeks) return 1d;
+		if (openWeeks == AlbumWeeks) {
+			if (half == adultWaitHalf && adultWaitTable != null) return adultWaitTable[weeks];
+			if (half == youngWaitHalf && youngWaitTable != null) return youngWaitTable[weeks];
+		} else if (openWeeks == SingleWeeks && half == singleWaitHalf && singleWaitTable != null) {
+			return singleWaitTable[weeks];
+		}
+		return (1d - Math.Pow(.5, weeks / (double)half)) / (1d - Math.Pow(.5, openWeeks / (double)half));
+	}
 
 	/// <summary>
 	/// A waiting book's copies in one region this clearing week (0 is the first). Whole copies of the running total, so a

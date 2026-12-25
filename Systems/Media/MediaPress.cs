@@ -172,14 +172,18 @@ public static class MediaPress {
 	/// </summary>
 	internal static void Decide(List<Lead> leads, MediaSaveData state, int today) {
 		var used = new Dictionary<(string, int), int>();
-		foreach (MediaStory s in state.Stories)
-			if (s.Status == StoryStatus.Scheduled && s.IssueDay >= today) {
+		var covered = new HashSet<(string Outlet, string Root)>();
+		var recentByOutletArtist = new Dictionary<(string Outlet, string Artist), int>();
+		foreach (MediaStory s in state.Stories) {
+			if (s.Status != StoryStatus.Scheduled) continue;
+			covered.Add((s.OutletId, s.RootId));
+			if (s.IssueDay >= today) {
 				PressOutlet o = MediaOutletCatalog.GetPress(s.OutletId);
 				if (o != null) used[(o.Id, Bucket(o, s.IssueDay))] = used.GetValueOrDefault((o.Id, Bucket(o, s.IssueDay))) + 1;
 			}
-		var covered = new HashSet<(string Outlet, string Root)>(state.Stories.Where(s => s.Status == StoryStatus.Scheduled).Select(s => (s.OutletId, s.RootId)));
-		var recentByOutletArtist = state.Stories.Where(s => s.Status == StoryStatus.Scheduled && today - s.IssueDay < 42 && s.ArtistId != null)
-			.GroupBy(s => (s.OutletId, s.ArtistId)).ToDictionary(g => g.Key, g => g.Count());
+			if (today - s.IssueDay < 42 && s.ArtistId != null)
+				recentByOutletArtist[(s.OutletId, s.ArtistId)] = recentByOutletArtist.GetValueOrDefault((s.OutletId, s.ArtistId)) + 1;
+		}
 
 		var offers = new List<(MediaStory Template, PressOutlet Outlet, float Score)>();
 		// The desks read the label's own sheets and the strongest leads first; a crowded week drops the weakest, never a sent sheet.
@@ -193,7 +197,7 @@ public static class MediaPress {
 				// An editor who ran the same act recently wants a new angle (§10.3: editors seek a new angle).
 				int recent = lead.Story.ArtistId == null ? 0 : recentByOutletArtist.GetValueOrDefault((outlet.Id, lead.Story.ArtistId));
 				interest /= 1f + 0.6f * recent;
-				float score = interest * (0.6f + 0.8f * MediaAtmosphere.Unit("editor|" + outlet.Id + "|" + lead.Story.Id));
+				float score = interest * (0.6f + 0.8f * MediaAtmosphere.UnitPipe("editor", outlet.Id, lead.Story.Id));
 				if (score >= Bar(outlet, lead.Story.Angle)) offers.Add((lead.Story, outlet, score));
 			}
 		}

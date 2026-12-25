@@ -21,6 +21,14 @@ public static class FanAttachment {
 	private const double DefaultDieHardShare = .20;
 	private const double LikeTrialRate = .25;
 	private const double LikeHalfLifeWeeks = 4;
+	private static readonly double[] decayBy4 = BuildDecayBy4();
+	private static readonly List<string> saturateKeyBuffer = new();
+	private static double[] BuildDecayBy4() {
+		var table = new double[27];
+		for (int i = 0; i < table.Length; i++) table[i] = Math.Pow(.5, i / 4d);
+		return table;
+	}
+	private static double DecayBy4(int ageMinus1) => ageMinus1 >= 0 && ageMinus1 < decayBy4.Length ? decayBy4[ageMinus1] : Math.Pow(.5, ageMinus1 / 4d);
 	internal static double DieHardShare { get; private set; } = DefaultDieHardShare;
 	private static double strangerFamiliarity, strangerSlope, strangerHalfSaturation;
 	private static bool capConnectedFans, rampConnectedFans, smoothCohortCap;
@@ -208,7 +216,9 @@ public static class FanAttachment {
 		}
 
 		double population = Math.Max(1, region.GetRecordBuyingPopulation());
-		double fanShare = Math.Clamp(cohort.initial.Values.Sum() / population, 0, 1);
+		double initialSum = 0;
+		foreach (double v in cohort.initial.Values) initialSum += v;
+		double fanShare = Math.Clamp(initialSum / population, 0, 1);
 		double likeShare = Math.Clamp(likes / population, 0, 1 - fanShare);
 		double remainingLikes = Math.Clamp((likes - cohort.likePurchased) / population, 0, likeShare);
 		double broadShare = 1 - fanShare - likeShare;
@@ -275,9 +285,10 @@ public static class FanAttachment {
 		cohort.likeRaw = 0;
 		cohort.listenerLikeRaw = 0;
 		double knowsPerHead = Math.Clamp(fitNeutralRaw * rates.KnowsPerHeadFactor, 0d, 1d);
+		double qualityPow = Math.Pow(Math.Clamp(quality, 0, 1), 1.5);
 		if (rungResponse) {
 			double remainingLikes = Math.Max(0, cohort.likeHeads.GetValueOrDefault() - cohort.likePurchased);
-			cohort.likeRaw = LikeDemand(remainingLikes, contactAwareShare, quality, likeCommitment, continuity, trialRate,
+			cohort.likeRaw = LikeDemand(remainingLikes, contactAwareShare, qualityPow, likeCommitment, continuity, trialRate,
 				likeAttention, age, releaseRamp);
 			if (FameGatekeepers.CleanRequests) {
 				double listenerFloor = fitNeutralRaw * rates.ListenerLikeFactor;
@@ -292,13 +303,16 @@ public static class FanAttachment {
 				cohort.floorColdLikeRaw = Math.Min(raw * cohort.floorLikeShare, remainingLikes);
 			}
 		}
+		double initialTotal = 0;
+		if (!rungResponse || (staggeredPriority && FandomExperiment.Rush && cohort.committedShare > 0 && FandomExperiment.Wave))
+			foreach (double v in cohort.initial.Values) initialTotal += v;
 		cohort.anonymousRaw = rungResponse ? raw
-			: raw * (1 - Math.Clamp(cohort.initial.Values.Sum() / Math.Max(1, population), 0, 1));
+			: raw * (1 - Math.Clamp(initialTotal / Math.Max(1, population), 0, 1));
 		// Seeking starts with the release. Continuity raises response odds to familiar sounds.
 		double odds = Math.Max(0, fanResponse) * (.5 + 1.5 * continuity);
 		double probability = age is >= 1 and <= 26
-			? trialRate * Math.Pow(Math.Clamp(quality, 0, 1), 1.5) * odds / (1 + odds)
-				* (.5 + .5 * continuity) * attention * Math.Pow(.5, (age - 1) / 4d)
+			? trialRate * qualityPow * odds / (1 + odds)
+				* (.5 + .5 * continuity) * attention * DecayBy4(age - 1)
 			: 0;
 		if (rungResponse) {
 			if (connectedFans.ApplyRamp || PeakWeek) probability *= releaseRamp;
@@ -319,7 +333,7 @@ public static class FanAttachment {
 			rush = FandomExperiment.Wave
 				? FandomExperiment.WaveShare(age, FandomExperiment.Circle ? cohort.circleShare : .80 * cohort.committedShare,
 					FandomExperiment.RegularResponse(fanCommitment, FandomExperiment.ResilientCircle), continuity, likeAttention,
-					contactAwareShare, cohort.rushPurchased, cohort.initial.Values.Sum(), FandomExperiment.AdvanceWave)
+					contactAwareShare, cohort.rushPurchased, initialTotal, FandomExperiment.AdvanceWave)
 				: FandomExperiment.RushShare(age, cohort.committedShare, fanCommitment, continuity, likeAttention);
 		cohort.rushPending = 0;
 		foreach (var pair in cohort.initial) {
@@ -345,13 +359,13 @@ public static class FanAttachment {
 		return (float)(cohort.anonymousRaw + cohort.likeRaw + cohort.fanRaw + cohort.priorityRaw);
 	}
 
-	private static double LikeDemand(double remaining, double contactAwareShare, double quality, double commitment,
+	private static double LikeDemand(double remaining, double contactAwareShare, double qualityPow, double commitment,
 		double continuity, double fanTrialRate, double attention, int age, double releaseRamp) {
 		if (age is < 1 or > 26) return 0;
 		double reached = remaining * Math.Clamp(contactAwareShare, 0, 1);
 		double continuityWeight = .5 + .5 * continuity;
-		double probability = Math.Min(LikeTrialRate, fanTrialRate) * Math.Pow(Math.Clamp(quality, 0, 1), 1.5)
-			* commitment * continuityWeight * attention * releaseRamp * Math.Pow(.5, (age - 1) / LikeHalfLifeWeeks);
+		double probability = Math.Min(LikeTrialRate, fanTrialRate) * qualityPow
+			* commitment * continuityWeight * attention * releaseRamp * DecayBy4(age - 1);
 		return Math.Min(remaining, reached * probability);
 	}
 
@@ -360,7 +374,9 @@ public static class FanAttachment {
 	// Fresh Circle audit only. Estimate anonymous owners from settled units so
 	// lost orders never consume heads. Keep the existing soft exhaustion factor.
 	internal static double BoundAnonymous(FanReleaseRegion cohort, double aware, int sold, double overlap = 1) {
-		double owners = Math.Max(0, sold - cohort.purchased.Values.Sum() - cohort.likePurchased);
+		double purchasedSum = 0;
+		foreach (double v in cohort.purchased.Values) purchasedSum += v;
+		double owners = Math.Max(0, sold - purchasedSum - cohort.likePurchased);
 		// Only owners still in the current aware audience reduce its available heads.
 		double remaining = Math.Max(0, aware - owners * overlap);
 		cohort.anonymousRaw = aware > 0 ? Math.Min(remaining, cohort.anonymousRaw * (remaining / aware)) : 0;
@@ -400,8 +416,12 @@ public static class FanAttachment {
 		cohort.fanRaw *= multiplier;
 		cohort.priorityRaw *= multiplier;
 		cohort.rushPending *= multiplier;
-		foreach (string segment in cohort.pending.Keys.ToArray()) cohort.pending[segment] *= multiplier;
-		foreach (string segment in cohort.priorityPending.Keys.ToArray()) cohort.priorityPending[segment] *= multiplier;
+		saturateKeyBuffer.Clear();
+		foreach (string segment in cohort.pending.Keys) saturateKeyBuffer.Add(segment);
+		for (int i = 0; i < saturateKeyBuffer.Count; i++) cohort.pending[saturateKeyBuffer[i]] *= multiplier;
+		saturateKeyBuffer.Clear();
+		foreach (string segment in cohort.priorityPending.Keys) saturateKeyBuffer.Add(segment);
+		for (int i = 0; i < saturateKeyBuffer.Count; i++) cohort.priorityPending[saturateKeyBuffer[i]] *= multiplier;
 		cohort.coldLikeRaw *= multiplier;
 		cohort.floorStrangerRaw *= multiplier;
 		cohort.floorColdLikeRaw *= multiplier;

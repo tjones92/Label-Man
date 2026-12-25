@@ -222,24 +222,50 @@ public static class TownSales {
 		state.PendingTrunk.Clear();
 	}
 
+	private static IReadOnlyList<(string Id, string RegionId, string CityId, float Population)> cachedPlaces;
+	private static Dictionary<string, ((string Id, string RegionId, string CityId, float Population) p, int i, MarketCity Town)[]> cachedByRegion;
+	private static readonly Dictionary<string, string> cityIdByName = new(StringComparer.Ordinal);
+	private static readonly Dictionary<(string CityId, string RecordId), float> airplayScratch = new();
+
 	/// <summary>The lists for one settled week, with nothing kept.</summary>
 	internal static TownSurveyWeek Build(ChartManager charts, IReadOnlyList<RecordRuntimeData> records, int week, int year, TownLevers levers) {
 
 		var places = RegionalGenreTaste.Places();
-		var byRegion = places.Select((p, i) => (p, i)).GroupBy(x => x.p.RegionId)
-			.ToDictionary(g => g.Key, g => g.Select(x => (x.p, x.i, Town: x.p.Id.EndsWith(":rest", StringComparison.Ordinal)
-				? null : DistanceModel.GetCityById(x.p.CityId))).ToArray(), StringComparer.Ordinal);
+		if (!ReferenceEquals(places, cachedPlaces)) {
+			cachedPlaces = places;
+			cachedByRegion = places.Select((p, i) => (p, i)).GroupBy(x => x.p.RegionId)
+				.ToDictionary(g => g.Key, g => g.Select(x => (x.p, x.i, Town: x.p.Id.EndsWith(":rest", StringComparison.Ordinal)
+					? null : DistanceModel.GetCityById(x.p.CityId))).ToArray(), StringComparer.Ordinal);
+			cityIdByName.Clear();
+		}
+		var byRegion = cachedByRegion;
 		// Each town's stations: the best rotation any of them gives a record.
-		var airplay = new Dictionary<(string CityId, string RecordId), float>();
+		var airplay = airplayScratch;
+		airplay.Clear();
 		foreach (RadioStation station in charts.AllReporterStations) {
-			if (station.rt == null || DistanceModel.GetCityByName(station.cityName)?.cityId is not { } city) continue;
+			if (station.rt == null || station.cityName == null) continue;
+			if (!cityIdByName.TryGetValue(station.cityName, out string city)) {
+				city = DistanceModel.GetCityByName(station.cityName)?.cityId;
+				cityIdByName[station.cityName] = city;
+			}
+			if (city == null) continue;
 			foreach (var spin in station.rt.playlist) {
 				float weight = spin.Value switch { SpinTier.High => 1f, SpinTier.Mid => .6f, SpinTier.Light => .3f, _ => 0f };
-				if (weight > airplay.GetValueOrDefault((city, spin.Key))) airplay[(city, spin.Key)] = weight;
+				var key = (city, spin.Key);
+				if (weight > airplay.GetValueOrDefault(key)) airplay[key] = weight;
 			}
 		}
-		var trunk = state.PendingTrunk.Select(p => (Key: p.Key.Split('|'), p.Value))
-			.GroupBy(x => x.Key[0]).ToDictionary(g => g.Key, g => g.ToDictionary(x => x.Key[1], x => x.Value), StringComparer.Ordinal);
+		Dictionary<string, Dictionary<string, int>> trunk = null;
+		if (state.PendingTrunk.Count > 0) {
+			trunk = new(StringComparer.Ordinal);
+			foreach (var p in state.PendingTrunk) {
+				int sep = p.Key.IndexOf('|');
+				string recId = p.Key[..sep];
+				string cId = p.Key[(sep + 1)..];
+				if (!trunk.TryGetValue(recId, out var byCity)) trunk[recId] = byCity = new(StringComparer.Ordinal);
+				byCity[cId] = p.Value;
+			}
+		}
 
 		var towns = new Dictionary<string, List<TownRow>>(StringComparer.Ordinal);
 		var weights = new float[places.Count];
@@ -248,18 +274,24 @@ public static class TownSales {
 			Record single = record?.baseRecord;
 			if (single == null || single.format == ReleaseFormat.Album) continue;
 			copies.Clear();
+			AILabel label = charts.GetLabelById(single.labelId);
+			SimulatedArtist artist = null;
 			string home = null;
+			bool homeRead = false;
 			float pull = 0f;
 			if (HomePullWeeks > 0f && record.regionalData.Count > 0) {
-				home = CityReach.HomeCityId(charts.GetLabelById(single.labelId), ArtistManager.Instance?.GetArtist(single.artistId));
+				artist = ArtistManager.Instance?.GetArtist(single.artistId);
+				home = CityReach.HomeCityId(label, artist);
+				homeRead = true;
 				pull = MathF.Exp(-record.weeksSinceRelease / HomePullWeeks);
 			}
 			Genre genre = GenreCatalog.MapLegacy(single.primaryGenre, year);
+			bool hasTrunk = trunk != null && trunk.ContainsKey(single.recordId);
 			foreach (var pair in record.regionalData) {
 				int units = LocalPromotion.Units(pair.Value, LocalPromotion.FeedbackGroup.Audience);
 				if (units <= 0 || !byRegion.TryGetValue(pair.Key, out var region)) continue;
 				// A town can't hold more than its region sold, so a region this small prints nowhere.
-				if (units < MinimumCopies && !trunk.ContainsKey(single.recordId)) continue;
+				if (units < MinimumCopies && !hasTrunk) continue;
 				float total = 0f;
 				foreach (var (p, i, town) in region) {
 					float taste = town == null ? RegionalGenreTaste.Demand(genre, genre, p.RegionId, year)
@@ -279,15 +311,15 @@ public static class TownSales {
 						copies[town.cityId] = copies.GetValueOrDefault(town.cityId) + units * share;
 					}
 			}
-			if (trunk.TryGetValue(single.recordId, out var sold))
+			if (trunk != null && trunk.TryGetValue(single.recordId, out var sold))
 				foreach (var pair in sold) copies[pair.Key] = copies.GetValueOrDefault(pair.Key) + pair.Value;
 
-			string actHome = null;
-			bool homeRead = false;
+			string labelHome = label?.homeCityId;
 			foreach (var pair in copies) {
 				if (pair.Value < MinimumCopies) continue;
 				if (!homeRead) {
-					actHome = CityReach.HomeCityId(charts.GetLabelById(single.labelId), ArtistManager.Instance?.GetArtist(single.artistId));
+					artist = ArtistManager.Instance?.GetArtist(single.artistId);
+					home = CityReach.HomeCityId(label, artist);
 					homeRead = true;
 				}
 				if (!towns.TryGetValue(pair.Key, out var rows)) towns[pair.Key] = rows = new();
@@ -295,7 +327,7 @@ public static class TownSales {
 					Score = pair.Value * (1f + levers.Airplay * airplay.GetValueOrDefault((pair.Key, single.recordId)))
 						* (airplay.ContainsKey((pair.Key, single.recordId)) ? 1f : levers.Unplayed)
 						* (levers.FadeWeeks > 0f && record.weeksSinceRelease > 4 ? MathF.Exp(-(record.weeksSinceRelease - 4) / levers.FadeWeeks) : 1f),
-					Local = pair.Key == actHome || pair.Key == charts.GetLabelById(single.labelId)?.homeCityId });
+					Local = pair.Key == home || pair.Key == labelHome });
 			}
 		}
 

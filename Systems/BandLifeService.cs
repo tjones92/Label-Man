@@ -173,6 +173,40 @@ public static class BandLifeService {
 	private static int formationDebt;
 	private static int formationCredit;
 	private static readonly Dictionary<int, int> appliedStrainDeparturesByYear = new();
+	private static readonly Dictionary<string, bool> devoutCache = new(StringComparer.Ordinal);
+	private static ulong devoutCacheSeed;
+	private static bool devoutCacheValid;
+	private static readonly List<SimulatedArtist> weeklyActsBuffer = new();
+	private static readonly List<DepartureCandidate> weeklyCandidatesBuffer = new();
+	private static readonly float[] strainIncomingBuffer = new float[7];
+	private static float[] strainCreditSharesBuffer = new float[16];
+	private static readonly Dictionary<Musician, (MemberRelation Edge, Musician Other)> stageWorstBuffer = new();
+	private static readonly Comparison<SimulatedArtist> compareArtistOrdinal = (x, y) => StringComparer.Ordinal.Compare(x.artistId, y.artistId);
+
+	private static bool IsDevout(string personId) {
+		ulong seed = BandLife.WorldSeed;
+		if (!devoutCacheValid || devoutCacheSeed != seed) {
+			devoutCache.Clear();
+			devoutCacheSeed = seed;
+			devoutCacheValid = true;
+		}
+		if (devoutCache.TryGetValue(personId, out bool value)) return value;
+		value = BandLife.Unit(personId + "|devout") < DevoutShare;
+		devoutCache[personId] = value;
+		return value;
+	}
+
+	private static Musician FindPresent(List<Musician> present, string personId) {
+		for (int i = 0; i < present.Count; i++)
+			if (present[i].personId == personId) return present[i];
+		return null;
+	}
+
+	private static BandLifeEvidence SnapshotAt(List<BandLifeEvidence> ring, int target) {
+		for (int i = ring.Count - 1; i >= 0; i--)
+			if (ring[i].week <= target) return ring[i];
+		return null;
+	}
 
 	public static event Action<BandLifeEvent> OnEvent;
 	public static event Action<BandLifeAnnualSummary> OnAnnualSummary;
@@ -325,24 +359,35 @@ public static class BandLifeService {
 		bool lifeExits = BandLife.WeeklyLifeExits;
 		if (lifeExits) ReturnAway(year, weeklySummary, m => m.lifeStateUntilWeek > 0 && m.lifeStateUntilWeek <= week);
 		if (week == BandLife.ForceSoloWeek) ForceSolo(year, week);
-		var candidates = new List<DepartureCandidate>();
-		foreach (SimulatedArtist a in ArtistManager.Instance.GetAllArtists().Where(InScope).OrderBy(a => a.artistId, StringComparer.Ordinal)) {
-			bool solo = ConstitutionOf(a) == LineupConstitution.Solo;
+		var candidates = weeklyCandidatesBuffer;
+		candidates.Clear();
+		var acts = weeklyActsBuffer;
+		acts.Clear();
+		foreach (SimulatedArtist candidate in ArtistManager.Instance.GetAllArtists())
+			if (InScope(candidate)) acts.Add(candidate);
+		acts.Sort(compareArtistOrdinal);
+		for (int i = 0; i < acts.Count; i++) {
+			SimulatedArtist a = acts[i];
+			LineupConstitution constitution = ConstitutionOf(a);
+			bool solo = constitution == LineupConstitution.Solo;
 			if (solo && !lifeExits && !BandLife.AiLiveGrowth) continue;
-			ActYear ctx = BuildWeeklyContext(a, year, week);
+			ActYear ctx = BuildWeeklyContext(a, year, week, constitution);
 			// --ai-live-growth: this week's share of the act's year.
 			MemberGrowthService.OnActWeek(a, ctx.present, ctx.roadLoad, ctx.releasesNow, year);
 			if (PlayerDailyClock && a.isPlayerOwned) continue;   // the desk runs these every day (OnPlayerDay)
 			if (solo && !lifeExits) continue;
+			int candidatesBefore = candidates.Count;
 			// --weekly-life-exits: deaths, the draft and the life exits roll this week, for solo acts too.
 			if (lifeExits) WeeklyLifeExitPass(ctx, weeklySummary, candidates);
 			if (solo || ctx.present.Count < 2) continue;
 			AccrueStrain(ctx, WeeklyRetention, WeeklyGain, emitPairs: false);
 			EvaluateStages(ctx, weeklySummary, candidates, week);
-			if (BandLife.ActDecides && ctx.apply && !a.isPlayerOwned && !candidates.Any(c => c.ctx == ctx)) ActDecision(ctx, weeklySummary);
+			if (BandLife.ActDecides && ctx.apply && !a.isPlayerOwned && candidates.Count == candidatesBefore) ActDecision(ctx, weeklySummary);
 		}
 		if (BandLife.AiLiveGrowth) MemberGrowthService.EndPass(weekly: true);
 		if (candidates.Count > 0) ResolveDepartures(candidates, weeklySummary, year, week);
+		candidates.Clear();
+		acts.Clear();
 	}
 
 	// ======================================================================================================
@@ -382,23 +427,31 @@ public static class BandLifeService {
 	private static void ActDecision(ActYear ctx, BandLifeAnnualSummary summary) {
 		SimulatedArtist a = ctx.artist;
 		if (ctx.constitution == LineupConstitution.Solo || ctx.present.Count < 2) return;
-		string key = $"{a.artistId}|{ctx.year}|{ctx.week}|act-decides";
+		ulong keyPrefix = 0UL;
+		bool keyReady = false;
+		ulong KeyPrefix() {
+			if (!keyReady) { keyPrefix = BandLife.UnitPrefix($"{a.artistId}|{ctx.year}|{ctx.week}|act-decides"); keyReady = true; }
+			return keyPrefix;
+		}
 
 		// The feud: only co-founders can vote a band out. Sidemen revolt by being fired; a name-owned act's members quit one
 		// by one; a duo ends on a departure.
 		if (ctx.constitution == LineupConstitution.Band) {
-			float feud = FeudForce(ctx, out string feudWhy);
+			float feud = FeudForce(ctx, false, out _);
 			if (feud > 0f) {
-				float loyalty = ctx.present.Average(m => m.loyalty);
+				double loyaltySum = 0d;
+				for (int i = 0; i < ctx.present.Count; i++) loyaltySum += ctx.present[i].loyalty;
+				float loyalty = (float)(loyaltySum / ctx.present.Count);
 				float held = Unit01(1f - ctx.success / 0.35f * 0.8f);
-				if (BandLife.Chance(key + "|feud", FeudWeeklyMax * feud * feud * (1.3f - loyalty) * held)) {
+				if (BandLife.ChanceAfter(KeyPrefix(), "|feud", FeudWeeklyMax * feud * feud * (1.3f - loyalty) * held)) {
+					FeudForce(ctx, true, out string feudWhy);
 					EndAct(a, ctx.year, $"the members fell out ({feudWhy})", summary, "feud");
 					return;
 				}
 			}
 		}
 
-		float verdict = CommercialVerdict(ctx, out string verdictWhy);
+		float verdict = CommercialVerdict(ctx, false, out _);
 		if (verdict < VerdictFloor) return;
 		float will;
 		string cause = "called-it-a-day", why = "the band called it a day";
@@ -410,55 +463,72 @@ public static class BandLifeService {
 				why = "the owner retired the name";
 				break;
 			case LineupConstitution.LeaderAndSidemen:
-				Musician leader = ctx.present.FirstOrDefault(m => m.isBandLeader);
+				Musician leader = null;
+				for (int i = 0; i < ctx.present.Count; i++) if (ctx.present[i].isBandLeader) { leader = ctx.present[i]; break; }
 				if (leader == null) return;
 				will = WillToQuit(ctx, leader);
 				why = $"{leader.FullName} called it a day";
 				break;
 			default:
-				will = ctx.present.Average(m => WillToQuit(ctx, m));
+				double willSum = 0d;
+				for (int i = 0; i < ctx.present.Count; i++) willSum += WillToQuit(ctx, ctx.present[i]);
+				will = (float)(willSum / ctx.present.Count);
 				break;
 		}
 		float hazard = CalledItADayWeeklyMax * verdict * verdict * will * (ctx.everCharted ? 0.5f : 1f);
-		if (!BandLife.Chance(key + "|day", hazard)) return;
+		if (!BandLife.ChanceAfter(KeyPrefix(), "|day", hazard)) return;
+		CommercialVerdict(ctx, true, out string verdictWhy);
 		EndAct(a, ctx.year, $"{why} ({verdictWhy})", summary, cause);
 	}
 
 	/// <summary>0..1: how far a band has turned on itself. Most members at Brewing or worse (the sour share, when over
 	/// half), or 0.7 when two founders who hold over half the voice weight between them sit on a Brewing edge and both are
 	/// past Content. 0 otherwise: one feud is the departure ladder's business.</summary>
-	private static float FeudForce(ActYear ctx, out string why) {
+	private static float FeudForce(ActYear ctx, bool needWhy, out string why) {
 		why = null;
 		int n = ctx.present.Count;
-		int sourCount = ctx.present.Count(m => m.departureStage != DepartureStage.Content);
+		int sourCount = 0;
+		int founderSourCount = 0;
+		for (int i = 0; i < n; i++) {
+			Musician m = ctx.present[i];
+			if (m.departureStage != DepartureStage.Content) {
+				sourCount++;
+				if (m.isFoundingMember) founderSourCount++;
+			}
+		}
 		float sour = sourCount / (float)n;
 		float force = sour > 0.5f ? sour : 0f;
-		if (force > 0f) why = $"{sourCount} of {n} unhappy";
-		var founders = ctx.present.Where(m => m.isFoundingMember && m.departureStage != DepartureStage.Content).ToList();
-		if (founders.Count < 2 || force >= 0.7f) return force;
-		float total = ctx.present.Sum(m => VoiceWeight(m, ctx.artist));
-		for (int i = 0; i < founders.Count; i++)
-			for (int j = i + 1; j < founders.Count; j++) {
-				Musician x = founders[i], y = founders[j];
+		if (force > 0f && needWhy) why = $"{sourCount} of {n} unhappy";
+		if (founderSourCount < 2 || force >= 0.7f) return force;
+		double totalSum = 0d;
+		for (int i = 0; i < n; i++) totalSum += VoiceWeight(ctx.present[i], ctx.artist);
+		float total = (float)totalSum;
+		for (int i = 0; i < n; i++) {
+			Musician x = ctx.present[i];
+			if (!x.isFoundingMember || x.departureStage == DepartureStage.Content) continue;
+			for (int j = i + 1; j < n; j++) {
+				Musician y = ctx.present[j];
+				if (!y.isFoundingMember || y.departureStage == DepartureStage.Content) continue;
 				MemberRelation e = FindEdge(ctx.artist, x, y);
 				if (e == null || e.strain < BrewingStrain) continue;
 				if ((VoiceWeight(x, ctx.artist) + VoiceWeight(y, ctx.artist)) / total <= 0.5f) continue;
-				why = $"{x.FullName} and {y.FullName} fell out";
+				if (needWhy) why = $"{x.FullName} and {y.FullName} fell out";
 				return 0.7f;
 			}
+		}
 		return force;
 	}
 
 	/// <summary>0..1: the market's verdict on an act that once held a deal. The worse of the flop run and the time since
 	/// the last deal, plus unrecouped debt carried while working the road, plus low morale. A Top 40 hit in the trailing
 	/// year voids it; any chart entry halves it.</summary>
-	private static float CommercialVerdict(ActYear ctx, out string why) {
+	private static float CommercialVerdict(ActYear ctx, bool needWhy, out string why) {
 		SimulatedArtist a = ctx.artist;
 		why = null;
 		if (a.contractSequence <= 0 || ctx.top40Now > 0) return 0f;
 		int flopRun = Mathf.Max(a.consecutiveFlops, a.contractConsecutiveFlops);
-		float flops = Unit01(flopRun / 3f) * (string.IsNullOrEmpty(a.labelId) ? 1f : SignedFlopWeight);
 		bool signed = !string.IsNullOrEmpty(a.labelId);
+		float flops = Unit01(flopRun / 3f) * (signed ? SignedFlopWeight : 1f);
 		float dropped = signed ? 0f : Unit01(a.weeksContinuouslyUnowned / UnsignedVerdictWeeks);
 		// Unrecouped while working: the road and the records go on and the statement still shows nothing coming to them.
 		float owed = Mathf.Max(0f, a.unrecoupedAdvance);
@@ -467,8 +537,10 @@ public static class BandLifeService {
 		float lowMorale = Unit01(a.morale / MoraleMin);
 		float verdict = Mathf.Max(flops, dropped) + 0.25f * debt + 0.15f * lowMorale;
 		if (ctx.chartedNow > 0) verdict *= 0.5f;
-		why = $"{flopRun} flops, {(signed ? "signed" : $"{a.weeksContinuouslyUnowned} wk unsigned")}" +
-			(debt > 0.05f ? $", ${owed:0} unrecouped" : "");
+		if (needWhy) {
+			why = $"{flopRun} flops, {(signed ? "signed" : $"{a.weeksContinuouslyUnowned} wk unsigned")}" +
+				(debt > 0.05f ? $", ${owed:0} unrecouped" : "");
+		}
 		return Unit01(verdict);
 	}
 
@@ -520,9 +592,10 @@ public static class BandLifeService {
 		var candidates = new List<DepartureCandidate>();
 		foreach (SimulatedArtist a in ArtistManager.Instance.GetAllArtists()
 			.Where(a => a != null && a.isPlayerOwned && InScope(a)).OrderBy(a => a.artistId, StringComparer.Ordinal)) {
-			bool solo = ConstitutionOf(a) == LineupConstitution.Solo;
+			LineupConstitution constitution = ConstitutionOf(a);
+			bool solo = constitution == LineupConstitution.Solo;
 			if (solo && !lifeExits) continue;
-			ActYear ctx = BuildWeeklyContext(a, year, week);
+			ActYear ctx = BuildWeeklyContext(a, year, week, constitution);
 			ctx.day = day;
 			if (lifeExits) WeeklyLifeExitPass(ctx, weeklySummary, candidates);
 			if (solo || ctx.present.Count < 2) continue;
@@ -533,33 +606,38 @@ public static class BandLifeService {
 	}
 
 	/// <summary>The act's trailing-year evidence: its counters now, less the oldest snapshot inside the last 52 weeks.</summary>
-	private static ActYear BuildWeeklyContext(SimulatedArtist a, int year, int week) {
-		var now = new BandLifeEvidence { week = week, charted = a.charted, top40 = a.top40Hits, breakouts = a.regionalBreakouts,
-			releases = a.totalReleases, units = a.totalUnitsSold };
+	private static ActYear BuildWeeklyContext(SimulatedArtist a, int year, int week, LineupConstitution constitution) {
+		int nowCharted = a.charted, nowTop40 = a.top40Hits, nowBreakouts = a.regionalBreakouts, nowReleases = a.totalReleases, nowUnits = a.totalUnitsSold;
 		a.bandLifeEvidence ??= new List<BandLifeEvidence>();
 		List<BandLifeEvidence> ring = a.bandLifeEvidence;
-		if (ring.Count == 0 || week - ring[^1].week >= EvidenceSnapshotWeeks) ring.Add(now);
+		if (ring.Count == 0 || week - ring[^1].week >= EvidenceSnapshotWeeks)
+			ring.Add(new BandLifeEvidence { week = week, charted = nowCharted, top40 = nowTop40, breakouts = nowBreakouts, releases = nowReleases, units = nowUnits });
 		int lag = BandLife.RoyaltyLagWeeks;
 		while (ring.Count > 1 && week - ring[1].week >= 52 + lag) ring.RemoveAt(0);
-		BandLifeEvidence At(int target) => ring.LastOrDefault(s => s.week <= target);
-		BandLifeEvidence from = At(week - 52) ?? ring[0];
+		BandLifeEvidence from = SnapshotAt(ring, week - 52) ?? ring[0];
+		var present = new List<Musician>(a.members.Count);
+		for (int i = 0; i < a.members.Count; i++) {
+			Musician m = a.members[i];
+			if (m != null && m.isActive && m.observedGoneYear == 0 &&
+				m.lifeState is MemberLifeState.Active or MemberLifeState.StudioOnly)
+				present.Add(m);
+		}
 		var ctx = new ActYear {
-			artist = a, year = year, week = week, apply = Applies(a), constitution = ConstitutionOf(a),
-			present = a.members.Where(m => m != null && m.isActive && m.observedGoneYear == 0 &&
-				m.lifeState is MemberLifeState.Active or MemberLifeState.StudioOnly).ToList(),
-			chartedNow = Mathf.Max(0, now.charted - from.charted),
-			top40Now = Mathf.Max(0, now.top40 - from.top40),
-			breakoutsNow = Mathf.Max(0, now.breakouts - from.breakouts),
-			releasesNow = Mathf.Max(0, now.releases - from.releases),
-			unitsNow = Mathf.Max(0, now.units - from.units),
-			everCharted = a.charted > 0,
+			artist = a, year = year, week = week, apply = Applies(a), constitution = constitution,
+			present = present,
+			chartedNow = Mathf.Max(0, nowCharted - from.charted),
+			top40Now = Mathf.Max(0, nowTop40 - from.top40),
+			breakoutsNow = Mathf.Max(0, nowBreakouts - from.breakouts),
+			releasesNow = Mathf.Max(0, nowReleases - from.releases),
+			unitsNow = Mathf.Max(0, nowUnits - from.units),
+			everCharted = nowCharted > 0,
 			restingCohesion = a.groupCohesion,
 			honeymoon = a.honeymoonUntilWeek >= week,
 		};
 		FillDerived(ctx, a);
 		if (lag > 0) {
 			// --band-life-royalty-lag: the money the members can see is the trailing year that closed `lag` weeks ago.
-			BandLifeEvidence end = At(week - lag), start = At(week - lag - 52) ?? ring[0];
+			BandLifeEvidence end = SnapshotAt(ring, week - lag), start = SnapshotAt(ring, week - lag - 52) ?? ring[0];
 			int accounted = end == null ? 0 : Mathf.Max(0, end.units - start.units);
 			ctx.money = Mathf.Clamp(accounted / 150000f, 0f, 1f);
 		}
@@ -684,7 +762,7 @@ public static class BandLifeService {
 		}
 		MemberWealthService.OnActYear(a, ctx.present, ctx.constitution, ctx.roadLoad, ctx.year);
 		LifeEvents(ctx, summary, candidates);
-		var growth = MemberGrowthService.OnActYear(a, ctx.present, ctx.roadLoad, ctx.releasesNow, ctx.year);
+		var growth = MemberGrowthService.OnActYear(a, ctx.present, ctx.roadLoad, ctx.releasesNow, ctx.year, recordRows: OnMemberYear != null);
 		MemberIdentityService.OnActYear(a, ctx.present, ctx.year);
 		EmitMemberYears(ctx, growth);
 		if (ctx.present.Count == 0) return;
@@ -812,6 +890,10 @@ public static class BandLifeService {
 		ctx.day >= 0 ? BandLife.ChanceFine(key, 1.0 - Math.Pow(1.0 - Mathf.Clamp(annual, 0f, 1f), 1.0 / DaysPerYear))
 			: BandLife.Chance(key, StepHazard(ctx, annual));
 
+	private static bool RollHazard(ActYear ctx, ulong keyPrefix, string keySuffix, float annual) =>
+		ctx.day >= 0 ? BandLife.ChanceFineAfter(keyPrefix, keySuffix, 1.0 - Math.Pow(1.0 - Mathf.Clamp(annual, 0f, 1f), 1.0 / DaysPerYear))
+			: BandLife.ChanceAfter(keyPrefix, keySuffix, StepHazard(ctx, annual));
+
 	/// <summary>
 	/// --weekly-life-exits: one week of deaths, the draft, busts, exhaustion and the §16 life exits for every act in scope,
 	/// solo acts included. Inputs are the act's trailing-year evidence and the person's state as the last annual pass left
@@ -819,24 +901,33 @@ public static class BandLifeService {
 	/// </summary>
 	private static void WeeklyLifeExitPass(ActYear ctx, BandLifeAnnualSummary summary, List<DepartureCandidate> candidates) {
 		SimulatedArtist a = ctx.artist;
-		foreach (Musician m in ctx.present.ToList()) {
+		float era = SubstanceEra(ctx.year, a.primaryGenre);
+		bool wealthReaders = MemberWealthService.Readers;
+		float ctxFame60 = ctx.fame * 0.6f;
+		for (int i = 0; i < ctx.present.Count; ) {
+			Musician m = ctx.present[i];
 			string k = ctx.day >= 0 ? $"{m.personId}|{ctx.year}|d{ctx.day}" : $"{m.personId}|{ctx.year}|w{ctx.week}";
+			ulong kp = BandLife.UnitPrefix(k);
 			int age = m.GetAge(ctx.year);
-			float personalFame = Mathf.Max(Mathf.Clamp(m.personalRecognition * 4f, 0f, 1f), ctx.fame * 0.6f);
-			float exposure = MemberWealthService.Readers
-				? Mathf.Max(MemberWealthService.SubstanceExposure(m, personalFame), ctx.fame * 0.6f) : personalFame;
-			ExitHazards(ctx, m, k, age, personalFame, exposure, SubstanceEra(ctx.year, a.primaryGenre), summary, candidates);
+			float personalFame = Mathf.Max(Mathf.Clamp(m.personalRecognition * 4f, 0f, 1f), ctxFame60);
+			float exposure = wealthReaders
+				? Mathf.Max(MemberWealthService.SubstanceExposure(m, personalFame), ctxFame60) : personalFame;
+			bool removed = ExitHazards(ctx, m, k, kp, age, personalFame, exposure, era, summary, candidates);
+			if (!removed || (i < ctx.present.Count && ReferenceEquals(ctx.present[i], m))) i++;
 		}
 	}
 
 	/// <summary>The exits a year (or, under --weekly-life-exits, a week) can bring: death, the draft, a bust, exhaustion and
 	/// the §16 life exits. True when the person left the lineup. The annual pass passes the annual rates untouched.</summary>
 	private static bool ExitHazards(ActYear ctx, Musician m, string k, int age, float personalFame, float exposure, float era,
+		BandLifeAnnualSummary summary, List<DepartureCandidate> candidates) =>
+		ExitHazards(ctx, m, k, BandLife.UnitPrefix(k), age, personalFame, exposure, era, summary, candidates);
+
+	private static bool ExitHazards(ActYear ctx, Musician m, string k, ulong kp, int age, float personalFame, float exposure, float era,
 		BandLifeAnnualSummary summary, List<DepartureCandidate> candidates) {
 		SimulatedArtist a = ctx.artist;
 		int year = ctx.year;
 		bool weekly = ctx.week >= 0;
-		bool Roll(string key, float annual) => RollHazard(ctx, key, annual);
 		{
 			// Death (§4.8.2): four channels, rare early, the substance channel rising late. The 27 Club is an
 			// outcome of where these inputs peak together, never a term keyed on age.
@@ -848,8 +939,8 @@ public static class BandLifeService {
 				? SubstanceDeathRate * (m.substanceLoad - SubstanceDeathThreshold) * (1 + m.substanceHeavyYears) * era
 				: 0f;
 			float death = travel + illness + misadventure + substance;
-			if (Roll(k + "|death", (death))) {
-				float pick = BandLife.Unit(k + "|death-channel") * death;
+			if (RollHazard(ctx, kp, "|death", death)) {
+				float pick = BandLife.UnitAfter(kp, "|death-channel") * death;
 				DeathChannel channel = (pick -= travel) < 0f ? DeathChannel.Travel : (pick -= illness) < 0f ? DeathChannel.Illness :
 					(pick -= misadventure) < 0f ? DeathChannel.Misadventure : DeathChannel.Substance;
 				m.lifeState = MemberLifeState.Deceased;
@@ -865,7 +956,7 @@ public static class BandLifeService {
 			// The draft (§4.8.1): the real induction curve, scaled by one exposure factor.
 			if (DraftEligible(m, age, a)) {
 				if (!weekly) summary.draftEligible++;
-				if (Roll(k + "|draft", (DraftActExposure * DraftCurve.Hazard(year)))) {
+				if (RollHazard(ctx, kp, "|draft", DraftActExposure * DraftCurve.Hazard(year))) {
 					m.lifeState = MemberLifeState.Drafted;
 					m.lifeStateUntilYear = year + 2;
 					if (weekly) m.lifeStateUntilWeek = ctx.week + 104;
@@ -879,10 +970,10 @@ public static class BandLifeService {
 
 			// Busts (§16): police attention follows the habit and the name. Half the busts end in a year inside.
 			if (BandLife.LifeExits && m.substanceLoad >= BustLoadFloor &&
-				Roll(k + "|bust", (BustRate * m.substanceLoad * (0.3f + exposure) * BustClimate(a, year)))) {
+				RollHazard(ctx, kp, "|bust", BustRate * m.substanceLoad * (0.3f + exposure) * BustClimate(a, year))) {
 				summary.busts++;
 				EmitPerson(ctx, m, "bust", detail: F(m.substanceLoad));
-				if (BandLife.Chance(k + "|jailed", BustJailShare)) {
+				if (BandLife.ChanceAfter(kp, "|jailed", BustJailShare)) {
 					summary.jailed++;
 					LifeExit(ctx, m, DepartureKind.Busted, StrainCause.Reliability, candidates, MemberLifeState.Jailed, year + 1);
 					return true;
@@ -894,7 +985,7 @@ public static class BandLifeService {
 			float wear = BandLife.RoadFatigue ? FatigueAt(ctx, m) : RoadYearsAt(ctx, m);
 			float exhaustion = (BandLife.RoadFatigue ? FatigueExhaustionRate : ExhaustionRate) * wear * (1f - m.temperament) *
 				Mathf.Clamp((age - 18) / 16f, 0.2f, 1.3f);
-			if (m.lifeState == MemberLifeState.Active && Roll(k + "|exhaustion", (exhaustion))) {
+			if (m.lifeState == MemberLifeState.Active && RollHazard(ctx, kp, "|exhaustion", exhaustion)) {
 				summary.exhaustion++;
 				// Wealth reader 1: a member who can afford it stops touring rather than quitting (the 1966 Beatles).
 				bool studioRole = ctx.constitution != LineupConstitution.Solo && (m.isPrimaryWriter || m.studioEfficiency > 0.6f) ||
@@ -911,7 +1002,7 @@ public static class BandLifeService {
 				}
 			}
 
-			return BandLife.LifeExits && TryLifeExit(ctx, m, k, age, successTier, summary, candidates);
+			return BandLife.LifeExits && TryLifeExit(ctx, m, kp, age, successTier, summary, candidates);
 		}
 	}
 
@@ -942,18 +1033,17 @@ public static class BandLifeService {
 	/// work, a steady job, family, school. Each is a keyed hazard on what the sim already knows about the person; a
 	/// group-only exit doesn't apply to a solo act, whose unknown quitting is already a quiet dissolution.
 	/// </summary>
-	private static bool TryLifeExit(ActYear ctx, Musician m, string k, int age, float successTier,
+	private static bool TryLifeExit(ActYear ctx, Musician m, ulong kp, int age, float successTier,
 		BandLifeAnnualSummary summary, List<DepartureCandidate> candidates) {
 		SimulatedArtist a = ctx.artist;
 		int year = ctx.year;
-		bool Roll(string key, float annual) => RollHazard(ctx, key, annual);
 		bool group = ctx.constitution != LineupConstitution.Solo;
 		bool active = m.lifeState == MemberLifeState.Active;
 
 		// Injury: most road crashes didn't kill anyone. Same inputs as the travel death channel.
-		if (active && Roll(k + "|injury", (InjuryRate * ctx.roadLoad * (0.3f + 2f * successTier)))) {
+		if (active && RollHazard(ctx, kp, "|injury", InjuryRate * ctx.roadLoad * (0.3f + 2f * successTier))) {
 			summary.injuries++;
-			if (BandLife.Chance(k + "|injury-career", InjuryCareerEndingShare))
+			if (BandLife.ChanceAfter(kp, "|injury-career", InjuryCareerEndingShare))
 				LifeExit(ctx, m, DepartureKind.Injured, StrainCause.Burnout, candidates, MemberLifeState.Retired);
 			else
 				LifeExit(ctx, m, DepartureKind.Injured, StrainCause.Burnout, candidates, MemberLifeState.Injured, year + 1);
@@ -965,7 +1055,7 @@ public static class BandLifeService {
 		float shortFuse = (1f - m.temperament) * (1f - m.temperament);
 		float acid = 3f * Mathf.Max(0f, m.substanceLoad - 0.25f) * Psychedelia(year);
 		float pressure = Mathf.Clamp(FatigueAt(ctx, m) / 3f, 0f, 1f) * ctx.fame;
-		if (active && Roll(k + "|breakdown", (BreakdownRate * shortFuse * (acid + pressure)))) {
+		if (active && RollHazard(ctx, kp, "|breakdown", BreakdownRate * shortFuse * (acid + pressure))) {
 			summary.breakdowns++;
 			if (group && (m.isPrimaryWriter || m.studioEfficiency > 0.6f)) {
 				m.lifeState = MemberLifeState.StudioOnly;
@@ -978,8 +1068,8 @@ public static class BandLifeService {
 		}
 
 		// The church: a devout few, mostly from the gospel side of the street; a habit can be what sends them.
-		if (BandLife.Unit(m.personId + "|devout") < DevoutShare &&
-			Roll(k + "|church", (ChurchRate * FaithScene(a.primaryGenre) * (1f + 2f * m.substanceLoad) * (age >= 22 ? 1f : 0.5f)))) {
+		if (IsDevout(m.personId) &&
+			RollHazard(ctx, kp, "|church", ChurchRate * FaithScene(a.primaryGenre) * (1f + 2f * m.substanceLoad) * (age >= 22 ? 1f : 0.5f))) {
 			LifeExit(ctx, m, DepartureKind.Church, StrainCause.Direction, candidates, MemberLifeState.Retired);
 			return true;
 		}
@@ -991,7 +1081,7 @@ public static class BandLifeService {
 			float p = SessionRate * skill * (1f - ctx.fame) * (ctx.chartedNow > 0 ? 0.3f : 1f) *
 				(1f - Mathf.Clamp(m.personalRecognition * 10f, 0f, 1f)) * (m.isLeadVocalist ? 0.3f : 1f) *
 				(ctx.constitution == LineupConstitution.LeaderAndSidemen && !m.isBandLeader ? 1.5f : 1f);
-			if (Roll(k + "|session", (p))) {
+			if (RollHazard(ctx, kp, "|session", p)) {
 				LifeExit(ctx, m, DepartureKind.SessionWork, StrainCause.CreditAndMoney, candidates);
 				return true;
 			}
@@ -1003,7 +1093,7 @@ public static class BandLifeService {
 			float jobEra = year <= 1964 ? 1f : year switch { 1965 => 0.9f, 1966 => 0.8f, _ => 0.7f };
 			float p = DayJobRate * (1f - MemberWealthService.Norm(m)) * (ctx.everCharted ? 0.3f : 1f) * ageJob *
 				(1.2f - m.ambition) * jobEra * (string.IsNullOrEmpty(a.labelId) ? 1f : 0.6f);
-			if (Roll(k + "|day-job", (p))) {
+			if (RollHazard(ctx, kp, "|day-job", p)) {
 				LifeExit(ctx, m, DepartureKind.DayJob, StrainCause.CreditAndMoney, candidates, MemberLifeState.Retired);
 				return true;
 			}
@@ -1013,7 +1103,7 @@ public static class BandLifeService {
 		bool married = m.partner?.state == PartnerState.Married;
 		float famAge = age < 22 ? 0.5f : age <= 30 ? 1f : age <= 45 ? 1.4f : 1f;
 		float home = m.hasChildren ? 1.5f : married ? 1.2f : 1f;
-		if (Roll(k + "|family", (FamilyRate * famAge * home * (ctx.everCharted ? 0.5f : 1f)))) {
+		if (RollHazard(ctx, kp, "|family", FamilyRate * famAge * home * (ctx.everCharted ? 0.5f : 1f))) {
 			LifeExit(ctx, m, DepartureKind.Family, StrainCause.Outsider, candidates);
 			return true;
 		}
@@ -1022,7 +1112,7 @@ public static class BandLifeService {
 		if (age <= 20) {
 			float deferment = m.isMale && age >= 18 && year >= 1965 && year <= 1968 && !IsBritishAct(a) ? 1.4f : 1f;
 			float p = SchoolRate * (ctx.everCharted ? 0.3f : 1f) * (1f - 0.5f * m.ambition) * deferment;
-			if (Roll(k + "|school", (p))) {
+			if (RollHazard(ctx, kp, "|school", p)) {
 				LifeExit(ctx, m, DepartureKind.School, StrainCause.Outsider, candidates, MemberLifeState.Retired);
 				return true;
 			}
@@ -1067,9 +1157,14 @@ public static class BandLifeService {
 			if (a?.members != null)
 				foreach (Musician m in a.members)
 					if (IsAwayState(m.lifeState) && due(m)) { CountReturn(m, summary); GroupWriterRealism.OnPresenceChanged(a); }
-		foreach (PooledPerson p in PersonPool.Ordered().ToList()) {
+		if (PersonPool.Count == 0) return;
+		List<PooledPerson> returning = null;
+		foreach (PooledPerson p in PersonPool.Ordered()) {
+			if (IsAwayState(p.person.lifeState) && due(p.person)) (returning ??= new List<PooledPerson>()).Add(p);
+		}
+		if (returning == null) return;
+		foreach (PooledPerson p in returning) {
 			Musician m = p.person;
-			if (!IsAwayState(m.lifeState) || !due(m)) continue;
 			MemberLifeState wasAway = m.lifeState;
 			CountReturn(m, summary);
 			SimulatedArtist old = ArtistManager.Instance.GetArtist(p.lastArtistId);
@@ -1204,38 +1299,59 @@ public static class BandLifeService {
 	private static void AccrueStrain(ActYear ctx, float retention, float gain, bool emitPairs) {
 		SimulatedArtist a = ctx.artist;
 		List<Musician> people = ctx.present;
-		float totalRecognition = people.Sum(m => m.personalRecognition);
-		float Spot(Musician m) => totalRecognition > 0.005f ? m.personalRecognition / totalRecognition : 1f / people.Count;
+		int count = people.Count;
+		double totalRecognitionSum = 0d;
+		float minTemp = count > 0 ? people[0].temperament : 1f;
+		Musician leader = null;
+		if (strainCreditSharesBuffer.Length < count) strainCreditSharesBuffer = new float[count * 2];
+		for (int i = 0; i < count; i++) {
+			Musician m = people[i];
+			totalRecognitionSum += m.personalRecognition;
+			if (m.temperament < minTemp) minTemp = m.temperament;
+			if (leader == null && m.isBandLeader) leader = m;
+			strainCreditSharesBuffer[i] = CompositionCatalogService.GetStintCreditShare(m.personId, a);
+		}
+		float totalRecognition = (float)totalRecognitionSum;
+		leader ??= people[0];
+		bool hasSpotDenom = totalRecognition > 0.005f;
+		float equalSpot = 1f / count;
 		// --sustained-hit-solvent: prior hit years add to the success that holds the group together (exactly ctx.success when off).
 		float held = ctx.success + BandLife.SustainedHitSolvent * a.hitTenure;
-		float solvent = (held + ctx.restingCohesion * SolventCohesionWeight) * SolventScale;
+		float cohesionSolvent = ctx.restingCohesion * SolventCohesionWeight;
+		float solvent = (held + cohesionSolvent) * SolventScale;
 		float scale = ctx.constitution switch {
 			LineupConstitution.LeaderAndSidemen => SidemanStrainScale,
 			LineupConstitution.NameOwned => NameOwnedStrainScale,
 			_ => 1f
 		} * (ctx.honeymoon ? 0.5f : 1f);
+		float scaleWorkFactor = scale * ctx.workFactor * StrainScale;
 		float projectFriction = ProjectFrictionWeight * Mathf.Sqrt(ctx.releasesNow);
-		Musician leader = people.FirstOrDefault(m => m.isBandLeader) ?? people[0];
+		bool isLeaderAndSidemen = ctx.constitution == LineupConstitution.LeaderAndSidemen;
+		bool wealthReaders = MemberWealthService.Readers;
+		bool spotlightTenureExempt = BandLife.SpotlightTenureExempt && a.hitTenure > 0f;
+		float moneyFactor = 0.25f + 0.75f * ctx.money;
+		bool emitNow = emitPairs && OnPairTerms != null;
 
-		var incoming = new float[7];
-		for (int i = 0; i < people.Count; i++) for (int j = i + 1; j < people.Count; j++) {
+		var incoming = strainIncomingBuffer;
+		for (int i = 0; i < count; i++) for (int j = i + 1; j < count; j++) {
 			Musician x = people[i], y = people[j];
 			// Leader and sidemen: only the leader's edges exist; sidemen are employees, not partners.
-			if (ctx.constitution == LineupConstitution.LeaderAndSidemen && x != leader && y != leader) continue;
+			if (isLeaderAndSidemen && x != leader && y != leader) continue;
 			Array.Clear(incoming, 0, incoming.Length);
 
 			// Each cause is computed RAW (unweighted) and then weighted, so calibration can replay the level offline.
 			// CreditAndMoney: this act's credit share gap (the per-stint ledger), felt by the member with less,
 			// in proportion to how much they want it -- a contented sideman generates nothing.
-			float shareX = CompositionCatalogService.GetStintCreditShare(x.personId, a);
-			float shareY = CompositionCatalogService.GetStintCreditShare(y.personId, a);
+			float shareX = strainCreditSharesBuffer[i];
+			float shareY = strainCreditSharesBuffer[j];
 			float resentY = Mathf.Max(0f, shareX - shareY) * y.ambition * y.ego * (0.3f + 0.7f * y.creativity);
 			float resentX = Mathf.Max(0f, shareY - shareX) * x.ambition * x.ego * (0.3f + 0.7f * x.creativity);
-			float creditRaw = Mathf.Max(resentX, resentY) * (0.25f + 0.75f * ctx.money)
+			float creditRaw = Mathf.Max(resentX, resentY) * moneyFactor
 				+ MemberWealthService.WealthGapGrievance(x, y); // wealth reader 2: the money grievance
 
 			// Spotlight: has the public learned one name? Read on spotlight SHARE, never raw recognition (§2.4).
-			float spotX = Spot(x), spotY = Spot(y);
+			float spotX = hasSpotDenom ? x.personalRecognition / totalRecognition : equalSpot;
+			float spotY = hasSpotDenom ? y.personalRecognition / totalRecognition : equalSpot;
 			float spotlightRaw = Mathf.Abs(spotX - spotY) * Mathf.Max(x.ego, y.ego) * ctx.fame;
 
 			// Direction: until identity lives on people (Phase 7), the distance between what each member brings to
@@ -1264,20 +1380,20 @@ public static class BandLifeService {
 			float strainBefore = existing?.strain ?? 0f;
 
 			float total = 0f;
-			for (int c = 0; c < incoming.Length; c++) { incoming[c] *= scale * ctx.workFactor * StrainScale; total += incoming[c]; }
+			for (int c = 0; c < incoming.Length; c++) { incoming[c] *= scaleWorkFactor; total += incoming[c]; }
 			// --spotlight-tenure-exempt (Band Breakup Expansion §1.1): years of hits hold a group together, but not against a
 			// lead the public already knows by name. A Spotlight edge with a solo-viable lead keeps only this year's success.
 			float pairHeld = held, pairBase = solvent;
-			if (BandLife.SpotlightTenureExempt && a.hitTenure > 0f && IsSpotlightEdgeWithSoloLead(ctx, x, y, incoming)) {
+			if (spotlightTenureExempt && IsSpotlightEdgeWithSoloLead(ctx, x, y, incoming)) {
 				pairHeld = ctx.success;
-				pairBase = (pairHeld + ctx.restingCohesion * SolventCohesionWeight) * SolventScale;
+				pairBase = (pairHeld + cohesionSolvent) * SolventScale;
 			}
 			// Wealth reader 1: the act's success absorbs less of a rich member's strain -- they don't need the band.
-			float pairSolvent = MemberWealthService.Readers
-				? (pairHeld * MemberWealthService.SuccessSolventFactor(x, y) + ctx.restingCohesion * SolventCohesionWeight) * SolventScale
+			float pairSolvent = wealthReaders
+				? (pairHeld * MemberWealthService.SuccessSolventFactor(x, y) + cohesionSolvent) * SolventScale
 				: pairBase;
 			float excess = Mathf.Max(0f, total - pairSolvent);
-			if (emitPairs && OnPairTerms != null)
+			if (emitNow)
 				OnPairTerms(new PairTermRow {
 					year = ctx.year, artistId = a.artistId, everCharted = ctx.everCharted, chartedNow = ctx.chartedNow, top40Now = ctx.top40Now,
 					constitution = ctx.constitution, personA = x.personId, personB = y.personId, creditRaw = creditRaw, spotlightRaw = spotlightRaw,
@@ -1304,20 +1420,38 @@ public static class BandLifeService {
 		}
 
 		// Burnout is shared, not a grudge: it lands on the weakest relationship in the room.
-		float burnoutRaw = ctx.roadLoad * (1f - people.Min(m => m.temperament)) * (ctx.honeymoon ? 0.5f : 1f);
+		float burnoutRaw = ctx.roadLoad * (1f - minTemp) * (ctx.honeymoon ? 0.5f : 1f);
 		float burnout = BurnoutWeight * burnoutRaw;
-		if (emitPairs && OnPairTerms != null && people.Count >= 2) {
+		if (emitNow && count >= 2) {
 			var byTemper = people.OrderBy(m => m.temperament).ThenBy(m => m.personId, StringComparer.Ordinal).ToList();
 			OnPairTerms(new PairTermRow { year = ctx.year, artistId = a.artistId, everCharted = ctx.everCharted, chartedNow = ctx.chartedNow,
 				top40Now = ctx.top40Now, constitution = ctx.constitution, burnoutRow = true, burnoutRaw = burnoutRaw, morale = a.morale,
 				burnoutDefaultA = byTemper[0].personId, burnoutDefaultB = byTemper[1].personId, solvent = solvent });
 		}
-		if (burnout > 0.005f && people.Count >= 2) {
-			MemberRelation weakest = a.relations?.Where(r => !r.secret && people.Any(p => p.personId == r.personA) &&
-				people.Any(p => p.personId == r.personB)).OrderByDescending(r => r.strain).ThenBy(r => r.personA, StringComparer.Ordinal).FirstOrDefault();
+		if (burnout > 0.005f && count >= 2) {
+			MemberRelation weakest = null;
+			if (a.relations != null) {
+				for (int i = 0; i < a.relations.Count; i++) {
+					MemberRelation r = a.relations[i];
+					if (r.secret || FindPresent(people, r.personA) == null || FindPresent(people, r.personB) == null) continue;
+					if (weakest == null || r.strain > weakest.strain ||
+						(r.strain == weakest.strain && StringComparer.Ordinal.Compare(r.personA, weakest.personA) < 0))
+						weakest = r;
+				}
+			}
 			if (weakest == null) {
-				var ordered = people.OrderBy(m => m.temperament).ThenBy(m => m.personId, StringComparer.Ordinal).ToList();
-				weakest = Edge(a, ordered[0], ordered[1]);
+				Musician first = null, second = null;
+				for (int i = 0; i < count; i++) {
+					Musician m = people[i];
+					if (first == null || m.temperament < first.temperament ||
+						(m.temperament == first.temperament && StringComparer.Ordinal.Compare(m.personId, first.personId) < 0)) {
+						second = first; first = m;
+					} else if (second == null || m.temperament < second.temperament ||
+						(m.temperament == second.temperament && StringComparer.Ordinal.Compare(m.personId, second.personId) < 0)) {
+						second = m;
+					}
+				}
+				weakest = Edge(a, first, second);
 			}
 			AddStrain(weakest, StrainCause.Burnout, burnout * gain, ctx.year);
 		}
@@ -1355,19 +1489,25 @@ public static class BandLifeService {
 	/// The weekly pass escalates a stage once it has been held <see cref="StageHoldWeeks"/> weeks, one annual pass.</summary>
 	private static void EvaluateStages(ActYear ctx, BandLifeAnnualSummary summary, List<DepartureCandidate> candidates, int week) {
 		SimulatedArtist a = ctx.artist;
-		if (a.relations == null) { foreach (Musician m in ctx.present) ResetStage(m); return; }
+		if (a.relations == null) {
+			for (int i = 0; i < ctx.present.Count; i++) ResetStage(ctx.present[i]);
+			return;
+		}
 		// Each edge has one aggrieved side: the person who would complain about it. Their stage reads the
 		// worst edge they are aggrieved on.
-		var worst = new Dictionary<Musician, (MemberRelation Edge, Musician Other)>();
-		foreach (MemberRelation e in a.relations) {
+		var worst = stageWorstBuffer;
+		worst.Clear();
+		for (int i = 0; i < a.relations.Count; i++) {
+			MemberRelation e = a.relations[i];
 			if (e.secret) continue;
-			Musician x = ctx.present.FirstOrDefault(m => m.personId == e.personA);
-			Musician y = ctx.present.FirstOrDefault(m => m.personId == e.personB);
+			Musician x = FindPresent(ctx.present, e.personA);
+			Musician y = FindPresent(ctx.present, e.personB);
 			if (x == null || y == null) continue;
 			(Musician complainer, Musician other) = Complainer(e, x, y, a);
 			if (!worst.TryGetValue(complainer, out var w) || e.strain > w.Edge.strain) worst[complainer] = (e, other);
 		}
-		foreach (Musician m in ctx.present) {
+		for (int i = 0; i < ctx.present.Count; i++) {
+			Musician m = ctx.present[i];
 			if (!worst.TryGetValue(m, out var w)) { ResetStage(m); continue; }
 			float s = w.Edge.strain - a.morale * MoraleStageShift;
 			DepartureStage prior = m.departureStage;
@@ -2267,6 +2407,8 @@ public static class BandLifeService {
 			return;
 		}
 		BandLife.RestoreWorldSeed(s.WorldSeed);
+		devoutCache.Clear();
+		devoutCacheValid = false;
 		PersonPool.Rehydrate(s.Pool);
 		foreach (PooledPerson p in PersonPool.All) ArtistManager.Instance?.RegisterMusician(p.person);
 		lastAnnualYear = s.LastAnnualYear;
@@ -2281,6 +2423,7 @@ public static class BandLifeService {
 
 	internal static void ResetForProbe() {
 		weeklySummary = null; lastWeeklyWeek = -1; lastPlayerDay = -1;
+		devoutCache.Clear(); devoutCacheValid = false;
 		lastAnnualYear = -1; formationDebt = 0; formationCredit = 0; appliedStrainDeparturesByYear.Clear(); recombinationsThisYear = 0;
 		quietThisYear[0] = quietThisYear[1] = 0;
 		PersonPool.Reset();

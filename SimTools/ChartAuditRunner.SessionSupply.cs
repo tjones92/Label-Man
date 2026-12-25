@@ -13,10 +13,10 @@ public partial class ChartAuditRunner {
 	/// and how many session players and backing singers the studio could actually book on each day of that week. Read-only:
 	/// the same queries the player's studio makes, which draw nothing.</summary>
 	private void CaptureSessionSupplyWeek(int week) {
-		if (!OS.GetCmdlineUserArgs().Contains("--session-supply-audit")) return;
+		if (!CmdlineUserArgs.Contains("--session-supply-audit")) return;
 		if (sessionSupplyWriter == null) {
 			string dir = ProjectSettings.GlobalizePath("res://SimLogs");
-			sessionSupplyWriter = new StreamWriter(Path.Combine(dir, $"{runName}-session-supply.csv"));
+			sessionSupplyWriter = CreateWriter(Path.Combine(dir, $"{runName}-session-supply.csv"));
 			sessionSupplyWriter.WriteLine("week,city,basedActs,presentActs,dayOfWeek,players,freeDaytime,drums,bass,keys,guitar,singers");
 		}
 		int today = LocalSceneRoomService.Day(TimeManager.Instance.CurrentDate);
@@ -42,7 +42,7 @@ public partial class ChartAuditRunner {
 	/// bookable on that day. Long form (week,city,kind,key,count). Read-only.</summary>
 	private void CaptureCityCensus(int week, int today) {
 		if (cityCensusWriter == null) {
-			cityCensusWriter = new StreamWriter(Path.Combine(ProjectSettings.GlobalizePath("res://SimLogs"), $"{runName}-city-census.csv"));
+			cityCensusWriter = CreateWriter(Path.Combine(ProjectSettings.GlobalizePath("res://SimLogs"), $"{runName}-city-census.csv"));
 			cityCensusWriter.WriteLine("week,year,city,kind,key,count");
 		}
 		int year = TimeManager.Instance.CurrentDate.year;

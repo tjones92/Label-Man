@@ -107,7 +107,8 @@ public static class PolarSongMetadataService {
 			realizedFit = proposal == null ? null : PolarFitSnapshot.From(proposal.fit, proposal.mappingVersion) });
 		IndexMaster(masters[id]);
 		if (!legacy && string.IsNullOrEmpty(song.firstCommittedMasterId)) song.firstCommittedMasterId = id;
-		if ((ShadowProfilesEnabled || PolarSongBehavior.UsePolarFitSelection) && !legacy) WarmComposition(song, PolarSongTable.Current);
+		if ((ShadowProfilesEnabled || PolarSongBehavior.UsePolarFitSelection) && !legacy)
+			WarmComposition(song, PolarSongTable.Current, masters[id]);
 	}
 
 	private static void NormalizeInstrumentalMaster(SongTaxonomy taxonomy) {
@@ -122,20 +123,27 @@ public static class PolarSongMetadataService {
 			if (song != null) WarmComposition(song, table);
 		}
 	}
-	private static void WarmComposition(SongComposition song, PolarSongTable table) {
+	private static void WarmComposition(SongComposition song, PolarSongTable table, SongMasterMetadata onlyMaster = null) {
 		var first = Get(song.firstCommittedMasterId);
 		if (!song.plasticityFrozen && first != null) FreezePlasticity(song, first.masterId,
 			SongProfileDeriver.Derive(song, first.taxonomy, table).plasticity, FirstMasterProvenance(table));
-		foreach (var master in mastersBySong.GetValueOrDefault(song.songId) ?? new()) {
-			// Existing recording shapes are historical facts. H affects future resolutions only.
-			if (CompositionShapeVariation.ActiveVersion > 0 && master.cachedProfile != null) continue;
-			string inputs = JsonSerializer.Serialize(new { master.taxonomy, song.wordDensity, song.defaultMeter, song.defaultForm, song.repertoireVariation,
-				song.plasticity, song.plasticityFrozen, table.ContentFingerprint }, fingerprintJsonOptions);
-			string fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(inputs)));
-			if (master.cachedProfile != null && master.profileFingerprint == fingerprint) continue;
-			master.cachedProfile = SongProfileDeriver.Derive(song, master.taxonomy, table);
-			master.profileFingerprint = PooledFingerprint(fingerprint);
+		if (onlyMaster != null && CompositionShapeVariation.ActiveVersion > 0) {
+			WarmMaster(song, table, onlyMaster);
+			return;
 		}
+		var list = mastersBySong.GetValueOrDefault(song.songId);
+		if (list == null) return;
+		for (int i = 0; i < list.Count; i++) WarmMaster(song, table, list[i]);
+	}
+	private static void WarmMaster(SongComposition song, PolarSongTable table, SongMasterMetadata master) {
+		// Existing recording shapes are historical facts. H affects future resolutions only.
+		if (CompositionShapeVariation.ActiveVersion > 0 && master.cachedProfile != null) return;
+		string inputs = JsonSerializer.Serialize(new { master.taxonomy, song.wordDensity, song.defaultMeter, song.defaultForm, song.repertoireVariation,
+			song.plasticity, song.plasticityFrozen, table.ContentFingerprint }, fingerprintJsonOptions);
+		string fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(inputs)));
+		if (master.cachedProfile != null && master.profileFingerprint == fingerprint) return;
+		master.cachedProfile = SongProfileDeriver.Derive(song, master.taxonomy, table);
+		master.profileFingerprint = PooledFingerprint(fingerprint);
 	}
 	// Both strings repeat across the catalogue: one provenance per table version, and identical inputs give one
 	// fingerprint (thousands of masters share each). Reuse the instance; the values are unchanged.

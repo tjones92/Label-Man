@@ -53,19 +53,23 @@ public static class BroadcastExposure {
 	private enum DayKind { Weekday, Saturday, Sunday }
 
 	// (local minute, share of the group watching any television) breakpoints, linearly interpolated.
-	private static readonly Dictionary<(DayKind, ViewerGroup), (int Minute, float Value)[]> curves = new() {
-		[(DayKind.Weekday, ViewerGroup.Child)] = new[] { (420, 0.05f), (480, 0.03f), (900, 0.05f), (960, 0.30f), (1050, 0.38f), (1140, 0.45f), (1200, 0.35f), (1260, 0.10f), (1320, 0.02f) },
-		[(DayKind.Weekday, ViewerGroup.Teen)] = new[] { (420, 0.03f), (480, 0.01f), (900, 0.03f), (930, 0.18f), (990, 0.30f), (1080, 0.32f), (1170, 0.45f), (1260, 0.38f), (1320, 0.15f), (1380, 0.05f) },
-		[(DayKind.Weekday, ViewerGroup.YoungAdult)] = new[] { (420, 0.04f), (600, 0.08f), (960, 0.10f), (1080, 0.25f), (1200, 0.45f), (1290, 0.42f), (1380, 0.18f), (1440, 0.05f) },
-		[(DayKind.Weekday, ViewerGroup.Adult)] = new[] { (420, 0.06f), (600, 0.12f), (900, 0.12f), (1080, 0.30f), (1200, 0.58f), (1290, 0.55f), (1380, 0.25f), (1440, 0.06f) },
-		[(DayKind.Saturday, ViewerGroup.Child)] = new[] { (420, 0.20f), (480, 0.45f), (720, 0.40f), (780, 0.20f), (1020, 0.18f), (1140, 0.40f), (1230, 0.25f), (1290, 0.05f) },
-		[(DayKind.Saturday, ViewerGroup.Teen)] = new[] { (480, 0.05f), (720, 0.12f), (780, 0.20f), (1020, 0.20f), (1140, 0.38f), (1260, 0.35f), (1350, 0.15f), (1410, 0.05f) },
-		[(DayKind.Saturday, ViewerGroup.YoungAdult)] = new[] { (480, 0.04f), (780, 0.10f), (1020, 0.12f), (1140, 0.30f), (1260, 0.35f), (1380, 0.20f), (1440, 0.06f) },
-		[(DayKind.Saturday, ViewerGroup.Adult)] = new[] { (480, 0.06f), (780, 0.15f), (1020, 0.18f), (1140, 0.42f), (1260, 0.52f), (1380, 0.30f), (1440, 0.08f) },
-		[(DayKind.Sunday, ViewerGroup.Child)] = new[] { (480, 0.10f), (720, 0.15f), (1020, 0.25f), (1140, 0.50f), (1230, 0.48f), (1290, 0.12f), (1350, 0.03f) },
-		[(DayKind.Sunday, ViewerGroup.Teen)] = new[] { (480, 0.04f), (720, 0.10f), (1020, 0.20f), (1140, 0.48f), (1230, 0.50f), (1320, 0.30f), (1380, 0.10f) },
-		[(DayKind.Sunday, ViewerGroup.YoungAdult)] = new[] { (480, 0.05f), (720, 0.12f), (1020, 0.20f), (1140, 0.48f), (1260, 0.46f), (1380, 0.18f), (1440, 0.05f) },
-		[(DayKind.Sunday, ViewerGroup.Adult)] = new[] { (480, 0.06f), (720, 0.18f), (1020, 0.28f), (1140, 0.62f), (1260, 0.60f), (1380, 0.25f), (1440, 0.06f) },
+	// Flat array indexed by (int)DayKind * 4 + (int)ViewerGroup.
+	private static readonly (int Minute, float Value)[][] curves = {
+		/* Weekday */
+		new[] { (420, 0.05f), (480, 0.03f), (900, 0.05f), (960, 0.30f), (1050, 0.38f), (1140, 0.45f), (1200, 0.35f), (1260, 0.10f), (1320, 0.02f) },
+		new[] { (420, 0.03f), (480, 0.01f), (900, 0.03f), (930, 0.18f), (990, 0.30f), (1080, 0.32f), (1170, 0.45f), (1260, 0.38f), (1320, 0.15f), (1380, 0.05f) },
+		new[] { (420, 0.04f), (600, 0.08f), (960, 0.10f), (1080, 0.25f), (1200, 0.45f), (1290, 0.42f), (1380, 0.18f), (1440, 0.05f) },
+		new[] { (420, 0.06f), (600, 0.12f), (900, 0.12f), (1080, 0.30f), (1200, 0.58f), (1290, 0.55f), (1380, 0.25f), (1440, 0.06f) },
+		/* Saturday */
+		new[] { (420, 0.20f), (480, 0.45f), (720, 0.40f), (780, 0.20f), (1020, 0.18f), (1140, 0.40f), (1230, 0.25f), (1290, 0.05f) },
+		new[] { (480, 0.05f), (720, 0.12f), (780, 0.20f), (1020, 0.20f), (1140, 0.38f), (1260, 0.35f), (1350, 0.15f), (1410, 0.05f) },
+		new[] { (480, 0.04f), (780, 0.10f), (1020, 0.12f), (1140, 0.30f), (1260, 0.35f), (1380, 0.20f), (1440, 0.06f) },
+		new[] { (480, 0.06f), (780, 0.15f), (1020, 0.18f), (1140, 0.42f), (1260, 0.52f), (1380, 0.30f), (1440, 0.08f) },
+		/* Sunday */
+		new[] { (480, 0.10f), (720, 0.15f), (1020, 0.25f), (1140, 0.50f), (1230, 0.48f), (1290, 0.12f), (1350, 0.03f) },
+		new[] { (480, 0.04f), (720, 0.10f), (1020, 0.20f), (1140, 0.48f), (1230, 0.50f), (1320, 0.30f), (1380, 0.10f) },
+		new[] { (480, 0.05f), (720, 0.12f), (1020, 0.20f), (1140, 0.48f), (1260, 0.46f), (1380, 0.18f), (1440, 0.05f) },
+		new[] { (480, 0.06f), (720, 0.18f), (1020, 0.28f), (1140, 0.62f), (1260, 0.60f), (1380, 0.25f), (1440, 0.06f) },
 	};
 
 	private static bool SchoolHoliday(GameDate date) =>
@@ -76,7 +80,7 @@ public static class BroadcastExposure {
 	/// in record sales.</summary>
 	public static float ViewingLikelihood(ViewerGroup group, GameDate date, int localMinute) {
 		DayKind kind = date.DayOfWeek == DayOfWeek.Saturday ? DayKind.Saturday : date.DayOfWeek == DayOfWeek.Sunday ? DayKind.Sunday : DayKind.Weekday;
-		float v = Interpolate(curves[(kind, group)], localMinute);
+		float v = Interpolate(curves[(int)kind * 4 + (int)group], localMinute);
 		bool summer = date.month >= 6 && date.month <= 8;
 		if (summer && localMinute >= 1080) v *= 0.82f;
 		if (kind == DayKind.Weekday && SchoolHoliday(date) && (group == ViewerGroup.Teen || group == ViewerGroup.Child) && localMinute >= 540 && localMinute < 960)
@@ -183,13 +187,25 @@ public static class BroadcastExposure {
 		}
 	}
 
+	private static readonly Dictionary<(string RegionId, int Year), (TimeZoneBand Zone, double Share)[]> zoneSplitCache = new();
+	private static ulong zoneSplitSeed;
+
 	/// <summary>Region slices by time zone, weighted by the metro populations of the cities in each region.</summary>
 	public static IEnumerable<(TimeZoneBand Zone, double Share)> ZoneSplit(string regionId, int year) {
+		ulong seed = BandLife.WorldSeed;
+		if (zoneSplitSeed != seed) { zoneSplitCache.Clear(); zoneSplitSeed = seed; }
+		if (zoneSplitCache.TryGetValue((regionId, year), out var cached)) return cached;
 		var cities = MediaOutletCatalog.CityIds.Where(c => DistanceModel.GetCityById(c)?.parentRegionId == regionId).ToList();
 		double total = cities.Sum(c => MediaOutletCatalog.MetroPopulationMillions(c, year));
-		if (total <= 0) { yield return (TimeZoneBand.Eastern, 1.0); yield break; }
-		foreach (var group in cities.GroupBy(MediaOutletCatalog.ZoneOf).OrderBy(g => g.Key))
-			yield return (group.Key, group.Sum(c => MediaOutletCatalog.MetroPopulationMillions(c, year)) / total);
+		(TimeZoneBand Zone, double Share)[] result;
+		if (total <= 0) {
+			result = new[] { (TimeZoneBand.Eastern, 1.0) };
+		} else {
+			result = cities.GroupBy(MediaOutletCatalog.ZoneOf).OrderBy(g => g.Key)
+				.Select(g => (g.Key, g.Sum(c => MediaOutletCatalog.MetroPopulationMillions(c, year)) / total)).ToArray();
+		}
+		zoneSplitCache[(regionId, year)] = result;
+		return result;
 	}
 
 	/// <summary>Every market an original airing on <paramref name="date"/> reaches, with its own local hour. A local
@@ -289,7 +305,18 @@ public static class BroadcastExposure {
 
 	public static int ZoneOffsetMinutes(TimeZoneBand zone) => zone switch {
 		TimeZoneBand.Central => 60, TimeZoneBand.Mountain => 120, TimeZoneBand.Pacific => 180, _ => 0 };
-	public static int DayIndex(GameDate date) => (int)(new DateTime(date.year, date.month, date.day) - new DateTime(1960, 1, 1)).TotalDays;
+	private static readonly int[] yearDayOffsets = { 0, 366, 731, 1096, 1461, 1827, 2192, 2557, 2922, 3288 };
+	private static readonly int[] monthDaysCommon = { 0, 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
+	private static readonly int[] monthDaysLeap = { 0, 0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335 };
+
+	public static int DayIndex(GameDate date) {
+		int yi = date.year - 1960;
+		if ((uint)yi < (uint)yearDayOffsets.Length && (uint)(date.month - 1) < 12u) {
+			bool leap = yi is 0 or 4 or 8;
+			return yearDayOffsets[yi] + (leap ? monthDaysLeap : monthDaysCommon)[date.month] + date.day - 1;
+		}
+		return (int)(new DateTime(date.year, date.month, date.day) - new DateTime(1960, 1, 1)).TotalDays;
+	}
 
 	private static float Lerp(float a, float b, float t) => a + (b - a) * t;
 }

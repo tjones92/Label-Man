@@ -186,13 +186,32 @@ public static class BandLife {
 		if (seed.HasValue) interactiveSeed = seed.Value;
 	}
 
+	private static bool seedPrefixCached;
+	private static ulong cachedSeed;
+	private static ulong cachedSeedPrefix;
+
+	private static ulong SeedPrefixHash() {
+		ulong seed = WorldSeed;
+		if (seedPrefixCached && cachedSeed == seed) return cachedSeedPrefix;
+		cachedSeed = seed;
+		cachedSeedPrefix = RepertoireTaxonomy.AppendHash(RepertoireTaxonomy.BeginHash(), seed.ToString(CultureInfo.InvariantCulture) + "|band-life|");
+		seedPrefixCached = true;
+		return cachedSeedPrefix;
+	}
+
 	/// <summary>A uniform [0,1) draw keyed on the world seed and a caller key. Touches no RNG stream.</summary>
 	public static float Unit(string key) =>
-		RepertoireTaxonomy.Unit(WorldSeed.ToString(CultureInfo.InvariantCulture) + "|band-life|" + key);
+		RepertoireTaxonomy.FinishUnit(RepertoireTaxonomy.AppendHash(SeedPrefixHash(), key));
 	/// <summary>The hash state of a <see cref="Unit"/> key prefix: <c>UnitAfter(UnitPrefix(a), b) == Unit(a + b)</c>.</summary>
-	public static ulong UnitPrefix(string keyPrefix) => RepertoireTaxonomy.AppendHash(RepertoireTaxonomy.AppendHash(RepertoireTaxonomy.BeginHash(),
-		WorldSeed.ToString(CultureInfo.InvariantCulture) + "|band-life|"), keyPrefix);
+	public static ulong UnitPrefix(string keyPrefix) => RepertoireTaxonomy.AppendHash(SeedPrefixHash(), keyPrefix);
 	public static float UnitAfter(ulong prefix, string keySuffix) => RepertoireTaxonomy.FinishUnit(RepertoireTaxonomy.AppendHash(prefix, keySuffix));
+	public static bool ChanceAfter(ulong prefix, string keySuffix, float probability) => probability > 0f && UnitAfter(prefix, keySuffix) < probability;
+	public static bool ChanceFineAfter(ulong prefix, string keySuffix, double probability) {
+		const double Split = 1.0 / 4096;
+		if (probability <= 0) return false;
+		if (probability >= Split) return UnitAfter(prefix, keySuffix) < probability;
+		return UnitAfter(prefix, keySuffix) < Split && UnitAfter(RepertoireTaxonomy.AppendHash(prefix, keySuffix), "#fine") < probability / Split;
+	}
 
 	/// <summary>An approximately standard-normal keyed draw (Irwin-Hall over four keyed uniforms).</summary>
 	public static float Normal(string key) {

@@ -6,41 +6,41 @@ using Godot;
 public partial class ChartAuditRunner {
 	/// <summary>--contact-network-audit: the edge list, session work and label regulars at the end of the run.</summary>
 	private void WriteContactNetworkCensus() {
-		if (!OS.GetCmdlineUserArgs().Contains("--contact-network-audit")) return;
+		if (!CmdlineUserArgs.Contains("--contact-network-audit")) return;
 		string dir = ProjectSettings.GlobalizePath("res://SimLogs");
-		using (var writer = new StreamWriter(Path.Combine(dir, $"{runName}-contact-edges.csv"))) {
+		using (var writer = CreateWriter(Path.Combine(dir, $"{runName}-contact-edges.csv"))) {
 			writer.WriteLine("a,b,kinds,firstYear,lastYear,jobs,fallout");
 			foreach (var e in ContactNetworkService.Edges.OrderBy(e => e.A, StringComparer.Ordinal).ThenBy(e => e.B, StringComparer.Ordinal))
 				writer.WriteLine($"{e.A},{e.B},{e.Kinds.ToString().Replace(", ", "+")},{e.FirstYear},{e.LastYear},{e.Jobs},{(e.Fallout ? 1 : 0)}");
 		}
-		using (var writer = new StreamWriter(Path.Combine(dir, $"{runName}-session-work.csv"))) {
+		using (var writer = CreateWriter(Path.Combine(dir, $"{runName}-session-work.csv"))) {
 			writer.WriteLine("personId,year,sessions,pay,basePlaceId,inAct");
 			foreach (var a in SessionEmploymentService.Accounts.OrderBy(a => a.Year).ThenBy(a => a.PersonId, StringComparer.Ordinal)) {
 				var m = ArtistManager.Instance?.GetMusician(a.PersonId);
 				writer.WriteLine(FormattableString.Invariant($"{a.PersonId},{a.Year},{a.Sessions},{a.Pay},{m?.geography?.basePlaceId},{(m?.isActive == true ? 1 : 0)}"));
 			}
 		}
-		using (var writer = new StreamWriter(Path.Combine(dir, $"{runName}-house-bands.csv"))) {
+		using (var writer = CreateWriter(Path.Combine(dir, $"{runName}-house-bands.csv"))) {
 			writer.WriteLine("roomId,personId,shows,lastDay");
 			foreach (var h in LocalSceneRoomService.HouseStanding.OrderBy(h => h.RoomId, StringComparer.Ordinal).ThenBy(h => h.PersonId, StringComparer.Ordinal))
 				writer.WriteLine($"{h.RoomId},{h.PersonId},{h.Shows},{h.LastDay}");
 		}
-		using (var writer = new StreamWriter(Path.Combine(dir, $"{runName}-session-regulars.csv"))) {
+		using (var writer = CreateWriter(Path.Combine(dir, $"{runName}-session-regulars.csv"))) {
 			writer.WriteLine("labelId,personId,sessions,lastYear");
 			foreach (var r in SessionEmploymentService.Regulars.OrderBy(r => r.LabelId, StringComparer.Ordinal).ThenBy(r => r.PersonId, StringComparer.Ordinal))
 				writer.WriteLine($"{r.LabelId},{r.PersonId},{r.Sessions},{r.LastYear}");
 		}
-		using (var writer = new StreamWriter(Path.Combine(dir, $"{runName}-carried-covers.csv"))) {
+		using (var writer = CreateWriter(Path.Combine(dir, $"{runName}-carried-covers.csv"))) {
 			writer.WriteLine("recordId,artistId,songId,carrierId,viaArtistId,source,year");
 			foreach (var c in RepertoireInfluenceService.Choices)
 				writer.WriteLine($"{c.RecordId},{c.ArtistId},{c.SongId},{c.CarrierId},{c.ViaArtistId},{c.Source},{c.Year}");
 		}
-		using (var writer = new StreamWriter(Path.Combine(dir, $"{runName}-work-moves.csv"))) {
+		using (var writer = CreateWriter(Path.Combine(dir, $"{runName}-work-moves.csv"))) {
 			writer.WriteLine("year,personId,from,to,contactId,miles,cost,destinationWorkers,homeWorkers");
 			foreach (var m in WorkMigrationService.Log)
 				writer.WriteLine(FormattableString.Invariant($"{m.Year},{m.PersonId},{m.From},{m.To},{m.ContactId},{m.Miles:F0},{m.Cost:F2},{m.DestinationWorkers},{m.HomeWorkers}"));
 		}
-		using (var writer = new StreamWriter(Path.Combine(dir, $"{runName}-scene-programs.csv"))) {
+		using (var writer = CreateWriter(Path.Combine(dir, $"{runName}-scene-programs.csv"))) {
 			writer.WriteLine("programId,roomId,sponsorId,sponsorTier,player,startDay,throughDay,cost");
 			foreach (var p in SceneEcosystemService.Programs) {
 				var l = ChartManager.Instance?.GetLabelById(p.SponsorId);
