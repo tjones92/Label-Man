@@ -24,6 +24,13 @@ public sealed class TownPlace {
 	public int Week { get; set; }
 }
 
+/// <summary>The last week a rival's single was in the Top 10 and Top 20 of a town it calls home (--town-rivals).</summary>
+public sealed class TownHomeHold {
+	public string RecordId { get; set; }
+	public int Top10Week { get; set; }
+	public int Top20Week { get; set; }
+}
+
 public sealed class TownSalesSaveData {
 	public List<TownSurveyWeek> Weeks { get; set; } = new();
 	/// <summary>"recordId|cityId" to the player's single's best place in that town.</summary>
@@ -32,6 +39,7 @@ public sealed class TownSalesSaveData {
 	public Dictionary<string, int> PendingTrunk { get; set; } = new(StringComparer.Ordinal);
 	public List<TownPlace> Recent { get; set; } = new();
 	public bool InvoiceTold { get; set; }
+	public List<TownHomeHold> HomeHolds { get; set; } = new();
 }
 
 /// <summary>
@@ -80,7 +88,8 @@ public static class TownSales {
 			PlayerBest = new(state.PlayerBest, StringComparer.Ordinal),
 			PendingTrunk = new(state.PendingTrunk, StringComparer.Ordinal),
 			Recent = state.Recent.ToList(),
-			InvoiceTold = state.InvoiceTold
+			InvoiceTold = state.InvoiceTold,
+			HomeHolds = state.HomeHolds.ToList()
 		};
 
 	internal static void Restore(TownSalesSaveData saved) => state = saved == null ? new() : new() {
@@ -88,7 +97,8 @@ public static class TownSales {
 		PlayerBest = new(saved.PlayerBest ?? new(), StringComparer.Ordinal),
 		PendingTrunk = new(saved.PendingTrunk ?? new(), StringComparer.Ordinal),
 		Recent = saved.Recent?.ToList() ?? new(),
-		InvoiceTold = saved.InvoiceTold
+		InvoiceTold = saved.InvoiceTold,
+		HomeHolds = saved.HomeHolds?.ToList() ?? new()
 	};
 
 	internal static void CountTrunk(string recordId, string cityId, int units) {
@@ -119,6 +129,36 @@ public static class TownSales {
 		if (!state.PlayerBest.TryGetValue(key, out int best) || rank < best) state.PlayerBest[key] = rank;
 	}
 	internal static void ClearPlacesForChecks() { state.Recent.Clear(); state.PlayerBest.Clear(); }
+
+	// ---- rivals (phase 4): what their home-town places are worth to them ----
+
+	public const string RivalsSwitch = "--town-rivals";
+	private static bool? rivals;
+	public static bool RivalsRead => (rivals ??= SimulationArguments.Get().Contains(RivalsSwitch)) && Enabled;
+	/// <summary>Checks only; null reads the command line again.</summary>
+	internal static void SetRivalsForChecks(bool? on) => rivals = on;
+
+	private static void NoteHomeHolds(TownSurveyWeek survey, HashSet<string> mine, int week) {
+		var held = state.HomeHolds.ToDictionary(h => h.RecordId, StringComparer.Ordinal);
+		foreach (var rows in survey.Towns.Values)
+			for (int i = 0; i < rows.Count && i < BreakoutRank; i++) {
+				TownRow row = rows[i];
+				if (!row.Local || mine.Contains(row.RecordId)) continue;
+				if (!held.TryGetValue(row.RecordId, out var hold))
+					held[row.RecordId] = hold = new TownHomeHold { RecordId = row.RecordId, Top10Week = -100 };
+				hold.Top20Week = week;
+				if (i < 10) hold.Top10Week = week;
+			}
+		state.HomeHolds = held.Values.Where(h => h.Top20Week >= week - PlaceHoldsWeeks)
+			.OrderBy(h => h.RecordId, StringComparer.Ordinal).ToList();
+	}
+
+	/// <summary>Whether the record has been in its home town's Top 10 now or in the last four weeks.</summary>
+	internal static bool HomeTop10(string recordId) => RivalsRead && Latest != null
+		&& state.HomeHolds.Any(h => h.RecordId == recordId && h.Top10Week >= Latest.Week - PlaceHoldsWeeks);
+
+	/// <summary>Records in a home town's Top 20 now or in the last four weeks, in record order.</summary>
+	internal static IEnumerable<string> HomeTop20Records() => !RivalsRead ? Enumerable.Empty<string>() : state.HomeHolds.Select(h => h.RecordId);
 
 	// ---- the lists ----
 
@@ -164,7 +204,7 @@ public static class TownSales {
 	// ---- the weekly survey ----
 
 	internal static void Settle(ChartManager charts, IReadOnlyList<RecordRuntimeData> records, int week, int year) {
-		if (!Enabled || charts == null || PlayerDesk.Instance?.Label == null) return;
+		if (!Enabled || charts == null || !RivalsRead && PlayerDesk.Instance?.Label == null) return;
 		if (Latest != null && week <= Latest.Week) state = new() { PendingTrunk = state.PendingTrunk, InvoiceTold = state.InvoiceTold };
 		TownSurveyWeek survey = Build(charts, records, week, year, new TownLevers(AirplayBonus, UnreachedShare, FadeWeeks));
 		var mine = records.Where(r => r?.baseRecord?.isPlayerOwned == true).Select(r => r.baseRecord.recordId).ToHashSet(StringComparer.Ordinal);
@@ -178,6 +218,7 @@ public static class TownSales {
 		state.Weeks.Add(survey);
 		if (state.Weeks.Count > KeptWeeks) state.Weeks.RemoveAt(0);
 		state.Recent.RemoveAll(p => p.Week < week - PlaceHoldsWeeks);
+		if (RivalsRead) NoteHomeHolds(survey, mine, week);
 		state.PendingTrunk.Clear();
 	}
 

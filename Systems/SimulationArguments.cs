@@ -472,6 +472,8 @@ public static class SimulationArguments {
         "--town-fade=3",
         // A town place eases wholesale doubt and DJ pitches, speeds a house's payment and brings master buyers. Control: --no-town-doors.
         "--town-doors",
+        // Rivals act on their home-town places: pickups and a neighbouring wholesale line. Control: --no-town-rivals.
+        "--town-rivals",
     };
 
     private static readonly string[] Profile = StatureFanbaseProfile

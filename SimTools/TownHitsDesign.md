@@ -144,6 +144,19 @@ has the record Top 20. `TownDoorsChecks` passes 22; `MasterDealChecks` pins the 
 
 This is what makes a neighbour's rise real. It changes who gets hits, so it ships only on the full rival tests below.
 
+### Phase 4 results (2026-12-24)
+
+Built behind `--town-rivals`, **on by default** since 2026-12-24 on the author's call (`--no-town-rivals` turns it off). Town lists are then kept with no player too. A new neighbouring-market line is an ordinary label-wide line, Small and Boutique labels only, one keyed roll per record. Eight paired 52-week runs
+(`SimTools/run-town-rivals.sh`, `score_town_rivals.py`; independents = Independent + Boutique + Small):
+
+| Guard, mean of 8 | Off | On | Limit |
+|---|--:|--:|---|
+| Majors' share of all singles | 27.3% | 27.5% | 28-34% |
+| Independents' Top 40 records | 178.6 | 183.4 | no more than 5% fewer |
+| Label closures | 15.9 | 16.8 | no more than now |
+
+Per seed closures change by -1 to +4. About 98 town lines and 1.6 town pickups a year. **The four five-year pairs are not run** (stopped at the author's request): the switch ships without them, with closures slightly over the guard.
+
 ## Phase 5: town-level sales, only if wanted
 
 Stations would read their own town's rank instead of the region's, and spread to the next town would use the town's standing. This is the deepest version and the riskiest. City reach alone, on today's game, moved the Majors' share of

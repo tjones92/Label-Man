@@ -959,6 +959,7 @@ public partial class CompetitorManager : Node {
 		ProcessWeeklySoundtrackOrigination(date);
 		if (RecordCampaignSpend.Enabled) ProcessRecordCampaigns();
 		AiMasterDeals.ProcessWeek(this, date);
+		PlaceTownHitLines();
 		AiBackers.ProcessWeek(this, date);
 		PlaceChartProvenLinesWeekly();
 		StatureReplayDiagnostics.Mark("competitor:complete");
