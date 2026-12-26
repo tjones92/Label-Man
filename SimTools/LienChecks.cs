@@ -226,11 +226,13 @@ public partial class LienChecks : Node {
 			var walk = offers.Single(o => o.verb == LienVerb.WalkOut);
 			Check(desk.ChooseLienOption(live, walk, out _) && !desk.IsGameOver, "Walking out leaves the purchase for the deadline");
 			desk.EnforceLienForChecks(new GameDate(1969, 1, 1));
+			Check(desk.IsGameOver && desk.Lien.Ending == "Taken" &&
+				desk.Label.ownerLabelId == bid.Buyer.labelId && desk.Label.IsActive && desk.Lien.Outstanding == 0f &&
+				Near(bid.Buyer.cashReserves, buyerCash - bid.Price, 1f), "The forced purchase settles the lien and transfers ownership without closing the imprint");
 		} else {
-			Check(desk.ChooseLienOption(live, offers.Single(o => o.verb == LienVerb.FloriaRivalBid), out _), "The rival sale closes at the sitting");
+			Check(desk.ChooseLienOption(live, offers.Single(o => o.verb == LienVerb.FloriaRivalBid), out _), "The rival bid works as leverage at the sitting");
+			Check(!desk.IsGameOver && desk.Lien.FloriaBuyoutWaived && desk.Lien.Ending == null,
+				"Using the rival bid as leverage waives the forced buyout and keeps the run alive");
 		}
-		Check(desk.IsGameOver && desk.Lien.Ending == (forced ? "Taken" : "SoldToMajor") &&
-			desk.Label.ownerLabelId == bid.Buyer.labelId && desk.Label.IsActive && desk.Lien.Outstanding == 0f &&
-			Near(bid.Buyer.cashReserves, buyerCash - bid.Price, 1f), "The purchase settles the lien and transfers ownership without closing the imprint");
 	}
 }

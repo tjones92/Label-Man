@@ -103,6 +103,9 @@ public sealed class WorldEventsSaveData {
 	// E3: Active 14-day pop-culture topical window for rush acetate cutting
 	public TopicalWindow TopicalWindow { get; set; }
 
+	// Buyouts: active or most recent Major suitor contest
+	public SuitorState Suitor { get; set; }
+
 	public WorldEventsSaveData Copy() => new() {
 		SeenIds = new HashSet<string>(SeenIds ?? new(), StringComparer.Ordinal),
 		Answers = new Dictionary<string, string>(Answers ?? new(), StringComparer.Ordinal),
@@ -130,7 +133,8 @@ public sealed class WorldEventsSaveData {
 		LotteryNumbers = new Dictionary<string, int>(LotteryNumbers ?? new(), StringComparer.Ordinal),
 		ExcisePriceChoice = ExcisePriceChoice,
 		Apollo11WatchSpot = Apollo11WatchSpot,
-		TopicalWindow = TopicalWindow?.Copy()
+		TopicalWindow = TopicalWindow?.Copy(),
+		Suitor = Suitor?.Copy()
 	};
 }
 
@@ -479,6 +483,9 @@ public partial class PlayerDesk {
 
 		// E3: Personal-event deck slice (only on quiet, eligible selling mornings).
 		TryDrawDeckCardAtDawn(date);
+
+		// Buyouts: open a suitor contest when success or a renewal buyout letter draws a Major.
+		UpdateSuitorAtDawn(date);
 	}
 
 	private void FireDatedWorldEvent(WorldEventDef def, GameDate date) {

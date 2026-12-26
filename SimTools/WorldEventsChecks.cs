@@ -470,6 +470,48 @@ public partial class WorldEventsChecks : Node {
 			Check(desk.RestoreState(saved, out message), message);
 			Check(desk.OutcryReports.Count >= 2, "topical rush acetate Outcry reports survive JSON save/load");
 
+			// 17. Buyouts suitor arc (Noticed -> Dinner -> TheTurn -> Squeeze -> CoolsOff) + retired sale + holder guards
+			saved = desk.CaptureState();
+			saved.WorldEvents = new WorldEventsSaveData();
+			Check(desk.RestoreState(saved, out message), message);
+			var suitorMajor = ChartManager.Instance.GetAllLabels().First(l => l.tier == LabelTier.Major && l.IsActive);
+			desk.StartSuitorForChecks(suitorMajor);
+			Check(desk.ActiveSuitor != null && desk.ActiveSuitor.Stage == SuitorStage.Noticed, "suitor starts in Noticed");
+			Check(desk.AdvanceSuitorFromNoticed(checkStreet: true, out message), message);
+			Check(desk.ActiveSuitor.Stage == SuitorStage.Dinner, "Noticed advances to Dinner");
+			Check(desk.AnswerSuitorDinner(attend: false, out message), message);
+			Check(desk.ActiveSuitor.Stage == SuitorStage.Dinner && desk.ActiveSuitor.Refusals == 1, "first dinner stall increments refusals");
+			Check(desk.AnswerSuitorDinner(attend: true, out message), message);
+			Check(desk.ActiveSuitor.Stage == SuitorStage.TheTurn, "attending dinner advances to TheTurn");
+			Check(desk.TalkSuitorDownToSupport(ExecutiveVoice.Fixer, out message), message);
+			Check(desk.ActiveSuitor.Stage is SuitorStage.CoolsOff or SuitorStage.Squeeze, "TheTurn 2d6 check resolves to support or squeeze");
+
+			// Exercise Squeeze + IRS lien holder guard + redirect to rival
+			desk.StartSuitorForChecks(suitorMajor);
+			desk.AdvanceSuitorFromNoticed(false, out _);
+			desk.AnswerSuitorDinner(false, out _);
+			desk.AnswerSuitorDinner(false, out _);
+			Check(desk.ActiveSuitor.Stage == SuitorStage.Squeeze, "stalling twice escalates to Squeeze");
+			desk.Legal.Taxes.LienFiled = true;
+			Check(desk.AnswerSuitorSqueeze("holder_approach", out message) && message.Contains("tax lien"), "IRS tax lien blocks paper transfer");
+			desk.Legal.Taxes.LienFiled = false;
+			Check(desk.AnswerSuitorSqueeze("holder_approach", out message) && desk.ActiveSuitor.ApproachedHolder, "holder temperament recorded when unblocked");
+			Check(desk.AnswerSuitorSqueeze("redirect_to_rival", out message) && desk.ActiveSuitor.Stage == SuitorStage.CoolsOff && desk.ActiveSuitor.RedirectedToRival,
+				"redirecting to a rival cools off the suitor");
+
+			// JSON round-trip of Suitor state
+			saved = desk.CaptureState();
+			weJson = System.Text.Json.JsonSerializer.Serialize(saved.WorldEvents, SaveGameService.TestJsonOptions);
+			saved.WorldEvents = System.Text.Json.JsonSerializer.Deserialize<WorldEventsSaveData>(weJson, SaveGameService.TestJsonOptions);
+			Check(desk.RestoreState(saved, out message), message);
+			Check(desk.ActiveSuitor?.RedirectedToRival == true, "suitor state survives JSON save/load");
+
+			// Retired SellLabelToDistributor refuses sale even with valid active deal & opened RenewalPaper
+			desk.Label.activeDeal = new DistributionDeal { distributorId = suitorMajor.labelId };
+			desk.Office.RenewalPaper = new DistributionPaper { DistributorId = suitorMajor.labelId, BuyOut = 25000f, Signed = false, LastDay = desk.SceneDay + 30 };
+			Check(!desk.SellLabelToDistributor(out message) && !desk.IsGameOver && message.Contains("don't sell"),
+				$"SellLabelToDistributor is retired and never ends the run (got: {message})");
+
 			GD.Print($"WORLD_EVENTS_CHECKS_PASS ({passed} assertions)");
 			GetTree().Quit(0);
 		} catch (Exception ex) {
