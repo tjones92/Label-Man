@@ -96,6 +96,10 @@ public sealed class WorldEventsSaveData {
 	// E4: December 1969 draft lottery draws keyed by personId
 	public Dictionary<string, int> LotteryNumbers { get; set; } = new(StringComparer.Ordinal);
 
+	// E6: 1964-1969 choices remembered for the December sitting / epilogue
+	public string ExcisePriceChoice { get; set; }
+	public string Apollo11WatchSpot { get; set; }
+
 	public WorldEventsSaveData Copy() => new() {
 		SeenIds = new HashSet<string>(SeenIds ?? new(), StringComparer.Ordinal),
 		Answers = new Dictionary<string, string>(Answers ?? new(), StringComparer.Ordinal),
@@ -120,7 +124,9 @@ public sealed class WorldEventsSaveData {
 		LastDeckCardDay = LastDeckCardDay,
 		DeckCardsShown = DeckCardsShown,
 		DeckMemories = new List<string>(DeckMemories ?? new()),
-		LotteryNumbers = new Dictionary<string, int>(LotteryNumbers ?? new(), StringComparer.Ordinal)
+		LotteryNumbers = new Dictionary<string, int>(LotteryNumbers ?? new(), StringComparer.Ordinal),
+		ExcisePriceChoice = ExcisePriceChoice,
+		Apollo11WatchSpot = Apollo11WatchSpot
 	};
 }
 
@@ -161,6 +167,8 @@ public partial class PlayerDesk {
 	public bool IsRnBChartGapActive => worldEvents.ActiveSituations.ContainsKey(WorldEvents.RnbChartVanishes1963Id);
 	public bool IsRnBChartAvailableOn(GameDate date) => !TradeCharts.RnBListSuspended(date);
 	public IReadOnlyDictionary<string, int> DraftLotteryNumbers => worldEvents.LotteryNumbers;
+	public string ExcisePriceChoice => worldEvents.ExcisePriceChoice;
+	public string Apollo11WatchSpot => worldEvents.Apollo11WatchSpot;
 	public bool PayolaLawActiveOn(GameDate date) => PayolaLedger.IsFederalPayolaLawActive(date.year, date.month, date.day);
 	public bool JfkRadioSolemn => worldEvents.JfkRadioSolemn;
 	public bool HeldMourningRelease => worldEvents.HeldMourningRelease;
@@ -524,6 +532,60 @@ public partial class PlayerDesk {
 				DeliverDraftLotteryVisit(def, date);
 				break;
 
+			case WorldEvents.CubanCrisis1962Id:
+				worldEvents.ActiveSituations[def.Id] = date;
+				DeliverWorldEvent(def);
+				break;
+
+			case WorldEvents.CubanCrisisEnds1962Id:
+				worldEvents.ActiveSituations.Remove(WorldEvents.CubanCrisis1962Id);
+				DeliverWorldEvent(def);
+				break;
+
+			case WorldEvents.CivilRightsAct1964Id:
+				DeliverCivilRightsActSituation(def, date);
+				break;
+
+			case WorldEvents.ExciseRepeal1965Id:
+				DeliverExciseRepealVisit(def, date);
+				break;
+
+			case WorldEvents.Watts1965Id:
+				DeliverCityUnrestEvent(def, "los_angeles");
+				break;
+
+			case WorldEvents.Newark1967Id:
+				DeliverCityUnrestEvent(def, "newark");
+				break;
+
+			case WorldEvents.Detroit1967Id:
+				DeliverCityUnrestEvent(def, "detroit");
+				break;
+
+			case WorldEvents.FmRuleActive1967Id:
+				DeliverFmRuleActiveVisit(def, date);
+				break;
+
+			case WorldEvents.Monterey1967Id:
+				DeliverMontereyVisit(def, date);
+				break;
+
+			case WorldEvents.Woodstock1969Id:
+				DeliverWoodstockVisit(def, date);
+				break;
+
+			case WorldEvents.RollingStone1967Id:
+				DeliverRollingStoneVisit(def, date);
+				break;
+
+			case WorldEvents.KingAssassination1968Id:
+				DeliverKingAssassinationSetPiece(def, date);
+				break;
+
+			case WorldEvents.Apollo11_1969Id:
+				DeliverApollo11SetPiece(def, date);
+				break;
+
 			default:
 				DeliverWorldEvent(def);
 				break;
@@ -693,6 +755,20 @@ public partial class PlayerDesk {
 			case WorldEvents.MarriageExemption1965Id:
 			case WorldEvents.DraftLottery1969Id:
 				if (!ApplyDraftChoice(eventId, choiceId, out message)) return false;
+				break;
+
+			case WorldEvents.CivilRightsAct1964Id:
+			case WorldEvents.ExciseRepeal1965Id:
+			case WorldEvents.Watts1965Id:
+			case WorldEvents.Newark1967Id:
+			case WorldEvents.Detroit1967Id:
+			case WorldEvents.FmRuleActive1967Id:
+			case WorldEvents.Monterey1967Id:
+			case WorldEvents.Woodstock1969Id:
+			case WorldEvents.RollingStone1967Id:
+			case WorldEvents.KingAssassination1968Id:
+			case WorldEvents.Apollo11_1969Id:
+				if (!ApplySixtiesChoice(eventId, choiceId, out message)) return false;
 				break;
 
 			default:

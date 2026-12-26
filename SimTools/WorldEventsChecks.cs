@@ -367,6 +367,70 @@ public partial class WorldEventsChecks : Node {
 			Check(desk.RestoreState(saved, out message), message);
 			Check(desk.DraftLotteryNumbers.ContainsKey("pm1"), "draft lottery numbers survive JSON save/load");
 
+			// 15. E6: 1962-1969 spine (HardRoadRules, ExciseRepeal, Detroit SetPiece, 1968, Apollo 11)
+			saved = desk.CaptureState();
+			saved.WorldEvents = new WorldEventsSaveData();
+			Check(desk.RestoreState(saved, out message), message);
+
+			desk.RunWorldEventsAtDawnForChecks(new GameDate(1962, 10, 22));
+			Check(desk.ActiveWorldSituations.Contains(WorldEvents.CubanCrisis1962Id), "Cuban Missile Crisis opens situation");
+			desk.RunWorldEventsAtDawnForChecks(new GameDate(1962, 10, 28));
+			Check(!desk.ActiveWorldSituations.Contains(WorldEvents.CubanCrisis1962Id), "Cuban Missile Crisis closes on 28 Oct");
+
+			// Civil Rights Act consumes HardRoadRules.FactsFor
+			desk.RunWorldEventsAtDawnForChecks(WorldEvents.CivilRightsActDate);
+			var cra = desk.PendingWorldEvents.FirstOrDefault(e => e.Id == WorldEvents.CivilRightsAct1964Id);
+			Check(cra != null && cra.IsNewspaperSlip && cra.Body.Contains("Memphis"), "Civil Rights Act slip pulls HardRoadRules facts");
+			Check(desk.AnswerWorldEvent(cra.Id, "back_act", out message), message);
+
+			// Excise repeal reads live SingleListPrice ($0.98 -> $0.94)
+			desk.RunWorldEventsAtDawnForChecks(WorldEvents.ExciseRepealDate);
+			var excise = desk.PendingWorldEvents.FirstOrDefault(e => e.Id == WorldEvents.ExciseRepeal1965Id);
+			Check(excise != null && excise.Body.Contains("$0.98") && excise.Body.Contains("$0.94"), "excise repeal reads live SingleListPrice");
+			Check(desk.AnswerWorldEvent(excise.Id, "cut_price", out message), message);
+			Check(desk.ExcisePriceChoice == "cut_price", "excise price choice persisted");
+
+			// Home-city SetPiece escalation: label is based in Detroit
+			desk.RunWorldEventsAtDawnForChecks(WorldEvents.Watts1965Date);
+			Check(!desk.PendingWorldEvents.Any(e => e.Id == WorldEvents.Watts1965Id), "Watts stays Headline for a Detroit label");
+			desk.RunWorldEventsAtDawnForChecks(WorldEvents.Detroit1967Date);
+			var detroit = desk.PendingWorldEvents.FirstOrDefault(e => e.Id == WorldEvents.Detroit1967Id);
+			Check(detroit != null && detroit.Size == WorldEventSize.SetPiece && detroit.IsNewspaperSlip, "Detroit 1967 escalates to home-city SetPiece");
+			Check(desk.AnswerWorldEvent(detroit.Id, "check_on_acts", out message), message);
+
+			// FM, Monterey, Rolling Stone, Woodstock, Altamont
+			desk.RunWorldEventsAtDawnForChecks(WorldEvents.FmRuleActiveDate);
+			Check(desk.AnswerWorldEvent(WorldEvents.FmRuleActive1967Id, "send_full_lp", out message), message);
+			desk.RunWorldEventsAtDawnForChecks(WorldEvents.Monterey1967Date);
+			Check(desk.AnswerWorldEvent(WorldEvents.Monterey1967Id, "send_to_monterey", out message), message);
+			desk.RunWorldEventsAtDawnForChecks(WorldEvents.RollingStone1967Date);
+			Check(desk.AnswerWorldEvent(WorldEvents.RollingStone1967Id, "take_interview", out message), message);
+			desk.RunWorldEventsAtDawnForChecks(WorldEvents.Woodstock1969Date);
+			Check(desk.AnswerWorldEvent(WorldEvents.Woodstock1969Id, "send_to_woodstock", out message), message);
+			desk.RunWorldEventsAtDawnForChecks(WorldEvents.Altamont1969Date);
+			Check(desk.HasSeenWorldEvent(WorldEvents.Altamont1969Id), "Altamont headline recorded");
+
+			// 1968: King (Kubiak jukeboxes), RFK, Chicago DNC
+			desk.FoundLienForChecks(new PlayerDesk.PartyMemory { Where = PlayerDesk.PartyWhere.BarBackRoom, Who = PlayerDesk.PartyWho.RouteMan, Brag = PlayerDesk.PartyBrag.Money, End = PlayerDesk.PartyEnd.Car }, PlayerDesk.LienHolder.Kubiak);
+			desk.RunWorldEventsAtDawnForChecks(WorldEvents.KingAssassinationDate);
+			var king = desk.PendingWorldEvents.FirstOrDefault(e => e.Id == WorldEvents.KingAssassination1968Id);
+			Check(king != null && king.Size == WorldEventSize.SetPiece && king.Body.Contains("jukeboxes burned"), "King SetPiece renders Kubiak jukebox line");
+			Check(desk.AnswerWorldEvent(king.Id, "listen_and_change", out message), message);
+			desk.RunWorldEventsAtDawnForChecks(WorldEvents.RfkAssassinationDate);
+			desk.RunWorldEventsAtDawnForChecks(WorldEvents.ChicagoDncDate);
+			Check(desk.HasSeenWorldEvent(WorldEvents.RfkAssassination1968Id) && desk.HasSeenWorldEvent(WorldEvents.ChicagoDnc1968Id), "RFK and Chicago headlines recorded");
+
+			// Apollo 11 SetPiece (4 choices, persists through JSON)
+			desk.RunWorldEventsAtDawnForChecks(WorldEvents.Apollo11Date);
+			var apollo = desk.PendingWorldEvents.FirstOrDefault(e => e.Id == WorldEvents.Apollo11_1969Id);
+			Check(apollo != null && apollo.Size == WorldEventSize.SetPiece && apollo.Choices.Count == 4, "Apollo 11 offers 4 watch locations");
+			Check(desk.AnswerWorldEvent(apollo.Id, "watch_holder", out message), message);
+			saved = desk.CaptureState();
+			weJson = System.Text.Json.JsonSerializer.Serialize(saved.WorldEvents, SaveGameService.TestJsonOptions);
+			saved.WorldEvents = System.Text.Json.JsonSerializer.Deserialize<WorldEventsSaveData>(weJson, SaveGameService.TestJsonOptions);
+			Check(desk.RestoreState(saved, out message), message);
+			Check(desk.Apollo11WatchSpot == "watch_holder" && desk.ExcisePriceChoice == "cut_price", "E6 choices survive JSON save/load");
+
 			GD.Print($"WORLD_EVENTS_CHECKS_PASS ({passed} assertions)");
 			GetTree().Quit(0);
 		} catch (Exception ex) {

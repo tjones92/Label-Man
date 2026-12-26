@@ -113,21 +113,35 @@ public static class WorldEvents {
 	public const string PayolaLaw1960Id = "payola_law_1960";
 	public const string Election1960Id = "election_1960";
 	public const string Election1960SettleId = "election_1960_settle";
+	public const string CubanCrisis1962Id = "cuban_missile_crisis_1962";
+	public const string CubanCrisisEnds1962Id = "cuban_crisis_ends_1962";
+	public const string MarchOnWashington1963Id = "march_on_washington_1963";
+	public const string BirminghamBombing1963Id = "birmingham_bombing_1963";
 	public const string JfkAssassination1963Id = "jfk_assassination_1963";
 	public const string JfkMemorialPitch1963Id = "jfk_memorial_pitch_1963";
 	public const string JfkMourningWeek1963Id = "jfk_mourning_week_1963";
 	public const string RnbChartVanishes1963Id = "rnb_chart_vanishes_1963";
 	public const string RnbChartReturns1965Id = "rnb_chart_returns_1965";
+	public const string FmRuleAdopted1964Id = "fm_rule_adopted_1964";
 	public const string CivilRightsAct1964Id = "civil_rights_act_1964";
+	public const string BossRadio1965Id = "boss_radio_1965";
 	public const string ExciseRepeal1965Id = "excise_repeal_1965";
+	public const string Watts1965Id = "watts_1965";
 	public const string MarriageExemption1965Id = "marriage_exemption_1965";
 	public const string DraftNoticeId = "draft_notice_visit";
 	public const string ServiceDeathVisitId = "service_death_visit";
 	public const string FmRuleActive1967Id = "fm_rule_active_1967";
+	public const string Monterey1967Id = "monterey_1967";
+	public const string Newark1967Id = "newark_1967";
+	public const string Detroit1967Id = "detroit_1967";
 	public const string RollingStone1967Id = "rolling_stone_1967";
 	public const string KingAssassination1968Id = "king_assassination_1968";
+	public const string RfkAssassination1968Id = "rfk_assassination_1968";
+	public const string ChicagoDnc1968Id = "chicago_dnc_1968";
 	public const string Apollo11_1969Id = "apollo_11_1969";
+	public const string Woodstock1969Id = "woodstock_1969";
 	public const string DraftLottery1969Id = "draft_lottery_1969";
+	public const string Altamont1969Id = "altamont_1969";
 	public const string BritishFirstNo1Id = "british_first_no1";
 	public const string FirstMajorBuyoutId = "first_major_buyout";
 	public const string BuyoutWaveId = "buyout_wave";
@@ -147,8 +161,22 @@ public static class WorldEvents {
 	public static readonly GameDate JfkMourningNoticeDate = new(1963, 11, 24);
 	public static readonly GameDate RnbChartVanishesDate = new(1963, 11, 30);
 	public static readonly GameDate RnbChartReturnsDate = new(1965, 1, 30);
+	public static readonly GameDate CivilRightsActDate = HardRoadRules.CivilRightsActDate;
+	public static readonly GameDate ExciseRepealDate = PlayerDesk.ExciseRepealDate;
+	public static readonly GameDate Watts1965Date = new(1965, 8, 11);
 	public static readonly GameDate MarriageExemptionDate = new(1965, 8, 26);
+	public static readonly GameDate FmRuleActiveDate = new(1967, 1, 1);
+	public static readonly GameDate Monterey1967Date = new(1967, 6, 16);
+	public static readonly GameDate Newark1967Date = new(1967, 7, 12);
+	public static readonly GameDate Detroit1967Date = new(1967, 7, 23);
+	public static readonly GameDate RollingStone1967Date = new(1967, 11, 9);
+	public static readonly GameDate KingAssassinationDate = new(1968, 4, 4);
+	public static readonly GameDate RfkAssassinationDate = new(1968, 6, 5);
+	public static readonly GameDate ChicagoDncDate = new(1968, 8, 28);
+	public static readonly GameDate Apollo11Date = new(1969, 7, 20);
+	public static readonly GameDate Woodstock1969Date = new(1969, 8, 15);
 	public static readonly GameDate DraftLotteryDate = new(1969, 12, 1);
+	public static readonly GameDate Altamont1969Date = new(1969, 12, 6);
 	public const float Election1960BetAmount = 20f;
 	public const float PayolaTidyLedgerCost = 35f;
 	public const float MemorialRushAcetateCost = 45f;
@@ -231,11 +259,33 @@ public static class WorldEvents {
 			Date: new GameDate(1962, 2, 20)),
 
 		new WorldEventDef(
-			"cuban_missile_crisis_1962", "Nobody plans past Friday",
+			CubanCrisis1962Id, "Nobody plans past Friday",
 			WorldEventKind.Dated, WorldEventSize.Situation, WorldEventChannel.Paper,
 			"The morning paper", "E6",
-			"Ships in the Caribbean, quiet phones in every office.",
-			Date: new GameDate(1962, 10, 22), EndDate: new GameDate(1962, 10, 28)),
+			"Ships in the Caribbean, quiet phones in every office. Orders pause while everyone listens to the news.",
+			Date: new GameDate(1962, 10, 22), EndDate: new GameDate(1962, 10, 28), Implemented: true,
+			SlipVerbs: "Keep routine office work tight until the ships turn around."),
+
+		new WorldEventDef(
+			CubanCrisisEnds1962Id, "The week lifts",
+			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
+			"The morning paper", "E6",
+			"The phones started ringing again before noon. Everybody is booking dances for Friday.",
+			Date: new GameDate(1962, 10, 28), Implemented: true),
+
+		new WorldEventDef(
+			MarchOnWashington1963Id, "The March on Washington",
+			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
+			"The morning paper", "E6",
+			"A quarter of a million people gathered on the Mall. Half the songwriters in town stayed quiet by the television.",
+			Date: new GameDate(1963, 8, 28), Implemented: true),
+
+		new WorldEventDef(
+			BirminghamBombing1963Id, "Birmingham, Sunday morning",
+			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
+			"The morning paper", "E6",
+			"Four girls killed at Sixteenth Street Baptist Church. The afternoon calls are short and quiet.",
+			Date: new GameDate(1963, 9, 15), Implemented: true),
 
 		new WorldEventDef(
 			JfkAssassination1963Id, "22 November 1963",
@@ -276,25 +326,40 @@ public static class WorldEvents {
 			SlipVerbs: "Open the R&B tab on the trade sheet to read this week's list."),
 
 		new WorldEventDef(
-			"fm_rule_adopted_1964", "FCC adopts FM non-duplication rule",
+			FmRuleAdopted1964Id, "FCC adopts FM non-duplication rule",
 			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
 			"The trades", "E6",
 			"The FCC ruled against simulcasting on FM. Nobody expects it to take hold anytime soon.",
-			Date: new GameDate(1964, 7, 1), SourceChecked: true),
+			Date: new GameDate(1964, 7, 1), SourceChecked: true, Implemented: true),
 
 		new WorldEventDef(
 			CivilRightsAct1964Id, "The Civil Rights Act is signed",
 			WorldEventKind.Dated, WorldEventSize.Situation, WorldEventChannel.Paper,
 			"The morning paper", "E6",
-			"Some doors open at once; others only on paper.",
-			Date: new GameDate(1964, 7, 2), SourceChecked: true),
+			"Some doors open at once; others only on paper. The drummer still phones ahead.",
+			Date: CivilRightsActDate, RequiresPlayerChoice: true, SourceChecked: true, Implemented: true,
+			SlipVerbs: "Check the road facts for each stop before booking a tour."),
+
+		new WorldEventDef(
+			BossRadio1965Id, "Tighter playlists out of Los Angeles",
+			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
+			"The trades", "E6",
+			"Boss Radio hit Los Angeles with shorter playlists and less room for a jock's own taste. Program directors east of the Rockies are taking notes.",
+			Date: new GameDate(1965, 5, 12), Implemented: true),
 
 		new WorldEventDef(
 			ExciseRepeal1965Id, "Record excise tax repealed",
-			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
+			WorldEventKind.Dated, WorldEventSize.Visit, WorldEventChannel.Paper,
 			"The trades", "E6",
-			"Public Law 89-44 repealed the ten-percent federal excise tax on records.",
-			Date: new GameDate(1965, 6, 22), SourceChecked: true),
+			"Public Law 89-44 repealed the ten-percent federal excise tax on records. A rare gift — singles drop from $0.98 to $0.94 at the counter unless the label holds the margin.",
+			Date: ExciseRepealDate, RequiresPlayerChoice: true, SourceChecked: true, Implemented: true),
+
+		new WorldEventDef(
+			Watts1965Id, "Six days in Watts",
+			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
+			"The morning paper", "E6",
+			"Shops closed across South Central Los Angeles. Deliveries and club dates in the basin are backed up.",
+			Date: Watts1965Date, Implemented: true),
 
 		new WorldEventDef(
 			MarriageExemption1965Id, "Marriage exemption ends at midnight",
@@ -321,29 +386,79 @@ public static class WorldEvents {
 			FmRuleActive1967Id, "Four empty hours on FM",
 			WorldEventKind.Dated, WorldEventSize.Visit, WorldEventChannel.Phone,
 			"A late-night jock", "E6",
-			"A late-night jock asks what else is on the LP.",
-			Date: new GameDate(1967, 1, 1), SourceChecked: true),
+			"After three years of delays, FM non-duplication is finally biting. A late-night jock with four empty hours asks what else is on your LP.",
+			Date: FmRuleActiveDate, RequiresPlayerChoice: true, SourceChecked: true, Implemented: true),
+
+		new WorldEventDef(
+			Monterey1967Id, "Monterey asks for an act",
+			WorldEventKind.Dated, WorldEventSize.Visit, WorldEventChannel.Phone,
+			"A West Coast promoter", "E6",
+			"Three days at the fairgrounds in Monterey. No real fee to speak of, just every booking agent from New York and Los Angeles standing in the grass.",
+			Date: Monterey1967Date, RequiresPlayerChoice: true, Implemented: true),
+
+		new WorldEventDef(
+			Newark1967Id, "Newark burns",
+			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
+			"The morning paper", "E6",
+			"Downtown Newark shut down for the week. Freight and mail out of north Jersey are stuck.",
+			Date: Newark1967Date, Implemented: true),
+
+		new WorldEventDef(
+			Detroit1967Id, "Detroit, July 1967",
+			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
+			"The morning paper", "E6",
+			"Curfew across Detroit. Twelfth Street is gone and every local room went dark.",
+			Date: Detroit1967Date, Implemented: true),
 
 		new WorldEventDef(
 			RollingStone1967Id, "A kid from Rolling Stone calls",
 			WorldEventKind.Dated, WorldEventSize.Visit, WorldEventChannel.Phone,
 			"Rolling Stone", "E6",
-			"He wants an interview and has never heard of your single. He asks about the album.",
-			Date: new GameDate(1967, 11, 9)),
+			"He wants an interview and has never heard of your single. For the first time, somebody asks about the album.",
+			Date: RollingStone1967Date, RequiresPlayerChoice: true, Implemented: true),
 
 		new WorldEventDef(
 			KingAssassination1968Id, "4 April 1968",
 			WorldEventKind.Dated, WorldEventSize.SetPiece, WorldEventChannel.Phone,
 			"The desk phone", "E6",
 			"The phone starts ringing and does not stop.",
-			Date: new GameDate(1968, 4, 4)),
+			Date: KingAssassinationDate, RequiresPlayerChoice: true, Implemented: true,
+			SlipVerbs: "Check open bookings, shops, and Black radio stations tonight."),
+
+		new WorldEventDef(
+			RfkAssassination1968Id, "5 June 1968",
+			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
+			"The morning paper", "E6",
+			"Los Angeles, after midnight. A repeat of a silence you recognise.",
+			Date: RfkAssassinationDate, Implemented: true),
+
+		new WorldEventDef(
+			ChicagoDnc1968Id, "Chicago, August 1968",
+			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
+			"The trades", "E6",
+			"Stations are getting nervous about political records after the convention week in Chicago.",
+			Date: ChicagoDncDate, Implemented: true),
 
 		new WorldEventDef(
 			Apollo11_1969Id, "Apollo 11",
 			WorldEventKind.Dated, WorldEventSize.SetPiece, WorldEventChannel.Desk,
 			"The television", "E6",
-			"A Sunday night. Nobody wants anything from you.",
-			Date: new GameDate(1969, 7, 20)),
+			"A Sunday night. Nobody wants anything from you. Choose where you watch it.",
+			Date: Apollo11Date, RequiresPlayerChoice: true, Implemented: true),
+
+		new WorldEventDef(
+			Woodstock1969Id, "Upstate in August",
+			WorldEventKind.Dated, WorldEventSize.Visit, WorldEventChannel.Phone,
+			"A festival promoter", "E6",
+			"A farm upstate expects more kids than the roads can hold. It pays in mud, helicopters, and maybe a crowd that remembers.",
+			Date: Woodstock1969Date, RequiresPlayerChoice: true, Implemented: true),
+
+		new WorldEventDef(
+			Altamont1969Id, "Altamont",
+			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
+			"The morning paper", "E6",
+			"A free concert in California ended badly. The trades call it the hangover.",
+			Date: Altamont1969Date, Implemented: true),
 
 		new WorldEventDef(
 			DraftLottery1969Id, "The draft lottery",
