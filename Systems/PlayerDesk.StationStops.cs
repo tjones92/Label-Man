@@ -127,6 +127,7 @@ public partial class PlayerDesk : Node {
 		message = copies > 1
 			? $"{station.callsign} took {copies} -- he wanted a spare for the other shift."
 			: $"Left one with {station.callsign}. It's in the pile.";
+		message += TownPlacementLine(recordId, station);
 		Changed?.Invoke();
 		return true;
 	}
@@ -162,12 +163,14 @@ public partial class PlayerDesk : Node {
 		float affinity = Mathf.Clamp((dj?.GenreAffinity(genre) ?? 1f) * 0.5f, 0f, 1f);
 		float rapport = Mathf.Clamp(station.rt?.Rapport(Label?.labelId ?? "") ?? 0f, 0f, 1f);
 		float hook = Mathf.Clamp(record.hookStrength, 0f, 1f);
+		// A name he knows gets the record taken: the act's fame and the label's own record. Both 0 for an unknown.
+		float fame = ActFame01(ArtistManager.Instance?.GetArtist(record.artistId)), name = Label == null ? 0f : LabelName01(), town = Mathf.Max(TownSales01(recordId, station), SurveyFor(recordId, station).Proof);
 
 		if (format < 0.25f) coolReason = $"a {GenreNameFormatter.Format(genre)} side isn't what {station.callsign} programmes";
-		else if (rapport < 0.10f) coolReason = "he's never heard of you and the stack's already full";
+		else if (rapport < 0.10f && fame < 0.25f && name < 0.35f && town < 0.5f) coolReason = "he's never heard of you and the stack's already full";
 		else if (hook < 0.45f) coolReason = "he listened to eight bars and handed it back";
 
-		return Mathf.Clamp(format * 0.35f + affinity * 0.15f + rapport * 0.20f + hook * 0.30f, 0f, 1f);
+		return Mathf.Clamp(format * 0.35f + affinity * 0.15f + rapport * 0.20f + hook * 0.30f + fame * 0.12f + name * 0.12f + town * 0.12f, 0f, 1f);
 	}
 
 	/// <summary>Directive §4: "Wait for him" -- 3h, 1-2 promo copies, conviction ~0.90, and the pitch
@@ -205,7 +208,7 @@ public partial class PlayerDesk : Node {
 		var call = new RolodexCall { entry = entry, ctx = ctx, recordId = recordId, stage = CallStage.Open, inPersonBonus = WaitForHimInPersonBonus };
 		call.Say(RolodexSceneBeat.Opening, $"He takes the record out of your hand and looks at the label before he looks at you. \"All right,\" he says. \"You drove out here, so I'm listening. What is it?\"");
 		ActiveCall = call;
-		message = $"He's listening, in person, at {station.callsign}.";
+		message = $"He's listening, in person, at {station.callsign}." + TownPlacementLine(recordId, station);
 		Changed?.Invoke();
 		return call;
 	}
@@ -224,7 +227,7 @@ public partial class PlayerDesk : Node {
 
 		string title = TitleForRecord(recordId);
 		Note($"Left a copy of \"{title}\" with the front desk at {station.callsign} -- nobody you could put a name to.");
-		message = $"Left with the desk at {station.callsign}. It's in the building, for what that's worth.";
+		message = $"Left with the desk at {station.callsign}. It's in the building, for what that's worth." + TownPlacementLine(recordId, station);
 		Changed?.Invoke();
 		return true;
 	}

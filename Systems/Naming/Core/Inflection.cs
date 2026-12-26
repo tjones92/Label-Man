@@ -343,7 +343,7 @@ namespace LabelMan.Naming {
 			P("tomato","tomatoes"); P("torpedo","torpedoes"); P("volcano","volcanoes");
 
 			// -o plural classes (music/loanwords keep -s)
-			foreach (var w in new[] { "piano","solo","photo","radio","studio","tango","disco","soprano","banjo" })
+			foreach (var w in new[] { "concerto","mambo","combo","casino","bolero","piano","solo","photo","radio","studio","tango","disco","soprano","banjo" })
 				_oPlural[w] = "-s";
 			foreach (var w in new[] { "echo","hero","potato","tomato","torpedo","volcano" })
 				_oPlural[w] = "-es";

@@ -49,8 +49,15 @@ public static partial class LocalSceneRoomService {
     public const int ProMaxAge = 25;
     public static bool GonePro(SimulatedArtist act) {
         int year = Date(Math.Max(0, State.LastResolvedDay)).year;
-        var people = act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active).ToArray();
-        return people.Length > 0 && people.All(m => m.ambition >= ProAmbition && m.birthYear > 0 && year - m.birthYear <= ProMaxAge);
+        var members = act.members;
+        bool any = false;
+        for (int i = 0; i < members.Count; i++) {
+            var m = members[i];
+            if (!m.isActive || m.lifeState != MemberLifeState.Active) continue;
+            any = true;
+            if (m.ambition < ProAmbition || m.birthYear <= 0 || m.GetAge(year) > ProMaxAge) return false;
+        }
+        return any;
     }
     /// <summary>Live room shows an act has played, every room (a derived index over standing; never saved). Pre-rolled
     /// history is left out, as in the booker's own count, so a prewarm never moves a live bill.</summary>
@@ -78,14 +85,23 @@ public static partial class LocalSceneRoomService {
     /// other room, and ends (or starts) far enough away to cross town.</summary>
     private static bool DayAllows(SimulatedArtist act, SceneRoomProfile room, int day, int hour, string[] people, bool fullTime,
             Dictionary<(int Day, string Id), List<DaySet>> actSets, Dictionary<(int Day, string Id), List<DaySet>> personSets) {
-        var elsewhere = new List<DaySet>();
-        if (actSets.TryGetValue((day, act.artistId), out var mine)) elsewhere.AddRange(mine.Where(s => s.RoomId != room.Id));
-        foreach (string p in people)
-            if (personSets.TryGetValue((day, p), out var theirs)) elsewhere.AddRange(theirs.Where(s => s.RoomId != room.Id));
-        if (elsewhere.Count == 0) return true;
-        if (!LocalScenes.DoubleRooms || !fullTime) return false;
-        return elsewhere.All(s => s.ArtistId == act.artistId && !s.Backing && SceneRoomCatalog.Get(s.RoomId)?.PlaceId == room.PlaceId &&
-                (s.End + TravelHours <= hour || hour + 1 + TravelHours <= s.Start)) &&
-            elsewhere.Select(s => s.RoomId).Distinct().Count() <= MaxRoomsPerDay - 1;
+        bool doubles = LocalScenes.DoubleRooms;
+        string otherRoom = null;
+        bool Check(List<DaySet> sets) {
+            for (int i = 0; i < sets.Count; i++) {
+                var s = sets[i];
+                if (s.RoomId == room.Id) continue;
+                if (!doubles || !fullTime) return false;
+                if (s.ArtistId != act.artistId || s.Backing || SceneRoomCatalog.Get(s.RoomId)?.PlaceId != room.PlaceId ||
+                    !(s.End + TravelHours <= hour || hour + 1 + TravelHours <= s.Start)) return false;
+                if (otherRoom == null) otherRoom = s.RoomId;
+                else if (otherRoom != s.RoomId) return false;
+            }
+            return true;
+        }
+        if (actSets.TryGetValue((day, act.artistId), out var mine) && !Check(mine)) return false;
+        for (int i = 0; i < people.Length; i++)
+            if (personSets.TryGetValue((day, people[i]), out var theirs) && !Check(theirs)) return false;
+        return true;
     }
 }

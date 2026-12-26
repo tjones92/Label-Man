@@ -101,7 +101,10 @@ public partial class PlayerDesk {
                 : StudioGuestEngineer(offer.Room, artist.artistId, engineerId, offer.StaffedFor, out _, out _) ?? "That engineer can't come today.";
             return false;
         }
-        if (!AtHome && StudioTripHere(artist.artistId) == null) { message = "You need to be back in town, or up with this act on a studio trip, to book a room."; return false; }
+        string roadTown = RoadStudioTown(artist.artistId);
+        if (!AtHome && StudioTripHere(artist.artistId) == null && roadTown == null) { message = "You need to be back in town, or up with this act on a studio trip, to book a room."; return false; }
+        // On the road the act can only cut where it is.
+        if (roadTown != null && offer.Room.CityId != roadTown) { message = "They're on the road. It has to be a room in the town they're in."; return false; }
         var room = offer.Room; var tier = offer.Tier;
         var clock = TimeManager.Instance;
         int now = clock.CurrentHour * 60 + clock.CurrentMinute, start = now + offer.DriveHours * 60;
@@ -122,6 +125,9 @@ public partial class PlayerDesk {
             return false;
         }
         if (options.LateNight && start + hours * 60 > lateStop) { message = $"The room closes at {ClockText(lateStop)}; {hours}h from the start won't fit. Book fewer hours."; return false; }
+        if (roadTown != null && ShowTonight(artist.artistId) && start + hours * 60 > ShowDayStudioEnd) {
+            message = $"They play tonight. The date has to be done by {ClockText(ShowDayStudioEnd)}."; return false;
+        }
         var structures = choices.Select(c => StudioSongStructures.For(c, artist, clock.CurrentDate.year)).ToList();
         if (room.SetupMinutes + structures.Sum(s => StudioSongStructures.PassMinutes(s) + StudioFinishMinutesPerSide) > hours * 60 * options.Days) {
             message = "This plan cannot fit setup, one full pass per song and finishing. Choose fewer songs or more room time."; return false;
@@ -248,6 +254,7 @@ public partial class PlayerDesk {
         if (!StudioSide(side, out var session, out var cut, out message)) return false;
         int minutes = StudioRehearsalMinutesFor(cut);
         if (!SpendStudioWork(session, minutes, $"Rehearsed {cut.Choice.Title}", out message, false)) return false;
+        CreditStudioWork(session, minutes);
         cut.Rehearsals++; session.WorkloadMinutes += minutes * .6f;
         if (LeadVocalCraft(ArtistManager.Instance?.GetArtist(session.ArtistId)).HasValue)
             CreditConvictionWork(MartiniId, 3, $"rehearsing the singers on “{cut.Choice.Title}”");
@@ -261,6 +268,7 @@ public partial class PlayerDesk {
         if (!StudioSide(side, out var session, out var cut, out message)) return false;
         if (cut.Structure == null || !cut.Structure.Parts.Contains(part)) { message = "This song has no such part."; return false; }
         if (!SpendStudioWork(session, StudioPartRehearsalMinutes, $"Rehearsed the {StudioSongStructures.PartName(part)} of {cut.Choice.Title}", out message, false)) return false;
+        CreditStudioWork(session, StudioPartRehearsalMinutes);
         cut.PartRehearsals[(int)part]++; session.WorkloadMinutes += StudioPartRehearsalMinutes * .6f;
         Changed?.Invoke(); return true;
     }
@@ -368,6 +376,8 @@ public partial class PlayerDesk {
             vocal += backing; feel += Math.Max(0, backing) * .4f;
         }
         ensemble += CutItMonoTakeLift(session);
+        var (conditionVocal, conditionEnsemble) = StudioConditionEffect(session, act);
+        vocal += conditionVocal; ensemble += conditionEnsemble;
         var take = new SessionTake {
             TakeId = key, Number = number, Vocal = Mathf.Clamp(vocal, 0, 1), Ensemble = Mathf.Clamp(ensemble, 0, 1),
 			Direction = cut.Direction,
@@ -417,6 +427,7 @@ public partial class PlayerDesk {
         }
         if (!SpendStudioWork(session, take.Minutes, take.Work?.Incident == StudioIncident.BrokenString ? $"{cut.Choice.Title}, take {number}: a string broke" : take.FalseStart ? $"{cut.Choice.Title}, take {number}: false start" : take.Incomplete ? $"{cut.Choice.Title}, take {number}: broke down in {shape.Sections[take.TroubleSection].Label}"
             : $"Cut {cut.Choice.Title}, take {number}", out message, false)) return false;
+        CreditStudioWork(session, take.Minutes);
         cut.Takes.Add(take); session.WorkloadMinutes += take.Minutes;
         if (session.Work != null && (!take.FalseStart || take.Work?.Incident == StudioIncident.BrokenString)) session.Work.PassesUsed++;
         if (take.Work?.IncidentNote != null) session.ActionLog.Add(take.Work.IncidentNote);

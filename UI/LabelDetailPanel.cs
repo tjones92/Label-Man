@@ -62,7 +62,7 @@ public partial class LabelDetailPanel : Control
 		letterheadRule = new ColorRect { CustomMinimumSize = new Vector2(0, 4), Color = new Color("8a7048") }; root.AddChild(letterheadRule);
 		character = new Button { Text = "←  LABEL MAN" }; character.Pressed += () => CharacterRequested?.Invoke(); header.AddChild(character);
 		close = new Button { Text = "CLOSE  ×" }; close.Pressed += ClosePanel; header.AddChild(close);
-		chromeLabel = new Label(); chromeLabel.AddThemeFontSizeOverride("font_size", 17); root.AddChild(chromeLabel);
+		chromeLabel = new Label(); chromeLabel.AddThemeFontSizeOverride("font_size", 17); chromeLabel.AddThemeColorOverride("font_color", PaperTheme.Ink); root.AddChild(chromeLabel);
 		tabs = new HBoxContainer(); tabs.AddThemeConstantOverride("separation", 4); root.AddChild(tabs);
 		var paper = new PanelContainer { SizeFlagsVertical = SizeFlags.ExpandFill }; paper.AddThemeStyleboxOverride("panel", PaperStyleBox.Sheet(new Color("f1e5c8"), 28, 24, 6).Decorated(clip: false, ring: false, seed: 11)); root.AddChild(paper);
 		var scroll = new ScrollContainer(); paper.AddChild(scroll); content = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; content.AddThemeConstantOverride("separation", 12); scroll.AddChild(content);
@@ -72,8 +72,7 @@ public partial class LabelDetailPanel : Control
 	private void ActivateTab(int index, Action page) { for (int i = 0; i < tabButtons.Count; i++) tabButtons[i].SetActive(i == index); Clear(content); page(); }
 	private void ShowOverview()
 	{
-		AddFigures(("SIGNED ACTS", $"{label.CurrentRosterSize}", ""), ("RELEASES", $"{profile.totalReleases}", ""),
-			("TOP 40 HITS", $"{profile.top40Hits}", ""), ("NO. 1 RECORDS", $"{profile.numberOneHits}", ""));
+		AddTyped((label.CurrentRosterSize == 0 ? "No acts signed. " : $"{Plural.Of(label.CurrentRosterSize, "act")} signed. ") + RecordLine());
 		VBoxContainer trade = content;
 		if (owner != null) {
 			var spread = new HBoxContainer();
@@ -104,19 +103,29 @@ public partial class LabelDetailPanel : Control
 		AddBody($"{markets}. Applies to records carried under the deal.", page);
 	}
 
+	/// <summary>The house's record in one typed sentence; a count of nothing isn't printed.</summary>
+	private string RecordLine() {
+		if (profile.totalReleases == 0) return "No records out yet.";
+		string line = $"{Plural.Of(profile.totalReleases, "record")} released";
+		if (profile.top40Hits > 0) line += $", {profile.top40Hits:N0} in the Top 40";
+		if (profile.numberOneHits > 0) line += $", {profile.numberOneHits:N0} at No. 1";
+		return line + ".";
+	}
+
 	private void ShowOfficeCopy(PlayerDesk desk) {
 		AddHeading("OFFICE COPY  ·  CASH & OBLIGATIONS");
 		var forecast = desk.NextSolvencyCheck(label.cashReserves);
 		var week = desk.Books.FirstOrDefault();
 		var lien = desk.Lien;
 		GameDate? deadline = lien == null ? null : lien.PendingDeadline ?? lien.Deadline;
-		AddFigures(
-			("CASH ON HAND", LedgerTable.Money(label.cashReserves), $"Signing reserve {LedgerTable.Money(label.SigningReserve())}"),
-			("NEXT SOLVENCY CHECK", forecast.Date.ToShortString(), $"{LedgerTable.Money(forecast.CashAfter)} projected after bills"),
-			("WHOLESALE RECEIVABLES", LedgerTable.Money(label.outstandingWholesaleReceivables),
-				week == null ? "No week settled yet" : $"Last settlement {week.Date.ToShortString()}"),
-			("THE PAPER", lien == null ? "—" : LedgerTable.Money(lien.Outstanding),
-				deadline.HasValue ? $"Principal · Due {deadline.Value.ToShortString()}" : "No lien on file"));
+		AddTyped($"Cash on hand {LedgerTable.Money(label.cashReserves)}. Signing reserve {LedgerTable.Money(label.SigningReserve())}.");
+		AddTyped($"The bank looks on {forecast.Date.ToShortString()}. After bills, about {LedgerTable.Money(forecast.CashAfter)}.");
+		if (label.outstandingWholesaleReceivables > 0f)
+			AddTyped($"The wholesale houses owe {LedgerTable.Money(label.outstandingWholesaleReceivables)}." +
+				(week == null ? "" : $" Last settlement {week.Date.ToShortString()}."));
+		if (lien != null)
+			AddTyped($"The paper: {LedgerTable.Money(lien.Outstanding)} principal." +
+				(deadline.HasValue ? $" Due {deadline.Value.ToShortString()}." : ""));
 		var promise = desk.ContractCommitments.Where(entry => entry.LabelId == label.labelId && entry.Status == ContractCommitmentStatus.Open)
 			.OrderBy(entry => entry.DueDay).FirstOrDefault();
 		if (promise != null) {
@@ -139,28 +148,6 @@ public partial class LabelDetailPanel : Control
 		}
 	}
 
-	private void AddFigures(params (string Caption, string Value, string Note)[] figures) {
-		var row = new HBoxContainer();
-		row.AddThemeConstantOverride("separation", 6);
-		content.AddChild(row);
-		foreach (var figure in figures) {
-			var cell = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(205, 0) };
-			cell.AddThemeStyleboxOverride("panel", PaperStyleBox.Sheet(PaperTheme.PaperLight, 10, 8, 2, PaperTheme.Edge));
-			row.AddChild(cell);
-			var lines = new VBoxContainer();
-			cell.AddChild(lines);
-			void Line(string text, Font font, int size, Color ink) {
-				var value = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart };
-				value.AddThemeFontOverride("font", font);
-				value.AddThemeFontSizeOverride("font_size", size);
-				value.AddThemeColorOverride("font_color", ink);
-				lines.AddChild(value);
-			}
-			Line(figure.Caption, PaperTheme.TypedBold, 15, PaperTheme.Rust);
-			Line(figure.Value, PaperTheme.SerifBold, 23, PaperTheme.Ink);
-			if (!string.IsNullOrEmpty(figure.Note)) Line(figure.Note, PaperTheme.Serif, 16, PaperTheme.Fade);
-		}
-	}
 	private void ShowRoster()
 	{
 		AddHeading("SIGNED ROSTER"); if (label.roster == null || label.roster.Count == 0) { AddBody("No signed artists on file."); return; }
@@ -181,7 +168,6 @@ public partial class LabelDetailPanel : Control
 	}
 	private void ShowTrackRecord()
 	{
-		AddHeading("BY THE NUMBERS"); AddBody($"{profile.totalReleases} releases  •  {profile.top40Hits} Top 40 hits  •  {profile.numberOneHits} #1 hits");
 		var events = NotableMoves();
 		AddHeading("NOTABLE MOVES"); AddBody(events.Count == 0 ? "No notable signings or departures on file." : string.Join("\n", events));
 	}
@@ -220,6 +206,11 @@ public partial class LabelDetailPanel : Control
 		page.AddChild(new ColorRect { Color = new Color(PaperTheme.Rust, 0.45f), CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore });
 	}
 	private void AddBody(string text, VBoxContainer page = null) { var l = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart }; l.AddThemeFontOverride("font", PaperTheme.Serif); l.AddThemeFontSizeOverride("font_size", 18); l.AddThemeColorOverride("font_color", PaperTheme.Ink); (page ?? content).AddChild(l); }
+	private void AddTyped(string text) {
+		var l = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+		l.AddThemeFontOverride("font", PaperTheme.Typed); l.AddThemeFontSizeOverride("font_size", 18); l.AddThemeColorOverride("font_color", PaperTheme.Ink);
+		content.AddChild(l);
+	}
 	private static string Format(object value) { var s = value?.ToString() ?? ""; return string.Concat(s.Select((c, i) => i > 0 && char.IsUpper(c) ? " " + c : c.ToString())); }
 	private static void Clear(Node node) { foreach (Node child in node.GetChildren()) { node.RemoveChild(child); child.QueueFree(); } }
 }

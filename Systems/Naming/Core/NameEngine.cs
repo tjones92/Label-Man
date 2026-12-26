@@ -123,34 +123,40 @@ namespace LabelMan.Naming {
 		public string FillConstraint(string symbol, NamingContext ctx) {
 			if (!_constraintSets.TryGetValue(symbol, out var all)) return null;
 			var genre = Models.Genres.Get(ctx.Genre);
-			// candidate list: gate + satisfiable, sorted simplest-last for graceful fallback
-			var cands = new List<ConstraintTemplate>();
-			foreach (var t in all)
-				if (Templates.GatePasses(t, ctx, genre) && Templates.SatisfiableFor(t, genre)) cands.Add(t);
-			if (cands.Count == 0) return "";
-			// weighted pick, then fall through to progressively simpler candidates. A family act leans
-			// hard on its kin billing ("The Hart Brothers"); everything else keeps its authored weight.
+			// Cache the effective weights once. Keep the index into the authored list so the
+			// usual small pools need no heap storage.
+			const int StackLimit = 128;
+			Span<(int Index, double Weight)> pool = all.Count <= StackLimit
+				? stackalloc (int, double)[all.Count] : new (int, double)[all.Count];
+			int count = 0;
 			bool family = ctx.Lineup?.Family == true;
-			var ordered = SortByWeight(cands, ctx.Rng, family ? t => t.Cast.Family ? 6.0 : 1.0 : null);
-			foreach (var t in ordered) {
-				string s = Templates.Fill(t, ctx, genre);
+			for (int i = 0; i < all.Count; i++) {
+				var t = all[i];
+				double weight = t.WeightIn(ctx.Year);
+				if (weight > 0 && Templates.GatePasses(t, ctx, genre) && Templates.SatisfiableFor(t, genre))
+					pool[count++] = (i, family && t.Cast.Family ? weight * 6.0 : weight);
+			}
+			// Fill uses the same RNG. Consume the entire weighted shuffle up front (even
+			// the last draw), but only resolve the next pick when a fill fails.
+			Span<double> draws = count <= StackLimit ? stackalloc double[count] : new double[count];
+			for (int i = 0; i < count; i++) draws[i] = ctx.Rng.NextDouble();
+			pool = pool[..count];
+			foreach (double draw in draws) {
+				// Preserve the summation order and rounding of the original shuffle.
+				double total = 0;
+				foreach (var entry in pool) total += entry.Weight;
+				double roll = draw * total;
+				int idx = 0;
+				for (; idx < pool.Length - 1; idx++) {
+					roll -= pool[idx].Weight;
+					if (roll <= 0) break;
+				}
+				string s = Templates.Fill(all[pool[idx].Index], ctx, genre);
 				if (!string.IsNullOrEmpty(s)) return s;
+				pool[(idx + 1)..].CopyTo(pool[idx..]);
+				pool = pool[..^1];
 			}
 			return "";
-		}
-
-		private static List<ConstraintTemplate> SortByWeight(List<ConstraintTemplate> cands, IRandom rng, Func<ConstraintTemplate, double> boost = null) {
-			// weighted shuffle: draw without replacement by weight, so the first pick honors weights
-			var pool = new List<ConstraintTemplate>(cands);
-			var outp = new List<ConstraintTemplate>(cands.Count);
-			double W(ConstraintTemplate t) => (t.Weight <= 0 ? 1 : t.Weight) * (boost?.Invoke(t) ?? 1.0);
-			while (pool.Count > 0) {
-				double total = 0; foreach (var t in pool) total += W(t);
-				double roll = rng.NextDouble() * total; int idx = pool.Count - 1;
-				for (int i = 0; i < pool.Count; i++) { roll -= W(pool[i]); if (roll <= 0) { idx = i; break; } }
-				outp.Add(pool[idx]); pool.RemoveAt(idx);
-			}
-			return outp;
 		}
 
 		public IEnumerable<string> AvailableSymbols => Grammar.Symbols.OrderBy(s => s);
@@ -177,7 +183,7 @@ namespace LabelMan.Naming {
 
 		/// <summary>
 		/// Uniqueness options. Act and label names use Finalize/Accept/ExactBucket/Variants; song titles
-		/// use SoftBucket (soft world-wide reuse avoidance). Titles are hashed into track traits, so any
+		/// use SoftTaken (soft world-wide reuse avoidance). Titles are hashed into track traits, so any
 		/// change to what reaches them re-baselines the sim.
 		/// </summary>
 		public sealed class UniqueOptions {
@@ -189,9 +195,11 @@ namespace LabelMan.Naming {
 			public string ExactBucket;
 			/// <summary>Ordered last-resort variants of an exhausted base name, tried before Roman numerals.</summary>
 			public Func<string, IEnumerable<string>> Variants;
-			/// <summary>A wider bucket whose names are avoided only while <see cref="SoftAttempts"/> draws remain:
+			/// <summary>Names used too often in a wider scope, avoided only while <see cref="SoftAttempts"/> draws remain:
 			/// a soft, world-wide uniqueness (song titles may repeat across acts, but rarely).</summary>
-			public string SoftBucket;
+			public Func<string, bool> SoftTaken;
+			/// <summary>Called with the accepted name, to record it in that wider scope.</summary>
+			public Action<string> SoftRecord;
 			public int SoftAttempts = 20;
 		}
 
@@ -216,37 +224,53 @@ namespace LabelMan.Naming {
 			foreach (var n in names) { string k = Normalize(n ?? ""); if (k.Length > 0) exact.Add(k); }
 		}
 
+		/// <summary>Is this name already taken in a bucket?</summary>
+		public bool IsTaken(string bucket, string name) => _used.TryGetValue(bucket, out var set) && set.Contains(Normalize(name ?? ""));
+
+		/// <summary>Give a name back to a bucket (a song nobody will ever hear).</summary>
+		public void Release(string bucket, string name) { if (_used.TryGetValue(bucket, out var set)) set.Remove(Normalize(name ?? "")); }
+
+		/// <summary>Forget every bucket whose key starts with <paramref name="prefix"/>.</summary>
+		public void ForgetBuckets(string prefix) {
+			foreach (var key in _used.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList()) _used.Remove(key);
+		}
+
 		/// <summary>Shared uniqueness loop: draw candidates from <paramref name="produce"/>, reject
 		/// exact (and optionally near-) duplicates within a bucket, disambiguate as a last resort.</summary>
 		private string GenerateUnique(Func<string> produce, string symbol, string bucket, bool nearDup, int attempts, NamingContext ctx, UniqueOptions opts = null) {
 			var exact = Bucket(_used, opts?.ExactBucket ?? bucket);
 			var fuzzy = nearDup ? Bucket(_usedFuzzy, bucket) : null;
-			var soft = opts?.SoftBucket != null ? Bucket(_used, opts.SoftBucket) : null;
-			if (opts?.Finalize != null) { var raw = produce; produce = () => { string s = raw(); return string.IsNullOrWhiteSpace(s) ? s : opts.Finalize(s); }; }
+			var finalize = opts?.Finalize;
 
 			string last = null;
 			for (int i = 0; i < attempts; i++) {
 				string candidate = produce();
 				if (string.IsNullOrWhiteSpace(candidate)) continue;
+				if (finalize != null) candidate = finalize(candidate);
+				if (string.IsNullOrWhiteSpace(candidate)) continue;
 				if (opts?.Accept != null && !opts.Accept(candidate)) continue;
 				last = candidate;
 				string key = Normalize(candidate);
 				if (key.Length == 0 || exact.Contains(key)) continue;
-				if (soft != null && i < opts.SoftAttempts && soft.Contains(key)) continue;
+				if (opts?.SoftTaken != null && i < opts.SoftAttempts && opts.SoftTaken(candidate)) continue;
 				if (fuzzy != null) {
 					string fk = FuzzyKey(candidate);
 					// allow near-dups only after we've tried a while (avoid pathological starvation)
 					if (fuzzy.Contains(fk) && i < attempts - 5) continue;
 					fuzzy.Add(fk);
 				}
-				soft?.Add(key);
+				opts?.SoftRecord?.Invoke(candidate);
 				exact.Add(key);
 				return candidate;
 			}
 			// Exhausted the pattern space: disambiguate so we NEVER return an exact duplicate.
 			// (Re-rolling a different pattern already failed above; this is the last resort,
 			// replacing the old " (City)" mutation with tribute-style suffixes.)
-			string basename = last ?? produce();
+			string basename = last;
+			if (basename == null) {
+				string raw = produce();
+				basename = string.IsNullOrWhiteSpace(raw) ? raw : (finalize != null ? finalize(raw) : raw);
+			}
 			if (string.IsNullOrWhiteSpace(basename)) return symbol;
 			if (opts?.Variants != null)
 				foreach (var v in opts.Variants(basename)) {

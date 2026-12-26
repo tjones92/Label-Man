@@ -26,6 +26,8 @@ public static class MemberGrowthService {
 	public const float ClubRoomHours = 900f, OtherRoomHours = 450f, RoadHoursAtFullLoad = 900f, SessionHoursPerRelease = 40f;
 	public const float RehearsalHours = 150f;
 	public const float KindResidency = 1.0f, KindRoad = 0.65f, KindSession = 0.45f, KindRehearsal = 0.35f;
+	/// <summary>Effective hours for ~63% of the headroom in stagecraft and in studio craft (LiveTouringDirective §3.1).</summary>
+	public const float StageHoursScale = 2000f, StudioHoursScale = 600f;
 
 	// Decline (§4.10): voices fade after the mid-thirties, faster for road-worn ones; hands after fifty; creativity
 	// peaks around thirty.
@@ -60,10 +62,66 @@ public static class MemberGrowthService {
 
 	public static void RestoreCentres(float technical, float creativity) { technicalCentre = technical; creativityCentre = creativity; }
 
-	internal static void ResetForProbe() { technicalCentre = creativityCentre = 0f; passTechnicalShift = passCreativityShift = 0; passCount = 0; pendingWrites.Clear(); }
+	// Stagecraft and studio craft are centred over AI acts only, and only once they grow (--ai-live-growth).
+	private static float stageCentre, studioCentre;
+	private static double passStageShift, passStudioShift;
+	private static int passCraftCount;
+	public static float StageCentre => stageCentre;
+	public static float StudioCentre => studioCentre;
+	public static void RestoreCraftCentres(float stage, float studio) { stageCentre = stage; studioCentre = studio; }
+
+	// ---- writers who get better (--writer-growth, LiveTouringDirective §3.9) ---------------------------------------
+	/// <summary>Lessons for ~63% of a writer's headroom: the tenth song teaches more than the hundredth.</summary>
+	public const float WriterLessonScale = 25f;
+	// Writers' growth is written relative to the average writer's, so the best rise by others starting lower.
+	private static float writerCentre;
+	public static float WriterCentre => writerCentre;
+	public static void RestoreWriterCentre(float writers) => writerCentre = writers;
+
+	private static float RawWriting(Musician m) => m.ceilingWriting <= 0f ? 0f :
+		Mathf.Max(0f, m.ceilingWriting - m.formationWriting) * (1f - Mathf.Exp(-m.writerLessons / WriterLessonScale));
+
+	/// <summary>A writer learns from a song finished or heard back; craft moves at once.</summary>
+	public static void WriterLesson(Musician m, float lessons, int year) {
+		if (!BandLife.WriterGrowth || m == null) return;
+		MemberAxesService.EnsureWriting(m, year);
+		m.writerLessons += lessons;
+		SetWriterGain(m, RawWriting(m) - writerCentre);
+	}
+
+	/// <summary>Creativity is the aged value plus this gain; what clamping cannot apply is not remembered as applied.</summary>
+	private static void SetWriterGain(Musician m, float gain) {
+		float aged = m.creativity - m.writerGain;
+		m.creativity = Mathf.Clamp(aged + gain, 0f, 1f);
+		m.writerGain = m.creativity - aged;
+	}
+
+	/// <summary>
+	/// Weekly: the average writer's growth, weighted by how much each one writes, is taken off everybody. So the world's
+	/// songs hold their level, and whoever learns less than the rest ends up weaker than they would have been.
+	/// </summary>
+	public static void RecentreWriters(IReadOnlyList<(Musician Writer, float Weight)> writers, int year) {
+		if (!BandLife.WriterGrowth || writers.Count == 0) return;
+		double sum = 0, weight = 0;
+		foreach (var (m, w) in writers) {
+			MemberAxesService.EnsureWriting(m, year);
+			sum += RawWriting(m) * w;
+			weight += w;
+		}
+		if (weight <= 0) return;
+		writerCentre = (float)(sum / weight);
+		foreach (var (m, _) in writers) SetWriterGain(m, RawWriting(m) - writerCentre);
+	}
+
+	internal static void ResetForProbe() { technicalCentre = creativityCentre = stageCentre = studioCentre = writerCentre = 0f; passTechnicalShift = passCreativityShift = passStageShift = passStudioShift = 0; passCount = passCraftCount = 0; pendingWrites.Clear(); }
 
 	/// <summary>End of the band-life pass: fix this year's centres, then apply every live write held during the pass.</summary>
-	public static void EndPass() {
+	public static void EndPass(bool weekly = false) {
+		if (passCraftCount > 0) {
+			stageCentre = (float)(passStageShift / passCraftCount);
+			studioCentre = (float)(passStudioShift / passCraftCount);
+		}
+		passStageShift = passStudioShift = 0; passCraftCount = 0;
 		if (passCount > 0) {
 			technicalCentre = (float)(passTechnicalShift / passCount);
 			creativityCentre = (float)(passCreativityShift / passCount);
@@ -73,25 +131,33 @@ public static class MemberGrowthService {
 		foreach (var (act, person, row, year) in pendingWrites) {
 			row.technicalGrown = Mathf.Clamp(person.formationTechnical + row.rawTechnicalShift - technicalCentre, 0f, 1f);
 			row.creativityGrown = Mathf.Clamp(person.formationCreativity + row.rawCreativityShift - creativityCentre, 0f, 1f);
+			float before = person.instrumentalSkill + person.vocalPower + person.technicalSkill + person.stagePresence + person.studioEfficiency;
 			bool moved = Write(person, row);
-			moved |= Drift(person, act, year);
+			WriteCraft(person);
+			// Weekly steps are too small for the annual threshold, so any change counts; drift stays January's.
+			if (weekly) moved = before != person.instrumentalSkill + person.vocalPower + person.technicalSkill + person.stagePresence + person.studioEfficiency;
+			else moved |= Drift(person, act, year) || (BandLife.AiLiveGrowth && !act.isPlayerOwned);
 			if (moved) touched.Add(act);
 		}
 		pendingWrites.Clear();
 		foreach (SimulatedArtist act in touched) {
 			act.RecalculateStats();
-			if (act.evolution != null) ArtistEvolutionService.DeriveDisposition(act, act.evolution);
+			if (!weekly && act.evolution != null) ArtistEvolutionService.DeriveDisposition(act, act.evolution);
 		}
 	}
 
 	/// <summary>One act's year, after the band-life life events (only people still present work). Returns per-person
 	/// rows for telemetry when a growth mode is on; null otherwise.</summary>
 	public static Dictionary<Musician, GrowthRow> OnActYear(SimulatedArtist a, List<Musician> present, float roadLoad,
-		int releasesNow, int year) {
+		int releasesNow, int year, bool recordRows = true) {
 		if (!BandLife.GrowthShadow || a == null || present == null || present.Count == 0) return null;
 		bool live = BandLife.GrowthEnabled;
-		var rows = new Dictionary<Musician, GrowthRow>();
+		bool needRows = recordRows || live;
+		var rows = recordRows ? new Dictionary<Musician, GrowthRow>() : null;
+		bool dated = BandLife.MusicianWork && a.isPlayerOwned;
 		(float hours, float weighted) = Hours(a, roadLoad, releasesNow);
+		// A player act's days are credited as they pass; what is left of its year is the time before it was signed.
+		if (dated) (hours, weighted) = SeekingHours(a);
 		foreach (Musician m in present) {
 			if (m.axesVersion == 0) MemberAxesService.EnsureAxes(m, a, year);
 			if (m.axesVersion == 0) continue;
@@ -103,6 +169,8 @@ public static class MemberGrowthService {
 				memberHours = LocalSceneRoomService.Realized(a.artistId, m.personId, year).StageHours;
 				memberWeighted = memberHours * KindResidency;
 			}
+			float left = 1f - (m.liveYear == year ? Mathf.Clamp(m.liveCovered, 0f, 1f) : 0f);
+			memberHours *= left; memberWeighted *= left;
             if (m.lifeState == MemberLifeState.Active) LocalSceneRoomService.AttributeBudget(a.artistId, m.personId, year, memberHours);
 			// Work for other acts (sessions, house-band sets) is practice too, on top of the act's own allowance.
 			if (SessionEmploymentService.EmploymentGrowth && m.lifeState == MemberLifeState.Active) {
@@ -111,18 +179,112 @@ public static class MemberGrowthService {
 				memberHours += studio + backed;
 				memberWeighted += studio * KindSession + backed * KindResidency;
 			}
-			float personHours = m.lifeState == MemberLifeState.StudioOnly ? SessionHoursPerRelease * releasesNow * KindSession : memberWeighted;
+			float personHours = m.lifeState == MemberLifeState.StudioOnly ? SessionHoursPerRelease * releasesNow * KindSession * left : memberWeighted;
 			if (works) m.effectiveHours += personHours * m.developmentRate * Plasticity(m.GetAge(year));
+			if (works && (dated || (BandLife.AiLiveGrowth && !a.isPlayerOwned))) CreditCraft(m, a, roadLoad, releasesNow, year, left);
+			if (m.liveYear == year) m.liveCovered = 0f;
+			if (needRows) {
+				GrowthRow row = Grown(m, year);
+				row.hours = works ? memberHours : 0f;
+				row.weightedHours = works ? personHours : 0f;
+				if (rows != null) rows[m] = row;
+				passTechnicalShift += row.rawTechnicalShift;
+				passCreativityShift += row.rawCreativityShift;
+				passCount++;
+				AccumulateCraft(a, m);
+				if (live) pendingWrites.Add((a, m, row, year));
+			} else {
+				float g = 1f - Mathf.Exp(-m.effectiveHours / HoursScale);
+				float inst = Mathf.Clamp(m.formationInstrumental + Mathf.Max(0f, m.ceilingInstrumental - m.formationInstrumental) * g
+					- InstrumentalDeclinePerYear * DeclineYears(m, year, InstrumentalDeclineStartAge), 0f, 1f);
+				float vocalDecline = VocalDeclinePerYear * DeclineYears(m, year, VocalDeclineStartAge) * (1f + m.roadYears / 8f);
+				float vp = Mathf.Clamp(m.formationVocalPower + Mathf.Max(0f, m.ceilingVocal - m.formationVocalPower) * g - vocalDecline, 0f, 1f);
+				float vc = Mathf.Clamp(m.formationVocalControl + Mathf.Max(0f, m.ceilingVocal - m.formationVocalControl) * g - 0.5f * vocalDecline, 0f, 1f);
+				bool singer = MemberAxesService.IsSinger(m);
+				float primaryNow = singer ? 0.5f * (vp + vc) : inst;
+				float primaryFormed = singer ? 0.5f * (m.formationVocalPower + m.formationVocalControl) : m.formationInstrumental;
+				passTechnicalShift += primaryNow - primaryFormed;
+				passCreativityShift += -Mathf.Min(CreativityDeclineCap, CreativityDeclinePerYear * DeclineYears(m, year, CreativityDeclineStartAge));
+				passCount++;
+				AccumulateCraft(a, m);
+			}
+		}
+		return rows;
+	}
+
+	/// <summary>--ai-live-growth: one week's share of an AI act's year, from the same trailing-year picture and the same
+	/// rates the January pass uses, so a steady year ends where it would have. Ends with <see cref="EndPass"/>.</summary>
+	public static void OnActWeek(SimulatedArtist a, List<Musician> present, float roadLoad, int releasesNow, int year) {
+		if (!BandLife.AiLiveGrowth || a == null || a.isPlayerOwned || present == null) return;
+		(_, float weighted) = Hours(a, roadLoad, releasesNow);
+		foreach (Musician m in present) {
+			Prepare(m, a, year);
+			if (m.axesVersion == 0) continue;
+			if (m.liveYear != year) { m.liveYear = year; m.liveCovered = 0f; }
+			float share = Mathf.Min(1f / 52f, 1f - m.liveCovered);
+			if (share <= 0f) continue;
+			m.liveCovered += share;
+			float yearHours = m.lifeState == MemberLifeState.StudioOnly ? SessionHoursPerRelease * releasesNow * KindSession : weighted;
+			m.effectiveHours += yearHours * share * m.developmentRate * Plasticity(m.GetAge(year));
+			CreditCraft(m, a, roadLoad, releasesNow, year, share);
 			GrowthRow row = Grown(m, year);
-			row.hours = works ? memberHours : 0f;
-			row.weightedHours = works ? personHours : 0f;
-			rows[m] = row;
 			passTechnicalShift += row.rawTechnicalShift;
 			passCreativityShift += row.rawCreativityShift;
 			passCount++;
-			if (live) pendingWrites.Add((a, m, row, year));
+			AccumulateCraft(a, m);
+			pendingWrites.Add((a, m, row, year));
 		}
-		return rows;
+	}
+
+	private static (float Hours, float Weighted) SeekingHours(SimulatedArtist a) {
+		float room = BandLifeService.IsClubFamilyGenre(a.primaryGenre) ? ClubRoomHours : OtherRoomHours;
+		return (room + RehearsalHours, room * KindResidency + RehearsalHours * KindRehearsal);
+	}
+
+	/// <summary>Make a person ready to take credit: axes, craft ceilings and the growth origin.</summary>
+	public static void Prepare(Musician m, SimulatedArtist a, int year) {
+		if (m.axesVersion == 0) MemberAxesService.EnsureAxes(m, a, year);
+		MemberAxesService.EnsureCraft(m, year);
+		BaselineCreativity(m, year);
+	}
+
+	private static void CreditCraft(Musician m, SimulatedArtist a, float roadLoad, int releasesNow, int year, float share) {
+		MemberAxesService.EnsureCraft(m, year);
+		bool signed = !string.IsNullOrEmpty(a.labelId) && !a.isPlayerOwned;
+		float live = m.lifeState == MemberLifeState.StudioOnly ? 0f : signed ? RoadHoursAtFullLoad * roadLoad
+			: a.isPlayerOwned || a.prospectMarketStatus == ProspectMarketStatus.Seeking ? SeekingHours(a).Hours - RehearsalHours : 0f;
+		bool working = signed || a.isPlayerOwned || a.prospectMarketStatus == ProspectMarketStatus.Seeking;
+		float rehearsal = working ? RehearsalHours : 0f;
+		float studio = SessionHoursPerRelease * Mathf.Min(releasesNow, 6);
+		var road = MusicianWorkService.Weights(signed ? WorkKind.OneNighter : WorkKind.ClubSet);
+		var room = MusicianWorkService.Weights(WorkKind.Rehearsal);
+		var booth = MusicianWorkService.Weights(WorkKind.Recording);
+		float rate = m.developmentRate * Plasticity(m.GetAge(year)) * share;
+		m.stageHours += (live * road.Stage + rehearsal * room.Stage) * rate;
+		m.studioHours += (studio * booth.Studio + rehearsal * room.Studio) * rate;
+	}
+
+	private static float Toward(float formation, float ceiling, float hours, float scale) =>
+		formation + Mathf.Max(0f, ceiling - formation) * (1f - Mathf.Exp(-hours / scale));
+
+	private static void AccumulateCraft(SimulatedArtist a, Musician m) {
+		if (!BandLife.AiLiveGrowth || a.isPlayerOwned || m.craftVersion == 0) return;
+		passStageShift += Toward(m.formationStage, m.ceilingStage, m.stageHours, StageHoursScale) - m.formationStage;
+		passStudioShift += Toward(m.formationStudio, m.ceilingStudio, m.studioHours, StudioHoursScale) - m.formationStudio;
+		passCraftCount++;
+	}
+
+	private static void WriteCraft(Musician m) {
+		if (m.craftVersion == 0 || (m.stageHours <= 0f && m.studioHours <= 0f)) return;
+		m.stagePresence = Mathf.Clamp(Toward(m.formationStage, m.ceilingStage, m.stageHours, StageHoursScale) - stageCentre, 0f, 1f);
+		m.studioEfficiency = Mathf.Clamp(Toward(m.formationStudio, m.ceilingStudio, m.studioHours, StudioHoursScale) - studioCentre, 0f, 1f);
+	}
+
+	/// <summary>Recompute one person's live values from their hours, at once (--musician-work).</summary>
+	public static void ApplyNow(Musician m, int year) {
+		if (!BandLife.GrowthEnabled || m.axesVersion == 0) return;
+		Write(m, Grown(m, year));
+		WriteCraft(m);
 	}
 
 	/// <summary>The year's paid live hours (road for a signed act, room work for one seeking a deal): Hours less the
@@ -191,12 +353,16 @@ public static class MemberGrowthService {
 	private static bool IsPracticingSinger(Musician m) => MemberAxesService.IsSinger(m) && (m.effectiveHours > 0 || m.roadYears > 0);
 
 	private static bool Write(Musician m, GrowthRow row) {
-		bool moved = Math.Abs(m.technicalSkill - row.technicalGrown) > 0.0005f || Math.Abs(m.creativity - row.creativityGrown) > 0.0005f;
+		bool moved = Math.Abs(m.technicalSkill - row.technicalGrown) > 0.0005f || Math.Abs(m.creativity - m.writerGain - row.creativityGrown) > 0.0005f;
 		m.instrumentalSkill = row.instrumentalGrown;
 		m.vocalPower = row.vocalPowerGrown;
 		if (ActCareerArcs.Enabled && IsPracticingSinger(m)) m.vocalControl = row.vocalControlGrown;
 		m.technicalSkill = row.technicalGrown;
-		m.creativity = row.creativityGrown;
+		// --writer-growth: what writing has taught sits on top of the aged value. Zero with the switch off.
+		float gain = BandLife.WriterGrowth && m.ceilingWriting > 0f ? RawWriting(m) - writerCentre : 0f;
+		moved |= Math.Abs(gain - m.writerGain) > 0.0005f;
+		m.creativity = Mathf.Clamp(row.creativityGrown + gain, 0f, 1f);
+		m.writerGain = m.creativity - row.creativityGrown;
 		return moved;
 	}
 

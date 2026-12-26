@@ -9,7 +9,7 @@ public partial class ArtistDetailPanel : Control
 	public event Action Closed;
 	private Label nameLabel;
 	private HFlowContainer chromeRow;   // the act's particulars, one typed box each
-	private PortraitPhoto portrait;   // the act's publicity glossy, a halftone plate coded by genre and lineup
+	private PortraitPhoto portrait;   // the act's publicity glossy
 	private Button labelButton;
 	private Control labelStrip;   // the label's crest and name, laid out like a letterhead
 	private LabelCrest labelCrest;
@@ -31,7 +31,7 @@ public partial class ArtistDetailPanel : Control
 		profile = ArtistManager.Instance?.GetPublicProfile(artistId);
 		if (artist == null || profile == null) { GD.PushWarning($"Artist not found: {artistId}"); return; }
 		nameLabel.Text = profile.name;
-		portrait.Set(Portraits.ForAct(artist), new Vector2(84, 106), artist.artistId);
+		portrait.Set(Portraits.Act(artist), new Vector2(104, 130), PhotoFinish.Glossy, artist.artistId);
 		portrait.Visible = true;
 		var particulars = new List<(string, string)> {
 			("Type", TypeText()), ("Genre", Format(profile.primaryGenre)), ("Region", RegionText()),
@@ -108,8 +108,7 @@ public partial class ArtistDetailPanel : Control
 	{
 		AddHeading("PUBLIC FILE"); AddBody(JournalisticDescriptor.DescribeArtist(profile));
 		AddHeading("CHART RECORD");
-		content.AddChild(TypedFields.Row(("Chart entries", profile.totalCharted.ToString()), ("Top 40", profile.top40Hits.ToString()), ("Top 10", profile.top10Hits.ToString()), ("#1 hits", profile.numberOneHits.ToString())));
-		AddHeading("LINEUP AT A GLANCE"); AddBody(string.Join("\n", profile.personnel.Where(p => p.isActive).Select(p => $"{p.name} — {Format(p.role)}")));
+		AddBody(ChartLine());
 		ShowStanding();
 		if (ActHistory.Enabled) {
 			if (LocalSceneRoomService.PublicRoomHistory(artist.artistId) is { } room) {
@@ -125,6 +124,16 @@ public partial class ArtistDetailPanel : Control
 		// The public file's tags, plus whatever the career arc itself earned.
 		var tags = profile.reputationTags.Concat(ArtistDiscographyService.DeriveTags(artist)).Distinct().ToList();
 		if (tags.Count > 0) AddBody("REPUTATION: " + string.Join("  •  ", tags.Select(t => t.ToDisplayString())));
+	}
+
+	/// <summary>The chart record in one line; a count of nothing isn't printed.</summary>
+	private string ChartLine() {
+		if (profile.totalCharted == 0) return "No chart entries yet.";
+		string line = Plural.Of(profile.totalCharted, "chart entry");
+		if (profile.top40Hits > 0) line += $", {profile.top40Hits:N0} in the Top 40";
+		if (profile.top10Hits > 0) line += $", {profile.top10Hits:N0} in the Top 10";
+		if (profile.numberOneHits > 0) line += $", {profile.numberOneHits:N0} at No. 1";
+		return line + ".";
 	}
 
 	// Presentation (directive §9): surface the recognition the simulation now carries but nothing
@@ -238,7 +247,7 @@ public partial class ArtistDetailPanel : Control
 		var writers = (record.album == null ? record.songwriterNames ?? Array.Empty<string>() :
 			record.album.GetAllTracks().SelectMany(t => t.songwriterNames ?? Array.Empty<string>()))
 			.Where(name => !string.IsNullOrWhiteSpace(name)).Distinct().ToArray();
-		if (writers.Length > 0) lines.Add("Written by " + string.Join(", ", writers));
+		if (writers.Length > 0) lines.Add(CompositionCatalogService.Billed("Written by " + string.Join(", ", writers)));
 		var crew = c.crewNames.Zip(c.roles, (name, role) => string.IsNullOrWhiteSpace(name) ? null : $"{name} ({Format(role)})")
 			.Where(value => value != null).ToArray();
 		if (crew.Length > 0) lines.Add("Session players  •  " + string.Join(", ", crew));
@@ -288,7 +297,6 @@ public partial class ArtistDetailPanel : Control
 			who.Pressed += () => ManagerNote(this, artist);
 			content.AddChild(who);
 		}
-		AddHeading("A&R IMPRESSION"); AddBody(JournalisticDescriptor.DescribeArtist(profile));
 	}
 	/// <summary>The deal is signed: the house stamp, in the signing label's ink, pressed at the top of the page.</summary>
 	private void AddSignedStamp()

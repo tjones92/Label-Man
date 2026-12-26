@@ -158,7 +158,7 @@ public static class SaveGameService {
 			try {
 				// A sidecar from before the brand kit has no brand, so its crest is the name-derived one until that slot is next saved;
 				// reading every old body just to draw a crest would cost seconds per large save.
-				SaveMeta meta = ReadMeta(slot) ?? ReadHeaderFromBody(slot);
+				SaveMeta meta = ReadMeta(slot) ?? HeaderOf(slot);
 				if (meta == null) continue;
 				DateTime.TryParse(meta.SavedAtUtc, null, System.Globalization.DateTimeStyles.RoundtripKind, out DateTime savedAt);
 				string name = meta.LabelName ?? slot;
@@ -185,6 +185,17 @@ public static class SaveGameService {
 			using Godot.FileAccess file = Godot.FileAccess.Open(MetaPathFor(slot), Godot.FileAccess.ModeFlags.Read);
 			return file == null ? null : JsonSerializer.Deserialize<SaveMeta>(file.GetAsText());
 		} catch { return null; }
+	}
+
+	private static readonly Dictionary<string, (ulong Written, SaveMeta Meta)> bodyHeaders = new();
+
+	/// <summary><see cref="ReadHeaderFromBody"/>, once for each time the file was written: it reads the whole save.</summary>
+	private static SaveMeta HeaderOf(string slot) {
+		ulong written = Godot.FileAccess.GetModifiedTime(PathFor(slot));
+		if (bodyHeaders.TryGetValue(slot, out var known) && known.Written == written) return known.Meta;
+		var meta = ReadHeaderFromBody(slot);
+		bodyHeaders[slot] = (written, meta);
+		return meta;
 	}
 
 	/// <summary>Fallback for a save with no sidecar: decompress the body and parse just the header fields.</summary>
@@ -268,6 +279,7 @@ public static class SaveGameService {
 			GD.PushError($"[SaveGame] {error}");
 			return false;
 		}
+		if (!IsAutosaveSlot(slot)) CurrentSlot = slot;
 		message = $"Saved to {slot}.";
 		GD.Print($"[SaveGame] wrote {PathFor(slot)}");
 		return true;
@@ -498,6 +510,11 @@ public sealed class PlayerSaveData {
 	public List<RecordServicingSaveData> Servicing { get; set; } = new();
 	// Promo mechanic directive §6.1: who's been sent to the trade review desk and what came back.
 	public List<TradeSubmissionSaveData> TradeSubmissions { get; set; } = new();
+	// Wholesale houses that heard a single and passed (PlayerDesk.LinePitch). Absent in older saves: nobody has passed yet.
+	public List<LinePass> LinePasses { get; set; } = new();
+	public Dictionary<string, int> LineWeeks { get; set; } = new();
+	// --player-local-reach: recent regional sales, for the eight-week proof a distant house asks for. Null when off.
+	public Dictionary<string, List<int>> RegionSalesHistory { get; set; }
 	// Promo mechanic directive §5: mailings spent but not yet resolved (see PendingMailing.cs).
 	public List<PendingMailingSaveData> PendingMailings { get; set; } = new();
 	// Promo mechanic directive §6.2: live paid trade ads.
@@ -1265,6 +1282,11 @@ public sealed class RuntimeRecordSaveData {
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
 	public bool recentCoverAtLaunch { get; set; }
 	public int albumCareerPeak { get; set; }
+	// --lp-hit-life-tail: how far a hit LP's fade has been slowed. Left out while zero, so older saves are unchanged.
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float albumHitLifePausedWeeks { get; set; }
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public int albumHitLifeHeldWeeks { get; set; }
 	public bool artistChartEntryCredited { get; set; }
 	public bool artistTop40Credited { get; set; }
 	public bool artistTop10Credited { get; set; }
@@ -1336,6 +1358,7 @@ public sealed class RuntimeRecordSaveData {
 		currentPosition = r.currentPosition, lastWeekPosition = r.lastWeekPosition, peakPosition = r.peakPosition,
 		weeksOnChart = r.weeksOnChart, weeksSinceRelease = r.weeksSinceRelease, lastChartedAge = r.lastChartedAge,
 		lastSalesAboveRetirementFloorAge = r.lastSalesAboveRetirementFloorAge, weeksInTopTen = r.weeksInTopTen, albumCareerPeak = r.albumCareerPeak,
+		albumHitLifePausedWeeks = r.albumHitLifePausedWeeks, albumHitLifeHeldWeeks = r.albumHitLifeHeldWeeks,
 		recognitionTopTenWeeks = r.recognitionTopTenWeeks, recognitionBreakoutRegions = r.recognitionBreakoutRegions,
 		chartRecognitionRawCredited = r.chartRecognitionRawCredited, chartRecognitionLastSettledWeek = r.chartRecognitionLastSettledWeek,
 		chartRecognitionRetainedCredit = r.chartRecognitionRetainedCredit,
@@ -1368,6 +1391,7 @@ public sealed class RuntimeRecordSaveData {
 			currentPosition = currentPosition, lastWeekPosition = lastWeekPosition, peakPosition = peakPosition,
 			weeksOnChart = weeksOnChart, weeksSinceRelease = weeksSinceRelease, lastChartedAge = lastChartedAge,
 			lastSalesAboveRetirementFloorAge = lastSalesAboveRetirementFloorAge, weeksInTopTen = weeksInTopTen, albumCareerPeak = albumCareerPeak,
+			albumHitLifePausedWeeks = albumHitLifePausedWeeks, albumHitLifeHeldWeeks = albumHitLifeHeldWeeks,
 			recognitionTopTenWeeks = recognitionTopTenWeeks, recognitionBreakoutRegions = recognitionBreakoutRegions,
 			chartRecognitionRawCredited = chartRecognitionRawCredited, chartRecognitionLastSettledWeek = chartRecognitionLastSettledWeek,
 			chartRecognitionRetainedCredit = chartRecognitionRetainedCredit,

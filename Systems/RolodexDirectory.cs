@@ -17,7 +17,7 @@ public sealed class DirectoryCard {
 	public RolodexEntry Entry;
 	public string GoToTab, GoToLabel;
 	public string ShopId;
-	public PortraitFigure Figure;
+	public PortraitSitter Sitter;
 }
 
 /// <summary>
@@ -28,23 +28,23 @@ public sealed class DirectoryCard {
 /// of the thing they belong to, never from a random stream, so building the book cannot move a seeded run.
 /// </summary>
 public static partial class RolodexDirectory {
-	private static readonly string[] MaleFirst = { "Al", "Arnold", "Bernie", "Carl", "Chet", "Dave", "Eddie", "Frank", "Gene", "Hal", "Harvey", "Irv", "Jack", "Jerry", "Lou",
-		"Marty", "Mel", "Morrie", "Nate", "Norm", "Ozzie", "Paul", "Ray", "Sid", "Sol", "Stan", "Tony", "Vince", "Walt", "Wes" };
-	private static readonly string[] FemaleFirst = { "Barbara", "Dolores", "Edna", "Flo", "Gloria", "Irene", "Joan", "Lois", "Marge", "Nell", "Pat", "Ruth", "Sylvia", "Vera", "Wanda" };
-	private static readonly string[] Surnames = { "Abrams", "Baxter", "Bellamy", "Brandt", "Castellano", "Dunleavy", "Ellison", "Fenwick", "Gallo", "Hartigan", "Imhoff", "Jessup",
-		"Kowalski", "Lindqvist", "Maddox", "Novak", "O'Hara", "Pruitt", "Quinlan", "Rosenthal", "Stavros", "Tillman", "Underhill", "Vance", "Whitcomb", "Yarborough", "Zeller",
-		"Moretti", "Pelletier", "Bascombe" };
 	private static readonly string[] PlantNames = { "Apex Record Pressing", "Monarch Plastics", "Allied Pressing Company", "Bell-Tone Processing", "Keystone Matrix & Pressing" };
 
 	/// <summary>The plant this label presses at. One per label, stable, and the name printed on its press-order forms.</summary>
 	public static string PlantFirm(AILabel label) =>
 		PlantNames[Portraits.Hash("plant:" + (label?.labelId ?? "")) % (uint)PlantNames.Length];
 
-	public static string PersonName(string key, bool female = false) {
-		uint h = Portraits.Hash(key);
-		string[] pool = female ? FemaleFirst : MaleFirst;
-		return $"{pool[h % (uint)pool.Length]} {Surnames[(h / 31u) % (uint)Surnames.Length]}";
-	}
+	/// <param name="trade">Who tended to do the work: a key of "trades" in Data/Naming/people.mix.json.</param>
+	/// <param name="place">A city id or market region.</param>
+	internal static LabelMan.Naming.PersonName Person(string key, string trade, string place, bool female = false, string lean = null) =>
+		People.Named($"{BandLife.WorldSeed}|{key}", trade, place, female, lean);
+
+	/// <summary>The foreman at the plant this label presses at.</summary>
+	public static string PlantForeman(AILabel label) =>
+		Person("plant:" + (label?.labelId ?? ""), "plant", label?.homeCityId ?? DistanceModel.GetCityByName(label?.headquartersCity)?.cityId).Full;
+
+	/// <summary>The town a publisher's plugger works in.</summary>
+	private static string CityOf(PublishingScene scene) => DistanceModel.GetCityByName(SceneName(scene))?.cityId ?? "new_york";
 
 	public static string TabName(RolodexRole role) => role switch {
 		RolodexRole.Deejay => "DEEJAYS",
@@ -80,7 +80,7 @@ public static partial class RolodexDirectory {
 			case RolodexRole.Dealer: return Dealers(desk);
 			case RolodexRole.Booker: return desk.IntroducedSceneBookers.Select(room => {
 				var card = new DirectoryCard { Role = role, Key = room.ContactId, Name = room.ContactName, Title = "Venue booker",
-					Firm = room.Name, Place = ScenePlaceRegistry.Get(room.PlaceId)?.Name, Figure = Portraits.Businessman(room.ContactId),
+					Firm = room.Name, Place = ScenePlaceRegistry.Get(room.PlaceId)?.Name, Sitter = Portraits.Businessman(room.ContactId, room.ContactName, ManagerIdentity.FemaleName(room.ContactName)),
 					GoToTab = "A&R", GoToLabel = "VENUE & CALENDAR", };
 				card.Facts.Add((SceneRoomCharacter.BookerRemit(room), false));
 				card.Facts.Add(($"Available at the venue: {room.OpenHour:00}:00–{room.CloseHour:00}:00. Ask in person for listening tips and booking history.", false));
@@ -100,7 +100,7 @@ public static partial class RolodexDirectory {
 			var card = new DirectoryCard { Role = RolodexRole.Engineer, Key = group.Key, Name = last.EngineerName,
 				Title = group.Key.EndsWith("|relief", StringComparison.Ordinal) ? "Relief engineer" : group.Key.EndsWith("|second", StringComparison.Ordinal) ? "Second engineer" : "Chief engineer",
 				// The room they're on the staff of, which is not always the room of the last date: a guest engineer is still theirs.
-				Firm = StudioRoomCatalog.ById(StudioPeople.HomeRoomId(group.Key), out _)?.Name ?? last.RoomName, Place = DistanceModel.GetCityById(last.CityId)?.name, Figure = Portraits.Businessman(group.Key),
+				Firm = StudioRoomCatalog.ById(StudioPeople.HomeRoomId(group.Key), out _)?.Name ?? last.RoomName, Place = DistanceModel.GetCityById(last.CityId)?.name, Sitter = Portraits.Businessman(group.Key, last.EngineerName, ManagerIdentity.FemaleName(last.EngineerName)),
 				GoToTab = "ROSTER", GoToLabel = "TAKE AN ACT INTO THE STUDIO" };
 			var acts = visits.Select(v => ArtistManager.Instance?.GetArtist(v.ArtistId)?.stageName ?? "an act no longer on file").Distinct().ToList();
 			card.Facts.Add(($"{Plural.Of(visits.Count, "date")} together, last on {last.Date.ToHeadlineString()}: {string.Join(", ", acts)}.", false));
@@ -129,7 +129,7 @@ public static partial class RolodexDirectory {
 			var card = new DirectoryCard {
 				Role = RolodexRole.Manager, Key = "mgr:" + name, Name = name, Title = char.ToUpperInvariant(title[0]) + title[1..],
 				Firm = $"for {act.stageName}", Place = yours ? "your roster" : "on your A&R pad",
-				Figure = Portraits.Businessman("mgr:" + name),
+				Sitter = who != null ? Portraits.Manager(act, who) : Portraits.Businessman("mgr:" + name, name),
 				GoToTab = yours ? "ROSTER" : null, GoToLabel = "OPEN THE ROSTER"
 			};
 			card.Facts.Add(("What they do for you: " + helps, false));
@@ -157,10 +157,11 @@ public static partial class RolodexDirectory {
 		var cards = new List<DirectoryCard>();
 		foreach (MusicPublisher house in CompositionCatalogService.Publishers) {
 			bool female = Portraits.Hash("plug:" + house.publisherId) % 3u == 0u;
+			string plugger = Person("plug:" + house.publisherId, "publishing", CityOf(house.scene), female).Full;
 			var card = new DirectoryCard {
-				Role = RolodexRole.Publisher, Key = "pub:" + house.publisherId, Name = PersonName("plug:" + house.publisherId, female), Title = "Professional manager",
+				Role = RolodexRole.Publisher, Key = "pub:" + house.publisherId, Name = plugger, Title = "Professional manager",
 				Firm = house.publisherName, Place = SceneName(house.scene),
-				Figure = Portraits.Businessman("plug:" + house.publisherId, female),
+				Sitter = Portraits.Businessman("plug:" + house.publisherId, plugger, female),
 				GoToTab = "ROSTER", GoToLabel = "OPEN THE ROSTER (TEACH A COVER)"
 			};
 			string focus = house.focusGenres.Length == 0 ? "no one style" : string.Join(", ", house.focusGenres.Take(3).Select(g => GenreNameFormatter.Format(g)));
@@ -181,9 +182,9 @@ public static partial class RolodexDirectory {
 		if (label == null) return new List<DirectoryCard>();
 		string key = "plant:" + label.labelId;
 		var card = new DirectoryCard {
-			Role = RolodexRole.Plant, Key = key, Name = PersonName(key), Title = "Plant foreman",
+			Role = RolodexRole.Plant, Key = key, Name = PlantForeman(label), Title = "Plant foreman",
 			Firm = PlantFirm(label), Place = string.IsNullOrEmpty(label.headquartersCity) ? "your town" : label.headquartersCity,
-			Figure = Portraits.Foreman(key), GoToTab = "CATALOG", GoToLabel = "OPEN THE CATALOG"
+			Sitter = Portraits.Foreman(key, PlantForeman(label)), GoToTab = "CATALOG", GoToLabel = "OPEN THE CATALOG"
 		};
 		var orders = desk.PendingPressings().ToList();
 		if (orders.Count == 0) card.Facts.Add(("Nothing of yours is on the presses right now.", false));
@@ -203,11 +204,11 @@ public static partial class RolodexDirectory {
 		DistributionDeal deal = desk.Label?.activeDeal;
 		if (deal == null) return new List<DirectoryCard>();
 		AILabel firm = ChartManager.Instance?.GetLabelById(deal.distributorId);
-		string key = "dist:" + deal.distributorId;
+		string key = "dist:" + deal.distributorId, manager = Person(key, "office", firm?.homeRegion).Full;
 		var card = new DirectoryCard {
-			Role = RolodexRole.Distributor, Key = key, Name = PersonName(key), Title = "Branch manager",
+			Role = RolodexRole.Distributor, Key = key, Name = manager, Title = "Branch manager",
 			Firm = firm?.labelName ?? "Your distributor", Place = firm == null ? "" : (ChartManager.Instance?.GetRegionById(firm.homeRegion)?.regionName ?? ""),
-			Figure = Portraits.Businessman(key), GoToTab = "DISTRIBUTION", GoToLabel = "OPEN DISTRIBUTION"
+			Sitter = Portraits.Businessman(key, manager), GoToTab = "DISTRIBUTION", GoToLabel = "OPEN DISTRIBUTION"
 		};
 		int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		int left = Math.Max(0, deal.signedWeek + deal.termWeeks - week);
@@ -220,10 +221,19 @@ public static partial class RolodexDirectory {
 
 	// ---- shops, operators, one-stops ---------------------------------------------------------------------
 
-	private static bool DealerIsFemale(PlayerDesk.PlayerStop stop) =>
+	internal static bool DealerIsFemale(PlayerDesk.PlayerStop stop) =>
 		stop.Kind == PlayerDesk.StopKind.Shop && Portraits.Hash("stop:" + stop.StopId) % 4u == 0u;
 
-	internal static string DealerName(PlayerDesk.PlayerStop stop) => PersonName("stop:" + stop.StopId, DealerIsFemale(stop));
+	/// <summary>Whoever runs the stop. A shop's owner is usually from the people whose records it sells.</summary>
+	internal static LabelMan.Naming.PersonName Dealer(PlayerDesk.PlayerStop stop) {
+		string lean = stop.Kind != PlayerDesk.StopKind.Shop ? null : stop.Repertoire switch {
+			PlayerDesk.ShopRepertoire.RhythmAndBlues or PlayerDesk.ShopRepertoire.Gospel or PlayerDesk.ShopRepertoire.Jazz => "black",
+			PlayerDesk.ShopRepertoire.Country => "southern",
+			PlayerDesk.ShopRepertoire.Latin => stop.CityId is "new_york" or "miami" or "philadelphia" or "chicago" ? "islander" : "mexican",
+			_ => null };
+		return Person("stop:" + stop.StopId, stop.Kind switch { PlayerDesk.StopKind.Shop => "shop", PlayerDesk.StopKind.Op => "jukebox", _ => "office" }, stop.CityId, DealerIsFemale(stop), lean);
+	}
+	internal static string DealerName(PlayerDesk.PlayerStop stop) => Dealer(stop).Full;
 
 	private static List<DirectoryCard> Dealers(PlayerDesk desk) {
 		var cards = new List<DirectoryCard>();
@@ -239,7 +249,7 @@ public static partial class RolodexDirectory {
 			var card = new DirectoryCard {
 				Role = RolodexRole.Dealer, Key = key, Name = DealerName(stop),
 				Title = title, Firm = stop.DisplayName, Place = city,
-				Figure = Portraits.Businessman(key, female), GoToTab = "DISTRIBUTION", GoToLabel = "OPEN DISTRIBUTION"
+				Sitter = Portraits.Dealer(stop), GoToTab = "DISTRIBUTION", GoToLabel = "OPEN DISTRIBUTION"
 			};
 			card.Facts.Add((stop.Relationship >= 0.6f ? "A friend of the house." : stop.Relationship >= 0.35f ? "Knows you and takes your calls." : stop.Relationship >= 0.12f ? "Has seen you around." : "Still sizing you up.", false));
 			int onHand = PlayerDesk.ReportedCounterStock(stop).Sum(pair => pair.Value.Remaining);

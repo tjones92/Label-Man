@@ -119,7 +119,7 @@ public static class PaperExtras {
 	public static Control PhotoSlot(SimulatedArtist act) {
 		var column = new VBoxContainer { SizeFlagsVertical = Control.SizeFlags.ShrinkBegin };
 		column.AddThemeConstantOverride("separation", 2);
-		column.AddChild(new PortraitPhoto().Set(Portraits.ForAct(act), new Vector2(150, 188), null));
+		column.AddChild(new PortraitPhoto().Set(Portraits.Act(act), new Vector2(150, 188), PhotoFinish.Newsprint));
 		var caption = Text(act.stageName.ToUpperInvariant(), 11, Rust, PaperTheme.SansSemiBold, HorizontalAlignment.Center);
 		caption.CustomMinimumSize = new Vector2(150, 0);
 		caption.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
@@ -223,7 +223,7 @@ public static class PaperExtras {
 	public static Control Ad(GameDate date, AILabel label, Color ink) {
 		uint h = Portraits.Hash($"ad:{date.year}-{date.month}-{date.day}");
 		string plant = RolodexDirectory.PlantFirm(label);
-		string foreman = RolodexDirectory.PersonName("plant:" + (label?.labelId ?? ""));
+		string foreman = RolodexDirectory.PlantForeman(label);
 		var publishers = CompositionCatalogService.Publishers;
 		MusicPublisher house = publishers.Count > 0 ? publishers[(int)(h % (uint)publishers.Count)] : null;
 		var ads = new List<(string Head, string Line, string Small)> {

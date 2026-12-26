@@ -79,6 +79,7 @@ public partial class PlayerDesk {
 		MatterKind.Sleeve => "You printed somebody's face or name without asking. It's fixed with money and new sleeves.",
 		MatterKind.LooseTalk => "Something you or the act said in print. An apology usually ends it.",
 		MatterKind.WalkOut => "The act is under contract to you and recording for somebody else. A judge can stop that, sometimes.",
+		MatterKind.IrsTax => "Unpaid federal manufacturer's excise tax (pre-mid-1965) or Form 941 payroll withholdings. Paying other creditors ahead of Form 941 triggers 100% personal officer liability under IRC § 6672, and a federal tax lien blocks selling the label.",
 		_ => "A distributor's figures don't agree with what was shipped."
 	};
 
@@ -170,8 +171,7 @@ public partial class PlayerDesk {
 	private const int LivingAuthorYear = 1905;
 	private static string LivingAuthor(SongComposition song) {
 		string key = $"{BandLife.WorldSeed}|source|{song.songId}|";
-		string first = new[] { "Ada", "Elijah", "Hattie", "Moses", "Cora", "Silas", "Della", "Amos" }[(int)(MixedUnit(key + "first") * 8)];
-		return first + " " + new[] { "Pettway", "Goins", "Tackett", "Crowe", "Maddox", "Sizemore", "Vance", "Whitlow" }[(int)(MixedUnit(key + "last") * 8)];
+		return People.Named(key, "source", female: MixedUnit(key + "first") < .5).Full;
 	}
 
 	/// <summary>Writers put up with a cut-in until the song is worth money and somebody in the act has stopped trusting you.</summary>

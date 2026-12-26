@@ -33,7 +33,7 @@ public partial class ChartAuditRunner {
 		BandLifeService.OnEvent += WriteLineupEvent;
 		BandLifeService.OnAnnualSummary += WriteLineupAnnual;
 		// Calibration only: every pair's raw strain terms each year (large; opt-in).
-		if (Array.Exists(OS.GetCmdlineUserArgs(), a => a == "--log-band-life-pairs")) {
+		if (Array.Exists(CmdlineUserArgs, a => a == "--log-band-life-pairs")) {
 			lineupPairWriter = CreateWriter(Path.Combine(dir, $"{runName}-lineup-pairs.csv"));
 			lineupPairWriter.WriteLine("year,artistId,everCharted,chartedNow,top40Now,constitution,row,personA,personB,creditRaw,spotlightRaw," +
 				"directionRaw,projectFriction,reliabilityRaw,substanceRaw,outsiderRaw,rivalry,scale,workFactor,solvent,strainBefore,strainAfter," +
@@ -42,7 +42,7 @@ public partial class ChartAuditRunner {
 			BandLifeService.OnPairTerms += WriteLineupPair;
 		}
 		// Calibration only (Phases 4e, 4f, 5): one row per person per act-year -- wealth, fatigue, growth (opt-in).
-		if (Array.Exists(OS.GetCmdlineUserArgs(), a => a == "--log-band-life-members")) {
+		if (Array.Exists(CmdlineUserArgs, a => a == "--log-band-life-members")) {
 			lineupMemberWriter = CreateWriter(Path.Combine(dir, $"{runName}-lineup-members.csv"));
 			lineupMemberWriter.WriteLine("year,artistId,personId,age,constitution,everCharted,signed,chartedNow,top40Now,releasesNow,lifeState," +
 				"lead,writer,roadLoad,roadYears,fatigue,temperament,reliability,ego,ambition,loyalty,creativity,studioEfficiency," +

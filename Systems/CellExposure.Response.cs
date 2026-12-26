@@ -23,43 +23,61 @@ internal static partial class CellExposure {
 		return Math.Clamp(baseline + offset, 0, residual);
 	}
 
-	internal static float AffinityRetention(int weeks) => (float)Math.Pow(.5, Math.Max(0, weeks) / 52d);
+	internal static float AffinityRetention(int weeks) {
+		if (weeks <= 0) return 1f;
+		return weeks < affinityRetainTable.Length ? affinityRetainTable[weeks] : (float)Math.Pow(.5, weeks / 52d);
+	}
 
 	// Local music radio is the evidence source. Learn from the record's own response,
 	// excluding the act's prior affinity, chart position, purchases and other regions.
 	private static void LearnAffinity(CellKnows state, List<Note> tracks, DemographicCells.Cell[] cells,
-			IReadOnlyList<RadioStation> roster, double[,] listen, string region, int year) {
-		if (tracks.Count == 0) return;
-		Span<double> persons = stackalloc double[Groups];
+			double[,] listen, string region, int year, double[] hoursTable, double[][] allDayparts,
+			double[] noteRotations, double[] noteYouth) {
+		int nc = tracks.Count;
+		if (nc == 0) return;
+		if (!groupPersonsCache.TryGetValue(region, out var personsArr)) {
+			personsArr = new double[Groups];
+			for (int d = 0; d < cells.Length; d++) personsArr[Group(cells[d])] += cells[d].Persons;
+			groupPersonsCache[region] = personsArr;
+		}
 		Span<double> plays = stackalloc double[Groups];
 		Span<double> response = stackalloc double[Groups];
-		persons.Clear(); plays.Clear(); response.Clear();
-		foreach (var cell in cells) persons[Group(cell)] += cell.Persons;
-		int formats = DemographicCells.Formats.Length;
-		var rotations = new double[formats];
-		foreach (var track in tracks) {
-			if (track.Response == null) continue;
-			double youth = AgeSplit ? track.Youth() : 0;
-			double center = track.Response.Average();
-			for (int f = 0; f < formats; f++) rotations[f] = Rotation(track, DemographicCells.Formats[f], roster);
+		plays.Clear(); response.Clear();
+		int formats = FormatCount;
+		int nDays = DemographicCells.Dayparts;
+		var formatArr = DemographicCells.Formats;
+		for (int ni = 0; ni < nc; ni++) {
+			var track = tracks[ni];
+			var resp = track.Response;
+			if (resp == null) continue;
+			double youth = AgeSplit ? noteYouth[ni] : 0;
+			double sumResp = 0;
+			for (int i = 0; i < resp.Length; i++) sumResp += resp[i];
+			double center = (float)(sumResp / resp.Length);
+			int baseOff = ni * formats;
 			for (int d = 0; d < cells.Length; d++) {
 				if (cells[d].Persons <= 0) continue;
+				double hours = hoursTable[d >> 1];
+				if (hours <= 0) continue;
 				int g = Group(cells[d]);
 				double rate = 0;
-				var day = AgeSplit ? DaypartShares(cells, d, region, year) : null;
+				var day = allDayparts != null ? allDayparts[d] : null;
 				for (int f = 0; f < formats; f++) {
-					if (rotations[f] <= 0 || listen[d,f] <= 0) continue;
+					double rot = noteRotations[baseOff + f];
+					double lf = listen[d, f];
+					if (rot <= 0 || lf <= 0) continue;
 					double share = day == null ? 1 : 0;
-					if (day != null) for (int t = 0; t < day.Length; t++) {
-						var format = DemographicCells.Formats[f];
-						share += day[t] * DemographicCells.BlockFactor(format, t, youth)
-							* (MusicHours ? DemographicCells.MusicShare(format, t) : 1);
+					if (day != null) {
+						var format = formatArr[f];
+						for (int t = 0; t < nDays; t++)
+							share += day[t] * DemographicCells.BlockFactor(format, t, youth)
+								* (MusicHours ? DemographicCells.MusicShare(format, t) : 1);
 					}
-					rate += rotations[f] * listen[d,f] * share;
+					rate += rot * lf * share;
 				}
-				double heard = 7 * DemographicCells.Hours(cells[d], year) * PlaysPerHour * rate * cells[d].Persons / persons[g];
+				double heard = 7 * hours * PlaysPerHour * rate * cells[d].Persons / personsArr[g];
 				plays[g] += heard;
-				response[g] += heard * Math.Clamp(track.Response[g] - center, -1, 1);
+				response[g] += heard * Math.Clamp(resp[g] - center, -1, 1);
 			}
 		}
 		for (int g = 0; g < Groups; g++) {
@@ -133,7 +151,7 @@ internal static partial class CellExposure {
 		foreach (var m in artist.members) {
 			if (m == null || !m.isActive || m.birthYear <= 0) continue;
 			double weight = m.isLeadVocalist ? 4 : m.isBandLeader ? 2 : 1;
-			int performerAge = year - m.birthYear;
+			int performerAge = m.GetAge(year);
 			double youth = Math.Clamp((32 - performerAge) / 9d, 0, 1);
 			double proximity = Math.Clamp((12 - Math.Abs(performerAge - age - 3)) / 8, 0, 1);
 			double presence = Math.Clamp((m.stagePresence - .4) / .6, 0, 1);

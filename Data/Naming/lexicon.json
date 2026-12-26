@@ -45,14 +45,11 @@
     "Dean",
     "Wayne",
     "Duane",
-    "Shane",
-    "Blaine",
     "Paul",
     "John",
     "George",
     "Brian",
     "Keith",
-    "Mick",
     "Eric",
     "Jeff",
     "Bob",
@@ -65,13 +62,10 @@
     "Glen",
     "Ray",
     "Jay",
-    "Trey",
     "Vince",
     "Lance",
-    "Brent",
     "Troy",
     "Dale",
-    "Chad",
     "Brad",
     "Scott",
     "Mark",
@@ -79,36 +73,15 @@
     "Cliff",
     "Grant",
     "Blake",
-    "Dion",
-    "Fabian",
     "Frankie",
     "Tony",
-    "Sal",
-    "Vinnie",
     "Nicky",
-    "Carmine",
-    "Angelo",
-    "Rocco",
-    "Dominic",
-    "Paulie",
-    "Vito",
-    "Gino",
-    "Dino",
-    "Enzo",
     "Roger",
     "Peter",
     "Andrew",
-    "Simon",
-    "Graham",
     "Allan",
-    "Gerry",
-    "Colin",
-    "Nigel",
-    "Trevor",
-    "Clive",
     "Malcolm",
     "Derek",
-    "Neville",
     "Ian",
     "Alvin",
     "Robin",
@@ -140,9 +113,7 @@
     "Skip",
     "Chip",
     "Buck",
-    "Biff",
     "Dutch",
-    "Rip",
     "Hank",
     "Frank",
     "Earl",
@@ -160,7 +131,7 @@
     "female",
     "white"
    ],
-   "words": ["Mary", "Peggy", "Betty", "Linda", "Barbara", "Nancy", "Susan", "Karen", "Donna", "Brenda", "Sharon", "Patricia", "Carol", "Sandra", "Diane", "Janet", "Judith", "Dorothy", "Helen", "Joyce", "Virginia", "Marilyn", "Carolyn", "Kathleen", "Connie", "Bonnie", "Carla", "Wanda", "Glenda", "Tina", "Gina", "Rita", "Patsy", "Kathy", "Sally", "Molly", "Polly", "Holly", "Dolly", "Shelly", "Sherry", "Terri", "Debbie", "Bobbie", "Jackie", "Vickie", "Nikki", "Ricki", "Dusty", "Lulu", "Cilla", "Sandie", "Marianne", "Petula", "Pattie", "Chrissie", "Julie", "Jane", "Jean", "June", "Joy", "Jill", "Joan", "Grace", "Joni", "Judy", "Sandy", "Cindy", "Mindy", "Wendy", "Mandy", "Leslie", "Laurie", "Robin", "Kim", "Lynn", "Ann", "Marie", "Lee", "Janis", "Joni", "Judy", "Joan", "Melanie", "Carly", "Carole", "Laura", "Michelle", "Nicole", "Danielle", "Simone", "Colette", "Claudette", "Denise", "Renee"],
+   "words": ["Mary", "Peggy", "Betty", "Linda", "Barbara", "Nancy", "Susan", "Karen", "Donna", "Brenda", "Sharon", "Patricia", "Carol", "Sandra", "Diane", "Janet", "Judith", "Dorothy", "Helen", "Joyce", "Virginia", "Marilyn", "Carolyn", "Kathleen", "Connie", "Bonnie", "Carla", "Wanda", "Glenda", "Tina", "Gina", "Rita", "Patsy", "Kathy", "Sally", "Molly", "Polly", "Holly", "Dolly", "Shelly", "Sherry", "Terri", "Debbie", "Bobbie", "Jackie", "Vickie", "Nikki", "Ricki", "Marianne", "Pattie", "Julie", "Jane", "Jean", "June", "Joy", "Jill", "Joan", "Grace", "Joni", "Judy", "Sandy", "Cindy", "Wendy", "Leslie", "Laurie", "Robin", "Kim", "Lynn", "Ann", "Marie", "Lee", "Janis", "Joni", "Judy", "Joan", "Melanie", "Carole", "Laura", "Michelle", "Claudette", "Denise", "Renee"],
    "source": "femaleNamesWhite"
   },
   {
@@ -169,7 +140,7 @@
     "male",
     "black"
    ],
-   "words": ["Marvin", "Stevie", "David", "Dennis", "Melvin", "Otis", "Curtis", "Isaac", "Rufus", "Wilson", "Levi", "Solomon", "Percy", "Tyrone", "Clarence", "Maurice", "Verdine", "Philip", "Roland", "Teddy", "Harold", "Lamont", "Ronald", "Junior", "Booker", "Bo", "Blue", "Butter", "Jackie", "Tito", "Jermaine", "Michael", "Randy", "Marlon", "LaToya", "Janet", "Albert", "Freddie", "Buddy", "Junior", "Lowell", "Elmore", "Champion Jack", "William", "James", "Robert", "Charles", "Samuel", "Benjamin", "Joseph", "Thomas", "Frederick", "Theodore", "Cleveland", "Roosevelt", "Washington", "Lincoln", "Jefferson"],
+   "words": ["Marvin", "Stevie", "David", "Dennis", "Melvin", "Otis", "Curtis", "Isaac", "Rufus", "Wilson", "Levi", "Solomon", "Percy", "Tyrone", "Clarence", "Maurice", "Philip", "Roland", "Teddy", "Harold", "Lamont", "Ronald", "Booker", "Bo", "Jackie", "Tito", "Michael", "Randy", "Albert", "Freddie", "Buddy", "Lowell", "Elmore", "William", "James", "Robert", "Charles", "Samuel", "Benjamin", "Joseph", "Thomas", "Frederick", "Theodore", "Cleveland", "Roosevelt"],
    "source": "maleNamesBlack"
   },
   {
@@ -178,7 +149,7 @@
     "female",
     "black"
    ],
-   "words": ["Diana", "Etta", "Tina", "Gladys", "Patti", "Martha", "Mary", "Florence", "Cindy", "Betty", "Barbara", "Claudette", "Tammi", "Kim", "Brenda", "Mahalia", "Sister", "Evangelist", "Dionne", "Darlene", "Ronnie", "Estelle", "Merry", "Dee Dee", "LaVern", "Ruth", "Carla", "Fontella", "Irma", "Jean", "Maxine", "Bonnie", "Freda", "Ann", "Linda", "Shirley", "Doris", "Gloria", "Mable", "Jackie", "Ruby", "Pearl", "Opal", "Ebony", "Jewel", "Crystal", "Precious", "LaVerne", "Delphine", "Charlene", "Marlene", "Darlene", "Earline", "Geraldine", "Ernestine", "Josephine", "Clementine", "Albertina", "Wilhelmina", "Georgina"],
+   "words": ["Diana", "Etta", "Tina", "Gladys", "Patti", "Martha", "Mary", "Florence", "Cindy", "Betty", "Barbara", "Claudette", "Tammi", "Kim", "Brenda", "Mahalia", "Dionne", "Darlene", "Ronnie", "Estelle", "Merry", "LaVern", "Ruth", "Carla", "Fontella", "Irma", "Jean", "Maxine", "Bonnie", "Freda", "Ann", "Linda", "Shirley", "Doris", "Gloria", "Mable", "Jackie", "Ruby", "Pearl", "Opal", "Jewel", "LaVerne", "Delphine", "Charlene", "Marlene", "Darlene", "Earline", "Geraldine", "Ernestine", "Josephine", "Clementine", "Albertina", "Wilhelmina", "Georgina"],
    "source": "femaleNamesBlack"
   },
   {
@@ -187,7 +158,7 @@
     "male",
     "country"
    ],
-   "words": ["Johnny", "Waylon", "Willie", "Merle", "Buck", "Hank", "George", "Conway", "Charley", "Porter", "Marty", "Faron", "Ferlin", "Webb", "Chet", "Floyd", "Tex", "Tennessee", "Lefty", "Cowboy", "Boxcar", "Dusty", "Lucky", "Curly", "Hoss", "Bubba", "Jimbo", "Billy Bob", "Bobby Joe", "Jimmy Don", "Earl", "Lester", "Bill", "Carl", "Sonny", "Harlan", "Amos", "Ezra", "Jethro", "Cletus", "Elmer", "Homer", "Virgil", "Claude", "Rufus", "Otis", "Eddy", "Don", "Glen", "Roger", "Ray", "Jimmy", "Tom", "Mel", "Bobby", "Randy", "Ricky", "Ronnie", "Dickey", "Mickey", "Denny"],
+   "words": ["Johnny", "Waylon", "Willie", "Merle", "Buck", "Hank", "George", "Conway", "Charley", "Porter", "Marty", "Faron", "Ferlin", "Webb", "Chet", "Floyd", "Jimbo", "Billy Bob", "Bobby Joe", "Jimmy Don", "Earl", "Lester", "Bill", "Carl", "Sonny", "Harlan", "Amos", "Ezra", "Jethro", "Cletus", "Elmer", "Homer", "Virgil", "Claude", "Rufus", "Otis", "Eddy", "Don", "Glen", "Roger", "Ray", "Jimmy", "Tom", "Mel", "Bobby", "Randy", "Ricky", "Ronnie", "Dickey", "Mickey", "Denny"],
    "source": "maleNamesCountry"
   },
   {
@@ -205,14 +176,11 @@
     "Dottie",
     "Jeannie",
     "Jan",
-    "Skeeter",
     "Norma",
     "Wanda",
     "Brenda",
     "Connie",
     "Lynn",
-    "Tanya",
-    "Crystal",
     "Barbara",
     "Melba",
     "Bobbie",
@@ -248,11 +216,61 @@
    "source": "femaleNamesCountry"
   },
   {
+   "pos": "firstName",
+   "tags": [
+    "male",
+    "white",
+    "billing"
+   ],
+   "words": ["Fabian", "Dion"],
+   "source": "stage names: on a marquee, never on a contract"
+  },
+  {
+   "pos": "firstName",
+   "tags": [
+    "male",
+    "black",
+    "billing"
+   ],
+   "words": ["Blue", "Butter", "Champion Jack", "Junior"],
+   "source": "stage names: on a marquee, never on a contract"
+  },
+  {
+   "pos": "firstName",
+   "tags": [
+    "female",
+    "black",
+    "billing"
+   ],
+   "words": ["Sister", "Evangelist", "Dee Dee"],
+   "source": "stage names: on a marquee, never on a contract"
+  },
+  {
+   "pos": "firstName",
+   "tags": [
+    "male",
+    "country",
+    "billing"
+   ],
+   "words": ["Tex", "Tennessee", "Lefty", "Cowboy", "Boxcar", "Dusty", "Lucky", "Curly", "Hoss", "Bubba"],
+   "source": "stage names: on a marquee, never on a contract"
+  },
+  {
+   "pos": "firstName",
+   "tags": [
+    "female",
+    "country",
+    "billing"
+   ],
+   "words": ["Skeeter"],
+   "source": "stage names: on a marquee, never on a contract"
+  },
+  {
    "pos": "lastName",
    "tags": [
     "generic"
    ],
-   "words": ["Smith", "Jones", "Williams", "Brown", "Johnson", "Davis", "Miller", "Wilson", "Moore", "Taylor", "Anderson", "Thomas", "Jackson", "White", "Harris", "Martin", "Thompson", "Robinson", "Clark", "Lewis", "Lee", "Walker", "Hall", "Allen", "Young", "King", "Wright", "Hill", "Scott", "Green", "Adams", "Baker", "Nelson", "Carter", "Mitchell", "Roberts", "Turner", "Phillips", "Campbell", "Parker", "Evans", "Edwards", "Collins", "Stewart", "Morris", "Murphy", "Rogers", "Reed", "Cook", "Morgan", "Bell", "Cooper", "Richardson", "Cox", "Howard", "Ward", "Brooks", "Watson", "Wood", "James", "Bennett", "Gray", "Price", "Myers", "Long", "Foster", "Sanders", "Ross", "Powell", "Sullivan", "Russell", "Perry", "Butler", "Barnes", "Fisher", "Henderson", "Coleman", "Simmons", "Patterson", "Jordan", "Reynolds", "Hamilton", "Graham", "Wallace", "Woods", "West", "Cole", "Hunt", "Hayes", "Dean", "Stone", "Hart", "Palmer", "Webb", "Burke", "Watts", "Alexander", "Andrews", "Armstrong", "Bailey", "Barker", "Bates", "Berry", "Bishop", "Black", "Blair", "Bowman", "Boyd", "Bradley", "Brady", "Burns", "Burton", "Caldwell", "Carpenter", "Carr", "Carroll", "Chambers", "Chapman", "Cobb", "Craig", "Crawford", "Cross", "Cunningham", "Curtis", "Daniels", "Davidson", "Dixon", "Douglas", "Duncan", "Dunn", "Elliott", "Ellis", "Ferguson", "Fields", "Fleming", "Fletcher", "Ford", "Fowler", "Fox", "Franklin", "Freeman", "Fuller", "Gardner", "Garrett", "Gibbs", "Gilbert", "Gordon", "Grant", "Graves", "Greene", "Griffin", "Hale", "Hancock", "Hardy", "Harper", "Harrison", "Hawkins", "Henry", "Hicks", "Hodges", "Holland", "Holmes", "Hopkins", "Howell", "Hudson", "Hughes", "Hunter", "Ingram", "Jacobs", "Jenkins", "Jennings", "Kelly", "Kennedy", "Knight", "Lambert", "Lawrence", "Lindsey", "Little", "Lloyd", "Lowe", "Lucas", "Lyons", "Mack", "Marshall", "Mason", "Matthews", "McCarthy", "McDonald", "Meyer", "Mills", "Montgomery", "Morrison", "Morton", "Moss", "Murray", "Neal", "Newman", "Norris", "Norton", "O'Brien", "Owen", "Parks", "Payne", "Pearson", "Pierce", "Porter", "Ray", "Reese", "Reid", "Rhodes", "Rice", "Riley", "Rivers", "Robbins", "Rose", "Ryan", "Sharp", "Shelton", "Simpson", "Sims", "Snyder", "Spencer", "Stanley", "Steele", "Stephens", "Summers", "Sutton", "Swanson", "Tate", "Terry", "Todd", "Tyler", "Vaughn", "Walsh", "Walters", "Warner", "Warren", "Watkins", "Weaver", "Wells", "Whitney", "Wilkins", "Willis", "Wolfe", "Woodward", "Banks", "Booker", "Bowers", "Dawson", "Gaines", "Glover", "Hairston", "Jefferson", "Washington", "Witherspoon", "Hooks", "Mosley", "Pugh", "Rucker", "Toliver", "Pettiford", "Merritt", "Broadnax", "Dorsey", "Lockhart", "Spivey", "Tillman", "Whitlock", "Battle", "Calloway", "Ealey", "Fairley", "Gholston", "Hargrove", "Mabins", "Peoples", "Strong", "Upshaw", "Vinson"],
+   "words": ["Smith", "Jones", "Williams", "Brown", "Johnson", "Davis", "Miller", "Wilson", "Moore", "Taylor", "Anderson", "Thomas", "Jackson", "White", "Harris", "Martin", "Thompson", "Robinson", "Clark", "Lewis", "Lee", "Walker", "Hall", "Allen", "Young", "King", "Wright", "Hill", "Scott", "Green", "Adams", "Baker", "Nelson", "Carter", "Mitchell", "Roberts", "Turner", "Phillips", "Campbell", "Parker", "Evans", "Edwards", "Collins", "Stewart", "Morris", "Murphy", "Rogers", "Reed", "Cook", "Morgan", "Bell", "Cooper", "Richardson", "Cox", "Howard", "Ward", "Brooks", "Watson", "Wood", "James", "Bennett", "Gray", "Price", "Myers", "Long", "Foster", "Sanders", "Ross", "Powell", "Sullivan", "Russell", "Perry", "Butler", "Barnes", "Fisher", "Henderson", "Coleman", "Simmons", "Patterson", "Jordan", "Reynolds", "Hamilton", "Graham", "Wallace", "Woods", "West", "Cole", "Hunt", "Hayes", "Dean", "Stone", "Hart", "Palmer", "Webb", "Burke", "Watts", "Alexander", "Andrews", "Armstrong", "Bailey", "Barker", "Bates", "Berry", "Bishop", "Black", "Blair", "Bowman", "Boyd", "Bradley", "Brady", "Burns", "Burton", "Caldwell", "Carpenter", "Carr", "Carroll", "Chambers", "Chapman", "Cobb", "Craig", "Crawford", "Cross", "Cunningham", "Curtis", "Daniels", "Davidson", "Dixon", "Douglas", "Duncan", "Dunn", "Elliott", "Ellis", "Ferguson", "Fields", "Fleming", "Fletcher", "Ford", "Fowler", "Fox", "Franklin", "Freeman", "Fuller", "Gardner", "Garrett", "Gibbs", "Gilbert", "Gordon", "Grant", "Graves", "Greene", "Griffin", "Hale", "Hancock", "Hardy", "Harper", "Harrison", "Hawkins", "Henry", "Hicks", "Hodges", "Holland", "Holmes", "Hopkins", "Howell", "Hudson", "Hughes", "Hunter", "Ingram", "Jacobs", "Jenkins", "Jennings", "Kelly", "Kennedy", "Knight", "Lambert", "Lawrence", "Lindsey", "Little", "Lloyd", "Lowe", "Lucas", "Lyons", "Mack", "Marshall", "Mason", "Matthews", "McCarthy", "McDonald", "Meyer", "Mills", "Montgomery", "Morrison", "Morton", "Moss", "Murray", "Neal", "Newman", "Norris", "Norton", "O'Brien", "Owen", "Parks", "Payne", "Pearson", "Pierce", "Porter", "Ray", "Reese", "Reid", "Rhodes", "Rice", "Riley", "Rivers", "Robbins", "Rose", "Ryan", "Sharp", "Shelton", "Simpson", "Sims", "Snyder", "Spencer", "Stanley", "Steele", "Stephens", "Summers", "Sutton", "Swanson", "Tate", "Terry", "Todd", "Tyler", "Vaughn", "Walsh", "Walters", "Warner", "Warren", "Watkins", "Weaver", "Wells", "Whitney", "Wilkins", "Willis", "Wolfe", "Woodward", "Banks", "Booker", "Bowers", "Dawson", "Gaines", "Glover", "Jefferson", "Pugh", "Merritt", "Dorsey", "Lockhart", "Tillman", "Whitlock", "Strong"],
    "source": "lastNamesGeneric"
   },
   {

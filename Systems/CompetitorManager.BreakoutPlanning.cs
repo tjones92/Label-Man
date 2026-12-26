@@ -7,6 +7,7 @@ public partial class CompetitorManager {
 	internal int PlanBreakoutFollowUps(AILabel label) {
 		if (!LabelReleaseProgramme.BreakoutPlanningEnabled || !LabelReleaseProgramme.UsesWorkBudget(label) || ProgrammeState == null) return 0;
 		int changed = 0;
+		System.Collections.Generic.List<ReleaseSlateItem> singles = null;
 		foreach (var artist in label.roster.Where(a => GenreSupplyService.IsEligibleExistingArtistForEnabledRelease(a) &&
 			a.labelId == label.labelId && a.members?.Count > 0 &&
 			HitActCadence.WeeksSinceTop40(a, pipelineWeek) <= HitActCadence.HotWindowWeeks)
@@ -16,7 +17,7 @@ public partial class CompetitorManager {
 			if (artist.hitCadenceLastTop40Week < 0 || clock.SingleWeek > artist.hitCadenceLastTop40Week) continue;
 			int target = Math.Max(pipelineWeek + LabelReleaseProgramme.PreparationWeeks, clock.SingleWeek + LabelReleaseProgramme.SingleFloor);
 			if (target > pipelineWeek + LabelReleaseProgramme.Horizon) continue;
-			var singles = ProgrammeState.ItemsForLabel(label.labelId).Where(i => i.Format == ReleaseFormat.Single &&
+			singles ??= ProgrammeState.ItemsForLabel(label.labelId).Where(i => i.Format == ReleaseFormat.Single &&
 				LabelReleaseProgramme.IsOpen(i) && pipelineWeek - i.IntendedWeek <= LabelReleaseProgramme.Horizon).ToList();
 			var own = singles.Where(i => i.ArtistId == artist.artistId && i.ContractSequence == artist.contractSequence)
 				.OrderBy(i => i.DueWeek).ThenBy(i => i.Id, StringComparer.Ordinal).FirstOrDefault();

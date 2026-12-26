@@ -61,6 +61,8 @@ public partial class PlayerDesk {
     }
     public bool HasScoutingEvidence(string artistId) => scoutingKnowledge.Dossiers.Any(d => d.ArtistId == artistId &&
         d.Observations.Any(o => o.Kind == ScoutingEvidenceKind.Performance));
+    /// <summary>The player kept this act's card: worth another listen.</summary>
+    public bool IsKeeper(string artistId) => scoutingKnowledge.Dossiers.Any(d => d.ArtistId == artistId && d.Priority is ScoutingPriority.Watch or ScoutingPriority.Pursue);
     public bool SetScoutingPriority(string artistId, ScoutingPriority priority) {
         var dossier = scoutingKnowledge.Dossiers.FirstOrDefault(d => d.ArtistId == artistId);
         if (dossier == null || !Enum.IsDefined(priority)) return false;
@@ -136,6 +138,7 @@ public partial class PlayerDesk {
         var read = last?.Interpretation;
         var impressions = read == null ? Array.Empty<AxisImpression>() : ScoutingImpressionPhrases.Describe(ImpressionFactsFor(last, ArtistManager.Instance?.GetArtist(artistId)));
         var sessions = new Queue<ScoutingObservation>((dossier?.Observations ?? new()).Where(o => o.Kind is ScoutingEvidenceKind.DemoSample or ScoutingEvidenceKind.RehearsalSample).TakeLast(2));
+        var since = SinceLastHeard(dossier);
         return ScoutingSummary(artistId, false).Select(line => {
             string Limit(ScoutingQuestion axis) {
                 // Only where the grid shows a room note too (a solo act has no band drive for a small room to hide).
@@ -174,7 +177,7 @@ public partial class PlayerDesk {
             if (line.StartsWith("Competition: no")) return "Competition: You haven't heard of another signing. Ask the act where things stand.";
             if (line.StartsWith("Lineup changed")) return "Lineup: The people in the act have changed or moved on. These notes describe the players you heard then.";
             return line;
-        }).ToArray();
+        }).Concat(since == null ? Array.Empty<string>() : new[] { since }).ToArray();
     }
     public static string ScoutingPlayerQuestionRead(ScoutingDossier dossier) => dossier.Question == ScoutingQuestion.None ? null : PlayerConsistency(dossier, dossier.Question, "Follow-up: ");
     private static string PlayerConsistency(ScoutingDossier dossier, ScoutingQuestion question = ScoutingQuestion.Ensemble, string prefix = "Consistency: ") {
@@ -212,6 +215,13 @@ public partial class PlayerDesk {
         return ScoutingImpressionPhrases.Describe(facts).Select(a => (a.Axis, a.Read, a.RoomNote,
             kind.HasValue && a.RoomNote != null ? SceneRoomCharacter.Masks(kind.Value, AxisQuestion(a.Axis)) : null)).ToArray();
     }
+    /// <summary>The one line on an act's card: the best and worst of the last set heard, in a scout's shorthand. Null before a set.</summary>
+    public string ScoutingCardLine(string artistId) {
+        var dossier = scoutingKnowledge.Dossiers.FirstOrDefault(d => d.ArtistId == artistId);
+        var last = dossier == null ? null : ScoutingComparison.Performances(dossier).LastOrDefault();
+        return last?.Interpretation == null ? null : ScoutingImpressionPhrases.CardLine(ImpressionFactsFor(last, ArtistManager.Instance?.GetArtist(artistId)));
+    }
+    public bool HasFoundingAct => scoutingKnowledge.FoundingAct != null;
     private static ScoutingQuestion AxisQuestion(string axis) => axis switch {
         "Vocals" => ScoutingQuestion.Vocals, "Material" => ScoutingQuestion.Material, "Stage presence" => ScoutingQuestion.Stage, _ => ScoutingQuestion.Ensemble
     };

@@ -52,15 +52,65 @@ public sealed partial class StationNetwork {
 	}
 	public sealed class ResponseTrial { public int Start; public bool Active; }
 	private Dictionary<(string, string), ResponseEvidence> responsePrevious = new(), responseNow = new();
+	private readonly Stack<ResponseEvidence> responseEvidencePool = new();
+	private readonly Dictionary<string, List<ResponseEvidence>> reportGroupsScratch = new(StringComparer.Ordinal);
+	private readonly Stack<List<ResponseEvidence>> reportListPool = new();
+	private readonly Dictionary<string, float> regionIntegrationScratch = new(StringComparer.Ordinal);
 	private readonly Dictionary<(string, string), ResponseTrial> responseTrials = new();
 	private readonly Dictionary<(string, string), ResponseEvidence> responseOffers = new();
 	private readonly Dictionary<string, RadioStation[]> tipContacts = new();
 	private int contactYear = -1;
+
+	private ResponseEvidence RentResponseEvidence() {
+		if (responseEvidencePool.Count > 0) return responseEvidencePool.Pop();
+		return new ResponseEvidence();
+	}
+
+	private void ReleaseResponseMap(Dictionary<(string, string), ResponseEvidence> map) {
+		foreach (var evidence in map.Values) {
+			evidence.Week = 0;
+			evidence.Streak = 0;
+			evidence.Units = 0;
+			evidence.Backorders = 0;
+			evidence.Radio = 0f;
+			evidence.Panel = 0f;
+			evidence.Score = 0f;
+			evidence.Region = null;
+			evidence.SourceStation = null;
+			evidence.ShelfBeforeMeetings = 0;
+			evidence.PendingBeforeMeetings = 0;
+			evidence.HeldBeforeMeetings = false;
+			responseEvidencePool.Push(evidence);
+		}
+		map.Clear();
+	}
+
 	private void PrepareResponseAuditions(IReadOnlyList<RecordRuntimeData> records, MarketRegion[] regions, int week) {
 		if (!ResponseAuditionProbe.Enabled) return;
-		responsePrevious = responseNow; responseNow = new(); responseOffers.Clear();
-		var reports = responsePrevious.Where(p => p.Value.Week == week - 1 && p.Value.Streak >= 2)
-			.GroupBy(p => p.Key.Item1).ToDictionary(g => g.Key, g => g.Select(p => p.Value).ToList());
+		var oldPrevious = responsePrevious;
+		responsePrevious = responseNow;
+		responseNow = oldPrevious;
+		ReleaseResponseMap(responseNow);
+		responseOffers.Clear();
+		foreach (var list in reportGroupsScratch.Values) {
+			list.Clear();
+			reportListPool.Push(list);
+		}
+		reportGroupsScratch.Clear();
+		int prevWeek = week - 1;
+		foreach (var p in responsePrevious) {
+			var ev = p.Value;
+			if (ev.Week != prevWeek || ev.Streak < 2) continue;
+			string recId = p.Key.Item1;
+			if (!reportGroupsScratch.TryGetValue(recId, out var list)) {
+				list = reportListPool.Count > 0 ? reportListPool.Pop() : new List<ResponseEvidence>();
+				reportGroupsScratch[recId] = list;
+			}
+			list.Add(ev);
+		}
+		regionIntegrationScratch.Clear();
+		for (int i = 0; i < regions.Length; i++)
+			regionIntegrationScratch[regions[i].regionId] = regions[i].currentIntegration;
 		foreach (var r in records) {
 			if (r?.baseRecord == null || r.baseRecord.format == ReleaseFormat.Album) continue;
 			// A DJ can hear a player's current single on the same terms as a rival's.
@@ -68,17 +118,36 @@ public sealed partial class StationNetwork {
 			string id = r.baseRecord.recordId;
 			foreach (var region in regions) {
 				if (!r.regionalData.TryGetValue(region.regionId, out var d)) continue;
-				float panel = ListenerRadioPlay(id, region.regionId);
 				// Read all preceding playlists before any station is mutated this week.
-				bool ordinary = stationsByRegion.TryGetValue(region.regionId, out var roster) && roster.Any(s =>
-					s.rt?.TierOf(id) != SpinTier.None && s.rt != null && !s.rt.activeTrials.Contains(id)
-					&& !(responseTrials.TryGetValue((s.stationId, id), out var trial) && trial.Active));
+				float weighted = 0f, reachTotal = 0f;
+				bool ordinary = false;
+				if (stationsByRegion.TryGetValue(region.regionId, out var roster)) {
+					for (int si = 0; si < roster.Count; si++) {
+						RadioStation s = roster[si];
+						float reach = s.EffectiveReach();
+						SpinTier tier = s.rt?.TierOf(id) ?? SpinTier.None;
+						if (reach > 0f) {
+							reachTotal += reach;
+							weighted += SpinWeight(tier) * reach;
+						}
+						if (!ordinary && tier != SpinTier.None && s.rt != null && !s.rt.activeTrials.Contains(id)
+							&& !(responseTrials.TryGetValue((s.stationId, id), out var trial) && trial.Active)) {
+							ordinary = true;
+						}
+					}
+				}
+				float panel = reachTotal > 0f ? weighted / reachTotal : 0f;
 				responsePrevious.TryGetValue((id, region.regionId), out var prior);
 				float radio = Math.Max(panel, d.salesRegionalRadioPlayThisWeek);
-				var observation = new ResponseEvidence { Week = week, Region = region.regionId,
-					Units = d.unitsSoldThisWeek, Backorders = d.unitsBackordered, Panel = panel, Radio = radio,
-					Score = ResponseAuditionProbe.Response(d.unitsSoldThisWeek, region.EconomicPopulation, radio),
-					Streak = ordinary && panel > 0 && d.unitsSoldThisWeek >= 20 ? (prior?.Week == week - 1 ? prior.Streak : 0) + 1 : 0 };
+				var observation = RentResponseEvidence();
+				observation.Week = week;
+				observation.Region = region.regionId;
+				observation.Units = d.unitsSoldThisWeek;
+				observation.Backorders = d.unitsBackordered;
+				observation.Panel = panel;
+				observation.Radio = radio;
+				observation.Score = ResponseAuditionProbe.Response(d.unitsSoldThisWeek, region.EconomicPopulation, radio);
+				observation.Streak = ordinary && panel > 0 && d.unitsSoldThisWeek >= 20 ? (prior?.Week == prevWeek ? prior.Streak : 0) + 1 : 0;
 				responseNow[(id, region.regionId)] = observation;
 				if (ResponseAuditionProbe.DjTips && ResponseAuditionProbe.Writer != null) {
 					observation.ShelfBeforeMeetings = d.unitsInStores;
@@ -94,10 +163,10 @@ public sealed partial class StationNetwork {
 				}
 			}
 			// Reports are one meeting old, with two completed ordinary-support observations.
-			if (ResponseAuditionProbe.DjTips || !reports.TryGetValue(id, out var sources)) continue;
+			if (ResponseAuditionProbe.DjTips || !reportGroupsScratch.TryGetValue(id, out var sources)) continue;
 			var destinations = stationsByRegion.Values.SelectMany(x => x).Where(s => s.rt != null && s.rt.TierOf(id) == SpinTier.None
 				&& !responseTrials.ContainsKey((s.stationId, id)) && sources.Any(e => e.Region != s.regionId)
-				&& FormatAdmittance(r.baseRecord.primaryGenre, s, currentYear, regions.First(x => x.regionId == s.regionId).currentIntegration) > 0)
+				&& FormatAdmittance(r.baseRecord.primaryGenre, s, currentYear, regionIntegrationScratch[s.regionId]) > 0)
 				.OrderBy(s => PhiloxCounterRandom.Unit(BandLife.WorldSeed, id, s.stationId, week, 0x52415010U)).ThenBy(s => s.stationId).Take(2);
 			foreach (var s in destinations) {
 				// Identical eligible report pool in both arms; only ranking at the destination differs.
@@ -105,13 +174,13 @@ public sealed partial class StationNetwork {
 				responseOffers[(s.stationId, id)] = source;
 			}
 		}
-		if (ResponseAuditionProbe.DjTips) RouteDjTips(reports, regions, week);
+		if (ResponseAuditionProbe.DjTips) RouteDjTips(reportGroupsScratch, regionIntegrationScratch, week);
 	}
 
 	// A working contact book: one other city in this region, one neighboring market,
 	// and one longer-distance format peer. Ties persist across records. A report carries
 	// the source market's measured response; it never conveys a forecast of national fit.
-	private void RouteDjTips(Dictionary<string, List<ResponseEvidence>> reports, MarketRegion[] regions, int week) {
+	private void RouteDjTips(Dictionary<string, List<ResponseEvidence>> reports, Dictionary<string, float> integration, int week) {
 		if (contactYear != currentYear) {
 			tipContacts.Clear();
 			foreach (var sender in AllStations()) {
@@ -127,7 +196,6 @@ public sealed partial class StationNetwork {
 			}
 			contactYear = currentYear;
 		}
-		var integration = regions.ToDictionary(r => r.regionId, r => r.currentIntegration);
 		var calls = new List<(string Record, string Destination, ResponseEvidence Source, double Tie)>();
 		foreach (var (id, observations) in reports) {
 			if (!factorById.TryGetValue(id, out var f) || !f.inCirculation) continue;

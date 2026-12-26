@@ -309,7 +309,7 @@ public partial class PlayerDesk {
 	/// <summary>What a buyer's answer rests on, as a signature: a pass stands while this is unchanged.</summary>
 	public string MasterEvidence(string recordId) {
 		var rec = ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == recordId);
-		return rec == null ? "unreleased" : $"released|breakouts={BreakoutMarkets(rec)}";
+		return rec == null ? "unreleased" : $"released|breakouts={BreakoutMarketsSoFar(rec)}";
 	}
 
 	/// <summary>The buyer's own read of the title: hook and production through its ear (a fixed draw per buyer and title,
@@ -320,7 +320,7 @@ public partial class PlayerDesk {
 		float noise = (StableUnit($"{seed}|{buyer.labelId}|{record.recordId}|MasterEar") * 2f - 1f)
 			* Mathf.Lerp(0.30f, 0.10f, Mathf.Clamp(buyer.scoutingAbility, 0f, 1f)) * (posted ? 1.4f : 1f);
 		var rec = ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == record.recordId);
-		float evidence = rec == null ? 0f : Mathf.Min(0.12f, 0.04f * BreakoutMarkets(rec)) + Mathf.Min(0.08f, rec.totalUnitsSold / 5000f);
+		float evidence = rec == null ? 0f : Mathf.Min(0.12f, 0.04f * PlayerBreakoutMarkets(rec)) + Mathf.Min(0.08f, rec.totalUnitsSold / 5000f);
 		return Mathf.Clamp(appeal + noise + evidence, 0f, 1f);
 	}
 
@@ -340,7 +340,7 @@ public partial class PlayerDesk {
 			return ($"{buyer.labelName}: " + (read < bar - 0.10f ? "\"It doesn't stay with me. Thanks for thinking of us.\"" : "\"It's close, but it's not for us right now.\""), null);
 		float s = Mathf.InverseLerp(bar, bar + 0.25f, read);
 		var rec = ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == recordId);
-		int markets = BreakoutMarkets(rec);
+		int markets = PlayerBreakoutMarkets(rec);
 		float lease = Mathf.Clamp(Round25(Mathf.Lerp(MasterLeaseAdvanceMin, MasterLeaseAdvanceMax, s) * MasterTierScale(buyer)), MasterLeaseAdvanceMin, MasterLeaseAdvanceMax);
 		if (released && markets > 0)
 			lease = Mathf.Min(MasterPickupAdvanceMax, Mathf.Max(lease, Round25(150f * markets + 0.10f * (rec?.totalUnitsSold ?? 0))));
@@ -541,6 +541,9 @@ public partial class PlayerDesk {
 		if (termIndex < 0 || termIndex >= offer.Terms.Count) return "Pick one of their contracts.";
 		var buyer = CompetitorManager.Instance?.GetLabel(offer.BuyerLabelId);
 		if (buyer == null || !buyer.IsActive) return $"{offer.BuyerName} has gone under.";
+		// Signatory major labels required AFM/AFTRA clearance checklists before acquiring outside masters.
+		if (UnionRefuses && buyer.tier == LabelTier.Major)
+			return $"{offer.BuyerName} requires AFM/AFTRA clearance before acquiring outside masters. Settle the local's bill first.";
 		var (record, _, block) = ShoppableMaster(offer.RecordId);
 		if (record == null) return block;
 		if (ReservedOfficeCopies(offer.RecordId) > 0 || Office.Shipments.Any(p => p.RecordId == offer.RecordId))
@@ -739,6 +742,7 @@ public partial class PlayerDesk {
 			if (d.Status == MasterDealStatus.Out && (today >= d.ExpiresDay || !buyerUp)) RevertMasterDeal(d, today, buyerUp ? "the lease ran out" : $"{d.BuyerName} went under");
 		}
 		CheckMasterPickups(date);
+		TellAboutInvoices();
 	}
 
 	private void ResolveMasterPostings(int today) {
@@ -816,7 +820,7 @@ public partial class PlayerDesk {
 		ulong seed = BandLife.WorldSeed;
 		foreach (var rec in ReleasedRecords.Where(r => r.baseRecord?.format == ReleaseFormat.Single).ToList()) {
 			string id = rec.baseRecord.recordId;
-			int markets = BreakoutMarkets(rec);
+			int markets = PlayerBreakoutMarkets(rec);
 			if (markets == 0 || IsMasterOut(id) || MasterPledged(id) || masterOffers.Any(o => o.RecordId == id)) continue;
 			string evidence = MasterEvidence(id);
 			if (masterPickupEvidence.TryGetValue(id, out var seen) && seen == evidence) continue;

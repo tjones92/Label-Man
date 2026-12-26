@@ -13,6 +13,12 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Systems/Naming/Core/**/*.cs" />
+    <Compile Include="../../Systems/Naming/ActNaming.cs" />
+    <Compile Include="../../Systems/Naming/TitleNaming.cs" />
+    <Compile Include="../../Data/Genre.cs" />
+    <Compile Include="../../Data/MusicianRole.cs" />
+    <Compile Include="../../Systems/GroupComposition.cs" />
+    <Compile Include="../../Data/ContactEnums.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>
 </Project>

@@ -23,7 +23,7 @@ public partial class PlayerDeskPanel {
 			days.Select(Math.Clamp((errand?.Day ?? today) - today, 0, end - today));
 			dialog.Body.AddChild(days);
 			dialog.AddButton("CANCEL", null);
-			dialog.AddButton("WRITE IN THE BOOK", () => {
+			dialog.AddButton("WRITE IN THE DIARY", () => {
 				bool ok = desk.PencilErrand(stop.StopId, days.GetSelectedId(), out string message);
 				Say(message, ok);
 				RefreshKeepingScroll();

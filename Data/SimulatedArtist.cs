@@ -39,6 +39,35 @@ public class SimulatedArtist {
 	public bool instrumentalPerformance;
 	public ArtistType type;
 	public List<Musician> members = new List<Musician>();
+	// Non-serialized runtime caches (100% derived; never persisted in saves).
+	[System.Text.Json.Serialization.JsonIgnore] private string prospectActivationKeyId;
+	[System.Text.Json.Serialization.JsonIgnore] private ulong prospectActivationKey;
+	internal ulong GetProspectActivationKeyCached() {
+		if (!string.Equals(prospectActivationKeyId, artistId, StringComparison.Ordinal)) {
+			prospectActivationKeyId = artistId;
+			prospectActivationKey = ArtistManager.GetProspectActivationKey(artistId);
+		}
+		return prospectActivationKey;
+	}
+	[System.Text.Json.Serialization.JsonIgnore] internal ulong patienceCacheSeed;
+	[System.Text.Json.Serialization.JsonIgnore] internal int patienceCacheYear = int.MinValue;
+	[System.Text.Json.Serialization.JsonIgnore] internal int patienceCacheSpell = -1;
+	[System.Text.Json.Serialization.JsonIgnore] internal bool patienceCachePersonal;
+	[System.Text.Json.Serialization.JsonIgnore] internal ulong patienceCacheMemberKey;
+	[System.Text.Json.Serialization.JsonIgnore] internal float patienceCacheResolve;
+	[System.Text.Json.Serialization.JsonIgnore] internal int patienceCacheSearchWeeks = -1;
+	[System.Text.Json.Serialization.JsonIgnore] internal int patienceCacheRestWeeks = -1;
+	[System.Text.Json.Serialization.JsonIgnore] internal ulong patienceLuckSeed;
+	[System.Text.Json.Serialization.JsonIgnore] internal string patienceLuckArtistId;
+	[System.Text.Json.Serialization.JsonIgnore] internal int patienceLuckSpell = -1;
+	[System.Text.Json.Serialization.JsonIgnore] internal float patienceSearchLuck;
+	[System.Text.Json.Serialization.JsonIgnore] internal float patienceRestLuck;
+	[System.Text.Json.Serialization.JsonIgnore] internal bool patienceSearchLuckValid;
+	[System.Text.Json.Serialization.JsonIgnore] internal bool patienceRestLuckValid;
+	[System.Text.Json.Serialization.JsonIgnore] internal List<Musician> cachedActiveLineupSource;
+	[System.Text.Json.Serialization.JsonIgnore] internal int cachedActiveLineupListCount = -1;
+	[System.Text.Json.Serialization.JsonIgnore] internal string[] cachedActiveLineupRawIds;
+	[System.Text.Json.Serialization.JsonIgnore] internal ulong cachedActiveLineupHash;
 
 	public Genre primaryGenre;
 	public Genre secondaryGenre;
@@ -289,42 +318,90 @@ public class SimulatedArtist {
 	/// <summary>Observe-only counterfactual: the year this act WOULD have dissolved. 0 = still together.</summary>
 	public int observedEndYear;
 
+	/// <summary>--musician-work: time each pair of members has played together (the player's acts).</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public List<LineUpPair> playedTogether;
+
 	public void RecalculateStats() {
-		if (members.Count == 0) return;
-		var activeMembers = members.Where(m => m.isActive).ToList();
-		if (activeMembers.Count == 0) { isActive = false; return; }
+		int memberCount = members.Count;
+		if (memberCount == 0) return;
+		int activeCount = 0;
+		bool hasLead = false;
+		float maxLeadVocal = float.NegativeInfinity;
+		float maxAnySkill = float.NegativeInfinity;
+		double skillSum = 0d;
+		int writerCount = 0;
+		double writerCreativitySum = 0d;
+		float maxCreativity = float.NegativeInfinity;
+		double presenceSum = 0d;
+		double studioSum = 0d;
+		double egoSum = 0d;
+		double loyaltySum = 0d;
+		double temperamentSum = 0d;
+		bool groupWriterRealism = GroupWriterRealism.Enabled;
 
-		var leadVocalists = activeMembers.Where(m => m.isLeadVocalist).ToList();
-		if (leadVocalists.Count > 0) {
-			vocalPower = leadVocalists.Max(m => m.technicalSkill * 0.6f + m.stagePresence * 0.4f);
-		} else {
-			vocalPower = activeMembers.Max(m => m.technicalSkill) * 0.7f;
+		for (int i = 0; i < memberCount; i++) {
+			Musician m = members[i];
+			if (!m.isActive) continue;
+			activeCount++;
+			float skill = m.technicalSkill;
+			if (skill > maxAnySkill) maxAnySkill = skill;
+			skillSum += skill;
+			if (m.isLeadVocalist) {
+				float leadScore = skill * 0.6f + m.stagePresence * 0.4f;
+				if (!hasLead || leadScore > maxLeadVocal) { maxLeadVocal = leadScore; hasLead = true; }
+			}
+			if (!groupWriterRealism) {
+				float creat = m.creativity;
+				if (creat > maxCreativity) maxCreativity = creat;
+				if (m.isPrimaryWriter) { writerCreativitySum += creat; writerCount++; }
+			}
+			presenceSum += m.stagePresence;
+			studioSum += skill * 0.4f + m.studioEfficiency * 0.4f + m.reliability * 0.2f;
+			egoSum += m.ego;
+			loyaltySum += m.loyalty;
+			temperamentSum += m.temperament;
 		}
+		if (activeCount == 0) { isActive = false; return; }
 
-		musicianship = activeMembers.Average(m => m.technicalSkill);
+		vocalPower = hasLead ? maxLeadVocal : maxAnySkill * 0.7f;
+		musicianship = (float)(skillSum / activeCount);
 
-		if (GroupWriterRealism.Enabled) {
+		if (groupWriterRealism) {
 			// --group-writer-realism: the flagged writers who are here, else the lead singer who is here, at .8.
+			var activeMembers = members.Where(m => m.isActive).ToList();
 			var present = GroupWriterRealism.WritingMembers(activeMembers);
 			var presentWriters = present.Where(m => m.isPrimaryWriter).ToList();
 			Musician lead = present.FirstOrDefault(m => m.isLeadVocalist);
 			songwritingAbility = presentWriters.Count > 0 ? presentWriters.Average(m => m.creativity)
 				: lead != null ? lead.creativity * 0.8f : present.Max(m => m.creativity) * 0.8f;
 		} else {
-			var writers = activeMembers.Where(m => m.isPrimaryWriter).ToList();
-			if (writers.Count > 0) songwritingAbility = writers.Average(m => m.creativity);
-			else songwritingAbility = activeMembers.Max(m => m.creativity) * 0.8f;
+			songwritingAbility = writerCount > 0 ? (float)(writerCreativitySum / writerCount) : maxCreativity * 0.8f;
 		}
 
-		float avgPresence = activeMembers.Average(m => m.stagePresence);
-		float bandTightness = 1f - activeMembers.Average(m => Mathf.Abs(m.technicalSkill - musicianship));
+		float avgPresence = (float)(presenceSum / activeCount);
+		float bandTightness;
+		// LiveTouringDirective §3.4: tightness is this line-up's time together, not how alike its skills are.
+		if (BandLife.MusicianWork && isPlayerOwned && playedTogether != null)
+			bandTightness = MusicianWorkService.Term(MusicianWorkService.Tightness(this));
+		else if (BandLife.AiLineUpTightness && !isPlayerOwned)
+			bandTightness = MusicianWorkService.Term(MusicianWorkService.EstimatedTightness(this, TimeManager.Instance?.CurrentDate.year ?? 1960));
+		else {
+			double skillDiffSum = 0d;
+			for (int i = 0; i < memberCount; i++) {
+				Musician m = members[i];
+				if (!m.isActive) continue;
+				skillDiffSum += Mathf.Abs(m.technicalSkill - musicianship);
+			}
+			bandTightness = 1f - (float)(skillDiffSum / activeCount);
+		}
 		livePerformance = avgPresence * 0.6f + bandTightness * 0.4f;
 
-		studioPerformance = activeMembers.Average(m => m.technicalSkill * 0.4f + m.studioEfficiency * 0.4f + m.reliability * 0.2f);
+		studioPerformance = (float)(studioSum / activeCount);
 
-		float avgEgo = activeMembers.Average(m => m.ego);
-		float avgLoyalty = activeMembers.Average(m => m.loyalty);
-		float avgTemperament = activeMembers.Average(m => m.temperament);
+		float avgEgo = (float)(egoSum / activeCount);
+		float avgLoyalty = (float)(loyaltySum / activeCount);
+		float avgTemperament = (float)(temperamentSum / activeCount);
 		groupCohesion = (1f - avgEgo) * 0.35f + avgLoyalty * 0.35f + avgTemperament * 0.3f;
 	}
 

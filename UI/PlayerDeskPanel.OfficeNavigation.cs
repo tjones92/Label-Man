@@ -23,6 +23,41 @@ public partial class PlayerDeskPanel {
 		fileLinks.AddChild(FileChoice("LEDGER", currentTab == LedgerTab, () => GoToTab(LedgerTab, PageLedger)));
 	}
 
+	/// <summary>Whatever a page files as its section links (Books, Staff, Distribution) is cut as divider tabs standing on one
+	/// ruled line. Done as each arrives, so a page only has to hand over its choices.</summary>
+	private void BuildSectionTabs() {
+		fileLinks.AddThemeConstantOverride("separation", 4);
+		fileLinks.ChildEnteredTree += CutDividerTab;
+		RuleUnderTabs(fileLinks);
+	}
+
+	/// <summary>The ruled line a row of divider tabs stands on; it breaks under the open one.</summary>
+	private static void RuleUnderTabs(Container tabs) {
+		tabs.SortChildren += tabs.QueueRedraw;
+		tabs.Draw += () => {
+			float y = tabs.Size.Y - 1f, from = 0f;
+			void Rule(float to) { if (to > from) tabs.DrawLine(new Vector2(from, y), new Vector2(to, y), PaperTheme.Edge, 2f); }
+			foreach (Node node in tabs.FindChildren("*", "Button", true, false))
+				if (node is Button tab && !tab.IsQueuedForDeletion() && tab.ThemeTypeVariation == PaperTheme.IndexTabOpen) {
+					float left = tab.GlobalPosition.X - tabs.GlobalPosition.X;
+					Rule(left);
+					from = left + tab.Size.X;
+				}
+			Rule(tabs.Size.X);
+		};
+	}
+
+	private void CutDividerTab(Node node) {
+		if (node is Button tab) {
+			if (tab.ThemeTypeVariation == PaperTheme.Selected) tab.ThemeTypeVariation = PaperTheme.IndexTabOpen;
+			else if (tab.ThemeTypeVariation == PaperTheme.Pencil) tab.ThemeTypeVariation = PaperTheme.IndexTab;
+		} else if (node is HBoxContainer row) {
+			row.AddThemeConstantOverride("separation", 4);
+			row.SortChildren += fileLinks.QueueRedraw;
+			foreach (Node child in row.GetChildren()) CutDividerTab(child);
+		}
+	}
+
 	private void DrawRouteStock(PlayerDesk desk) {
 		var stock = desk.PressedSinglesOnHand().ToList();
 		if (stock.Count == 0) Body("No sellable singles on hand.");

@@ -159,6 +159,35 @@ public static class StationRegionalSupport {
 		return value;
 	}
 
+	internal static void ResetNormalCache() {
+		stationRankNormalCache.Clear();
+		normalCacheSeed = BandLife.WorldSeed;
+	}
+
+	internal static void PruneRecord(string recordId) {
+		if (recordId != null) stationRankNormalCache.Remove(recordId);
+	}
+
+	private static ulong normalCacheSeed;
+	private static readonly Dictionary<string, Dictionary<string, float>> stationRankNormalCache = new(StringComparer.Ordinal);
+
+	private static float CachedStationRankNormal(string stationId, string recordId) {
+		ulong seed = BandLife.WorldSeed;
+		if (seed != normalCacheSeed) {
+			stationRankNormalCache.Clear();
+			normalCacheSeed = seed;
+		}
+		if (!stationRankNormalCache.TryGetValue(recordId, out Dictionary<string, float> byStation)) {
+			byStation = new Dictionary<string, float>(StringComparer.Ordinal);
+			stationRankNormalCache[recordId] = byStation;
+		}
+		if (!byStation.TryGetValue(stationId, out float z)) {
+			z = BandLife.Normal("station-rank|" + stationId + "|" + recordId);
+			byStation[stationId] = z;
+		}
+		return z;
+	}
+
 	internal static void SetForChecks(SupportMode mode) { configured = true; Mode = mode; }
 
 	internal static float ComputeStanding(StandingMode curve, float localRank, float localUnits, int regionLeaderUnits,
@@ -187,15 +216,20 @@ public static class StationRegionalSupport {
 	/// local sales.</summary>
 	public static float Support(RecordRuntimeData record, float nationalSupport, string regionId, string stationId, int regionLeaderUnits = 0) {
 		if (!Enabled || record?.regionalData == null) return nationalSupport;
+		record.regionalData.TryGetValue(regionId, out var data);
+		return LocalSupport(record, nationalSupport, data, stationId, regionLeaderUnits);
+	}
+
+	internal static float LocalSupport(RecordRuntimeData record, float nationalSupport, RegionalRecordData data, string stationId, int regionLeaderUnits) {
+		if (!Enabled) return nationalSupport;
 		bool unsoldFloor = UnsoldReadsFloor && Mode == SupportMode.Standing;
-		if (!record.regionalData.TryGetValue(regionId, out RegionalRecordData data)) return unsoldFloor ? StandingFloor : nationalSupport;
-		if (data.localPeakUnits <= 0) return unsoldFloor ? StandingFloor : nationalSupport;
+		if (data == null || data.localPeakUnits <= 0) return unsoldFloor ? StandingFloor : nationalSupport;
 		float localUnits = RegionalAudience.LocalSignalUnits(data);
 		float ratio = Mathf.Clamp(localUnits / (float)data.localPeakUnits, 0f, 1f);
 		if (Mode == SupportMode.Ratio) return ratio;
 		float noiseZ = 0f;
 		if (StandingRankNoise > 0f && (StandingCurve == StandingMode.VolumeSqrt ? localUnits > 0f && regionLeaderUnits > 0 : data.localSalesRank > 0))
-			noiseZ = StandingRankNoise * BandLife.Normal("station-rank|" + stationId + "|" + record.baseRecord.recordId);
+			noiseZ = StandingRankNoise * CachedStationRankNormal(stationId, record.baseRecord.recordId);
 		float standing = ComputeStanding(StandingCurve, data.localSalesRank, localUnits, regionLeaderUnits,
 			noiseZ, StandingRankScale, StandingRankPlateau, StandingFloor, StandingBlend);
 		return ratio * standing;

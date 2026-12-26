@@ -28,8 +28,14 @@ public static class Program {
 		TestTemplates();
 		TestBlend();
 		TestNameEngineIntegration();
+		TestWeightedFallback();
 		TestLineupBinding();
+		TestBandNames();
+		TestGroupComposition();
 		TestTitleSelection();
+		TestClaimedTitles();
+		TestPeople();
+		TestGirlGroups();
 		Console.WriteLine($"\n{total - fails}/{total} passed" + (fails == 0 ? "  ALL GREEN" : $"  ({fails} FAILED)"));
 		Environment.Exit(fails == 0 ? 0 : 1);
 	}
@@ -471,6 +477,43 @@ public static class Program {
 		True("interleave normalized to 1", Math.Abs(merged.Sum(x => x.w) - 1.0) < 1e-9);
 	}
 
+	static void TestWeightedFallback() {
+		var lex = new Lexicon();
+		AddWords(lex, "noun", new[] { "echo", "lady", "highway", "river" }, "travel");
+		var eng = new NameEngine(lex, GrammarEngine.ParseGrammar("{}"));
+		var family = new Lineup { Family = true };
+		family.People.Add(new LineupPerson("Ray", "Hart", false));
+		family.People.Add(new LineupPerson("Joe", "Hart", false));
+		NamingContext Context(int seed) => new() { Genre = "Blues", Year = 1962, Lineup = family, Rng = new DeterministicRandom(seed) };
+		foreach (int size in new[] { 0, 1, 8, 135 }) {
+			var templates = Enumerable.Range(0, size).Select(i => new ConstraintTemplate {
+				Id = $"t{i}", Type = "song", Pattern = $"Road {i} %noun#1%", Weight = (i + 1) * 0.13,
+				MinWords = i % 3 == 0 ? 100 : 1, // Fail after drawing from the lexicon.
+				ExplicitCast = new CastClaim { Family = i % 4 == 0 }
+			}).ToList();
+			eng.AddConstraintSet("weighted", templates);
+			for (int seed = 1; seed <= 12; seed++) {
+				var reference = Context(seed);
+				var actual = Context(seed);
+				// Original eager shuffle, including its final one-element draw.
+				double Weight(ConstraintTemplate t) => t.WeightIn(reference.Year) * (t.Cast.Family ? 6 : 1);
+				var pool = templates.ToList();
+				var order = new List<ConstraintTemplate>();
+				while (pool.Count > 0) {
+					double roll = reference.Rng.NextDouble() * pool.Sum(Weight);
+					int pick = 0;
+					while (pick < pool.Count - 1 && (roll -= Weight(pool[pick])) > 0) pick++;
+					order.Add(pool[pick]);
+					pool.RemoveAt(pick);
+				}
+				string expected = order.Select(t => eng.Templates.Fill(t, reference, eng.Profile(reference)))
+					.FirstOrDefault(s => !string.IsNullOrEmpty(s)) ?? "";
+				Eq($"shuffle title {size}/{seed}", eng.FillConstraint("weighted", actual), expected);
+				True($"shuffle continuation {size}/{seed}", actual.Rng.NextDouble() == reference.Rng.NextDouble());
+			}
+		}
+	}
+
 	static void TestNameEngineIntegration() {
 		Console.WriteLine("== NameEngine integration ==");
 		var lex = new Lexicon();
@@ -532,6 +575,73 @@ public static class Program {
 	}
 
 	// Act names bound to a real lineup (Systems/Naming/Core/Lineup.cs).
+	/// <summary>Line-ups: no genre has one fixed size, and most vocal groups are one sex.</summary>
+	static void TestGroupComposition() {
+		Console.WriteLine("== Group line-ups ==");
+		var rng = new DeterministicRandom(1964UL);
+		Func<string, float> u = _ => (float)rng.NextDouble();
+		foreach (Genre g in Enum.GetValues(typeof(Genre))) {
+			var bands = Enumerable.Range(0, 300).Select(_ => GroupComposition.Band(g, u)).ToList();
+			int top = bands.GroupBy(b => b.Count).Max(x => x.Count());
+			True($"{g} bands vary in size", bands.Select(b => b.Count).Distinct().Count() >= 3 && top < 240);
+			True($"{g} bands are three to eight people", bands.All(b => b.Count is >= 3 and <= 8));
+			True($"{g} bands have at most one lead voice, in front", bands.All(b => b.Skip(1).All(s => !s.Lead)));
+			var vocal = Enumerable.Range(0, 300).Select(_ => GroupComposition.VocalGroupWomen(g, false, u)).ToList();
+			True($"{g} vocal groups are mostly one sex", vocal.Count(v => v.Distinct().Count() == 1) > 135 && vocal.All(v => v.Count is >= 3 and <= 6));
+		}
+		True("a girl group is all women", Enumerable.Range(0, 100).All(_ => GroupComposition.VocalGroupWomen(Genre.TeenPop, true, u).All(x => x)));
+		var duos = Enumerable.Range(0, 1000).Select(_ => GroupComposition.DuoWomen(Genre.TeenPop, u)).ToList();
+		True("two women are the rarest duo", duos.Count(d => d.First && d.Second) < 160 && duos.Count(d => d.First != d.Second) > 350);
+		var trio = new List<Seat> { new(MusicianRole.LeadVocals, false, true), new(MusicianRole.Bass, false, false), new(MusicianRole.Drums, false, false) };
+		True("a power trio's singer plays guitar", GroupComposition.FrontDoubles(trio, Genre.HardRock) == MusicianRole.LeadGuitar);
+	}
+
+	/// <summary>The shipped group-name sets: right genre, English, and nobody real.</summary>
+	static void TestBandNames() {
+		Console.WriteLine("== Band names ==");
+		var d = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+		while (d != null && !System.IO.File.Exists(System.IO.Path.Combine(d.FullName, "Data", "Naming", "grammar.json"))) d = d.Parent;
+		if (d == null) { True("band names: Data/Naming found", false); return; }
+		var naming = ActNaming.Load(f => { string p = System.IO.Path.Combine(d.FullName, "Data", "Naming", f); return System.IO.File.Exists(p) ? System.IO.File.ReadAllText(p) : null; }, out _);
+		var rng = new DeterministicRandom(1961UL);
+		Lineup Four(string last, params string[] firsts) { var l = new Lineup(); foreach (var f in firsts) l.People.Add(new LineupPerson(f, last + firsts.ToList().IndexOf(f), false)); return l; }
+		string Name(Genre g, int y) => naming.GenerateActName(g, y, ArtistType.Band, Four("Quill", "Dale", "Ray", "Lou", "Tom"), rng);
+
+		foreach (var n in new[] { "The Pharaohs", "Sam Quill and the Pips", "The Limeliters", "Herman's Hermits", "Fever Tree", "The Bluesbreakers" })
+			True("real act is reserved: " + n, naming.IsReservedAct(n));
+		var western = new[] { "Cowpokes", "Herders", "Drovers", "Wranglers", "Buckaroos", "Cowhands" };
+		foreach (var g in new[] { Genre.RnB, Genre.Soul, Genre.Funk, Genre.RockAndRoll, Genre.Jazz }) {
+			bool cow = false, andn = false;
+			for (int i = 0; i < 80; i++) { string n = Name(g, 1962); cow |= western.Any(n.Contains); andn |= n.Contains("'n'"); }
+			True($"no cowboys in {g}", !cow); True($"no 'n' billings in {g}", !andn);
+		}
+		bool small = true, one = false;
+		for (int i = 0; i < 120; i++) { string n = Name(Genre.LatinPop, 1963); small &= !n.Contains(" Y ") && !n.Contains(" Del "); one |= n == "Dale Quill0"; }
+		True("Spanish little words stay small", small); True("a Latin group is not billed as one man", !one);
+		bool allit = true; int poss = 0;
+		for (int i = 0; i < 300; i++) { string n = Name(Genre.BritishBeat, 1964); int k = n.StartsWith("Dale's ") ? 4 : -1; if (k > 0) { poss++; allit &= n[0] == n[k + 3]; } }
+		True("\"Herman's Hermits\" shapes alliterate", poss > 0 && allit);
+		var plain = new System.Text.RegularExpressions.Regex(@"^The [\w'-]+s$"); int ys = 0;
+		for (int i = 0; i < 300; i++) if (plain.IsMatch(naming.GenerateActName(Genre.RnB, 1961, ArtistType.Band, Four("Quill" + i, "Dale", "Ray", "Lou", "Tom"), rng))) ys++;
+		True("most R&B groups are plain \"The Somethings\", as on the chart", ys > 130);
+		Lineup Of(string background) { var l = Four("Quill", "Dale", "Ray", "Lou", "Tom"); foreach (var p in l.People) p.Background = background; return l; }
+		bool southern = false, black = false;
+		for (int i = 0; i < 80; i++) {
+			southern |= naming.GenerateActName(Genre.Gospel, 1962, ArtistType.VocalGroup, Of("southern"), rng).EndsWith(" Quartet");
+			black |= naming.GenerateActName(Genre.Gospel, 1962, ArtistType.VocalGroup, Of("black"), rng).Contains(" of ");
+		}
+		True("Southern gospel has its quartets, Black gospel its Stars of Faith", southern && black);
+		var puns = new HashSet<string>();
+		foreach (var (f, last) in new[] { ("Buck", "Owens"), ("Porter", "Wagoner"), ("Waylon", "Jones") }) for (int i = 0; i < 40; i++) puns.Add(BandPun.Of(new LineupPerson(f, last, false), rng));
+		foreach (var want in new[] { "Buckaroos", "Wagonmasters", "Waylors", "Jones Boys" }) True("leader pun: " + want, puns.Contains(want));
+		True("a name that will not bend makes no pun", BandPun.Of(new LineupPerson("Al", "St. Cyr", false), rng) == "");
+		var solo = new Lineup(); solo.People.Add(new LineupPerson("Bobby Joe", "Gage", false));
+		foreach (Genre g in Enum.GetValues(typeof(Genre))) {
+			string n = naming.GenerateActName(g, 1966, ArtistType.SoloMale, solo, rng);
+			True($"a double first name still bills in {g}", !n.Contains('.') || !n.StartsWith("solo", StringComparison.OrdinalIgnoreCase));
+		}
+	}
+
 	static void TestLineupBinding() {
 		Console.WriteLine("== Lineup binding ==");
 		var lex = new Lexicon();
@@ -589,6 +699,156 @@ public static class Program {
 		True("head count word is the lineup size", sawThree);
 		Eq("polish collapses a doubled article", ActNamePolish.Run("The the Ozarks Players"), "The Ozarks Players");
 		True("no lineup = legacy draw (unbound)", eng.FillConstraint("band.t", new NamingContext { Genre = "RockAndRoll", Year = 1962, Rng = new DeterministicRandom(2UL), ArtistType = "Band" }).Length > 0);
+	}
+
+	/// <summary>Stored songs' titles (writers' books, publishing offices, opening histories), on the real data files.</summary>
+	static void TestPeople() {
+		var d = new System.IO.DirectoryInfo(System.IO.Directory.GetCurrentDirectory());
+		while (d != null && !System.IO.File.Exists(System.IO.Path.Combine(d.FullName, "Data", "Naming", "grammar.json"))) d = d.Parent;
+		if (d == null) { True("Data/Naming found above the working directory", false); return; }
+		var people = PeopleNames.Load(f => { string p = System.IO.Path.Combine(d.FullName, "Data", "Naming", f); return System.IO.File.Exists(p) ? System.IO.File.ReadAllText(p) : null; });
+		var rng = new DeterministicRandom(77UL); double Draw(string _) => rng.NextDouble();
+
+		// names older saves hold still say man or woman
+		foreach (string w in "Ruth Evelyn Gloria June Marian Bernice Ada Bea Cora Dora Edna Hattie Ida Inez Lena Lottie Mae Nell Opal Pearl Stella Vera Wilma Dot Della Hazel Irene Viola Gladys Lillian Mabel".Split(' '))
+			True($"{w} is a woman's name", people.IsWoman(w));
+		foreach (string m in "Walter Louis Alfred James Paul Leon Elijah Moses Silas Amos Walt Sid Murray Hal Dewey Irving Buck Lonnie Manny Clyde Vic Lou Eddie Hank Art Sam".Split(' '))
+			True($"{m} is not a woman's name", !people.IsWoman(m));
+
+		foreach (string from in people.Backgrounds) {
+			foreach (bool female in new[] { false, true }) {
+				var some = Enumerable.Range(0, 600).Select(_ => people.Name(from, null, female, elder: rng.NextDouble() < 0.5, plain: true, Draw)).ToList();
+				True($"{from} {(female ? "women" : "men")} are varied", some.Select(p => p.First).Distinct().Count() >= 40 && some.Select(p => p.Last).Distinct().Count() >= 40);
+				True($"{from} names keep their background", some.All(p => p.Background == from && p.First.Length > 1 && p.Last.Length > 1));
+				True($"{from}: no famous names", !some.Any(p => people.IsFamous(p.Full)));
+			}
+		}
+		foreach (string trade in people.Trades) {
+			True($"{trade}: a woman's name says so", Enumerable.Range(0, 400).All(i => people.IsWoman(people.Worker(trade, i % 2 == 0 ? "chicago" : "san_antonio", true, Draw, young: i % 3 == 0).First)));
+			True($"{trade}: a man's name says so", Enumerable.Range(0, 400).All(i => !people.IsWoman(people.Worker(trade, i % 2 == 0 ? "memphis" : "honolulu", false, Draw).First)));
+		}
+
+		double Share(string from, Func<string> draw) => Enumerable.Range(0, 3000).Count(_ => draw() == from) / 3000.0;
+		string Shop(string city) => people.Worker("shop", city, false, Draw).Background;
+		True("San Antonio is more Mexican American than Boston", Share("mexican", () => Shop("san_antonio")) > 0.25 && Share("mexican", () => Shop("boston")) < 0.05);
+		True("Minneapolis is more Scandinavian than Atlanta", Share("scandinavian", () => Shop("minneapolis")) > 2 * Share("scandinavian", () => Shop("atlanta")));
+		True("Honolulu has its own people", Share("japanese", () => Shop("honolulu")) + Share("hawaiian", () => Shop("honolulu")) + Share("chinese", () => Shop("honolulu")) + Share("filipino", () => Shop("honolulu")) > 0.4);
+		True("a British town has no Southerners", Share("southern", () => Shop("gb_london")) == 0);
+		string Act(string genre, bool british = false) => people.ActBackground(genre, null, british, Draw);
+		True("soul acts are mostly Black", Share("black", () => Act("Soul")) > 0.7);
+		True("Tex-Mex acts are mostly Mexican American", Share("mexican", () => Act("TexMex")) > 0.6);
+		True("reggae acts are mostly Jamaican", Share("jamaican", () => Act("Reggae")) > 0.7);
+		True("bossa nova acts are mostly Brazilian", Share("brazilian", () => Act("BossaNova")) > 0.6);
+		True("British acts are British", Share("southern", () => Act("BritishBeat", true)) == 0);
+
+		// billing is not a legal name
+		string[] marquee = { "Fabian", "Dion", "Butter", "Champion Jack", "Skeeter", "Evangelist", "Sister", "Bubba" };
+		var acts = new[] { "TeenPop", "Country", "Blues", "Gospel", "DooWop", "RockAndRoll" }.SelectMany(g => Enumerable.Range(0, 3000).Select(i => people.Musician(g, null, null, i % 3 == 0, false, Draw))).ToList();
+		True("no member is called by a stage name", !acts.Any(p => marquee.Contains(p.First)));
+		True("no first name crowds a genre", acts.Take(3000).GroupBy(p => p.First).Max(g => g.Count()) < 75);
+		True("no member shares a star's name", !acts.Any(p => people.IsFamous(p.Full)));
+
+		// a keyed person is the same every time
+		Func<string, double> Keyed(string key) => part => new DeterministicRandom((key + part).Aggregate(14695981039346656037UL, (h, c) => (h ^ c) * 1099511628211UL)).NextDouble();
+		True("a keyed name is stable", Enumerable.Range(0, 50).All(i => people.Worker("club", "chicago", false, Keyed("k" + i)) == people.Worker("club", "chicago", false, Keyed("k" + i))));
+	}
+
+	static void TestGirlGroups() {
+		Console.WriteLine("== Girl groups ==");
+		var d = new System.IO.DirectoryInfo(System.IO.Directory.GetCurrentDirectory());
+		while (d != null && !System.IO.File.Exists(System.IO.Path.Combine(d.FullName, "Data", "Naming", "grammar.json"))) d = d.Parent;
+		if (d == null) { True("Data/Naming found above the working directory", false); return; }
+		var naming = ActNaming.Load(f => {
+			string p = System.IO.Path.Combine(d.FullName, "Data", "Naming", f);
+			return System.IO.File.Exists(p) ? System.IO.File.ReadAllText(p) : null; }, out _);
+		var rng = new DeterministicRandom(5UL);
+		string Symbol(Genre g, ArtistType type, params bool[] female) {
+			var l = new Lineup();
+			for (int i = 0; i < female.Length; i++) l.People.Add(new LineupPerson("Mary" + i, "Jones", female[i]));
+			var ctx = naming.MakeContext(g, 1962, type, rng);
+			ctx.Lineup = l;
+			return naming.ChooseArtistSymbol(g, 1962, type, ctx);
+		}
+		foreach (Genre g in new[] { Genre.TeenPop, Genre.Soul, Genre.RnB, Genre.DooWop })
+			Eq($"{g}: three women", Symbol(g, ArtistType.VocalGroup, true, true, true), "bandName.girlGroup");
+		True("one man in it: not a girl group", Symbol(Genre.TeenPop, ArtistType.VocalGroup, true, true, false) != "bandName.girlGroup");
+		True("a band of women is not a girl group", Symbol(Genre.TeenPop, ArtistType.Band, true, true, true) != "bandName.girlGroup");
+		True("a gospel group keeps gospel billing", Symbol(Genre.Gospel, ArtistType.VocalGroup, true, true, true) != "bandName.girlGroup");
+	}
+
+	static void TestClaimedTitles() {
+		Console.WriteLine("== Claimed song titles ==");
+		var d = new System.IO.DirectoryInfo(System.IO.Directory.GetCurrentDirectory());
+		while (d != null && !System.IO.File.Exists(System.IO.Path.Combine(d.FullName, "Data", "Naming", "grammar.json"))) d = d.Parent;
+		if (d == null) { True("Data/Naming found above the working directory", false); return; }
+		TitleNaming Make() => new(ActNaming.Load(f => {
+			string p = System.IO.Path.Combine(d.FullName, "Data", "Naming", f);
+			return System.IO.File.Exists(p) ? System.IO.File.ReadAllText(p) : null; }, out _));
+		Func<int, IRandom> Key(int i) => k => new DeterministicRandom(0x9E3779B97F4A7C15UL ^ (ulong)i << 8 ^ (ulong)k);
+		int Words(string t) => t.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+		var genres = new[] { Genre.TeenPop, Genre.RnB, Genre.Country, Genre.RockAndRoll, Genre.TraditionalPop };
+		string[] Draw(TitleNaming t) => Enumerable.Range(0, 3000).Select(i => t.ClaimSongTitle(genres[i % 5], 1960, "act" + i / 6, Key(i))).ToArray();
+
+		var titles = Make(); var drawn = Draw(titles);
+		True("every claimed song has a title", drawn.All(t => !string.IsNullOrWhiteSpace(t)));
+		True("same keys, same order, same titles", drawn.SequenceEqual(Draw(Make())));
+		var counts = drawn.GroupBy(t => t, StringComparer.OrdinalIgnoreCase).ToList();
+		True("no title goes past its world limit", counts.All(g => g.Count() <= TitleNaming.WorldLimit(g.Key)));
+		True("one-word titles do recur", counts.Any(g => g.Count() > 1 && Words(g.Key) == 1));
+		True("an act never repeats its own title", drawn.Select((t, i) => (t: t.ToLowerInvariant(), act: i / 6)).Distinct().Count() == drawn.Length);
+		True("the word list's tag names are not words", !drawn.Contains("OwNoun"));
+
+		// years: patterns and words rise and fall
+		var curve = new YearCurve(new Dictionary<string, double> { ["1964"] = 0.5, ["1960"] = 1.5 });
+		True("a year curve is flat outside its years and straight between them", curve.At(1958) == 1.5 && curve.At(1962) == 1.0 && curve.At(1969) == 0.5 && curve.At(0) == 1.0);
+		double Share(int year, string rx) { var t = Make(); return Enumerable.Range(0, 2500).Count(i => System.Text.RegularExpressions.Regex.IsMatch(t.ClaimSongTitle(genres[i % 5], year, null, Key(i)), rx, System.Text.RegularExpressions.RegexOptions.IgnoreCase)) / 2500.0; }
+		True("dance titles peak with the craze", Share(1962, @"\b(twist|stomp|pony|shimmy|limbo|slop)") > 2 * Share(1969, @"\b(twist|stomp|pony|shimmy|limbo|slop)"));
+		True("songs are about other people too", Share(1964, @"\b(he|she|him|her|his|he's|she's)\b") > 0.015);
+
+		// grammar of the everyday phrases
+		True("a before a vowel sound", TitlePolish.Title("A Upright Man") == "An Upright Man" && TitlePolish.Title("A One-Way Street") == "A One-Way Street" && TitlePolish.Title("Such a Ordinary Day") == "Such an Ordinary Day");
+		True("a clause is not a question", TitlePolish.Title("What a Night?") == "What a Night" && TitlePolish.Title("When You Smile?") == "When You Smile" && TitlePolish.Title("What Did I Do?") == "What Did I Do?" && TitlePolish.Title("Why Can't We Start Over?") == "Why Can't We Start Over?");
+		True("no wrong article in a drawn title", !drawn.Any(t => System.Text.RegularExpressions.Regex.IsMatch(t, @"\b[Aa] [AEI]\w")));
+
+		// album titles say what the record is
+		string[] Lps(AlbumFacts facts, string act, int year = 1965, string lead = "Blue Doorbell", int n = 400) { var t = Make(); return Enumerable.Range(0, n).Select(i => t.AlbumTitle(genres[i % 5], year, act, facts, lead, "lp" + i, Key(i)(0))).ToArray(); }
+		bool Hits(string t) => System.Text.RegularExpressions.Regex.IsMatch(t, @"(Hits|Best of|Gold\b|Golden|Story)");
+		bool LiveAt(string t) => System.Text.RegularExpressions.Regex.IsMatch(t, @"(\bLive\b|in Concert|on Stage|Opening Night)");
+		var debut = Lps(new(AlbumKind.Studio, 0), "The Ravens"); var later = Lps(new(AlbumKind.Studio, 3), "The Ravens"); var packages = Lps(new(AlbumKind.Package, 3), "The Ravens");
+		True("a hits package is titled as one", packages.All(Hits));
+		True("a studio LP is never a hits package of its act", !debut.Concat(later).Any(t => t.Contains("Greatest Hits") || t.Contains("Best of") || t.Contains("Newest Hits")));
+		True("only an act with an LP out comes back with another", !debut.Any(t => t.Contains("Again") || t.Contains("More of") || t.Contains("Vol. 2") || t.StartsWith("The New ")));
+		True("only a debut introduces the act", !later.Any(t => t.StartsWith("Meet ") || t.StartsWith("Introducing ") || t.StartsWith("Presenting ")) && debut.Any(t => t.StartsWith("Meet ") || t.StartsWith("Introducing ")));
+		True("most live LPs say so", Lps(new(AlbumKind.Live, 3), "The Ravens").Count(LiveAt) > 200);
+		True("an act's name is quoted whole and owns its hits", packages.Any(t => t.Contains("The Ravens' ")) && !packages.Any(t => t.Contains("s's")) && !Lps(new(AlbumKind.Studio, 3), "William Fleming").Any(t => t.Contains("Flemin'")));
+		var shelf = Make(); var volumes = Enumerable.Range(0, 60).Select(i => shelf.AlbumTitle(Genre.TeenPop, 1965, "The Ravens", new(AlbumKind.Package, 3), null, "same act", Key(i)(0))).ToArray();
+		True("a second package of the same name is Vol. 2", volumes.Any(t => t.EndsWith("Vol. 2") || t.EndsWith("Vol. 2!")) && volumes.Distinct().Count() == volumes.Length);
+		True("a title track loses its part number", TitleNaming.LeadAsAlbum("Do It Right (Part 1)") == "Do It Right" && TitleNaming.LeadAsAlbum("Forever") == "Forever");
+		True("dances wait for their year", !Lps(new(AlbumKind.Studio, 3), "The Ravens", 1960, null, 1500).Any(t => System.Text.RegularExpressions.Regex.IsMatch(t, @"\b(Frug|Jerk|Swim|Monkey|Freddie|Boogaloo|Limbo)\b")));
+
+		True("an adjective takes the act's article", TitlePolish.Album("The Sensational The Ravens", "The Ravens", null) == "The Sensational Ravens" && TitlePolish.Album("The Best of The Ravens", "The Ravens", null) == "The Best of the Ravens");
+		var screen = Make(); var films = Enumerable.Range(0, 200).Select(i => screen.ScreenTitle(i % 3 == 0, 1963, Key(i)(0))).ToArray();
+		True("films and shows are named once each", films.All(t => !string.IsNullOrWhiteSpace(t)) && films.Distinct(StringComparer.OrdinalIgnoreCase).Count() == films.Length);
+		Console.WriteLine("  " + string.Join(" | ", films.Take(24)));
+		True("a score's cues are all different", Enumerable.Range(0, 50).All(f => Enumerable.Range(1, 15).Select(c => TitleNaming.CueTitle("gen_" + f, c)).Distinct().Count() == 15));
+
+		// a multi-word title is held by one song: a second claim on the same key moves on until the first gives it back
+		int at = Array.FindIndex(drawn, t => Words(t) >= 4);
+		var fresh = Make();
+		string held = fresh.ClaimSongTitle(genres[at % 5], 1960, "a", Key(at)), next = fresh.ClaimSongTitle(genres[at % 5], 1960, "b", Key(at));
+		True("a taken title is passed over", held != next);
+		fresh.ReleaseSongTitle("a", held);
+		True("a released title can be claimed again", fresh.ClaimSongTitle(genres[at % 5], 1960, "c", Key(at)) == held);
+		fresh.RestoreSongTitles(new[] { ("s1", "a", held) });
+		True("a loaded world's titles count as taken", fresh.ClaimSongTitle(genres[at % 5], 1960, "d", Key(at)) != held);
+		// one song in the catalogue, a book and the charts is one use of a one-word title, not three
+		int one = Enumerable.Range(0, 3000).First(i => Words(fresh.PureSongTitle(genres[i % 5], 1960, Key(i))) == 1);
+		string word = fresh.PureSongTitle(genres[one % 5], 1960, Key(one));
+		fresh.RestoreSongTitles(new (string, string, string)[] { ("s1", null, word), ("s1", "a", word), ("s1", "a", word), (null, "a", word) });
+		True("a loaded song counts once however often it is listed", fresh.ClaimSongTitle(genres[one % 5], 1960, "b", Key(one)) == word);
+		fresh.RestoreSongTitles(new (string, string, string)[] { ("s1", null, word), ("s2", "a", word), ("s3", "c", word) });
+		True("three songs fill a one-word title", fresh.ClaimSongTitle(genres[one % 5], 1960, "b", Key(one)) != word);
+		True("a pure title doesn't depend on what is taken", fresh.PureSongTitle(genres[at % 5], 1960, Key(at)) == Make().PureSongTitle(genres[at % 5], 1960, Key(at)));
 	}
 
 	static void TestTitleSelection() {

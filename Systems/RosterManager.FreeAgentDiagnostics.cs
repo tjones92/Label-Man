@@ -9,6 +9,9 @@ using Godot;
 /// so the economy is unchanged. Printed once a year as ROSTER_FREEAGENTS / ROSTER_FREEAGENT_POOL.
 /// </summary>
 public partial class RosterManager {
+	private static bool FreeAgentDiagnosticsEnabled =>
+		System.Array.IndexOf(SimulationArguments.Get(), "--free-agent-diagnostics") >= 0;
+
 	private static readonly Dictionary<string, double> freeAgentMarket = new(StringComparer.Ordinal);
 	private static readonly HashSet<string> freeAgentsSeenInSlate = new(StringComparer.Ordinal);
 
@@ -19,6 +22,7 @@ public partial class RosterManager {
 
 	private static void ObserveFreeAgentNomination(AILabel label, List<SimulatedArtist> experienced, int experiencedAccessible,
 		AILabel.SigningEvaluation experiencedEvaluation, AILabel.SigningEvaluation freshEvaluation, SimulatedArtist selected, string lane, string mode) {
+		if (!FreeAgentDiagnosticsEnabled) return;
 		CountFreeAgent("appointments");
 		CountFreeAgent("mode" + mode);
 		CountFreeAgent("expAccessibleSum", experiencedAccessible);
@@ -46,7 +50,7 @@ public partial class RosterManager {
 
 	/// <summary>Where the year's unsigned active hitmakers sit: the first gate that keeps each off a slate.</summary>
 	private static void PrintFreeAgentYear(int year, int week) {
-		if (ArtistManager.Instance == null) return;
+		if (!FreeAgentDiagnosticsEnabled || ArtistManager.Instance == null) return;
 		var pool = new HashSet<SimulatedArtist>(ArtistManager.Instance.GetUnsignedArtists());
 		var labels = (ChartManager.Instance?.GetAllLabels() ?? new List<AILabel>()).Where(IsEligibleForEnabledScouting).ToList();
 		var gates = new Dictionary<string, int>(StringComparer.Ordinal);

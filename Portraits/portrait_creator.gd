@@ -119,7 +119,7 @@ func _build_preview(column: VBoxContainer) -> void:
 	_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(_caption)
 	var angles := ButtonGroup.new()
-	for option in [["Front", 0], ["Candid", Booth.DEFAULT_ANGLE], ["Three-quarter", 26]]:
+	for option in [["Front", 0], ["Candid", Booth.DEFAULT_ANGLE], ["Turned", 9]]:
 		var button := _button(option[0], _set_angle.bind(option[1]))
 		button.toggle_mode = true
 		button.button_group = angles
@@ -129,8 +129,8 @@ func _build_preview(column: VBoxContainer) -> void:
 	var wardrobe := HBoxContainer.new()
 	wardrobe.add_theme_constant_override("separation", 12)
 	column.add_child(wardrobe)
-	_add_style_picker(wardrobe, "Hair", ["From seed", "Bald"] + Booth.Head.HAIR_NAMES, _set_hair)
-	_add_style_picker(wardrobe, "Outfit", ["From seed", "None"] + Booth.Head.OUTFIT_NAMES, _set_outfit)
+	_add_style_picker(wardrobe, "Hair", ["From seed", "Bald"] + DNA.names(DNA.HAIR), _set_hair)
+	_add_style_picker(wardrobe, "Outfit", ["From seed", "None"] + DNA.names(DNA.OUTFITS), _set_outfit)
 
 
 func _add_style_picker(row: HBoxContainer, caption: String, choices: Array, action: Callable) -> void:
@@ -160,12 +160,13 @@ func _build_controls(column: VBoxContainer) -> void:
 	seed_row.add_child(_button("Roll face", func(): _apply_seed(Crypto.new().generate_random_bytes(5).hex_encode())))
 
 	var skin := GridContainer.new()
-	skin.columns = 4
+	skin.columns = 5
 	skin.add_theme_constant_override("h_separation", 26)
 	column.add_child(skin)
 	for gene in range(DNA.Gene.AGE, DNA.Gene.FACE_LENGTH):
 		_add_slider(skin, gene)
 	_add_slider(skin, DNA.Gene.EYE_COLOR)
+	_add_slider(skin, DNA.Gene.SEX)
 	column.add_child(HSeparator.new())
 	column.add_child(_label("Face shape", 28, INK))
 	var face := GridContainer.new()
@@ -241,6 +242,8 @@ func _add_slider(parent: GridContainer, gene: int) -> void:
 	slider.max_value = DNA.MAX_AGE if gene == DNA.Gene.AGE else 100
 	if gene == DNA.Gene.EYE_COLOR:
 		slider.max_value = DNA.EYE_COLOR_NAMES.size() - 1
+	elif gene == DNA.Gene.SEX:
+		slider.max_value = DNA.SEX_NAMES.size() - 1
 	slider.step = 1
 	slider.tooltip_text = DNA.LABELS[gene]
 	slider.value_changed.connect(_adjust_gene.bind(gene))
@@ -277,6 +280,8 @@ func _update_readout(gene: int) -> void:
 		readout += "  %d" % value
 	elif gene == DNA.Gene.EYE_COLOR:
 		readout = DNA.EYE_COLOR_NAMES[value]
+	elif gene == DNA.Gene.SEX:
+		readout = DNA.SEX_NAMES[value]
 	_readouts[gene].text = readout
 
 

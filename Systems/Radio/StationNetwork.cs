@@ -26,7 +26,12 @@ public sealed partial class StationNetwork {
 
 	private readonly Dictionary<string, List<RadioStation>> stationsByRegion = new(StringComparer.Ordinal);
 	private readonly Dictionary<string, RadioStation> stationsById = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, int> stationIndexById = new(StringComparer.Ordinal);
 	private readonly Dictionary<string, Deejay> djsById = new(StringComparer.Ordinal);
+	private readonly List<string> rapportRemoveScratch = new();
+	private ulong normalCacheSeed;
+	private readonly Dictionary<string, double[]> djEarByRecord = new(StringComparer.Ordinal);
+	private int stationCountForCache;
 	// Tail format reach share per region: format -> share of the region's total reach carried by
 	// the aggregate (non-reporter) stations of that format. Derived from region identity + station
 	// counts; rebuilt on year change (Boss consolidation / FM emergence). Consumed in Phase 2.
@@ -73,6 +78,7 @@ public sealed partial class StationNetwork {
 		rt.playlist[recordId] = SpinTier.Light;
 		rt.weeksInPlaylist[recordId] = 0;
 		rt.droppedOnWeek.Remove(recordId);                     // he is overriding his own earlier cut
+		reporterPlayCacheValid = false;
 		return true;
 	}
 
@@ -108,14 +114,17 @@ public sealed partial class StationNetwork {
 	/// dictionary is empty and this is a no-op -- deterministic and byte-identical either way.
 	/// </summary>
 	public void DecayLabelRapport(float retainFraction = 0.985f) {
-		foreach (RadioStation s in AllStations()) {
-			Dictionary<string, float> rapport = s.rt?.labelRapport;
-			if (rapport == null || rapport.Count == 0) continue;
-			var keys = new List<string>(rapport.Keys);
-			foreach (string key in keys) {
-				float decayed = rapport[key] * retainFraction;
-				if (decayed < 0.005f) rapport.Remove(key);
-				else rapport[key] = decayed;
+		foreach (List<RadioStation> roster in stationsByRegion.Values) {
+			for (int i = 0; i < roster.Count; i++) {
+				Dictionary<string, float> rapport = roster[i].rt?.labelRapport;
+				if (rapport == null || rapport.Count == 0) continue;
+				rapportRemoveScratch.Clear();
+				foreach (var kv in rapport) {
+					float decayed = kv.Value * retainFraction;
+					if (decayed < 0.005f) rapportRemoveScratch.Add(kv.Key);
+					else rapport[kv.Key] = decayed;
+				}
+				for (int k = 0; k < rapportRemoveScratch.Count; k++) rapport.Remove(rapportRemoveScratch[k]);
 			}
 		}
 	}
@@ -137,7 +146,12 @@ public sealed partial class StationNetwork {
 		currentYear = year;
 		stationsByRegion.Clear();
 		stationsById.Clear();
+		stationIndexById.Clear();
 		djsById.Clear();
+		djEarByRecord.Clear();
+		stationCountForCache = 0;
+		reporterPlayCacheValid = false;
+		StationRegionalSupport.ResetNormalCache();
 		tailFormatReachByRegion.Clear();
 
 		List<MarketRegion> regionList = regions as List<MarketRegion> ?? regions.ToList();
@@ -147,7 +161,10 @@ public sealed partial class StationNetwork {
 		foreach (MarketRegion region in regionList) {
 			var roster = GenerateRegionRoster(region, targets.GetValueOrDefault(region.regionId));
 			stationsByRegion[region.regionId] = roster;
-			foreach (RadioStation s in roster) stationsById[s.stationId] = s;
+			foreach (RadioStation s in roster) {
+				stationsById[s.stationId] = s;
+				stationIndexById[s.stationId] = stationCountForCache++;
+			}
 			RebuildTailFormatReach(region, year);
 		}
 	}
@@ -158,6 +175,7 @@ public sealed partial class StationNetwork {
 	/// worth something when the station goes Boss Top 40 in 1966.</summary>
 	public void OnYearChanged(IEnumerable<MarketRegion> regions, int year) {
 		currentYear = year;
+		reporterPlayCacheValid = false;
 		List<MarketRegion> regionList = regions as List<MarketRegion> ?? regions.ToList();
 		var targets = ComputeTargets(regionList, year);
 		foreach (MarketRegion region in regionList) {

@@ -301,7 +301,7 @@ public partial class ConvictionDrawerChecks : Node {
 			Slot = 1, MullingStartedOn = today.AddDays(-24), AdoptedOn = today.AddDays(-24), HeldOn = today
 		});
 		staged.ConvictionDrawer.Cards.Add(new() {
-			Offer = new(PlayerDesk.GuitarBandsId, "Guitar Bands Are on the Way Out", ExecutiveVoice.Suit, today, "fixture", "Guitar Act")
+			Offer = new(PlayerDesk.GuitarBandsId, "Guitar Bands Are on the Way Out", ExecutiveVoice.Suit, today, "fixture", "Guitar Act"), Revealed = true
 		});
 		Check(desk.RestoreState(staged, out var message), message);
 		var office = GD.Load<PackedScene>("res://MainMenu.tscn").Instantiate<UIManager>();
@@ -353,12 +353,58 @@ public partial class ConvictionDrawerChecks : Node {
 		}
 		Button Action(string caption) => overlay.FindChildren("*", "Button", true, false).OfType<Button>()
 			.First(button => button.Text == caption);
+		void Hand(Vector2 at, bool? press = null, Vector2 moved = default) => GetViewport().PushInput(press is { } down
+			? new InputEventMouseButton { ButtonIndex = MouseButton.Left, Position = at, GlobalPosition = at, Pressed = down }
+			: new InputEventMouseMotion { Position = at, GlobalPosition = at, Relative = moved, ButtonMask = MouseButtonMask.Left }, true);
+		Control Loose(string id) => overlay.FindChildren("LooseConviction*", "Control", true, false).OfType<Control>()
+			.LastOrDefault(c => !c.IsQueuedForDeletion() && c.HasMeta("conviction") && (string)c.GetMeta("conviction") == id);
+		Vector2 Middle(Control control) => control.GetGlobalTransform() * (control.Size / 2);
+		async System.Threading.Tasks.Task Drag(Control card, Vector2 to, string shot = null) {
+			Vector2 from = Middle(card);
+			Hand(from);
+			Hand(from, true);
+			for (int i = 1; i <= 8; i++) {
+				Hand(from.Lerp(to, i / 8f), null, (to - from) / 8);
+				await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+			}
+			if (shot != null) await Shot(shot);
+			Hand(to, false);
+			await ToSignal(GetTree().CreateTimer(.45), SceneTreeTimer.SignalName.Timeout);
+		}
+		async System.Threading.Tasks.Task Shot(string name) {
+			if (OS.GetEnvironment("CAPTURE_CONVICTION_DRAWER") != "1") return;
+			for (int i = 0; i < 3; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+			GetViewport().GetTexture().GetImage().SavePng($"res://tmp/conviction-{name}.png");
+		}
+		ConvictionIndexCard Slot(int i) => overlay.FindChildren("ConvictionIndexCard*", "Button", true, false).OfType<ConvictionIndexCard>()
+			.First(c => !c.IsQueuedForDeletion() && c.GetIndex() == i);
+		Check(Loose(PlayerDesk.GuitarBandsId) != null, "a card already turned over waits beside the drawer");
 		Click(cards[0]);
+		await Shot("detail");
 		Action("PULL FROM DRAWER").EmitSignal(BaseButton.SignalName.Pressed);
-		Check(desk.ConvictionOffers.Any(o => o.Id == PlayerDesk.ThisTimeForSureId), "pulling the Fixer card returns it to the picker");
-		Action("MULL OVER Guitar Bands Are on the Way Out").EmitSignal(BaseButton.SignalName.Pressed);
+		Check(desk.LooseConvictions.Any(o => o.Id == PlayerDesk.ThisTimeForSureId) && desk.ConvictionToReveal == null,
+			"pulling the Fixer card leaves it loose, not face down on the desk again");
+		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		var guitar = Loose(PlayerDesk.GuitarBandsId);
+		if (guitar.Name != "LooseConviction0") {
+			Hand(guitar.GetGlobalTransform() * new Vector2(guitar.Size.X / 2, 20));
+			Hand(guitar.GetGlobalTransform() * new Vector2(guitar.Size.X / 2, 20), true);
+			Hand(guitar.GetGlobalTransform() * new Vector2(guitar.Size.X / 2, 20), false);
+			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+			guitar = Loose(PlayerDesk.GuitarBandsId);
+		}
+		Check(guitar.Name == "LooseConviction0", "clicking a card at the back of the pile brings it to the front");
+		await Shot("loose");
+		Vector2 home = guitar.Position;
+		await Drag(guitar, new Vector2(20, 20));
+		Check(guitar.Position.IsEqualApprox(home) && desk.OccupiedConvictions.All(c => c.Slot != 0), "a card dropped away from the slots goes back to the pile");
+		await Drag(guitar, Middle(Slot(1)));
+		Check(desk.OccupiedConvictions.Single(c => c.Slot == 1).Offer.Id == PlayerDesk.WurlitzerId && desk.OccupiedConvictions.All(c => c.Slot != 0),
+			"a taken slot refuses the card");
+		await Drag(guitar, Middle(Slot(0)), "drag");
 		Check(desk.OccupiedConvictions.Single(c => c.Slot == 0).Offer.Id == PlayerDesk.GuitarBandsId,
-			"the offer picker puts the guitar card into the selected slot");
+			"dragging the guitar card into the empty slot starts mulling it");
+		await Shot("placed");
 		office._Input(new InputEventKey { Pressed = true, Keycode = Key.Escape });
 		Check(!overlay.Visible && !pull.Visible && model.GlobalPosition.Z > closed.Z, "Escape reveals the drawer before it slides back");
 		await ToSignal(GetTree().CreateTimer(.65), SceneTreeTimer.SignalName.Timeout);
@@ -369,6 +415,52 @@ public partial class ConvictionDrawerChecks : Node {
 		office._Input(new InputEventKey { Pressed = true, Keycode = Key.Escape });
 		await ToSignal(GetTree().CreateTimer(.7), SceneTreeTimer.SignalName.Timeout);
 		Check(pull.Visible && !overlay.Visible && model.GlobalPosition.IsEqualApprox(closed), "Escape during the pull cancels the pending card overlay");
+
+		// A newly earned card: face down on the desk, turned over, left once, then carried to the drawer.
+		Check(office.FindChild("ConvictionDeskCard", true, false) == null, "nothing lies on the desk until a conviction is earned");
+		staged = desk.CaptureState();
+		staged.ConvictionDrawer.Cards.Clear();
+		staged.ConvictionDrawer.Cards.Add(new() {
+			Offer = new(PlayerDesk.InkOutlastsId, "Ink Outlasts Flesh", ExecutiveVoice.Suit, today,
+				"fixture", "Someone Else’s Record",
+				"The Suit offers Ink Outlasts Flesh. Other people’s records of your songs have paid you $50."), NeedsAttention = true
+		});
+		staged.ConvictionDrawer.Cards.Add(new() {
+			Offer = new(PlayerDesk.WurlitzerId, "Wurlitzer Democracy", ExecutiveVoice.Street, today, "fixture", "Detroit Route"),
+			Slot = 0, MullingStartedOn = today.AddDays(-7), AdoptedOn = today.AddDays(-7)
+		});
+		Check(desk.RestoreState(staged, out message), message);
+		office.OnClick_CloseAll();
+		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		var lying = (Button)office.FindChild("ConvictionDeskCard", true, false);
+		Check(lying?.Visible == true, "an earned conviction lands on the desk");
+		await ToSignal(GetTree().CreateTimer(1.1), SceneTreeTimer.SignalName.Timeout);
+		await Shot("desk");
+		Click(lying);
+		await ToSignal(GetTree().CreateTimer(3.2), SceneTreeTimer.SignalName.Timeout);
+		var reveal = (Control)office.FindChild("ConvictionReveal", true, false);
+		Check(reveal != null && desk.ConvictionToReveal == null && desk.LooseConvictions.Single().Id == PlayerDesk.InkOutlastsId,
+			"clicking the desk card turns it over once");
+		Check(reveal.FindChildren("*", "Label", true, false).OfType<Label>().Any(l => l.Text == "Other people’s records of your songs have paid you $50."),
+			"the reveal says plainly how the card was earned");
+		await Shot("reveal");
+		Button Choice(string caption) => office.FindChild("ConvictionReveal", true, false).FindChildren("*", "Button", true, false).OfType<Button>().First(b => b.Text == caption);
+		Choice("LEAVE IT FOR NOW").EmitSignal(BaseButton.SignalName.Pressed);
+		await ToSignal(GetTree().CreateTimer(.6), SceneTreeTimer.SignalName.Timeout);
+		Check(office.FindChild("ConvictionReveal", true, false) == null && !overlay.Visible && pull.Visible && desk.ConvictionOffers.Count() == 1 &&
+			office.FindChild("ConvictionDeskCard", true, false) == null, "leaving it returns to the desk with the card still earned");
+		var kept = JsonSerializer.Deserialize<ConvictionDrawerSaveData>(
+			JsonSerializer.Serialize(desk.CaptureState().ConvictionDrawer, SaveGameService.TestJsonOptions), SaveGameService.TestJsonOptions);
+		Check(kept.Cards.Single(c => c.Offer.Id == PlayerDesk.InkOutlastsId).Revealed, "a card is only ever unveiled once, even across a save");
+		await Shot("left");
+		pull.EmitSignal(BaseButton.SignalName.Pressed);
+		await ToSignal(GetTree().CreateTimer(1.3), SceneTreeTimer.SignalName.Timeout);
+		await Shot("waiting");
+		Slot(1).EmitSignal(BaseButton.SignalName.Pressed);
+		await ToSignal(GetTree().CreateTimer(.45), SceneTreeTimer.SignalName.Timeout);
+		Check(desk.OccupiedConvictions.Any(c => c.Slot == 1 && c.Offer.Id == PlayerDesk.InkOutlastsId), "pressing the empty slot places the card without a drag");
+		await Shot("mulling");
+		office.OnClick_CloseAll();
 		office.QueueFree();
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		Check(desk.RestoreState(original, out message), message);
@@ -541,8 +633,10 @@ public partial class ConvictionDrawerChecks : Node {
 		desk.ReadRepertoireWeek(market, new() { blood, dance }, date.AddDays(7));
 		Check(!desk.ConvictionOffers.Any(offer => offer.Id == PlayerDesk.PaintedMicrophonesId), "staff hits count distinct singles");
 		desk.ReadRepertoireWeek(market, new() { flip }, date.AddDays(14));
-		desk.RecordOutsideCoverRoyalty("drawer-placed-song", "Still Singing", "Another Label", 12f);
-		desk.RecordOutsideCoverRoyalty("drawer-placed-song", "Still Singing", "Another Label", 14f);
+		desk.RecordOutsideCoverRoyalty("drawer-placed-song", "Still Singing", "Another Label", 2.67f);
+		Check(!desk.ConvictionOffers.Any(offer => offer.Id == PlayerDesk.InkOutlastsId), "a few dollars of outside royalties do not earn a conviction");
+		desk.RecordOutsideCoverRoyalty("drawer-placed-song", "Still Singing", "Another Label", PlayerDesk.InkRoyaltyBar);
+		desk.RecordOutsideCoverRoyalty("drawer-placed-song", "Still Singing", "Another Label", PlayerDesk.InkRoyaltyBar);
 		string[] ids = { PlayerDesk.BloodGroovesId, PlayerDesk.PaintedMicrophonesId, PlayerDesk.TwoStepsId, PlayerDesk.InkOutlastsId };
 		Check(ids.All(id => desk.ConvictionOffers.Count(offer => offer.Id == id) == 1),
 			"the chart, distinct staff hits and outside royalty each unlock their respective card once");

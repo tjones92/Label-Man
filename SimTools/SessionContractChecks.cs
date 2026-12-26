@@ -54,22 +54,24 @@ public partial class SessionContractChecks : Node {
 				Check(desk.RestoreState(JsonSerializer.Deserialize<PlayerSaveData>(json, SaveGameService.TestJsonOptions), out string why), "reloaded: " + why);
 			}
 
-			// The arithmetic.
+			// The arithmetic (confirmed 1960 AFM 3-hour sideman scale: $51.50).
 			float scale = PlayerDesk.UnionScale(1960);
-			Check(scale == 50f, "scale is $50 for three hours in 1960");
+			Check(Near(scale, 51.50f), "scale is $51.50 for three hours in 1960");
+			Check(Near(PlayerDesk.UnionScale(1961), 53.50f) && Near(PlayerDesk.UnionScale(1962), 56.00f) && Near(PlayerDesk.UnionScale(1964), 61.00f),
+				"AFM scale steps follow 1961 ($53.50), 1962 ($56.00), and 1964 ($61.00)");
 			Check(PlayerDesk.SessionOvertimeCalls(180) == 0f && Near(PlayerDesk.SessionOvertimeCalls(181), .25f) && Near(PlayerDesk.SessionOvertimeCalls(211), .5f) &&
 				Near(PlayerDesk.SessionOvertimeCalls(300), 1f) && Near(PlayerDesk.SessionOvertimeCalls(360), 1f) && Near(PlayerDesk.SessionOvertimeCalls(361), 1.25f),
 				"overtime runs by the half hour at time and a half, and never costs more than a second call");
 			var lines = PlayerDesk.SessionContractLines(new[] {
 				("Cheap Horn", MusicianRole.Saxophone, .5f, 30f, new List<int> { 60 }),
 				("Good Reader", MusicianRole.Bass, .9f, 70f, new List<int> { 240 }),
-				("Plain Reader", MusicianRole.Drums, .6f, 50f, new List<int> { 240 }) }, 1960);
+				("Plain Reader", MusicianRole.Drums, .6f, 51.50f, new List<int> { 240 }) }, 1960);
 			SessionContractLine Line(string name) => lines.Single(l => l.Name == name);
-			Check(Line("Cheap Horn").Total == 50f && Line("Cheap Horn").Due == 20f, "a fee under scale is made up to scale");
-			Check(Line("Good Reader").Leader && lines.Count(l => l.Leader) == 1 && Line("Good Reader").Total == (70f + 35f) * 2, "one leader gets double, overtime included, at a fee above scale");
-			Check(Line("Plain Reader").Total == 75f && Line("Plain Reader").Due == 25f, "an hour over is half a call more");
-			var twoDays = PlayerDesk.SessionContractLines(new[] { ("Two Days", MusicianRole.Drums, .6f, 50f, new List<int> { 180, 120 }) }, 1960)[0];
-			Check(twoDays.Total == 200f, "each day of a lockout is its own call");
+			Check(Near(Line("Cheap Horn").Total, 51.50f) && Near(Line("Cheap Horn").Due, 21.50f), "a fee under scale is made up to scale");
+			Check(Line("Good Reader").Leader && lines.Count(l => l.Leader) == 1 && Near(Line("Good Reader").Total, (70f + 35f) * 2), "one leader gets double, overtime included, at a fee above scale");
+			Check(Near(Line("Plain Reader").Total, 77.25f) && Near(Line("Plain Reader").Due, 25.75f), "an hour over is half a call more");
+			var twoDays = PlayerDesk.SessionContractLines(new[] { ("Two Days", MusicianRole.Drums, .6f, 51.50f, new List<int> { 180, 120 }) }, 1960)[0];
+			Check(Near(twoDays.Total, 206f), "each day of a lockout is its own call");
 			Check(PlayerDesk.LocalHearsChance(0) < .005f && PlayerDesk.LocalHearsChance(100_000) > 10 * PlayerDesk.LocalHearsChance(500) / 3 && PlayerDesk.LocalHearsChance(long.MaxValue) <= .25f,
 				"the local is likelier to hear of a record that sells");
 
@@ -126,8 +128,8 @@ public partial class SessionContractChecks : Node {
 			Check(c != null && c.Lines.Count == (horn ? 2 : 1) && c.Minutes == worked && c.TitleList() == "\"Scale Side\"" && c.RecordIds.Count == 1, "the form is on the piano: who, the hours and the title");
 			Check(desk.Label.cashReserves == before, "nothing is charged until it is signed");
 			var lead = c.Lines.Single(l => l.Leader);
-			Check(lead.Name == booking.Name && lead.Paid == fee && Near(lead.Total, Math.Max(50f, fee) * (1 + PlayerDesk.SessionOvertimeCalls(worked)) * 2), $"the session man led it: ${lead.Total:N2} for {worked} minutes, ${fee:N0} paid");
-			if (horn) Check(!c.Lines[1].Leader && c.Lines[1].Paid == hornFee && c.Lines[1].Scale == 50f, "the horn player is made up to scale");
+			Check(lead.Name == booking.Name && lead.Paid == fee && Near(lead.Total, Math.Max(scale, fee) * (1 + PlayerDesk.SessionOvertimeCalls(worked)) * 2), $"the session man led it: ${lead.Total:N2} for {worked} minutes, ${fee:N0} paid");
+			if (horn) Check(!c.Lines[1].Leader && c.Lines[1].Paid == hornFee && Near(c.Lines[1].Scale, scale), "the horn player is made up to scale");
 			Check(horn || c.Owed() <= estimate + .01f, $"the booking page's figure (${estimate:N0}) covers it (${c.Owed():N0})");
 			Reload();
 			c = desk.PianoContract;

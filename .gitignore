@@ -38,3 +38,5 @@ __pycache__/
 /SimTools/data/*.translation
 /SimTools/NamingCensus/bin/
 /SimTools/NamingCensus/obj/
+/SimTools/TitleCensus/bin/
+/SimTools/TitleCensus/obj/

@@ -25,7 +25,7 @@ public partial class PlayerDeskPanel {
 
 		Heading("THE BAND ROOM");
 		if (!BandLife.RosterChurn) {
-			Body("Your acts keep their troubles to themselves in this build (lineup churn is switched off).");
+			Body("Nobody is waiting to see you.");
 			return;
 		}
 		Body("Who's waiting to see you, and how everyone in your acts is getting on. What you do in here changes " +
@@ -39,11 +39,13 @@ public partial class PlayerDeskPanel {
 		foreach (SimulatedArtist act in desk.Roster.ToList()) RenderActBandCards(desk, act);
 	}
 
-	/// <summary>A member's publicity photo for the band pages: a halftone of one figure in the act's genre.</summary>
-	private static PortraitPhoto MemberPhoto(SimulatedArtist act, Musician member, Vector2 size) {
-		if (act == null || member == null) return new PortraitPhoto().Set(null, size);
-		PortraitFigure figure = Portraits.FigureFor(act.primaryGenre, !member.isMale, member.personId ?? member.FullName, 0);
-		return new PortraitPhoto().Set(Portraits.ForFigures("member:" + (member.personId ?? member.FullName), new List<PortraitFigure> { figure }), size, member.personId);
+	/// <summary>A member's photo for the band pages: a glossy on a slip or card, color when they're in the room.</summary>
+	private static PortraitPhoto MemberPhoto(SimulatedArtist act, Musician member, Vector2 size, bool inTheRoom = false) {
+		var photo = new PortraitPhoto();
+		if (act == null || member == null) return photo.Set(Array.Empty<PortraitSitter>(), size, PhotoFinish.Glossy);
+		string id = member.personId ?? member.FullName;
+		return inTheRoom ? photo.Set(Portraits.Member(act, member), size, PhotoFinish.Color, null, Portraits.Backdrop(id))
+			: photo.Set(Portraits.Member(act, member), size, PhotoFinish.Glossy, id);
 	}
 
 	/// <summary>An appointment slip: the member's photo, who and what in the typewriter, a stamp when it cannot wait, and
@@ -121,7 +123,7 @@ public partial class PlayerDeskPanel {
 		// Who is in the room: the photo, the name typed, the act on a rubric under it.
 		var who = new HBoxContainer();
 		who.AddThemeConstantOverride("separation", 16);
-		who.AddChild(MemberPhoto(c.artist, c.member, new Vector2(78, 98)));
+		who.AddChild(MemberPhoto(c.artist, c.member, new Vector2(112, 140), live.visit.kind is not (BandVisitKind.Death or BandVisitKind.Departure or BandVisitKind.AffairSecret)));
 		var names = new VBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
 		names.AddThemeConstantOverride("separation", 2);
 		who.AddChild(names);
@@ -270,6 +272,13 @@ public partial class PlayerDeskPanel {
 		return panel;
 	}
 
+	/// <summary>A line of text on a printed form: in ink, since the default is white.</summary>
+	private static Label FormLine(string text) {
+		var label = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+		label.AddThemeColorOverride("font_color", PaperTheme.Ink);
+		return label;
+	}
+
 	/// <summary>The act's bookings, as a printed order on the label's letterhead: the road, then the studio.</summary>
 	private void RenderBookingOrder(PlayerDesk desk, SimulatedArtist act) {
 		int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
@@ -280,9 +289,9 @@ public partial class PlayerDeskPanel {
 
 		if (LocalScenes.Relocation) {
 			order.AddChild(WorkOrder.Section("Working base"));
-			order.AddChild(new Label { Text = $"Hometown: {ScenePlaceRegistry.Get(act.geography?.originPlaceId)?.Name ?? "unknown"} · Base: {ScenePlaceRegistry.Get(act.geography?.basePlaceId)?.Name ?? "unknown"}" });
+			order.AddChild(FormLine($"Hometown: {ScenePlaceRegistry.Get(act.geography?.originPlaceId)?.Name ?? "unknown"} · Base: {ScenePlaceRegistry.Get(act.geography?.basePlaceId)?.Name ?? "unknown"}"));
 			var pending = SceneEcosystemService.Moves.FirstOrDefault(m => m.ArtistId == act.artistId && m.Status == SceneMoveStatus.Planned);
-			if (pending != null) order.AddChild(new Label { Text = $"Move arranged to {ScenePlaceRegistry.Get(pending.ToPlaceId)?.Name}; arrival {LocalSceneRoomService.Date(pending.ArrivalDay).ToHeadlineString()}." });
+			if (pending != null) order.AddChild(FormLine($"Move arranged to {ScenePlaceRegistry.Get(pending.ToPlaceId)?.Name}; arrival {LocalSceneRoomService.Date(pending.ArrivalDay).ToHeadlineString()}."));
 			else foreach (var program in SceneEcosystemService.Programs.Where(p => p.SponsorId == desk.Label.labelId && p.ThroughDay >= LocalSceneRoomService.Day(TimeManager.Instance.CurrentDate) + 28)) {
 				var room = SceneRoomCatalog.Get(program.RoomId);
 				bool route = ScenePlaceRegistry.TryDomesticRoadMiles(act.geography?.basePlaceId, room.PlaceId, out double miles) && miles > 0 && miles <= SceneDynamicsMobility.MaximumRoadMiles;
@@ -307,7 +316,7 @@ public partial class PlayerDeskPanel {
 		var tour = Btn("BOOK A TOUR (4 wks)");
 		tour.TooltipText = "Weeks on the road: miles, wear and a little momentum. The money is the band's; the label books no dates it can bill.";
 		tour.Pressed += () => Act(() => { desk.BookRoad(captured, 0, 4, out string m); Say(m); return true; });
-		road.AddChild(tour);
+		if (BandLife.RealTours) tour.QueueFree(); else road.AddChild(tour);
 		var cut = Btn("CUT THE LABEL IN");
 		string cutBlock = desk.CutInBlock(act);
 		cut.Disabled = cutBlock != null || desk.CutInSongsLeft(act.artistId) > 0;
@@ -315,9 +324,13 @@ public partial class PlayerDeskPanel {
 		cut.Pressed += () => OpenScheme(desk, desk.NameOffer(captured), () => (desk.CutInOnSongs(captured, out string m), m));
 		road.AddChild(cut);
 		order.AddChild(road);
+		BuildTours(order, desk, act);
+		if (BandLife.LateSixties) BuildLabelMachine(order, desk, act);
+		if (BandLife.ShowsInTown) BuildShowsInTown(order, desk, act);
 
 		var members = act.members.Where(m => m.isActive).ToList();
 		if (members.Count == 0) return;
+		BuildRehearsalRoom(order, desk, act, members);
 
 		// A writing session: two members, or one member and a staff writer.
 		order.AddChild(WorkOrder.Section("The studio"));
@@ -367,6 +380,347 @@ public partial class PlayerDeskPanel {
 			session.AddChild(hire);
 			order.AddChild(session);
 		}
+	}
+
+	/// <summary>LiveTouringDirective Phase 3: the offer on the desk, or the tour they're on. Offers come to them; you have
+	/// one say.</summary>
+	private void BuildTours(Container order, PlayerDesk desk, SimulatedArtist act) {
+		if (!BandLife.RealTours) return;
+		Label Line(string text) => FormLine(text);
+		Tour t = desk.OpenTour(act.artistId);
+		// The last tour's ledger stays on the file after they're home.
+		Tour last = BandLife.WorkTheTour ? desk.ToursFor(act.artistId).FirstOrDefault(o => o.Status is TourStatus.Finished or TourStatus.CutShort) : null;
+		foreach (string line in (t ?? last)?.Dates.Where(d => d.Ledger != null).TakeLast(8).Select(d => d.Ledger) ?? Enumerable.Empty<string>())
+			order.AddChild(Line(line));
+		float owed = desk.RoadLoanOwed(act.artistId);
+		if (owed >= 1f) order.AddChild(Line($"They still owe you ${owed:N0} in road money."));
+		if (BandLife.HardRoad) {
+			foreach (var due in desk.PromotersOwing()) {
+				var rowDue = new HBoxContainer();
+				rowDue.AddThemeConstantOverride("separation", 10);
+				rowDue.AddChild(Line($"{due.Name} still owes ${due.AmountOwed:N0} from a short night."));
+				var chase = Btn("PRESS FOR PAYMENT");
+				chase.Pressed += () => Act(() => { bool ok = desk.PressPromoter(due.Name, out string m); Say(m, ok); return ok; });
+				rowDue.AddChild(chase);
+				order.AddChild(rowDue);
+			}
+		}
+		if (t == null) {
+			order.AddChild(Line("No road work on the table. Offers come when somebody wants them."));
+			return;
+		}
+		bool booked = t.Status == TourStatus.Booked;
+		order.AddChild(Line($"{(booked ? "Booked" : "Offered")}: {TourRules.KindWord(t.Kind)} through {t.Agent}, {PlayerDesk.DateSpan(t)}."));
+		order.AddChild(Line(booked ? t.Answer : desk.OfferLetter(t) + $" Their manager answers by {LocalSceneRoomService.Date(t.AnswerDay).ToShortString()}."));
+		order.AddChild(Line(string.Join("  ", t.Dates.Take(10).Select(d => $"{LocalSceneRoomService.Date(d.Day).ToShortString()} {PlayerDesk.TourTown(d.PlaceId)}{(d.Played ? " \u2713" : "")}"))
+			+ (t.Dates.Count > 10 ? $"  and {t.Dates.Count - 10} more" : "")));
+		var row = new HBoxContainer();
+		row.AddThemeConstantOverride("separation", 10);
+		void Say2(string label, System.Func<(bool Ok, string Message)> act2, bool disabled, string why) {
+			var button = Btn(label);
+			button.Disabled = disabled;
+			GreyWhy(button, why);
+			button.Pressed += () => Act(() => { var (ok, m) = act2(); Say(m, ok); return ok; });
+			row.AddChild(button);
+		}
+		if (booked)
+			Say2("ASK THEM TO COME HOME", () => (desk.BringThemHome(t, out string m), m), t.Asked && t.Wish == TourWish.Shorter, "You've asked.");
+		else {
+			foreach (var (label, wish) in new[] { ("KEEP IT SHORT", TourWish.Shorter), ("TAKE MORE DATES", TourWish.Longer),
+				("STAY AND RECORD", TourWish.HoldForStudio), ("I DON'T LIKE IT", TourWish.Object) })
+				Say2(label, () => (desk.SayAboutTour(t, wish, out string m), m), t.Asked, "You've had your say on this one.");
+		}
+		order.AddChild(row);
+
+		// Asking for a change counts as your say.
+		if (!booked && !t.Asked) {
+			var changes = new HBoxContainer();
+			changes.AddThemeConstantOverride("separation", 10);
+			void Pick(string field, string press, List<(string Text, System.Func<(bool Ok, string Message)> Do)> choices) {
+				if (choices.Count == 0) return;
+				OptionButton list = Option();
+				foreach (var choice in choices) list.AddItem(choice.Text);
+				changes.AddChild(WorkOrder.Field(field, list, 200f));
+				var button = Btn(press);
+				button.SizeFlagsVertical = SizeFlags.ShrinkEnd;
+				button.Pressed += () => Act(() => { var (ok, m) = choices[Math.Max(0, list.Selected)].Do(); Say(m, ok); return ok; });
+				changes.AddChild(button);
+			}
+			Pick("Bring it through", "ASK", desk.RouteChoices(t).Select(id => (PlayerDesk.TourTown(id),
+				(System.Func<(bool, string)>)(() => (desk.AskRoute(t, id, out string m), m)))).ToList());
+			if (t.Dates.Count > 1)
+				Pick("Leave free", "ASK", t.Dates.Select(d => (LocalSceneRoomService.Date(d.Day).ToShortString() + " " + PlayerDesk.TourTown(d.PlaceId),
+					(System.Func<(bool, string)>)(() => (desk.AskFreeDate(t, d.Day, out string m), m)))).ToList());
+			order.AddChild(changes);
+		}
+
+		// Rooms, food and gas: yours to carry if you choose to.
+		float costs = desk.RoadCosts(t);
+		if (t.Help != RoadHelp.None)
+			order.AddChild(Line(t.Help == RoadHelp.Gift ? "You're covering their rooms and gas." : "You're lending them the road money."));
+		else if (costs > 0f) {
+			var help = new HBoxContainer();
+			help.AddThemeConstantOverride("separation", 10);
+			foreach (var (label, kind) in new[] { ($"PAY THEIR WAY (${costs:N0})", RoadHelp.Gift), ($"LEND IT (${costs:N0})", RoadHelp.Loan) }) {
+				var button = Btn(label);
+				button.Disabled = desk.Label.cashReserves < costs;
+				GreyWhy(button, "You don't have it.");
+				button.Pressed += () => Act(() => { bool ok = desk.HelpWithTour(t, kind, out string m); Say(m, ok); return ok; });
+				help.AddChild(button);
+			}
+			order.AddChild(help);
+		}
+		if (booked && BandLife.WorkTheTour) BuildWorkTheTour(order, desk, act, t);
+		if (BandLife.HardRoad) BuildHardRoad(order, desk, act, t, booked);
+		if (BandLife.LateSixties && desk.ManagesAct(act.artistId)) {
+			var veto = Btn("VETO TOUR (MGMT)");
+			veto.Pressed += () => Act(() => { bool ok = desk.VetoTour(t, out string m); Say(m, ok); return ok; });
+			order.AddChild(veto);
+		}
+	}
+
+	/// <summary>LiveTouringDirective Phase 7: the label's own machine (management, booking, prep, revue).</summary>
+	private void BuildLabelMachine(Container order, PlayerDesk desk, SimulatedArtist act) {
+		var m = desk.Machine;
+		order.AddChild(WorkOrder.Section("The house machine"));
+		var row = new HFlowContainer();
+		row.AddThemeConstantOverride("h_separation", 10);
+		void MBtn(string label, System.Func<(bool Ok, string Message)> action, bool disabled = false, string why = null) {
+			var b = Btn(label); b.Disabled = disabled; GreyWhy(b, why);
+			b.Pressed += () => Act(() => { var (ok, msg) = action(); Say(msg, ok); return ok; });
+			row.AddChild(b);
+		}
+		if (!m.ManagementDesk)
+			MBtn($"MANAGEMENT DESK (${LateSixtiesRules.ManagementDeskSetup:N0})", () => (desk.OpenManagementDesk(out string msg), msg));
+		else if (!desk.ManagesAct(act.artistId))
+			MBtn("SIGN TO MANAGEMENT", () => (desk.SignManagement(act, out string msg), msg));
+		else
+			order.AddChild(FormLine("Managed in-house (15% commission; you can veto a tour, and lawyers notice the overlap)."));
+
+		if (!m.BookingDesk)
+			MBtn($"BOOKING DESK (${LateSixtiesRules.BookingDeskSetup:N0})", () => (desk.OpenBookingDesk(out string msg), msg));
+		else
+			order.AddChild(FormLine("Booking desk open (outside agencies are cooler on your calls)."));
+
+		if (!m.PrepProgram)
+			MBtn($"PREP PROGRAM (${LateSixtiesRules.PrepProgramSetup:N0})", () => (desk.OpenPrepProgram(out string msg), msg));
+		else
+			MBtn(desk.PrepsAct(act.artistId) ? "LEAVE PREP PROGRAM" : "ENROLL IN PREP", () => (desk.TogglePrepAct(act, out string msg), msg));
+
+		if (!m.OwnRevue)
+			MBtn($"LAUNCH REVUE (${LateSixtiesRules.RevueBusSetup:N0})", () =>
+				(desk.LaunchRevue(act, desk.Roster.Where(o => o.isActive && o.artistId != act.artistId).Take(2).ToList(), true, out string msg), msg));
+		else
+			order.AddChild(FormLine("Label revue on the road."));
+
+		if (row.GetChildCount() > 0) order.AddChild(row);
+	}
+
+	/// <summary>LiveTouringDirective Phase 5: plain facts about seating, lodging, policing and promoters, and the choice to
+	/// back a refusal, ask for an integrated-room clause, use a circuit driver, or refuse a bad promoter.</summary>
+	private void BuildHardRoad(Container order, PlayerDesk desk, SimulatedArtist act, Tour t, bool booked) {
+		var facts = desk.HardRoadFactsFor(t);
+		if (facts.Count > 0) {
+			order.AddChild(FormLine("On the route:"));
+			foreach (string line in facts.Take(6)) order.AddChild(FormLine("  " + line));
+		}
+		if (t.CircuitTravel) order.AddChild(FormLine("Travelling with a circuit driver and booked rooming houses."));
+		if (t.IntegratedClause) order.AddChild(FormLine("Asked for an integrated-room clause."));
+		if (t.LabelBackedRefusal) order.AddChild(FormLine("You backed their refusal on segregated dates."));
+		if (t.LabelPressured) order.AddChild(FormLine("You leaned on them to keep a date they wanted off the sheet."));
+
+		var row = new HFlowContainer();
+		row.AddThemeConstantOverride("h_separation", 10);
+		void AddBtn(string label, System.Func<(bool Ok, string Message)> action, bool disabled = false, string why = null) {
+			var b = Btn(label);
+			b.Disabled = disabled;
+			GreyWhy(b, why);
+			b.Pressed += () => Act(() => { var (ok, m) = action(); Say(m, ok); return ok; });
+			row.AddChild(b);
+		}
+		var seg = desk.SegregatedDates(t);
+		if (seg.Count > 0 || t.ActRefusedSome) {
+			AddBtn("BACK REFUSAL", () => (desk.BackRefusal(t, out string m), m));
+			if (!booked)
+				AddBtn("INTEGRATED CLAUSE", () => (desk.AskIntegratedClause(t, out string m), m), t.IntegratedClause, "Already asked.");
+		}
+		if (HardRoadRules.IsCircuitAct(HardRoadRules.GroupOf(act)) && !t.CircuitTravel && desk.CircuitTravelCost(t) is var travelCost && travelCost > 0f) {
+			AddBtn($"CIRCUIT DRIVER (${travelCost:N0})", () => (desk.ArrangeCircuitTravel(t, out string m), m),
+				desk.Label.cashReserves < travelCost, "You don't have it.");
+		}
+		if (!booked && desk.IsKnownBadPromoter(t.Promoter))
+			AddBtn("REFUSE PROMOTER", () => (desk.RefuseBadPromoter(t, out string m), m));
+		if (booked && seg.Count > 0)
+			AddBtn($"PRESSURE FOR {PlayerDesk.TourTown(seg[0].PlaceId).ToUpperInvariant()}", () => (desk.PressureForDate(t, seg[0].Day, out string m), m),
+				seg[0].Pressured, "Already pressured.");
+		if (row.GetChildCount() > 0) order.AddChild(row);
+	}
+
+	/// <summary>LiveTouringDirective Phase 6: AI touring acts passing through your town as TouringGuest.</summary>
+	private void BuildShowsInTown(Container order, PlayerDesk desk, SimulatedArtist act) {
+		var shows = desk.VisitingShowsNow();
+		string comp = desk.TownCompetitionWord(desk.CurrentCityId, act.primaryGenre, LocalSceneRoomService.Day(TimeManager.Instance.CurrentDate));
+		if (comp != null) order.AddChild(FormLine(comp));
+		if (shows.Count == 0 && desk.RoadContacts.Count == 0) return;
+		order.AddChild(WorkOrder.Section("Shows in town"));
+		if (desk.RoadContacts.Count > 0)
+			order.AddChild(FormLine("Road contacts: " + string.Join(", ", desk.RoadContacts.Take(4).Select(c => c.Name))));
+		foreach (var show in shows.Take(3)) {
+			string when = LocalSceneRoomService.Date(show.ArrivalDay).ToShortString();
+			string head = $"{show.ArtistName} at {PlayerDesk.TourTown(show.PlaceId)}, {when} ({show.Promoter} promoting).";
+			order.AddChild(FormLine(head));
+			if (show.HeardLine != null) order.AddChild(FormLine($"  Backstage ({show.BackstageVia}): {show.HeardLine}"));
+			var row = new HFlowContainer();
+			row.AddThemeConstantOverride("h_separation", 10);
+			void SBtn(string label, System.Func<(bool Ok, string Message)> action, bool disabled = false, string why = null) {
+				var b = Btn(label);
+				b.Disabled = disabled;
+				GreyWhy(b, why);
+				b.Pressed += () => Act(() => { var (ok, m) = action(); Say(m, ok); return ok; });
+				row.AddChild(b);
+			}
+			SBtn("GET ON BILL", () => (desk.GetOnVisitingBill(show, act, out string m), m), show.OpenedByArtistId != null, "Slot filled.");
+			string via = desk.BackstageConnection(show);
+			SBtn("GO BACKSTAGE", () => (desk.GoBackstage(show, out string m), m), show.BackstageDone || via == null,
+				show.BackstageDone ? "Already visited." : "Nobody you know can get you in.");
+			if (show.BackstageDone && !show.Tampered && !string.IsNullOrEmpty(show.LabelId) && show.LabelId != desk.Label.labelId)
+				SBtn("TALK CONTRACT (RISK)", () => (desk.TamperBackstage(show, out string m), m));
+			SBtn("SIT-IN", () => (desk.BorrowVisitingPlayer(show, act, false, out string m), m), show.BorrowedPersonId != null, "Already borrowed.");
+			SBtn("SESSION PLAYER", () => (desk.BorrowVisitingPlayer(show, act, true, out string m), m), show.BorrowedPersonId != null, "Already borrowed.");
+			SBtn("MEET THE ROAD", () => (desk.MeetRoadPerson(show, out string m), m), show.MetRoad, "Already met.");
+			order.AddChild(row);
+		}
+	}
+
+	// The date picked for each act, kept across Refresh().
+	private readonly Dictionary<string, int> workDatePick = new(), shipPick = new();
+
+	/// <summary>LiveTouringDirective Phase 4: what you can do about one date.</summary>
+	private void BuildWorkTheTour(Container order, PlayerDesk desk, SimulatedArtist act, Tour t) {
+		int today = LocalSceneRoomService.Day(TimeManager.Instance.CurrentDate);
+		var dates = t.Dates.Where(d => !d.Played && d.Day >= today).ToList();
+		if (dates.Count == 0) return;
+		OptionButton which = Option();
+		foreach (var d in dates) which.AddItem($"{LocalSceneRoomService.Date(d.Day).ToShortString()} {PlayerDesk.TourTown(d.PlaceId)}");
+		which.Selected = Math.Max(0, dates.FindIndex(d => workDatePick.TryGetValue(act.artistId, out int day) && d.Day == day));
+		which.ItemSelected += i => { workDatePick[act.artistId] = dates[(int)i].Day; Act(() => true); };
+		TourDate date = dates[which.Selected];
+		order.AddChild(WorkOrder.Field("Work a date", which, 260f));
+
+		var station = desk.TownStation(date.PlaceId);
+		var record = desk.PlugRecord(act.artistId);
+		string state = station == null ? "No station to see there." : $"{station.callsign} is the station there.";
+		if (record != null) state += $" {desk.TownStock(date.PlaceId, record.baseRecord.recordId):N0} copies of \"{record.baseRecord.title}\" in the shops.";
+		string arranged = string.Join(", ", date.Levers.Select(l => l switch {
+			DateLever.Interview => "an interview", DateLever.FreeHop => "a free hop", DateLever.PromoMan => "your man", DateLever.Contest => "a ticket contest", _ => "posters"
+		}));
+		if (arranged.Length > 0) state += $" Arranged: {arranged}.";
+		order.AddChild(FormLine(state));
+
+		var row = new HFlowContainer();
+		row.AddThemeConstantOverride("h_separation", 10);
+		bool roadRep = desk.OfficeCrew(OfficeRole.RoadRep) != null;
+		foreach (var (label, lever) in new[] { ("ASK THE DJ FOR AN INTERVIEW", DateLever.Interview), ("OFFER A FREE HOP", DateLever.FreeHop),
+			("SEND THE PROMO MAN", DateLever.PromoMan), ("BUY CONTEST TICKETS", DateLever.Contest), ("PAY FOR POSTERS", DateLever.Posters) }) {
+			float cost = PlayerDesk.LeverCost(lever, roadRep);
+			var button = Btn(cost > 0f ? $"{label}  (${cost:N0})" : label);
+			button.Disabled = date.Levers.Contains(lever);
+			GreyWhy(button, "Arranged.");
+			button.Pressed += () => Act(() => { bool ok = desk.ArrangeForDate(t, date.Day, lever, out string m); Say(m, ok); return ok; });
+			row.AddChild(button);
+		}
+		order.AddChild(row);
+
+		var records = desk.ReleasedRecords.Where(r => r.baseRecord?.artistId == act.artistId
+			&& desk.StockFor(r.baseRecord.recordId) is { Remaining: > 0 }).ToList();
+		if (records.Count == 0) {
+			order.AddChild(FormLine("Nothing of theirs in stock to send ahead."));
+			return;
+		}
+		var ship = new HBoxContainer();
+		ship.AddThemeConstantOverride("separation", 12);
+		OptionButton title = Option(), count = Option();
+		foreach (var r in records) title.AddItem($"{r.baseRecord.title} ({desk.StockFor(r.baseRecord.recordId).Remaining:N0} on hand)");
+		int[] sizes = { 25, 50, 100, 250 };
+		foreach (int n in sizes) count.AddItem($"{n} copies");
+		count.Selected = shipPick.GetValueOrDefault(act.artistId);
+		count.ItemSelected += i => shipPick[act.artistId] = (int)i;
+		ship.AddChild(WorkOrder.Field("Ship ahead", title, 260f));
+		ship.AddChild(WorkOrder.Field("How many", count, 120f));
+		var send = Btn("SHIP IT");
+		send.SizeFlagsVertical = SizeFlags.ShrinkEnd;
+		send.Pressed += () => Act(() => { bool ok = desk.ShipAhead(t, date.Day, records[Math.Max(0, title.Selected)].baseRecord.recordId, sizes[Math.Max(0, count.Selected)], out string m); Say(m, ok); return ok; });
+		ship.AddChild(send);
+		order.AddChild(ship);
+	}
+
+	private readonly Dictionary<string, (int Focus, string PersonId, int Subject)> roomPicks = new();
+
+	/// <summary>LiveTouringDirective Phase 2: what you can hear and see about them, and what you can pay for.</summary>
+	private void BuildRehearsalRoom(Container order, PlayerDesk desk, SimulatedArtist act, List<Musician> members) {
+		if (!BandLife.RehearsalRoom) return;
+		order.AddChild(WorkOrder.Section("The rehearsal room"));
+		var notes = desk.ConditionNotes(act);
+		if (notes.Count > 0) order.AddChild(FormLine(string.Join(" ", notes)));
+		var heard = desk.RemarksFor(act.artistId).Take(4).ToList();
+		if (heard.Count > 0) {
+			order.AddChild(FormLine("What you've heard"));
+			foreach (ActRemark r in heard)
+				order.AddChild(FormLine($"{LocalSceneRoomService.Date(r.Day).ToShortString()}, {r.From}: {r.Text}"));
+		}
+		var pick = roomPicks.TryGetValue(act.artistId, out var saved) ? saved : (Focus: 1, PersonId: members[0].personId, Subject: 0);
+		Musician Picked() => members.FirstOrDefault(m => m.personId == (roomPicks.TryGetValue(act.artistId, out var p) ? p.PersonId : pick.PersonId)) ?? members[0];
+		void Keep(int? focus = null, string person = null, int? subject = null) {
+			var p = roomPicks.TryGetValue(act.artistId, out var now) ? now : pick;
+			roomPicks[act.artistId] = (focus ?? p.Focus, person ?? p.PersonId, subject ?? p.Subject);
+		}
+
+		var rehearse = new HBoxContainer();
+		rehearse.AddThemeConstantOverride("separation", 12);
+		OptionButton focuses = Option();
+		foreach (RehearsalFocus f in Enum.GetValues<RehearsalFocus>()) focuses.AddItem(PlayerDesk.FocusWord(f));
+		focuses.Selected = pick.Focus;
+		focuses.ItemSelected += i => Keep(focus: (int)i);
+		rehearse.AddChild(WorkOrder.Field("A week's rehearsal to", focuses, 260f));
+		var week = Btn($"BOOK THE ROOM  ({Money(desk.RehearsalWeekFee)})");
+		week.SizeFlagsVertical = SizeFlags.ShrinkEnd;
+		week.Disabled = desk.RehearsalWeekFor(act.artistId) != null;
+		GreyWhy(week, "They already have a week booked.");
+		week.Pressed += () => Act(() => { bool ok = desk.BookRehearsalWeek(act, (RehearsalFocus)focuses.Selected, out string m); Say(m, ok); return true; });
+		rehearse.AddChild(week);
+		var home = Btn("SEND THEM HOME (2 wks)");
+		home.SizeFlagsVertical = SizeFlags.ShrinkEnd;
+		home.Disabled = desk.IsSentHome(act.artistId);
+		GreyWhy(home, "They're at home now.");
+		home.TooltipText = "No working week, no rehearsal. They recover; they also rust, and you lose a little momentum.";
+		home.Pressed += () => Act(() => { bool ok = desk.SendHome(act, 2, out string m); Say(m, ok); return true; });
+		rehearse.AddChild(home);
+		order.AddChild(rehearse);
+
+		var person = new HBoxContainer();
+		person.AddThemeConstantOverride("separation", 12);
+		OptionButton who = Option(), what = Option();
+		foreach (Musician m in members) who.AddItem($"{m.firstName} ({PlayerDesk.RoleWord(m.primaryRole)})");
+		who.Selected = Math.Max(0, members.FindIndex(m => m.personId == pick.PersonId));
+		who.ItemSelected += i => { Keep(person: members[(int)i].personId); Act(() => true); };
+		what.AddItem("singing"); what.AddItem("reading music"); what.AddItem("movement");
+		what.Selected = pick.Subject;
+		what.ItemSelected += i => Keep(subject: (int)i);
+		person.AddChild(WorkOrder.Field("For", who, 220f));
+		person.AddChild(WorkOrder.Field("Lessons in", what, 180f));
+		var teach = Btn($"PAY A TEACHER  ({Money(desk.LessonFee)})");
+		teach.SizeFlagsVertical = SizeFlags.ShrinkEnd;
+		teach.Pressed += () => Act(() => { bool ok = desk.PayTeacher(act, Picked(), (LessonSubject)what.Selected, out string m); Say(m, ok); return true; });
+		person.AddChild(teach);
+		bool working = desk.DoesSessionWork(Picked().personId);
+		var sessions = Btn(working ? "STOP SESSION WORK" : "GET THEM SESSION WORK");
+		sessions.SizeFlagsVertical = SizeFlags.ShrinkEnd;
+		string block = working ? null : PlayerDesk.SessionWorkBlock(Picked());
+		sessions.Disabled = block != null;
+		GreyWhy(sessions, block);
+		sessions.Pressed += () => Act(() => { bool ok = desk.SetSessionWork(act, Picked(), !working, out string m); Say(m, ok); return true; });
+		person.AddChild(sessions);
+		order.AddChild(person);
 	}
 
 	private static string KindWord(LineupConstitution kind) => kind switch {

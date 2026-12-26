@@ -10,7 +10,7 @@ using System.Linq;
 /// </summary>
 public static partial class MediaAtmosphereService {
 	/// <summary>This clearing week's books and their week factor, rebuilt by <see cref="PrepareFollowerDemand"/>. Never saved.</summary>
-	private static readonly Dictionary<string, (FollowerLaunch Book, float Factor)> followerWeek = new(StringComparer.Ordinal);
+	private static readonly Dictionary<string, (FollowerLaunch Book, float Factor, int Week)> followerWeek = new(StringComparer.Ordinal);
 	/// <summary>Each act's crowds this week by region (people in the room for it), for the live joiners. Consumed weekly.</summary>
 	private static readonly Dictionary<string, float[]> liveCrowds = new(StringComparer.Ordinal);
 
@@ -59,7 +59,9 @@ public static partial class MediaAtmosphereService {
 		if (fs == null) return null;
 		book = new FollowerLaunch { RecordId = b.recordId, ArtistId = b.artistId, Format = b.format };
 		float total = 0f;
-		foreach (var (regionId, fr) in fs.Regions) {
+		if (FollowerPatience.Fill(book, b, fs, TimeManager.Instance?.CurrentDate.year ?? GameDate.StartDate.year))
+			total = book.Intent.Values.Sum();
+		else foreach (var (regionId, fr) in fs.Regions) {
 			float n = MediaFollowerDemand.RegionIntent(fr.YoungTotal(), fr.Adult, b.format);
 			if (n < 1f) continue;
 			book.Intent[regionId] = n; total += n;
@@ -95,6 +97,9 @@ public static partial class MediaAtmosphereService {
 		FollowerDemandLedger("stocked", book.StockedUnits);
 	}
 
+	private static readonly List<string> followerRemoveBuffer = new();
+	private static readonly List<FollowerLaunch> followerCloseBuffer = new();
+
 	/// <summary>
 	/// Before a week's demand: open books for the week's new releases, date each new book to this clearing week, close books
 	/// past their third week, and set each live book's share for the week.
@@ -112,25 +117,33 @@ public static partial class MediaAtmosphereService {
 			FollowerLaunch book = released > day - 7 ? FollowerLaunchFor(b, day) : FollowerLaunchOf(b.recordId);
 			if (book != null && book.LaunchWeek < 0) book.LaunchWeek = chartWeek;
 		}
-		foreach (string id in state.FollowerLaunches.Keys.ToList()) {
-			FollowerLaunch book = state.FollowerLaunches[id];
+		followerRemoveBuffer.Clear();
+		followerCloseBuffer.Clear();
+		foreach (var (id, book) in state.FollowerLaunches) {
 			if (book.LaunchWeek < 0) {
 				// Staged but never on sale: let it go once its look has aged out.
-				if (!state.FollowerLaunchSeen.ContainsKey(id)) state.FollowerLaunches.Remove(id);
+				if (!state.FollowerLaunchSeen.ContainsKey(id)) followerRemoveBuffer.Add(id);
 				continue;
 			}
 			int week = chartWeek - book.LaunchWeek;
-			if (week >= MediaFollowerDemand.WeeksFor(book.Format)) { CloseFollowerLaunch(book, today); continue; }
-			float factor = MediaFollowerDemand.WeekFactor(week, book.Loss, book.Format);
-			if (factor > 0f) followerWeek[id] = (book, factor);
+			bool waits = book.YoungIntent != null;
+			if (week >= (waits ? book.OpenWeeks : MediaFollowerDemand.WeeksFor(book.Format))) { followerCloseBuffer.Add(book); continue; }
+			float factor = waits ? 1f : MediaFollowerDemand.WeekFactor(week, book.Loss, book.Format);
+			if (factor > 0f) followerWeek[id] = (book, factor, week);
 		}
-		foreach (var (id, seen) in state.FollowerLaunchSeen.ToList())
-			if (seen < day - FollowerSeenDays) state.FollowerLaunchSeen.Remove(id);
+		foreach (string id in followerRemoveBuffer) state.FollowerLaunches.Remove(id);
+		foreach (FollowerLaunch book in followerCloseBuffer) CloseFollowerLaunch(book, today);
+		followerRemoveBuffer.Clear();
+		foreach (var (id, seen) in state.FollowerLaunchSeen)
+			if (seen < day - FollowerSeenDays) followerRemoveBuffer.Add(id);
+		foreach (string id in followerRemoveBuffer) state.FollowerLaunchSeen.Remove(id);
 	}
 
 	/// <summary>The followers' intent on a record in a region this clearing week, in units (0 for a record with no live book).</summary>
 	public static float FollowerIntent(string recordId, string regionId) =>
-		recordId != null && followerWeek.TryGetValue(recordId, out var w) ? w.Book.Intent.GetValueOrDefault(regionId) * w.Factor : 0f;
+		recordId == null || !followerWeek.TryGetValue(recordId, out var w) ? 0f
+			: w.Book.YoungIntent != null ? FollowerPatience.WeekIntent(w.Book, regionId, w.Week)
+			: w.Book.Intent.GetValueOrDefault(regionId) * w.Factor;
 
 	/// <summary>What the followers asked for and what the title's stock let through, booked to the release.</summary>
 	public static void RecordFollowerGrant(string recordId, float asked, int granted) {
@@ -139,6 +152,13 @@ public static partial class MediaAtmosphereService {
 		bool single = w.Book.Format == ReleaseFormat.Single;
 		FollowerDemandLedger(single ? "askedSingles" : "askedAlbums", asked);
 		FollowerDemandLedger(single ? "grantedSingles" : "grantedAlbums", granted);
+	}
+
+	/// <summary>Telemetry: an LP book opened under <see cref="FollowerPatience"/>, with its young fans, young casuals, adult
+	/// fans and adult casuals, and the copies they will ask for in all.</summary>
+	internal static void NoteAlbumBook(double[] heads, double copies) {
+		for (int i = 0; i < heads.Length; i++) FollowerDemandLedger("lpHeads" + i, heads[i]);
+		FollowerDemandLedger("lpBook", copies);
 	}
 
 	/// <summary>LP buyers the fans took from other titles' intent in a region-week (causal only).</summary>
@@ -217,6 +237,8 @@ public static partial class MediaAtmosphereService {
 			$" asked[singles/LPs]={V("askedSingles") / 1e6:F2}M/{V("askedAlbums") / 1e6:F2}M granted={V("grantedSingles") / 1e6:F2}M/{V("grantedAlbums") / 1e6:F2}M displacedLPs={V("displacedAlbums") / 1e6:F2}M spentLPs={V("spentAlbums") / 1e6:F2}M" +
 			$" stocked={V("stocked") / 1e6:F2}M singles[{Sizes(ReleaseFormat.Single)}] LPs[{Sizes(ReleaseFormat.Album)}]" +
 			$" live[crowd={V("liveCrowd") / 1e6:F2}M joiners={V("joinLive") / 1e6:F3}M] top=[{string.Join(" ", top)}]");
+		if (FollowerPatience.Split || FollowerPatience.Wait)
+			Godot.GD.Print($"FOLLOWER_PATIENCE year={year} lpHeads[youngFan/youngCasual/adultFan/adultCasual]={V("lpHeads0") / 1e6:F2}M/{V("lpHeads1") / 1e6:F2}M/{V("lpHeads2") / 1e6:F2}M/{V("lpHeads3") / 1e6:F2}M book={V("lpBook") / 1e6:F2}M oldRates={((V("lpHeads0") + V("lpHeads1")) * .12 + (V("lpHeads2") + V("lpHeads3")) * .30) / 1e6:F2}M");
 		followerDemandLedger.Clear();
 		followerDemandBooks.Clear();
 	}

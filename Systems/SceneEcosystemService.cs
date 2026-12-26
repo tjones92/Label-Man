@@ -9,16 +9,49 @@ public static class SceneEcosystemService {
     public const int ProgramDays = 91;
     private static SceneEcosystemSaveData state, previous;
     private static bool restoring;
+    private static readonly Dictionary<string, int> plannedDepartureByArtist = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, List<SceneProgram>> activeProgramsByRoom = new(StringComparer.Ordinal);
     private static SceneEcosystemSaveData State => state ??= new();
+    private static void RebuildPlannedDepartures() {
+        plannedDepartureByArtist.Clear();
+        if (state == null) return;
+        foreach (var m in state.Moves)
+            if (m.Status == SceneMoveStatus.Planned && m.ArtistId != null)
+                plannedDepartureByArtist[m.ArtistId] = plannedDepartureByArtist.TryGetValue(m.ArtistId, out int day)
+                    ? Math.Min(day, m.DepartureDay) : m.DepartureDay;
+    }
+    private static void RebuildIndexes() {
+        RebuildPlannedDepartures();
+        activeProgramsByRoom.Clear();
+        if (state == null) return;
+        foreach (var p in state.Programs) {
+            if (p.RoomId == null) continue;
+            if (!activeProgramsByRoom.TryGetValue(p.RoomId, out var list)) activeProgramsByRoom[p.RoomId] = list = new();
+            list.Add(p);
+        }
+    }
+    private static bool HasActiveProgram(string roomId, int day) {
+        if (roomId == null || !activeProgramsByRoom.TryGetValue(roomId, out var list)) return false;
+        for (int i = 0; i < list.Count; i++) {
+            var p = list[i];
+            if (p.StartDay <= day && p.ThroughDay >= day) return true;
+        }
+        return false;
+    }
+    private static bool HasUnexpiredProgram(string roomId, int day) {
+        if (roomId == null || !activeProgramsByRoom.TryGetValue(roomId, out var list)) return false;
+        for (int i = 0; i < list.Count; i++)
+            if (list[i].ThroughDay >= day) return true;
+        return false;
+    }
     public static IReadOnlyList<SceneProgram> Programs => Array.AsReadOnly(LocalSceneRoomService.Copy(state?.Programs.ToArray()) ?? Array.Empty<SceneProgram>());
     public static IReadOnlyList<SceneFundedMove> Moves => Array.AsReadOnly(LocalSceneRoomService.Copy(state?.Moves.ToArray()) ?? Array.Empty<SceneFundedMove>());
-    internal static bool HasPlannedMove(string artistId) => state?.Moves.Any(m => m.ArtistId == artistId && m.Status == SceneMoveStatus.Planned) == true;
+    internal static bool HasPlannedMove(string artistId) => artistId != null && plannedDepartureByArtist.ContainsKey(artistId);
     private static bool Canonical(AILabel label) => label != null && label.IsActive &&
         (ReferenceEquals(PlayerDesk.Instance?.Label, label) || ChartManager.Instance.GetAllLabels().Any(l => ReferenceEquals(l, label)));
     private static void Pay(AILabel label, float cost) => CompetitorManager.Instance.RecordExpense(label, cost);
     public static int Slots(SceneRoomProfile room, int day) => LocalSceneRoomService.BaseSlots(room) +
-        (LocalScenes.Institutions && room.IsPerformance && state?.Programs.Any(p => p.RoomId == room.Id &&
-            p.StartDay <= day && p.ThroughDay >= day) == true ? 1 : 0);
+        (LocalScenes.Institutions && room.IsPerformance && HasActiveProgram(room.Id, day) ? 1 : 0);
     public static bool FundProgram(AILabel sponsor, string roomId, out string message) {
         message = "Scene institutions are disabled.";
         if (!LocalScenes.Institutions || restoring) return false;
@@ -27,7 +60,7 @@ public static class SceneEcosystemService {
         if (!Canonical(sponsor) || room?.IsPerformance != true || day < 0 || day + 14 + ProgramDays > LocalSceneRoomService.Day(GameDate.EndDate)) {
             message = "A current sponsor and a performance room within the playable period are required."; return false;
         }
-        if (state?.Programs.Any(p => p.RoomId == roomId && p.ThroughDay >= day) == true) {
+        if (HasUnexpiredProgram(roomId, day)) {
             message = "This room already has a funded program."; return false;
         }
         if (!sponsor.CanAffordToSign(ProgramCost)) { message = "The program would consume the label's operating reserve."; return false; }
@@ -35,6 +68,8 @@ public static class SceneEcosystemService {
             SponsorId = sponsor.labelId, StartDay = day + 14, ThroughDay = day + 14 + ProgramDays - 1,
             Cost = ProgramCost, Provenance = "Fictional funded rehearsal/showcase program; one extra set per existing performance night; gameplay cost and duration" };
         Pay(sponsor, ProgramCost); State.Programs.Add(program);
+        if (!activeProgramsByRoom.TryGetValue(roomId, out var roomPrograms)) activeProgramsByRoom[roomId] = roomPrograms = new();
+        roomPrograms.Add(program);
         message = $"Funded {room.Name}: one extra set on each performance night for 13 weeks, starting {LocalSceneRoomService.Date(program.StartDay).ToHeadlineString()} (${ProgramCost:N0}).";
         return true;
     }
@@ -94,28 +129,24 @@ public static class SceneEcosystemService {
             ProgramId = programId, FromPlaceId = from, ToPlaceId = room.PlaceId, DepartureDay = departure, ArrivalDay = arrival,
             PersonIds = people.Select(p => p.personId).ToList(), Cost = cost,
             Reason = "All active members consented; label prepaid domestic travel/temporary housing; funded destination work introduction" });
+        plannedDepartureByArtist[artistId] = plannedDepartureByArtist.TryGetValue(artistId, out int existingDep)
+            ? Math.Min(existingDep, departure) : departure;
         message = $"The members agreed. Travel and temporary housing cost ${cost:N0}; arrival is {LocalSceneRoomService.Date(arrival).ToHeadlineString()}. Their hometown stays the same.";
         return true;
     }
     // Prevent bookings at the old base after departure, including calendars made before arrival.
     public static bool AvailableAt(string artistId, string placeId, int day) =>
-        state?.Moves.Any(m => m.ArtistId == artistId && m.Status == SceneMoveStatus.Planned && day >= m.DepartureDay) != true;
+        artistId == null || !plannedDepartureByArtist.TryGetValue(artistId, out int departure) || day < departure;
     /// <summary>Each artist's earliest planned departure day: <c>AvailableAt(a, _, day)</c> is false exactly when
     /// <c>day &gt;= PlannedDepartures()[a]</c>. A snapshot for callers that ask per act per day while moves stand still.</summary>
-    internal static Dictionary<string, int> PlannedDepartures() {
-        var departures = new Dictionary<string, int>(StringComparer.Ordinal);
-        if (state == null) return departures;
-        foreach (var m in state.Moves)
-            if (m.Status == SceneMoveStatus.Planned && m.ArtistId != null)
-                departures[m.ArtistId] = departures.TryGetValue(m.ArtistId, out int day) ? Math.Min(day, m.DepartureDay) : m.DepartureDay;
-        return departures;
-    }
+    internal static Dictionary<string, int> PlannedDepartures() => plannedDepartureByArtist;
     public static void Advance(GameDate date) {
         if (!LocalScenes.Institutions || restoring) return;
         if (LocalScenes.AiInvestment) InvestForAi(date);
         if (!LocalScenes.Relocation || state == null) return;
         int day = LocalSceneRoomService.Day(date);
         if (day <= state.LastProcessedDay) return;
+        bool movesChanged = false;
         foreach (var move in state.Moves.Where(m => m.Status == SceneMoveStatus.Planned && m.ArrivalDay <= day)
             .OrderBy(m => m.ArrivalDay).ThenBy(m => m.Id, StringComparer.Ordinal)) {
             var a = ArtistManager.Instance.GetArtist(move.ArtistId);
@@ -135,7 +166,7 @@ public static class SceneEcosystemService {
                 !LocalSceneRoomService.HasFutureCommitment(move.ArtistId, move.DepartureDay) &&
                 !ArtistManager.Instance.GetAllArtists().Any(other => other.artistId != move.ArtistId && other.isActive &&
                     People(other).Any(p => move.PersonIds.Contains(p.personId)));
-            if (!valid) { move.Status = SceneMoveStatus.Cancelled; move.Reason += "; cancelled after career, contract, lineup, genre opportunity or program changed; prepaid travel/housing is spent"; continue; }
+            if (!valid) { move.Status = SceneMoveStatus.Cancelled; movesChanged = true; move.Reason += "; cancelled after career, contract, lineup, genre opportunity or program changed; prepaid travel/housing is spent"; continue; }
             foreach (var geo in people.Select(p => p.geography ??= new()).Prepend(a.geography)) {
                 geo.moves ??= new();
                 geo.moves.Add(new PlaceMove { fromPlaceId = geo.basePlaceId, toPlaceId = move.ToPlaceId,
@@ -143,10 +174,11 @@ public static class SceneEcosystemService {
                     reason = move.Reason, evidence = PlaceEvidence.Simulated });
                 geo.basePlaceId = move.ToPlaceId; geo.baseEvidence = PlaceEvidence.Simulated;
             }
-            move.Status = SceneMoveStatus.Arrived;
+            move.Status = SceneMoveStatus.Arrived; movesChanged = true;
             LocalSceneIdentityService.EnsureArtist(a);
             a.careerEvents.Add($"{date.ToHeadlineString()}: Moved working base to {ScenePlaceRegistry.Get(move.ToPlaceId).Name} through a funded program.");
         }
+        if (movesChanged) RebuildPlannedDepartures();
         state.LastProcessedDay = day;
     }
     // ---- AI labels fund programs on their own (SimTools/ContactNetworkDirective.md Â§5.1) ---------------------------
@@ -187,7 +219,7 @@ public static class SceneEcosystemService {
             var local = acts.Where(a => LocalScenePersistenceService.SceneIdFor(a.geography?.basePlaceId) == scene).ToArray();
             if (local.Length < MinimumLocalActs) continue;
             var room = SceneRoomCatalog.ForPlace(scene)
-                .Where(r => r.IsPerformance && !state.Programs.Any(p => p.RoomId == r.Id && p.ThroughDay >= day))
+                .Where(r => r.IsPerformance && !HasUnexpiredProgram(r.Id, day))
                 .Select(r => (Room: r, Acts: local.Count(a => r.Families.Contains(FamilyOf(a, year)))))
                 .Where(x => x.Acts >= MinimumLocalActs)
                 .OrderByDescending(x => x.Acts).ThenBy(x => x.Room.Id, StringComparer.Ordinal).Select(x => x.Room).FirstOrDefault();
@@ -225,7 +257,7 @@ public static class SceneEcosystemService {
                 !ScenePlaceRegistry.TryDomesticRoadMiles(m.FromPlaceId, m.ToPlaceId, out double miles) || miles <= 0))
             throw new InvalidOperationException("Invalid scene ecosystem save schema or references.");
     }
-    public static void BeginRestore(SceneEcosystemSaveData saved) { ValidateRestore(saved); previous = state; state = LocalSceneRoomService.Copy(saved); restoring = true; }
-    public static void CompleteRestore() { restoring = false; previous = null; }
-    public static void CancelRestore() { if (!restoring) return; state = previous; previous = null; restoring = false; }
+    public static void BeginRestore(SceneEcosystemSaveData saved) { ValidateRestore(saved); previous = state; state = LocalSceneRoomService.Copy(saved); restoring = true; plannedDepartureByArtist.Clear(); activeProgramsByRoom.Clear(); }
+    public static void CompleteRestore() { restoring = false; previous = null; RebuildIndexes(); }
+    public static void CancelRestore() { if (!restoring) return; state = previous; previous = null; restoring = false; RebuildIndexes(); }
 }

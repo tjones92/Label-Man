@@ -43,7 +43,7 @@ public enum BandVerb {
 	HearThemOut, ConcedePact, GiveThemASong, PayThem, Mediate, SideWith, SideAgainst, SpotlightThem, TimeOff,
 	DryOut, LeanOnContract, TellAboutAffair, KeepQuiet, KeepApart, Fire, HireFromPool, HireNewcomer, CarryOn,
 	PutOnIce, ExerciseOption, LetThemGo, ReleaseMasters, HoldMasters, Congratulate, AskPartnerOut, LookAway,
-	SoloSingleYes, OffTheRoadYes, AdvanceYes, Decline,
+	SoloSingleYes, OffTheRoadYes, AdvanceYes, Decline, Stockpile,
 }
 
 /// <summary>A visit waiting in the queue. Persisted; the live scene is rebuilt from it when opened.</summary>

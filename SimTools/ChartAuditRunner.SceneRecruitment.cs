@@ -5,20 +5,20 @@ using Godot;
 
 public partial class ChartAuditRunner {
     private void WriteSceneRecruitmentCensus(string phase) {
-        if (!OS.GetCmdlineUserArgs().Contains("--scene-recruitment-audit")) return;
+        if (!CmdlineUserArgs.Contains("--scene-recruitment-audit")) return;
         string dir = ProjectSettings.GlobalizePath("res://SimLogs");
         Directory.CreateDirectory(dir);
-        using var writer = new StreamWriter(Path.Combine(dir, $"{runName}-scene-recruitment-{phase}.csv"));
+        using var writer = CreateWriter(Path.Combine(dir, $"{runName}-scene-recruitment-{phase}.csv"));
         writer.WriteLine("labelId,artistId,week,year,phase,route,hqPlaceId,basePlaceId,originPlaceId,roadMiles,accessEvidence,explanation");
         foreach (var act in ArtistManager.Instance.GetAllArtists().OrderBy(a => a.artistId, StringComparer.Ordinal))
             foreach (var r in act.sceneRecruitmentHistory ?? new())
                 writer.WriteLine(string.Join(",", new[] { Csv(r.LabelId), Csv(r.ArtistId), r.Week.ToString(), r.Year.ToString(),
                     Csv(r.Phase), Csv(r.Route), Csv(r.HqPlaceId), Csv(r.BasePlaceId), Csv(r.OriginPlaceId),
                     r.RoadMiles?.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) ?? "", Csv(r.AccessEvidence), Csv(r.Explanation) }));
-        using var labels = new StreamWriter(Path.Combine(dir, $"{runName}-scene-recruitment-labels-{phase}.csv"));
+        using var labels = CreateWriter(Path.Combine(dir, $"{runName}-scene-recruitment-labels-{phase}.csv"));
         labels.WriteLine("labelId,tier,hqPlaceId,active,rosterSize,operatingTarget,unfilledSlots,accessiblePool,discoverySlate");
         if (phase == "start" && LocalScenes.Recruitment) {
-            using var initialization = new StreamWriter(Path.Combine(dir, $"{runName}-scene-initialization-labels.csv"));
+            using var initialization = CreateWriter(Path.Combine(dir, $"{runName}-scene-initialization-labels.csv"));
             initialization.WriteLine("labelId,tier,hqPlaceId,target,filled,unfilled,accessiblePreferred,accessibleSecondary,accessibleAny,meanTrueQuality,strongActs");
             foreach (var label in ChartManager.Instance.GetAllLabels().OrderBy(l => l.labelId, StringComparer.Ordinal)) {
                 if (!RosterManager.Instance.SceneInitialization.TryGetValue(label.labelId, out var o)) continue;
@@ -27,7 +27,7 @@ public partial class ChartAuditRunner {
                     o.AccessiblePreferred.ToString(), o.AccessibleSecondary.ToString(), o.AccessibleAny.ToString(),
                     o.MeanQuality.ToString("F6", System.Globalization.CultureInfo.InvariantCulture), o.StrongActs.ToString() }));
             }
-            using var appointments = new StreamWriter(Path.Combine(dir, $"{runName}-scene-initialization-appointments.csv"));
+            using var appointments = CreateWriter(Path.Combine(dir, $"{runName}-scene-initialization-appointments.csv"));
             appointments.WriteLine("round,labelId,artistId,slateSize,trueQuality,perceivedQuality");
             foreach (var a in RosterManager.Instance.SceneInitializationAppointments)
                 appointments.WriteLine(string.Join(",", new[] { a.Round.ToString(), Csv(a.LabelId), Csv(a.ArtistId), a.SlateSize.ToString(),

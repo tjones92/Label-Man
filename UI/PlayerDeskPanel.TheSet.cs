@@ -113,10 +113,7 @@ public partial class PlayerDeskPanel {
 		foreach (string line in scene.Room) beats.AddChild(GigLabel(line, PaperTheme.SerifItalic, 22, GigInk));
 		if (scene.SetSnapshot != null) beats.AddChild(GigLabel(scene.SetSnapshot, PaperTheme.Serif, 22, GigInk));
 
-		var decisions = new VBoxContainer();
-		decisions.AddThemeConstantOverride("separation", 6);
-		tape.AddChild(GigRule());
-		tape.AddChild(decisions);
+		var decisions = Napkin(tape, scene.RoomName);
 
 		Control newBeat = null;
 		if (talk != null) {
@@ -125,7 +122,7 @@ public partial class PlayerDeskPanel {
 			else if (focusTalkReply || shownTalkLines != talk.Lines.Count) newBeat = lastReply;
 			shownTalkLines = talk.Lines.Count;
 		} else if (!setRevealed) {
-			var listen = GigButton("LISTEN CLOSELY", true);
+			var listen = NapkinButton("LISTEN CLOSELY", primary: true);
 			listen.Pressed += () => {
 				setRevealed = true;
 				focusSetBeat = true;
@@ -209,24 +206,26 @@ public partial class PlayerDeskPanel {
 
 		if (scene.Songs.Count == 0 && scene.SongsNote == null) return stage;
 		var setlist = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ShrinkBegin, CustomMinimumSize = new Vector2(440, 0) };
-		setlist.AddThemeStyleboxOverride("panel", GigPanel(new Color("21171aee"), new Color("966c4d"), 1, 18));
+		var leaf = PaperStyleBox.Sheet(new Color("d3c39f"), 22, 15, 12, new Color("8c7a55"));
+		leaf.Burn = 1f;
+		setlist.AddThemeStyleboxOverride("panel", leaf);
 		foreground.AddChild(setlist);
 		var list = new VBoxContainer();
 		list.AddThemeConstantOverride("separation", 7);
 		setlist.AddChild(list);
-		list.AddChild(GigLabel("THE SET", PaperTheme.TypedBold, 15, GigAmber));
+		list.AddChild(GigLabel("The set", PaperTheme.Lettering(LetteringStyle.Script), 27, new Color("7a2c22")));
 		foreach (var (song, original) in scene.Songs) {
 			var row = new HBoxContainer();
 			row.AddThemeConstantOverride("separation", 16);
-			var songName = GigLabel(song, PaperTheme.Serif, 19, GigInk);
+			var songName = GigLabel(song, PaperTheme.Elite, 19, Ink);
 			songName.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 			row.AddChild(songName);
-			var source = GigLabel(original ? "ORIGINAL" : "COVER", PaperTheme.TypedBold, 12, original ? GigAmber : GigMuted);
+			var source = GigLabel(original ? "ORIGINAL" : "COVER", PaperTheme.TypedBold, 13, original ? new Color("7a2c22") : new Color("5b4b35"));
 			source.AutowrapMode = TextServer.AutowrapMode.Off;
 			row.AddChild(source);
 			list.AddChild(row);
 		}
-		if (scene.SongsNote != null) list.AddChild(GigLabel(scene.SongsNote, PaperTheme.SerifItalic, 17, GigMuted));
+		if (scene.SongsNote != null) list.AddChild(GigLabel(scene.SongsNote, PaperTheme.SerifItalic, 17, new Color("5b4b35")));
 		return stage;
 	}
 
@@ -239,7 +238,7 @@ public partial class PlayerDeskPanel {
 			talk.Pressed += () => {
 				if (terms) {
 					DismissTheSet();
-					scoutingView = "ACT NOTEBOOK";
+					scoutingView = "CARD BOX";
 					FocusScoutingAct(id);
 				}
 				PressScoutingPrimary(desk, dossier, terms);
@@ -248,7 +247,7 @@ public partial class PlayerDeskPanel {
 		foreach (var companion in new[] { AfterSetCompanion.Act, AfterSetCompanion.Booker }) {
 			string companionName = desk.AfterSetDrinkCompanion(id, companion);
 			if (companionName == null) continue;
-			var drink = GigChoice(decisions, $"DRINK WITH {companionName.ToUpperInvariant()}", "30m · +1h fatigue");
+			var drink = GigChoice(decisions, $"DRINK WITH {companionName.ToUpperInvariant()}", "Half an hour, and an hour's more tiredness", written: "Have a drink with " + companionName);
 			drink.TooltipText = "Stay for 30 minutes and get to know them a little better. The drink adds one hour of fatigue.";
 			AddTonightPreview(drink, desk, desk.NowMinute + PlayerDesk.AfterSetDrinkMinutes, PlayerDesk.AfterSetDrinkDebt);
 			drink.Pressed += () => Act(() => {
@@ -260,13 +259,12 @@ public partial class PlayerDeskPanel {
 		}
 
 		string next = theSetQueue.Count > 1 ? desk.ScoutingDossiers.FirstOrDefault(d => d.ArtistId == theSetQueue[1])?.ArtistName : null;
-		var go = GigChoice(decisions, "LET THEM GO", next == null ? null : $"Next on the bill · {next}");
-		go.Pressed += () => {
+		DrawSetSorting(desk, dossier, artist, decisions, next, () => {
 			theSetQueue.Remove(id);
 			ResetSetBeat();
 			if (theSetQueue.Count == 0) scoutingView = "FIND A SET";
 			Refresh();
-		};
+		});
 	}
 
 	private (Control Opening, Control LastReply) DrawGigTalk(PlayerDesk desk, TalkScene talk, VBoxContainer beats, VBoxContainer decisions) {
@@ -286,11 +284,10 @@ public partial class PlayerDeskPanel {
 
 		beats.AddChild(GigLabel("WHAT DO YOU SAY", PaperTheme.TypedBold, 15, GigAmber));
 		foreach (var option in talk.Options) {
-			var choice = GigButton("▸  " + option.Line);
+			var choice = SpokenLine("▸  " + option.Line);
 			choice.Disabled = !option.Enabled;
 			choice.TooltipText = option.Enabled ? option.Cost ?? "" : option.Why ?? "";
 			choice.AddThemeColorOverride("font_disabled_color", GigMuted);
-			choice.AddThemeStyleboxOverride("disabled", GigPanel(GigGround, new Color("493039"), 1, 8));
 			if (option.Voice != ExecutiveVoice.None && option.Enabled)
 				choice.AddThemeColorOverride("font_color", GigVoiceColor(option.Voice));
 			var answer = new VBoxContainer();
@@ -298,32 +295,39 @@ public partial class PlayerDeskPanel {
 			beats.AddChild(answer);
 			answer.AddChild(choice);
 			string detail = option.Enabled ? option.Cost : option.Why;
-			if (!string.IsNullOrEmpty(detail))
-				answer.AddChild(GigLabel(detail, PaperTheme.SerifItalic, 17, GigMuted));
+			if (!string.IsNullOrEmpty(detail)) {
+				var cost = GigLabel(detail, PaperTheme.SerifItalic, 17, GigMuted);
+				cost.AddThemeStyleboxOverride("normal", new StyleBoxEmpty { ContentMarginLeft = 33 });
+				answer.AddChild(cost);
+			}
 			var verb = option.Verb;
 			if (option.Enabled) choice.Pressed += () => SayTalkLine(desk, talk.ArtistId, verb);
 		}
-		var end = GigButton("END THE CONVERSATION");
-		end.TooltipText = "Return to their card in the act notebook.";
+		var end = NapkinButton("END THE CONVERSATION");
+		end.TooltipText = "Return to their card in the card box.";
 		end.Pressed += () => EndTheTalk(desk, talk.ArtistId);
 		decisions.AddChild(end);
 		return (setting, lastReply);
 	}
 
-	private Button GigChoice(VBoxContainer into, string caption, string detail = null, bool primary = false) {
+	private Button GigChoice(VBoxContainer into, string caption, string detail = null, bool primary = false, string written = null) {
 		var row = new HBoxContainer();
-		row.AddThemeConstantOverride("separation", 10);
+		row.AddThemeConstantOverride("separation", 6);
 		into.AddChild(row);
-		var number = GigLabel($"{setChoices.Count + 1}.", PaperTheme.TypedBold, 16, GigAmber);
+		var number = GigLabel($"{setChoices.Count + 1}.", PaperTheme.Lettering(LetteringStyle.Script), 24, NapkinPen);
 		number.AutowrapMode = TextServer.AutowrapMode.Off;
-		number.CustomMinimumSize = new Vector2(28, 0);
+		number.CustomMinimumSize = new Vector2(24, 0);
 		row.AddChild(number);
 		var text = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-		text.AddThemeConstantOverride("separation", 2);
+		text.AddThemeConstantOverride("separation", -1);
 		row.AddChild(text);
-		if (detail != null) text.AddChild(GigLabel(detail, PaperTheme.SerifItalic, 16, GigMuted));
-		var button = GigButton(caption, primary);
+		var button = NapkinButton(caption, written, primary);
 		text.AddChild(button);
+		if (detail != null) {
+			var note = GigLabel(detail, PaperTheme.SerifItalic, 15, new Color("5b4b35"));
+			note.AddThemeStyleboxOverride("normal", new StyleBoxEmpty { ContentMarginLeft = 5 });
+			text.AddChild(note);
+		}
 		setChoices.Add(button);
 		return button;
 	}
@@ -353,7 +357,7 @@ public partial class PlayerDeskPanel {
 	public override void _UnhandledKeyInput(InputEvent input) {
 		if (liveSet?.IsVisibleInTree() != true || !setRevealed || PaperModal.IsOpen ||
 			input is not InputEventKey { Pressed: true, Echo: false, AltPressed: false, CtrlPressed: false, MetaPressed: false } key) return;
-		int index = key.Keycode switch { Key.Key1 => 0, Key.Key2 => 1, Key.Key3 => 2, Key.Key4 => 3, _ => -1 };
+		int index = key.Keycode switch { Key.Key1 => 0, Key.Key2 => 1, Key.Key3 => 2, Key.Key4 => 3, Key.Key5 => 4, Key.Key6 => 5, _ => -1 };
 		if (index < 0 || index >= setChoices.Count) return;
 		GetViewport().SetInputAsHandled();
 		setChoices[index].EmitSignal(Button.SignalName.Pressed);
@@ -378,6 +382,7 @@ public partial class PlayerDeskPanel {
 		ContentMarginLeft = inset, ContentMarginRight = inset, ContentMarginTop = inset, ContentMarginBottom = inset
 	};
 
+	// The rule is 2px: at 1px, a window smaller than 1080p drops one edge of some boxes and they look cut off.
 	private static Button GigButton(string caption, bool primary = false) {
 		var button = new Button { Text = caption, Alignment = HorizontalAlignment.Left, CustomMinimumSize = new Vector2(110, 35),
 			AutowrapMode = TextServer.AutowrapMode.WordSmart, MouseDefaultCursorShape = CursorShape.PointingHand };
@@ -385,10 +390,10 @@ public partial class PlayerDeskPanel {
 		button.AddThemeFontSizeOverride("font_size", 15);
 		button.AddThemeColorOverride("font_color", primary ? GigAmber : GigInk);
 		foreach (string state in new[] { "hover", "pressed", "focus" }) button.AddThemeColorOverride("font_" + state + "_color", GigInk);
-		button.AddThemeStyleboxOverride("normal", GigPanel(primary ? new Color("39272b") : GigTape, new Color("765346"), 1, 8));
-		button.AddThemeStyleboxOverride("hover", GigPanel(new Color("49323a"), GigAmber, 1, 8));
-		button.AddThemeStyleboxOverride("pressed", GigPanel(new Color("523e3d"), GigAmber, 1, 8));
-		button.AddThemeStyleboxOverride("focus", GigPanel(new Color(0, 0, 0, 0), GigAmber, 1, 8));
+		button.AddThemeStyleboxOverride("normal", GigPanel(primary ? new Color("39272b") : GigTape, new Color("765346"), 2, 8));
+		button.AddThemeStyleboxOverride("hover", GigPanel(new Color("49323a"), GigAmber, 2, 8));
+		button.AddThemeStyleboxOverride("pressed", GigPanel(new Color("523e3d"), GigAmber, 2, 8));
+		button.AddThemeStyleboxOverride("focus", GigPanel(new Color(0, 0, 0, 0), GigAmber, 2, 8));
 		return button;
 	}
 }

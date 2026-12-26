@@ -11,34 +11,23 @@ public partial class PlayerDeskPanel {
 
 	private static string SheetDay(GameDate date) => $"{date.ShortMonthName} {date.day}";
 
-	/// <summary>Staff directive §9: cash in the drawer, committed before the first, expected by then and what the bank
-	/// will see, side by side; then each of them line by line.</summary>
+	/// <summary>Staff directive §9: the drawer, less what's committed before the first, down to what the bank will see; then
+	/// what's committed and what's expected, line by line.</summary>
 	private void DrawCashSheet(PlayerDesk desk) {
 		var sheet = desk.BuildCashSheet();
 		if (sheet == null) return;
 		string first = SheetDay(sheet.Check);
 		FileHeading("CASH SHEET", $"To the bank's check, {first}", AccountsInk);
 
-		var figures = new HBoxContainer();
-		figures.AddThemeConstantOverride("separation", 28);
-		content.AddChild(figures);
-		void Figure(string caption, float amount, Color ink) {
-			var box = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-			box.AddThemeConstantOverride("separation", 2);
-			box.AddChild(FileText(caption, PaperTheme.Print, 14, Ink));
-			box.AddChild(FileText(Dollars(amount), PaperTheme.TypedBold, 32, ink));
-			figures.AddChild(box);
-		}
-		Figure("CASH IN DRAWER", sheet.Drawer, sheet.Drawer < 0 ? CashRed : AccountsInk);
-		Figure("COMMITTED BEFORE THE CHECK", sheet.CommittedTotal, Ink);
-		Figure("EXPECTED BY THEN", sheet.ExpectedTotal, Ink);
-		Figure("AFTER THE BANK'S CHECK", sheet.CashAfter, sheet.CashAfter < 0 ? CashRed : AccountsInk);
-
-		var sum = new VBoxContainer();
+		// The sum once, ruled like the columns under it.
+		var sum = new VBoxContainer { CustomMinimumSize = new Vector2(620, 0), SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+		sum.AddThemeConstantOverride("separation", 0);
 		content.AddChild(sum);
-		AccountNote(sum, $"{Dollars(sheet.Drawer)} in the drawer, less {Dollars(sheet.CommittedTotal)} committed" +
-			(sheet.Royalties > .005f ? $", plus {Dollars(sheet.Royalties)} from the performing-rights society that morning" : "") +
-			$", leaves {Dollars(sheet.CashAfter)}: {sheet.Outcome}.", sheet.CashAfter < 0 ? CashRed : null);
+		AccountLine(sum, "In the drawer", Dollars(sheet.Drawer), ink: sheet.Drawer < 0 ? CashRed : null);
+		AccountLine(sum, "Less committed before the check", Dollars(sheet.CommittedTotal));
+		if (sheet.Royalties > .005f) AccountLine(sum, "Plus the performing-rights society, that morning", Dollars(sheet.Royalties));
+		AccountLine(sum, "Left when the bank looks", Dollars(sheet.CashAfter), total: true, ink: sheet.CashAfter < 0 ? CashRed : null);
+		AccountNote(sum, $"The bank's verdict: {sheet.Outcome}.", sheet.CashAfter < 0 ? CashRed : null);
 		if (sheet.ExpectedTotal - sheet.Royalties > .005f)
 			AccountNote(sum, "Money still on its way isn't counted until the bank has it.");
 

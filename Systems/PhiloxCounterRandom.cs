@@ -16,11 +16,14 @@ internal static class PhiloxCounterRandom {
     // Separate fields occupy separate counter words. IDs must retain their meaning
     // between experiments; list positions and iteration order are never inputs.
     internal static double Unit(ulong seed, string entityId, string regionId, int week, uint decision) {
-        ulong entity = Identity(entityId), key = seed ^ Identity(regionId);
-        var block = Block((uint)entity, (uint)(entity >> 32), unchecked((uint)week), decision, (uint)key, (uint)(key >> 32));
+        return Unit(seed, Identity(entityId), Identity(regionId), week, decision);
+    }
+    internal static double Unit(ulong seed, ulong entityHash, ulong regionHash, int week, uint decision) {
+        ulong key = seed ^ regionHash;
+        var block = Block((uint)entityHash, (uint)(entityHash >> 32), unchecked((uint)week), decision, (uint)key, (uint)(key >> 32));
         return (((ulong)block.A << 21) | (block.B >> 11)) * (1.0 / 9007199254740992.0);
     }
-    private static ulong Identity(string value) {
+    internal static ulong Identity(string value) {
         ulong hash = 14695981039346656037UL;
         foreach (char character in value) { hash ^= character; hash = unchecked(hash * 1099511628211UL); }
         return hash;

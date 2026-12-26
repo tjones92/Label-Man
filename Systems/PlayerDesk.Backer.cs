@@ -219,11 +219,11 @@ public partial class PlayerDesk {
 					"a signed act and something recorded he can picture in his machines");
 			}
 			case FoundingArchetype.PawnShopOwner:
-				return new(BackerSource.MerchantLender, SceneRoomCharacter.PersonName($"backer|lender|{home}"), "a merchant lender who advances against goods",
+				return new(BackerSource.MerchantLender, People.Named($"{BandLife.WorldSeed}|backer|lender|{home}", "lender", home).Full, "a merchant lender who advances against goods",
 					null, BackerCapacity(BackerSource.MerchantLender), "at the office", $"{BackerOfficeFromHour} a.m. to {BackerOfficeUntilHour - 12} p.m.",
 					"a signed act; your pressed stock stands as security");
 			default:
-				return new(BackerSource.PrivateBacker, SceneRoomCharacter.PersonName($"backer|private|{home}"), "a private backer a trade contact put you onto",
+				return new(BackerSource.PrivateBacker, People.Named($"{BandLife.WorldSeed}|backer|private|{home}", "office", home).Full, "a private backer a trade contact put you onto",
 					null, BackerCapacity(BackerSource.PrivateBacker), "at the office", $"{BackerOfficeFromHour} a.m. to {BackerOfficeUntilHour - 12} p.m.",
 					"a signed act and a realistic budget");
 		}

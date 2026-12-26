@@ -175,8 +175,37 @@ public partial class PlayerDesk {
 
 	// ---- the government ---------------------------------------------------------------------------------------------
 
+	/// <summary>47 U.S.C. § 508 took effect Sept. 13, 1960, making undisclosed payola a federal crime (up to $10,000 / 1 yr).</summary>
+	public static readonly GameDate PayolaStatuteDate = new(1960, 9, 13);
+	public bool CriminalPayolaLaw => TimeManager.Instance.CurrentDate >= PayolaStatuteDate;
+
 	/// <summary>An order to stop, signed or entered against you. A second time costs money.</summary>
 	public bool UnderOrder => Legal.OrderSigned > 0;
+
+	public bool HasNoPayolaAffidavit(string stationId) =>
+		!string.IsNullOrEmpty(stationId) && secretary?.Account?.Legal?.NoPayolaAffidavits?.Contains(stationId) == true;
+
+	/// <summary>Signs a station's mandatory written "no-payola" affidavit. Gives station compliance trust (+rapport and
+	/// +12% promo mailing landing chance post-Sept. 1960), while paying cash afterward converts a § 508 bust into a willful
+	/// false-affidavit violation.</summary>
+	public bool SignNoPayolaAffidavit(string stationId, out string message) {
+		if (!RequirePhysicalOffice(out message)) return false;
+		if (string.IsNullOrEmpty(stationId)) { message = "Pick a station first."; return false; }
+		if (HasNoPayolaAffidavit(stationId)) { message = "Your affidavit is already on file with that station."; return false; }
+		if (!DeskSpendMinutes(5)) { message = "There isn't time to sign it today."; return false; }
+		Legal.NoPayolaAffidavits.Add(stationId);
+		var station = ChartManager.Instance?.GetRadioStation(stationId);
+		if (station?.rt != null && Label != null) {
+			float prev = station.rt.labelRapport.GetValueOrDefault(Label.labelId);
+			station.rt.labelRapport[Label.labelId] = Math.Min(1f, prev + 0.08f);
+		}
+		string call = station?.callsign ?? stationId;
+		message = $"Signed and mailed a written no-payola affidavit to {call}. Compliance opens their door — paying cash there now risks willful § 508 charges.";
+		AddOfficePaper($"No-payola affidavit · {call}", message);
+		Note(message);
+		Changed?.Invoke();
+		return true;
+	}
 
 	private void NotePayolaBust(string station) => Legal.Busts.Add(new() { Day = SceneDay, Station = station });
 
@@ -184,6 +213,19 @@ public partial class PlayerDesk {
 		if (Legal.Busts.LastOrDefault() is not { } bust || Legal.Matters.Any(m => m.Kind == MatterKind.Payola && (Live(m) || m.OpenedDay >= bust.Day)) || SceneDay - bust.Day < 20) return;
 		bool again = UnderOrder && bust.Day > Legal.OrderSigned;
 		if (UnderOrder && !again) return;
+		bool criminal = LocalSceneRoomService.Date(bust.Day) >= PayolaStatuteDate;
+		string stationId = ChartManager.Instance?.AllReporterStations?.FirstOrDefault(s => s.callsign == bust.Station)?.stationId;
+		bool brokeAffidavit = criminal && HasNoPayolaAffidavit(stationId);
+		if (criminal) {
+			float fine = brokeAffidavit ? 5000f : again ? 3500f : 2500f;
+			OpenMatter(new LegalMatter { Kind = MatterKind.Payola, Other = "U.S. Department of Justice",
+				Cause = $"Undisclosed payment at {bust.Station} on {DayText(bust.Day)} after 47 U.S.C. § 508 took effect." +
+					(brokeAffidavit ? " A signed no-payola affidavit was on file with the station." : again ? " You were already under an FTC order." : ""),
+				Claim = "Pursuant to 47 U.S.C. § 508 (effective Sept. 13, 1960), undisclosed payment to induce broadcast airplay is a federal offense punishable by up to $10,000 fine and/or one year imprisonment per violation." +
+					(brokeAffidavit ? " A false written no-payola affidavit was submitted to the licensee." : ""),
+				Principal = fine * 0.5f, Demand = fine, Exposure = 10000f, Strength = brokeAffidavit ? .95f : .88f }, "Criminal Division");
+			return;
+		}
 		OpenMatter(new LegalMatter { Kind = MatterKind.Payola, Other = "The Federal Trade Commission",
 			Cause = $"You were caught paying at {bust.Station} on {DayText(bust.Day)}." + (again ? " You were already under an order to stop." : ""),
 			Claim = "The Commission has reason to believe that your company has made payments to disc jockeys to induce the broadcast of phonograph records without disclosure to the listening public, which is an unfair and deceptive practice. " +
@@ -212,8 +254,8 @@ public partial class PlayerDesk {
 	/// <summary>Records of yours somebody is pressing without you, and where.</summary>
 	public IEnumerable<(string RecordId, string RegionId, string Title, string Region)> PiratedRecords => industryJobs.Where(j => j.Kind == DecisionCallKind.BootlegAlert && j.Until > SceneDay)
 		.Select(j => (j.RecordId, j.RegionId, TitleForRecord(j.RecordId), RegionText(j.RegionId)));
-	/// <summary>A counterfeit label became a federal matter in October 1962.</summary>
-	public bool FederalCounterfeitLaw => TimeManager.Instance.CurrentDate >= new GameDate(1962, 10, 5);
+	/// <summary>A counterfeit label became a federal crime on Oct. 9, 1962 (Public Law 87-773, 18 U.S.C. § 2318).</summary>
+	public bool FederalCounterfeitLaw => TimeManager.Instance.CurrentDate >= new GameDate(1962, 10, 9);
 
 	public bool CallFederalMen(string recordId, string regionId, out string message) {
 		if (!RequireOfficeStaffAction(out message)) return false;
@@ -241,18 +283,35 @@ public partial class PlayerDesk {
 		return true;
 	}
 
+	/// <summary>Out-of-state distributors escape home-court personal jurisdiction (Tiffany Records v. M. B. Krupp, 1969),
+	/// forcing the label to retain local counsel in the defaulting distributor's state.</summary>
+	public const float LocalCounselRetainer = 175f;
+	public bool IsOutOfStateHouse(string distributorId) =>
+		HouseFor(distributorId) is { } h && !string.IsNullOrEmpty(h.regionId) && !string.Equals(h.regionId, Label?.homeRegion, StringComparison.Ordinal);
+	public float ShortSuitCost(OfficeShortPayment item) =>
+		SuitFilingFee + (item != null && IsOutOfStateHouse(item.DistributorId) ? LocalCounselRetainer : 0f);
+
 	/// <summary>A house that paid short and wouldn't make it good.</summary>
-	public string ShortSuitBlock(OfficeShortPayment item) => item.Owed < SuitFilingFee ? "It isn't worth the filing fee." : Label.cashReserves < SuitFilingFee ? $"It costs ${SuitFilingFee:F0} to file." : null;
+	public string ShortSuitBlock(OfficeShortPayment item) {
+		float cost = ShortSuitCost(item);
+		bool foreign = IsOutOfStateHouse(item.DistributorId);
+		if (item.Owed < cost) return foreign ? $"Out-of-state suit takes local counsel (${cost:F0}); not worth chasing ${item.Owed:F2}." : "It isn't worth the filing fee.";
+		return Label.cashReserves < cost ? (foreign ? $"Out-of-state suit needs ${cost:F0} (${SuitFilingFee:F0} filing + ${LocalCounselRetainer:F0} local counsel)." : $"It costs ${cost:F0} to file.") : null;
+	}
 
 	public bool SueShortHouse(string id, out string message) {
 		if (!RequirePhysicalOffice(out message)) return false;
 		var item = Office.ShortPayments.FirstOrDefault(s => s.Id == id);
 		if (item == null) { message = "That's settled."; return false; }
 		if (ShortSuitBlock(item) is { } block) { message = block; return false; }
+		bool foreign = IsOutOfStateHouse(item.DistributorId);
 		if (!SpendOnSuit(out message)) return false;
+		if (foreign) OfficeExpense(LocalCounselRetainer);
 		Office.ShortPayments.Remove(item);
-		OpenSuit(new LegalMatter { Kind = MatterKind.FalseCount, Other = item.House, OtherId = item.DistributorId, Principal = item.Owed, Demand = item.Owed, Exposure = item.Owed * 1.5f, Strength = .78f,
-			Cause = $"{item.House} paid ${item.Face - item.Owed:N2} on an invoice for ${item.Face:N2}, and you have the receipts." }, out message);
+		string where = foreign ? " (filed via local counsel in their state)" : "";
+		OpenSuit(new LegalMatter { Kind = MatterKind.FalseCount, Other = item.House, OtherId = item.DistributorId, Principal = item.Owed, Demand = item.Owed, Exposure = item.Owed * 1.5f, Strength = foreign ? .72f : .78f,
+			Cause = $"{item.House} paid ${item.Face - item.Owed:N2} on an invoice for ${item.Face:N2}, and you have the receipts.{where}" }, out message);
+		if (foreign) message += $" Local counsel retainer: ${LocalCounselRetainer:F0}.";
 		return true;
 	}
 }

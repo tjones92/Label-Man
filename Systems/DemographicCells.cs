@@ -71,15 +71,40 @@ internal static partial class DemographicCells {
 
 	/// <summary>Radio hours a day per person (answer 1, provisional): teen girls 2.3 rising to 3.0 by 1964, teen boys
 	/// 1.9 to 2.6, women 20-49 2.4, men 1.8, 50 and over 1.5; Black cells x 1.4. Under 12: 0 (household, not built).</summary>
-	internal static double Hours(in Cell cell, int year) {
+	internal static double Hours(in Cell cell, int year) => HoursTable(year)[(cell.Cohort * Sexes + cell.Sex) * Races + cell.Race];
+
+	private static readonly Dictionary<int, double[]> hoursByYear = new();
+
+	/// <summary>Cached Hours(cell, year) indexed by cellIndex / Urbans = (cohort * Sexes + sex) * Races + race.</summary>
+	internal static double[] HoursTable(int year) {
+		if (hoursByYear.TryGetValue(year, out var table)) return table;
+		table = new double[FanCohorts.Count * Sexes * Races];
 		double ramp = Math.Clamp((year - 1960) / 4d, 0, 1);
-		bool female = cell.Sex == 0;
-		double h = OverBand(cell.Cohort, year, age =>
-			age < 12 ? 0
-			: age < 20 ? (female ? 2.3 + .7 * ramp : 1.9 + .7 * ramp)
-			: age < 50 ? (female ? 2.4 : 1.8)
-			: 1.5);
-		return cell.Race == 0 ? h * 1.4 : h;
+		for (int c = 0; c < FanCohorts.Count; c++) {
+			for (int sex = 0; sex < Sexes; sex++) {
+				bool female = sex == 0;
+				double h = OverBand(c, year, age =>
+					age < 12 ? 0
+					: age < 20 ? (female ? 2.3 + .7 * ramp : 1.9 + .7 * ramp)
+					: age < 50 ? (female ? 2.4 : 1.8)
+					: 1.5);
+				for (int race = 0; race < Races; race++)
+					table[(c * Sexes + sex) * Races + race] = race == 0 ? h * 1.4 : h;
+			}
+		}
+		hoursByYear[year] = table;
+		return table;
+	}
+
+	private static readonly Dictionary<int, bool[]> youthCohortByYear = new();
+
+	/// <summary>Whether each cohort's mid-age is under 20 in <paramref name="year"/> (156-week forget half-life vs 277).</summary>
+	internal static bool[] YouthCohorts(int year) {
+		if (youthCohortByYear.TryGetValue(year, out var table)) return table;
+		table = new bool[FanCohorts.Count];
+		for (int c = 0; c < FanCohorts.Count; c++) table[c] = AudienceLedger.MidAge(c, year) < 20;
+		youthCohortByYear[year] = table;
+		return table;
 	}
 
 	/// <summary>Weeks for half of a cell's knowledge of a name to fade: youth forget faster (provisional).</summary>
@@ -171,6 +196,16 @@ internal static partial class DemographicCells {
 	};
 
 	internal static readonly StationFormat[] Formats = Enum.GetValues<StationFormat>();
+	private static readonly int[] formatIndex = BuildFormatIndex();
+	private static int[] BuildFormatIndex() {
+		int max = 0;
+		foreach (var f in Formats) if ((int)f > max) max = (int)f;
+		var map = new int[max + 1];
+		Array.Fill(map, -1);
+		for (int i = 0; i < Formats.Length; i++) map[(int)Formats[i]] = i;
+		return map;
+	}
+	internal static int FormatIndex(StationFormat f) => formatIndex[(int)f];
 
 	/// <summary>Each cell's share of its listening on each format, [cell, format] in <see cref="Formats"/> order:
 	/// P(f | d) = sum over s of P(s | d) x P(f | s), with P(f | s) proportional to membership x dial share. Rows sum to 1
@@ -228,14 +263,21 @@ internal static partial class DemographicCells {
 		for (int b = FanCohorts.BirthFirst[cell.Cohort]; b <= FanCohorts.BirthLast[cell.Cohort]; b++) {
 			double age = year - b;
 			if (age < 12) continue;
-			double[] s = age < 20 ? (female ? new[] { .15, .10, .40, .35 } : new[] { .15, .10, .35, .40 })
-				: age < 50 ? (female ? new[] { .30, .40, .20, .10 } : new[] { .40, .15, .35, .10 })
-				: new[] { .35, .35, .20, .10 };
-			if (summer && age < 20) {
-				double mid = female ? .30 : .25, rest = (1 - mid) / (1 - s[1]);
-				s = new[] { s[0] * rest, mid, s[2] * rest, s[3] * rest };
+			double s0, s1, s2, s3;
+			if (age < 20) {
+				if (female) { s0 = .15; s1 = .10; s2 = .40; s3 = .35; }
+				else { s0 = .15; s1 = .10; s2 = .35; s3 = .40; }
+				if (summer) {
+					double mid = female ? .30 : .25, rest = (1 - mid) / (1 - s1);
+					s0 *= rest; s1 = mid; s2 *= rest; s3 *= rest;
+				}
+			} else if (age < 50) {
+				if (female) { s0 = .30; s1 = .40; s2 = .20; s3 = .10; }
+				else { s0 = .40; s1 = .15; s2 = .35; s3 = .10; }
+			} else {
+				s0 = .35; s1 = .35; s2 = .20; s3 = .10;
 			}
-			for (int t = 0; t < Dayparts; t++) sum[t] += s[t];
+			sum[0] += s0; sum[1] += s1; sum[2] += s2; sum[3] += s3;
 			total++;
 		}
 		if (total > 0) for (int t = 0; t < Dayparts; t++) sum[t] /= total;
@@ -270,5 +312,5 @@ internal static partial class DemographicCells {
 		_ => .6,
 	};
 
-	internal static void ClearForChecks() { rakes.Clear(); }
+	internal static void ClearForChecks() { rakes.Clear(); hoursByYear.Clear(); youthCohortByYear.Clear(); }
 }

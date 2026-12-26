@@ -28,6 +28,44 @@ $godot = 'C:\Users\grohl\Downloads\Godot_v4.7-stable_mono_win64\Godot_v4.7-stabl
   artifacts. The post-completion `MissingSingletonsTemp.cs` autoload diagnostic is
   non-fatal *only* when those conditions hold.
 
+## Reading a performance profile
+
+Add `--profile-performance` to the existing audit arguments after `--`. Keep the same seed, economic
+flags, output mode and GC settings when comparing builds. `RunSimulationBenchmark.ps1` enables the
+profiler automatically. Its default uses calibration output. Add `-Detailed` for full telemetry and
+pass `--default-simulation-profile` in `-ExtraArgs` when benchmarking the game's default economy.
+
+`SimLogs/<run>-performance-profile.csv` reports totals for each 52-week block and any partial final
+block. Divide by `measuredWeeks` to compare blocks of different lengths. `wallSeconds` measures the
+audit loop. The benchmark wrapper's elapsed time also includes startup and shutdown. Timing and
+allocation values depend on the machine, so exclude the profile from replay comparisons.
+
+Each phase reports elapsed seconds and MB allocated on the simulation thread. Parent phases
+include their children, and GC pauses can overlap any phase. Read the timing groups as follows.
+
+- `competitorWeekSeconds` includes `WritingMarket`, `processDueAlbumProjectsSeconds`, `WeeklyReleases`,
+  `SoundtrackOrigination`, `RecordCampaigns`, `MasterDeals`, `TownHitLines`, `Backers` and `ChartProvenLines`.
+  `WritingDemoSupply` and `WritingReturningClients` are inside `WritingMarket`. `WriterQuotes`
+  counts individual offers priced across all callers, including repeat quotes for the same supplier.
+- Within `WeeklyReleases`, compare `ProgrammeMaintenance`, `ProgrammePlanning`, `ProgrammeBreakouts`,
+  `ProgrammeMaterialSearch`, `ProgrammePreparation`, `ProgrammeIssue` and `ProgrammeResources`.
+  Preparation includes `ProgrammeProjectReview`, `ProgrammeLpAssembly`, `ProgrammeSingleRecording`
+  and `ProgrammeAlbumRecording`. Recording includes the material selection it triggers.
+  For new album cuts, `AlbumTrackTitles`, `AlbumTrackMaterial` and `AlbumTrackMetadata` time
+  title generation, material selection and master registration across all album calls.
+  `AlbumTrackAttempts` includes slots where no material was accepted. `AlbumTrackMaterial`
+  overlaps the global `MaterialSelection` total.
+  `ProgrammePoolFilter` is inside material search. Compare `ProgrammePoolAccessible` with
+  `ProgrammePoolEntries` before the genre preference and the four draws. `ProfessionalVisibility`
+  aggregates separate visibility scans across callers. `VisibilityAccepted` and `VisibilityEntries`
+  count their results and inputs. These counts include repeated visits to a song.
+- Within `Playlists`, compare `PlaylistScoring`, `PlaylistResolution` and `PlaylistCommit`. Scoring
+  includes meeting setup and rejections. `PlaylistScored` counts candidates reaching the DJ score
+  out of `PlaylistCandidates` across all `PlaylistMeetings`, including any shadow meetings.
+  `CellExposure` runs later inside `RegionalState`.
+- `populationLifecycleSeconds` includes `BandLifeWeek`, which includes `AiTouring`.
+  `TouringActWeeks` counts eligible act evaluations, including decisions to stay home.
+
 ## Failure signature: "Cannot instantiate C# script"
 
 If a run dies immediately with a wall of

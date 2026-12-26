@@ -75,6 +75,7 @@ public partial class PlayerDesk {
             take.EngineerDetail = source.EngineerDetail;
         }
         if (!SpendStudioWork(session, minutes, $"{cut.Choice.Title}: new vocal over take {source.Number}'s backing", out message, false)) return false;
+        CreditStudioWork(session, minutes);
         cut.Takes.Add(take); session.WorkloadMinutes += minutes * .7f; session.Work.PassesUsed++;
         StudioTakeEvidence.Observe(session, cut, side, session.ProducerCraft, session.StudioPerformance);
         message = $"Take {number}: a new vocal over take {source.Number}'s backing. Take {source.Number} stays as it was.";
@@ -144,6 +145,7 @@ public partial class PlayerDesk {
         take.Work.Incident = StudioIncident.None; take.Work.IncidentNote = null; take.Work.IncidentPersonId = null; take.Work.Erased = false;
         take.Work.Parts = (source.Work.Parts ?? new()).Append(part).ToList();
         if (!SpendStudioWork(session, minutes, $"{cut.Choice.Title}: {OverdubPartName(part).ToLowerInvariant()} onto take {source.Number}'s spare track", out message, false)) return false;
+        CreditStudioWork(session, minutes);
         cut.Takes.Add(take); session.WorkloadMinutes += minutes * .3f;
         StudioTakeEvidence.Observe(session, cut, side, session.ProducerCraft, session.StudioPerformance);
         message = $"Take {number}: take {source.Number} with {OverdubPartName(part).ToLowerInvariant()} added. Take {source.Number} stays as it was.";

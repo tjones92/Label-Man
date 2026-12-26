@@ -26,6 +26,9 @@ public partial class ChartUI : Control
 	// The trade sheet prints several lists; the tabs on its right edge choose which one is on the page.
 	private TradeChartKind kind = TradeChartKind.Hot100;
 	private string regionId;
+	// --town-charts: the town whose survey is on the page, and its chips (rebuilt as the player learns of new towns).
+	private string townId;
+	private HBoxContainer townRow;
 	private TradeChartView view = new();
 	private readonly Dictionary<TradeChartKind, Button> tabButtons = new();
 	private readonly Dictionary<string, Button> regionButtons = new();
@@ -40,6 +43,8 @@ public partial class ChartUI : Control
 		{ TradeChartKind.EasyListening, new Color("4f5c2c") }, // olive
 		{ TradeChartKind.RegionalCounter, new Color("446269") },
 		{ TradeChartKind.Regional, new Color("2f5560") },      // slate teal
+		{ TradeChartKind.TownSurvey, new Color("3d4f6b") },
+		{ TradeChartKind.Breakouts, new Color("7a4a2a") },
 	};
 
 	public override void _Ready()
@@ -175,7 +180,8 @@ public partial class ChartUI : Control
 
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		if (regionId == null) regionId = ChartManager.Instance?.GetAllRegions().FirstOrDefault()?.regionId;
-		view = TradeCharts.Build(kind, regionId, today);
+		if (kind == TradeChartKind.TownSurvey) RefreshTownRow();
+		view = TradeCharts.Build(kind, kind == TradeChartKind.TownSurvey ? townId : regionId, today);
 		int count = view.Rows.Count;
 		int pages = Math.Max(1, (count + ITEMS_PER_PAGE - 1) / ITEMS_PER_PAGE);
 		currentPage = Math.Clamp(currentPage, 0, pages - 1);
@@ -202,7 +208,7 @@ public partial class ChartUI : Control
 			{
 				TradeChartRow row = view.Rows[rowIndex];
 				slots[i].Visible = true;
-				slots[i].Populate(row.Record, row.Rank, row.LastRank, alternate);
+				slots[i].Populate(row.Record, row.Rank, row.LastRank, alternate, row.Mark);
 			}
 			else
 			{
@@ -233,6 +239,7 @@ public partial class ChartUI : Control
 				TooltipText = each == TradeChartKind.EasyListening ? "First printed July 1961." : ""
 			};
 			tab.Pressed += () => SelectKind(captured);
+			tab.Visible = TownSales.Enabled || each is not (TradeChartKind.TownSurvey or TradeChartKind.Breakouts);
 			column.AddChild(tab);
 			tabButtons[each] = tab;
 		}
@@ -264,6 +271,7 @@ public partial class ChartUI : Control
 				tab.AddThemeColorOverride(name, new Color("f6ecd0"));
 		}
 		if (regionRow != null) regionRow.Visible = kind is TradeChartKind.Regional or TradeChartKind.RegionalCounter;
+		if (townRow != null) townRow.Visible = kind == TradeChartKind.TownSurvey;
 		foreach (var pair in regionButtons)
 		{
 			bool open = pair.Key == regionId;
@@ -278,6 +286,42 @@ public partial class ChartUI : Control
 			foreach (string name in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_focus_color" })
 				chip.AddThemeColorOverride(name, open ? new Color("f6ecd0") : PaperTheme.Ink);
 		}
+	}
+
+	/// <summary>The towns whose survey the player can read, as chips where the market chips sit.</summary>
+	private void RefreshTownRow()
+	{
+		List<string> towns = PlayerDesk.Instance?.ReadableTowns() ?? new List<string>();
+		if (!towns.Contains(townId)) townId = towns.FirstOrDefault();
+		if (townRow != null) { RemoveChild(townRow); townRow.QueueFree(); }
+		townRow = new HBoxContainer { Name = "TownRow", Position = new Vector2(135f, 712f) };
+		townRow.AddThemeConstantOverride("separation", 8);
+		AddChild(townRow);
+		BehindRecordCard(townRow);
+		foreach (string town in towns)
+		{
+			string id = town;
+			var chip = new Button { Text = DistanceModel.GetCityById(id)?.name ?? id, FocusMode = FocusModeEnum.None,
+				MouseDefaultCursorShape = CursorShape.PointingHand };
+			StyleChip(chip, id == townId);
+			chip.AddThemeFontOverride("font", PaperTheme.SansSemiBold);
+			chip.AddThemeFontSizeOverride("font_size", 13);
+			chip.Pressed += () => { townId = id; currentPage = 0; UpdateDisplay(null); };
+			townRow.AddChild(chip);
+		}
+	}
+
+	private static void StyleChip(Button chip, bool open)
+	{
+		var box = new StyleBoxFlat {
+			BgColor = open ? TabInk[TradeChartKind.TownSurvey] : new Color("e4d6b0"),
+			BorderColor = new Color("6a4c29"), CornerRadiusTopLeft = 5, CornerRadiusTopRight = 5, CornerRadiusBottomLeft = 5, CornerRadiusBottomRight = 5,
+			BorderWidthLeft = 1, BorderWidthRight = 1, BorderWidthTop = 1, BorderWidthBottom = 1,
+			ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 5, ContentMarginBottom = 5
+		};
+		foreach (string state in new[] { "normal", "pressed", "disabled", "focus", "hover" }) chip.AddThemeStyleboxOverride(state, box);
+		foreach (string name in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_focus_color" })
+			chip.AddThemeColorOverride(name, open ? new Color("f6ecd0") : PaperTheme.Ink);
 	}
 
 	private void BuildRegionRow()

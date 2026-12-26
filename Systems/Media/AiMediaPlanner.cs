@@ -131,20 +131,20 @@ public static class AiMediaPlanner {
 	/// </summary>
 	public static bool Considers(TvProgram program, MediaPolicy policy, SimulatedArtist artist, Genre genre, int day, out string reason) {
 		reason = null;
-		float teen = MediaOutletCatalog.TeenFit(genre);
-		float u = MediaAtmosphere.Unit("ai-consider|" + program.Id + "|" + (artist?.artistId ?? "?") + "|" + day);
 		switch (policy) {
-			case MediaPolicy.SpecialistCommunity when program.Kind == TvProgramKind.NationalTeen && teen < 0.8f:
+			case MediaPolicy.SpecialistCommunity when program.Kind == TvProgramKind.NationalTeen && MediaOutletCatalog.TeenFit(genre) < 0.8f:
 				reason = "policy"; return false;
-			case MediaPolicy.ArtisticProtection when program.Method == PerformanceMethod.Mime && program.Kind != TvProgramKind.PrimetimeVariety && u < 0.4f:
+			case MediaPolicy.ArtisticProtection when program.Method == PerformanceMethod.Mime && program.Kind != TvProgramKind.PrimetimeVariety
+				&& MediaAtmosphere.UnitPipe("ai-consider", program.Id, artist?.artistId ?? "?", day) < 0.4f:
 				reason = "image"; return false;
-			case MediaPolicy.CautiousCrisis when program.Network != TvNetwork.Local && program.Kind == TvProgramKind.PrimetimeVariety && u < 0.6f:
+			case MediaPolicy.CautiousCrisis when program.Network != TvNetwork.Local && program.Kind == TvProgramKind.PrimetimeVariety
+				&& MediaAtmosphere.UnitPipe("ai-consider", program.Id, artist?.artistId ?? "?", day) < 0.6f:
 				reason = "crisis"; return false;
 		}
 		// The act's own say (§13 artist consent): a restless, ambitious act with control can refuse a pin-up date.
 		ArtistEvolutionProfile d = artist?.evolution;
 		if (artist?.artistCreativeControl == true && d != null && program.Kind != TvProgramKind.PrimetimeVariety && program.Method == PerformanceMethod.Mime
-			&& d.artisticAmbition > 0.7f && d.commercialPragmatism < 0.4f && MediaAtmosphere.Unit("ai-consent|" + program.Id + "|" + artist.artistId + "|" + day) < 0.5f) {
+			&& d.artisticAmbition > 0.7f && d.commercialPragmatism < 0.4f && MediaAtmosphere.UnitPipe("ai-consent", program.Id, artist.artistId, day) < 0.5f) {
 			reason = "consent"; return false;
 		}
 		return true;

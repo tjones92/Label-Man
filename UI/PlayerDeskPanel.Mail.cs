@@ -46,7 +46,7 @@ public partial class PlayerDeskPanel {
 		void Typed(string text, HorizontalAlignment align = HorizontalAlignment.Left) =>
 			page.AddChild(StageLabel(text, PaperTheme.Typed, 15, PaperTheme.Ink, true, align));
 
-		page.AddChild(LabelCrest.Letterhead(brand, letter.From, 48, 30, 400f));
+		page.AddChild(LabelCrest.Letterhead(brand, CompositionCatalogService.Billed(letter.From), 48, 30, 400f));
 		if (city != null) page.AddChild(StageLabel(city.ToUpperInvariant(), PaperTheme.Print, 12, brand.Pair.Ink, false, HorizontalAlignment.Center));
 		Typed(written.ToHeadlineString(), HorizontalAlignment.Right);
 		Typed($"{desk.Label.labelName}\n{desk.CityName(desk.Label.homeCityId)}");
@@ -56,7 +56,7 @@ public partial class PlayerDeskPanel {
 		page.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
 		Typed("Very truly yours,");
 		page.AddChild(StageLabel(PlayerDesk.LetterInitials(letter.LabelId ?? letter.From), PaperTheme.Lettering(LetteringStyle.Script), 40, new Color("2a3a6b"), false));
-		Typed($"{letter.Department ?? "Artists & Repertoire"}\n{letter.From}");
+		Typed($"{letter.Department ?? "Artists & Repertoire"}\n{CompositionCatalogService.Billed(letter.From)}");
 
 		var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };
 		var file = new Button {
@@ -92,7 +92,7 @@ public partial class PlayerDeskPanel {
 		foreach (var order in desk.TestPressings().ToList())
 			Row($"A flat square mailer from the plant. Test pressing, \"{desk.TitleForRecord(order.RecordId)}\".", ("PLAY OR ANSWER", () => OpenTestPressing(desk, order.RecordId)));
 		foreach (var letter in desk.UnopenedLetters.ToList())
-			Row($"A letter from {letter.From}.", ("OPEN IT", () => {
+			Row(CompositionCatalogService.Billed($"A letter from {letter.From}."), ("OPEN IT", () => {
 				desk.OpenLetter(letter);
 				Refresh();
 				ReadLetter(desk, letter);

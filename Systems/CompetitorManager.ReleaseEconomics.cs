@@ -41,7 +41,8 @@ public partial class CompetitorManager {
 			plan.strategy == ReleaseStrategy.AlbumWithPromo ? projectProfit : albumProfit;
 		bool commit = ReleaseAllInEconomics.ShouldCommit(selected) &&
 			(plan.format != ReleaseFormat.Album || ReleaseAllInEconomics.ShouldCommit(albumProfit));
-		OnReleaseProfitGate?.Invoke(new() {
+		if (OnReleaseProfitGate != null)
+		OnReleaseProfitGate.Invoke(new() {
 			LabelId = label.labelId, ArtistId = artist.artistId, Year = year, Week = pipelineWeek,
 			Genre = genre.ToString(), CareerState = artist.careerState.ToString(), Strategy = plan.strategy.ToString(),
 			ExpectedCampaign = plan.expectedMarketingBudget, SingleProfit = plan.projectedOrphanSingleNet,
@@ -66,7 +67,8 @@ public partial class CompetitorManager {
 		if (runtime?.sunkMarketingCost == null) return;
 		runtime.sunkMarketingCost = Mathf.Max(0f, actualMarketing);
 		runtime.releaseTimeOpportunityScale = Mathf.Max(1f, Mathf.Max(Mathf.Abs(runtime.releaseTimeExpectedNet), runtime.SunkReleaseCost));
-		OnReleaseCampaignCost?.Invoke(new() {
+		if (OnReleaseCampaignCost != null)
+		OnReleaseCampaignCost.Invoke(new() {
 			RecordId = runtime.baseRecord.recordId, LabelId = runtime.baseRecord.labelId,
 			Production = runtime.sunkProductionCost, Marketing = runtime.sunkMarketingCost.Value,
 			ExpectedNet = runtime.releaseTimeExpectedNet

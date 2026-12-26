@@ -204,7 +204,16 @@ public partial class CompetitorManager {
 		var released = new List<AlbumTrack>();
 		foreach (string id in plan.ReleasedMasterIds) {
 			if (ChartManager.Instance.TryResolveTrackSnapshot(id, out AlbumTrack track, out _)) released.Add(track);
-			else if (ProgrammeState?.OpeningMasters?.Values.SelectMany(x => x).FirstOrDefault(x => x.sourceRecordId == id) is { } opening) released.Add(opening);
+			else if (ProgrammeState?.OpeningMasters != null) {
+				AlbumTrack found = null;
+				if (id != null && id.StartsWith("opening:", StringComparison.Ordinal)) {
+					int sep = id.IndexOf(':', 8);
+					if (sep > 8 && ProgrammeState.OpeningMasters.TryGetValue(id.Substring(8, sep - 8), out var tracks))
+						found = tracks.FirstOrDefault(x => x.sourceRecordId == id);
+				}
+				found ??= ProgrammeState.OpeningMasters.Values.SelectMany(x => x).FirstOrDefault(x => x.sourceRecordId == id);
+				if (found != null) released.Add(found);
+			}
 		}
 		var shelf = ProgrammeState?.Shelf ?? new List<ShelvedMaster>();
 		var shelved = plan.ShelvedMasterIds.Select(id => shelf.FirstOrDefault(s => s.Record.recordId == id)).Where(s => s != null)

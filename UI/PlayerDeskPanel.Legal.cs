@@ -24,20 +24,14 @@ public partial class PlayerDeskPanel {
 
 	private void DrawLegal(PlayerDesk desk) {
 		DrawCreditors(desk);
+		DrawTaxes(desk);
+		DrawMobVisits(desk);
+		DrawLifecycleEvents(desk);
 		DrawBans(desk);
-		Heading("OPEN FOLDERS");
+		Section("OPEN FOLDERS");
 		var open = desk.OpenMatters.ToList();
-		if (open.Count == 0) Body("Nobody is asking you for anything.");
-		foreach (var m in open) {
-			var folder = m;
-			string when = m.HearingDay > 0 ? "" : $" · answer by {LocalSceneRoomService.Date(m.DeadlineDay).ToHeadlineString()}";
-			var button = Btn($"{m.Other} · {PlayerDesk.RulesFor(m.Kind).Title}\n{MatterStageText(m)}{when}{(m.Demand > 0f && !m.Yours ? $" · ${m.Demand:N2}" : "")}");
-			button.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-			button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-			button.Alignment = HorizontalAlignment.Left;
-			button.Pressed += () => OpenFolder(desk, folder.Number);
-			content.AddChild(button);
-		}
+		if (open.Count == 0) Line("Nobody is asking you for anything.");
+		else SideBySide(2, () => { foreach (var m in open) MatterLetter(desk, m); });
 		DrawLegalDebts(desk);
 		DrawYourSuits(desk);
 		DrawTradeSuits(desk);
@@ -45,38 +39,90 @@ public partial class PlayerDeskPanel {
 		DrawSongPaper(desk);
 		DrawCounsel(desk);
 		if (desk.Legal.Schemes.Count > 0) {
-			Heading("OFF THE RECORD", "What was done, and who knows.");
-			foreach (var scheme in desk.Legal.Schemes.OrderByDescending(s => s.Day).Take(12))
-				Body($"{LocalSceneRoomService.Date(scheme.Day).ToShortString()} · {scheme.What}{(scheme.Amount > 0f ? $" ${scheme.Amount:N2}." : "")}\nWho knows: {string.Join(", ", scheme.Knew.Prepend("you"))}{(scheme.Loose != null ? $". {scheme.Loose} doesn't work here any more" : "")}.");
+			Section("OFF THE RECORD");
+			var leaf = PaperStyleBox.Sheet(new Color("f2e9a9"), 24, 16, 5, new Color("a89a55"));
+			OnPaper(leaf, () => {
+				foreach (var scheme in desk.Legal.Schemes.OrderByDescending(s => s.Day).Take(12)) {
+					Line($"{LocalSceneRoomService.Date(scheme.Day).ToShortString()}. {scheme.What}{(scheme.Amount > 0f ? $" ${scheme.Amount:N2}." : "")}", 18, PaperTheme.SerifItalic, CardPen);
+					Line($"Who knows: {string.Join(", ", scheme.Knew.Prepend("you"))}{(scheme.Loose != null ? $". {scheme.Loose} doesn't work here any more" : "")}.", 16, PaperTheme.SerifItalic, scheme.Loose != null ? Rust : CardPen);
+				}
+			});
 		}
 		var closed = desk.ClosedMatters.Take(12).ToList();
 		if (closed.Count == 0) return;
-		Heading("CLOSED FOLDERS");
-		foreach (var m in closed)
-			Body($"{LocalSceneRoomService.Date(m.ClosedDay).ToShortString()} · {m.Other} · {PlayerDesk.RulesFor(m.Kind).Title} · {MatterStageText(m)}{(m.Paid > 0f ? $" · ${m.Paid:N2}" : "")}\n{m.Cause}");
+		Section("CLOSED FOLDERS");
+		OnPaper(Slip("e3cc97", "8a6a34", 20, 14), () => {
+			foreach (var m in closed) {
+				if (content.GetChildCount() > 0) content.AddChild(LedgerRule(new Color("8a6a34", .45f)));
+				var row = new HBoxContainer();
+				row.AddThemeConstantOverride("separation", 14);
+				content.AddChild(row);
+				var written = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+				written.AddThemeConstantOverride("separation", 0);
+				row.AddChild(written);
+				WriteOn(written, () => {
+					Line($"{m.Other}: {PlayerDesk.RulesFor(m.Kind).Title}", 16, PaperTheme.TypedBold);
+					Line(m.Cause, 14);
+				});
+				var end = new VBoxContainer { CustomMinimumSize = new Vector2(190, 0) };
+				end.AddThemeConstantOverride("separation", 0);
+				row.AddChild(end);
+				WriteOn(end, () => {
+					Line(MatterStageText(m) + (m.Paid > 0f ? $", ${m.Paid:N2}" : ""), 15, PaperTheme.TypedBold, m.Outcome is MatterOutcome.Lost or MatterOutcome.Default ? Rust : Ink);
+					Line(LocalSceneRoomService.Date(m.ClosedDay).ToHeadlineString(), 14);
+				});
+			}
+		});
 	}
 
+	/// <summary>Whoever wants something: a letter, folded as it came, and once it's filed the blue-backed suit.</summary>
+	private void MatterLetter(PlayerDesk desk, LegalMatter m) {
+		bool filed = m.Stage == MatterStage.Filed;
+		int number = m.Number;
+		var letter = OnPaper(FoldedPaperStyle.Make(new Color(filed ? "a9bfcb" : "f3ebd3"), new Color(filed ? "4a6272" : "a08a5c")), () => {
+			SlipHead($"FOLDER {m.Number}", filed ? new Color("23364f") : Heard, filed ? "Suit filed" : m.Stage == MatterStage.SecondLetter ? "Second letter" : null);
+			Line(m.Other, 20, PaperTheme.Elite);
+			Line(PlayerDesk.RulesFor(m.Kind).Title, 17, PaperTheme.SerifItalic);
+			if (m.Demand > 0f && !m.Yours) Line($"They want ${m.Demand:N2}.", 16, PaperTheme.TypedBold);
+			if (m.Denied) Line("You've told them no.", 15);
+			Line(m.HearingDay > 0 ? $"Heard {LocalSceneRoomService.Date(m.HearingDay).ToHeadlineString()}."
+				: $"{(m.Denied ? "You should know by" : "Answer by")} {LocalSceneRoomService.Date(m.DeadlineDay).ToHeadlineString()}.", 15, PaperTheme.TypedBold, m.HearingDay > 0 || m.Denied ? Ink : Rust);
+		});
+		letter.SizeFlagsVertical = SizeFlags.Fill;
+		FaceButton(letter, "Folder_" + number, $"Open folder {number}.", () => OpenFolder(desk, number));
+	}
+
+	/// <summary>What's being paid by the month, a coupon apiece.</summary>
 	private void DrawLegalDebts(PlayerDesk desk) {
 		if (desk.Legal.Debts.Count == 0) return;
-		Heading("PAYING OFF", "Each payment goes out on its day if the money is there.");
-		foreach (var debt in desk.Legal.Debts) {
-			int number = debt.Matter;
-			Body($"{desk.LegalDebtText(debt)}{(debt.Missed > 0 ? $" · {Plural.Of(debt.Missed, "payment")} missed" : "")}\n{debt.What}{(debt.StopsRecordId != null && debt.PaidSoFar <= 0f ? $". “{desk.TitleForRecord(debt.StopsRecordId)}” stays stopped until the first payment." : "")}");
-			Do(desk, $"PAY ${Math.Min(debt.Remaining, debt.Instalment):N2} NOW", () => (desk.PayLegalDebt(number, false, out string m), m));
-			if (desk.SwapText(debt) is { } swap) Do(desk, $"{swap} INSTEAD", () => (desk.TakeSwap(number, out string m), m));
-			if (debt.Remaining > debt.Instalment) Do(desk, $"PAY IT OFF · ${debt.Remaining:N2}", () => (desk.PayLegalDebt(number, true, out string m), m));
-		}
+		Section("PAYING OFF", "Each payment goes out on its day if the money is there.");
+		SideBySide(2, () => {
+			foreach (var debt in desk.Legal.Debts) {
+				int number = debt.Matter;
+				OnPaper(Slip("d9e2cb", "6b7f58"), () => {
+					SlipHead("PAYMENT COUPON", CardPrint, debt.Missed > 0 ? $"{debt.Missed} missed" : null);
+					Line(desk.LegalDebtText(debt), 16, PaperTheme.TypedBold);
+					Line(debt.What + (debt.StopsRecordId != null && debt.PaidSoFar <= 0f ? $". “{desk.TitleForRecord(debt.StopsRecordId)}” stays stopped until the first payment." : ""));
+					SlipDo(desk, $"PAY ${Math.Min(debt.Remaining, debt.Instalment):N2} NOW", () => (desk.PayLegalDebt(number, false, out string m), m));
+					if (desk.SwapText(debt) is { } swap) SlipDo(desk, $"{swap} INSTEAD", () => (desk.TakeSwap(number, out string m), m));
+					if (debt.Remaining > debt.Instalment) SlipDo(desk, $"PAY IT OFF · ${debt.Remaining:N2}", () => (desk.PayLegalDebt(number, true, out string m), m));
+				}).SizeFlagsVertical = SizeFlags.Fill;
+			}
+		});
 	}
 
 	/// <summary>Suits you could bring.</summary>
 	private void DrawYourSuits(PlayerDesk desk) {
 		var gone = desk.WalkOutsToSue.ToList();
 		if (gone.Count == 0) return;
-		Heading("THEY WALKED OUT");
+		Section("THEY WALKED OUT");
 		foreach (var w in gone) {
 			string id = w.ArtistId;
-			Body($"{w.Act} went to {w.Rival} on {LocalSceneRoomService.Date(w.Day).ToHeadlineString()} with {Plural.Of(w.WeeksLeft, "week")} left. {desk.SuitPrimer(w)}");
-			OfficeButton(desk, $"SUE {w.Rival.ToUpperInvariant()} · ${PlayerDesk.SuitFilingFee:F0} (1h)", () => Act(() => { bool ok = desk.SueWalkOut(id, out string m); Say(m, ok); return ok; }));
+			OnPaper(FoldedPaperStyle.Make(new Color("91abba"), new Color("4a6272")), () => {
+				Line(w.Act, 20, PaperTheme.Elite);
+				Line($"Went to {w.Rival} on {LocalSceneRoomService.Date(w.Day).ToHeadlineString()} with {Plural.Of(w.WeeksLeft, "week")} left. {desk.SuitPrimer(w)}", 16);
+				Do(desk, $"SUE {w.Rival.ToUpperInvariant()} · ${PlayerDesk.SuitFilingFee:F0} (1h)", () => (desk.SueWalkOut(id, out string m), m));
+			});
 		}
 	}
 
@@ -85,17 +131,26 @@ public partial class PlayerDeskPanel {
 		var reads = desk.ShadeReads().ToList();
 		var shaded = desk.Label.roster.Where(a => a != null && desk.ShadedFrom(a.artistId) > 0f).ToList();
 		if (reads.Count == 0 && shaded.Count == 0) return;
-		Heading("STATEMENTS NOT YET SENT");
-		foreach (var read in reads) {
-			var r = read;
-			Body($"{r.Act} · Q{r.Quarter % 4 + 1} {r.Quarter / 4} · ${r.Owed:N2}");
-			OfficeButton(desk, "THE FIXER HAS AN IDEA", () => OpenScheme(desk, desk.ShadeOffer(r), () => (desk.ShadeStatement(r.Quarter, r.ArtistId, out string m), m)));
-		}
-		foreach (var act in shaded) {
-			string id = act.artistId;
-			Body($"{act.stageName}'s statements are ${desk.ShadedFrom(id):N2} low.");
-			Do(desk, "PUT IT RIGHT ON THE NEXT ONE (20m)", () => (desk.MakeStatementGood(id, out string m), m));
-		}
+		Section("STATEMENTS NOT YET SENT");
+		SideBySide(2, () => {
+			foreach (var read in reads) {
+				var r = read;
+				OnPaper(Slip("f4efda"), () => {
+					SlipHead($"ROYALTY STATEMENT, QUARTER {r.Quarter % 4 + 1} OF {r.Quarter / 4}", CardPrint);
+					Line(r.Act, 18, PaperTheme.Elite);
+					Line($"${r.Owed:N2} owed", 16, PaperTheme.TypedBold);
+					SlipButton(desk, "THE FIXER HAS AN IDEA", () => OpenScheme(desk, desk.ShadeOffer(r), () => (desk.ShadeStatement(r.Quarter, r.ArtistId, out string m), m)));
+				}).SizeFlagsVertical = SizeFlags.Fill;
+			}
+			foreach (var act in shaded) {
+				string id = act.artistId;
+				OnPaper(Slip("f4efda"), () => {
+					Line(act.stageName, 18, PaperTheme.Elite);
+					Line($"The statements are ${desk.ShadedFrom(id):N2} low.", 16);
+					SlipDo(desk, "PUT IT RIGHT ON THE NEXT ONE (20m)", () => (desk.MakeStatementGood(id, out string m), m));
+				}).SizeFlagsVertical = SizeFlags.Fill;
+			}
+		});
 	}
 
 	private static string LicenceState(LicensedSide side) => side.Licence switch {
@@ -108,16 +163,22 @@ public partial class PlayerDeskPanel {
 	};
 
 	private void DrawSongPaper(PlayerDesk desk) {
-		Heading("OTHER PEOPLE'S SONGS", "A song you didn't publish belongs to somebody.");
+		Section("OTHER PEOPLE'S SONGS", "A song you didn't publish belongs to somebody.");
 		var sides = desk.PressableSingles().SelectMany(p => desk.OutsideSides(p.RecordId)).GroupBy(s => s.SongId).Select(g => g.First())
 			.OrderBy(s => s.Licensed).ThenBy(s => s.Title, StringComparer.Ordinal).ToList();
-		if (sides.Count == 0) Body("None of your singles use one.");
-		foreach (var side in sides) {
-			Body($"“{side.Title}”{(side.BSide ? $" · back of “{desk.TitleForRecord(side.RecordId)}”" : "")} · {side.Publisher}\n{LicenceState(side)}.");
-			if (side.Licensed) continue;
-			string id = side.RecordId;
-			OfficeButton(desk, $"THE PAPER FOR “{side.Title.ToUpperInvariant()}”", () => OpenLicenceSheet(desk, id));
-		}
+		if (sides.Count == 0) { Line("None of your singles use one."); return; }
+		SideBySide(2, () => {
+			foreach (var side in sides) {
+				string id = side.RecordId;
+				OnPaper(Slip(side.Licensed ? "dfe6d2" : "f4efda", side.Licensed ? "6b7f58" : "a08a5c"), () => {
+					SlipHead("MECHANICAL LICENCE", CardPrint, side.Licensed ? null : "No licence");
+					Line($"“{side.Title}”", 18, PaperTheme.Elite);
+					Line(side.Publisher + (side.BSide ? $", back of “{desk.TitleForRecord(side.RecordId)}”" : ""));
+					Line(LicenceState(side) + ".", 14, null, side.Licensed ? Ink : Rust);
+					if (!side.Licensed) SlipButton(desk, $"THE PAPER FOR “{side.Title.ToUpperInvariant()}”", () => OpenLicenceSheet(desk, id));
+				}).SizeFlagsVertical = SizeFlags.Fill;
+			}
+		});
 	}
 
 	/// <summary>On the plant's order form: whose songs are on the disc, and whether there's paper for them.</summary>
@@ -211,6 +272,8 @@ public partial class PlayerDeskPanel {
 		if (desk.NeverSignedOffer(m) is { } forged) sheet.AddButton("THE FIXER HAS A PAPER", () => OpenScheme(desk, forged, () => (desk.SayItWasNeverSigned(number, out string s), s)));
 		if (m.Yours && m.Bargained == null) Answer(sheet, Key.O, $"OFFER TO SETTLE FOR ${m.Demand * .5f:N0} (20m)", () => (desk.SettleYourSuit(number, out string s), s));
 		if (m.Kind == MatterKind.Payola && m.Demand <= 0f) Answer(sheet, Key.G, "SIGN THE ORDER AND PROMISE TO STOP (10m)", () => (desk.SignOrder(number, out string s), s));
+		if (m.Kind == MatterKind.IrsTax && desk.PayTaxesBlock() == null) Answer(sheet, Key.T, $"PAY IRS IN FULL · ${desk.TaxesTotalOwed:N2} (10m)", () => (desk.PayTaxes(out string s), s));
+		if (m.Kind == MatterKind.IrsTax && desk.Taxes.OfficerPenalty >= 1f && !desk.Taxes.PenaltyContested) Answer(sheet, Key.K, $"CONTEST § 6672 (STEELE SUIT) · ${Math.Min(PlayerDesk.SteeleMinPrepay, desk.Taxes.OfficerPenalty):N2} (45m)", () => (desk.ContestTaxPenalty(out string s), s));
 		if (m.Kind == MatterKind.Libel) Answer(sheet, Key.W, $"CHANGE THE WORDS · ${PlayerDesk.CleanVersionCost:F0} (1h)", () => (desk.ChangeWords(number, out string s), s));
 		if (m.HearingDay == 0 && !m.Denied)
 			Answer(sheet, Key.F, m.Stage == MatterStage.Filed ? "ANSWER THE SUIT AND FIGHT IT (30m)" : "TELL THEM YOU OWE NOTHING (30m)", () => (desk.FightMatter(number, out string s), s));

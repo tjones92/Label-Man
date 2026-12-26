@@ -104,7 +104,7 @@ public partial class ChartEntryUI : Control
 	public void Populate(RecordRuntimeData record) => Populate(record, record.currentPosition, record.lastWeekPosition, false);
 
 	/// <param name="lastRank">0 = new this week; -1 = the list keeps no memory of last week (prints a dash).</param>
-	public void Populate(RecordRuntimeData record, int rank, int lastRank, bool alternateList)
+	public void Populate(RecordRuntimeData record, int rank, int lastRank, bool alternateList, string mark = null)
 	{
 		myRecord = record;
 		displayRank = rank;
@@ -121,6 +121,11 @@ public partial class ChartEntryUI : Control
 		if (songText != null) { songText.Text = record.baseRecord.title; songText.TooltipText = record.baseRecord.title; }
 		if (artistText != null) { artistText.Text = record.baseRecord.artistName; artistText.TooltipText = record.baseRecord.artistName; }
 		if (labelText != null) labelText.Text = playerOwned ? $"YOU · {GetLabelAbbrev(record.baseRecord.labelId)}" : GetLabelAbbrev(record.baseRecord.labelId);
+		// A town list marks its local acts and a breakout its town; the player's own line already says YOU.
+		if (labelText != null && mark == "LOCAL")
+			labelText.Text = $"LOCAL · {GetLabelAbbrev(record.baseRecord.labelId)}";
+		// A breakout's town leads the artist column, the one wide enough to hold it.
+		if (artistText != null && mark is not (null or "YOURS" or "LOCAL")) artistText.Text = artistText.TooltipText = $"{mark} · {record.baseRecord.artistName}";
 		AILabel owner = ChartManager.Instance?.GetLabelById(record.baseRecord.labelId);
 		labelFullName = owner?.labelName ?? "";
 		labelBrand = string.IsNullOrEmpty(record.baseRecord.labelId) ? null : owner != null ? LabelBrand.For(owner) : LabelBrand.Derive(record.baseRecord.labelId);

@@ -231,13 +231,27 @@ public partial class DistanceModel : Node {
 	}
 
 	private static float GetNearestNodeDistance(AILabel label, MarketCity destination) {
+		if (label == null) return 0f;
+		bool live = GenreMarketV2.Enabled && ChartManager.Instance?.IsGenreMarketV2Live == true;
 		float nearest = float.PositiveInfinity;
-		foreach (string nodeId in GetDistributionNodes(label)) {
-			MarketCity node = GetCityById(nodeId);
-			if (node == null) continue;
-			nearest = Mathf.Min(nearest, node.mapCoords.DistanceTo(destination.mapCoords));
+		string homeCityId = !string.IsNullOrEmpty(label.homeCityId)
+			? label.homeCityId
+			: ResolveHomeCity(label).City?.cityId;
+		ConsiderNodeDistance(destination, homeCityId, ref nearest);
+		if (live && label.distributionRegions != null) {
+			foreach (string regionId in label.distributionRegions)
+				ConsiderNodeDistance(destination, GetHubCityIdForRegion(regionId), ref nearest);
+		}
+		if (label.activeDeal?.grantedRegions != null) {
+			foreach (string regionId in label.activeDeal.grantedRegions)
+				ConsiderNodeDistance(destination, GetHubCityIdForRegion(regionId), ref nearest);
 		}
 		return float.IsPositiveInfinity(nearest) ? 0f : nearest;
+	}
+
+	private static void ConsiderNodeDistance(MarketCity destination, string cityId, ref float nearest) {
+		MarketCity node = GetCityById(cityId);
+		if (node != null) nearest = Mathf.Min(nearest, node.mapCoords.DistanceTo(destination.mapCoords));
 	}
 
 	private static MarketCity ResolveDestination(string destinationCityIdOrName) {

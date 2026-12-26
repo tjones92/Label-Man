@@ -21,6 +21,11 @@ public static class BoundedAudienceProbe {
 	}
 	private static readonly Dictionary<RegionalRecordData, Memory> memories = new();
 	private static readonly Dictionary<string, double> panelTotals = new(), enthusiastTotals = new();
+	private static readonly Dictionary<(string RecordId, string RegionId), float> airplayCache = new();
+	internal static void Forget(RecordRuntimeData record) {
+		if (!Enabled || record?.regionalData == null) return;
+		foreach (var data in record.regionalData.Values) memories.Remove(data);
+	}
 	public static void Configure(IEnumerable<string> arguments) {
 		var args = arguments.ToArray();
 		var flags = args.Where(a => a.StartsWith("--bounded-audience=")).ToArray();
@@ -40,17 +45,20 @@ public static class BoundedAudienceProbe {
 		&& record.baseRecord.format == ReleaseFormat.Single;
 	public static void PrepareWeek(IEnumerable<RecordRuntimeData> records, IEnumerable<MarketRegion> regions, int currentWeek) {
 		if (!Enabled) return;
-		week = currentWeek; panelTotals.Clear(); enthusiastTotals.Clear();
+		week = currentWeek; panelTotals.Clear(); enthusiastTotals.Clear(); airplayCache.Clear();
 		foreach (var region in regions) {
 			double panel = 0, enthusiasts = 0;
+			string regionId = region.regionId;
 			foreach (var r in records) {
 				if (r.baseRecord.format == ReleaseFormat.Album) continue;
-				panel += ChartManager.Instance.ListenerAirplay(r.baseRecord.recordId, region.regionId);
-				if (r.regionalData.TryGetValue(region.regionId, out var data) && memories.TryGetValue(data, out var m))
+				float air = ChartManager.Instance.ListenerAirplay(r.baseRecord.recordId, regionId);
+				airplayCache[(r.baseRecord.recordId, regionId)] = air;
+				panel += air;
+				if (r.regionalData.TryGetValue(regionId, out var data) && memories.TryGetValue(data, out var m))
 					enthusiasts += m.State.Enthusiasts;
 			}
-			panelTotals[region.regionId] = panel;
-			enthusiastTotals[region.regionId] = enthusiasts;
+			panelTotals[regionId] = panel;
+			enthusiastTotals[regionId] = enthusiasts;
 		}
 	}
 	public static float Demand(RecordRuntimeData record, RegionalRecordData data, MarketRegion region, AILabel label, float original) {
@@ -67,7 +75,9 @@ public static class BoundedAudienceProbe {
 		}
 		if (m.PreparedWeek == week) throw new InvalidOperationException("Duplicate bounded audience demand");
 		m.PreparedWeek = week; m.LegacyRaw = original;
-		m.Radio = 2 * ChartManager.Instance.ListenerAirplay(record.baseRecord.recordId, region.regionId) / Math.Max(1, panelTotals[region.regionId]);
+		float air = airplayCache.TryGetValue((record.baseRecord.recordId, region.regionId), out float cachedAir)
+			? cachedAir : ChartManager.Instance.ListenerAirplay(record.baseRecord.recordId, region.regionId);
+		m.Radio = 2 * air / Math.Max(1, panelTotals[region.regionId]);
 		m.Peer = Sharing ? 2 * m.State.Enthusiasts / Math.Max(region.GetRecordBuyingPopulation(), enthusiastTotals[region.regionId]) : 0;
 		m.External = .02 * Math.Clamp(data.demandAwareBuyers / Math.Max(1, population), 0, 1);
 		m.Rate = Math.Max(0, data.demandIntrinsicConversionRate);

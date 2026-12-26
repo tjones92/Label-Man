@@ -442,6 +442,96 @@ public static class SimulationArguments {
         "--group-writer-roll",
         "--act-history",
         "--lp-act-genre",
+        // 2026-12-23: the player's acts earn and use returning buyers like AI acts (store and trunk sales). AI-only
+        // runs are unaffected. Control: --no-player-fanbase.
+        "--player-fanbase",
+        // 2026-12-24: acts and labels keep their own calendars instead of sharing fixed dates (ActPatience, FormationSeason,
+        // LabelCalendar), and more of the acts formed after the opening are vocal groups (PeriodArtistTypeMix). Three
+        // 209-week worlds, nat-1001/2002/3003, to the end of 1963: SimTools/NamingFidelityNotes.md. Control: --no- before each.
+        "--personal-search-clocks",
+        "--unsigned-acts-quit",
+        "--weekly-contract-ends",
+        "--seasonal-formation",
+        "--seasonal-signing",
+        "--label-own-calendars",
+        "--varied-single-gap",
+        "--period-type-mix-later-acts",
+        // 2026-12-25: unproven opening acts start partway through their deal, so first-contract firings do not wait most of
+        // 1960 and then arrive together (OpeningContractHistory). Three 209-week worlds: SimTools/NamingFidelityNotes.md.
+        // Control: --no-opening-contract-history.
+        "--opening-contract-history",
+        // 2026-12-24 (FollowerBuyingNotes.md): an act's LP is asked for by its earned buyers far more than by followers who
+        // never bought it, and followers buy as they find the money instead of all within three weeks.
+        // Control: --no-follower-lp-fan-split --no-follower-lp-wait.
+        "--follower-lp-fan-split",
+        "--follower-lp-wait",
+        // 2026-12-24 (FollowerBuyingNotes.md): an LP that reached the top 5 fades half as fast while it stands below it, so hits
+        // last as long as Billboard's. Control: --lp-hit-life-tail-top=0.
+        "--lp-hit-life-tail-top=5",
+        "--lp-hit-life-tail=0.965",
+        // 2026-12-24 (SoundtrackBlockbusterNotes.md): racks fade soundtracks as stores do, opening ones start part-sold, and a
+        // generated blockbuster can be as big as The Sound of Music; racks keep stocking LPs by acts that reached No. 1.
+        // Control: --no-rack-soundtrack-fade --soundtrack-blockbuster-appeal=0 --no-soundtrack-blockbuster-renews
+        // --opening-soundtrack-spent=0 --rack-proven-catalogue=0:1.
+        "--rack-soundtrack-fade",
+        "--soundtrack-blockbuster-appeal=0.86",
+        "--soundtrack-blockbuster-renews",
+        "--opening-soundtrack-spent=0.2",
+        "--rack-proven-catalogue=50:1",
+        // 2026-12-24: the player's singles draw a public reception and live in the local systems rivals do
+        // (TownHitsDesign.md phase 1). AI-only runs are unaffected. Controls: --no-player-local-reach, and
+        // --no-player-record-reception (which turns both off).
+        "--player-record-reception",
+        "--player-local-reach",
+        // 2026-12-24: town Top 40s and the Breakouts box (TownHitsDesign.md phase 2). Read only by the trade paper, and only
+        // with a player label. Control: --no-town-charts.
+        "--town-charts",
+        // A new single leans to its home town within its own region, fading over these weeks. Control: --town-home-pull=0.
+        "--town-home-pull=3.5",
+        // Old records slide down the town lists after their fourth week. Control: --town-fade=0.
+        "--town-fade=3",
+        // A town place eases wholesale doubt and DJ pitches, speeds a house's payment and brings master buyers. Control: --no-town-doors.
+        "--town-doors",
+        // Rivals act on their home-town places: pickups and a neighbouring wholesale line. Control: --no-town-rivals.
+        "--town-rivals",
+        // 2026-12-25 (OpeningHitAudit.md): after a hit, DJs, buyers and listeners remember the player's act as they do a
+        // rival's. AI-only runs are unaffected. Control: --no-player-act-recognition.
+        "--player-act-recognition",
+        // 2026-12-25 (FollowerBuyingNotes.md): a player single's casual followers buy over a season. Recognition covers the
+        // singles it applies to, so this only acts where that does not. Control: --no-player-single-follower-wait.
+        "--player-single-follower-wait",
+        // 2026-12-25 (SoundtrackBlockbusterNotes.md): a giant soundtrack is equally likely in any year, so one can arrive in
+        // 1965. It sets the odds only: one 2026-12-25 decade drew all three in 1963, the other drew one, in 1960. Control: --soundtrack-blockbuster-pace=0.
+        "--soundtrack-blockbuster-pace=0.3",
+        // 2026-12-23 (LiveTouringDirective.md Phase 1): the player's acts learn from work as they do it. Touches only the
+        // player's acts. Control: --no-musician-work.
+        "--musician-work",
+        // LiveTouringDirective.md Phase 2, the player's acts only. Control: --no-rehearsal-room.
+        "--rehearsal-room",
+        // LiveTouringDirective.md Phase 3, the player's acts only. Control: --no-real-tours.
+        "--real-tours",
+        // LiveTouringDirective.md §14, the player's acts only. Control: --no-live-fans.
+        "--live-fans",
+        // LiveTouringDirective.md §16, the player's acts only. Control: --no-support-slots.
+        "--support-slots",
+        // LiveTouringDirective.md Phase 4, the player's acts only. Control: --no-work-the-tour.
+        "--work-the-tour",
+        // LiveTouringDirective.md Phase 5, the player's acts only. Control: --no-hard-road.
+        "--hard-road",
+        // LiveTouringDirective.md Phase 6, the player's acts only. Control: --no-shows-in-town.
+        "--shows-in-town",
+        // LiveTouringDirective.md Phase 7, the player's acts only. Control: --no-late-sixties.
+        "--late-sixties",
+        // LiveTouringDirective.md Phase 1: weekly growth for AI musicians (average re-centring off January).
+        // Control: --no-ai-live-growth.
+        "--ai-live-growth",
+        // LiveTouringDirective.md Phase 1: tenure-based line-up tightness for AI acts. Control: --no-ai-line-up-tightness.
+        "--ai-line-up-tightness",
+        // LiveTouringDirective.md Phase 2: finished and recorded songs raise writers' craft toward a hidden ceiling.
+        // Control: --no-writer-growth.
+        "--writer-growth",
+        // LiveTouringDirective.md Phase 8: weekly touring estimates and idle rust for AI acts. Control: --no-ai-touring.
+        "--ai-touring",
     };
 
     private static readonly string[] Profile = StatureFanbaseProfile

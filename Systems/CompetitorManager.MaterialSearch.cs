@@ -28,6 +28,7 @@ public partial class CompetitorManager {
     // Experimental, opt-in: keep the same bounded draw but sample from the entries
     // that pass the existing label-level access check. No rights rule is relaxed.
     private static readonly bool AccessibleProfessionalSampling = SimulationArguments.Get().Contains("--material-accessible-sampling");
+    private static readonly bool[] BothBool = { true, false };
     public event Action<ReleaseSlateItem, int> OnProgrammeMaterialSearch;
     public event Action<MaterialFunnelAudit> OnMaterialFunnelAudit;
     internal bool HasMaterialSearchState => LabelReleaseProgramme.MaterialSearchEnabled ||
@@ -38,15 +39,47 @@ public partial class CompetitorManager {
         OnProgrammeMaterialSearch?.Invoke(item, week);
     }
 
-    internal static bool CanObtainProgrammeSong(SongComposition song, AILabel label, bool professional, int year, int week) =>
+    private static bool ProgrammeRightsAllow(SongComposition song, AILabel label, int year, int week) =>
         song != null && song.originYear <= year &&
-        (!song.rights.exclusiveHold || song.rights.exclusiveHoldUntilWeek < week || song.rights.controllerLabelId == label.labelId) &&
-        (professional || song.isPublicDomain || song.rights.compulsoryMechanicalAvailable) &&
-		(!professional || RockHitOfficePlacement.CanPlace(song, label) && ProfessionalWritingMarket.CanLicense(song, label));
+        (!song.rights.exclusiveHold || song.rights.exclusiveHoldUntilWeek < week || song.rights.controllerLabelId == label.labelId);
+
+    internal static bool CanObtainProgrammeSong(SongComposition song, AILabel label, bool professional, int year, int week) =>
+        ProgrammeRightsAllow(song, label, year, week) && (professional
+            ? RockHitOfficePlacement.CanPlace(song, label) && ProfessionalWritingMarket.CanLicense(song, label)
+            : song.isPublicDomain || song.rights.compulsoryMechanicalAvailable);
+
+    private static IReadOnlyList<SongComposition> AccessibleSongs(IReadOnlyList<SongComposition> pool, AILabel label, int year, int week) {
+        using var timing = SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.ProgrammePoolFilter);
+        SimulationPerformanceProfiler.Count(SimulationPerformanceProfiler.Work.ProgrammePoolEntries, pool.Count);
+        var screen = new ProfessionalWritingMarket.LicenseScreen(label);
+        List<SongComposition> result = null;
+        for (int i = 0; i < pool.Count; i++) {
+            var song = pool[i];
+            if (ProgrammeRightsAllow(song, label, year, week) && RockHitOfficePlacement.CanPlace(song, label) && screen.Allows(song))
+                (result ??= new List<SongComposition>()).Add(song);
+        }
+        SimulationPerformanceProfiler.Count(SimulationPerformanceProfiler.Work.ProgrammePoolAccessible, result?.Count ?? 0);
+        return result == null ? Array.Empty<SongComposition>() : result;
+    }
 
     private static string MaterialSupplier(SongComposition song) => song.credits
         .FirstOrDefault(c => c.writerType == WriterEntityType.ProfessionalSongwriter && !string.IsNullOrEmpty(c.writerId))?.writerId
         ?? song.rights.publisherId ?? song.songId;
+
+    // Only a professional supplier can block unrelated labels. Preserve the audit's reason priority.
+    private string MaterialCapacityBlock(AILabel label, SimulatedArtist artist, bool professional, string supplier) {
+        var artistItems = ProgrammeState.ItemsForArtist(artist.artistId);
+        for (int i = 0; i < artistItems.Count; i++)
+            if (artistItems[i].MaterialSearch?.State == ProgrammeMaterialState.Pending) return "artist-capacity";
+        var labelItems = ProgrammeState.ItemsForLabel(label.labelId);
+        int pending = 0;
+        for (int i = 0; i < labelItems.Count; i++)
+            if (labelItems[i].MaterialSearch?.State == ProgrammeMaterialState.Pending && ++pending >= 2) return "label-capacity";
+        if (professional) foreach (var item in ProgrammeState.Items)
+            if (item.MaterialSearch is { State: ProgrammeMaterialState.Pending, Professional: true } search &&
+                search.SupplierId == supplier) return "supplier-capacity";
+        return null;
+    }
 
     // Called only after a failed start, for the observer. This mirrors the guards
     // without changing the decision or making a second licensing attempt.
@@ -56,11 +89,7 @@ public partial class CompetitorManager {
         float fee = professional ? (ProfessionalWritingMarket.Enabled ? ProfessionalWritingMarket.LicenseFee(song, label, artist) : MaterialPreparationService.CommissionFee) : 0;
         if (week + delay > item.ReadyWeek) return "timing";
         if (label.cashReserves - EconomicLabelLifecycle.CommitmentReserve(label, false) < fee && !ZeroFeeMaterialGate.Clears(label, fee) && !MidTierHitActPackage.ClearsZeroFee(label, artist, fee)) return "cash";
-        var pending = ProgrammeState.Items.Where(i => i.MaterialSearch?.State == ProgrammeMaterialState.Pending).ToList();
-        if (pending.Any(i => i.ArtistId == artist.artistId)) return "artist-capacity";
-        if (pending.Count(i => i.LabelId == label.labelId) >= 2) return "label-capacity";
-        if (professional && pending.Any(i => i.MaterialSearch.Professional && i.MaterialSearch.SupplierId == MaterialSupplier(song))) return "supplier-capacity";
-        return "other-or-artist-license";
+        return MaterialCapacityBlock(label, artist, professional, professional ? MaterialSupplier(song) : null) ?? "other-or-artist-license";
     }
 
     // Expected recorded quality of this act cutting this song at this label (ExpectedRecording's scale); -1 when refused.
@@ -88,14 +117,27 @@ public partial class CompetitorManager {
         float ownWeight = SongMaterialSelectionService.SourceMix(SongMaterialSource.ArtistWritten, genre, year, artist.primaryGenre) *
             (ownFit.HasValue ? PolarSongBehavior.SelectionScore(ownFit.Value) : 1);
         double sum = ownWeight * ownExpected, total = ownWeight;
-        foreach (bool professional in new[] { true, false }) {
-            var usable = sample.Where(s => s.Professional == professional)
-                .Select(s => (Expected: ProgrammeMaterialExpectation(label, artist, s.Song, professional, year, out float selection), Selection: selection))
-                .Where(s => s.Expected >= 0).ToList();
-            if (usable.Count == 0) continue;
+        int n = sample.Count;
+        Span<float> expectedBuf = n <= 32 ? stackalloc float[n] : new float[n];
+        Span<float> selectionBuf = n <= 32 ? stackalloc float[n] : new float[n];
+        foreach (bool professional in BothBool) {
+            int usableCount = 0;
+            for (int i = 0; i < n; i++) {
+                var s = sample[i];
+                if (s.Professional != professional) continue;
+                float expected = ProgrammeMaterialExpectation(label, artist, s.Song, professional, year, out float selection);
+                if (expected < 0) continue;
+                expectedBuf[usableCount] = expected;
+                selectionBuf[usableCount] = selection;
+                usableCount++;
+            }
+            if (usableCount == 0) continue;
             float mix = SongMaterialSelectionService.SourceMix(professional ? SongMaterialSource.ExternalProfessional : SongMaterialSource.CoverStandard,
-                genre, year, artist.primaryGenre) / usable.Count;
-            foreach (var s in usable) { sum += mix * s.Selection * s.Expected; total += mix * s.Selection; }
+                genre, year, artist.primaryGenre) / usableCount;
+            for (int i = 0; i < usableCount; i++) {
+                sum += mix * selectionBuf[i] * expectedBuf[i];
+                total += mix * selectionBuf[i];
+            }
         }
         return total > 0 ? (float)(sum / total) : ownExpected;
     }
@@ -124,9 +166,7 @@ public partial class CompetitorManager {
         if (!float.IsFinite(baseline) || baseline < 0 || baseline > 1 || !float.IsFinite(benefit) || benefit <= fee || week + delay > item.ReadyWeek ||
             label.cashReserves - EconomicLabelLifecycle.CommitmentReserve(label, false) < fee && !ZeroFeeMaterialGate.Clears(label, fee) && !MidTierHitActPackage.ClearsZeroFee(label, artist, fee)) return false;
         string supplier = professional ? MaterialSupplier(song) : null;
-        var pending = ProgrammeState.Items.Where(i => i.MaterialSearch?.State == ProgrammeMaterialState.Pending).ToList();
-        if (pending.Any(i => i.ArtistId == artist.artistId) || pending.Count(i => i.LabelId == label.labelId) >= 2 ||
-            (professional && pending.Any(i => i.MaterialSearch.Professional && i.MaterialSearch.SupplierId == supplier))) return false;
+        if (MaterialCapacityBlock(label, artist, professional, supplier) != null) return false;
         if (professional && !ProfessionalWritingMarket.TryLicense(song, label, artist, out _)) return false;
         item.MaterialSearch = new ProgrammeMaterialSearch { SongId = song.songId, SupplierId = supplier, Professional = professional,
             StartedWeek = week, DeliveryWeek = week + delay, HoldUntilWeek = item.IntendedWeek + LabelReleaseProgramme.Horizon,
@@ -179,7 +219,7 @@ public partial class CompetitorManager {
             var audit = OnMaterialFunnelAudit == null ? null : new MaterialFunnelAudit { Item = item, Artist = artist, Genre = genre.ToString(), Week = pipelineWeek };
             var sample = new List<(SongComposition Song, bool Professional)>();
             if (ProfessionalWritingMarket.OwnedDelivery(label, artist) is SongComposition delivery) { sample.Add((delivery, true)); if (audit != null) audit.Owned = 1; }
-            foreach (bool professional in new[] { true, false }) {
+            foreach (bool professional in BothBool) {
                 // --programme-search-follows-mix: a label hunts an outside professional song for this slot only as often as
                 // its genre's 1960s mix uses one (professional share / the 30% central share, capped at 1).
                 if (professional && ProfessionalSongBalance.ProgrammeSearchFollowsMix &&
@@ -187,7 +227,7 @@ public partial class CompetitorManager {
                     Math.Min(1f, SongMaterialSelectionService.GetSourceMixShares(genre, date.year, artist.primaryGenre).Pro / 0.30f)) continue;
                 var pool = professional ? CompositionCatalogService.GetProfessionalForAct(genre) : CompositionCatalogService.GetStandardsForGenre(genre);
                 if (professional && AccessibleProfessionalSampling)
-                    pool = pool.Where(s => CanObtainProgrammeSong(s, label, true, date.year, pipelineWeek)).ToArray();
+                    pool = AccessibleSongs(pool, label, date.year, pipelineWeek);
                 if (professional) pool = ProfessionalSongBalance.OwnGenreFirst(pool, genre);
                 if (professional && audit != null) audit.Pool = pool.Count;
                 if (pool.Count == 0) continue;

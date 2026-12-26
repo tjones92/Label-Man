@@ -7,12 +7,14 @@ using Godot;
 /// the founding pages. Nothing here touches the sim: the holder isn't picked until the founding answers are in.</summary>
 public partial class OfficeIntro : Control {
 	// The walk: door, threshold, past the credenza and round the desk to stand over the letter.
-	private const float WalkDuration = 10.45f, LetterAt = 9.95f;
+	// The clock is zero as he reaches for the door: before that he comes down the hall to it.
+	private const float HallFrom = -2.1f, WalkDuration = 10.45f, LetterAt = 9.95f;
 	// Seated timeline (s from the moment the letter goes down).
-	private const float SitEnd = 1.3f, LookDrawer = 2.2f, DrawerOpens = 3.1f, LiftFrom = 4.2f, LiftTo = 5.6f,
+	private const float SitEnd = 1.3f, LookDrawer = 2.2f, DrawerOpens = 3.1f, ReachFrom = 3.6f, LiftFrom = 4.3f, LiftTo = 5.6f,
 		CockAt = 5.9f, RaiseFrom = 6.3f, RaiseTo = 8.3f, VoiceAt = 7.75f;
 	// Return timeline (s from the choice).
-	private const float LowerTo = 1.0f, DropFrom = 1.3f, DropTo = 2.5f, CloseFrom = 2.6f, CloseTo = 3.3f, ReturnEnd = 4.1f;
+	private const float LowerTo = 1.0f, DropFrom = 1.3f, DropTo = 2.4f, AwayTo = 3.0f, TossFrom = 2.65f, TossTo = 3.3f,
+		CloseFrom = 3.45f, CloseTo = 4.1f, ReturnEnd = 4.9f;
 	private const float DrawerTravel = .32f;
 
 	private enum Beat { Walk, Letter, Seat, Voice, Return }
@@ -25,7 +27,11 @@ public partial class OfficeIntro : Control {
 	private static readonly Vector3 LetterStand = new(-.42f, 1.52f, .02f);
 	// The right-hand pedestal's top drawer, front face centre (build_office.py: x 0.88, front y .28, z .6515).
 	private static readonly Vector3 DrawerFront = new(.88f, .6515f, -.268f);
-	private static readonly Transform3D GunRest = new(Basis.FromEuler(new Vector3(0, Mathf.DegToRad(-62f), Mathf.DegToRad(90f))), new Vector3(.02f, -.044f, -.12f));
+	private static readonly Transform3D GunRest = new(Basis.FromEuler(new Vector3(0, Mathf.DegToRad(-62f), Mathf.DegToRad(90f))), new Vector3(.02f, -.036f, -.13f));
+	// Where the letter ends up: thrown in on top of the gun.
+	private static readonly Transform3D LetterAway = new(Basis.FromEuler(new Vector3(Mathf.DegToRad(3f), Mathf.DegToRad(8f), Mathf.DegToRad(-4f))), new Vector3(.028f, -.010f, -.20f));
+	private static readonly Transform3D LetterRest = new(Basis.FromEuler(new Vector3(0, Mathf.DegToRad(9f), 0)), LetterSpot);
+	private static readonly Vector3 Wrist = new(.010f, -.034f, .100f);
 	private static readonly Transform3D GunHeld = new(Basis.FromEuler(new Vector3(Mathf.DegToRad(6f), Mathf.DegToRad(14f), Mathf.DegToRad(-6f))), new Vector3(.09f, -.11f, -.40f));
 	private static readonly Vector3 GunNearFace = new(.01f, -.05f, -.28f), Mouth = new(0, -.075f, 0);
 
@@ -36,9 +42,10 @@ public partial class OfficeIntro : Control {
 	private Button skip;
 	private AudioStreamPlayer foley, sfx;
 	private Camera3D deskCamera, camera;
-	private Node3D door, set, drawer, gun, hammer, hand;
-	private MeshInstance3D slot;
-	private MeshInstance3D letterSheet, sleeve;
+	private Node3D door, set, props, doorDress, drawer, gun, cylinder, hammer, hand, sleeve, letterSheet, well;
+	private CpuParticles3D dust;
+	private MeshInstance3D desk, handSkin;
+	private Mesh deskWhole;
 	private OmniLight3D hallLight, ceilingLight;
 	private Vector3 closedDoorRotation, seat, deskForward;
 	private Viewport.Msaa deskMsaa;
@@ -100,10 +107,12 @@ public partial class OfficeIntro : Control {
 		if (Visible || Room == null) return false;
 		deskCamera = Room.GetCamera3D();
 		door = Room.GetNodeOrNull<Node3D>("Office/OfficeDoorHinge");
+		desk = Room.GetNodeOrNull<MeshInstance3D>("Office/Desk and credenza");
+		var model = GD.Load<PackedScene>("res://UI/Office/intro_props.glb");
 		Node3D seatEye = Room.GetNodeOrNull<Node3D>("Office/OfficeSeatEye");
 		hallLight = Room.GetNodeOrNull<OmniLight3D>("IntroHallLight");
 		ceilingLight = Room.GetNodeOrNull<OmniLight3D>("IntroCeilingLight");
-		if (deskCamera == null || door == null || seatEye == null || set == null) return false;
+		if (deskCamera == null || door == null || seatEye == null || set == null || desk == null || model == null) return false;
 
 		closedDoorRotation = door.RotationDegrees;
 		if (set is MeshInstance3D mesh) mesh.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
@@ -116,9 +125,10 @@ public partial class OfficeIntro : Control {
 		deskForward = -deskCamera.GlobalTransform.Basis.Z;
 		deskFov = deskCamera.Fov;
 		shots = EntranceShots();
-		BuildProps();
+		PlaceProps(model.Instantiate<Node3D>());
 		onSeated = finished;
-		elapsed = beatTime = clock = 0;
+		elapsed = HallFrom;
+		beatTime = clock = 0;
 		beat = Beat.Walk;
 		cues.Clear();
 		bulletRefused = false;
@@ -133,7 +143,7 @@ public partial class OfficeIntro : Control {
 		Show();
 		SetProcess(true);
 		SetProcessInput(true);
-		PlaceWalk(0);
+		PlaceWalk(HallFrom);
 		camera.MakeCurrent();
 		// The desk is rendered once with MSAA; the walk renders every frame, where FXAA costs a third less on
 		// integrated GPUs under the Compatibility renderer (24 -> 34 fps measured on an AMD APU).
@@ -141,7 +151,6 @@ public partial class OfficeIntro : Control {
 		Room.Msaa3D = Viewport.Msaa.Disabled;
 		Room.ScreenSpaceAA = Viewport.ScreenSpaceAAEnum.Fxaa;
 		Room.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
-		foley.Play();
 		return true;
 	}
 
@@ -181,13 +190,16 @@ public partial class OfficeIntro : Control {
 			case Beat.Walk:
 				elapsed = Mathf.Min(elapsed + dt, WalkDuration);
 				PlaceWalk(elapsed);
-				// Eyes open slowly, and shut once on the way across the room.
-				float open = 1f - Mathf.SmoothStep(.04f, .9f, elapsed);
+				Cue("hall-1", -1.55f, elapsed, "step");
+				Cue("hall-2", -.80f, elapsed, "step");
+				if (elapsed >= 0 && cues.Add("entry")) foley.Play();   // the latch, the walk and the chair are one recording
+				// Eyes open slowly on the door, and shut once on the way across the room.
+				float open = 1f - Mathf.SmoothStep(HallFrom + .15f, -1.0f, elapsed);
 				float blink = Bump(6.30f, 6.48f, 6.80f, elapsed) * .88f;
 				fade.Color = new Color(0, 0, 0, Mathf.Max(open, blink));
-				skip.Modulate = new Color(1, 1, 1, Mathf.SmoothStep(.25f, .85f, elapsed));
+				skip.Modulate = new Color(1, 1, 1, Mathf.SmoothStep(HallFrom + .4f, HallFrom + 1.1f, elapsed));
 				hazeGoal = 1f - .3f * Mathf.SmoothStep(3f, 9f, elapsed);
-				vignetteGoal = .62f + .6f * (1f - Mathf.SmoothStep(.4f, 3.2f, elapsed));
+				vignetteGoal = .62f + .6f * (1f - Mathf.SmoothStep(HallFrom, -.6f, elapsed));
 				if (elapsed >= LetterAt) PickUpLetter();
 				break;
 			case Beat.Letter:
@@ -229,7 +241,8 @@ public partial class OfficeIntro : Control {
 		float span = b.Time - a.Time;
 		float t = Mathf.Clamp((time - a.Time) / span, 0, 1);
 		float ease = Mathf.SmoothStep(0, 1, t);
-		float stride = (Mathf.SmoothStep(.85f, 1.3f, time) * (1 - Mathf.SmoothStep(2.75f, 3.10f, time)))
+		float stride = (Mathf.SmoothStep(HallFrom, HallFrom + .4f, time) * (1 - Mathf.SmoothStep(-.75f, -.25f, time)))
+			+ (Mathf.SmoothStep(.85f, 1.3f, time) * (1 - Mathf.SmoothStep(2.75f, 3.10f, time)))
 			+ (Mathf.SmoothStep(4.15f, 4.6f, time) * (1 - Mathf.SmoothStep(9.38f, 9.98f, time)));
 		float gait = Mathf.Sin((time - .75f) * Mathf.Tau / .64f);
 		Vector3 position = a.Position.CubicInterpolateInTime(b.Position, before.Position, after.Position,
@@ -310,14 +323,16 @@ public partial class OfficeIntro : Control {
 		Cue("drawer", DrawerOpens, t, "drawer-open");
 		SetDrawer(Mathf.SmoothStep(DrawerOpens, DrawerOpens + .85f, t));
 
-		hand.Visible = sleeve.Visible = t >= LiftFrom;
 		Transform3D rest = drawer.GlobalTransform * GunRest;
 		if (t < LiftFrom) gun.GlobalTransform = rest;
 		else if (t < LiftTo) gun.GlobalTransform = Arc(rest, Held(), Mathf.SmoothStep(LiftFrom, LiftTo, t), .07f);
 		else gun.GlobalTransform = Held().InterpolateWith(NearFace(beat == Beat.Voice ? 1f : 0f), raise);
+		// The hand comes in open from below the frame and closes on the butt.
+		float reach = Mathf.SmoothStep(ReachFrom, LiftFrom - .08f, t);
+		PlaceHand(t >= ReachFrom, 1f - reach, 1f - Mathf.SmoothStep(LiftFrom - .35f, LiftFrom + .05f, t), raise);
 		Cue("cock", CockAt, t, "cock");
-		hammer.Rotation = new Vector3(Mathf.DegToRad(-42f) * Mathf.SmoothStep(CockAt, CockAt + .14f, t), 0, 0);
-		UpdateSleeve();
+		float back = Mathf.SmoothStep(CockAt, CockAt + .14f, t);
+		Cock(back, back, Mathf.SmoothStep(CockAt - .45f, CockAt - .06f, t) * (1f - Mathf.SmoothStep(CockAt + .16f, CockAt + .6f, t)));
 
 		if (beat == Beat.Seat && t > RaiseFrom) {
 			desatGoal = .6f * raise;
@@ -328,7 +343,7 @@ public partial class OfficeIntro : Control {
 
 	private void ReturnBeat(float t) {
 		Quaternion facing = SeatFacing(HeldLook).Slerp(SeatFacing(DrawerLook), Mathf.SmoothStep(DropFrom, DropTo - .1f, t));
-		facing = facing.Slerp(SeatFacing(seat + deskForward), Mathf.SmoothStep(CloseFrom + .1f, CloseTo + .4f, t));
+		facing = facing.Slerp(SeatFacing(seat + deskForward), Mathf.SmoothStep(CloseFrom + .15f, ReturnEnd - .1f, t));
 		PlaceCamera(seat, facing, Mathf.Lerp(deskFov - 7f, deskFov, Mathf.SmoothStep(0, LowerTo, t)), .3f * (1f - Mathf.SmoothStep(CloseTo, ReturnEnd - .2f, t)));
 
 		Transform3D rest = drawer.GlobalTransform * GunRest;
@@ -336,9 +351,17 @@ public partial class OfficeIntro : Control {
 		else if (t < DropFrom) gun.GlobalTransform = Held();
 		else gun.GlobalTransform = Arc(Held(), rest, Mathf.SmoothStep(DropFrom, DropTo, t), .06f);
 		Cue("uncock", LowerTo, t, "uncock");
-		hammer.Rotation = new Vector3(Mathf.DegToRad(-42f) * (1f - Mathf.SmoothStep(LowerTo, LowerTo + .12f, t)), 0, 0);
-		hand.Visible = sleeve.Visible = t < DropTo;
-		UpdateSleeve();
+		Cock(1f - Mathf.SmoothStep(LowerTo - .1f, LowerTo + .12f, t), 1f,
+			Mathf.SmoothStep(LowerTo - .55f, LowerTo - .12f, t) * (1f - Mathf.SmoothStep(LowerTo + .14f, LowerTo + .5f, t)));
+		float away = Mathf.SmoothStep(DropTo + .05f, AwayTo, t);
+		PlaceHand(t < AwayTo, away, Mathf.SmoothStep(DropTo - .1f, DropTo + .25f, t), 1f - Mathf.SmoothStep(0, LowerTo, t));
+
+		// The letter goes in after it. Out of sight; that is the whole of the plan.
+		Cue("toss", TossFrom, t, "paper");
+		float toss = Mathf.SmoothStep(TossFrom, TossTo, t);
+		Transform3D letterPose = Arc(LetterRest, drawer.GlobalTransform * LetterAway, toss, .16f);
+		letterPose.Basis *= new Basis(Vector3.Back, Mathf.DegToRad(-24f) * Mathf.Sin(Mathf.Pi * toss));
+		letterSheet.GlobalTransform = letterPose;
 
 		Cue("close", CloseFrom, t, "drawer-close");
 		SetDrawer(1f - Mathf.SmoothStep(CloseFrom, CloseTo, t));
@@ -363,26 +386,27 @@ public partial class OfficeIntro : Control {
 		return x;
 	}
 
-	private void SetDrawer(float open) {
-		drawer.GlobalPosition = DrawerFront + new Vector3(0, 0, .003f + DrawerTravel * open);
-		drawer.Visible = open > .001f || beat is Beat.Seat or Beat.Voice;
-		// The office's own drawer front is baked into the desk mesh; once ours is clear of it, a dark slot hides it.
-		slot.Visible = open > .15f;
+	private void SetDrawer(float open) => drawer.GlobalPosition = DrawerFront + new Vector3(0, 0, DrawerTravel * open);
+
+	private void Cock(float back, float turned, float thumb) {
+		hammer.Rotation = new Vector3(Mathf.DegToRad(36f) * back, 0, 0);
+		cylinder.Rotation = new Vector3(0, 0, Mathf.DegToRad(60f) * turned);
+		handSkin.Set("blend_shapes/Thumb", thumb);
 	}
 
-	private void UpdateSleeve() {
-		if (!sleeve.Visible) return;
-		Vector3 wrist = gun.GlobalTransform * new Vector3(0, -.075f, .075f);
-		Vector3 elbow = camera.GlobalTransform * new Vector3(.34f, -.52f, -.05f);
-		sleeve.GlobalTransform = Segment(wrist, elbow, .043f);
-	}
-
-	private static Transform3D Segment(Vector3 a, Vector3 b, float radius) {
-		Vector3 y = b - a;
-		Vector3 side = Mathf.Abs(y.Normalized().Dot(Vector3.Up)) > .9f ? Vector3.Right : Vector3.Up;
-		Vector3 x = y.Cross(side).Normalized() * radius;
-		Vector3 z = x.Cross(y).Normalized() * radius;
-		return new Transform3D(new Basis(x, y, z), (a + b) / 2);
+	/// <summary>The hand rides on the gun. Away from it (<paramref name="away"/> 1) it waits below the right of the frame.</summary>
+	private void PlaceHand(bool shown, float away, float open, float raised) {
+		hand.Visible = sleeve.Visible = shown;
+		if (!shown) return;
+		Transform3D off = new(gun.GlobalBasis, camera.GlobalTransform * new Vector3(.40f, -.52f, -.34f));
+		hand.GlobalTransform = away <= 0 ? gun.GlobalTransform : Arc(gun.GlobalTransform, off, away, .05f);
+		handSkin.Set("blend_shapes/Open", open);
+		Vector3 wrist = hand.GlobalTransform * Wrist;
+		// The elbow swings out to the side as the wrist turns back on itself.
+		Vector3 elbow = camera.GlobalTransform * new Vector3(.34f, -.52f, -.05f).Lerp(new Vector3(.36f, -.40f, -.30f), raised);
+		Vector3 along = ((elbow - wrist).Normalized() + hand.GlobalBasis.Z.Normalized() * .35f).Normalized();
+		Vector3 side = hand.GlobalBasis.X.Slide(along).Normalized();
+		sleeve.GlobalTransform = new Transform3D(new Basis(side, along, side.Cross(along)), wrist);
 	}
 
 	// ── the voice ───────────────────────────────────────────────────────────────────────────────────
@@ -519,9 +543,12 @@ public partial class OfficeIntro : Control {
 		afterTyping = null;
 		deskCamera.MakeCurrent();
 		camera.QueueFree();
-		foreach (Node prop in new Node[] { drawer, gun, letterSheet, sleeve, slot }) prop?.QueueFree();
-		drawer = gun = null;
-		letterSheet = sleeve = slot = null;
+		foreach (Node prop in new Node[] { props, doorDress, well, dust }) prop?.QueueFree();
+		props = doorDress = drawer = gun = cylinder = hammer = hand = sleeve = letterSheet = well = null;
+		handSkin = null;
+		dust = null;
+		desk.Mesh = deskWhole;
+		deskWhole = null;
 		door.RotationDegrees = closedDoorRotation;
 		set.Hide();
 		hallLight?.Hide();
@@ -560,6 +587,8 @@ public partial class OfficeIntro : Control {
 		// credenza and the guest chair) and glance at the credenza while it swings shut behind, then walk left past
 		// it once it has latched. The door's edge never comes within a quarter metre of the eye, nor into view.
 		// The last leg comes round the left of the chair and stops over the letter instead of sitting down.
+		new(HallFrom, new(-1.80f, 1.60f, -4.16f), new(-1.72f, 1.46f, -2.74f), 5.0f, 51f),
+		new(-.85f, new(-1.73f, 1.56f, -3.74f), new(-1.71f, 1.44f, -2.74f), 1.5f, 51f),
 		new(0.00f, new(-1.70f, 1.57f, -3.58f), new(-1.60f, 1.28f, -2.74f), -4.2f, 51f),
 		new(.75f, new(-1.70f, 1.56f, -3.50f), new(-1.62f, 1.28f, -2.72f), -1.1f, 51f),
 		new(1.60f, new(-1.66f, 1.60f, -3.02f), new(-1.40f, 1.40f, -1.10f), 3.4f, 54f),
@@ -579,112 +608,87 @@ public partial class OfficeIntro : Control {
 
 	// ── props ───────────────────────────────────────────────────────────────────────────────────────
 
-	private void BuildProps() {
-		var walnut = Mat("5a3520", .42f);
-		var inside = Mat("2e1d10", .85f);
-		var brass = Mat("b08d57", .35f, .8f);
-		var blued = Mat("202228", .32f, .85f);
-		var grip = Mat("3b2414", .5f);
-		var skin = Mat("d6b39b", .65f);
-		var shirt = Mat("e6e0d2", .9f);
+	/// <summary>The models only this scene uses (Art/Office/build_intro_props.py). They are let go when he is seated.</summary>
+	private void PlaceProps(Node3D model) {
+		props = model;
+		props.Name = "IntroProps";
+		Room.AddChild(props);
+		Node3D Piece(string name) => props.GetNode<Node3D>(name);
+		foreach (Node child in props.GetChildren())
+			if (child is GeometryInstance3D still && !child.Name.ToString().StartsWith("Intro", StringComparison.Ordinal))
+				still.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+		// The door's hall side swings with the leaf.
+		doorDress = Piece("IntroDoorDress");
+		((GeometryInstance3D)doorDress).CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+		doorDress.Reparent(door);
+
+		gun = Piece("IntroRevolver");
+		cylinder = Piece("IntroCylinder");
+		hammer = Piece("IntroHammer");
+		cylinder.Reparent(gun);
+		hammer.Reparent(gun);
+		hand = Piece("IntroHand");
+		handSkin = (MeshInstance3D)hand;
+		handSkin.MaterialOverride = new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = .56f, MetallicSpecular = .4f };
+		sleeve = Piece("IntroSleeve");
+		letterSheet = Piece("IntroLetter");
+		letterSheet.GlobalTransform = LetterRest;
 
 		drawer = new Node3D { Name = "IntroDrawer" };
-		Room.AddChild(drawer);
-		Part(drawer, new BoxMesh { Size = new Vector3(.410f, .157f, .024f) }, walnut, new Vector3(0, 0, 0));
-		Part(drawer, new BoxMesh { Size = new Vector3(.012f, .125f, .40f) }, inside, new Vector3(-.188f, -.008f, -.21f));
-		Part(drawer, new BoxMesh { Size = new Vector3(.012f, .125f, .40f) }, inside, new Vector3(.188f, -.008f, -.21f));
-		Part(drawer, new BoxMesh { Size = new Vector3(.376f, .125f, .012f) }, inside, new Vector3(0, -.008f, -.405f));
-		Part(drawer, new BoxMesh { Size = new Vector3(.376f, .010f, .40f) }, inside, new Vector3(0, -.065f, -.21f));
-		foreach (float dx in new[] { -.055f, .055f })
-			Part(drawer, Cyl(.0055f, .024f), brass, new Vector3(dx, 0, .024f), new Vector3(Mathf.Pi / 2, 0, 0));
-		Part(drawer, Cyl(.0075f, .15f), brass, new Vector3(0, 0, .036f), new Vector3(0, 0, Mathf.Pi / 2));
-		// What else is in a drawer like this: a box of matches and a few loose index cards.
-		Part(drawer, new BoxMesh { Size = new Vector3(.05f, .014f, .036f) }, Mat("b8432c", .7f), new Vector3(-.11f, -.053f, -.07f), new Vector3(0, .4f, 0));
-		Part(drawer, new BoxMesh { Size = new Vector3(.127f, .003f, .076f) }, Mat("efe7d2", .9f), new Vector3(-.07f, -.058f, -.19f), new Vector3(0, -.2f, 0));
-		slot = new MeshInstance3D { Name = "IntroDrawerSlot", Mesh = new BoxMesh { Size = new Vector3(.406f, .153f, .042f) },
-			MaterialOverride = Mat("0d0805", .95f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-		Room.AddChild(slot);
-		slot.GlobalPosition = new Vector3(DrawerFront.X, DrawerFront.Y, -.252f);
+		props.AddChild(drawer);
 		SetDrawer(0);
-		drawer.Hide();
-
-		// A .38 revolver, muzzle along -Z.
-		gun = new Node3D { Name = "IntroRevolver" };
-		Room.AddChild(gun);
-		Part(gun, Cyl(.0085f, .10f), blued, new Vector3(0, .014f, -.085f), new Vector3(Mathf.Pi / 2, 0, 0));
-		Part(gun, Cyl(.0048f, .004f, 12), new StandardMaterial3D { AlbedoColor = Colors.Black, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded },
-			new Vector3(0, .014f, -.1342f), new Vector3(Mathf.Pi / 2, 0, 0));
-		Part(gun, new BoxMesh { Size = new Vector3(.010f, .010f, .10f) }, blued, new Vector3(0, .024f, -.085f));
-		Part(gun, new BoxMesh { Size = new Vector3(.004f, .008f, .006f) }, blued, new Vector3(0, .032f, -.13f));
-		Part(gun, Cyl(.019f, .036f, 6), blued, new Vector3(0, .008f, -.016f), new Vector3(Mathf.Pi / 2, 0, 0));
-		Part(gun, new BoxMesh { Size = new Vector3(.016f, .048f, .056f) }, blued, new Vector3(0, .004f, .006f));
-		Part(gun, new BoxMesh { Size = new Vector3(.021f, .078f, .032f) }, grip, new Vector3(0, -.045f, .036f), new Vector3(Mathf.DegToRad(-22f), 0, 0));
-		Part(gun, new BoxMesh { Size = new Vector3(.004f, .022f, .004f) }, blued, new Vector3(0, -.024f, -.006f), new Vector3(Mathf.DegToRad(18f), 0, 0));
-		Part(gun, new BoxMesh { Size = new Vector3(.006f, .004f, .036f) }, blued, new Vector3(0, -.036f, -.004f));
-		hammer = new Node3D { Position = new Vector3(0, .022f, .030f) };
-		gun.AddChild(hammer);
-		Part(hammer, new BoxMesh { Size = new Vector3(.006f, .020f, .008f) }, blued, new Vector3(0, .008f, .002f), new Vector3(Mathf.DegToRad(-25f), 0, 0));
-		hand = new Node3D { Name = "Hand" };
-		gun.AddChild(hand);
-		Part(hand, new SphereMesh { Radius = .5f, Height = 1f }, skin, new Vector3(.004f, -.046f, .044f), Vector3.Zero, new Vector3(.050f, .072f, .062f));
-		Part(hand, new CapsuleMesh { Radius = .011f, Height = .06f }, skin, new Vector3(.010f, -.012f, .004f), new Vector3(Mathf.DegToRad(80f), 0, 0));
-		hand.Hide();
-		sleeve = new MeshInstance3D { Name = "Sleeve", Mesh = new CylinderMesh { TopRadius = 1, BottomRadius = 1, Height = 1, RadialSegments = 14 },
-			MaterialOverride = shirt, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-		Room.AddChild(sleeve);
-		sleeve.Hide();
+		Node3D box = Piece("IntroDrawerBox");
+		box.Reparent(drawer, false);
+		box.Position = Vector3.Zero;
+		LiftDrawerFront();
 		gun.GlobalTransform = drawer.GlobalTransform * GunRest;
+		hand.Hide();
+		sleeve.Hide();
 
-		letterSheet = new MeshInstance3D { Name = "LawyersLetter", Mesh = new PlaneMesh { Size = new Vector2(.216f, .279f) },
-			MaterialOverride = new StandardMaterial3D { AlbedoTexture = LetterTexture(), Roughness = .95f } };
-		Room.AddChild(letterSheet);
-		letterSheet.GlobalTransform = new Transform3D(Basis.FromEuler(new Vector3(0, Mathf.DegToRad(9f), 0)), LetterSpot);
+		// Motes in the light from the window. They drift on their own clock and draw as one batch.
+		dust = new CpuParticles3D { Name = "IntroDust", Amount = 90, Lifetime = 9, Preprocess = 9, Position = new Vector3(-1.3f, 1.42f, .10f),
+			EmissionShape = CpuParticles3D.EmissionShapeEnum.Box, EmissionBoxExtents = new Vector3(.75f, .55f, .55f),
+			Gravity = Vector3.Zero, Direction = new Vector3(.3f, -.4f, -1f), Spread = 60, InitialVelocityMin = .010f, InitialVelocityMax = .035f,
+			ScaleAmountMin = .5f, ScaleAmountMax = 1.3f, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			Mesh = new QuadMesh { Size = new Vector2(.005f, .005f), Material = new StandardMaterial3D { AlbedoColor = new Color(1f, .93f, .80f, .55f),
+				AlbedoTexture = new GradientTexture2D { Width = 16, Height = 16, Fill = GradientTexture2D.FillEnum.Radial, FillFrom = new Vector2(.5f, .5f), FillTo = new Vector2(.5f, 0),
+					Gradient = new Gradient { Colors = new[] { Colors.White, new Color(1, 1, 1, 0) }, Offsets = new[] { .1f, 1f } } },
+				DistanceFadeMode = BaseMaterial3D.DistanceFadeModeEnum.PixelAlpha, DistanceFadeMinDistance = .45f, DistanceFadeMaxDistance = 1.1f,
+				ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+				BillboardMode = BaseMaterial3D.BillboardModeEnum.Particles } } };
+		Room.AddChild(dust);
 	}
 
-	private static StandardMaterial3D Mat(string hex, float roughness, float metallic = 0) =>
-		new() { AlbedoColor = new Color(hex), Roughness = roughness, Metallic = metallic };
-
-	private static CylinderMesh Cyl(float radius, float height, int sides = 16) =>
-		new() { TopRadius = radius, BottomRadius = radius, Height = height, RadialSegments = sides };
-
-	private static MeshInstance3D Part(Node3D parent, Mesh mesh, Material material, Vector3 position, Vector3? rotation = null, Vector3? scale = null) {
-		var part = new MeshInstance3D { Mesh = mesh, MaterialOverride = material, Position = position, Rotation = rotation ?? Vector3.Zero,
-			Scale = scale ?? Vector3.One, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-		parent.AddChild(part);
-		return part;
-	}
-
-	/// <summary>The letter as it lies on the blotter: blue handwriting across the top, typed lines, the sum in bold.</summary>
-	private static ImageTexture LetterTexture() {
-		const int w = 216, h = 279;
-		var image = Image.CreateEmpty(w, h, false, Image.Format.Rgba8);
-		image.Fill(new Color("f2ead6"));
-		var rng = new Random(1231);
-		var blue = new Color("2a4378");
-		for (int x = 26; x < 178; x++) {
-			int y = 26 + (int)(Mathf.Sin(x * .31f) * 4 + Mathf.Sin(x * .07f) * 3);
-			image.FillRect(new Rect2I(x, y, 1, 2 + rng.Next(3)), blue);
+	/// <summary>Takes the desk's own top right-hand drawer front, pull and all, off the desk and hangs it on the moving drawer, so
+	/// the one that opens is the one that was there. The desk gets its whole mesh back afterwards.</summary>
+	private void LiftDrawerFront() {
+		deskWhole = desk.Mesh;
+		var bounds = new Aabb(DrawerFront - new Vector3(.21f, .080f, .025f) - desk.GlobalPosition, new Vector3(.42f, .160f, .08f));
+		ArrayMesh rest = new(), front = new();
+		for (int surface = 0; surface < deskWhole.GetSurfaceCount(); surface++) {
+			var arrays = deskWhole.SurfaceGetArrays(surface);
+			Vector3[] points = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+			int[] corners = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
+			List<int> stays = new(corners.Length), goes = new();
+			for (int i = 0; i < corners.Length; i += 3)
+				(bounds.HasPoint(points[corners[i]]) && bounds.HasPoint(points[corners[i + 1]]) && bounds.HasPoint(points[corners[i + 2]]) ? goes : stays)
+					.AddRange(new[] { corners[i], corners[i + 1], corners[i + 2] });
+			foreach (var (mesh, indices) in new[] { (rest, stays), (front, goes) }) {
+				if (indices.Count == 0) continue;
+				arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
+				mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+				mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, deskWhole.SurfaceGetMaterial(surface));
+			}
 		}
-		var typed = new Color("4a463f");
-		int row = 58;
-		void Lines(int count) {
-			for (int i = 0; i < count; i++, row += 6)
-				image.FillRect(new Rect2I(22, row, (i == count - 1 ? 60 : 150) + rng.Next(22), 2), typed);
-		}
-		image.FillRect(new Rect2I(140, 46, 52, 2), typed);
-		Lines(6);
-		row += 6;
-		image.FillRect(new Rect2I(70, row, 76, 7), new Color("1d1b18"));
-		row += 16;
-		Lines(7);
-		row += 6;
-		Lines(2);
-		for (int x = 24; x < 96; x++) {
-			int y = row + 12 + (int)(Mathf.Sin(x * .5f) * 5 * Mathf.Sin(x * .05f));
-			image.FillRect(new Rect2I(x, y, 1, 2), blue);
-		}
-		image.FillRect(new Rect2I(22, row + 26, 70, 2), typed);
-		return ImageTexture.CreateFromImage(image);
+		desk.Mesh = rest;
+		var face = new MeshInstance3D { Name = "DrawerFront", Mesh = front };
+		drawer.AddChild(face);
+		face.GlobalTransform = desk.GlobalTransform;
+		// Behind it, the dark of the pedestal.
+		well = new MeshInstance3D { Name = "IntroDrawerWell", Mesh = new QuadMesh { Size = new Vector2(.402f, .150f) }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color("0d0805"), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded } };
+		Room.AddChild(well);
+		well.GlobalPosition = new Vector3(DrawerFront.X, DrawerFront.Y, -.2892f);
 	}
 
 	// ── overlays ────────────────────────────────────────────────────────────────────────────────────
@@ -697,11 +701,18 @@ public partial class OfficeIntro : Control {
 		center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 		root.AddChild(center);
 		var sheet = new PanelContainer { CustomMinimumSize = new Vector2(620, 0) };
-		sheet.AddThemeStyleboxOverride("panel", new StyleBoxFlat {
-			BgColor = new Color("f4ecd8"), BorderColor = new Color("cdbf9e"), BorderWidthLeft = 1, BorderWidthRight = 1, BorderWidthTop = 1, BorderWidthBottom = 1,
-			ShadowColor = new Color(0, 0, 0, .55f), ShadowSize = 28, ShadowOffset = new Vector2(0, 12),
-			ContentMarginLeft = 56, ContentMarginRight = 56, ContentMarginTop = 30, ContentMarginBottom = 28,
-		});
+		var stock = PaperStyleBox.Sheet(new Color("f4ecd8"), 56, 30, 28, new Color("cdbf9e"));
+		stock.ShadowAlpha = .55f;
+		stock.ShadowOffset = new Vector2(0, 12);
+		sheet.AddThemeStyleboxOverride("panel", stock);
+		// It came folded in three: each fold has a rubbed ridge and a soft shadow under it.
+		sheet.Draw += () => {
+			foreach (float third in new[] { 1 / 3f, 2 / 3f }) {
+				float y = Mathf.Round(sheet.Size.Y * third);
+				sheet.DrawRect(new Rect2(1, y - 1, sheet.Size.X - 2, 1), new Color(1f, .98f, .92f, .65f));
+				for (int i = 0; i < 9; i++) sheet.DrawRect(new Rect2(1, y + i, sheet.Size.X - 2, 1), new Color(.35f, .27f, .15f, .15f * (1f - i / 9f)));
+			}
+		};
 		center.AddChild(sheet);
 		var column = new VBoxContainer();
 		column.AddThemeConstantOverride("separation", 10);
@@ -818,6 +829,7 @@ public partial class OfficeIntro : Control {
 		sounds["sit"] = Synth(.9f, t => Thunk(t, 0, 70, .8f) + Rumble(.05f) * 2.2f * Bump(0, .1f, .5f, t)
 			+ .18f * Mathf.Sin(Mathf.Tau * (520 - 140 * t) * t) * Bump(.15f, .3f, .7f, t) * (.6f + .4f * Mathf.Sin(t * 70)));
 		sounds["paper"] = OfficeFoley.Get("paper");
+		sounds["step"] = Synth(.3f, t => Thunk(t, .004f, 84, .34f) + Rumble(.12f) * .5f * Bump(0, .04f, .24f, t));
 
 		AudioStreamWav Synth(float seconds, Func<float, float> wave) {
 			int count = (int)(seconds * rate);

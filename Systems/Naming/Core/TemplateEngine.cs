@@ -99,6 +99,21 @@ namespace LabelMan.Naming {
 		}
 	}
 
+	/// <summary>Every slot starts with the same letter: "Herman's Hermits".</summary>
+	public sealed class AlliterateConstraint : Constraint {
+		public string[] Slots;
+		public override IReadOnlyList<string> Violations(FillState s) {
+			char? first = null;
+			var bad = new List<string>();
+			foreach (var sr in Slots) {
+				if (!s.Lemma.TryGetValue(sr, out var w) || string.IsNullOrEmpty(w)) continue;
+				char c = char.ToUpperInvariant(w[0]);
+				if (first == null) first = c; else if (c != first) bad.Add(sr);
+			}
+			return bad;
+		}
+	}
+
 	public sealed class SameConstraint : Constraint {          // reduplication (Bubblegum, DooWop)
 		public string[] Slots;
 		public override IReadOnlyList<string> Violations(FillState s) {
@@ -170,11 +185,20 @@ namespace LabelMan.Naming {
 		public string Type;                 // band | solo | song | album
 		public string Pattern;              // literal text + %pos#k:inflect% slots
 		public double Weight = 1.0;
+		/// <summary>How common the pattern is by year: its own curve and those of the includes that brought it in.</summary>
+		public YearCurve[] Years = Array.Empty<YearCurve>();
+		public double WeightIn(int year) {
+			double w = Weight <= 0 ? 1 : Weight;
+			foreach (var c in Years) w *= c.At(year);
+			return w;
+		}
 		public int MinWords = 1, MaxWords = 12;
 		public string[] Requires;           // genre must have these pos pools non-empty after filter
 		public string[] Forbids;
 		public int GateMinYear = 0, GateMaxYear = 9999;
 		public Locale? GateOrthography;
+		/// <summary>A fact the wording claims ("Meet ..." needs "debut"); see <see cref="NamingContext.Facts"/>.</summary>
+		public string Needs;
 		public string GateVoiceDim; public double GateVoiceMin = double.NegativeInfinity;
 		public Dictionary<string, SlotSpec> Slots = new(StringComparer.OrdinalIgnoreCase);
 		public List<Constraint> Constraints = new();
@@ -244,9 +268,10 @@ namespace LabelMan.Naming {
 
 		/// <summary>The same template at a different weight (a shared set included into a genre set).
 		/// Shares the compiled segments; the id is unchanged, so the satisfiability cache is shared too.</summary>
-		public ConstraintTemplate Scaled(double scale) {
+		public ConstraintTemplate Scaled(double scale, YearCurve years = null) {
 			var c = (ConstraintTemplate)MemberwiseClone();
 			c.Weight = Weight * scale;
+			if (years != null) c.Years = Years.Append(years).ToArray();
 			return c;
 		}
 
@@ -263,14 +288,14 @@ namespace LabelMan.Naming {
 				CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true });
 			// { "include": "songTitle._loveClauses", "scale": 0.8 } splices a shared set into this one, each
 			// template's weight multiplied by scale (one level deep; shared sets are named "kind._name").
-			var includes = new Dictionary<string, List<(int at, string from, double scale)>>(StringComparer.Ordinal);
+			var includes = new Dictionary<string, List<(int at, string from, double scale, YearCurve years)>>(StringComparer.Ordinal);
 			foreach (var sym in doc.RootElement.EnumerateObject()) {
 				if (sym.Value.ValueKind != System.Text.Json.JsonValueKind.Array) continue;
 				var list = new List<ConstraintTemplate>();
 				foreach (var t in sym.Value.EnumerateArray()) {
 					if (t.TryGetProperty("include", out var inc)) {
 						if (!includes.TryGetValue(sym.Name, out var l)) includes[sym.Name] = l = new();
-						l.Add((list.Count, inc.GetString(), Dbl(t, "scale", 1.0)));
+						l.Add((list.Count, inc.GetString(), Dbl(t, "scale", 1.0), Curve(t)));
 						continue;
 					}
 					list.Add(ParseOne(t));
@@ -285,10 +310,10 @@ namespace LabelMan.Naming {
 				if (!stack.Add(name)) return;   // a cycle: leave the inner reference unspliced
 				var list = result[name];
 				// splice from the back so earlier insertion points stay valid
-				foreach (var (at, from, scale) in incs.OrderByDescending(x => x.at)) {
+				foreach (var (at, from, scale, years) in incs.OrderByDescending(x => x.at)) {
 					Resolve(from, stack);
 					if (!result.TryGetValue(from, out var shared)) continue;
-					list.InsertRange(at, shared.Select(t => t.Scaled(scale)));
+					list.InsertRange(at, shared.Select(t => t.Scaled(scale, years)));
 				}
 				stack.Remove(name);
 				done.Add(name);
@@ -302,6 +327,8 @@ namespace LabelMan.Naming {
 				Id = Str(t, "id"), Type = Str(t, "type"), Pattern = Str(t, "pattern"),
 				Weight = Dbl(t, "weight", 1.0),
 			};
+			ct.Needs = Str(t, "needs");
+			if (Curve(t) is { } curve) ct.Years = new[] { curve };
 			if (t.TryGetProperty("words", out var w) && w.GetArrayLength() == 2) { ct.MinWords = w[0].GetInt32(); ct.MaxWords = w[1].GetInt32(); }
 			if (t.TryGetProperty("requires", out var rq)) ct.Requires = rq.EnumerateArray().Select(x => x.GetString()).ToArray();
 			if (t.TryGetProperty("forbids", out var fb)) ct.Forbids = fb.EnumerateArray().Select(x => x.GetString()).ToArray();
@@ -347,6 +374,7 @@ namespace LabelMan.Naming {
 			Constraint made = type?.ToLowerInvariant() switch {
 				"distinct" => new DistinctConstraint { Slots = cslots, Stem = Bool(c, "stem") },
 				"same" => new SameConstraint { Slots = cslots },
+				"alliterate" => new AlliterateConstraint { Slots = cslots },
 				"moodinternal" => new MoodConstraint { Threshold = c.TryGetProperty("threshold", out var th) ? th.GetDouble() : (double?)null },
 				"mooddirected" => new MoodConstraint { Target = c.GetProperty("target").EnumerateArray().Select(x => x.GetString()).ToArray(),
 													   Threshold = c.TryGetProperty("threshold", out var th2) ? th2.GetDouble() : (double?)null },
@@ -361,6 +389,8 @@ namespace LabelMan.Naming {
 			return made;
 		}
 
+		private static YearCurve Curve(System.Text.Json.JsonElement e) => e.TryGetProperty("years", out var v)
+			? new YearCurve(v.EnumerateObject().Select(p => new KeyValuePair<string, double>(p.Name, p.Value.GetDouble()))) : null;
 		private static string Str(System.Text.Json.JsonElement e, string k) => e.TryGetProperty(k, out var v) ? v.GetString() : null;
 		private static double Dbl(System.Text.Json.JsonElement e, string k, double d) => e.TryGetProperty(k, out var v) && v.TryGetDouble(out var x) ? x : d;
 		private static bool Bool(System.Text.Json.JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.True;
@@ -380,7 +410,7 @@ namespace LabelMan.Naming {
 		// but FillConstraint re-runs it for every candidate template on every single Generate() call --
 		// with 14-24 templates per genre's songTitle set and ~4,800 launch-catalog title draws, that
 		// re-scan was the dominant cost of world generation (measured ~60s of a ~100s launch). Memoize it.
-		private readonly Dictionary<string, bool> _satisfiableCache = new(StringComparer.Ordinal);
+		private readonly Dictionary<(string TemplateId, string GenreId, int MinPoolDepth), bool> _satisfiableCache = new();
 
 		public TemplateEngine(Lexicon lex, TagOntology ont, MoodGraph mood, Inflection infl, IWordCoiner coiner = null, Diminutives dim = null) {
 			_lex = lex; _ont = ont; _mood = mood; _infl = infl; _coiner = coiner; _dim = dim;
@@ -394,6 +424,7 @@ namespace LabelMan.Naming {
 			string.Equals(pos, "selfTitle", StringComparison.OrdinalIgnoreCase) ||
 			string.Equals(pos, "leadSingle", StringComparison.OrdinalIgnoreCase) ||
 			string.Equals(pos, "titleTrack", StringComparison.OrdinalIgnoreCase) ||
+			string.Equals(pos, "shortYear", StringComparison.OrdinalIgnoreCase) ||   // "'65"
 			IsLineupPos(pos);
 
 		/// <summary>Slots that name a member of the act. With a Lineup they bind to the real person.</summary>
@@ -405,7 +436,8 @@ namespace LabelMan.Naming {
 		/// Two/Three/Four... Without a lineup (the tuner) they draw a plausible size.</summary>
 		private static bool IsLineupPos(string pos) =>
 			string.Equals(pos, "ensemble", StringComparison.OrdinalIgnoreCase) ||
-			string.Equals(pos, "countWord", StringComparison.OrdinalIgnoreCase);
+			string.Equals(pos, "countWord", StringComparison.OrdinalIgnoreCase) ||
+			string.Equals(pos, "leaderPun", StringComparison.OrdinalIgnoreCase);
 
 		/// <summary>"firstName#2" -> 2; a bare ref is #1.</summary>
 		internal static int SlotIndex(string slotRef) {
@@ -417,6 +449,7 @@ namespace LabelMan.Naming {
 		/// (draw normally), "" when it is bound but cannot be satisfied (template must fail).</summary>
 		private string BindFromLineup(SlotSpec spec, string slotRef, NamingContext ctx) {
 			var l = ctx.Lineup;
+			if (string.Equals(spec.Pos, "leaderPun", StringComparison.OrdinalIgnoreCase)) return l?.Leader == null ? "" : BandPun.Of(l.Leader, ctx.Rng);
 			if (IsLineupPos(spec.Pos)) {
 				int size = l?.Size ?? ctx.Rng.Range(3, 5);
 				string w = string.Equals(spec.Pos, "ensemble", StringComparison.OrdinalIgnoreCase)
@@ -598,7 +631,7 @@ namespace LabelMan.Naming {
 			// so the pool is a pure function of (pos, filter, epoch, orthography, genre) — memoize it.
 			WordEntry pick = null;
 			if (locked.Count == 0 && !spec.Dynamic) {
-				string key = spec.Pos + "|" + filt.Signature + "|" + NameModels.Epoch(ctx.Year) + "|" + (int)genre.Orthography + "|" + genre.Id;
+				string key = spec.Pos + "|" + filt.Signature + "|" + ctx.Year + "|" + (int)genre.Orthography + "|" + genre.Id;
 				var fp = _pools.GetOrBuild(key, () => BuildPool(pool, filt, genre, ctx.Year));
 				if (fp.Count > 0) pick = fp.Pick(ctx.Rng.NextDouble());
 			}
@@ -617,7 +650,7 @@ namespace LabelMan.Naming {
 				double bias = _mood.BiasMultiplier(e.Moods, locked, genre.Voice.MoodStrictness);
 				if (bias <= 0) continue;                              // forbidden mood pairing
 				double era = (e.EraClass != null && !TagOntology.EraEligible(e.EraClass, ctx.Year)) ? 0.12 : 1.0;
-				double w = (e.Weight <= 0 ? 1 : e.Weight) * aff * bias * era;
+				double w = (e.Weight <= 0 ? 1 : e.Weight) * aff * bias * era * (e.Years?.At(ctx.Year) ?? 1.0);
 				if (w <= 0) continue;
 				cands.Add((e, w)); total += w;
 			}
@@ -672,7 +705,9 @@ namespace LabelMan.Naming {
 				double aff = genre.AffinityFor(e);
 				if (aff <= 0) continue;
 				double era = (e.EraClass != null && !TagOntology.EraEligible(e.EraClass, year)) ? 0.12 : 1.0;
-				scored.Add((e, (e.Weight <= 0 ? 1 : e.Weight) * aff * era));
+				double byYear = e.Years?.At(year) ?? 1.0;
+				if (byYear <= 0) continue;
+				scored.Add((e, (e.Weight <= 0 ? 1 : e.Weight) * aff * era * byYear));
 			}
 			return new FilteredPool(scored);
 		}
@@ -706,7 +741,7 @@ namespace LabelMan.Naming {
 
 		// ---- load-time validation (doc 2 §10, doc 3 §11) --------------------------
 		public bool SatisfiableFor(ConstraintTemplate t, GenreProfile genre, int minPoolDepth = 4) {
-			string cacheKey = t.Id + "|" + genre.Id + "|" + minPoolDepth;
+			var cacheKey = (t.Id, genre.Id, minPoolDepth);
 			if (_satisfiableCache.TryGetValue(cacheKey, out var cached)) return cached;
 			bool result = SatisfiableForUncached(t, genre, minPoolDepth);
 			_satisfiableCache[cacheKey] = result;
@@ -743,6 +778,7 @@ namespace LabelMan.Naming {
 
 		public bool GatePasses(ConstraintTemplate t, NamingContext ctx, GenreProfile genre) {
 			if (ctx.Year > 0 && (ctx.Year < t.GateMinYear || ctx.Year > t.GateMaxYear)) return false;
+			if (t.Needs != null && ctx.Facts != null && !ctx.Facts.Contains(t.Needs)) return false;
 			if (ctx.Lineup != null && !t.Cast.Admits(ctx.Lineup)) return false;
 			if (t.GateOrthography.HasValue && genre.Orthography != t.GateOrthography.Value) return false;
 			if (t.GateVoiceDim != null) {
@@ -755,17 +791,40 @@ namespace LabelMan.Naming {
 
 	// ---- Layer 1 §5: the ordered post-processor pipeline --------------------------
 	public static class PostProcessor {
+		private static readonly char[] Vowels = { 'a', 'e', 'i', 'o', 'u', 'y', 'A', 'E', 'I', 'O', 'U', 'Y' };
+		private static readonly string[] QuotedSlots = { "selfTitle", "leadSingle" };
+		private static readonly HashSet<string> SmallWords = new(StringComparer.OrdinalIgnoreCase) { "a","an","the","and","but","or","for","nor","of","in","on","at","to","by","with","from" };
+
 		public static string Run(string s, GenreProfile genre, NamingContext ctx, FillState st, string outputType = null, bool punctuate = true) {
 			if (string.IsNullOrEmpty(s)) return s;
 			var v = genre.Voice; var rng = ctx.Rng;
 			bool actName = outputType == "band" || outputType == "solo";
-			s = ApostropheDrop(s, v.ApostropheDropRate, rng, actName);
-			s = Numerals(s, v.NumeralPreference, rng);
-			s = TitleCase(s);
+			// An album title quotes names as they are: "William Fleming Plays", never "William Flemin' Plays".
+			List<string> quoted = null;
+			if (outputType == "album" && ctx.Slots != null)
+				for (int q = 0; q < QuotedSlots.Length; q++)
+					if (ctx.Slots.TryGetValue(QuotedSlots[q], out var name) && !string.IsNullOrWhiteSpace(name)) {
+						int at = s.IndexOf(name, StringComparison.Ordinal);
+						if (at >= 0) {
+							quoted ??= new List<string>(2);
+							s = s.Substring(0, at) + (char)(1 + quoted.Count) + s.Substring(at + name.Length);
+							quoted.Add(name);
+						}
+					}
+			// Split once across ApostropheDrop, Numerals, and TitleCase.
+			var words = s.Split(' ');
+			double dropRate = v.ApostropheDropRate * (outputType == "song" ? 0.65 : outputType == "album" ? 0.3 : 1.0);
+			if (dropRate > 0 && !actName) ApostropheDrop(words, dropRate, rng);
+			Numerals(words, v.NumeralPreference, rng);
+			TitleCase(words);
+			s = string.Join(" ", words);
+			// Spanish and Portuguese billings keep their little words small: "Tito Rosado y Su Orquesta".
+			if (actName) s = s.Replace(" Y Su ", " y Su ").Replace(" Y Los ", " y los ").Replace(" E Seu ", " e Seu ").Replace(" Del ", " del ");
 			// Act names (band/solo) don't take !/? punctuation — only titles do. A title built around a
 			// bound name (the act, the lead single) does not either: "Meet the Calloways?" is not a title.
-			bool isActName = outputType == "band" || outputType == "solo";
-			if (!isActName && (punctuate || !TitleSelection.Enabled)) s = Punctuation(s, v.PunctuationIntensity, rng);
+			if (!actName && (punctuate || !TitleSelection.Enabled)) s = Punctuation(s, v.PunctuationIntensity, rng);
+			if (quoted != null)
+				for (int i = 0; i < quoted.Count; i++) s = s.Replace(((char)(1 + i)).ToString(), quoted[i]);
 			return CollapseSpaces(s);
 		}
 
@@ -773,55 +832,45 @@ namespace LabelMan.Naming {
 		/// it is never dropped to "Sprin'".</summary>
 		private static bool IngIsSuffix(string w) {
 			if (!TitleSelection.Enabled) return true;
-			string stem = w.Substring(0, w.Length - 3);
-			return stem.IndexOfAny(new[] { 'a', 'e', 'i', 'o', 'u', 'y', 'A', 'E', 'I', 'O', 'U', 'Y' }) >= 0;
+			return w.IndexOfAny(Vowels, 0, w.Length - 3) >= 0;
 		}
 
 		// contextual: only -ing gerunds and "and" -> "'n'" (doc 1 §5 rule 1)
-		private static string ApostropheDrop(string s, double rate, IRandom rng, bool actName = false) {
-			if (rate <= 0) return s;
-			var words = s.Split(' ');
+		private static void ApostropheDrop(string[] words, double rate, IRandom rng) {
+			// Billings are printed in full: "Wilbert and the Meteors", "The Sewing Circle". A name that drops its g
+			// ("The Swingin' Medallions") says so in its word pool.
 			for (int i = 0; i < words.Length; i++) {
 				string w = words[i];
 				if (w.Length > 4 && w.EndsWith("ing", StringComparison.OrdinalIgnoreCase) && IngIsSuffix(w) && rng.Chance(rate))
 					words[i] = w.Substring(0, w.Length - 1) + "'";                // running -> runnin'
-				// "Jerry Ellis 'n' His Orchestra" is not a billing anyone printed. Act names only: the song
-				// path keeps its exact draw sequence (titles are hashed into track traits).
-				else if (w.Equals("and", StringComparison.OrdinalIgnoreCase) && actName && i + 1 < words.Length
-						 && (words[i + 1].Equals("His", StringComparison.OrdinalIgnoreCase) || words[i + 1].Equals("Her", StringComparison.OrdinalIgnoreCase))) continue;
-				else if (w.Equals("and", StringComparison.OrdinalIgnoreCase) && rng.Chance(rate * 0.6)
+				else if (w.Equals("and", StringComparison.OrdinalIgnoreCase) && rng.Chance(rate * 0.06)   // on the chart "'n'" is 0.1-0.3% of titles, nearly all of them "Rock 'n' Roll"
 						 // "Moon River and Other Great Hits" is a sleeve line, never "'n' Other"
 						 && !(TitleSelection.Enabled && i + 1 < words.Length && words[i + 1].Equals("Other", StringComparison.OrdinalIgnoreCase)))
 					words[i] = "'n'";
 			}
-			return string.Join(" ", words);
 		}
 
 		private static readonly string[] Ones = { "zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve" };
-		private static string Numerals(string s, double pref, IRandom rng) {
+		private static void Numerals(string[] words, double pref, IRandom rng) {
 			// prob of DIGITS = pref; when low, spell small numbers out
-			var words = s.Split(' ');
 			for (int i = 0; i < words.Length; i++) {
 				string w = words[i];
 				if (int.TryParse(w, out var n) && n >= 0 && n <= 12 && !rng.Chance(pref))
 					words[i] = Cap(Ones[n]);
 			}
-			return string.Join(" ", words);
 		}
 
-		private static string TitleCase(string s) {
-			var words = s.Split(' ');
-			var small = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "a","an","the","and","but","or","for","nor","of","in","on","at","to","by","with","from" };
+		private static void TitleCase(string[] words) {
+			bool paren = TitleSelection.Enabled;
 			for (int i = 0; i < words.Length; i++) {
-				if (words[i].Length == 0) continue;
+				string w = words[i];
+				if (w.Length == 0) continue;
 				// a parenthetical is its own title: "Stay (Just a Little Bit Longer)", "(I Wanna) Love You"
-				bool paren = TitleSelection.Enabled;
-				bool first = i == 0 || i == words.Length - 1 || (paren && (words[i][0] == '(' || words[i].EndsWith(")")
+				bool first = i == 0 || i == words.Length - 1 || (paren && (w[0] == '(' || w.EndsWith(")")
 							 || (i > 0 && words[i - 1].EndsWith(")"))));
-				string bare = paren ? words[i].Trim('(', ')') : words[i];
-				words[i] = (!first && small.Contains(bare)) ? words[i].ToLowerInvariant() : Cap(words[i]);
+				string bare = paren ? w.Trim('(', ')') : w;
+				words[i] = (!first && SmallWords.Contains(bare)) ? w.ToLowerInvariant() : Cap(w);
 			}
-			return string.Join(" ", words);
 		}
 
 		private static string Punctuation(string s, double intensity, IRandom rng) {

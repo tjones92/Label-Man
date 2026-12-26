@@ -23,7 +23,6 @@ public partial class RosterManager : Node {
 	private readonly Dictionary<string, int> consecutiveEmptyWeeksByLabelId = new(System.StringComparer.Ordinal);
 	// Enabled-only service state. It is independent from observational telemetry.
 	private readonly Dictionary<string, int> serviceDeficitAgeByLabelId = new(System.StringComparer.Ordinal);
-	private readonly List<DailyTalentMarketSummary> dailyTalentMarketSummaries = new();
 	public event Action<DailyTalentMarketSummary> OnDailyTalentMarketCleared;
 	public event Action<DailyTalentMarketAppointment> OnDailyTalentMarketAppointment;
 	private const int ShortWindowRedropWeeks = 26;
@@ -491,6 +490,7 @@ public partial class RosterManager : Node {
 		WeeklyScoutingRolls = 0;
 		WeeklySignings = 0;
 		weeklyLifecycleFlowByTier.Clear();
+		if (ActPatience.WeeklyContractEnds) SettleContractsThisWeek(date);
 		// Enabled scouting is serviced by OnDayStarted.  Keep the latest daily
 		// observations available until the chart capture, but preserve the frozen
 		// disabled weekly telemetry reset.
@@ -503,6 +503,20 @@ public partial class RosterManager : Node {
 	}
 
 	private void OnDayStarted(GameDate date) {
+		// --label-own-calendars: each label looks over its roster on its own day of the month.
+		if (LabelCalendar.Enabled) {
+			List<AILabel> allLabels = GetAllLabels();
+			if (allLabels != null) {
+				List<AILabel> dueReview = null;
+				for (int i = 0; i < allLabels.Count; i++) {
+					AILabel label = allLabels[i];
+					if (label.IsActive && !label.isPlayerOwned && LabelCalendar.ReviewsRosterToday(label, date, monthlyRosterReviewChance))
+						(dueReview ??= new List<AILabel>()).Add(label);
+				}
+				if (dueReview != null)
+					for (int i = 0; i < dueReview.Count; i++) ProcessRosterReview(dueReview[i], date.year);
+			}
+		}
 		if (!IsLiveGenreMarket()) return;
 		var profileStart = SimulationPerformanceProfiler.Begin();
 		ProcessDailyTalentMarket(date);
@@ -526,16 +540,31 @@ public partial class RosterManager : Node {
 		if (labels == null) return;
 		int chartWeek = ChartManager.Instance?.GetCurrentChartWeek() ?? CalendarChartWeek(date);
 		var summary = new DailyTalentMarketSummary { Date = date, ChartWeek = chartWeek };
-		foreach (AILabel label in labels.OrderBy(label => label.labelId, StringComparer.Ordinal)) {
+		var sortedLabels = new List<AILabel>(labels);
+		sortedLabels.Sort((a, b) => string.CompareOrdinal(a.labelId, b.labelId));
+		var due = new List<AILabel>();
+		for (int i = 0; i < sortedLabels.Count; i++) {
+			AILabel label = sortedLabels[i];
 			if (!IsEligibleForEnabledScouting(label)) { label.ClearScoutingAppointment(); serviceDeficitAgeByLabelId.Remove(label.labelId); continue; }
 			if (!HasDailyVacancy(label)) { label.ClearScoutingAppointment(); continue; }
 			summary.EligibleVacancies++;
 			EnsureDailyAppointment(label, date);
+			if (label.HasNextScoutingDate && label.NextScoutingDate == date) due.Add(label);
 		}
-
-		List<AILabel> due = labels.Where(label => IsEligibleForEnabledScouting(label) && label.HasNextScoutingDate && label.NextScoutingDate == date && HasDailyVacancy(label))
-			.OrderBy(label => label.labelId, StringComparer.Ordinal).ToList();
 		summary.DueLabels = due.Count;
+		if (due.Count == 0) {
+			if (OnDailyTalentMarketCleared != null) {
+				List<SimulatedArtist> snap = ArtistManager.Instance?.GetUnsignedArtists() ?? new List<SimulatedArtist>();
+				if (playerHolds.Count > 0) snap = snap.Where(artist => !IsHeldForPlayer(artist.artistId)).ToList();
+				summary.SupplySnapshotCount = snap.Count;
+				int freshCount = 0;
+				for (int i = 0; i < snap.Count; i++) if (IsFreshSupplyCandidate(snap[i])) freshCount++;
+				summary.FreshSupplySnapshotCount = freshCount;
+				summary.ExperiencedSupplySnapshotCount = summary.SupplySnapshotCount - freshCount;
+			}
+			OnDailyTalentMarketCleared?.Invoke(summary);
+			return;
+		}
 		List<SimulatedArtist> supplySnapshot = ArtistManager.Instance?.GetUnsignedArtists() ?? new List<SimulatedArtist>();
 		if (playerHolds.Count > 0) supplySnapshot = supplySnapshot.Where(artist => !IsHeldForPlayer(artist.artistId)).ToList();
 		summary.SupplySnapshotCount = supplySnapshot.Count;
@@ -552,7 +581,7 @@ public partial class RosterManager : Node {
 			if (IsRuntimeBirthWeekBlocked(label, chartWeek)) {
 				appointment.Outcome = "NotYetEligibleBirthWeek";
 				label.lastScoutingOutcome = appointment.Outcome;
-				label.SetNextScoutingDate(date.AddDays(7));
+				label.SetNextScoutingDate(SigningSeason.NextVisit(label, date));
 				continue;
 			}
 			TalentServiceState service = GetTalentServiceState(label, date.year);
@@ -585,12 +614,22 @@ public partial class RosterManager : Node {
 				winner = offers[0]; winner.Appointment.Outcome = "AcceptedUncontested";
 			} else {
 				summary.CollisionArtists++; summary.CollisionOffers += offers.Count;
-				winner = offers.OrderByDescending(offer => CalculateArtistChoiceUtility(offer.Artist, offer.Label).Total)
-					.ThenBy(offer => offer.Label.labelId, StringComparer.Ordinal).First();
-				foreach (DailyNomination offer in offers) {
-					offer.Appointment.Choice = CalculateArtistChoiceUtility(offer.Artist, offer.Label);
-					offer.Appointment.WinnerLabelId = winner.Label.labelId;
-					if (offer != winner) { offer.Appointment.Outcome = "LostArtistChoice"; offer.Label.lastScoutingOutcome = offer.Appointment.Outcome; summary.CollisionLosers++; }
+				// Compute ArtistChoiceUtility once per contesting offer (offers is already sorted by labelId ordinal).
+				int bestIdx = 0;
+				ArtistChoiceUtility bestUtility = CalculateArtistChoiceUtility(offers[0].Artist, offers[0].Label);
+				offers[0].Appointment.Choice = bestUtility;
+				for (int i = 1; i < offers.Count; i++) {
+					ArtistChoiceUtility utility = CalculateArtistChoiceUtility(offers[i].Artist, offers[i].Label);
+					offers[i].Appointment.Choice = utility;
+					if (utility.Total > bestUtility.Total) {
+						bestUtility = utility;
+						bestIdx = i;
+					}
+				}
+				winner = offers[bestIdx];
+				for (int i = 0; i < offers.Count; i++) {
+					offers[i].Appointment.WinnerLabelId = winner.Label.labelId;
+					if (i != bestIdx) { offers[i].Appointment.Outcome = "LostArtistChoice"; offers[i].Label.lastScoutingOutcome = offers[i].Appointment.Outcome; summary.CollisionLosers++; }
 				}
 				winner.Appointment.Outcome = "AcceptedArtistChoice";
 			}
@@ -621,12 +660,11 @@ public partial class RosterManager : Node {
 		}
 
 		foreach (AILabel label in due) {
-			if (HasDailyVacancy(label)) label.SetNextScoutingDate(date.AddDays(7));
+			if (HasDailyVacancy(label)) label.SetNextScoutingDate(SigningSeason.NextVisit(label, date));
 			else { label.ClearScoutingAppointment(); label.lastScoutingOutcome = "ServiceSatisfied"; }
 		}
 		RecordScoutingMarketDecisions(appointments);
 		foreach (DailyTalentMarketAppointment appointment in appointments) OnDailyTalentMarketAppointment?.Invoke(appointment);
-		dailyTalentMarketSummaries.Add(summary);
 		OnDailyTalentMarketCleared?.Invoke(summary);
 	}
 
@@ -674,7 +712,8 @@ public partial class RosterManager : Node {
 			if (bestFresh != null && (bestExperienced == null || ScoreOf(freshEvaluation.CandidateScores, bestFresh) >= ScoreOf(experiencedEvaluation.CandidateScores, bestExperienced))) { selected = bestFresh; lane = "FreshPotential"; }
 			else { selected = bestExperienced; lane = selected == null ? null : "ExperiencedProduction"; }
 		}
-		ObserveFreeAgentNomination(label, experienced, experiencedAccessible, experiencedEvaluation, freshEvaluation, selected, lane, service.Mode.ToString());
+		if (FreeAgentDiagnosticsEnabled)
+			ObserveFreeAgentNomination(label, experienced, experiencedAccessible, experiencedEvaluation, freshEvaluation, selected, lane, service.Mode.ToString());
 		if (selected == null) { appointment.Outcome = snapshot.Count == 0 ? "NoCandidate" : "NoQualifyingCandidate"; observation.FailureReason = appointment.Outcome; return null; }
 		appointment.SelectedArtist = selected; appointment.SelectedLane = lane; appointment.Outcome = "Nominated";
 		observation.SelectedLane = lane; observation.SigningAttempted = true; observation.FailureReason = "Nominated";
@@ -693,7 +732,8 @@ public partial class RosterManager : Node {
 		if (label.HasNextScoutingDate) return;
 		label.vacancyGeneration = Math.Max(1, label.vacancyGeneration + 1);
 		label.SetVacancyOpenedDate(date);
-		GameDate scheduled = date.AddDays(GetDailyScoutingOffsetForProbe(SimulationSeedBootstrap.RequestedSeed ?? 0UL, label.labelId, label.vacancyGeneration));
+		int wait = GetDailyScoutingOffsetForProbe(SimulationSeedBootstrap.RequestedSeed ?? 0UL, label.labelId, label.vacancyGeneration);
+		GameDate scheduled = SigningSeason.Enabled ? SigningSeason.FirstVisit(wait, date) : date.AddDays(wait);
 		while (label.populationOrigin == LabelPopulationOrigin.RuntimeFounded && CalendarChartWeek(scheduled) <= label.runtimeBirthWeek) scheduled = scheduled.AddDays(7);
 		label.SetNextScoutingDate(scheduled);
 	}
@@ -1375,6 +1415,16 @@ public partial class RosterManager : Node {
 			.ToList();
 	}
 	
+	/// <summary>--weekly-contract-ends: each deal is settled in the week it runs out.</summary>
+	private void SettleContractsThisWeek(GameDate date) {
+		List<AILabel> labels = GetAllLabels();
+		if (labels == null) return;
+		for (int i = 0; i < labels.Count; i++) {
+			AILabel label = labels[i];
+			if (!label.isPlayerOwned) ProcessContractExpirations(label, date);
+		}
+	}
+
 	private void OnMonthChanged(GameDate date) {
 		var labels = GetAllLabels();
 		if (labels == null) return;
@@ -1383,8 +1433,8 @@ public partial class RosterManager : Node {
 		foreach (var label in labels) {
 			// Renewals and drops on the player's roster are the player's calls.
 			if (label.isPlayerOwned) continue;
-			ProcessContractExpirations(label, date);
-			if (GameRandom.Randf() < monthlyRosterReviewChance) ProcessRosterReview(label, date.year);
+			if (!ActPatience.WeeklyContractEnds) ProcessContractExpirations(label, date);
+			if (!LabelCalendar.Enabled && GameRandom.Randf() < monthlyRosterReviewChance) ProcessRosterReview(label, date.year);
 		}
 	}
 	
@@ -1414,8 +1464,15 @@ public partial class RosterManager : Node {
 	private void ProcessContractExpirations(AILabel label, GameDate date) {
 		int year = date.year;
 		int currentWeek = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
-		var expiring = label.roster.Where(a => !MajorVolumeSwitches.RetainsVeteran(a, currentWeek) &&
-			(RenewalLiveEvidence.Enabled ? RenewalLiveEvidence.TermMatured(a, year, currentWeek) : IsContractMatured(a, year, currentWeek))).ToList();
+		List<SimulatedArtist> expiring = null;
+		bool liveEvidence = RenewalLiveEvidence.Enabled;
+		for (int i = 0; i < label.roster.Count; i++) {
+			SimulatedArtist a = label.roster[i];
+			if (!MajorVolumeSwitches.RetainsVeteran(a, currentWeek) &&
+				(liveEvidence ? RenewalLiveEvidence.TermMatured(a, year, currentWeek) : IsContractMatured(a, year, currentWeek)))
+				(expiring ??= new List<SimulatedArtist>()).Add(a);
+		}
+		if (expiring == null) return;
 		foreach (var artist in expiring) {
 			ContractExpiryDecision decision = OnContractExpiry == null ? null : ContractExpiryDecision.Before(label, artist, year, currentWeek);
 			if (TrySignToStudioParentBidder(label, artist, date, currentWeek)) { decision?.Emit("bidder", false, false); ContractEndObserver?.Invoke(label, artist, "bidder"); continue; }
@@ -1662,6 +1719,28 @@ public partial class RosterManager : Node {
 		TransitionDroppedArtist(label, artist, year, ArtistDropReason.Financial);
 
 	private void ReconcileEnabledRosterLifecycle(IEnumerable<AILabel> labels, int year) {
+		// Fast-path read-only check: avoid sorting labels and allocating ownership dictionaries when clean.
+		var seen = new HashSet<SimulatedArtist>();
+		bool needsFix = false;
+		foreach (AILabel label in labels) {
+			if (label?.roster == null) continue;
+			string lid = label.labelId;
+			for (int i = 0; i < label.roster.Count; i++) {
+				SimulatedArtist artist = label.roster[i];
+				if (artist == null) continue;
+				if (GenreSupplyService.IsTerminalCareerState(artist.careerState) ||
+					!string.Equals(artist.labelId, lid, System.StringComparison.Ordinal) ||
+					!seen.Add(artist)) {
+					needsFix = true;
+					break;
+				}
+			}
+			if (needsFix) break;
+		}
+		if (!needsFix) {
+			ArtistManager.Instance?.ReconcileEnabledUnsignedPool();
+			return;
+		}
 		AILabel[] allLabels = labels.Where(label => label != null).OrderBy(label => label.labelId, System.StringComparer.Ordinal).ToArray();
 		foreach (AILabel label in allLabels) ReconcileEnabledTerminalRosterMembers(label, year);
 		var memberships = new Dictionary<SimulatedArtist, List<AILabel>>();

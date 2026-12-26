@@ -16,17 +16,19 @@ using LabelMan.Naming;
 public sealed class ActNaming {
 	public NameEngine Engine { get; }
 	public TemplateRouter Router { get; }
+	/// <summary>Who the people are: names by family background.</summary>
+	public PeopleNames People { get; private set; }
 
 	public ActNaming(NameEngine engine, TemplateRouter router) { Engine = engine; Router = router; }
 
 	// ------------------------------------------------------------------ data loading
 	public static readonly string[] LexiconFiles = {
 		"lexicon.json", "lexicon.ontology.json", "lexicon.ontology.base.json", "lexicon.people.json",
-		"lexicon.labels.json", "lexicon.user.json" };
+		"lexicon.labels.json", "lexicon.bands.json", "lexicon.songs.json", "lexicon.albums.json", "lexicon.user.json" };
 
 	/// <summary>Build the engine from Data/Naming files. <paramref name="read"/> maps a bare file name
 	/// to its text (null if absent). Shared by the game adapter and the census harness.</summary>
-	public static ActNaming Load(Func<string, string> read, out NameModels models) {
+	public static ActNaming Load(Func<string, string> read, out NameModels models, PeopleNames people = null) {
 		models = null;
 		string lexJson = read("lexicon.json"), grammarJson = read("grammar.json");
 		if (string.IsNullOrEmpty(lexJson) || string.IsNullOrEmpty(grammarJson)) return null;
@@ -45,8 +47,9 @@ public sealed class ActNaming {
 		if (!string.IsNullOrEmpty(templatesJson))
 			foreach (var kv in ConstraintTemplateLoader.Parse(templatesJson)) engine.AddConstraintSet(kv.Key, kv.Value);
 		var router = new TemplateRouter(models.Genres, key => engine.HasNameSet(key));
-		var naming = new ActNaming(engine, router);
+		var naming = new ActNaming(engine, router) { People = people ?? PeopleNames.Load(read) };
 		naming.LoadReserved(read("reserved.json"));
+		naming.LoadReserved(read("reserved.chart.json"));   // charted titles of three or more words
 		return naming;
 	}
 
@@ -92,7 +95,7 @@ public sealed class ActNaming {
 	public bool IsReservedAct(string name) {
 		string core = ActCore(name);
 		if (_reservedActs.Contains(core)) return true;
-		foreach (var sep in new[] { " and the ", " 'n' the ", " with the " }) {
+		foreach (var sep in new[] { " and the ", " 'n' the ", " with the ", " and his " }) {
 			int i = core.IndexOf(sep, StringComparison.OrdinalIgnoreCase);
 			if (i > 0 && _reservedActs.Contains(core.Substring(i + sep.Length))) return true;
 		}
@@ -153,39 +156,24 @@ public sealed class ActNaming {
 	}
 
 	// ------------------------------------------------------------------ people
-	private HashSet<string> _stageOnlyFirst;
+	private static Func<string, double> Stream(IRandom rng) => _ => rng.NextDouble();
 
 	/// <summary>
-	/// A real person's legal first and last name, shaded by the music they play. Stage-only first names
-	/// (mononyms like "Cher", which the solo templates use as billing) are redrawn: they are billing,
-	/// not what a bass player is called.
+	/// A member's legal first and last name. <paramref name="background"/> is the one their act shares (see
+	/// <see cref="RollActBackground"/>); null draws this person's own. Names that belong on a marquee, such as
+	/// "Champion Jack", are never given: they are billing, not what a bass player is called.
 	/// </summary>
-	public (string first, string last) PersonName(bool isMale, Genre genre, string bandEthnicity, IRandom rng) {
-		_stageOnlyFirst ??= new HashSet<string>(Engine.Lexicon.Pool("firstName").Where(e => e.HasTag("stageMononym")).Select(e => e.Word)
-			.Except(Engine.Lexicon.Pool("firstName").Where(e => !e.HasTag("stageMononym") && (e.HasTag("white") || e.HasTag("black"))).Select(e => e.Word)),
-			StringComparer.Ordinal);
-		var ctx = MakeContext(genre, 1963, isMale ? ArtistType.SoloMale : ArtistType.SoloFemale, rng);
-		bool isBlack = bandEthnicity == "black" || (IsAfricanAmericanGenre(genre) && rng.Chance(0.8));
-		bool isItalian = bandEthnicity == "italian" || (IsEastCoastGenre(genre) && !isBlack && rng.Chance(0.3));
-		bool isBritish = bandEthnicity == "british" || IsBritishGenre(genre);
-		bool isCountry = genre is Genre.Country or Genre.CountryRock;
-		string surnameTag = isItalian ? (rng.Chance(0.5) ? "italian" : "generic")
-			: isBritish ? (rng.Chance(0.6) ? "british" : "generic")
-			: isCountry ? (rng.Chance(0.35) ? "country" : "generic") : "generic";
-		var firstTags = new[] { isMale ? "male" : "female", isBlack ? "black" : "white" };
-		string first = Engine.Lexicon.Query("firstName", firstTags, ctx);
-		for (int i = 0; i < 4 && _stageOnlyFirst.Contains(first); i++) first = Engine.Lexicon.Query("firstName", firstTags, ctx);
-		string last = Engine.Lexicon.Query("lastName", new[] { surnameTag }, ctx);
-		return (first, last);
-	}
+	public PersonName PersonName(bool isMale, Genre genre, string background, IRandom rng, string region = null) =>
+		People.Musician(genre.ToString(), region, background, !isMale, IsBritishGenre(genre), Stream(rng));
 
-	/// <summary>The ethnicity a whole lineup shares, drawn once per act so its members read as a group.</summary>
-	public static string RollBandEthnicity(Genre genre, IRandom rng) {
-		if (IsAfricanAmericanGenre(genre) && rng.Chance(0.8)) return "black";
-		if (IsBritishGenre(genre)) return "british";
-		if (IsEastCoastGenre(genre) && rng.Chance(0.3)) return "italian";
-		return null;
-	}
+	/// <summary>The family background a whole lineup shares, drawn once per act so its members read as a group; null for
+	/// an act whose members come from all over.</summary>
+	public string RollActBackground(Genre genre, IRandom rng, string region = null) =>
+		People.ActBackground(genre.ToString(), region, IsBritishGenre(genre), Stream(rng));
+
+	/// <summary>A founder, a manager, a deejay: somebody the acts deal with, on the caller's stream.</summary>
+	public PersonName WorkerName(string trade, string place, bool female, IRandom rng, string lean = null, bool young = false) =>
+		People.Worker(trade, place, female, Stream(rng), lean, young);
 
 	/// <summary>Reserve act names that already exist (a loaded world) so new acts never repeat them.</summary>
 	public void ReserveActNames(IEnumerable<string> names) => Engine.Reserve("artist", names);
@@ -205,6 +193,7 @@ public sealed class ActNaming {
 			yield break;
 		}
 		string core = baseName.StartsWith("The ", StringComparison.Ordinal) ? baseName.Substring(4) : null;
+		if (core != null && p.Last.Length > 0 && core.Contains(p.Last)) yield break;   // it names them already: no "Hart's Dale Hart Four"
 		if (core != null && l.Size >= 3) {
 			yield return $"{p.First} and the {core}";
 			yield return $"{p.First} {p.Last} and the {core}";
@@ -292,6 +281,9 @@ public sealed class ActNaming {
 	private string ChooseBandSymbol(Genre genre, int year, ArtistType artistType, NamingContext ctx) {
 		var rng = ctx.Rng;
 		var leader = ctx.Lineup?.Leader;
+		// Three or more women singing pop or rhythm and blues are billed as a girl group.
+		if (IsAllWomanVocalGroup(genre, artistType, ctx.Lineup) && Engine.HasNameSet("bandName.girlGroup"))
+			return "bandName.girlGroup";
 		// Band-leader demographic for $name / $gender. With a lineup the person slots bind to real
 		// members, so only the leader's sex still matters (honorific/nickname gender agreement).
 		bool leaderBlack = IsAfricanAmericanGenre(genre) && rng.Chance(0.8);
@@ -302,13 +294,16 @@ public sealed class ActNaming {
 
 		// A two-person act is billed as two people far more often than as a group noun (Sam & Dave,
 		// Mickey & Sylvia, Jan & Dean, the Everly Brothers).
-		if ((artistType == ArtistType.Duo || size == 2) && Engine.HasNameSet("bandName.duo") && rng.Chance(0.6))
+		if ((artistType == ArtistType.Duo || size == 2) && Engine.HasNameSet("bandName.duo") && rng.Chance(0.85))
 			return "bandName.duo";
 
 		// --- genuinely contextual routing (year / artist-type) the genre router can't express ---
 		if (year >= 1967 && IsPsychedelicGenre(genre)) return "bandName.psych";
 		if (year >= 1964 && year <= 1966 && genre == Genre.RockAndRoll && rng.Chance(0.35))
 			return "bandName.british";
+		// White Southern quartets and families had their own names ("The Blue Ridge Quartet"), not the Black gospel groups'.
+		if (genre == Genre.Gospel && leader?.Background is string kin && kin != "black" && Engine.HasNameSet("bandName.southernGospel"))
+			return "bandName.southernGospel";
 		if (genre == Genre.GarageRock && year < 1966) return "bandName.garageEarly";
 		if (genre == Genre.Folk || genre == Genre.FolkRock || genre == Genre.ContemporaryFolk) {
 			if (artistType == ArtistType.Duo || size == 2) return "bandName.folkDuo";
@@ -317,6 +312,10 @@ public sealed class ActNaming {
 		}
 		return Router.Resolve("bandName", genre.ToString()) ?? "bandName.default";
 	}
+
+	private static bool IsAllWomanVocalGroup(Genre genre, ArtistType type, Lineup lineup) =>
+		type is ArtistType.VocalGroup or ArtistType.Trio && lineup is { Size: >= 3 } && lineup.People.All(p => p.Female) &&
+		genre is Genre.TeenPop or Genre.Soul or Genre.RnB or Genre.DooWop or Genre.Motown or Genre.GirlGroup;
 
 	private static bool DetermineIfBand(Genre genre, ArtistType artistType, IRandom rng) {
 		if (artistType == ArtistType.SoloMale || artistType == ArtistType.SoloFemale) return false;
@@ -348,6 +347,9 @@ public sealed class ActNaming {
 			Genre.SurfRock or Genre.TeenPop => 0.05,
 			_ => 0.03
 		};
+		// Only people who could be kin: four backgrounds under one surname isn't a family. The odds make up for the rest.
+		if (lineup.People.Any(m => Kin(m) != Kin(lineup.Leader))) return false;
+		p *= 1.3;
 		if (lineup.Size == 2) p *= 1.6;   // sibling duos were the commonest family act of all
 		if (!rng.Chance(p)) return false;
 		string surname = lineup.Leader.Last;
@@ -355,6 +357,8 @@ public sealed class ActNaming {
 		lineup.Family = true;
 		return true;
 	}
+
+	private static string Kin(LineupPerson m) => m.Background is null or "southern" ? "anglo" : m.Background;
 
 	// ================================================================== LABELS
 	private readonly HashSet<string> _labelCores = new(StringComparer.OrdinalIgnoreCase);

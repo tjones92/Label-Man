@@ -60,6 +60,21 @@ public static class ScoutingImpressionPhrases {
 		new AxisImpression("Stage presence", Stage(f), RoomNote(f, "Stage"))
 	};
 
+	/// <summary>The set in a scout's shorthand for the act's index card: its strongest marks, then its weakest.</summary>
+	public static string CardLine(ImpressionFacts f) {
+		var marks = new List<(float Value, string Good, string Bad)> {
+			(f.Execution, f.Solo ? "sure playing" : "tight band", f.Solo ? "shaky playing" : "loose band"),
+			(f.Material, "good songs", "thin songs"),
+			(f.Communication, "held the room", "lost the room")
+		};
+		if (f.Vocals is { } vocals) marks.Insert(0, (vocals, f.LeadVoices >= 2 ? "strong voices" : "strong voice", f.LeadVoices >= 2 ? "weak voices" : "weak voice"));
+		var good = marks.Where(m => Band(m.Value) == 2).OrderByDescending(m => m.Value).Take(2).Select(m => m.Good).ToList();
+		var bad = marks.Where(m => Band(m.Value) == 0).OrderBy(m => m.Value).Take(good.Count > 0 ? 1 : 2).Select(m => m.Bad).ToList();
+		string line = good.Count + bad.Count == 0 ? "Decent, nothing stands out"
+			: good.Count + bad.Count == 1 ? $"{good.Concat(bad).First()}, the rest middling" : string.Join(", ", good.Concat(bad));
+		return global::Phrase.Capitalize(line) + (f.FullCoverage ? "." : ". Heard part of a set.");
+	}
+
 	private static int Band(float v) => v >= High ? 2 : v >= Middle ? 1 : 0;
 
 	/// <summary>Is this axis clearly the best (or worst) of the set's reads? Only then may a line say so.</summary>

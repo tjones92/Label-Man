@@ -52,6 +52,12 @@ public partial class PlayerDesk {
         var ids = new List<string>();
         if (Label == null) return ids;
         // Up with the band on a studio trip: the rooms in the town you're in.
+        // Where a roster act is stopping on the road, with you in town: that town's rooms, and only those.
+        if (StudioExperience.Enabled && !AtHome && Roster.Any(a => RoadStudioTown(a.artistId) != null) && CurrentCity is { } stop) {
+            ids.AddRange(StudioRoomCatalog.Available(stop.cityId, stop.parentRegionId).Select(t => StudioRoomCatalog.LocalId(stop.cityId, t)));
+            if (StudioRoomCatalog.HasSpecialist(stop.cityId, stop.parentRegionId)) ids.Add(StudioRoomCatalog.SpecialistId(stop.cityId));
+            return ids;
+        }
         if (StudioExperience.Enabled && studioTrip != null && CurrentCityId == studioTrip.CityId) {
             var here = DistanceModel.GetCityById(studioTrip.CityId);
             ids.AddRange(StudioRoomCatalog.Available(here.cityId, here.parentRegionId).Select(t => StudioRoomCatalog.LocalId(here.cityId, t)));

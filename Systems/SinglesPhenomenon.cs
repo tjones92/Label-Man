@@ -37,6 +37,8 @@ public static class SinglesPhenomenon {
 	private static long pendingTotal;
 	private static readonly Dictionary<string, int> onset = new(StringComparer.Ordinal);
 	private static readonly Dictionary<string, long> lastUnits = new(StringComparer.Ordinal);
+	private static readonly List<string> keyBuffer = new();
+	private static readonly List<string> onsetBuffer = new();
 
 	private static void Read() {
 		if (read) return;
@@ -76,7 +78,7 @@ public static class SinglesPhenomenon {
 
 	/// <summary>The envelope at <see cref="currentWeek"/>: 0 before onset; rises over the ramp, halves every fade.</summary>
 	public static float Envelope(string artistId) {
-		if (!Enabled || string.IsNullOrEmpty(artistId) || !onset.TryGetValue(artistId, out int start)) return 0f;
+		if (!Enabled || onset.Count == 0 || string.IsNullOrEmpty(artistId) || !onset.TryGetValue(artistId, out int start)) return 0f;
 		return EnvelopeAt(currentWeek - start, ramp, fade);
 	}
 
@@ -87,9 +89,9 @@ public static class SinglesPhenomenon {
 	}
 
 	/// <summary>Ration weight of the act's singles: 1 off or outside a phenomenon.</summary>
-	public static float RationWeight(string artistId) => 1f + (weight - 1f) * Envelope(artistId);
+	public static float RationWeight(string artistId) => onset.Count == 0 ? 1f : 1f + (weight - 1f) * Envelope(artistId);
 	/// <summary>Multiplier on a phenomenon act's raw singles demand: 1 off or outside a phenomenon.</summary>
-	public static float AudienceMultiplier(string artistId) => 1f + (audience - 1f) * Envelope(artistId);
+	public static float AudienceMultiplier(string artistId) => onset.Count == 0 ? 1f : 1f + (audience - 1f) * Envelope(artistId);
 
 	/// <summary>After clearing: a single's cleared units (local and spillover) join its act's week.</summary>
 	public static void AddSingleUnits(Record record, int units) {
@@ -105,17 +107,25 @@ public static class SinglesPhenomenon {
 		if (!Enabled || week == lastWeek) return;
 		if (lastWeek != int.MinValue && pendingTotal > 0) {
 			double keep = retain, add = 1.0 - retain;
-			foreach (string artist in share.Keys.ToList()) {
+			keyBuffer.Clear();
+			foreach (string artist in share.Keys) keyBuffer.Add(artist);
+			for (int i = 0; i < keyBuffer.Count; i++) {
+				string artist = keyBuffer[i];
 				double s = share[artist] * keep;
 				if (s < 1e-6 && !pending.ContainsKey(artist)) share.Remove(artist); else share[artist] = s;
 			}
 			foreach (var pair in pending) share[pair.Key] = share.GetValueOrDefault(pair.Key) + add * pair.Value / pendingTotal;
 			lastUnits.Clear();
 			foreach (var pair in pending) lastUnits[pair.Key] = pair.Value;
-			foreach (var pair in share.Where(p => p.Value >= threshold && !onset.ContainsKey(p.Key)).OrderBy(p => p.Key, StringComparer.Ordinal).ToList()) {
-				onset[pair.Key] = week;
+			onsetBuffer.Clear();
+			foreach (var pair in share)
+				if (pair.Value >= threshold && !onset.ContainsKey(pair.Key)) onsetBuffer.Add(pair.Key);
+			onsetBuffer.Sort(StringComparer.Ordinal);
+			for (int i = 0; i < onsetBuffer.Count; i++) {
+				string artist = onsetBuffer[i];
+				onset[artist] = week;
 				Godot.GD.Print(string.Format(CultureInfo.InvariantCulture, "SINGLES_PHENOMENON_ONSET week={0} artist={1} share={2:0.0000}",
-					week, pair.Key, pair.Value));
+					week, artist, share[artist]));
 			}
 			long total = pendingTotal;
 			currentWeek = week;

@@ -76,9 +76,24 @@ public partial class FirstWeekUiChecks : Node {
 		await Press("LEDGER");
 		Check(Shows("undelivered") && !Shows("Shop 90 received"), "routine deliveries collapse while exceptions stay visible");
 		await Screenshot("files-ledger");
-		await Press("1/1/1960   ·   90 DELIVERIES");
+		await Press("90 DELIVERIES");
 		Check(Shows("Shop 90 received") && Shows("Shop 1 received"), "all ninety receipts remain accessible");
 		journal.RemoveRange(0, receipts.Count + 1);
+		int kept = journal.Count;
+		journal.InsertRange(0, new[] {
+			"1/9/1960  Ed Doyle left a note.", "1/9/1960  Ed Doyle left a note.",
+			"1/9/1960  You caught The Larks at Club Royal. Ed Doyle left a separate judgment of this same performance.",
+			"1/9/1960  You're in the room and the set is ready to start.", "1/9/1960  You reach Club Royal at 9:15 PM.",
+			"1/9/1960  You caught The Trebles at the Blue Room.", "1/9/1960  You caught Mae Dunn at the Blue Room.", "1/9/1960  You reach the Blue Room at 8 PM.", "1/8/1960  You reach the office at 9 AM."
+		});
+		await Press("ACTS");
+		Check(Shows("You caught Mae Dunn and The Trebles at the Blue Room; and The Larks at Club Royal.") && Shows("Ed Doyle left a note. (×2)"), "a night out is one line, in the order it was heard");
+		Check(!Shows("You reach") && !Shows("You're in the room") && !Shows("Jan 8"), "getting there isn't an entry, and a day of nothing else has no date");
+		await Press("MONEY");
+		Check(!Shows("You caught"), "the night out is filed under acts");
+		await Press("ALL");
+		Check(journal.Count == kept + 9, "the saved journal keeps every entry");
+		journal.RemoveRange(0, 9);
 		Check(Shows("THE LEDGER"), "statement links to ledger");
 		await Press("FINANCES");
 		Check(Shows("STATEMENT OF ACCOUNTS"), "ledger links back to statement");
@@ -128,8 +143,7 @@ public partial class FirstWeekUiChecks : Node {
 		Check(start == (clock.CurrentDate, desk.NowMinute, desk.Label.cashReserves), "browsing costs no time or money");
 		panel.OpenAtTab("STAFF");
 		await Frame();
-		await Press("RECRUITING");
-		Check(Shows("RECRUITING"), "staff recruiting opens");
+		Check(Shows("Front desk"), "the roster shows the empty chair at the front desk");
 		await Press("OFFICE");
 		panel.OpenAtTab("DISTRIBUTION");
 		await Frame();
@@ -271,10 +285,10 @@ public partial class FirstWeekUiChecks : Node {
 				// never on going there hours early (playtest 2026-11-27).
 				if (step == FirstWeekStep.Answer && desk.FirstWeekVisitLater && glow != null) {
 					string g = glow.Text.Trim();
-					Check(!g.StartsWith("GO THERE") && g != "THE BOOK", $"A visit at {PlayerDesk.ClockText(desk.FirstWeekVisit.Minute ?? 0)} with {TimeManager.Instance.GetTimeString()} on the clock: no GO THERE yet (glow: {g})");
-					if (g is "GO & WAIT" or "WAIT 1h" or "WAIT 3h") {
+					Check(!g.StartsWith("GO THERE") && g is not "DIARY", $"A visit at {PlayerDesk.ClockText(desk.FirstWeekVisit.Minute ?? 0)} with {TimeManager.Instance.GetTimeString()} on the clock: no GO THERE yet (glow: {g})");
+					if (g is "GO & WAIT" or "WAIT 1h" or "WAIT 3h" || glow.HasMeta("gig_line")) {
 						sparedTheMorning = true;
-						if (g == "GO & WAIT") Check(glow.GetMeta("set_ends").AsInt32() <= desk.SceneDay * 1440 + (desk.FirstWeekLeaveAt ?? 0), "The glowing set is over before it's time to leave");
+						if (glow.HasMeta("set_ends")) Check(glow.GetMeta("set_ends").AsInt32() <= desk.SceneDay * 1440 + (desk.FirstWeekLeaveAt ?? 0), "The glowing set is over before it's time to leave");
 					}
 				}
 				var (voice, how) = desk.FirstWeekHow(step);
@@ -340,12 +354,12 @@ public partial class FirstWeekUiChecks : Node {
 				}
 				// T6: whatever glows has its voice's slip beside it, when that voice has something to say about it.
 				// Scrolled out of sight (the terms sheet's TABLE OFFER), it's pinned at the page's edge, pointing off it.
-				if (desk.FirstWeekNudge(glow.Text.Trim(), false) is { } nudge)
+				if (desk.FirstWeekNudge(glow.HasMeta("gig_line") ? "PICK A SET" : glow.Text.Trim(), false) is { } nudge)
 					Check(SlipShowing() && Shows(nudge.Text[..Math.Min(30, nudge.Text.Length)]), $"The slip is up at {glow.Text.Trim()}{(OnScreen(glow) ? "" : " (below the fold)")}: {nudge.Text}");
 				// The appointment book (onboarding T5): their times glow together in The Talk; on the day, the book, then GO THERE.
 				string pressed = glow.Text.Trim();
 				if (pressed.EndsWith("suits me.")) { pickedTime = true; await Screenshot("book-times"); }
-				if (pressed == "THE BOOK") openedBook = true;
+				if (pressed is "DIARY") openedBook = true;
 				var visitBefore = pressed.StartsWith("GO THERE") ? desk.FirstWeekVisit : null;
 				if (pressed.StartsWith("GO THERE")) { wentThere = true; await Screenshot("book-open"); }
 				GD.Print($"  press {glow.Text}");
@@ -422,7 +436,7 @@ public partial class FirstWeekUiChecks : Node {
 	/// <summary>Hearing, the way a player would: no set glows until you've walked to it. Hear sets in the finder's order
 	/// and talk to the first act the Ear says to talk to now; let the rest go. Returns the act chosen.</summary>
 	private async Task<string> ChooseAnAct(PlayerDesk desk) {
-		bool Row(Button b) => b.Text is "GO & WAIT" or "LISTEN";
+		bool Row(Button b) => b.HasMeta("gig_line") || b.Text is "GO & WAIT" or "LISTEN";
 		for (int heard = 0, days = 0; heard < 20 && days < 10;) {
 			panel.OpenAtTab("A&R"); await Frame(0.6);
 			if (Visible("END THE CONVERSATION") is { } end) { GD.Print("  press END THE CONVERSATION"); end.EmitSignal(Button.SignalName.Pressed); await Frame(0.6); }
@@ -457,6 +471,14 @@ public partial class FirstWeekUiChecks : Node {
 				await Frame(0.6);
 				continue;
 			}
+			if (row.HasMeta("gig_line")) {
+				Check(!Nodes(panel).OfType<Button>().Any(b => b.IsVisibleInTree() && b.Text is "GO & WAIT" or "PLAN TRIP"), "No set shows its buttons until it's picked");
+				row.EmitSignal(Button.SignalName.Pressed); await Frame(0.7);
+				var going = Nodes(panel).OfType<Button>().Where(b => b.IsVisibleInTree() && b.HasMeta("scouting_artist") && !b.HasMeta("gig_line")).ToList();
+				Check(going.Count == 1, $"Picking a set brings out its button and no other ({going.Count})");
+				row = going[0];
+				if (desk.FirstWeekCurrent == FirstWeekStep.Hear) Check(row.HasMeta("first_week_glow"), "The picked set's button glows");
+			}
 			GD.Print($"  hear the next set: {row.Text}");
 			bool walk = row.Text == "GO & WAIT";
 			row.EmitSignal(Button.SignalName.Pressed); await Frame(0.7);
@@ -471,7 +493,7 @@ public partial class FirstWeekUiChecks : Node {
 			// The Set: each act on the bill comes off the stand; the Ear's teaching verdict says whether to talk to them.
 			while (Visible("LISTEN CLOSELY") is { } closeListen) {
 				closeListen.EmitSignal(Button.SignalName.Pressed); await Frame(0.6);
-				if (Visible("LET THEM GO") is not { } go) break;
+				if ((Visible("KEEP THE CARD") ?? Visible("LET THEM GO")) is not { } go) break;
 				var ear = Nodes(panel).OfType<Label>().Where(l => l.IsVisibleInTree() && l.HasMeta("set_voice") && l.GetMeta("set_voice").AsInt32() == (int)ExecutiveVoice.Ear).Select(l => l.Text).ToList();
 				foreach (string line in ear) GD.Print("    " + line);
 				var queue = (List<string>)typeof(PlayerDeskPanel).GetField("theSetQueue", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(panel);

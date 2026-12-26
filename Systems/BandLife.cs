@@ -41,6 +41,19 @@ public static class BandLife {
 	private static LineupChurnScope churnScope = LineupChurnScope.Off;
 	private static bool teamWriting;
 	private static bool musicianGrowth;
+	private static bool musicianWork;
+	private static bool aiLiveGrowth;
+	private static bool rehearsalRoom;
+	private static bool writerGrowth;
+	private static bool realTours;
+	private static bool liveFans;
+	private static bool supportSlots;
+	private static bool workTheTour;
+	private static bool hardRoad;
+	private static bool showsInTown;
+	private static bool lateSixties;
+	private static bool aiTouring;
+	private static bool aiLineUpTightness;
 	private static bool growthShadow;
 	private static bool polarMemberAxes;
 	private static bool memberIdentity;
@@ -77,6 +90,43 @@ public static class BandLife {
 	public static bool TeamWritingEnabled => teamWriting;
 	/// <summary>Phase 5: grown skill writes the live fields. Implies the shadow computation.</summary>
 	public static bool GrowthEnabled => musicianGrowth;
+	/// <summary>--musician-work (LiveTouringDirective.md Phase 1; needs growth): the player's acts learn from their work on
+	/// the day they do it, rust when they stop, and grow tight by playing together.</summary>
+	public static bool MusicianWork => musicianWork && musicianGrowth;
+	/// <summary>--ai-live-growth (needs growth and --continuous-band-life): AI acts gain a week's share of their year each
+	/// week instead of all of it in January, and grow stagecraft and studio craft. Changes AI outcomes.</summary>
+	public static bool AiLiveGrowth => aiLiveGrowth && musicianGrowth && ContinuousStrain;
+	/// <summary>--ai-line-up-tightness: AI acts' live performance reads tenure together instead of skill similarity.</summary>
+	public static bool AiLineUpTightness => aiLineUpTightness;
+	/// <summary>--rehearsal-room (Phase 2; needs musician work): daily tiredness, voice wear, rehearsal weeks, teachers,
+	/// session work and time off for the player's acts.</summary>
+	public static bool RehearsalRoom => rehearsalRoom && MusicianWork;
+	/// <summary>--writer-growth (Phase 2; needs growth): writers improve by writing. Changes every act with a writer.</summary>
+	public static bool WriterGrowth => writerGrowth && musicianGrowth;
+	/// <summary>--real-tours (Phase 3; needs musician work): road offers, dated tours, settlement and letters for the player's
+	/// acts, in place of the four-week road button.</summary>
+	public static bool RealTours => realTours && MusicianWork;
+	/// <summary>--live-fans (needs real tours): the player's acts win followers from who is in the room, followers turn out
+	/// with friends, and steady work softens the cost of having no record out.</summary>
+	public static bool LiveFans => liveFans && RealTours && MediaFollowing.Active;
+	/// <summary>--support-slots (needs real tours): offers to open for a headliner and play to their crowd.</summary>
+	public static bool SupportSlots => supportSlots && RealTours;
+	/// <summary>--work-the-tour (Phase 4; needs real tours): what the label can do about a date, what each town did, a
+	/// booked studio date against a tour, and recording on the road.</summary>
+	public static bool WorkTheTour => workTheTour && RealTours;
+	/// <summary>--hard-road (Phase 5; needs real tours): circuits, segregation, bad promoters, safety and refusal for the
+	/// player's acts.</summary>
+	public static bool HardRoad => hardRoad && RealTours;
+	/// <summary>--shows-in-town (Phase 6; needs real tours): AI touring acts pass through the player's town as
+	/// TouringGuest, with local opening slots, competition/afterglow, backstage talk, tampering, sit-ins and road contacts.</summary>
+	public static bool ShowsInTown => showsInTown && RealTours;
+	/// <summary>--late-sixties (Phase 7; needs real tours): era change (packages thinning, regional promoters, ballrooms,
+	/// larger crews, album touring), town strongholds, and the label's own machine (management, booking, prep, revue).</summary>
+	public static bool LateSixties => lateSixties && RealTours;
+	/// <summary>--ai-touring (Phase 8; needs --continuous-band-life): cheap weekly touring outcome estimate for AI acts
+	/// (net road income, bounded record awareness lift, gentle rust when idle, late-sixties crew costs). Ships off until
+	/// a paired decade test passes.</summary>
+	public static bool AiTouring => aiTouring && ContinuousStrain;
 	/// <summary>Phase 5 shadow pass: grown skill is computed beside the live fields and reported, never written.</summary>
 	public static bool GrowthShadow => growthShadow || musicianGrowth;
 	/// <summary>Phase 5b: PolarActProfileDeriver reads the split member axes.</summary>
@@ -153,13 +203,32 @@ public static class BandLife {
 		if (seed.HasValue) interactiveSeed = seed.Value;
 	}
 
+	private static bool seedPrefixCached;
+	private static ulong cachedSeed;
+	private static ulong cachedSeedPrefix;
+
+	private static ulong SeedPrefixHash() {
+		ulong seed = WorldSeed;
+		if (seedPrefixCached && cachedSeed == seed) return cachedSeedPrefix;
+		cachedSeed = seed;
+		cachedSeedPrefix = RepertoireTaxonomy.AppendHash(RepertoireTaxonomy.BeginHash(), seed.ToString(CultureInfo.InvariantCulture) + "|band-life|");
+		seedPrefixCached = true;
+		return cachedSeedPrefix;
+	}
+
 	/// <summary>A uniform [0,1) draw keyed on the world seed and a caller key. Touches no RNG stream.</summary>
 	public static float Unit(string key) =>
-		RepertoireTaxonomy.Unit(WorldSeed.ToString(CultureInfo.InvariantCulture) + "|band-life|" + key);
+		RepertoireTaxonomy.FinishUnit(RepertoireTaxonomy.AppendHash(SeedPrefixHash(), key));
 	/// <summary>The hash state of a <see cref="Unit"/> key prefix: <c>UnitAfter(UnitPrefix(a), b) == Unit(a + b)</c>.</summary>
-	public static ulong UnitPrefix(string keyPrefix) => RepertoireTaxonomy.AppendHash(RepertoireTaxonomy.AppendHash(RepertoireTaxonomy.BeginHash(),
-		WorldSeed.ToString(CultureInfo.InvariantCulture) + "|band-life|"), keyPrefix);
+	public static ulong UnitPrefix(string keyPrefix) => RepertoireTaxonomy.AppendHash(SeedPrefixHash(), keyPrefix);
 	public static float UnitAfter(ulong prefix, string keySuffix) => RepertoireTaxonomy.FinishUnit(RepertoireTaxonomy.AppendHash(prefix, keySuffix));
+	public static bool ChanceAfter(ulong prefix, string keySuffix, float probability) => probability > 0f && UnitAfter(prefix, keySuffix) < probability;
+	public static bool ChanceFineAfter(ulong prefix, string keySuffix, double probability) {
+		const double Split = 1.0 / 4096;
+		if (probability <= 0) return false;
+		if (probability >= Split) return UnitAfter(prefix, keySuffix) < probability;
+		return UnitAfter(prefix, keySuffix) < Split && UnitAfter(RepertoireTaxonomy.AppendHash(prefix, keySuffix), "#fine") < probability / Split;
+	}
 
 	/// <summary>An approximately standard-normal keyed draw (Irwin-Hall over four keyed uniforms).</summary>
 	public static float Normal(string key) {
@@ -233,6 +302,19 @@ public static class BandLife {
 				case "--enable-lineup-churn": requestedScope = LineupChurnScope.World; break;
 				case "--enable-lineup-churn=roster": requestedScope = LineupChurnScope.Roster; break;
 				case "--enable-lineup-churn=world": requestedScope = LineupChurnScope.World; break;
+				case "--musician-work": musicianWork = true; break;
+				case "--ai-live-growth": aiLiveGrowth = true; break;
+				case "--rehearsal-room": rehearsalRoom = true; break;
+				case "--writer-growth": writerGrowth = true; break;
+				case "--real-tours": realTours = true; break;
+				case "--live-fans": liveFans = true; break;
+				case "--support-slots": supportSlots = true; break;
+				case "--work-the-tour": workTheTour = true; break;
+				case "--hard-road": hardRoad = true; break;
+				case "--shows-in-town": showsInTown = true; break;
+				case "--late-sixties": lateSixties = true; break;
+				case "--ai-touring": aiTouring = true; break;
+				case "--ai-line-up-tightness": aiLineUpTightness = true; break;
 				case "--enable-team-writing": teamWriting = true; explicitTeam = true; break;
 				case "--enable-musician-growth": musicianGrowth = true; explicitAxesReader = true; break;
 				case "--shadow-musician-growth": growthShadow = true; explicitAxesReader = true; break;
@@ -310,10 +392,16 @@ public static class BandLife {
 	internal readonly struct Switches {
 		public readonly bool Cowriting, MemberAxes, Observe, TeamWriting, Growth, GrowthShadow, PolarAxes, Identity;
 		public readonly bool WealthObserve, WealthReaders, RoadFatigue, LifeExits, ContinuousStrain;
+		public readonly bool Work, AiGrowth, AiTightness, Room, Writers, Tours, LiveFans, Support, Working, Hard, InTown, Late, AiTour;
 		public readonly LineupChurnScope Scope;
 		public Switches(bool cowriting, bool memberAxes, bool observe, LineupChurnScope scope, bool teamWriting,
 			bool growth, bool growthShadow, bool polarAxes, bool identity, bool wealthObserve = false, bool wealthReaders = false,
-			bool roadFatigue = false, bool lifeExits = false, bool continuousStrain = false) {
+			bool roadFatigue = false, bool lifeExits = false, bool continuousStrain = false,
+			bool work = false, bool aiGrowth = false, bool aiTightness = false,
+			bool room = false, bool writers = false, bool tours = false, bool fans = false, bool support = false, bool working = false, bool hard = false, bool inTown = false, bool late = false, bool aiTour = false) {
+			Support = support; Working = working; Hard = hard; InTown = inTown; Late = late; AiTour = aiTour;
+			Room = room; Writers = writers; Tours = tours; LiveFans = fans;
+			Work = work; AiGrowth = aiGrowth; AiTightness = aiTightness;
 			Cowriting = cowriting; MemberAxes = memberAxes; Observe = observe; Scope = scope; TeamWriting = teamWriting;
 			Growth = growth; GrowthShadow = growthShadow; PolarAxes = polarAxes; Identity = identity;
 			WealthObserve = wealthObserve; WealthReaders = wealthReaders; RoadFatigue = roadFatigue; LifeExits = lifeExits;
@@ -323,7 +411,7 @@ public static class BandLife {
 
 	internal static Switches CaptureSwitches() => new(cowriting, memberAxes, observe, churnScope, teamWriting,
 		musicianGrowth, growthShadow, polarMemberAxes, memberIdentity, wealthObserve, wealthReaders, roadFatigue, lifeExits,
-		continuousStrain);
+		continuousStrain, musicianWork, aiLiveGrowth, aiLineUpTightness, rehearsalRoom, writerGrowth, realTours, liveFans, supportSlots, workTheTour, hardRoad, showsInTown, lateSixties, aiTouring);
 
 	/// <summary>Checks only: set the solo gate's two bars, returning the previous pair.</summary>
 	internal static (float headliner, float share) SetSoloGateForProbe(float headliner, float share) {
@@ -342,6 +430,8 @@ public static class BandLife {
 		polarMemberAxes = s.PolarAxes; memberIdentity = s.Identity;
 		wealthObserve = s.WealthObserve; wealthReaders = s.WealthReaders; roadFatigue = s.RoadFatigue; lifeExits = s.LifeExits;
 		continuousStrain = s.ContinuousStrain;
+		musicianWork = s.Work; aiLiveGrowth = s.AiGrowth; aiLineUpTightness = s.AiTightness;
+		rehearsalRoom = s.Room; writerGrowth = s.Writers; realTours = s.Tours; liveFans = s.LiveFans; supportSlots = s.Support; workTheTour = s.Working; hardRoad = s.Hard; showsInTown = s.InTown; lateSixties = s.Late; aiTouring = s.AiTour;
 	}
 
 	/// <summary>Checks only. Also pins the strain clock (annual unless <paramref name="continuousOn"/>): the default profile
@@ -353,5 +443,7 @@ public static class BandLife {
 		cowriting = cowritingOn; memberAxes = axesOn; observe = observeOn; churnScope = scope;
 		teamWriting = false; musicianGrowth = false; growthShadow = false; polarMemberAxes = false; memberIdentity = false;
 		lifeExits = false; continuousStrain = continuousOn;
+		musicianWork = false; aiLiveGrowth = false; aiLineUpTightness = false;
+		rehearsalRoom = false; writerGrowth = false; realTours = false; liveFans = false; supportSlots = false; workTheTour = false; hardRoad = false; showsInTown = false; lateSixties = false; aiTouring = false;
 	}
 }

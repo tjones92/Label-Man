@@ -156,7 +156,7 @@ public partial class TheTalkChecks : Node {
 			Check(Shows(answered.text), "pressing a line puts their answer on the page");
 			Visible("END THE CONVERSATION").EmitSignal(Button.SignalName.Pressed);
 			await Frame(0.5);
-			Check(Visible("END THE CONVERSATION") == null && Visible("ACT NOTEBOOK") != null, "ending the conversation goes back to the notebook");
+			Check(Visible("END THE CONVERSATION") == null && Visible("CARD BOX") != null, "ending the conversation goes back to the notebook");
 			GD.Print($"THE_TALK_CHECKS_PASS ({checks} checks)");
 			GetTree().Quit(0);
 		} catch (Exception e) {

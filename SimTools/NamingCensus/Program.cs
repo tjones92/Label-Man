@@ -32,6 +32,7 @@ public static class Program {
 		var naming = ActNaming.Load(f => { string p = Path.Combine(dir, f); return File.Exists(p) ? File.ReadAllText(p) : null; }, out _);
 		if (naming == null) { Console.Error.WriteLine("could not load " + dir); return 2; }
 
+		if (args.Contains("--people")) { People(naming, seed); return 0; }
 		var actRng = new DeterministicRandom(seed ^ 0x6163746E616D6573UL);
 		var popRng = new DeterministicRandom(seed);
 		var lex = naming.Engine.Lexicon;
@@ -146,23 +147,58 @@ public static class Program {
 		return 0;
 	}
 
+	// Who the people are. Per genre: how varied 4,000 members' names are, their backgrounds, and six lineups. Then the
+	// same for each trade across the cities, with eight names.
+	static void People(ActNaming naming, ulong seed) {
+		foreach (Genre g in Enum.GetValues<Genre>()) {
+			var rng = new DeterministicRandom(seed ^ (ulong)g * 7919UL);
+			var firsts = new Dictionary<string, int>(); var lasts = new Dictionary<string, int>(); var full = new HashSet<string>(); var tags = new Dictionary<string, int>();
+			var lineups = new List<string>(); int n = 0;
+			for (int act = 0; act < 1000; act++) {
+				string eth = naming.RollActBackground(g, rng); var line = new List<string>();
+				for (int i = 0; i < 4; i++, n++) {
+					var (f, l, from) = naming.PersonName(rng.Chance(0.8), g, eth, rng);
+					firsts[f] = firsts.GetValueOrDefault(f) + 1; lasts[l] = lasts.GetValueOrDefault(l) + 1; full.Add(f + " " + l); line.Add(f + " " + l);
+					tags[from] = tags.GetValueOrDefault(from) + 1;
+				}
+				if (act < 6) lineups.Add($"    [{eth ?? "mixed"}] " + string.Join(", ", line));
+			}
+			Console.WriteLine($"{g}: {firsts.Count} first names, {lasts.Count} surnames, {Pct(n - full.Count, n)} repeated in full; top {string.Join(" ", firsts.OrderByDescending(x => x.Value).Take(3).Select(x => x.Key + " " + Pct(x.Value, n)))}");
+			Console.WriteLine("    backgrounds: " + string.Join(", ", tags.OrderByDescending(x => x.Value).Take(9).Select(x => $"{x.Key} {Pct(x.Value, n)}")));
+			foreach (var l in lineups) Console.WriteLine(l);
+		}
+		string[] cities = naming.People.Places.Where(p => char.IsLower(p[0])).ToArray();
+		foreach (string trade in naming.People.Trades) {
+			var rng = new DeterministicRandom(seed); var made = Enumerable.Range(0, 4000).Select(i => naming.WorkerName(trade, cities[i % cities.Length], rng.Chance(0.2), rng)).ToList();
+			Console.WriteLine($"{trade}: {made.Select(p => p.First).Distinct().Count()} first names, {made.Select(p => p.Last).Distinct().Count()} surnames, {Pct(made.Count - made.Select(p => p.Full).Distinct().Count(), made.Count)} repeated in full");
+			Console.WriteLine("    " + string.Join(", ", made.GroupBy(p => p.Background).OrderByDescending(x => x.Count()).Take(9).Select(x => $"{x.Key} {Pct(x.Count(), made.Count)}")));
+			Console.WriteLine("    " + string.Join(", ", made.Take(8).Select(p => p.Full)));
+		}
+		foreach (string city in cities) {
+			var rng = new DeterministicRandom(seed);
+			Console.WriteLine($"{city}: " + string.Join(", ", Enumerable.Range(0, 7).Select(i => naming.WorkerName("shop", city, i % 4 == 3, rng).Full)));
+		}
+	}
+
 	static string Pct(int n, int d) => d == 0 ? "-" : $"{100.0 * n / d:F1}%";
 
 	// Lineup shapes mirror ArtistManager.GenerateMembers: solo = 1; duo = 2; vocal group 3-6;
-	// band = the genre's role list (4-6). Names come from the same lexicon queries GeneratePersonName makes.
+	// band = the genre's role list (4-6). Names come from the same call GeneratePersonName makes.
 	static Lineup MakeLineup(ActNaming naming, Genre g, ArtistType type, IRandom pop, IRandom act) {
-		int size = type switch {
-			ArtistType.SoloMale or ArtistType.SoloFemale => 1, ArtistType.Duo => 2,
-			ArtistType.VocalGroup => pop.Range(3, 6),
-			_ => g switch { Genre.Jazz => 6, Genre.Folk or Genre.FolkRock => 3, Genre.Soul or Genre.RnB or Genre.Country or Genre.SurfRock or Genre.PsychedelicRock => 5, _ => 4 }
+		// The game's own line-up rules (GroupComposition), with its girl-group shares written out.
+		Func<string, float> unit = _ => (float)pop.NextDouble();
+		bool girls = type == ArtistType.VocalGroup && pop.Chance(g switch { Genre.GirlGroup => 1.0, Genre.TeenPop => .45, Genre.Soul or Genre.Motown => .35, Genre.RnB => .25, Genre.DooWop => .15, _ => 0 });
+		var duo = GroupComposition.DuoWomen(g, unit);
+		List<bool> women = type switch {
+			ArtistType.SoloMale => new() { false }, ArtistType.SoloFemale => new() { true }, ArtistType.Duo => new() { duo.First, duo.Second },
+			ArtistType.VocalGroup => GroupComposition.VocalGroupWomen(g, girls, unit),
+			_ => GroupComposition.Band(g, unit).Select(x => x.Female).ToList()
 		};
-		bool girlGroup = type == ArtistType.VocalGroup && (g == Genre.GirlGroup || pop.Chance(0.2));
 		var l = new Lineup();
-		string eth = ActNaming.RollBandEthnicity(g, act);
-		for (int i = 0; i < size; i++) {
-			bool female = type == ArtistType.SoloFemale || girlGroup || (type == ArtistType.SoloMale ? false : i == 0 ? pop.Chance(0.15) : pop.Chance(type == ArtistType.Duo ? 0.3 : 0.05));
-			var (first, last) = naming.PersonName(!female, g, eth, act);
-			l.People.Add(new LineupPerson(first, last, female));
+		string eth = naming.RollActBackground(g, act);
+		foreach (bool female in women) {
+			var name = naming.PersonName(!female, g, eth, act);
+			l.People.Add(new LineupPerson(name.First, name.Last, female) { Background = name.Background });
 		}
 		return l;
 	}

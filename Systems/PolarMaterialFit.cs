@@ -31,10 +31,10 @@ public static class PolarMaterialFit {
 		bool hasMarket = taste != null && taste.observations > 0 && taste.asOfWeek < week;
 		float moment = numbers.NeutralMoment;
 		if (hasMarket) {
-			float distance = 0;
-			foreach (var axis in new[] { SongAxis.Toughness, SongAxis.Sophistication, SongAxis.Maturity }) {
-				float delta = realized[axis] - taste.identity[(int)axis - SongProfile.DemandCount]; distance += delta * delta;
-			}
+			float d0 = realized[SongAxis.Toughness] - taste.identity[(int)SongAxis.Toughness - SongProfile.DemandCount];
+			float d1 = realized[SongAxis.Sophistication] - taste.identity[(int)SongAxis.Sophistication - SongProfile.DemandCount];
+			float d2 = realized[SongAxis.Maturity] - taste.identity[(int)SongAxis.Maturity - SongProfile.DemandCount];
+			float distance = d0 * d0 + d1 * d1 + d2 * d2;
 			moment = SongProfileDeriver.Clamp(1 - MathF.Sqrt(distance / 3f) * numbers.MomentPenalty);
 		}
 		return new MaterialFit(capability, identity, moment, deficit, worst, stretch, IdentityDistance(reference.axes, act.axes, table), hasMarket);

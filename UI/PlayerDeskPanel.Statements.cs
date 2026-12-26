@@ -21,7 +21,7 @@ public partial class PlayerDeskPanel {
 		var row = new HBoxContainer();
 		row.AddThemeConstantOverride("separation", 20);
 		head.AddChild(row);
-		var name = FileText(title, PaperTheme.SansBold, 31, ink);
+		var name = FileText(title, ink == AccountsInk ? PaperTheme.Elite : PaperTheme.SansBold, 31, ink);
 		name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 		row.AddChild(name);
 		row.AddChild(FileText(imprint.ToUpperInvariant(), PaperTheme.Print, 14, ink));

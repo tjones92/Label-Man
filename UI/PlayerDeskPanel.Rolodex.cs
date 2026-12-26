@@ -4,6 +4,7 @@ using System.Linq;
 using Godot;
 
 public partial class PlayerDeskPanel {
+	private static readonly Color RolodexBox = new("dfc99a");
 	private RolodexRole rolodexRole = RolodexRole.Deejay;
 	private readonly Dictionary<RolodexRole, int> rolodexFocusByRole = new();
 
@@ -30,7 +31,7 @@ public partial class PlayerDeskPanel {
 	private VBoxContainer rolodexIndex, rolodexCards, phoneDock;
 	private ScrollContainer rolodexScroll;
 	private Label rolodexClock;
-	private Panel djAvailabilityDot;
+	private Panel djAvailabilitySignal;
 
 	internal bool RolodexOpen => Visible && inRolodex;
 
@@ -102,13 +103,13 @@ public partial class PlayerDeskPanel {
 		var rolodexBrowser = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
 		rolodexBrowser.AddThemeConstantOverride("separation", 0);
 		stack.AddChild(rolodexBrowser);
-		rolodexIndex = new VBoxContainer { Name = "RolodexIndex", CustomMinimumSize = new Vector2(194, 0), SizeFlagsVertical = SizeFlags.ShrinkBegin };
+		rolodexIndex = new VBoxContainer { Name = "RolodexIndex", CustomMinimumSize = new Vector2(204, 0), SizeFlagsVertical = SizeFlags.ShrinkBegin };
 		rolodexIndex.AddThemeConstantOverride("separation", 4);
 		rolodexBrowser.AddChild(rolodexIndex);
 
 		var rolodexTray = new PanelContainer { Name = "RolodexTray", SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		rolodexBrowser.AddChild(rolodexTray);
-		rolodexTray.AddThemeStyleboxOverride("panel", PaperStyleBox.Sheet(new Color("dfc99a"), 18, 18, 6, new Color("60472d")));
+		rolodexTray.AddThemeStyleboxOverride("panel", PaperStyleBox.Sheet(RolodexBox, 18, 18, 6, new Color("60472d")));
 		(rolodexScroll, rolodexCards) = RolodexColumn(rolodexTray);
 
 		rolodexBrowser.AddChild(new Control { CustomMinimumSize = new Vector2(22, 0), MouseFilter = MouseFilterEnum.Ignore });
@@ -133,7 +134,7 @@ public partial class PlayerDeskPanel {
 		Clear(rolodexCards);
 		Clear(rolodexIndex);
 		Clear(phoneDock);
-		djAvailabilityDot = null;
+		djAvailabilitySignal = null;
 
 		var call = desk.ActiveCall;
 		bool onCall = call != null && call.stage != CallStage.Ended;
@@ -167,11 +168,11 @@ public partial class PlayerDeskPanel {
 	internal void UpdateRolodexClock(TimeManager time) {
 		if (!RolodexOpen || time == null) return;
 		rolodexClock.Text = $"{time.CurrentDate.ToHeadlineString()}  ·  {time.GetTimeString()}";
-		if (djAvailabilityDot == null) return;
+		if (djAvailabilitySignal == null) return;
 		bool available = PlayerDesk.Instance.Rolodex.Any(entry => ChartManager.Instance?.GetDeejay(entry.djId) is { } dj
 			&& RolodexShifts.ReachableAt(RolodexShifts.ShiftOf(dj), time.CurrentHour));
-		djAvailabilityDot.Visible = available;
-		djAvailabilityDot.GetParent<Button>().TooltipText = available ? "A deejay is in a call window." : "";
+		djAvailabilitySignal.Visible = available;
+		djAvailabilitySignal.GetParent<Button>().TooltipText = available ? "A deejay is in a call window." : "";
 	}
 
 	private void DrawRolodexCards(PlayerDesk desk, List<RolodexEntry> djs, List<DirectoryCard> people) {
@@ -219,37 +220,31 @@ public partial class PlayerDeskPanel {
 			foreach (RolodexRole role in group) {
 				int count = role == RolodexRole.Deejay ? djCount : people[role].Count;
 				bool open = rolodexRole == role;
-				Color ink = RoleInk[role];
 				var tab = Btn($"{RolodexDirectory.TabName(role)}   {count}");
 				tab.Alignment = HorizontalAlignment.Left;
 				tab.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-				tab.CustomMinimumSize = new Vector2(0, 44);
-				tab.AddThemeFontOverride("font", PaperTheme.SansBold);
-				tab.AddThemeFontSizeOverride("font_size", 15);
-				StyleBoxFlat Face(Color fill) => new() {
-					BgColor = fill, BorderColor = open ? new Color("f9edce") : ink.Darkened(.35f),
-					BorderWidthLeft = 2, BorderWidthTop = 1, BorderWidthBottom = 3,
-					CornerRadiusTopLeft = 7, CornerRadiusBottomLeft = 7,
-					ContentMarginLeft = 14, ContentMarginRight = 26
-				};
-				var face = ink.Lightened(open ? .23f : .10f);
-				if (count == 0) face = face.Lerp(new Color("59534a"), .65f);
-				tab.AddThemeStyleboxOverride("normal", Face(face));
-				tab.AddThemeStyleboxOverride("pressed", Face(face.Lightened(.18f)));
-				tab.AddThemeStyleboxOverride("hover", Face(face.Lightened(.13f)));
-				foreach (string state in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_focus_color" })
-					tab.AddThemeColorOverride(state, count == 0 ? new Color("d5c7ac") : new Color("fff2d5"));
+				tab.CustomMinimumSize = new Vector2(0, 46);
+				tab.ZIndex = open ? 1 : 0;   // the open divider lies over the box's edge
+				tab.AddThemeFontOverride("font", PaperTheme.Elite);
+				tab.AddThemeFontSizeOverride("font_size", 16);
+				var stock = open ? RolodexBox : new Color("cdb27c");
+				int cut = rolodexIndex.GetChildCount() % 3;
+				tab.AddThemeStyleboxOverride("normal", SideTabStyle.Make(stock, RoleInk[role], open, count == 0, cut));
+				foreach (string state in new[] { "hover", "pressed", "hover_pressed" })
+					tab.AddThemeStyleboxOverride(state, SideTabStyle.Make(open ? stock : stock.Lightened(.18f), RoleInk[role], open, count == 0, cut));
+				foreach (string state in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color" })
+					tab.AddThemeColorOverride(state, count == 0 ? new Color("5f4e34") : Ink);
 				if (role == RolodexRole.Deejay) {
-					var dot = djAvailabilityDot = new Panel { Name = "AvailableNow", MouseFilter = MouseFilterEnum.Ignore };
-					dot.AddThemeStyleboxOverride("panel", new StyleBoxFlat {
-						BgColor = new Color("a8d888"), BorderColor = new Color("24422d"),
-						BorderWidthLeft = 1, BorderWidthRight = 1, BorderWidthTop = 1, BorderWidthBottom = 1,
-						CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6
+					// The metal signal an office clips on a card that wants attention today.
+					var signal = djAvailabilitySignal = new Panel { Name = "AvailableNow", MouseFilter = MouseFilterEnum.Ignore };
+					signal.AddThemeStyleboxOverride("panel", new StyleBoxFlat {
+						BgColor = new Color("3f8a55"), BorderColor = new Color("1f4a2c"), ShadowColor = new Color(0, 0, 0, .35f), ShadowSize = 2, ShadowOffset = new Vector2(1, 1),
+						BorderWidthLeft = 1, BorderWidthRight = 2, BorderWidthTop = 1, BorderWidthBottom = 2, CornerRadiusTopLeft = 3, CornerRadiusTopRight = 3
 					});
-					tab.AddChild(dot);
-					dot.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterRight);
-					dot.OffsetLeft = -20; dot.OffsetRight = -9;
-					dot.OffsetTop = -5; dot.OffsetBottom = 6;
+					tab.AddChild(signal);
+					signal.SetAnchorsAndOffsetsPreset(LayoutPreset.TopRight);
+					signal.OffsetLeft = -32; signal.OffsetRight = -18;
+					signal.OffsetTop = -5; signal.OffsetBottom = 15;
 				}
 				tab.Pressed += () => {
 					if (rolodexRole == role) return;
@@ -278,10 +273,13 @@ public partial class PlayerDeskPanel {
 		return RolodexDeck.Card(body);
 	}
 
-	private HBoxContainer CardHeader(PortraitFigure figure, string key, string name, string line1, string line2, Color accent, string line2Tip = null) {
+	internal static PortraitSitter DjSitter(RolodexEntry entry, Deejay dj, RadioStation station) =>
+		Portraits.Announcer(entry.djId ?? entry.displayName, entry.displayName, dj?.archetype ?? DJArchetype.CompanyMan, station?.format);
+
+	private HBoxContainer CardHeader(PortraitSitter sitter, string key, string name, string line1, string line2, Color accent, string line2Tip = null) {
 		var head = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 108) };
 		head.AddThemeConstantOverride("separation", 16);
-		head.AddChild(new PortraitPhoto().Set(Portraits.ForFigures("card:" + key, new List<PortraitFigure> { figure }), new Vector2(86, 108), key));
+		head.AddChild(new PortraitPhoto().Set(sitter, new Vector2(86, 108), PhotoFinish.Glossy, key));
 		var column = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		column.AddThemeConstantOverride("separation", 2);
 		var title = new Label { Text = name, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, CustomMinimumSize = new Vector2(0, 46), VerticalAlignment = VerticalAlignment.Center };
@@ -305,7 +303,7 @@ public partial class PlayerDeskPanel {
 
 	private void RenderPersonCard(DirectoryCard person, VBoxContainer body) {
 		string line1 = string.Join("  ·  ", new[] { person.Title, person.Firm }.Where(s => !string.IsNullOrEmpty(s)));
-		body.AddChild(CardHeader(person.Figure, person.Key, person.Name, line1, string.IsNullOrEmpty(person.Place) ? "" : person.Place, RoleInk[person.Role]));
+		body.AddChild(CardHeader(person.Sitter, person.Key, person.Name, line1, string.IsNullOrEmpty(person.Place) ? "" : person.Place, RoleInk[person.Role]));
 		foreach ((string text, bool warn) in person.Facts) {
 			var line = new Label { Text = "•  " + text, AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill };
 			line.AddThemeFontSizeOverride("font_size", 16);
@@ -346,8 +344,7 @@ public partial class PlayerDeskPanel {
 		};
 		string where = station == null ? "Disc jockey" : $"Disc jockey  ·  {station.callsign}  ·  {station.format}";
 		string place = station?.cityName ?? "";
-		PortraitFigure figure = Portraits.Announcer(entry.djId ?? entry.displayName, dj?.archetype ?? DJArchetype.CompanyMan);
-		HBoxContainer head = CardHeader(figure, "dj:" + (entry.djId ?? entry.displayName), entry.displayName, where,
+		HBoxContainer head = CardHeader(DjSitter(entry, dj, station), "dj:" + (entry.djId ?? entry.displayName), entry.displayName, where,
 			$"{place}{(place.Length > 0 ? "  ·  " : "")}{RolodexEntry.TierLabel(tier)}  ·  {discoveryLabel}", RolodexEntry.TierColor(tier).Darkened(0.25f));
 		body.AddChild(head);
 
@@ -388,6 +385,22 @@ public partial class PlayerDeskPanel {
 				content.AddChild(hours);
 			} else {
 				Body("You don't know the hours yet. Call and find out the hard way.");
+			}
+		}
+		if (station != null && desk.CriminalPayolaLaw) {
+			if (desk.HasNoPayolaAffidavit(station.stationId)) {
+				content.AddChild(FaintLine("No-payola affidavit on file."));
+			} else {
+				var affidavit = Btn("SIGN AFFIDAVIT (5m)");
+				affidavit.CustomMinimumSize = new Vector2(170, 28);
+				affidavit.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+				affidavit.TooltipText = "Stations demand written no-payola affidavits after Sept. 13, 1960 (+rapport & promo mailing acceptance). Paying cash after signing risks willful 47 U.S.C. § 508 charges.";
+				affidavit.Pressed += () => {
+					bool ok = desk.SignNoPayolaAffidavit(station.stationId, out string msg);
+					Say(msg, ok);
+					Refresh();
+				};
+				content.AddChild(affidavit);
 			}
 		}
 		content = cardContent;

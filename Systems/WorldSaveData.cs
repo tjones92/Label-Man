@@ -30,6 +30,11 @@ public sealed class WorldSaveData {
 	// Opt-in observation checkpoints retain causal runtime inputs as well as the shadow itself.
 	// Ordinary saves keep the existing reload behavior and omit this section.
 	public ShadowContinuationSaveData ShadowContinuation { get; set; }
+	/// <summary>--city-reach: where each live single has been reached, in every save. Null when off and in older saves.</summary>
+	public CityReachContinuationSaveData CityReach { get; set; }
+	// --town-charts: the town lists and the player's best places. Null when off.
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public TownSalesSaveData TownSales { get; set; }
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
 	public SongPurchaseSaturation.Snapshot SongPurchases { get; set; }
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -142,6 +147,12 @@ public sealed class BandLifeSaveData {
 	/// <summary>Phase 5: the population centres growth is written relative to.</summary>
 	public float GrowthTechnicalCentre { get; set; }
 	public float GrowthCreativityCentre { get; set; }
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float GrowthStageCentre { get; set; }
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float GrowthStudioCentre { get; set; }
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float GrowthWriterCentre { get; set; }
 }
 
 /// <summary>The composition catalogue (CompositionCatalogService). Songs, writers, publishers, and the writer
@@ -297,6 +308,20 @@ public static class WorldStateService {
 	/// section (session memory, label momentum, the station panel's runtime, research ledgers) so --continue-checkpoint
 	/// picks the world up where it stopped. Ordinary saves leave it off and keep their reload behaviour.</summary>
 	internal static bool CaptureContinuation;
+	/// <summary>Every song title a loaded world holds, with the act it belongs to where one does: the catalogue, the
+	/// writers' books, and what the acts have released. One song can appear in all three, under one song id.</summary>
+	private static IEnumerable<(string songId, string artistKey, string title)> SongTitles(WorldSaveData world) {
+		foreach (var (songId, title) in CompositionCatalogService.AllTitles()) yield return (songId, null, title);
+		foreach (BookSong s in global::WriterSongStock.Songs.Values) yield return (s.SongId, s.ArtistId, s.Title);
+		foreach (var runtime in world.Records ?? new()) {
+			Record record = runtime?.baseRecord;
+			if (record == null) continue;
+			if (record.album == null) { yield return (record.songId, record.artistId, record.title); continue; }
+			foreach (AlbumTrack track in record.album.nonSingleTracks ?? System.Array.Empty<AlbumTrack>())
+				if (track != null) yield return (track.songId, record.artistId, track.title);
+		}
+	}
+
 	/// <summary>Snapshots the live AI world into a serializable DTO. Null-safe if a subsystem isn't ready.</summary>
 	public static WorldSaveData Capture() {
 		GameDate ending = ChartManager.Instance?.ChartWeekEndingDate ?? default;
@@ -313,7 +338,9 @@ public static class WorldStateService {
 			RegionalSalesRngSeed = RegionalSalesRandom.SavedSeed,
 			ChartWeekEndingYear = ending.year,
 			ChartWeekEndingMonth = ending.month,
-			ChartWeekEndingDay = ending.day
+			ChartWeekEndingDay = ending.day,
+			CityReach = global::CityReach.CaptureContinuation(),
+			TownSales = global::TownSales.Capture()
 		};
 		ArtistManager.Instance?.CaptureWorld(world);
 		ChartManager.Instance?.CaptureLabels(world);
@@ -339,7 +366,6 @@ public static class WorldStateService {
 				PlayerOperatingRosterTarget = PlayerDesk.Instance?.Label?.operatingRosterTarget,
 				LabelGeneratorNames = LabelLifecycleManager.Instance?.CaptureGeneratorNames(),
 				MasterPickupEvidence = AiMasterDeals.CapturePickupEvidence(),
-				CityReach = CityReach.CaptureContinuation(),
 				PendingLiveCrowds = MediaAtmosphereService.CapturePendingLiveCrowds(),
 				Naming = NameGenerator.Instance?.CaptureContinuation(),
 				Culture = CulturalMemoryService.CaptureContinuation(),
@@ -375,6 +401,9 @@ public static class WorldStateService {
 		ProfessionalWritingMarket.RequireSaved(world?.Composition?.WritingMarket);
         SceneAttentionFeedback.Reset(); // derived prior-week cache must not survive a load/rollback
 		SongPurchaseSaturation.RestoreWorld(world?.SongPurchases);
+		// Always, so a load never keeps the reach of the game that was running. Older checkpoints carry it in the continuation.
+		global::CityReach.RestoreContinuation(world?.CityReach ?? world?.ShadowContinuation?.CityReach);
+		global::TownSales.Restore(world?.TownSales);
 		if (world == null) {
 			if (deferSceneRelink) {
                 LocalScenePersistenceService.BeginRestore(null);
@@ -410,6 +439,7 @@ public static class WorldStateService {
 		MediaAtmosphereService.RehydrateWorld(world);
 		AiRepertoireService.RehydrateWorld(world);
 		global::WriterSongStock.RehydrateWorld(world);
+		NameGenerator.Instance?.RestoreSongTitles(SongTitles(world));
 		ChartManager.Instance?.RestoreChartWeek(world.ChartWeek);
 		// Restore the frozen "for week ending" date. A pre-fix save (year 0) never stored it, so recover the most
 		// recent week-ending Saturday from the restored calendar date.
@@ -430,7 +460,6 @@ public static class WorldStateService {
 			MajorOffChartSingles.RestoreMomentum(continuation.OffChartMomentum);
 			RecordClubChannel.RestoreMomentum(continuation.RecordClubMomentum);
 			AiMasterDeals.RestorePickupEvidence(continuation.MasterPickupEvidence);
-			CityReach.RestoreContinuation(continuation.CityReach);
 			MediaAtmosphereService.RestorePendingLiveCrowds(continuation.PendingLiveCrowds);
 			NameGenerator.Instance?.RestoreContinuation(continuation.Naming);
 			CulturalMemoryService.RestoreContinuation(continuation.Culture);

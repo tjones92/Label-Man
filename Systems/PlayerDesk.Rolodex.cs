@@ -219,16 +219,14 @@ public partial class PlayerDesk : Node {
 	/// <summary>Synthesize a DJ radio name at first discovery. Draws from the NameGenerator act stream
 	/// (player action only; never called from the weekly sim, so byte-identity is preserved).</summary>
 	private static string SynthesizeDJName(Deejay dj, RadioStation station) {
-		Genre genreHint = station.format switch {
-			StationFormat.RnB           => Genre.RnB,
-			StationFormat.Country       => Genre.Country,
-			StationFormat.Gospel        => Genre.Gospel,
-			StationFormat.Jazz          => Genre.Jazz,
-			StationFormat.UndergroundFM => Genre.Psychedelic,
-			_                           => Genre.TraditionalPop
+		string trade = station.format switch {
+			StationFormat.RnB or StationFormat.Gospel => "r&b radio",
+			StationFormat.Country => "country radio",
+			StationFormat.Jazz => "jazz radio",
+			_ => station.latinLeaning ? "latin radio" : "broadcast"
 		};
-		(string first, string last) = NameGenerator.Instance?.GeneratePersonName(isMale: true, genre: genreHint)
-			?? ("James", "Williams");
+		(string first, string last) = NameGenerator.Instance?.GenerateWorkerName(trade, DistanceModel.GetCityByName(station.cityName)?.cityId ?? station.regionId, female: false, young: true)
+			?? new LabelMan.Naming.PersonName("James", "Williams", null);
 		return dj.archetype switch {
 			DJArchetype.Personality => $"{PickPersonalityNick()} {last}",
 			DJArchetype.Hustler     => $"{PickHustlerNick()} {last}",
@@ -283,6 +281,7 @@ public partial class PlayerDesk : Node {
 			professionallyBurned = entry.professionallyBurned || WintersBurnedCard(entry),
 		};
 		c.region = chart?.GetRegionById(c.station?.regionId ?? Label?.homeRegion ?? "");
+		c.labelName = Label == null ? 0f : LabelName01();
 		c.rapport = c.station?.rt?.Rapport(Label?.labelId ?? "") ?? 0f;
 		c.tier = RolodexEntry.EffectiveTier(entry, c.rapport);
 
@@ -338,6 +337,9 @@ public partial class PlayerDesk : Node {
 			c.artistRecognition = c.artist != null
 				? Mathf.Max(c.artist.publicRecognition, c.artist.momentum * 0.5f)
 				: 0f;
+			c.actFame = ActFame01(c.artist);
+			c.townSales = TownSales01(c.baseRecord.recordId, c.station);
+			(c.surveyProof, c.surveyTown, c.surveyRank) = SurveyFor(c.baseRecord.recordId, c.station);
 			c.advocacyAlready = chart?.AdvocacyOn(c.baseRecord.recordId, entry.stationId) ?? 0f;
 
 			// Dealer-margin-and-flip directive §3.4: the flip pitch's own eligibility and quality
@@ -680,7 +682,11 @@ public partial class PlayerDesk : Node {
 			return $"{c.station.callsign} is a {c.station.format} station. \"{c.baseRecord.title}\" is not a {c.station.format} record and nothing said on this call will change that.";
 		if (c.formatAdmittance < 0.30f)
 			return $"The format barely admits this. A spin here would be an exception he has to justify.";
-		return $"\"{c.baseRecord.title}\" fits what {c.station.callsign} plays. Whether he cares is a different question.";
+		string known = c.townSales >= 0.5f ? " The shops in his town have been selling it."
+			: c.actFame >= 0.25f && c.artist != null ? $" He knows who {c.artist.stageName} is."
+			: c.labelName >= 0.35f ? " He knows the name on the label." : "";
+		if (c.townSales < 0.5f && c.surveyTown != null) known += $" You can show him the {c.surveyTown} survey: it made No. {c.surveyRank}.";
+		return $"\"{c.baseRecord.title}\" fits what {c.station.callsign} plays.{known} Whether he cares is a different question.";
 	}
 
 	private string Today() => TimeManager.Instance?.CurrentDate.ToShortString() ?? "?";

@@ -126,14 +126,16 @@ public static class RegionalAudience {
 	/// </summary>
 	public static void HoldUntilArrival(RecordRuntimeData record, AILabel label, SimulatedArtist artist) {
 		if (!regionalArrival || record?.regionalData == null || label == null) return;
-		if (record.baseRecord.format == ReleaseFormat.Album || record.baseRecord.isPlayerOwned) return;
+		if (record.baseRecord.format == ReleaseFormat.Album || record.baseRecord.isPlayerOwned && !PlayerDesk.LocalReachApplies(record)) return;
 		string home = HomeRegionId(artist);
+		PlayerDesk mine = PlayerDesk.LocalReachApplies(record) ? PlayerDesk.Instance : null;
 		int age = Math.Max(1, record.weeksSinceRelease);
 		foreach (var pair in record.regionalData) {
 			RegionalRecordData data = pair.Value;
 			// --label-blind-launch=foot: no region is held. Off: InFoot is false.
 			if (LabelBlindLaunch.InHold || LabelBlindLaunch.Opened(pair.Key) || label.HasDistributionInRegionForRecord(pair.Key, record.baseRecord.recordId) ||
-				(label.strongRegions != null && Array.IndexOf(label.strongRegions, pair.Key) >= 0) || pair.Key == home) {
+				(mine == null ? label.strongRegions != null && Array.IndexOf(label.strongRegions, pair.Key) >= 0
+					: pair.Key == label.homeRegion || mine.HasWorkedMarket(record.baseRecord.recordId, pair.Key)) || pair.Key == home) {
 				// A caller may reseed promotion after the initial chart registration.
 				// The current seed replaces the previous one; stale held state must not survive it.
 				data.awaitingArrival = false;
@@ -161,8 +163,12 @@ public static class RegionalAudience {
 	/// The cancelled remote deposit cannot also land when that market is later serviced. No tier, cash or sales
 	/// target enters this allocation; a national launch has nothing to move.
 	/// </summary>
+	private static readonly List<(RegionalRecordData Data, float Buyers)> launchAudienceScratch = new();
+	private static readonly List<(RegionalRecordData Data, float Headroom)> campaignAudienceScratch = new();
+
 	internal static void ConcentrateLaunchAudience(RecordRuntimeData record, IEnumerable<MarketRegion> regions) {
-		var markets = new List<(RegionalRecordData Data, float Buyers)>();
+		var markets = launchAudienceScratch;
+		markets.Clear();
 		double budget = 0, headroom = 0;
 		foreach (MarketRegion region in regions) {
 			if (!record.regionalData.TryGetValue(region.regionId, out var data)) continue;
@@ -190,8 +196,9 @@ public static class RegionalAudience {
 	/// </summary>
 	internal static void PrepareCampaignAudience(RecordRuntimeData record, IEnumerable<MarketRegion> regions) {
 		foreach (var data in record.regionalData.Values) data.campaignAwarenessThisWeek = 0f;
-		if (!regionalCampaignFocus || record.baseRecord.format == ReleaseFormat.Album || record.baseRecord.isPlayerOwned) return;
-		var markets = new List<(RegionalRecordData Data, float Headroom)>();
+		if (!regionalCampaignFocus || record.baseRecord.format == ReleaseFormat.Album || record.baseRecord.isPlayerOwned && !PlayerDesk.LocalReachApplies(record)) return;
+		var markets = campaignAudienceScratch;
+		markets.Clear();
 		double budget = 0, headroom = 0;
 		foreach (MarketRegion region in regions) {
 			if (!record.regionalData.TryGetValue(region.regionId, out var data)) continue;
@@ -219,6 +226,8 @@ public static class RegionalAudience {
 		if (data == null || !data.awaitingArrival) return;
 		int trigger =
 			label?.HasDistributionInRegionForRecord(data.regionId, record.baseRecord?.recordId) == true ? 4
+			// --player-local-reach: a station there holds a copy of the player's single.
+			: PlayerDesk.LocalReachApplies(record) && PlayerDesk.Instance?.HasWorkedMarket(record.baseRecord.recordId, data.regionId) == true ? 4
 			: record.currentPosition >= 1 && record.currentPosition <= LabelFootprintParity.ArrivalChartDepth ? 0
 			: data.neighboringMarketTestStrength >= ArrivalTestMarketStrength ? 1
 			: data.breakoutScore > ArrivalBreakoutScore ? 2
@@ -289,7 +298,7 @@ public static class RegionalAudience {
 	/// </summary>
 	public static void ApplyLaunchDeposit(RecordRuntimeData record, SimulatedArtist artist, GameDate date) {
 		if (!hometownAudience || record?.regionalData == null || artist == null) return;
-		if (record.baseRecord.format == ReleaseFormat.Album || record.baseRecord.isPlayerOwned) return;
+		if (record.baseRecord.format == ReleaseFormat.Album || record.baseRecord.isPlayerOwned && !PlayerDesk.LocalReachApplies(record)) return;
 		string home = HomeRegionId(artist);
 		int day = LocalSceneRoomService.Day(date);
 		launches++;

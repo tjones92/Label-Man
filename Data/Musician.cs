@@ -10,8 +10,16 @@ public class Musician {
 	public string firstName;
 	public string lastName;
 	public string FullName => $"{firstName} {lastName}";
+	/// <summary>The family background the name was drawn for (a key of Data/Naming/people.mix.json), which the portrait
+	/// agrees with. Null for people from saves made before it existed; read it through People.BackgroundOf.</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public string background;
 	public bool isMale;
 	public int birthYear;
+	/// <summary>Rolled band ethnicity ("black", "british", "italian", or null when unspecified / legacy save). Never drawn
+	/// separately from name generation.</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public string ethnicity;
 
 	public MusicianRole primaryRole;
 	/// <summary>What else this person plays or sings (None for nothing). Assigned by MemberRoleService; read it through
@@ -131,6 +139,72 @@ public class Musician {
 	// most recent last, at most RepertoireInfluenceService.CarryLimit. Null until they play something.
 	public System.Collections.Generic.List<CarriedSong> carriedSongs;
 
+	// ---- Live touring Phase 1 (SimTools/LiveTouringDirective.md §3). All zero/null with the switches off. -----------
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public int craftVersion;                  // 0: stage and studio ceilings not drawn yet
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float formationStage;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float formationStudio;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float ceilingStage;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float ceilingStudio;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float stageHours;                  // effective hours in front of people
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float studioHours;                 // effective hours on a studio floor
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public int liveYear;                      // the year liveCovered belongs to
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float liveCovered;                 // share of that year already credited as it happened
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float handRust;
+	/// <summary>--ai-touring: this member's road pay since the last January pass, after lodging, food, gas and crew.
+	/// <see cref="MemberWealthService"/> books it with the year's other live pay and clears it.</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float roadPayThisYear;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float stageRust;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public int handIdleDays;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public int stageIdleDays;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float dayPlayHours;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float dayStageHours;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public int workWeek;                      // scene week weekStageHours counts
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float weekStageHours;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public float[] hoursByKind;           // by WorkKind: what actually taught them
+
+	// Live touring Phase 2 (--rehearsal-room, --writer-growth).
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float tiredness;                   // 0..1, the player's acts, daily
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float dawnTiredness;               // what learning reads through the day
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float voiceWear;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public bool voiceWarned;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float formationReading;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float ceilingReading;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float readingHours;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float ceilingWriting;              // 0 until writer growth first sees them
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float formationWriting;
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float writerLessons;               // what finishing and hearing songs has taught
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float writerGain;                  // the part of creativity that is growth, centred
+
 	// Parameterless ctor for save/load deserialization (System.Text.Json). The population always builds
 	// members through the ctor below; this exists only so a saved member can be rehydrated field-by-field.
 	public Musician() { isActive = true; }
@@ -144,7 +218,28 @@ public class Musician {
 		this.isActive = true;
 	}
 
-	public int GetAge(int currentYear) => currentYear - birthYear;
+	/// <summary>Age in <paramref name="year"/>: today's age when that is the current year, otherwise the age reached by its end.
+	/// People turn a year older on their own birthday, not all together on the first of January.</summary>
+	public int GetAge(int year) => year - birthYear - (BirthdayAhead(year, personId, ref birthday, ref birthdaySeed) ? 1 : 0);
+
+	/// <summary>The birth year that makes somebody <paramref name="age"/> today, whenever their birthday falls.</summary>
+	public static int BirthYearFor(string personId, int age, int year) {
+		int day = 0; ulong seed = 0;
+		return year - age - (BirthdayAhead(year, personId, ref day, ref seed) ? 1 : 0);
+	}
+
+	// month * 100 + day, worked out once from the person's id. Private, so it is not saved.
+	private int birthday;
+	private ulong birthdaySeed;
+	private static bool BirthdayAhead(int year, string personId, ref int day, ref ulong seed) {
+		GameDate? today = TimeManager.Instance?.CurrentDate;
+		if (today is not { } now || now.year != year) return false;
+		if (day == 0 || seed != BandLife.WorldSeed) {
+			var (month, dayOfMonth) = PlayerDesk.BirthdayOf(personId);
+			(day, seed) = (month * 100 + dayOfMonth, BandLife.WorldSeed);
+		}
+		return day > now.month * 100 + now.day;
+	}
 
 	public float GetOverallTalent() => (technicalSkill * 0.4f) + (creativity * 0.3f) + (stagePresence * 0.3f);
 
@@ -169,11 +264,4 @@ public class Musician {
 		float groupTies = loyalty * 0.5f;
 		return (soloUrge + successPull) > (groupTies + SoloTiesBase);
 	}
-}
-
-public enum MusicianRole {
-	LeadVocals, BackingVocals, LeadGuitar, RhythmGuitar, Bass, Drums, Piano, Organ, 
-	Saxophone, Trumpet, Harmonica, Violin, Percussion, MultiInstrumentalist,
-	/// <summary>No part: only meaningful as a second role. Last, so saved roles keep their numbers.</summary>
-	None
 }

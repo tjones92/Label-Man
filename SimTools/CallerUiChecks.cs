@@ -223,8 +223,8 @@ public partial class CallerUiChecks : Node {
 			tabs[2].EmitSignal(Button.SignalName.Pressed);
 			await Frame();
 			var publishers = RolodexDirectory.Cards(desk, RolodexRole.Publisher);
-			Check(publishers.Count > 1 && publishers.Any(card => card.Figure.Female) &&
-				publishers.Where(card => card.Figure.Female).SelectMany(card => card.Facts).All(fact =>
+			Check(publishers.Count > 1 && publishers.Any(card => card.Sitter.Female) &&
+				publishers.Where(card => card.Sitter.Female).SelectMany(card => card.Facts).All(fact =>
 					!System.Text.RegularExpressions.Regex.IsMatch(fact.Text, @"\b(he|him|his)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)),
 				"female publisher traits contain no male pronouns");
 			var dock = panel.FindChild("PhoneDock", true, false);
@@ -237,8 +237,11 @@ public partial class CallerUiChecks : Node {
 			Check(deck.Focus == (firstCard + 1) % publishers.Count, "right arrow flips the front card");
 			await Screenshot("06-phone-rolodex");
 			Input.ParseInputEvent(new InputEventKey { Keycode = Key.Escape, Pressed = true });
-			await ToSignal(GetTree().CreateTimer(.25), Timer.SignalName.Timeout);
-			Check(!panel.Visible && phoneButton.IsVisibleInTree() && camera.GlobalTransform.IsEqualApprox(wideShot), "Esc returns to the wide office shot");
+			// The camera takes 0.2 s to pull back, longer when the machine drops frames.
+			bool Returned() => !panel.Visible && phoneButton.IsVisibleInTree() && camera.GlobalTransform.IsEqualApprox(wideShot);
+			ulong pressed = Time.GetTicksMsec();
+			while (!Returned() && Time.GetTicksMsec() - pressed < 2000) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+			Check(Returned(), $"Esc returns to the wide office shot, in {Time.GetTicksMsec() - pressed} ms");
 
 			clock.EndDay();
 			await Frame();
@@ -259,13 +262,20 @@ public partial class CallerUiChecks : Node {
 			Check(Shows("Marian Wallace") && Shows("Already paid") && Nodes(panel).OfType<PortraitPhoto>().Any(p => p.IsVisibleInTree()),
 				"the personnel card shows the employee, photo and prepaid status");
 			await Screenshot("06-staff");
+			// The front desk's duties fold out under the card.
+			ButtonNamed("MARIAN’S DESK").EmitSignal(Button.SignalName.Pressed);
+			await Frame();
+			// Accounts sit between the phones and the mail, so the phones go down two places.
 			ButtonNamed("↓").EmitSignal(Button.SignalName.Pressed);
+			await Frame();
+			All().OfType<Button>().Where(b => b.IsVisibleInTree() && b.Text == "↓").ElementAt(1).EmitSignal(Button.SignalName.Pressed);
 			await Frame();
 			Check(desk.OfficeEmployee.MailingFirst, "moving phones down prioritizes the mailing tray");
 			Check(!Shows("The new office instructions are on file."), "priority changes do not post a confirmation");
 			ButtonNamed("PERSONNEL FILE").EmitSignal(Button.SignalName.Pressed);
 			await Frame();
-			Check(All().OfType<PaperModal>().Any(m => Nodes(m).OfType<LedgerTable>().Any()), "personnel file opens with qualifications");
+			// Marian's skills are all unset, so the file says one thing about the lot.
+			Check(All().OfType<PaperModal>().Any(m => Shows("Poor all round.")), "personnel file opens with a reference remark");
 			await CloseFolder();
 			Check(desk.RestoreState(upstairs, out message), message);
 			var oldPhoneArea = phoneButton.GetRect();

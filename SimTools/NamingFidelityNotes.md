@@ -529,3 +529,315 @@ full-notes coffeehouse "band drive" caveat on a solo act.
   Terms were never presence-gated (the card's TALK TO THEM); the "catch their next set to talk terms" news now says so.
 * **Minutes, not hours.** Booker question 10 min, tip 15, past label decisions 20, number 5 (act) / 10 (booker), call
   10. Arranged meetings keep their real length.
+
+# Every title path through the engine (2026-12-24)
+
+Audit on a real playthrough's autosave (18 Feb 1960). The title census only ran `SongTitle`, which most songs don't use:
+
+* **Publishing offices** (`WriteOfficeSong`, the `AddedOffices` loop) joined random halves of real hits ("Rock Around" +
+  "the Clock"): 1,168 songs, 434 distinct titles, 67 of them real hits word for word, plus "Get a On", "Sea of Night Away".
+* **Writers' books and opening histories** used `KeyedSongTitle`, which checked neither duplicates nor real hits: 43% of
+  3,588 book songs shared a title ("Angel" x14); a replica reached 66% at 40,000 songs, with 1.2% real hits.
+
+What changed:
+
+* `ClaimSongTitle` (stored songs): still keyed, so it moves no title stream, but it tries up to 24 variants of the key,
+  refuses real hits, and is checked against and recorded in the world's used titles. Book songs, office songs, opening
+  histories and the native repertoire use it. A song dropped from a full book gives its title back.
+* `KeyedSongTitle` (a scene act's unrecorded song, recomputed on every read) stays pure and now refuses real hits. It can
+  still repeat across acts, because it records nothing.
+* The spliced banks are gone. Office songs still spend the two draws they took, so their traits are unchanged.
+* **World limit:** a one-word title may belong to three songs, a longer one to one, and an act never repeats its own. With no
+  repeats at all, one-word titles nearly vanished. 14% of real 1960-64 entries share a title; the runtime path now gives 13.5%.
+* Ordinary saves don't store used titles, so a load rebuilds them from the world's songs, counting each song id once.
+* Data: "owNoun" and "words" were listed as words, so a song could be called "OwNoun". "One Steps to..." is "One Step to...".
+* `TitleCensus` reports every path by default (`--books N`), and how title shapes drift as titles run out.
+
+Like every title change this re-baselines the sim (titles feed track traits).
+
+## What the real Hot 100 says, by year (3,434 title/act entries, 1960-64)
+
+| % of titles | 1960 | 1961 | 1962 | 1963 | 1964 |
+|---|---|---|---|---|---|
+| mean words | 3.38 | 3.42 | 3.68 | 3.52 | 3.79 |
+| one word | 12.2 | 13.5 | 8.5 | 9.4 | 8.8 |
+| you/your | 12.2 | 11.7 | 12.8 | 11.9 | 17.8 |
+| opens with I | 4.3 | 7.0 | 6.9 | 6.0 | 9.3 |
+| "baby" | 1.6 | 2.9 | 3.1 | 3.9 | 4.0 |
+| dance words | 2.5 | 3.0 | 7.5 | 3.6 | 2.1 |
+| theme/from | 1.7 | 1.0 | 0.9 | 0.6 | 0.4 |
+| night/moon/dream/star | 4.6 | 6.2 | 4.2 | 2.4 | 2.4 |
+
+* Overused by the generator (real % vs game %): romance 0.0/1.0, after 0.1/1.6, sweetheart 0.1/1.3, darling 0.1/1.1,
+  luck 0.1/1.1, at 0.6/2.3, down 0.7/2.1, precious 0.0/0.6.
+* Missing or rare: be 2.0/0.5, what 1.7/0.4, good 1.1/0.2, lonely 0.9/0.2, cry 0.9/0.2, you're 0.9/0.2, world 0.8/0.0, him
+  0.5/0.0, happy 0.5/0.0, he's 0.4/0.0, big 0.6/0.1, "(Part 1)" 1.3/0.0. "he's" and "cried" are in no naming file.
+* The generator writes to "you" and rarely about "he", "she" or the singer's own state.
+* No full chart is held for 1965-69, only top tens for 1968-69 and year-end lists.
+
+### Engine checks on the final title paths
+
+A world resumed from its week-4 checkpoint matched the straight run in 71 week-stamped output files (58,296 rows). The files
+that differed are ones a resumed run does not rebuild in full (yearly and career ledgers); every title compared across the two
+runs was the same. Save/load round trip and `--writer-song-stock-check` pass. The desk check passes on seeds 2002 and 3003;
+on 1001 no unsigned act has two flagged writers, so its fixture cannot be set up.
+
+### The realism scorecard (`SimTools/title_realism.py`)
+
+`TitleCensus 0 0 <seed> --by-year 1500 --out <dir>` writes 1,500 songs and 500 albums per year, 1960-69, in history's genre
+mix for that year. `title_realism.py` compares them with a weekly chart file: title shapes by year, over- and underused words,
+drift, and a classifier told to pick out the generated title (0.50 = cannot tell). Baseline before any tuning, songs 1960-64,
+seeds 1001 / 2002:
+
+| | 1960 | 1961 | 1962 | 1963 | 1964 |
+|---|---|---|---|---|---|
+| Classifier | .738 / .746 | .766 / .797 | .781 / .778 | .801 / .795 | .811 / .804 |
+| Real against real | .42 | .46 | .51 | .48 | .49 |
+
+Largest faults: a gerund or noun forced onto a place ("Holding in the Hollow"); almost no he/she/him/her (0.1% against 2-4%)
+or we/us; "is/are/be" at half the real rate; no "(Part 1)" or "Theme from"; few numbers; "love" fading when history's grew;
+"a" rare and "the", "me", "in" too common. One-word titles fall from 20% to 4% because the one-word pool runs dry in the test.
+
+**All ten years.** Chart files: `SimLogs/Research/billboard-utdata/` (utdata/rwd-billboard-data, MIT, downloaded 2026-12-24).
+Hot 100: every week of 1960-69 has 100 rows, and 99.8% of 1960-64 positions match the local billboard.com copy. Albums begin
+15 April 1967; records already charting then are dated from their weeks on the chart, and those from before 1967 are left out.
+
+| Classifier, seeds 1001 / 2002 | 1960 | 1961 | 1962 | 1963 | 1964 | 1965 | 1966 | 1967 | 1968 | 1969 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Songs | .71/.71 | .78/.80 | .80/.77 | .80/.80 | .83/.80 | .78/.79 | .83/.79 | .79/.80 | .80/.80 | .77/.81 |
+| Albums | | | | | | | | .78/.79 | .79/.81 | .80/.80 |
+
+Real against real runs .45-.54 for both. The score rises from 1960 to 1961-64 and is then flat, within about .04 seed noise.
+
+Album faults, 1967-69: "X and Other <adjective> <noun>" 5-7% against under 1%; "Do the <dance>" and other dance words 3-5%
+against 0.1-0.4%; "Sings", "Songs", "with", "Blues Band" too common; one-word titles 2-3% against 8-15% and rising; no
+"Vol. 2"; "Greatest Hits" about two thirds as common as it should be; named for the act 10-12% against 4-7%. Small defect: "An Evening With"
+and "An Evening with" are both produced. The 1967-69 album figures say nothing about 1960-66.
+
+## Everyday songs, tuned to the chart by year (2026-12-24)
+
+**Cause.** The pools of full-sentence titles were tiny (soul 8, doo-wop 8). Once they ran out, nearly everything fell back on
+the "I ... You / ... Me" clause module, so "you" and "me" took over later in the decade and "love", "is" and one-word titles fell.
+
+**What changed**
+- `lexicon.songs.json`: about 2,670 phrase parts that agree with each other, used by four shared modules in `templates.json`:
+  `songTitle._everyday` (he/she/we, is/are/be, love, numbers, your/his/her, if you...), `._dances`, `._soulSides` ("(Part 1)")
+  and `._themes` ("Theme from ..."). Each genre set includes them at its own share.
+- `"years": {"1960": 1, "1966": 0.4}` on a pattern, an include or a word group makes it rise and fall by year (`YearCurve`).
+  Word pools are now cached by year; before, the first year drawn in an epoch set the era weights for the whole epoch.
+- Dropped the soul patterns that put any gerund in any place ("Holding in the Hollow"); cut the weight of "X of Y" patterns.
+- "An" before a vowel; no "?" on a clause ("What a Night", "When You Smile"); "'n'" is rare in song titles.
+- `reserved.chart.json`: every Hot 100 title of 1958-69 with three or more words (4,525) is blocked. Shorter ones may recur.
+
+**Result** (full chart, mean of ten yearly classifier scores, seed 1001): .79 before, .67 after (.67 on seed 2002). Yearly
+shape checks off: 5-12 of 23 before, 0-3 after. Tuned on one fixed half of the chart (`--part tune`); on the half never used
+for tuning (`--part hold`): .74 before, .64 / .63 after. Scores are comparable only at the same history size: a bigger sample
+trains a sharper classifier. The final scores include the block list, which costs a little realism.
+
+**Still off:** he/she about twice the real rate before 1963; "and" half the real rate; dance titles still 2% in 1969 against
+0.4%; one-word titles 17% falling to 4% against a steadier 8-13%, because that pool still thins late in the decade.
+
+**In the game:** the 8-week game-profile run (seed 1001) finished without errors; the writers' book check (45) and the 3-week
+save/load round trip pass. The desk check passes with the game profile on seed 5005; on 1001, 2002, 3003, 4004, 6006 and 7007
+its world has no unsigned act with two flagged writers, so its fixture cannot be built. The old title data gives the same
+result on all seven seeds. Without the profile it passes on 2002 and 3003 (the runs quoted earlier in this file left it out).
+
+## Album titles, tuned to the LP chart by year (2026-12-24)
+
+**Data.** `album_chart_csv.py` turns the Kaggle Billboard 200 file into the weekly CSV the scorecard reads: 17 Aug 1963 to 1969,
+2,943 albums, casts, soundtracks and various-artists LPs left out. Earlier weeks in that file are one chart copied 32 times.
+It agrees with the utdata file on 99-100 of the top 100 wherever both exist. No licence is stated, so it is only measured
+against: nothing from it is in `Data/`. 1960-62 has no weekly source; those years follow the 1963 mix and the title curves.
+The scorecard now masks the act's name in album titles ("Zact"), so it judges the wording, not whose name it is.
+
+**What was wrong.** The act's name was in 35-46% of titles (real 25-31%), "...and Other..." in 4-8% (real 0-2%), "Sings/Plays"
+and "Songs/Music" at 2-4 times the real rate, one-word titles at 2-5% (real 4-18%), and no "Vol. 2". The generator did not know
+what the record was: a hits package could be "Sings Lullabies" and a studio debut "Greatest Hits" or "Live at ...".
+
+**What changed**
+- `AlbumFacts`: the title is told whether the LP is a studio set, live or a hits package (`Album.albumFormat`) and how many
+  LPs the act has out. Packages use `albumTitle._package`, live LPs mostly `._live`; a pattern can carry `"needs"`: "debut",
+  "earlier", "second" or "singer". A package whose name the act has already used becomes ", Vol. 2".
+- Shared sets `albumTitle._lead/_frames/_words/_phrases/_late/_programs` (words in `lexicon.albums.json`), at each genre's
+  own share with year curves. "!" ends about 10% of titles to 1966 and 2-3% by 1969.
+- A title track drops its part number and usually its parenthetical; half of those over five words are not used.
+- Dances wait for their year in album and song titles (no "Do the Freddie" in 1960). An act's name is quoted whole.
+- Soundtrack and cast LPs are named for a film or show ("Night Train to Istanbul", "The Mayor of Mulberry Street"); score cuts
+  are named cues, and other cuts are songs with names of their own instead of "(cue 6)" and "(song 10)".
+- `reserved.chart.json` also blocks 511 charted LP titles of 1967-69 (three or more words, from the utdata file).
+
+**Result** (mean of the seven yearly classifier scores, seeds 1001 / 2002)
+
+| | before | after |
+|---|---|---|
+| tuning half | .691 / .686 | .606 / .595 |
+| held-back half | .688 / .671 | .627 / .608 |
+| all, seed 1001 | .713 | .650 |
+
+Yearly shape checks off, whole chart: 5-9 of 33 before, 0-4 after.
+In the game: a 12-week game-profile run, save/load, the writers' book check and `--folk-easy-check` pass (that check called a promo
+method with an old argument list; fixed). All 30 packages that charted in the 12 weeks were titled as packages.
+
+The census assumes 10% packages and 6% live LPs, near the real chart. The game's own mix is a matter for the sim, not the titles.
+
+## People (2026-12-24)
+
+**What was wrong.** Members had about 234 first names and 300 surnames per genre, and "Fabian", "Dion" and "Duane" were the
+commonest names in every white genre. Latin, Tex-Mex, bossa nova, ska and reggae acts were all named like white Americans.
+Bookers, dealers, promoters, producers, applicants, TV hosts and managers' relatives each had their own list of 8 to 46 names.
+
+**What changed**
+- One pool for everybody: `lexicon.people.json` (104 groups, 10,220 words) plus the lists in `lexicon.json`. `firstName` is
+  people born about 1930-50, `elderName` people grown by 1960, `lastName` by background.
+- `PeopleNames` draws a family background first, then both names from it. 22 backgrounds; the shares by genre, trade, city and
+  region are in `people.mix.json`. **The shares are judgement, not a fitted data set.**
+- An act usually shares a background. `Musician.background` is saved, and the portrait's complexion follows it.
+- `People` (Godot side) names keyed people: they draw on no stream. A woman in a trade always has a name no man has, because the
+  game reads her sex off it.
+- Stage names ("Dion", "Champion Jack", "Skeeter") are tagged `billing` and only reach act names.
+- `reserved.json` has 449 real people nobody can be named after.
+- Family acts need members of one background; the odds were raised to hold their rate (382 in 7,000 acts, 360 before).
+
+**Result** (`NamingCensus --people`, 4,000 members per genre)
+
+| | first names | surnames | full name repeated |
+|---|---|---|---|
+| before | ~234 | 279-331 | 3-8.5% |
+| most genres now | 660-890 | 1,180-2,100 | 0.1-2.2% |
+| soul, R&B, blues, Motown now | 460-550 | 680-850 | 3.3-3.7% |
+| ska, reggae, bossa nova now | 290-545 | 167-732 | 8-10% |
+
+**Old saves.** Stored names (members, managers, staff, contacts already met) stay. Names worked out on reading (bookers, dealers,
+promoters, producers, studio owners, press) change, and a member with no stored background gets one guessed from the name, so some
+faces change complexion.
+
+## Group names by genre (2026-12-24)
+
+**What was wrong.** Cowboy names in R&B (15%), rock & roll (16%), Motown, funk and soul; about half of Latin groups billed as one
+man; "The Four Starlight"; blues-rock, prog, country rock, British blues, pop rock, baroque pop and proto-punk borrowing another
+genre's names; 10-15 different last words per 240 groups in blues, gospel and teen pop; 34 real charted acts minted.
+
+**What changed**
+- `lexicon.bands.json`: 125 group-name pools, 2,600 words, written from the author's per-genre lists. The `bandName.*` sets for 31
+  genres are new; folk, folk rock, psychedelic, garage, bubblegum, sunshine and hard rock keep their sets with additions.
+- Own sets for R&B, funk, blues rock, British blues, country rock, roots rock, pop rock, baroque pop, prog, proto-punk,
+  traditional pop, Latin pop, boogaloo, Tex-Mex and bossa nova. R&B and prog no longer redirect.
+- British beat and pop have the Pacemakers / Dreamers / Hermits shapes; rock & roll keeps the Comets / Rebels ones. The
+  `alliterate` constraint makes "Alan's Aces".
+- `bandName._girls` (-ettes, -elles, fabrics, flowers) needs an all-woman line-up.
+- "'n'" and dropped g's no longer happen to act names by chance; the word pools say where they belong.
+- `reserved.chart.json` blocks every act on the Hot 100 of 1958-69 and its backing group; `reserved.json` has 250 more that never charted.
+- Solo singers with a double first name ("Bobby Joe Gage") could be named `soloAct.default.realName`: the pattern allowed two words.
+
+**Result** (`NamingCensus`, about 300 groups a genre)
+
+| | before | after |
+|---|---|---|
+| western words in R&B / rock & roll / Motown | 15 / 16 / 9% | 0 |
+| Latin groups billed as one person | 45-53% | 0 |
+| real charted acts, backing groups | 34, 181 | 0, 0 |
+| different last words, blues / gospel / teen pop | 13 / 10 / 15 | 50 / 50 / 84 |
+
+**Second pass, from the author's lists for the other genres**
+- Pools grew to 176 and 5,650 words. Small pools were why plain names were rare: each used or reserved word forced a redraw, and
+  the redraws drifted to "X and the Ys". Plain "The Ys" is now 34% of groups (Hot 100 1960-63: 39%; first pass: 15%), and
+  "X and the Ys" 20% (real 27%). The census mix has more country, jazz and gospel than the singles chart.
+- Country backing bands are puns on the leader's name (`BandPun`, slot `%leaderPun%`): Tom Jennings & the Tomaroos.
+- White gospel groups draw `bandName.southernGospel` (The Ozark Boys, The Happy Stokes Family), by the leader's background.
+- Kin acts can be a plural surname ("The Lowries"). Duos whose names alliterate are usually billed that way.
+- Pop Rock leans to the late-60s soft side (Neil Diamond, Three Dog Night), as the game defines the genre.
+
+## Who is in a group (2026-12-24)
+
+**What was wrong.** Every band in a genre had one fixed line-up: jazz six, soul and country five, most rock four, folk three;
+Classical bands had a lead singer, guitar, bass and drums. Vocal groups rolled 3-6 evenly. Each singer's sex was rolled alone, so
+about half of vocal groups were mixed; a quarter of duos were two women. Surf, psychedelic and hard rock singers were always men.
+
+**What changed** (`Systems/GroupComposition.cs`, Godot-free, used by the game and the census)
+- 3 to 9 weighted line-ups per genre; vocal-group sizes, mixed groups, all-woman groups (gospel, traditional pop, country) and duo
+  pairings by genre; how often a woman fronts or plays. **The shares are judgement from well-known acts, not a fitted count.**
+- The singer of a guitarless trio plays guitar (piano in jazz) as a second part.
+- The population stream still draws the old fixed line-up. Seats beyond it are drawn privately (`mus_x5_000123`), and players a
+  group does not carry are dropped, so no other act moves. The manager's sex is now keyed too: it was a stream draw made only for
+  acts with a manager, which depends on the line-up's quality. That reshuffles the population once against older runs. `--fixed-group-line-ups` is the same-seed comparator.
+- Checks: `TestGroupComposition` in NamingCoreTests; `SimTools/GroupLineUpChecks.tscn` for the game's own population.
+- Act type by genre (solo, duo, group, band) was already fitted to the year-end charts (`PeriodArtistTypeMix`) and is unchanged.
+
+Not measured: the effect on the charts. A group's musicianship and stage scores are averages, so smaller bands vary more and
+bigger ones less. Saved worlds keep the line-ups they have.
+
+## When girl groups arrive (2026-12-24)
+
+Girl groups' share of singles entering the Hot 100, by a list of known acts: 1.4% in 1960, 2.9, 3.4, 6.6 (1963), 6.3, 4.2, 3.0, 2.2,
+2.1, 1.9 (1969). By weekly places: 0.8% in 1960, 3.8, 4.2, 7.2, 6.6, 4.8, 3.0, 2.3, 2.0, 2.0.
+
+With one rate through 1965 the sim had 3.5-3.8% of weekly places in 1960, a year early. Replaying the rates over five runs without
+girl groups (acts' Hot 100 records by when the act was formed or signed) showed the share would then stay flat, about 2.4% every year.
+Acts signed at the opening hold nearly all of the 1960 chart and most of 1961; acts unsigned at the opening arrive from 1961.
+
+So `AllWomanGroupShare` is x0.35 for acts signed at the opening, x1.5 for the unsigned and those formed in 1960, x1.8 for 1961-64,
+then x1.1, x0.75 and x0.5. The replay gives about 0.9, 1.5, 2.5, 2.9% for 1960-63, and it reads about a third low against the measured 1960.
+
+Measured, one seed (`girltime-1001-209`, 209 weeks): 2.1, 2.4, 3.1, 5.1% of acts' Hot 100 records in 1960-63, from 7, 10, 12 and 23
+acts. History (new entries): 1.4, 2.9, 3.4, 6.6%. All vocal groups held 10.5-14.8%. Not run: other seeds, and 1964 on. Of groups formed
+in 1962, 84% are all women in Teen Pop, 60% in Soul and 47% in R&B, which is about as far as the rate can go.
+`act-release-years` now ends with `artistType,allWomanGroup`, so any run can report this.
+
+### Rates cut to moderate ones, and acts and labels taken off fixed dates (later on 2026-12-24)
+
+The multipliers above made 84% of 1962's Teen Pop groups all women, so they were replaced. `AllWomanGroupShare` now peaks at .50 Teen Pop,
+.42 Soul, .38 R&B and .12 Doo-Wop (1961-63), x.25 for acts signed at the opening, x.8 for the reserve, x.75 for 1960, then x.8, x.6, x.4 from
+1964. These still exceed the shares among first-time charting groups. One seed cannot compare rates (4 and 18 girl-group hits in 1963 at the
+same rates): use `girl_group_projection.py`, which weights every vocal group's results by its all-woman chance.
+
+`--period-type-mix-act-basis` put vocal groups at 24-26% of 1960-62 records, because it also changed the opening rosters.
+`--period-type-mix-later-acts` changes only the acts after them.
+
+Three worlds (`nat-1001`, `nat-2002`, `nat-3003`, 209 weeks) with `--personal-search-clocks --unsigned-acts-quit --weekly-contract-ends
+--seasonal-formation --seasonal-signing --label-own-calendars --varied-single-gap --period-type-mix-later-acts`; share of Hot 100 records:
+
+| | 1960 | 1961 | 1962 | 1963 |
+|---|---|---|---|---|
+| Vocal groups | 13.3% | 15.5% | 18.2% | 18.4% |
+| Real | 12.9% | 19.7% | 15.9% | 21.0% |
+| Girl groups, own hits | 0.6% | 1.1% | 2.3% | 3.7% |
+| Girl groups, projected | 1.0% | 1.6% | 2.6% | 3.2% |
+| Real | 1.4% | 2.9% | 3.4% | 6.6% |
+
+Against `vg-pat-1001` (label calendars and single gap off): busiest week of tier changes 58 -> 7-9; firings on days 1-7 35% -> 23-24%;
+solo acts quitting around New Year 2.7x -> 1.4-1.5x; follow-ups at exactly six weeks 12.8% -> out of the top six gaps; singles -1.9% to +0.9%.
+Dormant labels still closed on the 1st in those three; since fixed (`natd-1001`, 78 weeks: acts dropped on the 1st 41 -> 13).
+
+Open: 1960 has about 260 first signings against 900 in 1961. Rosters open full, and most opening acts start their contract with a clean record,
+so firings run 3, 2, 23, 52 a quarter in 1960 and about 200 from 1961. Not run: 1964 on.
+
+## Opening acts start partway through their deal (2026-12-25, `--opening-contract-history`, on by default; control `--no-opening-contract-history`)
+
+Cause of the slow 1960: every opening act opened with no singles and no flops on its contract, so no first-contract act
+could reach the drop bar (four completed runs, four straight flops) for most of the year. `Systems/OpeningContractHistory.cs`
+gives each rival label's unproven opening act (first rung, no Top 40, no stamped opening career) the singles its deal's
+age implies, at about the game's own rate for new signings (one every 20-44 weeks, about one in eight charting). Nobody
+opens more than three flops deep: a fourth would have ended the deal, so it placed low instead. All draws are keyed.
+Checks: `SimTools/OpeningContractHistoryChecks.tscn` (14). About 2,500 acts a seed: 38% open with no flop in a row,
+37% one, 15% two, 9% three.
+
+209 weeks, seeds 1001 / 2002 / 3003, control `nat-*` against `och-*`:
+
+| Performance firings | 1960 Q1 | Q2 | Q3 | Q4 | 1961 (year) |
+|---|---|---|---|---|---|
+| Control | 3 / 6 / 7 | 2 / 3 / 0 | 23 / 12 / 19 | 52 / 63 / 63 | 853 / 840 / 874 |
+| Switch on | 20 / 19 / 24 | 54 / 50 / 54 | 99 / 106 / 113 | 145 / 144 / 162 | 894 / 982 / 977 |
+
+| First signings | 1960 Q1 | Q2 | Q3 | Q4 | 1961 (year) |
+|---|---|---|---|---|---|
+| Control | 29 / 39 / 37 | 39 / 44 / 39 | 85 / 56 / 87 | 107 / 101 / 103 | 906 / 917 / 923 |
+| Switch on | 30 / 35 / 39 | 62 / 60 / 64 | 131 / 107 / 129 | 150 / 158 / 158 | 1025 / 1111 / 1075 |
+
+No January wave (1-4 firings that month, as before). 1962-63 match the control. Over 1960: contract-end drops of opening
+acts fall from 175-185 to 121-131 and re-signings rise from 87-107 to 127-148; breakups +2 to +12; signed acts about
+1% lower; vocal groups' share of 1960 Hot 100 records 11-13% against 11-15%. Labels active, singles released, Hot 100
+share by label tier and hits by opening acts are within the spread between seeds. Not run: 1964 on.
+
+Still slow in the first half of 1960: an act has to release a single and see its run end before it can be let go, and a
+new signing releases about 1.6 singles a year. Closing that would take unresolved pre-1960 singles in the opening
+catalogue for these acts.

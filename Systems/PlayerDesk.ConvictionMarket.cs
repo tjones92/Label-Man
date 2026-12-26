@@ -92,6 +92,7 @@ public partial class PlayerDesk {
 		int i = rows.FindIndex(r => r.RecordId == recordId && r.Region == region);
 		var row = i >= 0 ? rows[i] : new ConvictionRegionalWeek(-1, recordId, region, 0, 0);
 		if (stop.Kind == StopKind.OneStop) units = Math.Max(-row.OneStopUnits, units);
+		TownSales.CountTrunk(recordId, stop.CityId, units);
 		row = row with {
 			TrunkUnits = row.TrunkUnits + units,
 			OperatorUnits = row.OperatorUnits + (stop.Kind == StopKind.Op && countsAsOperatorSale ? units : 0),
@@ -129,9 +130,17 @@ public partial class PlayerDesk {
 	}
 
 	internal int SettledRegionalTrunkUnits(string recordId, string region, int week, bool countersOnly) {
+		if (Label == null) return 0;
 		var row = ConvictionMarket.RecentRegional.Find(r => r.Week == week && r.RecordId == recordId && r.Region == region) ??
 			ConvictionMarket.PendingRegional.Find(r => r.Week == week && r.RecordId == recordId && r.Region == region);
 		return row == null ? 0 : row.TrunkUnits - (countersOnly ? row.OneStopUnits : 0);
+	}
+
+	/// <summary>This week's trunk copies that reached a buyer: jukebox operators' copies are not fans' purchases.</summary>
+	internal int FanTrunkUnits(string recordId, string region, int week) {
+		if (Label == null) return 0;
+		var row = ConvictionMarket.PendingRegional.Find(r => r.Week == week && r.RecordId == recordId && r.Region == region);
+		return row == null ? 0 : Math.Max(0, row.TrunkUnits - row.OperatorUnits);
 	}
 
 	private void ReadConvictionMarketWeek(ChartManager charts, GameDate date, int week) {

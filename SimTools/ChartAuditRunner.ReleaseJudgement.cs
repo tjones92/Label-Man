@@ -29,7 +29,7 @@ public partial class ChartAuditRunner {
 		launchQualityWriter = CreateWriter(Path.Combine(directory, $"{runName}-single-launch-quality.csv"));
 		launchQualityWriter.WriteLine("week,year,singleId,labelId,tier,artistId,strategy,genre,careerState,diagQuality,hook,production,runtimeQuality,weeksSinceLastSingle");
 		actReleaseYearWriter = CreateWriter(Path.Combine(directory, $"{runName}-act-release-years.csv"));
-		actReleaseYearWriter.WriteLine("year,weeksObserved,artistId,labelId,tier,signedWeeks,singles,orphanSingles,promoSingles,standaloneLps,lpsScheduled,hot100Records,careerStateAtStart,chartedAtStart,top40AtStart,top10AtStart");
+		actReleaseYearWriter.WriteLine("year,weeksObserved,artistId,labelId,tier,signedWeeks,singles,orphanSingles,promoSingles,standaloneLps,lpsScheduled,hot100Records,careerStateAtStart,chartedAtStart,top40AtStart,top10AtStart,artistType,allWomanGroup");
 		if (!ReleaseJudgement.Shadow) return;
 		shadowJudgementWriter = CreateWriter(Path.Combine(directory, $"{runName}-release-judgements-shadow.csv"));
 		shadowJudgementWriter.WriteLine("auditWeek,week,year,labelId,tier,artistId,recordId,strategy,legacyQuality,legacyHook,legacyProduction,active,recordable,offered,bestId,bestSongId,bestSource,bestProvenance,bestAgeWeeks,bestPerceived,readBand,auditBestExpectedQuality,auditBestExpectedHook,auditBestExpectedProduction,auditBestSpread,auditOracleExpectedQuality,auditMeanRecordableExpected,selectMode,outcome,selectedId,selectedSource");
@@ -122,6 +122,7 @@ public partial class ChartAuditRunner {
 		if (actReleaseYearWriter != null)
 			foreach (var pair in actYears.OrderBy(p => p.Key, StringComparer.Ordinal)) {
 				ActYear a = pair.Value;
+				SimulatedArtist act = ArtistManager.Instance.GetArtist(pair.Key);
 				actReleaseYearWriter.WriteLine(string.Join(",", new[] {
 					a.Year.ToString(CultureInfo.InvariantCulture), actYearWeeksObserved.ToString(CultureInfo.InvariantCulture), Csv(pair.Key),
 					Csv(a.LabelId), Csv(a.Tier), a.SignedWeeks.ToString(CultureInfo.InvariantCulture),
@@ -129,7 +130,7 @@ public partial class ChartAuditRunner {
 					a.PromoSingles.ToString(CultureInfo.InvariantCulture), a.StandaloneLps.ToString(CultureInfo.InvariantCulture),
 					(a.PromoSingles + a.StandaloneLps).ToString(CultureInfo.InvariantCulture), a.Hot100Records.Count.ToString(CultureInfo.InvariantCulture),
 					Csv(a.CareerAtStart), a.ChartedAtStart.ToString(CultureInfo.InvariantCulture), a.Top40AtStart.ToString(CultureInfo.InvariantCulture),
-					a.Top10AtStart.ToString(CultureInfo.InvariantCulture)
+					a.Top10AtStart.ToString(CultureInfo.InvariantCulture), (act?.type.ToString() ?? ""), ArtistManager.IsAllWomanGroup(act) ? "true" : "false"
 				}));
 			}
 		actYears.Clear();

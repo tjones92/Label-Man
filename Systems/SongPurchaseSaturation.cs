@@ -68,14 +68,32 @@ public sealed class SongPurchaseSaturation {
 		return 1f - cap * (float)Math.Clamp(bought / (audience * SaturatedAudienceShare), 0d, 1d);
 	}
 
-	private static double Remaining(Version version, int week) => version.Units * Math.Pow(.5, (week - version.Week) / (double)HalfLife);
+	private static readonly double[] decayTable = BuildDecayTable();
+	private static double[] BuildDecayTable() {
+		var table = new double[HistoryWeeks + 1];
+		for (int i = 0; i < table.Length; i++) table[i] = Math.Pow(.5, i / (double)HalfLife);
+		return table;
+	}
+	private readonly List<(string Region, string Song)> regionKeyBuffer = new();
+	private readonly List<string> versionKeyBuffer = new();
+
+	private static double Remaining(Version version, int week) {
+		int delta = week - version.Week;
+		return version.Units * (delta >= 0 && delta < decayTable.Length ? decayTable[delta] : Math.Pow(.5, delta / (double)HalfLife));
+	}
 
 	internal void Settle(int week, IEnumerable<Version> purchases) {
 		if (week <= settledWeek) return;
 		settledWeek = week;
-		foreach (var key in sales.Keys.ToArray()) {
+		regionKeyBuffer.Clear();
+		foreach (var key in sales.Keys) regionKeyBuffer.Add(key);
+		for (int i = 0; i < regionKeyBuffer.Count; i++) {
+			var key = regionKeyBuffer[i];
 			var versions = sales[key];
-			foreach (string id in versions.Keys.Where(id => week - versions[id].Week >= HistoryWeeks).ToArray()) versions.Remove(id);
+			versionKeyBuffer.Clear();
+			foreach (var pair in versions)
+				if (week - pair.Value.Week >= HistoryWeeks) versionKeyBuffer.Add(pair.Key);
+			for (int j = 0; j < versionKeyBuffer.Count; j++) versions.Remove(versionKeyBuffer[j]);
 			if (versions.Count == 0) sales.Remove(key);
 		}
 		foreach (var purchase in purchases) {

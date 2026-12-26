@@ -41,7 +41,7 @@ public static partial class MediaAtmosphereService {
 	private static readonly Dictionary<string, double[]> followingSinceRow = new(StringComparer.Ordinal);
 	private const int FlowBuy = 0, FlowTv = 1, FlowAgeToAdult = 2, FlowAgedLost = 3, FlowAdultLoss = 4, FlowYoungLoss = 5,
 		FlowSelfYoung = 6, FlowSelfAdult = 7, FlowCount = 8;
-	private static readonly List<string> followingTransitions = new();
+	private static int followingTransitionCount;
 	private static float yearTopLead, yearTopSalience;
 	private static string yearTopName;
 
@@ -144,12 +144,36 @@ public static partial class MediaAtmosphereService {
 		opening.Adult += adult;
 	}
 
+	/// <summary>--live-fans: followers won in a room, booked at once, never past the people who fit the act.</summary>
+	internal static void WinLiveFans(SimulatedArtist a, string regionId, float young, float adult, float warmth, GameDate date) {
+		MediaFollowingState fs = EnsureFollowing(a);
+		var region = ChartManager.Instance?.GetAllRegions().FirstOrDefault(r => r.regionId == regionId);
+		if (fs == null || region == null || young + adult <= 0f) return;
+		if (!fs.Regions.TryGetValue(regionId, out var fr)) fs.Regions[regionId] = fr = new FollowingRegion();
+		double people = region.EconomicPopulation * 1e6;
+		float youngShare = BroadcastExposure.GroupShare(ViewerGroup.Teen, date.year) + BroadcastExposure.GroupShare(ViewerGroup.YoungAdult, date.year);
+		float before = fr.YoungTotal();
+		float after = MediaFollowing.Join(before, young, people * youngShare * MediaFollowing.AudienceFit(a.primaryGenre, young: true));
+		fr.Young[date.year] = fr.Young.GetValueOrDefault(date.year) + (after - before);
+		fr.Adult = MediaFollowing.Join(fr.Adult, adult,
+			people * BroadcastExposure.GroupShare(ViewerGroup.Adult, date.year) * MediaFollowing.AudienceFit(a.primaryGenre, young: false));
+		fs.LiveWarmth += warmth;
+		fs.LastLiveDay = fs.LastActiveDay = BroadcastExposure.DayIndex(date);
+	}
+
+	private static int[] followingCohortBuffer;
+	private static readonly List<string> followingRemoveBuffer = new();
+
 	private static void FollowingWeek(Evidence evidence, GameDate weekEnd) {
 		var regions = evidence.Regions;
 		int r = regions.Count;
 		if (!MediaFollowing.Active || r == 0) { followingAirings.Clear(); residentAirings.Clear(); liveCrowds.Clear(); return; }
 		int today = BroadcastExposure.DayIndex(weekEnd);
 		int year = weekEnd.year;
+		const int CohortBaseYear = 1950;
+		Span<float> ageOutByCohortYear = stackalloc float[Math.Max(1, year - CohortBaseYear + 2)];
+		for (int c = CohortBaseYear; c <= year + 1; c++)
+			ageOutByCohortYear[c - CohortBaseYear] = MediaFollowing.AgeOutThisWeek((today - BroadcastExposure.DayIndex(new GameDate(c, 7, 1))) / 365.25);
 		var index = new Dictionary<string, int>(StringComparer.Ordinal);
 		for (int i = 0; i < r; i++) index[regions[i].regionId] = i;
 		float youngShare = BroadcastExposure.GroupShare(ViewerGroup.Teen, year) + BroadcastExposure.GroupShare(ViewerGroup.YoungAdult, year);
@@ -176,9 +200,10 @@ public static partial class MediaAtmosphereService {
 		var buyAdult = new Dictionary<string, float[]>(StringComparer.Ordinal);
 		bool recruitFromNewBuyers = MediaFollowerDemand.RecruitFromNewBuyers;
 		var adultSales = recruitFromNewBuyers ? new Dictionary<string, float[]>(StringComparer.Ordinal) : buyAdult;
+		bool logFollowing = MediaFollowing.Log != null;
 		// Observe-only: the units the act's own followers bought, young and adult, whether or not they recruit.
-		var selfYoung = new Dictionary<string, float[]>(StringComparer.Ordinal);
-		var selfAdult = new Dictionary<string, float[]>(StringComparer.Ordinal);
+		var selfYoung = logFollowing ? new Dictionary<string, float[]>(StringComparer.Ordinal) : null;
+		var selfAdult = logFollowing ? new Dictionary<string, float[]>(StringComparer.Ordinal) : null;
 		// Attention units (§7.1): the same buyers with an LP counted at a third of a single, national per act (young, adult).
 		var attentionUnits = new Dictionary<string, double[]>(StringComparer.Ordinal);
 		var releases = new List<RecordRuntimeData>();
@@ -204,11 +229,13 @@ public static partial class MediaAtmosphereService {
 			float[] yr = null, ar = null;
 			float[] adultSalesByRegion = null;
 			foreach (var (regionId, rd) in rec.regionalData) {
-				if (rd == null || LocalPromotion.Units(rd, LocalPromotion.FeedbackGroup.Audience) <= 0 || !index.TryGetValue(regionId, out int i)) continue;
+				if (rd == null) continue;
+				int units = LocalPromotion.Units(rd, LocalPromotion.FeedbackGroup.Audience);
+				if (units <= 0 || !index.TryGetValue(regionId, out int i)) continue;
 				yr ??= Row(buyYoung, b.artistId); ar ??= Row(buyAdult, b.artistId);
-				float recruitmentUnits = LocalPromotion.Units(rd, LocalPromotion.FeedbackGroup.Audience);
+				float recruitmentUnits = units;
 				float followerUnits = Math.Clamp(rd.settledFollowerUnits, 0f, recruitmentUnits);
-				if (followerUnits > 0f) {
+				if (logFollowing && followerUnits > 0f) {
 					Row(selfYoung, b.artistId)[i] += followerUnits * y;
 					Row(selfAdult, b.artistId)[i] += followerUnits * (1f - y);
 				}
@@ -216,13 +243,13 @@ public static partial class MediaAtmosphereService {
 					if (b.format == ReleaseFormat.Single ? MediaFollowerDemand.SinglesRecruitFromNewBuyers : MediaFollowerDemand.AlbumsRecruitFromNewBuyers)
 						recruitmentUnits -= rd.settledFollowerUnits;
 					adultSalesByRegion ??= Row(adultSales, b.artistId);
-					adultSalesByRegion[i] += LocalPromotion.Units(rd, LocalPromotion.FeedbackGroup.Audience) * (1f - y);
+					adultSalesByRegion[i] += units * (1f - y);
 				}
 				yr[i] += recruitmentUnits * y;
 				ar[i] += recruitmentUnits * (1f - y);
 				att ??= attentionUnits.TryGetValue(b.artistId, out var existing) ? existing : attentionUnits[b.artistId] = new double[2];
-				att[0] += LocalPromotion.Units(rd, LocalPromotion.FeedbackGroup.Audience) * y * weight;
-				att[1] += LocalPromotion.Units(rd, LocalPromotion.FeedbackGroup.Audience) * (1f - y) * weight;
+				att[0] += units * y * weight;
+				att[1] += units * (1f - y) * weight;
 			}
 		}
 
@@ -410,7 +437,8 @@ public static partial class MediaAtmosphereService {
 						float advance = MediaFollowerDemand.RegionIntent(young, adult, rec.baseRecord.format) * (1f - loss);
 						FollowingLedger(single ? "advanceSingles" : "advanceAlbums", advance);
 						FollowingLedger(single ? "releasesSingles" : "releasesAlbums", 1);
-						FollowingRow("release", weekEnd, fs, genre, $"{advance:F0}", $"{rec.baseRecord.format}|q={q:F3}|avg={(recent.Count > 0 ? recent.Average() : 0):F3}|loss={loss:F3}|{Csv(rec.baseRecord.title)}");
+						if (logFollowing)
+							FollowingRow("release", weekEnd, fs, genre, $"{advance:F0}", $"{rec.baseRecord.format}|q={q:F3}|avg={(recent.Count > 0 ? recent.Average() : 0):F3}|loss={loss:F3}|{Csv(rec.baseRecord.title)}");
 					}
 					recent.Add(q);
 					while (recent.Count > MediaFollowing.QualityMemory) recent.RemoveAt(0);
@@ -436,35 +464,58 @@ public static partial class MediaAtmosphereService {
 			bool cold = coldAdult > 0f && (lastLiveHit >= 0 ? MediaFollowerDemand.ColdSinceHit(lastLiveHit, today)
 				: fs.OpeningLastHitDay is int openingHit && today - openingHit > MediaFollowerDemand.ColdDays);
 			bool groupClock = GroupFandomDecay.Applies(artist);
-			var (youngLoss, adultLoss, adultExtra) = MediaFollowing.StandingLoss(silent, cold, coldAdult, switching, groupClock);
+			fs.LiveWarmth = fs.LiveWarmth < .5f ? 0f : fs.LiveWarmth * MediaFollowing.WarmthWeeklyRetention;
+			float quiet = MediaFollowing.SilenceScale(fs.LiveWarmth, fs.YoungTotal() + fs.AdultTotal());
+			var (youngLoss, adultLoss, adultExtra) = MediaFollowing.StandingLoss(silent, cold, coldAdult, switching, groupClock, quiet);
 			float driftYoung = groupClock ? GroupFandomDecay.YoungWeeklyDrift : driftYoungSolo, driftAdult = groupClock ? GroupFandomDecay.AdultWeeklyDrift : driftAdultSolo;
 			float silenceYoung = groupClock ? GroupFandomDecay.YoungWeeklySilence : silenceYoungSolo, silenceAdult = groupClock ? GroupFandomDecay.AdultWeeklySilence : silenceAdultSolo;
+			silenceYoung *= quiet; silenceAdult *= quiet;
 			double joinBuy = 0, joinTv = 0, joinPress = 0, joinSeries = 0, joinLive = 0;
-			selfYoung.TryGetValue(id, out float[] selfY); selfAdult.TryGetValue(id, out float[] selfA);
-			if (!followingSinceRow.TryGetValue(id, out double[] flow)) followingSinceRow[id] = flow = new double[FlowCount];
+			float[] selfY = null, selfA = null;
+			double[] flow = null;
+			if (logFollowing) {
+				selfYoung.TryGetValue(id, out selfY);
+				selfAdult.TryGetValue(id, out selfA);
+				if (!followingSinceRow.TryGetValue(id, out flow)) followingSinceRow[id] = flow = new double[FlowCount];
+			}
 			for (int i = 0; i < r; i++) {
 				string region = regions[i].regionId;
 				if (!fs.Regions.TryGetValue(region, out FollowingRegion fr)) fr = new FollowingRegion();
 				float youngBefore = 0f, aged = 0f;
 				double originAged = 0;
-				foreach (int c in fr.Young.Keys.OrderBy(c => c).ToList()) {
-					float n = fr.Young[c];
-					youngBefore += n;
-					float out_ = n * MediaFollowing.AgeOutThisWeek((today - BroadcastExposure.DayIndex(new GameDate(c, 7, 1))) / 365.25);
-					n -= out_; aged += out_;
-					n *= 1f - youngLoss;
-					if (fr.OpeningOrigin != null) originAged += fr.OpeningOrigin.AgeCohort(c, fr.Young[c], out_, n);
-					if (n < 1f) fr.Young.Remove(c); else fr.Young[c] = n;
+				int cohortCount = fr.Young.Count;
+				if (cohortCount > 0) {
+					if (followingCohortBuffer == null || followingCohortBuffer.Length < cohortCount)
+						followingCohortBuffer = new int[Math.Max(cohortCount, 16)];
+					int ci = 0;
+					foreach (int ck in fr.Young.Keys) followingCohortBuffer[ci++] = ck;
+					Array.Sort(followingCohortBuffer, 0, cohortCount);
+					for (ci = 0; ci < cohortCount; ci++) {
+						int c = followingCohortBuffer[ci];
+						float n = fr.Young[c];
+						youngBefore += n;
+						int co = c - CohortBaseYear;
+						float ageRate = (uint)co < (uint)ageOutByCohortYear.Length
+							? ageOutByCohortYear[co]
+							: MediaFollowing.AgeOutThisWeek((today - BroadcastExposure.DayIndex(new GameDate(c, 7, 1))) / 365.25);
+						float out_ = n * ageRate;
+						n -= out_; aged += out_;
+						n *= 1f - youngLoss;
+						if (fr.OpeningOrigin != null) originAged += fr.OpeningOrigin.AgeCohort(c, fr.Young[c], out_, n);
+						if (n < 1f) fr.Young.Remove(c); else fr.Young[c] = n;
+					}
 				}
 				FollowingLedger("ageOut", aged);
 				FollowingLedger("drift", (youngBefore - aged) * driftYoung + fr.Adult * driftAdult);
 				if (silent) FollowingLedger("silence", (youngBefore - aged) * silenceYoung + fr.Adult * (cold ? 0f : silenceAdult));
 				if (cold) FollowingLedger("cold", fr.Adult * adultExtra);
 				FollowingLedger("switching", (youngBefore - aged) * switching);
-				flow[FlowAgeToAdult] += aged * MediaFollowing.AgeOutToAdult;
-				flow[FlowAgedLost] += aged * (1f - MediaFollowing.AgeOutToAdult);
-				flow[FlowYoungLoss] += (youngBefore - aged) * youngLoss;
-				flow[FlowAdultLoss] += fr.Adult * adultLoss;
+				if (flow != null) {
+					flow[FlowAgeToAdult] += aged * MediaFollowing.AgeOutToAdult;
+					flow[FlowAgedLost] += aged * (1f - MediaFollowing.AgeOutToAdult);
+					flow[FlowYoungLoss] += (youngBefore - aged) * youngLoss;
+					flow[FlowAdultLoss] += fr.Adult * adultLoss;
+				}
 				fr.Adult = fr.Adult * (1f - adultLoss);
 				double fitPopA = adultPop[i] * fitA, fitPopY = youngPop[i] * fitY;
 				float toAdult = aged * MediaFollowing.AgeOutToAdult;
@@ -494,8 +545,10 @@ public static partial class MediaAtmosphereService {
 						readJoinY * ry, readJoinA * ra, seriesJoinY * ry, seriesJoinA * ra, liveJoinY * ry, liveJoinA * ra };
 				joinBuy += buyJoinY * ry + buyJoinA * ra;
 				// Joiners the followers' own purchases offer at this week's heat and room (whether or not they are counted).
-				flow[FlowSelfYoung] += (selfY?[i] ?? 0f) * MediaFollowing.CBuy * heatY * ry;
-				flow[FlowSelfAdult] += (selfA?[i] ?? 0f) * MediaFollowing.CBuy * heatA * ra;
+				if (flow != null) {
+					flow[FlowSelfYoung] += (selfY?[i] ?? 0f) * MediaFollowing.CBuy * heatY * ry;
+					flow[FlowSelfAdult] += (selfA?[i] ?? 0f) * MediaFollowing.CBuy * heatA * ra;
+				}
 				joinTv += tvJoinY * ry + tvJoinA * ra;
 				joinPress += readJoinY * ry + readJoinA * ra;
 				joinSeries += seriesJoinY * ry + seriesJoinA * ra;
@@ -513,8 +566,10 @@ public static partial class MediaAtmosphereService {
 			FollowingLedger("joinSeries", joinSeries);
 			FollowingLedger("joinLive", joinLive);
 			FollowerDemandLedger("joinLive", joinLive);
-			flow[FlowBuy] += joinBuy;
-			flow[FlowTv] += joinTv;
+			if (flow != null) {
+				flow[FlowBuy] += joinBuy;
+				flow[FlowTv] += joinTv;
+			}
 
 			// This week's attention shares (§7.1), smoothed.
 			attentionUnits.TryGetValue(id, out double[] at);
@@ -535,7 +590,7 @@ public static partial class MediaAtmosphereService {
 			float total = fs.YoungTotal() + fs.AdultTotal();
 			if (total > fs.PeakFollowing) { fs.PeakFollowing = total; fs.PeakFollowingDay = today; }
 			if (by != null || gy != null || roots != null || seriesY != null || liveY != null) fs.LastActiveDay = today;
-			if (monthRow && total >= FollowingLogFloor) {
+			if (flow != null && monthRow && total >= FollowingLogFloor) {
 				// value: buy|tv|ageToAdult|agedLost|adultLoss|youngLoss|selfYoung|selfAdult (the first two as before).
 				FollowingRow("act", weekEnd, fs, genre, string.Join("|", flow.Select(x => x.ToString("F0", CultureInfo.InvariantCulture))), artist?.labelId ?? "");
 				followingSinceRow.Remove(id);
@@ -550,7 +605,7 @@ public static partial class MediaAtmosphereService {
 		float first = order.Count > 0 ? order[0].Salience : 0f, second = order.Count > 1 ? order[1].Salience : 0f;
 		if (first > yearTopSalience) { yearTopSalience = first; yearTopName = order[0].State.ArtistName; }
 		if (second > 0f) yearTopLead = Math.Max(yearTopLead, first / second);
-		if (order.Count > 0) {
+		if (logFollowing && order.Count > 0) {
 			MediaFollowingState lead = order[0].State;
 			FollowingRow("week", weekEnd, lead, ArtistManager.Instance?.GetArtist(lead.ArtistId)?.primaryGenre ?? Genre.TraditionalPop,
 				$"{first:F5}", $"second={second:F5}|lead={(second > 0 ? first / second : 0):F2}|breadth={MediaFollowing.Breadth(lead)}" +
@@ -563,17 +618,21 @@ public static partial class MediaAtmosphereService {
 			SalienceState from = s.State;
 			if (!MediaFollowing.Advance(s, k == 0 ? second : first, today)) continue;
 			string line = $"{weekEnd.ToShortString()} \"{s.ArtistName}\" {from}->{s.State} salience={order[k].Salience:F4} breadth={MediaFollowing.Breadth(s)} lead={(k == 0 && second > 0 ? first / second : order[k].Salience / Math.Max(first, 1e-6f)):F2} following={s.YoungTotal() + s.AdultTotal():F0} young={s.Audience[0]:F4} adult={s.Audience[1]:F4} youngBreadth={MediaFollowing.YoungBreadth(s)}";
-			followingTransitions.Add(line);
+			followingTransitionCount++;
 			Godot.GD.Print("MEDIA_SALIENCE " + line);
 		}
 
 		// Forget acts with nothing left: no following, no regard, no attention.
-		foreach (string id in state.Following.Keys.ToList()) {
-			MediaFollowingState s = state.Following[id];
-			if (s.State == SalienceState.None && s.Regard.Count == 0 && s.YoungTotal() + s.AdultTotal() < FollowingPruneFloor && s.Salience() < 1e-4f) {
-				state.Following.Remove(id);
-				followingSinceRow.Remove(id);
-			}
+		followingRemoveBuffer.Clear();
+		foreach (var (id, s) in state.Following) {
+			// A working act keeps even a small first following.
+			if (s.LastLiveDay is int lastNight && today - lastNight < MediaFollowing.SilenceDays && s.YoungTotal() + s.AdultTotal() >= 1f) continue;
+			if (s.State == SalienceState.None && s.Regard.Count == 0 && s.YoungTotal() + s.AdultTotal() < FollowingPruneFloor && s.Salience() < 1e-4f)
+				followingRemoveBuffer.Add(id);
+		}
+		foreach (string id in followingRemoveBuffer) {
+			state.Following.Remove(id);
+			followingSinceRow.Remove(id);
 		}
 		if (StatureObservation.Log != null || StatureObservation.ShadowConfig != null)
 			StatureObservation.WriteWeek(weekEnd, evidence.All, regions, regYoung, regAdult, statureJoins);
@@ -616,10 +675,10 @@ public static partial class MediaAtmosphereService {
 			$" top=[{string.Join(" ", top)}]");
 		var states = state.Following.Values.Where(s => s.State != SalienceState.None).ToList();
 		Godot.GD.Print($"MEDIA_SALIENCE_YEAR year={year} sensations={states.Count(s => s.State == SalienceState.NationalSensation)} phenomena={states.Count(s => s.State == SalienceState.CulturalPhenomenon)}" +
-			$" transitions={followingTransitions.Count} everPhenomenon={state.Following.Values.Count(s => s.Peak == SalienceState.CulturalPhenomenon)}" +
+			$" transitions={followingTransitionCount} everPhenomenon={state.Following.Values.Count(s => s.Peak == SalienceState.CulturalPhenomenon)}" +
 			$" topSalience={yearTopSalience:F4} \"{yearTopName}\" maxLead={yearTopLead:F2}");
 		followingLedger.Clear();
-		followingTransitions.Clear();
+		followingTransitionCount = 0;
 		yearTopLead = 0f; yearTopSalience = 0f; yearTopName = null;
 	}
 }

@@ -69,7 +69,7 @@ public static class StudioPeople {
         };
         Engineer Make(string id, bool chief) => new() {
             Id = id, Chief = chief, Away = chief && away, OnByDefault = chief ? !away && !booked : away || booked,
-            Name = RolodexDirectory.PersonName("studio-engineer:" + id, StudioTakeEvidence.Unit(id + "|female") < .12),
+            Name = RolodexDirectory.Person("studio-engineer:" + id, "studio", room.CityId, StudioTakeEvidence.Unit(id + "|female") < .12).Full,
             // A second engineer is competent but has a weaker ear and hands than the chief's range allows.
             Ear = Between(id + "|ear", earLow, earHigh) - (chief ? 0 : .12f),
             Hands = Between(id + "|hands", handsLow, handsHigh) - (chief ? 0 : .06f),

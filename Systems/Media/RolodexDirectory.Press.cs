@@ -48,11 +48,11 @@ public static partial class RolodexDirectory {
 		string key = "tv:" + program.Id;
 		bool female = Portraits.Hash(key + "|female") % 5 == 0;
 		var card = new DirectoryCard {
-			Role = RolodexRole.Press, Key = key, Name = PersonName(key, female),
+			Role = RolodexRole.Press, Key = key, Name = MediaAtmosphereService.ProducerName(program),
 			Title = local ? "Producer" : "Talent booker",
 			Firm = MediaOutletCatalog.DisplayName(program, today) + " (" + MediaText.NetworkName(program) + ")",
 			Place = DistanceModel.GetCityById(local ? program.HomeCityId : version.ProductionCityId)?.name,
-			Figure = Portraits.Businessman(key, female),
+			Sitter = Portraits.Businessman(key, MediaAtmosphereService.ProducerName(program), female),
 		};
 		string host = string.IsNullOrEmpty(program.HostName) ? "" : $" Host: {program.HostName}.";
 		string slot = syndicated
@@ -88,7 +88,7 @@ public static partial class RolodexDirectory {
 		var card = new DirectoryCard {
 			Role = RolodexRole.Press, Key = key, Name = MediaPress.ContactName(outlet, role), Title = MediaPress.RoleTitle(outlet, role),
 			Firm = outlet.Name, Place = outlet.HomeCityId == null ? "National" : DistanceModel.GetCityById(outlet.HomeCityId)?.name,
-			Figure = Portraits.Businessman(key, female), GoToTab = "OFFICE", GoToLabel = "SEND A SHEET FROM THE OFFICE",
+			Sitter = Portraits.Businessman(key, MediaPress.ContactName(outlet, role), female), GoToTab = "OFFICE", GoToLabel = "SEND A SHEET FROM THE OFFICE",
 		};
 		string rhythm = outlet.Cadence switch {
 			PressCadence.Daily => "Daily; the music items fit in a few inches a week.",
@@ -119,9 +119,10 @@ public static partial class RolodexDirectory {
 
 	private static DirectoryCard TradeDeskCard(PlayerDesk desk, GameDate today) {
 		const string key = "press:cash_box_reviews";
+		string editor = Person(key, "press", "new_york").Full;
 		var card = new DirectoryCard {
-			Role = RolodexRole.Press, Key = key, Name = PersonName(key), Title = "Singles review editor", Firm = "Cash Box", Place = "New York",
-			Figure = Portraits.Businessman(key), GoToTab = "OFFICE", GoToLabel = "OPEN THE OFFICE",
+			Role = RolodexRole.Press, Key = key, Name = editor, Title = "Singles review editor", Firm = "Cash Box", Place = "New York",
+			Sitter = Portraits.Businessman(key, editor), GoToTab = "OFFICE", GoToLabel = "OPEN THE OFFICE",
 		};
 		var subs = desk.TradeSubmissions;
 		int picks = subs.Count(s => s.Outcome is TradeOutcome.Spotlight or TradeOutcome.FourStar);

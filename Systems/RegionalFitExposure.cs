@@ -125,7 +125,9 @@ public static class RegionalFitExposure {
 	/// <summary>§9x: whether the region is in the record's launch footprint (where the label's promotion reached at release).
 	/// Every region when the switch is off.</summary>
 	public static bool LaunchExposed(RecordRuntimeData record, string regionId) =>
-		!Enabled || !record.regionalData.TryGetValue(regionId, out RegionalRecordData data) || data.fitExposureAge == 0;
+		!Enabled || !record.regionalData.TryGetValue(regionId, out RegionalRecordData data) || LaunchExposed(data);
+
+	internal static bool LaunchExposed(RegionalRecordData data) => !Enabled || data == null || data.fitExposureAge == 0;
 
 	/// <summary>§9x: whether the label could not service the record everywhere at release (some region held at launch).
 	/// A region exposed later by the spread rules is still read as held.</summary>
@@ -174,6 +176,10 @@ public static class RegionalFitExposure {
 			if (record.baseRecord.format == ReleaseFormat.Album || !SingleCommercialFit.Applies(record)) continue;
 			int age = record.weeksSinceRelease;
 			bool pending = false;
+			// A market the player has worked (a wholesale line, or the record in its stations' hands) hears the record.
+			if (record.baseRecord.isPlayerOwned && PlayerDesk.Instance is { } desk)
+				foreach (var pair in record.regionalData)
+					if (pair.Value.fitExposureAge > age + 1 && desk.HasWorkedMarket(record.baseRecord.recordId, pair.Key)) Schedule(pair.Value, age + 1, "player-worked");
 			foreach (var data in record.regionalData.Values) pending |= data.fitExposureAge > age;
 			if (!pending) continue;
 			bool eligible = EvidenceSpread || SingleCommercialFit.Connected(record, labelOf(record.baseRecord.labelId));

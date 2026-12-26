@@ -131,6 +131,12 @@ public static partial class MediaAtmosphereService {
 
 		// Programs on the air in the coming two weeks, once for the pass.
 		var airing = MediaOutletCatalog.Programs.Where(p => !p.Vehicle && Enumerable.Range(1, 14).Any(d => p.Runs(weekEnd.AddDays(d)))).ToList();
+		var pitchesByRecord = new Dictionary<string, List<AiMediaPitch>>(StringComparer.Ordinal);
+		foreach (AiMediaPitch p in state.AiPitches) {
+			if (p.RecordId == null) continue;
+			if (!pitchesByRecord.TryGetValue(p.RecordId, out var list)) pitchesByRecord[p.RecordId] = list = new List<AiMediaPitch>();
+			list.Add(p);
+		}
 		GameDate soon = weekEnd.AddDays(7);
 		foreach (var group in byLabel) {
 			foreach (RecordRuntimeData r in group.OrderByDescending(x => x.unitsThisWeek).ThenBy(x => x.baseRecord.recordId, StringComparer.Ordinal).Take(AiMediaPlanner.FocusRecordsPerLabel)) {
@@ -142,9 +148,11 @@ public static partial class MediaAtmosphereService {
 				string city = evidence.CityOf(rec.artistId);
 				int members = ActiveMembers(rec.artistId);
 				string actRegion = DistanceModel.GetCityById(city ?? "")?.parentRegionId;
+				pitchesByRecord.TryGetValue(rec.recordId, out var recordPitches);
 
 				// One disc to the producer the policy most wants and the envelope can afford.
-				if (!state.AiPitches.Any(p => p.Kind == PitchKind.Television && p.RecordId == rec.recordId && p.Status == PitchStatus.Sent)) {
+				bool hasSentTv = recordPitches != null && recordPitches.Any(p => p.Kind == PitchKind.Television && p.Status == PitchStatus.Sent);
+				if (!hasSentTv) {
 					TvProgram target = null;
 					float bestScore = 0f;
 					foreach (TvProgram program in airing) {
@@ -158,15 +166,18 @@ public static partial class MediaAtmosphereService {
 						if (appeal <= 0f) continue;
 						if (AiMediaPlanner.AppearanceCents(program, soon, city, members, MediaPreparation.Minimal) > alloc.TvRemaining) continue;
 						if (!AiMediaPlanner.Considers(program, policy, artist, rec.primaryGenre, today, out _)) continue;
-						float score = appeal * (0.85f + 0.3f * MediaAtmosphere.Unit("ai-tv|" + rec.recordId + "|" + program.Id + "|" + today));
+						float score = appeal * (0.85f + 0.3f * MediaAtmosphere.UnitPipe("ai-tv", rec.recordId, program.Id, today));
 						if (score > bestScore) { bestScore = score; target = program; }
 					}
 					if (target != null) {
-						state.AiPitches.Add(new AiMediaPitch {
+						var tvPitch = new AiMediaPitch {
 							Id = "ai-tv|" + rec.recordId + "|" + target.Id + "|" + today, Kind = PitchKind.Television, LabelId = rec.labelId, RecordId = rec.recordId,
 							ArtistId = rec.artistId, ArtistName = rec.artistName, ProgramId = target.Id, Policy = policy, Day = today,
 							ExpiresDay = today + AiMediaPlanner.PitchLifeDays, Status = PitchStatus.Sent,
-						});
+						};
+						state.AiPitches.Add(tvPitch);
+						if (recordPitches == null) pitchesByRecord[rec.recordId] = recordPitches = new List<AiMediaPitch>();
+						recordPitches.Add(tvPitch);
 						Ledger("pitch-tv-" + target.Kind);
 					}
 				}
@@ -178,8 +189,8 @@ public static partial class MediaAtmosphereService {
 					desk = MediaOutletCatalog.Press.Where(o => o.Family == family && o.Publishing(weekEnd)
 							&& (o.National || o.HomeCityId == city || o.Family == PressFamily.Specialist && DistanceModel.GetCityById(o.HomeCityId ?? "")?.parentRegionId == actRegion)
 							&& o.Fit(rec.primaryGenre) >= 0.5f
-							&& !state.AiPitches.Any(p => p.Kind == PitchKind.Press && p.RecordId == rec.recordId && p.OutletId == o.Id))
-						.OrderByDescending(o => o.Fit(rec.primaryGenre) * (0.8f + 0.4f * MediaAtmosphere.Unit("ai-desk|" + rec.recordId + "|" + o.Id)))
+							&& (recordPitches == null || !recordPitches.Any(p => p.Kind == PitchKind.Press && p.OutletId == o.Id)))
+						.OrderByDescending(o => o.Fit(rec.primaryGenre) * (0.8f + 0.4f * MediaAtmosphere.UnitPipe("ai-desk", rec.recordId, o.Id)))
 						.ThenBy(o => o.Id, StringComparer.Ordinal).FirstOrDefault();
 					if (desk != null) break;
 				}
@@ -188,10 +199,13 @@ public static partial class MediaAtmosphereService {
 				if (alloc.Receipts.ContainsKey(pressReceipt)) continue;
 				alloc.Receipts[pressReceipt] = AiMediaPlanner.PressSheetCents;
 				alloc.PressReservedCents += AiMediaPlanner.PressSheetCents;
-				state.AiPitches.Add(new AiMediaPitch {
+				var pressPitch = new AiMediaPitch {
 					Id = "ai-press|" + rec.recordId + "|" + desk.Id, Kind = PitchKind.Press, LabelId = rec.labelId, RecordId = rec.recordId, ArtistId = rec.artistId,
 					ArtistName = rec.artistName, OutletId = desk.Id, Policy = policy, Day = today, ExpiresDay = today + 7, Status = PitchStatus.Sent,
-				});
+				};
+				state.AiPitches.Add(pressPitch);
+				if (recordPitches == null) pitchesByRecord[rec.recordId] = recordPitches = new List<AiMediaPitch>();
+				recordPitches.Add(pressPitch);
 				Ledger("pitch-press-" + desk.Family);
 			}
 		}
@@ -219,8 +233,15 @@ public static partial class MediaAtmosphereService {
 
 	/// <summary>After editors decide: which rival sheets ran, and how rival labels answered teen editors' photo requests.</summary>
 	private static void AiAfterDecide(int today) {
-		foreach (AiMediaPitch pitch in state.AiPitches.Where(p => p.Kind == PitchKind.Press && p.Status == PitchStatus.Passed && p.Day < today && p.Day >= today - 8)) {
-			if (state.Stories.Any(s => s.RootId == "aipitch|" + pitch.Id && s.Status == StoryStatus.Scheduled)) { pitch.Status = PitchStatus.Placed; Ledger("sheet-placed"); }
+		var scheduledRoots = new HashSet<string>(StringComparer.Ordinal);
+		foreach (MediaStory s in state.Stories)
+			if (s.Status == StoryStatus.Scheduled && s.RootId != null) scheduledRoots.Add(s.RootId);
+		foreach (AiMediaPitch pitch in state.AiPitches) {
+			if (pitch.Kind == PitchKind.Press && pitch.Status == PitchStatus.Passed && pitch.Day < today && pitch.Day >= today - 8
+				&& scheduledRoots.Contains("aipitch|" + pitch.Id)) {
+				pitch.Status = PitchStatus.Placed;
+				Ledger("sheet-placed");
+			}
 		}
 		int year = FromDayIndex(today).year;
 		foreach (MediaStory s in state.Stories.Where(s => s.Status == StoryStatus.Scheduled && s.LeadDay == today && s.Angle == StoryAngle.TeenFeature && !s.PlayerSubject && s.PhotoNote == null)) {

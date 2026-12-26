@@ -291,7 +291,26 @@ public partial class CompetitorManager : Node {
 	private readonly List<IndependentDistributor> independentDistributors = new();
 	private readonly Dictionary<string, List<IndependentDistributor>> independentDistributorsByRegion =
 		new(System.StringComparer.Ordinal);
+	private readonly Dictionary<string, IndependentDistributor> independentDistributorById =
+		new(System.StringComparer.Ordinal);
 	private int independentDistributorsAtStart;
+	private Dictionary<string, int> monthlyActiveClientCountByDistributor;
+	private Dictionary<string, int> monthlyAllClientCountByDistributor;
+	private Dictionary<string, List<AILabel>> monthlyClientsByDistributor;
+	private bool monthlyClientsOrderDirty;
+	private System.Func<string, int> monthlyRecentChartingCounter;
+	private readonly Dictionary<(string LabelId, int MaxAgeWeeks), int> recentChartingCountCache = new();
+	private int recentChartingCountCacheWeek = int.MinValue;
+	private static int marketFactorCacheWeek = int.MinValue;
+	private static bool marketFactorCacheGenreMarketV2;
+	private static readonly Dictionary<(Genre Genre, int Year, bool Live), float> singleGenreMarketFactorCache = new();
+	private static readonly Dictionary<(Genre Genre, int Year, bool Live), AlbumPriorExplanation> albumPriorExplanationCache = new();
+	private static readonly Dictionary<(int Year, bool Live), float> marketAlbumOpportunityCache = new();
+	private static readonly Dictionary<(Genre Genre, int Year), float> albumPriorMarketReconciliationCache = new();
+	private readonly HashSet<string> leaseBuyersCache = new(System.StringComparer.Ordinal);
+	private int leaseBuyersCacheDay = int.MinValue;
+	private int leaseBuyersCacheCount = -1;
+	private bool soundtrackTracksBackfilled;
 	private readonly HashSet<string> creditedLabelTop40RecordIds = new(System.StringComparer.Ordinal);
 	private readonly HashSet<string> creditedLabelNumberOneRecordIds = new(System.StringComparer.Ordinal);
 	// Proven-winner signal for the consolidation lever: a label id enters this set
@@ -417,6 +436,11 @@ public partial class CompetitorManager : Node {
 		chartedLabelIds.Clear();
 		consolidationAbsorptionsThisDecade = 0;
 		forcedConsolidationClients.Clear();
+		soundtrackTracksBackfilled = false;
+		InvalidateMarketFactorCaches();
+		InvalidateRecentChartingCache();
+		InvalidateLeaseBuyersCache();
+		EndMonthlyDistributorCaches();
 		AlbumModel.EraWeightStartYear = albumEraWeightStartYear;
 		AlbumModel.EraWeightEndYear = albumEraWeightEndYear;
 		AlbumModel.CohesionRiseStartYear = albumCohesionRiseStartYear;
@@ -445,12 +469,15 @@ public partial class CompetitorManager : Node {
 	private void BuildIndependentDistributionLayer() {
 		independentDistributors.Clear();
 		independentDistributorsByRegion.Clear();
+		independentDistributorById.Clear();
 		var regions = ChartManager.Instance?.GetAllRegions();
 		if (regions == null || regions.Count == 0) return;
 
 		independentDistributors.AddRange(
 			IndependentDistributorFactory.Generate(regions, SimulationSeedBootstrap.RequestedSeed ?? 0UL));
 		foreach (IndependentDistributor house in independentDistributors) {
+			if (!string.IsNullOrEmpty(house.distributorId))
+				independentDistributorById.TryAdd(house.distributorId, house);
 			if (string.IsNullOrEmpty(house.regionId)) continue;
 			if (!independentDistributorsByRegion.TryGetValue(house.regionId, out var inRegion))
 				independentDistributorsByRegion[house.regionId] = inRegion = new List<IndependentDistributor>();
@@ -560,7 +587,8 @@ public partial class CompetitorManager : Node {
 		label.ownedReach = Mathf.Min(SelfBuiltReachCeiling,
 			label.ownedReach + (marginalShare * independentCoverageReachFactor));
 
-		OnIndependentDistributionSigned?.Invoke(new IndependentDistributionTelemetry {
+		if (OnIndependentDistributionSigned != null)
+		OnIndependentDistributionSigned.Invoke(new IndependentDistributionTelemetry {
 			week = currentWeek,
 			labelId = label.labelId,
 			labelName = label.labelName,
@@ -651,7 +679,7 @@ public partial class CompetitorManager : Node {
 	/// </summary>
 	private (AILabel Major, AILabel Dropped) SelectMajorWillingToDropWeakestClient(AILabel client) {
 		// Pure read over every Major's held clients; count all labels' recent charting records in one pass.
-		System.Func<string, int> chartingCount = RecentChartingRecordCounter();
+		System.Func<string, int> chartingCount = monthlyRecentChartingCounter ?? RecentChartingRecordCounter();
 		int courtedCharting = chartingCount(client.labelId);
 		AILabel bestMajor = null, bestDrop = null;
 		int bestDropCharting = int.MaxValue;
@@ -662,7 +690,10 @@ public partial class CompetitorManager : Node {
 				: major.cashReserves <= major.GetMonthlyOverhead() * 3f) continue;
 			if (!(major.distributionRegions ?? System.Array.Empty<string>())
 				.Any(region => !client.HasDistributionInRegion(region))) continue;
-			foreach (AILabel held in aiLabels) {
+			IEnumerable<AILabel> heldCandidates = !monthlyClientsOrderDirty && monthlyClientsByDistributor != null
+				? (monthlyClientsByDistributor.TryGetValue(major.labelId, out var heldList) ? heldList : System.Array.Empty<AILabel>())
+				: aiLabels;
+			foreach (AILabel held in heldCandidates) {
 				if (held.activeDeal?.distributorId != major.labelId || held == client) continue;
 				if (held.IsSubsidiary) continue;
 				int charting = chartingCount(held.labelId);
@@ -692,13 +723,35 @@ public partial class CompetitorManager : Node {
 	// is (section 30.1). A new decision route that consumed global draws would reorder every
 	// downstream sampler, and the resulting breadth and tier changes could not be attributed
 	// to independent distribution rather than to RNG reordering (section 12).
+	private static void FnvHashChar(ref uint hash, char value) {
+		hash ^= value;
+		hash *= 16777619u;
+	}
+	private static void FnvHashString(ref uint hash, string value) {
+		if (value == null) return;
+		for (int i = 0; i < value.Length; i++) FnvHashChar(ref hash, value[i]);
+	}
+	private static void FnvHashInt(ref uint hash, int value) {
+		System.Span<char> buf = stackalloc char[16];
+		value.TryFormat(buf, out int written, default, System.Globalization.CultureInfo.InvariantCulture);
+		for (int i = 0; i < written; i++) FnvHashChar(ref hash, buf[i]);
+	}
+	private static void FnvHashULong(ref uint hash, ulong value) {
+		System.Span<char> buf = stackalloc char[24];
+		value.TryFormat(buf, out int written, default, System.Globalization.CultureInfo.InvariantCulture);
+		for (int i = 0; i < written; i++) FnvHashChar(ref hash, buf[i]);
+	}
+
 	internal static float GetDeterministicIndependentDistributionRoll(string labelId, string salt, int week) {
 		uint hash = 2166136261u;
-		foreach (char value in
-			$"{SimulationSeedBootstrap.RequestedSeed ?? 0UL}|{labelId}|{salt}|{week}|IndependentDistributionV1") {
-			hash ^= value;
-			hash *= 16777619u;
-		}
+		FnvHashULong(ref hash, SimulationSeedBootstrap.RequestedSeed ?? 0UL);
+		FnvHashChar(ref hash, '|');
+		FnvHashString(ref hash, labelId);
+		FnvHashChar(ref hash, '|');
+		FnvHashString(ref hash, salt);
+		FnvHashChar(ref hash, '|');
+		FnvHashInt(ref hash, week);
+		FnvHashString(ref hash, "|IndependentDistributionV1");
 		return (hash & 0x00ffffffu) / 16777216f;
 	}
 
@@ -770,6 +823,8 @@ public partial class CompetitorManager : Node {
 		}
 		// --opening-evergreen-lps: the 1956-59 artist LPs of Billboard's Essential Inventory, still selling at the start. Off: not read.
 		if (OpeningEvergreenLps.Enabled) SeedOpeningEvergreenLps(year);
+		// --opening-contract-history: unproven opening acts start partway through their deal. Off: not read.
+		OpeningContractHistory.Seed(aiLabels, year);
 		foreach (var label in aiLabels)
 			foreach (var artist in label.roster)
 				OpeningCareerService.RestoreCountedSingles(artist, label.labelName, year, artist.releaseHistory.Count);
@@ -936,6 +991,9 @@ public partial class CompetitorManager : Node {
 
 	private void OnWeekEndedCore(GameDate date) {
 		StatureReplayDiagnostics.Mark("competitor:start");
+		InvalidateMarketFactorCaches();
+		InvalidateRecentChartingCache();
+		InvalidateLeaseBuyersCache();
 		if (historicalRecords != null) {
 			foreach (var record in historicalRecords) {
 				if (record.releaseDate == date) {
@@ -949,18 +1007,28 @@ public partial class CompetitorManager : Node {
 		// state, spillover, or responsive-memory observations.
 		if (!GenreMarketV2.Enabled) ProcessWeeklyRevenue(CreateLegacyRevenueSettlement(date));
 		pipelineWeek++;
-		ProfessionalWritingMarket.Advance(pipelineWeek, date);
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.WritingMarket))
+			ProfessionalWritingMarket.Advance(pipelineWeek, date);
 		StatureReplayDiagnostics.Mark("competitor:writing-complete");
 		ResetWeeklyReleaseCounters();
 		ProcessDueAlbumProjects(date);
 		StatureReplayDiagnostics.Mark("competitor:due-albums-complete");
-		ProcessWeeklyReleases(date);
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.WeeklyReleases))
+			ProcessWeeklyReleases(date);
 		StatureReplayDiagnostics.Mark("competitor:releases-complete");
-		ProcessWeeklySoundtrackOrigination(date);
-		if (RecordCampaignSpend.Enabled) ProcessRecordCampaigns();
-		AiMasterDeals.ProcessWeek(this, date);
-		AiBackers.ProcessWeek(this, date);
-		PlaceChartProvenLinesWeekly();
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.SoundtrackOrigination))
+			ProcessWeeklySoundtrackOrigination(date);
+		if (RecordCampaignSpend.Enabled)
+			using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.RecordCampaigns))
+				ProcessRecordCampaigns();
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.MasterDeals))
+			AiMasterDeals.ProcessWeek(this, date);
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.TownHitLines))
+			PlaceTownHitLines();
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.Backers))
+			AiBackers.ProcessWeek(this, date);
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.ChartProvenLines))
+			PlaceChartProvenLinesWeekly();
 		StatureReplayDiagnostics.Mark("competitor:complete");
 	}
 
@@ -1017,12 +1085,14 @@ public partial class CompetitorManager : Node {
 		}
 	}
 
-	private void EmitRecordCampaign(string kind, int week, AILabel label, RecordRuntimeData record, float spend, float factorBefore) =>
-		OnRecordCampaign?.Invoke(new RecordCampaignTelemetry {
+	private void EmitRecordCampaign(string kind, int week, AILabel label, RecordRuntimeData record, float spend, float factorBefore) {
+		if (OnRecordCampaign == null) return;
+		OnRecordCampaign.Invoke(new RecordCampaignTelemetry {
 			Week = week, Kind = kind, RecordId = record.baseRecord.recordId, LabelId = label.labelId, ArtistId = record.baseRecord.artistId,
 			WeeksSinceRelease = record.weeksSinceRelease, Position = record.currentPosition, Spend = spend,
 			FactorBefore = factorBefore, FactorAfter = record.campaignPushFactor ?? 1f, CashAfter = label.cashReserves
 		});
+	}
 
 	/// <summary>Explicit, ordered booking transition for a frozen live settlement.</summary>
 	public void BookCompletedWeekSettlement(ChartManager.CompletedWeekSettlement settlement) {
@@ -1031,20 +1101,24 @@ public partial class CompetitorManager : Node {
 		if (settlement.IsBooked || settlement.SettlementId <= 0 || settlement.SettlementId != lastBookedSettlementId + 1)
 			throw new System.InvalidOperationException($"Rejected duplicate, stale, skipped, or out-of-order settlement {settlement.SettlementId} after {lastBookedSettlementId}.");
 		ProcessWeeklyRevenue(settlement);
-		var projectMemoryUpdates = new HashSet<string>(System.StringComparer.Ordinal);
+		HashSet<string> projectMemoryUpdates = null;
 		foreach (ChartManager.CompletedWeekSettlementEntry entry in settlement.Entries) {
 			RecordRuntimeData record = entry.Record;
 			if (record?.revenueMemoryEligible != true) continue;
 			int age = record.weeksSinceRelease;
-			if (age == 13 || age == 26 || (record.baseRecord.format == ReleaseFormat.Album && age == 52))
+			if (age == 13 || age == 26 || (record.baseRecord.format == ReleaseFormat.Album && age == 52)) {
 				UpdateApplicableResponsiveMemoryObservations(record, finalized: false);
-			if (!string.IsNullOrEmpty(record.albumProjectId) &&
-				record.projectRole is ProjectRecordRole.PromoSingle or ProjectRecordRole.LinkedAlbum &&
-				(age == 13 || age == 26 || (record.baseRecord.format == ReleaseFormat.Album && age == 52)))
-				projectMemoryUpdates.Add(record.albumProjectId);
+				if (!string.IsNullOrEmpty(record.albumProjectId) &&
+					record.projectRole is ProjectRecordRole.PromoSingle or ProjectRecordRole.LinkedAlbum) {
+					projectMemoryUpdates ??= new HashSet<string>(System.StringComparer.Ordinal);
+					projectMemoryUpdates.Add(record.albumProjectId);
+				}
+			}
 		}
-		foreach (string projectId in projectMemoryUpdates) if (projectById.TryGetValue(projectId, out AlbumProject project))
-			UpdateAlbumWithPromoProjectMemoryObservation(project, finalized: false);
+		if (projectMemoryUpdates != null) {
+			foreach (string projectId in projectMemoryUpdates) if (projectById.TryGetValue(projectId, out AlbumProject project))
+				UpdateAlbumWithPromoProjectMemoryObservation(project, finalized: false);
+		}
 		settlement.IsBooked = true;
 		lastBookedSettlementId = settlement.SettlementId;
 	}
@@ -1164,6 +1238,8 @@ public partial class CompetitorManager : Node {
 		int currentWeek = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		long wholesaleUnits = 0, totalUnits = 0;
 		var unitsByRegion = new Dictionary<string, long>(System.StringComparer.Ordinal);
+		// The player's units on singles placing in a town there, which that house pays for sooner (--town-doors).
+		Dictionary<string, long> soonByRegion = null;
 		foreach (ChartManager.CompletedWeekSettlementEntry entry in settlement.EntriesForLabel(label.labelId)) {
 			if (entry.Regions == null) continue;
 			foreach (ChartManager.CompletedWeekSettlementRegion region in entry.Regions) {
@@ -1172,6 +1248,10 @@ public partial class CompetitorManager : Node {
 				if (!label.independentDistributionRegions.Contains(region.RegionId)) continue;
 				wholesaleUnits += region.FinalCleared;
 				unitsByRegion[region.RegionId] = unitsByRegion.GetValueOrDefault(region.RegionId) + region.FinalCleared;
+				if (label.isPlayerOwned && PlayerDesk.Instance?.TownPaysSooner(entry.RecordId, region.RegionId) == true) {
+					soonByRegion ??= new Dictionary<string, long>(System.StringComparer.Ordinal);
+					soonByRegion[region.RegionId] = soonByRegion.GetValueOrDefault(region.RegionId) + region.FinalCleared;
+				}
 			}
 		}
 		if (wholesaleUnits <= 0 || totalUnits <= 0) return 0f;
@@ -1214,8 +1294,9 @@ public partial class CompetitorManager : Node {
 			float receivable = collectable - withheld;
 			// Terms the player's distribution man got shortened (PlayerDesk.StaffWork). AI labels keep the house's own.
 			int termWeeks = label.isPlayerOwned && PlayerDesk.Instance is { } books ? books.PlayerHouseTermWeeks(house) : house.paymentTermWeeks;
-			label.wholesaleReceivables.Add(new WholesaleReceivable(
-				currentWeek + termWeeks, house.distributorId, receivable));
+			float soon = termWeeks > PlayerDesk.FasterPayWeeks && soonByRegion != null ? receivable * (soonByRegion.GetValueOrDefault(pair.Key) / (float)pair.Value) : 0f;
+			if (soon > 0f) label.wholesaleReceivables.Add(new WholesaleReceivable(currentWeek + PlayerDesk.FasterPayWeeks, house.distributorId, soon));
+			if (receivable - soon > 0f) label.wholesaleReceivables.Add(new WholesaleReceivable(currentWeek + termWeeks, house.distributorId, receivable - soon));
 			label.outstandingWholesaleReceivables += receivable;
 		}
 		return deferred;
@@ -1266,8 +1347,9 @@ public partial class CompetitorManager : Node {
 			if (reserve.ReleaseWeek > currentWeek) continue;
 			label.wholesaleReturnsReserves.RemoveAt(index);
 			label.outstandingWholesaleReturnsReserve -= reserve.Amount;
-			IndependentDistributor house = independentDistributors
-				.FirstOrDefault(candidate => candidate.distributorId == reserve.DistributorId);
+			IndependentDistributor house = !string.IsNullOrEmpty(reserve.DistributorId) &&
+				independentDistributorById.TryGetValue(reserve.DistributorId, out var foundHouse)
+				? foundHouse : null;
 			bool stillSelling = label.independentDistributionRegions.Contains(reserve.RegionId)
 				&& house != null && house.CarriesLabel(label.labelId);
 			if (stillSelling && MailsChecksTo(label)) PlayerDesk.Instance.MailHouseCheck(reserve.DistributorId, 0f, reserve.Amount);
@@ -1293,8 +1375,9 @@ public partial class CompetitorManager : Node {
 			if (receivable.DueWeek > currentWeek) continue;
 			label.wholesaleReceivables.RemoveAt(index);
 			label.outstandingWholesaleReceivables -= receivable.Amount;
-			IndependentDistributor house = independentDistributors
-				.FirstOrDefault(candidate => candidate.distributorId == receivable.DistributorId);
+			IndependentDistributor house = !string.IsNullOrEmpty(receivable.DistributorId) &&
+				independentDistributorById.TryGetValue(receivable.DistributorId, out var foundHouse)
+				? foundHouse : null;
 			// Most invoices were eventually settled -- the damage was the wait, already
 			// charged by the term above. Reliability is the residue: the slow payer settles
 			// short and the label writes the rest off. Treating it as a flat pay-rate instead
@@ -1329,6 +1412,16 @@ public partial class CompetitorManager : Node {
 		if (settlement?.Entries == null) return 0f;
 		var profileStart = SimulationPerformanceProfiler.Begin();
 		float totalRevenue = 0f;
+		float hqDistributionCostFactor = DistanceModel.GetDistributionCostFactor(label, label.headquartersCity);
+		Dictionary<string, float> regionDistributionCostCache = null;
+		float GetRegionDistributionCostFactor(string regionId) {
+			regionDistributionCostCache ??= new Dictionary<string, float>(8, System.StringComparer.Ordinal);
+			if (!regionDistributionCostCache.TryGetValue(regionId, out float factor)) {
+				factor = DistanceModel.GetDistributionCostFactor(label, DistanceModel.GetHubCityIdForRegion(regionId));
+				regionDistributionCostCache[regionId] = factor;
+			}
+			return factor;
+		}
 		
 		foreach (ChartManager.CompletedWeekSettlementEntry entry in settlement.EntriesForLabel(label.labelId)) {
 			var lookupProfileStart = SimulationPerformanceProfiler.Begin();
@@ -1382,7 +1475,7 @@ public partial class CompetitorManager : Node {
 			float royaltyBasisGross = pressingBook ? weeklyUnits * listPrice : retailGross;
 			// DISTANCE-4B: 4a sums by current-region hub with a neutral cost factor; 4b
 			// makes manufacturing margin, skim basis, and artist recoupment region-weighted.
-			float cogs = CalculateRegionalCogs(label, runtimeData, pressingCost);
+			float cogs = CalculateRegionalCogs(label, runtimeData, pressingCost, hqDistributionCostFactor, GetRegionDistributionCostFactor);
 			float compositionCost = !runtimeData.baseRecord.isPlayerOwned
 				? weeklyUnits * LabelPressingEconomics.CompositionUnitCost(runtimeData.baseRecord) : 0f;
 			cogs += compositionCost;
@@ -1578,8 +1671,7 @@ public partial class CompetitorManager : Node {
 			float rackSoldCogs = 0f;
 			if (RackJobberChannel.Enabled && entry.RackUnits > 0) {
 				foreach (var region in entry.Regions)
-					rackSoldCogs += region.RackUnits * pressingCost * DistanceModel.GetDistributionCostFactor(label,
-						DistanceModel.GetHubCityIdForRegion(region.RegionId));
+					rackSoldCogs += region.RackUnits * pressingCost * GetRegionDistributionCostFactor(region.RegionId);
 				float writeOff = RackJobberChannel.ReturnWriteOff(rackSoldCogs);
 				if (writeOff > 0f) { bookedCogs += writeOff; recordRevenue -= writeOff; }
 				RackJobberChannel.RecordFinance(settlement.SettlementId, settlement.Date.year, label, entry.RackUnits,
@@ -1692,10 +1784,23 @@ public partial class CompetitorManager : Node {
 	private static float GetSettlementDistributionSkimFraction(AILabel label,
 		RecordRuntimeData runtimeData, float weeklyUnits, bool liveSettlement) {
 		if (!liveSettlement) return GetLegacyDistributionSkimFraction(label);
-		IEnumerable<KeyValuePair<string, int>> regionalUnits = runtimeData?.regionalData?
-			.Select(pair => new KeyValuePair<string, int>(pair.Key,
-				Mathf.Max(0, LocalPromotion.Units(pair.Value, LocalPromotion.FeedbackGroup.Money) + (pair.Value?.rackUnitsThisWeek ?? 0))));
-		return GetSettlementDistributionSkimFraction(label, regionalUnits, weeklyUnits);
+		if (label?.activeDeal == null) return 0.25f * (1f - Mathf.Clamp(label?.ownedReach ?? 0f, 0f, 1f));
+		if (weeklyUnits <= 0f || runtimeData?.regionalData == null) return 0f;
+		string[] granted = label.activeDeal.grantedRegions;
+		if (granted == null || granted.Length == 0) return 0f;
+		int grantedUnits = 0;
+		foreach (var pair in runtimeData.regionalData) {
+			string regionId = pair.Key;
+			bool isGranted = false;
+			for (int i = 0; i < granted.Length; i++) {
+				if (string.Equals(granted[i], regionId, System.StringComparison.Ordinal)) { isGranted = true; break; }
+			}
+			if (!isGranted) continue;
+			int units = LocalPromotion.Units(pair.Value, LocalPromotion.FeedbackGroup.Money) + (pair.Value?.rackUnitsThisWeek ?? 0);
+			if (units > 0) grantedUnits += units;
+		}
+		float grantedShare = Mathf.Clamp(grantedUnits / weeklyUnits, 0f, 1f);
+		return Mathf.Clamp(label.activeDeal.marginSkim, 0f, 1f) * grantedShare;
 	}
 
 	private static float GetLegacyDistributionSkimFraction(AILabel label) =>
@@ -1722,9 +1827,15 @@ public partial class CompetitorManager : Node {
 			? GetSettlementDistributionSkimFraction(label, regionalUnits, totalUnits)
 			: GetLegacyDistributionSkimFraction(label);
 
-	private float CalculateRegionalCogs(AILabel label, RecordRuntimeData runtimeData, float pressingCost) {
+	private float CalculateRegionalCogs(AILabel label, RecordRuntimeData runtimeData, float pressingCost) =>
+		CalculateRegionalCogs(label, runtimeData, pressingCost,
+			DistanceModel.GetDistributionCostFactor(label, label.headquartersCity),
+			regionId => DistanceModel.GetDistributionCostFactor(label, DistanceModel.GetHubCityIdForRegion(regionId)));
+
+	private static float CalculateRegionalCogs(AILabel label, RecordRuntimeData runtimeData, float pressingCost,
+		float hqCostFactor, System.Func<string, float> getRegionCostFactor) {
 		if (runtimeData.regionalData == null || runtimeData.regionalData.Count == 0) {
-			return runtimeData.unitsThisWeek * pressingCost * DistanceModel.GetDistributionCostFactor(label, label.headquartersCity);
+			return runtimeData.unitsThisWeek * pressingCost * hqCostFactor;
 		}
 
 		float cogs = 0f;
@@ -1733,13 +1844,12 @@ public partial class CompetitorManager : Node {
 			int units = LocalPromotion.Units(pair.Value, LocalPromotion.FeedbackGroup.Money) + (pair.Value?.rackUnitsThisWeek ?? 0);
 			if (units <= 0) continue;
 			regionalUnits += units;
-			string regionHubCity = DistanceModel.GetHubCityIdForRegion(pair.Key);
-			cogs += units * pressingCost * DistanceModel.GetDistributionCostFactor(label, regionHubCity);
+			cogs += units * pressingCost * getRegionCostFactor(pair.Key);
 		}
 
 		int unassignedUnits = runtimeData.unitsThisWeek + runtimeData.rackUnitsThisWeek - regionalUnits;
 		if (unassignedUnits != 0) {
-			cogs += unassignedUnits * pressingCost * DistanceModel.GetDistributionCostFactor(label, label.headquartersCity);
+			cogs += unassignedUnits * pressingCost * hqCostFactor;
 		}
 		return cogs;
 	}
@@ -1844,12 +1954,14 @@ public partial class CompetitorManager : Node {
 		EmitAdvanceRecoupment("BoughtOut", client, current, DealResolution.Poached, balance, 0f);
 	}
 
-	private void EmitAdvanceRecoupment(string kind, AILabel client, DistributionDeal deal, DealResolution? resolution, float amount, float carriedNet) =>
-		OnDistributionAdvanceRecoupment?.Invoke(new DistributionAdvanceRecoupmentTelemetry {
+	private void EmitAdvanceRecoupment(string kind, AILabel client, DistributionDeal deal, DealResolution? resolution, float amount, float carriedNet) {
+		if (OnDistributionAdvanceRecoupment == null) return;
+		OnDistributionAdvanceRecoupment.Invoke(new DistributionAdvanceRecoupmentTelemetry {
 			Week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0, Kind = kind, ClientId = client?.labelId,
 			DistributorId = deal.distributorId, Resolution = resolution?.ToString() ?? string.Empty,
 			Amount = amount, CarriedNet = carriedNet, BalanceAfter = deal.unrecoupedAdvance, Advance = deal.advance
 		});
+	}
 
 	private void RouteDistributionSkim(AILabel client, float skimAmount, ReleaseFormat format,
 		ChartManager.CompletedWeekSettlementEntry sourceEntry = null) {
@@ -1886,7 +1998,9 @@ public partial class CompetitorManager : Node {
 	
 	private void ProcessWeeklyReleases(GameDate date) {
 		int releasesThisWeek = 0;
-		if (LabelReleaseProgramme.Enabled) MaintainProgramme();
+		if (LabelReleaseProgramme.Enabled)
+			using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.ProgrammeMaintenance))
+				MaintainProgramme();
 		StatureReplayDiagnostics.Mark("competitor:programme-maintained");
 		foreach (var label in aiLabels) {
 			if (!label.IsActive) continue;
@@ -1897,7 +2011,8 @@ public partial class CompetitorManager : Node {
 				int attemptsBefore = WeeklyReleaseRollsFired, successesBefore = WeeklySuccessfulReleases;
 				ProcessReleaseProgramme(label, date);
 				if (StatureReplayDiagnostics.Observer != null) StatureReplayDiagnostics.Mark("release-label:" + label.labelId);
-				EmitProgrammeResources(label, date, attemptsBefore, successesBefore);
+				using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.ProgrammeResources))
+					EmitProgrammeResources(label, date, attemptsBefore, successesBefore);
 				continue;
 			}
 
@@ -1935,13 +2050,15 @@ public partial class CompetitorManager : Node {
 		if (!(GenreMarketV2.Enabled && ChartManager.Instance?.IsGenreMarketV2Live == true)) return;
 		// Older worlds may have a representative theme but no album cuts. Fill those in place;
 		// the album remains the sole market release, with its original release year and license.
-		if (LiveRepertoire.AuditPhase >= 5)
+		if (LiveRepertoire.AuditPhase >= 5 && !soundtrackTracksBackfilled) {
 			foreach (var runtime in ChartManager.Instance.GetAllRecords()) {
 				var existing = runtime.baseRecord;
 				if (existing.format == ReleaseFormat.Album && existing.album?.albumFormat == AlbumFormat.Soundtrack &&
 					existing.album.externalMedia != null && existing.album.GetAllTracks().Length == 0)
 					CompositionCatalogService.OnRecordReleased(existing);
 			}
+			soundtrackTracksBackfilled = true;
+		}
 		// --opening-soundtrack-catalogue: the 1956-59 hits still selling, minted once in the first live week. Off: not read.
 		if (OpeningSoundtrackCatalogue.Enabled && !openingSoundtracksSeeded && (ChartManager.Instance?.GetCurrentChartWeek() ?? 0) <= 2)
 			SeedOpeningSoundtrackCatalogue(date);
@@ -2014,7 +2131,7 @@ public partial class CompetitorManager : Node {
 			projectRole = ProjectRecordRole.None,
 			albumProjectId = string.Empty
 		};
-		record.title = NameGenerator.Instance?.GenerateSongTitle(genre, date.year, record.artistId) ?? $"Soundtrack {generatedRecordCounter}";
+		record.title = NameGenerator.Instance?.ScreenTitle(profile.sourceType == ExternalMediaSourceType.StageCast, date.year, record.recordId) ?? $"Soundtrack {generatedRecordCounter}";
 		// Set for consistency; a soundtrack carries no roster artistId, so it can never publish
 		// a cultural event -- an externally originated tie-in has no act to be influenced BY.
 		album.artisticMerit = ArtisticMeritService.Evaluate(record, label.productionQuality);
@@ -2068,10 +2185,14 @@ public partial class CompetitorManager : Node {
 			runtimeData.revenueMemoryEligible = false;
 			runtimeData.projectRole = ProjectRecordRole.None;
 			int year = date.year;
+			// --opening-soundtrack-spent: what stores and racks have sold by this age. Off (0): half of one store audience.
+			float spent = SoundtrackBlockbusters.OpeningSpent(runtimeData);
 			foreach (MarketRegion region in ChartManager.Instance.GetAllRegions()) {
 				if (!runtimeData.regionalData.TryGetValue(region.regionId, out RegionalRecordData data)) continue;
 				data.awareness = Mathf.Max(data.awareness, runtimeData.awareness * (float)GameRandom.RandRange(0.8, 1.05));
-				data.unitsSoldTotal = Mathf.RoundToInt(region.GetSoundtrackAlbumMarketSize(profile, year) * OpeningSoundtrackCatalogue.SpentPool);
+				data.unitsSoldTotal = Mathf.RoundToInt(region.GetSoundtrackAlbumMarketSize(profile, year) * (spent > 0f ? spent : OpeningSoundtrackCatalogue.SpentPool));
+				if (spent > 0f && RackJobberChannel.Enabled)
+					data.rackUnitsTotal = Mathf.RoundToInt(RackJobberChannel.ShopperPool(region, year) * RackJobberChannel.GenreWeight(record: runtimeData, year: year) * spent);
 				runtimeData.totalUnitsSold += data.unitsSoldTotal;
 			}
 		}
@@ -2139,6 +2260,7 @@ public partial class CompetitorManager : Node {
 
 	public void RecordRetired(RecordRuntimeData runtimeData) {
 		if (runtimeData?.baseRecord == null) return;
+		InvalidateRecentChartingCache();
 		string labelId = runtimeData.baseRecord.labelId;
 		string recordId = runtimeData.baseRecord.recordId;
 		LabelCompanyAccounts.RetireInventory(GetLabel(labelId), recordId);
@@ -2162,7 +2284,8 @@ public partial class CompetitorManager : Node {
 		RecordClubChannel.FoldRetired(runtimeData, TimeManager.Instance?.CurrentDate.year ?? 1960);
 		BudgetLpChannel.Remember(runtimeData, ChartManager.Instance?.GetCurrentChartWeek() ?? 0);
 		float realizedNet = runtimeData.lifetimeLabelNet - runtimeData.SunkReleaseCost;
-		OnReleaseOutcome?.Invoke(new ReleaseOutcomeTelemetry {
+		if (OnReleaseOutcome != null) {
+		OnReleaseOutcome.Invoke(new ReleaseOutcomeTelemetry {
 			unitsPressed = runtimeData.unitsPressed,
 			pressingBookSold = runtimeData.pressingBookSold,
 			labelId = labelId,
@@ -2176,6 +2299,7 @@ public partial class CompetitorManager : Node {
 			capitalRiskExpectedContribution = runtimeData.capitalRiskExpectedContribution,
 			realizedNet = realizedNet
 		});
+		}
 
 		if (!runtimeData.revenueMemoryEligible) return;
 		if (GenreMarketV2.Enabled && ChartManager.Instance?.IsGenreMarketV2Live == true)
@@ -2284,7 +2408,8 @@ public partial class CompetitorManager : Node {
 			observation.capitalRiskContribution = runtimeData.lifetimeLabelNet;
 		}
 		InvalidateResponsiveMemory(memory);
-		OnFormatMemoryRevision?.Invoke(new FormatMemoryRevisionTelemetry {
+		if (OnFormatMemoryRevision != null)
+		OnFormatMemoryRevision.Invoke(new FormatMemoryRevisionTelemetry {
 			releaseId = releaseId, labelId = runtimeData.baseRecord.labelId, format = runtimeData.baseRecord.format,
 			projectId = runtimeData.albumProjectId, releaseLane = runtimeData.projectRole, estimatorLane = lane,
 			careerBand = observation.careerBand, releaseWeek = observation.releaseWeek,
@@ -2457,7 +2582,8 @@ public partial class CompetitorManager : Node {
 		if (SingleForecastRealization.LpPromoExcess) observation.estimatedOutcomeNet = estimatedProject;
 		InvalidateResponsiveMemory(memory);
 		UpdatePooledAlbumWithPromoObservation(project, projectAge, finalized, residual, observation.maturityWeight, estimatedProject);
-		OnFormatMemoryRevision?.Invoke(new FormatMemoryRevisionTelemetry {
+		if (OnFormatMemoryRevision != null)
+		OnFormatMemoryRevision.Invoke(new FormatMemoryRevisionTelemetry {
 			releaseId = project.projectId, projectId = project.projectId, labelId = project.currentLabelId,
 			format = ReleaseFormat.Album, releaseLane = ProjectRecordRole.LinkedAlbum,
 			estimatorLane = RevenueEstimatorLane.AlbumWithPromo, genre = project.genre,
@@ -2721,7 +2847,8 @@ public partial class CompetitorManager : Node {
 		RecordArtistRelease(artist, record.recordId, record.format, record);
 		AiRepertoireService.ObserveSingleRelease(label, artist, record, plan.strategy, date);
 		annualFormatDecisions++;
-		OnCalibrationDecision?.Invoke(new CalibrationDecisionTelemetry {
+		if (OnCalibrationDecision != null)
+		OnCalibrationDecision.Invoke(new CalibrationDecisionTelemetry {
 			recordId = record.recordId,
 			labelId = label.labelId,
 			artistId = artist.artistId,
@@ -2733,8 +2860,8 @@ public partial class CompetitorManager : Node {
 			singleProductionCost = decision.singleProductionCost,
 			chosenFormat = plan.format
 		});
-		if (plan.economicsEvaluated) {
-		OnReleaseStrategy?.Invoke(new ReleaseStrategyTelemetry {
+		if (plan.economicsEvaluated && OnReleaseStrategy != null) {
+		OnReleaseStrategy.Invoke(new ReleaseStrategyTelemetry {
 				recordId = record.recordId,
 				labelId = label.labelId,
 				tier = label.tier,
@@ -2855,8 +2982,14 @@ public partial class CompetitorManager : Node {
 			return new GenreSupplyService.GenreSelection(artist.primaryGenre, retainedIdentity: true);
 		var recent = SupplyFor(label, year);
 		MarketRegion region = ChartManager.Instance?.GetRegionById(label.homeRegion);
-		Genre[] required = GenreSupplyService.GetAvailableGenres(year)
-			.Where(genre => annualGenreSupplyGlobal.GetValueOrDefault(genre) < 3).ToArray();
+		IReadOnlyList<Genre> availableGenres = GenreSupplyService.GetAvailableGenres(year);
+		bool anyBelowFloor = false;
+		for (int i = 0; i < availableGenres.Count; i++) {
+			if (annualGenreSupplyGlobal.GetValueOrDefault(availableGenres[i]) < 3) { anyBelowFloor = true; break; }
+		}
+		Genre[] required = anyBelowFloor
+			? availableGenres.Where(genre => annualGenreSupplyGlobal.GetValueOrDefault(genre) < 3).ToArray()
+			: System.Array.Empty<Genre>();
 		if (brief != null) required = ActProjectBrief.Outstanding(required, ProgrammeState?.Items, annualGenreSupplyGlobal, year);
 		bool annualFloor = required.Length > 0;
 		var selection = album && brief?.pitch is { } pitch
@@ -2881,7 +3014,8 @@ public partial class CompetitorManager : Node {
 			brief.pull = signal.Pull;
 			brief.misses = signal.Misses;
 		}
-		OnSupplySelection?.Invoke(new SupplySelectionTelemetry {
+		if (OnSupplySelection != null)
+		OnSupplySelection.Invoke(new SupplySelectionTelemetry {
 			brief = brief,
 			labelId = label.labelId, artistId = artist.artistId, artistIdentity = artist.primaryGenre, chosenProjectGenre = chosen,
 			artistIdentityAvailableForNewSupply = GenreSupplyService.IsAvailableForNewSupply(artist.primaryGenre, year),
@@ -2915,10 +3049,15 @@ public partial class CompetitorManager : Node {
 
 	private static float GetDeterministicSupplyRoll(string labelId, string artistId, int year, int week, int sequence) {
 		uint hash = 2166136261u;
-		foreach (char value in $"{labelId}|{artistId}|{year}|{week}|{sequence}") {
-			hash ^= value;
-			hash *= 16777619u;
-		}
+		FnvHashString(ref hash, labelId);
+		FnvHashChar(ref hash, '|');
+		FnvHashString(ref hash, artistId);
+		FnvHashChar(ref hash, '|');
+		FnvHashInt(ref hash, year);
+		FnvHashChar(ref hash, '|');
+		FnvHashInt(ref hash, week);
+		FnvHashChar(ref hash, '|');
+		FnvHashInt(ref hash, sequence);
 		return (hash & 0x00ffffffu) / 16777216f;
 	}
 
@@ -3144,13 +3283,15 @@ public partial class CompetitorManager : Node {
 
 	private void EmitAlbumDecisionTelemetry(AILabel label, SimulatedArtist artist, DecisionContext decision, ReleasePlan plan,
 		Record album, AlbumProject project) {
-		OnCalibrationDecision?.Invoke(new CalibrationDecisionTelemetry {
-			recordId = album.recordId, labelId = label.labelId, artistId = artist.artistId, genre = album.primaryGenre,
-			careerState = artist.careerState, qualityEstimate = decision.qualityEstimate, reachFactor = decision.reachFactor,
-			genreSinglesMarketFactor = decision.genreSinglesMarketFactor, singleProductionCost = decision.singleProductionCost,
-			chosenFormat = ReleaseFormat.Album
-		});
-		OnReleaseStrategy?.Invoke(BuildReleaseStrategyTelemetry(label, artist, decision, plan, album, project));
+		if (OnCalibrationDecision != null)
+			OnCalibrationDecision.Invoke(new CalibrationDecisionTelemetry {
+				recordId = album.recordId, labelId = label.labelId, artistId = artist.artistId, genre = album.primaryGenre,
+				careerState = artist.careerState, qualityEstimate = decision.qualityEstimate, reachFactor = decision.reachFactor,
+				genreSinglesMarketFactor = decision.genreSinglesMarketFactor, singleProductionCost = decision.singleProductionCost,
+				chosenFormat = ReleaseFormat.Album
+			});
+		if (OnReleaseStrategy != null)
+			OnReleaseStrategy.Invoke(BuildReleaseStrategyTelemetry(label, artist, decision, plan, album, project));
 	}
 
 	private ReleaseStrategyTelemetry BuildReleaseStrategyTelemetry(AILabel label, SimulatedArtist artist, DecisionContext decision,
@@ -3452,7 +3593,8 @@ public partial class CompetitorManager : Node {
 			AlbumReleasePractice.NeedsSingleAudience(albumArtist.primaryGenre, year, hitInventory.resolvedSingles,
 				AlbumReleasePractice.Roll("lp-programme", label.labelId, artist.artistId, "", pipelineWeek))) {
 			albumWins = false; promoPreferred = false;
-			OnAlbumPracticeDecision?.Invoke(new AlbumPracticeTelemetry {
+			if (OnAlbumPracticeDecision != null)
+			OnAlbumPracticeDecision.Invoke(new AlbumPracticeTelemetry {
 				Year = year, Week = pipelineWeek, LabelId = label.labelId, ArtistId = artist.artistId,
 				Genre = artist.primaryGenre.ToString(), Route = "SingleBeforeAlbum", Reason = "establish-single-programme-first"
 			});
@@ -3583,11 +3725,18 @@ public partial class CompetitorManager : Node {
 	internal static float GetDeterministicFormatChoiceRoll(
 		string labelId, string artistId, int year, int week, int sequence) {
 		uint hash = 2166136261u;
-		foreach (char value in
-			$"{SimulationSeedBootstrap.RequestedSeed ?? 0UL}|{labelId}|{artistId}|{year}|{week}|{sequence}|FormatChoiceV1") {
-			hash ^= value;
-			hash *= 16777619u;
-		}
+		FnvHashULong(ref hash, SimulationSeedBootstrap.RequestedSeed ?? 0UL);
+		FnvHashChar(ref hash, '|');
+		FnvHashString(ref hash, labelId);
+		FnvHashChar(ref hash, '|');
+		FnvHashString(ref hash, artistId);
+		FnvHashChar(ref hash, '|');
+		FnvHashInt(ref hash, year);
+		FnvHashChar(ref hash, '|');
+		FnvHashInt(ref hash, week);
+		FnvHashChar(ref hash, '|');
+		FnvHashInt(ref hash, sequence);
+		FnvHashString(ref hash, "|FormatChoiceV1");
 		return (hash & 0x00ffffffu) / 16777216f;
 	}
 
@@ -3844,9 +3993,8 @@ public partial class CompetitorManager : Node {
 	private float CalculateAlbumPriorNet(AILabel label, SimulatedArtist artist, int year, DecisionContext decision,
 		float compCostWeight, HitInventory hitInventory, out AlbumPriorDiagnostics diagnostics, float? productionMultiplier = null,
 		float affinityScale = 1f, CareerState? affinityCareerState = null) {
-		IEnumerable<MarketRegion> regions = ChartManager.Instance != null ? ChartManager.Instance.GetAllRegions() : Enumerable.Empty<MarketRegion>();
 		bool live = GenreMarketV2.Enabled && ChartManager.Instance?.IsGenreMarketV2Live == true;
-		AlbumPriorExplanation opportunity = GetAlbumPriorExplanation(artist.primaryGenre, regions, year, live);
+		AlbumPriorExplanation opportunity = GetCachedAlbumPriorExplanation(artist.primaryGenre, year, live);
 		float statureMultiplier = GetAlbumPriorCareerMultiplier(affinityCareerState ?? artist.careerState, live || AlbumPriorRecalibration.IsLive);
 		float baseAffinityUnits = priorUnitScalarAlbum * decision.qualityEstimate * statureMultiplier *
 			decision.reachFactor * (live ? CalculateAlbumPriorEraCalibration(year) : 1f) * affinityScale;
@@ -4009,11 +4157,79 @@ public partial class CompetitorManager : Node {
 		return perUseFreshness * Mathf.Pow(annualDecay, ageWeeks / 52f);
 	}
 
+	private static void InvalidateMarketFactorCaches() {
+		marketFactorCacheWeek = int.MinValue;
+		singleGenreMarketFactorCache.Clear();
+		albumPriorExplanationCache.Clear();
+		marketAlbumOpportunityCache.Clear();
+		albumPriorMarketReconciliationCache.Clear();
+	}
+
+	private static void EnsureMarketFactorCacheCurrent() {
+		ChartManager cm = ChartManager.Instance;
+		int week = cm?.GetCurrentChartWeek() ?? int.MinValue;
+		bool v2 = GenreMarketV2.Enabled;
+		if (week != marketFactorCacheWeek || v2 != marketFactorCacheGenreMarketV2) {
+			InvalidateMarketFactorCaches();
+			marketFactorCacheWeek = week;
+			marketFactorCacheGenreMarketV2 = v2;
+		}
+	}
+
+	private static AlbumPriorExplanation GetCachedAlbumPriorExplanation(Genre genre, int year, bool live) {
+		ChartManager cm = ChartManager.Instance;
+		if (cm == null) return GetAlbumPriorExplanation(genre, System.Array.Empty<MarketRegion>(), year, live);
+		EnsureMarketFactorCacheCurrent();
+		var key = (genre, year, live);
+		if (albumPriorExplanationCache.TryGetValue(key, out AlbumPriorExplanation cached)) return cached;
+		MarketRegion[] regionArray = cm.GetAllRegions().Where(region => region != null).ToArray();
+		float acceptedAlbumPool = regionArray.Sum(region => region.GetAcceptedPreTiltAlbumMarketSize(genre, year));
+		float acceptedGenrePool = regionArray.Sum(region => region.GetAcceptedLegacyGenreMarketSize(genre, year));
+		float albumAffinity;
+		if (live) {
+			float routedGenrePool = regionArray.Sum(region => region.GetGenreMarketSize(genre, year));
+			albumAffinity = regionArray.Sum(region =>
+				region.GetGenreMarketSize(genre, year) * region.GetAlbumAffinity(genre, year)) /
+				Mathf.Max(1f, routedGenrePool);
+		} else {
+			albumAffinity = regionArray.Sum(region =>
+				region.GetAcceptedLegacyGenreMarketSize(genre, year) * region.GetAlbumAffinity(genre, year)) /
+				Mathf.Max(1f, acceptedGenrePool);
+		}
+		float untilted = live
+			? CalculateEnabledAlbumOpportunityFactor(genre, regionArray, year)
+			: Mathf.Clamp(acceptedAlbumPool / Mathf.Max(1f, acceptedGenrePool), 0f, 1f);
+		float marketReconciliation;
+		if (live) {
+			var reconKey = (genre, year);
+			if (!albumPriorMarketReconciliationCache.TryGetValue(reconKey, out marketReconciliation))
+				albumPriorMarketReconciliationCache[reconKey] = marketReconciliation = CalculateAlbumPriorMarketReconciliation(genre, regionArray, year);
+		} else {
+			marketReconciliation = 1f;
+		}
+		float centeringOpportunity;
+		if (live) {
+			var oppKey = (year, live);
+			if (!marketAlbumOpportunityCache.TryGetValue(oppKey, out centeringOpportunity))
+				marketAlbumOpportunityCache[oppKey] = centeringOpportunity = CalculateMarketAlbumOpportunityFactor(regionArray, year);
+		} else {
+			centeringOpportunity = untilted;
+		}
+		float formatTilt = GetFormatPriorMultiplier(genre, ReleaseFormat.Album, year, live, centeringOpportunity);
+		var result = new AlbumPriorExplanation(acceptedAlbumPool, acceptedGenrePool, untilted, albumAffinity,
+			marketReconciliation, formatTilt, untilted * marketReconciliation * formatTilt);
+		albumPriorExplanationCache[key] = result;
+		return result;
+	}
+
 	private static float CalculateSingleGenreMarketFactor(Genre genre, int year) {
-		IEnumerable<MarketRegion> regions = ChartManager.Instance != null
-			? ChartManager.Instance.GetAllRegions()
-			: Enumerable.Empty<MarketRegion>();
-		MarketRegion[] regionArray = regions.ToArray();
+		ChartManager cm = ChartManager.Instance;
+		if (cm == null) return 1f;
+		bool live = GenreMarketV2.Enabled && cm.IsGenreMarketV2Live;
+		EnsureMarketFactorCacheCurrent();
+		var cacheKey = (genre, year, live);
+		if (singleGenreMarketFactorCache.TryGetValue(cacheKey, out float cached)) return cached;
+		MarketRegion[] regionArray = cm.GetAllRegions().ToArray();
 		if (regionArray.Length == 0) return 1f;
 		float selected = regionArray.Sum(region => region.GetGenreMarketSize(genre, year));
 		// New enabled projects can only be supplied by this year's lifecycle-filtered
@@ -4024,7 +4240,9 @@ public partial class CompetitorManager : Node {
 			: GenreDomains.Current;
 		float relativeMarket = CalculateRelativeSingleMarketFactor(selected,
 			genres.Select(candidate => regionArray.Sum(region => region.GetGenreMarketSize(candidate, year))));
-		return relativeMarket * GetFormatPriorMultiplier(genre, ReleaseFormat.Single, year);
+		float result = relativeMarket * GetFormatPriorMultiplier(genre, ReleaseFormat.Single, year);
+		singleGenreMarketFactorCache[cacheKey] = result;
+		return result;
 	}
 
 	/// <summary>Shared, fixed-input relative-market seam for live AI decisions and audit probes.</summary>
@@ -4044,15 +4262,25 @@ public partial class CompetitorManager : Node {
 	}
 
 	private static float GetNationalAlbumOpportunity(Genre genre, int year, bool live) {
-		MarketRegion[] regions = ChartManager.Instance?.GetAllRegions()?.Where(region => region != null).ToArray()
+		ChartManager cm = ChartManager.Instance;
+		if (cm == null) return .5f;
+		if (live) {
+			EnsureMarketFactorCacheCurrent();
+			var oppKey = (year, live);
+			if (marketAlbumOpportunityCache.TryGetValue(oppKey, out float cachedOpp)) return cachedOpp;
+			MarketRegion[] liveRegions = cm.GetAllRegions().Where(region => region != null).ToArray();
+			if (liveRegions.Length == 0) return .5f;
+			float computed = CalculateMarketAlbumOpportunityFactor(liveRegions, year);
+			marketAlbumOpportunityCache[oppKey] = computed;
+			return computed;
+		}
+		MarketRegion[] regions = cm.GetAllRegions()?.Where(region => region != null).ToArray()
 			?? System.Array.Empty<MarketRegion>();
 		if (regions.Length == 0) return .5f;
 		// The live branch centers on the genre-blind market split, because that is what realized
 		// demand centers on and this seam exists to share it. The accepted branch keeps its frozen
 		// genre-scoped pool ratio.
-		return live
-			? CalculateMarketAlbumOpportunityFactor(regions, year)
-			: CalculateAcceptedAlbumOpportunityFactor(genre, regions, year);
+		return CalculateAcceptedAlbumOpportunityFactor(genre, regions, year);
 	}
 
 	/// <summary>
@@ -4196,11 +4424,8 @@ public partial class CompetitorManager : Node {
 	}
 
 	public static float CalculateAlbumDemandFactor(Genre genre, int year) {
-		IEnumerable<MarketRegion> regions = ChartManager.Instance != null
-			? ChartManager.Instance.GetAllRegions()
-			: Enumerable.Empty<MarketRegion>();
 		bool live = GenreMarketV2.Enabled && ChartManager.Instance?.IsGenreMarketV2Live == true;
-		return GetAlbumPriorExplanation(genre, regions, year, live).AlbumPrior;
+		return GetCachedAlbumPriorExplanation(genre, year, live).AlbumPrior;
 	}
 
 	private struct ReleasePlan {
@@ -4368,7 +4593,7 @@ public partial class CompetitorManager : Node {
 		if (format == ReleaseFormat.Album) {
 			record.album = GenerateAlbum(label, artist, year, record.recordId, record.secondaryGenre, openingDate);
 			if (PolarSongBehavior.UsePolarFitSelection && record.album.trackRefs.Length + record.album.nonSingleTracks.Length == 0) return null;
-			record.title = GenerateAlbumTitle(record, year);
+			record.title = GenerateAlbumTitle(record, artist, year);
 			record.hookStrength = record.album.pooledAppeal;
 			record.productionQuality = Mathf.Clamp(record.album.pooledAppeal * 0.75f + label.productionQuality * 0.25f, 0f, 1f);
 			record.danceability = record.album.pooledAppeal;
@@ -4529,9 +4754,12 @@ public partial class CompetitorManager : Node {
 			planSlots = AlbumMaterialPlanner.ExpandSlots(plan, artist.artistId, albumRecordId);
 		}
 		for (int attemptedSlot = 0; attemptedSlot < nonSingleTarget; attemptedSlot++) {
+			SimulationPerformanceProfiler.Count(SimulationPerformanceProfiler.Work.AlbumTrackAttempts);
 			float trackQuality = Mathf.Clamp(artistTalent * originalMaterialScale + label.productionQuality * 0.12f
 				+ (float)GameRandom.RandRange(-0.16 * trackSpread, 0.12 * trackSpread), 0.12f, 0.95f);
-			string trackTitle = NameGenerator.Instance?.GenerateSongTitle(artist.primaryGenre, year, artist.artistId) ?? $"Album Track {nonSingleTracks.Count + 1}";
+			string trackTitle;
+			using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.AlbumTrackTitles))
+				trackTitle = NameGenerator.Instance?.GenerateSongTitle(artist.primaryGenre, year, artist.artistId) ?? $"Album Track {nonSingleTracks.Count + 1}";
 			(float hook, float production, float dance) = useStructuredPromoTracks
 				? GetDeterministicTrackTraits(trackQuality, trackTitle, artist.primaryGenre)
 				: (0f, 0f, 0f);
@@ -4565,16 +4793,18 @@ public partial class CompetitorManager : Node {
 				SelectedSongMaterial trackMaterial;
 				ProfessionalSongBalance.ChoosingAlbumFiller = true;
 				try {
-					trackMaterial = SongMaterialSelectionService.ChooseMaterial(
-						label, artist, trackKey, artist.primaryGenre, year, albumChartWeek, forcedSource);
+					using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.AlbumTrackMaterial))
+						trackMaterial = SongMaterialSelectionService.ChooseMaterial(
+							label, artist, trackKey, artist.primaryGenre, year, albumChartWeek, forcedSource);
 				} finally { ProfessionalSongBalance.ChoosingAlbumFiller = false; }
 				if (PolarSongBehavior.UsePolarFitSelection && trackMaterial == null) continue;
 				if (sound != null) track.danceability = ActPersona.Dance(sound, (float)BandLife.Unit(trackKey.recordId+"|dance"),
 					trackMaterial?.PolarProposal?.taxonomy ?? trackMaterial?.Song?.demoTaxonomy);
 				SongMaterialApplicationService.ApplyIdentityToAlbumTrack(track, trackMaterial);
-				PolarSongMetadataService.RegisterTrack(track, trackMaterial?.Song, trackKey.recordId, artist.artistId,
-					openingDate.year > 0 ? openingDate : TimeManager.Instance?.CurrentDate ?? default,
-					proposal: PolarSongBehavior.UsePolarFitSelection ? trackMaterial?.PolarProposal : null);
+				using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.AlbumTrackMetadata))
+					PolarSongMetadataService.RegisterTrack(track, trackMaterial?.Song, trackKey.recordId, artist.artistId,
+						openingDate.year > 0 ? openingDate : TimeManager.Instance?.CurrentDate ?? default,
+						proposal: PolarSongBehavior.UsePolarFitSelection ? trackMaterial?.PolarProposal : null);
 				SongMaterialSelectionService.ObserveMasterAssignment(artist, trackKey, trackMaterial, "albumTrack");
 			}
 			nonSingleTracks.Add(track);
@@ -4619,7 +4849,7 @@ public partial class CompetitorManager : Node {
 		return album;
 	}
 
-	private static string GenerateAlbumTitle(Record record, int year) {
+	private static string GenerateAlbumTitle(Record record, SimulatedArtist artist, int year) {
 		// The tracklist is already built (GenerateAlbum ran before this), so we can designate a lead
 		// single and route through the genre album sets — "Music for Lovers", "Meet The Ravens",
 		// lead-single-titled — instead of borrowing the song-title generator (doc C).
@@ -4629,9 +4859,20 @@ public partial class CompetitorManager : Node {
 		// the re-key applied to GenerateSongTitle. Collapsing the two -- passing the id for both,
 		// as the song-title call does -- would ship albums called artist_04047.
 		string leadSingle = DesignateLeadSingleTitle(record.album);
+		// The title says what the record is: only a hits package is "Greatest Hits", only a live LP "Live at ...".
+		var kind = record.album?.albumFormat switch {
+			AlbumFormat.Compilation => AlbumKind.Package, AlbumFormat.Live => AlbumKind.Live, _ => AlbumKind.Studio };
 		string generated = NameGenerator.Instance?.GenerateAlbumTitle(record.primaryGenre, year, record.artistName,
-			false, leadSingle, record.artistId);
+			new AlbumFacts(kind, EarlierAlbums(artist)), leadSingle, record.artistId);
 		return string.IsNullOrWhiteSpace(generated) ? $"{record.artistName} Album" : generated;
+	}
+
+	/// <summary>LPs the act already has out: its opening career's and those released since.</summary>
+	private static int EarlierAlbums(SimulatedArtist artist) {
+		if (artist == null) return 0;
+		var singles = new HashSet<string>(artist.releasedSingleIds ?? new List<string>());
+		return (artist.publicHistory?.Count(e => e?.format == ReleaseFormat.Album) ?? 0)
+			+ (artist.releaseHistory?.Count(id => !singles.Contains(id)) ?? 0);
 	}
 
 	/// <summary>Pick the track whose title frames the album: a referenced hit for a compilation, else
@@ -4895,6 +5136,11 @@ public partial class CompetitorManager : Node {
 	private readonly List<AlbumProject> openAlbumProjects = new();
 	private int openAlbumProjectsScanned;
 	private void ResetOpenAlbumProjects() { openAlbumProjects.Clear(); openAlbumProjectsScanned = 0; }
+	private void InvalidateLeaseBuyersCache() {
+		leaseBuyersCache.Clear();
+		leaseBuyersCacheDay = int.MinValue;
+		leaseBuyersCacheCount = -1;
+	}
 	internal bool HasOpenFounderCommitments(string labelId) {
 		if (openAlbumProjectsScanned > albumProjects.Count) ResetOpenAlbumProjects();
 		for (; openAlbumProjectsScanned < albumProjects.Count; openAlbumProjectsScanned++)
@@ -4904,11 +5150,28 @@ public partial class CompetitorManager : Node {
 		foreach (AlbumProject p in openAlbumProjects) if (p.currentLabelId == labelId) return true;
 		foreach (AlbumProject p in pendingAlbumProjects)
 			if (p.currentLabelId == labelId && p.terminalState == AlbumProjectTerminalState.PendingAtAuditEnd) return true;
-		foreach (AILabel l in aiLabels) {
-			if (l.aiMasterLeases == null) continue;
-			foreach (var lease in l.aiMasterLeases) if (lease.BuyerLabelId == labelId) return true;
+		int totalLeases = 0;
+		for (int i = 0; i < aiLabels.Count; i++) {
+			var leases = aiLabels[i].aiMasterLeases;
+			if (leases != null) totalLeases += leases.Count;
 		}
-		return false;
+		if (totalLeases == 0) return false;
+		GameDate today = TimeManager.Instance?.CurrentDate ?? default;
+		int currentDay = today.year * 10000 + today.month * 100 + today.day;
+		if (currentDay != leaseBuyersCacheDay || totalLeases != leaseBuyersCacheCount) {
+			leaseBuyersCache.Clear();
+			for (int i = 0; i < aiLabels.Count; i++) {
+				var leases = aiLabels[i].aiMasterLeases;
+				if (leases == null) continue;
+				for (int j = 0; j < leases.Count; j++) {
+					string buyer = leases[j].BuyerLabelId;
+					if (!string.IsNullOrEmpty(buyer)) leaseBuyersCache.Add(buyer);
+				}
+			}
+			leaseBuyersCacheDay = currentDay;
+			leaseBuyersCacheCount = totalLeases;
+		}
+		return !string.IsNullOrEmpty(labelId) && leaseBuyersCache.Contains(labelId);
 	}
 	public AlbumProject GetAlbumProject(string projectId) => !string.IsNullOrEmpty(projectId) &&
 		projectById.TryGetValue(projectId, out AlbumProject project) ? project : null;
@@ -5131,16 +5394,74 @@ public partial class CompetitorManager : Node {
 			creditedLabelNumberOneRecordIds.Add(record.baseRecord.recordId)) label.numberOneHits++;
 	}
 	
+	private void BeginMonthlyDistributorCaches() {
+		monthlyActiveClientCountByDistributor = new Dictionary<string, int>(System.StringComparer.Ordinal);
+		monthlyAllClientCountByDistributor = new Dictionary<string, int>(System.StringComparer.Ordinal);
+		monthlyClientsByDistributor = new Dictionary<string, List<AILabel>>(System.StringComparer.Ordinal);
+		monthlyClientsOrderDirty = false;
+		foreach (AILabel l in aiLabels) {
+			string distId = l.activeDeal?.distributorId;
+			if (string.IsNullOrEmpty(distId)) continue;
+			monthlyAllClientCountByDistributor[distId] = monthlyAllClientCountByDistributor.GetValueOrDefault(distId) + 1;
+			if (l.IsActive)
+				monthlyActiveClientCountByDistributor[distId] = monthlyActiveClientCountByDistributor.GetValueOrDefault(distId) + 1;
+			if (!monthlyClientsByDistributor.TryGetValue(distId, out var list))
+				monthlyClientsByDistributor[distId] = list = new List<AILabel>();
+			list.Add(l);
+		}
+	}
+
+	private void EndMonthlyDistributorCaches() {
+		monthlyActiveClientCountByDistributor = null;
+		monthlyAllClientCountByDistributor = null;
+		monthlyClientsByDistributor = null;
+		monthlyClientsOrderDirty = false;
+		monthlyRecentChartingCounter = null;
+	}
+
+	private void TrackDealChange(AILabel client, string oldDistId, string newDistId) {
+		if (monthlyAllClientCountByDistributor == null || oldDistId == newDistId) return;
+		if (!string.IsNullOrEmpty(oldDistId)) {
+			if (monthlyAllClientCountByDistributor.TryGetValue(oldDistId, out int c))
+				monthlyAllClientCountByDistributor[oldDistId] = System.Math.Max(0, c - 1);
+			if (client.IsActive && monthlyActiveClientCountByDistributor.TryGetValue(oldDistId, out int ac))
+				monthlyActiveClientCountByDistributor[oldDistId] = System.Math.Max(0, ac - 1);
+			if (monthlyClientsByDistributor.TryGetValue(oldDistId, out var oldList))
+				oldList.Remove(client);
+		}
+		if (!string.IsNullOrEmpty(newDistId)) {
+			monthlyAllClientCountByDistributor[newDistId] = monthlyAllClientCountByDistributor.GetValueOrDefault(newDistId) + 1;
+			if (client.IsActive)
+				monthlyActiveClientCountByDistributor[newDistId] = monthlyActiveClientCountByDistributor.GetValueOrDefault(newDistId) + 1;
+			if (!monthlyClientsByDistributor.TryGetValue(newDistId, out var newList))
+				monthlyClientsByDistributor[newDistId] = newList = new List<AILabel>();
+			newList.Add(client);
+			monthlyClientsOrderDirty = true;
+		}
+	}
+
 	private void OnMonthChanged(GameDate date) {
 		using var timingScope = SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.CompetitorMonth);
-		foreach (var label in aiLabels) ProcessLabelMonth(label, date);
-		// All companies close first. Owner transfers occur on the first day of the next period,
-		// so receiving parents do not get different accounting periods depending on list order.
-		if (LabelCorporateModel.Distributions)
-			LabelCorporateModel.PayAllDistributions(aiLabels, LabelCorporateModel.Period(date) - 1, GetLabel);
-		if (date.month == 1) ProcessIndependentTradeDecline(date.year);
-		ProcessDistributionDeals(date);
-		if (debugMode) PrintMonthlyReport(date);
+		BeginMonthlyDistributorCaches();
+		try {
+			foreach (var label in aiLabels) {
+				bool wasActive = label.IsActive;
+				ProcessLabelMonth(label, date);
+				if (wasActive != label.IsActive && label.activeDeal?.distributorId is string distId && !string.IsNullOrEmpty(distId)) {
+					int delta = label.IsActive ? 1 : -1;
+					monthlyActiveClientCountByDistributor[distId] = System.Math.Max(0, monthlyActiveClientCountByDistributor.GetValueOrDefault(distId) + delta);
+				}
+			}
+			// All companies close first. Owner transfers occur on the first day of the next period,
+			// so receiving parents do not get different accounting periods depending on list order.
+			if (LabelCorporateModel.Distributions)
+				LabelCorporateModel.PayAllDistributions(aiLabels, LabelCorporateModel.Period(date) - 1, GetLabel);
+			if (date.month == 1) ProcessIndependentTradeDecline(date.year);
+			ProcessDistributionDeals(date);
+			if (debugMode) PrintMonthlyReport(date);
+		} finally {
+			EndMonthlyDistributorCaches();
+		}
 	}
 	
 	private void ProcessLabelMonth(AILabel label, GameDate date) {
@@ -5156,7 +5477,7 @@ public partial class CompetitorManager : Node {
 			financials = new LabelFinancialHistory();
 			labelFinancials[label.labelId] = financials;
 		}
-		float overhead = label.GetMonthlyOverhead();
+		float overhead = label.GetMonthlyOverhead() * LabelCalendar.OverheadShare(label, date);
 		LabelCompanyAccounts.OverheadPaid(label, overhead);
 		label.monthlyExpenses += overhead;
 		financials.lastMonthExpenses += overhead;
@@ -5181,7 +5502,9 @@ public partial class CompetitorManager : Node {
 		StudioParentLabels.ReviewYear(label, date);
 		if (LabelCorporateModel.Applies(label)) {
 			int period = LabelCorporateModel.Period(date) - 1;
-			int clients = aiLabels.Count(client => client.IsActive && client.activeDeal?.distributorId == label.labelId);
+			int clients = monthlyActiveClientCountByDistributor != null
+				? monthlyActiveClientCountByDistributor.GetValueOrDefault(label.labelId)
+				: aiLabels.Count(client => client.IsActive && client.activeDeal?.distributorId == label.labelId);
 			ReleaseDistressedActs(label, date);
 			LabelCorporateModel.ReviewOrganization(label, period, clients, GetRecentReleasedRecordCount(label.labelId, 13) / 3.0);
 			var statement = LabelCompanyAccounts.CloseMonth(label, period);
@@ -5344,8 +5667,10 @@ public partial class CompetitorManager : Node {
 			}
 			house.clientLabelIds.Clear();
 			independentDistributors.Remove(house);
+			independentDistributorById.Remove(house.distributorId);
 			if (independentDistributorsByRegion.TryGetValue(house.regionId, out var inRegion)) inRegion.Remove(house);
-			OnIndependentTradeFailure?.Invoke(new IndependentTradeFailureTelemetry {
+			if (OnIndependentTradeFailure != null)
+			OnIndependentTradeFailure.Invoke(new IndependentTradeFailureTelemetry {
 				year = year,
 				distributorId = house.distributorId,
 				distributorName = house.distributorName,
@@ -5360,20 +5685,28 @@ public partial class CompetitorManager : Node {
 
 	private void ProcessDistributionDeals(GameDate date) {
 		int currentWeek = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
+		bool ownsMonthlyCaches = monthlyAllClientCountByDistributor == null;
+		if (ownsMonthlyCaches) BeginMonthlyDistributorCaches();
+		monthlyRecentChartingCounter = RecentChartingRecordCounter();
+		try {
 		foreach (AILabel client in aiLabels.Where(label => label.activeDeal != null).ToList()) {
 			DistributionDeal deal = client.activeDeal;
 			AILabel distributor = GetLabel(deal.distributorId);
 			if (!client.IsActive) {
+				string oldDist = deal.distributorId;
 				SettleEndedDistributionAdvance(client, deal, DealResolution.ClientClosed);
 				deal.unrecoupedAdvance = 0f;
 				EmitDealEvent(client, distributor, deal, DealResolution.ClientClosed, client.DistributionDependency);
 				client.activeDeal = null;
+				TrackDealChange(client, oldDist, null);
 				continue;
 			}
 			if (distributor == null || !distributor.IsActive) {
+				string oldDist = deal.distributorId;
 				SettleEndedDistributionAdvance(client, deal, DealResolution.DistributorCollapsed);
 				EmitDealEvent(client, distributor, deal, DealResolution.DistributorCollapsed, client.DistributionDependency);
 				client.activeDeal = null;
+				TrackDealChange(client, oldDist, null);
 				DistributorCollapseCount++;
 				continue;
 			}
@@ -5392,6 +5725,10 @@ public partial class CompetitorManager : Node {
 		// sign up orphans.
 		foreach (AILabel client in aiLabels.Where(label => label.IsActive && label.activeDeal != null).ToList()) {
 			TryPoachDistributedClient(client, date.year, currentWeek);
+		}
+		} finally {
+			monthlyRecentChartingCounter = null;
+			if (ownsMonthlyCaches) EndMonthlyDistributorCaches();
 		}
 	}
 
@@ -5457,7 +5794,12 @@ public partial class CompetitorManager : Node {
 			ChartManager.Instance?.GetRecordsForLabel(client.labelId), client.labelId, client.strongRegions, regionalBreakoutDealThreshold,
 			requireProvenHit: true);
 		offer.Cover(evidence.EarningRecordId);
-		TryCommitDistributionPoach(client, current, incumbent, offer, major, dropped);
+		string oldClientDist = current?.distributorId;
+		string oldDroppedDist = dropped?.activeDeal?.distributorId;
+		if (TryCommitDistributionPoach(client, current, incumbent, offer, major, dropped)) {
+			TrackDealChange(client, oldClientDist, client.activeDeal?.distributorId);
+			if (dropped != null) TrackDealChange(dropped, oldDroppedDist, dropped.activeDeal?.distributorId);
+		}
 	}
 
 	private void TryGenerateDistributionOffer(AILabel client, int year, int currentWeek) {
@@ -5485,7 +5827,7 @@ public partial class CompetitorManager : Node {
 		bool pushEvidence = client.momentumScore > 0.60f || HasRecentTop40Record(client);
 		bool pushTrigger = pushEvidence && GameRandom.Randf() < pushChance;
 		bool pullOffer = pullTrigger && GameRandom.Randf() < monthlyPullOfferProbability;
-		var attempt = new DistributionOfferAttemptTelemetry {
+		var attempt = OnDistributionOfferAttempt == null ? null : new DistributionOfferAttemptTelemetry {
 			week = currentWeek,
 			year = year,
 			clientId = client.labelId,
@@ -5506,24 +5848,30 @@ public partial class CompetitorManager : Node {
 			pullChancePassed = pullOffer
 		};
 		if (!pushTrigger && !pullOffer) {
-			attempt.outcome = pushEvidence || pullTrigger ? "OfferChanceMiss" : "NoEvidence";
-			OnDistributionOfferAttempt?.Invoke(attempt);
+			if (attempt != null) {
+				attempt.outcome = pushEvidence || pullTrigger ? "OfferChanceMiss" : "NoEvidence";
+				OnDistributionOfferAttempt?.Invoke(attempt);
+			}
 			return;
 		}
 
 		DealOrigin origin = pushTrigger ? DealOrigin.DistributorCourted : DealOrigin.LabelSought;
 		AILabel distributor = SelectDistributor(client, origin);
 		if (distributor == null) {
-			attempt.outcome = "NoDistributor";
-			OnDistributionOfferAttempt?.Invoke(attempt);
+			if (attempt != null) {
+				attempt.outcome = "NoDistributor";
+				OnDistributionOfferAttempt?.Invoke(attempt);
+			}
 			return;
 		}
-		attempt.distributorId = distributor.labelId;
+		if (attempt != null) attempt.distributorId = distributor.labelId;
 		DistributionDeal offer = GenerateDealTerms(client, distributor, origin, year, currentWeek);
 		DistributionOffersGenerated++;
 		if (!ShouldAcceptDeal(client, offer)) {
-			attempt.outcome = "Rejected";
-			OnDistributionOfferAttempt?.Invoke(attempt);
+			if (attempt != null) {
+				attempt.outcome = "Rejected";
+				OnDistributionOfferAttempt?.Invoke(attempt);
+			}
 			return;
 		}
 		// The deal is struck to carry the record that broke out regionally. Everything
@@ -5531,13 +5879,18 @@ public partial class CompetitorManager : Node {
 		// network; the back catalog stays on the label's own distribution.
 		offer.Cover(regionalEvidence.EarningRecordId);
 		if (!TryStartDistributionDeal(client, distributor, offer)) {
-			attempt.outcome = "FundingUnavailable";
-			OnDistributionOfferAttempt?.Invoke(attempt);
+			if (attempt != null) {
+				attempt.outcome = "FundingUnavailable";
+				OnDistributionOfferAttempt?.Invoke(attempt);
+			}
 			return;
 		}
+		TrackDealChange(client, null, client.activeDeal?.distributorId);
 		DistributionOffersAccepted++;
-		attempt.outcome = "Signed";
-		OnDistributionOfferAttempt?.Invoke(attempt);
+		if (attempt != null) {
+			attempt.outcome = "Signed";
+			OnDistributionOfferAttempt?.Invoke(attempt);
+		}
 		EmitDealEvent(client, distributor, offer, DealResolution.Signed, client.DistributionDependency);
 	}
 
@@ -5633,7 +5986,15 @@ public partial class CompetitorManager : Node {
 		foreach (AILabel distributor in aiLabels) {
 			if (requireMajorDistributor && distributor.tier != LabelTier.Major) continue;
 			if (!IsEligibleDistributor(distributor, client, origin)) continue;
-			bool genreFit = distributor.preferredGenres?.Intersect(client.preferredGenres ?? System.Array.Empty<Genre>()).Any() ?? false;
+			bool genreFit = false;
+			if (distributor.preferredGenres != null && client.preferredGenres != null) {
+				foreach (Genre dg in distributor.preferredGenres) {
+					foreach (Genre cg in client.preferredGenres) {
+						if (dg == cg) { genreFit = true; break; }
+					}
+					if (genreFit) break;
+				}
+			}
 			float weight = (distributor.ownedReach * 0.50f) + (distributor.reputation * 0.30f) + (genreFit ? 0.20f : 0f);
 			// Path A (section 26): a Major is the historically dominant distributor of independents,
 			// and only a Major-distributed deal is absorb-eligible. At the old 6x weight only 18% of
@@ -5679,7 +6040,10 @@ public partial class CompetitorManager : Node {
 		int capacity = distributor.tier == LabelTier.Major
 			? MajorDistributionCapacityFor(distributor)
 			: distributor.tier == LabelTier.MidTier ? 6 : 3;
-		if (aiLabels.Count(label => label.activeDeal?.distributorId == distributor.labelId) >= capacity) return false;
+		int clientCount = monthlyAllClientCountByDistributor != null
+			? monthlyAllClientCountByDistributor.GetValueOrDefault(distributor.labelId)
+			: aiLabels.Count(label => label.activeDeal?.distributorId == distributor.labelId);
+		if (clientCount >= capacity) return false;
 		float minimumAdvance = origin == DealOrigin.DistributorCourted ? client.GetMonthlyOverhead() * 6f : 0f;
 		if (LabelReleaseProgramme.Enabled ? AvailableDistributionFunding(distributor,
 			origin == DealOrigin.DistributorCourted ? DistributionBuyout(client.activeDeal) : 0) <= minimumAdvance
@@ -5849,6 +6213,7 @@ public partial class CompetitorManager : Node {
 		if (client == null || offer == null || client.activeDeal != null) return false;
 		AILabel distributor = GetLabel(offer.distributorId);
 		if (!TryStartDistributionDeal(client, distributor, offer)) return false;
+		TrackDealChange(client, null, client.activeDeal?.distributorId);
 		EmitDealEvent(client, distributor, offer, DealResolution.Signed, client.DistributionDependency);
 		return true;
 	}
@@ -5872,19 +6237,23 @@ public partial class CompetitorManager : Node {
 		// that has grown past the tiers that can sign now leaves the contract at term instead,
 		// keeping half the reach it borrowed, exactly as a low-dependency exit does.
 		if (!CanSignDistributionDeal(client.tier)) {
+			string oldDist = deal.distributorId;
 			client.ownedReach = Mathf.Min(1f, client.ownedReach + (deal.reachGranted * 0.50f));
 			SettleEndedDistributionAdvance(client, deal, DealResolution.Graduated);
 			EmitDealEvent(client, distributor, deal, DealResolution.Graduated, dependency);
 			client.activeDeal = null;
+			TrackDealChange(client, oldDist, null);
 			return;
 		}
 		if (dependency < dealDependencyLow) {
 			// Low dependency: the client has built enough of its own reach to leverage the
 			// deal and stay independent (early Motown). It exits and keeps part of the reach.
+			string oldDist = deal.distributorId;
 			client.ownedReach = Mathf.Min(1f, client.ownedReach + (deal.reachGranted * 0.50f));
 			SettleEndedDistributionAdvance(client, deal, DealResolution.Exit);
 			EmitDealEvent(client, distributor, deal, DealResolution.Exit, dependency);
 			client.activeDeal = null;
+			TrackDealChange(client, oldDist, null);
 		} else if (dependency < dealDependencyHigh) {
 			RerollMastersOnRenewal(client, distributor, deal, year, currentWeek);
 			EmitDealEvent(client, distributor, deal, DealResolution.Renew, dependency);
@@ -5962,9 +6331,11 @@ public partial class CompetitorManager : Node {
 		if (deal == null || deal.distributorId != distributor.labelId || WouldCreateCircularDeal(client, distributor)) return false;
 
 		consolidationAbsorptionsThisDecade++;
+		string oldDist = deal.distributorId;
 		SettleEndedDistributionAdvance(client, deal, DealResolution.Absorb);
 		EmitDealEvent(client, distributor, deal, DealResolution.Absorb, dependency);
 		ApplySubsidiaryAbsorption(client, distributor);
+		TrackDealChange(client, oldDist, null);
 		if (LabelLifecycleManager.Instance != null) LabelLifecycleManager.Instance.MarkLabelSubsidiary(client, distributor);
 		return true;
 	}
@@ -5987,7 +6358,8 @@ public partial class CompetitorManager : Node {
 	}
 
 	private void EmitDealEvent(AILabel client, AILabel distributor, DistributionDeal deal, DealResolution resolution, float dependency) {
-		OnDistributionDealEvent?.Invoke(new DistributionDealTelemetry {
+		if (OnDistributionDealEvent == null) return;
+		OnDistributionDealEvent.Invoke(new DistributionDealTelemetry {
 			resolution = resolution,
 			origin = deal.origin,
 			distributorId = deal.distributorId,
@@ -6118,6 +6490,11 @@ public partial class CompetitorManager : Node {
 		// The label list is the same object ChartManager rebuilt in place; re-point defensively.
 		aiLabels = ChartManager.Instance?.GetAllLabels();
 		settlementLabelLookup = null;   // rebuilt lazily against the restored labels
+		soundtrackTracksBackfilled = false;
+		InvalidateMarketFactorCaches();
+		InvalidateRecentChartingCache();
+		InvalidateLeaseBuyersCache();
+		EndMonthlyDistributorCaches();
 
 		albumProjects.Clear(); albumProjects.AddRange(c.AlbumProjects ?? new List<AlbumProject>());
 		ResetOpenAlbumProjects();
@@ -6159,12 +6536,13 @@ public partial class CompetitorManager : Node {
 			retiredLabelRecordHistory[kv.Key] = new List<LabelRecordHistoryEntry>(kv.Value ?? new List<LabelRecordHistoryEntry>());
 
 		independentDistributors.Clear(); independentDistributors.AddRange(c.IndependentDistributors ?? new List<IndependentDistributor>());
-		var distributorById = independentDistributors.Where(d => !string.IsNullOrEmpty(d.distributorId))
-			.GroupBy(d => d.distributorId).ToDictionary(g => g.Key, g => g.First());
+		independentDistributorById.Clear();
+		foreach (IndependentDistributor d in independentDistributors)
+			if (!string.IsNullOrEmpty(d.distributorId)) independentDistributorById.TryAdd(d.distributorId, d);
 		independentDistributorsByRegion.Clear();
 		foreach (var kv in c.IndependentDistributorsByRegion ?? new Dictionary<string, List<string>>()) {
 			var list = new List<IndependentDistributor>();
-			foreach (string id in kv.Value ?? new List<string>()) if (distributorById.TryGetValue(id, out IndependentDistributor d)) list.Add(d);
+			foreach (string id in kv.Value ?? new List<string>()) if (independentDistributorById.TryGetValue(id, out IndependentDistributor d)) list.Add(d);
 			independentDistributorsByRegion[kv.Key] = list;
 		}
 
@@ -6434,7 +6812,10 @@ public partial class CompetitorManager : Node {
 	/// the trade, exactly the distributor-facing event a review was historically for. Zero by the one
 	/// caller (PlayerDesk.PlaceLine) whenever nothing is currently in print, so behaviour is unchanged
 	/// until §6.1 has something to say.</summary>
-	public IndependentDistributor PlacePlayerLine(AILabel label, string regionId, float acceptBonus, out bool proven, out bool anyHouseAvailable) {
+	/// <summary><paramref name="coldHouse"/> (PlayerDesk.LinePitch): without proof, the house is the one visited and whether it
+	/// takes the line on the label's standing and the single pitched. Null keeps the old flat roll (--flat-cold-line-pitch).</summary>
+	public IndependentDistributor PlacePlayerLine(AILabel label, string regionId, float acceptBonus, out bool proven, out bool anyHouseAvailable,
+		(string HouseId, bool Takes)? coldHouse = null) {
 		proven = false;
 		anyHouseAvailable = false;
 		if (label == null || string.IsNullOrEmpty(regionId)) return null;
@@ -6442,14 +6823,17 @@ public partial class CompetitorManager : Node {
 
 		proven = HasProvenBreakoutIn(label, regionId);
 
+		bool readCase = !proven && coldHouse.HasValue;
 		IndependentDistributor house = GetIndependentDistributorsInRegion(regionId)
-			.FirstOrDefault(candidate => candidate.HasCapacity && !candidate.CarriesLabel(label.labelId));
+			.FirstOrDefault(candidate => candidate.HasCapacity && !candidate.CarriesLabel(label.labelId)
+				&& (!readCase || candidate.distributorId == coldHouse.Value.HouseId));
 		if (house == null) return null;
 		anyHouseAvailable = true;
 
 		// Below the bar, "I don't hear it" is the honest outcome most of the time -- proof is what
 		// turns a warehouse visit into a sure thing.
-		if (!proven && GameRandom.Randf() > UnprovenLineAcceptChance + Mathf.Max(0f, acceptBonus)) return null;
+		if (readCase) { if (!coldHouse.Value.Takes) return null; }
+		else if (!proven && GameRandom.Randf() > UnprovenLineAcceptChance + Mathf.Max(0f, acceptBonus)) return null;
 		if (!house.AddClient(label.labelId)) return null;
 
 		label.independentDistributionRegions.Add(regionId);
@@ -6475,7 +6859,8 @@ public partial class CompetitorManager : Node {
 				playerRecord.baseRecord.recordId);
 		}
 
-		OnIndependentDistributionSigned?.Invoke(new IndependentDistributionTelemetry {
+		if (OnIndependentDistributionSigned != null)
+		OnIndependentDistributionSigned.Invoke(new IndependentDistributionTelemetry {
 			week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0,
 			labelId = label.labelId, labelName = label.labelName, labelTier = label.tier,
 			distributorId = house.distributorId, distributorName = house.distributorName,
@@ -6510,11 +6895,25 @@ public partial class CompetitorManager : Node {
 		labelActiveRecords.TryGetValue(labelId, out var records) ? records : System.Array.Empty<string>();
 	internal void ProcessRecordCampaignsForChecks() => ProcessRecordCampaigns();
 
+	private void InvalidateRecentChartingCache() {
+		recentChartingCountCache.Clear();
+		recentChartingCountCacheWeek = int.MinValue;
+	}
+
 	public int GetRecentChartingRecordCount(string labelId, int maxAgeWeeks = 52) {
 		if (string.IsNullOrEmpty(labelId) || ChartManager.Instance == null) return 0;
+		int currentWeek = ChartManager.Instance.GetCurrentChartWeek();
+		if (currentWeek != recentChartingCountCacheWeek) {
+			recentChartingCountCache.Clear();
+			recentChartingCountCacheWeek = currentWeek;
+		}
+		var key = (labelId, maxAgeWeeks);
+		if (recentChartingCountCache.TryGetValue(key, out int cached)) return cached;
 		int active = ChartManager.Instance.GetRecordsForLabel(labelId).Count(record =>
 			record.baseRecord.labelId == labelId && IsRecentChartingRecord(record, maxAgeWeeks));
-		return active + RecentRetiredChartingCount(labelId, maxAgeWeeks);
+		int total = active + RecentRetiredChartingCount(labelId, maxAgeWeeks);
+		recentChartingCountCache[key] = total;
+		return total;
 	}
 	private static bool IsRecentChartingRecord(RecordRuntimeData record, int maxAgeWeeks) =>
 		record.weeksSinceRelease <= maxAgeWeeks && record.weeksOnChart > 0;

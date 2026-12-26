@@ -67,6 +67,8 @@ if ($benchmarkExit -ne 0 -or !(Select-String -LiteralPath "$benchmarkPrefix-cons
     throw "Benchmark failed; inspect $benchmarkPrefix-console.log."
 }
 Import-Csv -LiteralPath "$benchmarkPrefix-performance-profile.csv" |
-    Select-Object seed,year,measuredWeeks,wallSeconds,activeRecords,activeAlbums,simulateWeekSeconds,competitorWeekSeconds,dailyTalentMarketSeconds,RoomCalendarSeconds |
+    Select-Object seed,year,measuredWeeks,wallSeconds,activeRecords,activeAlbums,simulateWeekSeconds,competitorWeekSeconds,dailyTalentMarketSeconds,RoomCalendarSeconds,
+        WritingMarketSeconds,WeeklyReleasesSeconds,ProgrammeMaterialSearchSeconds,ProgrammePreparationSeconds,ProgrammeIssueSeconds,
+        PlaylistsSeconds,PlaylistScoringSeconds,CellExposureSeconds,BandLifeWeekSeconds,AiTouringSeconds,gcPauseSeconds,allocatedMB |
     ConvertTo-Json -Compress
 Write-Output "Completed $Run in $($benchmarkWatch.Elapsed.TotalSeconds.ToString('F2')) process seconds (startup and snapshot IO included)."

@@ -27,7 +27,7 @@ public static class OpeningCareerService {
 		var history = artist.publicHistory ??= new List<PublicReleaseEntry>();
 		for (int i = 0; i < missing; i++) {
 			int year = firstYear + (lastYear - firstYear + 1) * i / missing;
-			string title = NameGenerator.Instance?.KeyedSongTitle(artist.primaryGenre, year, $"{artist.artistId}|opening-single|{i}");
+			string title = NameGenerator.Instance?.ClaimSongTitle(artist.primaryGenre, year, $"{artist.artistId}|opening-single|{i}", artist.artistId);
 			history.Add(new PublicReleaseEntry { year = year, title = string.IsNullOrWhiteSpace(title) ? $"Single {i + 1}" : title,
 				format = ReleaseFormat.Single, labelName = labelName, inferredOpeningRelease = true });
 		}
@@ -458,7 +458,7 @@ public static class OpeningCareerService {
 
 	private static PublicReleaseEntry Entry(SimulatedArtist artist, AILabel label, int y, bool lp, int peak, bool regional, IRandom rng) {
 		string key = $"{artist.artistId}|{y}|{rng.Next(1 << 30)}";
-		string title = NameGenerator.Instance?.KeyedSongTitle(artist.primaryGenre, y, key);
+		string title = NameGenerator.Instance?.ClaimSongTitle(artist.primaryGenre, y, key, artist.artistId);
 		return new PublicReleaseEntry {
 			year = y, format = lp ? ReleaseFormat.Album : ReleaseFormat.Single, peakPosition = peak,
 			title = string.IsNullOrWhiteSpace(title) ? (lp ? $"{artist.stageName} Sings" : $"Side {y}") : title,

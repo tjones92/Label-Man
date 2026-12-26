@@ -539,9 +539,15 @@ public partial class PlayerDesk {
 			case BandVisitKind.LifeEvent:
 				if (v.lifeEvent == "drafted") {
 					// A drafted voice stays on the roll and the act waits; anyone else leaves a chair to fill.
+					float stockpileCost = DraftStockpileCost(YearNow);
+					Offer(BandVerb.Stockpile, $"Marathon stockpile session · ${stockpileCost:N0}",
+						"Cut an emergency single before he reports. Upfront cash with no live touring promo behind it.",
+						hours: 6, cash: stockpileCost, enabled: Label.cashReserves >= stockpileCost,
+						why: $"Needs ${stockpileCost:N0} cash upfront.");
 					if (!memberPresent) OfferReplacements(opts, a, m, live);
 					Offer(BandVerb.CarryOn, "Carry on short-handed", "The others cover. He's back in two years, if he still wants to be.");
-					Offer(BandVerb.PutOnIce, "Put the act on ice", "No dates, no road. The act waits for him.");
+					Offer(BandVerb.PutOnIce, "Toll the contract and put the act on ice",
+						"No dates, no road. The contract tolls while he's away — two years of market drift when he's back.");
 				} else if (v.lifeEvent == "marriage") {
 					Offer(BandVerb.Congratulate, "Send flowers and a bottle", $"{m.firstName} remembers that kind of thing.", cash: 15f, enabled: Label.cashReserves >= 15f);
 					if (m.partner?.sitsInOnSessions == true)
@@ -635,6 +641,45 @@ public partial class PlayerDesk {
 	private static SimulatedArtist FindSpinOut(Musician m) =>
 		m == null ? null : ArtistManager.Instance?.GetAllArtists().FirstOrDefault(x => x.lifecycleStatus == ArtistLifecycleStatus.Active &&
 			x.members.Count == 1 && x.members[0].personId == m.personId && x.members[0].isActive);
+
+	/// <summary>Out-of-pocket cash for a marathon stockpile single before military induction ($2,500 in 1969 per
+	/// Paul Hirsch's 1969 ISR study, CPI-adjusted to earlier years).</summary>
+	public static float DraftStockpileCost(int year) =>
+		MathF.Round(2500f * (SceneLiveEconomics.PriceLevel(year) / SceneLiveEconomics.PriceLevel(1969)) / 50f) * 50f;
+
+	/// <summary>Creates a deterministic, unreleased vault master from a pre-induction marathon session without
+	/// consuming global RNG draws.</summary>
+	private string CutStockpileMaster(SimulatedArtist a, Musician m, float cost, GameDate date, int year) {
+		string key = $"{BandLife.WorldSeed}|stockpile|{a.artistId}|{m.personId}|{LocalSceneRoomService.Day(date)}";
+		string[] titles = {
+			"Write Me a Letter", "Hold My Place", "Two Years Away", "Keep the Light On",
+			"Don't Forget Me", "See You in the Spring", "Goodbye on Monday", "Last Night in Town",
+			"Wait for Me", "Before the Train", "Send My Love Home", "Save That Dance"
+		};
+		string title = titles[(int)(BandLife.Unit(key + "|title") * titles.Length) % titles.Length];
+		float baseQuality = a.members.Where(x => x.isActive).Select(x => x.technicalSkill).DefaultIfEmpty(0.45f).Average();
+		var record = new Record {
+			recordId = $"player_{++counter}",
+			labelId = Label.labelId,
+			title = title,
+			artistId = a.artistId,
+			artistName = a.stageName,
+			format = ReleaseFormat.Single,
+			isPlayerOwned = true,
+			primaryGenre = a.primaryGenre,
+			secondaryGenre = a.secondaryGenre,
+			hookStrength = Mathf.Clamp(baseQuality * 0.65f + 0.12f + 0.2f * BandLife.Unit(key + "|hook"), 0.15f, 0.95f),
+			productionQuality = Mathf.Clamp(baseQuality * 0.60f + 0.18f + 0.15f * BandLife.Unit(key + "|prod"), 0.2f, 0.92f),
+			originality = Mathf.Clamp(0.25f + 0.55f * BandLife.Unit(key + "|orig"), 0.15f, 0.95f),
+			danceability = Mathf.Clamp(0.35f + 0.55f * BandLife.Unit(key + "|dance"), 0.3f, 0.95f),
+			controversy = 0.05f * BandLife.Unit(key + "|cont")
+		};
+		masters.Add(new Master {
+			Record = record, ArtistId = a.artistId, SongTitle = title,
+			ProductionCost = cost, Cut = date
+		});
+		return title;
+	}
 
 	private static float PayAmount(SimulatedArtist a) => a.top40Hits > 0 ? 150f : 60f;
 	private static string AndThe(SimulatedArtist a) => a.stageName.StartsWith("The ", StringComparison.Ordinal) ? "the " + a.stageName[4..] : "the " + a.stageName;
@@ -946,10 +991,23 @@ public partial class PlayerDesk {
 			case BandVerb.PutOnIce:
 				if (verb == BandVerb.PutOnIce) {
 					RoadBooking b = BookingFor(a);
-					b.TimeOffUntilWeek = ChartWeekNow + 52; b.WeeksRemaining = 0;
+					b.TimeOffUntilWeek = ChartWeekNow + 104; b.WeeksRemaining = 0;
+					a.careerEvents.Add($"{year}: Contract tolled for {m.FullName}'s military service");
 				}
-				after.Add(verb == BandVerb.PutOnIce ? $"{a.stageName} goes quiet until he's home." : "They carry on as they are.");
+				after.Add(verb == BandVerb.PutOnIce ? $"{a.stageName} goes quiet until he's home. The contract tolls for two years." : "They carry on as they are.");
 				break;
+			case BandVerb.Stockpile: {
+				float cost = DraftStockpileCost(year);
+				OfficeExpense(cost);
+				GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
+				string title = CutStockpileMaster(a, m, cost, today, year);
+				AddTrust(m, 0.06f);
+				a.careerEvents.Add($"{year}: Cut emergency stockpile single \"{title}\" before {m.FullName} reported");
+				AddOfficePaper($"Stockpile session · {a.stageName}",
+					$"Spent ${cost:N0} upfront on a marathon date before {m.FullName} left for the service. \"{title}\" is in the vault, ready to schedule without live touring support.");
+				after.Add($"You run the room till midnight and burn ${cost:N0} upfront. \"{title}\" is in the can — ready to release while {m.firstName} is overseas, with no live dates behind it.");
+				break;
+			}
 			case BandVerb.ExerciseOption: {
 				SimulatedArtist solo = FindSpinOut(m);
 				string why = null;
@@ -1039,6 +1097,7 @@ public partial class PlayerDesk {
 			message = $"The television series takes {diary} weeks of {a.stageName}'s year. There's room for {left} more on the road.";
 			return false;
 		}
+		if (BandLife.RealTours && OpenTour(a.artistId)?.Status == TourStatus.Booked) { message = "They have tour dates booked."; return false; }
 		SceneRoomProfile room = null;
 		bool askForResidency = residencyWeeks > 0 && b.ResidencyRoomId == null;
 		List<int> nights = null;
@@ -1195,7 +1254,7 @@ public partial class PlayerDesk {
 		Musician person = local ?? pooled?.person;
 		float skill = person?.technicalSkill ?? Mathf.Clamp(0.62f + 0.12f * BandLife.Normal(key + "|skill"), 0.35f, 0.95f);
 		float reading = person?.sightReading ?? Mathf.Clamp(0.70f + 0.10f * BandLife.Normal(key + "|read"), 0.4f, 1f);
-		string name = person?.FullName ?? string.Join(" ", BandLifeNames.Person(true, key).First, BandLifeNames.Person(true, key).Last);
+		string name = person?.FullName ?? People.Musician($"{BandLife.WorldSeed}|{key}", a.primaryGenre, Label.homeCityId, null, female: false).Full;
 		float travel = driven.Person != null ? StudioDrivenInTravelFee(driven.Hours, driven.Gas) : 0f;
 		float fee = SessionPlayerFee(reading) + travel;
 		if (Label.cashReserves < fee) { message = $"A session man who reads like that costs ${fee:N0}{(travel > 0 ? $", with ${travel:N0} for the drive" : "")}."; return false; }
@@ -1498,11 +1557,51 @@ public partial class PlayerDesk {
 			ReadyYear = w.ReadyDate.year, ReadyMonth = w.ReadyDate.month, ReadyDay = w.ReadyDate.day, Hook = w.Hook, Originality = w.Originality
 		}).ToList(),
 		VisitCounter = visitCounter,
+		WorkDay = musicianWorkDay,
+		RehearsalWeeks = rehearsalWeeks.Where(w => w.ThroughDay >= SceneDay - 14).ToList(),
+		Lessons = lessons.Where(l => l.ThroughDay >= SceneDay).ToList(),
+		SessionWork = sessionWork.ToList(),
+		Remarks = remarks.ToList(),
+		Tours = tours.ToList(),
+		LiveSongs = new Dictionary<string, LiveSongHistory>(liveSongs),
+		TownNights = new Dictionary<string, int>(townNights),
+		TownCircuit = new Dictionary<string, TownCircuit>(townCircuit),
+		RoadLoans = new Dictionary<string, float>(roadLoans),
+		ShortedBy = shortedBy.OrderBy(n => n, StringComparer.Ordinal).ToList(),
+		Promoters = new Dictionary<string, PromoterRecord>(promoters),
+		TownShows = townShows.ToList(),
+		RoadContacts = roadContacts.ToList(),
+		TownCompetitions = townCompetitions.ToList(),
+		Strongholds = new Dictionary<string, TownStronghold>(strongholds),
+		RegionalPromoters = new Dictionary<string, RegionalPromoterStanding>(regionalPromoters),
+		Machine = machine,
 	};
 
 	private void RestoreBandRoom(BandRoomSaveData s) {
 		bandVisits.Clear(); memberTrust.Clear(); roadBookings.Clear(); promisedCredit.Clear(); labelCutInSongsLeft.Clear();
 		knewAndHid.Clear(); requestCooldownWeek.Clear(); sessionPlayers.Clear(); writingSessions.Clear();
+		musicianWorkDay = s?.WorkDay ?? -1;
+		rehearsalWeeks.Clear(); lessons.Clear(); sessionWork.Clear(); remarks.Clear();
+		tours.Clear(); liveSongs.Clear(); townNights.Clear(); shortedBy.Clear(); townCircuit.Clear(); roadLoans.Clear(); promoters.Clear();
+		townShows.Clear(); roadContacts.Clear(); townCompetitions.Clear();
+		strongholds.Clear(); regionalPromoters.Clear();
+		machine = s?.Machine ?? new LabelMachine();
+		tours.AddRange(s?.Tours ?? new List<Tour>());
+		foreach (var pair in s?.LiveSongs ?? new()) liveSongs[pair.Key] = pair.Value;
+		foreach (var pair in s?.TownNights ?? new()) townNights[pair.Key] = pair.Value;
+		foreach (var pair in s?.TownCircuit ?? new()) townCircuit[pair.Key] = pair.Value;
+		foreach (var pair in s?.RoadLoans ?? new()) roadLoans[pair.Key] = pair.Value;
+		foreach (var pair in s?.Promoters ?? new()) promoters[pair.Key] = pair.Value;
+		townShows.AddRange(s?.TownShows ?? new List<TownShow>());
+		roadContacts.AddRange(s?.RoadContacts ?? new List<RoadContact>());
+		townCompetitions.AddRange(s?.TownCompetitions ?? new List<TownCompetition>());
+		foreach (var pair in s?.Strongholds ?? new()) strongholds[pair.Key] = pair.Value;
+		foreach (var pair in s?.RegionalPromoters ?? new()) regionalPromoters[pair.Key] = pair.Value;
+		shortedBy.UnionWith(s?.ShortedBy ?? new List<string>());
+		remarks.AddRange(s?.Remarks ?? new List<ActRemark>());
+		rehearsalWeeks.AddRange(s?.RehearsalWeeks ?? new List<RehearsalWeek>());
+		lessons.AddRange(s?.Lessons ?? new List<MemberArrangement>());
+		sessionWork.AddRange(s?.SessionWork ?? new List<MemberArrangement>());
 		ActiveVisit = null;
 		// A v3 save's acts start counting this year's evidence from now, not from 1960.
 		BandLifeService.BaselineSnapshots(Roster);
@@ -1534,6 +1633,25 @@ public sealed class BandRoomSaveData {
 	public List<PlayerDesk.SessionPlayerBooking> SessionPlayers { get; set; } = new();
 	public List<WritingSessionSaveData> WritingSessions { get; set; } = new();
 	public int VisitCounter { get; set; }
+	/// <summary>The last morning --musician-work closed a day, so a reload doesn't close it twice.</summary>
+	public int WorkDay { get; set; } = -1;
+	public List<RehearsalWeek> RehearsalWeeks { get; set; } = new();
+	public List<MemberArrangement> Lessons { get; set; } = new();
+	public List<MemberArrangement> SessionWork { get; set; } = new();
+	public List<ActRemark> Remarks { get; set; } = new();
+	public List<Tour> Tours { get; set; } = new();
+	public Dictionary<string, LiveSongHistory> LiveSongs { get; set; } = new();
+	public Dictionary<string, int> TownNights { get; set; } = new();
+	public Dictionary<string, TownCircuit> TownCircuit { get; set; } = new();
+	public Dictionary<string, float> RoadLoans { get; set; } = new();
+	public List<string> ShortedBy { get; set; } = new();
+	public Dictionary<string, PromoterRecord> Promoters { get; set; } = new();
+	public List<TownShow> TownShows { get; set; } = new();
+	public List<RoadContact> RoadContacts { get; set; } = new();
+	public List<TownCompetition> TownCompetitions { get; set; } = new();
+	public Dictionary<string, TownStronghold> Strongholds { get; set; } = new();
+	public Dictionary<string, RegionalPromoterStanding> RegionalPromoters { get; set; } = new();
+	public LabelMachine Machine { get; set; } = new();
 }
 
 public sealed class WritingSessionSaveData {
