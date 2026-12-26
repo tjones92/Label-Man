@@ -240,6 +240,7 @@ public sealed partial class StationNetwork {
 	}
 
 	private readonly List<RecordFactors> factorScratch = new();
+	private readonly List<RegionalRecordData> regionalScratch = new();
 	private readonly Dictionary<string, RecordFactors> factorById = new(StringComparer.Ordinal);
 	private readonly Dictionary<Genre, float> genreVitalityCache = new();
 	// Chart-referenced guard scratch: this-week charting-record count per genre vs the year-end slot
@@ -303,14 +304,15 @@ public sealed partial class StationNetwork {
 			&& StationRegionalSupport.StandingCurve == StationRegionalSupport.StandingMode.VolumeSqrt;
 		foreach (MarketRegion region in regions) {
 			if (!stationsByRegion.TryGetValue(region.regionId, out List<RadioStation> roster)) continue;
+			// All reporters (including the shadow meetings) read the same settled regional data.
+			// Keep one slot per single, even when absent, so candidate and draw order never changes.
+			regionalScratch.Clear();
 			int regionLeaderUnits = 0;
-			if (needsRegionLeader) {
-				foreach (RecordFactors f in factorScratch) {
-					if (f.rec.regionalData.TryGetValue(region.regionId, out RegionalRecordData ld)) {
-						int u = RegionalAudience.LocalSignalUnits(ld);
-						if (u > regionLeaderUnits) regionLeaderUnits = u;
-					}
-				}
+			foreach (RecordFactors f in factorScratch) {
+				f.rec.regionalData.TryGetValue(region.regionId, out var local);
+				regionalScratch.Add(local);
+				if (needsRegionLeader && local != null)
+					regionLeaderUnits = Math.Max(regionLeaderUnits, RegionalAudience.LocalSignalUnits(local));
 			}
 			float integration = region.currentIntegration;
 			float rockCrossover = RockCrossover(year);
@@ -412,6 +414,7 @@ public sealed partial class StationNetwork {
 	private void DecideStationPlaylist(RadioStation station, StationRuntime rt, PcgRandom draws, bool readsRegional, bool export,
 			float integration, float rockCrossover, int week, int regionLeaderUnits, float regionalReporterReach) {
 		if (rt == null) return;
+		var scoringStart = SimulationPerformanceProfiler.Begin();
 		Deejay dj = GetDeejay(station.leadDjId);
 		float autonomy = station.djAutonomy;
 		if (StationPicks.DjGenreAffinity) Array.Fill(djLogAffinityScratch, double.NaN);
@@ -456,11 +459,12 @@ public sealed partial class StationNetwork {
 		float[] formatMatches = FormatMatchTable(station.format, station.latinLeaning);
 		bool observeAllBids = visitAudit != null || MeetingSink != null || PickSignalSink != null || SeatAuditSink != null;
 		bool fitPickMode = picks && StationPicks.Score == StationPicks.PickScore.Fit;
+		int scored = 0;
 		for (int fi = 0; fi < factorScratch.Count; fi++) {
 			RecordFactors f = factorScratch[fi];
 			SpinTier prior = rt.TierOf(f.id);
 			bool incumbent = prior != SpinTier.None;
-			f.rec.regionalData.TryGetValue(station.regionId, out RegionalRecordData local);
+			var local = regionalScratch[fi];
 			PlaylistMeeting.Candidate c;
 			if (captureMeeting) {
 				c = new PlaylistMeeting.Candidate();
@@ -477,7 +481,7 @@ public sealed partial class StationNetwork {
 			c.Prior = prior;
 			c.LocalRank = local?.localSalesRank ?? 0;
 			c.ReleaseAge = f.rec.weeksSinceRelease;
-			c.LaunchExposed = RegionalFitExposure.LaunchExposed(f.rec, station.regionId);
+			c.LaunchExposed = RegionalFitExposure.LaunchExposed(local);
 			c.ExposureAge = local?.fitExposureAge ?? 0;
 			c.ExposureCause = local?.fitExposureCause;
 			c.TrialStart = rt.trialStartedWeek.GetValueOrDefault(f.id, -1);
@@ -513,7 +517,8 @@ public sealed partial class StationNetwork {
 				&& PromotionVisits.AllowsServiceAge(f.rec.weeksSinceRelease)
 				&& visits?.Targets(station.stationId, f.id) == true;
 			bool needFitScore = !fitPickMode || c.Admit || c.ActiveTrial || captureAudition || observeAllBids;
-			float candidacy = Candidacy(f, f.quality, formatMatch, station, dj, autonomy, rt, draws, readsRegional, picks, knowsAct,
+			scored++;
+			float candidacy = Candidacy(f, local, formatMatch, station, dj, autonomy, rt, draws, readsRegional, picks, knowsAct,
 				captureAudition, service, regionLeaderUnits, needFitScore, out float pickScore, out bool nameTrial, out var alternate, visitAudit);
 			c.NameTrial = nameTrial;
 			float inertia = 1f + TierInertiaBase(prior) * (0.3f + autonomy * 0.7f);
@@ -549,9 +554,16 @@ public sealed partial class StationNetwork {
 			}
 			ApplyResponseAudition(station, dj, f.rec, c, formatMatch, week);
 		}
+		SimulationPerformanceProfiler.End(SimulationPerformanceProfiler.Phase.PlaylistScoring, scoringStart);
+		SimulationPerformanceProfiler.Count(SimulationPerformanceProfiler.Work.PlaylistMeetings);
+		SimulationPerformanceProfiler.Count(SimulationPerformanceProfiler.Work.PlaylistCandidates, factorScratch.Count);
+		SimulationPerformanceProfiler.Count(SimulationPerformanceProfiler.Work.PlaylistScored, scored);
+		var resolutionStart = SimulationPerformanceProfiler.Begin();
 		var reference = visits?.Admit(meeting);
 		var decision = PlaylistMeeting.Resolve(meeting, recordRejections: MeetingSink != null || ResponseAuditionProbe.Writer != null);
 		decision = FameGatekeepers.ApplyRequestMeetingReplay(meeting, decision);
+		SimulationPerformanceProfiler.End(SimulationPerformanceProfiler.Phase.PlaylistResolution, resolutionStart);
+		using var commitTiming = SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.PlaylistCommit);
 		visits?.Observe(meeting, reference, decision);
 		bool needRequestAudit = requestEvidence?.Count > 0 && export && RequestAuditSink != null;
 		bool needPickOrSeatAudit = export && readsRegional && (PickSignalSink != null || SeatAuditSink != null);
@@ -791,19 +803,19 @@ public sealed partial class StationNetwork {
 	}
 
 	/// <summary>candidacy = formatMatch x qualityTaste x salesSupport x relationship x advocacy x payola x freshness x heatPull x vitality x chartGuard.</summary>
-	private float Candidacy(RecordFactors f, float quality, float formatMatch, RadioStation station, Deejay dj, float autonomy, StationRuntime rt,
+	private float Candidacy(RecordFactors f, RegionalRecordData local, float formatMatch, RadioStation station, Deejay dj, float autonomy, StationRuntime rt,
 			PcgRandom draws, bool readsRegional, bool picks, bool knowsAct, bool captureAudition, bool service, int regionLeaderUnits, bool needFitScore,
 			out float pickScore, out bool nameTrial, out (float Bid, bool OnName) alternate, VisitMechanismAudit visitAudit) {
 		// qualityTaste: the DJ's ear, weighted by autonomy. Boss station (autonomy~0) -> ~1 (neutral).
 		float affinity = dj?.GenreAffinity(f.canonical) ?? 1f;
-		float tasteRead = (0.6f + quality * 0.8f) * affinity;
+		float tasteRead = (0.6f + f.quality * 0.8f) * affinity;
 		float noiseMag = (1f - (dj?.taste ?? 0.5f)) * 0.4f;
 		float judgment = Mathf.Max(0.05f, tasteRead + (draws.Randf() - 0.5f) * 2f * noiseMag);
 		float qualityTaste = Mathf.Lerp(1f, judgment, autonomy);
 
 		// salesSupport: Boss stations follow sales sharply; personality stations tolerate a slow seller.
 		// 5e: the station's own region's sales when --station-regional-support is on; the national ratio otherwise.
-		float support = readsRegional ? StationRegionalSupport.Support(f.rec, f.support, station.regionId, station.stationId, regionLeaderUnits) : f.support;
+		float support = readsRegional ? StationRegionalSupport.LocalSupport(f.rec, f.support, local, station.stationId, regionLeaderUnits) : f.support;
 		float salesSupport = Mathf.Pow(Mathf.Max(0f, support), 1f + (1f - autonomy) * 2f);
 
 		// relationship: cultivation edge (Phase 4 cultivation writes these; 0 until then).
@@ -840,7 +852,7 @@ public sealed partial class StationNetwork {
 		double? cachedHeard = null;
 		float earCarry = 1f;
 		if (StationPicks.EarCarry && StationPicks.Score == StationPicks.PickScore.Fit && SingleCommercialFit.Applies(f.rec)
-			&& (rt.trialStartedWeek.ContainsKey(f.id) || RegionalFitExposure.LaunchExposed(f.rec, station.regionId))) {
+			&& (rt.trialStartedWeek.ContainsKey(f.id) || RegionalFitExposure.LaunchExposed(local))) {
 			AILabel earLabel = ChartManager.Instance?.GetLabelById(f.labelId);
 			double earAbove = HeardLogCached(f, earLabel, station, dj, ref cachedHeard) - (SingleCommercialFit.UnexposedCapLog + (StationPicks.FitBar ?? 0d));
 			earCarry = StationPicks.EarCarryMultiplier(earAbove, weeks, autonomy);
@@ -857,14 +869,14 @@ public sealed partial class StationNetwork {
 				if (visitAudit.Comparing)
 					visitAudit.Factors(f.rec,station,f.support,support,qualityTaste,judgment,autonomy);
 				if (visitAudit.Routing(f.id))
-					visitAudit.Bid(f.id,FitPickScore(f,station,dj,common,knowsAct,false,true,ref cachedHeard,out _,out _));
+					visitAudit.Bid(f.id,FitPickScore(f,local,station,dj,common,knowsAct,false,true,ref cachedHeard,out _,out _));
 			}
 			pickScore = StationPicks.Score switch {
 				StationPicks.PickScore.Ear => common * judgment,
 				// §9x `fit`: the programmer hears the record's commercial connection, noisily (a keyed normal per station and
 				// record), and only records the label serviced to this market at release.
 				StationPicks.PickScore.Fit => needFitScore
-					? FitPickScore(f, station, dj, common, knowsAct, captureAudition, service, ref cachedHeard, out nameTrial, out alternate)
+					? FitPickScore(f, local, station, dj, common, knowsAct, captureAudition, service, ref cachedHeard, out nameTrial, out alternate)
 					: 0f,
 				_ => common * qualityTaste * Mathf.Pow(Mathf.Max(0f, f.support), 1f + (1f - autonomy) * 2f) * relationship * advocacy * payola * f.heatPull
 			};
@@ -888,7 +900,7 @@ public sealed partial class StationNetwork {
 	/// <summary>§9x `fit` pick: the programmer's noisy hearing of the record's commercial connection, among records the label
 	/// serviced to this market at release (and, with the unserviced switch, could not service everywhere); 0 below the bar.
 	/// With a local-rank weight, the order also reads the market's sales rank; an indie tastemaker skips Major records.</summary>
-	private float FitPickScore(RecordFactors f, RadioStation station, Deejay dj, float common, bool knowsAct, bool captureAudition, bool service,
+	private float FitPickScore(RecordFactors f, RegionalRecordData local, RadioStation station, Deejay dj, float common, bool knowsAct, bool captureAudition, bool service,
 			ref double? cachedHeard, out bool nameTrial, out (float Bid, bool OnName) alternate) {
 		nameTrial = false;
 		alternate = default;
@@ -898,7 +910,7 @@ public sealed partial class StationNetwork {
 		bool own = f.rec.baseRecord.isPlayerOwned;
 		if (own) service = PlayerDesk.Instance?.CopyAge(f.rec, station.stationId, station.regionId) != null;
 		// The rep supplies a copy to this programmer only. No change to retail exposure.
-		bool launchExposed = service || !own && RegionalFitExposure.LaunchExposed(f.rec, station.regionId);
+		bool launchExposed = service || !own && RegionalFitExposure.LaunchExposed(local);
 		bool nameCanBridge = FameGatekeepers.RequestExposureBridge;
 		if (!launchExposed && !((knowsAct || captureAudition) && nameCanBridge)) return 0f;
 		bool earEligible = service || launchExposed && (!StationPicks.FitUnserviced || RegionalFitExposure.HeldAtLaunch(f.rec));
@@ -913,7 +925,7 @@ public sealed partial class StationNetwork {
 		double reportDiscount = 0;
 		if (earEligible && StationPicks.FitLocalRank > 0f) {
 			// Store reports affect ordinary fit bids. The programmer can still recognize the act.
-			int rank = f.rec.regionalData.TryGetValue(station.regionId, out RegionalRecordData local) ? local.localSalesRank : 0;
+			int rank = local?.localSalesRank ?? 0;
 			earEligible = rank > 0;
 			if (earEligible) reportDiscount = StationPicks.FitLocalRank * Math.Log(rank);
 		}

@@ -24,9 +24,18 @@ public partial class CompetitorManager {
 		ProgrammeState?.ItemsForArtist(artistId) ?? (IReadOnlyList<ReleaseSlateItem>)Array.Empty<ReleaseSlateItem>();
 	internal void SetProgrammeForChecks(ReleaseProgrammeState state) { ProgrammeState = state; }
 
-	internal float ProgrammeCashReserved(string labelId) => ProgrammeState?.ItemsForLabel(labelId)
-		.Where(i => LabelReleaseProgramme.IsOpen(i) && i != issuingSlateItem)
-		.Sum(i => i.ReservedProduction + i.ReservedMarketing + i.ReservedPressing) ?? 0f;
+	internal float ProgrammeCashReserved(string labelId) {
+		if (ProgrammeState == null) return 0f;
+		var items = ProgrammeState.ItemsForLabel(labelId);
+		// Match Enumerable.Sum(float): float per item, double accumulator, original slate order.
+		double total = 0;
+		for (int i = 0; i < items.Count; i++) {
+			var item = items[i];
+			if (item != issuingSlateItem && LabelReleaseProgramme.IsOpen(item))
+				total += item.ReservedProduction + item.ReservedMarketing + item.ReservedPressing;
+		}
+		return (float)total;
+	}
 
 	private ProgrammeClock ProgrammeClockFor(SimulatedArtist artist) {
 		if (!ProgrammeState.Clocks.TryGetValue(artist.artistId, out var clock)) {
@@ -109,6 +118,7 @@ public partial class CompetitorManager {
 		ProgrammeState?.Items.Any(i => i.PreparedRecord?.recordId == recordId) == true;
 
 	private bool PrepareSlateMaster(AILabel label, SimulatedArtist artist, GameDate date, ReleaseSlateItem item) {
+		using var timing = SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.ProgrammePreparation);
 		if (ProfessionalWritingMarket.AwaitingCommission(item)) return false;
 		preparingSlateItem = item;
 		try { return PrepareSlateMasterCore(label, artist, date, item); }
@@ -124,7 +134,9 @@ public partial class CompetitorManager {
 			if (trace) StatureReplayDiagnostics.Mark("prepare:material:" + item.Id + ":" + item.MaterialSearch?.State);
 			if (item.MaterialSearch?.State == ProgrammeMaterialState.Pending && !LabelReleaseProgramme.ProjectJudgementEnabled) return false;
 		}
-		bool projectApproved = ReviewProgrammeProject(label, planningArtist, date, item);
+		bool projectApproved;
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.ProgrammeProjectReview))
+			projectApproved = ReviewProgrammeProject(label, planningArtist, date, item);
 		if (trace) StatureReplayDiagnostics.Mark("prepare:review:" + item.Id + ":" + projectApproved + ":" + item.ProjectReview?.Action);
 		if (!projectApproved) return false;
 		issuingSlateItem = item;
@@ -141,7 +153,8 @@ public partial class CompetitorManager {
 			plan.format = item.Format;
 			plan.strategy = item.Format == ReleaseFormat.Single ? ReleaseStrategy.OrphanSingle : ReleaseStrategy.AlbumStandalone;
 			if (item.Format == ReleaseFormat.Album && LabelReleaseProgramme.LpAssemblyEnabled) {
-				item.LpAssembly = BuildLpAssembly(label, artist, decisionArtist, date.year, decision, item);
+				using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.ProgrammeLpAssembly))
+					item.LpAssembly = BuildLpAssembly(label, artist, decisionArtist, date.year, decision, item);
 				if (trace) StatureReplayDiagnostics.Mark($"prepare:assembly:{item.Id}:net={item.LpAssembly.ProjectedNet:R}");
 				plan.projectedAlbumStandaloneNet = item.LpAssembly.ProjectedNet;
 				// The assembly prior carries no portfolio credit, so there is none for the gate to remove; nor does it
@@ -153,7 +166,10 @@ public partial class CompetitorManager {
 			}
 			if (item.Format == ReleaseFormat.Album) plan.projectedAlbumNet = plan.projectedAlbumStandaloneNet;
 			if (!PassesReleaseProfitGate(label, artist, date.year, selection.Genre, plan, undoSupplyOnFailure: brief == null)) return false;
-			Record master = GenerateRecordFromArtist(label, planningArtist, date.year, item.Format, judgedOrphan: item.Format == ReleaseFormat.Single);
+			Record master;
+			using (SimulationPerformanceProfiler.Measure(item.Format == ReleaseFormat.Single
+				? SimulationPerformanceProfiler.Phase.ProgrammeSingleRecording : SimulationPerformanceProfiler.Phase.ProgrammeAlbumRecording))
+				master = GenerateRecordFromArtist(label, planningArtist, date.year, item.Format, judgedOrphan: item.Format == ReleaseFormat.Single);
 			if (trace) StatureReplayDiagnostics.Mark("prepare:record:" + item.Id + ":" + master?.recordId);
 			if (master == null) return false;
 			if (brief == null) ApplyProjectGenre(master, selection.Genre, artist.primaryGenre);
@@ -310,6 +326,7 @@ public partial class CompetitorManager {
 			(format == ReleaseFormat.Album || Math.Abs(i.IntendedWeek - week) < LabelReleaseProgramme.SingleGapWeeks(artist, pipelineWeek, label)));
 
 	private void PlanProgramme(AILabel label, GameDate date, int? from = null) {
+		using var timing = SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.ProgrammePlanning);
 		// Snapshot today's national following once; future intentions must not read future audiences.
 		float nationalSingleOrders = ProgrammeFollowUpScheduling.Enabled ? ProgrammeNationalAudienceOrders() : 0f;
 		Dictionary<(string LabelId, string ArtistId, int IntendedYear, int Week), float> judgeCache =
@@ -571,9 +588,11 @@ public partial class CompetitorManager {
 		if (!ProgrammeState.PlannedThrough.ContainsKey(label.labelId)) PlanProgramme(label, date, pipelineWeek);
 		if (StatureReplayDiagnostics.Observer != null && label.labelId == "label_0001") StatureReplayDiagnostics.Mark("programme:planned");
 		SeedOpeningCatalogue();
-		PlanBreakoutFollowUps(label);
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.ProgrammeBreakouts))
+			PlanBreakoutFollowUps(label);
 		ProfessionalWritingMarket.ReconsiderPlanReminders(label, date, pipelineWeek);
-		ReviewProgrammeMaterialSearches(label, date);
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.ProgrammeMaterialSearch))
+			ReviewProgrammeMaterialSearches(label, date);
 		if (StatureReplayDiagnostics.Observer != null && label.labelId == "label_0001") StatureReplayDiagnostics.Mark("programme:material-reviewed");
 		var remainingSlots = new Dictionary<ReleaseFormat, int>();
 		var preparationSlots = new Dictionary<ReleaseFormat, int>();
@@ -754,6 +773,7 @@ public partial class CompetitorManager {
 	private string lastProgrammeIssueRefusal;
 
 	private bool IssueSlate(AILabel label, SimulatedArtist artist, ReleaseSlateItem item, GameDate date, Dictionary<ReleaseFormat, int> remainingSlots) {
+		using var timing = SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.ProgrammeIssue);
 		if (item.PreparedRecord == null || pipelineWeek < LabelReleaseProgramme.EarliestIssueWeek(item)) return false;
 		// An idle slot may issue before the reserved date. Requote the actual launch window and live cash,
 		// excluding this item's old holds; a future booking cannot authorize an unfunded launch today.

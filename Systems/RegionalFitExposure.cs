@@ -125,7 +125,9 @@ public static class RegionalFitExposure {
 	/// <summary>§9x: whether the region is in the record's launch footprint (where the label's promotion reached at release).
 	/// Every region when the switch is off.</summary>
 	public static bool LaunchExposed(RecordRuntimeData record, string regionId) =>
-		!Enabled || !record.regionalData.TryGetValue(regionId, out RegionalRecordData data) || data.fitExposureAge == 0;
+		!Enabled || !record.regionalData.TryGetValue(regionId, out RegionalRecordData data) || LaunchExposed(data);
+
+	internal static bool LaunchExposed(RegionalRecordData data) => !Enabled || data == null || data.fitExposureAge == 0;
 
 	/// <summary>§9x: whether the label could not service the record everywhere at release (some region held at launch).
 	/// A region exposed later by the spread rules is still read as held.</summary>

@@ -5,7 +5,18 @@ public static class SimulationPerformanceProfiler {
 	public enum Phase { RecordState, RegionalDemand, MarketClearing, Restock, Playlists, RegionalState, ChartRanking,
 		RevenueMemory, ReleaseDecisions, MaterialSelection, RoomAdvance, RoomCalendar, SceneEcosystem,
 		PopulationOwnership, PopulationExits, PopulationFormation, PopulationProspects, SceneWindows, CompetitorMonth,
-		TownTravel, DeskRefresh, DaySettlement, DawnAutosave }
+		TownTravel, DeskRefresh, DaySettlement, DawnAutosave,
+		// CompetitorWeek also contains the existing DueAlbumProjects span.
+		WritingMarket, WeeklyReleases, SoundtrackOrigination, RecordCampaigns, MasterDeals, TownHitLines, Backers, ChartProvenLines,
+		// Within WritingMarket, then WeeklyReleases. ProgrammePoolFilter runs inside ProgrammeMaterialSearch.
+		WritingDemoSupply, WritingReturningClients, ProgrammeMaintenance, ProgrammePlanning, ProgrammeBreakouts,
+		ProgrammeMaterialSearch, ProgrammePoolFilter, ProgrammePreparation, ProgrammeProjectReview,
+		ProgrammeLpAssembly, ProgrammeSingleRecording, ProgrammeAlbumRecording, ProgrammeIssue, ProgrammeResources,
+		// ProfessionalVisibility can be reached from multiple callers. The three playlist phases are siblings.
+		ProfessionalVisibility, PlaylistScoring, PlaylistResolution, PlaylistCommit, CellExposure, BandLifeWeek, AiTouring,
+		AlbumTrackTitles, AlbumTrackMaterial, AlbumTrackMetadata }
+	public enum Work { WriterQuotes, ProgrammePoolEntries, ProgrammePoolAccessible, VisibilityEntries,
+		VisibilityAccepted, PlaylistMeetings, PlaylistCandidates, PlaylistScored, TouringActWeeks, AlbumTrackAttempts }
 	// The original coarse spans, kept in their CSV column order.
 	private enum Span { SimulateWeek, CalculateLabelRevenue, RecordLookup, AlbumUpdate, DueAlbumProjects, CaptureWeek,
 		FreezeSettlement, BookSettlement, SettlementAuditEvent, GenreMomentum, CullDeadRecords, PopulationLifecycle,
@@ -26,6 +37,7 @@ public static class SimulationPerformanceProfiler {
 	public static Scope Measure(Phase phase) => new(phase);
 	private static readonly long[] phaseTicks = new long[System.Enum.GetValues<Phase>().Length];
 	private static readonly long[] phaseBytes = new long[phaseTicks.Length];
+	private static readonly long[] work = new long[System.Enum.GetValues<Work>().Length];
 	private static readonly long[] spanTicks = new long[System.Enum.GetValues<Span>().Length];
 	private static readonly long[] spanBytes = new long[spanTicks.Length];
 	public static void End(Phase phase, Stamp start) => Add(phaseTicks, phaseBytes, (int)phase, start);
@@ -33,6 +45,15 @@ public static class SimulationPerformanceProfiler {
 	/// <summary>MB allocated on the calling thread inside each phase (inclusive of nested phases).</summary>
 	public static double[] TakePhaseAllocatedMBAndReset() => TakeMB(phaseBytes);
 	public static string[] PhaseNames => System.Enum.GetNames<Phase>();
+	public static string[] WorkNames => System.Enum.GetNames<Work>();
+	public static void Count(Work kind, int count = 1) {
+		if (Enabled) work[(int)kind] += count;
+	}
+	public static long[] TakeWorkAndReset() {
+		var counts = (long[])work.Clone();
+		System.Array.Clear(work);
+		return counts;
+	}
 	public static string[] SpanNames => System.Enum.GetNames<Span>();
 	public static double[] TakeSpanAllocatedMBAndReset() => TakeMB(spanBytes);
 

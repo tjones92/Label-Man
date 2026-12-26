@@ -1007,19 +1007,28 @@ public partial class CompetitorManager : Node {
 		// state, spillover, or responsive-memory observations.
 		if (!GenreMarketV2.Enabled) ProcessWeeklyRevenue(CreateLegacyRevenueSettlement(date));
 		pipelineWeek++;
-		ProfessionalWritingMarket.Advance(pipelineWeek, date);
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.WritingMarket))
+			ProfessionalWritingMarket.Advance(pipelineWeek, date);
 		StatureReplayDiagnostics.Mark("competitor:writing-complete");
 		ResetWeeklyReleaseCounters();
 		ProcessDueAlbumProjects(date);
 		StatureReplayDiagnostics.Mark("competitor:due-albums-complete");
-		ProcessWeeklyReleases(date);
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.WeeklyReleases))
+			ProcessWeeklyReleases(date);
 		StatureReplayDiagnostics.Mark("competitor:releases-complete");
-		ProcessWeeklySoundtrackOrigination(date);
-		if (RecordCampaignSpend.Enabled) ProcessRecordCampaigns();
-		AiMasterDeals.ProcessWeek(this, date);
-		PlaceTownHitLines();
-		AiBackers.ProcessWeek(this, date);
-		PlaceChartProvenLinesWeekly();
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.SoundtrackOrigination))
+			ProcessWeeklySoundtrackOrigination(date);
+		if (RecordCampaignSpend.Enabled)
+			using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.RecordCampaigns))
+				ProcessRecordCampaigns();
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.MasterDeals))
+			AiMasterDeals.ProcessWeek(this, date);
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.TownHitLines))
+			PlaceTownHitLines();
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.Backers))
+			AiBackers.ProcessWeek(this, date);
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.ChartProvenLines))
+			PlaceChartProvenLinesWeekly();
 		StatureReplayDiagnostics.Mark("competitor:complete");
 	}
 
@@ -1989,7 +1998,9 @@ public partial class CompetitorManager : Node {
 	
 	private void ProcessWeeklyReleases(GameDate date) {
 		int releasesThisWeek = 0;
-		if (LabelReleaseProgramme.Enabled) MaintainProgramme();
+		if (LabelReleaseProgramme.Enabled)
+			using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.ProgrammeMaintenance))
+				MaintainProgramme();
 		StatureReplayDiagnostics.Mark("competitor:programme-maintained");
 		foreach (var label in aiLabels) {
 			if (!label.IsActive) continue;
@@ -2000,7 +2011,8 @@ public partial class CompetitorManager : Node {
 				int attemptsBefore = WeeklyReleaseRollsFired, successesBefore = WeeklySuccessfulReleases;
 				ProcessReleaseProgramme(label, date);
 				if (StatureReplayDiagnostics.Observer != null) StatureReplayDiagnostics.Mark("release-label:" + label.labelId);
-				EmitProgrammeResources(label, date, attemptsBefore, successesBefore);
+				using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.ProgrammeResources))
+					EmitProgrammeResources(label, date, attemptsBefore, successesBefore);
 				continue;
 			}
 
@@ -4742,9 +4754,12 @@ public partial class CompetitorManager : Node {
 			planSlots = AlbumMaterialPlanner.ExpandSlots(plan, artist.artistId, albumRecordId);
 		}
 		for (int attemptedSlot = 0; attemptedSlot < nonSingleTarget; attemptedSlot++) {
+			SimulationPerformanceProfiler.Count(SimulationPerformanceProfiler.Work.AlbumTrackAttempts);
 			float trackQuality = Mathf.Clamp(artistTalent * originalMaterialScale + label.productionQuality * 0.12f
 				+ (float)GameRandom.RandRange(-0.16 * trackSpread, 0.12 * trackSpread), 0.12f, 0.95f);
-			string trackTitle = NameGenerator.Instance?.GenerateSongTitle(artist.primaryGenre, year, artist.artistId) ?? $"Album Track {nonSingleTracks.Count + 1}";
+			string trackTitle;
+			using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.AlbumTrackTitles))
+				trackTitle = NameGenerator.Instance?.GenerateSongTitle(artist.primaryGenre, year, artist.artistId) ?? $"Album Track {nonSingleTracks.Count + 1}";
 			(float hook, float production, float dance) = useStructuredPromoTracks
 				? GetDeterministicTrackTraits(trackQuality, trackTitle, artist.primaryGenre)
 				: (0f, 0f, 0f);
@@ -4778,16 +4793,18 @@ public partial class CompetitorManager : Node {
 				SelectedSongMaterial trackMaterial;
 				ProfessionalSongBalance.ChoosingAlbumFiller = true;
 				try {
-					trackMaterial = SongMaterialSelectionService.ChooseMaterial(
-						label, artist, trackKey, artist.primaryGenre, year, albumChartWeek, forcedSource);
+					using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.AlbumTrackMaterial))
+						trackMaterial = SongMaterialSelectionService.ChooseMaterial(
+							label, artist, trackKey, artist.primaryGenre, year, albumChartWeek, forcedSource);
 				} finally { ProfessionalSongBalance.ChoosingAlbumFiller = false; }
 				if (PolarSongBehavior.UsePolarFitSelection && trackMaterial == null) continue;
 				if (sound != null) track.danceability = ActPersona.Dance(sound, (float)BandLife.Unit(trackKey.recordId+"|dance"),
 					trackMaterial?.PolarProposal?.taxonomy ?? trackMaterial?.Song?.demoTaxonomy);
 				SongMaterialApplicationService.ApplyIdentityToAlbumTrack(track, trackMaterial);
-				PolarSongMetadataService.RegisterTrack(track, trackMaterial?.Song, trackKey.recordId, artist.artistId,
-					openingDate.year > 0 ? openingDate : TimeManager.Instance?.CurrentDate ?? default,
-					proposal: PolarSongBehavior.UsePolarFitSelection ? trackMaterial?.PolarProposal : null);
+				using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.AlbumTrackMetadata))
+					PolarSongMetadataService.RegisterTrack(track, trackMaterial?.Song, trackKey.recordId, artist.artistId,
+						openingDate.year > 0 ? openingDate : TimeManager.Instance?.CurrentDate ?? default,
+						proposal: PolarSongBehavior.UsePolarFitSelection ? trackMaterial?.PolarProposal : null);
 				SongMaterialSelectionService.ObserveMasterAssignment(artist, trackKey, trackMaterial, "albumTrack");
 			}
 			nonSingleTracks.Add(track);

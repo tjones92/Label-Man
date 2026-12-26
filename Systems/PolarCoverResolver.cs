@@ -20,13 +20,14 @@ public static class PolarCoverResolver {
 		bool instrumentalReading = LiveRepertoire.AuditPhase>=1 && act.hasKnownPerformers && !act.hasVocalist;
 		bool explicitInstrumental = instrumentalReading || source.vocalPresence == SongVocalPresence.Instrumental || (source.lyricModes??Array.Empty<SongLyricMode>()).Contains(SongLyricMode.Instrumental);
 		var candidates = Candidates(table, explicitInstrumental, LiveRepertoire.AuditPhase>=1, family, year, heard.archetype);
-		SongTaxonomy best = null; SongProfile bestProfile = null;
+		PolarArchetypeRow bestRow = null;
+		SongProfile bestProfile = null, scratch = null;
 		float bestDistance = float.PositiveInfinity; ulong bestTie = ulong.MaxValue;
 		float lyricFlipStretch = table.N("lyricFlipStretch"), lyricFlipReach = table.N("lyricFlipReach"), nearTie = table.N("nearTie");
 		float identityWeight = table.N("resolverIdentityWeight"), executionWeight = table.N("resolverExecutionWeight");
 		ulong tiePrefix = AppendHash(14695981039346656037UL, plannedMasterId + "|");
 		// Rows differ only in archetype/pace/mood. Everything else on the reading is the same for each row, so one
-		// template carries it and Derive is prepared once; a row's own taxonomy is built only when it leads.
+		// template carries it and Derive is prepared once. Only the winner needs its own taxonomy.
 		SongTaxonomy template = null;
 		SongProfileDeriver.Prepared prepared = null;
 		foreach (var row in candidates) {
@@ -47,7 +48,8 @@ public static class PolarCoverResolver {
 						new[] { SongLyricMode.DemandBoast, SongLyricMode.CallAndResponse } : new[] { SongLyricMode.DemandBoast };
 				prepared = SongProfileDeriver.Prepare(song, template, table);
 			}
-			var realized = SongProfileDeriver.Derive(prepared, archetype, projectGenre); realized.plasticity = heard.plasticity;
+			var realized = SongProfileDeriver.DeriveInto(prepared, archetype, projectGenre, scratch ??= new SongProfile());
+			realized.plasticity = heard.plasticity;
 			if (PolarMaterialFit.IdentityDistance(realized.axes, heard.axes, table) > heard.plasticity * act.interpretiveReach) continue;
 			float demandDistance = 0;
 			for (int i = 0; i < SongProfile.DemandCount; i++) { float d = realized.axes[i] - pulled.axes[i]; demandDistance += d * d; }
@@ -58,13 +60,20 @@ public static class PolarCoverResolver {
 			if (creative != null) distance += ActPersona.Distance(creative, row.Pace, archetype);
 			ulong tie = AppendHash(tiePrefix, row.Name);
 			if (distance < bestDistance - nearTie || (Math.Abs(distance - bestDistance) <= nearTie && tie < bestTie)) {
-				bestDistance = distance; bestTie = tie; bestProfile = realized;
-				best = template.ShallowCopy(); best.archetype = archetype; best.pace = row.Pace; best.mood = row.Mood;
+				bestDistance = distance; bestTie = tie; bestRow = row;
+				// Keep the leader intact. Its predecessor can score the next candidate.
+				scratch = bestProfile;
+				bestProfile = realized;
 			}
 		}
 		// Empty/era-ineligible pools return an explicit straight-reading proposal, never invent a standard.
-		bool fallback = best == null;
-		best = (best ?? source).Copy();
+		bool fallback = bestRow == null;
+		var best = (fallback ? source : template).Copy();
+		if (!fallback) {
+			best.archetype = ParseArchetype(bestRow.Name);
+			best.pace = bestRow.Pace;
+			best.mood = bestRow.Mood;
+		}
 		if (fallback && explicitInstrumental) {
 			best.MarkInstrumental();
 			bestProfile = SongProfileDeriver.Derive(song, best, table);

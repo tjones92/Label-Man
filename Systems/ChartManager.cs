@@ -1623,7 +1623,8 @@ public partial class ChartManager : Node {
 			}
 		}
 		// --cell-exposure: the week's hearing goes into each act's demographic cells. Off: nothing.
-		CellExposure.Settle(currentChartWeek, year, allRegions, stationNetwork, ArtistManager.Instance);
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.CellExposure))
+			CellExposure.Settle(currentChartWeek, year, allRegions, stationNetwork, ArtistManager.Instance);
 
 		// === STEP 4: Calculate chart points ===
 		RegionalRadioBuildObserve.Flush();

@@ -120,6 +120,8 @@ public static class AiTouringService {
 	/// <summary>Weekly AI touring pass called from BandLifeService.OnWeek when --ai-touring is enabled.</summary>
 	public static void OnActWeek(SimulatedArtist a, List<Musician> present, float roadLoad, int releasesNow, int year, int week) {
 		if (!BandLife.AiTouring || a == null || a.isPlayerOwned || present == null || present.Count == 0) return;
+		using var timing = SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.AiTouring);
+		SimulationPerformanceProfiler.Count(SimulationPerformanceProfiler.Work.TouringActWeeks);
 
 		int chartWeek = ChartManager.Instance?.GetCurrentChartWeek() ?? week;
 		int onChart = 0;

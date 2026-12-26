@@ -216,9 +216,14 @@ public static class StationRegionalSupport {
 	/// local sales.</summary>
 	public static float Support(RecordRuntimeData record, float nationalSupport, string regionId, string stationId, int regionLeaderUnits = 0) {
 		if (!Enabled || record?.regionalData == null) return nationalSupport;
+		record.regionalData.TryGetValue(regionId, out var data);
+		return LocalSupport(record, nationalSupport, data, stationId, regionLeaderUnits);
+	}
+
+	internal static float LocalSupport(RecordRuntimeData record, float nationalSupport, RegionalRecordData data, string stationId, int regionLeaderUnits) {
+		if (!Enabled) return nationalSupport;
 		bool unsoldFloor = UnsoldReadsFloor && Mode == SupportMode.Standing;
-		if (!record.regionalData.TryGetValue(regionId, out RegionalRecordData data)) return unsoldFloor ? StandingFloor : nationalSupport;
-		if (data.localPeakUnits <= 0) return unsoldFloor ? StandingFloor : nationalSupport;
+		if (data == null || data.localPeakUnits <= 0) return unsoldFloor ? StandingFloor : nationalSupport;
 		float localUnits = RegionalAudience.LocalSignalUnits(data);
 		float ratio = Mathf.Clamp(localUnits / (float)data.localPeakUnits, 0f, 1f);
 		if (Mode == SupportMode.Ratio) return ratio;

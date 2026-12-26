@@ -123,34 +123,40 @@ namespace LabelMan.Naming {
 		public string FillConstraint(string symbol, NamingContext ctx) {
 			if (!_constraintSets.TryGetValue(symbol, out var all)) return null;
 			var genre = Models.Genres.Get(ctx.Genre);
-			// candidate list: gate + satisfiable, sorted simplest-last for graceful fallback
-			var cands = new List<ConstraintTemplate>();
-			foreach (var t in all)
-				if (t.WeightIn(ctx.Year) > 0 && Templates.GatePasses(t, ctx, genre) && Templates.SatisfiableFor(t, genre)) cands.Add(t);
-			if (cands.Count == 0) return "";
-			// weighted pick, then fall through to progressively simpler candidates. A family act leans
-			// hard on its kin billing ("The Hart Brothers"); everything else keeps its authored weight.
+			// Cache the effective weights once. Keep the index into the authored list so the
+			// usual small pools need no heap storage.
+			const int StackLimit = 128;
+			Span<(int Index, double Weight)> pool = all.Count <= StackLimit
+				? stackalloc (int, double)[all.Count] : new (int, double)[all.Count];
+			int count = 0;
 			bool family = ctx.Lineup?.Family == true;
-			var ordered = SortByWeight(cands, ctx.Year, ctx.Rng, family ? t => t.Cast.Family ? 6.0 : 1.0 : null);
-			foreach (var t in ordered) {
-				string s = Templates.Fill(t, ctx, genre);
+			for (int i = 0; i < all.Count; i++) {
+				var t = all[i];
+				double weight = t.WeightIn(ctx.Year);
+				if (weight > 0 && Templates.GatePasses(t, ctx, genre) && Templates.SatisfiableFor(t, genre))
+					pool[count++] = (i, family && t.Cast.Family ? weight * 6.0 : weight);
+			}
+			// Fill uses the same RNG. Consume the entire weighted shuffle up front (even
+			// the last draw), but only resolve the next pick when a fill fails.
+			Span<double> draws = count <= StackLimit ? stackalloc double[count] : new double[count];
+			for (int i = 0; i < count; i++) draws[i] = ctx.Rng.NextDouble();
+			pool = pool[..count];
+			foreach (double draw in draws) {
+				// Preserve the summation order and rounding of the original shuffle.
+				double total = 0;
+				foreach (var entry in pool) total += entry.Weight;
+				double roll = draw * total;
+				int idx = 0;
+				for (; idx < pool.Length - 1; idx++) {
+					roll -= pool[idx].Weight;
+					if (roll <= 0) break;
+				}
+				string s = Templates.Fill(all[pool[idx].Index], ctx, genre);
 				if (!string.IsNullOrEmpty(s)) return s;
+				pool[(idx + 1)..].CopyTo(pool[idx..]);
+				pool = pool[..^1];
 			}
 			return "";
-		}
-
-		private static List<ConstraintTemplate> SortByWeight(List<ConstraintTemplate> cands, int year, IRandom rng, Func<ConstraintTemplate, double> boost = null) {
-			// weighted shuffle: draw without replacement by weight, so the first pick honors weights
-			var pool = new List<ConstraintTemplate>(cands);
-			var outp = new List<ConstraintTemplate>(cands.Count);
-			double W(ConstraintTemplate t) => t.WeightIn(year) * (boost?.Invoke(t) ?? 1.0);
-			while (pool.Count > 0) {
-				double total = 0; foreach (var t in pool) total += W(t);
-				double roll = rng.NextDouble() * total; int idx = pool.Count - 1;
-				for (int i = 0; i < pool.Count; i++) { roll -= W(pool[i]); if (roll <= 0) { idx = i; break; } }
-				outp.Add(pool[idx]); pool.RemoveAt(idx);
-			}
-			return outp;
 		}
 
 		public IEnumerable<string> AvailableSymbols => Grammar.Symbols.OrderBy(s => s);

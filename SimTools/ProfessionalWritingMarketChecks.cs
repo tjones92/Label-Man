@@ -15,6 +15,19 @@ public static class ProfessionalWritingMarketChecks {
 		var artist = label.roster[0]; var other = rival.roster[0];
 		var date = TimeManager.Instance.CurrentDate;
 		var state = ProfessionalWritingMarket.State;
+		void CheckQuotes(AILabel client, SimulatedArtist act) {
+			var offers = ProfessionalWritingMarket.Offers(client, act);
+			Check(ProfessionalWritingMarket.FirstAvailableOfferWriter(client, act) == offers.FirstOrDefault(o => o.Available)?.WriterId,
+				"Shortlist winner matches the ranked offer list");
+			var listed = offers.ToDictionary(o => o.WriterId);
+			foreach (string id in ProfessionalWritingMarket.State.Suppliers.Keys) {
+				listed.TryGetValue(id, out var expected);
+				var direct = ProfessionalWritingMarket.OfferFor(client, act, id);
+				Check(JsonSerializer.Serialize(direct, opts) == JsonSerializer.Serialize(expected, opts),
+					"Individual quote and availability match the full market for " + id);
+			}
+		}
+		CheckQuotes(label, artist);
 		var offer = ProfessionalWritingMarket.Offers(label, artist).First(o => o.Available && CompositionCatalogService.AllSongs.Any(s =>
 			s.originKind == SongOriginKind.ProfessionalOffice && ProfessionalWritingMarket.SupplierFor(s) == o.WriterId && ProfessionalWritingMarket.CanLicense(s, rival, other)));
 		var backCatalogue = CompositionCatalogService.AllSongs.First(s => s.originKind == SongOriginKind.ProfessionalOffice &&
@@ -25,11 +38,14 @@ public static class ProfessionalWritingMarketChecks {
 		Check(price == ProfessionalWritingMarket.LicenseFee(backCatalogue, rival, other), "Fees do not reveal hidden song quality");
 		backCatalogue.commercialHook = hook;
 		Check(ProfessionalWritingMarket.TryContract(label, offer.WriterId, WritingContractKind.Exclusive, out _), "Sign capacity contract");
+		CheckQuotes(label, artist);
+		CheckQuotes(rival, other);
 		Check(!ProfessionalWritingMarket.TryContract(rival, offer.WriterId, WritingContractKind.Preferred, out _), "Conflicting supplier contract refused");
 		Check(ProfessionalWritingMarket.CanLicense(backCatalogue, rival, other), "Exclusivity excludes pre-existing songs");
 		Check(!ProfessionalWritingMarket.TryCommission(rival, other, offer.WriterId, date, out _, out _), "Rival cannot buy reserved capacity");
 		float cash = label.cashReserves;
 		Check(ProfessionalWritingMarket.TryCommission(label, artist, offer.WriterId, date, out var order, out _), "New writing assignment starts");
+		CheckQuotes(label, artist);
 		Check(order.SongId == null && order.Status == WritingOrderStatus.Pending, "A commission has no preselected song");
 		Check(Math.Abs(cash - label.cashReserves - order.Fee) < 1, "Commission charged once");
 		cash = label.cashReserves;
@@ -44,6 +60,7 @@ public static class ProfessionalWritingMarketChecks {
 		ProfessionalWritingMarket.Restore(JsonSerializer.Deserialize<ProfessionalWritingMarketState>(pending, opts));
 		Check(pending == JsonSerializer.Serialize(ProfessionalWritingMarket.State, opts), "Pending work and contracts round-trip exactly");
 		state = ProfessionalWritingMarket.State;
+		CheckQuotes(label, artist);
 		order = state.Orders.First(o => o.Id == order.Id);
 		ProfessionalWritingMarket.Advance(order.DeliveryWeek, order.DueDate);
 		Check(order.Status == WritingOrderStatus.Delivered, "Dated delivery");
@@ -67,6 +84,14 @@ public static class ProfessionalWritingMarketChecks {
 		Check(!ProfessionalWritingMarket.CanAiCommission(label, artist), "AI commission interval survives recording and applies across suppliers");
 		label.isPlayerOwned = true;
 		Check(!ProfessionalWritingMarket.Visible(new[] {song}, label, artist).Any(), "Recorded songs leave the professional first-recording market");
+		Check(ProfessionalWritingMarket.CanLicense(song, label, artist), "An owner can still use its recorded song");
+		var pool = new[] { song, backCatalogue, song, backCatalogue };
+		cash = rival.cashReserves;
+		rival.cashReserves = -1;
+		Check(!ProfessionalWritingMarket.Visible(pool, rival, other).Any(), "An unfunded client cannot buy from the pool");
+		rival.cashReserves = cash;
+		Check(ProfessionalWritingMarket.Visible(pool, rival, other).SequenceEqual(new[] { backCatalogue, backCatalogue }),
+			"A new search reads fresh cash and keeps eligible entries in draw order");
 		var record = new Record { recordId = "market-check-hit", labelId = label.labelId, artistId = artist.artistId, songId = song.songId };
 		var hit = new RecordRuntimeData { baseRecord = record, currentPosition = 20 };
 		ProfessionalWritingMarket.ObserveChart(new[] { hit, hit });

@@ -33,7 +33,12 @@ public static class ProfessionalWritingMarket {
 		var partner = Writer(writer.teamPartnerId);
 		if (partner?.teamPartnerId == id) yield return partner;
 	}
-	private static bool ActiveSupplier(string id, int year) => Members(id).Any() && Members(id).All(w => Active(w, year));
+	private static bool ActiveSupplier(string id, int year) {
+		var lead = Writer(id);
+		if (!Active(lead, year)) return false;
+		var partner = Writer(lead.teamPartnerId);
+		return partner?.teamPartnerId != id || Active(partner, year);
+	}
 	private static string PartnershipKey(string label, string artist, string writer) => label + "|" + artist + "|" + writer;
 	private static ProfessionalWritingPartnership Partnership(string label, string artist, string writer, bool create = false) {
 		if (State == null || writer == null) return null;
@@ -86,8 +91,15 @@ public static class ProfessionalWritingMarket {
 	}
 	internal static void Restore(ProfessionalWritingMarketState saved) { RequireSaved(saved); State = saved; }
 
-	private static bool Affordable(AILabel label, float fee) => label?.IsActive == true && float.IsFinite(fee) && fee >= 0 &&
-		label.cashReserves - (label.isPlayerOwned ? 0 : EconomicLabelLifecycle.CommitmentReserve(label, false)) >= fee;
+	private static bool Affordable(AILabel label, float fee) {
+		float? cash = null;
+		return Affordable(label, fee, ref cash);
+	}
+	private static bool Affordable(AILabel label, float fee, ref float? cash) {
+		if (label?.IsActive != true || !float.IsFinite(fee) || fee < 0) return false;
+		cash ??= label.cashReserves - (label.isPlayerOwned ? 0 : EconomicLabelLifecycle.CommitmentReserve(label, false));
+		return cash.Value >= fee;
+	}
 	private static void Pay(AILabel label, float fee) {
 		if (CompetitorManager.Instance != null) CompetitorManager.Instance.RecordExpense(label, fee, LabelCashKind.OtherOperating);
 		else { LabelCompanyAccounts.ChangeCash(label, -fee, LabelCashKind.OtherOperating); label.monthlyExpenses += fee; }
@@ -108,23 +120,35 @@ public static class ProfessionalWritingMarket {
 			d.Status is WritingDemoStatus.Licensed or WritingDemoStatus.Recorded && (d.Status == WritingDemoStatus.Recorded || d.HoldUntilWeek >= Week)) return 0;
 		return Rate(SupplierFor(song), false);
 	}
+	private static WritingOffer Quote(AILabel label, SimulatedArtist artist, WritingSupplier s) {
+		SimulationPerformanceProfiler.Count(SimulationPerformanceProfiler.Work.WriterQuotes);
+		var c = Contract(s.WriterId, Week);
+		var p = Partnership(label.labelId, artist.artistId, s.WriterId);
+		float fee = Rate(s.WriterId, true, pendingOrdersByWriter);
+		float convictionRate = label.isPlayerOwned ? PlayerDesk.Instance?.WriterConvictionRate(label) ?? 1f : 1f;
+		return new WritingOffer { WriterId = s.WriterId, Name = SupplierName(s.WriterId), Reputation = s.Reputation,
+			CommissionFee = fee * (c?.LabelId == label.labelId ? c.Kind == WritingContractKind.Exclusive ? .2f : .8f : 1f) * convictionRate,
+			LicenseFee = ProfessionalSongBalance.RoyaltyLicences ? 0 : Rate(s.WriterId, false, pendingOrdersByWriter), PreferredRetainer = fee * .75f * convictionRate,
+			ExclusiveRetainer = fee * 2.5f * convictionRate,
+			DeliveryWeeks = Members(s.WriterId).Average(w => w.reliability) >= .65f ? 2 : 3,
+			PreviousAssignments = p?.Assignments ?? 0, PreviousHits = p?.Hits ?? 0,
+			Available = s.BusyUntilWeek <= Week && (c == null || c.LabelId == label.labelId || c.Kind != WritingContractKind.Exclusive) };
+	}
+	// A booking already knows its supplier. Reprice just that offer at every decision, since a
+	// returning client can sign a retainer between choosing the writer and placing the order.
+	internal static WritingOffer OfferFor(AILabel label, SimulatedArtist artist, string supplierId) {
+		if (!Enabled || State == null || label == null || artist == null || supplierId == null ||
+			!State.Suppliers.TryGetValue(supplierId, out var supplier) ||
+			!ActiveSupplier(supplierId, TimeManager.Instance?.CurrentDate.year ?? 1960)) return null;
+		EnsureIndexes();
+		return Quote(label, artist, supplier);
+	}
 	public static IReadOnlyList<WritingOffer> Offers(AILabel label, SimulatedArtist artist) {
 		if (!Enabled || State == null || label == null || artist == null) return Array.Empty<WritingOffer>();
 		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
 		EnsureIndexes();
-		return State.Suppliers.Values.Where(s => ActiveSupplier(s.WriterId, year)).Select(s => {
-			var c = Contract(s.WriterId, Week);
-			var p = Partnership(label.labelId, artist.artistId, s.WriterId);
-			float fee = Rate(s.WriterId, true, pendingOrdersByWriter);
-			float convictionRate = label.isPlayerOwned ? PlayerDesk.Instance?.WriterConvictionRate(label) ?? 1f : 1f;
-			return new WritingOffer { WriterId = s.WriterId, Name = SupplierName(s.WriterId), Reputation = s.Reputation,
-				CommissionFee = fee * (c?.LabelId == label.labelId ? c.Kind == WritingContractKind.Exclusive ? .2f : .8f : 1f) * convictionRate,
-				LicenseFee = ProfessionalSongBalance.RoyaltyLicences ? 0 : Rate(s.WriterId, false, pendingOrdersByWriter), PreferredRetainer = fee * .75f * convictionRate,
-				ExclusiveRetainer = fee * 2.5f * convictionRate,
-				DeliveryWeeks = Members(s.WriterId).Average(w => w.reliability) >= .65f ? 2 : 3,
-				PreviousAssignments = p?.Assignments ?? 0, PreviousHits = p?.Hits ?? 0,
-				Available = s.BusyUntilWeek <= Week && (c == null || c.LabelId == label.labelId || c.Kind != WritingContractKind.Exclusive) };
-		}).OrderByDescending(o => Contract(o.WriterId, Week)?.LabelId == label.labelId)
+		return State.Suppliers.Values.Where(s => ActiveSupplier(s.WriterId, year)).Select(s => Quote(label, artist, s))
+			.OrderByDescending(o => Contract(o.WriterId, Week)?.LabelId == label.labelId)
 			.ThenByDescending(o => o.PreviousHits * .25f + o.PreviousAssignments * .025f + Fit(o.WriterId, artist.primaryGenre) * .5f + o.Reputation * .2f + ActCollaborators.SupplierPreference(artist, o.WriterId, Week))
 			.ThenBy(o => o.WriterId, StringComparer.Ordinal).ToArray();
 	}
@@ -160,44 +184,52 @@ public static class ProfessionalWritingMarket {
 	}
 	private static float Fit(string writer, Genre genre) => Members(writer).Average(w => w.primaryGenre == genre ? 1f : w.secondaryGenre == genre ? .85f : .4f + .4f * w.versatility);
 
-	public static bool CanLicense(SongComposition song, AILabel label, SimulatedArtist artist = null) {
-		if (!Enabled || song?.originKind != SongOriginKind.ProfessionalOffice || State == null) return true;
-		if (label == null || !State.Demos.TryGetValue(song.songId, out var d) || d.Status == WritingDemoStatus.Shelved || song.originYear > (TimeManager.Instance?.CurrentDate.year ?? 1960)) return false;
-		if (d.Status is WritingDemoStatus.Licensed or WritingDemoStatus.Recorded) {
-			if (d.Status == WritingDemoStatus.Recorded || d.HoldUntilWeek >= Week)
-				return d.LabelId == label.labelId && (artist == null || d.ArtistId == artist.artistId);
+	// One read-only pass over a song pool. Compute the label's reserve on the first price check
+	// and discard it before any booking or cash movement. The zero-fee gates still run per song.
+	internal ref struct LicenseScreen {
+		private readonly AILabel label;
+		private readonly SimulatedArtist artist;
+		private readonly int year, week;
+		private float? availableCash;
+
+		internal LicenseScreen(AILabel label, SimulatedArtist artist = null) {
+			this.label = label;
+			this.artist = artist;
+			year = TimeManager.Instance?.CurrentDate.year ?? 1960;
+			week = Week;
 		}
-		if (d.AvailableWeek > Week || d.PriorityUntilWeek > Week && d.LabelId != label.labelId ||
-			d.ArtistId != null && d.HoldUntilWeek >= Week && artist != null && d.ArtistId != artist.artistId) return false;
-		float fee = LicenseFee(song, label, artist);
-		return Affordable(label, fee) || ZeroFeeMaterialGate.Clears(label, fee) || MidTierHitActPackage.ClearsZeroFee(label, artist, fee);
+		internal bool Allows(SongComposition song, bool hideRecorded = false) {
+			if (!Enabled || song?.originKind != SongOriginKind.ProfessionalOffice || State == null) return true;
+			if (label == null || !State.Demos.TryGetValue(song.songId, out var d) || d.Status == WritingDemoStatus.Shelved || song.originYear > year) return false;
+			if (hideRecorded && d.Status == WritingDemoStatus.Recorded) return false;
+			if (d.Status == WritingDemoStatus.Recorded || d.Status == WritingDemoStatus.Licensed && d.HoldUntilWeek >= week)
+				return d.LabelId == label.labelId && (artist == null || d.ArtistId == artist.artistId);
+			if (d.AvailableWeek > week || d.PriorityUntilWeek > week && d.LabelId != label.labelId ||
+				d.ArtistId != null && d.HoldUntilWeek >= week && artist != null && d.ArtistId != artist.artistId) return false;
+			float fee = ProfessionalSongBalance.RoyaltyLicences ? 0 : Rate(SupplierFor(song), false);
+			return Affordable(label, fee, ref availableCash) ||
+				ZeroFeeMaterialGate.Clears(label, fee) || MidTierHitActPackage.ClearsZeroFee(label, artist, fee);
+		}
 	}
+	public static bool CanLicense(SongComposition song, AILabel label, SimulatedArtist artist = null) =>
+		new LicenseScreen(label, artist).Allows(song);
+
 	public static IReadOnlyList<SongComposition> Visible(IReadOnlyList<SongComposition> pool, AILabel label, SimulatedArtist artist = null) {
 		if (!Enabled || State == null || pool == null) return pool;
 		if (pool.Count == 0) return Array.Empty<SongComposition>();
-		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
-		int week = Week;
+		using var timing = SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.ProfessionalVisibility);
+		SimulationPerformanceProfiler.Count(SimulationPerformanceProfiler.Work.VisibilityEntries, pool.Count);
+		var screen = new LicenseScreen(label, artist);
 		List<SongComposition> result = null;
 		for (int i = 0; i < pool.Count; i++) {
 			var song = pool[i];
-			if (CanLicenseVisible(song, label, artist, year, week)) {
+			if (screen.Allows(song, hideRecorded: true)) {
 				result ??= new List<SongComposition>();
 				result.Add(song);
 			}
 		}
+		SimulationPerformanceProfiler.Count(SimulationPerformanceProfiler.Work.VisibilityAccepted, result?.Count ?? 0);
 		return result == null ? Array.Empty<SongComposition>() : result;
-	}
-	private static bool CanLicenseVisible(SongComposition song, AILabel label, SimulatedArtist artist, int year, int week) {
-		if (song?.originKind != SongOriginKind.ProfessionalOffice) return true;
-		if (label == null || !State.Demos.TryGetValue(song.songId, out var d) || d.Status == WritingDemoStatus.Shelved || d.Status == WritingDemoStatus.Recorded || song.originYear > year) return false;
-		if (d.Status == WritingDemoStatus.Licensed && d.HoldUntilWeek >= week)
-			return d.LabelId == label.labelId && (artist == null || d.ArtistId == artist.artistId);
-		if (d.AvailableWeek > week || d.PriorityUntilWeek > week && d.LabelId != label.labelId ||
-			d.ArtistId != null && d.HoldUntilWeek >= week && artist != null && d.ArtistId != artist.artistId) return false;
-		float fee = ProfessionalSongBalance.RoyaltyLicences ? 0 :
-			(d.LabelId == label.labelId && d.ArtistId == artist?.artistId && d.Status == WritingDemoStatus.Licensed && d.HoldUntilWeek >= week) ? 0 :
-			Rate(SupplierFor(song), false);
-		return Affordable(label, fee) || ZeroFeeMaterialGate.Clears(label, fee) || MidTierHitActPackage.ClearsZeroFee(label, artist, fee);
 	}
 	// Runtime-only derived indexes over State, rebuilt whenever State is replaced (new world, restore, tests)
 	// and kept in step at every mutation site. Never saved.
@@ -382,7 +414,7 @@ public static class ProfessionalWritingMarket {
 			coWriterPersonId != null && artist.members?.Any(m => m.isActive && m.personId == coWriterPersonId) != true ||
 			HasPendingOrderForArtist(artist.artistId)) return false;
 		writerId = SupplierId(writerId);
-		var offer = Offers(label, artist).FirstOrDefault(o => o.WriterId == writerId);
+		var offer = OfferFor(label, artist, writerId);
 		if (offer == null || !offer.Available || !ActiveSupplier(writerId, date.AddDays(offer.DeliveryWeeks * 7).year)) return false;
 		if (!Affordable(label, offer.CommissionFee)) { message = $"The writing fee is ${offer.CommissionFee:N0}; available cash is too low."; return false; }
 		Pay(label, offer.CommissionFee);
@@ -447,7 +479,7 @@ public static class ProfessionalWritingMarket {
 			if (!AiRepertoireService.Acts.TryGetValue(artist.artistId, out var act)) reason = "untracked-repertoire";
 			else if (act.Candidates.Count(c => c.Disposition == ShadowDisposition.Active) >= 2) reason = "candidate-count";
 			else {
-				var offer = Offers(label, artist).FirstOrDefault(o => o.Available);
+				var offer = OfferFor(label, artist, FirstAvailableOfferWriter(label, artist));
 				if (offer == null) reason = "no-available-writer";
 				else if (CommissionPlan(label, artist, offer.DeliveryWeeks)?.Id != plan.Id) reason = "delivery-plan-mismatch";
 				else if (TryAiCommission(label, artist, offer.WriterId, date, out reason)) {
@@ -465,7 +497,7 @@ public static class ProfessionalWritingMarket {
 	}
 	// Read-only audit of the existing AI gates; it does not reserve or book anything.
 	internal static (bool owned, bool pending, bool recent, WritingOffer offer, bool reserve, ReleaseSlateItem plan, bool deliveryActive, bool clientMatches) ObserveAiCommission(AILabel label, SimulatedArtist artist, GameDate date) {
-		var offer = Offers(label, artist).FirstOrDefault(o => o.Available);
+		var offer = OfferFor(label, artist, FirstAvailableOfferWriter(label, artist));
 		return (OwnedDelivery(label, artist) != null,
 			HasPendingOrderForArtist(artist.artistId),
 			HasRecentOrderForArtist(artist.artistId, Week),
@@ -500,9 +532,9 @@ public static class ProfessionalWritingMarket {
 		if (HasPendingOrderForArtist(artist.artistId) || HasRecentOrderForArtist(artist.artistId, Week)) return false;
 		reason = "no-plan-minimum-delivery";
 		if (PlannedAssignmentsEnabled && CommissionPlan(label, artist, 2) == null) return false;
-		var offer = Offers(label, artist).FirstOrDefault(o => o.WriterId == SupplierId(writerId) && o.Available);
+		var offer = OfferFor(label, artist, SupplierId(writerId));
 		reason = "offer-unavailable";
-		if (offer == null) return false;
+		if (offer == null || !offer.Available) return false;
 		reason = "cash-reserve";
 		if (!Affordable(label, offer.CommissionFee * 8)) return false;
 		var plan = PlannedAssignmentsEnabled ? CommissionPlan(label, artist, offer.DeliveryWeeks) : null;
@@ -641,6 +673,7 @@ public static class ProfessionalWritingMarket {
 		foreach (var d in LicensedDemos().Where(d => d.Status == WritingDemoStatus.Licensed && d.HoldUntilWeek < week).ToArray()) {
 			SetStatus(d, WritingDemoStatus.Available); d.LabelId = null; d.ArtistId = null; d.PriorityUntilWeek = 0;
 		}
+		var supplyStart = SimulationPerformanceProfiler.Begin();
 		foreach (var s in State.Suppliers.Values.OrderBy(s => s.WriterId, StringComparer.Ordinal)) {
 			if (!ActiveSupplier(s.WriterId, date.year) || week < s.NextWritingWeek || week <= s.BusyUntilWeek) continue;
 			s.NextWritingWeek = week + ProfessionalSongBalance.CadenceWeeks(Unit(s.WriterId + "|cadence"));
@@ -654,7 +687,9 @@ public static class ProfessionalWritingMarket {
 				Status = selfRead < .47f ? WritingDemoStatus.Shelved : WritingDemoStatus.Available,
 				LabelId = contract?.LabelId, PriorityUntilWeek = contract == null ? 0 : contract.Kind == WritingContractKind.Exclusive ? contract.EndWeek : week + PriorityWeeks });
 		}
-		RunReturningClients(date);
+		SimulationPerformanceProfiler.End(SimulationPerformanceProfiler.Phase.WritingDemoSupply, supplyStart);
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.WritingReturningClients))
+			RunReturningClients(date);
 	}
 
 	private static void RunReturningClients(GameDate date) {
@@ -663,7 +698,7 @@ public static class ProfessionalWritingMarket {
 			var artist = ArtistManager.Instance?.GetArtist(p.ArtistId);
 			if (label?.IsActive != true || label.isPlayerOwned || artist?.labelId != p.LabelId || !CanAiCommission(label, artist)) continue;
 			if (LicensedDemos().Any(d => d.ArtistId == p.ArtistId && d.Status == WritingDemoStatus.Licensed && d.HoldUntilWeek >= Week)) continue;
-			var offer = Offers(label, artist).FirstOrDefault(o => o.WriterId == p.WriterId);
+			var offer = OfferFor(label, artist, p.WriterId);
 			if (offer == null || !offer.Available || label.cashReserves < offer.CommissionFee * 8) continue;
 			if (PlannedAssignmentsEnabled && CommissionPlan(label, artist, offer.DeliveryWeeks) == null) continue;
 			if (p.Assignments >= 3 && Contract(p.WriterId, Week) == null && label.cashReserves > offer.ExclusiveRetainer * 12)

@@ -28,6 +28,7 @@ public static class Program {
 		TestTemplates();
 		TestBlend();
 		TestNameEngineIntegration();
+		TestWeightedFallback();
 		TestLineupBinding();
 		TestBandNames();
 		TestGroupComposition();
@@ -474,6 +475,43 @@ public static class Program {
 		double p1 = merged.First(x => x.item == "p1").w, s1 = merged.First(x => x.item == "s1").w;
 		True("primaryLeads per-template weight ratio 3:1", Math.Abs((p1 / s1) - 3.0) < 0.01);
 		True("interleave normalized to 1", Math.Abs(merged.Sum(x => x.w) - 1.0) < 1e-9);
+	}
+
+	static void TestWeightedFallback() {
+		var lex = new Lexicon();
+		AddWords(lex, "noun", new[] { "echo", "lady", "highway", "river" }, "travel");
+		var eng = new NameEngine(lex, GrammarEngine.ParseGrammar("{}"));
+		var family = new Lineup { Family = true };
+		family.People.Add(new LineupPerson("Ray", "Hart", false));
+		family.People.Add(new LineupPerson("Joe", "Hart", false));
+		NamingContext Context(int seed) => new() { Genre = "Blues", Year = 1962, Lineup = family, Rng = new DeterministicRandom(seed) };
+		foreach (int size in new[] { 0, 1, 8, 135 }) {
+			var templates = Enumerable.Range(0, size).Select(i => new ConstraintTemplate {
+				Id = $"t{i}", Type = "song", Pattern = $"Road {i} %noun#1%", Weight = (i + 1) * 0.13,
+				MinWords = i % 3 == 0 ? 100 : 1, // Fail after drawing from the lexicon.
+				ExplicitCast = new CastClaim { Family = i % 4 == 0 }
+			}).ToList();
+			eng.AddConstraintSet("weighted", templates);
+			for (int seed = 1; seed <= 12; seed++) {
+				var reference = Context(seed);
+				var actual = Context(seed);
+				// Original eager shuffle, including its final one-element draw.
+				double Weight(ConstraintTemplate t) => t.WeightIn(reference.Year) * (t.Cast.Family ? 6 : 1);
+				var pool = templates.ToList();
+				var order = new List<ConstraintTemplate>();
+				while (pool.Count > 0) {
+					double roll = reference.Rng.NextDouble() * pool.Sum(Weight);
+					int pick = 0;
+					while (pick < pool.Count - 1 && (roll -= Weight(pool[pick])) > 0) pick++;
+					order.Add(pool[pick]);
+					pool.RemoveAt(pick);
+				}
+				string expected = order.Select(t => eng.Templates.Fill(t, reference, eng.Profile(reference)))
+					.FirstOrDefault(s => !string.IsNullOrEmpty(s)) ?? "";
+				Eq($"shuffle title {size}/{seed}", eng.FillConstraint("weighted", actual), expected);
+				True($"shuffle continuation {size}/{seed}", actual.Rng.NextDouble() == reference.Rng.NextDouble());
+			}
+		}
 	}
 
 	static void TestNameEngineIntegration() {

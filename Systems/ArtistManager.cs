@@ -1051,7 +1051,8 @@ public sealed class LaborMarketWeeklySnapshot {
 			if (rollover) BandLifeService.OnYearBoundary(date.year);
 		}
 		// --continuous-band-life: strain and departure stages every week (a no-op otherwise).
-		BandLifeService.OnWeek(date.year, week);
+		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.BandLifeWeek))
+			BandLifeService.OnWeek(date.year, week);
 		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.PopulationOwnership))
 			ReconcileLifecycleAndOwnership(date.year, week, advanceUnownedWeeks: true);
 		using (SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.PopulationExits))

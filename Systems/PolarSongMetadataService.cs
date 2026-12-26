@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Security.Cryptography;
-using System.Text;
 
 /// <summary>Data-only master registry. No RNG, fitting, selection, rights routing or market mutation.</summary>
 public static class PolarSongMetadataService {
@@ -71,13 +70,14 @@ public static class PolarSongMetadataService {
 		if (record == null || song == null || record.format != ReleaseFormat.Single || string.IsNullOrEmpty(record.recordId)) return;
 		EnsureComposition(song);
 		if (string.IsNullOrEmpty(record.masterId)) record.masterId = record.recordId;
-		var taxonomy = song.demoTaxonomy.Copy();
 		// A legacy flipped disc stores its original A-side performance in the flip fields.
 		bool flipped = legacy && record.bSideIsPlugSide && !string.IsNullOrEmpty(record.bSideSongId);
-		taxonomy.primaryGenre = flipped ? record.bSidePrimaryGenre : record.primaryGenre;
-		taxonomy.secondaryGenre = record.secondaryGenre;
-		taxonomy.tags = ClassifyLegacyTags(record.genreTagIds);
-		if (proposal != null) taxonomy = proposal.taxonomy.Copy();
+		var taxonomy = proposal == null ? song.demoTaxonomy.Copy() : proposal.taxonomy.Copy();
+		if (proposal == null) {
+			taxonomy.primaryGenre = flipped ? record.bSidePrimaryGenre : record.primaryGenre;
+			taxonomy.secondaryGenre = record.secondaryGenre;
+			taxonomy.tags = ClassifyLegacyTags(record.genreTagIds);
+		}
 		Register(record.masterId, song, record.artistId, flipped ? record.bSideTitle : record.title, proposal?.parentRecordingId ?? record.originalRecordId, date,
 			taxonomy, legacy, proposal);
 	}
@@ -87,8 +87,8 @@ public static class PolarSongMetadataService {
 		EnsureComposition(song);
 		if (string.IsNullOrEmpty(track.masterId)) track.masterId = !string.IsNullOrEmpty(track.sourceRecordId) ? track.sourceRecordId : plannedId;
 		if (string.IsNullOrEmpty(track.masterId)) return;
-		var taxonomy = song.demoTaxonomy.Copy(); taxonomy.primaryGenre = track.genre;
-		if (proposal != null) taxonomy = proposal.taxonomy.Copy();
+		var taxonomy = proposal == null ? song.demoTaxonomy.Copy() : proposal.taxonomy.Copy();
+		if (proposal == null) taxonomy.primaryGenre = track.genre;
 		Register(track.masterId, song, artistId, track.title, proposal?.parentRecordingId ?? track.originalRecordId, date,
 			taxonomy, legacy, proposal);
 	}
@@ -138,9 +138,9 @@ public static class PolarSongMetadataService {
 	private static void WarmMaster(SongComposition song, PolarSongTable table, SongMasterMetadata master) {
 		// Existing recording shapes are historical facts. H affects future resolutions only.
 		if (CompositionShapeVariation.ActiveVersion > 0 && master.cachedProfile != null) return;
-		string inputs = JsonSerializer.Serialize(new { master.taxonomy, song.wordDensity, song.defaultMeter, song.defaultForm, song.repertoireVariation,
+		byte[] inputs = JsonSerializer.SerializeToUtf8Bytes(new { master.taxonomy, song.wordDensity, song.defaultMeter, song.defaultForm, song.repertoireVariation,
 			song.plasticity, song.plasticityFrozen, table.ContentFingerprint }, fingerprintJsonOptions);
-		string fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(inputs)));
+		string fingerprint = Convert.ToHexString(SHA256.HashData(inputs));
 		if (master.cachedProfile != null && master.profileFingerprint == fingerprint) return;
 		master.cachedProfile = SongProfileDeriver.Derive(song, master.taxonomy, table);
 		master.profileFingerprint = PooledFingerprint(fingerprint);
