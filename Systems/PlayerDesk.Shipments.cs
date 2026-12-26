@@ -48,9 +48,11 @@ public partial class PlayerDesk {
 		float stamperMult = recordId != null ? RegionalStamperFreightMultiplier(recordId, region) : 1f;
 		float miles = RoadMiles(Label.homeCityId, city);
 		int hundreds = Math.Max(1, (copies + 99) / 100);
+		int holidayDelay = TimeManager.Instance is { } time
+			? MarketSeasonality.GetShippingDelayDays(time.CurrentDate.year, time.CurrentDate.month, liveTick: true) : 0;
 		if (miles <= BusExpressMiles)
-			return new(FreightMethod.BusExpress, "Bus package express", Money((1.10f + hundreds * (.25f + miles * .0015f)) * stamperMult), miles <= 300f ? 1 : 2);
-		return new(FreightMethod.MotorFreight, "Motor freight", Money((4.50f + hundreds * (.60f + miles * .001f)) * stamperMult), 2 + (int)MathF.Ceiling(miles / 500f));
+			return new(FreightMethod.BusExpress, "Bus package express", Money((1.10f + hundreds * (.25f + miles * .0015f)) * stamperMult), (miles <= 300f ? 1 : 2) + holidayDelay);
+		return new(FreightMethod.MotorFreight, "Motor freight", Money((4.50f + hundreds * (.60f + miles * .001f)) * stamperMult), 2 + (int)MathF.Ceiling(miles / 500f) + holidayDelay);
 	}
 
 	/// <summary>When a carton handed over at this instant reaches the shop. The bus runs daily; the trucks and the courier

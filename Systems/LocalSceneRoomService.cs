@@ -320,8 +320,10 @@ public static partial class LocalSceneRoomService {
                             followers += turnout.Came + turnout.Friends;
                         } else followers += MediaAtmosphereService.FollowerLiveHeads(slot.ArtistId, fanRegion);
                     }
+                GameDate billDate = Date(day);
+                float venueSeason = MarketSeasonality.GetVenueAttendanceMultiplier(billDate.year, billDate.month, liveTick: true);
                 bill.ExpectedAudience = bill.Appearances.Count == 0 ? 0 : Math.Min(bill.Capacity,
-                    (int)(bill.Capacity * (.30 + .15 * drawing + standingDraw)) + followers);
+                    Math.Max(0, (int)(bill.Capacity * (.30 + .15 * drawing + standingDraw) * venueSeason) + followers));
                 if (HasBookings) PlaceBookings(bill, room);
                 State.Bills.Add(bill);
                 billed?.Add((room.Id, day));

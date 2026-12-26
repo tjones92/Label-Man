@@ -2378,11 +2378,13 @@ public partial class PlayerDeskPanel : Control {
 			string extraNote = (stamperFee > 0f ? $"   ·   +${stamperFee:N0} fresh stamper" : "")
 				+ (qty >= PlayerDesk.Bulk45Threshold ? "   ·   Bulk 8k+ floor" : "")
 				+ (medium == PressMedium.Styrene ? "   ·   Styrene" : "");
+			string seasonNote = PlayerDesk.SeasonalPlantNote(TimeManager.Instance?.CurrentDate ?? GameDate.StartDate);
 			runCost.Text =
 				(inPlant != null ? $"SECOND RUN   ·   {inPlant.Quantity:N0} already on order, {inPlant.DueLine(TimeManager.Instance?.CurrentDate ?? GameDate.StartDate)}\n" : "") +
 				$"{qty - promo:N0} for sale  +  {promo:N0} promo" +
 				(repress ? "   ·   No lacquer fee" : $"   ·   Promo limit {promoCap:N0} ({PlayerDesk.PressPromoCapFraction:P0})") +
 				extraNote +
+				(seasonNote != null ? $"   ·   {seasonNote}" : "") +
 				$"   ·   Total ${cost:N0} (${cost / Math.Max(1.0, qty):F2}/disc)\n" +
 				$"Cash left {Money(balance)}   ·   {bank.Date.ShortMonthName} {bank.Date.day} after bills {Money(bank.CashAfter)}" +
 				(bank.CashAfter < 0 || desk.MonthsInTheRed > 0 ? $"   ·   {bank.Outcome}" : "");

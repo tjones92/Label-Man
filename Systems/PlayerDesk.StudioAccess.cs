@@ -158,6 +158,8 @@ public partial class PlayerDesk {
         if (shape.CityId != Label.homeCityId && shape.CityId != CurrentCityId) QuoteStudioTravel(offer, shape.CityId, artist);
         offer.StaffedFor = offer.Overnight ? StudioToday.NextDay() : StudioToday;
         var room = offer.Room = StudioRoom(roomId, artistId, engineerId, offer.StaffedFor);
+        if (MarketSeasonality.Enabled && room.Id != OwnedRoomId)
+            room.HourlyRate = Mathf.Round(room.HourlyRate * MarketSeasonality.GetRecordingCostMultiplier(offer.StaffedFor.year, offer.StaffedFor.month, liveTick: true));
         offer.Locked = offer.NoRide;
         if (StudioExperience.Enabled) {
             offer.Engineers = room.Id != OwnedRoomId ? StudioPeople.Engineers(room, tier, offer.StaffedFor)

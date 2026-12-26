@@ -86,7 +86,8 @@ public static class AiTouringService {
 		if (nights == 0) return new AiTourWeekEstimate(heat, 0f, 0f, 0f, 0f, 0, 0f, working);
 
 		bool local = kindOfWeek == Week.LocalDates, package = kindOfWeek == Week.Package;
-		var date = new GameDate(year, 7, 1);
+		int month = Math.Clamp((((week % 52) + 52) % 52) * 12 / 52 + 1, 1, 12);
+		var date = new GameDate(year, month, 15);
 		TourKind kind = package ? TourKind.TeenPackage : heat >= 2 && year >= 1966 ? TourKind.BallroomWeekend : TourKind.OneNighters;
 		// Where in the band this week's dates fall; a date near home pays at the low end.
 		float place = (local ? .1f : .25f) + .4f * BandLife.Unit($"book-fee|{a.artistId}|{week}");
@@ -109,7 +110,8 @@ public static class AiTouringService {
 		float netPerMember = netPerNight * nights / memberCount;
 
 		int room = TourRules.Capacity(local ? TourKind.Hops : kind);
-		int crowd = (int)Math.Round(room * Mathf.Clamp(0.15f + 0.25f * draw, 0.1f, 0.95f) * nights);
+		float venueSeason = MarketSeasonality.GetVenueAttendanceMultiplier(year, month, liveTick: true);
+		int crowd = (int)Math.Round(room * Mathf.Clamp(0.15f + 0.25f * draw, 0.1f, 0.95f) * venueSeason * nights);
 		// Touring multiplies an existing record; it doesn't replace one (§1 rule 4).
 		float awareness = releasesNow > 0
 			? Math.Min(MaxWeeklyAwarenessLift, crowd * Math.Clamp(a.livePerformance, 0.2f, 1f) / 40_000f)

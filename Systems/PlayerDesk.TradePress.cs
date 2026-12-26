@@ -163,7 +163,9 @@ public partial class PlayerDesk : Node {
 			_ => 0f,
 		};
 		TradeAd ad = ActiveTradeAd(recordId);
-		float press = PressVoice(pick, ad != null ? TradeAdMailingBonus(ad.Tier) : 0f);
+		float seasonEff = TimeManager.Instance is { } time
+			? MarketSeasonality.GetMarketingEfficiencyMultiplier(time.CurrentDate.year, time.CurrentDate.month, liveTick: true) : 1f;
+		float press = PressVoice(pick, ad != null ? TradeAdMailingBonus(ad.Tier) * seasonEff : 0f);
 		float evidence = 0.15f * BreakoutBreadth(recordId);
 		// Two independent reasons to open the envelope: the trade's word, and the record's own action.
 		return 1f - (1f - press) * (1f - evidence);
@@ -180,7 +182,9 @@ public partial class PlayerDesk : Node {
 			_ => 0f,
 		};
 		TradeAd ad = ActiveTradeAd(recordId);
-		return 1f + PressVoice(pick, ad != null ? TradeAdInboundBonus(ad.Tier) : 0f) + 1.8f * BreakoutBreadth(recordId);
+		float seasonEff = TimeManager.Instance is { } time
+			? MarketSeasonality.GetMarketingEfficiencyMultiplier(time.CurrentDate.year, time.CurrentDate.month, liveTick: true) : 1f;
+		return 1f + PressVoice(pick, ad != null ? TradeAdInboundBonus(ad.Tier) * seasonEff : 0f) + 1.8f * BreakoutBreadth(recordId);
 	}
 
 	// ── how the trade's signals add up (Media Atmosphere directive §8.1) ─────────────────────────
@@ -300,8 +304,10 @@ public partial class PlayerDesk : Node {
 	/// strongest currently-running ad across the whole catalogue, same shape as TradeHouseAcceptBonus.</summary>
 	public float TradeAdConnectBonus() {
 		int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
+		float seasonEff = TimeManager.Instance is { } time
+			? MarketSeasonality.GetMarketingEfficiencyMultiplier(time.CurrentDate.year, time.CurrentDate.month, liveTick: true) : 1f;
 		return tradeAds.Where(a => week <= a.ExpiresWeek)
-			.Select(a => TradeAdCommercialBonus(a.Tier)).DefaultIfEmpty(0f).Max();
+			.Select(a => TradeAdCommercialBonus(a.Tier) * seasonEff).DefaultIfEmpty(0f).Max();
 	}
 
 	// ── §II.2: "watch the trades for your own song" ────────────────────────────────────────────

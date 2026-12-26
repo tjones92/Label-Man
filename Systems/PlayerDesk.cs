@@ -2644,7 +2644,11 @@ public partial class PlayerDesk : Node {
 		return Mathf.Round(Mathf.Lerp(low, high, StudioQualityIn(cityId, regionId)));
 	}
 
-	public float StudioHourlyRate(StudioTier tier) => StudioHourlyRateIn(Label?.homeCityId, Label?.homeRegion, tier);
+	public float StudioHourlyRate(StudioTier tier) {
+		float baseRate = StudioHourlyRateIn(Label?.homeCityId, Label?.homeRegion, tier);
+		if (!MarketSeasonality.Enabled || TimeManager.Instance is not { } time) return baseRate;
+		return Mathf.Round(baseRate * MarketSeasonality.GetRecordingCostMultiplier(time.CurrentDate.year, time.CurrentDate.month, liveTick: true));
+	}
 
 	public float SessionCost(StudioTier tier, int hours) =>
 		StudioHourlyRate(tier) * Mathf.Clamp(hours, MinSessionHours, MaxSessionHours);
@@ -3073,7 +3077,8 @@ public partial class PlayerDesk : Node {
 		string promoNote = promoCount > 0 ? $" ({promoCount:N0} struck as promo)" : "";
 		string mediumNote = medium == PressMedium.Styrene ? ", styrene" : "";
 		string stamperNote = stamperFee > 0f ? $", incl. ${stamperFee:N0} fresh stamper" : "";
-		Note($"{(repress ? "Repressed" : "Ordered")} {quantity:N0} of \"{title}\"{promoNote}{mediumNote} for ${cost:N0}{stamperNote} -- the plant quotes {lead} days, in by {arrives.ToHeadlineString()}.");
+		string seasonNote = SeasonalPlantNote(today) is { } sn ? $" ({sn})" : "";
+		Note($"{(repress ? "Repressed" : "Ordered")} {quantity:N0} of \"{title}\"{promoNote}{mediumNote} for ${cost:N0}{stamperNote} -- the plant quotes {lead} days{seasonNote}, in by {arrives.ToHeadlineString()}.");
 		string counterReply = convictionCounter ? counterAccepted
 			? " The foreman agrees to move it one day up the queue."
 			: " The foreman won't promise a quicker place in the queue." : "";
@@ -3081,7 +3086,7 @@ public partial class PlayerDesk : Node {
 		if (convictionCounter) Note($"Plant counter for \"{title}\": {counterReply.Trim()}");
 		string crowding = StorageWarning();
 		if (crowding != null) Note(crowding);
-		message = $"Run ordered -- about {lead} days at the plant.{(order.SampleDay > 0 ? " They'll mail a test pressing first." : "")}{counterReply}" + (crowding == null ? "" : " " + crowding);
+		message = $"Run ordered -- about {lead} days at the plant{seasonNote}.{(order.SampleDay > 0 ? " They'll mail a test pressing first." : "")}{counterReply}" + (crowding == null ? "" : " " + crowding);
 		Changed?.Invoke();
 		return true;
 	}
@@ -3167,15 +3172,23 @@ public partial class PlayerDesk : Node {
 		plantCredit = null;
 	}
 
+	public static string SeasonalPlantNote(GameDate date) {
+		if (!MarketSeasonality.Enabled) return null;
+		float load = MarketSeasonality.GetPlantBacklogMultiplier(date.year, date.month, liveTick: true);
+		return load >= 1.15f ? "holiday rush at the plant"
+			: load >= 1.08f ? "plant queue building up"
+			: load <= 0.85f ? "quiet winter plant"
+			: null;
+	}
+
 	private PressOrder CreatePressOrder(string recordId, int quantity, int promoQuantity, float cost, GameDate today, bool leanConviction = false, bool counterAccepted = false, PressMedium medium = PressMedium.Vinyl) {
 		int mail = (int)GameRandom.RandRange(PressMailDaysMin, PressMailDaysMax);
 		int plating = (int)GameRandom.RandRange(PressPlatingDaysMin, PressPlatingDaysMax);
 		int queue = (int)GameRandom.RandRange(PressQueueDaysMin, PressQueueDaysMax);
-		int ship = (int)GameRandom.RandRange(PressShipDaysMin, PressShipDaysMax);
-		// Plants back up when the whole market is pressing hard -- the holiday build-up. The seasonal
-		// single-demand multiplier stands in for how deep the plant's queue is that month.
+		int ship = (int)GameRandom.RandRange(PressShipDaysMin, PressShipDaysMax) + MarketSeasonality.GetShippingDelayDays(today.year, today.month, liveTick: true);
+		// Plants back up ahead of Christmas (Oct-Nov build-up, Dec reorders) and clear out in Jan-Feb.
 		float backlog = MarketSeasonality.Enabled
-			? Mathf.Clamp(MarketSeasonality.GetSingleSalesMultiplier(today.year, today.month, liveTick: false), 0.8f, 1.8f)
+			? Mathf.Clamp(MarketSeasonality.GetPlantBacklogMultiplier(today.year, today.month, liveTick: true), 0.7f, 1.8f)
 			: 1f;
 		GameDate mailed = today.AddDays(mail);
 		GameDate plated = mailed.AddDays(plating);

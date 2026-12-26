@@ -449,6 +449,9 @@ public partial class PlayerDesk {
 		if (BandLife.WorkTheTour) share = Mathf.Clamp(share + WorkDateBefore(a, t, date, people, year), .03f, 1f);
 		PlaceRoadFacts roadFacts = null;
 		if (BandLife.HardRoad) share = Mathf.Clamp(share + HardRoadBeforeDate(a, t, date, out roadFacts), .03f, 1f);
+		GameDate showDate = LocalSceneRoomService.Date(date.Day);
+		float venueSeason = MarketSeasonality.GetVenueAttendanceMultiplier(showDate.year, showDate.month, liveTick: true);
+		share = Mathf.Clamp(share * venueSeason, .03f, 1f);
 		date.Crowd = Math.Min(t.Room, (int)(t.Room * share) + turnout.Came + turnout.Friends);
 		var slot = new SceneAppearance { ArtistId = a.artistId, PersonIds = people.Select(m => m.personId).ToList(), StartHour = 20 };
 		float quality = BandLife.LiveFans || BandLife.WorkTheTour
