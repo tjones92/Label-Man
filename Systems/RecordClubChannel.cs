@@ -218,7 +218,8 @@ public static class RecordClubChannel {
 		foreach (var (operatorId, list, weight) in offers) {
 			long units = operatorUnits.GetValueOrDefault(operatorId);
 			if (units <= 0) continue;
-			var bySource = LargestRemainder(list.GroupBy(s => s.LabelId, StringComparer.Ordinal)
+			var byLabel = list.ToLookup(s => s.LabelId, StringComparer.Ordinal);
+			var bySource = LargestRemainder(byLabel
 				.Select(g => (g.Key, g.Sum(s => s.Appeal))).ToList(), units);
 			foreach (var (sourceLabel, sourceUnits) in bySource) {
 				if (sourceUnits <= 0) continue;
@@ -226,17 +227,18 @@ public static class RecordClubChannel {
 				Week(result, operatorId).OwnUnits += own ? sourceUnits : 0;
 				Week(result, operatorId).LicensedInUnits += own ? 0 : sourceUnits;
 				if (!own) Week(result, sourceLabel).LicensedOutUnits += sourceUnits;
-				AddArtists(Week(result, sourceLabel), list.Where(s => s.LabelId == sourceLabel).ToList(), sourceUnits, s => s.Appeal);
+				AddArtists(Week(result, sourceLabel), byLabel[sourceLabel], sourceUnits, s => s.Appeal);
 			}
 		}
 
 		// Package slice: standard adult repertoire from every catalogue, sold through outside packagers.
-		var packageWeights = sources.GroupBy(s => s.LabelId, StringComparer.Ordinal)
+		var packages = sources.ToLookup(s => s.LabelId, StringComparer.Ordinal);
+		var packageWeights = packages
 			.Select(g => (g.Key, g.Sum(s => s.AdultAppeal))).Where(p => p.Item2 > 0).ToList();
 		foreach (var (labelId, units) in LargestRemainder(packageWeights, package)) {
 			if (units <= 0) continue;
 			Week(result, labelId).PackageUnits += units;
-			AddArtists(Week(result, labelId), sources.Where(s => s.LabelId == labelId).ToList(), units, s => s.AdultAppeal);
+			AddArtists(Week(result, labelId), packages[labelId], units, s => s.AdultAppeal);
 		}
 		return result;
 	}
@@ -246,7 +248,7 @@ public static class RecordClubChannel {
 		return week;
 	}
 
-	private static void AddArtists(LabelWeek week, List<Source> sources, long units, Func<Source, double> weightOf) {
+	private static void AddArtists(LabelWeek week, IEnumerable<Source> sources, long units, Func<Source, double> weightOf) {
 		double total = sources.Sum(weightOf);
 		if (total <= 0) return;
 		foreach (var source in sources) {

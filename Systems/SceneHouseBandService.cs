@@ -16,6 +16,7 @@ public static class SceneHouseBandService {
 	private static readonly IComparer<float> descendingScore = Comparer<float>.Create((a, b) => b.CompareTo(a));
 
 	private static readonly Dictionary<string, List<Musician>> players = new(StringComparer.Ordinal);
+	private static readonly Dictionary<string, List<Musician>> pooledByTown = new(StringComparer.Ordinal);
 	private static int playersWeek = int.MinValue;
 
 	public static bool Backs(SceneRoomKind kind) => kind is SceneRoomKind.Club or SceneRoomKind.ListeningRoom or SceneRoomKind.Roadhouse;
@@ -46,7 +47,19 @@ public static class SceneHouseBandService {
 
 	/// <summary>The town's rhythm players this week: members of acts present there and pooled players based there.</summary>
 	private static List<Musician> Players(string place, int week) {
-		if (week != playersWeek) { players.Clear(); playersWeek = week; }
+		if (week != playersWeek) {
+			Reset();
+			playersWeek = week;
+			// The pool is fixed while the rooms schedule the week's bills. Preserve person-id order
+			// within each town, and still put the local acts' players ahead of pooled players.
+			foreach (PooledPerson p in PersonPool.Ordered()) {
+				if (!Capable(p.person)) continue;
+				string town = LocalScenePersistenceService.SceneIdFor(p.person.geography?.basePlaceId);
+				if (town == null) continue;
+				if (!pooledByTown.TryGetValue(town, out var local)) pooledByTown.Add(town, local = new());
+				local.Add(p.person);
+			}
+		}
 		if (players.TryGetValue(place, out var list)) return list;
 		list = new List<Musician>();
 		foreach (string id in LocalScenePersistenceService.MembersOf(place)) {
@@ -54,13 +67,12 @@ public static class SceneHouseBandService {
 			if (a?.members == null) continue;
 			foreach (Musician m in a.members) if (m.isActive && Capable(m)) list.Add(m);
 		}
-		foreach (PooledPerson p in PersonPool.Ordered())
-			if (LocalScenePersistenceService.SceneIdFor(p.person.geography?.basePlaceId) == place && Capable(p.person)) list.Add(p.person);
+		if (pooledByTown.TryGetValue(place, out var pooled)) list.AddRange(pooled);
 		players[place] = list;
 		return list;
 	}
 	private static bool Capable(Musician m) => m.lifeState == MemberLifeState.Active && m.technicalSkill >= SkillBar &&
 		SessionEmploymentService.IsRhythmPlayer(m);
 
-	public static void Reset() { players.Clear(); playersWeek = int.MinValue; }
+	public static void Reset() { players.Clear(); pooledByTown.Clear(); playersWeek = int.MinValue; }
 }
