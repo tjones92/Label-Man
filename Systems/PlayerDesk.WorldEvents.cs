@@ -100,6 +100,9 @@ public sealed class WorldEventsSaveData {
 	public string ExcisePriceChoice { get; set; }
 	public string Apollo11WatchSpot { get; set; }
 
+	// E3: Active 14-day pop-culture topical window for rush acetate cutting
+	public TopicalWindow TopicalWindow { get; set; }
+
 	public WorldEventsSaveData Copy() => new() {
 		SeenIds = new HashSet<string>(SeenIds ?? new(), StringComparer.Ordinal),
 		Answers = new Dictionary<string, string>(Answers ?? new(), StringComparer.Ordinal),
@@ -126,7 +129,8 @@ public sealed class WorldEventsSaveData {
 		DeckMemories = new List<string>(DeckMemories ?? new()),
 		LotteryNumbers = new Dictionary<string, int>(LotteryNumbers ?? new(), StringComparer.Ordinal),
 		ExcisePriceChoice = ExcisePriceChoice,
-		Apollo11WatchSpot = Apollo11WatchSpot
+		Apollo11WatchSpot = Apollo11WatchSpot,
+		TopicalWindow = TopicalWindow?.Copy()
 	};
 }
 
@@ -587,6 +591,7 @@ public partial class PlayerDesk {
 				break;
 
 			default:
+				if (WorldEvents.TopicalEventIds.Contains(def.Id)) OpenTopicalWindow(def, date);
 				DeliverWorldEvent(def);
 				break;
 		}
@@ -749,6 +754,21 @@ public partial class PlayerDesk {
 			case WorldEvents.DeckSameDressId:
 			case WorldEvents.DeckHighSchoolPaperId:
 			case WorldEvents.DeckMislabelled300Id:
+			case WorldEvents.DeckImposterBandId:
+			case WorldEvents.DeckDjDaughterWeddingId:
+			case WorldEvents.DeckExActNewSingleId:
+			case WorldEvents.DeckNyeLostItemId:
+			case WorldEvents.DeckCoffeeOnLedgerId:
+			case WorldEvents.DeckPayphoneDimesId:
+			case WorldEvents.DeckDemoShoeboxId:
+			case WorldEvents.DeckSleeveTypoId:
+			case WorldEvents.DeckBarberRadioId:
+			case WorldEvents.DeckJukeboxRepairId:
+			case WorldEvents.DeckLandlordNoiseId:
+			case WorldEvents.DeckWrongRoyaltyStubId:
+			case WorldEvents.DeckFanLetterBusId:
+			case WorldEvents.DeckBorrowedVanId:
+			case WorldEvents.DeckLateNightEngineerId:
 				if (!ApplyDeckCardChoice(eventId, choiceId, out message)) return false;
 				break;
 

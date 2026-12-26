@@ -431,6 +431,45 @@ public partial class WorldEventsChecks : Node {
 			Check(desk.RestoreState(saved, out message), message);
 			Check(desk.Apollo11WatchSpot == "watch_holder" && desk.ExcisePriceChoice == "cut_price", "E6 choices survive JSON save/load");
 
+			// 16. E3 20-card deck expansion + topical record / rush acetate pass
+			Check(PlayerDesk.DeckCardCount == 20, "E3 deck expanded to 20 cards");
+			Check(PlayerDesk.AllDeckCardIdsForChecks.Distinct(StringComparer.Ordinal).Count() == 20, "all 20 deck card IDs unique");
+			saved = desk.CaptureState();
+			saved.WorldEvents = new WorldEventsSaveData();
+			Check(desk.RestoreState(saved, out message), message);
+			desk.Label.cashReserves = 500f;
+			desk.DeliverDeckCardForChecks(WorldEvents.DeckDjDaughterWeddingId, new GameDate(1961, 3, 1));
+			Check(desk.AnswerWorldEvent(WorldEvents.DeckDjDaughterWeddingId, "send_band", out message), message);
+			desk.DeliverDeckCardForChecks(WorldEvents.DeckImposterBandId, new GameDate(1961, 3, 15));
+			Check(desk.AnswerWorldEvent(WorldEvents.DeckImposterBandId, "call_lawyer", out message), message);
+			desk.DeliverDeckCardForChecks(WorldEvents.DeckWrongRoyaltyStubId, new GameDate(1961, 4, 1));
+			Check(desk.AnswerWorldEvent(WorldEvents.DeckWrongRoyaltyStubId, "return_unread", out message), message);
+			Check(desk.DeckMemories.Count == 3, "new E3 deck cards record memories");
+
+			// Topical headline opens 14-day window (never stops skip), rush acetate pays & feeds Outcry
+			desk.ClearSkipStopsForChecks();
+			desk.RunWorldEventsAtDawnForChecks(new GameDate(1961, 10, 1)); // Maris hits 61
+			Check(desk.ProbeSkipStopForChecks() == null, "topical headline never stops a skip");
+			Check(desk.ActiveTopicalWindow != null && desk.ActiveTopicalWindow.EventId == WorldEvents.TopicalMaris61Id,
+				"Maris headline opens 14-day topical window");
+			Check(desk.CutTopicalRushAcetate(out message), message);
+			Check(desk.ActiveTopicalWindow == null, "rush acetate closes used topical window");
+			Check(desk.OutcryReports.Any(o => o.EventId == WorldEvents.TopicalMaris61Id && o.Causes.HasFlag(OutcryCause.RushedDays)),
+				"topical rush acetate feeds Outcry");
+
+			// Marilyn headline carries extra BraggedProfit cause
+			desk.RunWorldEventsAtDawnForChecks(new GameDate(1962, 8, 5));
+			Check(desk.ActiveTopicalWindow?.EventId == WorldEvents.TopicalMarilynId, "Marilyn headline opens topical window");
+			Check(desk.CutTopicalRushAcetate(out message), message);
+			Check(desk.OutcryReports.Any(o => o.EventId == WorldEvents.TopicalMarilynId && o.Causes.HasFlag(OutcryCause.BraggedProfit)),
+				"Marilyn rush acetate flags BraggedProfit outcry cause");
+
+			saved = desk.CaptureState();
+			weJson = System.Text.Json.JsonSerializer.Serialize(saved.WorldEvents, SaveGameService.TestJsonOptions);
+			saved.WorldEvents = System.Text.Json.JsonSerializer.Deserialize<WorldEventsSaveData>(weJson, SaveGameService.TestJsonOptions);
+			Check(desk.RestoreState(saved, out message), message);
+			Check(desk.OutcryReports.Count >= 2, "topical rush acetate Outcry reports survive JSON save/load");
+
 			GD.Print($"WORLD_EVENTS_CHECKS_PASS ({passed} assertions)");
 			GetTree().Quit(0);
 		} catch (Exception ex) {

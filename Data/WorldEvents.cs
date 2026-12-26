@@ -146,12 +146,46 @@ public static class WorldEvents {
 	public const string FirstMajorBuyoutId = "first_major_buyout";
 	public const string BuyoutWaveId = "buyout_wave";
 
-	// E3: 5-card personal-event deck slice
+	// E3: 20-card personal-event deck
 	public const string DeckBSideMistakeId = "deck_bside_by_mistake";
 	public const string DeckMotherPhonesId = "deck_mother_phones";
 	public const string DeckSameDressId = "deck_same_dress";
 	public const string DeckHighSchoolPaperId = "deck_high_school_paper";
 	public const string DeckMislabelled300Id = "deck_mislabelled_300";
+	public const string DeckImposterBandId = "deck_imposter_band";
+	public const string DeckDjDaughterWeddingId = "deck_dj_daughter_wedding";
+	public const string DeckExActNewSingleId = "deck_exact_new_single";
+	public const string DeckNyeLostItemId = "deck_nye_lost_item";
+	public const string DeckCoffeeOnLedgerId = "deck_coffee_on_ledger";
+	public const string DeckPayphoneDimesId = "deck_payphone_dimes";
+	public const string DeckDemoShoeboxId = "deck_demo_in_shoebox";
+	public const string DeckSleeveTypoId = "deck_sleeve_typo";
+	public const string DeckBarberRadioId = "deck_barber_radio";
+	public const string DeckJukeboxRepairId = "deck_jukebox_repair";
+	public const string DeckLandlordNoiseId = "deck_landlord_noise";
+	public const string DeckWrongRoyaltyStubId = "deck_wrong_royalty_stub";
+	public const string DeckFanLetterBusId = "deck_fan_letter_bus";
+	public const string DeckBorrowedVanId = "deck_borrowed_van";
+	public const string DeckLateNightEngineerId = "deck_late_night_engineer";
+
+	// Topical pop-culture headlines opening a 14-day rush acetate window
+	public const string TopicalMaris61Id = "maris_61_1961";
+	public const string TopicalGlennOrbitId = "glenn_orbit_1962";
+	public const string TopicalTelstarId = "telstar_1962";
+	public const string TopicalMarilynId = "marilyn_1962";
+	public const string TopicalSurgeonGeneralId = "surgeon_general_1964";
+	public const string TopicalClayListonId = "clay_liston_1964";
+	public const string TopicalWorldsFairId = "worlds_fair_1964";
+	public const string TopicalBatmanId = "batman_1966";
+	public const string TopicalSuperBowlId = "super_bowl_1967";
+
+	public static readonly HashSet<string> TopicalEventIds = new(StringComparer.Ordinal) {
+		TopicalMaris61Id, TopicalGlennOrbitId, TopicalTelstarId, TopicalMarilynId,
+		TopicalSurgeonGeneralId, TopicalClayListonId, TopicalWorldsFairId, TopicalBatmanId, TopicalSuperBowlId
+	};
+
+	public const float TopicalRushAcetateCost = 40f;
+	public const int TopicalWindowDays = 14;
 
 	public static readonly GameDate PayolaLawDate = new(1960, 9, 13);
 	public static readonly GameDate Election1960Date = new(1960, 11, 8);
@@ -243,20 +277,69 @@ public static class WorldEvents {
 			SourceChecked: true,
 			Implemented: true),
 
-		// ── Later-phase spine (registered in the table; inert or headline-only until shipped) ───
+		// ── Pop-culture topical headlines (open a 14-day rush acetate window; never stop a skip) ─
 		new WorldEventDef(
-			"maris_61_1961", "Maris hits 61",
+			TopicalMaris61Id, "Maris hits 61",
 			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
 			"The morning paper", "E3",
 			"Roger Maris hit his sixty-first at Yankee Stadium. Half the publishers in town think there's a novelty side in it.",
-			Date: new GameDate(1961, 10, 1)),
+			Date: new GameDate(1961, 10, 1), Implemented: true),
 
 		new WorldEventDef(
-			"glenn_orbit_1962", "Glenn orbits the earth",
+			TopicalGlennOrbitId, "Glenn orbits the earth",
 			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
 			"The morning paper", "E3",
 			"John Glenn went round the earth three times. Everybody wants a song about the sky.",
-			Date: new GameDate(1962, 2, 20)),
+			Date: new GameDate(1962, 2, 20), Implemented: true),
+
+		new WorldEventDef(
+			TopicalTelstarId, "Telstar goes up",
+			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
+			"The morning paper", "E3",
+			"A live picture crossed the Atlantic off a ball of wire in space. Somebody's already tuning a reverb tank.",
+			Date: new GameDate(1962, 7, 10), Implemented: true),
+
+		new WorldEventDef(
+			TopicalMarilynId, "Marilyn Monroe dead at 36",
+			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
+			"The morning paper", "E3",
+			"The afternoon papers carry nothing else. A writer phones to say he has a ballad halfway down.",
+			Date: new GameDate(1962, 8, 5), Implemented: true),
+
+		new WorldEventDef(
+			TopicalSurgeonGeneralId, "Surgeon General warns on smoking",
+			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
+			"The morning paper", "E3",
+			"Read out aloud in an office full of smoke. Nobody puts theirs out.",
+			Date: new GameDate(1964, 1, 11), Implemented: true),
+
+		new WorldEventDef(
+			TopicalClayListonId, "Clay beats Liston",
+			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
+			"The morning paper", "E3",
+			"Miami Beach, seventh round. Half the country stayed up arguing about it.",
+			Date: new GameDate(1964, 2, 25), Implemented: true),
+
+		new WorldEventDef(
+			TopicalWorldsFairId, "The World's Fair opens in Queens",
+			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
+			"The morning paper", "E3",
+			"The Unisphere, the Belgian waffles, and ten novelty singles chasing the same postcard.",
+			Date: new GameDate(1964, 4, 22), Implemented: true),
+
+		new WorldEventDef(
+			TopicalBatmanId, "Batman hits television",
+			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
+			"The morning paper", "E3",
+			"Every kid in town watched it twice. Every publisher wants a fuzztone theme by Monday.",
+			Date: new GameDate(1966, 1, 12), Implemented: true),
+
+		new WorldEventDef(
+			TopicalSuperBowlId, "The first Super Bowl",
+			WorldEventKind.Dated, WorldEventSize.Headline, WorldEventChannel.Paper,
+			"The morning paper", "E3",
+			"Green Bay over Kansas City in Los Angeles. Plenty of empty seats and plenty of airtime.",
+			Date: new GameDate(1967, 1, 15), Implemented: true),
 
 		new WorldEventDef(
 			CubanCrisis1962Id, "Nobody plans past Friday",
