@@ -352,6 +352,9 @@ public sealed partial class StationNetwork {
 
 	private readonly float[][] formatMatchFlat = new float[FormatSlots * 2][];
 	private readonly double[] djLogAffinityScratch = new double[GenreSlots];
+	private readonly float[] affinityByGenre = new float[GenreSlots];
+	private readonly float[] tasteByGenre = new float[GenreSlots];
+	private readonly float[] guardByGenre = new float[GenreSlots];
 	private readonly List<string> sustainedRemoveScratch = new();
 	private readonly PlaylistMeeting.Input meetingScratch = new();
 	private readonly List<PlaylistMeeting.Candidate> candidatePool = new();
@@ -417,6 +420,9 @@ public sealed partial class StationNetwork {
 		var scoringStart = SimulationPerformanceProfiler.Begin();
 		Deejay dj = GetDeejay(station.leadDjId);
 		float autonomy = station.djAutonomy;
+		// Station, DJ and chart are fixed throughout this meeting. Fill on first use
+		// so a genre rejected by the format costs no city or taste lookup.
+		Array.Fill(affinityByGenre, float.NaN);
 		if (StationPicks.DjGenreAffinity) Array.Fill(djLogAffinityScratch, double.NaN);
 
 		bool picks = readsRegional && StationPicks.Enabled;
@@ -698,6 +704,7 @@ public sealed partial class StationNetwork {
 			PlaylistMeeting.Result decision, Dictionary<string, PlaylistMeeting.Seat> seatOf, int week, bool export) {
 		float cutoff = float.NaN;
 		foreach (var c in meeting.Candidates) {
+			if (!c.TrackEligible && !c.TrackHoldStart.HasValue) continue;
 			var seat = seatOf.GetValueOrDefault(c.Id);
 			if (c.TrackEligible) {
 				bool added = seat?.Source == "track-record";
@@ -807,7 +814,13 @@ public sealed partial class StationNetwork {
 			PcgRandom draws, bool readsRegional, bool picks, bool knowsAct, bool captureAudition, bool service, int regionLeaderUnits, bool needFitScore,
 			out float pickScore, out bool nameTrial, out (float Bid, bool OnName) alternate, VisitMechanismAudit visitAudit) {
 		// qualityTaste: the DJ's ear, weighted by autonomy. Boss station (autonomy~0) -> ~1 (neutral).
-		float affinity = dj?.GenreAffinity(f.canonical) ?? 1f;
+		int genre = (int)f.canonical;
+		float affinity = affinityByGenre[genre];
+		if (float.IsNaN(affinity)) {
+			affinity = affinityByGenre[genre] = dj?.GenreAffinity(f.canonical) ?? 1f;
+			tasteByGenre[genre] = RegionalGenreTaste.Enabled ? RegionalGenreTaste.Station(f.canonical, station.cityName, station.regionId, currentYear) : 1f;
+			guardByGenre[genre] = GenreChartGuard(f.canonical);
+		}
 		float tasteRead = (0.6f + f.quality * 0.8f) * affinity;
 		float noiseMag = (1f - (dj?.taste ?? 0.5f)) * 0.4f;
 		float judgment = Mathf.Max(0.05f, tasteRead + (draws.Randf() - 0.5f) * 2f * noiseMag);
@@ -845,7 +858,8 @@ public sealed partial class StationNetwork {
 			length *= PlayerDesk.Instance?.CompactRotationMultiplier(playerSide, station.format) ?? 1f;
 
 		// cityTaste (§9b): the station's own city's audience for the genre. 1 when the switch is off.
-		float cityTaste = RegionalGenreTaste.Enabled ? RegionalGenreTaste.Station(f.canonical, station.cityName, station.regionId, currentYear) : 1f;
+		float cityTaste = tasteByGenre[genre];
+		float guard = guardByGenre[genre];
 
 		// earCarry: optional belief continuity from this station's own audition hearing into regular rotation,
 		// bounded [0.5x, 2.0x], scaled by autonomy, decaying toward 1.0 as real sales accumulate.
@@ -864,7 +878,7 @@ public sealed partial class StationNetwork {
 		nameTrial = false;
 		alternate = default;
 		if (picks) {
-			float common = formatMatch * freshness * f.vitality * GenreChartGuard(f.canonical) * length * cityTaste;
+			float common = formatMatch * freshness * f.vitality * guard * length * cityTaste;
 			if (visitAudit != null) {
 				if (visitAudit.Comparing)
 					visitAudit.Factors(f.rec,station,f.support,support,qualityTaste,judgment,autonomy);
@@ -883,7 +897,7 @@ public sealed partial class StationNetwork {
 		}
 
 		return formatMatch * qualityTaste * earCarry * salesSupport * relationship * advocacy * payola * freshness * f.heatPull
-			* f.vitality * GenreChartGuard(f.canonical) * length * cityTaste;
+			* f.vitality * guard * length * cityTaste;
 	}
 
 	private double HeardLogCached(RecordFactors f, AILabel label, RadioStation station, Deejay dj, ref double? cachedHeard) {

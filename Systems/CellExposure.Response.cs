@@ -28,6 +28,28 @@ internal static partial class CellExposure {
 		return weeks < affinityRetainTable.Length ? affinityRetainTable[weeks] : (float)Math.Pow(.5, weeks / 52d);
 	}
 
+	// DaypartSharesAll returns one immutable table per region and month. Records of the same
+	// youth share use the same daypart mix, regardless of their spins or actual listener counts.
+	private static readonly Dictionary<(double[][] Days, double Youth, bool Music), double[]> affinityShares = new();
+	private static (int Year, int Month) affinityMonth;
+
+	private static double[] AffinityShares(double[][] days, double youth) {
+		var key = (days, youth, MusicHours);
+		if (affinityShares.TryGetValue(key, out var shares)) return shares;
+		shares = new double[days.Length * FormatCount];
+		for (int d = 0; d < days.Length; d++) {
+			for (int f = 0; f < FormatCount; f++) {
+				var format = DemographicCells.Formats[f];
+				double share = 0;
+				for (int t = 0; t < DemographicCells.Dayparts; t++)
+					share += days[d][t] * DemographicCells.BlockFactor(format, t, youth)
+						* (MusicHours ? DemographicCells.MusicShare(format, t) : 1);
+				shares[d * FormatCount + f] = share;
+			}
+		}
+		return affinityShares[key] = shares;
+	}
+
 	// Local music radio is the evidence source. Learn from the record's own response,
 	// excluding the act's prior affinity, chart position, purchases and other regions.
 	private static void LearnAffinity(CellKnows state, List<Note> tracks, DemographicCells.Cell[] cells,
@@ -44,13 +66,11 @@ internal static partial class CellExposure {
 		Span<double> response = stackalloc double[Groups];
 		plays.Clear(); response.Clear();
 		int formats = FormatCount;
-		int nDays = DemographicCells.Dayparts;
-		var formatArr = DemographicCells.Formats;
 		for (int ni = 0; ni < nc; ni++) {
 			var track = tracks[ni];
 			var resp = track.Response;
 			if (resp == null) continue;
-			double youth = AgeSplit ? noteYouth[ni] : 0;
+			var shares = allDayparts == null ? null : AffinityShares(allDayparts, noteYouth[ni]);
 			double sumResp = 0;
 			for (int i = 0; i < resp.Length; i++) sumResp += resp[i];
 			double center = (float)(sumResp / resp.Length);
@@ -61,18 +81,11 @@ internal static partial class CellExposure {
 				if (hours <= 0) continue;
 				int g = Group(cells[d]);
 				double rate = 0;
-				var day = allDayparts != null ? allDayparts[d] : null;
 				for (int f = 0; f < formats; f++) {
 					double rot = noteRotations[baseOff + f];
 					double lf = listen[d, f];
 					if (rot <= 0 || lf <= 0) continue;
-					double share = day == null ? 1 : 0;
-					if (day != null) {
-						var format = formatArr[f];
-						for (int t = 0; t < nDays; t++)
-							share += day[t] * DemographicCells.BlockFactor(format, t, youth)
-								* (MusicHours ? DemographicCells.MusicShare(format, t) : 1);
-					}
+					double share = shares == null ? 1 : shares[d * formats + f];
 					rate += rot * lf * share;
 				}
 				double heard = 7 * hours * PlaysPerHour * rate * cells[d].Persons / personsArr[g];
