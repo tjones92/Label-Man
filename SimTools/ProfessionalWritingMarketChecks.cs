@@ -79,7 +79,21 @@ public static class ProfessionalWritingMarketChecks {
 		int heldUntil = state.Demos[song.songId].HoldUntilWeek;
 		Check(ProfessionalWritingMarket.TryLicense(song, label, artist, out _), "Delivered commission requires no license fee");
 		Check(label.cashReserves == cash && heldUntil == state.Demos[song.songId].HoldUntilWeek, "Re-reading neither charges nor extends the hold");
+		// Exercise several words of a partly filled mask, with both public and
+		// reserved positions on each boundary. The unindexed screen is the oracle.
+		var catalogue = Enumerable.Range(0, 139).Select(i => i % 3 == 0 ? song : backCatalogue).ToArray();
+		void CheckScreen(AILabel client, SimulatedArtist act) {
+			var slow = ProfessionalWritingMarket.Visible(catalogue, client, act);
+			Check(ProfessionalWritingMarket.Visible(catalogue, client, act, song.primaryGenre).SequenceEqual(slow),
+				"Indexed pitches preserve eligibility, multiplicity and order");
+			var indexed = ProfessionalWritingMarket.PitchCandidates(catalogue, song.primaryGenre, client);
+			Check(indexed.Where(s => ProfessionalWritingMarket.CanLicense(s, client))
+				.SequenceEqual(catalogue.Where(s => ProfessionalWritingMarket.CanLicense(s, client))),
+				"Programme search retains the owner's recorded songs");
+		}
+		CheckScreen(label, artist); CheckScreen(rival, other);
 		ProfessionalWritingMarket.MarkRecorded(song, artist.artistId);
+		CheckScreen(label, artist); CheckScreen(rival, other);
 		label.isPlayerOwned = false;
 		Check(!ProfessionalWritingMarket.CanAiCommission(label, artist), "AI commission interval survives recording and applies across suppliers");
 		label.isPlayerOwned = true;
@@ -99,6 +113,7 @@ public static class ProfessionalWritingMarketChecks {
 		Check(ProfessionalWritingMarket.Offers(label, artist).First(o => o.WriterId == offer.WriterId).PreviousHits == 1, "Successful partnership remembered");
 		cash = rival.cashReserves;
 		Check(ProfessionalWritingMarket.TryLicense(backCatalogue, rival, other, out _), "Existing song can be licensed separately");
+		CheckScreen(label, artist); CheckScreen(rival, other);
 		Check(rival.cashReserves < cash && !ProfessionalWritingMarket.CanLicense(backCatalogue, label, artist), "Paid first recording cannot be sold twice");
 		var contract = state.Contracts.First(c => c.WriterId == offer.WriterId);
 		cash = label.cashReserves;

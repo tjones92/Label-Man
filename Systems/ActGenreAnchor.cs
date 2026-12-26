@@ -31,16 +31,10 @@ public sealed class ActProjectBrief {
 
     // Open plans reserve a floor place, never a completed release. Cancelled and
     // prepared slots fall out automatically, including after a save/load.
-    internal static Genre[] Outstanding(Genre[] required, IEnumerable<ReleaseSlateItem> items,
+    internal static Genre[] Outstanding(Genre[] required, ReleaseProgrammeState programme,
         IReadOnlyDictionary<Genre, int> booked, int year) {
-        if (required.Length == 0 || items == null) return required;
-        var held = new Dictionary<Genre, int>();
-        foreach (var item in items) {
-            if (item.GenreBrief is not { } brief || brief.year != year || item.PreparedRecord != null ||
-                item.PreparedWeek != null || !LabelReleaseProgramme.IsOpen(item)) continue;
-            held[brief.genre] = held.GetValueOrDefault(brief.genre) + 1;
-        }
-        return required.Where(g => booked.GetValueOrDefault(g) + held.GetValueOrDefault(g) < 3).ToArray();
+        if (required.Length == 0 || programme == null) return required;
+        return Array.FindAll(required, g => programme.BelowGenreFloor(g, year, booked.GetValueOrDefault(g)));
     }
 }
 

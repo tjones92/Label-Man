@@ -423,6 +423,10 @@ public sealed class ReleaseProgrammeState {
 	// Items.Touch(). Appends since the last read are added to the end; any other change (or a mutation through a
 	// List<T> reference, caught by the count check) rebuilds everything.
 	private Dictionary<string, List<ReleaseSlateItem>> itemsByLabel, itemsByArtist;
+	// A brief or a supplier can be assigned after an item enters the slate. Index
+	// those assignments once, then check the mutable booking state at read time.
+	private readonly Dictionary<Genre, List<ReleaseSlateItem>> itemsByGenre = new();
+	private readonly Dictionary<string, List<ReleaseSlateItem>> itemsBySupplier = new(StringComparer.Ordinal);
 	private SlateItemList indexedItems;
 	private int indexedVersion, indexedStructuralVersion, indexedCount;
 	private const string NullKey = "\0null";
@@ -435,11 +439,15 @@ public sealed class ReleaseProgrammeState {
 			itemsByLabel ??= new Dictionary<string, List<ReleaseSlateItem>>(StringComparer.Ordinal);
 			itemsByArtist ??= new Dictionary<string, List<ReleaseSlateItem>>(StringComparer.Ordinal);
 			itemsByLabel.Clear(); itemsByArtist.Clear();
+			itemsByGenre.Clear(); itemsBySupplier.Clear();
 		}
 		for (int i = start; i < Items.Count; i++) {
 			var item = Items[i];
 			Bucket(itemsByLabel, item.LabelId).Add(item);
 			Bucket(itemsByArtist, item.ArtistId).Add(item);
+			if (item.GenreBrief != null) IndexBrief(item);
+			if (item.MaterialSearch is { Professional: true, State: ProgrammeMaterialState.Pending } search)
+				Bucket(itemsBySupplier, search.SupplierId).Add(item);
 		}
 		indexedItems = Items; indexedVersion = Items.Version; indexedStructuralVersion = Items.StructuralVersion; indexedCount = Items.Count;
 	}
@@ -455,6 +463,38 @@ public sealed class ReleaseProgrammeState {
 	internal IReadOnlyList<ReleaseSlateItem> ItemsForArtist(string artistId) {
 		EnsureIndex();
 		return itemsByArtist.TryGetValue(artistId ?? NullKey, out var found) ? found : Array.Empty<ReleaseSlateItem>();
+	}
+	private void IndexBrief(ReleaseSlateItem item) {
+		Genre genre = item.GenreBrief.genre;
+		if (!itemsByGenre.TryGetValue(genre, out var group)) itemsByGenre.Add(genre, group = new());
+		group.Add(item);
+	}
+	// New and unindexed items will be picked up by EnsureIndex. Reassignment
+	// clears the brief and calls Items.Touch(), invalidating all four indexes.
+	private bool AlreadyIndexed(ReleaseSlateItem item) =>
+		ReferenceEquals(indexedItems, Items) && indexedStructuralVersion == Items.StructuralVersion &&
+		itemsByLabel.TryGetValue(item.LabelId ?? NullKey, out var group) && group.Contains(item);
+	internal void BriefAssigned(ReleaseSlateItem item) {
+		if (AlreadyIndexed(item)) IndexBrief(item);
+	}
+	internal void SupplierAssigned(ReleaseSlateItem item) {
+		if (AlreadyIndexed(item)) Bucket(itemsBySupplier, item.MaterialSearch.SupplierId).Add(item);
+	}
+	internal bool SupplierPending(string supplier) {
+		EnsureIndex();
+		if (itemsBySupplier.TryGetValue(supplier ?? NullKey, out var group))
+			foreach (var item in group)
+				if (item.MaterialSearch is { Professional: true, State: ProgrammeMaterialState.Pending } search &&
+					search.SupplierId == supplier) return true;
+		return false;
+	}
+	internal bool BelowGenreFloor(Genre genre, int year, int booked) {
+		EnsureIndex();
+		if (itemsByGenre.TryGetValue(genre, out var group))
+			foreach (var item in group)
+				if (item.GenreBrief?.year == year && item.PreparedRecord == null && item.PreparedWeek == null &&
+					LabelReleaseProgramme.IsOpen(item) && ++booked >= 3) return false;
+		return booked < 3;
 	}
 	public Dictionary<string, ProgrammeClock> Clocks = new(StringComparer.Ordinal);
 	public ProgrammeCampaignList Campaigns = new();

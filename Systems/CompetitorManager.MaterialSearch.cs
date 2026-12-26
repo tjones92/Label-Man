@@ -48,13 +48,12 @@ public partial class CompetitorManager {
             ? RockHitOfficePlacement.CanPlace(song, label) && ProfessionalWritingMarket.CanLicense(song, label)
             : song.isPublicDomain || song.rights.compulsoryMechanicalAvailable);
 
-    private static IReadOnlyList<SongComposition> AccessibleSongs(IReadOnlyList<SongComposition> pool, AILabel label, int year, int week) {
+    private static IReadOnlyList<SongComposition> AccessibleSongs(IReadOnlyList<SongComposition> pool, Genre genre, AILabel label, int year, int week) {
         using var timing = SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.ProgrammePoolFilter);
         SimulationPerformanceProfiler.Count(SimulationPerformanceProfiler.Work.ProgrammePoolEntries, pool.Count);
         var screen = new ProfessionalWritingMarket.LicenseScreen(label);
         List<SongComposition> result = null;
-        for (int i = 0; i < pool.Count; i++) {
-            var song = pool[i];
+        foreach (var song in ProfessionalWritingMarket.PitchCandidates(pool, genre, label)) {
             if (ProgrammeRightsAllow(song, label, year, week) && RockHitOfficePlacement.CanPlace(song, label) && screen.Allows(song))
                 (result ??= new List<SongComposition>()).Add(song);
         }
@@ -75,9 +74,7 @@ public partial class CompetitorManager {
         int pending = 0;
         for (int i = 0; i < labelItems.Count; i++)
             if (labelItems[i].MaterialSearch?.State == ProgrammeMaterialState.Pending && ++pending >= 2) return "label-capacity";
-        if (professional) foreach (var item in ProgrammeState.Items)
-            if (item.MaterialSearch is { State: ProgrammeMaterialState.Pending, Professional: true } search &&
-                search.SupplierId == supplier) return "supplier-capacity";
+        if (professional && ProgrammeState.SupplierPending(supplier)) return "supplier-capacity";
         return null;
     }
 
@@ -173,6 +170,7 @@ public partial class CompetitorManager {
             PaidFee = fee, BaselineRead = baseline, ExpectedBenefit = benefit,
             ProposalRead = ProgrammeMaterialRead(label, artist, song, professional, date.year, false),
             ReferenceMasterId = professional ? null : PolarSongBehavior.Reference(song, date.year)?.masterId ?? "demo:" + song.songId };
+        if (professional) ProgrammeState.SupplierAssigned(item);
         // Supply expense is paid once now, not capitalized, refunded, or silently added to a later session bill.
         if (fee > 0 && (!professional || !ProfessionalWritingMarket.Enabled)) RecordExpense(label, fee, LabelCashKind.OtherOperating);
         MaterialReview(item, week, ProgrammeMaterialState.Pending, professional ? "professional-supply-ordered" : "cover-rehearsal-started");
@@ -227,7 +225,7 @@ public partial class CompetitorManager {
                     Math.Min(1f, SongMaterialSelectionService.GetSourceMixShares(genre, date.year, artist.primaryGenre).Pro / 0.30f)) continue;
                 var pool = professional ? CompositionCatalogService.GetProfessionalForAct(genre) : CompositionCatalogService.GetStandardsForGenre(genre);
                 if (professional && AccessibleProfessionalSampling)
-                    pool = AccessibleSongs(pool, label, date.year, pipelineWeek);
+                    pool = AccessibleSongs(pool, genre, label, date.year, pipelineWeek);
                 if (professional) pool = ProfessionalSongBalance.OwnGenreFirst(pool, genre);
                 if (professional && audit != null) audit.Pool = pool.Count;
                 if (pool.Count == 0) continue;
@@ -250,10 +248,14 @@ public partial class CompetitorManager {
                     if (unique && CanObtainProgrammeSong(song, label, professional, date.year, pipelineWeek)) sample.Add((song, professional));
                 }
             }
-            float baseline = DefaultSessionExpectation(label, artist, genre, date.year, sample);
-            if (LabelReleaseProgramme.ProjectJudgementEnabled)
-                baseline = Math.Max(RoutineProjectRead(label, artist, date.year, out _), AiRepertoireService.Judge(label, artist, date.year, pipelineWeek).BestPerceived);
-            var proposals = new List<(SongComposition Song, bool Professional, float Benefit, float Net)>();
+            // Both baselines consult the act's own book first. Only the legacy one also
+            // needs a weighted session estimate over all the sampled offers.
+            float baseline = LabelReleaseProgramme.ProjectJudgementEnabled
+                ? Math.Max(RoutineProjectRead(label, artist, date.year, out _), AiRepertoireService.Judge(label, artist, date.year, pipelineWeek).BestPerceived)
+                : DefaultSessionExpectation(label, artist, genre, date.year, sample);
+            var proposals = new List<(SongComposition Song, bool Professional, float Benefit, float Net)>(sample.Count);
+            // Score the fixed sample against one act and market. End the scope before buying any work.
+            using (sample.Count > 1 && PolarSongBehavior.UsePolarFitSelection ? PolarSongBehavior.EvaluateMaterial() : null)
             foreach (var (song, professional) in sample) {
                 float read = ProgrammeMaterialRead(label, artist, song, professional, date.year, false);
                 float benefit = Math.Max(0, read - baseline) * exposureValue;
