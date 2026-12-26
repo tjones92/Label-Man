@@ -1732,43 +1732,11 @@ public partial class ChartManager : Node {
 					RecordRuntimeData record = allRecords[i];
 					if (record.baseRecord.format == ReleaseFormat.Album) rawAlbums.Add(record);
 				}
-				rawAlbums.Sort((a, b) => {
-					float pa = a.unitsThisWeek > 0 ? albumPointsCache[a] : -1f;
-					float pb = b.unitsThisWeek > 0 ? albumPointsCache[b] : -1f;
-					int cmp = pb.CompareTo(pa);
-					return cmp != 0 ? cmp : b.unitsThisWeek.CompareTo(a.unitsThisWeek);
-				});
-				int rank = 0;
-				for (int i = 0; i < rawAlbums.Count; i++) {
-					RecordRuntimeData record = rawAlbums[i];
-					record.albumRawRank = record.unitsThisWeek > 0 && ++rank <= albumChartSize ? rank : 0;
-				}
+				RankRawAlbums(rawAlbums, albumPointsCache, albumChartSize);
 			}
 		}
 		var albumRanking = albumRankingScratch;
-		albumRanking.Clear();
-		if (AlbumChartBlend.Enabled) {
-			for (int i = 0; i < allRecords.Count; i++) {
-				RecordRuntimeData record = allRecords[i];
-				if (record.baseRecord.format == ReleaseFormat.Album && record.unitsThisWeek > 0) albumRanking.Add(record);
-			}
-			albumRanking.Sort((a, b) => {
-				int cmp = b.albumChartBlend.CompareTo(a.albumChartBlend);
-				return cmp != 0 ? cmp : b.unitsThisWeek.CompareTo(a.unitsThisWeek);
-			});
-		} else {
-			for (int i = 0; i < allRecords.Count; i++) {
-				RecordRuntimeData record = allRecords[i];
-				if (record.baseRecord.format == ReleaseFormat.Album && record.unitsThisWeek > 0) {
-					albumRanking.Add(record);
-					albumPointsCache[record] = AlbumSimulator.CalculateChartPoints(record);
-				}
-			}
-			albumRanking.Sort((a, b) => {
-				int cmp = albumPointsCache[b].CompareTo(albumPointsCache[a]);
-				return cmp != 0 ? cmp : b.unitsThisWeek.CompareTo(a.unitsThisWeek);
-			});
-		}
+		BuildAlbumRanking(allRecords, albumRanking, albumPointsCache);
 		int albumTake = Math.Min(albumChartSize + BubblingUnderSize, albumRanking.Count);
 		var albumRankingList = new List<RecordRuntimeData>(albumTake);
 		for (int i = 0; i < albumTake; i++) albumRankingList.Add(albumRanking[i]);
@@ -2714,12 +2682,57 @@ public partial class ChartManager : Node {
 		return positions.TryGetValue(record, out int position) ? position : 0;
 	}
 
+	internal static float AlbumChartUnits(RecordRuntimeData record) =>
+		AlbumChartRacks.Enabled ? AlbumChartRacks.ChartUnits(record.unitsThisWeek, record.rackUnitsThisWeek) : record.unitsThisWeek;
+
+	internal static void RankRawAlbums(List<RecordRuntimeData> rawAlbums, Dictionary<RecordRuntimeData, float> pointsCache, int albumChartSize) {
+		rawAlbums.Sort((a, b) => {
+			float ua = AlbumChartUnits(a);
+			float ub = AlbumChartUnits(b);
+			float pa = ua > 0f ? pointsCache[a] : -1f;
+			float pb = ub > 0f ? pointsCache[b] : -1f;
+			int cmp = pb.CompareTo(pa);
+			return cmp != 0 ? cmp : ub.CompareTo(ua);
+		});
+		int rank = 0;
+		for (int i = 0; i < rawAlbums.Count; i++) {
+			RecordRuntimeData record = rawAlbums[i];
+			record.albumRawRank = AlbumChartUnits(record) > 0f && ++rank <= albumChartSize ? rank : 0;
+		}
+	}
+
+	internal static void BuildAlbumRanking(List<RecordRuntimeData> records, List<RecordRuntimeData> albumRanking,
+		Dictionary<RecordRuntimeData, float> pointsCache) {
+		albumRanking.Clear();
+		if (AlbumChartBlend.Enabled) {
+			for (int i = 0; i < records.Count; i++) {
+				RecordRuntimeData record = records[i];
+				if (record.baseRecord.format == ReleaseFormat.Album && AlbumChartUnits(record) > 0f) albumRanking.Add(record);
+			}
+			albumRanking.Sort((a, b) => {
+				int cmp = b.albumChartBlend.CompareTo(a.albumChartBlend);
+				return cmp != 0 ? cmp : AlbumChartUnits(b).CompareTo(AlbumChartUnits(a));
+			});
+		} else {
+			for (int i = 0; i < records.Count; i++) {
+				RecordRuntimeData record = records[i];
+				if (record.baseRecord.format == ReleaseFormat.Album && AlbumChartUnits(record) > 0f) {
+					albumRanking.Add(record);
+					pointsCache[record] = AlbumSimulator.CalculateChartPoints(record);
+				}
+			}
+			albumRanking.Sort((a, b) => {
+				int cmp = pointsCache[b].CompareTo(pointsCache[a]);
+				return cmp != 0 ? cmp : AlbumChartUnits(b).CompareTo(AlbumChartUnits(a));
+			});
+		}
+	}
+
 	/// <summary>--act-lp-audience-net-credit: this week's album chart points without the act-audience share of its units.</summary>
 	private static float ActNetAlbumPoints(RecordRuntimeData record) {
 		double audience = 0d;
 		foreach (var data in record.regionalData.Values) audience += data.unitsSoldThisWeek * (double)data.albumActAudienceShareThisWeek;
-		float chartUnits = AlbumChartRacks.Enabled ? AlbumChartRacks.ChartUnits(record.unitsThisWeek, record.rackUnitsThisWeek) : record.unitsThisWeek;
-		return ActLpAudience.NetPoints(AlbumSimulator.CalculateChartPoints(record), audience, chartUnits);
+		return ActLpAudience.NetPoints(AlbumSimulator.CalculateChartPoints(record), audience, AlbumChartUnits(record));
 	}
 
 	/// <summary>--act-lp-audience-net-credit: every LP's net album position this week (0 = off the chart for the act). Only
