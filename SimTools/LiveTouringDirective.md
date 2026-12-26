@@ -1,9 +1,9 @@
 # Live touring and the making of musicians: design directive
 
-Status: 2026-12-23, design settled with the author's rulings (§10). **Phase 1 is built** (`--musician-work`, on in the game
-profile; `--ai-live-growth`, `--ai-line-up-tightness`, and `--ai-touring` off pending paired decade runs, see §11 and §21).
-Phases 2-7 are built for the player's acts, with lasting live fans and support slots (§12-§20). Phase 8 is coded and
-verified by short checks (§21), awaiting paired decade runs. Evidence is in
+Status: 2026-12-23, design settled with the author's rulings (§10). **Phase 1 is built** (`--musician-work`,
+`--ai-live-growth`, and `--ai-line-up-tightness` on in the game profile; see §11).
+Phases 2-8 are built and on in the game profile (`--rehearsal-room`, `--writer-growth`, `--real-tours`, `--live-fans`,
+`--support-slots`, `--work-the-tour`, `--hard-road`, `--shows-in-town`, `--late-sixties`, and `--ai-touring`; see §12-§21). Evidence is in
 [TouringResearch.md](TouringResearch.md). Numbers marked *(proposed)* are starting points for playtest, not history.
 
 ## 1. The idea
@@ -642,7 +642,7 @@ card in the Band Room. Checks: `SimTools/MusicianWorkChecks.tscn`.
 | Switch | Default game | What it does |
 |---|---|---|
 | `--rehearsal-room` | on | Daily tiredness, voice wear and colds, rehearsal weeks, teachers, session work, send home. Player acts only |
-| `--writer-growth` | off | Finished and recorded songs raise a writer's craft toward a hidden ceiling, for every writer |
+| `--writer-growth` | on | Finished and recorded songs raise a writer's craft toward a hidden ceiling, for every writer |
 
 - **Seriousness varies by band.** Ambition and reliability set how much a band rehearses unasked: from about .4 to 1.3
   times the usual. It also sets the time played together that an act arrives with.
@@ -880,8 +880,7 @@ in-house machines (waits for Phase 8).
 ## 21. Phase 8 as built (2026-12-25)
 
 Code: `Systems/AiTouringService.cs`, wired into `BandLifeService.OnWeek` behind `--ai-touring` (`BandLife.AiTouring`).
-Ships **OFF** in `SimulationArguments.cs` (alongside `--ai-live-growth` and `--ai-line-up-tightness`) so AI-only runs stay
-byte-identical until the paired decade test passes. Checks: `SimTools/MusicianWorkChecks.tscn` (`AiTouringChecks`).
+On in `SimulationArguments.cs` (alongside `--ai-live-growth`, `--ai-line-up-tightness`, and `--writer-growth`). Checks: `SimTools/MusicianWorkChecks.tscn` (`AiTouringChecks`).
 
 - **Cheap weekly outcome estimate (`AiTouringService.EstimateWeek`).** Reuses the trailing-year `roadLoad` already built
   by `BandLifeService.OnWeek` with zero dated itineraries and zero extra RNG draws:
@@ -890,8 +889,10 @@ byte-identical until the paired decade test passes. Checks: `SimTools/MusicianWo
   - Circuit rooming-house lodging rate (`HardRoadRules.RoomingHousePerHead`) for Black/mixed acts pre-1966; no danger bonuses.
   - Credits net touring income to `m.wealth` and gross live share to `m.lastYearLiveIncome`.
   - Bounded regional awareness lift (`<= 0.012`/week) only when the act has an active record inside 30 weeks (touring multiplies a record, never replaces one).
-- **AI rust & recovery (§10).** Idle AI acts (`roadLoad < 0.05` and no active releases) accumulate rust gently on the
-  shared `MusicianWorkService.EndDay` clock; working/touring acts recover quickly.
+- **AI rust & recovery (§10).** `IdleRoadLoad` matches `MinTouringRoadLoad` (`0.15`). Unsigned, non-seeking ("held") AI acts
+  sit at `BandLifeService`'s `0.08` floor with no live hours; when they also have no active releases, they are idle and
+  accumulate rust gently on the shared `MusicianWorkService.EndDay` clock. Signed acts, seeking acts, and acts with active
+  releases stay working.
 
 ### Paired decade test (not yet run — run when the machine is free)
 
@@ -912,7 +913,7 @@ Also watch `--writer-growth` mean and top-end hook by year as noted in §12.
   life, and `EstimateWeek` books a signed act for at least 1.5 nights a week, all 52 weeks. Heat should fade with time since the last hit.
 - 1960-62 totals against six earlier runs without touring: breakups, departures, studio-only exits and ultimatums are inside their range.
   New substance users are above it (92 and 82 against 63-72), which fits the extra money.
-- Rust never reaches AI acts: their road load is never under `IdleRoadLoad`.
+- Rust did not reach AI acts while `IdleRoadLoad` was `0.05`; raised to `MinTouringRoadLoad` (`0.15`) so held acts at `0.08` with no releases accumulate rust.
 
 ### Booking and fees, 2026-12-25 (after the two decades above)
 

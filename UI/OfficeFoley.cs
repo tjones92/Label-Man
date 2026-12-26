@@ -6,6 +6,9 @@ using System.Collections.Generic;
 public static class OfficeFoley {
 	private const int Rate = 32000;
 	private static readonly Dictionary<string, AudioStreamWav> Cache = new();
+	private static readonly HashSet<string> SampleKeys = new(StringComparer.Ordinal) {
+		"calendar", "card", "dial", "door", "drawer-close", "drawer-open", "folder", "knock", "paper", "receiver", "ring"
+	};
 	private static readonly Random Variation = new(1960); // Never advance the simulation's random stream.
 
 	public static AudioStreamPlayer Play(Node host, string sound, float volumeDb = -4f) {
@@ -22,6 +25,11 @@ public static class OfficeFoley {
 
 	internal static AudioStreamWav Get(string key) {
 		if (Cache.TryGetValue(key, out var stream)) return stream;
+		if (SampleKeys.Contains(key)) {
+			string path = $"res://UI/Office/foley/{key}.wav";
+			if (ResourceLoader.Exists(path) && GD.Load<AudioStreamWav>(path) is { } sample)
+				return Cache[key] = sample;
+		}
 		var s = new Sound(key == "ring" ? 2.12f : 1.25f);
 		switch (key) {
 			case "knock":

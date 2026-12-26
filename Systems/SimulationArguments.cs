@@ -366,19 +366,6 @@ public static class SimulationArguments {
         // second-year tension split rate lands on the reference (24/22% vs 23%) and the January dissolution wall is gone.
         // Control: --no-continuous-band-life --no-weekly-life-exits --no-band-life-royalty-lag --no-sustained-hit-solvent
         // (weekly exits and the lag need continuous band life, so drop them together).
-        // 2026-12-23 (LiveTouringDirective.md Phase 1): the player's acts learn from work as they do it. Touches only the
-        // player's acts. Control: --no-musician-work.
-        "--musician-work",
-        // LiveTouringDirective.md Phase 2, the player's acts only. Control: --no-rehearsal-room.
-        "--rehearsal-room",
-        // LiveTouringDirective.md Phase 3, the player's acts only. Control: --no-real-tours.
-        "--real-tours",
-        // LiveTouringDirective.md §14, the player's acts only. Control: --no-live-fans.
-        "--live-fans",
-        // LiveTouringDirective.md §16, the player's acts only. Control: --no-support-slots.
-        "--support-slots",
-        // LiveTouringDirective.md Phase 4, the player's acts only. Control: --no-work-the-tour.
-        "--work-the-tour",
         "--continuous-band-life",
         "--weekly-life-exits",
         "--band-life-royalty-lag=26",
@@ -516,12 +503,35 @@ public static class SimulationArguments {
         // 2026-12-25 (SoundtrackBlockbusterNotes.md): a giant soundtrack is equally likely in any year, so one can arrive in
         // 1965. It sets the odds only: one 2026-12-25 decade drew all three in 1963, the other drew one, in 1960. Control: --soundtrack-blockbuster-pace=0.
         "--soundtrack-blockbuster-pace=0.3",
+        // 2026-12-23 (LiveTouringDirective.md Phase 1): the player's acts learn from work as they do it. Touches only the
+        // player's acts. Control: --no-musician-work.
+        "--musician-work",
+        // LiveTouringDirective.md Phase 2, the player's acts only. Control: --no-rehearsal-room.
+        "--rehearsal-room",
+        // LiveTouringDirective.md Phase 3, the player's acts only. Control: --no-real-tours.
+        "--real-tours",
+        // LiveTouringDirective.md §14, the player's acts only. Control: --no-live-fans.
+        "--live-fans",
+        // LiveTouringDirective.md §16, the player's acts only. Control: --no-support-slots.
+        "--support-slots",
+        // LiveTouringDirective.md Phase 4, the player's acts only. Control: --no-work-the-tour.
+        "--work-the-tour",
         // LiveTouringDirective.md Phase 5, the player's acts only. Control: --no-hard-road.
         "--hard-road",
         // LiveTouringDirective.md Phase 6, the player's acts only. Control: --no-shows-in-town.
         "--shows-in-town",
         // LiveTouringDirective.md Phase 7, the player's acts only. Control: --no-late-sixties.
         "--late-sixties",
+        // LiveTouringDirective.md Phase 1: weekly growth for AI musicians (average re-centring off January).
+        // Control: --no-ai-live-growth.
+        "--ai-live-growth",
+        // LiveTouringDirective.md Phase 1: tenure-based line-up tightness for AI acts. Control: --no-ai-line-up-tightness.
+        "--ai-line-up-tightness",
+        // LiveTouringDirective.md Phase 2: finished and recorded songs raise writers' craft toward a hidden ceiling.
+        // Control: --no-writer-growth.
+        "--writer-growth",
+        // LiveTouringDirective.md Phase 8: weekly touring estimates and idle rust for AI acts. Control: --no-ai-touring.
+        "--ai-touring",
     };
 
     private static readonly string[] Profile = StatureFanbaseProfile

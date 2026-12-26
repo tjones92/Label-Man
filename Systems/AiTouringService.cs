@@ -25,7 +25,8 @@ public static class AiTouringService {
 	public const float AvgMilesPerNight = 140f;
 	public const float LocalMilesPerNight = 40f;
 	public const float MinTouringRoadLoad = 0.15f;
-	public const float IdleRoadLoad = 0.05f;
+	// Matches MinTouringRoadLoad so unsigned, non-seeking ("held") AI acts at BandLifeService's 0.08 floor accumulate rust when they have no releases out.
+	public const float IdleRoadLoad = MinTouringRoadLoad;
 	public const float MaxWeeklyAwarenessLift = 0.012f;
 
 	/// <summary>What the manager has the act doing this week.</summary>

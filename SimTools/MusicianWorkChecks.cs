@@ -18,7 +18,7 @@ public partial class MusicianWorkChecks : Node {
 		try {
 			var desk = PlayerDesk.Instance; var clock = TimeManager.Instance;
 			Check(BandLife.MusicianWork && BandLife.GrowthEnabled, "The default profile turns musician work on");
-			Check(!BandLife.AiLiveGrowth && !BandLife.AiLineUpTightness, "The AI switches ship off");
+			Check(BandLife.AiLiveGrowth && BandLife.AiLineUpTightness, "The default profile turns AI live growth and line-up tightness on");
 			Check(desk.FoundLabel("Work Checks", "detroit", FoundingArchetype.ExMusician, out var message), "Found: " + message);
 			desk.Label.cashReserves = 5000f;
 			int year = clock.CurrentDate.year;
@@ -43,7 +43,7 @@ public partial class MusicianWorkChecks : Node {
 				float room = m.hoursByKind[(int)WorkKind.ClubSet], rehearsal = m.hoursByKind[(int)WorkKind.Rehearsal];
 				Check(room >= MemberGrowthService.ClubRoomHours / 52f * 3.9f && rehearsal > 0f,
 					$"{m.firstName}: {room:F0} club hours and {rehearsal:F0} of rehearsal in four weeks signed");
-				Check(m.effectiveHours > before[m.personId].effectiveHours && m.stagePresence >= before[m.personId].stagePresence
+				Check(m.effectiveHours > before[m.personId].effectiveHours && m.stageHours > before[m.personId].stageHours
 					&& m.liveCovered > 0.07f && m.liveCovered < 0.09f, $"{m.firstName}: learned day by day, {m.liveCovered:P0} of the year counted off January");
 			}
 			Check(people.All(m => m.handRust == 0f), "A working band does not rust");
@@ -651,11 +651,13 @@ public partial class MusicianWorkChecks : Node {
 
 	// ---- Phase 8: the rest of the industry (--ai-touring) --------------------------------------------------------------
 	private void AiTouringChecks(SimulatedArtist act) {
-		Check(!BandLife.AiTouring, "AI touring ships off in the default profile");
+		Check(BandLife.AiTouring, "The default profile turns AI touring on");
 		var ai = ArtistManager.Instance.GetAllArtists().First(a => a.isActive && !a.isPlayerOwned && a.members.Count(m => m.isActive) >= 2);
 		var lineUp = ai.members.Where(m => m.isActive).ToList();
-		var idle = AiTouringService.EstimateWeek(ai, lineUp, 0.02f, 0, 1962, 10, 2f);
-		Check(idle.Nights == 0f && idle.AwarenessLift == 0f && !idle.Working, "Idle AI act plays no nights and gets no lift");
+		var idle = AiTouringService.EstimateWeek(ai, lineUp, 0.08f, 0, 1962, 10, 2f);
+		Check(idle.Nights == 0f && idle.AwarenessLift == 0f && !idle.Working, "Held AI act (0.08 road load, no release) plays no nights, gets no lift, and is idle");
+		var idleWithRelease = AiTouringService.EstimateWeek(ai, lineUp, 0.08f, 1, 1962, 10, 2f);
+		Check(idleWithRelease.Nights == 0f && idleWithRelease.Working, "Held AI act with an active release stays working");
 		var year = Enumerable.Range(0, 52).Select(w => AiTouringService.EstimateWeek(ai, lineUp, 0.60f, 1, 1962, w, 2f)).ToList();
 		float nightsBooked = year.Sum(e => e.Nights);
 		Check(year.Count(e => e.Nights >= 4f) is >= 8 and < 45 && year.Any(e => e.Nights < 4f) && nightsBooked is > 40 and < 250,
@@ -689,8 +691,8 @@ public partial class MusicianWorkChecks : Node {
 			BandLife.RestoreSwitches(new BandLife.Switches(true, true, false, LineupChurnScope.World, true, true, false, true, true,
 				continuousStrain: true, aiTour: true));
 			foreach (var m in members) { m.handRust = 0f; m.handIdleDays = 20; }
-			AiTouringService.OnActWeek(ai, members, 0.01f, 0, 1962, booked);
-			Check(members.All(m => m.handRust > 0f), "Idle AI act gently accumulates rust");
+			AiTouringService.OnActWeek(ai, members, 0.08f, 0, 1962, booked);
+			Check(members.All(m => m.handRust > 0f), "Held AI act (0.08 road load, no release) gently accumulates rust");
 			AiTouringService.OnActWeek(ai, members, 0.60f, 1, 1962, booked);
 			Check(members.All(m => m.handRust < 0.05f), "Working AI act recovers rust quickly");
 			int chartWeek = ChartManager.Instance.GetCurrentChartWeek();
@@ -708,11 +710,11 @@ public partial class MusicianWorkChecks : Node {
 			}
 			BandLife.RestoreSwitches(saved);
 		}
-		Check(!BandLife.AiTouring, "AI touring switch restored off cleanly");
+		Check(BandLife.AiTouring, "AI touring switch restored cleanly");
 	}
 
 	private void RehearsalRoomChecks(PlayerDesk desk, TimeManager clock, SimulatedArtist act, int year) {
-		Check(BandLife.RehearsalRoom && !BandLife.WriterGrowth, "The profile opens the rehearsal room; writer growth ships off");
+		Check(BandLife.RehearsalRoom && BandLife.WriterGrowth, "The profile opens the rehearsal room and turns writer growth on");
 		desk.Label.cashReserves = 5000f;
 		var people = act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active).ToList();
 		Check(RehearsalRoomRules.Diligence(.2f) < .5f && RehearsalRoomRules.Diligence(.8f) > 1.3f, "Sloppy bands rehearse far less than driven ones");

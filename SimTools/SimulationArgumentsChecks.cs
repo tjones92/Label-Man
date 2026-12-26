@@ -11,11 +11,16 @@ public static class SimulationArgumentsChecks {
         }
         var ordinary = SimulationArguments.Resolve(Array.Empty<string>(), true);
         static string Key(string arg) => arg.Split('=')[0];
-        Check(ordinary.Length == 402 && ordinary.Select(Key).Distinct().Count() == ordinary.Length,
+        Check(ordinary.Length == 406 && ordinary.Select(Key).Distinct().Count() == ordinary.Length,
             "Complete ordinary-game profile, one value per key");
         var stature = SimulationArguments.Resolve(new[] { SimulationArguments.StatureFanbaseSwitch }, false)
             .Where(arg => arg != SimulationArguments.StatureFanbaseSwitch).ToArray();
-        Check(stature.Length == 323 && stature.Contains("--post-peak-demand-decay=0.8") &&
+        var touring = new[] { "--musician-work", "--rehearsal-room", "--real-tours", "--live-fans", "--support-slots",
+            "--work-the-tour", "--hard-road", "--shows-in-town", "--late-sixties",
+            "--ai-live-growth", "--ai-line-up-tightness", "--writer-growth", "--ai-touring" };
+        Check(touring.All(flag => ordinary.Contains(flag) && !stature.Contains(flag)),
+            "Touring and live-growth flags belong to the current profile, not the archive");
+        Check(stature.Length == 317 && stature.Contains("--post-peak-demand-decay=0.8") &&
             !stature.Contains("--fame-claims") && !stature.Contains("--weekly-chart-recognition") && !stature.Contains("--act-history"),
             "Archived stature-fanbase controls retain their original settings");
         Check(ordinary.Contains("--post-peak-demand-decay=0.72") && ordinary.Contains("--named-appeal-act-share=0.45") &&
