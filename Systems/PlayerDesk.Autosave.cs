@@ -19,8 +19,24 @@ public partial class PlayerDesk {
 	private ulong lastAutosaveTicksMs;
 	private double lastAutosaveSeconds;
 	private bool autosaveQueued;
+	private bool exitAutosaveDone;
 	/// <summary>UI checks that pass days through the real desk set this, so they never write into the player's autosave slots.</summary>
 	internal static bool AutosaveOffForChecks;
+
+	public override void _Notification(int what) {
+		if (what == NotificationWMCloseRequest) AutosaveOnExit();
+	}
+
+	/// <summary>Writes a rolling autosave once when the player exits (via the menu or closing the window),
+	/// so progress since the last dawn isn't lost.</summary>
+	internal bool AutosaveOnExit() {
+		if (exitAutosaveDone || AutosaveOffForChecks || UIManager.Instance == null || Label == null || IsGameOver) return false;
+		exitAutosaveDone = true;
+		var clock = Stopwatch.StartNew();
+		bool ok = SaveGameService.Autosave(out string slot, out string message);
+		GD.Print($"[Autosave] exit {(ok ? "wrote" : "FAILED")} {slot} in {clock.Elapsed.TotalSeconds:F1}s. {message}");
+		return ok;
+	}
 
 	/// <summary>How long a given save has to wait: the wall-clock floor, or 50x the last save's duration if longer.</summary>
 	internal static double AutosaveWaitSeconds(double lastDurationSeconds) =>

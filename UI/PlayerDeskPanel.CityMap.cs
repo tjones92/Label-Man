@@ -287,6 +287,12 @@ public partial class PlayerDeskPanel {
 		bool present = desk.IsAtTownStop(selected.Id);
 		if (present) content.AddChild(FaintLine("YOU ARE HERE"));
 		else {
+			if (selected.Category == MapKind.Office && afterTownReturn != null) {
+				var prompt = StudioText(content, desk.AtHome
+					? "Pick Walk, Bus, or Drive below to return to the office."
+					: "Pick Walk, Bus, or Drive below to return to the depot.", 14, Rust, PaperTheme.SansBold);
+				prompt.Name = "ReturnToOfficePrompt";
+			}
 			DrawTownTrips(desk, selected.Id, sets.FirstOrDefault(set => set.RoomId == selected.Id));
 		}
 		switch (selected.Category) {
@@ -369,6 +375,27 @@ public partial class PlayerDeskPanel {
 		if (streetPage == null || PlayerDesk.Instance is not { HasLabel: true, IsGameOver: false } desk
 			|| desk.IsAtTownStop(OfficePin)) return false;
 		if (streetPage == StreetPage.StationCall) desk.EndCall(desk.ActiveCall);
+		// Second click while already looking at the Office pin: take the default unblocked trip instead of silently staying put.
+		if (streetPage == StreetPage.Map && afterTownReturn != null && selectedTownPin == OfficePin) {
+			PlayerDesk.TownMode mode = desk.DefaultTownMode(OfficePin);
+			if (desk.TownTravelBlocked(OfficePin, mode) is { } blocked) {
+				Say(blocked, false);
+				return true;
+			}
+			void Travel() => Act(() => {
+				bool ok = desk.TravelInTown(OfficePin, mode, out string message);
+				Say(message, ok);
+				if (ok && afterTownReturn is { } finish) {
+					afterTownReturn = null;
+					finish();
+				}
+				return ok;
+			});
+			if (UIManager.Instance is { } ui)
+				ui.RunWithDeskProgress(mode == PlayerDesk.TownMode.Walk ? "WALKING…" : "ON THE WAY…", desk.TownStopName(OfficePin), Travel);
+			else Travel();
+			return true;
+		}
 		afterTownReturn = ClosePanel;
 		streetFilter = null;
 		selectedTownPin = OfficePin;

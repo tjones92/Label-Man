@@ -22,9 +22,19 @@ public partial class PlayerDeskPanel {
 		exit.CustomMinimumSize = new Vector2(140, 40);
 		exit.Pressed += () => {
 			var confirm = PaperModal.Open(this, "EXIT GAME?", 540);
-			confirm.AddText("Exit to the desktop? Progress since your last save will be lost.");
+			confirm.AddText("Exit to the desktop? Your progress will be saved to an autosave slot.");
 			confirm.AddButton("STAY HERE", null);
-			confirm.AddButton("EXIT GAME", () => GetTree().Quit(), PaperModal.ButtonKind.Danger);
+			confirm.AddButton("EXIT GAME", () => {
+				if (UIManager.Instance is { } ui)
+					ui.RunWithDeskProgress("SAVING…", "Autosaving before exit.", () => {
+						PlayerDesk.Instance?.AutosaveOnExit();
+						GetTree().Quit();
+					});
+				else {
+					PlayerDesk.Instance?.AutosaveOnExit();
+					GetTree().Quit();
+				}
+			}, PaperModal.ButtonKind.Danger);
 		};
 		top.AddChild(exit);
 
