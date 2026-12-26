@@ -142,9 +142,10 @@ public sealed class AlbumPitch {
 
 public static class LabelAr {
     internal static LabelArProfile Profile(AILabel label) => label.archetype switch {
-        LabelArchetype.SoulFactory or LabelArchetype.TeenHitMachine => LabelArProfile.HitFactory,
-        LabelArchetype.JazzPrestige or LabelArchetype.FolkBoutique or LabelArchetype.RockRebel => LabelArProfile.Patron,
-        LabelArchetype.BluesRoots or LabelArchetype.CountrySpecialist or LabelArchetype.GospelPowerhouse => LabelArProfile.Roots,
+        LabelArchetype.SoulFactory or LabelArchetype.TeenHitMachine or LabelArchetype.ComedyNovelty => LabelArProfile.HitFactory,
+        LabelArchetype.JazzPrestige or LabelArchetype.FolkBoutique or LabelArchetype.RockRebel or LabelArchetype.PsychedelicRock => LabelArProfile.Patron,
+        LabelArchetype.BluesRoots or LabelArchetype.CountrySpecialist or LabelArchetype.GospelPowerhouse
+            or LabelArchetype.LatinSpecialist or LabelArchetype.CaribbeanImporter => LabelArProfile.Roots,
         _ => LabelArProfile.Corporate
     };
 

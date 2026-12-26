@@ -480,6 +480,7 @@
     {"w": 2, "t": "{labelWord:soul}"},
     {"w": 2, "t": "{founder} Records"},
     {"w": 2, "t": "{labelSyl}-{labelSyl} Records"},
+    {"w": 1, "t": "{labelWord:soul} Sound"},
     {"w": 1, "t": "{hq} Sound"},
     {"w": 1, "t": "{labelWord:general} Soul"},
     {"w": 1, "t": "Golden {labelWord:soul} Records"}
@@ -489,6 +490,7 @@
     {"w": 3, "t": "{labelWord:gospel} Records"},
     {"w": 2, "t": "{founder} Gospel Records"},
     {"w": 1, "t": "{labelWord:gospel} Gospel"},
+    {"w": 1, "t": "{labelWord:gospel} Recordings"},
     {"w": 1, "t": "{hq} Gospel Recordings"},
     {"w": 1, "t": "Voice of (Faith|Zion|Calvary|Glory|Praise|Deliverance|Hope|the Gospel|the Valley) Records"}
   ],
@@ -498,6 +500,7 @@
     {"w": 3, "t": "{founder} Records"},
     {"w": 2, "t": "{labelSyl}-{labelSyl} Records"},
     {"w": 2, "t": "{labelWord:blues}"},
+    {"w": 1, "t": "{labelWord:blues} Recording Co."},
     {"w": 1, "t": "{hq} Blues Recordings"}
   ],
 
@@ -505,6 +508,7 @@
     {"w": 3, "t": "{labelWord:rock} Records"},
     {"w": 2, "t": "{labelWord:rock}"},
     {"w": 2, "t": "{founder} Records"},
+    {"w": 1, "t": "{labelWord:rock} Sound"},
     {"w": 1, "t": "{labelSyl}-{labelSyl}"},
     {"w": 1, "t": "{hq} Records"}
   ],
@@ -513,6 +517,7 @@
     {"w": 3, "t": "{labelWord:country} Records"},
     {"w": 2, "t": "{founder} Records"},
     {"w": 1, "t": "{labelWord:country}"},
+    {"w": 1, "t": "{labelWord:country} Recordings"},
     {"w": 1, "t": "{hq} Records"},
     {"w": 1, "t": "{labelWord:country} Country Records"}
   ],
@@ -521,12 +526,14 @@
     {"w": 3, "t": "{labelWord:teen} Records"},
     {"w": 2, "t": "{labelWord:teen}"},
     {"w": 2, "t": "{labelSyl}-{labelSyl} Records"},
+    {"w": 1, "t": "{labelWord:teen} Music"},
     {"w": 1, "t": "{founder} Records"}
   ],
 
   "label.folk": [
     {"w": 3, "t": "{labelWord:folk} Records"},
     {"w": 2, "t": "{labelWord:folk}"},
+    {"w": 1, "t": "{labelWord:folk} Recordings"},
     {"w": 1, "t": "{founder} Recordings"},
     {"w": 1, "t": "{hq} Folk Recordings"}
   ],
@@ -535,6 +542,7 @@
     {"w": 3, "t": "{labelWord:jazz} Records"},
     {"w": 2, "t": "{labelWord:jazz}"},
     {"w": 2, "t": "{founder} Jazz Records"},
+    {"w": 1, "t": "{labelWord:jazz} Recordings"},
     {"w": 1, "t": "{labelWord:general} Jazz"}
   ],
 
@@ -543,8 +551,58 @@
     {"w": 2, "t": "{labelWord:general}"},
     {"w": 3, "t": "{founder} Records"},
     {"w": 2, "t": "{labelSyl}-{labelSyl} Records"},
-    {"w": 1, "t": "{hq} Records"},
-    {"w": 1, "t": "{labelWord:psych} Records"}
+    {"w": 1, "t": "{labelWord:general} Recording Co."},
+    {"w": 1, "t": "{labelWord:general} Sound"},
+    {"w": 1, "t": "{hq} Records"}
+  ],
+
+  "label.easy": [
+    {"w": 3, "t": "{labelWord:easy} Records"},
+    {"w": 2, "t": "{labelWord:easy}"},
+    {"w": 2, "t": "{founder} Records"},
+    {"w": 1, "t": "{labelWord:easy} Recordings"},
+    {"w": 1, "t": "{labelWord:easy} Music"}
+  ],
+
+  "label.comedy": [
+    {"w": 3, "t": "{labelWord:comedy} Records"},
+    {"w": 2, "t": "{founder} Records"},
+    {"w": 1, "t": "{labelWord:comedy}"},
+    {"w": 1, "t": "{labelWord:comedy} Disc"},
+    {"w": 1, "t": "{labelSyl}-{labelSyl} Records"}
+  ],
+
+  "label.latin": [
+    {"w": 3, "t": "{labelWord:latin} Records"},
+    {"w": 2, "t": "{labelWord:latin}"},
+    {"w": 2, "t": "Discos {founder}"},
+    {"w": 1, "t": "Discos {labelWord:latin}"},
+    {"w": 1, "t": "{labelWord:latin} Music"}
+  ],
+
+  "label.psych": [
+    {"w": 4, "t": "{labelWord:psych} Records"},
+    {"w": 2, "t": "{labelWord:psych}"},
+    {"w": 1, "t": "{labelWord:psych} Sound"},
+    {"w": 1, "t": "{labelWord:psych} Music"},
+    {"w": 1, "t": "{founder} Records"}
+  ],
+
+  "label.caribbean": [
+    {"w": 3, "t": "{labelWord:caribbean} Records"},
+    {"w": 2, "t": "{labelWord:caribbean}"},
+    {"w": 1, "t": "{founder} Records"},
+    {"w": 1, "t": "{labelWord:caribbean} Disc"},
+    {"w": 1, "t": "{labelWord:caribbean} Sound"}
+  ],
+
+  "label.pop": [
+    {"w": 4, "t": "{labelWord:general} Records"},
+    {"w": 2, "t": "{labelWord:general}"},
+    {"w": 3, "t": "{founder} Records"},
+    {"w": 1, "t": "{labelWord:general} Recordings"},
+    {"w": 1, "t": "{labelWord:general} Music"},
+    {"w": 1, "t": "{labelSyl}-{labelSyl} Records"}
   ],
 
   "label.major": [

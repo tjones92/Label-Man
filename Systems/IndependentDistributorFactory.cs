@@ -48,8 +48,17 @@ public static class IndependentDistributorFactory {
 		"Crescent", "Harborlight", "Meridian"
 	};
 
+	// --historical-label-gen separates real family names (allowed with "Brothers") from trade/regional names.
+	private static readonly HashSet<string> FamilySurnames = new(StringComparer.Ordinal) {
+		"Schwartz", "Heilicher", "Mangold", "Godwin", "Cosnat", "Malverne", "Bertos",
+		"Chatton", "Zamoiski", "Marnel", "Leslie"
+	};
+
 	private static readonly string[] HouseSuffixes = {
 		"Brothers", "Distributing", "Distributors", "Record Sales", "Music Sales", "One-Stop"
+	};
+	private static readonly string[] TradeSuffixes = {
+		"Distributing", "Distributors", "Record Sales", "Music Sales", "One-Stop"
 	};
 
 	/// <summary>
@@ -136,9 +145,14 @@ public static class IndependentDistributorFactory {
 		string[] surnamePool, ref int cursor, HashSet<string> used) {
 		string suffix = HouseSuffixes[rng.RandiRange(0, HouseSuffixes.Length - 1)];
 		if (cursor < surnamePool.Length) {
-			string candidate = $"{surnamePool[cursor++]} {suffix}";
+			string stem = surnamePool[cursor++];
+			if (HistoricalLabelGeneration.Enabled && suffix == "Brothers" && !FamilySurnames.Contains(stem))
+				suffix = TradeSuffixes[rng.RandiRange(0, TradeSuffixes.Length - 1)];
+			string candidate = $"{stem} {suffix}";
 			if (used.Add(candidate)) return candidate;
 		}
+		if (HistoricalLabelGeneration.Enabled && suffix == "Brothers")
+			suffix = TradeSuffixes[rng.RandiRange(0, TradeSuffixes.Length - 1)];
 		// More houses than surnames: fall back to a market-qualified name rather than
 		// reusing a firm name in a second city.
 		string fallback = $"{region?.regionName ?? "Regional"} {suffix}";

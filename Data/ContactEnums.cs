@@ -20,7 +20,14 @@ public enum LabelArchetype {
 	FolkBoutique,       // Vanguard style: political, artistic, low budget
 	JazzPrestige,       // Blue Note style: high art, audiophile quality
 	GospelPowerhouse,   // Specialty religious market
-	RegionalHustler     // Scrappy local label trying to break out
+	RegionalHustler,    // Scrappy local label trying to break out
+	// Appended so saved ordinals keep their meaning (created only under --historical-label-gen).
+	EasyListeningHouse, // MOR / orchestral / mood-music specialist (Kapp, Command, Time)
+	ComedyNovelty,      // Comedy & novelty LP/single specialist
+	LatinSpecialist,    // Latin, Tex-Mex, Bossa Nova, Boogaloo (Fania, Tico, Alegre, Ideal)
+	PsychedelicRock,    // Mid/late-60s rock, psych, underground, heavy indie
+	CaribbeanImporter,  // Ska, rocksteady, reggae US licensees/importers
+	MainstreamPopHouse  // Non-major general-market pop indie (Cadence, Kapp, Roulette, Laurie, Era)
 }
 
 public enum LabelStatus {

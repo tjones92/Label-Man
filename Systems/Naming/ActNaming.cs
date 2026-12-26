@@ -165,14 +165,19 @@ public sealed class ActNaming {
 			.Except(Engine.Lexicon.Pool("firstName").Where(e => !e.HasTag("stageMononym") && (e.HasTag("white") || e.HasTag("black"))).Select(e => e.Word)),
 			StringComparer.Ordinal);
 		var ctx = MakeContext(genre, 1963, isMale ? ArtistType.SoloMale : ArtistType.SoloFemale, rng);
-		bool isBlack = bandEthnicity == "black" || (IsAfricanAmericanGenre(genre) && rng.Chance(0.8));
-		bool isItalian = bandEthnicity == "italian" || (IsEastCoastGenre(genre) && !isBlack && rng.Chance(0.3));
-		bool isBritish = bandEthnicity == "british" || IsBritishGenre(genre);
+		bool isBlack = bandEthnicity == "black" || (bandEthnicity == null && IsAfricanAmericanGenre(genre) && rng.Chance(0.8));
+		bool isHispanic = bandEthnicity == "hispanic" || (bandEthnicity == null && !isBlack && IsLatinGenre(genre) && rng.Chance(0.6));
+		bool isJewish = bandEthnicity == "jewish";
+		bool isItalian = bandEthnicity == "italian" || (bandEthnicity == null && IsEastCoastGenre(genre) && !isBlack && !isHispanic && rng.Chance(0.3));
+		bool isBritish = bandEthnicity == "british" || (bandEthnicity == null && IsBritishGenre(genre));
 		bool isCountry = genre is Genre.Country or Genre.CountryRock;
-		string surnameTag = isItalian ? (rng.Chance(0.5) ? "italian" : "generic")
+		string surnameTag = isHispanic ? "hispanic"
+			: isJewish ? (rng.Chance(0.75) ? "jewish" : "generic")
+			: isItalian ? (rng.Chance(0.5) ? "italian" : "generic")
 			: isBritish ? (rng.Chance(0.6) ? "british" : "generic")
 			: isCountry ? (rng.Chance(0.35) ? "country" : "generic") : "generic";
-		var firstTags = new[] { isMale ? "male" : "female", isBlack ? "black" : "white" };
+		string firstEth = isBlack ? "black" : isHispanic ? "hispanic" : isJewish ? "jewish" : "white";
+		var firstTags = new[] { isMale ? "male" : "female", firstEth };
 		string first = Engine.Lexicon.Query("firstName", firstTags, ctx);
 		for (int i = 0; i < 4 && _stageOnlyFirst.Contains(first); i++) first = Engine.Lexicon.Query("firstName", firstTags, ctx);
 		string last = Engine.Lexicon.Query("lastName", new[] { surnameTag }, ctx);
@@ -408,6 +413,12 @@ public sealed class ActNaming {
 			LabelArchetype.FolkBoutique => "label.folk",
 			LabelArchetype.JazzPrestige => "label.jazz",
 			LabelArchetype.RegionalHustler => "label.indie",
+			LabelArchetype.EasyListeningHouse => "label.easy",
+			LabelArchetype.ComedyNovelty => "label.comedy",
+			LabelArchetype.LatinSpecialist => "label.latin",
+			LabelArchetype.PsychedelicRock => "label.psych",
+			LabelArchetype.CaribbeanImporter => "label.caribbean",
+			LabelArchetype.MainstreamPopHouse => "label.pop",
 			_ => "label.generic"
 		};
 		if (!Engine.HasNameSet(symbol)) symbol = "label.generic";

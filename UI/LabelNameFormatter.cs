@@ -20,6 +20,12 @@ public static class LabelNameFormatter
 		LabelArchetype.FolkBoutique => "Folk",
 		LabelArchetype.JazzPrestige => "Jazz",
 		LabelArchetype.GospelPowerhouse => "Gospel",
+		LabelArchetype.EasyListeningHouse => "Easy listening",
+		LabelArchetype.ComedyNovelty => "Comedy & novelty",
+		LabelArchetype.LatinSpecialist => "Latin",
+		LabelArchetype.PsychedelicRock => "Underground rock",
+		LabelArchetype.CaribbeanImporter => "Caribbean",
+		LabelArchetype.MainstreamPopHouse => "Pop house",
 		_ => "Regional",
 	};
 }

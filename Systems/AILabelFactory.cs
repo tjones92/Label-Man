@@ -54,8 +54,9 @@ public static class AILabelFactory {
 	// was an EMI imprint and Pye an independently distributed operation. The
 	// parent/imprint ontology problem is tracked separately in the handoff.
 	// --historical-majors also drops them: the London templates are legacy and never part of the 1960 US game.
-	private static bool DefersBritish => BritishLabelDeferral.Enabled || HistoricalMajors.Enabled;
+	private static bool DefersBritish => BritishLabelDeferral.Enabled || HistoricalMajors.Enabled || HistoricalLabelGeneration.Enabled;
 	internal static int DeferredBritishCount => DefersBritish ? britishTemplates.Length : 0;
+	internal static int DeferredHistoricalCount => DeferredBritishCount + (HistoricalLabelGeneration.Enabled ? 3 : 0); // Dimension, Red Bird, duplicate Peacock
 	private static readonly LabelTemplate[] britishTemplates = {
 		new LabelTemplate("Parlophone", "London", LabelArchetype.CorporateGiant, new[] { Genre.BritishInvasion, Genre.RockAndRoll }),
 		new LabelTemplate("Decca UK", "London", LabelArchetype.CorporateGiant, new[] { Genre.BritishInvasion, Genre.RockAndRoll }, LabelTier.Major),
@@ -132,6 +133,8 @@ public static class AILabelFactory {
 	private static readonly string[] greatLakesCities = { "Chicago", "Detroit", "Cleveland", "Cincinnati", "Indianapolis", "Milwaukee" };
 	private static readonly string[] greatPlainsCities = { "Minneapolis", "St. Louis", "Kansas City", "Omaha" };
 	private static readonly string[] southernCities = { "Memphis", "Nashville", "New Orleans", "Atlanta", "Houston", "Dallas", "Miami", "San Antonio", "Phoenix", "Albuquerque" };
+	private static readonly string[] deepSouthCities = { "Memphis", "Nashville", "New Orleans", "Atlanta", "Jackson", "Miami" };
+	private static readonly string[] southwestCities = { "Houston", "Dallas", "San Antonio", "Phoenix", "Albuquerque" };
 	private static readonly string[] rockiesCities = { "Denver", "Salt Lake City", "Billings" };
 	private static readonly string[] westCoastCities = { "Los Angeles", "San Francisco", "Oakland", "Seattle", "Hollywood", "Pasadena" };
 	
@@ -179,9 +182,20 @@ public static class AILabelFactory {
 		NameGenerator.Instance?.ReserveLabelNames(labels.Select(l => l.labelName));
 		for (int i = 0; i < remaining; i++) labels.Add(GenerateProceduralLabel(ref idCounter));
 		if (deferredBritish != null) labels.RemoveAll(deferredBritish.Contains);
+		if (HistoricalLabelGeneration.Enabled) {
+			labels.RemoveAll(l => l.isHistorical && HistoricalLabelGeneration.IsDeferredTemplate(BaseTemplateName(l.labelName)));
+		}
 
 		GD.Print($"AILabelFactory: Generated {labels.Count} labels");
 		return labels;
+	}
+
+	private static string BaseTemplateName(string labelName) {
+		if (string.IsNullOrEmpty(labelName)) return labelName;
+		if (labelName.EndsWith(" Recording Co.", System.StringComparison.Ordinal)) return labelName[..^" Recording Co.".Length];
+		if (labelName.EndsWith(" Records", System.StringComparison.Ordinal)) return labelName[..^" Records".Length];
+		if (labelName.EndsWith(" Music", System.StringComparison.Ordinal)) return labelName[..^" Music".Length];
+		return labelName;
 	}
 	
 	/// <summary>True for the six templates the §17l switch seeds or changes, read by name for telemetry and checks.</summary>
@@ -200,20 +214,32 @@ public static class AILabelFactory {
 		LabelTier tier = template.tier ?? defaultTier;
 		idCounter++;
 		label.labelId = $"label_{idCounter:D4}";
-		label.labelName = template.baseName + GetLabelSuffix();
+		string rawSuffix = GetLabelSuffix();
+		label.labelName = HistoricalLabelGeneration.Enabled ? HistoricalLabelGeneration.HistoricalDisplayName(template.baseName) : template.baseName + rawSuffix;
 		label.headquartersCity = template.city;
 		label.homeRegion = CityToRegion(template.city);
 		label.archetype = template.archetype;
 		label.tier = tier;
-		label.foundedYear = (int)GameRandom.RandRange(1945, 1960);
+		int rolledFoundedYear = (int)GameRandom.RandRange(1945, 1960);
+		label.foundedYear = HistoricalLabelGeneration.Enabled
+			? (HistoricalLabelGeneration.HistoricalFoundedYear(template.baseName) ?? rolledFoundedYear)
+			: rolledFoundedYear;
+		if (HistoricalLabelGeneration.Enabled) label.founderName = HistoricalLabelGeneration.HistoricalFounderName(template.baseName);
 		label.isHistorical = true;
 		label.status = LabelStatus.Stable;
 		if (StudioParentLabels.Enabled) label.studioParent = StudioParentLabels.ParentFor(template.baseName);
 		
 		// --historical-majors: the five Major templates carry their 1960 repertoire (HistoricalMajors.GenresFor).
 		Genre[] genres = (HistoricalMajors.Enabled && tier == LabelTier.Major ? HistoricalMajors.GenresFor(template.baseName) : null) ?? template.genres;
-		label.preferredGenres = genres;
-		label.secondaryGenres = GetRelatedGenres(genres[0]);
+		if (HistoricalLabelGeneration.Enabled) {
+			genres = HistoricalLabelGeneration.FilterGenresByYear(HistoricalTemplateGenres(template.baseName, genres), 1960);
+			label.preferredGenres = genres;
+			label.secondaryGenres = HistoricalLabelGeneration.FilterGenresByYear(GetRelatedGenres(genres[0]), 1960)
+				.Where(g => !genres.Contains(g)).ToArray();
+		} else {
+			label.preferredGenres = genres;
+			label.secondaryGenres = GetRelatedGenres(genres[0]);
+		}
 		
 		ApplyTierStats(label, tier, template.archetype, template.headScale);
 		if (template.lowCash) label.cashReserves = LabelStartingFinances.Cash(LabelTier.Major, 0.0);
@@ -245,7 +271,9 @@ public static class AILabelFactory {
 		label.status = LabelStatus.Stable;
 		
 		label.preferredGenres = GetGenresForArchetype(archetype);
-		label.secondaryGenres = GetRelatedGenres(label.preferredGenres[0]);
+		label.secondaryGenres = HistoricalLabelGeneration.Enabled
+			? HistoricalLabelGeneration.GenresForArchetype(archetype, 1960, GameRandom.Randf()).secondary
+			: GetRelatedGenres(label.preferredGenres[0]);
 		
 		ApplyTierStats(label, tier, archetype);
 		label.strongRegions = GetRegionalStrength(city);
@@ -302,28 +330,32 @@ public static class AILabelFactory {
 		label.riskTolerance = (float)GameRandom.RandRange(0.18, 0.72);
 		label.artistLoyalty = (float)GameRandom.RandRange(0.28, 0.78);
 
-		switch (archetype) {
-			case LabelArchetype.SoulFactory:
-				label.productionQuality += .08f; label.marketingPower += .06f; label.artistLoyalty += .08f;
-				label.releasesPerMonth += .18f; label.riskTolerance -= .08f; break;
-			case LabelArchetype.RockRebel:
-				label.riskTolerance += .14f; label.scoutingAbility += .08f; label.productionQuality -= .08f;
-				label.artistLoyalty -= .08f; break;
-			case LabelArchetype.TeenHitMachine:
-				label.marketingPower += .10f; label.productionQuality += .07f; label.scoutingAbility += .07f;
-				label.releasesPerMonth += .20f; label.artistLoyalty -= .10f; break;
-			case LabelArchetype.BluesRoots:
-				label.artistLoyalty += .08f; label.productionQuality += .05f; label.marketingPower -= .08f;
-				label.riskTolerance -= .08f; break;
-			case LabelArchetype.CountrySpecialist:
-				label.artistLoyalty += .10f; label.distributionStrength += .08f; label.riskTolerance -= .09f;
-				label.nationalReach -= .06f; break;
-			case LabelArchetype.GospelPowerhouse:
-				label.artistLoyalty += .12f; label.productionQuality += .07f; label.marketingPower -= .06f;
-				label.riskTolerance -= .10f; break;
-			case LabelArchetype.RegionalHustler:
-				label.budgetLevel -= .08f; label.distributionStrength -= .07f; label.nationalReach -= .06f;
-				label.scoutingAbility += .08f; label.riskTolerance += .08f; break;
+		if (HistoricalLabelGeneration.Enabled) {
+			HistoricalLabelGeneration.ApplyArchetypeModifiers(label, usesOwnedReach: false);
+		} else {
+			switch (archetype) {
+				case LabelArchetype.SoulFactory:
+					label.productionQuality += .08f; label.marketingPower += .06f; label.artistLoyalty += .08f;
+					label.releasesPerMonth += .18f; label.riskTolerance -= .08f; break;
+				case LabelArchetype.RockRebel:
+					label.riskTolerance += .14f; label.scoutingAbility += .08f; label.productionQuality -= .08f;
+					label.artistLoyalty -= .08f; break;
+				case LabelArchetype.TeenHitMachine:
+					label.marketingPower += .10f; label.productionQuality += .07f; label.scoutingAbility += .07f;
+					label.releasesPerMonth += .20f; label.artistLoyalty -= .10f; break;
+				case LabelArchetype.BluesRoots:
+					label.artistLoyalty += .08f; label.productionQuality += .05f; label.marketingPower -= .08f;
+					label.riskTolerance -= .08f; break;
+				case LabelArchetype.CountrySpecialist:
+					label.artistLoyalty += .10f; label.distributionStrength += .08f; label.riskTolerance -= .09f;
+					label.nationalReach -= .06f; break;
+				case LabelArchetype.GospelPowerhouse:
+					label.artistLoyalty += .12f; label.productionQuality += .07f; label.marketingPower -= .06f;
+					label.riskTolerance -= .10f; break;
+				case LabelArchetype.RegionalHustler:
+					label.budgetLevel -= .08f; label.distributionStrength -= .07f; label.nationalReach -= .06f;
+					label.scoutingAbility += .08f; label.riskTolerance += .08f; break;
+			}
 		}
 
 		// Directional modifiers must never escape the authored tier envelope.
@@ -352,7 +384,10 @@ public static class AILabelFactory {
 			LabelTier.Boutique => (int)GameRandom.RandRange(5, 12), _ => 10
 		};
 		label.reputation = tierMod * (float)GameRandom.RandRange(0.6, 1.0);
-		label.payolaWillingness = (float)GameRandom.RandRange(0.1, 0.7);
+		float rawPayola = (float)GameRandom.RandRange(0.1, 0.7);
+		label.payolaWillingness = HistoricalLabelGeneration.Enabled
+			? HistoricalLabelGeneration.ComputePayolaWillingness(archetype, tier, 1960, rawPayola)
+			: rawPayola;
 		label.artistLoyalty = Mathf.Clamp(label.artistLoyalty + (float)GameRandom.RandRange(-0.1, 0.1), 0f, 1f);
 	}
 	
@@ -373,8 +408,39 @@ public static class AILabelFactory {
 		return " Music";
 	}
 	
+	private static Genre[] HistoricalTemplateGenres(string baseName, Genre[] fallback) => baseName switch {
+		"King" => new[] { Genre.RnB, Genre.Blues, Genre.Country },
+		"Chess" => new[] { Genre.Blues, Genre.RnB, Genre.Soul },
+		"Atlantic" => new[] { Genre.RnB, Genre.Soul, Genre.Jazz },
+		"Vee-Jay" => new[] { Genre.RnB, Genre.Blues, Genre.Soul, Genre.DooWop },
+		"Duke-Peacock" => new[] { Genre.Blues, Genre.RnB, Genre.Gospel },
+		"Excello" => new[] { Genre.Blues, Genre.RnB },
+		"Ace" => new[] { Genre.Blues, Genre.RnB, Genre.RockAndRoll },
+		"Fire-Fury" => new[] { Genre.Blues, Genre.RnB, Genre.DooWop },
+		"Vanguard" => new[] { Genre.Folk, Genre.Blues },
+		"Elektra" => new[] { Genre.Folk, Genre.Blues },
+		"Downey" => new[] { Genre.RockAndRoll, Genre.SurfRock },
+		_ => HistoricalLabelGeneration.FilterGenresByYear(fallback, 1960)
+	};
+
 	private static LabelArchetype GetRandomArchetype() {
 		float roll = GameRandom.Randf();
+		if (HistoricalLabelGeneration.Enabled) {
+			// No procedural CorporateGiant in 1960; MainstreamPopHouse covers non-major broad-pop indies (Cadence, Kapp, Roulette).
+			if (roll < 0.08f) return LabelArchetype.MainstreamPopHouse;
+			if (roll < 0.16f) return LabelArchetype.SoulFactory;
+			if (roll < 0.27f) return LabelArchetype.BluesRoots;
+			if (roll < 0.37f) return LabelArchetype.TeenHitMachine;
+			if (roll < 0.47f) return LabelArchetype.RockRebel;
+			if (roll < 0.58f) return LabelArchetype.CountrySpecialist;
+			if (roll < 0.65f) return LabelArchetype.FolkBoutique;
+			if (roll < 0.72f) return LabelArchetype.JazzPrestige;
+			if (roll < 0.78f) return LabelArchetype.GospelPowerhouse;
+			if (roll < 0.83f) return LabelArchetype.EasyListeningHouse;
+			if (roll < 0.86f) return LabelArchetype.ComedyNovelty;
+			if (roll < 0.90f) return LabelArchetype.LatinSpecialist;
+			return LabelArchetype.RegionalHustler;
+		}
 		if (roll < 0.08f) return LabelArchetype.CorporateGiant;
 		if (roll < 0.18f) return LabelArchetype.SoulFactory;
 		if (roll < 0.28f) return LabelArchetype.BluesRoots;
@@ -396,8 +462,8 @@ public static class AILabelFactory {
 	// large firms, so the procedural draw only tops them up.
 	private static LabelTier GetRandomTier() {
 		float roll = GameRandom.Randf();
-		// --historical-majors: no procedural firm opens as a Major; the band becomes MidTier (same draw consumed).
-		if (roll < 0.002f) return HistoricalMajors.Enabled ? LabelTier.MidTier : LabelTier.Major;
+		// --historical-majors / --historical-label-gen: no procedural firm opens as a Major; the band becomes MidTier (same draw consumed).
+		if (roll < 0.002f) return (HistoricalMajors.Enabled || HistoricalLabelGeneration.Enabled) ? LabelTier.MidTier : LabelTier.Major;
 		if (roll < 0.035f) return LabelTier.MidTier;
 		if (roll < 0.365f) return LabelTier.Independent;
 		if (roll < 0.795f) return LabelTier.Small;
@@ -405,7 +471,7 @@ public static class AILabelFactory {
 	}
 	
 	private static string GetRandomCity(LabelArchetype archetype) {
-		var table = LabelCityWeights.Enabled ? LabelCityWeights.TableFor(archetype) : null;
+		var table = (LabelCityWeights.Enabled || HistoricalLabelGeneration.Enabled) ? LabelCityWeights.TableFor(archetype) : null;
 		return table != null ? LabelCityWeights.Pick(table) : GetLegacyRandomCity(archetype);
 	}
 
@@ -414,16 +480,25 @@ public static class AILabelFactory {
 	private static string GetLegacyRandomCity(LabelArchetype archetype) => archetype switch {
 		LabelArchetype.CountrySpecialist => "Nashville",
 		LabelArchetype.SoulFactory => GameRandom.Randf() < 0.6f ? "Detroit" : greatLakesCities[(int)GameRandom.RandRange(0, greatLakesCities.Length - 1)],
-		LabelArchetype.RockRebel => GameRandom.Randf() < 0.5f ? southernCities[(int)GameRandom.RandRange(0, southernCities.Length - 1)] : westCoastCities[(int)GameRandom.RandRange(0, westCoastCities.Length - 1)],
+		LabelArchetype.RockRebel => GameRandom.Randf() < 0.5f ? (HistoricalLabelGeneration.Enabled ? deepSouthCities[(int)GameRandom.RandRange(0, deepSouthCities.Length - 1)] : southernCities[(int)GameRandom.RandRange(0, southernCities.Length - 1)]) : westCoastCities[(int)GameRandom.RandRange(0, westCoastCities.Length - 1)],
 		LabelArchetype.TeenHitMachine => GameRandom.Randf() < 0.6f ? "New York" : "Philadelphia",
-		LabelArchetype.BluesRoots => GameRandom.Randf() < 0.4f ? "Chicago" : southernCities[(int)GameRandom.RandRange(0, southernCities.Length - 1)],
+		LabelArchetype.BluesRoots => GameRandom.Randf() < 0.4f ? "Chicago" : (HistoricalLabelGeneration.Enabled ? deepSouthCities[(int)GameRandom.RandRange(0, deepSouthCities.Length - 1)] : southernCities[(int)GameRandom.RandRange(0, southernCities.Length - 1)]),
 		LabelArchetype.FolkBoutique or LabelArchetype.JazzPrestige => "New York",
-		LabelArchetype.GospelPowerhouse => southernCities[(int)GameRandom.RandRange(0, southernCities.Length - 1)],
+		LabelArchetype.GospelPowerhouse => HistoricalLabelGeneration.Enabled ? deepSouthCities[(int)GameRandom.RandRange(0, deepSouthCities.Length - 1)] : southernCities[(int)GameRandom.RandRange(0, southernCities.Length - 1)],
 		_ => GetRandomCityAny()
 	};
 	
 	private static string GetRandomCityAny() {
 		float roll = GameRandom.Randf();
+		if (HistoricalLabelGeneration.Enabled) {
+			if (roll < 0.30f) return northeastCities[(int)GameRandom.RandRange(0, northeastCities.Length - 1)];
+			if (roll < 0.40f) return greatLakesCities[(int)GameRandom.RandRange(0, greatLakesCities.Length - 1)];
+			if (roll < 0.50f) return greatPlainsCities[(int)GameRandom.RandRange(0, greatPlainsCities.Length - 1)];
+			if (roll < 0.62f) return deepSouthCities[(int)GameRandom.RandRange(0, deepSouthCities.Length - 1)];
+			if (roll < 0.72f) return southwestCities[(int)GameRandom.RandRange(0, southwestCities.Length - 1)];
+			if (roll < 0.80f) return rockiesCities[(int)GameRandom.RandRange(0, rockiesCities.Length - 1)];
+			return westCoastCities[(int)GameRandom.RandRange(0, westCoastCities.Length - 1)];
+		}
 		if (roll < 0.30f) return northeastCities[(int)GameRandom.RandRange(0, northeastCities.Length - 1)];
 		if (roll < 0.40f) return greatLakesCities[(int)GameRandom.RandRange(0, greatLakesCities.Length - 1)];
 		if (roll < 0.50f) return greatPlainsCities[(int)GameRandom.RandRange(0, greatPlainsCities.Length - 1)];
@@ -432,19 +507,23 @@ public static class AILabelFactory {
 		return westCoastCities[(int)GameRandom.RandRange(0, westCoastCities.Length - 1)];
 	}
 	
-	private static Genre[] GetGenresForArchetype(LabelArchetype archetype) => archetype switch {
-		LabelArchetype.CorporateGiant => new Genre[] { Genre.TraditionalPop, Genre.Jazz, PickRandom(Genre.Country, Genre.Folk, Genre.RockAndRoll) },
-		LabelArchetype.SoulFactory => new Genre[] { Genre.Soul, Genre.RnB, PickRandom(Genre.GirlGroup, Genre.Funk) },
-		LabelArchetype.BluesRoots => new Genre[] { Genre.RnB, Genre.Soul, PickRandom(Genre.Jazz, Genre.Gospel) },
-		LabelArchetype.TeenHitMachine => new Genre[] { Genre.TeenPop, Genre.GirlGroup, PickRandom(Genre.DooWop, Genre.RockAndRoll) },
-		LabelArchetype.RockRebel => new Genre[] { Genre.RockAndRoll, PickRandom(Genre.SurfRock, Genre.GarageRock) },
-		LabelArchetype.CountrySpecialist => new Genre[] { Genre.Country, PickRandom(Genre.Folk, Genre.CountryRock) },
-		LabelArchetype.FolkBoutique => new Genre[] { Genre.Folk, PickRandom(Genre.FolkRock, Genre.Country) },
-		LabelArchetype.JazzPrestige => new Genre[] { Genre.Jazz },
-		LabelArchetype.GospelPowerhouse => new Genre[] { Genre.Gospel, PickRandom(Genre.Soul, Genre.RnB) },
-		LabelArchetype.RegionalHustler => new Genre[] { PickRandom(Genre.RnB, Genre.Soul, Genre.Country), PickRandom(Genre.DooWop, Genre.Gospel, Genre.RockAndRoll) },
-		_ => new Genre[] { Genre.RockAndRoll, Genre.TraditionalPop }
-	};
+	private static Genre[] GetGenresForArchetype(LabelArchetype archetype) {
+		if (HistoricalLabelGeneration.Enabled)
+			return HistoricalLabelGeneration.GenresForArchetype(archetype, 1960, GameRandom.Randf()).preferred;
+		return archetype switch {
+			LabelArchetype.CorporateGiant => new Genre[] { Genre.TraditionalPop, Genre.Jazz, PickRandom(Genre.Country, Genre.Folk, Genre.RockAndRoll) },
+			LabelArchetype.SoulFactory => new Genre[] { Genre.Soul, Genre.RnB, PickRandom(Genre.GirlGroup, Genre.Funk) },
+			LabelArchetype.BluesRoots => new Genre[] { Genre.RnB, Genre.Soul, PickRandom(Genre.Jazz, Genre.Gospel) },
+			LabelArchetype.TeenHitMachine => new Genre[] { Genre.TeenPop, Genre.GirlGroup, PickRandom(Genre.DooWop, Genre.RockAndRoll) },
+			LabelArchetype.RockRebel => new Genre[] { Genre.RockAndRoll, PickRandom(Genre.SurfRock, Genre.GarageRock) },
+			LabelArchetype.CountrySpecialist => new Genre[] { Genre.Country, PickRandom(Genre.Folk, Genre.CountryRock) },
+			LabelArchetype.FolkBoutique => new Genre[] { Genre.Folk, PickRandom(Genre.FolkRock, Genre.Country) },
+			LabelArchetype.JazzPrestige => new Genre[] { Genre.Jazz },
+			LabelArchetype.GospelPowerhouse => new Genre[] { Genre.Gospel, PickRandom(Genre.Soul, Genre.RnB) },
+			LabelArchetype.RegionalHustler => new Genre[] { PickRandom(Genre.RnB, Genre.Soul, Genre.Country), PickRandom(Genre.DooWop, Genre.Gospel, Genre.RockAndRoll) },
+			_ => new Genre[] { Genre.RockAndRoll, Genre.TraditionalPop }
+		};
+	}
 	
 	private static Genre PickRandom(params Genre[] options) => options[(int)GameRandom.RandRange(0, options.Length - 1)];
 	

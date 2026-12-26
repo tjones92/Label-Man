@@ -679,7 +679,7 @@ public partial class ChartManager : Node {
 	private void GenerateAILabelsIfNeeded() {
 		int targetLabels = 600;
 
-		if (aiLabels == null || aiLabels.Count < targetLabels - AILabelFactory.DeferredBritishCount) {
+		if (aiLabels == null || aiLabels.Count < targetLabels - AILabelFactory.DeferredHistoricalCount) {
 			if (NameGenerator.Instance == null) {
 				GD.PushWarning("ChartManager: NameGenerator not ready, using fallback names");
 			}

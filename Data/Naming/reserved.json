@@ -53,8 +53,8 @@
     "Federal", "De Luxe", "Apollo", "Old Town", "Rama", "Gee", "Josie", "Baton", "Ace", "Vin", "Sue", "Cameo", "Parkway",
     "Cameo-Parkway", "Chancellor", "Colpix", "Dimension", "Red Bird", "Blue Cat", "Tiger", "Vee-Jay", "Duke", "Duke-Peacock",
     "Excello", "Fire", "Fire-Fury", "Decca UK", "Gold Star", "Crystal", "Sceptre", "Dunhill", "White Whale", "Valiant",
-    "Hanna-Barbera", "Laurie", "Gamble", "Philly Groove", "Venture", "Calla", "Loma", "Okeh", "Vault", "Mainstream",
-    "Rendezvous", "Donna", "Keymen", "Arvee", "Eldo", "Lute", "Jerden", "Panorama", "Scepter", "Diamond", "Tollie"
+    "Hanna-Barbera", "Gamble", "Philly Groove", "Venture", "Calla", "Loma", "Vault", "Mainstream",
+    "Rendezvous", "Donna", "Keymen", "Arvee", "Eldo", "Lute", "Jerden", "Panorama", "Diamond", "Tollie"
   ],
 
   "//songs": "Distinctive real hit titles of the period, never minted as a song (matched on letters and digits only, with or without a parenthetical). Ordinary phrases that many records shared ('I Love You', 'Forever', 'Smile', a bare first name) are deliberately NOT here: the period had dozens of each. Loaded by ActNaming.Load; checked by TitleNaming.",
