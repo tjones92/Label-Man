@@ -40,8 +40,11 @@ public partial class CompetitorManager {
 	private ProgrammeClock ProgrammeClockFor(SimulatedArtist artist) {
 		if (!ProgrammeState.Clocks.TryGetValue(artist.artistId, out var clock)) {
 			int SingleAge(ReleaseFormat format) {
-				var releases = ChartManager.Instance.GetAllRecords().Where(r => r.baseRecord.artistId == artist.artistId && r.baseRecord.format == format).ToList();
-				if (releases.Count > 0) return releases.Min(r => r.weeksSinceRelease);
+				int? age = null;
+				foreach (var release in ChartManager.Instance.GetRecordsForArtist(artist.artistId))
+					if (release.baseRecord.format == format && (!age.HasValue || release.weeksSinceRelease < age.Value))
+						age = release.weeksSinceRelease;
+				if (age.HasValue) return age.Value;
 				// --opening-programme-clocks: an opening act is dated from its pre-1960 history, not its week-0 contract stamp.
 				if (OpeningProgrammeClocks.Applies(artist)) return OpeningProgrammeClocks.Age(artist, format);
 				// Old saves have no independent clock: an LP must not invent a recent single. Start from the contract,
