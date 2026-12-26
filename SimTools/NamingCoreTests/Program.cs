@@ -495,8 +495,10 @@ public static class Program {
 			for (int seed = 1; seed <= 12; seed++) {
 				var reference = Context(seed);
 				var actual = Context(seed);
+				// Alternate cast-sensitive calls with reusable, year-specific pools.
+				if (seed % 2 == 0) actual.Lineup = reference.Lineup = null;
 				// Original eager shuffle, including its final one-element draw.
-				double Weight(ConstraintTemplate t) => t.WeightIn(reference.Year) * (t.Cast.Family ? 6 : 1);
+				double Weight(ConstraintTemplate t) => t.WeightIn(reference.Year) * (reference.Lineup?.Family == true && t.Cast.Family ? 6 : 1);
 				var pool = templates.ToList();
 				var order = new List<ConstraintTemplate>();
 				while (pool.Count > 0) {

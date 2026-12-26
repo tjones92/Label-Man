@@ -178,6 +178,14 @@ namespace LabelMan.Naming {
 		public readonly Dictionary<string, WordEntry> Entries = new(StringComparer.OrdinalIgnoreCase);
 		public List<string> OrderedRefs = new();
 		public double MoodThreshold;
+		internal readonly HashSet<string> Locked = new(StringComparer.OrdinalIgnoreCase);
+		internal readonly List<(WordEntry e, double w)> Candidates = new();
+
+		internal void Reset(double threshold) {
+			Lemma.Clear(); Surface.Clear(); Moods.Clear(); Register.Clear(); Entries.Clear();
+			OrderedRefs.Clear(); Locked.Clear(); Candidates.Clear();
+			MoodThreshold = threshold;
+		}
 	}
 
 	public sealed class ConstraintTemplate {
@@ -405,6 +413,9 @@ namespace LabelMan.Naming {
 		private readonly Diminutives _dim;
 		private readonly PoolCache _pools = new();   // Layer 7 L1: memoized prefix-sum pools
 		private readonly Dictionary<(string Pos, string Filter, Locale Locale), WordEntry[]> _matchingPools = new();
+		private readonly Dictionary<(IReadOnlyList<WordEntry>, GenreProfile, int Year, int Moods),
+			((WordEntry e, double w)[] Words, double Total)> _weightedPools = new();
+		private int _cachedWeights;
 		internal bool CacheFilterPools = true; // Paired replay seam for the standalone Core checks.
 		// SatisfiableFor(t, genre) is a pure function of the template + genre (no ctx/rng dependence),
 		// but FillConstraint re-runs it for every candidate template on every single Generate() call --
@@ -497,7 +508,36 @@ namespace LabelMan.Naming {
 		}
 
 		/// <summary>Evict derived pools — call at a sim year-tick after the lexicon changes (doc 7 §12).</summary>
-		public void ClearCaches() { _pools.Clear(); _satisfiableCache.Clear(); _matchingPools.Clear(); }
+		public void ClearCaches() {
+			_pools.Clear(); _satisfiableCache.Clear(); _matchingPools.Clear();
+			_weightedPools.Clear(); _cachedWeights = 0;
+			_templatePools.Clear(); _spareFill = null;
+		}
+
+		private FillState _spareFill;
+		private readonly Dictionary<(List<ConstraintTemplate>, GenreProfile, int), (int, double)[]> _templatePools = new();
+
+		// Song titles usually have neither cast nor fact gates. Their eligible
+		// templates and weights are identical for every draw of this style and year.
+		internal int PreparePool(List<ConstraintTemplate> all, NamingContext ctx, GenreProfile genre,
+				Span<(int Index, double Weight)> pool) {
+			bool cacheable = ctx.Lineup == null && ctx.Facts == null;
+			var key = (all, genre, ctx.Year);
+			if (cacheable && _templatePools.TryGetValue(key, out var cached)) {
+				cached.AsSpan().CopyTo(pool);
+				return cached.Length;
+			}
+			int count = 0;
+			bool family = ctx.Lineup?.Family == true;
+			for (int i = 0; i < all.Count; i++) {
+				var t = all[i];
+				double weight = t.WeightIn(ctx.Year);
+				if (weight > 0 && GatePasses(t, ctx, genre) && SatisfiableFor(t, genre))
+					pool[count++] = (i, family && t.Cast.Family ? weight * 6.0 : weight);
+			}
+			if (cacheable) _templatePools[key] = pool[..count].ToArray();
+			return count;
+		}
 
 		private IReadOnlyList<WordEntry> MatchingPool(string pos, IReadOnlyList<WordEntry> pool, DomainFilter filter, Locale locale) {
 			var key = (pos, filter.Signature, locale);
@@ -505,20 +545,31 @@ namespace LabelMan.Naming {
 			// Context-resolved demographic filters share only their resolved signature.
 			// Bound this independently of the number of artists and generated titles.
 			if (_matchingPools.Count >= 4096) _matchingPools.Clear();
-			matching = pool.Where(e => (filter.IsEmpty || filter.Matches(e, _ont)) && TagOntology.LocaleEligible(e.LocaleClass, locale)).ToArray();
+			matching = pool.Where(e => Matches(e, filter, locale)).ToArray();
 			_matchingPools.Add(key, matching);
 			return matching;
 		}
+
+		private bool Matches(WordEntry entry, DomainFilter filter, Locale locale) =>
+			(filter.IsEmpty || filter.Matches(entry, _ont)) && TagOntology.LocaleEligible(entry.LocaleClass, locale);
 
 		/// <summary>Fill a template against a genre profile. Returns null if it cannot satisfy its
 		/// constraints within budget (caller falls back to a simpler template).</summary>
 		public string Fill(ConstraintTemplate t, NamingContext ctx, GenreProfile genre, int maxAttempts = 6) {
 			if (!t.Compiled) t.Compile();
+			// A nested draw must never see its caller's partially assembled title.
+			var st = _spareFill ?? new FillState();
+			_spareFill = null;
+			try { return FillCore(t, ctx, genre, maxAttempts, st); }
+			finally { _spareFill = st; }
+		}
+
+		private string FillCore(ConstraintTemplate t, NamingContext ctx, GenreProfile genre, int maxAttempts, FillState st) {
 			for (int attempt = 0; attempt < maxAttempts; attempt++) {
-				var st = new FillState { MoodThreshold = genre.MoodThreshold };
+				st.Reset(genre.MoodThreshold);
 				bool ok = true;
 				// left-to-right, biasing each draw by moods locked so far
-				var locked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+				var locked = st.Locked;
 				bool select = UsesSelection(t);
 				var segs = t.Segments;
 				for (int si = 0; si < segs.Count; si++) {
@@ -623,8 +674,7 @@ namespace LabelMan.Naming {
 			var pool = _lex.Pool(spec.Pos);
 			if (pool.Count == 0) { if (spec.Optional) { st.Surface[slotRef] = ""; return true; } return false; }
 
-			// Dynamic filters ($name/$surname/$gender) resolve against the rolled person's demographics
-			// per draw — so they can't share the static pool cache and must take the scanning path.
+			// Resolve demographic filters before any membership lookup.
 			DomainFilter filt = spec.Dynamic ? DomainFilter.Parse(ResolveDynamicFilter(spec.RawFilter, ctx)) : spec.Filter;
 
 			// FAST PATH (Layer 7): with no locked moods and a static filter, mood bias is uniform (1.0),
@@ -632,44 +682,12 @@ namespace LabelMan.Naming {
 			WordEntry pick = null;
 			if (locked.Count == 0 && !spec.Dynamic) {
 				string key = spec.Pos + "|" + filt.Signature + "|" + ctx.Year + "|" + (int)genre.Orthography + "|" + genre.Id;
-				var fp = _pools.GetOrBuild(key, () => BuildPool(pool, filt, genre, ctx.Year));
+				var fp = _pools.GetOrBuild(key, () => BuildPool(spec.Pos, pool, filt, genre, ctx.Year));
 				if (fp.Count > 0) pick = fp.Pick(ctx.Rng.NextDouble());
 			}
 
-			// weighted candidate list (biased path, or fallback when the cached pool was empty)
-			// Filter and locale are invariant across mood-biased draws. Keep weighting,
-			// subtraction order and random draws exactly as before; cache only membership.
-			if (pick == null && CacheFilterPools) pool = MatchingPool(spec.Pos, pool, filt, genre.Orthography);
-			double total = 0; var cands = new List<(WordEntry e, double w)>();
-			if (pick == null)
-			foreach (var e in pool) {
-				if (!CacheFilterPools && !filt.IsEmpty && !filt.Matches(e, _ont)) continue;
-				if (!CacheFilterPools && !TagOntology.LocaleEligible(e.LocaleClass, genre.Orthography)) continue;
-				double aff = genre.AffinityFor(e);
-				if (aff <= 0) continue;                               // suppressed
-				double bias = _mood.BiasMultiplier(e.Moods, locked, genre.Voice.MoodStrictness);
-				if (bias <= 0) continue;                              // forbidden mood pairing
-				double era = (e.EraClass != null && !TagOntology.EraEligible(e.EraClass, ctx.Year)) ? 0.12 : 1.0;
-				double w = (e.Weight <= 0 ? 1 : e.Weight) * aff * bias * era * (e.Years?.At(ctx.Year) ?? 1.0);
-				if (w <= 0) continue;
-				cands.Add((e, w)); total += w;
-			}
-			if (pick == null && cands.Count == 0) {
-				// Relax the MOOD bias (the soft constraint) but KEEP the domain/gender filter — a $gender
-				// or demographic filter is a hard requirement, and dropping it would defeat gender
-				// agreement (e.g. a female act getting a male-only honorific). If even the filtered pool
-				// is empty, fail the draw so the template is rejected and a fallback template takes over.
-				foreach (var e in pool) {
-					if (!CacheFilterPools && !filt.IsEmpty && !filt.Matches(e, _ont)) continue;
-					if (!CacheFilterPools && !TagOntology.LocaleEligible(e.LocaleClass, genre.Orthography)) continue;
-					double aff = genre.AffinityFor(e); if (aff > 0) { cands.Add((e, aff)); total += aff; }
-				}
-				if (cands.Count == 0) { if (spec.Optional) { st.Surface[slotRef] = ""; return true; } return false; }
-			}
-			if (pick == null) {
-				double roll = ctx.Rng.NextDouble() * total; pick = cands[^1].e;
-				foreach (var (e, w) in cands) { roll -= w; if (roll <= 0) { pick = e; break; } }
-			}
+			pick ??= DrawWeighted(spec.Pos, pool, filt, ctx, genre, locked, st.Candidates);
+			if (pick == null) { if (spec.Optional) { st.Surface[slotRef] = ""; return true; } return false; }
 
 			// First-name grooming (doc B §4): Robert -> Bobby (teen), Bob -> Robert (formal). Replaces the
 			// drawn word before inflection; the moods/register of the source name carry over.
@@ -695,13 +713,70 @@ namespace LabelMan.Naming {
 			return true;
 		}
 
+		// BiasMultiplier takes the maximum edge to any locked mood. Its value depends on the set,
+		// including the distinction between an empty set and a set of unknown (zero-edge) moods.
+		private WordEntry DrawWeighted(string pos, IReadOnlyList<WordEntry> pool, DomainFilter filter, NamingContext ctx,
+				GenreProfile genre, HashSet<string> locked, List<(WordEntry e, double w)> candidates) {
+			int mask = 0;
+			if (CacheFilterPools) {
+				pool = MatchingPool(pos, pool, filter, genre.Orthography);
+				foreach (var mood in locked) mask |= 1 << (_mood.IndexOf(mood) + 1);
+			}
+			var key = (pool, genre, ctx.Year, mask);
+			if (CacheFilterPools && _weightedPools.TryGetValue(key, out var cached))
+				return PickWeighted(cached.Words, cached.Total, ctx);
+
+			double total = 0;
+			candidates.Clear();
+			foreach (var e in pool) {
+				if (!CacheFilterPools && !Matches(e, filter, genre.Orthography)) continue;
+				double aff = genre.AffinityFor(e);
+				if (aff <= 0) continue;
+				double bias = _mood.BiasMultiplier(e.Moods, locked, genre.Voice.MoodStrictness);
+				if (bias <= 0) continue;
+				double era = (e.EraClass != null && !TagOntology.EraEligible(e.EraClass, ctx.Year)) ? 0.12 : 1.0;
+				double w = (e.Weight <= 0 ? 1 : e.Weight) * aff * bias * era * (e.Years?.At(ctx.Year) ?? 1.0);
+				if (w <= 0) continue;
+				candidates.Add((e, w)); total += w;
+			}
+			// Relax only mood bias. The domain, demographic and locale filters are hard requirements.
+			if (candidates.Count == 0) {
+				foreach (var e in pool) {
+					if (!CacheFilterPools && !Matches(e, filter, genre.Orthography)) continue;
+					double aff = genre.AffinityFor(e);
+					if (aff > 0) { candidates.Add((e, aff)); total += aff; }
+				}
+			}
+			if (CacheFilterPools) {
+				// Bound both the number of keys (including misses) and the retained word arrays.
+				if (_weightedPools.Count >= 8192 || _cachedWeights + candidates.Count > 262144) {
+					_weightedPools.Clear(); _cachedWeights = 0;
+				}
+				_weightedPools.Add(key, (candidates.ToArray(), total));
+				_cachedWeights += candidates.Count;
+			}
+			return PickWeighted(candidates, total, ctx);
+		}
+
+		// Keep the original subtraction order. Comparing against prefix sums can round differently.
+		private static WordEntry PickWeighted(IReadOnlyList<(WordEntry e, double w)> words, double total, NamingContext ctx) {
+			if (words.Count == 0) return null;
+			double roll = ctx.Rng.NextDouble() * total;
+			for (int i = 0; i < words.Count; i++) {
+				var (entry, weight) = words[i];
+				roll -= weight;
+				if (roll <= 0) return entry;
+			}
+			return words[^1].e;
+		}
+
 		// Score a pool with filter + genre affinity + era (no mood bias — valid only when nothing is
 		// locked). Feeds the prefix-sum FilteredPool cache.
-		private FilteredPool BuildPool(IReadOnlyList<WordEntry> pool, DomainFilter filter, GenreProfile genre, int year) {
+		private FilteredPool BuildPool(string pos, IReadOnlyList<WordEntry> pool, DomainFilter filter, GenreProfile genre, int year) {
+			if (CacheFilterPools) pool = MatchingPool(pos, pool, filter, genre.Orthography);
 			var scored = new List<(WordEntry, double)>();
 			foreach (var e in pool) {
-				if (!filter.IsEmpty && !filter.Matches(e, _ont)) continue;
-				if (!TagOntology.LocaleEligible(e.LocaleClass, genre.Orthography)) continue;
+				if (!CacheFilterPools && !Matches(e, filter, genre.Orthography)) continue;
 				double aff = genre.AffinityFor(e);
 				if (aff <= 0) continue;
 				double era = (e.EraClass != null && !TagOntology.EraEligible(e.EraClass, year)) ? 0.12 : 1.0;

@@ -72,16 +72,13 @@ public sealed class ActNaming {
 	private readonly HashSet<string> _reservedSongs = new(StringComparer.Ordinal);
 
 	/// <summary>Letters and digits only, lower case: "It's My Party" == "its my party".</summary>
-	private static string SongCore(string t) {
-		var sb = new System.Text.StringBuilder();
-		foreach (char ch in (t ?? "").ToLowerInvariant()) if (char.IsLetterOrDigit(ch)) sb.Append(ch); else if (ch == ' ' && sb.Length > 0 && sb[^1] != ' ') sb.Append(' ');
-		return sb.ToString().Trim();
-	}
+	private static string SongCore(string t) => NameEngine.Normalize(t ?? "");
 
 	/// <summary>Is this a famous real song of the period, outright or with a parenthetical added or removed?</summary>
 	public bool IsReservedSong(string title) {
 		if (_reservedSongs.Count == 0 || string.IsNullOrWhiteSpace(title)) return false;
 		if (_reservedSongs.Contains(SongCore(title))) return true;
+		if (!title.Contains('(')) return false;
 		string bare = System.Text.RegularExpressions.Regex.Replace(title, @"\s*\([^)]*\)\s*", " ").Trim();
 		return bare != title && _reservedSongs.Contains(SongCore(bare));
 	}
