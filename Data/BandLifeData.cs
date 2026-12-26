@@ -34,7 +34,7 @@ public enum MemberLifeState { Active, Drafted, StudioOnly, Retired, Deceased, Ja
 public enum LineupConstitution { Band, LeaderAndSidemen, NameOwned, Duo, Solo }
 
 /// <summary>Which life channel a death came through (directive §4.8.2). Telemetry and prose read it.</summary>
-public enum DeathChannel { None, Travel, Illness, Misadventure, Substance }
+public enum DeathChannel { None, Travel, Illness, Misadventure, Substance, Service }
 
 /// <summary>
 /// One edge between two people in the same act. Allocated on first strain and dropped when both strain and

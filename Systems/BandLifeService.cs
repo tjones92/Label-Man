@@ -1153,12 +1153,61 @@ public static class BandLifeService {
 		// A term set by the weekly pass (--weekly-life-exits) ends on its week, not here.
 		ReturnAway(year, summary, m => m.lifeStateUntilWeek == 0 && m.lifeStateUntilYear <= year);
 
+	/// <summary>Fired when a drafted member on the player's roster dies in service (only under --enable-service-deaths).</summary>
+	public static Action<SimulatedArtist, Musician, int> OnPlayerServiceDeath;
+
+	/// <summary>Historical chance that a man inducted in <paramref name="inductedYear"/> dies during his term
+	/// (National Archives total US deaths x 30% draftee share, split across induction years, divided by DraftInductions.csv).</summary>
+	public static float ServiceDeathRate(int inductedYear) => inductedYear switch {
+		<= 1963 => 0.0002f,
+		1964 => 325f / 112386f,
+		1965 => 1256f / 230991f,
+		1966 => 2688f / 382010f,
+		1967 => 4289f / 228263f,
+		1968 => 4352f / 296406f,
+		_ => 2724f / 283586f
+	};
+
+	/// <summary>Resolves a keyed per-term service-death draw before a returning draftee rejoins a lineup.
+	/// Returns true if the member died in service (so callers must NOT return him to Active).</summary>
+	public static bool ResolveServiceDeathIfDue(SimulatedArtist act, Musician m, int inductedYear, int year,
+		BandLifeAnnualSummary summary = null, bool forceKillForChecks = false) {
+		if (m == null || m.lifeState != MemberLifeState.Drafted) return false;
+		if (!forceKillForChecks && !BandLife.ServiceDeaths) return false;
+		if (!forceKillForChecks && !BandLife.Chance($"{m.personId}|service-death|{inductedYear}", ServiceDeathRate(inductedYear)))
+			return false;
+
+		m.lifeState = MemberLifeState.Deceased;
+		m.deathChannel = DeathChannel.Service;
+		m.isActive = false;
+		m.lifeStateUntilWeek = 0;
+		if (summary != null) summary.deathsByChannel[(int)DeathChannel.Service]++;
+		if (act != null) {
+			act.careerEvents.Add($"{year}: {m.FullName} killed in service");
+			Emit(new BandLifeEvent {
+				year = year, artistId = act.artistId, stageName = act.stageName,
+				personId = m.personId, personName = m.FullName,
+				eventType = "service-death", channel = DeathChannel.Service,
+				detail = $"inducted:{inductedYear}", applied = true, playerOwned = act.isPlayerOwned
+			});
+			if (act.isPlayerOwned) OnPlayerServiceDeath?.Invoke(act, m, year);
+		}
+		return true;
+	}
+
 	private static void ReturnAway(int year, BandLifeAnnualSummary summary, Func<Musician, bool> due) {
 		// Observe scope (or a voice the act waited for): the person never left the lineup; they simply come back to it.
 		foreach (SimulatedArtist a in ArtistManager.Instance.GetAllArtists())
 			if (a?.members != null)
-				foreach (Musician m in a.members)
-					if (IsAwayState(m.lifeState) && due(m)) { CountReturn(m, summary); GroupWriterRealism.OnPresenceChanged(a); }
+				foreach (Musician m in a.members) {
+					if (!IsAwayState(m.lifeState) || !due(m)) continue;
+					// Service deaths run strictly BEFORE returning a draftee so a dead man is never restored to Active.
+					if (m.lifeState == MemberLifeState.Drafted && ResolveServiceDeathIfDue(a, m, Math.Max(1960, m.lifeStateUntilYear - 2), year, summary)) {
+						GroupWriterRealism.OnPresenceChanged(a);
+						continue;
+					}
+					CountReturn(m, summary); GroupWriterRealism.OnPresenceChanged(a);
+				}
 		if (PersonPool.Count == 0) return;
 		List<PooledPerson> returning = null;
 		foreach (PooledPerson p in PersonPool.Ordered()) {
@@ -1168,8 +1217,12 @@ public static class BandLifeService {
 		foreach (PooledPerson p in returning) {
 			Musician m = p.person;
 			MemberLifeState wasAway = m.lifeState;
-			CountReturn(m, summary);
 			SimulatedArtist old = ArtistManager.Instance.GetArtist(p.lastArtistId);
+			if (wasAway == MemberLifeState.Drafted && ResolveServiceDeathIfDue(old, m, Math.Max(1960, m.lifeStateUntilYear - 2), year, summary)) {
+				PersonPool.Take(m.personId);
+				continue;
+			}
+			CountReturn(m, summary);
 			bool wanted = old != null && old.lifecycleStatus == ArtistLifecycleStatus.Active && Applies(old) && SceneSourceService.CanJoinFromPool(m, old) &&
 				(old.members.Count(x => x.isActive) < 4 || BandLife.Chance($"{m.personId}|{year}|rejoin", 0.5f));
 			if (!wanted) { p.sinceYear = year; p.leftAs = DepartureKind.None; continue; }
@@ -1826,7 +1879,7 @@ public static class BandLifeService {
 	private static string ReasonFor(DepartureCandidate c) => c.kind switch {
 		DepartureKind.Death => c.channel switch {
 			DeathChannel.Travel => "Died on the road", DeathChannel.Illness => "Died after an illness",
-			DeathChannel.Substance => "Found at home", _ => "Died"
+			DeathChannel.Substance => "Found at home", DeathChannel.Service => "Killed in service", _ => "Died"
 		},
 		DepartureKind.Service => "Drafted",
 		DepartureKind.SoloCareer => "Went solo",

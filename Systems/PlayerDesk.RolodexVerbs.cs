@@ -906,6 +906,7 @@ public partial class PlayerDesk : Node {
 			message = "The station couldn't take the arrangement.";
 			return;
 		}
+		MarkPlayerPayolaPlaced();
 		Label.cashReserves -= budget;
 		Label.monthlyExpenses += budget;
 		BookConvictionSingleCost(c.baseRecord.recordId, budget);

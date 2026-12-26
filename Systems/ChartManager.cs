@@ -4375,6 +4375,8 @@ public partial class ChartManager : Node {
 	public float PayolaExposure(string labelId) => payolaLedger?.Exposure(labelId) ?? 0f;
 	/// <summary>Add to a label's payola trail from something that is not an arrangement (a payola jock's name, his fees).</summary>
 	public void AddPayolaExposure(string labelId, float amount) => payolaLedger?.AddExposure(labelId, amount);
+	/// <summary>Reduces a label's payola paper trail (e.g., tidying ledger entries during the 1960 hearings).</summary>
+	public void ReducePayolaExposure(string labelId, float amount) => payolaLedger?.ReduceExposure(labelId, amount);
 	public float PayolaStationHeat(string stationId) => payolaLedger?.StationHeat(stationId) ?? 0f;
 	/// <summary>Live payola arrangements (checks and readouts).</summary>
 	public System.Collections.Generic.IReadOnlyCollection<PayolaAction> PayolaActions =>

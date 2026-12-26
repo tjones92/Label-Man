@@ -382,6 +382,8 @@ public sealed class PlayerSaveData {
     /// <summary>Owed minutes and the waking state. Absent in older saves.</summary>
     public LabelManFatigueSaveData Fatigue { get; set; }
     public ConvictionDrawerSaveData ConvictionDrawer { get; set; }
+    /// <summary>Optional: world events seen/answered, active situations, deferred skip stops, trigger history, and E1 state. Null in older saves.</summary>
+    public WorldEventsSaveData WorldEvents { get; set; }
     /// <summary>Optional: paid demo bookings (held deposits, outcomes) and standing refusals. Older saves hold none.</summary>
     public DemoSaveData Demos { get; set; }
     /// <summary>Optional: master-deal offers, signed deals and their ledgers, passes, posted tapes and calls. Older saves hold none.</summary>

@@ -68,6 +68,7 @@ public partial class PlayerDesk {
 		PaintedMicrophonesId => "The Suit: Start with a song worth handing to a singer.",
 		TwoStepsId => "The Fixer: If the floor knows the steps, the record will sell itself for a week.",
 		InkOutlastsId => "The Fixer: Keep a copy of the paper. Somebody will sing that song again.",
+		NeverPayAJockId => "The Ear: If the record can't earn a spin without an envelope, cut a better record.",
 		_ => "The Fixer: Get the next side out while somebody still remembers the last one."
 	};
 

@@ -563,6 +563,7 @@ public partial class PlayerDesk {
 				ChartManager.Instance.PlaceProjectPromo(promo.RecordId, Label.labelId, picks,
 					Mathf.Clamp(ProjectPromoTierEffectiveness(tier) * (0.6f + susceptibility * 0.8f), 0.1f, 0.9f),
 					ProjectPromoDiscretion, ProjectPromoMobConnection, chartWeek, date.year, date.month, 1, promo.WeeklyPerCity);
+				MarkPlayerPayolaPlaced(date);
 			}
 		}
 		Label.cashReserves -= week;
