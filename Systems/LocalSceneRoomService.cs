@@ -251,24 +251,48 @@ public static partial class LocalSceneRoomService {
     // also catches a catalogue that grows mid-pass). Filtering per act after deduplicating keeps the
     // same songs only when a repeated songId is the same object, so any other catalogue returns null
     // and the caller uses the original per-act filter.
-    private static readonly Dictionary<(Genre, GenreFamily, int), (int Genre, int Family, SongComposition[] Songs)> standardsBases = new();
+    private static readonly Dictionary<(Genre, GenreFamily, int), (int Genre, int Family, int Extra, SongComposition[] Songs)> standardsBases = new();
+    private static int LiveCoverFallbackCount(Genre genre) {
+        int count = CompositionCatalogService.GetCoverableHitsForGenre(genre).Count;
+        foreach (GenreFamily src in SongMaterialSelectionService.CoverSourceFamilies(genre))
+            count += CompositionCatalogService.GetStandardsForFamily(src).Count + CompositionCatalogService.GetCoverableHitsForFamily(src).Count;
+        return count;
+    }
+    private static IEnumerable<SongComposition> LiveCoverFallback(Genre genre) {
+        foreach (var s in CompositionCatalogService.GetCoverableHitsForGenre(genre)) yield return s;
+        foreach (GenreFamily src in SongMaterialSelectionService.CoverSourceFamilies(genre)) {
+            foreach (var s in CompositionCatalogService.GetStandardsForFamily(src)) yield return s;
+            foreach (var s in CompositionCatalogService.GetCoverableHitsForFamily(src)) yield return s;
+        }
+    }
     private static SongComposition[] StandardsBasis(Genre genre, GenreFamily family, int year) {
         var byGenre = CompositionCatalogService.GetStandardsForGenre(genre);
         var byFamily = CompositionCatalogService.GetStandardsForFamily(family);
-        if (standardsBases.TryGetValue((genre, family, year), out var hit) && hit.Genre == byGenre.Count && hit.Family == byFamily.Count)
+        if (standardsBases.TryGetValue((genre, family, year), out var hit) && hit.Genre == byGenre.Count && hit.Family == byFamily.Count &&
+            (hit.Extra < 0 || hit.Extra == LiveCoverFallbackCount(genre)))
             return hit.Songs;
         var first = new Dictionary<string, SongComposition>(byGenre.Count + byFamily.Count, StringComparer.Ordinal);
         var songs = new List<SongComposition>();
         bool sameObjects = true;
-        foreach (var source in new[] { byGenre, byFamily })
+        void AddSource(IEnumerable<SongComposition> source) {
             foreach (var s in source) {
                 if (s == null || s.originYear > year) continue;
                 if (s.songId == null) { sameObjects = false; continue; }
                 if (first.TryGetValue(s.songId, out var earlier)) { sameObjects &= ReferenceEquals(earlier, s); continue; }
                 first.Add(s.songId, s); songs.Add(s);
             }
+        }
+        AddSource(byGenre);
+        AddSource(byFamily);
+        int extra = -1;
+        // Genres with no primary standards (e.g. early Rock & Roll) fall back to coverable hits and source families
+        // so live bills don't collapse to 0- or 1-song sets.
+        if (songs.Count < 4) {
+            extra = LiveCoverFallbackCount(genre);
+            AddSource(LiveCoverFallback(genre));
+        }
         var result = sameObjects ? songs.ToArray() : null;
-        standardsBases[(genre, family, year)] = (byGenre.Count, byFamily.Count, result);
+        standardsBases[(genre, family, year)] = (byGenre.Count, byFamily.Count, extra, result);
         return result;
     }
     private static List<SceneSetSong> SetFor(SimulatedArtist artist, string bill, int year,
@@ -286,11 +310,19 @@ public static partial class LocalSceneRoomService {
             // filtered pool is built (and kept for the pass) only when the draw keeps missing.
             if (basis != null) picked = KeyedEligibleSample(basis, 3, prefix, artist);
             if (picked == null) {
-                pool = basis != null ? basis.Where(s => LiveRepertoire.EligibleLive(s, artist)).ToArray()
-                    : CompositionCatalogService.GetStandardsForGenre(artist.primaryGenre)
-                    .Concat(CompositionCatalogService.GetStandardsForFamily(family))
-                    .Where(s => s != null && s.originYear <= year && LiveRepertoire.EligibleLive(s, artist))
-                    .DistinctBy(s => s.songId).ToArray();
+                if (basis != null) {
+                    pool = basis.Where(s => LiveRepertoire.EligibleLive(s, artist)).ToArray();
+                } else {
+                    var direct = CompositionCatalogService.GetStandardsForGenre(artist.primaryGenre)
+                        .Concat(CompositionCatalogService.GetStandardsForFamily(family))
+                        .Where(s => s != null && s.originYear <= year && LiveRepertoire.EligibleLive(s, artist))
+                        .DistinctBy(s => s.songId).ToList();
+                    if (direct.Count < 4)
+                        direct = direct.Concat(LiveCoverFallback(artist.primaryGenre)
+                            .Where(s => s != null && s.originYear <= year && LiveRepertoire.EligibleLive(s, artist)))
+                            .DistinctBy(s => s.songId).ToList();
+                    pool = direct.ToArray();
+                }
                 pools.Add(key, pool);
             }
         }
