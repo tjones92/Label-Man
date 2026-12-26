@@ -88,6 +88,19 @@ public partial class PlayerDesk {
 
 	internal bool FirstWeekUsingConnie => !OwnActSigned && Connie != null && FirstWeekDone(FirstWeekStep.Record);
 
+	internal SimulatedArtist FirstWeekAct =>
+		Label?.roster?.FirstOrDefault(a => !IsHeldByHolder(a))
+		?? (FirstWeekUsingConnie ? Connie : Label?.roster?.FirstOrDefault());
+
+	/// <summary>On the cut line with no open session and nothing left in the act's songbook: the work is back on the roster
+	/// (Manage -> teach a cover or commission a song), not booking an empty studio.</summary>
+	internal bool FirstWeekNeedsMaterial => FirstWeekCurrent == FirstWeekStep.Cut && pendingSession == null
+		&& FirstWeekAct is { } act && MaterialOptionsFor(act).Count == 0;
+
+	/// <summary>A cover rehearsal or commission is already underway while the act has nothing ready to cut.</summary>
+	internal bool FirstWeekMaterialInFlight => FirstWeekNeedsMaterial && FirstWeekAct is { } act
+		&& (IsRehearsing(act.artistId) || IsCommissioning(act.artistId));
+
 	private bool OwnActSigned => firstWeek.Done || Label?.roster?.Any(a => !IsHeldByHolder(a)) == true;
 
 	internal PlannedRelease FirstWeekSingle => planned.OrderByDescending(s => s.Dated)
@@ -235,6 +248,10 @@ public partial class PlayerDesk {
 			FirstWeekStep.Sign => (ExecutiveVoice.Suit, StrongVoice(ExecutiveVoice.Suit)
 				? "Put it in front of them. If they push back, give one inch at a time: a little more advance or a little less term, never both. The last twenty dollars isn't worth the act."
 				: "Put it to them. If they balk, give a little and try again. Don't fight over pocket change."),
+			FirstWeekStep.Cut when FirstWeekMaterialInFlight =>
+				(ExecutiveVoice.Fixer, "They're working it up now. End the day and wait for it to hit the set, then take them back into the studio."),
+			FirstWeekStep.Cut when FirstWeekNeedsMaterial =>
+				(ExecutiveVoice.Ear, "Nothing left in the book to cut for the flip. Open Manage on the roster and teach them a cover—or commission a song—before booking another room."),
 			FirstWeekStep.Cut when pendingSession == null && masters.Any(m => !m.Scheduled && !m.Released) =>
 				(ExecutiveVoice.Ear, "We've got one side on the shelf. Take the act back in and cut something for the flip."),
 			FirstWeekStep.Cut => (ExecutiveVoice.Ear, "Roll one all the way through and listen back. Keep a performance for each song, then print. The house finish will do."),
@@ -278,6 +295,12 @@ public partial class PlayerDesk {
 			if (Is("SET THE DATE")) return FirstWeekHow(step);
 			if (Is("DRIVE HOME")) return (ExecutiveVoice.Fixer, "This one goes through the office. Get back there and we'll put it through.");
 			if (target == "BOOKS") return FirstWeekHow(step);
+			if (target == "MANAGE" && FirstWeekNeedsMaterial) return (ExecutiveVoice.Ear, "Nothing left in the book for the flip. Open Manage and get them another song.");
+			if (target == "TEACH A COVER" && FirstWeekNeedsMaterial) return (ExecutiveVoice.Ear, "Pick a cover from the catalog so they've got a flip side ready.");
+			if (target == "TEACH THEM THIS ONE" && FirstWeekNeedsMaterial) return (ExecutiveVoice.Ear, "Start them rehearsing it. It'll be in the set once they've worked it up.");
+			if ((Is("‹ BACK TO ROSTER") || Is("‹ BACK TO CITY MAP") || target == "RETURN TO OFFICE") && FirstWeekNeedsMaterial)
+				return (ExecutiveVoice.Ear, "Nothing to cut here yet. Back to the roster and open Manage for a song.");
+			if (target == "END THE DAY" && FirstWeekMaterialInFlight) return FirstWeekHow(step);
 			if (target == "END THE DAY" && step == FirstWeekStep.Date) return FirstWeekHow(step);
 			if (step == FirstWeekStep.Release && (Is("SKIP") || Is("Skip to next event") || target == "END THE DAY"))
 				return FirstWeekHow(step);
@@ -424,7 +447,9 @@ public partial class PlayerDesk {
 			case FirstWeekPlace.Catalog when step >= FirstWeekStep.Assemble:
 				Line(step); break;
 			case FirstWeekPlace.Studio when step == FirstWeekStep.Cut:
-				lines.AddRange(FirstWeekBooking()); break;
+				if (FirstWeekNeedsMaterial) Line(step);
+				else lines.AddRange(FirstWeekBooking());
+				break;
 		}
 		return lines;
 	}
@@ -432,6 +457,7 @@ public partial class PlayerDesk {
 	/// <summary>The record line, but too late in the day for even the shortest date: the work is ending the day and booking
 	/// in the morning. (A late-night evening rate could still fit; a first record doesn't need one.)</summary>
 	public bool FirstWeekStudioTomorrow => FirstWeekCurrent is FirstWeekStep.Record or FirstWeekStep.Cut && pendingSession == null
+		&& !FirstWeekNeedsMaterial
 		&& TimeManager.Instance is { } time && time.MinutesRemainingWithOvertime < MinSessionHours * 60;
 
 	private (ExecutiveVoice Voice, string Text) FatigueTableTomorrow() =>

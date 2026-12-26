@@ -409,6 +409,12 @@ public sealed class ActNaming {
 			LabelArchetype.FolkBoutique => "label.folk",
 			LabelArchetype.JazzPrestige => "label.jazz",
 			LabelArchetype.RegionalHustler => "label.indie",
+			LabelArchetype.EasyListeningHouse => "label.easy",
+			LabelArchetype.ComedyNovelty => "label.comedy",
+			LabelArchetype.LatinSpecialist => "label.latin",
+			LabelArchetype.PsychedelicRock => "label.psych",
+			LabelArchetype.CaribbeanImporter => "label.caribbean",
+			LabelArchetype.MainstreamPopHouse => "label.pop",
 			_ => "label.generic"
 		};
 		if (!Engine.HasNameSet(symbol)) symbol = "label.generic";

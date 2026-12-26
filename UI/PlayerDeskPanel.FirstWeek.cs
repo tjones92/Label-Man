@@ -161,7 +161,11 @@ public partial class PlayerDeskPanel {
 				break;
 			case FirstWeekStep.Answer:
 			case FirstWeekStep.Record or FirstWeekStep.Cut when desk.FirstWeekStudioTomorrow:
+			case FirstWeekStep.Cut when desk.FirstWeekMaterialInFlight:
 				ToggleFolderTime();
+				break;
+			case FirstWeekStep.Cut when desk.FirstWeekNeedsMaterial:
+				GoToTab(1, PageRoster);
 				break;
 			case FirstWeekStep.Record:
 			case FirstWeekStep.Cut:
@@ -221,6 +225,8 @@ public partial class PlayerDeskPanel {
 		FirstWeekStep.Record when desk.FirstWeekStudioTomorrow => new[] { "TO THE ROSTER", "END THE DAY" },
 		FirstWeekStep.Cut when desk.FirstWeekStudioOvernight => new[] { "END THE DAY", "RETURN TO STUDIO" },
 		FirstWeekStep.Cut when desk.Session != null => new[] { "RETURN TO STUDIO", "RETURN TO THE OPEN DATE", "ROSTER" },
+		FirstWeekStep.Cut when desk.FirstWeekMaterialInFlight => new[] { "END THE DAY" },
+		FirstWeekStep.Cut when desk.FirstWeekNeedsMaterial => new[] { "TEACH THEM THIS ONE", "TEACH A COVER", "MANAGE", "ROSTER" },
 		FirstWeekStep.Cut when desk.FirstWeekStudioTomorrow => new[] { "END THE DAY" },
 		FirstWeekStep.Cut => new[] { "TAKE INTO STUDIO", "ROSTER", "BOOK IT" },
 		FirstWeekStep.Assemble => new[] { "ASSEMBLE THE SINGLE", "CATALOG" },
@@ -250,12 +256,20 @@ public partial class PlayerDeskPanel {
 		Walk(this);
 		// A modal (the act's conversation, the contract sheet) sits over the page: its buttons come first.
 		if (streetPage == StreetPage.Map && (step is FirstWeekStep.Record or FirstWeekStep.Cut)) {
+			if (desk.FirstWeekMaterialInFlight || desk.FirstWeekStudioTomorrow || desk.FirstWeekStudioOvernight) {
+				GlowOn(CalendarTrigger);
+				return;
+			}
+			if (desk.FirstWeekNeedsMaterial) {
+				var back = buttons.FirstOrDefault(b => b.Text is "RETURN TO OFFICE" or "CLOSE ×")
+					?? buttons.FirstOrDefault(b => b.Text.StartsWith("‹ BACK", System.StringComparison.Ordinal));
+				GlowOn(back);
+				return;
+			}
 			var studio = buttons.FirstOrDefault(b => b.HasMeta("artist_id") && FindParentOfType<PaperModal>(b) != null)
 				?? buttons.FirstOrDefault(b => b.Text is "TAKE INTO STUDIO" or "RETURN TO STUDIO")
 				?? buttons.FirstOrDefault(b => !b.Disabled && b.HasMeta("town_travel") && b.GetMeta("town_travel").AsString() == StudioPin)
 				?? buttons.FirstOrDefault(b => b.Name == "TownPin_" + StudioPin);
-			if (desk.FirstWeekStudioTomorrow || desk.FirstWeekStudioOvernight)
-				studio = CalendarTrigger;
 			GlowOn(studio);
 			return;
 		}
@@ -315,6 +329,10 @@ public partial class PlayerDeskPanel {
 				bool moved = hit != firstWeekGlowing;
 				GlowOn(hit);
 				if (moved && hit != null) contentScroll?.EnsureControlVisible(hit);
+				return;
+			}
+			if (songs.Count == 0 && modal.Count == 0 && desk.FirstWeekNeedsMaterial) {
+				GlowOn(buttons.FirstOrDefault(b => b.Text.StartsWith("‹ BACK", System.StringComparison.Ordinal)));
 				return;
 			}
 		}

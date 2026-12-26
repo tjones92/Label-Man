@@ -1774,6 +1774,7 @@ public partial class PlayerDeskPanel : Control {
 				sleeve.AddVerb(renew);
 			}
 			var manage = Btn("MANAGE");
+			manage.SetMeta("artist_id", artist.artistId);
 			manage.Pressed += () => { managingArtistId = captured.artistId; browsingCovers = false; Refresh(); };
 			sleeve.AddVerb(manage);
 			var studio = Primary(desk.Session?.ArtistId == artist.artistId ? "RETURN TO STUDIO" : "TAKE INTO STUDIO");

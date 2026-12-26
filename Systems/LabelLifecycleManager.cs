@@ -450,7 +450,10 @@ public partial class LabelLifecycleManager : Node {
 	}
 	
 	private void SpawnNewLabel() {
-		LabelTier tier = SelectRuntimeFoundingTier(GameRandom.Randf(), runtimeSmallFoundingShare);
+		float tierRoll = GameRandom.Randf();
+		LabelTier tier = HistoricalLabelGeneration.Enabled
+			? HistoricalLabelGeneration.SelectRuntimeTier(tierRoll)
+			: SelectRuntimeFoundingTier(tierRoll, runtimeSmallFoundingShare);
 		if (StatureReplayDiagnostics.Observer != null) StatureReplayDiagnostics.Mark("label-birth:tier:" + tier);
 		AILabel newLabel = generator.GenerateSingleLabel(regions, currentYear, tier, legacyIdentity: !ArtistPopulationLifecycle.Enabled);
 		if (StatureReplayDiagnostics.Observer != null) StatureReplayDiagnostics.Mark("label-birth:generated:" + newLabel.labelName);
@@ -772,7 +775,9 @@ public partial class LabelLifecycleManager : Node {
 	// the boutique tier; the growth-oriented ones can pivot to Independent on a commercial breakout.
 	private static bool IsBoutiqueGrowthArchetype(LabelArchetype archetype) => archetype switch {
 		LabelArchetype.JazzPrestige or LabelArchetype.BluesRoots or LabelArchetype.FolkBoutique
-			or LabelArchetype.GospelPowerhouse or LabelArchetype.CountrySpecialist => false,
+			or LabelArchetype.GospelPowerhouse or LabelArchetype.CountrySpecialist
+			or LabelArchetype.EasyListeningHouse or LabelArchetype.ComedyNovelty
+			or LabelArchetype.LatinSpecialist or LabelArchetype.CaribbeanImporter => false,
 		_ => true
 	};
 

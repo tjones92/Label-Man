@@ -1,73 +1,163 @@
 {
-  "//": "Record-label name words for the label.* grammar symbols. Period voice of the 1950s-60s independents: short, punchy, often a bird, a gem, a star, a place or a boast. Deliberately avoids the names of well-known real labels (Dot, Swan, Cadence, Coral, Jubilee, Savoy, Peacock, Bell, Smash, Fame, Era, Herald, Ember, Fury, Cobra, Parrot, Liberty, Imperial, Atlantic...) -- the historical labels are seeded separately and the generator reserves their names. labelSyl feeds founders'-blend names like 'Kay-Dee Records'.",
+  "//": "Record-label name words for the label.* grammar symbols. Period voice of the 1950s-60s independents: short, punchy, often a bird, a gem, a star, a motif or a boast. Deliberately avoids well-known real labels (reserved.json) and avoids city-specific landmarks that clash with a label's real headquartersCity. labelSyl feeds founders'-blend names like 'Kay-Dee Records'.",
 
   "groups": [
     { "pos": "labelWord", "tags": ["general"], "words": [
       "Comet", "Rocket", "Orbit", "Meteor", "Zephyr", "Starlite", "Moonglow", "Sunbeam", "Daybreak", "Twilight",
-      "Crest", "Summit", "Pinnacle", "Beacon", "Lantern", "Torch", "Spark", "Blaze", "Flash",
+      "Aurora", "Horizon", "Meridian", "Solstice", "Equinox", "Zenith", "Apex", "Acme", "Nova", "Astro",
+      "Crest", "Summit", "Pinnacle", "Beacon", "Lantern", "Torch", "Spark", "Blaze", "Flash", "Flare",
+      "Glow", "Emberlight", "Sunburst", "Daystar", "Northstar", "Lodestar", "Polaris", "Orion", "Lyra", "Vega",
       "Arrow", "Dart", "Javelin", "Rapid", "Express", "Streamline", "Jetstream", "Skyway", "Airway", "Clipper",
-      "Falcon", "Kestrel", "Hawk", "Oriole", "Cardinal", "Bluejay", "Meadowlark", "Robin", "Bobolink", "Swallow", "Kingfisher", "Pelican",
-      "Ruby", "Garnet", "Topaz", "Opal", "Onyx", "Sapphire", "Emerald", "Crystal", "Jewel",
-      "Lucky", "Fortune", "Jackpot", "Bonanza", "Ace High", "Domino", "Wildcard", "Shamrock", "Horseshoe",
+      "Courier", "Pioneer", "Transitline", "Compass", "Transit", "Line", "Signal", "Relay", "Cavalier", "Pathfinder",
+      "Kestrel", "Hawk", "Oriole", "Cardinal", "Bluejay", "Meadowlark", "Robin", "Bobolink", "Swallow", "Kingfisher",
+      "Pelican", "Tanager", "Thrush", "Starling", "Finch", "Wren", "Heron", "Osprey", "Albatross", "Larkspur",
+      "Ruby", "Garnet", "Topaz", "Opal", "Onyx", "Sapphire", "Emerald", "Jewel", "Amber", "Jade",
+      "Coraline", "Tourmaline", "Quartz", "Agate", "Beryl", "Carnelian", "Citrine", "Jasper", "Zircon", "Pearl",
+      "Lucky", "Jackpot", "Bonanza", "Ace High", "Domino", "Wildcard", "Shamrock", "Horseshoe", "Clover", "Trifecta",
+      "Wheel", "Dice", "High Card", "Royal Flush", "Spade", "Diamondback", "Windfall", "Bullseye", "Grand Slam", "Gold Coin",
       "Keynote", "Encore", "Fanfare", "Overture", "Tempo", "Accent", "Downbeat", "Upbeat", "Platter", "Spindle",
-      "Marquee", "Spotlight", "Footlight", "Premiere", "Showcase", "Bandbox", "Jukebox", "Turntable",
-      "Crosstown", "Uptown", "Midtown", "Boulevard", "Avenue", "Main Line", "Junction", "Terminal", "Gateway",
-      "Harbor", "Anchor", "Bayside", "Lakeside", "Hilltop", "Highland", "Parkside", "Westwind", "Eastwind",
-      "Regal", "Monarch", "Sovereign", "Regent", "Viceroy", "Baron", "Squire", "Knight", "Crown Jewel",
+      "Groove", "Measure", "Fermata", "Chord", "Treble", "Harmony", "Octave", "Sonata", "Riff", "Stanza",
+      "Marquee", "Spotlight", "Footlight", "Premiere", "Showcase", "Bandbox", "Jukebox", "Turntable", "Matinee", "Lobby",
+      "Crosstown", "Uptown", "Midtown", "Boulevard", "Avenue", "Junction", "Terminal", "Crossway", "Causeway", "Turnpike",
+      "Harbor", "Anchor", "Bayside", "Lakeside", "Hilltop", "Highland", "Parkside", "Westwind", "Eastwind", "Seaside",
+      "Ridgeway", "Brookside", "Crestview", "Fairview", "Pinecrest", "Oakridge", "Maple", "Cedar", "Birch", "Laurelwood",
+      "Regal", "Monarch", "Sovereign", "Regent", "Viceroy", "Baron", "Squire", "Knight", "Crown Jewel", "Aristocrat",
+      "Magistrate", "Consul", "Envoy", "Heraldic", "Baronet", "Archduke", "Diadem", "Coronet", "Noblesse", "Peerage",
       "Velvet", "Satin", "Silk", "Lace", "Ribbon", "Tassel", "Cupid", "Valentine", "Sweetheart", "Starburst",
-      "Tiara", "Pennant", "Trophy", "Laurel", "Victory", "Triumph", "Banner", "Emblem", "Crestline"
+      "Tiara", "Pennant", "Trophy", "Laurel", "Victory", "Triumph", "Banner", "Emblem", "Crestline", "Medallion",
+      "Pendant", "Brooch", "Brocade", "Damask", "Velour", "Cashmere", "Taffeta", "Gossamer", "Chiffon", "Gilt",
+      "Platinum", "Silverstone", "Goldcrest", "Redwood", "Bluebell", "Greenbriar", "Whitehall", "Blackstone", "Copperfield", "Ironwood",
+      "Clearwater", "Brighton", "Fairfield", "Sterling", "Hallmark", "Benchmark", "Keystone", "Milestone", "Cornerstone", "Capitol Hill",
+      "Broadside", "Headline", "Bestseller", "First Call", "Prime Time", "Top Flight", "Blue Ribbon", "A-List", "Front Row", "Center Stage"
     ]},
     { "pos": "labelWord", "tags": ["soul"], "words": [
-      "Groove", "Soulville", "Motor City", "Uptown", "Downbeat", "Backbeat", "Rhythm", "Shout", "Stomp",
-      "Velvet", "Satin", "Silk", "Gold Coast", "Golden Gate", "Jewel", "Topaz", "Ruby", "Onyx",
-      "Crown", "Regal", "Monarch", "Starlite", "Moonglow", "Lucky", "Ace High", "Heartbeat", "Fingerpop"
+      "Groove", "Soulville", "Uptown", "Downbeat", "Backbeat", "Rhythm", "Shout", "Stomp", "Strut", "Swing",
+      "Velvet", "Satin", "Silk", "Jewel", "Topaz", "Ruby", "Onyx", "Amber", "Jade", "Bronze",
+      "Crown", "Regal", "Monarch", "Starlite", "Moonglow", "Lucky", "Ace High", "Heartbeat", "Pulse", "Spark",
+      "Golden", "Goldmark", "Soulful", "Soulcraft", "Soulmark", "Righteous", "True Tone", "Hot Wax", "Sweet Soul", "Deep Soul",
+      "Solid Gold", "Big Beat", "Heavy", "Tight", "Crisp", "Smoky", "Honey", "Sugar", "Cinnamon", "Mahogany",
+      "Ebony", "Brass", "Horn", "Chime", "Bellstone", "Torchlight", "Avenue", "Boulevard", "Corridor", "Storefront",
+      "Uptempo", "Crossbeat", "Sidewalk", "Nightlife", "Midnight", "After Hours", "Sunburst", "Daybreak", "Radiant", "Gemstone"
     ]},
     { "pos": "labelWord", "tags": ["gospel"], "words": [
       "Zion", "Canaan", "Jordan", "Bethel", "Shiloh", "Galilee", "Jericho", "Gilead", "Glory", "Jubilation",
       "Hosanna", "Hallelujah", "Redeemer", "Covenant", "Testament", "Gospel Light", "Morning Star", "Bright Star",
-      "Sweet Chariot", "Golden Harp", "Rock of Ages", "Mount Calvary", "Sanctified", "Heavenly", "Trumpet"
+      "Sweet Chariot", "Golden Harp", "Rock of Ages", "Mount Calvary", "Sanctified", "Heavenly", "Trumpet",
+      "Tabernacle", "Sanctuary", "Chapel", "Steeple", "Pulpit", "Sermon", "Psalm", "Hymnal", "Anthem", "Choir",
+      "Promise", "Salvation", "Mercy", "Grace", "Faithful", "Everlasting", "Righteous", "Devotion", "Blessing", "Witness",
+      "Good News", "Glad Tidings", "New Day", "Living Water", "Cornerstone", "Shepherd", "Lamb", "Cross", "Olive", "Cedar",
+      "Jordan River", "Promised Land", "Upper Room", "Pearls", "Halo", "Angel", "Gabriel", "Michael", "Bells of Joy", "Amen",
+      "Spiritual", "Jubilee Star", "Sacred", "Eternal", "Humble", "Mercy Seat", "Crown of Glory", "Golden Crown", "True Light", "Daystar"
     ]},
     { "pos": "labelWord", "tags": ["blues"], "words": [
-      "Delta", "Bayou", "Levee", "Crossroads", "Juke", "Boogie", "Barrelhouse", "Southside", "Westside", "Maxwell",
-      "Hound Dog", "Mojo", "Black Cat", "Blue Moon", "Bluebird Star", "Ace of Spades", "Lucky Seven", "Midnight",
-      "Night Owl", "Whippoorwill", "Riverboat", "Freight", "Rail", "Junction", "Smokestack"
+      "Delta", "Bayou", "Levee", "Crossroads", "Juke", "Boogie", "Barrelhouse", "Hound Dog", "Mojo", "Black Cat",
+      "Blue Moon", "Bluebird Star", "Ace of Spades", "Lucky Seven", "Midnight", "Night Owl", "Whippoorwill", "Riverboat", "Freight", "Rail",
+      "Junction", "Smokestack", "Boxcar", "Roundhouse", "Whistle", "Trestle", "Switchyard", "Lonesome", "Rambler", "Drifter",
+      "Lowdown", "Downhome", "Alley", "Cellar", "Backdoor", "Coal", "Iron", "Steel", "Copper", "Tin",
+      "Whiskey", "Bourbon", "Moonshine", "Sawmill", "Cotton", "Gravel", "Cinder", "Dusty", "Mud", "Clay",
+      "Red Clay", "Cypress", "Willow", "Catfish", "Gator", "Crow", "Raven", "Hawk", "Rooster", "Blackbird",
+      "Hollow", "Bottomland", "Swamp", "Bridge", "Ferry", "Dockside", "Flatcar", "Lantern", "Matchbox", "Six String"
     ]},
     { "pos": "labelWord", "tags": ["rock"], "words": [
-      "Rocket", "Comet", "Atomic", "Jet", "Thunderbird", "Hot Rod", "Dragstrip", "Mustang", "Bronco", "Cyclone",
-      "Tornado", "Twister", "Lightning", "Thunder", "Wildcat", "Tiger Lily", "Rebel", "Outlaw", "Hepcat", "Bopcat",
-      "Rockabilly", "Dixie", "Delta", "Memphis Star", "Neon", "Chrome", "Wildfire", "Hi-Fi", "Dynamo", "Jukebox"
+      "Rocket", "Comet", "Atomic", "Jet", "Thunderbird", "Hot Rod", "Dragstrip", "Bronco", "Cyclone",
+      "Tornado", "Twister", "Lightning", "Thunder", "Wildcat", "Tiger Lily", "Rebel", "Hepcat", "Bopcat",
+      "Dixie", "Delta", "Neon", "Chrome", "Wildfire", "Hi-Fi", "Dynamo", "Jukebox", "Teenbeat", "Drive-In",
+      "Chevy", "Deuce", "Coupe", "Roadster", "Gearbox", "Pistons", "Tachometer", "Sparkplug", "Nitro", "Octane",
+      "Sonic", "Supersonic", "Blaster", "Boomer", "Wham", "Bang-Up", "Zoom", "Turbo", "Jetway", "Blastoff",
+      "Rattler", "Viper", "Cobra Star", "Panther", "Cougar", "Jackal", "Bandit", "Maverick", "Roughneck", "Stinger",
+      "Volcano", "Tremor", "Rumble", "Crash", "Ricochet", "Whirlwind", "Flashpoint", "Ignition", "Fuse", "Siren"
+    ]},
+    { "pos": "labelWord", "tags": ["rock"], "eraStart": 1964, "words": [
+      "Mustang", "GTO", "Barracuda", "Chevelle", "Stingray", "Firebird", "Fuzz", "Reverb"
     ]},
     { "pos": "labelWord", "tags": ["country"], "words": [
       "Prairie", "Frontier", "Pioneer", "Ranger", "Lariat", "Spur", "Saddle", "Palomino", "Pinto", "Stagecoach",
-      "Wagon Wheel", "Sagebrush", "Tumbleweed", "Mesa", "Canyon", "Bluegrass", "Hillbilly", "Holler", "Hayloft", "Barn Dance",
-      "Opry Star", "Cumberland Star", "Smoky Mountain", "Ozark", "Big D", "Lone Star", "Golden West", "Southland", "Magnolia", "Dogwood"
+      "Wagon Wheel", "Sagebrush", "Tumbleweed", "Mesa", "Canyon", "Bluegrass", "Holler", "Hayloft", "Barn Dance",
+      "Smoky Mountain", "Ozark", "Golden West", "Southland", "Magnolia", "Dogwood", "Cedar", "Pine", "Sycamore", "Red River",
+      "Silver Spur", "Golden Saddle", "Rawhide", "Buckskin", "Lasso", "Corral", "Ranch", "Bunkhouse", "Homestead", "Roundup",
+      "Wrangler", "Drover", "Trailblazer", "Wagon", "Stirrup", "Bridle", "Horseshoe", "Mustang Trail", "Timberline", "Foothill",
+      "Ridge", "Creek", "Hollow", "Cross Creek", "Sawmill", "Old Mill", "Backwoods", "Heartland", "Crossroad", "Jamboree",
+      "Hoedown", "Fiddle", "Banjo", "Mandolin", "Steel", "Honky Tonk", "Neon Rose", "Longhorn", "Bluebonnet", "Starlight West"
     ]},
     { "pos": "labelWord", "tags": ["teen"], "words": [
       "Teen", "Sock Hop", "Bandstand", "Malt Shop", "Soda Pop", "Bubble", "Cupid", "Valentine", "Sweetheart", "Prom",
       "Varsity", "Campus", "Pennant", "Hi-Fi", "Platter", "Spin", "Wow", "Twirl", "Starlet", "Dreamland",
-      "Lollipop", "Peppermint", "Candy", "Charm", "Locket", "Promise", "Daydream", "Moonbeam", "Hula", "Dixieland Star"
+      "Lollipop", "Peppermint", "Candy", "Charm", "Locket", "Promise", "Daydream", "Moonbeam", "Hula", "Beach",
+      "Boardwalk", "Carousel", "Midway", "Ferris", "Funhouse", "Juke", "Flip", "Skip", "Bounce", "Sparkle",
+      "Glitter", "Shimmer", "Glow", "Ribbon", "Bow", "Polkadot", "Gingham", "Daisy", "Buttercup", "Tulip",
+      "Cherry", "Peach", "Caramel", "Sugarplum", "Licorice", "Fizz", "Jolly", "Peppy", "Chipper", "Spunky",
+      "Young", "Junior", "Freshman", "Letterman", "Bop", "Hop", "Twist", "Shimmy", "Sunny", "Starshine"
     ]},
     { "pos": "labelWord", "tags": ["folk"], "words": [
       "Hearth", "Homespun", "Wayfarer", "Troubadour", "Ballad", "Greenwood", "Hickory Hollow", "Willow", "Sycamore",
-      "Elm Street", "Washington Square", "Bleecker", "Village", "Commons", "Heritage", "Folksong", "Minstrel", "Lark", "Bramble",
-      "Fieldstone", "Hearthstone", "Harvest", "Kindred", "Penny Whistle"
+      "Commons", "Heritage", "Folksong", "Minstrel", "Lark", "Bramble", "Fieldstone", "Hearthstone", "Harvest", "Kindred", "Penny Whistle",
+      "Alder", "Hawthorn", "Chestnut", "Juniper", "Sorrel", "Clover", "Thistle", "Heather", "Fern", "Moss",
+      "Orchard", "Meadow", "Pasture", "Glen", "Dale", "Knoll", "Millstone", "Cobble", "Lantern", "Spindle",
+      "Weavers", "Thatcher", "Cooper", "Fiddler", "Piper", "Harper", "Strummer", "Wanderer", "Rambler", "Pilgrim",
+      "Sojourner", "Almanac", "Broadside", "Chapbook", "Chronicle", "Lore", "Legend", "Timber", "Homestead", "Front Porch",
+      "Coffeehouse", "Candle", "Woodsmoke", "Acorn", "Cedarwood", "Pinecone", "Riverbend", "Stonebridge", "Clearbrook", "Birchbark"
     ]},
     { "pos": "labelWord", "tags": ["jazz"], "words": [
-      "Blue Line", "Cool", "Bop", "Basin Street", "Fifty-Second Street", "Downtown",
-      "Nocturne", "Midnight Blue", "Cobalt", "Indigo", "Sepia", "Sapphire", "Onyx", "Ebony", "Ivory", "Keystone",
-      "Cornerstone", "Quintessence", "Lighthouse"
+      "Blue Line", "Cool", "Bop", "Downtown", "Nocturne", "Midnight Blue", "Cobalt", "Indigo", "Sepia", "Sapphire",
+      "Onyx", "Ebony", "Ivory", "Keystone", "Cornerstone", "Quintessence", "Lighthouse", "After Dark", "Blue Hour", "Blue Mood",
+      "Silhouette", "Shadow", "Smoke", "Velvet", "Amber", "Obsidian", "Slate", "Pewter", "Graphite", "Charcoal",
+      "Brio", "Contemporary", "Progressive", "Session", "Quartet", "Quintet", "Octet", "Combo", "Sextet", "Scherzo",
+      "Trumpet", "Cornet", "Sax", "Clarinet", "Vibes", "Brush", "Cymbal", "Bassline", "Rhythm", "Chord",
+      "Modal", "Lyric", "Nuance", "Cadence Line", "Chroma", "Tone", "Timbre", "Aura", "Prism Jazz", "Side Door",
+      "Loft", "Uptown Club", "Cellar Door", "Dim Light", "Marquee Blue", "Nightcap", "Late Set", "Third Stream", "Swingtime", "Blue Note Line"
     ]},
     { "pos": "labelWord", "tags": ["corporate"], "words": [
       "Consolidated", "Continental", "Allied", "Associated", "General", "Premier", "Majestic", "Empire", "Dominion",
-      "Metropolitan", "Commonwealth", "International", "Transworld", "Coast-to-Coast", "Amalgamated", "Standard", "Eagle"
+      "Metropolitan", "Commonwealth", "International", "Transworld", "Coast-to-Coast", "Amalgamated", "Standard", "Eagle",
+      "Universal", "Republic", "Mutual", "Fidelity", "Guaranty", "Reliance", "Keystone", "Interstate", "Pan-American", "World",
+      "Global", "Sterling", "Paragon", "Apex", "Century", "Omnibus", "Federated", "United States", "American", "National"
     ]},
-    { "pos": "labelWord", "tags": ["psych"], "eraStart": 1965, "words": [
+    { "pos": "labelWord", "tags": ["easy"], "words": [
+      "Salon", "Hi-Fi", "Stereo", "Promenade", "Serenade", "Rhapsody", "Velvet", "Candlelight", "Moonlight",
+      "Fireside", "Silhouette", "Strings", "Concert", "Lyric", "Melodic", "Golden Tone", "Grand",
+      "Orchestral", "Symphonic", "Matinee", "Twilight", "Evening", "Champagne", "Crystal Tone", "Silver Strings",
+      "Chandelier", "Parlor", "Terrace", "Veranda", "Balcony", "Plaza", "Carillon", "Chime", "Elegance", "Grace",
+      "Poise", "Harmony", "Softlight", "Lullaby", "Reverie", "Interlude", "Nocturne", "Prelude", "Encore", "Ovation",
+      "Golden Mood", "Daydream", "Starlight", "Dreamtime", "Breeze", "Tradewind", "Sunset", "Horizon", "Quietude", "Satin"
+    ]},
+    { "pos": "labelWord", "tags": ["comedy"], "words": [
+      "Chuckle", "Gag", "Jester", "Quip", "Encore", "Punchline", "Cabaret", "Marquee", "Zany",
+      "Ballyhoo", "Folly", "Sidewalk", "Nightclub", "Stage", "Novelty",
+      "Snicker", "Tickle", "Jolly", "Wry", "Sly", "Banter", "Wisecrack", "Jest", "Caper", "Prank",
+      "Hijinks", "Shenanigan", "Mirth", "Glee", "Grin", "Laugh", "Roar", "Smirk", "Guffaw", "Chortle",
+      "Vaudeville", "Burlesque", "Standup", "Showtime", "Spotlight", "Backstage", "Footlight", "Harlequin", "Punch", "Juggler",
+      "Buffoon", "Clown", "Merriment", "Whimsy", "Goof"
+    ]},
+    { "pos": "labelWord", "tags": ["latin"], "words": [
+      "Sol", "Estrella", "Ritmo", "Alegria", "Fuego", "Bomba", "Paloma", "Brisa", "Tropicana", "Havana",
+      "Caribe", "Borinquen", "Sonora", "Azteca", "Oro", "Plata", "Cielo", "Mariposa", "Miramar", "Fiesta",
+      "Luna", "Sombra", "Calor", "Sabor", "Clave", "Tambo", "Conga", "Bongo", "Timbal", "Maraca",
+      "Noche", "Dia", "Playa", "Bahia", "Sierra", "Costa", "Palma", "Cedro", "Rosa", "Flor",
+      "Corazon", "Alma", "Canto", "Voz", "Sonido", "Disco", "Onda", "Brillo", "Lucero", "Rayo",
+      "Tormenta", "Viento", "Marea", "Puerto", "Valle", "Camino", "Estadio", "Rumba", "Mambo", "Bolero"
+    ]},
+    { "pos": "labelWord", "tags": ["caribbean"], "words": [
+      "Blue Beat", "Island Star", "Kingston", "Tropic", "Calypso", "Tradewind", "Coral Reef", "Harbor",
+      "Starlight", "Palm", "Sunburst", "Lagoon", "Port Royal", "Sound System", "Windward", "Leeward",
+      "Coconut", "Breeze", "Islander", "Compass", "Reef", "Atoll", "Cove", "Bay", "Shoreline",
+      "Sugar Cane", "Bamboo", "Driftwood", "Shell", "Seashell", "Tide", "Current", "Surfline", "Moon Bay", "Blue Bay",
+      "Gold Island", "Emerald Isle", "Sun Isle", "Parrot Isle", "Banana", "Mango", "Citrus", "Spice", "Rum", "Cask",
+      "Drumbeat", "Rhythm Star", "Cross Island", "High Tide", "Low Tide", "Harbor Light", "Beacon Bay", "Jetty", "Pier", "Cay"
+    ]},
+    { "pos": "labelWord", "tags": ["psych"], "eraStart": 1966, "words": [
       "Prism", "Kaleidoscope", "Rainbow", "Aquarius", "Zodiac", "Lotus", "Mandala", "Karma", "Mantra", "Oracle",
-      "Pyramid", "Sphinx", "Odyssey", "Infinity", "Nova", "Electric Sky", "Strawberry", "Mushroom", "Paisley", "Sunflower"
+      "Pyramid", "Sphinx", "Odyssey", "Infinity", "Nova", "Electric Sky", "Strawberry", "Mushroom", "Paisley", "Sunflower",
+      "Psyche", "Mirage", "Eclipse", "Solstice", "Equinox", "Cosmic", "Astral", "Nebula", "Galaxy", "Stardust",
+      "Velvet Sky", "Amber Fog", "Purple Haze", "Glass Bead", "Incense", "Saffron", "Ochre", "Magenta", "Cerulean", "Chartreuse",
+      "Labyrinth", "Spiral", "Vortex", "Pendulum", "Hourglass", "Compass Rose", "Sun Dial", "Moonbeam", "Star Child", "Dayglow",
+      "Electric Lotus", "Blue Horizon", "Silver Cloud", "Golden Dawn", "Paper Lantern", "Silk Road", "Dreamweaver", "Wonderland", "Miracle", "Zenith"
     ]},
     { "pos": "labelSyl", "tags": [], "words": [
       "Vee", "Kay", "Dee", "Jay", "Bee", "Cee", "Gee", "Tee", "Elle", "Em", "Jo", "Lu", "Ro", "Del", "Mar", "Ric",
-      "Tri", "Lo", "Ty", "Sue", "Bo", "Ray", "Ann", "Mel", "Ed", "Al", "Sal", "Bev"
+      "Tri", "Lo", "Ty", "Sue", "Bo", "Ray", "Ann", "Mel", "Ed", "Al", "Sal", "Bev",
+      "Len", "Sam", "Hal", "Art", "Sid", "Vic", "Bud", "Mac", "Pat", "Don", "Bob", "Jim",
+      "Leo", "Max", "Gil", "Nat", "Sol", "Ted", "Wes", "Ben", "Gus", "Cal", "Dan", "Joe",
+      "Lee", "Mae", "Fay", "Nan", "Bea", "Flo", "Peg", "Eva", "Ida", "Ada", "Car", "Lin"
     ]}
   ]
 }

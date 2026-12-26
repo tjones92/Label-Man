@@ -56,9 +56,11 @@ public class LabelGenerator {
 		label.founderName = GenerateFounderName();
 		// --label-city-weights: births draw from the sourced general table (one draw, as before); the archetype is
 		// assigned afterwards by RuntimeLabelProfileFactory, so a birth's city stays independent of its genre.
-		label.headquartersCity = LabelCityWeights.Enabled ? LabelCityWeights.Pick(LabelCityWeights.General)
+		label.headquartersCity = (LabelCityWeights.Enabled || HistoricalLabelGeneration.Enabled) ? LabelCityWeights.Pick(LabelCityWeights.GeneralTable)
 			: cities[(int)GameRandom.RandRange(0, cities.Length - 1)];
-		ApplyGeneratedIdentity(label, year);
+		// Under --historical-label-gen with lifecycle on, RuntimeLabelProfileFactory assigns city, founder and
+		// display name AFTER choosing the archetype and genres so all three match the label's real identity.
+		if (!HistoricalLabelGeneration.Enabled || legacyIdentity) ApplyGeneratedIdentity(label, year);
 		if (legacyIdentity) label.foundedYear = (int)GameRandom.RandRange(year - 5, year + 1);
 		label.isHistorical = false;
 		label.tier = tier;
@@ -196,7 +198,7 @@ public class LabelGenerator {
 		int extraRegions = tier switch {
 			LabelTier.Major => (int)GameRandom.RandRange(4, regions.Length),
 			LabelTier.MidTier => (int)GameRandom.RandRange(2, 4),
-			LabelTier.Independent => (int)GameRandom.RandRange(1, 3),
+			LabelTier.Independent => HistoricalLabelGeneration.Enabled ? (int)GameRandom.RandRange(0, 1) : (int)GameRandom.RandRange(1, 3),
 			_ => 0
 		};
 		
@@ -205,7 +207,7 @@ public class LabelGenerator {
 		var strongList = label.strongRegions.ToList();
 		
 		foreach (var region in availableRegions) {
-			if (GameRandom.Randf() > 0.3f) distList.Add(region.regionId);
+			if (HistoricalLabelGeneration.Enabled || GameRandom.Randf() > 0.3f) distList.Add(region.regionId);
 			else strongList.Add(region.regionId);
 		}
 		
@@ -213,14 +215,17 @@ public class LabelGenerator {
 		label.distributionRegions = distList.ToArray();
 	}
 	
-	// Births are only ever Small or Independent (LabelLifecycleManager.SelectRuntimeFoundingTier). Opening cash
+	// Births are only ever Small or Independent (plus Boutique under --historical-label-gen). Opening cash
 	// comes from the table the 1960 world uses, so the two cannot drift apart again.
 	private void InitializeFinancials(AILabel label, LabelTier tier) {
-		if (tier != LabelTier.Small && tier != LabelTier.Independent)
-			throw new System.InvalidOperationException($"Runtime-founded labels begin at Small or Independent tier, not {tier}.");
-		(float minRep, float maxRep, float minShare, float maxShare) = tier == LabelTier.Small
-			? (0.05f, 0.25f, 0.001f, 0.005f)
-			: (0.2f, 0.5f, 0.005f, 0.02f);
+		bool allowed = tier is LabelTier.Small or LabelTier.Independent || (HistoricalLabelGeneration.Enabled && tier == LabelTier.Boutique);
+		if (!allowed)
+			throw new System.InvalidOperationException($"Runtime-founded labels begin at Small, Boutique or Independent tier, not {tier}.");
+		(float minRep, float maxRep, float minShare, float maxShare) = tier switch {
+			LabelTier.Small => (0.05f, 0.25f, 0.001f, 0.005f),
+			LabelTier.Boutique => (0.10f, 0.30f, 0.002f, 0.008f),
+			_ => (0.2f, 0.5f, 0.005f, 0.02f)
+		};
 		label.cashReserves = LabelStartingFinances.DrawCash(tier);
 		label.reputation = (float)GameRandom.RandRange(minRep, maxRep);
 		label.marketShare = (float)GameRandom.RandRange(minShare, maxShare);
