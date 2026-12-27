@@ -791,6 +791,10 @@ public partial class PlayerDesk : Node {
 		public readonly HashSet<string> PassedRecordIds = new(StringComparer.Ordinal);
 		/// <summary>Subset of <see cref="PassedRecordIds"/> where the clerk explicitly passed for lack of airplay.</summary>
 		public readonly HashSet<string> AirplayPassRecordIds = new(StringComparer.Ordinal);
+		/// <summary>Bounded ring of recent Record Shop exchange line/family IDs to prevent repeat stock-call wording.</summary>
+		public readonly List<string> RecentDialogueIds = new();
+		public string LastStockLine;
+		public int LastStockLineDay = -1;
 		/// <summary>OneStop-kind stops only. A metro one-stop is "locked as a customer until inbound
 		/// demand exists" (directive §3.1) -- it takes no Pitch/Consign/Service, only a warehouse visit
 		/// once it's called (see VisitOneStopWarehouse), after which SellCartonToOneStop is live.</summary>
@@ -3598,9 +3602,11 @@ public partial class PlayerDesk : Node {
 			// A market that isn't open to the sound at all yet (directive §10) reads differently than an
 			// ordinary cold-shop no -- both clear the same way (a real call in reopens the pass), but the
 			// player shouldn't mistake one for the other.
-			string passReason = CounterPassReason(stop, recordId, access);
-			Note($"{stop.DisplayName} in {CityName(stop.CityId)} passed on \"{TitleForRecord(recordId)}\" -- \"{passReason}.\"");
-			message = $"{stop.DisplayName} passed on \"{TitleForRecord(recordId)}\" ({hours}h). \"{passReason}.\"" + CounterPassLeadLine(stop, recordId);
+			string passReason = stop.Kind == StopKind.Shop
+				? SpeakAtShopCounter(stop, "counter_pitch_no", recordId, passCode: passCode) ?? CounterPassReason(stop, recordId, access)
+				: CounterPassReason(stop, recordId, access);
+			Note($"{stop.DisplayName} in {CityName(stop.CityId)} passed on \"{TitleForRecord(recordId)}\" -- \"{passReason}\"");
+			message = $"{stop.DisplayName} passed on \"{TitleForRecord(recordId)}\" ({hours}h). \"{passReason}\"" + CounterPassLeadLine(stop, recordId);
 			Changed?.Invoke();
 			return true;
 		}
@@ -3626,8 +3632,9 @@ public partial class PlayerDesk : Node {
 		workedCities.Add(stop.CityId);
 
 		string callNote = TryFulfillCall(stop, recordId);
-		Note($"{stop.DisplayName} took {place:N0} of \"{TitleForRecord(recordId)}\" COD.");
-		message = $"{stop.DisplayName} took {place:N0} of \"{TitleForRecord(recordId)}\" ({hours}h).{callNote}";
+		string pitchLine = stop.Kind == StopKind.Shop ? SpeakAtShopCounter(stop, "counter_pitch_yes", recordId, placedNow: place) : null;
+		Note($"{stop.DisplayName} took {place:N0} of \"{TitleForRecord(recordId)}\" COD." + (pitchLine != null ? $" — “{pitchLine}”" : ""));
+		message = $"{stop.DisplayName} took {place:N0} of \"{TitleForRecord(recordId)}\" ({hours}h).{callNote}" + (pitchLine != null ? $" “{pitchLine}”" : "");
 		Changed?.Invoke();
 		return true;
 	}
@@ -3670,8 +3677,10 @@ public partial class PlayerDesk : Node {
 		workedCities.Add(stop.CityId);
 
 		string callNote = TryFulfillCall(stop, recordId);
-		Note($"Left {place:N0} of \"{TitleForRecord(recordId)}\" with {stop.DisplayName} on consignment.");
-		message = $"{place:N0} of \"{TitleForRecord(recordId)}\" out on consignment with {stop.DisplayName} ({hours}h).{callNote}";
+		bool afterPass = stop.PassedRecordIds.Contains(recordId);
+		string consignLine = stop.Kind == StopKind.Shop ? SpeakAtShopCounter(stop, "counter_consign", recordId, placedNow: place, afterCodPass: afterPass) : null;
+		Note($"Left {place:N0} of \"{TitleForRecord(recordId)}\" with {stop.DisplayName} on consignment." + (consignLine != null ? $" — “{consignLine}”" : ""));
+		message = $"{place:N0} of \"{TitleForRecord(recordId)}\" out on consignment with {stop.DisplayName} ({hours}h).{callNote}" + (consignLine != null ? $" “{consignLine}”" : "");
 		Changed?.Invoke();
 		return true;
 	}
@@ -3721,9 +3730,11 @@ public partial class PlayerDesk : Node {
 		// unlock be farmed by re-servicing one account, the same free ratchet the tick above closes.
 		if (topUp > 0) NoteReorder(stop.CityId); // directive §7: "persistent reorders in one city" toward the runner unlock
 
+		string serviceLine = stop.Kind == StopKind.Shop ? SpeakAtShopCounter(stop, "counter_service", recordId, topUpNow: topUp, collectedNow: owed) : null;
 		message = (topUp > 0
 			? $"Serviced {stop.DisplayName} -- topped up {topUp:N0}{(owed > 0.5f ? $", collected ${owed:N0}" : "")} ({hours}h)."
-			: owed > 0.5f ? $"Serviced {stop.DisplayName} -- collected ${owed:N0} ({hours}h)." : $"Serviced {stop.DisplayName} -- already stocked, nothing owed ({hours}h).") + callNote + counterReply;
+			: owed > 0.5f ? $"Serviced {stop.DisplayName} -- collected ${owed:N0}{(maxTopUp == 0 ? ", no copies added" : "")} ({hours}h)." : $"Serviced {stop.DisplayName} -- already stocked, nothing owed ({hours}h).") + callNote + counterReply
+			+ (serviceLine != null ? $" “{serviceLine}”" : "");
 		Note(message);
 		Changed?.Invoke();
 		return true;
@@ -6516,7 +6527,7 @@ public partial class PlayerDesk : Node {
 			StopState = EnsureStops().Values
 				.Where(stop => stop.Relationship > 0f || stop.OpenBalance > 0f || stop.LastVisitWeek > 0
 					|| stop.OnHand.Count > 0 || stop.StockReport != null || stop.PassedRecordIds.Count > 0
-					|| stop.AirplayPassRecordIds.Count > 0
+					|| stop.AirplayPassRecordIds.Count > 0 || stop.RecentDialogueIds.Count > 0 || stop.LastStockLine != null
 					|| stop.OneStopUnlocked || stop.HypeBurned || stop.TableCrowds.Count > 0)
 				.Select(stop => new PlayerStopSaveData {
 					StopId = stop.StopId, Relationship = stop.Relationship, LastVisitWeek = stop.LastVisitWeek,
@@ -6529,6 +6540,9 @@ public partial class PlayerDesk : Node {
 					LastApproachDay = stop.LastApproachDate.day,
 					PassedRecordIds = stop.PassedRecordIds.ToList(),
 					AirplayPassRecordIds = stop.AirplayPassRecordIds.ToList(),
+					RecentDialogueIds = stop.RecentDialogueIds.ToList(),
+					LastStockLine = stop.LastStockLine,
+					LastStockLineDay = stop.LastStockLineDay,
 					OneStopUnlocked = stop.OneStopUnlocked, OneStopTrusted = stop.OneStopTrusted,
 					HypeBurned = stop.HypeBurned,
 					TableCrowds = stop.TableCrowds.Select(kv => new TableCrowdSaveData {
@@ -6876,6 +6890,10 @@ public partial class PlayerDesk : Node {
 				foreach (string recordId in saved.PassedRecordIds ?? new List<string>()) stop.PassedRecordIds.Add(recordId);
 				stop.AirplayPassRecordIds.Clear();
 				foreach (string recordId in saved.AirplayPassRecordIds ?? new List<string>()) stop.AirplayPassRecordIds.Add(recordId);
+				stop.RecentDialogueIds.Clear();
+				foreach (string lineId in saved.RecentDialogueIds ?? new List<string>()) stop.RecentDialogueIds.Add(lineId);
+				stop.LastStockLine = saved.LastStockLine;
+				stop.LastStockLineDay = saved.LastStockLineDay;
 				stop.OneStopUnlocked = saved.OneStopUnlocked;
 				stop.OneStopTrusted = saved.OneStopTrusted;
 				stop.HypeBurned = saved.HypeBurned;

@@ -53,12 +53,46 @@ public partial class PlayerDesk {
 		int day = SceneDay;
 		if (!TakeOfficePhoneTime(ShopStockCallMinutes)) { message = "The stock call needs a free line and time at the desk."; return false; }
 		if (toll > 0f) Office.Tolls.Add(new(shop.DisplayName, null, "Owner", day, ShopStockCallMinutes, toll));
+		var prevReport = shop.StockReport == null ? null : new ShopStockReport {
+			Records = new Dictionary<string, ShopStockCount>(shop.StockReport.Records, StringComparer.Ordinal),
+			Balance = shop.StockReport.Balance,
+			ObservedDay = shop.StockReport.ObservedDay
+		};
 		LearnShopStock(shop);
+		string airplayRec = null, airplayCallsign = null;
+		foreach (string rid in shop.AirplayPassRecordIds.OrderBy(r => r, StringComparer.Ordinal)) {
+			if (!shop.PassedRecordIds.Contains(rid)) continue;
+			string cs = ConfirmedLocalSpinCallsign(shop, rid);
+			if (cs != null) { airplayRec = rid; airplayCallsign = cs; break; }
+		}
+		string knownReporter = KnowsWhoReports(shop.StopId)
+			? shop.ReportsToStationIds
+				.Select(sid => ChartManager.Instance?.GetRadioStation(sid)?.callsign)
+				.FirstOrDefault(cs => !string.IsNullOrEmpty(cs))
+			: null;
+		var realized = RecordShopExchangeCatalog.Select(new RecordShopExchangeCatalog.ShopExchangeSnapshot(
+			StopId: shop.StopId,
+			HypeBurned: shop.HypeBurned,
+			IsFirstReport: prevReport == null,
+			PreviousReport: prevReport,
+			CurrentReport: shop.StockReport,
+			AirplayPassRecordId: airplayRec,
+			AirplayPassCallsign: airplayCallsign,
+			KnownReporterCallsign: knownReporter,
+			RecentLineIds: shop.RecentDialogueIds,
+			OnceOnlyUsed: Office.OnceOnlyDialogueIds,
+			RecordTitle: TitleForRecord));
+		if (realized != null) {
+			RecordShopExchangeCatalog.RecordExposure(shop.RecentDialogueIds, Office.OnceOnlyDialogueIds, shop.StopId, realized);
+			shop.LastStockLine = realized.Line;
+			shop.LastStockLineDay = day;
+		}
 		var titles = shop.StockReport.Records.Where(pair => pair.Value.Remaining > 0)
 			.Select(pair => $"“{TitleForRecord(pair.Key)}” × {pair.Value.Remaining:N0}");
 		string stock = string.Join(", ", titles);
-		message = stock.Length == 0 ? $"{shop.DisplayName} has none of your records on the shelf."
+		string countText = stock.Length == 0 ? $"{shop.DisplayName} has none of your records on the shelf."
 			: $"{shop.DisplayName} has {stock} on the shelf.";
+		message = realized != null ? $"{countText} — “{realized.Line}”" : countText;
 		if (toll > 0f) message += $" ${toll:F2} long distance on the next bill.";
 		Note(message);
 		Changed?.Invoke();
@@ -105,10 +139,49 @@ public partial class PlayerDesk {
 		SpendErrand(shop.StopId, 1);
 		TouchStop(shop, 0.025f);
 		workedCities.Add(shop.CityId);
-		message = $"You introduced the label at {shop.DisplayName}.";
+		string spoke = SpeakAtShopCounter(shop, "counter_visit");
+		message = spoke != null
+			? $"You introduced the label at {shop.DisplayName}. — “{spoke}”"
+			: $"You introduced the label at {shop.DisplayName}.";
 		Note(message);
 		Changed?.Invoke();
 		return true;
+	}
+
+	internal string SpeakAtShopCounter(PlayerStop shop, string moment, string recordId = null,
+			string passCode = null, string airplayCallsign = null,
+			int placedNow = 0, int topUpNow = 0, float collectedNow = 0f, bool afterCodPass = false) {
+		if (shop?.Kind != StopKind.Shop) return null;
+		string knownReporter = KnowsWhoReports(shop.StopId)
+			? shop.ReportsToStationIds
+				.Select(sid => ChartManager.Instance?.GetRadioStation(sid)?.callsign)
+				.FirstOrDefault(cs => !string.IsNullOrEmpty(cs))
+			: null;
+		var realized = RecordShopExchangeCatalog.Select(new RecordShopExchangeCatalog.ShopExchangeSnapshot(
+			StopId: shop.StopId,
+			HypeBurned: shop.HypeBurned,
+			IsFirstReport: shop.StockReport == null,
+			PreviousReport: null,
+			CurrentReport: shop.StockReport,
+			AirplayPassRecordId: airplayCallsign != null ? recordId : null,
+			AirplayPassCallsign: airplayCallsign,
+			KnownReporterCallsign: knownReporter,
+			RecentLineIds: shop.RecentDialogueIds,
+			OnceOnlyUsed: Office.OnceOnlyDialogueIds,
+			RecordTitle: TitleForRecord,
+			Moment: moment,
+			Specialist: shop.Specialist,
+			FocusRecordId: recordId,
+			PassCode: passCode,
+			PlacedNow: placedNow,
+			TopUpNow: topUpNow,
+			CollectedNow: collectedNow,
+			AfterCodPass: afterCodPass));
+		if (realized == null) return null;
+		RecordShopExchangeCatalog.RecordExposure(shop.RecentDialogueIds, Office.OnceOnlyDialogueIds, shop.StopId, realized);
+		shop.LastStockLine = realized.Line;
+		shop.LastStockLineDay = SceneDay;
+		return realized.Line;
 	}
 
 	public string ShopRecordRead(PlayerStop shop, string recordId) {
@@ -184,17 +257,24 @@ public partial class PlayerDesk {
 		}
 		float access = RetailAccessFactor(stop, recordId);
 		if (access < .6f && MarketRegion.IsBlackAudienceGenre(GenreForRecord(recordId))) {
-			message = $"\"I heard {callsign} has it on. The owner still won't stock R&B at this counter.\"";
+			string line = SpeakAtShopCounter(stop, "counter_airplay", recordId, passCode: "access", airplayCallsign: callsign);
+			message = line != null ? $"“{line}”" : $"\"I heard {callsign} has it on. The owner still won't stock R&B at this counter.\"";
+			Note(message);
+			Changed?.Invoke();
 			return false;
 		}
 		if (ShopCustomerFit(stop, recordId) < .8f) {
-			message = $"\"You said come back when it's on the radio.\" \"I did.\" \"Sure. They can play it once and take it off. Where do I put it?\"";
+			string line = SpeakAtShopCounter(stop, "counter_airplay", recordId, passCode: "fit", airplayCallsign: callsign);
+			message = line != null ? $"“{line}”" : $"\"You said come back when it's on the radio.\" \"I did.\" \"Sure. They can play it once and take it off. Where do I put it?\"";
+			Note(message);
+			Changed?.Invoke();
 			return false;
 		}
 		stop.PassedRecordIds.Remove(recordId);
 		stop.AirplayPassRecordIds.Remove(recordId);
-		message = $"\"You got me — {callsign} really has it on. Put 'em here.\"";
-		Note($"{stop.DisplayName} reopened \"{TitleForRecord(recordId)}\" after confirmed spin on {callsign}.");
+		string reopen = SpeakAtShopCounter(stop, "counter_airplay", recordId, airplayCallsign: callsign);
+		message = reopen != null ? $"“{reopen}”" : $"\"You got me — {callsign} really has it on. Put 'em here.\"";
+		Note($"{stop.DisplayName} reopened \"{TitleForRecord(recordId)}\" after confirmed spin on {callsign}. — {message}");
 		Changed?.Invoke();
 		return true;
 	}

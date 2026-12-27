@@ -374,6 +374,7 @@ public partial class PlayerDesk : Node {
 			HasPriorPrivateOpinion: priorOpinion,
 			TheyOweYou: entry?.theyOweThem == true,
 			WasAutonomousNowSheet: wasAutonomousNowSheet,
+			InPerson: c?.inPerson == true || call.inPersonBonus > 0f,
 			OnceOnlyUsed: Office.OnceOnlyDialogueIds,
 			Episodes: eps,
 			RecordTitle: id => TitleForRecord(id));
@@ -439,39 +440,44 @@ public partial class PlayerDesk : Node {
 		return true;
 	}
 
+	private bool ApplyOpeningReturn(RolodexCall call) {
+		var ret = RadioExchangeCatalog.SelectOpeningReturn(BuildExchangeSnapshot(call));
+		if (ret == null) return false;
+		CommitExchange(call, ret);
+		if (ret.TargetEventId != null && call.entry?.episodes != null) {
+			var targetEp = call.entry.episodes.FirstOrDefault(e => e.eventId == ret.TargetEventId);
+			if (targetEp != null) {
+				targetEp.acknowledged = true;
+				if (targetEp.settled && targetEp.outcomeOrdinal == (int)CallOutcomeKind.PitchPassed)
+					call.openedWithFlopReturn = true;
+			}
+		} else if (ret.Id == "pattern.trade_pick.v1" && call.entry != null) {
+			call.entry.episodes ??= new();
+			call.entry.episodes.Add(new RolodexEntry.CallEpisode {
+				eventId = $"{Label?.labelId}|{call.entry.djId}|{SceneDay}|{OfficeNow}|pattern|trade_pick",
+				week = call.ctx?.week ?? 0, stationId = call.entry.stationId,
+				motifId = "trade_pick", acknowledged = true,
+			});
+			TrimEpisodes(call.entry);
+		} else if (ret.Id is "conversion.boss_radio.v1" or "favor.due.opening.v1" or "inperson.first_face.v1" && call.entry != null) {
+			call.entry.episodes ??= new();
+			call.entry.episodes.Add(new RolodexEntry.CallEpisode {
+				eventId = $"{Label?.labelId}|{call.entry.djId}|{SceneDay}|{OfficeNow}|ret|{ret.Family}",
+				week = call.ctx?.week ?? 0, stationId = call.entry.stationId,
+				motifId = ret.Family, acknowledged = true,
+			});
+			TrimEpisodes(call.entry);
+		}
+		return true;
+	}
+
 	private void OpenBeats(RolodexCall call, string opening = null) {
 		RolodexCallContext c = call.ctx;
 		EnsureDelivery(call.entry, c?.dj);
 
 		if (opening != null) {
 			call.Say(RolodexSceneBeat.Opening, opening, speaker: call.entry.displayName);
-		} else if (RadioExchangeCatalog.SelectOpeningReturn(BuildExchangeSnapshot(call)) is { } ret) {
-			CommitExchange(call, ret);
-			if (ret.TargetEventId != null && call.entry?.episodes != null) {
-				var targetEp = call.entry.episodes.FirstOrDefault(e => e.eventId == ret.TargetEventId);
-				if (targetEp != null) {
-					targetEp.acknowledged = true;
-					if (targetEp.settled && targetEp.outcomeOrdinal == (int)CallOutcomeKind.PitchPassed)
-						call.openedWithFlopReturn = true;
-				}
-			} else if (ret.Id == "pattern.trade_pick.v1" && call.entry != null) {
-				call.entry.episodes ??= new();
-				call.entry.episodes.Add(new RolodexEntry.CallEpisode {
-					eventId = $"{Label?.labelId}|{call.entry.djId}|{SceneDay}|{OfficeNow}|pattern|trade_pick",
-					week = c?.week ?? 0, stationId = call.entry.stationId,
-					motifId = "trade_pick", acknowledged = true,
-				});
-				TrimEpisodes(call.entry);
-			} else if (ret.Id is "conversion.boss_radio.v1" or "favor.due.opening.v1" && call.entry != null) {
-				call.entry.episodes ??= new();
-				call.entry.episodes.Add(new RolodexEntry.CallEpisode {
-					eventId = $"{Label?.labelId}|{call.entry.djId}|{SceneDay}|{OfficeNow}|ret|{ret.Family}",
-					week = c?.week ?? 0, stationId = call.entry.stationId,
-					motifId = ret.Family, acknowledged = true,
-				});
-				TrimEpisodes(call.entry);
-			}
-		} else if (CommitBeat(call, RolodexSceneBeat.Opening, speaker: call.entry.displayName) == null) {
+		} else if (!ApplyOpeningReturn(call) && CommitBeat(call, RolodexSceneBeat.Opening, speaker: call.entry.displayName) == null) {
 			call.Say(RolodexSceneBeat.Opening, "\"Yeah, go ahead.\"", speaker: call.entry.displayName);
 		}
 

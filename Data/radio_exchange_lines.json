@@ -140,6 +140,18 @@
       ]
     },
     {
+      "id": "appt.kept.inperson.v1",
+      "moment": "opening_return",
+      "family": "appointment_kept",
+      "requires": [
+        "episode.appointment_kept",
+        "subject.in_person"
+      ],
+      "lines": [
+        ["dj", "You actually stood in the lobby for it. All right, put it on the desk and let's hear it."]
+      ]
+    },
+    {
       "id": "appt.kept.opening.v1",
       "moment": "opening_return",
       "family": "appointment_kept",
@@ -148,6 +160,17 @@
       ],
       "lines": [
         ["dj", "Heavy?"]
+      ]
+    },
+    {
+      "id": "inperson.first_face.v1",
+      "moment": "opening_return",
+      "family": "face_to_face",
+      "requires": [
+        "subject.in_person"
+      ],
+      "lines": [
+        ["dj", "Funny putting a face to the telephone. Sit down a minute — what did you drive out here with?"]
       ]
     },
     {

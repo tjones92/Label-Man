@@ -1563,6 +1563,10 @@ public sealed class PlayerStopSaveData {
 	public List<string> PassedRecordIds { get; set; } = new();
 	// Subset of PassedRecordIds where the clerk explicitly invited a return once the record has airplay.
 	public List<string> AirplayPassRecordIds { get; set; } = new();
+	// Record shop exchange catalog state (bounded cooldown ring + last clerk quote).
+	public List<string> RecentDialogueIds { get; set; } = new();
+	public string LastStockLine { get; set; }
+	public int LastStockLineDay { get; set; } = -1;
 	// One-stop counterparties only (directive §6).
 	public bool OneStopUnlocked { get; set; }
 	public bool OneStopTrusted { get; set; }

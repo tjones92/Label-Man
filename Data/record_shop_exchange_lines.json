@@ -1,0 +1,325 @@
+{
+  "exchanges": [
+    {
+      "id": "shop.hype_burned.v1",
+      "moment": "stock_call",
+      "family": "hype_burned",
+      "allowance": "repeatable",
+      "priority": 100,
+      "requires": ["shop.hype_burned"],
+      "line": "Still have {total} of yours on the rack. Don't ask me about the numbers — just tell me if you're picking up what's left."
+    },
+    {
+      "id": "shop.return_requested.v1",
+      "moment": "stock_call",
+      "family": "return_requested",
+      "allowance": "repeatable",
+      "priority": 90,
+      "requires": ["stock.return_requested"],
+      "line": "I boxed {record} back by the door — {remaining} left and nobody's asked for it. Come take it off my shelf."
+    },
+    {
+      "id": "shop.airplay_pass_now_spinning.v1",
+      "moment": "stock_call",
+      "family": "airplay_ready",
+      "allowance": "repeatable",
+      "priority": 85,
+      "requires": ["pass.airplay_now_spinning"],
+      "line": "I heard {callsign} is spinning {record} now. Stop by the counter and we can talk about putting some in."
+    },
+    {
+      "id": "shop.stockout_since_last.v1",
+      "moment": "stock_call",
+      "family": "stockout",
+      "allowance": "repeatable",
+      "priority": 80,
+      "requires": ["stock.sold_out_since_last"],
+      "line": "Sold out of {record} since you called last. Moved all {moved} of them — empty slot right now."
+    },
+    {
+      "id": "shop.sold_down.v1",
+      "moment": "stock_call",
+      "family": "sold_down",
+      "allowance": "repeatable",
+      "priority": 70,
+      "requires": ["stock.moved_down"],
+      "line": "{moved} of {record} went out the door since last count. {remaining} still in the rack."
+    },
+    {
+      "id": "shop.balance_due.v1",
+      "moment": "stock_call",
+      "family": "balance_due",
+      "allowance": "repeatable",
+      "priority": 60,
+      "requires": ["shop.balance_due"],
+      "line": "Still sitting on {total} copies here, and I've got {balance} waiting on the pad for you next time you're by."
+    },
+    {
+      "id": "shop.report_intro.v1",
+      "moment": "stock_call",
+      "family": "report_tie",
+      "allowance": "once_per_shop",
+      "priority": 55,
+      "requires": ["shop.known_reporter", "stock.has_any"],
+      "line": "I still phone my counter list over to {callsign} Fridays. If it keeps moving off the glass, they hear it from me."
+    },
+    {
+      "id": "shop.first_count_stocked.v1",
+      "moment": "stock_call",
+      "family": "first_count",
+      "allowance": "once_per_shop",
+      "priority": 50,
+      "requires": ["stock.first_report", "stock.has_any"],
+      "line": "First time you checked by phone — I count {total} of yours out front right now."
+    },
+    {
+      "id": "shop.first_count_empty.v1",
+      "moment": "stock_call",
+      "family": "first_count",
+      "allowance": "once_per_shop",
+      "priority": 50,
+      "requires": ["stock.first_report", "stock.empty"],
+      "line": "Nothing of yours in the rack yet. Bring a sleeve by when you're in the neighborhood."
+    },
+    {
+      "id": "shop.empty_repeat.v1",
+      "moment": "stock_call",
+      "family": "empty_repeat",
+      "allowance": "repeatable",
+      "priority": 20,
+      "requires": ["stock.empty"],
+      "line": "Still nothing of yours on the shelf. Let me know when you've got stock in town."
+    },
+    {
+      "id": "shop.empty_repeat.v2",
+      "moment": "stock_call",
+      "family": "empty_repeat",
+      "allowance": "repeatable",
+      "priority": 20,
+      "requires": ["stock.empty"],
+      "line": "Checked the singles box again — none of yours in here yet."
+    },
+    {
+      "id": "shop.steady_stock.v1",
+      "moment": "stock_call",
+      "family": "steady",
+      "allowance": "repeatable",
+      "priority": 10,
+      "requires": ["stock.has_any"],
+      "line": "Same as last count — {total} still sitting on the rack. Nothing new to report."
+    },
+    {
+      "id": "shop.steady_stock.v2",
+      "moment": "stock_call",
+      "family": "steady",
+      "allowance": "repeatable",
+      "priority": 10,
+      "requires": ["stock.has_any"],
+      "line": "Hasn't budged since we talked: still {total} copies out front."
+    },
+
+    {
+      "id": "shop.visit.hype_burned.v1",
+      "moment": "counter_visit",
+      "family": "visit_burned",
+      "allowance": "repeatable",
+      "priority": 100,
+      "requires": ["shop.hype_burned"],
+      "line": "I remember you. Leave the pitch behind the door — ordinary business only."
+    },
+    {
+      "id": "shop.visit.reporter.v1",
+      "moment": "counter_visit",
+      "family": "visit_reporter",
+      "allowance": "once_per_shop",
+      "priority": 60,
+      "requires": ["shop.known_reporter"],
+      "line": "Pleased to meet you. I still send my sheet over to {callsign} every Friday."
+    },
+    {
+      "id": "shop.visit.specialist.v1",
+      "moment": "counter_visit",
+      "family": "visit_intro",
+      "allowance": "once_per_shop",
+      "priority": 50,
+      "requires": ["shop.specialist"],
+      "line": "Glad you walked in. My regulars know exactly what they're after — show me something that fits the room."
+    },
+    {
+      "id": "shop.visit.generalist.v1",
+      "moment": "counter_visit",
+      "family": "visit_intro",
+      "allowance": "once_per_shop",
+      "priority": 50,
+      "requires": ["shop.generalist"],
+      "line": "Drop a sleeve on the counter anytime you're in town. If the kids ask for it, I'll move it."
+    },
+
+    {
+      "id": "shop.pitch_yes.hype_burned.v1",
+      "moment": "counter_pitch_yes",
+      "family": "pitch_yes_burned",
+      "allowance": "repeatable",
+      "priority": 100,
+      "requires": ["shop.hype_burned"],
+      "line": "I'll take {placed} cash on the counter — and I'm keeping the slip myself."
+    },
+    {
+      "id": "shop.pitch_yes.first.v1",
+      "moment": "counter_pitch_yes",
+      "family": "pitch_yes_first",
+      "allowance": "once_per_shop",
+      "priority": 60,
+      "requires": [],
+      "line": "All right, I'll put {placed} of {record} out front and see if somebody hums it tomorrow."
+    },
+    {
+      "id": "shop.pitch_yes.repeat.v1",
+      "moment": "counter_pitch_yes",
+      "family": "pitch_yes_repeat",
+      "allowance": "repeatable",
+      "priority": 20,
+      "requires": [],
+      "line": "Put {placed} of {record} by the till. Let's see what the weekend crowd says."
+    },
+    {
+      "id": "shop.pitch_yes.repeat.v2",
+      "moment": "counter_pitch_yes",
+      "family": "pitch_yes_repeat",
+      "allowance": "repeatable",
+      "priority": 20,
+      "requires": [],
+      "line": "Leave {placed} of {record}. I'll tuck them in the front dividers before three o'clock."
+    },
+
+    {
+      "id": "shop.pitch_no.access.v1",
+      "moment": "counter_pitch_no",
+      "family": "pitch_no_access",
+      "allowance": "repeatable",
+      "priority": 80,
+      "requires": ["pass.access"],
+      "line": "The owner won't order records for the R&B trade at this counter."
+    },
+    {
+      "id": "shop.pitch_no.fit.v1",
+      "moment": "counter_pitch_no",
+      "family": "pitch_no_fit",
+      "allowance": "repeatable",
+      "priority": 70,
+      "requires": ["pass.fit"],
+      "line": "I don't have the customers for {record}. It'd just warp on the end of the rack."
+    },
+    {
+      "id": "shop.pitch_no.airplay.v1",
+      "moment": "counter_pitch_no",
+      "family": "pitch_no_airplay",
+      "allowance": "repeatable",
+      "priority": 50,
+      "requires": ["pass.airplay"],
+      "line": "Nobody's walked in humming it yet. Come back once it's on the radio."
+    },
+    {
+      "id": "shop.pitch_no.airplay.v2",
+      "moment": "counter_pitch_no",
+      "family": "pitch_no_airplay",
+      "allowance": "repeatable",
+      "priority": 50,
+      "requires": ["pass.airplay"],
+      "line": "I can't put cash down on a cold sleeve. Get somebody local to spin {record}, then come see me."
+    },
+
+    {
+      "id": "shop.consign.after_pass.v1",
+      "moment": "counter_consign",
+      "family": "consign_after_pass",
+      "allowance": "repeatable",
+      "priority": 70,
+      "requires": ["counter.after_cod_pass"],
+      "line": "Still won't buy it up front, but leave {placed} of {record} on the pad. If one moves, I'll mark it."
+    },
+    {
+      "id": "shop.consign.open.v1",
+      "moment": "counter_consign",
+      "family": "consign_open",
+      "allowance": "repeatable",
+      "priority": 20,
+      "requires": [],
+      "line": "Leave {placed} of {record} on consignment. I'll pay you off the sheet when they walk out."
+    },
+    {
+      "id": "shop.consign.open.v2",
+      "moment": "counter_consign",
+      "family": "consign_open",
+      "allowance": "repeatable",
+      "priority": 20,
+      "requires": [],
+      "line": "All right — {placed} of {record} in the back rack on consignment. No promises till somebody asks."
+    },
+
+    {
+      "id": "shop.service.both.v1",
+      "moment": "counter_service",
+      "family": "service_both",
+      "allowance": "repeatable",
+      "priority": 80,
+      "requires": ["counter.topup", "counter.collected"],
+      "line": "There's {balance} off the pad, and I'll take {placed} more of {record} while you're standing here."
+    },
+    {
+      "id": "shop.service.collect_only.v1",
+      "moment": "counter_service",
+      "family": "service_collect",
+      "allowance": "repeatable",
+      "priority": 70,
+      "requires": ["counter.collected"],
+      "line": "Settled up — {balance} off the book. Shelf looks fine for now."
+    },
+    {
+      "id": "shop.service.topup.v1",
+      "moment": "counter_service",
+      "family": "service_topup",
+      "allowance": "repeatable",
+      "priority": 60,
+      "requires": ["counter.topup"],
+      "line": "Fill the slot with {placed} of {record}. Nothing owed on the pad today."
+    },
+    {
+      "id": "shop.service.full.v1",
+      "moment": "counter_service",
+      "family": "service_full",
+      "allowance": "repeatable",
+      "priority": 20,
+      "requires": [],
+      "line": "Shelf's full and the book's square. Thanks for stopping in."
+    },
+
+    {
+      "id": "shop.airplay.reopen.v1",
+      "moment": "counter_airplay",
+      "family": "airplay_reopen",
+      "allowance": "repeatable",
+      "priority": 80,
+      "requires": ["pass.airplay_now_spinning"],
+      "line": "You got me — {callsign} really has {record} on. Put 'em here."
+    },
+    {
+      "id": "shop.airplay.refuse_access.v1",
+      "moment": "counter_airplay",
+      "family": "airplay_refuse_access",
+      "allowance": "repeatable",
+      "priority": 90,
+      "requires": ["pass.access"],
+      "line": "I heard {callsign} has it on. The owner still won't stock R&B at this counter."
+    },
+    {
+      "id": "shop.airplay.refuse_fit.v1",
+      "moment": "counter_airplay",
+      "family": "airplay_refuse_fit",
+      "allowance": "repeatable",
+      "priority": 85,
+      "requires": ["pass.fit"],
+      "line": "Sure, {callsign} can play {record} once and take it off. Where do I put it?"
+    }
+  ]
+}

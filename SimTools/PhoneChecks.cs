@@ -876,6 +876,166 @@ public partial class PhoneChecks : Node {
 		}
 	}
 
+	private void CheckRecordShopExchanges(PlayerDesk desk, TimeManager clock, string city, string recordId) {
+		var lintErrors = RecordShopExchangeCatalog.Lint();
+		Check(lintErrors.Count == 0, "record shop exchange catalog lint clean: " + string.Join("; ", lintErrors));
+
+		var shops = desk.StopsInCity(city).Where(s => s.Kind == PlayerDesk.StopKind.Shop).ToList();
+		Check(shops.Count >= 2, "need at least two shops in " + city);
+		var shop = shops[0];
+		string shopId = shop.StopId;
+
+		// Fresh fixture for this shop
+		shop.StockReport = null;
+		shop.OnHand.Clear();
+		shop.OpenBalance = 0f;
+		shop.HypeBurned = false;
+		shop.PassedRecordIds.Clear();
+		shop.AirplayPassRecordIds.Clear();
+		shop.RecentDialogueIds.Clear();
+		shop.LastStockLine = null;
+		shop.LastStockLineDay = -1;
+		desk.Office.OnceOnlyDialogueIds.RemoveAll(k => k.StartsWith($"shop:{shopId}:", StringComparison.Ordinal));
+		desk.Office.OwnerBusyUntil = desk.Office.LineOneUntil = desk.Office.LineTwoUntil = 0;
+
+		clock.RestoreClock(clock.CurrentDate, 10, 5);
+		Check(desk.CallShopForStock(shopId, out string m1) && m1.Contains("Nothing of yours in the rack yet"),
+			"first empty shop stock call uses once-per-shop opening: " + m1);
+		Check(shop.LastStockLine != null && shop.LastStockLineDay == LocalSceneRoomService.Day(clock.CurrentDate)
+			&& desk.Office.OnceOnlyDialogueIds.Contains($"shop:{shopId}:first_count"),
+			"first empty call persists LastStockLine and once-per-shop key");
+
+		Check(desk.CallShopForStock(shopId, out string m2) && m2.Contains("Still nothing of yours on the shelf"),
+			"second empty call rotates to empty_repeat.v1: " + m2);
+		Check(desk.CallShopForStock(shopId, out string m3) && m3.Contains("Checked the singles box again"),
+			"third empty call rotates to empty_repeat.v2 without verbatim repeat: " + m3);
+
+		var saved = JsonSerializer.Deserialize<PlayerSaveData>(
+			JsonSerializer.Serialize(desk.CaptureState(), SaveGameService.TestJsonOptions), SaveGameService.TestJsonOptions);
+		Check(desk.RestoreState(saved, out string rerr), "restore shop exchange state: " + rerr);
+		shop = desk.StopsInCity(city).Single(s => s.StopId == shopId);
+		Check(shop.RecentDialogueIds.Contains("shop.empty_repeat.v2") && shop.LastStockLine.Contains("Checked the singles box again"),
+			"shop RecentDialogueIds and LastStockLine survive JSON round-trip");
+
+		// Sold-down transition: 8 -> 3 (honest arithmetic: 5 moved)
+		shop.StockReport = new PlayerDesk.ShopStockReport {
+			Records = new() { [recordId] = new PlayerDesk.ShopStockCount(8, 8, false) },
+			Balance = 0f,
+			ObservedDay = LocalSceneRoomService.Day(clock.CurrentDate) - 2
+		};
+		shop.OnHand[recordId] = new PlayerDesk.ConsignmentLot { Remaining = 3, Placed = 8 };
+		Check(desk.CallShopForStock(shopId, out string mSold) && mSold.Contains("5 of ") && mSold.Contains("3 still in the rack"),
+			"sold-down stock call reports honest moved count: " + mSold);
+
+		// Stockout transition: 3 -> 0
+		shop.OnHand[recordId].Remaining = 0;
+		Check(desk.CallShopForStock(shopId, out string mOut) && mOut.Contains("Sold out of ") && mOut.Contains("Moved all 3 of them"),
+			"stockout call reports honest sold-out count: " + mOut);
+
+		// ReturnRequested beats balance due and steady stock
+		shop.OnHand[recordId] = new PlayerDesk.ConsignmentLot { Remaining = 4, Placed = 8, ReturnRequested = true };
+		shop.OpenBalance = 12f;
+		Check(desk.CallShopForStock(shopId, out string mRet) && mRet.Contains("boxed ") && mRet.Contains("4 left"),
+			"return requested outranks balance due: " + mRet);
+
+		// Airplay pass + real confirmed local spin triggers airplay_ready line
+		shop.OnHand.Clear();
+		shop.OpenBalance = 0f;
+		const string airRec = "chk_shop_air_ex";
+		var origAct = ArtistManager.Instance.GetArtist(ChartManager.Instance.GetRecordRuntimeData(recordId).baseRecord.artistId);
+		CompetitorManager.Instance.ReleasePlayerRecord(desk.Label, origAct, new Record {
+			recordId = airRec, title = "Spin Check 45", artistId = origAct.artistId, artistName = origAct.stageName,
+			format = ReleaseFormat.Single, primaryGenre = Genre.RnB, hookStrength = .5f, productionQuality = .5f
+		}, 0f, 0f, clock.CurrentDate);
+		shop.PassedRecordIds.Add(airRec);
+		shop.AirplayPassRecordIds.Add(airRec);
+		var localStation = ChartManager.Instance.AllReporterStations.First(s => s != null && PlayerDesk.StationCity(s) == city);
+		string mNoSpin = "";
+		Check(desk.ConfirmedLocalSpinCallsign(shop, airRec) == null &&
+			desk.CallShopForStock(shopId, out mNoSpin) && !mNoSpin.Contains("is spinning"),
+			"airplay_ready does NOT fire without a real local spin: " + mNoSpin);
+		ChartManager.Instance.PlayerSpinNow(localStation.stationId, airRec);
+		Check(desk.CallShopForStock(shopId, out string mSpin) && mSpin.Contains(localStation.callsign) && mSpin.Contains("is spinning"),
+			"airplay_ready fires once real local spin exists: " + mSpin);
+
+		// Hype burned overrides everything with cool honesty
+		shop.HypeBurned = true;
+		shop.OnHand[recordId] = new PlayerDesk.ConsignmentLot { Remaining = 5, Placed = 5 };
+		Check(desk.CallShopForStock(shopId, out string mBurn) && mBurn.Contains("Don't ask me about the numbers"),
+			"hype burned shop uses honest cool refusal line: " + mBurn);
+
+		// In-person shop counter moments (clean unburned shop fixture)
+		shop.HypeBurned = false;
+		shop.RecentDialogueIds.Clear();
+		shop.Specialist = true;
+		desk.Office.OnceOnlyDialogueIds.RemoveAll(k => k.StartsWith($"shop:{shopId}:", StringComparison.Ordinal));
+		string visitLine = desk.SpeakAtShopCounter(shop, "counter_visit");
+		Check(visitLine != null && visitLine.Contains("My regulars know exactly"),
+			"in-person visit specialist line fires once: " + visitLine);
+		string py1 = desk.SpeakAtShopCounter(shop, "counter_pitch_yes", recordId, placedNow: 10);
+		string py2 = desk.SpeakAtShopCounter(shop, "counter_pitch_yes", recordId, placedNow: 6);
+		string py3 = desk.SpeakAtShopCounter(shop, "counter_pitch_yes", recordId, placedNow: 4);
+		Check(py1.Contains("put 10 of ") && py2 != py3 && py2.Contains("till") && py3.Contains("front dividers"),
+			"in-person pitch-yes uses once-per-shop first line then rotates repeats");
+		string pnAir = desk.SpeakAtShopCounter(shop, "counter_pitch_no", recordId, passCode: "airplay");
+		string pnFit = desk.SpeakAtShopCounter(shop, "counter_pitch_no", recordId, passCode: "fit");
+		string pnAcc = desk.SpeakAtShopCounter(shop, "counter_pitch_no", recordId, passCode: "access");
+		Check(pnAir.Contains("radio") && pnFit.Contains("customers") && pnAcc.Contains("R&B trade"),
+			"in-person pitch-no keeps airplay, fit, and access distinct");
+		string cAfter = desk.SpeakAtShopCounter(shop, "counter_consign", recordId, placedNow: 3, afterCodPass: true);
+		string cOpen = desk.SpeakAtShopCounter(shop, "counter_consign", recordId, placedNow: 3, afterCodPass: false);
+		Check(cAfter.Contains("Still won't buy it up front") && cOpen.Contains("consignment"),
+			"in-person consign acknowledges prior COD pass distinctly");
+		string sBoth = desk.SpeakAtShopCounter(shop, "counter_service", recordId, topUpNow: 4, collectedNow: 18f);
+		string sCol = desk.SpeakAtShopCounter(shop, "counter_service", recordId, topUpNow: 0, collectedNow: 12f);
+		string sTop = desk.SpeakAtShopCounter(shop, "counter_service", recordId, topUpNow: 5, collectedNow: 0f);
+		string sFull = desk.SpeakAtShopCounter(shop, "counter_service", recordId, topUpNow: 0, collectedNow: 0f);
+		Check(sBoth.Contains("$18.00") && sBoth.Contains("4 more") && sCol.Contains("$12.00") &&
+			sTop.Contains("5 of ") && sFull.Contains("full and the book's square"),
+			"in-person service distinguishes both, collect-only, top-up, and full-shelf visits");
+
+		// In-person DJ exchange catalog lint + priority checks (appt.kept.inperson beats generic appt.kept; first_face once)
+		var radioLint = RadioExchangeCatalog.Lint();
+		Check(radioLint.Count == 0, "radio exchange catalog lint clean with in-person lines: " + string.Join("; ", radioLint));
+		var apptEp = new RolodexEntry.CallEpisode {
+			eventId = "ep_appt_inperson", week = 1, stationId = localStation.stationId, motifId = "appointment_kept", acknowledged = false
+		};
+		var inPersonAppt = RadioExchangeCatalog.SelectOpeningReturn(new RadioExchangeCatalog.ExchangeSnapshot(
+			DeliveryId: "plain", HasRecord: true, LikedOrAcetate: false, AddedToRotation: false, HonestSuitNumbers: false,
+			UnitsTotal: 0, AsideUsed: false, TradePickCount: 0, UnacknowledgedFlopThisCall: false, HasPriorPrivateOpinion: false,
+			TheyOweYou: false, WasAutonomousNowSheet: false, InPerson: true,
+			OnceOnlyUsed: Array.Empty<string>(), Episodes: new[] { apptEp }, RecordTitle: id => id));
+		Check(inPersonAppt?.Id == "appt.kept.inperson.v1",
+			"in-person kept appointment selects in-person line over generic opening: " + inPersonAppt?.Id);
+		var firstFace = RadioExchangeCatalog.SelectOpeningReturn(new RadioExchangeCatalog.ExchangeSnapshot(
+			DeliveryId: "plain", HasRecord: true, LikedOrAcetate: false, AddedToRotation: false, HonestSuitNumbers: false,
+			UnitsTotal: 0, AsideUsed: false, TradePickCount: 0, UnacknowledgedFlopThisCall: false, HasPriorPrivateOpinion: false,
+			TheyOweYou: false, WasAutonomousNowSheet: false, InPerson: true,
+			OnceOnlyUsed: Array.Empty<string>(), Episodes: Array.Empty<RolodexEntry.CallEpisode>(), RecordTitle: id => id));
+		var secondFace = RadioExchangeCatalog.SelectOpeningReturn(new RadioExchangeCatalog.ExchangeSnapshot(
+			DeliveryId: "plain", HasRecord: true, LikedOrAcetate: false, AddedToRotation: false, HonestSuitNumbers: false,
+			UnitsTotal: 0, AsideUsed: false, TradePickCount: 0, UnacknowledgedFlopThisCall: false, HasPriorPrivateOpinion: false,
+			TheyOweYou: false, WasAutonomousNowSheet: false, InPerson: true,
+			OnceOnlyUsed: Array.Empty<string>(),
+			Episodes: new[] { new RolodexEntry.CallEpisode { eventId = "ep_f2f", motifId = "face_to_face", acknowledged = true } },
+			RecordTitle: id => id));
+		Check(firstFace?.Id == "inperson.first_face.v1" && secondFace == null,
+			"first face-to-face lobby visit greets once and never repeats");
+
+		// Live WaitForHimAtStation triggers in-person opening return without repeating on a second day
+		var stStop = desk.StopsInCity(city).First(s => s.Kind == PlayerDesk.StopKind.Station);
+		var stStation = ChartManager.Instance.GetRadioStation(stStop.StationId);
+		desk.DebugSetPressStock(airRec, 100, 10, 110, 0f);
+		desk.EndCall(desk.ActiveCall);
+		desk.Office.StationCalls.Remove(stStation.stationId);
+		clock.RestoreClock(clock.CurrentDate, 10, 5);
+		var lobbyCall = desk.WaitForHimAtStation(stStop.StopId, airRec, out string lobbyMsg);
+		Check(lobbyCall != null && lobbyCall.transcript.Any(l => l.LineId == "inperson.first_face.v1")
+			&& lobbyCall.entry.episodes.Any(e => e.motifId == "face_to_face"),
+			"WaitForHimAtStation runs in-person exchange return and records face_to_face episode: " + lobbyMsg);
+		desk.EndCall(lobbyCall);
+	}
+
 	public override void _Ready() {
 		try {
 			PlayerDesk.AutosaveOffForChecks = true;
@@ -1481,6 +1641,7 @@ public partial class PhoneChecks : Node {
 			desk.EndCall(reply);
 
 			CheckPhoneBook(desk, clock, desk.CaptureState(), shops, city, rackRecord);
+			CheckRecordShopExchanges(desk, clock, city, rackRecord);
 
 			GD.Print($"PHONE_CHECKS_PASS checks={checks}");
 			GetTree().Quit(0);

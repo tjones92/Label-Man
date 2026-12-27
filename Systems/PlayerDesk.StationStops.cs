@@ -207,7 +207,12 @@ public partial class PlayerDesk : Node {
 		RolodexCallContext ctx = BuildCallContext(entry, recordId);
 		ctx.inPerson = true;
 		var call = new RolodexCall { entry = entry, ctx = ctx, recordId = recordId, stage = CallStage.Open, inPersonBonus = WaitForHimInPersonBonus };
+		EnsureDelivery(entry, ctx.dj);
 		call.Say(RolodexSceneBeat.Opening, $"He takes the record out of your hand and looks at the label before he looks at you. \"All right,\" he says. \"You drove out here, so I'm listening. What is it?\"");
+		ApplyOpeningReturn(call);
+		foreach (CallLine read in PassiveReads(ctx)) call.transcript.Add(read);
+		string situation = SituationRead(ctx);
+		if (situation != null) call.Say(RolodexSceneBeat.SituationRead, situation);
 		ActiveCall = call;
 		message = $"He's listening, in person, at {station.callsign}.";
 		Changed?.Invoke();

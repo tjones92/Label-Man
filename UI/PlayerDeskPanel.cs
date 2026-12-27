@@ -4621,6 +4621,10 @@ public partial class PlayerDeskPanel : Control {
 		const string ConsignTip = "Easier shelf space: they'll take it on consignment, but every sale sits on their balance until you collect.";
 		const string ServiceTip = "Collect what they owe you and restock from the single picked above.";
 		bool placed = stop.OnHand.ContainsKey(RecordId());
+		if (kind == PlayerDesk.StopKind.Shop && !string.IsNullOrEmpty(stop.LastStockLine)) {
+			string spoke = stop.LastStockLineDay >= 0 ? $"Clerk ({LocalSceneRoomService.Date(stop.LastStockLineDay).ToShortString()}): " : "Clerk: ";
+			slip.Note($"{spoke}“{stop.LastStockLine}”");
+		}
 		var disc = desk.SingleForCounter(RecordId());
 		OptionButton side = null;
 		if (kind == PlayerDesk.StopKind.Shop && disc?.format == ReleaseFormat.Single && !string.IsNullOrEmpty(disc.bSideTitle)) {

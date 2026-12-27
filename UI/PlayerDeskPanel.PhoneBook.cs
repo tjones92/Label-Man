@@ -106,6 +106,10 @@ public partial class PlayerDeskPanel {
 							.Select(p => $"“{desk.TitleForRecord(p.Key)}” × {p.Value.Remaining:N0}{(p.Value.ReturnRequested ? " (return)" : "")}")
 							.ToList();
 						if (lines.Count > 0) Body(string.Join("   ·   ", lines), results);
+						if (!string.IsNullOrEmpty(shop.LastStockLine)) {
+							string spoke = shop.LastStockLineDay >= 0 ? $"Clerk ({LocalSceneRoomService.Date(shop.LastStockLineDay).ToShortString()}): " : "Clerk: ";
+							Body($"{spoke}“{shop.LastStockLine}”", results);
+						}
 					}
 				}
 				Body(shopBlocked ?? $"Local stock inquiry · {PlayerDesk.ShopStockCallMinutes} min", results);

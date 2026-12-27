@@ -57,7 +57,8 @@ internal static class RadioExchangeCatalog {
 		bool WasAutonomousNowSheet,
 		IReadOnlyCollection<string> OnceOnlyUsed,
 		IReadOnlyList<RolodexEntry.CallEpisode> Episodes,
-		Func<string, string> RecordTitle);
+		Func<string, string> RecordTitle,
+		bool InPerson = false);
 
 	private static readonly Regex Token = new(@"\{([a-z_]+)\}", RegexOptions.CultureInvariant);
 
@@ -77,6 +78,7 @@ internal static class RadioExchangeCatalog {
 		"subject.has_record",
 		"subject.liked_or_acetate",
 		"subject.no_prior_private_opinion",
+		"subject.in_person",
 		"speaker.they_owe_you",
 		"speaker.was_autonomous_now_sheet",
 		"episode.appointment_kept",
@@ -154,6 +156,7 @@ internal static class RadioExchangeCatalog {
 		"subject.has_record" => s.HasRecord,
 		"subject.liked_or_acetate" => s.LikedOrAcetate,
 		"subject.no_prior_private_opinion" => !s.HasPriorPrivateOpinion,
+		"subject.in_person" => s.InPerson,
 		"speaker.they_owe_you" => s.TheyOweYou,
 		"speaker.was_autonomous_now_sheet" => s.WasAutonomousNowSheet,
 		"episode.appointment_kept" => ep is { acknowledged: false, motifId: "appointment_kept" },
@@ -245,6 +248,11 @@ internal static class RadioExchangeCatalog {
 		// Priority 6: spendable favor due
 		if (s.TheyOweYou && !eps.Any(ep => ep.motifId == "favor_due_opening")) {
 			var match = Loaded.Value.FirstOrDefault(e => e.Id == "favor.due.opening.v1" && Allowed(e, s));
+			if (match != null) return Realize(match, s, null);
+		}
+		// Priority 7: first face-to-face lobby visit with this DJ
+		if (s.InPerson && !eps.Any(ep => ep.motifId == "face_to_face")) {
+			var match = Loaded.Value.FirstOrDefault(e => e.Id == "inperson.first_face.v1" && Allowed(e, s));
 			if (match != null) return Realize(match, s, null);
 		}
 		return null;
