@@ -155,6 +155,7 @@ public static class BandRoomConditions {
 		"DeathIllness" => c.visit.channel == DeathChannel.Illness,
 		"DeathMisadventure" => c.visit.channel == DeathChannel.Misadventure,
 		"DeathSubstance" => c.visit.channel == DeathChannel.Substance,
+		"DeathService" => c.visit.channel == DeathChannel.Service,
 		_ => false,
 	};
 
@@ -265,6 +266,8 @@ public static class BandRoomFragments {
 		// Requests and first hit.
 		Add(RolodexSceneBeat.SituationRead, "\"I've got songs. {total} sides and none of them are mine. I'd like one on the next record.\"",
 			new[] { BandVisitKind.Request, BandVisitKind.FirstHit }, StrainCause.CreditAndMoney, "NoCredits");
+		Add(RolodexSceneBeat.SituationRead, "\"Do you have to buy your own record to see the other side of the label?\"",
+			new[] { BandVisitKind.Request }, StrainCause.CreditAndMoney, "NoCredits");
 		Add(RolodexSceneBeat.SituationRead, "\"It's a hit. Good. Now -- {total} of our songs, and my name is on {mine}. That ought to change while it's worth changing.\"",
 			new[] { BandVisitKind.FirstHit }, StrainCause.CreditAndMoney, "SomeCredits");
 		Add(RolodexSceneBeat.SituationRead, "\"People know my name now. I'd like to cut one under it. Just the one.\"",
@@ -290,6 +293,7 @@ public static class BandRoomFragments {
 		Add(RolodexSceneBeat.SituationRead, "{name} was found at home on Tuesday morning. That's all anyone is saying.", new[] { BandVisitKind.Death }, null, "DeathSubstance");
 		Add(RolodexSceneBeat.SituationRead, "{name} died in the hospital this afternoon. {He} was {age}.", new[] { BandVisitKind.Death }, null, "DeathIllness");
 		Add(RolodexSceneBeat.SituationRead, "There was an accident. {name} is dead. The police say they're looking into it.", new[] { BandVisitKind.Death }, null, "DeathMisadventure");
+		Add(RolodexSceneBeat.SituationRead, "{name} was killed in Vietnam. The telegram came this morning.", new[] { BandVisitKind.Death }, null, "DeathService");
 
 		Add(RolodexSceneBeat.SituationRead, "{name} has been seen with {partner} -- {other}'s {partnerRole} -- more than a bandmate would be. {Other} doesn't know.",
 			new[] { BandVisitKind.AffairSecret });

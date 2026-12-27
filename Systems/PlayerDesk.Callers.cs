@@ -173,6 +173,7 @@ public partial class PlayerDesk {
 			if (line > 0) StartOwnerCall(line, OfficeNow + PickUpMinutes);
 			else Office.OwnerBusyUntil = OfficeNow + PickUpMinutes;
 			AnswerRing(ring);
+			if (card.DjConversation != null) card.DjConversation.line = line;
 			if (TimeManager.Instance?.CanAffordMinutes(PickUpMinutes) == true) DeskSpendMinutes(PickUpMinutes);
 		} finally { pickingUp = false; lastCallerCard = null; }
 		if (card.Said == null) {
@@ -239,12 +240,13 @@ public partial class PlayerDesk {
 		if (station == null) return;
 		string title = TitleForRecord(ring.RecordId);
 		string history = $"Called about “{title}” after hearing the mailing.";
-		var known = rolodex.Any(e => e.stationId == station.stationId);
+		var known = CurrentDjCard(station) != null;
 		var entry = EnsureStationEntry(station, true, history);
 		if (entry == null) return;
 		if (known) entry.log.Insert(0, $"{Today()} — {history}");
 		entry.shiftKnown = true;
 		entry.mailingRecordId = ring.RecordId;
+		Office.StationCalls[station.stationId] = TodayAt(station.stationId) with { ReturnUntilDay = SceneDay + 7, RetryAt = 0 };
 		var c = BuildCallContext(entry, ring.RecordId);
 		string from = $"{entry.displayName} at {station.callsign}";
 		string line = $"I got “{title}” in the mail. {MailingReaction(c)}";
@@ -252,8 +254,7 @@ public partial class PlayerDesk {
 		Note($"{from} called. “{line}”");
 		if (pickingUp && officeMessageTaker == null && lastCallerCard != null && c.HasRecord &&
 			ActiveCall is null or { stage: CallStage.Ended }) {
-			RollAttemptDay();
-			djReachedToday.Add(entry.djId);
+			RadioReached(entry);
 			entry.mailingRecordId = null;
 			entry.callbackDate = null;
 			var call = new RolodexCall { entry = entry, ctx = c, recordId = ring.RecordId, minutesSpent = PickUpMinutes, incoming = true, stage = CallStage.Open };

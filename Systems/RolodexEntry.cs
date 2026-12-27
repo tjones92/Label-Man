@@ -52,8 +52,48 @@ public sealed class RolodexEntry {
         public string recordTitle;
         public int evalWeek;        // chart week the claim settles
         public long unitsAtPitch;   // RecordRuntimeData.totalUnitsSold baseline at the moment of the pitch
+        public string motifId;      // optional exchange motif planted only when its lines actually landed (e.g. "town")
     }
     public List<PendingRecordMemory> pendingMemories = new();
+
+    /// <summary>Persistent memory of records this DJ has passed on, so cold repitches require time or real new evidence
+    /// (more sales, another station spinning it, or an in-person lobby visit) instead of re-rolling the same odds.</summary>
+    public sealed class RecordPassMemory {
+        public string recordId;
+        public int week;
+        public long unitsAtPass;
+        public int stationsSpinningAtPass;
+        public int passCount;
+        public bool inPersonPass;
+    }
+    public List<RecordPassMemory> passedRecords = new();
+
+    /// <summary>Stable speaking habit assigned at first contact (preserved across Boss Radio archetype conversions).</summary>
+    public string deliveryId;
+    /// <summary>Bounded exposure ring of recent dialogue line IDs spoken by this person.</summary>
+    public List<string> recentLineIds = new();
+    /// <summary>Bounded semantic history of recent resolved exchanges with this person.</summary>
+    public List<CallEpisode> episodes = new();
+
+    /// <summary>Typed record of one committed ask and outcome with this speaker.</summary>
+    public sealed class CallEpisode {
+        public string eventId;
+        public int week;
+        public string stationId;
+        public string recordId;
+        public bool isFlip;
+        public int approachOrdinal;
+        public int outcomeOrdinal;
+        public int counterOrdinal;
+        public bool bluffCaught;
+        public long unitsDisclosed;
+        public bool fallbackObjection;
+        public string motifId;
+        public bool settled;
+        public long movedUnits;
+        public long unitsAtPitch;
+        public bool acknowledged;
+    }
 
     public List<string> log = new();
 
@@ -141,12 +181,69 @@ public sealed class PendingRecordMemorySaveData {
     public string RecordTitle { get; set; }
     public int    EvalWeek    { get; set; }
     public long   UnitsAtPitch{ get; set; }
+    public string MotifId     { get; set; }
 
     public static PendingRecordMemorySaveData From(RolodexEntry.PendingRecordMemory m) => new() {
-        RecordId = m.recordId, RecordTitle = m.recordTitle, EvalWeek = m.evalWeek, UnitsAtPitch = m.unitsAtPitch
+        RecordId = m.recordId, RecordTitle = m.recordTitle, EvalWeek = m.evalWeek, UnitsAtPitch = m.unitsAtPitch,
+        MotifId = m.motifId
     };
     public RolodexEntry.PendingRecordMemory ToMemory() => new() {
-        recordId = RecordId, recordTitle = RecordTitle, evalWeek = EvalWeek, unitsAtPitch = UnitsAtPitch
+        recordId = RecordId, recordTitle = RecordTitle, evalWeek = EvalWeek, unitsAtPitch = UnitsAtPitch,
+        motifId = MotifId
+    };
+}
+
+/// <summary>Flat save record for one <see cref="RolodexEntry.RecordPassMemory"/>.</summary>
+public sealed class RecordPassMemorySaveData {
+    public string RecordId { get; set; }
+    public int Week { get; set; }
+    public long UnitsAtPass { get; set; }
+    public int StationsSpinningAtPass { get; set; }
+    public int PassCount { get; set; }
+    public bool InPersonPass { get; set; }
+
+    public static RecordPassMemorySaveData From(RolodexEntry.RecordPassMemory m) => new() {
+        RecordId = m.recordId, Week = m.week, UnitsAtPass = m.unitsAtPass,
+        StationsSpinningAtPass = m.stationsSpinningAtPass, PassCount = m.passCount, InPersonPass = m.inPersonPass
+    };
+    public RolodexEntry.RecordPassMemory ToMemory() => new() {
+        recordId = RecordId, week = Week, unitsAtPass = UnitsAtPass,
+        stationsSpinningAtPass = StationsSpinningAtPass, passCount = PassCount, inPersonPass = InPersonPass
+    };
+}
+
+/// <summary>Flat save record for one <see cref="RolodexEntry.CallEpisode"/>.</summary>
+public sealed class CallEpisodeSaveData {
+    public string EventId { get; set; }
+    public int Week { get; set; }
+    public string StationId { get; set; }
+    public string RecordId { get; set; }
+    public bool IsFlip { get; set; }
+    public int ApproachOrdinal { get; set; }
+    public int OutcomeOrdinal { get; set; }
+    public int CounterOrdinal { get; set; }
+    public bool BluffCaught { get; set; }
+    public long UnitsDisclosed { get; set; }
+    public bool FallbackObjection { get; set; }
+    public string MotifId { get; set; }
+    public bool Settled { get; set; }
+    public long MovedUnits { get; set; }
+    public long UnitsAtPitch { get; set; }
+    public bool Acknowledged { get; set; }
+
+    public static CallEpisodeSaveData From(RolodexEntry.CallEpisode e) => new() {
+        EventId = e.eventId, Week = e.week, StationId = e.stationId, RecordId = e.recordId,
+        IsFlip = e.isFlip, ApproachOrdinal = e.approachOrdinal, OutcomeOrdinal = e.outcomeOrdinal,
+        CounterOrdinal = e.counterOrdinal, BluffCaught = e.bluffCaught, UnitsDisclosed = e.unitsDisclosed,
+        FallbackObjection = e.fallbackObjection, MotifId = e.motifId, Settled = e.settled,
+        MovedUnits = e.movedUnits, UnitsAtPitch = e.unitsAtPitch, Acknowledged = e.acknowledged
+    };
+    public RolodexEntry.CallEpisode ToEpisode() => new() {
+        eventId = EventId, week = Week, stationId = StationId, recordId = RecordId,
+        isFlip = IsFlip, approachOrdinal = ApproachOrdinal, outcomeOrdinal = OutcomeOrdinal,
+        counterOrdinal = CounterOrdinal, bluffCaught = BluffCaught, unitsDisclosed = UnitsDisclosed,
+        fallbackObjection = FallbackObjection, motifId = MotifId, settled = Settled,
+        movedUnits = MovedUnits, unitsAtPitch = UnitsAtPitch, acknowledged = Acknowledged
     };
 }
 
@@ -165,6 +262,7 @@ public sealed class RolodexEntrySaveData {
     public string AppointmentRecordId  { get; set; } = "";
     public int    AppointmentExpiresWeek { get; set; }
     public List<PendingRecordMemorySaveData> PendingMemories { get; set; } = new();
+    public List<RecordPassMemorySaveData> PassedRecords { get; set; } = new();
     public List<string> Log     { get; set; } = new();
     public List<string> AcetatesPlayed { get; set; } = new();
     public string MailingRecordId { get; set; }
@@ -174,6 +272,9 @@ public sealed class RolodexEntrySaveData {
     public int CallbackHour { get; set; }
     public bool LabelIntroduced { get; set; }
     public int MovingReadWeek { get; set; }
+    public string DeliveryId { get; set; }
+    public List<string> RecentLineIds { get; set; } = new();
+    public List<CallEpisodeSaveData> Episodes { get; set; } = new();
 
     public static RolodexEntrySaveData From(RolodexEntry e) => new() {
         DjId = e.djId, StationId = e.stationId, StateOrdinal = (int)e.state,
@@ -183,12 +284,16 @@ public sealed class RolodexEntrySaveData {
         ShiftKnown = e.shiftKnown,
         AppointmentRecordId = e.appointmentRecordId, AppointmentExpiresWeek = e.appointmentExpiresWeek,
         PendingMemories = e.pendingMemories.ConvertAll(PendingRecordMemorySaveData.From),
+        PassedRecords = e.passedRecords.ConvertAll(RecordPassMemorySaveData.From),
         Log = new List<string>(e.log),
         AcetatesPlayed = new List<string>(e.acetatesPlayed),
         MailingRecordId = e.mailingRecordId,
         CallbackYear = e.callbackDate?.year ?? 0, CallbackMonth = e.callbackDate?.month ?? 0,
         CallbackDay = e.callbackDate?.day ?? 0, CallbackHour = e.callbackHour,
-        LabelIntroduced = e.labelIntroduced, MovingReadWeek = e.movingReadWeek
+        LabelIntroduced = e.labelIntroduced, MovingReadWeek = e.movingReadWeek,
+        DeliveryId = e.deliveryId,
+        RecentLineIds = new List<string>(e.recentLineIds ?? new()),
+        Episodes = (e.episodes ?? new()).ConvertAll(CallEpisodeSaveData.From)
     };
 
     public RolodexEntry ToEntry() => new() {
@@ -200,11 +305,15 @@ public sealed class RolodexEntrySaveData {
         shiftKnown = ShiftKnown,
         appointmentRecordId = AppointmentRecordId ?? "", appointmentExpiresWeek = AppointmentExpiresWeek,
         pendingMemories = (PendingMemories ?? new List<PendingRecordMemorySaveData>()).ConvertAll(m => m.ToMemory()),
+        passedRecords = (PassedRecords ?? new List<RecordPassMemorySaveData>()).ConvertAll(m => m.ToMemory()),
         log = Log ?? new List<string>(),
         acetatesPlayed = AcetatesPlayed ?? new List<string>(),
         mailingRecordId = MailingRecordId,
         callbackDate = CallbackYear > 0 ? new GameDate(CallbackYear, CallbackMonth, CallbackDay) : null,
         callbackHour = CallbackHour,
-        labelIntroduced = LabelIntroduced, movingReadWeek = MovingReadWeek
+        labelIntroduced = LabelIntroduced, movingReadWeek = MovingReadWeek,
+        deliveryId = DeliveryId,
+        recentLineIds = RecentLineIds ?? new List<string>(),
+        episodes = (Episodes ?? new List<CallEpisodeSaveData>()).ConvertAll(ep => ep.ToEpisode())
     };
 }

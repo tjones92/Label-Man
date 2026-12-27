@@ -125,10 +125,30 @@ public partial class PlayerDesk {
 	private float ShopCustomerFit(PlayerStop shop, string recordId) => shop?.Kind == StopKind.Shop && !string.IsNullOrEmpty(recordId)
 		? ShopCustomerFit(shop, GenreForRecord(recordId)) : 1f;
 
+	/// <summary>A concise pre-placement read for a shop counter: genre fit, COD acceptance odds, and rough pace.</summary>
+	internal string ShopFitSummary(PlayerStop shop, string recordId) {
+		if (shop?.Kind != StopKind.Shop || string.IsNullOrEmpty(recordId)) return null;
+		float fit = ShopCustomerFit(shop, recordId);
+		string fitWord = fit > 1.08f ? "strong fit" : fit >= 0.80f ? "fair fit" : "poor fit";
+		float access = RetailAccessFactor(shop, recordId);
+		float chance = CounterAcceptChance(shop, recordId, access);
+		bool placed = shop.OnHand.TryGetValue(recordId, out var lot) && lot.Placed > 0;
+		string line = $"Crowd fit: {fitWord} ({GenreNameFormatter.Format(GenreForRecord(recordId))})";
+		if (!placed) line += $" · COD odds ~{Mathf.RoundToInt(chance * 100f)}%";
+		if (placed && lot.ReturnRequested) line += " · return requested";
+		else if (placed) line += $" · {lot.Remaining:N0} on shelf";
+		return line;
+	}
+
+	internal string CounterPassCode(PlayerStop stop, string recordId, float access) {
+		if (stop.Kind != StopKind.Shop) return "airplay";
+		return access < .6f && MarketRegion.IsBlackAudienceGenre(GenreForRecord(recordId)) ? "access"
+			: ShopCustomerFit(stop, recordId) < .8f ? "fit" : "airplay";
+	}
+
 	internal string CounterPassReason(PlayerStop stop, string recordId, float access) {
 		if (stop.Kind != StopKind.Shop) return "come back once it's played somewhere";
-		string reason = access < .6f && MarketRegion.IsBlackAudienceGenre(GenreForRecord(recordId)) ? "access"
-			: ShopCustomerFit(stop, recordId) < .8f ? "fit" : "airplay";
+		string reason = CounterPassCode(stop, recordId, access);
 		return SceneDialogue.RecordShop.Pick($"{stop.StopId}|{recordId}", "pass", new Dictionary<string, string> {
 			["reason"] = reason
 		}) ?? (reason switch {
@@ -136,6 +156,47 @@ public partial class PlayerDesk {
 			"fit" => "I don't have the customers for that one",
 			_ => "come back once it's played somewhere"
 		});
+	}
+
+	/// <summary>Returns the callsign of a reporter station in the shop's city actually spinning this record
+	/// (never station advocacy).</summary>
+	internal string ConfirmedLocalSpinCallsign(PlayerStop stop, string recordId) {
+		var chart = ChartManager.Instance;
+		if (chart == null || stop == null || string.IsNullOrEmpty(recordId)) return null;
+		return chart.AllReporterStations
+			.FirstOrDefault(s => s != null && StationCity(s) == stop.CityId && chart.SpinTierOf(s.stationId, recordId) > SpinTier.None)
+			?.callsign;
+	}
+
+	/// <summary>Follow up on an explicit prior airplay pass once a real local spin exists. Never treats advocacy as airplay,
+	/// never invents an order, and keeps access and customer-fit refusals distinct and honest.</summary>
+	internal bool CiteAirplayAtShop(string stopId, string recordId, out string message) {
+		var stop = GetStop(stopId);
+		if (stop?.Kind != StopKind.Shop) { message = "No such record shop."; return false; }
+		if (!stop.AirplayPassRecordIds.Contains(recordId) || !stop.PassedRecordIds.Contains(recordId)) {
+			message = "The clerk didn't invite you back over airplay on this one.";
+			return false;
+		}
+		string callsign = ConfirmedLocalSpinCallsign(stop, recordId);
+		if (callsign == null) {
+			message = "It isn't spinning on a local station yet.";
+			return false;
+		}
+		float access = RetailAccessFactor(stop, recordId);
+		if (access < .6f && MarketRegion.IsBlackAudienceGenre(GenreForRecord(recordId))) {
+			message = $"\"I heard {callsign} has it on. The owner still won't stock R&B at this counter.\"";
+			return false;
+		}
+		if (ShopCustomerFit(stop, recordId) < .8f) {
+			message = $"\"You said come back when it's on the radio.\" \"I did.\" \"Sure. They can play it once and take it off. Where do I put it?\"";
+			return false;
+		}
+		stop.PassedRecordIds.Remove(recordId);
+		stop.AirplayPassRecordIds.Remove(recordId);
+		message = $"\"You got me — {callsign} really has it on. Put 'em here.\"";
+		Note($"{stop.DisplayName} reopened \"{TitleForRecord(recordId)}\" after confirmed spin on {callsign}.");
+		Changed?.Invoke();
+		return true;
 	}
 
 	private static float ShopCustomerFit(PlayerStop shop, Genre genre) {

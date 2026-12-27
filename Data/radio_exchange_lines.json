@@ -1,0 +1,218 @@
+{
+  "exchanges": [
+    {
+      "id": "town.seed.add.v1",
+      "moment": "after_result",
+      "family": "imaginary_town",
+      "allowance": "once_per_career",
+      "requires": [
+        "delivery.performs",
+        "move.suit_numbers_honest",
+        "result.added_to_rotation",
+        "units.small_town_range"
+      ],
+      "lines": [
+        ["player", "{total} copies. All told."],
+        ["dj", "I'd love to have a station in All Told."],
+        ["direction", "He tries it out."],
+        ["dj", "Good evening, All Told."],
+        ["dj", "All right, I'll put it on. Give the mayor my best."]
+      ],
+      "remember": "town",
+      "returns": ["town.return.grew.v1", "town.return.held.v1", "town.return.stalled.v1"]
+    },
+    {
+      "id": "town.return.grew.v1",
+      "moment": "opening_return",
+      "family": "imaginary_town",
+      "requires": [
+        "episode.settled_hit",
+        "episode.motif.town"
+      ],
+      "lines": [
+        ["dj", "What's the population now?"],
+        ["player", "{total} copies, all told."],
+        ["dj", "Good Lord. We're going to need a second stoplight."]
+      ]
+    },
+    {
+      "id": "town.return.held.v1",
+      "moment": "opening_return",
+      "family": "imaginary_town",
+      "requires": [
+        "episode.settled_neutral",
+        "episode.motif.town"
+      ],
+      "lines": [
+        ["dj", "How's All Told holding up?"],
+        ["player", "{moved} more since we talked. {total} total."],
+        ["dj", "Still a pretty small town. All right, what else have you got?"]
+      ]
+    },
+    {
+      "id": "town.return.stalled.v1",
+      "moment": "opening_return",
+      "family": "imaginary_town",
+      "requires": [
+        "episode.settled_flop",
+        "episode.motif.town"
+      ],
+      "lines": [
+        ["dj", "What's the population?"],
+        ["direction", "He lets the silence sit long enough for you to do the subtraction."]
+      ]
+    },
+    {
+      "id": "stake.hit.general.v1",
+      "moment": "opening_return",
+      "family": "stake_return_hit",
+      "requires": [
+        "episode.settled_hit"
+      ],
+      "lines": [
+        ["dj", "“{record}” moved {moved} copies since you sold me on it. I remember who put me onto it."]
+      ]
+    },
+    {
+      "id": "stake.neutral.general.v1",
+      "moment": "opening_return",
+      "family": "stake_return_neutral",
+      "requires": [
+        "episode.settled_neutral"
+      ],
+      "lines": [
+        ["dj", "I saw “{record}” did {moved} since our call. Not a disaster, not a parade. What are you calling about today?"]
+      ]
+    },
+    {
+      "id": "stake.flop.general.v1",
+      "moment": "opening_return",
+      "family": "stake_return_flop",
+      "requires": [
+        "episode.settled_flop"
+      ],
+      "lines": [
+        ["dj", "“{record}” only moved {moved} copies after you gave me your word. Don't ask me to take another one on your word alone."]
+      ]
+    },
+    {
+      "id": "bluff.return.call_letters.v1",
+      "moment": "opening_return",
+      "family": "caught_bluff_return",
+      "requires": [
+        "episode.bluff_caught"
+      ],
+      "lines": [
+        ["dj", "Before you start — give me the call letters first this time."]
+      ]
+    },
+    {
+      "id": "pattern.trade_pick.v1",
+      "moment": "opening_return",
+      "family": "trade_pick_pattern",
+      "requires": [
+        "pattern.two_trade_picks"
+      ],
+      "lines": [
+        ["dj", "Who's writing your copy this week? You've been leading with the trades."]
+      ]
+    },
+    {
+      "id": "favor.due.opening.v1",
+      "moment": "opening_return",
+      "family": "favor_due_opening",
+      "requires": [
+        "speaker.they_owe_you"
+      ],
+      "lines": [
+        ["dj", "Are you calling up to be nice, or is this the one?"]
+      ]
+    },
+    {
+      "id": "conversion.boss_radio.v1",
+      "moment": "opening_return",
+      "family": "boss_conversion",
+      "requires": [
+        "speaker.was_autonomous_now_sheet"
+      ],
+      "lines": [
+        ["dj", "Last time I told you yes. This time I can tell you I'll ask."]
+      ]
+    },
+    {
+      "id": "appt.kept.opening.v1",
+      "moment": "opening_return",
+      "family": "appointment_kept",
+      "requires": [
+        "episode.appointment_kept"
+      ],
+      "lines": [
+        ["dj", "Heavy?"]
+      ]
+    },
+    {
+      "id": "appt.expired.opening.v1",
+      "moment": "opening_return",
+      "family": "appointment_expired",
+      "requires": [
+        "episode.appointment_expired"
+      ],
+      "lines": [
+        ["dj", "You know what's funny? I could have had it through the mail."]
+      ]
+    },
+    {
+      "id": "aside.return_opinion.v1",
+      "moment": "aside",
+      "family": "private_opinion_return",
+      "option_label": "“Would you still go round the block?”",
+      "option_sub": "Ask privately · no added time · no persuasion bonus",
+      "requires": [
+        "episode.has_private_opinion",
+        "episode.settled_flop"
+      ],
+      "lines": [
+        ["player", "Would you still go round the block?"],
+        ["dj", "Yes."],
+        ["dj", "I wish you'd called just to ask me that."]
+      ]
+    },
+    {
+      "id": "aside.flop_disclosure.v1",
+      "moment": "aside",
+      "family": "flop_disclosure",
+      "option_label": "“{moved} more, since we talked.”",
+      "option_sub": "Give the real increment privately · no added time · no second penalty",
+      "requires": [
+        "episode.settled_flop",
+        "episode.unacknowledged_flop_today"
+      ],
+      "lines": [
+        ["player", "{moved} more, since we talked."],
+        ["direction", "For once you get to hear a radio man take a whole breath."],
+        ["dj", "I had a little thing worked out in case you gave me the grand total."],
+        ["player", "Let's hear it."],
+        ["dj", "No, it was mean."]
+      ]
+    },
+    {
+      "id": "aside.own_opinion.v1",
+      "moment": "aside",
+      "family": "private_opinion",
+      "option_label": "“Would you play it if you were the only one listening?”",
+      "option_sub": "Ask privately · no added time · no persuasion bonus",
+      "requires": [
+        "subject.has_record",
+        "subject.liked_or_acetate",
+        "subject.no_prior_private_opinion"
+      ],
+      "lines": [
+        ["player", "Would you play it if you were the only one listening?"],
+        ["dj", "I have a station like that. It's in my car."],
+        ["player", "Does it play my record?"],
+        ["dj", "I'd go round the block to hear the end."]
+      ],
+      "remember": "private_opinion"
+    }
+  ]
+}

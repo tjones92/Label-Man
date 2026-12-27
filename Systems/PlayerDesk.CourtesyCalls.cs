@@ -11,7 +11,7 @@ using Godot;
 /// (with the existing small rapport cost) by never turning up. No randomness: the reads are stable on the date.
 /// </summary>
 public partial class PlayerDesk {
-	public const int CourtesyCallMinutes = 15;
+	public const int CourtesyCallMinutes = 3;
 	/// <summary>Weeks before a fresh "what's moving" read has anything new in it.</summary>
 	public const int MovingReadRefreshWeeks = 4;
 	private const float IntroductionRapportGain = 0.025f;
@@ -60,6 +60,8 @@ public partial class PlayerDesk {
 		RolodexApproach.IntroduceLabel => "\"I run a new label in town. I wanted you to know the name before I ever ask you for anything.\"",
 		RolodexApproach.AskWhatsMoving => "\"What's actually moving for you right now? Not the trades -- your phones.\"",
 		RolodexApproach.ArrangeListen => "\"I've got something cut and I'd rather you heard it in person. When could I bring it by?\"",
+		RolodexApproach.AskWhoStocksIt => "\"Who in town can get this over the counter? Which shop do your listeners go to?\"",
+		RolodexApproach.AskAboutDance => "\"Before I go — anybody short an act for a dance this week?\"",
 		_ => "",
 	};
 
@@ -92,6 +94,86 @@ public partial class PlayerDesk {
 				call.Say(RolodexSceneBeat.Success, read, speaker: entry.displayName);
 				message = "His read, as of today. It will go stale.";
 				entry.log.Insert(0, $"{Today()} — Asked what's moving: {read}");
+				break;
+			}
+			case RolodexApproach.AskWhoStocksIt: {
+				var shops = c.station == null ? new List<PlayerStop>() : EnsureStops().Values
+					.Where(s => s.Kind == StopKind.Shop && s.ReportsToStationIds.Contains(c.station.stationId))
+					.OrderBy(s => s.DisplayName, StringComparer.Ordinal).ToList();
+				if (shops.Count == 0) {
+					call.Say(RolodexSceneBeat.Success,
+						"\"I don't have a shop I send listeners to directly. Check the record shops in the book.\"",
+						speaker: entry.displayName);
+					message = $"{c.station?.callsign ?? "The station"} has no direct reporting shop on file.";
+					entry.log.Insert(0, $"{Today()} — Asked who stocks it locally. No direct shop tie.");
+					break;
+				}
+				var newlyLearned = new List<string>();
+				foreach (var shop in shops) {
+					if (!KnowsWhoReports(shop.StopId)) newlyLearned.Add(shop.DisplayName);
+					LearnWhoReports(shop);
+				}
+				string listed = string.Join(", ", shops.Select(s => $"{s.DisplayName} ({DirectoryNumber(s.StopId)})"));
+				string reply = newlyLearned.Count > 0
+					? $"\"Talk to {NaturalList(shops.Select(s => s.DisplayName).ToList())}. That's who sends us the numbers — look them up in the book.\""
+					: $"\"Same shops I gave you — {NaturalList(shops.Select(s => s.DisplayName).ToList())}.\"";
+				call.Say(RolodexSceneBeat.Success, reply, speaker: entry.displayName);
+				call.Say(RolodexSceneBeat.RelationshipAftermath,
+					$"Listed in Record Shops: {listed}. Call them from the directory to check shelf stock.");
+				if (c.station != null) {
+					Office.StationCalls[c.station.stationId] = TodayAt(c.station.stationId) with {
+						Note = $"Dealer tie: {listed}."
+					};
+				}
+				message = $"Dealer tie: {listed}.";
+				entry.log.Insert(0, $"{Today()} — Gave dealer tie: {listed}.");
+				break;
+			}
+			case RolodexApproach.AskAboutDance: {
+				string cityId = c.station == null ? null : StationCity(c.station);
+				(SceneRoomProfile Room, LocalSceneRoomService.OpenSet Open)? found = null;
+				if (!string.IsNullOrEmpty(cityId)) {
+					foreach (SceneRoomProfile room in SceneRoomCatalog.ForPlace(cityId)
+							.Where(r => r.IsPerformance).OrderBy(r => r.Id, StringComparer.Ordinal)) {
+						var open = LocalSceneRoomService.OpenSets(room.Id, SceneDay + 1, SceneDay + OpenSetToDays)
+							.OrderBy(o => o.Day).ThenBy(o => o.Hour).FirstOrDefault();
+						if (open.BillId != null) { found = (room, open); break; }
+					}
+				}
+				if (found == null) {
+					call.Say(RolodexSceneBeat.Success,
+						"\"Nothing open on the bills I hear about this week.\"", speaker: entry.displayName);
+					message = $"No open sets found in {c.station?.cityName ?? "town"}.";
+					entry.log.Insert(0, $"{Today()} — Asked about open dance dates. Nothing open.");
+					break;
+				}
+				var (venue, slot) = found.Value;
+				var offer = new BookerOfferSaveData {
+					Id = $"offer|{slot.BillId}|{slot.Hour}", RoomId = venue.Id, BillId = slot.BillId,
+					Night = slot.Day, Hour = slot.Hour, DroppedArtistId = slot.DroppedArtistId, RangDay = SceneDay
+				};
+				if (!bookerOffers.Any(o => o.Id == offer.Id)) bookerOffers.Add(offer);
+				string dropped = ArtistManager.Instance?.GetArtist(slot.DroppedArtistId ?? "")?.stageName;
+				string when = $"{NightText(slot.Day)}, {ClockText(slot.Hour * 60)}";
+				string reply = dropped != null
+					? $"\"{venue.ContactName} at {venue.Name} just lost {dropped} for {when}. Call him today if you've got someone.\""
+					: $"\"{venue.ContactName} at {venue.Name} is a set short for {when}. Call him today if you've got someone.\"";
+				call.Say(RolodexSceneBeat.Success, reply, speaker: entry.displayName);
+				call.Say(RolodexSceneBeat.RelationshipAftermath,
+					$"Open set referral posted to THE PHONE: {venue.Name} ({when}). No airplay promised.");
+				if (c.station != null) {
+					Office.StationCalls[c.station.stationId] = TodayAt(c.station.stationId) with {
+						Note = $"Dance lead: {venue.Name} ({when}) — ask {venue.ContactName}."
+					};
+				}
+				entry.episodes ??= new();
+				entry.episodes.Add(new RolodexEntry.CallEpisode {
+					eventId = $"{Label?.labelId}|{entry.djId}|dance|{slot.BillId}|{slot.Hour}",
+					week = c.week, stationId = entry.stationId, motifId = "dance_referral", acknowledged = true,
+				});
+				TrimEpisodes(entry);
+				message = $"Dance lead: {venue.Name} ({when}) — ask {venue.ContactName}.";
+				entry.log.Insert(0, $"{Today()} — Referred an open set at {venue.Name} ({when}).");
 				break;
 			}
 			default: {   // ArrangeListen
@@ -141,6 +223,13 @@ public partial class PlayerDesk {
 			entry.appointmentRecordId = ""; entry.appointmentExpiresWeek = 0;
 			float after = ApplyRapport(entry, KeptListenRapportGain);
 			entry.MaybePromoteState(after);
+			entry.episodes ??= new();
+			entry.episodes.Add(new RolodexEntry.CallEpisode {
+				eventId = $"{Label?.labelId}|{entry.djId}|appt-kept|{ChartManager.Instance?.GetCurrentChartWeek() ?? 0}|{recordId}",
+				week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0, stationId = entry.stationId, recordId = recordId,
+				motifId = "appointment_kept", acknowledged = false,
+			});
+			TrimEpisodes(entry);
 			entry.log.Insert(0, $"{Today()} — Brought \"{TitleForRecord(recordId)}\" in as promised.");
 		}
 	}

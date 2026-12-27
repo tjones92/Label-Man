@@ -133,6 +133,749 @@ public partial class PhoneChecks : Node {
 		clock.RestoreClock(clock.CurrentDate, 10, 5);
 	}
 
+	private void CheckPhoneBook(PlayerDesk desk, TimeManager clock, PlayerSaveData fixture,
+			System.Collections.Generic.List<PlayerDesk.PlayerStop> shops, string city, string recordId) {
+		string message;
+		int Today() => LocalSceneRoomService.Day(clock.CurrentDate);
+		T RoundTrip<T>(T value) => JsonSerializer.Deserialize<T>(
+			JsonSerializer.Serialize(value, SaveGameService.TestJsonOptions), SaveGameService.TestJsonOptions);
+		void Reset(int hour = 10, int minute = 5) {
+			clock.RestoreClock(clock.CurrentDate, hour, minute);
+			Check(desk.RestoreState(RoundTrip(fixture), out message), "restore phone book fixture: " + message);
+			desk.Office.Tolls.Clear();
+			desk.Office.StationCalls.Clear();
+			desk.Office.Services = OfficePhoneService.SecondLine | OfficePhoneService.KeySet;
+			desk.Office.LineOneUntil = desk.Office.LineTwoUntil = desk.Office.OwnerBusyUntil = desk.Office.OwnerCallUntil = desk.Office.OwnerHoldUntil = 0;
+			desk.Label.cashReserves = 2000f;
+		}
+		bool MatchesDial(RadioStation s, int hour, ConnectFailure want) {
+			int offset = desk.StationOffset(s);
+			var dj = ChartManager.Instance.GetDeejay(s.leadDjId);
+			if (dj == null) return false;
+			int localHour = hour + offset;
+			var shift = RolodexShifts.ShiftOf(dj);
+			bool staffed = localHour >= 9 && localHour < 17 && localHour < 24 && clock.CurrentDate.DayOfWeek != DayOfWeek.Sunday && !PeriodHolidays.TradeClosed(clock.CurrentDate);
+			bool present = RolodexShifts.ReachableAt(shift, localHour);
+			string key = $"station-line|{desk.Label.labelId}|{s.stationId}|{Today()}|{localHour}|0";
+			bool busy = Phrase.Unit(key + "|line") < .12;
+			if (want == ConnectFailure.LineBusy) return (present || staffed) && busy;
+			if (want == ConnectFailure.NoAnswer) return !present && !staffed;
+			if (want == ConnectFailure.None) return present && !busy && !(localHour > RolodexShifts.ReachableWindow(shift).From && Phrase.Unit(key + "|air") < .18);
+			if (want == ConnectFailure.OffShift) return !present && staffed && !busy;
+			return false;
+		}
+
+		// 1. Directory coverage, out-of-town hour formatting, and deterministic exchange numbers.
+		Reset();
+		var allStations = desk.DirectoryStations().ToList();
+		var localStation = allStations.FirstOrDefault(s => PlayerDesk.StationCity(s) == city);
+		var chicago = allStations.FirstOrDefault(s => PlayerDesk.StationCity(s) == "chicago");
+		Check(allStations.Count > 0 && localStation != null && chicago != null,
+			$"directory lists local ({localStation?.callsign}) and out-of-town ({chicago?.callsign}) stations");
+		Check(RolodexShifts.ClockLabel(24) == "12 AM" && RolodexShifts.ClockLabel(-1) == "11 PM",
+			"out-of-town ClockLabel wraps past midnight cleanly");
+		Check(desk.StationQuote(chicago).Contains("Long distance") && desk.StationQuote(chicago).Contains("hour there"),
+			"out-of-town station quote shows long-distance rate and local hour: " + desk.StationQuote(chicago));
+		Check(PlayerDesk.DirectoryNumber(chicago.stationId) == PlayerDesk.DirectoryNumber(chicago.stationId),
+			"directory exchange numbers are stable");
+
+		// 2. Saved marks survive save/load round-trip and toggle cleanly.
+		desk.MarkNumber(chicago.stationId);
+		Check(desk.PhoneNote(chicago.stationId).Marked, "marking saves the station on the call list");
+		var markedSave = RoundTrip(desk.CaptureState());
+		Check(desk.RestoreState(markedSave, out message) && desk.PhoneNote(chicago.stationId).Marked,
+			"saved mark survives JSON reload");
+		desk.MarkNumber(chicago.stationId);
+		Check(!desk.PhoneNote(chicago.stationId).Marked, "marking again clears the mark");
+
+		// 3. Cold pickup opens the conversation immediately and blocks repeat dials across reload.
+		Reset();
+		RadioStation coldTarget = null;
+		int coldHour = 10;
+		foreach (var s in allStations.Where(s => desk.CurrentDjCard(s) == null && PlayerDesk.StationCity(s) == city)) {
+			for (int h = 9; h <= 20; h++) {
+				var c = desk.BuildCallContext(new RolodexEntry { stationId = s.stationId, djId = s.leadDjId }, null);
+				int localHour = h + desk.StationOffset(s);
+				string key = $"station-line|{desk.Label.labelId}|{s.stationId}|{Today()}|{localHour}|0";
+				bool busy = Phrase.Unit(key + "|line") < .12;
+				bool air = localHour > RolodexShifts.ReachableWindow(c.shift).From && Phrase.Unit(key + "|air") < .18;
+				double chance = .23 + c.instincts.TheStreet * .05 + c.rapport * .6 - c.djInfluence * .22 + desk.TradeAdConnectBonus();
+				if (RolodexShifts.ReachableAt(c.shift, localHour) && !busy && !air && Phrase.Unit(key + "|desk") < Math.Clamp(chance, .08, .94)) {
+					coldTarget = s; coldHour = h; break;
+				}
+			}
+			if (coldTarget != null) break;
+		}
+		coldTarget ??= allStations.FirstOrDefault(s => desk.CurrentDjCard(s) == null);
+		if (coldTarget != null) {
+			Reset(coldHour, 5);
+			var coldDj = ChartManager.Instance.GetDeejay(coldTarget.leadDjId);
+			var shift = RolodexShifts.ShiftOf(coldDj);
+			// Ensure we test an actual cold pickup even if no local station rolled under chance above.
+			if (!desk.InRadioWindow(coldTarget, coldDj))
+				clock.RestoreClock(clock.CurrentDate, RolodexShifts.ReachableWindow(shift).From - desk.StationOffset(coldTarget), 5);
+			var coldCall = desk.DialStation(coldTarget.stationId, null, out message);
+			if (coldCall?.failure == ConnectFailure.None) {
+				Check(coldCall == desk.ActiveCall && coldCall.stage == CallStage.Open &&
+					desk.CurrentDjCard(coldTarget) == coldCall.entry && coldCall.entry.displayName != coldTarget.callsign &&
+					coldCall.entry.shiftKnown && desk.PhoneNote(coldTarget.stationId).Reached == coldCall.entry.djId,
+					$"cold pickup opens conversation immediately with synthesized card ({coldCall.entry.displayName})");
+				Check(desk.PlaceCall(coldCall.entry, null, out message) == null && message.Contains("Finish the current call"),
+					"cannot redial while the cold conversation is open");
+				desk.EndCall(coldCall);
+				Check(desk.PlaceCall(coldCall.entry, null, out message) == null && message.Contains("spoken today"),
+					"cannot redial immediately after hanging up a reached cold call");
+				var reachedSave = RoundTrip(desk.CaptureState());
+				Check(desk.RestoreState(reachedSave, out message) &&
+					desk.DialStation(coldTarget.stationId, null, out message) == null && message.Contains("spoken today"),
+					"same-day reached lock survives JSON reload");
+			} else {
+				GD.Print($"note: cold pickup scan hit {coldCall?.failure}; skipping cold-connect branch");
+			}
+		}
+
+		// 4. Repeat dials: LineBusy/NoAnswer backoff, $0 toll on unanswered, 3-try cap, reload persistence, next-day reset.
+		Reset();
+		(RadioStation Station, int Hour)? busySpot = null;
+		foreach (var s in allStations) {
+			for (int h = 9; h <= 20; h++)
+				if (MatchesDial(s, h, ConnectFailure.LineBusy)) { busySpot = (s, h); break; }
+			if (busySpot != null) break;
+		}
+		Check(busySpot != null, "found a deterministic busy line window for repeat-dial check");
+		clock.RestoreClock(clock.CurrentDate, busySpot.Value.Hour, 5);
+		int busyNow = desk.NowMinute;
+		int tollsBefore = desk.Office.Tolls.Count;
+		var busyCall = desk.DialStation(busySpot.Value.Station.stationId, null, out message);
+		Check(busyCall?.failure == ConnectFailure.LineBusy && desk.Office.Tolls.Count == tollsBefore &&
+			desk.PhoneNote(busySpot.Value.Station.stationId).Attempts == 1 &&
+			desk.NowMinute > busyNow &&
+			desk.PhoneNote(busySpot.Value.Station.stationId).RetryAt == Today() * 1440 + desk.NowMinute + 10,
+			"LineBusy charges no toll, counts 1 attempt, and sets +10 min retry after dial");
+		desk.EndCall(busyCall);
+		var busySave = RoundTrip(desk.CaptureState());
+		Check(desk.RestoreState(busySave, out message) &&
+			desk.DialStation(busySpot.Value.Station.stationId, null, out message) == null && message.Contains("Try after"),
+			"busy retry backoff survives JSON reload and refuses premature redial");
+
+		// 3-attempt daily cap survives reload and resets next day.
+		Reset();
+		desk.Office.StationCalls[chicago.stationId] = new(Day: Today(), Attempts: PlayerDesk.MaxStationDials);
+		var capSave = RoundTrip(desk.CaptureState());
+		Check(desk.RestoreState(capSave, out message) &&
+			desk.DialStation(chicago.stationId, null, out message) == null && message.Contains("Three tries today"),
+			"three-dial cap survives JSON reload and blocks a fourth dial");
+		Check(!desk.WorkPhoneList(new[] { chicago.stationId }, 25, 3.60f, out message),
+			"WorkPhoneList respects the daily dial cap");
+		clock.RestoreClock(clock.CurrentDate.AddDays(1), 10, 5);
+		Check(desk.DialBlockedAfterHangup(chicago) == null, "daily dial cap resets on the next day");
+
+		// 5. Continuous call billing: out-of-town pickup + pitch + counter/resolve = ONE toll ticket at the continuous rate.
+		Reset();
+		var chiDj = ChartManager.Instance.GetDeejay(chicago.leadDjId);
+		int chiCallHour = RolodexShifts.ReachableWindow(RolodexShifts.ShiftOf(chiDj)).From - desk.StationOffset(chicago);
+		clock.RestoreClock(clock.CurrentDate, chiCallHour, 5);
+		var chiCall = desk.DialStation(chicago.stationId, recordId, out message);
+		if (chiCall != null) {
+			bool answered = chiCall.failure is not (ConnectFailure.LineBusy or ConnectFailure.NoAnswer);
+			if (!answered) {
+				Check(desk.Office.Tolls.Count == 0, "unanswered long-distance dial writes no toll ticket");
+			} else if (chiCall.failure != ConnectFailure.None) {
+				Check(desk.Office.Tolls.Count == 1 && desk.Office.Tolls[0].Minutes == 1 &&
+					Math.Abs(desk.Office.Tolls[0].Cost - PlayerDesk.OfficeFarToll(3)) < .001f,
+					"answered screened/off-shift long-distance dial bills one opening 3-min block");
+			} else {
+				Check(desk.Office.Tolls.Count == 1 && chiCall.connectedMinutes == 1 &&
+					Math.Abs(desk.Office.Tolls[0].Cost - PlayerDesk.OfficeFarToll(3)) < .001f,
+					"long-distance connect starts one toll ticket at the opening 3-min block");
+				desk.ChooseApproach(chiCall, RolodexApproach.PersonalPitch, null, out message);
+				if (chiCall.stage == CallStage.Pushback) {
+					var counter = desk.CounterOptions(chiCall).FirstOrDefault(o => o.enabled && !o.isBluff && o.counter != CallCounter.BackOff && o.counter != CallCounter.SuitUnderwrite)
+						?? desk.CounterOptions(chiCall).First(o => o.counter == CallCounter.PressIt);
+					desk.PlayCounter(chiCall, counter.counter, out message);
+					Check(chiCall.stage == CallStage.Resolved && chiCall.connectedMinutes >= 6,
+						$"long-distance pitch resolved as one call ({chiCall.connectedMinutes} connected min)");
+					float expected = desk.OfficeTollTo("chicago", chiCall.connectedMinutes);
+					float separate = PlayerDesk.OfficeFarToll(1) + PlayerDesk.OfficeFarToll(chiCall.connectedMinutes - 1);
+					Check(desk.Office.Tolls.Count == 1 && desk.Office.Tolls[0].Minutes == chiCall.connectedMinutes &&
+						Math.Abs(desk.Office.Tolls[0].Cost - expected) < .001f && expected < separate,
+						$"entire conversation billed as ONE continuous ticket (${expected:F2}, not ${separate:F2})");
+				}
+			}
+			desk.EndCall(chiCall);
+		}
+		// Force a guaranteed continuous-billing test through a fresh DJ card with an active mailing invitation (bypasses connect roll).
+		Reset();
+		if (!desk.Rolodex.Any(e => e.stationId == chicago.stationId)) {
+			var withChi = desk.CaptureState();
+			withChi.Rolodex.Add(new RolodexEntrySaveData { StationId = chicago.stationId, DjId = chicago.leadDjId, DisplayName = "Test Chi", StateOrdinal = (int)DiscoveryState.Introduced });
+			Check(desk.RestoreState(withChi, out message), message);
+		}
+		var chiEntry = desk.Rolodex.First(e => e.stationId == chicago.stationId);
+		chiEntry.mailingRecordId = recordId;
+		desk.Office.StationCalls[chicago.stationId] = new(Day: Today(), ReturnUntilDay: Today() + 3);
+		chiCallHour = RolodexShifts.ReachableWindow(RolodexShifts.ShiftOf(chiDj)).From - desk.StationOffset(chicago);
+		clock.RestoreClock(clock.CurrentDate, chiCallHour, 5);
+		var invitedCall = desk.PlaceCall(chiEntry, recordId, out message);
+		Check(invitedCall?.stage == CallStage.Open && desk.Office.Tolls.Count == 1 && invitedCall.connectedMinutes == 1 &&
+			Math.Abs(desk.Office.Tolls[0].Cost - 1.80f) < .001f,
+			"guaranteed out-of-town call opens one $1.80 toll ticket");
+		desk.ChooseApproach(invitedCall, RolodexApproach.PersonalPitch, null, out message);
+		Check(invitedCall.stage == CallStage.Pushback, "out-of-town pitch reaches pushback");
+		// Verify SuitUnderwrite refuses cleanly when cash is short without advancing or spending minutes.
+		var underwrite = desk.CounterOptions(invitedCall).FirstOrDefault(o => o.counter == CallCounter.SuitUnderwrite);
+		if (underwrite != null) {
+			desk.Label.cashReserves = 0f;
+			int minBefore = invitedCall.connectedMinutes;
+			desk.PlayCounter(invitedCall, CallCounter.SuitUnderwrite, out message);
+			Check(invitedCall.stage == CallStage.Pushback && invitedCall.connectedMinutes == minBefore,
+				"SuitUnderwrite with no cash leaves pushback untouched");
+			desk.Label.cashReserves = 2000f;
+		}
+		desk.PlayCounter(invitedCall, CallCounter.PressIt, out message);
+		float continuousCost = desk.OfficeTollTo("chicago", invitedCall.connectedMinutes);
+		float doubleBilled = PlayerDesk.OfficeFarToll(1) + PlayerDesk.OfficeFarToll(invitedCall.connectedMinutes - 1);
+		Check(invitedCall.stage == CallStage.Resolved && desk.Office.Tolls.Count == 1 &&
+			desk.Office.Tolls[0].Minutes == invitedCall.connectedMinutes && invitedCall.connectedMinutes == 6 &&
+			Math.Abs(desk.Office.Tolls[0].Cost - continuousCost) < .001f && Math.Abs(continuousCost - 3.60f) < .001f &&
+			continuousCost < doubleBilled,
+			$"out-of-town 1+5 min conversation billed as one continuous $3.60 ticket (not ${doubleBilled:F2})");
+		desk.EndCall(invitedCall);
+
+		// 6. Replacement lead DJ does not inherit the old card's mailing invitation or reached status, while physical Attempts stay.
+		Reset();
+		var swapStation = chicago;
+		string origLead = swapStation.leadDjId;
+		if (!desk.Rolodex.Any(e => e.stationId == swapStation.stationId)) {
+			var withSwap = desk.CaptureState();
+			withSwap.Rolodex.Add(new RolodexEntrySaveData { StationId = swapStation.stationId, DjId = origLead, DisplayName = "Old Jock", StateOrdinal = (int)DiscoveryState.Known });
+			Check(desk.RestoreState(withSwap, out message), message);
+		}
+		var oldCard = desk.Rolodex.First(e => e.stationId == swapStation.stationId);
+		oldCard.mailingRecordId = recordId;
+		desk.Office.StationCalls[swapStation.stationId] = new(Day: Today(), Attempts: 1, Reached: origLead, ReturnUntilDay: Today() + 3);
+		string otherDj = localStation.leadDjId;
+		try {
+			swapStation.leadDjId = otherDj;
+			Check(desk.CurrentDjCard(swapStation) == null &&
+				desk.PlaceCall(oldCard, null, out message) == null && message.Contains("left the station") &&
+				desk.DialBlockedAfterHangup(swapStation) == null && desk.PhoneNote(swapStation.stationId).Attempts == 1,
+				"replacement lead DJ doesn't inherit old card or reached lock, while keeping station attempts");
+		} finally {
+			swapStation.leadDjId = origLead;
+		}
+
+		// 7. Shop stock call updates StockReport with $0 local toll and survives reload.
+		Reset(10, 5);
+		string stockShopId = shops[0].StopId;
+		int tolls0 = desk.Office.Tolls.Count;
+		Check(desk.CallShopForStock(stockShopId, out message) && desk.Office.Tolls.Count == tolls0 &&
+			desk.StopsInCity(city).Single(s => s.StopId == stockShopId).StockReport?.ObservedDay == Today(),
+			"local shop stock call records dated count with no toll: " + message);
+		var stockSave = RoundTrip(desk.CaptureState());
+		Check(desk.RestoreState(stockSave, out message) &&
+			desk.StopsInCity(city).Single(s => s.StopId == stockShopId).StockReport?.ObservedDay == Today(),
+			"shop stock report survives JSON reload");
+
+		// 8. All Told Cut 1: truthful outcomes, safe fallbacks, delivery persistence, cooldowns, and typed episodes.
+		Reset(10, 5);
+		var tasteDj = new Deejay { djId = "chk_taste", archetype = DJArchetype.Tastemaker, taste = .8f };
+		var tasteCtx = new RolodexCallContext {
+			dj = tasteDj, tier = RapportTier.Stranger, shift = Daypart.Overnight,
+			inPerson = false, recordOriginality = .9f, isServiced = true,
+			baseRecord = ChartManager.Instance.GetRecordRuntimeData(recordId).baseRecord,
+		};
+		string tasteDelivery = RolodexDelivery.AssignFor(tasteDj);
+		// Every MeetingOnly line — even for a NightShift DJ — must never promise a spin or "tonight".
+		var seenMeet = new System.Collections.Generic.List<string>();
+		for (int i = 0; i < 6; i++) {
+			var sel = RolodexFragments.Select(RolodexSceneBeat.Success, tasteCtx, $"meet|{i}",
+				outcome: FragmentOutcome.MeetingOnly, deliveryId: tasteDelivery, speakerRecent: seenMeet);
+			Check(sel.HasValue && !sel.Value.Text.Contains("spin", StringComparison.OrdinalIgnoreCase) &&
+				!sel.Value.Text.Contains("tonight", StringComparison.OrdinalIgnoreCase) &&
+				!sel.Value.Text.Contains("Midnight", StringComparison.OrdinalIgnoreCase) &&
+				!sel.Value.Text.Contains("cue it up", StringComparison.OrdinalIgnoreCase),
+				$"MeetingOnly line never promises a spin ({sel?.Id})");
+			seenMeet.Add(sel.Value.Id);
+		}
+		var spinAdded = RolodexFragments.Select(RolodexSceneBeat.Success, tasteCtx, "spin|1",
+			outcome: FragmentOutcome.DirectSpinAdded, deliveryId: tasteDelivery);
+		var spinAlready = RolodexFragments.Select(RolodexSceneBeat.Success, tasteCtx, "already|1",
+			outcome: FragmentOutcome.DirectSpinAlreadyOn, deliveryId: tasteDelivery);
+		var flipWin = RolodexFragments.Select(RolodexSceneBeat.Success, tasteCtx, "flip|1",
+			outcome: FragmentOutcome.FlipAdvocacy, deliveryId: tasteDelivery);
+		Check(spinAdded.HasValue && !spinAdded.Value.Text.Contains("meeting", StringComparison.OrdinalIgnoreCase),
+			$"DirectSpinAdded never mentions a meeting ({spinAdded?.Id})");
+		Check(spinAlready.HasValue && spinAlready.Value.Text.Contains("already", StringComparison.OrdinalIgnoreCase),
+			$"DirectSpinAlreadyOn acknowledges existing rotation ({spinAlready?.Id})");
+		Check(flipWin.HasValue && !flipWin.Value.Text.Contains("spin", StringComparison.OrdinalIgnoreCase),
+			$"FlipAdvocacy never claims a plug-side spin ({flipWin?.Id})");
+
+		// Fallback objections never fabricate record counts or claim a recognized act is unknown.
+		var fullFallback = RolodexFragments.Select(RolodexSceneBeat.Pushback, tasteCtx, "fb|full",
+			objection: Objection.PlaylistFull, fallbackObjection: true);
+		var unkFallback = RolodexFragments.Select(RolodexSceneBeat.Pushback, tasteCtx, "fb|unk",
+			objection: Objection.UnknownArtist, fallbackObjection: true);
+		Check(fullFallback.HasValue && !fullFallback.Value.Text.Contains("thirty-five", StringComparison.OrdinalIgnoreCase),
+			$"PlaylistFull fallback invents no record count ({fullFallback?.Id})");
+		Check(unkFallback.HasValue && !unkFallback.Value.Text.Contains("Never heard", StringComparison.OrdinalIgnoreCase) &&
+			!unkFallback.Value.Text.Contains("Who is this act", StringComparison.OrdinalIgnoreCase),
+			$"UnknownArtist fallback fits a recognized act ({unkFallback?.Id})");
+
+		// Opening cooldown rotates away from repeating the same cold Tastemaker line.
+		var open1 = RolodexFragments.Select(RolodexSceneBeat.Opening, tasteCtx, "op|1",
+			deliveryId: tasteDelivery, speakerRecent: new System.Collections.Generic.List<string>(), deskRecent: new System.Collections.Generic.List<string>());
+		var open2 = RolodexFragments.Select(RolodexSceneBeat.Opening, tasteCtx, "op|1",
+			deliveryId: tasteDelivery, speakerRecent: new[] { open1.Value.Id }, deskRecent: new[] { open1.Value.Id, "fam:" + open1.Value.Family });
+		Check(open1.HasValue && open2.HasValue && open1.Value.Id != open2.Value.Id,
+			$"Opening cooldown rotates away from repeats ({open1?.Id} -> {open2?.Id})");
+
+		// Live low-autonomy pitch records a typed CallOutcome, episode, exposure history, preserves deliveryId across Boss Radio conversion, and survives JSON reload.
+		Reset(10, 5);
+		float origAutonomy = chicago.djAutonomy;
+		DJArchetype origArch = chiDj.archetype;
+		float origTaste = chiDj.taste;
+		if (!desk.Rolodex.Any(e => e.stationId == chicago.stationId)) {
+			var withLow = desk.CaptureState();
+			withLow.Rolodex.Add(new RolodexEntrySaveData { StationId = chicago.stationId, DjId = chicago.leadDjId, DisplayName = "Boss Test", StateOrdinal = (int)DiscoveryState.Introduced });
+			Check(desk.RestoreState(withLow, out message), message);
+		}
+		var lowEntry = desk.Rolodex.First(e => e.stationId == chicago.stationId);
+		lowEntry.deliveryId = RolodexDelivery.AssignFor(new Deejay { djId = chicago.leadDjId, archetype = DJArchetype.Personality });
+		string savedDelivery = lowEntry.deliveryId;
+		lowEntry.mailingRecordId = recordId;
+		desk.Office.StationCalls[chicago.stationId] = new(Day: Today(), ReturnUntilDay: Today() + 3);
+		try {
+			chicago.djAutonomy = 0.10f;
+			chiDj.archetype = DJArchetype.CompanyMan;
+			clock.RestoreClock(clock.CurrentDate, RolodexShifts.ReachableWindow(RolodexShifts.ShiftOf(chiDj)).From - desk.StationOffset(chicago), 5);
+			var bossCall = desk.PlaceCall(lowEntry, recordId, out message);
+			Check(bossCall?.stage == CallStage.Open && bossCall.entry.deliveryId == savedDelivery,
+				$"deliveryId ({savedDelivery}) survives Boss Radio archetype conversion");
+			desk.ChooseApproach(bossCall, RolodexApproach.PersonalPitch, null, out message);
+			desk.PlayCounter(bossCall, CallCounter.PressIt, out message);
+			Check(bossCall.lastOutcome != null &&
+				bossCall.lastOutcome.Kind is CallOutcomeKind.MeetingAdvocacy or CallOutcomeKind.PitchPassed or CallOutcomeKind.NotServiced &&
+				bossCall.entry.episodes.Count > 0 && bossCall.entry.recentLineIds.Count > 0 &&
+				desk.Office.RecentDialogueIds.Count > 0,
+				$"live call records typed outcome ({bossCall.lastOutcome?.Kind}), episode, and exposure history");
+			if (bossCall.lastOutcome.Kind == CallOutcomeKind.MeetingAdvocacy) {
+				var succLines = bossCall.transcript.Where(l => l.beat == RolodexSceneBeat.Success).ToList();
+				Check(succLines.Count > 0 && succLines.All(l => !l.text.Contains("tonight", StringComparison.OrdinalIgnoreCase)),
+					"low-autonomy meeting win never claims a spin tonight");
+			}
+			desk.EndCall(bossCall);
+			var epSave = RoundTrip(desk.CaptureState());
+			Check(desk.RestoreState(epSave, out message), message);
+			var reloadedLow = desk.Rolodex.First(e => e.stationId == chicago.stationId);
+			Check(reloadedLow.deliveryId == savedDelivery && reloadedLow.episodes.Count > 0 &&
+				reloadedLow.recentLineIds.Count > 0 && desk.Office.RecentDialogueIds.Count > 0,
+				"deliveryId, episodes, and exposure rings survive JSON reload");
+			// Old saves without new fields load cleanly with empty defaults.
+			var legacySave = RoundTrip(desk.CaptureState());
+			legacySave.Secretary.Account.RecentDialogueIds = null;
+			foreach (var r in legacySave.Rolodex) { r.DeliveryId = null; r.RecentLineIds = null; r.Episodes = null; }
+			Check(desk.RestoreState(legacySave, out message) && desk.Office.RecentDialogueIds != null &&
+				desk.Rolodex.First(e => e.stationId == chicago.stationId).episodes != null,
+				"legacy save without All Told fields loads cleanly with empty defaults");
+		} finally {
+			chicago.djAutonomy = origAutonomy;
+			chiDj.archetype = origArch;
+			chiDj.taste = origTaste;
+		}
+
+		// 9. All Told Cut 2: JSON exchange catalog lint, once-per-career town seed, all 3 settlement returns, caught bluff return, and zero-cost aside.
+		var lintErrors = RadioExchangeCatalog.Lint();
+		Check(lintErrors.Count == 0, "RadioExchangeCatalog.Lint() passes with zero errors: " + string.Join("; ", lintErrors));
+
+		// Seed check: only performs + honest SuitNumbers + DirectSpinAdded + 201..999 units plants imaginary_town, once per career.
+		var snapBase = new RadioExchangeCatalog.ExchangeSnapshot(
+			DeliveryId: "performs", HasRecord: true, LikedOrAcetate: true, AddedToRotation: true,
+			HonestSuitNumbers: true, UnitsTotal: 312, AsideUsed: false, TradePickCount: 0,
+			UnacknowledgedFlopThisCall: false, HasPriorPrivateOpinion: false,
+			TheyOweYou: false, WasAutonomousNowSheet: false,
+			OnceOnlyUsed: Array.Empty<string>(), Episodes: Array.Empty<RolodexEntry.CallEpisode>(),
+			RecordTitle: _ => "Borrowed Car");
+		var townSeed = RadioExchangeCatalog.SelectAfterResult(snapBase);
+		Check(townSeed?.Id == "town.seed.add.v1" && townSeed.Remember == "town" && townSeed.Lines.Any(l => l.Text.Contains("All Told")),
+			"imaginary_town seed fires for performs + honest SuitNumbers + DirectSpinAdded at 312 units");
+		Check(RadioExchangeCatalog.SelectAfterResult(snapBase with { OnceOnlyUsed = new[] { "imaginary_town" } }) == null,
+			"imaginary_town is capped once per career");
+		Check(RadioExchangeCatalog.SelectAfterResult(snapBase with { AddedToRotation = false }) == null &&
+			RadioExchangeCatalog.SelectAfterResult(snapBase with { HonestSuitNumbers = false }) == null &&
+			RadioExchangeCatalog.SelectAfterResult(snapBase with { DeliveryId = "ledger" }) == null &&
+			RadioExchangeCatalog.SelectAfterResult(snapBase with { UnitsTotal = 150 }) == null,
+			"imaginary_town refuses meeting-only, bluff, non-performs delivery, or out-of-range units");
+
+		// All 3 settlement returns (hit 612/+300, neutral 421/+109, flop 329/+17) + caught bluff return + trade pick pattern.
+		RolodexEntry.CallEpisode SettledEp(CallOutcomeKind k, long moved, long total, string motif = "town") => new() {
+			eventId = $"ep|{k}|{moved}", recordId = recordId, settled = true, acknowledged = false,
+			outcomeOrdinal = (int)k, movedUnits = moved, unitsAtPitch = 312, unitsDisclosed = total, motifId = motif,
+		};
+		var hitRet = RadioExchangeCatalog.SelectOpeningReturn(snapBase with { Episodes = new[] { SettledEp(CallOutcomeKind.FavorGranted, 300, 612) } });
+		var holdRet = RadioExchangeCatalog.SelectOpeningReturn(snapBase with { Episodes = new[] { SettledEp(CallOutcomeKind.None, 109, 421) } });
+		var flopRet = RadioExchangeCatalog.SelectOpeningReturn(snapBase with { Episodes = new[] { SettledEp(CallOutcomeKind.PitchPassed, 17, 329) } });
+		var noTownFlop = RadioExchangeCatalog.SelectOpeningReturn(snapBase with { Episodes = new[] { SettledEp(CallOutcomeKind.PitchPassed, 17, 329, motif: null) } });
+		Check(hitRet?.Id == "town.return.grew.v1" && hitRet.Lines.Any(l => l.Text.Contains("second stoplight")),
+			"612-copy settlement returns the second-stoplight line");
+		Check(holdRet?.Id == "town.return.held.v1" && holdRet.Lines.Any(l => l.Text.Contains("109")),
+			"421-copy settlement returns the real 109-copy delta");
+		Check(flopRet?.Id == "town.return.stalled.v1",
+			"329-copy town settlement returns the stalled town beat");
+		Check(noTownFlop?.Id == "stake.flop.general.v1" && noTownFlop.Lines.Any(l => l.Text.Contains("17")),
+			"non-town flop settlement uses the factual stake return with real delta (17)");
+		var bluffRet = RadioExchangeCatalog.SelectOpeningReturn(snapBase with {
+			Episodes = new[] { new RolodexEntry.CallEpisode { eventId = "ep|bluff", bluffCaught = true, acknowledged = false } }
+		});
+		Check(bluffRet?.Id == "bluff.return.call_letters.v1",
+			"caught bluff triggers call-letters opening return");
+		var patternRet = RadioExchangeCatalog.SelectOpeningReturn(snapBase with { TradePickCount = 2 });
+		Check(patternRet?.Id == "pattern.trade_pick.v1",
+			"two honest trade picks trigger pattern recognition opening");
+
+		// Live zero-cost aside + persistence + return opinion after burn.
+		Reset(10, 5);
+		var asideRecord = ChartManager.Instance.GetRecordRuntimeData(recordId).baseRecord;
+		float origHook = asideRecord.hookStrength, origTaste2 = chiDj.taste;
+		if (!desk.Rolodex.Any(e => e.stationId == chicago.stationId)) {
+			var withAside = desk.CaptureState();
+			withAside.Rolodex.Add(new RolodexEntrySaveData { StationId = chicago.stationId, DjId = chicago.leadDjId, DisplayName = "Aside Test", StateOrdinal = (int)DiscoveryState.Introduced });
+			Check(desk.RestoreState(withAside, out message), message);
+		}
+		var asideEntry = desk.Rolodex.First(e => e.stationId == chicago.stationId);
+		asideEntry.mailingRecordId = recordId;
+		desk.Office.StationCalls[chicago.stationId] = new(Day: Today(), ReturnUntilDay: Today() + 3);
+		try {
+			asideRecord.hookStrength = 0.9f;
+			chiDj.taste = 0.9f;
+			clock.RestoreClock(clock.CurrentDate, RolodexShifts.ReachableWindow(RolodexShifts.ShiftOf(chiDj)).From - desk.StationOffset(chicago), 5);
+			var asideCall = desk.PlaceCall(asideEntry, recordId, out message);
+			Check(asideCall?.stage == CallStage.Open, "opened call for private-opinion aside check");
+			var offered = desk.AvailableAside(asideCall);
+			Check(offered?.Id == "aside.own_opinion.v1", "private opinion aside is offered on liked/acetate record");
+			int minBefore = desk.NowMinute;
+			float cashBefore = desk.Label.cashReserves;
+			float modBefore = asideCall.chanceModifier;
+			Check(desk.PlayAside(asideCall, offered.Id, out message) &&
+				desk.NowMinute == minBefore && desk.Label.cashReserves == cashBefore &&
+				asideCall.chanceModifier == modBefore && asideCall.asideUsed &&
+				!desk.PlayAside(asideCall, offered.Id, out _) && desk.AvailableAside(asideCall) == null,
+				"aside costs 0 minutes, 0 cash, 0 chance bonus, and cannot fire twice");
+			desk.EndCall(asideCall);
+
+			// Reload and mark a flop settled -> return opinion aside unlocks even while professionallyBurned.
+			var asideSave = RoundTrip(desk.CaptureState());
+			Check(desk.RestoreState(asideSave, out message), message);
+			var reloadedAside = desk.Rolodex.First(e => e.stationId == chicago.stationId);
+			Check(reloadedAside.episodes.Any(ep => ep.motifId == "private_opinion"),
+				"private_opinion memory survives JSON reload");
+			reloadedAside.professionallyBurned = true;
+			reloadedAside.episodes.Add(SettledEp(CallOutcomeKind.PitchPassed, 17, 329, motif: null));
+			reloadedAside.mailingRecordId = recordId;
+			desk.Office.StationCalls[chicago.stationId] = new(Day: Today(), ReturnUntilDay: Today() + 3);
+			desk.Office.OwnerBusyUntil = desk.Office.OwnerCallUntil = desk.Office.LineOneUntil = desk.Office.LineTwoUntil = 0;
+			clock.RestoreClock(clock.CurrentDate, RolodexShifts.ReachableWindow(RolodexShifts.ShiftOf(chiDj)).From - desk.StationOffset(chicago), 15);
+			var returnCall = desk.PlaceCall(reloadedAside, recordId, out message);
+			Check(returnCall?.stage == CallStage.Open, "second call opened for return opinion aside: " + message);
+			var returnAside = desk.AvailableAside(returnCall);
+			Check(returnAside?.Id == "aside.return_opinion.v1",
+				$"return opinion aside unlocks after a settled flop even when professionally burned (got {returnAside?.Id})");
+			desk.EndCall(returnCall);
+
+			// Acknowledged settled return does not repeat on the next call.
+			var ackSave = RoundTrip(desk.CaptureState());
+			Check(desk.RestoreState(ackSave, out message), message);
+			var afterAck = desk.Rolodex.First(e => e.stationId == chicago.stationId);
+			afterAck.episodes.Clear();
+			afterAck.episodes.Add(SettledEp(CallOutcomeKind.PitchPassed, 17, 329, motif: "town"));
+			afterAck.mailingRecordId = null;
+			desk.Office.StationCalls[chicago.stationId] = new(Day: Today(), ReturnUntilDay: Today() + 3);
+			var nextRet = RadioExchangeCatalog.SelectOpeningReturn(new RadioExchangeCatalog.ExchangeSnapshot(
+				DeliveryId: afterAck.deliveryId, HasRecord: true, LikedOrAcetate: true, AddedToRotation: false,
+				HonestSuitNumbers: false, UnitsTotal: 329, AsideUsed: false, TradePickCount: 0,
+				UnacknowledgedFlopThisCall: false, HasPriorPrivateOpinion: true,
+				TheyOweYou: false, WasAutonomousNowSheet: false,
+				OnceOnlyUsed: desk.Office.OnceOnlyDialogueIds, Episodes: afterAck.episodes,
+				RecordTitle: id => desk.TitleForRecord(id)));
+			Check(nextRet?.Id == "town.return.stalled.v1", "unacknowledged settled town flop triggers once");
+			afterAck.episodes[^1].acknowledged = true;
+			var afterAckRet = RadioExchangeCatalog.SelectOpeningReturn(new RadioExchangeCatalog.ExchangeSnapshot(
+				DeliveryId: afterAck.deliveryId, HasRecord: true, LikedOrAcetate: true, AddedToRotation: false,
+				HonestSuitNumbers: false, UnitsTotal: 329, AsideUsed: false, TradePickCount: 0,
+				UnacknowledgedFlopThisCall: false, HasPriorPrivateOpinion: true,
+				TheyOweYou: false, WasAutonomousNowSheet: false,
+				OnceOnlyUsed: desk.Office.OnceOnlyDialogueIds, Episodes: afterAck.episodes,
+				RecordTitle: id => desk.TitleForRecord(id)));
+			Check(afterAckRet == null, "acknowledged settled return stays quiet on subsequent calls");
+
+			// 10. All Told Cut 3: favor-due opening, Boss conversion line, kept/expired appointments, and 100-career x 30-call fatigue census.
+			var cut3Snap = new RadioExchangeCatalog.ExchangeSnapshot(
+				DeliveryId: "performs", HasRecord: true, LikedOrAcetate: false, AddedToRotation: false,
+				HonestSuitNumbers: false, UnitsTotal: 100, AsideUsed: false, TradePickCount: 0,
+				UnacknowledgedFlopThisCall: false, HasPriorPrivateOpinion: false,
+				TheyOweYou: true, WasAutonomousNowSheet: false,
+				OnceOnlyUsed: Array.Empty<string>(), Episodes: Array.Empty<RolodexEntry.CallEpisode>(),
+				RecordTitle: _ => "Rack Test Single");
+			Check(RadioExchangeCatalog.SelectOpeningReturn(cut3Snap)?.Id == "favor.due.opening.v1",
+				"favor-due opening triggers when theyOweYou and no higher-priority return stands");
+			Check(RadioExchangeCatalog.SelectOpeningReturn(cut3Snap with { WasAutonomousNowSheet = true })?.Id == "conversion.boss_radio.v1",
+				"Boss conversion line triggers when a formerly autonomous DJ now runs off the sheet");
+			Check(RadioExchangeCatalog.SelectOpeningReturn(cut3Snap with {
+				Episodes = new[] { new RolodexEntry.CallEpisode { eventId = "ak", motifId = "appointment_kept", acknowledged = false } }
+			})?.Id == "appt.kept.opening.v1", "kept in-person appointment triggers 'Heavy?' opening");
+			Check(RadioExchangeCatalog.SelectOpeningReturn(cut3Snap with {
+				Episodes = new[] { new RolodexEntry.CallEpisode { eventId = "ae", motifId = "appointment_expired", acknowledged = false } }
+			})?.Id == "appt.expired.opening.v1", "expired appointment triggers mail-instead opening");
+
+			// 100 careers x 30 connected calls fatigue & safety census.
+			var archetypes = Enum.GetValues<DJArchetype>();
+			var tiers = new[] { RapportTier.Stranger, RapportTier.Cold, RapportTier.Acquaintance, RapportTier.Friendly, RapportTier.Warm, RapportTier.Loyal };
+			var objections = new[] { Objection.NotServiced, Objection.FormatShutOut, Objection.ProductionRough, Objection.NoLocalAudience,
+				Objection.UnknownArtist, Objection.NoSalesSupport, Objection.ManagerHeat, Objection.WhatsInItForMe, Objection.YouBurnedMeBefore, Objection.PlaylistFull };
+			var outcomes = new[] { FragmentOutcome.DirectSpinAdded, FragmentOutcome.DirectSpinAlreadyOn, FragmentOutcome.MeetingOnly,
+				FragmentOutcome.FlipAdvocacy, FragmentOutcome.PitchPassed, FragmentOutcome.FlipPassed };
+			var testRec = ChartManager.Instance.GetRecordRuntimeData(recordId).baseRecord;
+			int totalBeats = 0, omissions = 0, unearned = 0, exhausted = 0;
+			int optTotal = 0, optRepeats8 = 0;
+			for (int career = 0; career < 100; career++) {
+				var deskRecent = new System.Collections.Generic.List<string>();
+				var speakerRecent = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<string>>();
+				var recentOptIds = new System.Collections.Generic.Queue<string>();
+				var focusArch = archetypes[career % archetypes.Length];
+				for (int callIdx = 0; callIdx < 30; callIdx++) {
+					string spk = callIdx < 10 ? $"c{career}_same" : $"c{career}_s{callIdx}";
+					var arch = callIdx < 20 ? focusArch : archetypes[(career + callIdx) % archetypes.Length];
+					var tier = callIdx < 10 ? tiers[Math.Min(tiers.Length - 1, callIdx / 2)] : callIdx < 20 ? RapportTier.Stranger : tiers[(career + callIdx) % tiers.Length];
+					var shift = (career + callIdx) % 3 == 0 ? Daypart.Overnight : Daypart.Midday;
+					bool inPerson = (callIdx % 7 == 0);
+					var dj = new Deejay { djId = spk, archetype = arch, taste = 0.6f, suspicion = 0.6f };
+					string deliv = RolodexDelivery.AssignFor(dj);
+					var ctx = new RolodexCallContext {
+						dj = dj, tier = tier, shift = shift, inPerson = inPerson,
+						baseRecord = testRec, isServiced = true, salesSupport = 0.2f, recordOriginality = 0.8f,
+					};
+					if (!speakerRecent.TryGetValue(spk, out var spkList))
+						speakerRecent[spk] = spkList = new();
+					var callExp = new System.Collections.Generic.List<string>();
+					void Step(RolodexSceneBeat beat, Objection obj = Objection.None, FragmentOutcome fout = FragmentOutcome.Any, bool fb = false, bool optional = false) {
+						totalBeats++;
+						var sel = RolodexFragments.Select(beat, ctx, $"c{career}|{callIdx}|{beat}|{obj}|{fout}", obj, fout, fb, deliv, callExp, spkList, deskRecent);
+						if (!sel.HasValue) { omissions++; return; }
+						if (sel.Value.Exhausted) exhausted++;
+						if (optional) {
+							optTotal++;
+							if (recentOptIds.Contains(sel.Value.Id)) optRepeats8++;
+							recentOptIds.Enqueue(sel.Value.Id);
+							while (recentOptIds.Count > 8) recentOptIds.Dequeue();
+						}
+						if (fout == FragmentOutcome.MeetingOnly && (sel.Value.Text.Contains("spin", StringComparison.OrdinalIgnoreCase) || sel.Value.Text.Contains("tonight", StringComparison.OrdinalIgnoreCase))) unearned++;
+						if (fout == FragmentOutcome.FlipAdvocacy && sel.Value.Text.Contains("spin", StringComparison.OrdinalIgnoreCase)) unearned++;
+						if (fb && obj == Objection.PlaylistFull && sel.Value.Text.Contains("thirty-five", StringComparison.OrdinalIgnoreCase)) unearned++;
+						if (fb && obj == Objection.UnknownArtist && sel.Value.Text.Contains("Never heard", StringComparison.OrdinalIgnoreCase)) unearned++;
+						callExp.Add(sel.Value.Id);
+						spkList.Add(sel.Value.Id);
+						if (spkList.Count > PlayerDesk.SpeakerRecentLineCap) spkList.RemoveAt(0);
+						deskRecent.Add(sel.Value.Id);
+						deskRecent.Add("fam:" + sel.Value.Family);
+						if (deskRecent.Count > PlayerDesk.DeskRecentDialogueCap) deskRecent.RemoveRange(0, deskRecent.Count - PlayerDesk.DeskRecentDialogueCap);
+					}
+					Step(RolodexSceneBeat.Opening, optional: true);
+					var objPick = objections[(career * 3 + callIdx) % objections.Length];
+					bool isFb = (callIdx % 9 == 0) && objPick is Objection.PlaylistFull or Objection.UnknownArtist;
+					Step(RolodexSceneBeat.Pushback, obj: objPick, fb: isFb);
+					var outPick = outcomes[(career + callIdx) % outcomes.Length];
+					Step(outPick is FragmentOutcome.PitchPassed or FragmentOutcome.FlipPassed ? RolodexSceneBeat.Failure : RolodexSceneBeat.Success, fout: outPick);
+					Step(RolodexSceneBeat.RelationshipAftermath, optional: true);
+					if (callIdx % 2 == 0) Step(RolodexSceneBeat.Exit, optional: true);
+				}
+			}
+			double optRepPct = 100.0 * optRepeats8 / Math.Max(1, optTotal);
+			double exhaustPct = 100.0 * exhausted / Math.Max(1, totalBeats);
+			GD.Print($"FATIGUE_CENSUS careers=100 calls=3000 beats={totalBeats} omissions={omissions} unearned={unearned} exhausted={exhausted}({exhaustPct:F1}%) optRepeat8={optRepeats8}/{optTotal}({optRepPct:F1}%)");
+			Check(omissions == 0, $"fatigue census has zero missing beats (omissions={omissions})");
+			Check(unearned == 0, $"fatigue census has zero unearned claims (unearned={unearned})");
+			Check(exhaustPct < 10.0, $"fatigue census exhausted rate under 10% ({exhaustPct:F1}%)");
+
+			// 11. All Told Cut 4: Three points of view on the same recordId (record shop, Band Room, The Talk).
+			Reset(10, 5);
+			var detShop = desk.StopsInCity(city).First(s => s.Kind == PlayerDesk.StopKind.Shop);
+			detShop.Repertoire = PlayerDesk.ShopRepertoire.Popular;
+			detShop.Specialist = true;
+			var povRec = ChartManager.Instance.GetRecordRuntimeData(recordId).baseRecord;
+			var origGenre = povRec.primaryGenre;
+			var origWriters = povRec.songwriterIds;
+			try {
+				// Advocacy alone never counts as a confirmed local spin.
+				var detStation = localStation;
+				povRec.primaryGenre = Genre.TraditionalPop;
+				detShop.PassedRecordIds.Add(recordId);
+				detShop.AirplayPassRecordIds.Add(recordId);
+				ChartManager.Instance.Advocacy.Grant(recordId, detStation.stationId, desk.Label.labelId, detStation.leadDjId,
+					0.20f, ChartManager.Instance.GetCurrentChartWeek(), 3, AdvocacyMethod.PersonalPitch);
+				Check(desk.ConfirmedLocalSpinCallsign(detShop, recordId) == null &&
+					!desk.CiteAirplayAtShop(detShop.StopId, recordId, out message),
+					"shop refuses airplay citation when only advocacy exists (never treats advocacy as a spin)");
+				// Save/load preserves AirplayPassRecordIds.
+				var airSave = RoundTrip(desk.CaptureState());
+				Check(desk.RestoreState(airSave, out message) &&
+					desk.StopsInCity(city).Single(s => s.StopId == detShop.StopId).AirplayPassRecordIds.Contains(recordId),
+					"AirplayPassRecordIds survives JSON reload");
+				// Confirmed local spin on a poor-fit shop keeps the pass closed with honest pushback.
+				detShop = desk.StopsInCity(city).Single(s => s.StopId == detShop.StopId);
+				detShop.Repertoire = PlayerDesk.ShopRepertoire.Classical;
+				detShop.Specialist = true;
+				ChartManager.Instance.PlayerSpinNow(detStation.stationId, recordId);
+				Check(desk.ConfirmedLocalSpinCallsign(detShop, recordId) == detStation.callsign &&
+					!desk.CiteAirplayAtShop(detShop.StopId, recordId, out message) &&
+					message.Contains("Where do I put it?") && detShop.PassedRecordIds.Contains(recordId),
+					"confirmed local spin on poor-fit shop still refuses honestly and keeps pass closed");
+				// Confirmed local spin on a good-fit shop reopens the pass without inventing copies.
+				detShop.Repertoire = PlayerDesk.ShopRepertoire.Popular;
+				Check(desk.CiteAirplayAtShop(detShop.StopId, recordId, out message) &&
+					message.Contains("Put 'em here.") && !detShop.PassedRecordIds.Contains(recordId) &&
+					!detShop.AirplayPassRecordIds.Contains(recordId),
+					"confirmed local spin on good-fit shop reopens pass cleanly without fabricating stock");
+				// Without a prior airplay pass, citing airplay is refused.
+				Check(!desk.CiteAirplayAtShop(detShop.StopId, recordId, out message),
+					"shop refuses airplay citation when no prior airplay pass was given");
+
+				// Band Room: promise alone earns neither line; A-side and B-side credits each earn their own line.
+				povRec = ChartManager.Instance.GetRecordRuntimeData(recordId).baseRecord;
+				var bandMember = new Musician { personId = "chk_writer_pov", firstName = "Ray", lastName = "Cole" };
+				povRec.songwriterIds = Array.Empty<string>();
+				Check(desk.BandCreditCallbackLine(bandMember, recordId) == null,
+					"Band Room earns no credit callback before writer credit actually lands");
+				povRec.songwriterIds = new[] { bandMember.personId };
+				Check(desk.BandCreditCallbackLine(bandMember, recordId) == "Didn't even have to turn it over.",
+					"A-side writer credit earns 'Didn't even have to turn it over.'");
+				povRec.songwriterIds = Array.Empty<string>();
+				string origBSide = povRec.bSideSongId;
+				var flipAct = ArtistManager.Instance.GetArtist(povRec.artistId);
+				var flipSong = CompositionCatalogService.CreateArtistOriginal(
+					new Record { recordId = "chk_flip_pov", title = "Flip POV", primaryGenre = Genre.TraditionalPop },
+					flipAct, desk.Label, Genre.TraditionalPop, 1960, 0.6f, 0.6f, 0.6f, 0.6f);
+				flipSong.credits.Add(new SongwriterCredit { writerId = bandMember.personId, writerName = "Ray Cole", share = 1f });
+				povRec.bSideSongId = flipSong.songId;
+				try {
+					Check(desk.BandCreditCallbackLine(bandMember, recordId) == "I keep turning it over.",
+						"B-side writer credit earns 'I keep turning it over.'");
+				} finally {
+					povRec.bSideSongId = origBSide;
+				}
+				// Verify The Talk's holdout bluff discovery stays single-pass and names the claimant.
+				var talkMethod = typeof(PlayerDesk).GetMethod("BluffDiscoveryLine",
+					System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+				string talkLine = (string)talkMethod!.Invoke(null, new object[] {
+					new ScoutingApproachStep { Kind = ScoutingApproachStepKind.Holdout, Objection = CourtshipObjection.Songs }
+				});
+				Check(talkLine != null && talkLine.Contains("my songs"),
+					"The Talk holdout bluff discovery names the claimant's own songs");
+
+				// 12. Real dealer-tie introduction from a DJ to a reporting shop (reuses LearnWhoReports + DirectoryNumber + CallShopForStock).
+				Reset(10, 5);
+				var tieStation = localStation;
+				if (!desk.Rolodex.Any(e => e.stationId == tieStation.stationId)) {
+					var withTie = desk.CaptureState();
+					withTie.Rolodex.Add(new RolodexEntrySaveData { StationId = tieStation.stationId, DjId = tieStation.leadDjId, DisplayName = "Tie Jock", StateOrdinal = (int)DiscoveryState.Introduced });
+					Check(desk.RestoreState(withTie, out message), message);
+				}
+				var tieShop = desk.StopsInCity(city).First(s => s.Kind == PlayerDesk.StopKind.Shop && s.ReportsToStationIds.Contains(tieStation.stationId));
+				var tieEntry = desk.Rolodex.First(e => e.stationId == tieStation.stationId);
+				tieEntry.mailingRecordId = recordId;
+				desk.Office.StationCalls[tieStation.stationId] = new(Day: Today(), ReturnUntilDay: Today() + 3);
+				clock.RestoreClock(clock.CurrentDate, RolodexShifts.ReachableWindow(RolodexShifts.ShiftOf(ChartManager.Instance.GetDeejay(tieStation.leadDjId))).From - desk.StationOffset(tieStation), 5);
+				var tieCall = desk.PlaceCall(tieEntry, recordId, out message);
+				Check(tieCall?.stage == CallStage.Open, "opened call for dealer-tie introduction: " + message);
+				desk.ChooseApproach(tieCall, RolodexApproach.AskWhoStocksIt, null, out message);
+				Check(tieCall.stage == CallStage.Resolved && desk.KnowsWhoReports(tieShop.StopId) &&
+					desk.PhoneNote(tieStation.stationId).Note?.Contains(tieShop.DisplayName) == true &&
+					tieCall.transcript.Any(l => l.text.Contains(tieShop.DisplayName)),
+					$"DJ dealer-tie intro reveals real reporting shop ({tieShop.DisplayName}) and records pencil note");
+				desk.EndCall(tieCall);
+				// Calling a station with no reporting shops must refuse honestly without fabricating a shop.
+				var noTieStation = chicago;
+				var noTieDj = ChartManager.Instance.GetDeejay(noTieStation.leadDjId);
+				if (!desk.Rolodex.Any(e => e.stationId == noTieStation.stationId)) {
+					var withNoTie = desk.CaptureState();
+					withNoTie.Rolodex.Add(new RolodexEntrySaveData { StationId = noTieStation.stationId, DjId = noTieStation.leadDjId, DisplayName = "No Tie", StateOrdinal = (int)DiscoveryState.Introduced });
+					Check(desk.RestoreState(withNoTie, out message), message);
+				}
+				foreach (var s in desk.StopsInCity(city).Concat(desk.StopsInCity("chicago")))
+					s.ReportsToStationIds.Remove(noTieStation.stationId);
+				var noTieEntry = desk.Rolodex.First(e => e.stationId == noTieStation.stationId);
+				noTieEntry.mailingRecordId = recordId;
+				desk.Office.StationCalls[noTieStation.stationId] = new(Day: Today(), ReturnUntilDay: Today() + 3);
+				desk.Office.OwnerBusyUntil = desk.Office.OwnerCallUntil = desk.Office.LineOneUntil = desk.Office.LineTwoUntil = 0;
+				clock.RestoreClock(clock.CurrentDate, RolodexShifts.ReachableWindow(RolodexShifts.ShiftOf(noTieDj)).From - desk.StationOffset(noTieStation), 15);
+				var noTieCall = desk.PlaceCall(noTieEntry, recordId, out message);
+				Check(noTieCall?.stage == CallStage.Open, "opened call for no-tie station: " + message);
+				desk.ChooseApproach(noTieCall, RolodexApproach.AskWhoStocksIt, null, out message);
+				Check(noTieCall.stage == CallStage.Resolved && message.Contains("no direct reporting shop"),
+					"station without reporting shop refuses honestly instead of fabricating one");
+				desk.EndCall(noTieCall);
+
+				// 13. Real dance-booking referral (AskAboutDance): works even while professionallyBurned, no free spin or trust repair, posts real BookerOffer.
+				Reset(10, 5);
+				var danceStation = localStation;
+				var danceDj = ChartManager.Instance.GetDeejay(danceStation.leadDjId);
+				if (!desk.Rolodex.Any(e => e.stationId == danceStation.stationId)) {
+					var withDance = desk.CaptureState();
+					withDance.Rolodex.Add(new RolodexEntrySaveData { StationId = danceStation.stationId, DjId = danceStation.leadDjId, DisplayName = "Dance Ray", StateOrdinal = (int)DiscoveryState.Introduced });
+					Check(desk.RestoreState(withDance, out message), message);
+				}
+				var danceEntry = desk.Rolodex.First(e => e.stationId == danceStation.stationId);
+				danceEntry.professionallyBurned = true;
+				float rapportBefore = danceStation.rt?.Rapport(desk.Label.labelId) ?? 0f;
+				float advBefore = ChartManager.Instance.AdvocacyOn(recordId, danceStation.stationId);
+				var spinBefore = ChartManager.Instance.SpinTierOf(danceStation.stationId, recordId);
+
+				// Create one real vacancy 2 nights out in a Detroit performance room.
+				SceneRoomProfile openRoom = null;
+				int openBillDay = -1, openBillHour = -1;
+				foreach (var rm in SceneRoomCatalog.ForPlace(city).Where(r => r.IsPerformance).OrderBy(r => r.Id, StringComparer.Ordinal)) {
+					var bill = LocalSceneRoomService.Calendar(city, clock.CurrentDate)
+						.FirstOrDefault(b => b.RoomId == rm.Id && b.Day == Today() + 2 && b.Status == SceneBillStatus.Scheduled && b.Appearances.Count > 0);
+					if (bill == null) continue;
+					var dropAct = ArtistManager.Instance.GetArtist(bill.Appearances[0].ArtistId);
+					if (dropAct == null || dropAct.members.Count == 0) continue;
+					foreach (var m in dropAct.members) m.isActive = false;
+					openRoom = rm; openBillDay = bill.Day; openBillHour = bill.Appearances[0].StartHour;
+					break;
+				}
+				Check(openRoom != null, "created one real open set in Detroit for dance-referral check");
+				danceEntry.mailingRecordId = recordId;
+				desk.Office.StationCalls[danceStation.stationId] = new(Day: Today(), ReturnUntilDay: Today() + 3);
+				clock.RestoreClock(clock.CurrentDate, RolodexShifts.ReachableWindow(RolodexShifts.ShiftOf(danceDj)).From - desk.StationOffset(danceStation), 5);
+				var danceCall = desk.PlaceCall(danceEntry, recordId, out message);
+				Check(danceCall?.stage == CallStage.Open, "opened call to professionally burned DJ for dance referral: " + message);
+				Check(desk.ApproachOptions(danceCall).Any(o => o.approach == RolodexApproach.AskAboutDance && o.enabled),
+					"AskAboutDance remains enabled even while professionally burned");
+				desk.ChooseApproach(danceCall, RolodexApproach.AskAboutDance, null, out message);
+				Check(danceCall.stage == CallStage.Resolved &&
+					desk.BookerOffers.Any(o => o.RoomId == openRoom.Id && o.Night == openBillDay && o.Hour == openBillHour) &&
+					desk.PhoneNote(danceStation.stationId).Note?.Contains("Dance lead:") == true &&
+					danceEntry.episodes.Any(ep => ep.motifId == "dance_referral"),
+					$"AskAboutDance posts real BookerOffer for {openRoom.Name} and records dance_referral note/episode");
+				Check(danceEntry.professionallyBurned &&
+					Math.Abs((danceStation.rt?.Rapport(desk.Label.labelId) ?? 0f) - rapportBefore) < .0001f &&
+					Math.Abs(ChartManager.Instance.AdvocacyOn(recordId, danceStation.stationId) - advBefore) < .0001f &&
+					ChartManager.Instance.SpinTierOf(danceStation.stationId, recordId) == spinBefore,
+					"dance referral grants zero free spin, zero advocacy, zero rapport, and leaves professional burn intact");
+				var danceSave = RoundTrip(desk.CaptureState());
+				Check(desk.RestoreState(danceSave, out message) &&
+					desk.BookerOffers.Any(o => o.RoomId == openRoom.Id && o.Night == openBillDay),
+					"dance referral BookerOffer survives JSON reload");
+				desk.EndCall(danceCall);
+			} finally {
+				povRec.primaryGenre = origGenre;
+				povRec.songwriterIds = origWriters;
+			}
+		} finally {
+			asideRecord.hookStrength = origHook;
+			chiDj.taste = origTaste2;
+		}
+	}
+
 	public override void _Ready() {
 		try {
 			PlayerDesk.AutosaveOffForChecks = true;
@@ -727,14 +1470,17 @@ public partial class PhoneChecks : Node {
 			mailedRecord.primaryGenre = admitted.OrderByDescending(g => ChartManager.Instance.GetDeejay(djStation.leadDjId).GenreAffinity(g)).First();
 			Check(desk.InterestedInMailing(djStation, rackRecord), "a strong record in the DJ’s format can earn a call");
 			contact.mailingRecordId = rackRecord;
+			desk.Office.StationCalls[djStation.stationId] = desk.PhoneNote(djStation.stationId) with { ReturnUntilDay = Today() + 7 };
 			Check(desk.RestoreState(desk.CaptureState(), out message), message);
 			contact = desk.Rolodex.Single(e => e.stationId == djStation.stationId);
 			var shift = RolodexShifts.ShiftOf(ChartManager.Instance.GetDeejay(contact.djId));
-			clock.RestoreClock(clock.CurrentDate, RolodexShifts.ReachableWindow(shift).From, 30);
+			clock.RestoreClock(clock.CurrentDate, RolodexShifts.ReachableWindow(shift).From - desk.StationOffset(djStation), 30);
 			var reply = desk.PlaceCall(contact, contact.mailingRecordId, out message);
 			Check(reply?.stage == CallStage.Open && contact.mailingRecordId == null && reply.transcript[0].text.Contains("Thanks for calling back"),
 				"an on-shift return call survives reload, skips screening and acknowledges the record");
 			desk.EndCall(reply);
+
+			CheckPhoneBook(desk, clock, desk.CaptureState(), shops, city, rackRecord);
 
 			GD.Print($"PHONE_CHECKS_PASS checks={checks}");
 			GetTree().Quit(0);

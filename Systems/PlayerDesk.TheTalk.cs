@@ -118,6 +118,13 @@ public partial class PlayerDesk {
 		if (free && ManagerIdentity.Read(act, today) is { Kind: ManagerKind.Family } family)
 			opening += $" {ManagerIdentity.Introduce(family)}, handles our business.";
 		scene.Lines.Add(new CallLine { beat = RolodexSceneBeat.Opening, speaker = who, text = opening });
+		// If a holdout's landed bluff is raised in front of a different spokesperson, let the claimant speak directly —
+		// reusing the single saved discovery result without adding a second check or regard charge.
+		if (discovered is { Kind: ScoutingApproachStepKind.Holdout }) {
+			string claimant = HoldoutMember(act, discovered)?.FullName.Trim() ?? discovered.Who;
+			if (!string.IsNullOrEmpty(claimant) && !string.Equals(claimant, who, StringComparison.Ordinal))
+				scene.Lines.Add(new CallLine { beat = RolodexSceneBeat.Pushback, speaker = claimant, text = "Tell it to me again." });
+		}
 		// The holdout says it themselves (step 9).
 		var pendingObjection = free ? PendingObjection(act) : null;
 		if (pendingObjection?.Kind == ScoutingApproachStepKind.Holdout)

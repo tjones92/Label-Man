@@ -1561,6 +1561,8 @@ public sealed class PlayerStopSaveData {
 	public int LastApproachDay { get; set; }
 	// Titles this stop has passed on COD; stays passed until GenerateInboundCalls clears it.
 	public List<string> PassedRecordIds { get; set; } = new();
+	// Subset of PassedRecordIds where the clerk explicitly invited a return once the record has airplay.
+	public List<string> AirplayPassRecordIds { get; set; } = new();
 	// One-stop counterparties only (directive §6).
 	public bool OneStopUnlocked { get; set; }
 	public bool OneStopTrusted { get; set; }

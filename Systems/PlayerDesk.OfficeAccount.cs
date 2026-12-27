@@ -12,6 +12,11 @@ public sealed record OfficePlantCall(string RecordId, string Caller, int Start, 
 public sealed record OfficeReliefShift(string Name, int Day, int Start, int End, float Pay, int BusyUntil = 0);
 
 public sealed record OfficeAccount {
+	public Dictionary<string, StationPhoneNote> StationCalls { get; set; } = new();
+	/// <summary>Bounded desk-wide ring of recent dialogue exposure keys (line IDs / family keys) to prevent repeats across calls.</summary>
+	public List<string> RecentDialogueIds { get; set; } = new();
+	/// <summary>Career-unique exchange families already delivered (e.g. "imaginary_town").</summary>
+	public List<string> OnceOnlyDialogueIds { get; set; } = new();
 	public bool Storefront { get; set; }
 	/// <summary>2 the converted house, 3 the suite; 0 while the label is upstairs or in the storefront.</summary>
 	public int Building { get; set; }

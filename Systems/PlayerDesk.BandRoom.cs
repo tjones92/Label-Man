@@ -346,6 +346,16 @@ public partial class PlayerDesk {
 		string speaker = visit.kind is BandVisitKind.Death or BandVisitKind.AffairSecret or BandVisitKind.SubstanceRead
 			or BandVisitKind.Departure or BandVisitKind.LifeEvent ? null : ctx.member.FullName;
 		live.Say(RolodexSceneBeat.Opening, BandRoomFragments.Pick(RolodexSceneBeat.Opening, ctx));
+		if (speaker != null) {
+			var latest = ReleasedRecords
+				.Where(r => r?.baseRecord != null && r.baseRecord.artistId == a.artistId)
+				.OrderByDescending(r => r.baseRecord.releaseDate.year)
+				.ThenByDescending(r => r.baseRecord.releaseDate.month)
+				.ThenByDescending(r => r.baseRecord.releaseDate.day)
+				.FirstOrDefault();
+			if (latest != null && BandCreditCallbackLine(ctx.member, latest.baseRecord.recordId) is { } creditLine)
+				live.Say(RolodexSceneBeat.Opening, $"\"{creditLine}\"", speaker: speaker);
+		}
 		foreach ((ExecutiveVoice voice, string line) in PassiveReads(ctx))
 			if (!IsVoiceSilenced(voice)) live.Say(RolodexSceneBeat.PassiveRead, line, voice: voice);
 		live.Say(RolodexSceneBeat.SituationRead, BandRoomFragments.Pick(RolodexSceneBeat.SituationRead, ctx), speaker: LineSpeaker(visit, ctx));
@@ -1452,6 +1462,21 @@ public partial class PlayerDesk {
 
 	public int CutInSongsLeft(string artistId) => artistId != null && labelCutInSongsLeft.TryGetValue(artistId, out int n) ? n : 0;
 	public string PromisedCreditFor(string artistId) => artistId != null && promisedCredit.TryGetValue(artistId, out string p) ? p : null;
+
+	/// <summary>Honest callback line once a promised song credit actually lands on a released single.
+	/// Returns null while the credit hasn't landed.</summary>
+	internal string BandCreditCallbackLine(Musician member, string recordId) {
+		if (member == null || string.IsNullOrEmpty(recordId)) return null;
+		var rec = ChartManager.Instance?.GetRecordRuntimeData(recordId)?.baseRecord;
+		if (rec == null) return null;
+		bool onASide = (rec.songwriterIds != null && rec.songwriterIds.Contains(member.personId))
+			|| (!string.IsNullOrEmpty(rec.songId) && CompositionCatalogService.GetSong(rec.songId)?.credits?.Any(c => c.writerId == member.personId) == true);
+		bool onBSide = !string.IsNullOrEmpty(rec.bSideSongId)
+			&& CompositionCatalogService.GetSong(rec.bSideSongId)?.credits?.Any(c => c.writerId == member.personId) == true;
+		if (onASide) return "Didn't even have to turn it over.";
+		if (onBSide) return "I keep turning it over.";
+		return null;
+	}
 
 	/// <summary>Sign a departing member's solo act under the leaving-member clause: the paper already says so,
 	/// so it's the baseline terms with no negotiation and the label's usual advance.</summary>

@@ -789,6 +789,8 @@ public partial class PlayerDesk : Node {
 		/// regional airplay/velocity make a stranger call plausible (never a re-roll on demand). Consign
 		/// is unaffected -- it is the low-risk fallback a stop that passed on COD will still take.</summary>
 		public readonly HashSet<string> PassedRecordIds = new(StringComparer.Ordinal);
+		/// <summary>Subset of <see cref="PassedRecordIds"/> where the clerk explicitly passed for lack of airplay.</summary>
+		public readonly HashSet<string> AirplayPassRecordIds = new(StringComparer.Ordinal);
 		/// <summary>OneStop-kind stops only. A metro one-stop is "locked as a customer until inbound
 		/// demand exists" (directive §3.1) -- it takes no Pitch/Consign/Service, only a warehouse visit
 		/// once it's called (see VisitOneStopWarehouse), after which SellCartonToOneStop is live.</summary>
@@ -3592,6 +3594,7 @@ public partial class PlayerDesk : Node {
 		if (untried && preOrder == 0 && GameRandom.Randf() > acceptChance) {
 			TouchStop(stop, 0.02f); // a passed call still counts as an introduction
 			stop.PassedRecordIds.Add(recordId); // sticks until GenerateInboundCalls clears it on real evidence
+			if (CounterPassCode(stop, recordId, access) == "airplay") stop.AirplayPassRecordIds.Add(recordId);
 			// A market that isn't open to the sound at all yet (directive §10) reads differently than an
 			// ordinary cold-shop no -- both clear the same way (a real call in reopens the pass), but the
 			// player shouldn't mistake one for the other.
@@ -3609,6 +3612,7 @@ public partial class PlayerDesk : Node {
 		// order a second time was what pinned every doo-wop lot in the Great Lakes at two copies.
 		int cap = Mathf.Max(Mathf.Max(1, SuggestedPlacement(stop, recordId)), preOrder);
 		int place = Mathf.Min(Mathf.Min(cap, stockOnHand.Remaining), CarryLeft);
+		stop.AirplayPassRecordIds.Remove(recordId);
 		stockOnHand.Remaining -= place;
 		NoteCarried(place);
 		ConsignmentLot lot = LotFor(stop, recordId);
@@ -3652,6 +3656,7 @@ public partial class PlayerDesk : Node {
 		float access = RetailAccessFactor(stop, recordId);
 		int cap = Mathf.Max(Mathf.Max(1, Mathf.RoundToInt(SuggestedPlacement(stop, recordId) * access)), PreOrderQty(stop, recordId));
 		int place = Mathf.Min(Mathf.Min(cap, stockOnHand.Remaining), CarryLeft);
+		stop.AirplayPassRecordIds.Remove(recordId);
 		stockOnHand.Remaining -= place;
 		NoteCarried(place);
 		ConsignmentLot lot = LotFor(stop, recordId);
@@ -6511,6 +6516,7 @@ public partial class PlayerDesk : Node {
 			StopState = EnsureStops().Values
 				.Where(stop => stop.Relationship > 0f || stop.OpenBalance > 0f || stop.LastVisitWeek > 0
 					|| stop.OnHand.Count > 0 || stop.StockReport != null || stop.PassedRecordIds.Count > 0
+					|| stop.AirplayPassRecordIds.Count > 0
 					|| stop.OneStopUnlocked || stop.HypeBurned || stop.TableCrowds.Count > 0)
 				.Select(stop => new PlayerStopSaveData {
 					StopId = stop.StopId, Relationship = stop.Relationship, LastVisitWeek = stop.LastVisitWeek,
@@ -6522,6 +6528,7 @@ public partial class PlayerDesk : Node {
 					LastApproachYear = stop.LastApproachDate.year, LastApproachMonth = stop.LastApproachDate.month,
 					LastApproachDay = stop.LastApproachDate.day,
 					PassedRecordIds = stop.PassedRecordIds.ToList(),
+					AirplayPassRecordIds = stop.AirplayPassRecordIds.ToList(),
 					OneStopUnlocked = stop.OneStopUnlocked, OneStopTrusted = stop.OneStopTrusted,
 					HypeBurned = stop.HypeBurned,
 					TableCrowds = stop.TableCrowds.Select(kv => new TableCrowdSaveData {
@@ -6867,6 +6874,8 @@ public partial class PlayerDesk : Node {
 					: default;
 				stop.PassedRecordIds.Clear();
 				foreach (string recordId in saved.PassedRecordIds ?? new List<string>()) stop.PassedRecordIds.Add(recordId);
+				stop.AirplayPassRecordIds.Clear();
+				foreach (string recordId in saved.AirplayPassRecordIds ?? new List<string>()) stop.AirplayPassRecordIds.Add(recordId);
 				stop.OneStopUnlocked = saved.OneStopUnlocked;
 				stop.OneStopTrusted = saved.OneStopTrusted;
 				stop.HypeBurned = saved.HypeBurned;

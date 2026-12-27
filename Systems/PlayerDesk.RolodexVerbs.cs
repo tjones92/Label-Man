@@ -57,7 +57,7 @@ public partial class PlayerDesk : Node {
 			bool heard = call.entry.acetatesPlayed.Contains(c.baseRecord.recordId);
 			var play = new CallOption {
 				label = inst.TheEar >= 3 ? (c.inPerson ? "Put the acetate on his turntable. Let him hear what it is." : "Play him the acetate down the phone. Let him hear what it is.") : "Play him the acetate",
-				subLabel = $"10 min • no airplay yet, just his honest ear on \"{c.baseRecord.title}\"",
+				subLabel = $"3 min • no airplay yet, just his honest ear on \"{c.baseRecord.title}\"",
 				voice = inst.TheEar >= 3 ? ExecutiveVoice.Ear : ExecutiveVoice.None,
 				approach = RolodexApproach.PlayTheAcetate,
 				minutes = 10,
@@ -82,6 +82,7 @@ public partial class PlayerDesk : Node {
 			};
 			if (c.professionallyBurned) { pitch.enabled = false; pitch.disabledReason = "He doesn't take your word any more."; }
 			else if (c.advocacyAlready > 0.01f) { pitch.enabled = false; pitch.disabledReason = CarryingStatus(c); }
+			else if (CheckDjPassGate(call.entry, c, flip: false) is { Blocked: true } gate) { pitch.enabled = false; pitch.disabledReason = gate.Reason; }
 			options.Add(pitch);
 
 			// Directive §3.4: "work the flip" -- he already has the disc, so the ask is narrower than
@@ -96,6 +97,7 @@ public partial class PlayerDesk : Node {
 				};
 				if (c.professionallyBurned) { flipPitch.enabled = false; flipPitch.disabledReason = "He doesn't take your word any more."; }
 				else if (c.flipAdvocacyAlready > 0.01f) { flipPitch.enabled = false; flipPitch.disabledReason = "He's already thinking about turning it over."; }
+				else if (CheckDjPassGate(call.entry, c, flip: true) is { Blocked: true } flipGate) { flipPitch.enabled = false; flipPitch.disabledReason = flipGate.Reason; }
 				options.Add(flipPitch);
 			}
 
@@ -142,7 +144,7 @@ public partial class PlayerDesk : Node {
 			AddCourtesyOptions(call, options);
 		}
 
-		if (c.theyOweYou) {
+		if (c.theyOweYou && c.record != null && c.isServiced) {
 			options.Add(new CallOption {
 				label = "\"You said you owed me one.\"",
 				subLabel = $"{AskAFavorMinMinutes}-{AskAFavorMaxMinutes} min · guaranteed, and spent forever",
@@ -160,7 +162,38 @@ public partial class PlayerDesk : Node {
 			});
 		}
 
+		if (c.station != null && !c.professionallyBurned) {
+			options.Add(new CallOption {
+				label = "Ask which shop carries his records",
+				subLabel = $"{CourtesyCallMinutes} min · learn a real dealer tie if this station has one",
+				approach = RolodexApproach.AskWhoStocksIt,
+				minutes = CourtesyCallMinutes,
+			});
+		}
+
+		// Available even when professionally burned: a dropped record doesn't close unrelated dance work.
+		if (c.station != null && LocalScenes.Rooms) {
+			options.Add(new CallOption {
+				label = "Ask if he knows a dance short an act",
+				subLabel = $"{CourtesyCallMinutes} min · real open-set referral if one exists; no airplay promised",
+				approach = RolodexApproach.AskAboutDance,
+				minutes = CourtesyCallMinutes,
+			});
+		}
+
 		options.Add(new CallOption { label = "Hang up", approach = RolodexApproach.HangUp });
+		foreach (var option in options.Where(o => o.approach != RolodexApproach.HangUp)) {
+			option.minutes = AskMinutes(option.approach);
+			if (option.approach is RolodexApproach.RivalPressure or RolodexApproach.AskForFavor &&
+				c.record != null && CheckDjPassGate(call.entry, c, false) is { Blocked: true } gate) {
+				option.enabled = false;
+				option.disabledReason = gate.Reason;
+			}
+			if (option.enabled && !TimeManager.Instance.CanAffordMinutes(option.minutes)) {
+				option.enabled = false;
+				option.disabledReason = "Not enough time left today.";
+			}
+		}
 		return options;
 	}
 
@@ -192,7 +225,7 @@ public partial class PlayerDesk : Node {
 	public void ChooseApproach(RolodexCall call, RolodexApproach approach, object payload, out string message) {
 		message = "";
 		RolodexCallContext c = call.ctx;
-		if (call.stage != CallStage.Open) { message = "Not at that point in the call."; return; }
+		if (call != ActiveCall || call.stage != CallStage.Open) { message = "Not at that point in the call."; return; }
 
 		if (approach == RolodexApproach.HangUp) { EndCall(call); return; }
 
@@ -208,30 +241,62 @@ public partial class PlayerDesk : Node {
 			return;
 		}
 
+		var choice = ApproachOptions(call).FirstOrDefault(o => o.approach == approach);
+		if (choice?.enabled != true || c.station.leadDjId != call.entry.djId) {
+			message = choice?.disabledReason ?? "That approach isn't available.";
+			return;
+		}
+		if (approach == RolodexApproach.CommercialPitch && (payload is not AdBuyTier ad || !Enum.IsDefined(ad) || Label.cashReserves < AdBuyCost(ad)) ||
+			approach == RolodexApproach.OfferPayola && (payload is not PayolaTier pay || !Enum.IsDefined(pay) || Label.cashReserves < PayolaCost(pay))) {
+			message = "You can't cover that offer.";
+			return;
+		}
+		if (!TimeManager.Instance.CanAffordMinutes(AskMinutes(approach))) { message = "Not enough time for that conversation."; return; }
+		call.askOrdinal++;
 		call.pendingApproach = approach;
 		call.pendingPayload = payload;
+		call.fallbackObjection = false;
 		call.Say(RolodexSceneBeat.PlayerPitch, PlayerOpeningLine(approach, c, payload), isPlayer: true);
 
 		// Favours and introductions are not negotiations -- you are cashing something that already
 		// exists, or asking for a name. They resolve straight away.
-		if (approach is RolodexApproach.AskForFavor or RolodexApproach.AskForIntroduction or RolodexApproach.PlayTheAcetate or RolodexApproach.IntroduceLabel or RolodexApproach.AskWhatsMoving or RolodexApproach.ArrangeListen) {
+		if (approach is RolodexApproach.AskForFavor or RolodexApproach.AskForIntroduction or RolodexApproach.PlayTheAcetate or RolodexApproach.IntroduceLabel or RolodexApproach.AskWhatsMoving or RolodexApproach.ArrangeListen or RolodexApproach.AskWhoStocksIt or RolodexApproach.AskAboutDance) {
 			call.baseChance = 1f;
 			Resolve(call, out message);
 			return;
 		}
 
-		call.objection = PickObjection(c, approach);
+		var key = (call.recordId, approach);
+		if (!call.objections.TryGetValue(key, out call.objection)) {
+			call.objections[key] = call.objection = PickObjection(c, approach, out bool isFallback);
+			call.objectionFallbacks[key] = isFallback;
+		}
+		call.fallbackObjection = call.objectionFallbacks.GetValueOrDefault(key);
 		call.baseChance = BaseChance(approach, c, payload) + call.inPersonBonus;
 
-		string line = RolodexFragments.Pick(RolodexSceneBeat.Pushback, c, call.objection);
-		call.Say(RolodexSceneBeat.Pushback, line ?? "\"I'll have to think about it.\"", speaker: call.entry.displayName);
+		string prefix = "";
+		if (approach is RolodexApproach.PersonalPitch or RolodexApproach.WorkTheFlip && c.isServiced) {
+			var gate = CheckDjPassGate(call.entry, c, flip: approach == RolodexApproach.WorkTheFlip);
+			if (gate.Prior != null) {
+				prefix = gate.HasNewEvidence
+					? "\"You brought this to me before, though I hear it's moved since.\" "
+					: "\"I remember this one. What's changed?\" ";
+			}
+		}
+		if (CommitBeat(call, RolodexSceneBeat.Pushback, call.objection,
+				fallbackObjection: call.fallbackObjection, speaker: call.entry.displayName) is { } picked) {
+			if (prefix.Length > 0) call.transcript[^1].text = prefix + picked;
+		} else {
+			call.Say(RolodexSceneBeat.Pushback, prefix + "\"I'll have to think about it.\"", speaker: call.entry.displayName);
+		}
 		call.stage = CallStage.Pushback;
 		Changed?.Invoke();
 	}
 
 	/// <summary>The objection he raises. Ordered by how badly the fact actually hurts you, so the thing
 	/// he names is the thing most wrong with the pitch -- not a random flavour draw.</summary>
-	private static Objection PickObjection(RolodexCallContext c, RolodexApproach approach) {
+	private static Objection PickObjection(RolodexCallContext c, RolodexApproach approach, out bool isFallback) {
+		isFallback = false;
 		// Directive §3.3: the most basic thing that can be wrong with a pitch -- he can't play a record
 		// he was never sent, whatever else is true about it. Checked before everything else.
 		bool flip = approach == RolodexApproach.WorkTheFlip;
@@ -247,6 +312,7 @@ public partial class PlayerDesk : Node {
 		if (c.regionalGenreAcceptance < 0.38f)                             return Objection.NoLocalAudience;
 		if (c.artistRecognition < 0.12f && c.unitsTotal < 200)             return Objection.UnknownArtist;
 		if (c.HasRecord && (c.salesSupport < 0.35f || c.unitsTotal < 50))  return Objection.NoSalesSupport;
+		isFallback = true;
 		return GameRandom.Randf() < 0.5f ? Objection.PlaylistFull : Objection.UnknownArtist;
 	}
 
@@ -301,6 +367,11 @@ public partial class PlayerDesk : Node {
 		if (c.HasRecord && formatAdmittance < 0.08f) chance *= 0.10f;
 		else if (c.HasRecord && formatAdmittance < 0.30f) chance *= 0.65f;
 		if (approach == RolodexApproach.PersonalPitch) chance *= FolkPitchMultiplier(c);
+		if (approach is RolodexApproach.PersonalPitch or RolodexApproach.WorkTheFlip && c.isServiced) {
+			var gate = CheckDjPassGate(c.entry, c, flip: approach == RolodexApproach.WorkTheFlip);
+			if (gate.Prior != null && !gate.HasNewEvidence)
+				chance -= Mathf.Min(0.24f, 0.08f * gate.Prior.passCount);
+		}
 		return Mathf.Clamp(chance, 0.02f, 0.92f);
 	}
 
@@ -321,7 +392,7 @@ public partial class PlayerDesk : Node {
 			$"\"I've got one disc of \"{c.baseRecord?.title}\" and no pressing yet. Give me two minutes of your ear.\" You hold the phone up to the machine.",
 		RolodexApproach.AskForIntroduction =>
 			"\"Who else in this market should I know? Somebody who'd actually take the call.\"",
-		RolodexApproach.IntroduceLabel or RolodexApproach.AskWhatsMoving or RolodexApproach.ArrangeListen => CourtesyOpeningLine(approach),
+		RolodexApproach.IntroduceLabel or RolodexApproach.AskWhatsMoving or RolodexApproach.ArrangeListen or RolodexApproach.AskWhoStocksIt or RolodexApproach.AskAboutDance => CourtesyOpeningLine(approach),
 		_ => "",
 	};
 
@@ -541,9 +612,9 @@ public partial class PlayerDesk : Node {
 	public void PlayCounter(RolodexCall call, CallCounter counter, out string message) {
 		message = "";
 		RolodexCallContext c = call.ctx;
-		if (call.stage != CallStage.Pushback) { message = "Not at that point in the call."; return; }
+		if (call != ActiveCall || call.stage != CallStage.Pushback) { message = "Not at that point in the call."; return; }
 		CallOption played = CounterOptions(call).FirstOrDefault(o => o.counter == counter);
-		if ((counter is CallCounter.FixerPayOohLa or CallCounter.SuitBloodGrooves or CallCounter.FixerTwoSteps) && played == null) {
+		if (played?.enabled != true || c.station.leadDjId != call.entry.djId) {
 			message = "That argument is unavailable.";
 			return;
 		}
@@ -558,8 +629,18 @@ public partial class PlayerDesk : Node {
 			return;
 		}
 
-		if (counter != CallCounter.PressIt && TimeManager.Instance?.CanAffordMinutes(CounterMinutes) == true)
-			DeskSpendMinutes(CounterMinutes);
+		int extra = counter == CallCounter.PressIt ? 0 : CounterMinutes;
+		if (counter == CallCounter.FixerSweeten && Label.cashReserves < PayolaCost(PayolaTier.Small) ||
+			counter == CallCounter.SuitUnderwrite && Label.cashReserves < AdBuyCost(AdBuyTier.Small)) {
+			message = "You can't cover that offer."; return;
+		}
+		RolodexApproach effective = counter == CallCounter.FixerSweeten ? RolodexApproach.OfferPayola
+			: counter == CallCounter.SuitUnderwrite ? RolodexApproach.CommercialPitch
+			: call.pendingApproach;
+		if (!CanSpendRadioTime(call, AskMinutes(effective) + extra)) {
+			message = "Not enough time or no free line. Let it go.";
+			return;
+		}
 
 		if (played != null) call.Say(RolodexSceneBeat.ActiveCheckPrompt, played.label, isPlayer: true);
 		call.counterUsed = true;
@@ -574,6 +655,7 @@ public partial class PlayerDesk : Node {
 					- c.rapport * 0.25f,
 				0.10f, 0.90f);
 			if (GameRandom.Randf() < catchChance) {
+				if (extra > 0) SpendRadioTime(call, extra, extra);
 				call.Say(RolodexSceneBeat.Pushback,
 					"There is a silence with the shape of a man checking something. \"No,\" he says. \"That isn't true, is it.\"",
 					speaker: call.entry.displayName);
@@ -583,8 +665,12 @@ public partial class PlayerDesk : Node {
 				call.stage = CallStage.Resolved;
 				call.Say(RolodexSceneBeat.Failure, "\"Send me the record if you want. Don't send me the story.\"",
 					speaker: call.entry.displayName);
-				call.Say(RolodexSceneBeat.RelationshipAftermath,
-					RolodexFragments.Pick(RolodexSceneBeat.RelationshipAftermath, c));
+				CommitBeat(call, RolodexSceneBeat.RelationshipAftermath);
+				RecordEpisode(call, new CallOutcome(
+					CallOutcomeKind.BluffCaught, call.pendingApproach, call.objection, call.fallbackObjection,
+					counter, WasBluff: true, BluffCaught: true, RecordId: c.baseRecord?.recordId,
+					IsFlip: call.pendingApproach == RolodexApproach.WorkTheFlip,
+					Reason: "caught_bluff"));
 				message = "He caught it.";
 				TrimLog(call.entry);
 				Changed?.Invoke();
@@ -620,7 +706,7 @@ public partial class PlayerDesk : Node {
 			call.entry.log.Insert(0, $"{Today()} — Promised to bring \"{c.baseRecord.title}\" in yourself. He's expecting you.");
 		}
 
-		Resolve(call, out message);
+		Resolve(call, out message, extra, counter, played?.isBluff == true);
 	}
 
 	/// <summary>How much a truthful counter is worth. The ones that answer the objection with a real
@@ -648,55 +734,72 @@ public partial class PlayerDesk : Node {
 	// ========================================================================================
 
 	/// <summary>Roll it, apply the real effect, and play the closing beats.</summary>
-	private void Resolve(RolodexCall call, out string message) {
+	private static int AskMinutes(RolodexApproach approach) => approach switch {
+		RolodexApproach.PersonalPitch or RolodexApproach.WorkTheFlip => PersonalPitchMaxMinutes,
+		RolodexApproach.AskForFavor => AskAFavorMaxMinutes,
+		RolodexApproach.AskForIntroduction => IntroductionMinutes,
+		RolodexApproach.IntroduceLabel or RolodexApproach.AskWhatsMoving or RolodexApproach.ArrangeListen or RolodexApproach.AskWhoStocksIt or RolodexApproach.AskAboutDance => CourtesyCallMinutes,
+		_ => BusinessMinutes
+	};
+
+	private void Resolve(RolodexCall call, out string message, int extraMinutes = 0,
+			CallCounter counter = CallCounter.None, bool wasBluff = false) {
 		RolodexCallContext c = call.ctx;
 		RolodexEntry entry = call.entry;
 		message = "";
 
-		int minutes = call.pendingApproach switch {
-			RolodexApproach.PersonalPitch or RolodexApproach.WorkTheFlip =>
-				PersonalPitchMinMinutes + (int)GameRandom.RandRange(0, PersonalPitchMaxMinutes - PersonalPitchMinMinutes),
-			RolodexApproach.AskForFavor   => AskAFavorMinMinutes + (int)GameRandom.RandRange(0, AskAFavorMaxMinutes - AskAFavorMinMinutes),
-			RolodexApproach.AskForIntroduction => IntroductionMinutes,
-			RolodexApproach.IntroduceLabel or RolodexApproach.AskWhatsMoving or RolodexApproach.ArrangeListen => CourtesyCallMinutes,
-			_ => 10,
-		};
-		if (TimeManager.Instance?.CanAffordMinutes(minutes) == true) { DeskSpendMinutes(minutes); call.minutesSpent += minutes; }
+		int minutes = AskMinutes(call.pendingApproach) + extraMinutes;
+		if (!SpendRadioTime(call, minutes, minutes)) {
+			message = "You couldn't finish the call.";
+			return;
+		}
 
 		// Invariant 2 (directive §2): nothing gets played that nobody has been sent. Whatever counter
 		// was played, a jock who has never been serviced with this record cannot add it -- the roll
 		// never even happens.
 		bool success = call.objection != Objection.NotServiced
-			&& (call.pendingApproach is RolodexApproach.AskForFavor or RolodexApproach.AskForIntroduction or RolodexApproach.PlayTheAcetate or RolodexApproach.IntroduceLabel or RolodexApproach.AskWhatsMoving or RolodexApproach.ArrangeListen
+			&& (call.pendingApproach is RolodexApproach.AskForFavor or RolodexApproach.AskForIntroduction or RolodexApproach.PlayTheAcetate or RolodexApproach.IntroduceLabel or RolodexApproach.AskWhatsMoving or RolodexApproach.ArrangeListen or RolodexApproach.AskWhoStocksIt or RolodexApproach.AskAboutDance
 				|| GameRandom.Randf() < call.EffectiveChance);
 		call.lastSucceeded = success;
 		call.stage = CallStage.Resolved;
 
-		switch (call.pendingApproach) {
-			case RolodexApproach.PersonalPitch:      ResolvePitch(call, success, out message); break;
-			case RolodexApproach.WorkTheFlip:        ResolveWorkTheFlip(call, success, out message); break;
-			case RolodexApproach.CommercialPitch:    ResolveAdBuy(call, success, out message); break;
-			case RolodexApproach.OfferPayola:        ResolvePayola(call, success, out message); break;
-			case RolodexApproach.RivalPressure:      ResolveRivalPressure(call, success, out message); break;
-			case RolodexApproach.AskForFavor:        ResolveFavor(call, out message); break;
-			case RolodexApproach.AskForIntroduction: ResolveIntroduction(call, out message); break;
-			case RolodexApproach.PlayTheAcetate:     ResolveAcetatePlay(call, out message); break;
-			case RolodexApproach.IntroduceLabel or RolodexApproach.AskWhatsMoving or RolodexApproach.ArrangeListen: ResolveCourtesy(call, out message); break;
-		}
+		CallOutcome outcome = call.pendingApproach switch {
+			RolodexApproach.PersonalPitch      => ResolvePitch(call, success, counter, wasBluff, out message),
+			RolodexApproach.WorkTheFlip        => ResolveWorkTheFlip(call, success, counter, wasBluff, out message),
+			RolodexApproach.CommercialPitch    => ResolveAdBuy(call, success, counter, wasBluff, out message),
+			RolodexApproach.OfferPayola        => ResolvePayola(call, success, counter, wasBluff, out message),
+			RolodexApproach.RivalPressure      => ResolveRivalPressure(call, success, counter, wasBluff, out message),
+			RolodexApproach.AskForFavor        => ResolveFavor(call, counter, wasBluff, out message),
+			RolodexApproach.AskForIntroduction => ResolveIntroduction(call, counter, wasBluff, out message),
+			RolodexApproach.PlayTheAcetate     => ResolveAcetatePlay(call, counter, wasBluff, out message),
+			RolodexApproach.IntroduceLabel or RolodexApproach.AskWhatsMoving or RolodexApproach.ArrangeListen or RolodexApproach.AskWhoStocksIt or RolodexApproach.AskAboutDance =>
+				ResolveCourtesyOutcome(call, out message),
+			_ => new CallOutcome(CallOutcomeKind.None, call.pendingApproach, call.objection, call.fallbackObjection, counter, wasBluff, RecordId: c.baseRecord?.recordId)
+		};
 
-		call.Say(RolodexSceneBeat.RelationshipAftermath,
-			RolodexFragments.Pick(RolodexSceneBeat.RelationshipAftermath, c));
-		if (success && GameRandom.Randf() < 0.5f)
-			call.Say(RolodexSceneBeat.Exit, RolodexFragments.Pick(RolodexSceneBeat.Exit, c));
+		if (call.objection == Objection.NotServiced && outcome.Kind is CallOutcomeKind.PitchPassed or CallOutcomeKind.FlipPassed or CallOutcomeKind.RivalPassed)
+			outcome = outcome with { Kind = CallOutcomeKind.NotServiced, Reason = "not_serviced" };
+
+		RecordEpisode(call, outcome);
+		CommitBeat(call, RolodexSceneBeat.RelationshipAftermath);
+		string exitKey = $"{Label?.labelId}|{entry?.djId}|{SceneDay}|{OfficeNow}|{call.askOrdinal}|exit";
+		if (success && call.pendingApproach is RolodexApproach.PersonalPitch or RolodexApproach.WorkTheFlip && Phrase.Unit(exitKey) < 0.5)
+			CommitBeat(call, RolodexSceneBeat.Exit);
 
 		TrimLog(entry);
 		Changed?.Invoke();
 	}
 
-	private void ResolvePitch(RolodexCall call, bool success, out string message) {
+	private CallOutcome ResolveCourtesyOutcome(RolodexCall call, out string message) {
+		ResolveCourtesy(call, out message);
+		return new CallOutcome(CallOutcomeKind.CourtesyDone, call.pendingApproach, RecordId: call.ctx?.baseRecord?.recordId);
+	}
+
+	private CallOutcome ResolvePitch(RolodexCall call, bool success, CallCounter counter, bool wasBluff, out string message) {
 		RolodexCallContext c = call.ctx;
 		RolodexEntry entry = call.entry;
 		var chart = ChartManager.Instance;
+		long? unitsCited = counter == CallCounter.SuitNumbers && !wasBluff ? c.unitsTotal : null;
 		WorkConvictionRegion(c.station.regionId);
 		CreditTrunkWork(c.station.regionId, $"pitching “{c.baseRecord.title}” at {c.station.callsign}");
 		CreditRepertoirePitch(c.baseRecord, c.station.callsign);
@@ -706,16 +809,17 @@ public partial class PlayerDesk : Node {
 			CreditConvictionWork(ThreeMinutesId, 3, $"pitching “{c.baseRecord.title}” to {c.station.callsign}");
 
 		if (!success) {
-			call.Say(RolodexSceneBeat.Failure, RolodexFragments.Pick(RolodexSceneBeat.Failure, c) ?? "\"No.\"",
-				speaker: entry.displayName);
+			RecordDjPass(entry, c, flip: false);
+			if (CommitBeat(call, RolodexSceneBeat.Failure, outcome: FragmentOutcome.PitchPassed, speaker: entry.displayName) == null)
+				call.Say(RolodexSceneBeat.Failure, "\"No.\"", speaker: entry.displayName);
 			entry.log.Insert(0, $"{Today()} — Pitched \"{c.baseRecord.title}\". He passed.");
 			Note($"Pitched \"{c.baseRecord.title}\" to {entry.displayName} ({c.station.callsign}) -- no sale.");
 			message = "He passed.";
-			return;
+			return new CallOutcome(call.objection == Objection.NotServiced ? CallOutcomeKind.NotServiced : CallOutcomeKind.PitchPassed,
+				RolodexApproach.PersonalPitch, call.objection, call.fallbackObjection, counter, wasBluff,
+				RecordId: c.baseRecord.recordId, UnitsCited: unitsCited);
 		}
-
-		call.Say(RolodexSceneBeat.Success, RolodexFragments.Pick(RolodexSceneBeat.Success, c) ?? "\"All right.\"",
-			speaker: entry.displayName);
+		ClearDjPass(entry, c.baseRecord.recordId, flip: false);
 
 		// A won pitch buys RAPPORT (label-wide, slow, helps everything you ever release here) and
 		// ADVOCACY (this record, this station, expiring). What it does with the advocacy depends
@@ -729,19 +833,20 @@ public partial class PlayerDesk : Node {
 		boost += BloodPitchLift(c.baseRecord);
 		if (FindConviction(TwoStepsId)?.IsHeld == true)
 			boost *= DancePromotionScale(c.baseRecord, ArtistManager.Instance?.GetArtist(c.baseRecord.artistId));
+		string extraAftermath = null;
 		if (c.station.format == StationFormat.Top40 && CompactConvictionSingle(c.baseRecord)) {
 			boost += EarCounterStrength(ThreeMinutesId);
-			string argument = EarCounterArgument(ThreeMinutesId, "The Ear makes the case for a short, hook-led side at the next playlist meeting.");
-			if (argument != null) call.Say(RolodexSceneBeat.RelationshipAftermath, argument);
+			extraAftermath = EarCounterArgument(ThreeMinutesId, "The Ear makes the case for a short, hook-led side at the next playlist meeting.");
 		}
 		int week = chart?.GetCurrentChartWeek() ?? 0;
 
 		// A pitch stakes your word. It settles against the record's ACTUAL sales in a month.
-		entry.pendingMemories.Add(new RolodexEntry.PendingRecordMemory {
+		var stakedMemory = new RolodexEntry.PendingRecordMemory {
 			recordId = c.baseRecord.recordId, recordTitle = c.baseRecord.title,
 			evalWeek = week + RecordMemoryEvalWeeks,
 			unitsAtPitch = c.record.totalUnitsSold,
-		});
+		};
+		entry.pendingMemories.Add(stakedMemory);
 
 		// THE SPLIT. djAutonomy is the sim's own measure of how much this jock's opinion counts at his
 		// own station -- it is what scales the taste term in the candidacy meeting, and the Boss Radio
@@ -751,6 +856,21 @@ public partial class PlayerDesk : Node {
 
 		if (decidesHimself) {
 			bool added = chart?.PlayerSpinNow(entry.stationId, c.baseRecord.recordId) ?? false;
+			bool honestNumbers = counter == CallCounter.SuitNumbers && !wasBluff;
+			var seed = added ? RadioExchangeCatalog.SelectAfterResult(
+				BuildExchangeSnapshot(call, addedToRotation: true, honestSuitNumbers: honestNumbers)) : null;
+			if (seed != null) {
+				CommitExchange(call, seed);
+				if (!string.IsNullOrEmpty(seed.Remember)) {
+					stakedMemory.motifId = seed.Remember;
+					call.activeMotifId = seed.Remember;
+				}
+			} else {
+				FragmentOutcome fragOutcome = added ? FragmentOutcome.DirectSpinAdded : FragmentOutcome.DirectSpinAlreadyOn;
+				if (CommitBeat(call, RolodexSceneBeat.Success, outcome: fragOutcome, speaker: entry.displayName) == null)
+					call.Say(RolodexSceneBeat.Success, "\"All right.\"", speaker: entry.displayName);
+			}
+			if (extraAftermath != null) call.Say(RolodexSceneBeat.RelationshipAftermath, extraAftermath);
 			// Shorter advocacy behind it: he has already done the thing, this is just him defending it
 			// for a couple of weeks when the ordinary meeting comes round.
 			chart?.Advocacy.Grant(c.baseRecord.recordId, entry.stationId, Label.labelId, entry.djId,
@@ -759,12 +879,24 @@ public partial class PlayerDesk : Node {
 				? $"No meeting, no memo. {c.station.callsign} is spinning \"{c.baseRecord.title}\" from " +
 				  "tonight, in light rotation. Whether it stays there is between the record and the phones."
 				: $"{c.station.callsign} already had it on. He agrees to keep it there a while longer.");
-			entry.log.Insert(0, $"{Today()} — Talked him onto \"{c.baseRecord.title}\". He put it straight on the air.");
-			Note($"{c.station.callsign} is spinning \"{c.baseRecord.title}\" -- {entry.displayName} put it on himself.");
-			message = $"{c.station.callsign} is playing it, starting tonight.";
-			return;
+			entry.log.Insert(0, added
+				? $"{Today()} — Talked him onto \"{c.baseRecord.title}\". He put it straight on the air."
+				: $"{Today()} — Talked him into keeping \"{c.baseRecord.title}\" on the air.");
+			Note(added
+				? $"{c.station.callsign} is spinning \"{c.baseRecord.title}\" -- {entry.displayName} put it on himself."
+				: $"{c.station.callsign} is keeping \"{c.baseRecord.title}\" in rotation.");
+			message = added
+				? $"{c.station.callsign} is playing it, starting tonight."
+				: $"{c.station.callsign} already had it on -- he'll keep it there.";
+			return new CallOutcome(added ? CallOutcomeKind.DirectSpinAdded : CallOutcomeKind.DirectSpinAlreadyOn,
+				RolodexApproach.PersonalPitch, call.objection, call.fallbackObjection, counter, wasBluff,
+				RecordId: c.baseRecord.recordId, AddedToRotation: added, AlreadySpinning: !added,
+				AdvocacyWeeks: PitchSpinNowWeeks, UnitsCited: unitsCited);
 		}
 
+		if (CommitBeat(call, RolodexSceneBeat.Success, outcome: FragmentOutcome.MeetingOnly, speaker: entry.displayName) == null)
+			call.Say(RolodexSceneBeat.Success, "\"I'll take it to the meeting.\"", speaker: entry.displayName);
+		if (extraAftermath != null) call.Say(RolodexSceneBeat.RelationshipAftermath, extraAftermath);
 		chart?.Advocacy.Grant(c.baseRecord.recordId, entry.stationId, Label.labelId, entry.djId,
 			boost, week, PitchAdvocacyWeeks, AdvocacyMethod.PersonalPitch);
 		call.Say(RolodexSceneBeat.RelationshipAftermath,
@@ -773,35 +905,32 @@ public partial class PlayerDesk : Node {
 		entry.log.Insert(0, $"{Today()} — Talked him onto \"{c.baseRecord.title}\". He's arguing for it at the next {PitchAdvocacyWeeks} weekly meetings.");
 		Note($"{entry.displayName} ({c.station.callsign}) will argue \"{c.baseRecord.title}\" at the playlist meeting.");
 		message = $"He'll push it at the meeting -- {c.station.callsign} isn't his to decide.";
+		return new CallOutcome(CallOutcomeKind.MeetingAdvocacy,
+			RolodexApproach.PersonalPitch, call.objection, call.fallbackObjection, counter, wasBluff,
+			RecordId: c.baseRecord.recordId, AdvocacyWeeks: PitchAdvocacyWeeks, UnitsCited: unitsCited);
 	}
 
-	/// <summary>
-	/// Directive §3.4: "work the flip" -- pitch the B-side to a jock already serviced with the disc.
-	/// A win here never touches the record's real chart candidacy (invariant 3.5.1: the flip never
-	/// adds demand) -- it writes a flip-specific advocacy row, keyed off <see cref="FlipAdvocacyKey"/>
-	/// rather than the record's own id, that only CheckWeeklyFlip ever reads (as an additive boost to
-	/// flipPressure, the same way any advocacy is an add-on rather than a re-weighted term). Reuses
-	/// StationAdvocacyService wholesale; ProcessAdvocacyOutcomes below filters these synthetic rows
-	/// out of the normal spin-tier report, since they were never a claim about the plug side's own
-	/// rotation.
-	/// </summary>
-	private void ResolveWorkTheFlip(RolodexCall call, bool success, out string message) {
+	private CallOutcome ResolveWorkTheFlip(RolodexCall call, bool success, CallCounter counter, bool wasBluff, out string message) {
 		RolodexCallContext c = call.ctx;
 		RolodexEntry entry = call.entry;
 		var chart = ChartManager.Instance;
 		string flipTitle = c.baseRecord.bSideTitle;
 
 		if (!success) {
-			call.Say(RolodexSceneBeat.Failure, RolodexFragments.Pick(RolodexSceneBeat.Failure, c) ?? "\"No.\"",
-				speaker: entry.displayName);
+			RecordDjPass(entry, c, flip: true);
+			if (CommitBeat(call, RolodexSceneBeat.Failure, outcome: FragmentOutcome.FlipPassed, speaker: entry.displayName) == null)
+				call.Say(RolodexSceneBeat.Failure, "\"No.\"", speaker: entry.displayName);
 			entry.log.Insert(0, $"{Today()} — Pitched the flip, \"{flipTitle}\". He passed.");
 			Note($"Pitched \"{flipTitle}\" (the flip of \"{c.baseRecord.title}\") to {entry.displayName} ({c.station.callsign}) -- no sale.");
 			message = "He passed on the flip.";
-			return;
+			return new CallOutcome(call.objection == Objection.NotServiced ? CallOutcomeKind.NotServiced : CallOutcomeKind.FlipPassed,
+				RolodexApproach.WorkTheFlip, call.objection, call.fallbackObjection, counter, wasBluff,
+				RecordId: c.baseRecord.recordId, IsFlip: true);
 		}
+		ClearDjPass(entry, c.baseRecord.recordId, flip: true);
 
-		call.Say(RolodexSceneBeat.Success, RolodexFragments.Pick(RolodexSceneBeat.Success, c) ?? "\"All right.\"",
-			speaker: entry.displayName);
+		if (CommitBeat(call, RolodexSceneBeat.Success, outcome: FragmentOutcome.FlipAdvocacy, speaker: entry.displayName) == null)
+			call.Say(RolodexSceneBeat.Success, "\"All right, I'll hear the other side.\"", speaker: entry.displayName);
 
 		float gain = 0.06f * Mathf.Lerp(0.4f, 1f, c.bSideQuality);
 		float rapportAfter = ApplyRapport(entry, gain * DaytimePopConvictionRapport(c));
@@ -818,9 +947,12 @@ public partial class PlayerDesk : Node {
 		entry.log.Insert(0, $"{Today()} — Talked him into listening for the flip, \"{flipTitle}\".");
 		Note($"{entry.displayName} ({c.station.callsign}) is listening for the flip on \"{c.baseRecord.title}\" -- \"{flipTitle}\".");
 		message = "He's open to turning it over, if it comes up.";
+		return new CallOutcome(CallOutcomeKind.FlipAdvocacy,
+			RolodexApproach.WorkTheFlip, call.objection, call.fallbackObjection, counter, wasBluff,
+			RecordId: c.baseRecord.recordId, IsFlip: true, AdvocacyWeeks: PitchAdvocacyWeeks);
 	}
 
-	private void ResolveAdBuy(RolodexCall call, bool success, out string message) {
+	private CallOutcome ResolveAdBuy(RolodexCall call, bool success, CallCounter counter, bool wasBluff, out string message) {
 		RolodexCallContext c = call.ctx;
 		RolodexEntry entry = call.entry;
 		AdBuyTier tier = call.pendingPayload is AdBuyTier t ? t : AdBuyTier.Small;
@@ -830,7 +962,7 @@ public partial class PlayerDesk : Node {
 			call.Say(RolodexSceneBeat.Failure,
 				"You do the arithmetic while he waits, and the arithmetic says no. You change the subject.");
 			message = $"You're ${cost - Label.cashReserves:N0} short of a ${cost:N0} buy.";
-			return;
+			return new CallOutcome(CallOutcomeKind.AdBuyNoCash, RolodexApproach.CommercialPitch, call.objection, call.fallbackObjection, counter, wasBluff, RecordId: c.baseRecord.recordId, Reason: "no_cash");
 		}
 		if (!success) {
 			call.Say(RolodexSceneBeat.Failure,
@@ -838,7 +970,7 @@ public partial class PlayerDesk : Node {
 				speaker: entry.displayName);
 			entry.log.Insert(0, $"{Today()} — Tried to buy time around \"{c.baseRecord.title}\". No inventory.");
 			message = "No airtime to sell you this week.";
-			return;
+			return new CallOutcome(CallOutcomeKind.AdBuySoldOut, RolodexApproach.CommercialPitch, call.objection, call.fallbackObjection, counter, wasBluff, RecordId: c.baseRecord.recordId, Reason: "sold_out");
 		}
 
 		Label.cashReserves -= cost;
@@ -862,9 +994,10 @@ public partial class PlayerDesk : Node {
 		entry.log.Insert(0, $"{Today()} — Bought a {AdBuyTierName(tier)} around \"{c.baseRecord.title}\" (${cost:N0}).");
 		Note($"Bought {AdBuyTierName(tier)} promo time at {c.station.callsign} for \"{c.baseRecord.title}\" -- ${cost:N0}.");
 		message = $"Spot's booked at {c.station.callsign}.";
+		return new CallOutcome(CallOutcomeKind.AdBuyBooked, RolodexApproach.CommercialPitch, call.objection, call.fallbackObjection, counter, wasBluff, RecordId: c.baseRecord.recordId, AdvocacyWeeks: AdBuyWeeks(tier), CashSpent: cost);
 	}
 
-	private void ResolvePayola(RolodexCall call, bool success, out string message) {
+	private CallOutcome ResolvePayola(RolodexCall call, bool success, CallCounter counter, bool wasBluff, out string message) {
 		RolodexCallContext c = call.ctx;
 		RolodexEntry entry = call.entry;
 		PayolaTier tier = call.pendingPayload is PayolaTier t ? t : PayolaTier.Small;
@@ -873,7 +1006,7 @@ public partial class PlayerDesk : Node {
 		if (Label.cashReserves < budget) {
 			call.Say(RolodexSceneBeat.Failure, "The number you were about to say is a number you do not have.");
 			message = $"You're ${budget - Label.cashReserves:N0} short of a ${budget:N0} envelope.";
-			return;
+			return new CallOutcome(CallOutcomeKind.PayolaNoCash, RolodexApproach.OfferPayola, call.objection, call.fallbackObjection, counter, wasBluff, RecordId: c.baseRecord.recordId, Reason: "no_cash");
 		}
 		CreditConvictionWork(PayOohLaId, 3, $"working a cash pitch at {c.station.callsign}");
 		if (!success) {
@@ -885,12 +1018,12 @@ public partial class PlayerDesk : Node {
 			ApplyRapport(entry, -0.04f, floorAtZero: true);
 			entry.log.Insert(0, $"{Today()} — Offered him money. He didn't take it, and he remembers being asked.");
 			message = "He didn't take it.";
-			return;
+			return new CallOutcome(CallOutcomeKind.PayolaRefused, RolodexApproach.OfferPayola, call.objection, call.fallbackObjection, counter, wasBluff, RecordId: c.baseRecord.recordId, Reason: "refused");
 		}
 
 		if (ChartManager.Instance?.PlacePayolaCash(c.baseRecord.recordId, Label.labelId, entry.stationId, budget) == null) {
 			message = "The station couldn't take the arrangement.";
-			return;
+			return new CallOutcome(CallOutcomeKind.PayolaUnavailable, RolodexApproach.OfferPayola, call.objection, call.fallbackObjection, counter, wasBluff, RecordId: c.baseRecord.recordId, Reason: "unavailable");
 		}
 		Label.cashReserves -= budget;
 		Label.monthlyExpenses += budget;
@@ -906,19 +1039,21 @@ public partial class PlayerDesk : Node {
 		entry.log.Insert(0, $"{Today()} — Slipped {entry.displayName} a {PayolaTierName(tier)} for \"{c.baseRecord.title}\" (${budget:N0}).");
 		Note($"Payola: {PayolaTierName(tier)} (${budget:N0}) to {entry.displayName} ({c.station.callsign}) for \"{c.baseRecord.title}\".");
 		message = $"{c.station.callsign} owes your record a spin -- for now.";
+		return new CallOutcome(CallOutcomeKind.PayolaPlaced, RolodexApproach.OfferPayola, call.objection, call.fallbackObjection, counter, wasBluff, RecordId: c.baseRecord.recordId, CashSpent: budget);
 	}
 
-	private void ResolveRivalPressure(RolodexCall call, bool success, out string message) {
+	private CallOutcome ResolveRivalPressure(RolodexCall call, bool success, CallCounter counter, bool wasBluff, out string message) {
 		RolodexCallContext c = call.ctx;
 		RolodexEntry entry = call.entry;
 		var chart = ChartManager.Instance;
 
 		if (!success) {
+			RecordDjPass(entry, c, flip: false);
 			call.Say(RolodexSceneBeat.Failure,
 				"\"Good,\" he says. \"Let them have it. Saves me a slot.\"", speaker: entry.displayName);
 			entry.log.Insert(0, $"{Today()} — Tried the rival angle on \"{c.baseRecord.title}\". He shrugged.");
 			message = "He shrugged it off.";
-			return;
+			return new CallOutcome(CallOutcomeKind.RivalPassed, RolodexApproach.RivalPressure, call.objection, call.fallbackObjection, counter, wasBluff, RecordId: c.baseRecord.recordId);
 		}
 
 		// Urgency is short and shallow by design: it buys you a look, not a relationship.
@@ -930,9 +1065,10 @@ public partial class PlayerDesk : Node {
 			$"Two weeks of urgency at {c.station.callsign}. Nothing warmer than that — he did it to win, not to help.");
 		entry.log.Insert(0, $"{Today()} — Rival angle landed on \"{c.baseRecord.title}\". Two weeks of urgency.");
 		message = "He'll look at it, out of spite if nothing else.";
+		return new CallOutcome(CallOutcomeKind.RivalUrgency, RolodexApproach.RivalPressure, call.objection, call.fallbackObjection, counter, wasBluff, RecordId: c.baseRecord.recordId, AdvocacyWeeks: 2);
 	}
 
-	private void ResolveFavor(RolodexCall call, out string message) {
+	private CallOutcome ResolveFavor(RolodexCall call, CallCounter counter, bool wasBluff, out string message) {
 		RolodexCallContext c = call.ctx;
 		RolodexEntry entry = call.entry;
 		var chart = ChartManager.Instance;
@@ -953,6 +1089,7 @@ public partial class PlayerDesk : Node {
 		entry.log.Insert(0, $"{Today()} — Called in the favour.");
 		Note($"Called in a favour with {entry.displayName} ({c.station.callsign}).");
 		message = "He came through. Consider it even.";
+		return new CallOutcome(CallOutcomeKind.FavorGranted, RolodexApproach.AskForFavor, call.objection, call.fallbackObjection, counter, wasBluff, RecordId: c.baseRecord?.recordId, AdvocacyWeeks: c.HasRecord ? FavorAdvocacyWeeks : 0);
 	}
 
 	/// <summary>
@@ -961,25 +1098,25 @@ public partial class PlayerDesk : Node {
 	/// It buys a little rapport and an honest answer; it does NOT service the station (nothing gets played that
 	/// nobody has been sent), so a hand-delivered copy is still the way onto the air.
 	/// </summary>
-	private void ResolveAcetatePlay(RolodexCall call, out string message) {
+	private CallOutcome ResolveAcetatePlay(RolodexCall call, CallCounter counter, bool wasBluff, out string message) {
 		RolodexCallContext c = call.ctx;
 		RolodexEntry entry = call.entry;
 		entry.acetatesPlayed.Add(c.baseRecord.recordId);
 
 		float verdict = DjListeningScore(c);
-		string line; float gain;
+		string line; float gain; CallOutcomeKind kind;
 		if (c.formatAdmittance < 0.08f) {
 			line = "\"It sounds like a record. It isn't a record I can play. Take it to somebody whose format it fits.\"";
-			gain = 0.01f; message = "He likes the sound and can't play it.";
+			gain = 0.01f; message = "He likes the sound and can't play it."; kind = CallOutcomeKind.AcetateFormatShutOut;
 		} else if (verdict >= 0.60f) {
 			line = "\"Send me one when the pressing lands. And I mean send, not mention.\"";
-			gain = 0.05f; message = "He wants a copy when it's pressed.";
+			gain = 0.05f; message = "He wants a copy when it's pressed."; kind = CallOutcomeKind.AcetateStrong;
 		} else if (verdict >= 0.42f) {
 			line = "\"Not bad. Come back when there's a finished 45 and I'll give it a proper go.\"";
-			gain = 0.03f; message = "He'll hear it again once it's pressed.";
+			gain = 0.03f; message = "He'll hear it again once it's pressed."; kind = CallOutcomeKind.AcetateFair;
 		} else {
 			line = "\"I've heard worse. I've heard better more often.\"";
-			gain = 0.015f; message = "He listens politely and won't promise anything.";
+			gain = 0.015f; message = "He listens politely and won't promise anything."; kind = CallOutcomeKind.AcetateWeak;
 		}
 		float after = ApplyRapport(entry, gain);
 		entry.MaybePromoteState(after);
@@ -988,9 +1125,10 @@ public partial class PlayerDesk : Node {
 			"He heard it and nobody has been sent anything. Hand-deliver the acetate if you want it on a turntable, not just in his ear.");
 		entry.log.Insert(0, $"{Today()} — Played him the acetate of \"{c.baseRecord.title}\" down the line. {message}");
 		Note($"Played the acetate of \"{c.baseRecord.title}\" to {entry.displayName} ({c.station.callsign}). {message}");
+		return new CallOutcome(kind, RolodexApproach.PlayTheAcetate, RecordId: c.baseRecord.recordId);
 	}
 
-	private void ResolveIntroduction(RolodexCall call, out string message) {
+	private CallOutcome ResolveIntroduction(RolodexCall call, CallCounter counter, bool wasBluff, out string message) {
 		RolodexEntry entry = call.entry;
 		var chart = ChartManager.Instance;
 
@@ -1002,7 +1140,7 @@ public partial class PlayerDesk : Node {
 			call.Say(RolodexSceneBeat.Failure,
 				"\"In this market? You already know everybody worth knowing. Go somewhere else.\"", speaker: entry.displayName);
 			message = "Nobody left in this region he can introduce you to.";
-			return;
+			return new CallOutcome(CallOutcomeKind.IntroductionExhausted, RolodexApproach.AskForIntroduction);
 		}
 
 		RadioStation target = candidates.OrderByDescending(s => chart.GetDeejay(s.leadDjId)?.influence ?? 0f).First();
@@ -1013,6 +1151,7 @@ public partial class PlayerDesk : Node {
 			djId = targetDj.djId, stationId = target.stationId,
 			state = DiscoveryState.Introduced, displayName = targetName,
 			portraitKey = targetDj.archetype.ToString(), shiftKnown = true,
+			deliveryId = RolodexDelivery.AssignFor(targetDj),
 		};
 		introduced.log.Add($"{Today()} — Introduced by {entry.displayName}: {targetName}, {target.callsign} ({target.format}, {target.cityName}).");
 		rolodex.Add(introduced);
@@ -1026,19 +1165,28 @@ public partial class PlayerDesk : Node {
 		entry.log.Insert(0, $"{Today()} — Put you on to {targetName} at {target.callsign}.");
 		Note($"{entry.displayName} introduced you to {targetName} at {target.callsign}.");
 		message = $"You're in with {targetName} at {target.callsign}.";
+		return new CallOutcome(CallOutcomeKind.IntroductionGranted, RolodexApproach.AskForIntroduction);
 	}
 
 	/// <summary>Continue an open call with another approach, or leave.</summary>
+	public bool CanContinueCall(RolodexCall call) => call != null && call == ActiveCall && !call.secondAsk &&
+		call.stage == CallStage.Resolved && call.lastSucceeded && call.entry.state >= DiscoveryState.Known &&
+		call.pendingApproach is RolodexApproach.IntroduceLabel or RolodexApproach.AskWhatsMoving or RolodexApproach.ArrangeListen or RolodexApproach.AskWhoStocksIt or RolodexApproach.AskAboutDance;
+
 	public void ContinueCall(RolodexCall call) {
-		if (call == null) return;
+		if (!CanContinueCall(call)) return;
+		call.secondAsk = true;
 		call.stage = CallStage.Open;
 		call.objection = Objection.None;
+		call.fallbackObjection = false;
 		call.pendingApproach = RolodexApproach.HangUp;
 		call.pendingPayload = null;
 		call.chanceModifier = 0f;
 		call.counterUsed = false;
 		// The situation has changed -- he is carrying something now, or the money is gone.
+		bool wasInPerson = call.inPersonBonus > 0f || call.ctx?.inPerson == true;
 		call.ctx = BuildCallContext(call.entry, call.recordId);
+		call.ctx.inPerson = wasInPerson;
 		Changed?.Invoke();
 	}
 
@@ -1051,10 +1199,76 @@ public partial class PlayerDesk : Node {
 
 	/// <summary>Switch the record under discussion mid-call and rebuild the context around it.</summary>
 	public void SetCallRecord(RolodexCall call, string recordId) {
-		if (call == null) return;
+		if (call != ActiveCall || call?.stage != CallStage.Open) return;
+		bool wasInPerson = call.inPersonBonus > 0f || call.ctx?.inPerson == true;
 		call.recordId = recordId;
 		call.ctx = BuildCallContext(call.entry, recordId);
+		call.ctx.inPerson = wasInPerson;
 		Changed?.Invoke();
+	}
+
+	private const int DjPassCooldownWeeks = 2;
+	private const long DjPassSalesDelta = 250;
+
+	private static string DjPassKey(string recordId, bool flip) => flip ? FlipAdvocacyKey(recordId) : recordId;
+
+	private static int SpinningStationsFor(string recordId, string excludeStationId = null) {
+		var chart = ChartManager.Instance;
+		if (chart == null || string.IsNullOrEmpty(recordId)) return 0;
+		int count = 0;
+		foreach (RadioStation st in chart.AllReporterStations) {
+			if (st == null || st.stationId == excludeStationId) continue;
+			if (chart.SpinTierOf(st.stationId, recordId) > SpinTier.None) count++;
+		}
+		return count;
+	}
+
+	internal readonly record struct DjPassGate(bool Blocked, bool HasNewEvidence, string Reason, RolodexEntry.RecordPassMemory Prior);
+
+	internal DjPassGate CheckDjPassGate(RolodexEntry entry, RolodexCallContext c, bool flip) {
+		if (entry == null || c?.baseRecord == null || !c.isServiced) return default;
+		string key = DjPassKey(c.baseRecord.recordId, flip);
+		var prior = entry.passedRecords.FirstOrDefault(p => p.recordId == key);
+		if (prior == null) return default;
+		long unitsNow = c.record?.totalUnitsSold ?? 0;
+		int spinsNow = SpinningStationsFor(c.baseRecord.recordId, c.station?.stationId);
+		bool salesMoved = unitsNow >= prior.unitsAtPass + DjPassSalesDelta
+			|| (prior.unitsAtPass >= 50 && unitsNow >= prior.unitsAtPass * 1.5f);
+		bool spinsMoved = spinsNow > prior.stationsSpinningAtPass;
+		bool hasNewEvidence = salesMoved || spinsMoved;
+		bool cooledDown = c.week - prior.week >= DjPassCooldownWeeks;
+		bool lobbyReopen = c.inPerson && !prior.inPersonPass;
+		if (hasNewEvidence || cooledDown || lobbyReopen) return new(false, hasNewEvidence, null, prior);
+		int wait = Mathf.Max(1, DjPassCooldownWeeks - (c.week - prior.week));
+		return new(true, false,
+			$"He passed on week {prior.week}. Nothing's moved since — wait {wait} wk, move more copies, get another station spinning it, or bring it by in person.",
+			prior);
+	}
+
+	private static void RecordDjPass(RolodexEntry entry, RolodexCallContext c, bool flip) {
+		if (entry == null || c?.baseRecord == null || !c.isServiced) return;
+		string key = DjPassKey(c.baseRecord.recordId, flip);
+		var prior = entry.passedRecords.FirstOrDefault(p => p.recordId == key);
+		long unitsNow = c.record?.totalUnitsSold ?? 0;
+		int spinsNow = SpinningStationsFor(c.baseRecord.recordId, c.station?.stationId);
+		if (prior == null) {
+			entry.passedRecords.Add(new RolodexEntry.RecordPassMemory {
+				recordId = key, week = c.week, unitsAtPass = unitsNow,
+				stationsSpinningAtPass = spinsNow, passCount = 1, inPersonPass = c.inPerson
+			});
+		} else {
+			prior.week = c.week;
+			prior.unitsAtPass = unitsNow;
+			prior.stationsSpinningAtPass = spinsNow;
+			prior.passCount++;
+			prior.inPersonPass = prior.inPersonPass || c.inPerson;
+		}
+	}
+
+	private static void ClearDjPass(RolodexEntry entry, string recordId, bool flip) {
+		if (entry == null || string.IsNullOrEmpty(recordId)) return;
+		string key = DjPassKey(recordId, flip);
+		entry.passedRecords.RemoveAll(p => p.recordId == key);
 	}
 
 	// ========================================================================================
@@ -1271,7 +1485,24 @@ public partial class PlayerDesk : Node {
 				} else {
 					entry.log.Insert(0, $"{Today()} — \"{mem.recordTitle}\" sold {moved:N0} copies since your pitch. Nothing special either way.");
 				}
+				entry.episodes ??= new();
+				entry.episodes.Add(new RolodexEntry.CallEpisode {
+					eventId = $"{Label?.labelId}|{entry.djId}|settle|{week}|{mem.recordId}|{mem.unitsAtPitch}",
+					week = week,
+					stationId = entry.stationId,
+					recordId = mem.recordId,
+					outcomeOrdinal = moved >= RecordMemoryGoodUnitsThreshold ? (int)CallOutcomeKind.FavorGranted
+						: moved < RecordMemoryBadUnitsThreshold ? (int)CallOutcomeKind.PitchPassed
+						: (int)CallOutcomeKind.None,
+					motifId = mem.motifId,
+					settled = true,
+					movedUnits = moved,
+					unitsAtPitch = mem.unitsAtPitch,
+					unitsDisclosed = unitsNow,
+					acknowledged = false,
+				});
 			}
+			TrimEpisodes(entry);
 			TrimLog(entry);
 		}
 		Changed?.Invoke();

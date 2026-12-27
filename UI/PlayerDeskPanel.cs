@@ -828,7 +828,7 @@ public partial class PlayerDeskPanel : Control {
 	/// available right now are listed, so the line never promises a call that cannot land.</summary>
 	private static string WhileYouWait(PlayerDesk desk) {
 		var options = new List<string>();
-		if (desk.AtHome && desk.CanStillWorkThePhones()) options.Add("work the phones (free)");
+		if (desk.AtHome && desk.CanStillWorkThePhones()) options.Add("look up stations");
 		// The acetate is the one thing that can pay off before the plant delivers: a test disc a local DJ can play.
 		// Only for a record still waiting on vinyl: once the pressing is in the office, the real 45 does the acetate's job.
 		// (Playtest 2026-11-04: NEXT UP offered a $20 acetate for a record already pressed and sitting in the office.)
@@ -2480,6 +2480,7 @@ public partial class PlayerDeskPanel : Control {
 				$"{qty - promo:N0} for sale  +  {promo:N0} promo" +
 				(repress ? "   ·   No lacquer fee" : $"   ·   Promo limit {promoCap:N0} ({PlayerDesk.PressPromoCapFraction:P0})") +
 				extraNote +
+				(seasonNote != null ? $"   ·   {seasonNote}" : "") +
 				$"   ·   Total ${cost:N0} (${cost / Math.Max(1.0, qty):F2}/disc)\n" +
 				$"Cash left {Money(balance)}   ·   {bank.Date.ShortMonthName} {bank.Date.day} after bills {Money(bank.CashAfter)}" +
 				(bank.CashAfter < 0 || desk.MonthsInTheRed > 0 ? $"   ·   {bank.Outcome}" : "");
@@ -3492,9 +3493,14 @@ public partial class PlayerDeskPanel : Control {
 				recBtn.Pressed += () => { rolodexPitchRecordId = rid; desk.SetCallRecord(call, rid); Refresh(); };
 				pickRow.AddChild(recBtn);
 			}
+			var none = Btn("No record");
+			none.Disabled = call.recordId == null;
+			none.Pressed += () => { desk.SetCallRecord(call, null); Refresh(); };
+			pickRow.AddChild(none);
 			content.AddChild(pickRow);
 		}
-
+		if (!inPerson && !call.incoming && call.toll != null)
+			Body($"Long distance · {call.connectedMinutes} min · {call.toll.Cost:C2} so far");
 		RenderTranscript(call);
 
 		switch (call.stage) {
@@ -3576,19 +3582,10 @@ public partial class PlayerDeskPanel : Control {
 			later.Pressed += () => { desk.ScheduleCallback(call, out string msg); if (!string.IsNullOrEmpty(msg)) Say(msg); Refresh(); };
 			content.AddChild(later);
 		}
-		var again = Btn(wrongTime ? $"TRY HIM ANYWAY  ({PlayerDesk.DialMinutes} min)" : $"TRY AGAIN  ({PlayerDesk.DialMinutes} min)");
-		again.Pressed += () => {
-			desk.EndCall(call);
-			desk.PlaceCall(call.entry, call.recordId, out string msg);
-			if (!string.IsNullOrEmpty(msg)) Say(msg);
-			Refresh();
-		};
-		content.AddChild(again);
 		var hang = Btn("PUT THE PHONE DOWN");
 		hang.Pressed += () => { desk.EndCall(call); Refresh(); };
 		content.AddChild(hang);
-		Body("Every attempt costs you the same five minutes, and the more you burn on one man " +
-			"the worse the rest of the day's calls go.");
+		Body(desk.DialBlockedAfterHangup(call.ctx.station) ?? "Try another station.");
 	}
 
 	private void RenderApproaches(PlayerDesk desk, RolodexCall call) {
@@ -3610,6 +3607,15 @@ public partial class PlayerDeskPanel : Control {
 			if (opt.enabled && opt.approach == RolodexApproach.OfferPayola)
 				RenderTierRow("Size of envelope:", new[] { PlayerDesk.PayolaTier.Small, PlayerDesk.PayolaTier.Medium, PlayerDesk.PayolaTier.Large },
 					t => $"{PlayerDesk.PayolaTierName(t)} ${PlayerDesk.PayolaCost(t):N0}", t => payolaTier = t, payolaTier);
+		}
+
+		var aside = desk.AvailableAside(call);
+		if (aside != null) {
+			RenderOption(new CallOption { label = aside.OptionLabel, subLabel = aside.OptionSub }, () => {
+				desk.PlayAside(call, aside.Id, out string msg);
+				if (!string.IsNullOrEmpty(msg)) Say(msg);
+				Refresh();
+			});
 		}
 
 		var hang = Btn(call.inPersonBonus > 0f ? "END THE CONVERSATION" : "HANG UP");
@@ -3635,7 +3641,7 @@ public partial class PlayerDeskPanel : Control {
 
 	private void RenderCounters(PlayerDesk desk, RolodexCall call) {
 		Heading("HOW DO YOU ANSWER THAT");
-		var odds = new Label { Text = $"As it stands: roughly {call.EffectiveChance * 100f:F0}% he says yes." };
+		var odds = new Label { Text = call.objection == Objection.NotServiced ? "No copy at the station. No chance of a spin." : $"As it stands: roughly {call.EffectiveChance * 100f:F0}% he says yes." };
 		odds.AddThemeColorOverride("font_color", Heard);
 		content.AddChild(odds);
 
@@ -3646,12 +3652,22 @@ public partial class PlayerDeskPanel : Control {
 				Refresh();
 			});
 		}
+		var aside = desk.AvailableAside(call);
+		if (aside != null) {
+			RenderOption(new CallOption { label = aside.OptionLabel, subLabel = aside.OptionSub }, () => {
+				desk.PlayAside(call, aside.Id, out string msg);
+				if (!string.IsNullOrEmpty(msg)) Say(msg);
+				Refresh();
+			});
+		}
 	}
 
 	private void RenderResolved(PlayerDesk desk, RolodexCall call) {
-		var more = Btn(call.inPersonBonus > 0f ? "KEEP TALKING" : "KEEP HIM ON THE LINE");
-		more.Pressed += () => { desk.ContinueCall(call); Refresh(); };
-		content.AddChild(more);
+		if (desk.CanContinueCall(call)) {
+			var more = Btn("ONE MORE THING");
+			more.Pressed += () => { desk.ContinueCall(call); Refresh(); };
+			content.AddChild(more);
+		}
 		var hang = Btn(call.inPersonBonus > 0f ? "END THE CONVERSATION" : "HANG UP");
 		hang.Pressed += () => { desk.EndCall(call); Refresh(); };
 		content.AddChild(hang);
@@ -3739,40 +3755,6 @@ public partial class PlayerDeskPanel : Control {
 		ExecutiveVoice.Fixer  => new Color("6b4a1c"),
 		_ => new Color("2b2115"),
 	};
-
-	private void RenderWorkThePhones(PlayerDesk desk, bool onCall) {
-		Heading("WORK THE PHONES");
-		var allReporters = ChartManager.Instance?.ReporterStationsInRegion(desk.Label?.homeRegion ?? "");
-		if (allReporters == null) return;
-		var knownStationIds = desk.Rolodex.Select(entry => entry.stationId).ToHashSet(StringComparer.Ordinal);
-		int known = allReporters.Count(station => knownStationIds.Contains(station.stationId));
-		int total = allReporters.Count;
-		if (!desk.CanStillWorkThePhones()) {
-			Body($"You have leads on all {Plural.Of(total, "reporter station")} in your region. Branch out to other markets to grow the book.");
-			return;
-		}
-		Body($"Your region: {known} of {Plural.Of(total, "reporter station")} in your book. Cold-call stations to turn up new contacts.");
-		int attempts = desk.CallAttemptsToday;
-		if (attempts >= 2) {
-			var warn = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, Text = attempts >= 4
-				? "You've been on the phone all day. Nobody's taking your call now."
-				: $"{attempts} rounds of calls today already. The odds are getting worse." };
-			warn.AddThemeColorOverride("font_color", Rust);
-			content.AddChild(warn);
-		}
-		var callBtn = Btn($"WORK THE PHONES  ({PlayerDesk.WorkThePhonesMinMinutes}-{PlayerDesk.WorkThePhonesMaxMinutes} min)");
-		callBtn.CustomMinimumSize = new Vector2(0, 42);
-		callBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-		callBtn.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-		callBtn.Disabled = onCall;
-		if (onCall) callBtn.TooltipText = "Finish the current call first.";
-		callBtn.Pressed += () => {
-			bool ok = PlayerDesk.Instance.WorkThePhones(out string msg);
-			Say(msg, ok);
-			Refresh();
-		};
-		content.AddChild(callBtn);
-	}
 
 	// Portrait monogram: two initials from the display name.
 	private static string Monogram(string name) {
@@ -4667,7 +4649,12 @@ public partial class PlayerDeskPanel : Control {
 				});
 			if (!stop.PassedRecordIds.Contains(RecordId())) slip.Verb("PITCH", false, PitchTip, pitch);
 		} else if (!stop.PassedRecordIds.Contains(RecordId())) slip.Verb("PITCH", true, PitchTip, pitch);
-		else slip.Note("COD passed. Try consignment or wait for the account to call back.");
+		else if (kind == PlayerDesk.StopKind.Shop && stop.AirplayPassRecordIds.Contains(RecordId()) &&
+				desk.ConfirmedLocalSpinCallsign(stop, RecordId()) is { } spinStation) {
+			slip.Verb($"CITE {spinStation} AIRPLAY", true,
+				$"They asked you to come back once it was on the radio. {spinStation} is spinning it now.",
+				() => { bool ok = PlayerDesk.Instance.CiteAirplayAtShop(stop.StopId, RecordId(), out string m); Say(m, ok); return true; });
+		} else slip.Note("COD passed. Try consignment or wait for the account to call back.");
 		slip.Verb("CONSIGN", !placed && stop.PassedRecordIds.Contains(RecordId()), ConsignTip, consign);
 
 		// Directive §7.2: the honest report verb, only at a dealer the player has worked out keeps a report (§7.1).

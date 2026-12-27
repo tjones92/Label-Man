@@ -64,7 +64,7 @@ public partial class PlayerDesk : Node {
 	/// (directive §5's unprompted mail callback) log something truthful instead of the default
 	/// in-person line.</summary>
 	private RolodexEntry EnsureStationEntry(RadioStation station, bool discover, string discoveryLogLine = null) {
-		RolodexEntry entry = rolodex.FirstOrDefault(e => e.stationId == station.stationId);
+		RolodexEntry entry = CurrentDjCard(station);
 		if (entry != null || !discover) return entry;
 		Deejay dj = ChartManager.Instance?.GetDeejay(station.leadDjId);
 		if (dj == null) return null;
@@ -175,9 +175,13 @@ public partial class PlayerDesk : Node {
 	/// the roll, because you're standing in the lobby, not hoping the switchboard puts you through.</summary>
 	public RolodexCall WaitForHimAtStation(string stopId, string recordId, out string message) {
 		if (!ValidateStationAction(stopId, recordId, out PlayerStop stop, out RadioStation station, out PressStock stockOnHand, out message)) return null;
+		if (ActiveCall != null || TodayAt(station.stationId).Reached == station.leadDjId) {
+			message = "You've already had your conversation. Leave a copy at the desk instead.";
+			return null;
+		}
 		if (!Require(WaitForHimHours, out message)) return null;
 
-		RolodexEntry entry = rolodex.FirstOrDefault(e => e.stationId == station.stationId && e.appointmentRecordId == recordId)
+		RolodexEntry entry = rolodex.FirstOrDefault(e => e.stationId == station.stationId && e.djId == station.leadDjId && e.appointmentRecordId == recordId)
 			?? EnsureStationEntry(station, discover: true);
 		if (entry == null) { message = "There's nobody here to wait for -- the station has no lead jock on record."; return null; }
 
@@ -198,7 +202,7 @@ public partial class PlayerDesk : Node {
 		entry.log.Insert(0, $"{Today()} — Waited him out at {station.callsign} and put \"{title}\" in his hands.");
 		Note($"Waited for {entry.displayName} at {station.callsign} -- \"{title}\" serviced in person.");
 		// Standing in front of him IS your conversation with him today -- no phoning him again after this.
-		djReachedToday.Add(entry.djId);
+		RadioReached(entry);
 
 		RolodexCallContext ctx = BuildCallContext(entry, recordId);
 		ctx.inPerson = true;
