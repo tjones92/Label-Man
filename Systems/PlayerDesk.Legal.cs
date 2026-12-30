@@ -768,7 +768,7 @@ public partial class PlayerDesk {
 		PlantVaultFrozen = book.PlantVaultFrozen?.ToList() ?? new(),
 		RegionalStampers = book.RegionalStampers?.ToDictionary(x => x.Key, x => x.Value.ToList()) ?? new(),
 		UnionFundArrears = book.UnionFundArrears,
-		MobVisits = book.MobVisits?.Select(v => v with { }).ToList() ?? new(),
+		MobVisits = book.MobVisits?.Select(v => v with { Said = v.Said?.ToList() ?? new() }).ToList() ?? new(),
 		SyndicateCut = book.SyndicateCut,
 		SyndicateReported = book.SyndicateReported,
 		Lifecycle = book.Lifecycle == null ? new() : book.Lifecycle with { AbandonedImprints = book.Lifecycle.AbandonedImprints?.ToList() ?? new() },

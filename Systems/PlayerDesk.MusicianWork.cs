@@ -19,6 +19,8 @@ public partial class PlayerDesk {
 		foreach (SimulatedArtist a in Roster.Where(a => a != null && a.isActive).OrderBy(a => a.artistId, StringComparer.Ordinal).ToList())
 			CloseWorkDay(a, day, year, week);
 		SettleTourTowns(today);
+		TownShowsAtDawn(today);
+		LateSixtiesAtDawn(today, year);
 		RestTheDeparted();
 		if (BandLife.RealTours) PruneTours(day);
 	}

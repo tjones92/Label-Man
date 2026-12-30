@@ -59,7 +59,7 @@ public static partial class LocalSceneRoomService {
         var billed = cacheReads ? State.Bills.Select(b => (b.RoomId, b.Day)).ToHashSet() : null;
         var lineups = new Dictionary<string, string[]>(StringComparer.Ordinal);
         var setPools = new Dictionary<(SimulatedArtist Artist, int Year), SongComposition[]>();
-        var originalTitles = new Dictionary<(SimulatedArtist Artist, int Year), string>();
+        var originalTitles = new Dictionary<(SimulatedArtist Artist, int Year, int Index), string>();
         var presence = new Dictionary<(SimulatedArtist Artist, string Place, int Day), bool>();
         var families = new Dictionary<(SimulatedArtist Artist, int Year), GenreFamily>();
         var engagementsByRoom = State.Engagements.GroupBy(e => e.RoomId)
@@ -237,8 +237,10 @@ public static partial class LocalSceneRoomService {
                             followers += turnout.Came + turnout.Friends;
                         } else followers += MediaAtmosphereService.FollowerLiveHeads(slot.ArtistId, fanRegion);
                     }
+                GameDate billDate = Date(day);
+                float venueSeason = MarketSeasonality.GetVenueAttendanceMultiplier(billDate.year, billDate.month, liveTick: true);
                 bill.ExpectedAudience = bill.Appearances.Count == 0 ? 0 : Math.Min(bill.Capacity,
-                    (int)(bill.Capacity * (.30 + .15 * drawing + standingDraw)) + followers);
+                    Math.Max(0, (int)(bill.Capacity * (.30 + .15 * drawing + standingDraw) * venueSeason) + followers));
                 if (HasBookings) PlaceBookings(bill, room);
                 State.Bills.Add(bill);
                 billed?.Add((room.Id, day));
@@ -297,18 +299,23 @@ public static partial class LocalSceneRoomService {
     }
     private static List<SceneSetSong> SetFor(SimulatedArtist artist, string bill, int year,
             Dictionary<(SimulatedArtist Artist, int Year), SongComposition[]> pools,
-            Dictionary<(SimulatedArtist Artist, int Year), string> titles) {
+            Dictionary<(SimulatedArtist Artist, int Year, int Index), string> titles) {
         // Scheduling commits no compositions or lineup changes. Reuse membership
         // within this one scheduling pass; each bill still draws its own order.
         var key = (artist, year);
         ulong prefix = LocalSceneIdentityService.AppendAssignment(LocalSceneIdentityService.BeginAssignment(LocalSceneIdentityService.KeyedSeed), $"room-v1|set|{bill}|{artist.artistId}|".AsSpan());
+        double Keyed(string tag) => LocalSceneIdentityService.FinishAssignment(LocalSceneIdentityService.AppendAssignment(prefix, tag.AsSpan()));
+        // Four to seven numbers; how many are their own goes with their writing and their genre's habit.
+        int size = MinSetSongs + (int)(Keyed("size") * (MaxSetSongs - MinSetSongs + 1));
+        int originals = artist.songwritingAbility > .3f ? Math.Clamp(LiveRepertoire.OriginalCount(artist, year, size), 1, size - 1) : 0;
+        int covers = size - originals;
         SongComposition[] picked = null;
         if (!pools.TryGetValue(key, out var pool)) {
             GenreFamily family = GenreCatalog.Get(GenreCatalog.MapLegacy(artist.primaryGenre, year)).Family;
             var basis = StandardsBasis(artist.primaryGenre, family, year);
             // Most acts can play most of the pool live, so draw straight from it and skip what they can't play; the
             // filtered pool is built (and kept for the pass) only when the draw keeps missing.
-            if (basis != null) picked = KeyedEligibleSample(basis, 3, prefix, artist);
+            if (basis != null) picked = KeyedEligibleSample(basis, covers, prefix, artist);
             if (picked == null) {
                 if (basis != null) {
                     pool = basis.Where(s => LiveRepertoire.EligibleLive(s, artist)).ToArray();
@@ -317,7 +324,7 @@ public static partial class LocalSceneRoomService {
                         .Concat(CompositionCatalogService.GetStandardsForFamily(family))
                         .Where(s => s != null && s.originYear <= year && LiveRepertoire.EligibleLive(s, artist))
                         .DistinctBy(s => s.songId).ToList();
-                    if (direct.Count < 4)
+                    if (direct.Count < MaxSetSongs)
                         direct = direct.Concat(LiveCoverFallback(artist.primaryGenre)
                             .Where(s => s != null && s.originYear <= year && LiveRepertoire.EligibleLive(s, artist)))
                             .DistinctBy(s => s.songId).ToList();
@@ -326,14 +333,20 @@ public static partial class LocalSceneRoomService {
                 pools.Add(key, pool);
             }
         }
-        var songs = (picked ?? KeyedSample(pool, 3, prefix))
+        var songs = (picked ?? KeyedSample(pool, covers, prefix))
             .Select(s => new SceneSetSong { SongId = s.songId, Title = s.title, Genre = s.primaryGenre, ContentContext = s.contentContext }).ToList();
-        if (artist.songwritingAbility > .3f) {
-            if (!titles.TryGetValue(key, out string title)) titles.Add(key, title = OriginalTitle(artist, year));
-            songs.Insert(0, new() { Title = title, Genre = artist.primaryGenre, Original = true });
+        // Their own numbers go wherever they like in the running order, not always first.
+        for (int i = 0; i < originals; i++) {
+            if (!titles.TryGetValue((artist, year, i), out string title)) titles.Add((artist, year, i), title = OriginalTitle(artist, year, i));
+            songs.Insert(Math.Min(songs.Count, (int)(Keyed("at|" + i) * (songs.Count + 1))), new() { Title = title, Genre = artist.primaryGenre, Original = true });
         }
-        return songs.Take(3).ToList();
+        return songs;
     }
+    private const int MinSetSongs = 4, MaxSetSongs = 7;
+    /// <summary>What a number on a set is called: their own, a standard everybody plays, or a cover of somebody's record.
+    /// One rule for the club, the notebook and the songbook.</summary>
+    internal static string SetSongTag(SceneSetSong song, int year) => song.Original ? "their own"
+        : string.IsNullOrEmpty(song.SongId) || CompositionCatalogService.GetSong(song.SongId)?.EstablishedAsOf(year) != false ? "standard" : "cover";
     /// <summary>A bill's covers: <paramref name="count"/> songs drawn uniformly without replacement, keyed on the bill and act.
     /// It used to rank the whole pool by a keyed hash and keep the lowest three, which is the same uniform draw but hashed
     /// every standard in the genre and family per bill (a 1969 pool runs to thousands). This draws only the indices.</summary>

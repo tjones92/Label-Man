@@ -23,7 +23,7 @@ public partial class PlayerDeskPanel {
 			days.Select(Math.Clamp((errand?.Day ?? today) - today, 0, end - today));
 			dialog.Body.AddChild(days);
 			dialog.AddButton("CANCEL", null);
-			dialog.AddButton("WRITE IN THE BOOK", () => {
+			dialog.AddButton("WRITE IN THE DIARY", () => {
 				bool ok = desk.PencilErrand(stop.StopId, days.GetSelectedId(), out string message);
 				Say(message, ok);
 				RefreshKeepingScroll();
@@ -38,7 +38,7 @@ public partial class PlayerDeskPanel {
 			string title = desk.TitleForRecord(recordId);
 			Body($"{entry.displayName} is expecting “{title}”.");
 			if (desk.AcetatesFor(recordId) > 0) {
-				var bring = Btn("HAND OVER THE PROMISED ACETATE (1h)");
+				var bring = Btn($"HAND OVER THE PROMISED ACETATE ({PlayerDesk.TaskTime(PlayerDesk.DeliverAcetateMinutes)})");
 				bring.Pressed += () => Act(() => {
 					bool ok = desk.DeliverAcetateToStation(recordId, station.StationId, out string message);
 					Say(message, ok);
@@ -46,7 +46,7 @@ public partial class PlayerDeskPanel {
 				});
 				content.AddChild(bring);
 			} else if (desk.StockFor(recordId)?.PromoRemaining > 0 && !desk.IsMasterOut(recordId)) {
-				var bring = Btn($"WAIT WITH THE PROMISED COPY ({PlayerDesk.WaitForHimHours}h)");
+				var bring = Btn($"WAIT WITH THE PROMISED COPY ({PlayerDesk.TaskTime(PlayerDesk.WaitForHimMinutes)})");
 				bring.Pressed += () => {
 					var call = desk.WaitForHimAtStation(station.StopId, recordId, out string message);
 					Say(message, call != null);

@@ -28,6 +28,7 @@ public sealed class TitleNaming {
 				SoftBucket = WorldUniqueness ? WorldSongBucket : null, SoftAttempts = 24,
 				Finalize = TitleSelection.Enabled ? TitlePolish.Title : null,
 				Accept = TitleSelection.Enabled ? t => !_acts.IsReservedSong(t) : null,
+				Fallbacks = () => new[] { "Evening at the Window", "One More Train Home" },
 			};
 		}
 	}
@@ -66,9 +67,17 @@ public sealed class TitleNaming {
 	/// <summary>A title that is a pure function of the rng it is handed (no uniqueness bookkeeping).</summary>
 	public string KeyedSongTitle(Genre genre, int year, IRandom rng) {
 		var ctx = _acts.MakeContext(genre, year, ArtistType.Unknown, rng);
-		string title = Engine.ExpandRouted(ChooseSongSymbol(genre, year, rng), ctx);
-		if (TitleSelection.Enabled) title = TitlePolish.Title(title);
-		return string.IsNullOrWhiteSpace(title) ? null : title.Trim();
+		string symbol = ChooseSongSymbol(genre, year, rng);
+		for (int i = 0; i < 30; i++) {
+			string title = Engine.ExpandRouted(symbol, ctx);
+			if (string.IsNullOrWhiteSpace(title) || title == symbol) continue;
+			if (TitleSelection.Enabled) {
+				title = TitlePolish.Title(title);
+				if (_acts.IsReservedSong(title)) continue;
+			}
+			if (!string.IsNullOrWhiteSpace(title)) return title.Trim();
+		}
+		return null;
 	}
 
 	// ================================================================ ALBUMS
@@ -82,13 +91,17 @@ public sealed class TitleNaming {
 		ctx.Slots["selfTitle"] = artistName;
 		if (!string.IsNullOrWhiteSpace(leadSingle)) { ctx.Slots["leadSingle"] = leadSingle; ctx.Slots["titleTrack"] = leadSingle; }
 		string Polish(string s) => TitleSelection.Enabled ? TitlePolish.Album(s, artistName, leadSingle) : s;
-		if (isCompilation) return Polish(Engine.ExpandOnce("compilationTitle", ctx));
+		string bucket = "album|" + (artistKey ?? artistName);
+		var opts = new NameEngine.UniqueOptions { Finalize = Polish, Fallbacks = () => new[] { artistName } };
+		if (isCompilation) return Engine.Generate("compilationTitle", ctx, bucket, false, 30, opts);
 		double r = rng.NextDouble();
-		if (r < 0.08) return artistName;                          // self-titled (rare; the sets also self-title)
-		// genre-blind act formulae ("Meet ...", "Here's ...") -- the genre sets carry their own act frames
-		if (r < (TitleSelection.Enabled ? 0.15 : 0.20)) return Polish(Engine.ExpandRouted("albumFormat", ctx));
+		if (r < 0.08) {
+			if (Engine.TryReserve(bucket, artistName)) return artistName;
+		} else if (r < (TitleSelection.Enabled ? 0.15 : 0.20)) {
+			string format = Polish(Engine.ExpandRouted("albumFormat", ctx));
+			if (format != "albumFormat" && Engine.TryReserve(bucket, format)) return format;
+		}
 		string key = Router?.Resolve("albumTitle", genre.ToString()) ?? "albumTitle";
-		return Engine.Generate(key, ctx, "album|" + (artistKey ?? artistName), nearDup: false, attempts: 30,
-			TitleSelection.Enabled ? new NameEngine.UniqueOptions { Finalize = Polish } : null);
+		return Engine.Generate(key, ctx, bucket, false, 30, opts);
 	}
 }

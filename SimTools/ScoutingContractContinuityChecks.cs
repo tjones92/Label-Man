@@ -117,7 +117,7 @@ public static class ScoutingContractContinuityChecks {
             ask.LabelOwnsPublishing, ask.ArtistCreativeControl, out message), "cash changes during accepted-package meeting block commit"); }
         finally { clock.OnHourChanged -= consumeCash; }
         Check(RenewalContractIdentity.From(act) == beforeContract && act.careerEvents.Count == beforeEvents && desk.Label.cashReserves == 0 &&
-            clock.CurrentHour * 60 + clock.CurrentMinute == hour * 60 + minute + PlayerDesk.NegotiationRoundHours * 60 &&
+            clock.CurrentHour * 60 + clock.CurrentMinute == hour * 60 + minute + PlayerDesk.NegotiationRoundMinutes &&
             talk.stage == ContractTalkStage.Tabling && desk.PendingRenewal != null, "consumed time retained, no advance or contract mutation, editable terms survive failed close");
         Reset(); Check(desk.PlayNegotiationCounter(talk, ContractCounter.SweetenAxis, out message), "table successful renewal");
         cash = desk.Label.cashReserves;

@@ -128,6 +128,8 @@ public sealed class ActNaming {
 			// ("Chester Hairston Quintet" for four men, from an ensemble-noun pool), and a group noun can
 			// be a famous act's name. Either rejects the candidate and the loop draws again.
 			Accept = n => !IsReservedAct(n) && (l == null || (CastClaim.FromLiteral(StripPeople(n, l), !solo).Admits(l) && !RepeatsAFirstName(n, l))),
+			Fallbacks = () => new[] { solo ? l?.Leader?.ToString() : l?.Leader == null ? null : $"The {l.Leader.Last} Players",
+				solo ? "Sunny Lane" : "The Evening Lights" },
 			Variants = b => ActVariants(b, ctx.Lineup, solo),
 		};
 		// A real-name solo template can only ever produce the one name, so retrying it 40 times is
@@ -165,11 +167,12 @@ public sealed class ActNaming {
 			.Except(Engine.Lexicon.Pool("firstName").Where(e => !e.HasTag("stageMononym") && (e.HasTag("white") || e.HasTag("black"))).Select(e => e.Word)),
 			StringComparer.Ordinal);
 		var ctx = MakeContext(genre, 1963, isMale ? ArtistType.SoloMale : ArtistType.SoloFemale, rng);
-		bool isBlack = bandEthnicity == "black" || (bandEthnicity == null && IsAfricanAmericanGenre(genre) && rng.Chance(0.8));
-		bool isHispanic = bandEthnicity == "hispanic" || (bandEthnicity == null && !isBlack && IsLatinGenre(genre) && rng.Chance(0.6));
+		bandEthnicity ??= RollBandEthnicity(genre, rng);
+		bool isBlack = bandEthnicity == "black";
+		bool isHispanic = bandEthnicity == "hispanic";
 		bool isJewish = bandEthnicity == "jewish";
-		bool isItalian = bandEthnicity == "italian" || (bandEthnicity == null && IsEastCoastGenre(genre) && !isBlack && !isHispanic && rng.Chance(0.3));
-		bool isBritish = bandEthnicity == "british" || (bandEthnicity == null && IsBritishGenre(genre));
+		bool isItalian = bandEthnicity == "italian";
+		bool isBritish = bandEthnicity == "british";
 		bool isCountry = genre is Genre.Country or Genre.CountryRock;
 		string surnameTag = isHispanic ? "hispanic"
 			: isJewish ? (rng.Chance(0.75) ? "jewish" : "generic")
@@ -189,7 +192,8 @@ public sealed class ActNaming {
 		if (IsAfricanAmericanGenre(genre) && rng.Chance(0.8)) return "black";
 		if (IsBritishGenre(genre)) return "british";
 		if (IsEastCoastGenre(genre) && rng.Chance(0.3)) return "italian";
-		return null;
+		if (IsLatinGenre(genre) && rng.Chance(0.6)) return "hispanic";
+		return "white"; // An explicit result keeps the default name pool from being rolled again.
 	}
 
 	/// <summary>Reserve act names that already exist (a loaded world) so new acts never repeat them.</summary>
@@ -364,12 +368,22 @@ public sealed class ActNaming {
 	// ================================================================== LABELS
 	private readonly HashSet<string> _labelCores = new(StringComparer.OrdinalIgnoreCase);
 
+	internal List<string> CaptureLabelCores() => _labelCores.OrderBy(c => c, StringComparer.Ordinal).ToList();
+	internal void RestoreLabelCores(List<string> cores) {
+		if (cores == null) return; // Older checkpoints only saved exact display names.
+		_labelCores.Clear();
+		_labelCores.UnionWith(cores);
+	}
+
 	/// <summary>Keep generation away from names that exist: the historical labels (so there is never
 	/// a procedural "Capitol Records" beside the real Capitol) and labels already in a loaded world.
 	/// Matching is on the core word, so "Liberty" also blocks "Liberty Sound".</summary>
 	public void ReserveLabelNames(IEnumerable<string> names) {
-		foreach (var n in names) { string c = LabelCore(n); if (c.Length > 0) _labelCores.Add(c); }
-		Engine.Reserve("label", names);
+		foreach (var n in names) {
+			string core = LabelCore(n);
+			if (core.Length > 0) _labelCores.Add(core);
+			Engine.TryReserve("label", n);
+		}
 	}
 
 	private static readonly string[] LabelSuffixes = {
@@ -397,6 +411,10 @@ public sealed class ActNaming {
 	/// can be named after the person who founded it -- the commonest real pattern of the period.
 	/// </summary>
 	public string GenerateLabelName(LabelArchetype archetype, IRandom rng, string founderSurname = null, string city = null, int year = 1962) {
+		static IEnumerable<string> LabelFallbacks(string cityName, string founder) {
+			yield return $"{cityName} {founder} Records";
+			for (int i = 2; ; i++) yield return $"{cityName} {founder} {i} Records";
+		}
 		var ctx = MakeContext(Genre.TraditionalPop, year, ArtistType.Unknown, rng);
 		ctx.LabelArchetype = archetype.ToString();
 		ctx.Slots["founder"] = !string.IsNullOrWhiteSpace(founderSurname) ? founderSurname
@@ -426,6 +444,7 @@ public sealed class ActNaming {
 		var opts = new NameEngine.UniqueOptions {
 			Finalize = ActNamePolish.Run,
 			Accept = n => !_labelCores.Contains(LabelCore(n)),
+			Fallbacks = () => LabelFallbacks(hq, ctx.Slots["founder"]),
 			Variants = b => new[] { $"{hq} {LabelCore(b).ToTitle()} Records", $"{ctx.Slots["founder"]}-{LabelCore(b).ToTitle()} Records" },
 		};
 		string name = Engine.Generate(symbol, ctx, "label", nearDup: true, attempts: 40, opts);

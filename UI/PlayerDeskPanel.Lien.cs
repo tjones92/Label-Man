@@ -48,7 +48,7 @@ public partial class PlayerDeskPanel {
 		if (desk.GermainLedgerLead() is { } lead) {
 			Body(lead);
 			if (lien.GermainLedger == PlayerDesk.GermainLedgerStage.Found) {
-				var read = Btn("READ JACK'S ACCOUNT BOOK (1h)");
+				var read = Btn("READ JACK'S ACCOUNT BOOK (15m)");
 				read.Disabled = desk.EffectiveInstinct(ExecutiveVoice.Fixer) < PlayerDesk.GermainLedgerFixer;
 				if (read.Disabled) read.TooltipText = $"Fixer {PlayerDesk.GermainLedgerFixer} needed.";
 				read.Pressed += () => Act(() => { bool ok = desk.ReadGermainLedger(out string m); Say(m, ok); return true; });
@@ -72,7 +72,7 @@ public partial class PlayerDeskPanel {
 				}
 				content.AddChild(routes);
 			} else if (lien.ChequeStub == PlayerDesk.ChequeStubStage.Found) {
-				var read = Btn("READ THE CHEQUE STUB (1h)");
+				var read = Btn("READ THE CHEQUE STUB (15m)");
 				read.Disabled = desk.EffectiveInstinct(ExecutiveVoice.Suit) < PlayerDesk.WintersChequeStubSuit;
 				if (read.Disabled) read.TooltipText = $"Suit {PlayerDesk.WintersChequeStubSuit} needed.";
 				read.Pressed += () => Act(() => { bool ok = desk.ReadChequeStub(out string m); Say(m, ok); return true; });

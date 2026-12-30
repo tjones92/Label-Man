@@ -32,6 +32,28 @@ public partial class ScoutingUiChecks : Node {
         button.EmitSignal(Button.SignalName.Pressed);
         await Frame();
     }
+    private Button CardFor(string artistId) => Nodes(panel).OfType<Button>().FirstOrDefault(b => b.HasMeta("scouting_card") && b.GetMeta("scouting_card").AsString() == artistId);
+    private bool Pulled(string artistId) => Nodes(panel).OfType<Control>().Any(c => c.HasMeta("scouting_open") && c.GetMeta("scouting_open").AsString() == artistId);
+    /// <summary>Looks behind each divider for this act's card and pulls it.</summary>
+    private async Task Pull(string artistId) {
+        if (Pulled(artistId)) return;
+        foreach (string divider in Nodes(panel).OfType<Button>().Where(b => b.HasMeta("card_divider")).Select(b => b.GetMeta("card_divider").AsString()).ToArray()) {
+            if (CardFor(artistId) != null) break;
+            await OpenDivider(divider);
+        }
+        Check(CardFor(artistId) != null, "The act has a card in the box");
+        CardFor(artistId).EmitSignal(Button.SignalName.Pressed); await Frame();
+        Check(Pulled(artistId), "Pressing a card pulls it");
+    }
+    private async Task PickASet() {
+        Nodes(panel).OfType<Button>().First(b => b.IsVisibleInTree() && b.HasMeta("gig_line")).EmitSignal(Button.SignalName.Pressed);
+        await Frame(); await Frame();
+    }
+    private async Task OpenDivider(string divider) {
+        Nodes(panel).OfType<Button>().Single(b => b.HasMeta("card_divider") && b.GetMeta("card_divider").AsString() == divider).EmitSignal(Button.SignalName.Pressed);
+        await Frame();
+    }
+    private Button Leave() => Nodes(panel).OfType<Button>().FirstOrDefault(b => b.IsVisibleInTree() && b.Text is "KEEP THE CARD" or "LET THEM GO" && b.IsVisibleInTree());
     private async Task Screenshot(string name) {
         if (DisplayServer.GetName() == "headless") return;
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
@@ -59,28 +81,28 @@ public partial class ScoutingUiChecks : Node {
             Check(!Nodes(panel).OfType<OptionButton>().Any(), "Quick finder hides room calendars and source forms");
             await Screenshot("finder");
             Check(Nodes(panel).OfType<Label>().All(l => !l.Text.Contains("min wait")), "Wait duration stays out of visible previews");
+            Check(!Nodes(panel).OfType<Button>().Any(b => b.IsVisibleInTree() && b.Text == "GO & WAIT"), "The listing is plain lines until a set is picked");
+            await PickASet();
+            Check(Nodes(panel).OfType<Button>().Count(b => b.Text == "GO & WAIT" || b.Text == "LISTEN") == 1, "Only the picked set shows its button");
             Check(Nodes(panel).OfType<Button>().Where(b => b.Text == "GO & WAIT" || b.Text == "LISTEN").All(b => b.TooltipText.Contains("Cash after admission") && b.SizeFlagsHorizontal == Control.SizeFlags.ShrinkBegin), "Compact actions disclose cash quotes on hover");
             await Press("VENUES & CALENDARS");
-            // The venues are a row of room buttons with the picked room's calendar inline (no handbills, no modal).
+            // The venues are a wall of small posters with the picked room's own poster beneath (no modal).
             Check(Nodes(panel).OfType<Button>().Any(b => b.HasMeta("scouting_room_id")), "Room calendars remain accessible");
             var venue = Nodes(panel).OfType<Button>().Single(b => b.HasMeta("scouting_room_id") && b.GetMeta("scouting_room_id").AsString() == bill.RoomId);
             Check(!desk.KnowsSceneBooker(bill.RoomId), "Listening alone does not introduce a booker");
             venue.EmitSignal(Button.SignalName.Pressed); await Frame();
             var room = SceneRoomCatalog.Get(bill.RoomId);
             Check(Nodes(panel).OfType<Label>().All(l => !l.Text.Contains(room.ContactName)), "Unmet booker identity is hidden");
-            Check(Nodes(panel).OfType<Label>().Any(l => l.Text.Contains(first.ArtistName) && l.Text.Contains("Heard / past")), "Earlier heard sets are not marked cancelled");
+            Check(Nodes(panel).OfType<Label>().Any(l => l.Text.Contains(first.ArtistName) && l.Text.Contains("you heard this set")), "Earlier heard sets are not marked cancelled");
             string calendarState = JsonSerializer.Serialize(desk.CaptureState(), SaveGameService.TestJsonOptions);
-            int firstVisibleDay = Nodes(panel).OfType<Button>().Where(b => b.HasMeta("scouting_day")).Min(b => b.GetMeta("scouting_day").AsInt32());
-            var nextWeek = Nodes(panel).OfType<Button>().Single(b => b.TooltipText == "Next week of posted dates");
-            if (!nextWeek.Disabled) {
-                nextWeek.EmitSignal(Button.SignalName.Pressed); await Frame();
-                Check(Nodes(panel).OfType<Button>().Where(b => b.HasMeta("scouting_day")).Min(b => b.GetMeta("scouting_day").AsInt32()) > firstVisibleDay, "Calendar advances to later posted weeks");
-                var previousWeek = Nodes(panel).OfType<Button>().Single(b => b.TooltipText == "Previous week");
-                previousWeek.EmitSignal(Button.SignalName.Pressed); await Frame();
-                Check(Nodes(panel).OfType<Button>().Where(b => b.HasMeta("scouting_day")).Min(b => b.GetMeta("scouting_day").AsInt32()) == firstVisibleDay, "Calendar returns to the current week");
-            }
-            var dayButton = Nodes(panel).OfType<Button>().First(b => b.HasMeta("scouting_day") && b.GetMeta("scouting_day").AsInt32() == bill.Day + 1);
-            dayButton.EmitSignal(Button.SignalName.Pressed); await Frame();
+            var printed = Nodes(panel).OfType<Button>().Where(b => b.HasMeta("scouting_day")).Select(b => b.GetMeta("scouting_day").AsInt32()).ToArray();
+            var posted = LocalSceneRoomService.AnnouncedCalendar(room.PlaceId, clock.CurrentDate).Where(b => b.RoomId == room.Id).Select(b => b.Day).Distinct().OrderBy(d => d).ToArray();
+            Check(posted.Length > 1 && printed.SequenceEqual(posted), $"The poster prints every announced night and no other ({printed.Length} of {posted.Length})");
+            var poster = (Control)panel.FindChild("VenuePoster", true, false);
+            Check(poster != null && Nodes(poster).OfType<Label>().Where(l => l.IsVisibleInTree()).All(l => poster.GetGlobalRect().Grow(1).Encloses(l.GetGlobalRect())), "Everything printed stays on the poster");
+            int another = posted.First(d => d != bill.Day);
+            Nodes(panel).OfType<Button>().Single(b => b.HasMeta("scouting_day") && b.GetMeta("scouting_day").AsInt32() == another).EmitSignal(Button.SignalName.Pressed); await Frame();
+            Check(Nodes(panel).OfType<Label>().Any(l => l.Text == $"{LocalSceneRoomService.Date(another).DayName}, {LocalSceneRoomService.Date(another).ToHeadlineString()}"), "Picking a date on the poster brings up that night's sets");
             Check(JsonSerializer.Serialize(desk.CaptureState(), SaveGameService.TestJsonOptions) == calendarState, "Calendar selection does not advance time or evidence");
             await Screenshot("venue");
             int introMinute = clock.CurrentHour * 60 + clock.CurrentMinute; float introCash = desk.Label.cashReserves;
@@ -91,17 +113,17 @@ public partial class ScoutingUiChecks : Node {
             var introducedSave = JsonSerializer.Deserialize<PlayerSaveData>(JsonSerializer.Serialize(desk.CaptureState(), SaveGameService.TestJsonOptions), SaveGameService.TestJsonOptions);
             Check(desk.RestoreState(introducedSave, out _) && desk.KnowsSceneBooker(bill.RoomId), "Introduction survives serialized save restore");
             Check(!desk.IntroduceSceneBooker(bill.RoomId, out _) && clock.CurrentHour * 60 + clock.CurrentMinute == introMinute + 15, "Repeated introduction rejected without spending time");
-            await Press("ACT NOTEBOOK");
+            await Press("CARD BOX");
             Check(!Nodes(panel).OfType<OptionButton>().Any(), "Collapsed notebook has no orphan questions");
             await Screenshot("notebook");
-            await Press("▸  " + first.ArtistName, true);
+            await Pull(first.ArtistId);
             Check(Nodes(panel).OfType<Label>().Any(l => l.Text == "Stage presence") && !Nodes(panel).OfType<Label>().Any(l => l.Text.StartsWith("Competition:") || l.Text.StartsWith("What they want:")), "Evidence shows concise axes and hides business boilerplate");
             Check(!Nodes(panel).OfType<OptionButton>().Any(), "Follow-up planning is hidden until requested");
             Check(!Nodes(panel).OfType<Button>().Any(b => b.Text.StartsWith("REVIEW " + second.ArtistName.ToUpperInvariant())), "Other act review is hidden from main evidence");
             // Signing audit §3.1: one quiet row under the verb, a filing stamp and NOTES; the three read-only views are one sheet.
             foreach (string gone in new[] { "WATCH", "PURSUE", "ARCHIVE", "ROOM IMPRESSION", "SOURCES & COVERAGE", "FULL NOTES & HISTORY", "PLAN ANOTHER LISTEN" })
                 Check(!Nodes(panel).OfType<Button>().Any(b => b.IsVisibleInTree() && b.Text == gone), "Decluttered card has no " + gone);
-            Check(Nodes(panel).OfType<MenuButton>().Count(b => b.HasMeta("scouting_filing")) == 1, "An act signed elsewhere can still be filed away");
+            Check(Nodes(panel).OfType<Button>().Any(b => b.HasMeta("scouting_filing") && b.Text == "BACK OF THE BOX"), "An act signed elsewhere can still be filed away");
             string noteState = JsonSerializer.Serialize(desk.CaptureState(), SaveGameService.TestJsonOptions);
             await Press("NOTES");
             var fullNotes = Nodes(panel).OfType<PaperModal>().Single();
@@ -136,42 +158,47 @@ public partial class ScoutingUiChecks : Node {
             if (desk.ScoutingAlternativeLeads(first.ArtistId).Any(l => l.ArtistId == second.ArtistId)) {
             string snapshot = JsonSerializer.Serialize(desk.CaptureState(), SaveGameService.TestJsonOptions);
             await Press("REVIEW " + second.ArtistName.ToUpperInvariant());
-            var reviewed = Nodes(panel).OfType<Button>().SingleOrDefault(b => b.IsVisibleInTree() && b.Text.StartsWith("▾  " + second.ArtistName));
+            var reviewed = Nodes(panel).OfType<Label>().FirstOrDefault(l => l.IsVisibleInTree() && l.Text == second.ArtistName && Pulled(second.ArtistId));
             Check(reviewed != null, "Review opens the named act's card");
             var scroll = Nodes(panel).OfType<ScrollContainer>().First(s => s.IsVisibleInTree());
             Check(scroll.GetGlobalRect().Grow(1).Encloses(reviewed.GetGlobalRect()), "Selected act scrolls into view");
             Check(JsonSerializer.Serialize(desk.CaptureState(), SaveGameService.TestJsonOptions) == snapshot, "Review spends nothing and does not change evidence or pad");
             } else {
                 GD.Print("note: the second act is not a local lead in this world; the REVIEW leg is skipped");
-                await Press("▸  " + second.ArtistName, true);
+                await Pull(second.ArtistId);
             }
             await Press("MORE", true);
             Check(QuestionFor(second.ArtistId).Selected == (int)ScoutingQuestion.None, "Switching acts restores that act's own question");
             var ask = Nodes(panel).OfType<Button>().Single(b => b.Text.StartsWith("ASK ABOUT " + second.ArtistName.ToUpperInvariant() + " ("));
             Check(ask.IsVisibleInTree(), "Booker questions sit in the act's MORE");
             await Screenshot("expanded");
-            var stamp = Nodes(panel).OfType<MenuButton>().Single(b => b.HasMeta("scouting_filing") && b.GetMeta("scouting_filing").AsString() == second.ArtistId);
-            Check(stamp.Text.StartsWith("FILED: "), "Filing is one stamp");
-            stamp.GetPopup().EmitSignal(PopupMenu.SignalName.IdPressed, (long)ScoutingPriority.Archived); await Frame(); await Frame();
-            Check(!Nodes(panel).OfType<Button>().Any(b => b.Text.StartsWith("▾  " + second.ArtistName)), "Archived act leaves active notebook");
-            await Press("SHOW ARCHIVED NOTES", true);
-            Check(Nodes(panel).OfType<Button>().Any(b => b.Text.StartsWith("▾  " + second.ArtistName)), "Archived act remains reviewable");
+            Button Place(ScoutingPriority priority) => Nodes(panel).OfType<Button>().Single(b => b.HasMeta("scouting_filing") && b.GetMeta("scouting_file_as").AsInt32() == (int)priority);
+            Place(ScoutingPriority.Watch).EmitSignal(Button.SignalName.Pressed); await Frame();
+            Check(desk.IsKeeper(second.ArtistId) && Pulled(second.ArtistId), "A kept card stays in your hand");
+            Place(ScoutingPriority.Archived).EmitSignal(Button.SignalName.Pressed); await Frame(); await Frame();
+            Check(!Pulled(second.ArtistId) && CardFor(second.ArtistId) == null, "A card you passed on leaves the pile");
+            await OpenDivider("Back");
+            Check(CardFor(second.ArtistId) != null, "It's still at the back of the box");
+            await OpenDivider("SignedElsewhere");
+            Check(CardFor(first.ArtistId) != null, "An act another label signed files itself");
             await Press("FIND A SET");
             await Press("NEXT SETS");
             // Nothing may be playing this minute: go and wait for the soonest set, then listen.
+            if (!Nodes(panel).OfType<Button>().Any(b => b.Text is "LISTEN" or "GO & WAIT")) await PickASet();
             if (!Nodes(panel).OfType<Button>().Any(b => b.Text == "LISTEN")) {
                 Nodes(panel).OfType<Button>().First(b => b.Text == "GO & WAIT").EmitSignal(Button.SignalName.Pressed); await Frame(); await Frame();
             }
             Nodes(panel).OfType<Button>().First(b => b.Text == "LISTEN").EmitSignal(Button.SignalName.Pressed); await Frame();
             // Listening stages The Set (signing audit §3.2) over the page; letting the act go files them in the notebook.
             await Press("LISTEN CLOSELY");
-            Check(Nodes(panel).OfType<Button>().Any(b => b.IsVisibleInTree() && b.Text == "LET THEM GO") && !Nodes(panel).OfType<Button>().Any(b => b.IsVisibleInTree() && b.Text == "FIND A SET"),
+            Check(Leave() != null && !Nodes(panel).OfType<Button>().Any(b => b.IsVisibleInTree() && b.Text == "FIND A SET"),
                 "Listening stages the set");
-            while (Nodes(panel).OfType<Button>().FirstOrDefault(b => b.IsVisibleInTree() && b.Text == "LET THEM GO") is { } letGo) { letGo.EmitSignal(Button.SignalName.Pressed); await Frame();
+            while (Leave() is { } leave) { leave.EmitSignal(Button.SignalName.Pressed); await Frame();
                 if (Nodes(panel).OfType<Button>().Any(b => b.IsVisibleInTree() && b.Text == "LISTEN CLOSELY")) await Press("LISTEN CLOSELY"); }
-            await Press("ACT NOTEBOOK");
-            if (Nodes(panel).OfType<Button>().FirstOrDefault(b => b.Text.StartsWith("▸  " + desk.Slate.Last().Artist.stageName)) is { } closed) { closed.EmitSignal(Button.SignalName.Pressed); await Frame(); }
-            Check(Nodes(panel).OfType<Button>().Any(b => b.Text.StartsWith("▾  " + desk.Slate.Last().Artist.stageName)), "Newly heard act is expanded");
+            var latest = desk.Slate.Last().Artist;
+            Check(!string.IsNullOrEmpty(latest.labelId) || desk.IsKeeper(latest.artistId), "Keeping the card on the way out sorts the act");
+            await Press("CARD BOX");
+            await Pull(latest.artistId);
             Check(Nodes(panel).OfType<Button>().Count(b => b.Text is "TALK TO THEM" or "SIT DOWN ON TERMS") == 1, "The open card has one primary verb");
             // Waiting overnight brings the Morning Paper up over the desk: put it down before the picture.
             if (GetTree().Root.FindChild("MorningPaper", true, false) is Control paper && paper.Visible) {

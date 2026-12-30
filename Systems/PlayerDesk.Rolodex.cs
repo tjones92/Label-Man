@@ -257,13 +257,14 @@ public partial class PlayerDesk : Node {
 	// BEATS 1-3: opening, passive reads, situation read
 	// ========================================================================================
 
+	private const float DjLikesItScore = 0.60f;
 	private static float DjListeningScore(RolodexCallContext c) =>
 		(c.recordHook * 0.6f + c.recordProduction * 0.4f) * Mathf.Clamp(c.djGenreAffinity, 0.6f, 1.3f)
 			+ (c.djTaste - 0.5f) * 0.10f;
 
 	internal bool InterestedInMailing(RadioStation station, string recordId) {
 		var c = BuildCallContext(new RolodexEntry { stationId = station.stationId, djId = station.leadDjId }, recordId);
-		return c.dj != null && c.HasRecord && c.isServiced && c.formatAdmittance >= 0.30f && DjListeningScore(c) >= 0.60f;
+		return c.dj != null && c.HasRecord && c.isServiced && c.formatAdmittance >= 0.30f && DjListeningScore(c) >= DjLikesItScore;
 	}
 
 	private static string MailingReaction(RolodexCallContext c) => c.formatAdmittance < 0.08f
@@ -348,15 +349,17 @@ public partial class PlayerDesk : Node {
 		TrimEpisodes(call.entry);
 	}
 
+	/// <summary>He has a copy, or was played the acetate, and his own ear rates it at the bar where he asks for one.</summary>
+	internal static bool HeardAndLiked(RolodexCallContext c, RolodexEntry entry) =>
+		c?.HasRecord == true && (c.isServiced || entry?.acetatesPlayed?.Contains(c.baseRecord.recordId) == true) &&
+		DjListeningScore(c) >= DjLikesItScore;
+
 	private RadioExchangeCatalog.ExchangeSnapshot BuildExchangeSnapshot(RolodexCall call,
 			bool addedToRotation = false, bool honestSuitNumbers = false) {
 		RolodexCallContext c = call.ctx;
 		RolodexEntry entry = call.entry;
 		EnsureDelivery(entry, c?.dj);
 		var eps = entry?.episodes ?? new List<RolodexEntry.CallEpisode>();
-		bool likedOrAcetate = c != null && c.HasRecord && (
-			(entry != null && entry.acetatesPlayed.Contains(c.baseRecord.recordId)) ||
-			(c.djTaste >= 0.55f && c.recordHook >= 0.55f));
 		int tradePicks = eps.Count(ep => ep.counterOrdinal == (int)CallCounter.CiteTradePress && !ep.bluffCaught);
 		bool priorOpinion = eps.Any(ep => ep.motifId == "private_opinion");
 		bool wasAutonomousNowSheet = c != null && c.stationAutonomy < DirectSpinAutonomy
@@ -364,7 +367,7 @@ public partial class PlayerDesk : Node {
 		return new RadioExchangeCatalog.ExchangeSnapshot(
 			DeliveryId: entry?.deliveryId,
 			HasRecord: c?.HasRecord == true,
-			LikedOrAcetate: likedOrAcetate,
+			HeardAndLiked: HeardAndLiked(c, entry),
 			AddedToRotation: addedToRotation,
 			HonestSuitNumbers: honestSuitNumbers,
 			UnitsTotal: c?.unitsTotal ?? 0,
@@ -430,7 +433,7 @@ public partial class PlayerDesk : Node {
 				eventId = $"{Label?.labelId}|{call.entry.djId}|{SceneDay}|{OfficeNow}|aside|{live.Id}",
 				week = call.ctx?.week ?? 0,
 				stationId = call.entry.stationId,
-				recordId = call.recordId,
+				recordId = call.entry.episodes.FirstOrDefault(e => live.TargetEventId != null && e.eventId == live.TargetEventId)?.recordId ?? call.recordId,
 				motifId = live.Remember,
 				acknowledged = true,
 			});

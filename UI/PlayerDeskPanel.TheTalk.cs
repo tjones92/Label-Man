@@ -26,7 +26,7 @@ public partial class PlayerDeskPanel {
 			desk.EndTalk(artistId);
 			theTalkArtistId = null;
 		}
-		scoutingView = "ACT NOTEBOOK";
+		scoutingView = "CARD BOX";
 		FocusScoutingAct(artistId);
 	}
 
@@ -45,7 +45,7 @@ public partial class PlayerDeskPanel {
 		desk.EndTalk(theTalkArtistId);
 		theTalkArtistId = null;
 		DismissTheSet();
-		scoutingView = "ACT NOTEBOOK";
+		scoutingView = "CARD BOX";
 		expandedScoutingArtistId = terms.Artist.artistId;
 		negotiating = terms;
 		OpenStreet(StreetPage.Sets);

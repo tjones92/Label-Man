@@ -98,6 +98,8 @@ public static class PaperTheme {
 	public const string Calendar = "CalendarLeaf";
 	public const string Pencil = "PencilButton";
 	public const string Selected = "UnderlinedButton";
+	/// <summary>The index-card divider tabs that file a department's sections (the page's section links), and the open one.</summary>
+	public const string IndexTab = "IndexTab", IndexTabOpen = "IndexTabOpen";
 
 	public static Theme Files() {
 		if (files != null) return files;
@@ -149,7 +151,29 @@ public static class PaperTheme {
 		Face(Calendar, "f6ecd0", "fff4cc", "674127", Ink, TypedBold);
 		Face(Pencil, "ffffff", "ffffff", "926c44", Ink, SansSemiBold, 8, 4);
 		Face(Selected, "ffffff", "ffffff", "912e22", Oxblood, SansBold, 8, 4);
+		IndexFace(IndexTab, false);
+		IndexFace(IndexTabOpen, true);
 		return files;
+	}
+
+	/// <summary>A cut divider tab, typed: buff card standing a little low behind the rest; the open one stands full height in
+	/// the page's own cream with an oxblood edge, and has no foot, so it reads as part of the page below.</summary>
+	private static void IndexFace(string type, bool open) {
+		files.SetTypeVariation(type, "Button");
+		files.SetFont("font", type, Elite);
+		files.SetFontSize("font_size", type, 16);
+		foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled" }) {
+			Color fill = open ? PaperLight : new Color(state == "hover" ? "f1ce87" : "d9bf88");
+			files.SetStylebox(state, type, new StyleBoxFlat {
+				BgColor = fill, BorderColor = open ? Oxblood : Edge,
+				BorderWidthLeft = 1, BorderWidthRight = 1, BorderWidthTop = open ? 4 : 1,
+				CornerRadiusTopLeft = 7, CornerRadiusTopRight = 7, ExpandMarginTop = open ? 0 : -4,
+				ContentMarginLeft = 11, ContentMarginRight = 11, ContentMarginTop = open ? 5 : 7, ContentMarginBottom = 4
+			});
+			files.SetColor(state == "normal" ? "font_color" : $"font_{state}_color", type, open ? Oxblood : Ink);
+		}
+		files.SetColor("font_focus_color", type, open ? Oxblood : Ink);
+		files.SetStylebox("focus", type, FocusRing(1));
 	}
 
 	// ---- fonts -------------------------------------------------------------------------------------

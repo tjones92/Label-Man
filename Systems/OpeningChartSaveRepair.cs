@@ -14,7 +14,7 @@ internal static class OpeningChartSaveRepair {
 			if (!artist.instrumentalPerformance || !CastClaim.FromLiteral(artist.stageName, false).VocalGroup ||
 				artist.members?.FirstOrDefault(m => m != null && m.isBandLeader) is not { } leader) continue;
 			string oldName = artist.stageName;
-			string billing = artist.members.Count == 1 ? leader.FullName : $"{leader.FullName} and the Players";
+			string billing = artist.members.Count(m => m != null) == 1 ? leader.FullName : $"{leader.FullName} and the Players";
 			string candidate = billing;
 			for (int suffix = 2; !names.Add(candidate); suffix++) candidate = $"{billing} ({suffix})";
 			revisedNames.Add(artist.artistId, oldName);

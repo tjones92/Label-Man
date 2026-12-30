@@ -55,6 +55,8 @@ public static class CowritingService {
 		public string OutsiderId;
 		public string OutsiderName;
 		public readonly HashSet<string> CreditedPersonIds = new();
+		/// <summary>The song the credits were written on, set before <see cref="OnApplied"/> runs.</summary>
+		public string SongId;
 		public Action OnApplied;
 	}
 
@@ -99,6 +101,7 @@ public static class CowritingService {
 		CompositionCatalogService.RecordOriginalCredits(song, artist);
 		if (over != null) {
 			foreach ((Musician member, _) in team) over.CreditedPersonIds.Add(member.personId);
+			over.SongId = song.songId;
 			over.OnApplied?.Invoke();
 		}
 		originalsByYear[year] = originalsByYear.GetValueOrDefault(year) + 1;

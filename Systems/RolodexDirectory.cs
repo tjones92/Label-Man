@@ -61,12 +61,12 @@ public static partial class RolodexDirectory {
 	public static string EmptyNote(RolodexRole role) => role switch {
 		RolodexRole.Deejay => "Nobody in the business knows your name yet. Work the phones.",
 		RolodexRole.Manager => "None of your acts, or anyone you have on the pad, is managed by anybody.",
-		RolodexRole.Publisher => "The publishers have not been catalogued yet.",
-		RolodexRole.Plant => "You have no label to press for.",
+		RolodexRole.Publisher => "You have not dealt with any publishers yet.",
+		RolodexRole.Plant => "You have not ordered a pressing yet.",
 		RolodexRole.Distributor => "You have no distribution deal. Nobody is carrying your records but you.",
 		RolodexRole.Booker => "No venue bookers met yet. Visit a venue during its posted hours and introduce yourself.",
 		RolodexRole.Engineer => "You have not worked a studio date yet. The engineers you record with are filed here.",
-		RolodexRole.Press => "No television in this town worth knowing yet, and no trade editor has seen a record from you.",
+		RolodexRole.Press => "No press or television contacts yet.",
 		_ => "No shop or jukebox operator has taken a record from you yet. Get out of the office and work a town.",
 	};
 
@@ -74,7 +74,7 @@ public static partial class RolodexDirectory {
 		if (desk == null) return new List<DirectoryCard>();
 		switch (role) {
 			case RolodexRole.Manager: return Managers(desk);
-			case RolodexRole.Publisher: return Publishers();
+			case RolodexRole.Publisher: return Publishers(desk);
 			case RolodexRole.Plant: return Plant(desk);
 			case RolodexRole.Distributor: return Distributor(desk);
 			case RolodexRole.Dealer: return Dealers(desk);
@@ -153,9 +153,12 @@ public static partial class RolodexDirectory {
 
 	private static string Level(float value, string low, string mid, string high) => value < 0.42f ? low : value < 0.62f ? mid : high;
 
-	private static List<DirectoryCard> Publishers() {
+	private static List<DirectoryCard> Publishers(PlayerDesk desk) {
 		var cards = new List<DirectoryCard>();
+		HashSet<string> known = desk.KnownPublisherIds();
+		if (known.Count == 0) return cards;
 		foreach (MusicPublisher house in CompositionCatalogService.Publishers) {
+			if (!known.Contains(house.publisherId)) continue;
 			bool female = Portraits.Hash("plug:" + house.publisherId) % 3u == 0u;
 			var card = new DirectoryCard {
 				Role = RolodexRole.Publisher, Key = "pub:" + house.publisherId, Name = PersonName("plug:" + house.publisherId, female), Title = "Professional manager",
@@ -178,7 +181,7 @@ public static partial class RolodexDirectory {
 
 	private static List<DirectoryCard> Plant(PlayerDesk desk) {
 		AILabel label = desk.Label;
-		if (label == null) return new List<DirectoryCard>();
+		if (label == null || !desk.HasDealtWithPlant) return new List<DirectoryCard>();
 		string key = "plant:" + label.labelId;
 		var card = new DirectoryCard {
 			Role = RolodexRole.Plant, Key = key, Name = PersonName(key), Title = "Plant foreman",

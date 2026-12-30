@@ -173,24 +173,25 @@ public partial class TheSetChecks : Node {
 			var staged = desk.BuildSetScene(desk.Slate.Last().Artist.artistId);
 			bool Shows(string text) => Nodes(panel).OfType<Label>().Any(l => l.IsVisibleInTree() && l.Text.Contains(text, StringComparison.Ordinal));
 			Button Visible(string text) => Nodes(panel).OfType<Button>().FirstOrDefault(b => b.IsVisibleInTree() && b.Text == text);
-			Check(Shows(staged.ArtistName) && !Shows(staged.OffStage) && Visible("LET THEM GO") == null, "The first beat gives the room time before the choices");
+			Button Leave() => Visible("KEEP THE CARD") ?? Visible("LET THEM GO");
+			Check(Shows(staged.ArtistName) && !Shows(staged.OffStage) && Leave() == null, "The first beat gives the room time before the choices");
 			Check(Nodes(panel).OfType<Label>().Where(l => l.IsVisibleInTree() && l.Text is "ORIGINAL" or "COVER").All(l => l.AutowrapMode == TextServer.AutowrapMode.Off), "Setlist source labels do not wrap vertically");
 			int afterListen = desk.NowMinute;
 			Visible("LISTEN CLOSELY").EmitSignal(Button.SignalName.Pressed);
 			await Frame();
 			Check(desk.NowMinute == afterListen, "Revealing the second beat spends no simulation time");
 			Check(Shows(staged.OffStage) && Shows(staged.ArtistName), "After a listen, the page is the set: the act comes off the stand");
-			Check((Visible("TALK TO THEM") ?? Visible("SIT DOWN ON TERMS")) != null && Visible("LET THEM GO") != null, "Two things to do: talk to them or let them go");
+			Check((Visible("TALK TO THEM") ?? Visible("SIT DOWN ON TERMS")) != null && Leave() != null, "Two things to do: talk to them or sort their card");
 			await Frame(0.6);
-			Check((Visible("TALK TO THEM") ?? Visible("SIT DOWN ON TERMS")).HasMeta("first_week_glow") && Visible("LET THEM GO").HasMeta("first_week_glow"),
+			Check((Visible("TALK TO THEM") ?? Visible("SIT DOWN ON TERMS")).HasMeta("first_week_glow") && Leave().HasMeta("first_week_glow"),
 				"First-week guidance presents both choices after the set");
 			Check(Visible("FIND A SET") == null, "The scene takes the page; the finder waits");
 			await Frame(0.4);
 			await Screenshot("scene");
-			Visible("LET THEM GO").EmitSignal(Button.SignalName.Pressed);
+			Leave().EmitSignal(Button.SignalName.Pressed);
 			await Frame(0.5);
-			Check(Visible("FIND A SET") != null && !Shows(staged.OffStage), "LET THEM GO puts the finder back");
-			Check(desk.ScoutingDossiers.Any(d => d.ArtistId == staged.ArtistId), "The act stays in the notebook after you let them go");
+			Check(Visible("FIND A SET") != null && !Shows(staged.OffStage), "Sorting the card puts the finder back");
+			Check(desk.ScoutingDossiers.Any(d => d.ArtistId == staged.ArtistId), "The act keeps a card after you leave");
 			StageSet();
 			panel.OpenAtTab("A&R");
 			await Frame();

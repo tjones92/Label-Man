@@ -38,6 +38,8 @@ public class ConvictionCardSaveData {
 	public GameDate? AdoptedOn { get; set; }
 	public GameDate? LastDaydreamOn { get; set; }
 	public bool NeedsAttention { get; set; }
+	// The player has turned this card over at the desk. Until then it waits there face down.
+	public bool Revealed { get; set; }
 	public bool IsClearing => ClearingStartedOn.HasValue;
 	public bool IsHeld => HeldOn.HasValue && !IsClearing;
 	public bool IsMulling => MullingStartedOn.HasValue && !HeldOn.HasValue && !IsClearing;
@@ -98,6 +100,13 @@ public partial class PlayerDesk {
 	};
 
 	public IEnumerable<ConvictionOffer> ConvictionOffers => convictionDrawer.Cards.Where(c => c.Slot < 0).Select(c => c.Offer);
+	/// <summary>Offers already turned over: loose cards that can go in a slot.</summary>
+	public IEnumerable<ConvictionOffer> LooseConvictions => convictionDrawer.Cards.Where(c => c.Slot < 0 && c.Revealed).Select(c => c.Offer);
+	public ConvictionOffer ConvictionToReveal => convictionDrawer.Cards.Find(c => c.Slot < 0 && !c.Revealed)?.Offer;
+	public void RevealConviction(string id) { if (FindConviction(id) is { } card) card.Revealed = true; }
+	private string settledConviction;
+	/// <summary>The conviction that has just settled, handed over once for the office banner.</summary>
+	public string TakeSettledConviction() { string news = settledConviction; settledConviction = null; return news; }
 	public IEnumerable<ConvictionCardSaveData> OccupiedConvictions => convictionDrawer.Cards.Where(c => c.Slot >= 0).OrderBy(c => c.Slot);
 	public IReadOnlyList<ConvictionScar> ConvictionScars => convictionDrawer.Scars;
 	public bool IsMullingConviction => OccupiedConvictions.Any(c => c.IsMulling);
@@ -165,6 +174,7 @@ public partial class PlayerDesk {
 			card.NeedsAttention = true;
 			LogConvictionInstinctShift(card, from, date, "held");
 			Note($"Conviction held: {card.Offer.Title}.");
+			settledConviction = $"You’ve settled on “{card.Offer.Title}.” The {card.Offer.Sponsor} is listening again.";
 		}
 	}
 
@@ -221,13 +231,14 @@ public partial class PlayerDesk {
 		card.Slot = slot;
 		card.AdoptedOn = card.MullingStartedOn = ConvictionDate;
 		card.NeedsAttention = false;
+		card.Revealed = true;
 		Changed?.Invoke();
 		return true;
 	}
 
 	public bool TryPullMullingConviction(string id) {
 		if (Label == null || IsGameOver || FindConviction(id) is not { IsMulling: true } card) return false;
-		convictionDrawer.Cards[convictionDrawer.Cards.IndexOf(card)] = new() { Offer = card.Offer };
+		convictionDrawer.Cards[convictionDrawer.Cards.IndexOf(card)] = new() { Offer = card.Offer, Revealed = true };
 		Changed?.Invoke();
 		return true;
 	}
@@ -363,6 +374,7 @@ public partial class PlayerDesk {
 
 	private void RestoreConvictionDrawer(ConvictionDrawerSaveData saved) {
 		convictionDrawer = new();
+		settledConviction = null;
 		if (saved == null) return;
 		convictionDrawer.Cards.AddRange((saved.Cards ?? new()).Where(c => c?.Offer != null).Select(c => c.Copy()));
 		if (saved.Offer != null && FindConviction(saved.Offer.Id) == null) {

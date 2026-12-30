@@ -83,7 +83,7 @@ public partial class PlayerDeskPanel {
 				text.AddThemeColorOverride("font_color", Ink);
 				row.AddChild(text);
 				string buyerId = b.Label.labelId;
-				var phone = Btn($"CALL  (${desk.MasterCallToll(b.Label):N2}, {PlayerDesk.MasterCallHours}h)");
+				var phone = Btn($"CALL  (${desk.MasterCallToll(b.Label):N2}, {PlayerDesk.TaskTime(PlayerDesk.MasterCallMinutes)})");
 				phone.TooltipText = "From the office, in their hours. They'll say whether they'd hear it, not what they think of it.";
 				phone.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.CallMasterBuyer(buyerId, recordId, out string m); Say(m, ok); return ok; });
 				var tape = Btn($"POST A TAPE  (${PlayerDesk.MasterTapeDub + PlayerDesk.MasterPostage:N2})");
@@ -91,7 +91,7 @@ public partial class PlayerDeskPanel {
 				tape.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.PostMasterTape(buyerId, recordId, out string m); Say(m, ok); return ok; });
 				row.AddChild(phone); row.AddChild(tape);
 				if (desk.CurrentCityId == b.CityId) {
-					var visit = Btn($"PLAY IT FOR THEM  ({PlayerDesk.MasterVisitHours}h)");
+					var visit = Btn($"PLAY IT FOR THEM  ({PlayerDesk.TaskTime(PlayerDesk.MasterVisitMinutes)})");
 					visit.TooltipText = "In their office, in their hours, with an acetate or a pressed copy. Without an appointment you may not be seen.";
 					visit.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.VisitMasterBuyer(buyerId, recordId, out string m); Say(m, ok); return ok; });
 					row.AddChild(visit);
@@ -196,7 +196,7 @@ public partial class PlayerDeskPanel {
 				text.AddThemeColorOverride("font_color", Ink);
 				row.AddChild(text);
 				string buyerId = b.Label.labelId;
-				var phone = Btn($"CALL  (${desk.MasterCallToll(b.Label):N2}, {PlayerDesk.MasterCallHours}h)");
+				var phone = Btn($"CALL  (${desk.MasterCallToll(b.Label):N2}, {PlayerDesk.TaskTime(PlayerDesk.MasterCallMinutes)})");
 				phone.TooltipText = "From the office, in their hours. They'll say whether anyone there sings that kind of song, not what they think of it.";
 				phone.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.CallPlacementBuyer(buyerId, songId, out string m); Say(m, ok); return ok; });
 				var tape = Btn($"POST A TAPE  (${PlayerDesk.MasterTapeDub + PlayerDesk.MasterPostage:N2})");
@@ -204,7 +204,7 @@ public partial class PlayerDeskPanel {
 				tape.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.PostPlacementTape(buyerId, songId, out string m); Say(m, ok); return ok; });
 				row.AddChild(phone); row.AddChild(tape);
 				if (desk.CurrentCityId == b.CityId) {
-					var visit = Btn($"PLAY IT FOR THEM  ({PlayerDesk.MasterVisitHours}h)");
+					var visit = Btn($"PLAY IT FOR THEM  ({PlayerDesk.TaskTime(PlayerDesk.MasterVisitMinutes)})");
 					visit.TooltipText = "In their office, in their hours, with an acetate or a pressed copy of your record of it.";
 					visit.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.VisitPlacementBuyer(buyerId, songId, out string m); Say(m, ok); return ok; });
 					row.AddChild(visit);

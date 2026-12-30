@@ -19,6 +19,8 @@ public sealed record MobVisit {
 	public string RecordId { get; set; }
 	public float Amount { get; set; }
 	public string Trigger { get; set; }
+	public MobCause Cause { get; set; }
+	public List<MobSaid> Said { get; set; } = new();
 	public bool Resolved { get; set; }
 	public MobVisitOutcome Outcome { get; set; }
 	public string OutcomeText { get; set; }
@@ -71,10 +73,10 @@ public partial class PlayerDesk {
 		if (SceneDay - lastDay < MobCooldownDays) return;
 
 		if (EvaluateMobTrigger() is not { } trig) return;
-		OpenMobVisit(trig.Kind, trig.RecordId, trig.Amount, trig.Trigger);
+		OpenMobVisit(trig.Kind, trig.RecordId, trig.Amount, trig.Trigger, trig.Cause);
 	}
 
-	private (MobVisitKind Kind, string RecordId, float Amount, string Trigger)? EvaluateMobTrigger() {
+	private (MobVisitKind Kind, string RecordId, float Amount, string Trigger, MobCause Cause)? EvaluateMobTrigger() {
 		var hottest = ReleasedRecords
 			.Where(r => r.baseRecord is { format: ReleaseFormat.Single, playerMasterDealId: null } && !IsMasterOut(r.baseRecord.recordId))
 			.OrderByDescending(r => r.totalUnitsSold)
@@ -86,28 +88,27 @@ public partial class PlayerDesk {
 		if (exposure >= MobPayolaExposureThreshold) {
 			float tribute = Money(Math.Max(250f, Math.Min(1200f, 300f + exposure * 600f)));
 			return (MobVisitKind.UninvitedPartner, hotId, tribute,
-				"Word got around you've been spreading cash to push records on the air, and a quiet partner wants a piece of the action.");
+				"Word got around you've been spreading cash to push records on the air, and a quiet partner wants a piece of the action.", MobCause.Payola);
 		}
 		if (Legal.Schemes.Count >= MobSchemeThreshold) {
 			float tribute = Money(Math.Max(250f, Math.Min(1000f, 200f + Legal.Schemes.Count * 120f)));
 			return (MobVisitKind.UninvitedPartner, hotId, tribute,
-				"Too many off-the-books favors turned heads in town. Someone knows what's in the second ledger and expects a friendly cut.");
+				"Too many off-the-books favors turned heads in town. Someone knows what's in the second ledger and expects a friendly cut.", MobCause.Schemes);
 		}
-		bool delinquent = CreditorsActive || Legal.Matters.Any(m => Live(m) && !m.Yours && m.Kind == MatterKind.UnpaidBill);
-		if (delinquent && hottest != null && hottest.totalUnitsSold >= MobHitUnits) {
+		if (MobDelinquent && hottest != null && hottest.totalUnitsSold >= MobHitUnits) {
 			float tribute = Money(Math.Max(300f, Math.Min(1500f, hottest.totalUnitsSold * 0.025f)));
 			return (MobVisitKind.DebtCall, hotId, tribute,
-				$"They bought word of your overdue paper while “{TitleForRecord(hotId)}” is moving {hottest.totalUnitsSold:N0} copies and want protection money on the run.");
+				$"They bought word of your overdue paper while “{TitleForRecord(hotId)}” is moving {hottest.totalUnitsSold:N0} copies and want protection money on the run.", MobCause.Debt);
 		}
 		if (lien?.Holder == LienHolder.Germain && lien.NetworkUses > 0 && !GermainLedgerFrozen && hotId != null) {
 			float tribute = Money(Math.Max(350f, Math.Min(1200f, GermainNetworkFee * 1.5f)));
 			return (MobVisitKind.MasterBidWarning, hotId, tribute,
-				$"Jack Germain's old friends heard there's heat around your catalog and expect a share — or “{TitleForRecord(hotId)}” — before you shop it elsewhere.");
+				$"Jack Germain's old friends heard there's heat around your catalog and expect a share — or “{TitleForRecord(hotId)}” — before you shop it elsewhere.", MobCause.Germain);
 		}
 		return null;
 	}
 
-	private MobVisit OpenMobVisit(MobVisitKind kind, string recordId, float amount, string trigger) {
+	private MobVisit OpenMobVisit(MobVisitKind kind, string recordId, float amount, string trigger, MobCause cause) {
 		int idx = (int)(MixedUnit($"{BandLife.WorldSeed}|mob-who|{Label.labelId}|{SceneDay}|{Legal.MobVisits.Count}") * MobVisitorNames.Length) % MobVisitorNames.Length;
 		var visit = new MobVisit {
 			Id = $"mob|{Legal.MobVisits.Count + 1}|{SceneDay}",
@@ -118,6 +119,7 @@ public partial class PlayerDesk {
 			RecordId = recordId,
 			Amount = Money(amount),
 			Trigger = trigger,
+			Cause = cause,
 			Outcome = MobVisitOutcome.Open
 		};
 		Legal.MobVisits.Add(visit);
@@ -153,6 +155,11 @@ public partial class PlayerDesk {
 		if (useFixer && street >= 2) read.Modifiers.Add(("street savvy backs it up", 1));
 		if (!useFixer && fixer >= 2) read.Modifiers.Add(("knows how the back rooms work", 1));
 		if (Legal.SyndicateCut > 0f) read.Modifiers.Add(("you paid them before", -1));
+		// What has been said in the room (PlayerDesk.SyndicateScene.cs).
+		if (visit.Said.Contains(MobSaid.OutOfDate)) read.Modifiers.Add(("he came on old news", 2));
+		if (visit.Said.Contains(MobSaid.BluffHeld)) read.Modifiers.Add(("he thinks you've been talking", 2));
+		if (visit.Said.Contains(MobSaid.BluffCaught)) read.Modifiers.Add(("he caught you lying", -2));
+		if (visit.Said.Contains(MobSaid.HaggleLost)) read.Modifiers.Add(("you talked price", -1));
 		return read;
 	}
 
@@ -256,6 +263,7 @@ public partial class PlayerDesk {
 	}
 
 	private void ResolveMobUnanswered(MobVisit visit) {
+		if (activeMobVisit?.Visit == visit) activeMobVisit = null;
 		visit.Resolved = true;
 		visit.Outcome = MobVisitOutcome.Burned;
 		visit.OutcomeText = $"You never answered {visit.Who}. One local station quietly stopped returning your calls.";

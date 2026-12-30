@@ -29,7 +29,8 @@ public enum BandVisitKind {
 	AffairSecret,     // the Street hears it before anyone tells you
 	AffairDiscovered, // it came out
 	Departure,        // someone has gone; who replaces them, if anyone
-	SubstanceRead,    // the Street has noticed someone using
+	SubstanceRead,    // you have noticed, or been told, that someone is using
+	MatterConfront,   // the member himself, about what you know (PlayerDesk.Matters.cs)
 }
 
 public enum BandRequest { None, SongOnRecord, SoloSingle, Advance, OffTheRoad }
@@ -63,6 +64,14 @@ public sealed class BandVisit {
 	public int year;
 	public bool resolved;
 	public string headline;
+	/// <summary>What has already been said about a matter in this visit. Kept on the visit, so reopening it isn't a fresh start.</summary>
+	public List<MatterMove> said = new();
+	/// <summary>A MatterConfront you started by going to them.</summary>
+	public bool youWent;
+	/// <summary>Which matter this visit turns on (PlayerDesk.MatterKinds.cs). Older saves: someone using, or none.</summary>
+	public FactAbout matter;
+	/// <summary>For a story you told: the objection it answered.</summary>
+	public CourtshipObjection lie;
 }
 
 /// <summary>Every real fact a Band Room visit may reference, gathered once when the scene opens.</summary>
@@ -99,6 +108,7 @@ public sealed class BandRoomContext {
 	// Secret facts (the Street's channel).
 	public MemberRelation secretAffair;  // an affair involving the member, undiscovered
 	public string affairPartnerName;     // whose partner it is
+	public string matterSource;          // who told you, when you haven't seen it yourself
 
 	// Act / contract facts.
 	public int top40Hits, charted;
@@ -136,6 +146,8 @@ public static class BandRoomConditions {
 		"HasKids" => c.hasChildren,
 		"PartnerSitsIn" => c.partnerSitsIn,
 		"Using" => c.substanceLoad > 0.35f,
+		"HeardNotSeen" => c.matterSource != null,
+		"Seen" => c.matterSource == null,
 		"UsingHeavy" => c.substanceLoad > 0.55f,
 		"Charting" => c.top40Hits > 0,
 		"NeverCharted" => c.charted == 0,
@@ -207,10 +219,12 @@ public static class BandRoomFragments {
 		Add(RolodexSceneBeat.Opening, "{name} brings cake to the office. There's a ring on {his} hand.", new[] { BandVisitKind.LifeEvent }, null, "EventMarriage");
 		Add(RolodexSceneBeat.Opening, "{name} calls from home. {He} sounds more rested than you've heard {him} in years.", new[] { BandVisitKind.LifeEvent }, null, "EventStudioOnly");
 		Add(RolodexSceneBeat.Opening, "The phone rings late. It's {act}'s road manager, and he asks if you're sitting down.", new[] { BandVisitKind.Death }, null);
-		Add(RolodexSceneBeat.Opening, "Something you heard at the session has been sitting with you since.", new[] { BandVisitKind.AffairSecret }, null);
+		Add(RolodexSceneBeat.Opening, "Something you heard at the session has been sitting with you since.", new[] { BandVisitKind.AffairSecret }, null, "Seen");
+		Add(RolodexSceneBeat.Opening, "{source} has seen something, and now you have to decide whether you have.", new[] { BandVisitKind.AffairSecret }, null, "HeardNotSeen");
 		Add(RolodexSceneBeat.Opening, "{name} comes in, closes the door, and for a while says nothing at all.", new[] { BandVisitKind.AffairDiscovered }, null);
 		Add(RolodexSceneBeat.Opening, "The phone at the office. It's about {act}.", new[] { BandVisitKind.Departure }, null);
-		Add(RolodexSceneBeat.Opening, "You've seen {name} at three sessions now. Something isn't right.", new[] { BandVisitKind.SubstanceRead }, null);
+		Add(RolodexSceneBeat.Opening, "You've seen {name} at three sessions now. Something isn't right.", new[] { BandVisitKind.SubstanceRead }, null, "Seen");
+		Add(RolodexSceneBeat.Opening, "It's about {name}. You didn't see it yourself. You were told.", new[] { BandVisitKind.SubstanceRead }, null, "HeardNotSeen");
 	}
 
 	private static void BuildSituations() {
@@ -301,8 +315,9 @@ public static class BandRoomFragments {
 
 		Add(RolodexSceneBeat.SituationRead, "{name} is gone. {departure}", new[] { BandVisitKind.Departure });
 
-		Add(RolodexSceneBeat.SituationRead, "{name} nodded off between takes. The second time, nobody laughed.", new[] { BandVisitKind.SubstanceRead }, null, "UsingHeavy");
-		Add(RolodexSceneBeat.SituationRead, "{name}'s pupils, the sniffing, the money {he} keeps borrowing from the drummer.", new[] { BandVisitKind.SubstanceRead });
+		Add(RolodexSceneBeat.SituationRead, "{name} nodded off between takes. The second time, nobody laughed.", new[] { BandVisitKind.SubstanceRead }, null, "UsingHeavy", "Seen");
+		Add(RolodexSceneBeat.SituationRead, "{source} says {name} is on something. {source} has no reason to make it up.", new[] { BandVisitKind.SubstanceRead }, null, "HeardNotSeen");
+		Add(RolodexSceneBeat.SituationRead, "{name}'s pupils, the sniffing, the money {he} keeps borrowing from the others.", new[] { BandVisitKind.SubstanceRead }, null, "Seen");
 	}
 
 	private static void BuildExits() {
@@ -340,6 +355,7 @@ public static class BandRoomFragments {
 		static string Cap(string s) => string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s[1..];
 		return text
 			.Replace("{name}", c.MemberName).Replace("{Other}", Cap(c.OtherName)).Replace("{other}", c.OtherName)
+			.Replace("{source}", c.matterSource ?? "Somebody")
 			.Replace("{act}", c.artist?.stageName ?? "the act")
 			.Replace("{mine}", c.memberSongs.ToString()).Replace("{theirs}", c.otherSongs.ToString())
 			.Replace("{total}", c.actOriginals.ToString()).Replace("{years}", Mathf.RoundToInt(c.roadYears).ToString())

@@ -1108,7 +1108,7 @@ public partial class PlayerDesk : Node {
 		if (c.formatAdmittance < 0.08f) {
 			line = "\"It sounds like a record. It isn't a record I can play. Take it to somebody whose format it fits.\"";
 			gain = 0.01f; message = "He likes the sound and can't play it."; kind = CallOutcomeKind.AcetateFormatShutOut;
-		} else if (verdict >= 0.60f) {
+		} else if (verdict >= DjLikesItScore) {
 			line = "\"Send me one when the pressing lands. And I mean send, not mention.\"";
 			gain = 0.05f; message = "He wants a copy when it's pressed."; kind = CallOutcomeKind.AcetateStrong;
 		} else if (verdict >= 0.42f) {

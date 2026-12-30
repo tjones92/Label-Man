@@ -62,16 +62,19 @@ public partial class PlayerDesk {
 				.Where(x => x.Station != null)
 				.OrderByDescending(x => StationInterest(x.Station, recordId, out _, master)).FirstOrDefault();
 			if (station.Stop != null) leads.Add(new(station.Stop, "Try a DJ drop-off or leave one promo copy with the desk",
-				LeaveWithReceptionistMinutes, 60, true));
+				LeaveWithReceptionistMinutes, DropOffMinutes, true));
 		}
 		return leads;
 
 		SellingLead CounterLead(PlayerStop stop, string detail, bool canVisit = true) {
 			bool worked = HasWorkedStopToday(stop.StopId);
 			return new(stop, detail + (worked ? " · come back tomorrow" : ""),
-				60, (EstimatedStopHours(stop.Kind) + 1) * 60, canVisit && !worked);
+				StopVisitRange(stop.Kind).Min, StopVisitRange(stop.Kind).Max, canVisit && !worked);
 		}
 	}
+
+	/// <summary>Collecting what a counter owes, or picking up a return.</summary>
+	public const int CounterErrandMinutes = 10;
 
 	internal bool CollectCounterBalance(string stopId, out string message) {
 		var stop = GetStop(stopId);
@@ -80,8 +83,8 @@ public partial class PlayerDesk {
 			return false;
 		}
 		if (stop.OpenBalance <= 0f) { message = "This account has nothing waiting for you."; return false; }
-		if (!RequireErrand(stop.StopId, 1, out message)) return false;
-		SpendErrand(stop.StopId, 1);
+		if (!RequireErrand(stop.StopId, CounterErrandMinutes, out message)) return false;
+		SpendErrand(stop.StopId, CounterErrandMinutes);
 		float collected = stop.OpenBalance;
 		stop.OpenBalance = 0f;
 		LearnShopStock(stop);
@@ -103,8 +106,8 @@ public partial class PlayerDesk {
 			message = "Nothing's waiting to come back from there.";
 			return false;
 		}
-		if (!RequireErrand(stop.StopId, 1, out message)) return false;
-		SpendErrand(stop.StopId, 1);
+		if (!RequireErrand(stop.StopId, CounterErrandMinutes, out message)) return false;
+		SpendErrand(stop.StopId, CounterErrandMinutes);
 		return TakeReturn(stopId, recordId, true, out message);
 	}
 }

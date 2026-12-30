@@ -21,7 +21,7 @@ public sealed class SetScene {
 	/// <summary>Narration: the room as you saw it.</summary>
 	public List<string> Room = new();
 	/// <summary>The songs you heard, in order: (title, their own). Empty when you came in partway.</summary>
-	public List<(string Title, bool Original)> Songs = new();
+	public List<(string Title, bool Original, string Tag)> Songs = new();
 	/// <summary>A note when the song list isn't whole (partway through, untitled songs).</summary>
 	public string SongsNote;
 	/// <summary>The voices, in order: Ear, Street, Suit, Fixer, then any teaching line.</summary>
@@ -173,7 +173,7 @@ public partial class PlayerDesk {
 		// ── The songs ──
 		if (f.FullCoverage) {
 			foreach (var song in last.Set ?? new List<SceneSetSong>())
-				if (!string.IsNullOrEmpty(song.Title)) scene.Songs.Add((song.Title, song.Original));
+				if (!string.IsNullOrEmpty(song.Title)) scene.Songs.Add((song.Title, song.Original, LocalSceneRoomService.SetSongTag(song, LocalSceneRoomService.Date(scene.Day).year)));
 			int untitled = (last.Set?.Count ?? 0) - scene.Songs.Count;
 			if (untitled > 0) scene.SongsNote = $"and {Plural.Of(untitled, "song")} you couldn't put a name to";
 		}

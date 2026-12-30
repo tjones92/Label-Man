@@ -322,6 +322,7 @@ public partial class PlayerDesk {
 		if (printed > 0) Credit(leader, OfficeRole.Producer, $"Turned in {date.ActName}'s date: {string.Join("; ", notes)}.");
 		string text = printed == 0 ? $"{date.ActName}: nothing usable came off the tape.{missed}" : $"{date.ActName}: {string.Join("; ", notes)}. Room ${date.RoomCost:N0}.{missed}";
 		AddOfficePaper($"{date.Producer}'s session report", text);
+		if (leader != null) NoticedAtSession(artist, leader.Name, artist.members.Where(m => m.isActive).Select(m => m.personId).ToList(), $"{date.Day}|{date.ArtistId}");
 		Note($"{date.Producer} turned in the date. {text}");
 		FlagSkipStop("A session report is in", EventType.Reminder);
 		Changed?.Invoke();

@@ -87,7 +87,7 @@ public partial class StudioTripChecks : Node {
 						}
 						float spent = before - label.cashReserves;
 						if (quote.Overnight) {
-							if (!Same(spent, quote.Gas) || clock.CurrentHour != hour + quote.DriveHours) throw new InvalidOperationException($"trip up cost {spent}, quoted {quote.Gas}, {trip}");
+							if (!Same(spent, quote.Gas) || clock.CurrentHour != hour + quote.DriveHours && clock.CurrentHour != (hour + quote.DriveHours) % 24) throw new InvalidOperationException($"trip up cost {spent}, quoted {quote.Gas}, {trip}");
 						} else {
 							var s = desk.Session;
 							float rest = s.Cost;   // the room, and the house players the owner insists on

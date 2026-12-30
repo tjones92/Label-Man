@@ -14,7 +14,7 @@ public partial class UIManager {
 	private float convictionWideFov, convictionWideNear;
 	private Tween convictionTween;
 	private bool convictionDrawerOpen;
-	private bool ConvictionDrawerActive => convictionDrawerOpen || convictionTween != null;
+	private bool ConvictionDrawerActive => convictionDrawerOpen || convictionTween != null || convictionReveal != null;
 
 	private void BuildConvictionDrawer() {
 		var model = officeViewport?.GetNodeOrNull<Node3D>("ConvictionDrawerModel");
@@ -61,6 +61,9 @@ public partial class UIManager {
 		convictionBay = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
 		convictionDrawerPanel.AddChild(convictionBay);
 		convictionBay.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+		looseTray = new Control { Name = "LooseConvictions", MouseFilter = Control.MouseFilterEnum.Ignore };
+		convictionDrawerPanel.AddChild(looseTray);
+		looseTray.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
 
 		convictionClose = new Button { Text = "CLOSE DRAWER", MouseDefaultCursorShape = Control.CursorShape.PointingHand };
 		convictionClose.Pressed += CloseConvictionDrawer;
@@ -84,7 +87,7 @@ public partial class UIManager {
 		convictionDetail = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
 		convictionDetail.AddThemeConstantOverride("separation", 10);
 		scroll.AddChild(convictionDetail);
-		convictionDrawerPanel.Resized += LayoutConvictionCards;
+		convictionDrawerPanel.Resized += () => { LayoutConvictionCards(); LayoutDeskCard(); };
 	}
 
 	private void UpdateConvictionPull(PlayerDesk desk) {
@@ -96,6 +99,8 @@ public partial class UIManager {
 
 	private void OpenConvictionDrawer() {
 		if (PlayerDesk.Instance is not { AtHome: true } || ConvictionDrawerActive) return;
+		// A card still face down on the desk comes first.
+		if (deskCard != null && PlayerDesk.Instance.ConvictionToReveal != null && !PlayerDesk.Instance.LooseConvictions.Any()) { RevealConviction(); return; }
 		convictionDrawerOpen = true;
 		convictionPull.ReleaseFocus();
 		paintedLayer.Hide();
@@ -115,6 +120,7 @@ public partial class UIManager {
 		PlayerDesk.Instance.ReadConvictionDrawer();
 		convictionDrawerPanel.Show();
 		LayoutConvictionCards();
+		DrawLooseCards();
 		convictionClose.GrabFocus();
 	}
 
@@ -167,6 +173,7 @@ public partial class UIManager {
 	private void ResetConvictionDrawer() {
 		convictionTween?.Kill();
 		convictionTween = null;
+		DropConvictionReveal();
 		convictionDrawerOpen = false;
 		convictionDrawerPanel.Hide();
 		ClearDrawer(convictionBay);
@@ -180,27 +187,45 @@ public partial class UIManager {
 
 	private void DrawConvictionBay(int selected = -1) {
 		var desk = PlayerDesk.Instance;
-		ClearDrawer(convictionBay);
+		// The new faces take a moment to render. The old ones stay in the drawer until then, so nothing blinks.
+		var old = convictionBay;
+		convictionBay = new Control { Name = "ConvictionBay", MouseFilter = Control.MouseFilterEnum.Ignore };
+		convictionDrawerPanel.AddChild(convictionBay);
+		convictionDrawerPanel.MoveChild(convictionBay, old.GetIndex());
+		convictionBay.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+		old.Hide();
+		Linger(old);
 		var occupants = desk.OccupiedConvictions.ToDictionary(c => c.Slot);
-		bool waiting = desk.ConvictionOffers.Any();
+		bool waiting = desk.LooseConvictions.Any();
 		for (int i = 0; i < desk.ConvictionSlotCount; i++) {
 			int slot = i;
 			occupants.TryGetValue(slot, out var card);
 			var face = ConvictionCardScene.Instantiate<ConvictionIndexCard>();
 			face.Name = $"ConvictionIndexCard{slot}";
 			convictionBay.AddChild(face);
-			var writing = CardWriting(card?.Offer.Id);
-			face.SetCard(card, card == null ? "" : CardStatus(desk, card), writing.Art, writing.Gain, writing.Cost, waiting);
+			if (card == null) face.SetSlot(waiting);
+			else {
+				var writing = CardWriting(card.Offer.Id);
+				face.SetCard(card, desk.ConvictionPoints(card), writing.Art, writing.Gain, writing.Cost);
+			}
 			var (center, size) = ConvictionCardPlacement(slot, desk.ConvictionSlotCount);
 			face.PlaceInTray(convictionCardBay, center, size, RefreshConvictionTray);
-			face.Pressed += () => ShowDrawerSlot(slot);
+			face.Pressed += () => { if (card == null && waiting) PlaceLooseCard(slot); else ShowDrawerSlot(slot); };
 		}
+		if (convictionDrawerPanel.Visible) DrawLooseCards();
 		LayoutConvictionCards();
 		RefreshConvictionTray();
 		GetTree().CreateTimer(.05).Timeout += RefreshConvictionTray;
 		ShowDrawerSlot(selected, focus: false);
 		if (selected >= 0) FocusDrawerSlot(selected);
 	}
+
+	private void Linger(Control leaving) => GetTree().CreateTimer(.12).Timeout += () => {
+		if (!IsInstanceValid(leaving)) return;
+		leaving.GetParent()?.RemoveChild(leaving);
+		leaving.QueueFree();
+		RefreshConvictionTray();
+	};
 
 	private static (Vector3 Center, Vector2 Size) ConvictionCardPlacement(int slot, int count) {
 		float width = count <= 2 ? .224f : .59f / count - .01f;
@@ -213,8 +238,7 @@ public partial class UIManager {
 	private void LayoutConvictionCards() {
 		if (convictionBay == null || !convictionDrawerPanel.Visible) return;
 		int count = convictionBay.GetChildCount();
-		Vector2 Project(Vector3 offset) => officeBackdrop.Position +
-			officePhoneCamera.UnprojectPosition(convictionCardBay.ToGlobal(offset)) * officeBackdrop.Size / (Vector2)officeViewport.Size;
+		Vector2 Project(Vector3 offset) => OnScreen(convictionCardBay.ToGlobal(offset));
 		for (int slot = 0; slot < count; slot++) {
 			var (center, size) = ConvictionCardPlacement(slot, count);
 			Vector3 horizontal = new(size.X / 2, 0, 0), vertical = new(0, 0, size.Y / 2);
@@ -235,51 +259,50 @@ public partial class UIManager {
 	private void ShowDrawerSlot(int slot, bool focus = true) {
 		var desk = PlayerDesk.Instance;
 		ClearDrawer(convictionDetail);
-		convictionDetailPanel.Visible = slot >= 0;
-		if (slot < 0) return;
-		convictionDetail.GetParent<ScrollContainer>().ScrollVertical = 0;
-		convictionDetail.AddChild(DrawerLabel(desk.Label.labelName, 23));
 		var card = desk.OccupiedConvictions.FirstOrDefault(c => c.Slot == slot);
-		void Text(string text, int size = 17) => convictionDetail.AddChild(DrawerLabel(text, size));
+		// Loose cards lie where the notes go, so an empty slot shows them instead.
+		convictionDetailPanel.Visible = card != null || slot >= 0 && !desk.LooseConvictions.Any();
+		looseTray.Visible = !convictionDetailPanel.Visible;
+		if (!convictionDetailPanel.Visible) return;
+		convictionDetail.GetParent<ScrollContainer>().ScrollVertical = 0;
+		void Text(string text, int size = 17, Font font = null, Color? ink = null) {
+			var label = DrawerLabel(text, size, ink);
+			if (font != null) label.AddThemeFontOverride("font", font);
+			convictionDetail.AddChild(label);
+		}
 		void ActionButton(string text, Action action) {
 			var button = new Button { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart };
 			button.Pressed += action;
 			convictionDetail.AddChild(button);
 		}
-		ActionButton("BACK TO DRAWER", () => { ShowDrawerSlot(-1); FocusDrawerSlot(slot); });
-		if (card != null && desk.OccupiedConvictions.Count() == desk.ConvictionSlotCount && desk.ConvictionOffers.Any())
-			Text("Waiting for a free slot\n" + string.Join("\n", desk.ConvictionOffers.Select(offer => offer.Title)));
-		if (card == null) {
-			var offers = desk.ConvictionOffers.ToArray();
-			if (offers.Length == 0) Text("Offers come from the records you work and the decisions you make.");
-			else foreach (var offer in offers) {
-				Text(offer.Title, 20);
-				Text($"The {offer.Sponsor} · {offer.OfferedOn.ToHeadlineString()}");
-				Text(offer.Evidence ?? offer.SourceRecordTitle);
-				ActionButton("MULL OVER " + offer.Title, () => { if (desk.TryMullConviction(offer.Id, slot)) DrawConvictionBay(slot); });
-			}
-		} else {
+		if (card == null) Text("Convictions come from the records you work and the decisions you make.", 18, PaperTheme.Elite);
+		else {
 			var info = CardWriting(card.Offer.Id);
-			Text(card.Offer.Title, 23);
-			Text(info.Quote);
-			Text(card.Offer.Evidence ?? $"Earned through {card.Offer.SourceRecordTitle}.");
-			Text(CardStatus(desk, card));
-			if (card.IsHeld) Text($"Held since {card.HeldOn.Value.ToHeadlineString()}.");
-			Text("Gain · " + info.Gain);
-			Text("Cost · " + info.Cost);
-			if (card.IsClearing) Text($"The slot frees after {PlayerDesk.ConvictionClearingTarget} points and at least three days.");
+			Text(card.Offer.Title, 27, PaperTheme.SerifBold, PaperTheme.Oxblood);
+			Text(info.Quote, 20, PaperTheme.SerifItalic);
+			Text(ConvictionReason(card.Offer), 16, PaperTheme.Typed);
+			convictionDetail.AddChild(new HSeparator());
+			int points = desk.ConvictionPoints(card);
 			if (card.IsMulling) {
-				Text($"The {card.Offer.Sponsor} is preoccupied. {info.Legwork}");
-				if (desk.ConvictionPoints(card) == PlayerDesk.ConvictionMullingTarget)
-					Text($"Can become held on {card.EarliestHeldOn.Value.ToHeadlineString()}.");
-				ActionButton("PULL FROM DRAWER", () => { if (desk.TryPullMullingConviction(card.Offer.Id)) DrawConvictionBay(slot); });
+				convictionDetail.AddChild(PencilTally.Of(points, PlayerDesk.ConvictionMullingTarget, 2));
+				Text($"You’re still mulling it over, and the {card.Offer.Sponsor} is no use for anything else. It should settle by {ConvictionSettles(card, points).ToHeadlineString()}.");
+				Text("Sooner if you work at it: " + char.ToLowerInvariant(info.Legwork[0]) + info.Legwork[1..]);
+				ActionButton("PULL FROM DRAWER", () => { if (desk.TryPullMullingConviction(card.Offer.Id)) DrawConvictionBay(); });
+			}
+			if (card.IsClearing) {
+				convictionDetail.AddChild(PencilTally.Of(points, PlayerDesk.ConvictionClearingTarget, 2));
+				Text("You’re talking yourself out of it. The slot frees up in a few days.");
 			}
 			if (card.IsHeld) {
-				if (info.Counter != null)
-					Text(card.Verdict == ConvictionVerdict.Contradicted ? "Counter withdrawn. The cost is stronger." :
-						(card.Verdict == ConvictionVerdict.Vindicated ? "Grounded counter · " : "Bluff · ") + info.Counter);
-				else if (card.Verdict == ConvictionVerdict.Contradicted) Text("The cost is stronger.");
-				if (card.Verdict == ConvictionVerdict.Vindicated) Text("The gain is stronger.");
+				Text($"Yours since {card.HeldOn.Value.ToHeadlineString()}.");
+				string standing = card.Verdict switch {
+					ConvictionVerdict.Vindicated => "The trade is proving you right. The gain is stronger.",
+					ConvictionVerdict.Contradicted => "The trade is proving you wrong. The cost is stronger" + (info.Counter != null ? ", and nobody buys the argument any more." : "."),
+					_ => "The jury is still out."
+				};
+				Text(standing);
+				if (info.Counter != null && card.Verdict != ConvictionVerdict.Contradicted)
+					Text((card.Verdict == ConvictionVerdict.Vindicated ? "You can say it and mean it: " : "You can try it on people: ") + char.ToLowerInvariant(info.Counter[0]) + info.Counter[1..]);
 				ActionButton("RENOUNCE", () => {
 					var confirm = PaperModal.Open(this, "RENOUNCE " + card.Offer.Title.ToUpperInvariant());
 					confirm.Body.AddChild(DrawerLabel("Effects end now. Clearing takes at least three days and leaves a scar. The card can be earned again after a year.", 19));
@@ -288,11 +311,17 @@ public partial class UIManager {
 				});
 			}
 			foreach (var verdict in card.Verdicts.AsEnumerable().Reverse())
-				Text($"{verdict.Year} Q{verdict.Quarter} · {verdict.Verdict}\n{verdict.Evidence}");
+				Text($"{verdict.Year}, quarter {verdict.Quarter}: {verdict.Verdict.ToString().ToLowerInvariant()}. {verdict.Evidence}", 15, PaperTheme.Typed);
 		}
-		if (desk.ConvictionScars.Count > 0)
-			ActionButton($"RENOUNCED CARDS · {desk.ConvictionScars.Count}", () => ShowConvictionScars(slot));
+		if (desk.ConvictionScars.Count > 0) ActionButton("CARDS YOU GAVE UP", () => ShowConvictionScars(slot));
+		ActionButton("BACK TO DRAWER", () => { ShowDrawerSlot(-1); FocusDrawerSlot(slot); });
 		if (focus) FocusDrawerSlot(slot);
+	}
+
+	/// <summary>When it settles if the player does nothing about it: a point a day, and never inside two weeks.</summary>
+	private static GameDate ConvictionSettles(ConvictionCardSaveData card, int points) {
+		GameDate drifting = (TimeManager.Instance?.CurrentDate ?? GameDate.StartDate).AddDays(PlayerDesk.ConvictionMullingTarget - points);
+		return drifting > card.EarliestHeldOn.Value ? drifting : card.EarliestHeldOn.Value;
 	}
 
 	private void ShowConvictionScars(int slot) {
@@ -310,11 +339,6 @@ public partial class UIManager {
 	private static void ClearDrawer(Control parent) {
 		foreach (Node node in parent.GetChildren()) { parent.RemoveChild(node); node.QueueFree(); }
 	}
-
-	private static string CardStatus(PlayerDesk desk, ConvictionCardSaveData card) =>
-		card.IsClearing ? $"CLEARING · {desk.ConvictionPoints(card)} / {PlayerDesk.ConvictionClearingTarget} points" :
-		card.IsMulling ? $"MULLING · {desk.ConvictionPoints(card)} / {PlayerDesk.ConvictionMullingTarget} points" :
-		card.Verdict.ToString().ToUpperInvariant();
 
 	internal static Label DrawerLabel(string text, int size, Color? color = null) {
 		var label = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart, MouseFilter = Control.MouseFilterEnum.Ignore };

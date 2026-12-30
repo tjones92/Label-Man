@@ -159,7 +159,9 @@ public partial class PlayerDeskPanel {
 		if (streetPage == StreetPage.StationCall && (desk.ActiveCall == null || desk.ActiveCall.stage == CallStage.Ended))
 			streetPage = StreetPage.Map;
 		streetBack.Visible = streetPage != StreetPage.Map;
-		streetClose.Text = desk.AtHome ? "RETURN TO OFFICE" : "BACK TO DESK";
+		streetClose.Text = desk.AtHome ? "RETURN TO OFFICE"
+			: $"{HomeVerb(desk)} ({desk.TravelQuote(desk.CurrentCityId, desk.Label.homeCityId).Hours}h)";
+		streetClose.TooltipText = desk.AtHome ? "" : $"The office is back in {desk.Label.headquartersCity}.";
 		idleRow.Visible = !desk.InStudio;
 		bookButton.Visible = !desk.InStudio;
 		streetCalendar.Disabled = desk.InStudio;
@@ -219,27 +221,10 @@ public partial class PlayerDeskPanel {
 			pins.Add(new(room.Id, room.Name, MapKind.Venue, Active: showings.Length > 0,
 				Note: showings.Any(set => set.Playing) ? "Playing now" : showings.Length > 0 ? "Set today" : null));
 		}
-		pins.Add(new(OfficePin, desk.AtHome ? desk.Label.labelName + " office" : "Travel depot", MapKind.Office));
+		pins.Add(new(OfficePin, desk.AtHome ? desk.Label.labelName + " office" : "Motel", MapKind.Office));
 		pins.Add(new(StudioPin, "Studio", MapKind.Studio, Active: desk.Session != null, Muted: desk.Session == null));
 		pins.Add(new(BandRoomPin, "Band Room", MapKind.BandRoom, Muted: !bandAvailable));
 
-		var filters = new HFlowContainer();
-		filters.AddThemeConstantOverride("h_separation", 8);
-		streetMapColumn.AddChild(filters);
-		void Filter(string caption, MapKind? kind) {
-			filters.AddChild(ChoiceButton(caption, kind == streetFilter, () => {
-				streetFilter = kind;
-				selectedTownPin = null;
-				afterTownReturn = null;
-				ShowStreetPage(StreetPage.Map);
-			}));
-		}
-		Filter("ALL", null);
-		Filter("VENUES", MapKind.Venue);
-		Filter("RECORD SHOPS", MapKind.Shop);
-		if (pins.Any(pin => pin.Category == MapKind.Trade)) Filter("TRADE", MapKind.Trade);
-		Filter("RADIO", MapKind.Radio);
-		Filter("STUDIO & BAND ROOM", MapKind.Studio);
 		if (streetFilter == MapKind.Radio && !pins.Any(pin => pin.Category == MapKind.Radio)) {
 			var phones = Btn(desk.AtHome ? "NO RADIO CONTACTS · WORK THE PHONES" : "NO KNOWN RADIO CONTACTS IN THIS TOWN");
 			phones.Disabled = !desk.AtHome;
@@ -252,11 +237,27 @@ public partial class PlayerDeskPanel {
 		map.SetLocations(desk.TownLayout(desk.CurrentCityId), pins, desk.TownLocation, selectedTownPin, initial,
 			stop => stop.Id == desk.TownLocation || streetFilter == null || stop.Category == MapKind.Office || stop.Category == streetFilter
 				|| streetFilter == MapKind.Studio && stop.Category == MapKind.BandRoom,
-			id => { afterTownReturn = null; selectedTownPin = id; ShowStreetPage(StreetPage.Map); });
-		streetMapColumn.AddChild(map);
-		var legend = FaintLine($"{initial} Office    ·    ◆ Venues    ·    ● Record shops    ·    ▲ Radio    ·    ■ Studio / Band room" +
-			(pins.Any(pin => pin.Category == MapKind.Trade) ? "    ·    ◇ Trade" : ""));
-		streetMapColumn.AddChild(legend);
+			id => { afterTownReturn = null; selectedTownPin = id; ShowStreetPage(StreetPage.Map); }, desk.CurrentCity?.name);
+		var printed = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+		printed.AddThemeConstantOverride("separation", 0);
+		streetMapColumn.AddChild(printed);
+		printed.AddChild(map);
+		// The key is printed under the map, and it's also how you pick which pins to look at.
+		var mapKey = new MapKeyStrip();
+		printed.AddChild(mapKey);
+		void Key(string caption, MapKind? kind) => mapKey.Add(caption, kind, kind is { } k ? CityShopMap.Glyph(k, initial) : null, kind == streetFilter, () => {
+			streetFilter = kind;
+			selectedTownPin = null;
+			afterTownReturn = null;
+			ShowStreetPage(StreetPage.Map);
+		});
+		Key("ALL", null);
+		Key("VENUES", MapKind.Venue);
+		Key("RECORD SHOPS", MapKind.Shop);
+		if (pins.Any(pin => pin.Category == MapKind.Trade)) Key("TRADE", MapKind.Trade);
+		Key("RADIO", MapKind.Radio);
+		Key("STUDIO & BAND ROOM", MapKind.Studio);
+		mapKey.Add(desk.AtHome ? "OFFICE" : "MOTEL", MapKind.Office, initial, false, null);
 		var road = Btn("REGIONAL TRAVEL & OTHER STOPS");
 		road.Pressed += () => ShowStreetPage(StreetPage.Road);
 		streetMapColumn.AddChild(road);
@@ -267,9 +268,11 @@ public partial class PlayerDeskPanel {
 			DrawRoutePreview(desk, time);
 			Heading("PLAYING TODAY");
 			if (sets.Count == 0) Body("No more sets to catch today.");
-			foreach (var set in sets) ScoutingSetPreview(desk, set, linkVenue: false, compact: true);
+			else content.AddChild(FaintLine("Pick a set to go to it."));
+			TiredEar(desk, sets);
+			foreach (var set in sets) { ScoutingSetPreview(desk, set, linkVenue: false, compact: true); PressRule(1, 0.25f); }
 			StreetScoutingLink("ALL UPCOMING SETS / VENUES", "FIND A SET");
-			StreetScoutingLink("ACT NOTEBOOK", "ACT NOTEBOOK");
+			StreetScoutingLink("CARD BOX", "CARD BOX");
 			streetShortcuts.Show();
 			if (!desk.AtHome) DrawDriveHome(desk);
 			return;
@@ -290,7 +293,12 @@ public partial class PlayerDeskPanel {
 		}
 		switch (selected.Category) {
 			case MapKind.Office:
-				Body(desk.AtHome ? "Your label's office." : $"The office is in {desk.Label.headquartersCity}.");
+				if (desk.AtHome) Body("Your label's office.");
+				else {
+					Body($"A ${PlayerDesk.HotelNightly:N0} motel room in {desk.CurrentCity?.name}. You won't wake fresh here. The office is in {desk.Label.headquartersCity}.");
+					if (desk.ActiveStudioTrip is { } stay && desk.Roster.FirstOrDefault(a => a.artistId == stay.ArtistId) is { } guest)
+						Body($"{guest.stageName} {ActGrammar.Verb(guest, "is", "are")} staying here too.");
+				}
 				if (present) DrawSellingWeek(desk);
 				if (!desk.AtHome) DrawDriveHome(desk);
 				break;
@@ -306,7 +314,7 @@ public partial class PlayerDeskPanel {
 				Body($"Usual hours {Hour12(room.OpenHour)}–{Hour12(room.CloseHour)}");
 				var bill = sets.Where(set => set.RoomId == room.Id).ToArray();
 				Heading(bill.Length > 0 ? "PLAYING TODAY" : "NO MORE SETS TO CATCH TODAY");
-				foreach (var set in bill) ScoutingSetPreview(desk, set, linkVenue: false, compact: true);
+				foreach (var set in bill) ScoutingSetPreview(desk, set, linkVenue: false, compact: true, alone: bill.Length == 1, atRoom: true);
 				if (present) {
 					DrawRoomTrade(desk, time, room);
 					DrawMapRoomTable(desk, time, room);
@@ -352,7 +360,7 @@ public partial class PlayerDeskPanel {
 				content.AddChild(studio);
 				break;
 			case MapKind.BandRoom:
-				Body(!BandLife.RosterChurn ? "Lineup churn is switched off."
+				Body(!BandLife.RosterChurn ? "Nobody is waiting to see you."
 					: !desk.Roster.Any() ? "Sign an act to start working with the band."
 					: $"{Plural.Of(desk.PendingVisits().Count, "visit")} waiting.");
 				if (!present) break;
@@ -364,15 +372,59 @@ public partial class PlayerDeskPanel {
 		}
 	}
 
+	/// <summary>Leaving the street is a journey, so it is asked, not assumed: across town to the office, or, out of town,
+	/// the whole road home.</summary>
 	private bool PlanReturnToDesk() {
-		if (streetPage == null || PlayerDesk.Instance is not { HasLabel: true, IsGameOver: false } desk
-			|| desk.IsAtTownStop(OfficePin)) return false;
+		if (leavingAnyway || streetPage == null || PlayerDesk.Instance is not { HasLabel: true, IsGameOver: false } desk
+			|| desk.AtHome && desk.IsAtTownStop(OfficePin)) return false;
 		if (streetPage == StreetPage.StationCall) desk.EndCall(desk.ActiveCall);
-		afterTownReturn = ClosePanel;
-		streetFilter = null;
-		selectedTownPin = OfficePin;
-		ShowStreetPage(StreetPage.Map);
+		if (desk.AtHome) AskWayBack(desk);
+		else AskWayHome(desk);
 		return true;
+	}
+
+	private bool leavingAnyway;
+
+	/// <summary>The office's "you're away" card: the street, with the question of the road home already asked.</summary>
+	internal void HeadHome() {
+		OpenCityMap();
+		PlanReturnToDesk();
+	}
+
+	private static string HomeVerb(PlayerDesk desk) => desk.ActiveMode switch {
+		PlayerDesk.TransportMode.Bus => "BUS HOME", PlayerDesk.TransportMode.Taxi => "CAB HOME", _ => "DRIVE HOME"
+	};
+
+	private void AskWayBack(PlayerDesk desk) {
+		var modal = PaperModal.Open(this, "HEAD BACK TO THE OFFICE?", 620, () => afterTownReturn = null);
+		modal.AddText($"You're out in town, at {desk.TownStopName(desk.TownLocation)}. How are you getting back?");
+		afterTownReturn = ClosePanel;
+		foreach (var mode in Enum.GetValues<PlayerDesk.TownMode>())
+			if (mode != PlayerDesk.TownMode.Car || desk.HasCar)
+				modal.Body.AddChild(TownTripButton(desk, OfficePin, mode, null, modal.Close));
+		modal.AddButton("STAY OUT", () => afterTownReturn = null);
+	}
+
+	private void AskWayHome(PlayerDesk desk) {
+		var (hours, cost) = desk.TravelQuote(desk.CurrentCityId, desk.Label.homeCityId);
+		var modal = PaperModal.Open(this, $"YOU'RE OUT OF TOWN, IN {desk.CurrentCity?.name?.ToUpperInvariant()}", 700);
+		modal.AddText($"The office is back in {desk.Label.headquartersCity}, {hours}h away{(cost > 0 ? $", ${cost:N0}" : "")}. " +
+			"Writing, teaching songs, the plant and the post all wait until you're home.");
+		if (desk.ActiveStudioTrip is { } stay && desk.Roster.FirstOrDefault(a => a.artistId == stay.ArtistId) is { } guest)
+			modal.AddText($"{guest.stageName} came up with you to record.");
+		if (desk.InStudio) modal.AddText("There's a studio date open. Finish or abandon it before you leave.");
+		modal.AddButton("STAY HERE", null);
+		modal.AddButton("OPEN MY PAPERS", () => {
+			leavingAnyway = true;
+			try { ClosePanel(); } finally { leavingAnyway = false; }
+		});
+		var home = modal.AddButton($"{HomeVerb(desk)} ({hours}h)", () => {
+			bool ok = desk.DriveHome(out string message);
+			Say(message, ok);
+			Refresh();
+		}, PaperModal.ButtonKind.Primary);
+		home.Disabled = desk.InStudio;
+		AddTravelTonightPreview(home, desk, hours);
 	}
 
 	internal void ReturnFromStudioToCatalog() {
@@ -382,8 +434,11 @@ public partial class PlayerDeskPanel {
 
 	private void DrawTownTrips(PlayerDesk desk, string stopId, ScoutingOpportunity set) {
 		Body($"From {desk.TownStopName(desk.TownLocation)}");
-		foreach (var mode in Enum.GetValues<PlayerDesk.TownMode>()) {
-			if (mode == PlayerDesk.TownMode.Car && !desk.HasCar) continue;
+		foreach (var mode in Enum.GetValues<PlayerDesk.TownMode>())
+			if (mode != PlayerDesk.TownMode.Car || desk.HasCar) content.AddChild(TownTripButton(desk, stopId, mode, set));
+	}
+
+	private Button TownTripButton(PlayerDesk desk, string stopId, PlayerDesk.TownMode mode, ScoutingOpportunity set, Action before = null) {
 			string caption = mode switch { PlayerDesk.TownMode.Bus => "BUS", PlayerDesk.TownMode.Car => "DRIVE", _ => "WALK" };
 			var trip = desk.TownTravelQuote(stopId, mode);
 			int arrival = desk.NowMinute + trip.Minutes;
@@ -406,12 +461,12 @@ public partial class PlayerDeskPanel {
 				return ok;
 			});
 			go.Pressed += () => {
+				before?.Invoke();
 				if (UIManager.Instance is { } ui)
 					ui.RunWithDeskProgress(mode == PlayerDesk.TownMode.Walk ? "WALKING…" : "ON THE WAY…", desk.TownStopName(stopId), Travel);
 				else Travel();
 			};
-			content.AddChild(go);
-		}
+			return go;
 	}
 
 	private void StreetScoutingLink(string caption, string view) {
@@ -461,7 +516,7 @@ public partial class PlayerDeskPanel {
 
 	private void DrawDriveHome(PlayerDesk desk) {
 		int hours = desk.TravelQuote(desk.CurrentCityId, desk.Label.homeCityId).Hours;
-		var home = Btn($"DRIVE HOME  ({hours}h)");
+		var home = Btn($"{HomeVerb(desk)}  ({hours}h)");
 		AddTravelTonightPreview(home, desk, hours);
 		home.Pressed += () => Act(() => { bool ok = desk.DriveHome(out string message); Say(message, ok); return ok; });
 		content.AddChild(home);

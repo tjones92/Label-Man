@@ -61,6 +61,8 @@ public partial class PlayerDesk {
     }
     public bool HasScoutingEvidence(string artistId) => scoutingKnowledge.Dossiers.Any(d => d.ArtistId == artistId &&
         d.Observations.Any(o => o.Kind == ScoutingEvidenceKind.Performance));
+    /// <summary>The player kept this act's card: worth another listen.</summary>
+    public bool IsKeeper(string artistId) => scoutingKnowledge.Dossiers.Any(d => d.ArtistId == artistId && d.Priority is ScoutingPriority.Watch or ScoutingPriority.Pursue);
     public bool SetScoutingPriority(string artistId, ScoutingPriority priority) {
         var dossier = scoutingKnowledge.Dossiers.FirstOrDefault(d => d.ArtistId == artistId);
         if (dossier == null || !Enum.IsDefined(priority)) return false;
@@ -95,8 +97,9 @@ public partial class PlayerDesk {
     }
 
     private static List<RepertoireItem> RepertoireFromSet(ScoutingObservation observation, SimulatedArtist artist) {
+        int year = LocalSceneRoomService.Date(observation.OccurredDay ?? observation.AcquiredDay).year;
         var set = observation.Set.Select(s => new RepertoireItem { Title = s.Title, SongId = s.SongId, Genre = s.Genre,
-            IsOriginal = s.Original, ContentContext = s.ContentContext, SourceTag = s.Original ? "their own" : "standard" }).ToList();
+            IsOriginal = s.Original, ContentContext = s.ContentContext, SourceTag = LocalSceneRoomService.SetSongTag(s, year) }).ToList();
         AttachBookSongs(set, artist, null);
         return set;
     }
@@ -213,6 +216,13 @@ public partial class PlayerDesk {
         return ScoutingImpressionPhrases.Describe(facts).Select(a => (a.Axis, a.Read, a.RoomNote,
             kind.HasValue && a.RoomNote != null ? SceneRoomCharacter.Masks(kind.Value, AxisQuestion(a.Axis)) : null)).ToArray();
     }
+    /// <summary>The one line on an act's card: the best and worst of the last set heard, in a scout's shorthand. Null before a set.</summary>
+    public string ScoutingCardLine(string artistId) {
+        var dossier = scoutingKnowledge.Dossiers.FirstOrDefault(d => d.ArtistId == artistId);
+        var last = dossier == null ? null : ScoutingComparison.Performances(dossier).LastOrDefault();
+        return last?.Interpretation == null ? null : ScoutingImpressionPhrases.CardLine(ImpressionFactsFor(last, ArtistManager.Instance?.GetArtist(artistId)));
+    }
+    public bool HasFoundingAct => scoutingKnowledge.FoundingAct != null;
     private static ScoutingQuestion AxisQuestion(string axis) => axis switch {
         "Vocals" => ScoutingQuestion.Vocals, "Material" => ScoutingQuestion.Material, "Stage presence" => ScoutingQuestion.Stage, _ => ScoutingQuestion.Ensemble
     };
@@ -344,7 +354,7 @@ public partial class PlayerDesk {
         .Select(o => $"{o.Kind} · {o.SourceName ?? o.Channel} · {o.RoomName ?? SceneRoomCatalog.Get(o.RoomId)?.Name ?? ScenePlaceRegistry.Get(o.PlaceId)?.Name ?? "place unknown"} · occurred {(o.OccurredDay.HasValue ? LocalSceneRoomService.Date(o.OccurredDay.Value).ToHeadlineString() : o.OccurredWeek.HasValue ? "week beginning " + LocalSceneRoomService.Date(o.OccurredWeek.Value * 7).ToHeadlineString() : "unknown")}, acquired {LocalSceneRoomService.Date(o.AcquiredDay).ToHeadlineString()} at {(o.AcquiredMinute.HasValue ? $"{o.AcquiredMinute.Value / 60:00}:{o.AcquiredMinute.Value % 60:00}" : "unknown time")} · {o.Credibility} · {ProvenanceConditions(o)}" +
             (o.Kind == ScoutingEvidenceKind.BusinessStatement && o.BusinessStatementKind == ScoutingBusinessStatementKind.Counter && o.StatedTerms != null ? " · Counter terms: " + ScoutingTermsText(o.StatedTerms) : "") +
             (o.Kind == ScoutingEvidenceKind.ListenerOpinion ? $" · {o.Channel}" + (o.ConsultationFee > 0 ? $" · ${o.ConsultationFee:0.00} consultation paid" : "") : "") + (o.Kind is ScoutingEvidenceKind.Performance or ScoutingEvidenceKind.ListenerOpinion ? $" · listened {o.StartMinute / 60:00}:{o.StartMinute % 60:00}–{o.EndMinute / 60:00}:{o.EndMinute % 60:00} · {(o.Coverage >= .9 ? "the whole set (full coverage)" : $"{o.Coverage:P0} of the set (partial coverage)")} · " +
-                (o.Coverage >= .9 ? "Heard material: " : "Announced material; individual titles heard are uncertain: ") + string.Join("; ", o.Set.Select(s => s.Title + (s.Original ? " (original)" : " (standard)"))) : "")).ToArray() ?? Array.Empty<string>();
+                (o.Coverage >= .9 ? "Heard material: " : "Announced material; individual titles heard are uncertain: ") + string.Join("; ", o.Set.Select(s => $"{s.Title} ({LocalSceneRoomService.SetSongTag(s, LocalSceneRoomService.Date(o.OccurredDay ?? o.AcquiredDay).year)})")) : "")).ToArray() ?? Array.Empty<string>();
     // Older saves stored a partial-coverage caveat on every set, even a whole one heard start to finish; the caveat
     // only reads true when part of the set was missed. (Playtest 2026-11-04: "partial coverage… 100% coverage".)
     private const string LegacyCoverageCaveat = " Repertoire is the scheduled set; partial coverage does not identify every song heard.";

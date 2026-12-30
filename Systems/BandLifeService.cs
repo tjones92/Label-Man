@@ -271,6 +271,7 @@ public static class BandLifeService {
 		var summary = BandLife.ContinuousStrain && weeklySummary?.year == year ? weeklySummary : new BandLifeAnnualSummary { year = year };
 		weeklySummary = null;
 
+		if (BandLife.ServiceDeaths) CheckServiceDeaths(year, week: -1, summary);
 		ReturnDraftees(year, summary);
 		var candidates = new List<DepartureCandidate>();
 		var acts = ArtistManager.Instance.GetAllArtists()
@@ -323,15 +324,20 @@ public static class BandLifeService {
 		lastWeeklyWeek = week;
 		if (weeklySummary == null || weeklySummary.year != year) weeklySummary = new BandLifeAnnualSummary { year = year };
 		bool lifeExits = BandLife.WeeklyLifeExits;
-		if (lifeExits) ReturnAway(year, weeklySummary, m => m.lifeStateUntilWeek > 0 && m.lifeStateUntilWeek <= week);
+		if (lifeExits) {
+			if (BandLife.ServiceDeaths) CheckServiceDeaths(year, week, weeklySummary);
+			ReturnAway(year, weeklySummary, m => m.lifeStateUntilWeek > 0 && m.lifeStateUntilWeek <= week);
+		}
 		if (week == BandLife.ForceSoloWeek) ForceSolo(year, week);
 		var candidates = new List<DepartureCandidate>();
 		foreach (SimulatedArtist a in ArtistManager.Instance.GetAllArtists().Where(InScope).OrderBy(a => a.artistId, StringComparer.Ordinal)) {
 			bool solo = ConstitutionOf(a) == LineupConstitution.Solo;
-			if (solo && !lifeExits && !BandLife.AiLiveGrowth) continue;
+			if (solo && !lifeExits && !BandLife.AiLiveGrowth && !BandLife.AiTouring) continue;
 			ActYear ctx = BuildWeeklyContext(a, year, week);
 			// --ai-live-growth: this week's share of the act's year.
 			MemberGrowthService.OnActWeek(a, ctx.present, ctx.roadLoad, ctx.releasesNow, year);
+			// --ai-touring (Phase 8): cheap weekly touring outcome estimate, off by default until decade test passes.
+			AiTouringService.OnActWeek(a, ctx.present, ctx.roadLoad, ctx.releasesNow, year, week);
 			if (PlayerDailyClock && a.isPlayerOwned) continue;   // the desk runs these every day (OnPlayerDay)
 			if (solo && !lifeExits) continue;
 			// --weekly-life-exits: deaths, the draft and the life exits roll this week, for solo acts too.
@@ -764,6 +770,7 @@ public static class BandLifeService {
 			if (!BandLife.LifeExits && m.substanceLoad > 0.35f && BandLife.Chance(k + "|bust", 0.05f * m.substanceLoad * (0.3f + exposure))) {
 				summary.busts++;
 				EmitPerson(ctx, m, "bust", detail: F(m.substanceLoad));
+				NotifyPlayer(ctx, m, "bust", DepartureKind.None, StrainCause.Reliability);
 			}
 
 			if (BandLife.WeeklyLifeExits) {
@@ -882,6 +889,7 @@ public static class BandLifeService {
 				Roll(k + "|bust", (BustRate * m.substanceLoad * (0.3f + exposure) * BustClimate(a, year)))) {
 				summary.busts++;
 				EmitPerson(ctx, m, "bust", detail: F(m.substanceLoad));
+				NotifyPlayer(ctx, m, "bust", DepartureKind.None, StrainCause.Reliability);
 				if (BandLife.Chance(k + "|jailed", BustJailShare)) {
 					summary.jailed++;
 					LifeExit(ctx, m, DepartureKind.Busted, StrainCause.Reliability, candidates, MemberLifeState.Jailed, year + 1);
@@ -1054,6 +1062,82 @@ public static class BandLifeService {
 		_ => 0.7f
 	};
 
+	/// <summary>Historical chance that a man inducted in <paramref name="inductedYear"/> dies in service over his
+	/// two-year term (WorldEventsDirective §4: National Archives casualty totals × 30% draftee share, split evenly
+	/// between the induction year and the year before, over Data/DraftInductions.csv).</summary>
+	public static float ServiceDeathTermChance(int inductedYear) => inductedYear switch {
+		1964 => 325f / 112386f,
+		1965 => 1256f / 230991f,
+		1966 => 2688f / 382010f,
+		1967 => 4289f / 228263f,
+		1968 => 4352f / 296406f,
+		1969 => 2724f / 283586f,
+		_ => 0f
+	};
+
+	/// <summary>Per-step service-death hazard spread across a two-year draft term (104 weeks or 2 annual checks).</summary>
+	public static double ServiceDeathStepHazard(int inductedYear, bool weekly) {
+		double term = ServiceDeathTermChance(inductedYear);
+		if (term <= 0) return 0;
+		return 1.0 - Math.Pow(1.0 - term, 1.0 / (weekly ? 104.0 : 2.0));
+	}
+
+	/// <summary>Rolls keyed service-death hazards for every drafted man (both dormant on-roster voices and men held in
+	/// PersonPool). Runs BEFORE ReturnDraftees / ReturnAway so a dead draftee is never returned to the lineup.</summary>
+	internal static int CheckServiceDeaths(int year, int week, BandLifeAnnualSummary summary) {
+		if (!BandLife.ServiceDeaths) return 0;
+		bool weekly = week >= 0;
+		int deaths = 0;
+		bool Dies(Musician m) {
+			if (m == null || m.lifeState != MemberLifeState.Drafted) return false;
+			if (weekly ? m.lifeStateUntilWeek <= 0 : m.lifeStateUntilWeek != 0) return false;
+			int inducted = m.lifeStateUntilYear > 0 ? m.lifeStateUntilYear - 2 : year;
+			double hazard = ServiceDeathStepHazard(inducted, weekly);
+			if (hazard <= 0) return false;
+			string key = weekly ? $"{m.personId}|service-death|w|{week}" : $"{m.personId}|service-death|y|{year}";
+			return BandLife.ChanceFine(key, hazard);
+		}
+		void Record(Musician m, SimulatedArtist old, bool inPool) {
+			m.lifeState = MemberLifeState.Deceased;
+			m.isActive = false;
+			m.deathYear = year;
+			m.deathChannel = DeathChannel.Service;
+			m.lifeStateUntilWeek = 0;
+			if (summary != null) summary.deathsByChannel[(int)DeathChannel.Service]++;
+			deaths++;
+			if (old != null) {
+				old.careerEvents ??= new List<string>();
+				old.careerEvents.Add($"{year}: {m.FullName} killed in service");
+				if (!inPool) {
+					old.alumni ??= new List<AlumniRecord>();
+					old.alumni.Add(new AlumniRecord {
+						personId = m.personId, name = m.FullName, role = m.primaryRole, joinedYear = m.joinedYear,
+						leftYear = year, reason = "Killed in service", departureKind = DepartureKind.Death,
+						wasLeadVocalist = m.isLeadVocalist, wasWriter = m.isPrimaryWriter
+					});
+					GroupWriterRealism.OnPresenceChanged(old);
+					AfterLineupChange(old, year, 0f);
+				}
+			}
+			// Emit BEFORE taking from PersonPool so PlayerDesk.OnBandLifeSignal can resolve the person record.
+			Emit(new BandLifeEvent {
+				year = year, week = week, artistId = old?.artistId, stageName = old?.stageName,
+				personId = m.personId, personName = m.FullName, eventType = "departure",
+				kind = DepartureKind.Death, channel = DeathChannel.Service, detail = "service",
+				applied = true, playerOwned = old?.isPlayerOwned == true
+			});
+			if (inPool) PersonPool.Take(m.personId);
+		}
+		if (ArtistManager.Instance != null)
+			foreach (SimulatedArtist a in ArtistManager.Instance.GetAllArtists().OrderBy(x => x.artistId, StringComparer.Ordinal))
+				if (a?.members != null)
+					foreach (Musician m in a.members.OrderBy(x => x.personId, StringComparer.Ordinal).ToList())
+						if (Dies(m)) Record(m, a, inPool: false);
+		foreach (PooledPerson p in PersonPool.Ordered().ToList())
+			if (Dies(p.person)) Record(p.person, p.lastArtistId != null ? ArtistManager.Instance?.GetArtist(p.lastArtistId) : null, inPool: true);
+		return deaths;
+	}
+
 	/// <summary>Draftees whose two years are up come home -- and, with life exits (§16), the jailed and the injured
 	/// whose year is up: back to their act if it still exists and still wants them, otherwise into the pool as a free
 	/// agent.</summary>
@@ -1061,7 +1145,7 @@ public static class BandLifeService {
 		// A term set by the weekly pass (--weekly-life-exits) ends on its week, not here.
 		ReturnAway(year, summary, m => m.lifeStateUntilWeek == 0 && m.lifeStateUntilYear <= year);
 
-	private static void ReturnAway(int year, BandLifeAnnualSummary summary, Func<Musician, bool> due) {
+	internal static void ReturnAway(int year, BandLifeAnnualSummary summary, Func<Musician, bool> due) {
 		// Observe scope (or a voice the act waited for): the person never left the lineup; they simply come back to it.
 		foreach (SimulatedArtist a in ArtistManager.Instance.GetAllArtists())
 			if (a?.members != null)
@@ -1684,7 +1768,7 @@ public static class BandLifeService {
 	private static string ReasonFor(DepartureCandidate c) => c.kind switch {
 		DepartureKind.Death => c.channel switch {
 			DeathChannel.Travel => "Died on the road", DeathChannel.Illness => "Died after an illness",
-			DeathChannel.Substance => "Found at home", _ => "Died"
+			DeathChannel.Substance => "Found at home", DeathChannel.Service => "Killed in service", _ => "Died"
 		},
 		DepartureKind.Service => "Drafted",
 		DepartureKind.SoloCareer => "Went solo",

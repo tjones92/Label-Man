@@ -42,14 +42,23 @@ public partial class CallerUiChecks : Node {
 		var reel = new System.Collections.Generic.List<byte>();
 		int rate = 0;
 		foreach (string name in new[] { "folder", "card", "paper", "calendar", "clock", "ashtray", "drawer-open",
-				"drawer-close", "knock", "door", "ring", "receiver", "dial" }) {
-			var clip = OfficeFoley.Get(name);
+				"drawer-close", "knock", "door", "ring", "receiver", "dial", "match",
+				"office_entry", "sit", "cock", "uncock" }) {
+			var clip = name switch {
+				"office_entry" => GD.Load<AudioStreamWav>("res://UI/Office/office_entry.wav"),
+				"sit" or "cock" or "uncock" => OfficeFoley.LoadSample(name),
+				_ => OfficeFoley.Get(name)
+			};
+			if (clip == null || string.IsNullOrEmpty(clip.ResourcePath))
+				throw new InvalidOperationException($"Missing recorded foley for {name}");
+			if (clip.Stereo || clip.MixRate != 32000 || clip.Format != AudioStreamWav.FormatEnum.Format16Bits)
+				throw new InvalidOperationException($"Expected 32 kHz mono PCM16 for {name}");
 			byte[] samples = clip.Data;
 			int peak = 0;
 			for (int i = 0; i < samples.Length; i += 2)
 				peak = Math.Max(peak, Math.Abs((int)BitConverter.ToInt16(samples, i)));
-			if (peak < 500 || peak > 32000 || (rate != 0 && clip.MixRate != rate))
-				throw new InvalidOperationException($"Unexpected foley level or sample rate for {name}");
+			if (peak < 500 || peak > 32000)
+				throw new InvalidOperationException($"Unexpected foley level for {name}");
 			rate = clip.MixRate;
 			reel.AddRange(samples);
 			reel.AddRange(new byte[rate/2]);
@@ -333,6 +342,9 @@ public partial class CallerUiChecks : Node {
 			Check(Shows("Marian Wallace") && Shows("Already paid") && Nodes(panel).OfType<PortraitPhoto>().Any(p => p.IsVisibleInTree()),
 				"the personnel card shows the employee, photo and prepaid status");
 			await Screenshot("06-staff");
+			// The front desk's duties fold out under the card.
+			ButtonNamed("MARIAN’S DESK").EmitSignal(Button.SignalName.Pressed);
+			await Frame();
 			// Accounts sit between the phones and the mail, so the phones go down two places.
 			ButtonNamed("↓").EmitSignal(Button.SignalName.Pressed);
 			await Frame();
@@ -342,7 +354,8 @@ public partial class CallerUiChecks : Node {
 			Check(!Shows("The new office instructions are on file."), "priority changes do not post a confirmation");
 			ButtonNamed("PERSONNEL FILE").EmitSignal(Button.SignalName.Pressed);
 			await Frame();
-			Check(All().OfType<PaperModal>().Any(m => Nodes(m).OfType<LedgerTable>().Any()), "personnel file opens with qualifications");
+			// Marian's skills are all unset, so the file says one thing about the lot.
+			Check(All().OfType<PaperModal>().Any(m => Shows("Poor all round.")), "personnel file opens with a reference remark");
 			await CloseFolder();
 			Check(desk.RestoreState(upstairs, out message), message);
 			var oldPhoneArea = phoneButton.GetRect();

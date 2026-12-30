@@ -58,17 +58,22 @@ public partial class UIManager {
 		int copies = desk?.UnworkedOfficeCopies(out _) ?? 0;
 		stockWarning.Visible = days && copies > 0;
 		stockWarning.Text = $"{copies:N0} copies remain in the office. Visit shops or hire a runner to sell them. Skips stop every {PlayerDesk.UnworkedStockStopDays} days while they sit.";
+		// Give the wrapped label its target width before ResetSize(), or Godot measures its height at ~1 character wide.
+		if (stockWarning.Visible) stockWarning.Size = new Vector2(400, 0);
 
 		// Drop below a header, or open upward from a prop near the bottom of the desk.
 		calendarPopup.ResetSize();
-		var size = calendarPopup.Size;
 		var bounds = GetViewportRect().Size;
+		var size = calendarPopup.Size;
+		size = new Vector2I(Mathf.Min(size.X, Mathf.Max(1, (int)bounds.X - 16)),
+			Mathf.Min(size.Y, Mathf.Max(1, (int)bounds.Y - 16)));
 		var rect = anchor.GetGlobalRect();
 		float x = rect.End.X - size.X;
 		float y = rect.End.Y + 6;
 		if (y + size.Y > bounds.Y - 8) y = rect.Position.Y - size.Y - 6;
-		var position = new Vector2I((int)Mathf.Clamp(x, 8, bounds.X - size.X - 8),
-			(int)Mathf.Clamp(y, 8, bounds.Y - size.Y - 8));
+		float maxX = Mathf.Max(8f, bounds.X - size.X - 8f);
+		float maxY = Mathf.Max(8f, bounds.Y - size.Y - 8f);
+		var position = new Vector2I((int)Mathf.Clamp(x, 8f, maxX), (int)Mathf.Clamp(y, 8f, maxY));
 		calendarPopup.Popup(new Rect2I(position, size));
 		OfficeFoley.Play(this, !days ? "ashtray" : waits ? "clock" : "calendar", -11f);
 		if (!days) ashtrayChoices.GetChild<Button>(0).GrabFocus();
@@ -157,6 +162,8 @@ public partial class UIManager {
 		skipHeading = Heading("—  SKIP AHEAD  —");
 		stockWarning = Heading("");
 		stockWarning.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+		stockWarning.CustomMinimumSize = new Vector2(400, 0);
+		stockWarning.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 		friday = Row("Friday", "Skip to Friday", () => RunCalendarSkip(
 			TimeManager.Instance.CurrentDate.IsFriday ? 7 : TimeManager.Instance.CurrentDate.DaysUntilFriday,
 			() => TimeManager.Instance.SkipToFriday()));

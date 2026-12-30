@@ -230,6 +230,9 @@ public partial class SaveLoadRoundTripRunner : Node {
 				for (int w = 0; w < weeks && !TimeManager.Instance.IsGameOver; w++) AdvanceOneChartWeek();
 				ContactNetworkChecks.Run(); GetTree().Quit(0); return;
 			}
+			if (OS.GetCmdlineUserArgs().Contains("--matter-kinds-check")) { MatterChecks.RunKinds(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--matter-knowers-check")) { MatterChecks.RunKnowers(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--matter-check")) { MatterChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--band-life-check")) {
 				for (int w = 0; w < weeks && !TimeManager.Instance.IsGameOver; w++) AdvanceOneChartWeek();
 				BandLifeChecks.Run(); GetTree().Quit(0); return;

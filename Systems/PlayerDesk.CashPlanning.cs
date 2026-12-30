@@ -351,7 +351,7 @@ public partial class PlayerDesk {
 		if (DemoProspects(CurrentCityId ?? home).FirstOrDefault(p => p.Block == null) is { Act: not null } pitch) {
 			var quote = DemoQuoteFor(pitch.Act);
 			var day = LocalSceneRoomService.Date(quote.Day);
-			list.Add(new("Pitch a paid demo", $"{pitch.Act.stageName}, on at {SceneRoomCatalog.Get(pitch.Bill.RoomId)?.Name} tonight", $"{DemoOfferHours}h between sets",
+			list.Add(new("Pitch a paid demo", $"{pitch.Act.stageName}, on at {SceneRoomCatalog.Get(pitch.Bill.RoomId)?.Name} tonight", $"{TaskTime(DemoOfferMinutes)} between sets",
 				0f, quote.Fee, day, CashCertainty.Speculative, !TooLate(day),
 				$"${quote.Gross:N0} to them; your ${quote.Fee:N0} is paid when you produce it on {day.ToShortString()}. They can say no." + Late(day)));
 		}

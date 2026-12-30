@@ -16,7 +16,7 @@ using Godot;
 // ============================================================================================
 public partial class PlayerDesk : Node {
 
-	public const int AskForReportMinutes = 30;
+	public const int AskForReportMinutes = 10;
 	private const float ReportingRelationshipFloor = 0.35f; // "the relationship is warm"
 	private const float ReportingAdvocacyBoost = 0.12f;
 	private const int ReportingAdvocacyWeeks = 2;
@@ -42,6 +42,7 @@ public partial class PlayerDesk : Node {
 		}
 		if (lot.Placed <= lot.Remaining) { message = "Nothing's actually moved off his counter -- he won't lie for you."; return false; }
 		if (stop.Relationship < ReportingRelationshipFloor) { message = $"{stop.DisplayName} doesn't know you well enough to do you that favour."; return false; }
+		if (!BusinessOpen(AskForReportMinutes, out message)) return false;
 		if (TimeManager.Instance?.CanAffordMinutes(AskForReportMinutes) != true) { message = "Not enough of the day left."; return false; }
 
 		SpendMinutes(AskForReportMinutes);
@@ -117,6 +118,7 @@ public partial class PlayerDesk : Node {
 		}
 		float cost = count * ListPrice;
 		if (Label.cashReserves < cost) { message = $"You're ${cost - Label.cashReserves:N0} short of the ${cost:N0} it'd take."; return false; }
+		if (!BusinessOpen(HypeTheCountMinutes, out message)) return false;
 		if (TimeManager.Instance?.CanAffordMinutes(HypeTheCountMinutes) != true) { message = "Not enough of the day left."; return false; }
 
 		SpendMinutes(HypeTheCountMinutes);

@@ -14,11 +14,11 @@ using Godot;
 // ============================================================================================
 public partial class PlayerDesk : Node {
 
-	public const int DropOffMinutes = 60;
-	public const int WaitForHimMinutes = 180;
-	public const int LeaveWithReceptionistMinutes = 15;
-	internal const int WaitForHimHours = 3;
-	public const int AskSurveyMinutes = 30;
+	public const int DropOffMinutes = 20;
+	public const int WaitForHimMinutes = 90;
+	public const int LeaveWithReceptionistMinutes = 5;
+	public const int AskSurveyMinutes = 10;
+	public const int DeliverAcetateMinutes = 20;
 	/// <summary>The TOP of the range a station will keep, not the flat amount it always takes -- see
 	/// <see cref="DropOffAtStation"/>. A jock who wants a record keeps one for his own shift, one for
 	/// the other jock, and one for the library; a jock doing you a favour keeps one.</summary>
@@ -55,7 +55,7 @@ public partial class PlayerDesk : Node {
 		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to service right now -- {OutReason(recordId)}."; return false; }
 		stockOnHand = StockFor(recordId);
 		if (stockOnHand == null || stockOnHand.PromoRemaining <= 0) { message = "No promo copies on hand -- press some, or strike a repress all-promo."; return false; }
-		return true;
+		return BusinessOpen(LeaveWithReceptionistMinutes, out message);
 	}
 
 	/// <summary>The Rolodex card for this station's lead jock, creating one (a discovery) when
@@ -80,7 +80,7 @@ public partial class PlayerDesk : Node {
 		return entry;
 	}
 
-	/// <summary>Directive §4: "Drop off a copy" -- 1h, conviction ~0.75. A small rapport tick, and a
+	/// <summary>Directive §4: "Drop off a copy" -- 20 min, conviction ~0.75. A small rapport tick, and a
 	/// discovery if this jock isn't in the book yet.
 	///
 	/// Bug report: "I'm handing out 2 copies to every record station? And they always accept them? I
@@ -92,9 +92,9 @@ public partial class PlayerDesk : Node {
 	/// WAIT FOR HIM and LEAVE W/ DESK are for.</summary>
 	public bool DropOffAtStation(string stopId, string recordId, out string message) {
 		if (!ValidateStationAction(stopId, recordId, out PlayerStop stop, out RadioStation station, out PressStock stockOnHand, out message)) return false;
-		if (!Require(1, out message)) return false;
+		if (!RequireMinutes(DropOffMinutes, out message)) return false;
 
-		Spend(1);
+		SpendMinutes(DropOffMinutes);
 		stop.LastVisitWeek = ChartManager.Instance?.GetCurrentChartWeek() ?? stop.LastVisitWeek;
 		string title = TitleForRecord(recordId);
 		float interest = StationInterest(station, recordId, out string coolReason);
@@ -140,7 +140,7 @@ public partial class PlayerDesk : Node {
 		string climate = RadioEra.RegulatoryHeat(date.year, date.month) >= 0.8f
 			? " \"Since the payola hearings, the office wants every pitch aboveboard. Leave it with reception, not money with me.\""
 			: "";
-		return $"{callsign} passed on \"{title}\" -- {coolReason}.{climate} You can wait for him (3h), or leave a promo with reception (15 min).";
+		return $"{callsign} passed on \"{title}\" -- {coolReason}.{climate} You can wait for him ({TaskTime(WaitForHimMinutes)}), or leave a promo with reception ({TaskTime(LeaveWithReceptionistMinutes)}).";
 	}
 
 	/// <summary>How much this station wants this record, 0-1 -- the one place the station verbs ask that
@@ -170,7 +170,7 @@ public partial class PlayerDesk : Node {
 		return Mathf.Clamp(format * 0.35f + affinity * 0.15f + rapport * 0.20f + hook * 0.30f, 0f, 1f);
 	}
 
-	/// <summary>Directive §4: "Wait for him" -- 3h, 1-2 promo copies, conviction ~0.90, and the pitch
+	/// <summary>Directive §4: "Wait for him" -- 90 min, 1-2 promo copies, conviction ~0.90, and the pitch
 	/// scene opens in person: the RolodexCall beats run with the connect roll skipped and a bonus to
 	/// the roll, because you're standing in the lobby, not hoping the switchboard puts you through.</summary>
 	public RolodexCall WaitForHimAtStation(string stopId, string recordId, out string message) {
@@ -179,13 +179,13 @@ public partial class PlayerDesk : Node {
 			message = "You've already had your conversation. Leave a copy at the desk instead.";
 			return null;
 		}
-		if (!Require(WaitForHimHours, out message)) return null;
+		if (!RequireMinutes(WaitForHimMinutes, out message)) return null;
 
 		RolodexEntry entry = rolodex.FirstOrDefault(e => e.stationId == station.stationId && e.djId == station.leadDjId && e.appointmentRecordId == recordId)
 			?? EnsureStationEntry(station, discover: true);
 		if (entry == null) { message = "There's nobody here to wait for -- the station has no lead jock on record."; return null; }
 
-		Spend(WaitForHimHours);
+		SpendMinutes(WaitForHimMinutes);
 		// No refusal roll here -- you waited him out, so he takes it and the pitch scene IS the fight.
 		// How many he keeps still reads the room, the same as a drop-off.
 		float interest = StationInterest(station, recordId, out _);
@@ -219,7 +219,7 @@ public partial class PlayerDesk : Node {
 		return call;
 	}
 
-	/// <summary>Directive §4: "Leave it with the receptionist" -- 15 min, 1 promo copy, conviction
+	/// <summary>Directive §4: "Leave it with the receptionist" -- 5 min, 1 promo copy, conviction
 	/// ~0.35. No rapport, no discovery -- what you do when you're behind schedule.</summary>
 	public bool LeaveWithReceptionist(string stopId, string recordId, out string message) {
 		if (!ValidateStationAction(stopId, recordId, out PlayerStop stop, out RadioStation station, out PressStock stockOnHand, out message)) return false;
@@ -238,7 +238,7 @@ public partial class PlayerDesk : Node {
 		return true;
 	}
 
-	/// <summary>Directive §4: "Ask what's on the survey" -- 30 min, free. Two reads, and the second is the
+	/// <summary>Directive §4: "Ask what's on the survey" -- 10 min, free. Two reads, and the second is the
 	/// one that matters: this station's current spin tiers for the player's own records, AND "which local
 	/// dealers report to it" (§7.1). That second half is the setup for everything in §7 -- the honest
 	/// report verb and the hype both turn on knowing WHICH counter the survey is actually compiled from.
@@ -252,6 +252,7 @@ public partial class PlayerDesk : Node {
 		var chart = ChartManager.Instance;
 		RadioStation station = chart?.GetRadioStation(stop.StationId);
 		if (station == null) { message = $"{stop.DisplayName} isn't on the air any more."; return false; }
+		if (!BusinessOpen(AskSurveyMinutes, out message)) return false;
 		if (TimeManager.Instance?.CanAffordMinutes(AskSurveyMinutes) != true) { message = "Not enough of the day left."; return false; }
 
 		SpendMinutes(AskSurveyMinutes);

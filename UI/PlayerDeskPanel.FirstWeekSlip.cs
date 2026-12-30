@@ -80,6 +80,7 @@ public partial class PlayerDeskPanel {
 	private static string SlipTarget(Control c) => c switch {
 		CheckBox b when b.HasMeta("first_week_song") => "song",
 		CheckBox => "give",
+		Button b when b.HasMeta("gig_line") => "PICK A SET",
 		Button b => b.Text?.Trim() ?? "",
 		_ => "blank",
 	};
@@ -108,7 +109,9 @@ public partial class PlayerDeskPanel {
 
 		// Beside the glow: on whichever side has room, level with the first glowing control, kept inside the window.
 		// The ones in view; if none are, one arrow to the page's edge where the first one is.
-		var targets = hits.Select(c => (c, a: SlipAnchor(c).Value)).Where(x => x.a == x.c.GetGlobalRect()).Select(x => x.a).ToList();
+		var targets = hits.Select(c => (c, a: SlipAnchor(c).Value)).Where(x => x.a == x.c.GetGlobalRect())
+			// A line that runs the width of the page leaves the slip no room beside it, so the arrow goes to its far end.
+			.Select(x => x.c.HasMeta("gig_line") && x.a.Position.X < firstWeekSlip.Size.X + 62 ? new Rect2(x.a.End.X - 110, x.a.Position.Y, 110, x.a.Size.Y) : x.a).ToList();
 		bool offPage = targets.Count == 0;
 		if (offPage) targets.Add(SlipAnchor(hits[0]).Value);
 		Rect2 all = targets.Aggregate((a, b) => a.Merge(b));

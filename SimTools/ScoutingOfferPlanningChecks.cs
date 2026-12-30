@@ -51,7 +51,7 @@ public static class ScoutingOfferPlanningChecks {
         Check(plan.Summary.Contains("not a funded promise") && plan.Summary.Contains("distribution") && plan.Summary.Contains("current") &&
             !plan.Summary.Contains("reservation") && !plan.Summary.Contains("patience"), "forecast labels limits without hidden acceptance values");
         Check(desk.PreviewOfferResources(float.NaN) == null && desk.PreviewOfferResources(float.PositiveInfinity) == null &&
-            desk.PreviewOfferResources(-1) == null && desk.PreviewOfferResources(0, meetingHours: -1) == null, "invalid forecasts cannot appear affordable");
+            desk.PreviewOfferResources(-1) == null && desk.PreviewOfferResources(0, meetingMinutes: -1) == null, "invalid forecasts cannot appear affordable");
         var baselineWorld = LocalSceneRoomService.Copy(WorldStateService.Capture()); var baselinePlayer = LocalSceneRoomService.Copy(desk.CaptureState());
         var baselineDate = clock.CurrentDate; int hour = clock.CurrentHour, minute = clock.CurrentMinute;
         void Reset() {

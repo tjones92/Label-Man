@@ -230,6 +230,8 @@ public sealed class ScoutingApproachStep {
     public bool? BluffWillBeFoundOut { get; set; }
     /// <summary>The day a successful bluff was confronted in a later conversation.</summary>
     public int? BluffFoundOutDay { get; set; }
+    /// <summary>You said so before they did.</summary>
+    public bool BluffOwnedUp { get; set; }
     /// <summary>A bluff they saw through: the day, and the state it was tried on. It can't be tried again on that state.</summary>
     public int? BluffFailedDay { get; set; }
     public string BluffFailedKey { get; set; }

@@ -399,7 +399,8 @@ public static class OpeningCareerService {
 		foreach (Musician m in artist.members) {
 			if (m == null) continue;
 			m.birthYear = Math.Min(m.birthYear - shift, start - 16);   // nobody made a record before sixteen
-			if (m.isFoundingMember || m.joinedYear >= artist.formedYear) m.joinedYear = start;
+			if (m.isFoundingMember) m.joinedYear = start;
+			else if (m.joinedYear >= artist.formedYear) m.joinedYear = Math.Min(year, start + (m.joinedYear - artist.formedYear));
 			// Ceilings (axes) and maturity (identity) were drawn against the generated age. Both are keyed and draw
 			// nothing from a stream, so regenerating them against the real age is the same person, older.
 			if (BandLife.MemberAxesEnabled && m.axesVersion > 0) { m.axesVersion = 0; MemberAxesService.EnsureAxes(m, artist, year); }
@@ -462,12 +463,14 @@ public static class OpeningCareerService {
 		return new PublicReleaseEntry {
 			year = y, format = lp ? ReleaseFormat.Album : ReleaseFormat.Single, peakPosition = peak,
 			title = string.IsNullOrWhiteSpace(title) ? (lp ? $"{artist.stageName} Sings" : $"Side {y}") : title,
-			labelName = label.labelName, regionId = regional ? artist.homeRegion : null,
+			labelName = label.labelName, regionId = regional ? SceneRegionAdapter.ToId(artist.homeRegion) : null,
 		};
 	}
 
 	/// <summary>Exactly <paramref name="target"/> #1s, taken from the act's strongest sides up to <paramref name="latestYear"/>.</summary>
 	private static void SetNumberOnes(List<PublicReleaseEntry> history, int target, int latestYear, IRandom rng) {
+		foreach (var late in history.Where(e => e.peakPosition == 1 && e.year > latestYear))
+			late.peakPosition = rng.Range(2, 6);
 		var ones = history.Where(e => e.peakPosition == 1).ToList();
 		foreach (PublicReleaseEntry e in ones.Skip(target)) e.peakPosition = rng.Range(2, 6);
 		int missing = target - Math.Min(target, ones.Count);

@@ -76,11 +76,11 @@ public partial class PlayerDeskPanel {
 		if (leads.Length == 0) return;
 		var next = desk.AppointmentBook().FirstOrDefault(entry => entry.Day == desk.SceneDay
 			&& entry.Minute.HasValue && entry.Minute.Value >= desk.NowMinute);
+		// The clock is at the top of the page: name what is coming, and leave the sums to the player.
+		Heading(next != null ? "BEFORE THE NEXT COMMITMENT" : "WORTH A CALL TODAY");
+		if (next != null) Body($"{next.What} at {PlayerDesk.WhenText(next.Day, next.Minute.Value)}");
 		int left = time.MinutesRemainingWithOvertime;
-		if (next != null) left = Math.Min(left, next.Minute.Value - desk.NowMinute);
-		Heading("BEFORE THE NEXT COMMITMENT");
-		Body(next != null ? $"{next.What} at {PlayerDesk.WhenText(next.Day, next.Minute.Value)} · {ClockDuration(left)} free"
-			: $"{ClockDuration(left)} before the {time.HardStopTime} hard stop");
+		if (next != null) left = Mathf.Min(left, next.Minute.Value - desk.NowMinute);
 		int minutes = 0;
 		string from = desk.TownLocation;
 		foreach (var lead in leads) {

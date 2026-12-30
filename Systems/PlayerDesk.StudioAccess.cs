@@ -158,6 +158,8 @@ public partial class PlayerDesk {
         if (shape.CityId != Label.homeCityId && shape.CityId != CurrentCityId) QuoteStudioTravel(offer, shape.CityId, artist);
         offer.StaffedFor = offer.Overnight ? StudioToday.NextDay() : StudioToday;
         var room = offer.Room = StudioRoom(roomId, artistId, engineerId, offer.StaffedFor);
+        if (MarketSeasonality.Enabled && room.Id != OwnedRoomId)
+            room.HourlyRate = Mathf.Round(room.HourlyRate * MarketSeasonality.GetRecordingCostMultiplier(offer.StaffedFor.year, offer.StaffedFor.month, liveTick: true));
         offer.Locked = offer.NoRide;
         if (StudioExperience.Enabled) {
             offer.Engineers = room.Id != OwnedRoomId ? StudioPeople.Engineers(room, tier, offer.StaffedFor)
@@ -178,7 +180,7 @@ public partial class PlayerDesk {
                 // The house band is booked for the working day the date would fall in.
                 var clock = TimeManager.Instance;
                 int start = offer.Overnight ? (clock?.WorkdayStartHour ?? 9) * 60 : (clock?.CurrentHour ?? 9) * 60 + (clock?.CurrentMinute ?? 0) + offer.DriveHours * 60;
-                offer.House = StudioHouseBand(room, artist, offer.StaffedFor, start, (clock?.HardStopHour ?? 21) * 60);
+                offer.House = StudioHouseBand(room, artist, offer.StaffedFor, start, Math.Max((clock?.NightStartHour ?? 21) * 60, start + MinSessionHours * 60));
                 offer.Locked ??= offer.House?.Locked;
             }
         }

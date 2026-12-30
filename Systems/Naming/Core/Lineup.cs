@@ -117,7 +117,7 @@ namespace LabelMan.Naming {
 			if (t.Contains(" and his ") || t.Contains(" & his ")) c.LeaderGender = "male";
 			if (t.Contains(" and her ") || t.Contains(" & her ")) c.LeaderGender = "female";
 			if (isBand && (t.Contains(" and the ") || t.Contains(" & the ") || t.Contains(" 'n' the ") || t.Contains(" with the ")
-						   || t.Contains(" and his ") || t.Contains(" and her ")))
+						   || t.Contains(" and his ") || t.Contains(" and her ") || t.Contains(" & his ") || t.Contains(" & her ")))
 				c.MinSize = Math.Max(c.MinSize, 3);
 			foreach (var raw in t.Split(new[] { ' ', ',', '.', '(', ')', '|', '-' }, StringSplitOptions.RemoveEmptyEntries)) {
 				if (raw is "singers" or "chorale" or "choir" or "chorus") c.VocalGroup = true;

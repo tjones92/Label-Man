@@ -82,7 +82,7 @@ public partial class PlayerDesk {
                         $"They are announced here on {LocalSceneRoomService.Date(upcoming.bill.Day).ToHeadlineString()}, {upcoming.slot.StartHour:00}:00–{upcoming.slot.EndHour:00}:00. The calendar can still change.";
                 } else {
                     // Content is part of identity: a genuine programme revision is a new answer.
-                    string material = upcoming.slot == null ? "" : string.Join("; ", upcoming.slot.Set.Select(s => s.Title + (s.Original ? " (original)" : " (standard)")));
+                    string material = upcoming.slot == null ? "" : string.Join("; ", upcoming.slot.Set.Select(s => $"{s.Title} ({LocalSceneRoomService.SetSongTag(s, LocalSceneRoomService.Date(upcoming.bill.Day).year)})"));
                     eventId = $"booker-material|{roomId}|{artistId}|{appearance}|{material}";
                     claim = upcoming.bill == null ? "No further set for this act is announced here; there is no programme to report." :
                         $"The programme for {LocalSceneRoomService.Date(upcoming.bill.Day).ToHeadlineString()}, {upcoming.slot.StartHour:00}:00 lists " +
@@ -126,6 +126,9 @@ public partial class PlayerDesk {
             BillAttendance = answer.BillAttendance, BillCapacity = answer.BillCapacity, BillListedActs = answer.BillListedActs,
             SetArrivals = answer.DrawArrivals, SetStayedShare = answer.DrawStayed, DrawNights = answer.DrawNights });
         RememberBookerIntroduction(room);
-        message = answer.SourceName + ": " + answer.Claim; Note(message); Changed?.Invoke(); return true;
+        message = answer.SourceName + ": " + answer.Claim;
+        // Spoken, not filed: a story of yours that is about to come out.
+        if (BookerWarns(room, artist) is { } warning) message += " " + warning;
+        Note(message); Changed?.Invoke(); return true;
     }
 }

@@ -12,29 +12,25 @@ public static partial class RolodexDirectory {
 	private static List<DirectoryCard> PressAndTelevision(PlayerDesk desk) {
 		var cards = new List<DirectoryCard>();
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
-		if (MediaAtmosphere.Observing) {
-			var towns = new List<string>();
-			foreach (string city in new[] { desk.Label?.homeCityId, desk.CurrentCityId })
-				if (city != null && !towns.Contains(city)) towns.Add(city);
+		if (MediaAtmosphere.Observing && desk.Label != null) {
 			var seen = new HashSet<string>(StringComparer.Ordinal);
-			foreach (string city in towns) {
-				foreach (TvProgram program in MediaOutletCatalog.Programs) {
-					BroadcastScheduleVersion version = program.VersionOn(today) ?? program.Schedule.FirstOrDefault(v => today >= v.First && today <= v.Last);
-					if (version == null || !seen.Add(program.Id)) continue;
-					bool local = program.Network == TvNetwork.Local;
-					bool syndicatedHere = local && program.HomeCityId != city && program.Syndication.Any(m => m.CityId == city && today >= m.From);
-					if (local && program.HomeCityId != city && !syndicatedHere) { seen.Remove(program.Id); continue; }
-					if (!local && !MediaAtmosphereService.ClearsIn(program, city)) { seen.Remove(program.Id); continue; }
-					cards.Add(ProgramCard(program, version, city, syndicatedHere, today));
-				}
+			string homeCity = desk.Label.homeCityId;
+			foreach (TvProgram program in MediaOutletCatalog.Programs) {
+				if (MediaAtmosphereService.ContactFor(MediaAtmosphereService.ProducerKey(program)) == null) continue;
+				BroadcastScheduleVersion version = program.VersionOn(today) ?? program.Schedule.FirstOrDefault(v => today >= v.First && today <= v.Last);
+				if (version == null || !seen.Add(program.Id)) continue;
+				bool local = program.Network == TvNetwork.Local;
+				bool syndicatedHere = !string.IsNullOrEmpty(homeCity) && local && program.HomeCityId != homeCity
+					&& program.Syndication.Any(m => m.CityId == homeCity && today >= m.From);
+				string city = syndicatedHere || (!string.IsNullOrEmpty(homeCity) && (local ? program.HomeCityId == homeCity : MediaAtmosphereService.ClearsIn(program, homeCity)))
+					? homeCity : local ? program.HomeCityId : version.ProductionCityId;
+				cards.Add(ProgramCard(program, version, city, syndicatedHere, today));
 			}
 		}
 		if (desk.TradeSubmissions.Count > 0) cards.Add(TradeDeskCard(desk, today));
 		if (MediaAtmosphere.Observing && desk.Label != null) {
 			var outlets = new List<(PressOutlet, PressRole)>();
-			foreach (PressOutlet o in MediaOutletCatalog.Press.Where(o => o.Publishing(today) && o.HomeCityId != null && o.HomeCityId == desk.Label.homeCityId))
-				outlets.Add((o, MediaPress.RoleFor(o, StoryAngle.LabelPitch)));
-			// Anyone the label has dealt with stays in the book, wherever they are.
+			// Only press desks the label has actually dealt with belong in the book.
 			foreach (PressOutlet o in MediaOutletCatalog.Press)
 				foreach (PressRole role in Enum.GetValues<PressRole>())
 					if (MediaAtmosphereService.ContactFor(MediaPress.ContactKey(o, role)) != null && !outlets.Contains((o, role))) outlets.Add((o, role));

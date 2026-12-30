@@ -128,6 +128,7 @@ public sealed class NamingContinuationSaveData {
 	public LabelMan.Naming.DeterministicRandomState Albums { get; set; }
 	public LabelMan.Naming.DeterministicRandomState Labels { get; set; }
 	public LabelMan.Naming.NameUniquenessState Uniqueness { get; set; }
+	public List<string> LabelCores { get; set; }
 }
 
 public sealed class CityReachContinuationSaveData {

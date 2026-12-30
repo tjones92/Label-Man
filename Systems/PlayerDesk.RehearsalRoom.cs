@@ -24,6 +24,9 @@ public sealed class MemberArrangement {
 /// get a player session work, send an act home; and each morning, tiredness, colds and tired voices.
 /// </summary>
 public partial class PlayerDesk {
+	/// <summary>Booking a rehearsal week or setting what a session works on.</summary>
+	public const int RehearsalBookingMinutes = 10;
+
 	public const float RehearsalWeekEvenings = 5f, LessonCourseFee = 48f, SessionWorkPay = 14f;
 	public const int LessonCourseDays = 56, RehearsalWeekDays = 7;
 	/// <summary>An evening's rehearsal, a week's lesson with the practising it asks for, a session.</summary>
@@ -59,8 +62,8 @@ public partial class PlayerDesk {
 		if (RoadBookingFor(a.artistId) is { WeeksRemaining: > 0 } road && road.TourWeeks > road.ResidencyWeeks) { message = "They're on the road; there's no room to rehearse in."; return false; }
 		float fee = RehearsalWeekFee;
 		if (Label.cashReserves < fee) { message = $"A week's room is ${fee:F2}."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(RehearsalBookingMinutes, out message)) return false;
+		SpendMinutes(RehearsalBookingMinutes);
 		OfficeExpense(fee);
 		rehearsalWeeks.RemoveAll(w => w.ArtistId == a.artistId);
 		rehearsalWeeks.Add(new RehearsalWeek { ArtistId = a.artistId, Focus = focus, FromDay = SceneDay, ThroughDay = SceneDay + RehearsalWeekDays - 1 });
@@ -114,8 +117,8 @@ public partial class PlayerDesk {
 		}
 		if (SessionWorkBlock(m) is { } block) { message = block; return false; }
 		if (DoesSessionWork(m.personId)) { message = $"{m.firstName} is already taking dates."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(RehearsalBookingMinutes, out message)) return false;
+		SpendMinutes(RehearsalBookingMinutes);
 		sessionWork.Add(new MemberArrangement { ArtistId = a.artistId, PersonId = m.personId, ThroughDay = int.MaxValue });
 		message = $"You put {m.firstName}'s name about for session work. The pay is {(m.isMale ? "his" : "hers")}.";
 		Note(message);

@@ -123,10 +123,10 @@ public partial class PlayerDesk {
 		if (stop == null) return (0, 0, 0f, false);
 		(int Min, int Max) workAtStop = stop.Kind switch {
 			StopKind.Station when entry.Kind == BookEntryKind.DjListen => AcetatesFor(entry.RecordId) > 0
-				? (60, 60) : (WaitForHimHours * 60, WaitForHimHours * 60),
-			StopKind.Station => (LeaveWithReceptionistMinutes, 60),
-			StopKind.OneStop => (OneStopVisitHours * 60, OneStopVisitHours * 60),
-			_ => (60, (EstimatedStopHours(stop.Kind) + 1) * 60)
+				? (DeliverAcetateMinutes, DeliverAcetateMinutes) : (WaitForHimMinutes, WaitForHimMinutes),
+			StopKind.Station => (LeaveWithReceptionistMinutes, DropOffMinutes),
+			StopKind.OneStop => (OneStopVisitMinutes, OneStopVisitMinutes),
+			_ => StopVisitRange(stop.Kind)
 		};
 		bool inTown = stop.CityId == CurrentCityId;
 		int minutes = QuickestFreeTrip(stop.CityId, inTown && entry.Day <= SceneDay ? TownLocation : TownOffice, stop.StopId);

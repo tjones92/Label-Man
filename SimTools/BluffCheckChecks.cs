@@ -142,6 +142,19 @@ public partial class BluffCheckChecks : Node {
 					Check(JsonSerializer.Serialize(desk.CaptureState(), SaveGameService.TestJsonOptions).Contains("BluffFoundOutDay"), "The discovery is saved");
 					Check(desk.ReadRegard(act, step.BluffFoundOutDay.Value + PlayerDesk.RegardGrudgeDays).Score > desk.ReadRegard(act, step.BluffFoundOutDay.Value + PlayerDesk.RegardGrudgeDays - 1).Score,
 						"The discovery's cost fades after half a year");
+					// A booker warned you first (EncounterDirective.md slice 3).
+					foreach (bool first in new[] { true, false }) {
+						step.BluffFoundOutDay = null; step.BluffOwnedUp = false;
+						desk.EndTalk(act.artistId);
+						desk.MattersForChecks.Learn(new KnownFact { About = FactAbout.Bluff, ArtistId = act.artistId, SubjectId = act.artistId, KnowerId = KnownFact.You,
+							Route = FactRoute.ToldByBooker, FromId = "room", FromName = "Sal" });
+						var warned = desk.BuildTalkScene(act.artistId);
+						Check(warned.Options.Select(o => o.Verb).SequenceEqual(new[] { TalkVerb.OwnUpFirst, TalkVerb.ConfrontBluff }) && warned.Options[0].Cost.Contains("Sal") &&
+							!warned.Lines.Any(l => l.text != null && l.text.Contains("hadn't paid")), "Warned by a booker, you can get in before they say it");
+						int was = desk.ReadRegard(act).Score;
+						Check(desk.SayInTalk(act.artistId, first ? TalkVerb.OwnUpFirst : TalkVerb.ConfrontBluff, out message, out _) && desk.ReadRegard(act).Score == was - (first ? 1 : 2) &&
+							desk.WarnedAbout(act.artistId) == null, $"{(first ? "Said first, it costs one" : "Left to them, it costs two")}: " + message);
+					}
 				}
 			} finally { desk.Label.totalReleases = releases; profile.TheFixer = fixerBefore; }
 			GD.Print($"BLUFF_CHECK_CHECKS_PASS {checks}");

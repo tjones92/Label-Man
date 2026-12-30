@@ -490,7 +490,7 @@ public partial class PhoneChecks : Node {
 
 		// Seed check: only performs + honest SuitNumbers + DirectSpinAdded + 201..999 units plants imaginary_town, once per career.
 		var snapBase = new RadioExchangeCatalog.ExchangeSnapshot(
-			DeliveryId: "performs", HasRecord: true, LikedOrAcetate: true, AddedToRotation: true,
+			DeliveryId: "performs", HasRecord: true, HeardAndLiked: true, AddedToRotation: true,
 			HonestSuitNumbers: true, UnitsTotal: 312, AsideUsed: false, TradePickCount: 0,
 			UnacknowledgedFlopThisCall: false, HasPriorPrivateOpinion: false,
 			TheyOweYou: false, WasAutonomousNowSheet: false,
@@ -533,10 +533,49 @@ public partial class PhoneChecks : Node {
 		Check(patternRet?.Id == "pattern.trade_pick.v1",
 			"two honest trade picks trigger pattern recognition opening");
 
+		// A settled pitch is answered about itself, whatever else is also true: a favour owed, a lobby visit, a Boss conversion, two trade picks.
+		foreach (var (kind, moved, id) in new[] { (CallOutcomeKind.FavorGranted, 300L, "stake.hit.general.v1"),
+				(CallOutcomeKind.None, 109L, "stake.neutral.general.v1"), (CallOutcomeKind.PitchPassed, 17L, "stake.flop.general.v1") }) {
+			var plain = snapBase with { Episodes = new[] { SettledEp(kind, moved, 312 + moved, motif: null) } };
+			foreach (var (why, snap) in new[] { ("a favour owed", plain with { TheyOweYou = true }), ("a lobby visit", plain with { InPerson = true }),
+					("a Boss conversion", plain with { WasAutonomousNowSheet = true }), ("two trade picks", plain with { TradePickCount = 2 }),
+					("all four", plain with { TheyOweYou = true, InPerson = true, WasAutonomousNowSheet = true, TradePickCount = 2 }) })
+				Check(RadioExchangeCatalog.SelectOpeningReturn(snap)?.Id == id, $"{id} still plays with {why} standing");
+		}
+		Check(RadioExchangeCatalog.SelectOpeningReturn(snapBase with { TradePickCount = 2, TheyOweYou = true })?.Id == "pattern.trade_pick.v1",
+			"two trade picks are noticed even when he owes a favour");
+		var metAndSettled = SettledEp(CallOutcomeKind.PitchPassed, 17, 329, motif: null);
+		Check(RadioExchangeCatalog.SelectOpeningReturn(snapBase with { InPerson = true, Episodes = new[] {
+				new RolodexEntry.CallEpisode { eventId = "ep|met", motifId = "face_to_face", acknowledged = true }, metAndSettled } })?.Id == "stake.flop.general.v1",
+			"a second lobby visit after a flop never opens as if he had not met you");
+
+		// The return question is about the record he privately liked, and is asked once.
+		RolodexEntry.CallEpisode Opinion(string rec, string motif = "private_opinion") => new() { eventId = $"op|{motif}|{rec}", recordId = rec, motifId = motif, acknowledged = true };
+		RolodexEntry.CallEpisode Flop(string rec) => new() { eventId = $"flop|{rec}", recordId = rec, settled = true, acknowledged = true, outcomeOrdinal = (int)CallOutcomeKind.PitchPassed, movedUnits = 5 };
+		RadioExchangeCatalog.RealizedExchange Aside(params RolodexEntry.CallEpisode[] eps) =>
+			RadioExchangeCatalog.SelectAside(snapBase with { HeardAndLiked = false, HasPriorPrivateOpinion = true, Episodes = eps, RecordTitle = id => "T-" + id });
+		Check(Aside(Opinion("a"), Flop("b")) == null, "his opinion of one record is not asked about after another one flopped");
+		var both = Aside(Opinion("a"), Flop("a"), Flop("b"));
+		Check(both?.Id == "aside.return_opinion.v1" && both.TargetEventId == "flop|a" && both.OptionLabel.Contains("T-a") && both.Lines[0].Text.Contains("T-a"),
+			"the return question names the record he liked, even when another flopped later");
+		Check(Aside(Flop("a"), Opinion("a")) == null, "an opinion given after the flop has nothing to return to");
+		Check(Aside(Opinion("a"), Flop("a"), Opinion("a", "private_opinion_return")) == null, "the return question is asked once per record");
+
+		// Liking takes hearing it, and hearing it is not liking it.
+		var heardCtx = new RolodexCallContext { baseRecord = new Record { recordId = "chk_heard" }, recordHook = .9f, recordProduction = .9f, djTaste = .9f, djGenreAffinity = 1f };
+		var heardEntry = new RolodexEntry();
+		Check(!PlayerDesk.HeardAndLiked(heardCtx, heardEntry), "a DJ who was never sent or played the record has no opinion of it");
+		heardEntry.acetatesPlayed.Add("chk_heard");
+		Check(PlayerDesk.HeardAndLiked(heardCtx, heardEntry), "a strong acetate he heard is one he likes");
+		heardCtx.recordHook = heardCtx.recordProduction = .4f;
+		Check(!PlayerDesk.HeardAndLiked(heardCtx, heardEntry), "an acetate he heard and rated weak is not one he likes");
+		heardEntry.acetatesPlayed.Clear(); heardCtx.isServiced = true; heardCtx.recordHook = heardCtx.recordProduction = .9f;
+		Check(PlayerDesk.HeardAndLiked(heardCtx, heardEntry), "a strong record he has a copy of is one he likes");
+
 		// Live zero-cost aside + persistence + return opinion after burn.
 		Reset(10, 5);
 		var asideRecord = ChartManager.Instance.GetRecordRuntimeData(recordId).baseRecord;
-		float origHook = asideRecord.hookStrength, origTaste2 = chiDj.taste;
+		float origHook = asideRecord.hookStrength, origProduction = asideRecord.productionQuality, origTaste2 = chiDj.taste;
 		if (!desk.Rolodex.Any(e => e.stationId == chicago.stationId)) {
 			var withAside = desk.CaptureState();
 			withAside.Rolodex.Add(new RolodexEntrySaveData { StationId = chicago.stationId, DjId = chicago.leadDjId, DisplayName = "Aside Test", StateOrdinal = (int)DiscoveryState.Introduced });
@@ -546,11 +585,15 @@ public partial class PhoneChecks : Node {
 		asideEntry.mailingRecordId = recordId;
 		desk.Office.StationCalls[chicago.stationId] = new(Day: Today(), ReturnUntilDay: Today() + 3);
 		try {
-			asideRecord.hookStrength = 0.9f;
+			asideRecord.hookStrength = asideRecord.productionQuality = 0.99f;
 			chiDj.taste = 0.9f;
+			asideEntry.acetatesPlayed.Remove(recordId);
 			clock.RestoreClock(clock.CurrentDate, RolodexShifts.ReachableWindow(RolodexShifts.ShiftOf(chiDj)).From - desk.StationOffset(chicago), 5);
 			var asideCall = desk.PlaceCall(asideEntry, recordId, out message);
 			Check(asideCall?.stage == CallStage.Open, "opened call for private-opinion aside check");
+			if (!desk.IsServiced(recordId, chicago.stationId))
+				Check(desk.AvailableAside(asideCall) == null, "no private opinion is offered on a record he was never sent");
+			asideEntry.acetatesPlayed.Add(recordId);
 			var offered = desk.AvailableAside(asideCall);
 			Check(offered?.Id == "aside.own_opinion.v1", "private opinion aside is offered on liked/acetate record");
 			int minBefore = desk.NowMinute;
@@ -580,6 +623,9 @@ public partial class PhoneChecks : Node {
 			var returnAside = desk.AvailableAside(returnCall);
 			Check(returnAside?.Id == "aside.return_opinion.v1",
 				$"return opinion aside unlocks after a settled flop even when professionally burned (got {returnAside?.Id})");
+			Check(desk.PlayAside(returnCall, returnAside.Id, out message) &&
+				reloadedAside.episodes.Any(ep => ep.motifId == "private_opinion_return" && ep.recordId == recordId),
+				"asking the return question is remembered against that record");
 			desk.EndCall(returnCall);
 
 			// Acknowledged settled return does not repeat on the next call.
@@ -591,7 +637,7 @@ public partial class PhoneChecks : Node {
 			afterAck.mailingRecordId = null;
 			desk.Office.StationCalls[chicago.stationId] = new(Day: Today(), ReturnUntilDay: Today() + 3);
 			var nextRet = RadioExchangeCatalog.SelectOpeningReturn(new RadioExchangeCatalog.ExchangeSnapshot(
-				DeliveryId: afterAck.deliveryId, HasRecord: true, LikedOrAcetate: true, AddedToRotation: false,
+				DeliveryId: afterAck.deliveryId, HasRecord: true, HeardAndLiked: true, AddedToRotation: false,
 				HonestSuitNumbers: false, UnitsTotal: 329, AsideUsed: false, TradePickCount: 0,
 				UnacknowledgedFlopThisCall: false, HasPriorPrivateOpinion: true,
 				TheyOweYou: false, WasAutonomousNowSheet: false,
@@ -600,7 +646,7 @@ public partial class PhoneChecks : Node {
 			Check(nextRet?.Id == "town.return.stalled.v1", "unacknowledged settled town flop triggers once");
 			afterAck.episodes[^1].acknowledged = true;
 			var afterAckRet = RadioExchangeCatalog.SelectOpeningReturn(new RadioExchangeCatalog.ExchangeSnapshot(
-				DeliveryId: afterAck.deliveryId, HasRecord: true, LikedOrAcetate: true, AddedToRotation: false,
+				DeliveryId: afterAck.deliveryId, HasRecord: true, HeardAndLiked: true, AddedToRotation: false,
 				HonestSuitNumbers: false, UnitsTotal: 329, AsideUsed: false, TradePickCount: 0,
 				UnacknowledgedFlopThisCall: false, HasPriorPrivateOpinion: true,
 				TheyOweYou: false, WasAutonomousNowSheet: false,
@@ -610,7 +656,7 @@ public partial class PhoneChecks : Node {
 
 			// 10. All Told Cut 3: favor-due opening, Boss conversion line, kept/expired appointments, and 100-career x 30-call fatigue census.
 			var cut3Snap = new RadioExchangeCatalog.ExchangeSnapshot(
-				DeliveryId: "performs", HasRecord: true, LikedOrAcetate: false, AddedToRotation: false,
+				DeliveryId: "performs", HasRecord: true, HeardAndLiked: false, AddedToRotation: false,
 				HonestSuitNumbers: false, UnitsTotal: 100, AsideUsed: false, TradePickCount: 0,
 				UnacknowledgedFlopThisCall: false, HasPriorPrivateOpinion: false,
 				TheyOweYou: true, WasAutonomousNowSheet: false,
@@ -872,6 +918,7 @@ public partial class PhoneChecks : Node {
 			}
 		} finally {
 			asideRecord.hookStrength = origHook;
+			asideRecord.productionQuality = origProduction;
 			chiDj.taste = origTaste2;
 		}
 	}
@@ -1001,19 +1048,19 @@ public partial class PhoneChecks : Node {
 			eventId = "ep_appt_inperson", week = 1, stationId = localStation.stationId, motifId = "appointment_kept", acknowledged = false
 		};
 		var inPersonAppt = RadioExchangeCatalog.SelectOpeningReturn(new RadioExchangeCatalog.ExchangeSnapshot(
-			DeliveryId: "plain", HasRecord: true, LikedOrAcetate: false, AddedToRotation: false, HonestSuitNumbers: false,
+			DeliveryId: "plain", HasRecord: true, HeardAndLiked: false, AddedToRotation: false, HonestSuitNumbers: false,
 			UnitsTotal: 0, AsideUsed: false, TradePickCount: 0, UnacknowledgedFlopThisCall: false, HasPriorPrivateOpinion: false,
 			TheyOweYou: false, WasAutonomousNowSheet: false, InPerson: true,
 			OnceOnlyUsed: Array.Empty<string>(), Episodes: new[] { apptEp }, RecordTitle: id => id));
 		Check(inPersonAppt?.Id == "appt.kept.inperson.v1",
 			"in-person kept appointment selects in-person line over generic opening: " + inPersonAppt?.Id);
 		var firstFace = RadioExchangeCatalog.SelectOpeningReturn(new RadioExchangeCatalog.ExchangeSnapshot(
-			DeliveryId: "plain", HasRecord: true, LikedOrAcetate: false, AddedToRotation: false, HonestSuitNumbers: false,
+			DeliveryId: "plain", HasRecord: true, HeardAndLiked: false, AddedToRotation: false, HonestSuitNumbers: false,
 			UnitsTotal: 0, AsideUsed: false, TradePickCount: 0, UnacknowledgedFlopThisCall: false, HasPriorPrivateOpinion: false,
 			TheyOweYou: false, WasAutonomousNowSheet: false, InPerson: true,
 			OnceOnlyUsed: Array.Empty<string>(), Episodes: Array.Empty<RolodexEntry.CallEpisode>(), RecordTitle: id => id));
 		var secondFace = RadioExchangeCatalog.SelectOpeningReturn(new RadioExchangeCatalog.ExchangeSnapshot(
-			DeliveryId: "plain", HasRecord: true, LikedOrAcetate: false, AddedToRotation: false, HonestSuitNumbers: false,
+			DeliveryId: "plain", HasRecord: true, HeardAndLiked: false, AddedToRotation: false, HonestSuitNumbers: false,
 			UnitsTotal: 0, AsideUsed: false, TradePickCount: 0, UnacknowledgedFlopThisCall: false, HasPriorPrivateOpinion: false,
 			TheyOweYou: false, WasAutonomousNowSheet: false, InPerson: true,
 			OnceOnlyUsed: Array.Empty<string>(),
@@ -1220,8 +1267,8 @@ public partial class PhoneChecks : Node {
 			var studio = PickUpIndustryCall(new() { Id = "chk_dead_hours", Kind = PlayerDesk.DecisionCallKind.StudioDeadHours,
 				ContactId = "chk_room", Day = Today(), Cost = 50f }, 13 * 60, 18 * 60);
 			Check(desk.ResolveDecisionCall(studio.DecisionCallId, PlayerDesk.DecisionCallChoice.Accept, callback: false, out message) &&
-				clock.DayStopMinute > clock.HardStopHour * 60 && desk.UsesDeadHours("chk_room", 23 * 60, 4, true) &&
-				!desk.UsesDeadHours("other_room", 23 * 60, 4, true), "the reserved slot extends the day for the quoted room: " + message);
+				clock.DayStopMinute >= clock.HardStopHour * 60 && desk.UsesDeadHours("chk_room", 23 * 60, 4, true) &&
+				!desk.UsesDeadHours("other_room", 23 * 60, 4, true), "the reserved slot holds the day open for the quoted room: " + message);
 			NextDay();
 			Check(!desk.UsesDeadHours("chk_room", 23 * 60, 4, true), "unused dead hours expire overnight");
 
@@ -1326,7 +1373,7 @@ public partial class PhoneChecks : Node {
 				desk.StockFor(rackRecord).PromoRemaining == promo - 3 && desk.StockFor(rackRecord).Remaining == 100,
 				"a signed mailing reserves three promo copies and leaves sellable stock alone: " + message);
 			int beforeMail = desk.OfficeMailingInTray.MinutesLeft;
-			Before(covered.Tries[0]);
+			Before(covered.Tries[0] + 5);   // the ten-minute errand has to span both callers
 			var localStation = desk.StopsInCity(city).First(s => s.Kind == PlayerDesk.StopKind.Station);
 			Check(desk.AskWhatsOnSurvey(localStation.StopId, out _) && desk.HasOpenCall(repeatShops[2].StopId, rackRecord) &&
 				desk.SecretarySlips.Any(s => s.From.Contains(repeatShops[2].DisplayName)), "the secretary saves an order during a real errand and writes a pink slip");

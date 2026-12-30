@@ -25,7 +25,7 @@ public sealed class StudioTrip {
 /// the date with a full day. The band's motel is the label's, like gas: not studio cost and not recouped.</summary>
 public partial class PlayerDesk {
     /// <summary>The longest drive to a studio the label will make in a day, to record the next.</summary>
-    public const int MaxOvernightDriveHours = 12;   // a 9 a.m. start reaches the 9 p.m. hard stop
+    public const int MaxOvernightDriveHours = 12;   // a 9 a.m. start arrives by 9 p.m.
     public const int MaxOvernightRooms = 2;
     private StudioTrip studioTrip;
     public StudioTrip ActiveStudioTrip => studioTrip?.Copy();

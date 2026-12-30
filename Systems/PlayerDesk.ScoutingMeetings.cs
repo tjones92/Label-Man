@@ -40,7 +40,7 @@ public partial class PlayerDesk {
             }
         }
         if (quote != null && activity != ScoutingAppointmentActivity.Conversation) {
-            quote.Material = LocalSceneRoomService.Copy(source.heard.Set.Take(1).ToList());
+            quote.Material = LocalSceneRoomService.Copy(source.heard.Set.OrderByDescending(s => s.Original).Take(1).ToList());
             if (quote.Material.Count != 1) return null;
         }
         return quote;

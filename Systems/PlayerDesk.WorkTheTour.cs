@@ -25,6 +25,9 @@ public sealed class TownShipment {
 /// through people in the room, regional awareness, radio and stock in the shops; nothing multiplies sales.
 /// </summary>
 public partial class PlayerDesk {
+	/// <summary>Arranging something for a date on the road: a few calls, or a shipment to the depot.</summary>
+	public const int TourErrandMinutes = 20;
+
 	public const float PosterCost = 20f, ContestCost = 30f, PromoManCost = 45f, RoadRepTripCost = 20f;
 	public const int ShipReturnDays = 28;
 	/// <summary>On a show night the date has to be over by this minute.</summary>
@@ -90,8 +93,8 @@ public partial class PlayerDesk {
 		}
 		float cost = LeverCost(lever, OfficeCrew(OfficeRole.RoadRep) != null);
 		if (Label.cashReserves < cost) { message = $"That's ${cost:N0}, and you don't have it."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(TourErrandMinutes, out message)) return false;
+		SpendMinutes(TourErrandMinutes);
 		if (cost > 0f) { Label.cashReserves -= cost; Label.monthlyExpenses += cost; }
 		date.Levers.Add(lever);
 		string when = LocalSceneRoomService.Date(day).ToShortString();
@@ -122,8 +125,8 @@ public partial class PlayerDesk {
 		int arrival = OfficeArrivalDay(quote, SceneDay * MinutesPerDay + TimeManager.Instance.CurrentHour * 60);
 		if (arrival > day) { message = $"They wouldn't get to {town} in time."; return false; }
 		if (Label.cashReserves < quote.Charge) { message = $"Freight is ${quote.Charge:F2}, and you don't have it."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(TourErrandMinutes, out message)) return false;
+		SpendMinutes(TourErrandMinutes);
 		Label.cashReserves -= quote.Charge; Label.monthlyExpenses += quote.Charge;
 		stock.Remaining -= qty;
 		t.Shipments.Add(new TownShipment { Day = day, PlaceId = date.PlaceId, RecordId = recordId, Copies = qty, ArrivalDay = arrival });

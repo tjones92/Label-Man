@@ -36,7 +36,7 @@ public partial class PlayerDesk {
 		public int LabelShowsAtAsk;
 	}
 
-	public const int TableRightsHours = 1;
+	public const int TableRightsMinutes = 15;
 	public const int TableRightsTermDays = 91;
 	public const float RoomPoolTurns = 3f;
 	public const float RoomTableOffFamilyFit = 0.5f;
@@ -112,8 +112,8 @@ public partial class PlayerDesk {
 			message = $"{room.ContactName} said no to a table on {LocalSceneRoomService.Date(last.AskedDay).ToShortString()}. Nothing's changed; get one of your acts on his stage first.";
 			return false;
 		}
-		if (!Require(TableRightsHours, out message)) return false;
-		Spend(TableRightsHours);
+		if (!RequireMinutes(TableRightsMinutes, out message)) return false;
+		SpendMinutes(TableRightsMinutes);
 
 		bool yes = GameRandom.Randf() < TableRightsChance(room);
 		float cut = RoomTableCut(room.Kind);
@@ -231,7 +231,7 @@ public partial class PlayerDesk {
 	/// <summary>How many of this room's regulars would ever buy the title, on its appeal here and the room's music.</summary>
 	private float RoomTableCeiling(SceneRoomProfile room, SceneBill bill, string recordId) {
 		float appeal = RecordAppeal(recordId, CurrentCityId) ?? EarFloorAppeal;
-		float t = Mathf.InverseLerp(EarFloorAppeal, EarCeilingAppeal, appeal);
+		float t = Mathf.Clamp(Mathf.InverseLerp(EarFloorAppeal, EarCeilingAppeal, appeal), 0f, 1f);
 		var record = ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == recordId)?.baseRecord;
 		int year = LocalSceneRoomService.Date(bill.Day).year;
 		bool fits = record != null && room.Families.Contains(GenreCatalog.Get(GenreCatalog.MapLegacy(record.primaryGenre, year)).Family);

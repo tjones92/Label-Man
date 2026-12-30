@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>All Told · Label Man</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#242820;--paper:#fbf4df;--rust:#973c21;--blue:#24545a;--rule:#c9b994}
+body{margin:0;background:#dfd2b4;color:var(--ink);font:18px/1.44 Georgia,serif}
+main{max-width:1080px;margin:4vh auto;background:var(--paper);box-shadow:0 10px 40px #33281325;border:1px solid #bfae86}
+header,footer,.bar,.mark,.sleeve{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header,footer{padding:15px 4%;background:var(--ink);color:var(--paper)}
+.type,button small,label,summary,.who,h2,.bar,footer,header{font:700 12px/1.4 'Courier New',monospace;letter-spacing:.09em;text-transform:uppercase}
+header .mark{font:italic 900 22px Georgia,serif;text-transform:none;letter-spacing:-1px}
+.mark i{width:36px;height:21px;background:repeating-linear-gradient(110deg,#eb995d 0 5px,transparent 5px 8px);transform:skew(-8deg)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 304px}
+article{padding:28px 6% 36px}
+aside{background:#f1e6c9;padding:30px 24px;border-left:1px solid var(--rule)}
+h1{font:italic bold clamp(54px,7vw,86px)/1 Georgia,serif;letter-spacing:-.065em;margin:0}
+.bar{border-top:4px double var(--ink);border-bottom:1px solid var(--ink);padding:8px 0;margin:18px 0;color:var(--rust);flex-wrap:wrap}
+.deck{font-style:italic;margin:8px 0 0;color:#554a37}
+.turn{display:grid;grid-template-columns:93px 1fr;margin:12px 0}
+.turn p{margin:0}
+.who{padding-top:.38em}
+.you .who,.ear,.suit{color:var(--blue)}
+.ear p,.suit p,.direction{font-style:italic}
+.direction{margin:12px 0 12px 93px;color:#66583f}
+.dj .who{color:var(--rust)}
+.note{padding:12px 15px;background:#ebe2c9;border-left:3px solid var(--ink);font:15px/1.48 Georgia;margin:16px 0}
+.divider{border-bottom:3px double var(--ink);margin:24px 0 12px}
+h2{margin:22px 0 7px;color:var(--rust)}
+button,select,summary{cursor:pointer}
+button{font:inherit;text-align:left;background:transparent;color:inherit;border:0}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+#options button{display:block;width:100%;border-top:1px solid var(--rule);padding:10px 8px 10px 32px;position:relative}
+#options button:last-child{border-bottom:1px solid var(--rule)}
+#options button:before{content:'›';position:absolute;left:8px;top:4px;color:var(--rust);font:bold 27px Georgia}
+#options button:hover{background:#eee1c1}
+button small{display:block;text-transform:none;font-weight:400;letter-spacing:0;font-size:13px;color:#665335;margin-top:3px}
+button.lie small{color:var(--rust);font-weight:bold}
+.sleeve{justify-content:flex-start;border-bottom:1px solid var(--ink);padding-bottom:17px}
+.disc{flex:none;width:74px;height:74px;border-radius:50%;background:radial-gradient(circle,#f1e6c9 0 2px,#bc542f 2px 15px,transparent 16px),repeating-radial-gradient(circle,#272825 0 2px,#40413a 2px 3px)}
+.sleeve b{font-size:19px;display:block}
+.sleeve .type{font-size:11px;color:var(--rust);margin-bottom:3px}
+aside p,details p{font-size:15px;margin:12px 0}
+.tally{font-size:49px;letter-spacing:-.05em;line-height:1.1;margin-top:16px;font-variant-numeric:tabular-nums}
+.controls{border-top:3px double var(--ink);margin-top:23px}
+label{display:block;margin-top:18px}
+select{width:100%;margin-top:5px;padding:8px;border:1px solid #887c63;background:#fff8e5;font:16px Georgia;color:var(--ink)}
+#reset{border:1px solid var(--ink);padding:9px 12px;margin-top:18px;width:100%;text-align:center;color:var(--paper);background:var(--ink)}
+#reset:hover{background:var(--rust)}
+details{padding-top:14px;margin-top:20px;border-top:1px solid var(--rule)}
+summary{color:var(--blue)}
+footer{font-weight:400;letter-spacing:.04em;text-transform:none}
+footer a{color:inherit;white-space:nowrap}
+@media(max-width:800px){
+main{margin:0;border:0}.grid{display:flex;flex-direction:column}article,aside{padding:22px 5%}
+aside{border-left:0;border-top:3px double var(--ink)}header{font-size:10px}
+.turn{display:block}.who{display:block;margin-bottom:3px}.direction{margin-left:0}.bar{font-size:11px}
+}
+</style>
+<main>
+  <header><div class="mark"><i></i>Label Man</div><span>Radio department &nbsp; / &nbsp; Reading 01</span></header>
+  <div class="grid">
+    <article>
+      <h1>All Told</h1>
+      <p class="deck">Two calls, four weeks apart. You run Candlewick Records.</p>
+      <div class="bar"><span id="week"></span><span id="who"></span></div>
+      <noscript>This reading needs JavaScript. The linked design also includes both calls in full.</noscript>
+      <div id="lines" role="log" aria-label="Call transcript"></div>
+      <h2 id="prompt"></h2>
+      <div id="options" aria-labelledby="prompt"></div>
+    </article>
+    <aside>
+      <div class="sleeve"><div class="disc"></div><div><div class="type">Candlewick &nbsp; 45–03</div><b>Borrowed Car</b>The Motor Courts</div></div>
+      <div class="tally" id="total"></div>
+      <div class="type">Copies sold · all markets</div>
+      <p id="status"></p>
+      <div class="controls">
+        <h2>Replay the calls</h2>
+        <label for="speaker">Who's on the line?</label>
+        <select id="speaker"><option value="len">Len Bell</option><option value="ray">Ray Baker</option></select>
+        <label for="sales">Sales over the next month</label>
+        <select id="sales"><option value="17">17 more copies</option><option value="109">109 more copies</option><option value="300">300 more copies</option></select>
+        <button class="type" id="reset">Start this version</button>
+        <p>Settings apply on restart. Try giving the figure straight away, then ask for a private opinion on your next run.</p>
+      </div>
+      <details><summary>Behind the lines</summary><p id="trace"></p><p>Both DJs have the same taste and authority. This paper prototype fixes the rolls so you can compare what they say. It reads no game data.</p></details>
+    </aside>
+  </div>
+  <footer><span>Label Man &nbsp; / &nbsp; Conversation design study</span><a href="ProceduralConversationDesign.md">Read the design ↗</a></footer>
+</main>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+let person, len, gain, privateRead, motif, stage, revision = 0;
+function add(kind, text) {
+  const row = document.createElement('div');
+  if (['note','direction','divider'].includes(kind)) {
+    row.className = kind;
+    row.textContent = text;
+  } else {
+    row.className = 'turn ' + kind;
+    const tag = document.createElement('span');
+    tag.className = 'who';
+    tag.textContent = {dj:person,you:'You',ear:'The Ear',suit:'The Suit'}[kind];
+    const line = document.createElement('p');
+    line.textContent = text;
+    row.append(tag, line);
+  }
+  el('lines').append(row);
+}
+function dj(a,b) { add('dj',len ? a : b); }
+function menu(name, prompt, choices) {
+  stage = name;
+  const turn = ++revision;
+  el('prompt').textContent = prompt;
+  el('options').replaceChildren();
+  for (const [title,detail,action,style] of choices) {
+    const button = document.createElement('button');
+    button.className = style || '';
+    button.textContent = title;
+    if (detail) {
+      const small = document.createElement('small');
+      small.textContent = detail;
+      button.append(small);
+    }
+    button.onclick = () => {
+      if (turn !== revision) return;
+      const index = el('lines').childElementCount;
+      action();
+      const newer = el('lines').children[index];
+      el('options').firstElementChild.focus({preventScroll:true});
+      if (newer) newer.scrollIntoView({block:'nearest'});
+      const first = el('options').firstElementChild;
+      if (first.getBoundingClientRect().bottom > window.innerHeight && newer) newer.scrollIntoView({block:'start'});
+    };
+    el('options').append(button);
+  }
+}
+function start() {
+  len = el('speaker').value === 'len';
+  person = len ? 'Len' : 'Ray';
+  gain = Number(el('sales').value);
+  privateRead = false;
+  motif = '';
+  el('lines').replaceChildren();
+  el('week').textContent = 'Week 18  /  Personal pitch';
+  el('who').textContent = (len ? 'Len Bell' : 'Ray Baker') + '  ·  Evenings';
+  el('total').textContent = '312';
+  el('status').textContent = 'The station has a copy. Your man has heard it. Sales are running at a quarter of their best week.';
+  el('trace').textContent = 'Weak sales support. The Suit can cite a true total. Neither local sales nor airplay elsewhere are established. This DJ can add the side himself.';
+  add('you','Have you got a pencil?');
+  dj('Have you got a figure?', 'Ladies and gentlemen, by popular demand in—');
+  add('suit',len ? 'Three hundred and twelve. Say it without the word “only.”' : 'He’s left a space for a town. You’ve got a national figure.');
+  counters();
+  window.scrollTo(0,0);
+}
+function counters() {
+  const honest = privateRead ? 'We sold three hundred and twelve. Everywhere put together.' : 'Three hundred and twelve. All told.';
+  const choices = [[honest,'The Suit · True total · 5 min plus the pitch',() => win(honest)]];
+  if (!privateRead) choices.push(['Would you play it if you were the only one listening?', 'Ask privately · no added time · changes what you talk about later',aside]);
+  choices.push(
+    ['They’re playing it two towns over.', 'BLUFF · He can check · 5 min plus the pitch if it lands',() => quit('lie'),'lie'],
+    ['Give it a chance. That’s all I’m asking.', 'Press the point · 20–35 min',() => quit('pass')],
+    [privateRead ? 'That’s all I wanted to know.' : 'Forget the pencil. I’ll let you go.', 'Withdraw · no pitch or extra time',() => quit('leave')]
+  );
+  menu('pitch',privateRead ? 'He still needs a figure' : 'What do you say?',choices);
+}
+function aside() {
+  privateRead = true;
+  add('you','Would you play it if you were the only one listening?');
+  dj('I have a station like that. It’s in my car.', 'Go on. Introduce it.');
+  add('you',len ? 'Does it play my record?' : 'The Motor Courts, on Candlewick. “Borrowed Car.”');
+  dj('I’d go round the block to hear the end.', 'I’d have waited till the end to say who it was. I like making ’em wait when it’s good.');
+  add('ear','There. Hang up. You’ve got what you called for.');
+  el('trace').textContent = 'He heard the record and likes it. Your question elicited a personal judgment. The pitch is still open with precisely the same odds.';
+  counters();
+}
+function quit(kind) {
+  if (kind === 'lie') {
+    add('you','They’re playing it two towns over.');
+    dj('Give me the call letters.', 'Let’s do the station identification. You start.');
+    add('direction','You let the line sit.');
+    dj('That’s what I thought.', 'All that lovely dead air.');
+    add('note','He caught the bluff. You lose some trust. There’s no pitch to settle.');
+    el('trace').textContent = 'The fixed catch check ends the ask before the pitch roll. He heard a false claim. No imaginary station becomes evidence.';
+  } else if (kind === 'pass') {
+    add('you','Give it a chance. That’s all I’m asking.');
+    dj(privateRead ? 'I gave it a ride. That’s all I can do.' : 'You could’ve saved me the trouble of finding a pencil.', 'By popular demand in your office. I’ll pass.');
+    add('note','He passed. Bring new evidence, wait two chart weeks or try a first visit in person.');
+    el('trace').textContent = 'Pressing falls short on the fixed roll. The record has a pass at 312 copies. A pass creates no four-week sales stake.';
+  } else {
+    add('you',privateRead ? 'That’s all I wanted to know.' : 'Forget the pencil. I’ll let you go.');
+    dj(privateRead ? 'Call me again sometime without the pencil.' : 'Keep the number.',privateRead ? 'You did a nice job on the introduction.' : 'And now a word from somebody else.');
+    add('note','You withdraw the ask and hang up. No pitch, no pass, no new obligation.');
+    el('trace').textContent = 'Withdrawing leaves the pitch unresolved. The reading ends here. In the game you could make another ask before hanging up.';
+  }
+  el('status').textContent = 'No advocacy was granted. There’s no sales promise to revisit.';
+  finish();
+}
+function win(words) {
+  add('you',words);
+  motif = len ? (privateRead ? 'car' : 'town') : (privateRead ? 'intro' : 'townName');
+  if (motif === 'town') {
+    add('dj','I’d love to have a station in All Told.');
+    add('direction','He tries it out.');
+    add('dj','Good evening, All Told.');
+    add('dj','All right, I’ll put it on. Give the mayor my best.');
+  } else if (motif === 'car') add('dj','I’ll put it on. If anybody asks, it was the three hundred and twelve.');
+  else if (motif === 'intro') add('dj','I’ll put the record on. We’ll save your big radio debut for another day.');
+  else {
+    add('dj','See, I leave you a place to put the name of a town and you put a number in it.');
+    add('dj','I’ll play it. Leave the introduction to me.');
+  }
+  add('note',person + ' puts “Borrowed Car” into light rotation. He’ll back it for two weeks.');
+  el('status').textContent = 'You’ve staked your word on what the record sells over the next four weeks.';
+  el('trace').textContent = 'Honest sales counter. Same win either way. Autonomy 0.50 permits a direct add. The exchange remembers ' + ({town:'the imaginary town',car:'the drive',intro:'your introduction',townName:'the missing place name'})[motif] + '.';
+  menu('won','Leave it with him', [['Call again four weeks later','Advance to the sales reckoning',returnCall]]);
+}
+function returnCall() {
+  el('week').textContent = 'Week 22  /  Return call';
+  el('total').textContent = String(312+gain);
+  const result = gain < 40 ? 'He won’t take another record on your word. You can still offer to buy time.' :
+    gain >= 300 ? 'He owes you a favor. Calling him doesn’t spend it.' : 'You’re square. No new debt on either side.';
+  el('status').textContent = result;
+  el('trace').textContent = 'The sales result has already settled. Your answer determines what he hears, with no additional reward or penalty. The next call needs the same speaker.';
+  add('divider','');
+  add('note','Week 22  ·  ' + (312+gain) + ' copies sold in all. That’s ' + gain + ' since you spoke.');
+  add('dj',({town:'What’s the population?',car:'That’s a long time between rides.',intro:'You’re on. Give us the introduction.',townName:'Did you ever find me that town?'})[motif]);
+  const choices = [];
+  if (privateRead) {
+    choices.push([len ? 'Would you still go round the block?' : 'The Motor Courts, on Candlewick. “Borrowed Car.”','Pick up where you left off',()=>reply('personal')]);
+  } else add('suit','You can give him the big number a second time. He’ll do the subtraction.');
+  choices.push([increment(),'Tell him what moved in four weeks',()=>reply('delta')],
+    [overall(),'Give him the cumulative figure',()=>reply('total')],
+    ['I was calling about something else.', 'Leave it alone',()=>reply('skip')]);
+  menu('return','The line is yours',choices);
+}
+function increment(){return ({17:'Seventeen',109:'A hundred and nine',300:'Three hundred'})[gain]+' more, '+person+'.'}
+function overall(){return (motif === 'town' ? 'Population ' : 'We’re at ') + ({17:'three hundred and twenty-nine',109:'four hundred and twenty-one',300:'six hundred and twelve'})[gain]+'.'}
+function reply(kind) {
+  if (kind === 'skip') {
+    add('you','I was calling about something else.');
+    dj('All right. What is it?', 'Change of program, folks.');
+  } else if (kind === 'personal') {
+    add('you',len ? 'Would you still go round the block?' : 'The Motor Courts, on Candlewick. “Borrowed Car.”');
+    if (len) {
+      add('dj','Yes.');
+      add('dj',gain < 40 ? 'I wish you’d called just to ask me that.' : gain >= 300 ? 'I owe you a ride.' : 'Same block. Same car.');
+    } else add('dj',gain < 40 ? 'You know, I still like the way you say it.' : gain >= 300 ? 'There’s a man who ought to be in radio.' : 'Better. You’re letting it breathe.');
+  } else {
+    add('you',kind === 'delta' ? increment() : overall());
+    if (gain < 40 && motif === 'town' && kind === 'delta') {
+      add('direction','For once you get to hear a radio man take a whole breath.');
+      add('dj','I had a little thing worked out in case you gave me the grand total.');
+      menu('joke','He waits', [['Let’s hear it.', '',()=>{add('you','Let’s hear it.');add('dj','No, it was mean.');closeReturn();}],
+        ['Let him keep it.', '',()=>{add('direction','You give him the last word.');closeReturn();}]]);
+      return;
+    }
+    if (gain < 40) dj(kind === 'total' ? 'Seventeen. See, if I do it, it sounds worse.' : 'I can like it all I want. I can’t sell it for you.',kind === 'total' ? 'And now the news. Seventeen.' : 'I’d have led with the weather.');
+    else if (motif === 'town') add('dj',gain >= 300 ? 'Good Lord. We’re going to need a second stoplight.' : 'Still a pretty small town.');
+    else if (gain >= 300) dj('I’m glad it got out of the car.', 'Go ahead. Say “by popular demand.” I think you’ve earned it.');
+    else dj('Well, that’s a few more than will fit in the car.', 'Steady work. Hard to make it sound exciting.');
+  }
+  closeReturn();
+}
+function closeReturn(){add('note',el('status').textContent);finish();}
+function finish(){
+  menu('done','End of the reading', [['Play again','Use the current replay settings',start]]);
+}
+el('reset').onclick = start;
+start();
+</script>
+</html>

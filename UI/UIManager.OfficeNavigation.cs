@@ -142,7 +142,7 @@ public partial class UIManager {
 	private void BuildOfficeNavigation() {
 		officeDoor = AddRoomHotspot("OfficeDoor", "GO OUT", new Rect2(530, 150, 213, 230), OpenOfficeDoor);
 		GlowOnHover(officeDoor);
-		officeBook = AddRoomHotspot("OfficeBook", "THE BOOK", new Rect2(974, 680, 286, 185),
+		officeBook = AddRoomHotspot("OfficeBook", "DIARY", new Rect2(974, 680, 286, 185),
 			() => deskPanel?.OpenAppointmentBook(PlayerDesk.Instance, this));
 		officeWait = AddRoomHotspot("OfficeAshtray", "WAIT", new Rect2(1443, 752, 475, 244), () => ShowCalendarPopup(officeWait));
 		AddRoomHotspot("OfficeDrawer", "THE PAPER", new Rect2(797, 479, 468, 77), () => OpenOfficeAt("THE PAPER"));
@@ -173,7 +173,7 @@ public partial class UIManager {
 	private static void GlowOnHover(Button button) {
 		button.AddThemeStyleboxOverride("hover", new StyleBoxEmpty());
 		button.AddThemeStyleboxOverride("pressed", new StyleBoxEmpty());
-		var glow = new HotspotGlow(0.22f) { Name = "HoverGlow", Visible = false };
+		var glow = new HotspotGlow(0.14f) { Name = "HoverGlow", Visible = false };
 		button.AddChild(glow);
 		button.MouseEntered += () => glow.Visible = true;
 		button.MouseExited += () => glow.Visible = false;
@@ -212,6 +212,47 @@ public partial class UIManager {
 			officeDoor.TooltipText = roomLabels[officeDoor].Text;
 		}
 		UpdateConvictionPull(desk);
+		UpdateAwayCard(desk, available);
+	}
+
+	// Out of town the painted room is only where the papers are read: say so, and keep the way home on it.
+	private PanelContainer awayCard;
+	private Label awayText;
+	private Button awayHome;
+
+	private void UpdateAwayCard(PlayerDesk desk, bool available) {
+		bool away = available && desk is { AtHome: false };
+		if (!away) { awayCard?.Hide(); return; }
+		if (awayCard == null) {
+			awayCard = new PanelContainer { Name = "AwayCard", ZIndex = 5, Theme = PaperTheme.Build() };
+			awayCard.SetAnchorsPreset(Control.LayoutPreset.CenterTop);
+			awayCard.GrowHorizontal = Control.GrowDirection.Both;
+			awayCard.OffsetTop = 14;
+			var sheet = PaperStyleBox.Sheet(new Color("ead9b0"), 18, 10, 6, new Color("8c6f38"));
+			sheet.BorderWidth = 2; sheet.ShadowAlpha = .4f;
+			awayCard.AddThemeStyleboxOverride("panel", sheet);
+			var row = new HBoxContainer();
+			row.AddThemeConstantOverride("separation", 18);
+			awayCard.AddChild(row);
+			awayText = new Label { SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+			awayText.AddThemeFontSizeOverride("font_size", 18);
+			awayText.AddThemeColorOverride("font_color", new Color("2b2115"));
+			row.AddChild(awayText);
+			awayHome = new Button { CustomMinimumSize = new Vector2(170, 40) };
+			awayHome.Pressed += () => {
+				if (!DeskCovered() && !PaperModal.IsOpen) OpenDoorDestination(() => deskPanel.HeadHome());
+			};
+			row.AddChild(awayHome);
+			AddChild(awayCard);
+		}
+		string town = desk.CurrentCity?.name ?? "town";
+		awayText.Text = $"YOU'RE IN {town.ToUpperInvariant()}  ·  the office is back in {desk.Label.headquartersCity}";
+		int hours = desk.TravelQuote(desk.CurrentCityId, desk.Label.homeCityId).Hours;
+		awayHome.Text = $"{(desk.ActiveMode == PlayerDesk.TransportMode.Car ? "DRIVE" : desk.ActiveMode == PlayerDesk.TransportMode.Bus ? "BUS" : "CAB")} HOME ({hours}h)";
+		awayCard.Show();
+		// Centred by hand: a container that grew after it was anchored hangs off to one side.
+		var card = awayCard.GetCombinedMinimumSize();
+		awayCard.OffsetLeft = -card.X / 2f; awayCard.OffsetRight = card.X / 2f;
 	}
 
 	private static string OfficeNextAction(PlayerDesk desk) => desk.FirstWeekCurrent switch {

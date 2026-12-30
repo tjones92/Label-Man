@@ -2,166 +2,122 @@ using Godot;
 
 public partial class ChartEntryUI : Control
 {
-	[ExportGroup("Text Fields")]
-	[Export] private Label rankText;
-	[Export] private Label movementText;
-	[Export] private Label songText;
-	[Export] private Label artistText;
-	[Export] private Label labelText;
-
-	// The trade sheet's inks: navy for a rank, olive for a mover, stamp red for a slider -- not the RGB primaries.
-	private static readonly Color Navy = new("1b2a52");
-	private static readonly Color Olive = new("4f5c2c");
-	private static readonly Color StampRed = new("a8322a");
-	private static readonly Color Ink = new("2b2115");
-	private static readonly Color Cream = new("f6ecd0");
-
-	private RecordRuntimeData myRecord;
-	private int displayRank;   // the rank on THIS list: the Hot 100 position, or the place on a genre or regional list
-	private LabelBrand labelBrand;   // the crest drawn beside the label column; null on an empty row
-	private string labelFullName = "";
-	private const float CrestSize = 22f;
 	public System.Action<RecordRuntimeData> OnEntryClicked;
+	private RecordRuntimeData record;
+	private Label rank, last, movement, title, artist, imprint, peak, weeks;
+	private LabelBrand brand;
+	private string labelName;
+	private bool hover;
+	private static readonly Color Navy = new("193448"), Red = new("9c3024"), Green = new("316045");
 
-	public override void _Ready()
-	{
-		// Make this control detect mouse input
-		MouseFilter = MouseFilterEnum.Stop;
-		StyleLabels();
+	// Shared column geometry for both halves of the spread and their running heads.
+	internal static Label Field(Control parent, float x, float y, float width, float height, Font font, int size,
+		Color ink, string text = "", HorizontalAlignment align = HorizontalAlignment.Center) {
+		var field = new Label {
+			Position = new(x, y), Size = new(width, height), Text = text, ClipText = true,
+			HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center,
+			TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, MouseFilter = MouseFilterEnum.Ignore
+		};
+		field.AddThemeFontOverride("font", font);
+		field.AddThemeFontSizeOverride("font_size", size);
+		field.AddThemeColorOverride("font_color", ink);
+		parent.AddChild(field);
+		return field;
 	}
 
-	/// <summary>One typographic system on the sheet: the title in the press italic, the artist in the trade sans, and every
-	/// column trimmed with an ellipsis so a long name can no longer run into its neighbour.</summary>
-	private void StyleLabels() {
-		void Style(Label label, Font font, int size, Color color) {
-			if (label == null) return;
-			label.AddThemeFontOverride("font", font);
-			label.AddThemeFontSizeOverride("font_size", size);
-			label.AddThemeColorOverride("font_color", color);
-			label.ClipText = true;
-			label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-			label.AutowrapMode = TextServer.AutowrapMode.Off;
+	internal static void Head(Control parent, bool alternate, bool regional) {
+		void Caption(int x, int width, string text, bool left = false) =>
+			Field(parent, x, 0, width, 32, PaperTheme.SansBold, 13, PaperTheme.PaperLight, text,
+				left ? HorizontalAlignment.Left : HorizontalAlignment.Center);
+		Caption(0, 54, "THIS");
+		if (!regional) {
+			Caption(54, 52, "LAST");
+			Caption(106, 64, "MOVE");
 		}
-		Style(songText, PaperTheme.SerifItalic, 16, Ink);
-		Style(artistText, PaperTheme.SansSemiBold, 15, Ink);
-		Style(labelText, PaperTheme.SansSemiBold, 13, PaperTheme.Fade);
-		Style(movementText, PaperTheme.SansSemiBold, 13, Ink);
-		// The rank is drawn as a circled numeral (see _Draw), so the plain text label stays out of the way.
-		if (rankText != null) rankText.Visible = false;
-		// The label column opens with its crest chip; the abbreviation moves right to make room.
-		if (labelText != null) labelText.OffsetLeft += CrestSize + 4f;
+		Caption(regional ? 66 : 182, 330, "TITLE  /  ARTIST", true);
+		Caption(528, 160, "RECORD LABEL", true);
+		Caption(698, 56, alternate ? "U.S." : "PEAK");
+		Caption(754, 58, alternate ? "U.S. PK" : "WKS");
+	}
+
+	public override void _Ready() {
+		MouseFilter = MouseFilterEnum.Stop;
+		MouseDefaultCursorShape = CursorShape.PointingHand;
+		MouseEntered += () => { hover = true; QueueRedraw(); };
+		MouseExited += () => { hover = false; QueueRedraw(); };
+		rank = Field(this, 0, 0, 54, 47, PaperTheme.SerifBold, 26, Navy);
+		last = Field(this, 54, 0, 52, 47, PaperTheme.SansSemiBold, 18, PaperTheme.Fade);
+		movement = Field(this, 106, 0, 64, 47, PaperTheme.SansBold, 15, Navy);
+		title = Field(this, 182, 0, 333, 25, PaperTheme.SansBold, 18, PaperTheme.Ink, "", HorizontalAlignment.Left);
+		artist = Field(this, 182, 22, 333, 23, PaperTheme.SerifItalic, 17, Navy, "", HorizontalAlignment.Left);
+		imprint = Field(this, 559, 0, 132, 47, PaperTheme.SansSemiBold, 15, PaperTheme.Ink, "", HorizontalAlignment.Left);
+		peak = Field(this, 698, 0, 56, 47, PaperTheme.SansBold, 17, Navy);
+		weeks = Field(this, 754, 0, 58, 47, PaperTheme.SansSemiBold, 17, PaperTheme.Fade);
 	}
 
 	public override void _Draw() {
-		if (myRecord?.baseRecord == null) return;
-		bool player = myRecord.baseRecord.isPlayerOwned;
-		var bounds = new Rect2(Vector2.Zero, Size);
-		// Ruled rows, like the printed sheet.
-		DrawLine(new Vector2(0, Size.Y - 0.5f), new Vector2(Size.X, Size.Y - 0.5f), new Color(PaperTheme.Edge, 0.35f), 1f);
-		// Your record gets the highlighter swipe a person would give it.
-		if (player) DrawRect(bounds, new Color(PaperTheme.Highlighter, 0.6f));
+		if (record?.baseRecord == null) return;
+		if (record.baseRecord.isPlayerOwned || hover)
+			DrawRect(new Rect2(Vector2.Zero, Size), new Color(PaperTheme.Highlighter, hover ? .65f : .42f));
+		if (top) DrawRect(new Rect2(0, 0, 54, 47), Red);
+		else if (bullet) DrawCircle(new Vector2(27, 23.5f), 20, Navy, true, -1, true);
+		else DrawRect(new Rect2(0, 0, 54, 47), new Color(Navy, .07f));
+		foreach (int x in new[] { 54, 170, 698, 754 }) {
+			if (x == 170 && !last.Visible) continue;
+			DrawLine(new(x, 0), new(x, 47), new Color(Navy, .19f));
+		}
+		DrawLine(new(0, 46.5f), new(Size.X, 46.5f), new Color(Navy, majorRule ? .75f : .32f), majorRule ? 2 : 1);
+		if (brand != null) LabelCrest.DrawCrest(this, new Rect2(526, 10, 27, 27), brand, labelName);
+	}
 
-		// The circled rank numeral. A pencilled ring for your own record; navy discs for the rest, olive and
-		// stamp red where the row is a bullet or an anchor.
-		Vector2 centre = new(24f, Size.Y / 2f);
-		Color disc = player ? Cream : myRecord.isBullet && !altList ? Olive : myRecord.isAnchor && !altList ? StampRed : Navy;
-		Color numeral = player ? PaperTheme.Rust : Cream;
-		DrawCircle(centre, 13.5f, disc);
-		if (player) DrawArc(centre, 13f, 0f, Mathf.Tau, 36, PaperTheme.Rust, 2f, true);
-		string text = displayRank.ToString();
-		Font font = PaperTheme.SansBold;
-		int size = text.Length >= 3 ? 11 : 14;
-		Vector2 measure = font.GetStringSize(text, HorizontalAlignment.Left, -1, size);
-		DrawString(font, new Vector2(centre.X - measure.X / 2f, centre.Y + (font.GetAscent(size) - font.GetDescent(size)) / 2f),
-			text, HorizontalAlignment.Left, -1, size, numeral);
-		// The label's crest chip, at the head of the label column.
-		if (labelBrand != null && labelText != null) {
-			float chipX = labelText.OffsetLeft - CrestSize - 4f;
-			LabelCrest.DrawCrest(this, new Rect2(chipX, (Size.Y - CrestSize) / 2f, CrestSize, CrestSize), labelBrand, labelFullName);
+	public override void _GuiInput(InputEvent input) {
+		if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } && record != null) {
+			AcceptEvent();
+			OnEntryClicked?.Invoke(record);
 		}
 	}
 
-	public override void _GuiInput(InputEvent @event)
-	{
-		if (@event is InputEventMouseButton mouseEvent &&
-			mouseEvent.ButtonIndex == MouseButton.Left &&
-			mouseEvent.Pressed)
-		{
-			GD.Print($">>> SLOT CLICKED: {Name} <<<");
-			GD.Print($">>> myRecord: {(myRecord != null ? myRecord.baseRecord.title : "NULL")} <<<");
-			GD.Print($">>> OnEntryClicked has listeners: {OnEntryClicked != null} <<<");
+	private bool top, bullet, majorRule;
+	public void Populate(RecordRuntimeData item) => Populate(item, item.currentPosition, item.lastWeekPosition, false);
 
-			if (myRecord != null)
-			{
-				OnEntryClicked?.Invoke(myRecord);
-			}
+	public void Populate(RecordRuntimeData item, int place, int previous, bool alternate, bool regional = false) {
+		if (item?.baseRecord == null) { Clear(); return; }
+		Visible = true;
+		record = item;
+		var release = item.baseRecord;
+		top = place == 1;
+		majorRule = place % 5 == 0;
+		bullet = item.isBullet && !alternate;
+		rank.Text = place.ToString();
+		rank.AddThemeColorOverride("font_color", top || bullet ? PaperTheme.PaperLight : Navy);
+		last.Visible = movement.Visible = !regional;
+		foreach (var line in new[] { title, artist }) {
+			line.OffsetLeft = regional ? 66 : 182;
+			line.OffsetRight = 515;
 		}
-	}
-
-	private bool altList;   // a genre or regional list: bullets and anchors are Hot 100 marks, so the numeral stays plain
-
-	/// <summary>A row on the main list, ranked by the record's own chart position.</summary>
-	public void Populate(RecordRuntimeData record) => Populate(record, record.currentPosition, record.lastWeekPosition, false);
-
-	/// <param name="lastRank">0 = new this week; -1 = the list keeps no memory of last week (prints a dash).</param>
-	public void Populate(RecordRuntimeData record, int rank, int lastRank, bool alternateList)
-	{
-		myRecord = record;
-		displayRank = rank;
-		altList = alternateList;
-		bool playerOwned = record?.baseRecord?.isPlayerOwned ?? false;
-		Modulate = Colors.White;
-
-		if (rankText != null) rankText.Text = $"#{rank}";   // kept for the node tree; the numeral is drawn
-		if (movementText != null) {
-			int change = lastRank - rank;
-			movementText.Text = lastRank < 0 ? "—" : lastRank == 0 ? "NEW" : change > 0 ? $"▲ {change}" : change < 0 ? $"▼ {-change}" : "—";
-			movementText.AddThemeColorOverride("font_color", lastRank < 0 ? PaperTheme.Fade : change > 0 ? Olive : change < 0 ? StampRed : PaperTheme.Fade);
-		}
-		if (songText != null) { songText.Text = record.baseRecord.title; songText.TooltipText = record.baseRecord.title; }
-		if (artistText != null) { artistText.Text = record.baseRecord.artistName; artistText.TooltipText = record.baseRecord.artistName; }
-		if (labelText != null) labelText.Text = playerOwned ? $"YOU · {GetLabelAbbrev(record.baseRecord.labelId)}" : GetLabelAbbrev(record.baseRecord.labelId);
-		AILabel owner = ChartManager.Instance?.GetLabelById(record.baseRecord.labelId);
-		labelFullName = owner?.labelName ?? "";
-		labelBrand = string.IsNullOrEmpty(record.baseRecord.labelId) ? null : owner != null ? LabelBrand.For(owner) : LabelBrand.Derive(record.baseRecord.labelId);
+		last.Text = previous > 0 ? previous.ToString() : "—";
+		int delta = previous - place;
+		movement.Text = previous < 0 ? "" : previous == 0 ? "NEW" : delta > 0 ? $"▲ {delta}" : delta < 0 ? $"▼ {-delta}" : "—";
+		movement.AddThemeColorOverride("font_color", previous <= 0 || delta == 0 ? Navy : delta > 0 ? Green : Red);
+		title.Text = release.title;
+		artist.Text = release.artistName;
+		static string Figure(int n) => n > 0 ? n.ToString() : "—";
+		peak.Text = Figure(alternate ? item.currentPosition : item.peakPosition);
+		weeks.Text = Figure(alternate ? item.peakPosition : item.weeksOnChart);
+		var owner = TradePrint.LabelFor(release.labelId);
+		labelName = owner?.labelName ?? "Independent";
+		brand = owner == null ? null : LabelBrand.For(owner);
+		imprint.Text = labelName.EndsWith(" Records", System.StringComparison.OrdinalIgnoreCase) &&
+			PaperTheme.SansSemiBold.GetStringSize(labelName, HorizontalAlignment.Left, -1, 15).X > imprint.Size.X ? labelName[..^8] : labelName;
+		TooltipText = $"{title.Text}\n{artist.Text}  ·  {labelName}" + (release.isPlayerOwned ? "\nYour release" : "");
 		QueueRedraw();
 	}
 
-	public void Clear()
-	{
-		myRecord = null;
-		labelBrand = null;
-		Modulate = Colors.White;
-		if (rankText != null) rankText.Text = "";
-		if (movementText != null) movementText.Text = "";
-		if (songText != null) songText.Text = "";
-		if (artistText != null) artistText.Text = "";
-		if (labelText != null) labelText.Text = "";
-		QueueRedraw();
-	}
-
-	private string GetLabelAbbrev(string labelId)
-	{
-		if (string.IsNullOrEmpty(labelId)) return "";
-
-		string fullName = labelId;
-
-		if (ChartManager.Instance != null)
-			fullName = ChartManager.Instance.GetLabelName(labelId);
-
-		fullName = fullName.Replace(" Records", "")
-						   .Replace(" Recording Co.", "")
-						   .Replace(" Sound", "")
-						   .Replace(" Music", "")
-						   .Replace(" Productions", "");
-
-		if (fullName.Length <= 4)
-			return fullName.ToUpper();
-
-		int spaceIndex = fullName.IndexOf(' ');
-		if (spaceIndex > 0 && spaceIndex <= 8)
-			return fullName.Substring(0, spaceIndex).ToUpper();
-
-		return fullName.Substring(0, 4).ToUpper();
+	public void Clear() {
+		record = null;
+		brand = null;
+		hover = false;
+		TooltipText = "";
+		Visible = false;
 	}
 }

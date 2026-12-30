@@ -93,7 +93,7 @@ public static partial class LocalSceneRoomService {
             var date = Date(day);
             if (date.year < room.FromYear || date.year > room.ThroughYear || (activity != ScoutingAppointmentActivity.Demo && !SceneLiveEconomics.OpenOn(room, date.DayOfWeek)) ||
                 !LocalScenePersistenceService.Present(act, room.PlaceId, day / 7) || !SceneEcosystemService.AvailableAt(artistId, room.PlaceId, day)) continue;
-            for (int minute = (activity == ScoutingAppointmentActivity.Demo ? clock.WorkdayStartHour : room.OpenHour) * 60; minute + duration <= Math.Min(activity == ScoutingAppointmentActivity.Demo ? clock.HardStopHour : room.CloseHour, clock.HardStopHour) * 60; minute += 60) {
+            for (int minute = (activity == ScoutingAppointmentActivity.Demo ? clock.WorkdayStartHour : room.OpenHour) * 60; minute + duration <= Math.Min(activity == ScoutingAppointmentActivity.Demo ? clock.NightStartHour : room.CloseHour, clock.HardStopHour) * 60; minute += 60) {
                 if (activity == ScoutingAppointmentActivity.Rehearsal && RehearsalRoomOccupied(roomId, day, minute, minute + duration)) continue;
                 if (participants.Any(id => !ConversationSlotFree(label.labelId, id, roomId, day, minute, minute + duration, activity: activity))) continue;
                 return new() { Activity = activity, ParticipantIds = participants.ToList(), Fee = activity == ScoutingAppointmentActivity.Demo ? PlayerDesk.Instance.SessionCost(PlayerDesk.StudioTier.Budget, PlayerDesk.MinSessionHours) : 0, ArtistId = artistId, PersonId = personId, PersonName = person.FullName, RoomId = roomId,

@@ -188,17 +188,18 @@
       "id": "aside.return_opinion.v1",
       "moment": "aside",
       "family": "private_opinion_return",
-      "option_label": "“Would you still go round the block?”",
+      "option_label": "“Would you still go round the block for ‘{record}’?”",
       "option_sub": "Ask privately · no added time · no persuasion bonus",
       "requires": [
-        "episode.has_private_opinion",
+        "episode.private_opinion_stands",
         "episode.settled_flop"
       ],
       "lines": [
-        ["player", "Would you still go round the block?"],
+        ["player", "Would you still go round the block for “{record}”?"],
         ["dj", "Yes."],
         ["dj", "I wish you'd called just to ask me that."]
-      ]
+      ],
+      "remember": "private_opinion_return"
     },
     {
       "id": "aside.flop_disclosure.v1",
@@ -226,7 +227,7 @@
       "option_sub": "Ask privately · no added time · no persuasion bonus",
       "requires": [
         "subject.has_record",
-        "subject.liked_or_acetate",
+        "subject.heard_and_liked",
         "subject.no_prior_private_opinion"
       ],
       "lines": [

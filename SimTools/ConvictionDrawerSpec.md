@@ -36,7 +36,7 @@ Offer after the player’s **third consecutive flopped single**. As a playtest d
 
 | State | What happens |
 |---|---|
-| **Offered** | An earned card waits in the picker without occupying a slot. Adopting it puts it in a free slot. |
+| **Offered** | An earned card lands face down on the desk. Turning it over reveals it once; after that it waits loose beside the drawer without occupying a slot. Dragging it into a free slot (or pressing the slot) adopts it. |
 | **Mulling** | The card occupies a slot and its sponsor is preoccupied. The sponsor’s unsolicited reads pause. Ordinary dialogue, necessary information, and the card’s own daydream lines stay available. **Pull from drawer** returns the card to the offers, resets its progress, and frees the voice and slot. |
 | **Held** | The card applies its stated gain and cost. Quarterly verdicts adjust them and govern the associated counter. The card starts Unproven. |
 | **Renouncing** | Effects and the counter end immediately. The card keeps its slot while the founder clears it. Completion frees the slot, leaves a permanent scar, and starts a one-year cooldown. A new qualifying event after cooldown can offer the same card again. |
@@ -116,7 +116,7 @@ The sixteen titles and stable IDs below carry forward the handoff. Entries marke
 ## 5. The office drawer
 
 - **Entry and close:** Click the brass pull in the 3D office. The wood drawer slides up over a dimmed office. Click the pull, click outside, or press `Esc` to return. A small card corner marks a new offer, finished mull, or changed verdict. The morning paper carries the actual evidence.
-- **Card bay:** Display two or three slots side by side and fan four or five. A card lifts on hover or focus. Every card and empty slot stays reachable by pointer and keyboard. Empty slots show **+ ADD CONVICTION** only when an offer can fill them. The picker lists earned, inactive cards whose cooldowns have cleared. Otherwise the space reads **EMPTY SLOT** with an indication that offers come from play.
+- **Card bay:** Display two or three slots side by side and fan four or five. A card lifts on hover or focus. Every card and empty slot stays reachable by pointer and keyboard. Empty slots show **+ ADD CONVICTION** only when a loose card can fill them. Loose cards pile beside the drawer; clicking one further back brings it to the front. Otherwise the space reads **EMPTY SLOT** with an indication that offers come from play.
 - **Card face:** Use a reusable Godot `Control` scene with a separate illustration texture, live text, sponsor badge, and visible gain and cost. Mulling gets a pencil tally in **points** and names the preoccupied voice. Held gets the full-color art. Verdicts appear as readable stamps. Clearing gets its own progress slip. Each state is identifiable by text and layout as well as color.
 - **Card detail:** Click or select a card to open its quote, current gain and cost, the activity that advances it, verdict history with measurements, and any scene counter or backlash. **Pull from drawer** is available while mulling. **Renounce** explains the clearing stretch, scar, and year of cooldown before committing.
 - **Scars and props:** The label notepad uses the founder’s actual label name. A crumpled pile opens a list of renounced cards, dates, cooldowns, and scar notes. Cap the visible pile and show a count for the rest. Keep decorative props clear of card hitboxes and text.

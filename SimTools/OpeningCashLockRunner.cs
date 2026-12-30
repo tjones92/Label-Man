@@ -150,7 +150,7 @@ public partial class OpeningCashLockRunner : Node {
 		}
 		if (lateVisitsThisWeek >= lateScoutLimit) return;
 		var set = Desk.ScoutingItinerary().FirstOrDefault(o => o.DaysUntil == 0 && o.Affordable
-			&& o.EndMinute > Clock.HardStopHour * 60 && o.StartMinute >= Desk.NowMinute);
+			&& o.EndMinute > Clock.NightStartHour * 60 && o.StartMinute >= Desk.NowMinute);
 		if (set == null) return;
 		if (!Act(Desk.WaitForSceneAppearance(set.BillId, set.EventId, out var wait), "late-scout-wait", wait, set.RoomName)) return;
 		lateVisitsThisWeek++;
@@ -221,7 +221,7 @@ public partial class OpeningCashLockRunner : Node {
 		foreach (var p in tonight.Where(p => p.Block == null || p.Block.StartsWith("Catch them")).ToList()) {
 			if (pitched >= 2) break;
 			if (Clock.CurrentHour < p.Bill.StartHour) {
-				if (Clock.HoursRemainingWithOvertime < p.Bill.StartHour - Clock.CurrentHour + PlayerDesk.DemoOfferHours) break;
+				if (Clock.MinutesRemainingWithOvertime < (p.Bill.StartHour - Clock.CurrentHour) * 60 + PlayerDesk.DemoOfferMinutes) break;
 				Desk.PassTime(p.Bill.StartHour - Clock.CurrentHour, out _);
 			}
 			bool ok = Desk.OfferDemo(p.Act.artistId, out var message);

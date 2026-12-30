@@ -52,7 +52,7 @@ public class LabelGenerator {
 		// real labels (Capitol, Liberty, Cameo, Dot...) and fall back to "Star 47" when exhausted.
 		string legacyName = GenerateUniqueName();
 		label.labelName = legacyName;
-		label.labelId = "gen_" + legacyName.Replace(" ", "").ToLower() + "_" + (int)GameRandom.RandRange(1000, 9999);
+		label.labelId = "gen_" + legacyName.Replace(" ", "").ToLowerInvariant() + "_" + (int)GameRandom.RandRange(1000, 9999);
 		label.founderName = GenerateFounderName();
 		// --label-city-weights: births draw from the sourced general table (one draw, as before); the archetype is
 		// assigned afterwards by RuntimeLabelProfileFactory, so a birth's city stays independent of its genre.
@@ -61,7 +61,7 @@ public class LabelGenerator {
 		// Under --historical-label-gen with lifecycle on, RuntimeLabelProfileFactory assigns city, founder and
 		// display name AFTER choosing the archetype and genres so all three match the label's real identity.
 		if (!HistoricalLabelGeneration.Enabled || legacyIdentity) ApplyGeneratedIdentity(label, year);
-		if (legacyIdentity) label.foundedYear = (int)GameRandom.RandRange(year - 5, year + 1);
+		if (legacyIdentity) label.foundedYear = (int)GameRandom.RandRange(year - 5, year);
 		label.isHistorical = false;
 		label.tier = tier;
 		label.status = GameRandom.Randf() > 0.3f ? LabelStatus.Stable : LabelStatus.Rising;
@@ -103,7 +103,10 @@ public class LabelGenerator {
 			string name = GenerateName();
 			if (!usedNames.Contains(name)) return name;
 		}
-		return GenerateName() + " " + (int)GameRandom.RandRange(1, 100);
+		string stem = GenerateName();
+		int suffix = GameRandom.RandRange(1, 100);
+		while (usedNames.Contains($"{stem} {suffix}")) suffix++;
+		return $"{stem} {suffix}";
 	}
 	
 	private string GenerateName() {
@@ -182,7 +185,14 @@ public class LabelGenerator {
 				break;
 			case LabelArchetype.RegionalHustler:
 				var allGenres = GenreDomains.Current;
-				label.preferredGenres = new Genre[] { allGenres[(int)GameRandom.RandRange(0, allGenres.Count - 1)], allGenres[(int)GameRandom.RandRange(0, allGenres.Count - 1)] };
+				if (allGenres.Count < 2) {
+					label.preferredGenres = allGenres.ToArray();
+					break;
+				}
+				int first = (int)GameRandom.RandRange(0, allGenres.Count - 1);
+				int second = (int)GameRandom.RandRange(0, allGenres.Count - 2);
+				if (second >= first) second++;
+				label.preferredGenres = new[] { allGenres[first], allGenres[second] };
 				break;
 		}
 	}

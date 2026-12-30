@@ -33,8 +33,9 @@ public enum MemberLifeState { Active, Drafted, StudioOnly, Retired, Deceased, Ja
 /// departure MEANS without adding a field anyone has to keep in sync.</summary>
 public enum LineupConstitution { Band, LeaderAndSidemen, NameOwned, Duo, Solo }
 
-/// <summary>Which life channel a death came through (directive §4.8.2). Telemetry and prose read it.</summary>
-public enum DeathChannel { None, Travel, Illness, Misadventure, Substance }
+/// <summary>Which life channel a death came through (directive §4.8.2; Service added for WorldEventsDirective §4).
+/// New values go at the end so saved enum positions never shift.</summary>
+public enum DeathChannel { None, Travel, Illness, Misadventure, Substance, Service }
 
 /// <summary>
 /// One edge between two people in the same act. Allocated on first strain and dropped when both strain and

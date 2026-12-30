@@ -12,6 +12,10 @@ public class Musician {
 	public string FullName => $"{firstName} {lastName}";
 	public bool isMale;
 	public int birthYear;
+	/// <summary>Rolled band ethnicity ("black", "british", "italian", "hispanic", "white", or null when unspecified / legacy save). Never drawn
+	/// separately from name generation.</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public string ethnicity;
 
 	public MusicianRole primaryRole;
 	/// <summary>What else this person plays or sings (None for nothing). Assigned by MemberRoleService; read it through
@@ -116,6 +120,10 @@ public class Musician {
 	public float lastYearIncome, lastYearWriterIncome;
 	/// <summary>Gross live pay last year (rooms plus the unrealized working year); a quarter of it reaches wealth.</summary>
 	public float lastYearLiveIncome;
+	/// <summary>--ai-touring: this member's road pay since the last January pass, after lodging, food, gas and crew.
+	/// <see cref="MemberWealthService"/> books it with the year's other live pay and clears it.</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+	public float roadPayThisYear;
 
 	// Phase 4f -- road fatigue (§4.16): a recovering level. Written every band-life year; read by the exhaustion
 	// hazard only with --enable-road-fatigue (roadYears stays the lifetime exposure for travel and romance).

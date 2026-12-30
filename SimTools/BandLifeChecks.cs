@@ -30,6 +30,7 @@ public static class BandLifeChecks {
 			ContinuousClocks();
 			SoloGateFame();
 			OpeningLeavingClause();
+			ServiceDeathChecks();
 		} finally {
 			BandLife.RestoreSwitches(saved);
 		}
@@ -176,6 +177,78 @@ public static class BandLifeChecks {
 		Check(soloMulti < 60, $"a one-writer band is mostly one writer ({soloMulti}/300 shared)");
 	}
 
+	/// <summary>WorldEventsDirective §4: DeathChannel.Service hazards, fragments, opt-in guard, and no-resurrection in
+	/// both annual and weekly return modes.</summary>
+	private static void ServiceDeathChecks() {
+		Check(BandLifeService.ServiceDeathTermChance(1960) == 0f && BandLifeService.ServiceDeathTermChance(1963) == 0f,
+			"service death: 1960-63 inductions have ~0 term chance");
+		Check(BandLifeService.ServiceDeathTermChance(1967) > BandLifeService.ServiceDeathTermChance(1965) &&
+			BandLifeService.ServiceDeathTermChance(1967) > 0.018f && BandLifeService.ServiceDeathTermChance(1967) < 0.020f,
+			"service death: 1967 peaks near 1.9%");
+		double weeklyH = BandLifeService.ServiceDeathStepHazard(1967, weekly: true);
+		double annualH = BandLifeService.ServiceDeathStepHazard(1967, weekly: false);
+		Check(Math.Abs((1.0 - Math.Pow(1.0 - weeklyH, 104.0)) - BandLifeService.ServiceDeathTermChance(1967)) < 1e-5 &&
+			Math.Abs((1.0 - Math.Pow(1.0 - annualH, 2.0)) - BandLifeService.ServiceDeathTermChance(1967)) < 1e-5,
+			"service death: weekly (104) and annual (2) hazards reproduce the term chance");
+
+		SimulatedArtist band = ProbeBand("probe_band_svc", writers: 1);
+		Musician draftee = band.members[2];
+		var svcCtx = new BandRoomContext {
+			visit = new BandVisit { visitId = "probe_visit_svc", kind = BandVisitKind.Death, channel = DeathChannel.Service },
+			artist = band, member = draftee, instincts = new ExecutiveInstinctProfile { TheEar = 3, TheStreet = 3, TheSuit = 3, TheFixer = 3 }
+		};
+		string line = BandRoomFragments.Pick(RolodexSceneBeat.SituationRead, svcCtx);
+		Check(line != null && line.Contains("Vietnam") && line.Contains(draftee.firstName), $"service death fragment matches channel: \"{line}\"");
+
+		// Confirm opt-in switch keeps service deaths off by default.
+		bool prev = BandLife.SetServiceDeathsForProbe(false);
+		try {
+			draftee.lifeState = MemberLifeState.Drafted;
+			draftee.lifeStateUntilYear = 1969;
+			draftee.lifeStateUntilWeek = 0;
+			Check(BandLifeService.CheckServiceDeaths(1968, -1, new BandLifeAnnualSummary()) == 0 && draftee.lifeState == MemberLifeState.Drafted,
+				"service death: off by default, no draftee dies");
+			BandLife.SetServiceDeathsForProbe(true);
+			// Annual mode: find a deterministic dying personId/year pair and verify ReturnAway never resurrects them.
+			string baseId = draftee.personId;
+			bool diedAnnual = false;
+			int testYear = 1968;
+			for (int i = 0; i < 4000; i++) {
+				var p = new Musician { personId = $"svc_probe_a_{i}", firstName = "Sam", lastName = "Hill", lifeState = MemberLifeState.Drafted, lifeStateUntilYear = 1969, lifeStateUntilWeek = 0 };
+				if (!BandLife.ChanceFine($"{p.personId}|service-death|y|{testYear}", annualH)) continue;
+				PersonPool.Add(new PooledPerson { person = p, lastArtistId = null, sinceYear = 1967, leftAs = DepartureKind.Service });
+				var sum = new BandLifeAnnualSummary();
+				int count = BandLifeService.CheckServiceDeaths(testYear, -1, sum);
+				BandLifeService.ReturnAway(1969, sum, m => m.lifeStateUntilWeek == 0 && m.lifeStateUntilYear <= 1969);
+				diedAnnual = count == 1 && p.lifeState == MemberLifeState.Deceased && p.deathChannel == DeathChannel.Service &&
+					sum.deathsByChannel[(int)DeathChannel.Service] == 1 && PersonPool.Get(p.personId) == null;
+				PersonPool.Take(p.personId);
+				break;
+			}
+			Check(diedAnnual, "service death (annual): dying draftee is Deceased/Service, removed from pool, and never returned");
+
+			// Weekly mode: verify weekly hazard matches and ReturnAway skips dead draftees.
+			bool diedWeekly = false;
+			int testWeek = 420;
+			for (int i = 0; i < 20000; i++) {
+				var p = new Musician { personId = $"svc_probe_w_{i}", firstName = "Ray", lastName = "Cole", lifeState = MemberLifeState.Drafted, lifeStateUntilYear = 1969, lifeStateUntilWeek = testWeek };
+				if (!BandLife.ChanceFine($"{p.personId}|service-death|w|{testWeek}", weeklyH)) continue;
+				PersonPool.Add(new PooledPerson { person = p, lastArtistId = null, sinceYear = 1967, leftAs = DepartureKind.Service });
+				var sum = new BandLifeAnnualSummary();
+				int count = BandLifeService.CheckServiceDeaths(1968, testWeek, sum);
+				BandLifeService.ReturnAway(1968, sum, m => m.lifeStateUntilWeek > 0 && m.lifeStateUntilWeek <= testWeek);
+				diedWeekly = count == 1 && p.lifeState == MemberLifeState.Deceased && p.deathChannel == DeathChannel.Service &&
+					sum.deathsByChannel[(int)DeathChannel.Service] == 1 && PersonPool.Get(p.personId) == null;
+				PersonPool.Take(p.personId);
+				break;
+			}
+			Check(diedWeekly, "service death (weekly): dying draftee is Deceased/Service, removed from pool, and never returned");
+			draftee.personId = baseId;
+		} finally {
+			BandLife.SetServiceDeathsForProbe(prev);
+		}
+	}
+
 	/// <summary>The Rolodex rule: a death line matches its channel; a credit grievance quotes the ledger.</summary>
 	private static void FragmentsReadFacts() {
 		SimulatedArtist band = ProbeBand("probe_band_fx", writers: 2);
@@ -271,7 +344,7 @@ public static class BandLifeChecks {
 
 		// Player save round trip: the Band Room comes back whole.
 		edge.strain = 0.99f; complainer.departureStage = DepartureStage.Brewing;
-		BandLifeService.OnYearBoundary(year + 2);
+		LookingAwayComesOut(desk, act, year + 1, () => BandLifeService.OnYearBoundary(year + 2));
 		int pending = desk.PendingVisits().Count;
 		float trust = desk.TrustOf(complainer.personId);
 		PlayerSaveData captured = desk.CaptureState();
@@ -280,6 +353,7 @@ public static class BandLifeChecks {
 		Check(desk.RestoreState(restored, out string restoreMessage), "player state restores: " + restoreMessage);
 		Check(desk.PendingVisits().Count == pending && Math.Abs(desk.TrustOf(complainer.personId) - trust) < 1e-6f &&
 			desk.CutInSongsLeft(act.artistId) == PlayerDesk.LabelCutInSongs, "visits, trust and cut-ins survive a player save");
+		KeptCreditIsMentionedOnce(desk, act, year);
 
 		// World save round trip: relations, alumni, partners, axes and the pool are all inside the snapshot.
 		// The probe world was generated before the probe switched member axes on, so its first load migrates everyone
@@ -300,6 +374,94 @@ public static class BandLifeChecks {
 		Check(a1 == a2, $"the world save round-trips byte-identically with band-life state ({a1.Length / 1024} KB)");
 		Check(a1.Contains("\"BandLife\"") && (!pooled || a1.Contains(leaver.personId)),
 			"the snapshot carries the band-life section and the pooled person (player acts ride in the player save)");
+	}
+
+	private const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+	private static object Call(PlayerDesk desk, string method, params object[] args) => typeof(PlayerDesk).GetMethod(method, Hidden)!.Invoke(desk, args);
+	private static string[] Hid(PlayerDesk desk) => desk.CaptureState().BandRoom.KnewAndHid.ToArray();
+
+	/// <summary>The credit line is for a promise you made and kept: once, when the record is out, and never to an angry member.</summary>
+	private static void KeptCreditIsMentionedOnce(PlayerDesk desk, SimulatedArtist act, int year) {
+		act = desk.Roster.First(a => a.artistId == act.artistId);
+		Musician writer = act.members.First(m => m.isActive);
+		BandVisit Visit(BandVisitKind kind) => (BandVisit)Call(desk, "Queue", act, writer, kind, StrainCause.CreditAndMoney, null, null,
+			(Action<BandVisit>)(v => v.request = BandRequest.SongOnRecord));
+		const string line = "\"Didn't even have to turn it over.\"";
+		bool Says(BandVisitKind kind) {
+			Check(desk.OpenVisit(Visit(kind).visitId, out string why), "the visit opens " + why);
+			bool said = desk.ActiveVisit.transcript.Any(l => l.text == line);
+			desk.CloseVisit();
+			return said;
+		}
+		Record rec = ChartManager.Instance.GetAllRecords().First(r => r.baseRecord != null).baseRecord;
+		var (label, artist, song, writers) = (rec.labelId, rec.artistId, rec.songId, rec.songwriterIds);
+		try {
+			rec.labelId = desk.Label.labelId; rec.artistId = act.artistId; rec.songwriterIds = new[] { writer.personId };
+			Check(!Says(BandVisitKind.Request), "a credit nobody promised draws no thanks");
+
+			Check(desk.OpenVisit(Visit(BandVisitKind.Request).visitId, out _), "a member asks for a song on the record");
+			var yes = desk.VisitOptions(desk.ActiveVisit).First(o => o.verb == BandVerb.GiveThemASong);
+			desk.ChooseBandVerb(desk.ActiveVisit, yes, out _); desk.CloseVisit();
+			Check(!Says(BandVisitKind.Request), "a promise not yet kept draws no thanks");
+			SongComposition cut = CompositionCatalogService.CreateArtistOriginal(new Record { recordId = "chk_kept_credit", title = "Kept", primaryGenre = act.primaryGenre },
+				act, desk.Label, act.primaryGenre, year, 0.6f, 0.6f, 0.6f, 0.6f);
+			Check(desk.PromisedCreditFor(act.artistId) == null && cut.credits.Any(c => c.writerId == writer.personId), "the next original keeps the promise");
+			Check(!Says(BandVisitKind.Request), "a kept promise waits for the record to come out");
+			rec.songId = cut.songId;
+			Check(!Says(BandVisitKind.Ultimatum) && !Says(BandVisitKind.Grievance), "an angry member doesn't open with thanks");
+			Check(desk.RestoreState(JsonSerializer.Deserialize<PlayerSaveData>(JsonSerializer.Serialize(desk.CaptureState(), SaveGameService.TestJsonOptions),
+				SaveGameService.TestJsonOptions), out string why), "restores mid-promise: " + why);
+			act = desk.Roster.First(a => a.artistId == act.artistId); writer = act.members.First(m => m.personId == writer.personId);
+			Check(Says(BandVisitKind.Request), "the kept credit is mentioned on the next request, after a reload");
+			Check(!Says(BandVisitKind.Request), "and only once");
+		} finally { (rec.labelId, rec.artistId, rec.songId, rec.songwriterIds) = (label, artist, song, writers); }
+		foreach (BandVisit v in desk.PendingVisits().Where(v => v.personId == writer.personId).ToList()) v.resolved = true;
+	}
+
+	/// <summary>Looking away from someone using is found out when it comes out: a real bust, then an overdose.</summary>
+	private static void LookingAwayComesOut(PlayerDesk desk, SimulatedArtist act, int passYear, Action pass) {
+		act = desk.Roster.First(a => a.artistId == act.artistId);
+		var band = act.members.Where(m => m.isActive).ToList();
+		Musician user = band[0];
+		string realId = user.personId;
+		desk.SetInstinctForChecks(ExecutiveVoice.Street, 3);
+		void LookAway() {
+			user.substanceLoad = 0.9f;
+			Call(desk, "Queue", act, user, BandVisitKind.SubstanceRead, StrainCause.Reliability, null, null, null);
+			BandVisit seen = desk.PendingVisits().First(v => v.personId == user.personId && v.kind == BandVisitKind.SubstanceRead);
+			Check(desk.OpenVisit(seen.visitId, out string why), "the substance visit opens " + why);
+			desk.ChooseBandVerb(desk.ActiveVisit, desk.VisitOptions(desk.ActiveVisit).First(o => o.verb == BandVerb.LookAway), out _);
+			desk.CloseVisit();
+			Check(Hid(desk).Contains("substance|" + user.personId), "looking away is remembered");
+		}
+		float[] Trust() => band.Skip(1).Select(m => desk.TrustOf(m.personId)).ToArray();
+		int Dropped(float[] before) => Trust().Where((t, i) => t <= before[i] - 0.2f).Count();
+
+		// The bust is a keyed draw, so give him a name whose draw comes up in the year being run.
+		user.personId = Enumerable.Range(0, 1_000_000).Select(i => $"bust_probe_{i}").First(id => BandLife.Unit($"{id}|{passYear}|bust") < 0.002f);
+		LookAway();
+		float[] start = Trust();
+		pass();
+		Check(!Hid(desk).Contains("substance|" + user.personId) && Dropped(start) == 1, "a real bust tells one bandmate you knew, and costs their trust");
+		act.relations?.RemoveAll(e => e.Involves(user.personId));
+		user.personId = realId;
+
+		LookAway();
+		start = Trust();
+		void Out(string type, DepartureKind kind, DeathChannel channel) => Call(desk, "OnBandLifeSignal", new BandLifeEvent {
+			artistId = act.artistId, personId = user.personId, eventType = type, kind = kind, channel = channel, playerOwned = true });
+		Out("departure", DepartureKind.Death, DeathChannel.Travel);
+		Check(Dropped(start) == 0, "a death on the road gives nothing away");
+		Out("departure", DepartureKind.Death, DeathChannel.Substance);
+		Check(Dropped(start) == 1, "an overdose does");
+		start = Trust();
+		Out("bust", DepartureKind.None, DeathChannel.Travel);
+		Check(Dropped(start) == 0, "it's found out once");
+
+		LookAway();
+		user.substanceLoad = 0f;
+		Call(desk, "ProcessBandRoomWeek", TimeManager.Instance.CurrentDate);
+		Check(!Hid(desk).Contains("substance|" + user.personId), "once they're clean there's nothing left to find out");
 	}
 
 	private static void SignificantMemberDepartures() {

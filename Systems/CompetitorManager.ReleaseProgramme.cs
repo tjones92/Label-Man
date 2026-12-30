@@ -181,16 +181,21 @@ public partial class CompetitorManager {
 	}
 
 	private float ProgrammeWeeklyRate(AILabel label, GameDate date, ReleaseFormat format) {
+		float availability = MarketSeasonality.Enabled ? MarketSeasonality.GetArtistAvailabilityMultiplier(date.year, date.month, liveTick: true) : 1f;
+		// Blend artist availability with the upcoming selling window so LPs build toward Q4 gift demand
+		// and singles lean toward spring/summer rather than dumping blindly in January.
+		float window = MarketSeasonality.Enabled ? MarketSeasonality.GetSeasonalWindowMultiplier(format, date.AddDays(14), liveTick: true) : 1f;
+		float seasonal = format == ReleaseFormat.Album
+			? availability * 0.25f + window * 0.75f
+			: availability * 0.55f + window * 0.45f;
 		if (!LabelReleaseProgramme.CapacityEnabled) {
-			float seasonalAvailability = MarketSeasonality.Enabled ? MarketSeasonality.GetArtistAvailabilityMultiplier(date.year, date.month, liveTick: true) : 1f;
 			// Keep the nominal control work envelope, but not its second eligibility lottery or hidden any-format
 			// cooldown. Explicit slate feasibility already accounts for available acts and independent clocks.
 			return CalculateLabelReleaseCapacityChance(label.releasesPerMonth * LabelCorporateModel.CapacityFactor(label),
-				label.status, availableArtists: 3, seasonalAvailability) * (format == ReleaseFormat.Single ? .67f : .33f);
+				label.status, availableArtists: 3, seasonal) * (format == ReleaseFormat.Single ? .67f : .33f);
 		}
 		var capacity = LabelReleaseProgramme.MonthlyCapacity(label);
-		// Staff is a work constraint; seasonal availability is a dated preparation preference. Artist eligibility is checked separately.
-		float seasonal = MarketSeasonality.Enabled ? MarketSeasonality.GetArtistAvailabilityMultiplier(date.year, date.month, liveTick: true) : 1f;
+		// Staff is a work constraint; seasonal factor blends act availability with the format's selling window.
 		return (format == ReleaseFormat.Single ? capacity.Singles : capacity.Albums) / (52f / 12f) *
 			LabelCorporateModel.CapacityFactor(label) * LabelReleaseProgramme.SlotStatusFactor(label) * Math.Max(0, seasonal);
 	}
@@ -366,8 +371,13 @@ public partial class CompetitorManager {
 							float audienceOrders = followUpScheduling && MediaFollowerDemand.Causal ? ProgrammeFollowUpScheduling.AudienceOrders(MediaAtmosphereService.FollowingFor(a.artistId)) : 0f;
 							float audienceStrength = ProgrammeFollowUpScheduling.AudienceStrength(audienceOrders, nationalSingleOrders);
 							float waitingPriority = followUpScheduling ? ProgrammeFollowUpScheduling.WaitingPriority(format, age, hot, audienceStrength, HitActCadence.DueWeeksFor(label)) : 0f;
+							float seasonAdj = MarketSeasonality.SeasonalReleaseScore(format, a.primaryGenre, a.careerState, a.momentum, hot, label.riskTolerance, intended);
+							if (format == ReleaseFormat.Album && !hot &&
+								ProgrammeState.ItemsForLabel(label.labelId).Any(i => i.Format == ReleaseFormat.Album && LabelReleaseProgramme.IsOpen(i) &&
+									i.IntendedDate.year == intended.year && i.IntendedDate.month == intended.month))
+								seasonAdj -= 0.14f;
 							float score = attention + waitingPriority + a.GetCareerPriority() + a.momentum + a.contractRegionalBreakouts * .1f + contribution +
-								Math.Min(1f, age / 52f) + obligations * .1f + (float)ProgrammeRoll(label, a, id, week, 1) * (.5f - label.scoutingAbility * .25f);
+								Math.Min(1f, age / 52f) + obligations * .1f + seasonAdj + (float)ProgrammeRoll(label, a, id, week, 1) * (.5f - label.scoutingAbility * .25f);
 							if (ActExpectations.Enabled) score += LabelAr.Priority(label, a, format);
 							var read = audit == null ? null : new ProgrammeCandidateAudit {
 								ArtistId = a.artistId, CareerState = a.careerState.ToString(), Eligible = true, Reason = "scored",
@@ -379,7 +389,7 @@ public partial class CompetitorManager {
 								AppliedAlbumPriorMultiplier = appliedAlbumMultiplier
 							};
 							return (Artist: a, Score: score, Due: due, Age: age, Obligations: obligations, Net: net, Audit: read,
-								WaitingPriority: waitingPriority, AudienceOrders: audienceOrders);
+								WaitingPriority: waitingPriority, AudienceOrders: audienceOrders, SeasonAdj: seasonAdj);
 						}).OrderByDescending(c => c.Score).ThenBy(c => c.Artist.artistId, StringComparer.Ordinal).ToList();
 					// Override only the assignment. Keep score order, slot identity, and all later gates.
 					int winner = 0, blocked = -1;
@@ -451,7 +461,7 @@ public partial class CompetitorManager {
 					// a label funds its next few weeks of work, not eight weeks of launches at once.
 					var item = new ReleaseSlateItem { Id = id, LabelId = label.labelId, ArtistId = chosen.Artist.artistId, Format = format,
 						Source = chosen.Due ? "hit-follow-up" : chosen.Obligations > 0 ? "contract-delivery" : "roster-programme",
-						Evidence = $"career={chosen.Artist.careerState};momentum={chosen.Artist.momentum:R};gap={chosen.Age};owed={chosen.Obligations};estimate={decision.qualityEstimate:R};priorNet={chosen.Net:R}" + (financed ? ";financedSlot=1" : "") +
+						Evidence = $"career={chosen.Artist.careerState};momentum={chosen.Artist.momentum:R};gap={chosen.Age};owed={chosen.Obligations};estimate={decision.qualityEstimate:R};priorNet={chosen.Net:R};seasonAdj={chosen.SeasonAdj:F2}" + (financed ? ";financedSlot=1" : "") +
 							(ProgrammeFollowUpScheduling.Enabled && format == ReleaseFormat.Single ? $";waitingPriority={chosen.WaitingPriority:R};audienceOrders={chosen.AudienceOrders:R}" : ""),
 						Score = chosen.Score, ProposedWeek = pipelineWeek, IntendedWeek = week, DueWeek = week, ReadyWeek = week - 1,
 						IntendedDate = intended, ContractSequence = chosen.Artist.contractSequence };

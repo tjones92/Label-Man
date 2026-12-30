@@ -27,6 +27,7 @@ public static class Program {
 		var rng = new Random(1960);
 		Console.WriteLine($"Descriptor census, {samples} synthetic subjects each\n");
 		Scouting(rng, samples);
+		ClippingChecks();
 		Records(rng, samples);
 		Artists(rng, samples);
 		Console.WriteLine(violations == 0 ? "\nAll gates held." : $"\n{violations} gate violations: " + string.Join(", ", violationKinds.Select(k => $"{k.Key} {k.Value}")));
@@ -171,16 +172,41 @@ public static class Program {
 		return string.Join(" ", d);
 	}
 
+	// Keep chart abbreviations and titles with closing quotes intact.
+	private static string[] Sentences(string s) => s.Replace("No. ", "No ").Replace(".”", "”.")
+		.TrimEnd('.').Split(". ", StringSplitOptions.RemoveEmptyEntries);
+
+	private static void ClippingChecks() {
+		var r = new RecordFacts { Title = "Night Train", Position = 8, Previous = 0, WeeksOnChart = 12, Peak = 2 };
+		var text = TradePressPhrases.DescribeRecord(r);
+		Gate(text.Contains("returns") && !text.Contains("new entr"), "reentry", text);
+		r.ListName = "Country";
+		r.Previous = 15;
+		text = TradePressPhrases.DescribeRecord(r);
+		Gate(text.Contains("Country") && !text.Contains("Hot 100") && !text.Contains("No. 2"), "list-isolation", text);
+		r.ListName = null;
+		r.Album = true;
+		r.FeaturedCut = "First Light";
+		r.Writers.Add("Wrong Credit");
+		text = TradePressPhrases.DescribeRecord(r);
+		Gate(text.Contains("First Light") && text.Contains("LP chart") && !text.Contains("Wrong Credit"), "lp-credit", text);
+		r.Position = 1;
+		r.Displaced = "Last Call";
+		text = TradePressPhrases.DescribeRecord(r);
+		Gate(text.Contains("Last Call"), "new-leader", text);
+	}
+
 	private static void Records(Random rng, int samples) {
 		Console.WriteLine("RECORD BLURBS");
 		var recs = Enumerable.Range(0, samples).Select(i => RandomRecord(rng, i)).ToList();
 		var texts = recs.Select(r => TradePressPhrases.DescribeRecord(r)).ToList();
 		for (int i = 0; i < recs.Count; i++) CheckRecord(recs[i], texts[i]);
 		// Sentences, not whole blurbs: how often does a given body sentence recur across the census?
-		var sentences = texts.SelectMany(t => t.Split(". ", StringSplitOptions.RemoveEmptyEntries).Skip(1)).ToList();
+		var sentences = texts.SelectMany(t => Sentences(t).Skip(1)).ToList();
 		Console.WriteLine($"  distinct body sentences: {sentences.Distinct().Count()} (old pools: 24 fixed lines + 4 controversy lines)");
-		Console.WriteLine($"  most common body sentence covers {sentences.GroupBy(s => s).Max(g => g.Count()) / (double)texts.Count:P1} of blurbs");
-		Console.WriteLine($"  blurbs with no body sentence: old {recs.Count(r => OldRecord(r).Split(' ').Length <= 6 && !OldRecord(r).Contains('+') && !OldRecord(r).Contains('-')) / (double)recs.Count:P1}, new {texts.Count(t => t.Count(c => c == '.') <= 1) / (double)texts.Count:P1}");
+		Console.WriteLine("  most repeated: " + string.Join(" | ", sentences.GroupBy(s => s).OrderByDescending(g => g.Count()).Take(4).Select(g => $"{g.Count()}x {g.Key}")));
+		Console.WriteLine($"  most common body sentence covers {sentences.GroupBy(s => s).Select(g => g.Count()).DefaultIfEmpty().Max() / (double)texts.Count:P1} of blurbs");
+		Console.WriteLine($"  blurbs with no body sentence: old {recs.Count(r => OldRecord(r).Split(' ').Length <= 6 && !OldRecord(r).Contains('+') && !OldRecord(r).Contains('-')) / (double)recs.Count:P1}, new {texts.Count(t => Sentences(t).Length <= 1) / (double)texts.Count:P1}");
 		Console.WriteLine("  samples:");
 		foreach (var t in texts.Take(5)) Console.WriteLine("    " + t);
 		Console.WriteLine();
@@ -238,7 +264,7 @@ public static class Program {
 			Gate(!t.Contains("Together since") && !t.Contains("Working since") || a.FormedYear > 0, "act-formed", t);
 			Gate(!t.Contains("industry is watching"), "act-watching", t);
 		}
-		var sentences = texts.SelectMany(t => t.Split(". ", StringSplitOptions.RemoveEmptyEntries)).ToList();
+		var sentences = texts.SelectMany(t => Sentences(t)).ToList();
 		Console.WriteLine($"  distinct sentences: {sentences.Distinct().Count()}; identical whole files: {texts.Count - texts.Distinct().Count()} of {texts.Count}");
 		foreach (var t in texts.Take(3)) Console.WriteLine("    " + t);
 	}

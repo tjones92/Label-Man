@@ -12,7 +12,7 @@ using Godot;
 ///   they hold (<see cref="Musician.wealth"/>), plus, for a day-job act, what its people have put aside from their jobs (a
 ///   half-year at $2 a member a week), less what it has spent on demos with you; it only books a demo
 ///   costing at most two-thirds of that. Nothing is invented and nothing in the act's own state is changed.
-/// - <b>The ask</b> is in person, between sets, while the act is on a bill in your town (1h). The answer reads the
+/// - <b>The ask</b> is in person, between sets, while the act is on a bill in your town (30 min). The answer reads the
 ///   label's reputation, whether the act wants a record, whether your acts' people know theirs, whether you've heard
 ///   them, and how big the bill is against what they have. A no stands for a quarter.
 /// - <b>The quote</b> is the cheapest free local room (the studio sheet's own rooms, rates and booked-solid calendar) for
@@ -36,7 +36,7 @@ public partial class PlayerDesk {
 
 	public const int DemoHours = MinSessionHours;
 	public const int DemoStartHour = 10;
-	public const int DemoOfferHours = 1;
+	public const int DemoOfferMinutes = 30;
 	public const float DemoProducerFee = 20f;
 	public const float DemoDubCost = 20f;
 	public const int DemoLeadDays = 3;
@@ -194,8 +194,8 @@ public partial class PlayerDesk {
 		var prospect = DemoProspects(CurrentCityId).FirstOrDefault(p => p.Act.artistId == artistId);
 		if (act == null || prospect.Act == null) { message = "They're not on a bill in town tonight."; return false; }
 		if (prospect.Block != null) { message = prospect.Block; return false; }
-		if (!Require(DemoOfferHours, out message)) return false;
-		Spend(DemoOfferHours);
+		if (!RequireMinutes(DemoOfferMinutes, out message)) return false;
+		SpendMinutes(DemoOfferMinutes);
 		var quote = DemoQuoteFor(act);
 		float chance = DemoAcceptChance(act, quote);
 		if (GameRandom.Randf() >= chance) {

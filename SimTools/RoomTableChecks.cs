@@ -40,7 +40,7 @@ public partial class RoomTableChecks : Node {
 			Check(desk.PassTime(desk.HoursUntil(PlayerDesk.BookerFromHour), out _) && clock.CurrentHour == PlayerDesk.BookerFromHour, "Wait for the booker");
 			float chance = desk.TableRightsChance(club);
 			Check(chance >= .05f && chance <= .85f && Math.Abs(chance - .20f) < .001f, $"A label that never played the club starts at the base chance ({chance:F2})");
-			Check(desk.AskForTableRights(club.Id, out var answer) && clock.CurrentHour == PlayerDesk.BookerFromHour + PlayerDesk.TableRightsHours, "Ask takes an hour: " + answer);
+			Check(desk.AskForTableRights(club.Id, out var answer) && desk.NowMinute == PlayerDesk.BookerFromHour * 60 + PlayerDesk.TableRightsMinutes, "Ask takes a quarter hour: " + answer);
 			var asked = desk.LastTableRightsAsk(club.Id);
 			Check(asked != null && Math.Abs(asked.Cut - PlayerDesk.RoomTableCut(club.Kind)) < .001f, "The answer and its cut are recorded");
 			Check(!desk.AskForTableRights(club.Id, out var again) && (asked.Granted ? again.Contains("already have") : again.Contains("said no")), "Asking again: " + again);

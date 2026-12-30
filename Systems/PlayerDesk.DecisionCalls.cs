@@ -114,7 +114,7 @@ public partial class PlayerDesk {
 		var clock = TimeManager.Instance;
 		from = Math.Max(from, clock.WorkdayStartHour * 60);
 		if (call.Day == SceneDay) from = Math.Max(from, NowMinute + 1);
-		cutoff = Math.Min(cutoff, clock.HardStopHour * 60);
+		cutoff = Math.Min(cutoff, clock.NightStartHour * 60);
 		to = Math.Min(to, cutoff - PickUpMinutes);
 		if (to <= from) return;
 

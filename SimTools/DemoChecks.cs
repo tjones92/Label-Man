@@ -65,8 +65,8 @@ public partial class DemoChecks : Node {
 				$"Dub ${quote.DubCost}, fee ${quote.Fee}: ${quote.Gross:F2} gross, inside the $35-100 reference");
 
 			// The pitch: an hour at the bar, then their answer.
-			float cash0 = label.cashReserves; int hour0 = clock.CurrentHour;
-			Check(desk.OfferDemo(act.artistId, out var answer) && clock.CurrentHour == hour0 + PlayerDesk.DemoOfferHours, "The pitch takes an hour: " + answer);
+			float cash0 = label.cashReserves; int minute0 = desk.NowMinute;
+			Check(desk.OfferDemo(act.artistId, out var answer) && desk.NowMinute == minute0 + PlayerDesk.DemoOfferMinutes, "The pitch takes half an hour: " + answer);
 			Check(Near(label.cashReserves, cash0), "No money moves at the pitch, yes or no");
 			var job = desk.DemoJobs.FirstOrDefault(j => j.ArtistId == act.artistId);
 			if (job == null) {

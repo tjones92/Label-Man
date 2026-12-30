@@ -106,7 +106,7 @@ public partial class PlayerDesk {
 
 		foreach (var s in scoutingKnowledge.Approaches?.Where(a => a.ArtistId == artist.artistId).SelectMany(a => a.Steps ?? new())
 			.Where(s => s?.BluffFoundOutDay != null) ?? Enumerable.Empty<ScoutingApproachStep>())
-			r.Contacts.Add(new() { Kind = RegardSourceKind.FoundOutBluff, Day = s.BluffFoundOutDay.Value, Points = -2 });
+			r.Contacts.Add(new() { Kind = RegardSourceKind.FoundOutBluff, Day = s.BluffFoundOutDay.Value, Points = s.BluffOwnedUp ? -1 : -2 });
 
 		var good = r.Contacts.Where(c => c.Points > 0 && c.Day <= today).ToList();
 		r.LastContactDay = good.Count == 0 ? -1 : good.Max(c => c.Day);

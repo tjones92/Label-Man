@@ -206,8 +206,8 @@ public partial class PlayerDesk {
 		if (lien?.Holder != LienHolder.Winters || lien.ChequeStub != ChequeStubStage.Found || IsGameOver) { message = "There's no unread stub on the desk."; return false; }
 		if (!AtHome) { message = "The stub is at the office."; return false; }
 		if (EffectiveInstinct(ExecutiveVoice.Suit) < WintersChequeStubSuit) { message = $"It's a cheque stub. The Suit needs {WintersChequeStubSuit} to see what's wrong with it."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(15, out message)) return false;
+		SpendMinutes(15);
 		ReadChequeStubNow();
 		message = ChequeStubReadLine;
 		Note(message);

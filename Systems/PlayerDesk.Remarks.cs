@@ -44,6 +44,8 @@ public partial class PlayerDesk {
 
 	/// <summary>A date at the console is over, printed or scrapped.</summary>
 	internal void StudioDateRemarks(PendingSession session) {
+		if (session?.Room?.Id != null && session.Room.Id == OwnedRoomId && OfficeCrew(OfficeRole.Engineer) is { Paused: false } own)
+			NoticedAtSession(ArtistManager.Instance?.GetArtist(session.ArtistId), own.Name, session.ParticipantIds, session.SessionId);
 		if (!BandLife.RehearsalRoom || session == null) return;
 		SimulatedArtist act = ArtistManager.Instance?.GetArtist(session.ArtistId);
 		if (act == null || act.labelId != Label?.labelId) return;
@@ -127,6 +129,8 @@ public partial class PlayerDesk {
 		if (said == null) return null;
 		AddRemark(new ActRemark { ArtistId = act.artistId, Day = SceneDay, Source = RemarkSource.Booker, From = room.ContactName,
 			RoomId = room.Id, Text = said, Sets = now.Sets, Arrivals = now.Arrivals, Stayed = now.Stayed });
+		bool thinning = last is { Sets: > 0 } && said.Contains("drift to the bar", StringComparison.Ordinal);
+		if (BookerConfides(room, act, thinning) is { } aside) said += " " + aside;
 		return $"{room.ContactName}: \"{said}\"";
 	}
 }

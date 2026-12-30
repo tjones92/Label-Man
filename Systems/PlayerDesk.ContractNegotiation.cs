@@ -15,7 +15,7 @@ using Godot;
 // ============================================================================================
 public partial class PlayerDesk : Node {
 
-	public const int NegotiationRoundHours = ActionCosts.QuickMeeting;   // 2h to table, sweeten, promise, or hold firm
+	public const int NegotiationRoundMinutes = 45;   // to table, sweeten, promise, or hold firm
 	private const int ForcedWalkCooldownDays = 10;                       // patience exhausted on a NEW signing -- give it time
 
 	/// <summary>The live renewal in progress, if any -- held here (not the UI) so it survives a
@@ -345,8 +345,8 @@ public partial class PlayerDesk : Node {
 	// ========================================================================================
 
 	/// <summary>Puts a concrete offer on the table for a Firm/Hardball act. Costs
-	/// <see cref="NegotiationRoundHours"/> every time, win or not -- a Hardball act with several
-	/// rounds genuinely eats a day, where a Pushover signing stays the flat <see cref="SignHours"/>.</summary>
+	/// <see cref="NegotiationRoundMinutes"/> every time, win or not -- a Hardball act with several
+	/// rounds genuinely eats a day, where a Pushover signing stays the flat <see cref="PushoverSignMinutes"/>.</summary>
 	public bool TableOffer(ContractTalk talk, float advance, float royaltyRate, int termYears, int singlesObligation,
 			bool labelOwnsPublishing, bool artistCreativeControl, out string message) {
 		message = "";
@@ -366,7 +366,7 @@ public partial class PlayerDesk : Node {
 			talk.ask.NegotiationDifficulty, talk.ask.Manager, talk.ask.ManagerName, talk.ask.DemandSummary);
 		talk.draftOffer = offer;
 		talk.finePrintCost = FinePrintCost(talk.Artist.artistId);
-		if (!Require(NegotiationRoundHours, out message)) return false;
+		if (!RequireMinutes(NegotiationRoundMinutes, out message)) return false;
 		if (!Label.CanAffordToSign(advance)) {
 			float reserve = Label.SigningReserve();
 			float after = Label.cashReserves - advance;
@@ -375,7 +375,7 @@ public partial class PlayerDesk : Node {
 		}
         if (!CanAffordCommitments(talk, advance, out message)) return false;
 
-		Spend(NegotiationRoundHours);
+		SpendMinutes(NegotiationRoundMinutes);
 		talk.roundsPlayed++;
 		talk.lastOffer = offer;
 		talk.draftOffer = null;
@@ -489,8 +489,8 @@ public partial class PlayerDesk : Node {
         if (!CurrentTalk(talk, out message)) return false;
 		if (!Label.CanAffordToSign(CurrentOffer(talk).Advance)) { message = "The label cannot afford the current offer. Change the terms before holding firm."; return false; }
         if (!CanAffordCommitments(talk, CurrentOffer(talk).Advance, out message)) return false;
-		if (!Require(NegotiationRoundHours, out message)) return false;
-		Spend(NegotiationRoundHours);
+		if (!RequireMinutes(NegotiationRoundMinutes, out message)) return false;
+		SpendMinutes(NegotiationRoundMinutes);
         if (!CurrentTalk(talk, out message) || !CurrentContractCash(CurrentOffer(talk), out message)) { Changed?.Invoke(); return false; }
 
 		if (guitarArgument) Note(grounded ? "The Suit cited the Hot 100 and re-tabled the regional offer." : "The Suit bluffed and re-tabled the regional offer.");
@@ -659,7 +659,7 @@ public partial class PlayerDesk : Node {
 	// ========================================================================================
 
 	/// <summary>Everything that actually happens when a NEW contract is signed, shared by the
-	/// Pushover path (<see cref="OfferContract"/>, which spends the flat SignHours up front) and a
+	/// Pushover path (<see cref="OfferContract"/>, which spends the flat PushoverSignMinutes up front) and a
 	/// negotiated close (<see cref="FinalizeSign"/>, where the hours were already spent one round at
 	/// a time).</summary>
 	private bool FinalizeSigning(Prospect prospect, ContractTermSheet sheet, out string message) {
@@ -707,7 +707,7 @@ public partial class PlayerDesk : Node {
 			$"{(sheet.LabelOwnsPublishing ? "" : ", artist keeps publishing")}.");
 		message = $"Signed {prospect.Artist.stageName}." + (underAsk >= GrudgeNoticeFloor
 			? " They took the cheap deal, and they'll remember it when the paper comes up for renewal." : "");
-        if (cancelledScouting) message += " Their scouting appointment is cancelled now that they're on the label; the book has the details.";
+        if (cancelledScouting) message += " Their scouting appointment is cancelled now that they're on the label; your diary has the details.";
         RememberScoutingBusinessStatement(prospect, "agreement", ScoutingBusinessStatementKind.Agreement,
             "The deal completed: " + ScoutingTermsText(ScoutingStatedTerms.From(sheet)), sheet);
         RecordSigningMoment(prospect.Artist, sheet, underAsk);
@@ -765,7 +765,7 @@ public partial class PlayerDesk : Node {
 	}
 
 	/// <summary>The Pushover renewal: set the terms, put new paper in front of them, done. Cheaper
-	/// than a first signing (<see cref="NegotiationRoundHours"/>, not the full <see cref="SignHours"/>)
+	/// than a first signing (<see cref="NegotiationRoundMinutes"/>, not a whole afternoon)
 	/// -- you already know this act, this is paperwork, not due diligence.</summary>
 	public bool RenewContract(SimulatedArtist artist, float advance, float royaltyRate, int termYears, int singlesObligation,
 			bool labelOwnsPublishing, bool artistCreativeControl, out string message) {
@@ -783,10 +783,10 @@ public partial class PlayerDesk : Node {
 			Mathf.Clamp(termYears, 1, 7), Mathf.Clamp(singlesObligation, 0, 30), labelOwnsPublishing, artistCreativeControl,
 			ask.NegotiationDifficulty, ask.Manager, ask.ManagerName, ask.DemandSummary);
 		PendingRenewal.Draft = sheet;
-		if (!Require(NegotiationRoundHours, out message)) return false;
+		if (!RequireMinutes(NegotiationRoundMinutes, out message)) return false;
 		// The same floor a first signing has. You know this act, so the counter names the floor itself, unfogged.
 		if (!ClearsPushoverFloor(ask, sheet, out PushoverShortfall shortfall, ReadContractOutlook(artist, renewal: true).Credit - FinePrintCost(artist.artistId))) {
-			Spend(NegotiationRoundHours);
+			SpendMinutes(NegotiationRoundMinutes);
 			if (!CurrentRenewal(artist, out message)) { Changed?.Invoke(); return false; }
 			var counter = new ContractTermSheet(shortfall.Advance ? shortfall.MinAdvance : sheet.Advance,
 				shortfall.Royalty ? shortfall.MinRoyalty : sheet.RoyaltyRate, shortfall.Term ? shortfall.MaxTerm : sheet.TermYears,
@@ -805,7 +805,7 @@ public partial class PlayerDesk : Node {
 			return false;
 		}
 
-		Spend(NegotiationRoundHours);
+		SpendMinutes(NegotiationRoundMinutes);
 		if (!FinalizeRenewal(artist, sheet, ask, out message)) { Changed?.Invoke(); return false; }
 		PendingRenewal = null;
 		Changed?.Invoke();

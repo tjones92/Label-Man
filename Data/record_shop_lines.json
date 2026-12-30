@@ -287,6 +287,21 @@
       "slot": "pass",
       "conditions": { "reason": "airplay" },
       "text": "Come back when a station's played it and somebody might walk in knowing the title"
+    },
+    {
+      "id": "hold_boxes",
+      "slot": "acetate_hold",
+      "text": "Put me down for some. You get your money when the boxes are inside my door."
+    },
+    {
+      "id": "hold_late",
+      "slot": "acetate_hold",
+      "text": "Hold some for me. If the plant runs late, tell me before the kids quit asking."
+    },
+    {
+      "id": "hold_write_down",
+      "slot": "acetate_hold",
+      "text": "That one I can sell. Write me down, and don't make me chase you for it."
     }
   ]
 }

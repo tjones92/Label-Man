@@ -104,7 +104,7 @@ public partial class PlayerDesk {
         var t = step.Offered[choice];
         if (t.Day < SceneDay || t.Day == SceneDay && t.Minute <= NowMinute) { message = "That time has gone."; return false; }
         step.Day = t.Day; step.Minute = t.Minute;
-        message = $"In the book: {BookLine(step)}.";
+        message = $"In your diary: {BookLine(step)}.";
         Note(message);
         Changed?.Invoke();
         return true;

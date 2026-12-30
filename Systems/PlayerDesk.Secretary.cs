@@ -53,12 +53,17 @@ public partial class PlayerDesk {
 	public int RecentLostRepeatCopies => secretary.RepeatOrders.Where(e => e.Lost && SceneDay - e.Day < RepeatOrderEvidenceDays).Sum(e => e.Quantity);
 	public float OfficeFinalWagesOwed => secretary.FinalWagesOwed;
 
-	public void DismissSecretary() {
-		if (OfficeEmployee == null || !RequireOfficeStaffAction(out _)) return;
+	public void DismissSecretary() => DismissSecretary(out _);
+	public bool DismissSecretary(out string message) {
+		if (OfficeEmployee == null) { message = "There's nobody at the desk to release."; return false; }
+		if (!RequireOfficeStaffAction(out message)) return false;
+		string name = OfficeEmployee.Person.Name;
 		AdvanceOfficeWork(OfficeNow);
 		EndFrontDesk("was released");
 		Note("The desk will be empty while you're on the road. Any unfinished mailing stays in the office.");
+		message = secretary.FinalWagesOwed > 0 ? $"{name} has been released. You owe ${secretary.FinalWagesOwed:F2} in final wages." : $"{name} has been released and paid up.";
 		Changed?.Invoke();
+		return true;
 	}
 
 	public void FileSecretarySlip(string id) {

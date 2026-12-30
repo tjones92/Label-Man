@@ -2,10 +2,14 @@ using Godot;
 using System;
 using System.Collections.Generic;
 
-/// <summary>Short, original office sounds. Each material has its own resonances and friction spectrum.</summary>
+/// <summary>Recorded office cues with procedural fallbacks for missing samples.</summary>
 public static class OfficeFoley {
 	private const int Rate = 32000;
 	private static readonly Dictionary<string, AudioStreamWav> Cache = new();
+	private static readonly HashSet<string> SampleKeys = new(StringComparer.Ordinal) {
+		"ashtray", "calendar", "card", "clock", "dial", "door", "drawer-close", "drawer-open",
+		"folder", "knock", "match", "paper", "receiver", "ring"
+	};
 	private static readonly Random Variation = new(1960); // Never advance the simulation's random stream.
 
 	public static AudioStreamPlayer Play(Node host, string sound, float volumeDb = -4f) {
@@ -20,8 +24,15 @@ public static class OfficeFoley {
 		return player;
 	}
 
+	internal static AudioStreamWav LoadSample(string key) {
+		string path = $"res://UI/Office/foley/{key}.wav";
+		return ResourceLoader.Exists(path) ? GD.Load<AudioStreamWav>(path) : null;
+	}
+
 	internal static AudioStreamWav Get(string key) {
 		if (Cache.TryGetValue(key, out var stream)) return stream;
+		if (SampleKeys.Contains(key) && LoadSample(key) is { } sample)
+			return Cache[key] = sample;
 		var s = new Sound(key == "ring" ? 2.12f : 1.25f);
 		switch (key) {
 			case "knock":
@@ -103,6 +114,14 @@ public static class OfficeFoley {
 				s.Rub(0, .102f, .44f, .13f, .68f);
 				s.Click(.069f, .32f);
 				s.Wood(.079f, .17f, 354);
+				break;
+			case "match":
+				// A kitchen match: the scrape, the flare, then the flame settling.
+				s.Rub(0, .16f, .62f, .19f, .88f);
+				s.Click(.128f, .24f);
+				s.Rub(.12f, .34f, .95f, .035f, .52f);
+				s.Rub(.26f, .72f, .34f, .012f, .16f);
+				for (int i = 0; i < 9; i++) s.Click(.36f+i*.061f, .05f);
 				break;
 			case "paper":
 				s.Leaf(0, .87f);

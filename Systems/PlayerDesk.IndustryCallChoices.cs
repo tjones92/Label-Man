@@ -43,13 +43,13 @@ public partial class PlayerDesk {
 	private static int DecisionActionMinutes(DecisionCallSaveData call, DecisionCallChoice choice) {
 		if (choice == DecisionCallChoice.Decline) return 0;
 		return call.Kind switch {
-			DecisionCallKind.TradeAd => ActionCosts.Paperwork * 60,
+			DecisionCallKind.TradeAd => TradePaperMinutes,
 			DecisionCallKind.SongPlugger => call.Auditioned ? 60 : 20,
 			DecisionCallKind.CustomPressing => CustomPressMinutes,
 			DecisionCallKind.TeenAudition => 60,
 			DecisionCallKind.TitleStrips => 30,
 			DecisionCallKind.BootlegAlert when choice == DecisionCallChoice.ContactDistributors => 30,
-			DecisionCallKind.BootlegAlert when choice == DecisionCallChoice.TakeMasterOffer => MasterSignHours * 60,
+			DecisionCallKind.BootlegAlert when choice == DecisionCallChoice.TakeMasterOffer => MasterSignMinutes,
 			_ => 0
 		};
 	}
@@ -143,7 +143,7 @@ public partial class PlayerDesk {
 			SourceName = "Office audition", RoomName = "Your office", PersonIds = voices.Select(v => v.personId).ToList(),
 			OccurredDay = SceneDay, AcquiredDay = SceneDay, AcquiredMinute = NowMinute, StartMinute = start, EndMinute = NowMinute,
 			Coverage = .55f, Interpretation = read, Conditions = "One song under office conditions.", Credibility = "short private audition" });
-		message = $"You heard {act.stageName}. {AxisDescription(read.Vocals ?? read.Execution)}. The audition is in the scouting notebook.";
+		message = $"You heard {act.stageName}. {AxisDescription(read.Vocals ?? read.Execution)}. Their card is in the box.";
 		return true;
 	}
 

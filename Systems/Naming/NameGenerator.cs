@@ -66,7 +66,7 @@ public partial class NameGenerator : Node {
 			Main = ((DeterministicRandom)_rng).CaptureState(), Acts = ((DeterministicRandom)_actRng).CaptureState(),
 			Titles = ((DeterministicRandom)_titleRng).CaptureState(),
 			Albums = ((DeterministicRandom)_albumRng).CaptureState(), Labels = ((DeterministicRandom)_labelRng).CaptureState(),
-			Uniqueness = _engine.CaptureUniqueness()
+			Uniqueness = _engine.CaptureUniqueness(), LabelCores = _acts.CaptureLabelCores()
 		};
 	}
 
@@ -77,6 +77,7 @@ public partial class NameGenerator : Node {
 		_titleRng = DeterministicRandom.RestoreState(saved.Titles);
 		_albumRng = DeterministicRandom.RestoreState(saved.Albums); _labelRng = DeterministicRandom.RestoreState(saved.Labels);
 		_engine.RestoreUniqueness(saved.Uniqueness);
+		_acts.RestoreLabelCores(saved.LabelCores);
 	}
 
 	// Load in _EnterTree (not _Ready): later autoloads (e.g. ChartManager) generate labels during
@@ -293,7 +294,9 @@ public partial class NameGenerator : Node {
 		if (_engine == null) return GenerateSongTitle(genre, year);
 		int roll = _rng.Next(5);
 		if (roll == 0)
-			return _rng.Chance(0.3) ? $"{aSideTitle} (Instrumental)" : GenerateInstrumentalTitle(genre, year);
+			return _rng.Chance(0.3) && !string.IsNullOrWhiteSpace(aSideTitle)
+				&& !aSideTitle.TrimEnd().EndsWith("(Instrumental)", System.StringComparison.OrdinalIgnoreCase)
+				? $"{aSideTitle} (Instrumental)" : GenerateInstrumentalTitle(genre, year);
 		if (roll == 2) {
 			var ctx = MakeContext(genre, year, ArtistType.Unknown);
 			return _engine.ExpandOnce("bSide", ctx);
@@ -407,12 +410,12 @@ public partial class NameGenerator : Node {
 	public string GenerateBandMemberName(Genre genre, bool isFemale, string bandEthnicity = null) {
 		if (_engine == null) return "Member";
 		var ctx = MakeContext(genre, 1963, ArtistType.Unknown, _actRng);
-		bool isBlack = bandEthnicity == "black" || (ActNaming.IsAfricanAmericanGenre(genre) && _actRng.Chance(0.8));
-		bool isItalian = bandEthnicity == "italian" || (ActNaming.IsEastCoastGenre(genre) && !isBlack && _actRng.Chance(0.3));
-		bool isBritish = genre == Genre.BritishInvasion || bandEthnicity == "british";
-		string ethnicity = isBlack ? "black" : "white";
+		bandEthnicity ??= RollBandEthnicity(genre);
+		bool isItalian = bandEthnicity == "italian";
+		bool isBritish = bandEthnicity == "british";
+		string ethnicity = bandEthnicity is "black" or "hispanic" ? bandEthnicity : "white";
 		ctx.TagSets["name"] = new List<string> { isFemale ? "female" : "male", ethnicity };
-		string surname = isItalian ? (_actRng.Chance(0.5) ? "italian" : "generic")
+		string surname = ethnicity == "hispanic" ? "hispanic" : isItalian ? (_actRng.Chance(0.5) ? "italian" : "generic")
 					   : isBritish ? (_actRng.Chance(0.6) ? "british" : "generic") : "generic";
 		ctx.TagSets["surname"] = new List<string> { surname };
 		return _engine.ExpandOnce("bandMember", ctx);

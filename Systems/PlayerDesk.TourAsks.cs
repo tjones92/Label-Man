@@ -29,14 +29,14 @@ public partial class PlayerDesk {
 	private bool CanSay(Tour t, out string message) {
 		if (t == null || t.Status != TourStatus.Offered) { message = "That offer has been answered."; return false; }
 		if (t.Asked) { message = "You've had your say on this one."; return false; }
-		return Require(1, out message);
+		return RequireMinutes(TourWordMinutes, out message);
 	}
 
 	public bool AskRoute(Tour t, string placeId, out string message) {
 		if (!CanSay(t, out message)) return false;
 		if (!RouteCanChange(t)) { message = "The route goes with the bill. There's nothing to move."; return false; }
 		if (!RouteChoices(t).Contains(placeId)) { message = "That's too far out of the way to ask."; return false; }
-		Spend(1);
+		SpendMinutes(TourWordMinutes);
 		t.Asked = true; t.Wish = TourWish.Route; t.AskPlaceId = placeId;
 		message = $"You ask them to bring it through {TourTown(placeId)}.";
 		Changed?.Invoke();
@@ -46,7 +46,7 @@ public partial class PlayerDesk {
 	public bool AskFreeDate(Tour t, int day, out string message) {
 		if (!CanSay(t, out message)) return false;
 		if (t.Dates.Count < 2 || t.Dates.All(d => d.Day != day)) { message = "There's no date that day to leave out."; return false; }
-		Spend(1);
+		SpendMinutes(TourWordMinutes);
 		t.Asked = true; t.Wish = TourWish.FreeDate; t.AskDay = day;
 		message = $"You ask them to leave {LocalSceneRoomService.Date(day).ToShortString()} free.";
 		Changed?.Invoke();
@@ -108,8 +108,8 @@ public partial class PlayerDesk {
 		float cost = RoadCosts(t);
 		if (cost <= 0f) { message = "There's nothing left to pay for."; return false; }
 		if (Label.cashReserves < cost) { message = $"That's ${cost:N0}, and you don't have it."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(TourErrandMinutes, out message)) return false;
+		SpendMinutes(TourErrandMinutes);
 		t.Help = help;
 		if (t.Status == TourStatus.Booked) message = PayTheirWayNow(a, t);
 		else message = help == RoadHelp.Gift ? $"You say you'll cover their rooms and gas, about ${cost:N0}."

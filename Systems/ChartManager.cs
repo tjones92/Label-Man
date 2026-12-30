@@ -1727,16 +1727,21 @@ public partial class ChartManager : Node {
 		if (MediaDemand.Active && MediaAtmosphereService.HasDemandRequests) ApplyMediaDemand(intentsByRegion, year);
 		var clearingProfileStart = SimulationPerformanceProfiler.Begin();
 		var summariesByRegion = new Dictionary<string, MarketClearingRegionalSummary>(StringComparer.Ordinal);
+		var unseasonalBaseByRegion = new Dictionary<string, int>(StringComparer.Ordinal);
+		float singleCapMult = MarketSeasonality.GetSingleCapacityMultiplier(year, month, triggerEvents);
+		float albumCapMult = MarketSeasonality.GetAlbumCapacityMultiplier(year, month, triggerEvents);
 		// Stage A: retain the accepted common local clearing unchanged.
 		foreach (MarketRegion region in allRegions) {
 			List<MarketIntent> intents = intentsByRegion[region.regionId];
-			int baseCapacity = Mathf.Max(0, Mathf.RoundToInt(region.EconomicPopulation * 1_000_000f * region.GetBuyingPopulationPercentage()
+			int unseasonalBaseCapacity = Mathf.Max(0, Mathf.RoundToInt(region.EconomicPopulation * 1_000_000f * region.GetBuyingPopulationPercentage()
 				* WeeklyRegionalPurchaseCapacityMultiplier));
+			unseasonalBaseByRegion[region.regionId] = unseasonalBaseCapacity;
+			int baseCapacity = Mathf.Max(0, Mathf.RoundToInt(unseasonalBaseCapacity * singleCapMult));
 			float albumChannelMaturity = AlbumModel.GetRetailFulfillmentMaturity(year);
 			float albumEra = region.GetAlbumDemandEraProgress(year);
 			float albumChannelShare = albumChannelMaturity *
 				(AlbumChannelShareEraC0 + AlbumChannelShareEraC1 * albumEra + AlbumChannelShareEraC2 * albumEra * albumEra);
-			int albumChannelCapacity = Mathf.RoundToInt(baseCapacity * albumChannelShare);
+			int albumChannelCapacity = Mathf.RoundToInt(unseasonalBaseCapacity * albumChannelShare * albumCapMult);
 			if (RecordClubChannel.HoldUnits) albumChannelCapacity = RecordClubChannel.HeldAlbumChannelCapacity(albumChannelCapacity,
 				NationalAlbumChannelCapacity(allRegions, year), year);
 			int capacity = baseCapacity + albumChannelCapacity;
@@ -1842,12 +1847,13 @@ public partial class ChartManager : Node {
 				}
 			}
 			// --lp-purse-adult-weight: the national LP purse, shared out by adult buyers instead of each region's singles purse.
+			// Read the unseasonal base capacity so album purses carry album seasonality (0.75-1.35), not single seasonality.
 			var adultPurses = RetailPurchaseEnvelope.AdultWeighted
-				? RetailPurchaseEnvelope.AdultWeightedBudgets(allRegions, region => summariesByRegion[region.regionId].BasePurchaseCapacity, year) : null;
+				? RetailPurchaseEnvelope.AdultWeightedBudgets(allRegions, region => unseasonalBaseByRegion[region.regionId], year) : null;
 			RackJobberChannel.ClearWeek(allRecords, allRegions, GetLabelById, currentChartWeek, year, month, triggerEvents,
 				(record, region) => pending[region].GetValueOrDefault(record),
-				region => adultPurses != null ? adultPurses[region]
-					: RetailPurchaseEnvelope.AlbumBudget(summariesByRegion[region].BasePurchaseCapacity, year), AllocateStoreCohort);
+				region => Mathf.RoundToInt((adultPurses != null ? adultPurses[region]
+					: RetailPurchaseEnvelope.AlbumBudget(unseasonalBaseByRegion[region], year)) * albumCapMult), AllocateStoreCohort);
 			foreach (var (region, intents) in intentsByRegion) {
 				var summary = summariesByRegion[region];
 				void RemoveStore(MarketIntent intent, int remove) {
@@ -3264,37 +3270,20 @@ public partial class ChartManager : Node {
 				record.weeksOnChart++;
 			}
 
-			// Update peak - ONLY if actually on chart
-			if (newPosition > 0 && newPosition <= publishedChartSize) {
-				if (record.peakPosition == 0 || newPosition < record.peakPosition) {
-					record.peakPosition = newPosition;
-				}
-			}
+			int previousPeak = record.peakPosition;
+			if (previousPeak == 0 || newPosition < previousPeak) record.peakPosition = newPosition;
 
-			// Hit #1 for first time
-			if (newPosition == 1 && record.lastWeekPosition != 1) {
-				if (triggerEvents) {
+			// A single settles each radio milestone once, even across separate chart runs.
+			if (triggerEvents && format == ReleaseFormat.Single) {
+				if (newPosition == 1 && previousPeak != 1) {
 					OnRecordHitNumberOne?.Invoke(record);
-					// Settle break-claims (radio doc c): reward stations that broke this record early,
-					// from the regions, before it was validated. Candidacy/reputation only -- no chart effect.
 					stationNetwork?.CreditStationsOnChartEntry(record, currentChartWeek, isNumberOne: true);
 				}
-			}
-			// First time reaching the top 10 (the other settlement milestone -- not chart entry, too noisy).
-			if (triggerEvents && newPosition <= 10 && (record.lastWeekPosition == 0 || record.lastWeekPosition > 10)) {
-				stationNetwork?.CreditStationsOnChartEntry(record, currentChartWeek, isNumberOne: false);
+				if (newPosition <= 10 && (previousPeak == 0 || previousPeak > 10))
+					stationNetwork?.CreditStationsOnChartEntry(record, currentChartWeek, isNumberOne: false);
 			}
 
-			// Update peak
-			if (record.peakPosition == 0 || newPosition < record.peakPosition) {
-				record.peakPosition = newPosition;
-			}
-
-			if (newPosition <= 10) {
-				record.weeksInTopTen++;
-			} else {
-				record.weeksInTopTen = Mathf.Max(0, record.weeksInTopTen - 1);
-			}
+			if (newPosition <= 10) record.weeksInTopTen++;
 
 			// Movement indicators
 			if (record.lastWeekPosition > 0) {
@@ -3325,6 +3314,7 @@ public partial class ChartManager : Node {
 			record.currentPosition = 0;
 			record.isBullet = false;
 			record.isAnchor = true;
+			record.isFastestRiser = record.isSteepestFaller = false;
 			if (triggerEvents) OnRecordLeftChart?.Invoke(record);
 		}
 	}

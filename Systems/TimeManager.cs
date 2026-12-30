@@ -17,7 +17,10 @@ public partial class TimeManager : Node {
 	[ExportGroup("Settings")]
 	[Export] private int workDayStartHour = 9;
 	[Export] private int workDayEndHour = 18;
-	[Export] private int maxOvertimeHours = 3;
+	/// <summary>The clock stops at 3 a.m.: a session or a club night can run that late.</summary>
+	[Export] private int maxOvertimeHours = 9;
+	/// <summary>Nine o'clock: counters and business lines are shut, and every hour past it costs double in the morning.</summary>
+	[Export] private int nightStartHour = 21;
 
 	private List<ScheduledEvent> scheduledEvents = new List<ScheduledEvent>();
 
@@ -29,6 +32,8 @@ public partial class TimeManager : Node {
 	public int HardStopHour => workDayEndHour + maxOvertimeHours;
 	public string RegularWorkdayEndTime => FormatHour(workDayEndHour);
 	public string HardStopTime => FormatHour(HardStopHour);
+	public int NightStartHour => nightStartHour;
+	public string NightStartTime => FormatHour(nightStartHour);
 	/// <summary>Minutes from now to the end of the day including overtime. The real budget a sub-hour
 	/// action is checked against.</summary>
 	public int MinutesRemainingWithOvertime =>
@@ -137,7 +142,30 @@ public partial class TimeManager : Node {
 
 	// An intercity bus may still be on the road after the desk's work has stopped.
 	internal bool CanBoardBus => currentHour * 60 + currentMinute <= workDayEndHour * 60;
-	internal void RideBus(int hours) => AdvanceMinutes(hours * 60);
+	internal void RideBus(int hours) {
+		int total = currentHour * 60 + currentMinute + hours * 60;
+		while (total >= 24 * 60 && !IsGameOver) {
+			int prevMonth = currentDate.month;
+			int prevYear = currentDate.year;
+			ProcessDayEnd();
+			currentDate = currentDate.NextDay();
+			total -= 24 * 60;
+			turningDepth++;
+			try {
+				if (currentDate.month != prevMonth) OnMonthChanged?.Invoke(currentDate);
+				if (currentDate.year != prevYear) OnYearChanged?.Invoke(currentDate);
+				if (IsGameOver) { OnGameEnded?.Invoke(); return; }
+				SceneEcosystemService.Advance(currentDate);
+				LocalSceneRoomService.EnsureCalendar(currentDate);
+				TriggerEventsForDate(currentDate);
+				OnDayStarted?.Invoke(currentDate);
+			} finally { turningDepth--; }
+		}
+		currentHour = total / 60;
+		currentMinute = total % 60;
+		LocalSceneRoomService.Advance(currentDate, currentHour);
+		OnHourChanged?.Invoke(currentHour);
+	}
 
 	private bool AdvanceMinutes(int minutes) {
 		int total = currentHour * 60 + currentMinute + minutes;

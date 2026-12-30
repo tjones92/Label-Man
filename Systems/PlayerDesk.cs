@@ -20,17 +20,17 @@ public partial class PlayerDesk : Node {
 	// Hour costs. These lean on ActionCosts so the desk stays on the same clock as the
 	// rest of the game rather than inventing a second economy of time.
 	public const int ScoutHours = ActionCosts.QuickMeeting;         // 2 -- catch a set with time left for a second look
-	public const int FollowUpHours = ActionCosts.QuickMeeting;      // 2 -- a second look and a talk
-	public const int SignHours = ActionCosts.LongMeeting;           // 6 -- a real sit-down (master deals); a Hardball negotiation reaches this in rounds
-	public const int PushoverSignHours = ActionCosts.QuickMeeting;  // 2 -- an easy act signs over one meeting, not 60% of a day
+	public const int FollowUpMinutes = 60;                          // a second look and a talk
+	public const int DistributionDealMinutes = 180;                 // making the rounds for a pressing-and-distribution deal
+	public const int PushoverSignMinutes = 45;                      // an easy act signs over one short meeting
 	public const int WriteHours = ActionCosts.Songwriting;          // 4 -- a writing session
-	public const int DistributionHours = ActionCosts.RegionalTravel;// 4 -- travel and pitch a house
-	public const int ScheduleHours = ActionCosts.Planning;          // 2 -- booking the release
+	public const int DistributionMinutes = 120;                     // travel and pitch a house
+	public const int ScheduleMinutes = 20;                          // booking the release
 	public const int TeachHours = ActionCosts.QuickMeeting;         // 2 -- sitting the act down to start a cover
-	public const int CommissionHours = ActionCosts.QuickMeeting;    // 2 -- putting the brief to a writer
+	public const int CommissionMinutes = 45;                        // putting the brief to a writer
 	public const int CommissionDeliveryDays = MaterialPreparationService.CommissionDeliveryDays;
 	public const float CommissionFee = MaterialPreparationService.CommissionFee;
-	public const int ArtistBuyInHours = ActionCosts.QuickMeeting;   // 2 -- sit the act down and hand off the cartons
+	public const int ArtistBuyInMinutes = 30;                       // sit the act down and hand off the cartons
 
 	// Inbound demand (directive §4): thresholds and pacing for "they called me." All read off real
 	// regional chart state (RecordRuntimeData.regionalData) and the player's own stop roster -- never a
@@ -65,7 +65,7 @@ public partial class PlayerDesk : Node {
 	// Directive §2.6 (A2): a one-stop buys BELOW dealer price (0.63), then marks up to resell to
 	// dealers and ops -- 0.58 was a dealer price wearing a one-stop's name (directive §5.6).
 	private const float OneStopUnitPrice = 0.52f;
-	private const int OneStopWarehouseVisitHours = ActionCosts.QuickMeeting; // 2 -- a real sit-down, not a counter pitch
+	public const int OneStopVisitMinutes = 45; // a sit-down, not a counter pitch
 	private const int OneStopPaymentTermWeeks = 5;               // "net 30-45" (days) once trusted; COD on the first carton
 	// Directive §4, R2: "exercisable within a window (~8-12 weeks)."
 	private const int OneStopReturnWindowWeeks = 10;
@@ -89,7 +89,6 @@ public partial class PlayerDesk : Node {
 	}
 
 	// UI-facing mirrors of the private constants above (PlayerDeskPanel needs the numbers, not the logic).
-	public static int OneStopVisitHours => OneStopWarehouseVisitHours;
 	public static int OneStopCartonMax => OneStopCartonMaxQty;
 	public static float OneStopUnitPriceForTest => OneStopUnitPrice;
 	public static int OneStopCartonDefault => OneStopCartonDefaultQty;
@@ -99,7 +98,7 @@ public partial class PlayerDesk : Node {
 	// actually brings in, and the promo man is a one-off project fee, not a retainer.
 	private const int RunnerUnlockReorderCount = 3;    // "persistent reorders in one city" -- successful Service calls, same town
 	private const int RunnerUnlockCallCities = 2;      // "inbound calls in two cities the same week"
-	public const int RunnerHandoffHours = ActionCosts.QuickMeeting; // 2 -- sit him down with a carton at the office
+	public const int RunnerHandoffMinutes = 15; // hand him a carton at the office
 	// 8-15% of his collections (directive §7); mid-band, taken directly off the net he brings in, the
 	// instant it lands -- "paid when the shop pays," never a separate payroll line.
 	private const float RunnerCommissionRate = 0.12f;
@@ -121,7 +120,7 @@ public partial class PlayerDesk : Node {
 		ProjectPromoTier.Small => 1, ProjectPromoTier.Medium => 2, ProjectPromoTier.Large => 3, _ => 1 };
 	private static float ProjectPromoTierEffectiveness(ProjectPromoTier tier) => tier switch {
 		ProjectPromoTier.Small => 0.30f, ProjectPromoTier.Medium => 0.45f, ProjectPromoTier.Large => 0.60f, _ => 0.30f };
-	public const int ProjectPromoHours = ActionCosts.QuickMeeting; // briefing the promo man
+	public const int ProjectPromoMinutes = 45; // briefing the promo man
 	public const int ProjectPromoWeeks = 2;                        // "1-2 weeks" -- the long end
 	// A local promo man, not connected muscle -- moderate cover, low severity-if-busted, unlike a mob-tied
 	// IndiePromoter. Only the duration differs from that class's own defaults otherwise.
@@ -646,7 +645,7 @@ public partial class PlayerDesk : Node {
 	public const int PlantCreditQuantity = 1000;
 	public const int PlantCreditTermWeeks = 10;
 	public const int PlantCreditDemandThreshold = 250;
-	public const int PlantCreditHours = ActionCosts.LongCall; // a real ask, not a form to fill out
+	public const int PlantCreditMinutes = 30; // a real ask, not a form to fill out
 
 	/// <summary>isRepress drops the lacquer setup -- the stampers cut for that title's first run are
 	/// already sitting at the plant, so a repress only pays for vinyl, sleeves/labels, and shipping.</summary>
@@ -1013,11 +1012,11 @@ public partial class PlayerDesk : Node {
 		if (station == null) { message = "No such radio station."; return false; }
 		MarketRegion here = CurrentRegion();
 		if (here == null || station.regionId != here.regionId) { message = "Take the acetate to a station in the market you're working."; return false; }
-		// Hand delivery is an hour across town, not across the region: a station in another town needs the drive
-		// first. (Playtest 2026-11-04: WLKP Atlanta took an hour from Memphis.)
+		// Hand delivery is a call across town, not across the region: a station in another town needs the drive
+		// first. (Playtest 2026-11-04: WLKP Atlanta was delivered from Memphis.)
 		if (!IsStationInCurrentTown(station)) { message = $"{station.callsign} is in {station.cityName} -- drive there first, then hand it over."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(DeliverAcetateMinutes, out message)) return false;
+		SpendMinutes(DeliverAcetateMinutes);
 		acetateCopies.Remove(recordId);
 		ServiceStation(recordId, stationId, 0.9f, ServicingSource.HandDelivered);
 		KeepListenAppointment(recordId, station);   // early-game §6.1: a listen he agreed to, kept
@@ -1035,7 +1034,7 @@ public partial class PlayerDesk : Node {
 		Changed?.Invoke();
 		return true;
 	}
-	/// <summary>True when the station's town is the town you're standing in, so a walk-in visit is an hour's job.</summary>
+	/// <summary>True when the station's town is the town you're standing in, so you can walk in.</summary>
 	public bool IsStationInCurrentTown(RadioStation station) =>
 		station != null && DistanceModel.GetCityByName(station.cityName)?.cityId is { } cityId && cityId == CurrentCityId;
 	public IEnumerable<string> WorkedCities => workedCities;
@@ -1379,6 +1378,7 @@ public partial class PlayerDesk : Node {
         rosterDepartures.Clear();
 		catalogNumbers.Clear();
 		pencilledErrands.Clear();
+		rolodex.Clear();
 		pendingSigningMoment = null;
         ResetRosterWatch();
 		PolarPlayerPerception.Reset();
@@ -1736,8 +1736,8 @@ public partial class PlayerDesk : Node {
 
 	public bool AddToNotebook(Prospect prospect, out string message) {
 		if (prospect?.Artist == null) { message = "No act selected."; return false; }
-		if (notebook.Any(entry => entry.Artist?.artistId == prospect.Artist.artistId)) { message = "Already in your notebook."; return false; }
-		if (notebook.Count >= 6) { message = "The notebook is full. Remove an act before adding another."; return false; }
+		if (notebook.Any(entry => entry.Artist?.artistId == prospect.Artist.artistId)) { message = "They already have a card."; return false; }
+		if (notebook.Count >= 6) { message = "There's no room for another card. Remove one first."; return false; }
 		var entry = new WatchNote {
 			Artist = prospect.Artist, Venue = prospect.Venue, CityId = prospect.CityId, SceneRoomId = prospect.SceneRoomId, SceneBillId = prospect.SceneBillId, SourceConnectionId = prospect.SourceConnectionId,
 			LastSeen = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate,
@@ -1750,8 +1750,8 @@ public partial class PlayerDesk : Node {
 		entry.FirstNoted = entry.LastSeen;
 		entry.Rough = prospect.Rough;
 		notebook.Add(entry);
-		Note($"Added {prospect.Artist.stageName} to the A&R notebook.");
-		message = $"{prospect.Artist.stageName} is in your notebook.";
+		Note($"Made a card for {prospect.Artist.stageName}.");
+		message = $"{prospect.Artist.stageName} has a card in the box.";
 		Changed?.Invoke();
 		return true;
 	}
@@ -1766,7 +1766,7 @@ public partial class PlayerDesk : Node {
 	public bool RevisitNotebookAct(string artistId, out string message) {
 		if (HasScoutingEvidence(artistId)) return OpenScoutingDossier(artistId, out message);
         WatchNote entry = notebook.FirstOrDefault(item => item?.Artist?.artistId == artistId);
-		if (entry?.Artist == null) { message = "That act is no longer in the notebook."; return false; }
+		if (entry?.Artist == null) { message = "That act is no longer in the box."; return false; }
 		if (!string.IsNullOrEmpty(entry.Artist.labelId)) { message = $"{entry.Artist.stageName} signed with another label."; return false; }
 		if (slate.Any(prospect => prospect.Artist?.artistId == artistId)) { message = "They're already on the pad."; return true; }
 		if (!VenueOpenNow(entry.Venue, out message)) return false;
@@ -1789,7 +1789,7 @@ public partial class PlayerDesk : Node {
 		slate.Clear();
 		slate.Add(prospect);
 		SlateDate = entry.LastSeen;
-		message = $"Back on the pad: {entry.Artist.stageName}. Follow-up still costs {FollowUpHours} hours.";
+		message = $"Back on the pad: {entry.Artist.stageName}. Follow-up still takes {TaskTime(FollowUpMinutes)}.";
 		Changed?.Invoke();
 		return true;
 	}
@@ -1924,7 +1924,7 @@ public partial class PlayerDesk : Node {
             if (Label.cashReserves < SceneLiveEconomics.Admission(followUpRoom, TimeManager.Instance.CurrentDate.year)) { message = "You cannot cover admission."; return false; }
             followUpBill = sceneBill;
         } else if (!VenueOpenNow(prospect.Venue, out message)) return false;
-		if (!Require(FollowUpHours, out message)) return false;
+		if (!RequireMinutes(FollowUpMinutes, out message)) return false;
 		if (followUpBill != null) {
             Label.cashReserves -= SceneLiveEconomics.Admission(followUpRoom, TimeManager.Instance.CurrentDate.year);
             if (prospect.SceneBillId != followUpBill.Id) {
@@ -1934,8 +1934,8 @@ public partial class PlayerDesk : Node {
             prospect.SceneBillId = followUpBill.Id;
             RememberRoomEncounter(prospect.Artist.artistId, followUpRoom, followUpBill, TimeManager.Instance.CurrentDate);
         }
-		Spend(FollowUpHours);
-		// Remember what the pad said before the second look, so the card can say what the two hours bought.
+		SpendMinutes(FollowUpMinutes);
+		// Remember what the pad said before the second look, so the card can say what the second look bought.
 		float qualityBefore = prospect.ReadQuality, confidenceBefore = prospect.ReadConfidence;
 		string noteBefore = prospect.Note;
 		int heardBefore = prospect.HeardCount;
@@ -2004,7 +2004,7 @@ public partial class PlayerDesk : Node {
 			: $"The picture came into better focus, though it is still {now}.";
 	}
 
-	/// <summary>What two hours bought, as sentences, headline first. Says so plainly when the answer is "the verdict
+	/// <summary>What the second look bought, as sentences, headline first. Says so plainly when the answer is "the verdict
 	/// stands": a follow-up that confirms a read is information too, and it should not look like nothing happened.</summary>
 	private static List<string> DescribeFollowUp(Prospect prospect, float qualityBefore, float confidenceBefore,
 			string noteBefore, int heardBefore, IReadOnlyList<float> hooksBefore) {
@@ -2300,8 +2300,8 @@ public partial class PlayerDesk : Node {
 		// An easy act signs near its ask, but not at any price: below a generous floor it makes one mild
 		// counter, and if the next offer is still under the floor it walks. No scene -- one round each.
 		if (!ClearsPushoverFloor(b, sheet, out PushoverShortfall shortfall, ReadContractOutlook(prospect.Artist, renewal: false).Credit - FinePrintCost(prospect.Artist.artistId))) {
-			if (!Require(NegotiationRoundHours, out message)) return false;
-			Spend(NegotiationRoundHours);
+			if (!RequireMinutes(NegotiationRoundMinutes, out message)) return false;
+			SpendMinutes(NegotiationRoundMinutes);
             if (!CurrentNewOffer(prospect, out message)) { Changed?.Invoke(); return false; }
 			string name = prospect.Artist.stageName;
 			if (prospect.PushoverCountered || shortfall.FarBelow) {
@@ -2325,7 +2325,7 @@ public partial class PlayerDesk : Node {
 			return false;
 		}
 		prospect.PushoverCountered = false;
-		if (!Require(PushoverSignHours, out message)) return false;
+		if (!RequireMinutes(PushoverSignMinutes, out message)) return false;
 		if (!Label.CanAffordToSign(advance)) {
 			float reserve = Label.SigningReserve();
 			float after = Label.cashReserves - advance;
@@ -2333,7 +2333,7 @@ public partial class PlayerDesk : Node {
 			return false;
 		}
 
-		Spend(PushoverSignHours);
+		SpendMinutes(PushoverSignMinutes);
 		string artistId = prospect.Artist.artistId;
 		if (!FinalizeSigning(prospect, sheet, out message)) return false;
 		// Acceptance thresholds stay internal; signed terms are the evidence.
@@ -2403,7 +2403,7 @@ public partial class PlayerDesk : Node {
 			if (item.Recorded) continue;
 			// --writer-song-stock: a book original keeps its ID to the studio; one spent elsewhere is no longer theirs to cut.
 			if (WriterSongStock.Enabled && item.IsOriginal && WriterSongStock.IsBookSong(item.SongId)) {
-				if (WriterSongStock.Spendable(item.SongId)) options.Add(new MaterialChoice { Kind = MaterialKind.Original, Title = item.Title, SongId = item.SongId, Detail = "their own" });
+				if (WriterSongStock.Spendable(item.SongId)) options.Add(new MaterialChoice { Kind = MaterialKind.Original, Title = item.Title, SongId = item.SongId, Detail = OwnBy(item.SongId, artist) });
 				continue;
 			}
 			options.Add(
@@ -2417,7 +2417,7 @@ public partial class PlayerDesk : Node {
 		}
 		foreach (Song song in songs.Where(s => !s.Recorded && s.ArtistId == artist.artistId))
 			if (!WriterSongStock.Enabled || !WriterSongStock.IsBookSong(song.SongId) || WriterSongStock.Spendable(song.SongId))
-				options.Add(new MaterialChoice { Kind = MaterialKind.Original, Title = song.Title, WrittenSong = song, Detail = "their own" });
+				options.Add(new MaterialChoice { Kind = MaterialKind.Original, Title = song.Title, WrittenSong = song, Detail = OwnBy(song.SongId, artist) });
 		options.AddRange(UnlistedBookChoices(artist));
 
 		// Neither commissioning nor covering is a blind "cut something" any more: the player commissions a
@@ -2510,9 +2510,9 @@ public partial class PlayerDesk : Node {
 		if (song == null) { message = $"No writer would take a {GenreNameFormatter.Format(artist.primaryGenre)} commission right now."; return false; }
 		float fee = CommissionConvictionQuote;
 		if (Label.cashReserves < fee) { message = $"You're ${fee - Label.cashReserves:N0} short of the ${fee:N0} writer's fee."; return false; }
-		if (!Require(CommissionHours, out message)) return false;
+		if (!RequireMinutes(CommissionMinutes, out message)) return false;
 
-		Spend(CommissionHours);
+		SpendMinutes(CommissionMinutes);
 		Label.cashReserves -= fee;
 		Label.monthlyExpenses += fee;
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
@@ -2646,7 +2646,11 @@ public partial class PlayerDesk : Node {
 		return Mathf.Round(Mathf.Lerp(low, high, StudioQualityIn(cityId, regionId)));
 	}
 
-	public float StudioHourlyRate(StudioTier tier) => StudioHourlyRateIn(Label?.homeCityId, Label?.homeRegion, tier);
+	public float StudioHourlyRate(StudioTier tier) {
+		float baseRate = StudioHourlyRateIn(Label?.homeCityId, Label?.homeRegion, tier);
+		if (!MarketSeasonality.Enabled || TimeManager.Instance is not { } time) return baseRate;
+		return Mathf.Round(baseRate * MarketSeasonality.GetRecordingCostMultiplier(time.CurrentDate.year, time.CurrentDate.month, liveTick: true));
+	}
 
 	public float SessionCost(StudioTier tier, int hours) =>
 		StudioHourlyRate(tier) * Mathf.Clamp(hours, MinSessionHours, MaxSessionHours);
@@ -2882,6 +2886,7 @@ public partial class PlayerDesk : Node {
 			Note($"Could not print \"{choice.Title}\": recording access is no longer available."); return false;
 		}
 		if (material?.Song != null) {
+			if (choice.Kind == MaterialKind.Original) SettlePromisedCredit(artist, material.Song);
 			PolarSongBehavior.Prepare(material, artist, record, record.primaryGenre, year, Label,
 				new PolarSessionContext { producerCraft = PlayerProducerCraft, studioCraft = take.Production });
 			record.title = material.Song.title;
@@ -3075,7 +3080,8 @@ public partial class PlayerDesk : Node {
 		string promoNote = promoCount > 0 ? $" ({promoCount:N0} struck as promo)" : "";
 		string mediumNote = medium == PressMedium.Styrene ? ", styrene" : "";
 		string stamperNote = stamperFee > 0f ? $", incl. ${stamperFee:N0} fresh stamper" : "";
-		Note($"{(repress ? "Repressed" : "Ordered")} {quantity:N0} of \"{title}\"{promoNote}{mediumNote} for ${cost:N0}{stamperNote} -- the plant quotes {lead} days, in by {arrives.ToHeadlineString()}.");
+		string seasonNote = SeasonalPlantNote(today) is { } sn ? $" ({sn})" : "";
+		Note($"{(repress ? "Repressed" : "Ordered")} {quantity:N0} of \"{title}\"{promoNote}{mediumNote} for ${cost:N0}{stamperNote} -- the plant quotes {lead} days{seasonNote}, in by {arrives.ToHeadlineString()}.");
 		string counterReply = convictionCounter ? counterAccepted
 			? " The foreman agrees to move it one day up the queue."
 			: " The foreman won't promise a quicker place in the queue." : "";
@@ -3083,7 +3089,7 @@ public partial class PlayerDesk : Node {
 		if (convictionCounter) Note($"Plant counter for \"{title}\": {counterReply.Trim()}");
 		string crowding = StorageWarning();
 		if (crowding != null) Note(crowding);
-		message = $"Run ordered -- about {lead} days at the plant.{(order.SampleDay > 0 ? " They'll mail a test pressing first." : "")}{counterReply}" + (crowding == null ? "" : " " + crowding);
+		message = $"Run ordered -- about {lead} days at the plant{seasonNote}.{(order.SampleDay > 0 ? " They'll mail a test pressing first." : "")}{counterReply}" + (crowding == null ? "" : " " + crowding);
 		Changed?.Invoke();
 		return true;
 	}
@@ -3133,9 +3139,9 @@ public partial class PlayerDesk : Node {
 		if (CreditorsActive || Legal.Matters.Any(m => Live(m) && m.Kind == MatterKind.UnpaidBill)) { message = "The plant wants its money first from you now."; return false; }
 		if (PressingOrderFor(recordId) != null) { message = "A run is already on the way for that single."; return false; }
 		if (OpenCallDemand(recordId) < PlantCreditDemandThreshold) { message = "The plant isn't hearing enough on that one to front you a run."; return false; }
-		if (!Require(PlantCreditHours, out message)) return false;
+		if (!BusinessOpen(PlantCreditMinutes, out message) || !RequireMinutes(PlantCreditMinutes, out message)) return false;
 
-		Spend(PlantCreditHours);
+		SpendMinutes(PlantCreditMinutes);
 		bool repress = HasBeenPressed(recordId);
 		float cost = PlayerPressingQuote(PlantCreditQuantity, repress);
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
@@ -3169,15 +3175,23 @@ public partial class PlayerDesk : Node {
 		plantCredit = null;
 	}
 
+	public static string SeasonalPlantNote(GameDate date) {
+		if (!MarketSeasonality.Enabled) return null;
+		float load = MarketSeasonality.GetPlantBacklogMultiplier(date.year, date.month, liveTick: true);
+		return load >= 1.15f ? "holiday rush at the plant"
+			: load >= 1.08f ? "plant queue building up"
+			: load <= 0.85f ? "quiet winter plant"
+			: null;
+	}
+
 	private PressOrder CreatePressOrder(string recordId, int quantity, int promoQuantity, float cost, GameDate today, bool leanConviction = false, bool counterAccepted = false, PressMedium medium = PressMedium.Vinyl) {
 		int mail = (int)GameRandom.RandRange(PressMailDaysMin, PressMailDaysMax);
 		int plating = (int)GameRandom.RandRange(PressPlatingDaysMin, PressPlatingDaysMax);
 		int queue = (int)GameRandom.RandRange(PressQueueDaysMin, PressQueueDaysMax);
-		int ship = (int)GameRandom.RandRange(PressShipDaysMin, PressShipDaysMax);
-		// Plants back up when the whole market is pressing hard -- the holiday build-up. The seasonal
-		// single-demand multiplier stands in for how deep the plant's queue is that month.
+		int ship = (int)GameRandom.RandRange(PressShipDaysMin, PressShipDaysMax) + MarketSeasonality.GetShippingDelayDays(today.year, today.month, liveTick: true);
+		// Plants back up ahead of Christmas (Oct-Nov build-up, Dec reorders) and clear out in Jan-Feb.
 		float backlog = MarketSeasonality.Enabled
-			? Mathf.Clamp(MarketSeasonality.GetSingleSalesMultiplier(today.year, today.month, liveTick: false), 0.8f, 1.8f)
+			? Mathf.Clamp(MarketSeasonality.GetPlantBacklogMultiplier(today.year, today.month, liveTick: true), 0.7f, 1.8f)
 			: 1f;
 		GameDate mailed = today.AddDays(mail);
 		GameDate plated = mailed.AddDays(plating);
@@ -3219,6 +3233,48 @@ public partial class PlayerDesk : Node {
 			Announcement?.Invoke($"THE VINYL IS IN  —  {order.Quantity:N0} of \"{title}\" at the office.{next}");
 			FlagSkipStop($"The vinyl for \"{title}\" is in", EventType.PressingPlantDelivery);
 		}
+	}
+
+	/// <summary>True once the label has placed a pressing order, taken plant credit, received boxes, or shipped/returned vinyl.</summary>
+	public bool HasDealtWithPlant =>
+		pressOrders.Count > 0 || plantCredit != null || inventory.Count > 0 || Office.Shipments.Count > 0 || Office.Returns.Count > 0;
+
+	/// <summary>Publishers the player has actually dealt with: licensed/asked songs, rehearsed/held cover songs,
+	/// planned or released records carrying an outside publisher, or Clyde Winters' house once named.</summary>
+	internal HashSet<string> KnownPublisherIds() {
+		var ids = new HashSet<string>(StringComparer.Ordinal);
+		void AddSong(string songId) {
+			if (string.IsNullOrEmpty(songId)) return;
+			var rights = CompositionCatalogService.GetSong(songId)?.rights;
+			if (rights != null && rights.controlType == PublishingControlType.ExternalPublisher && !string.IsNullOrEmpty(rights.publisherId))
+				ids.Add(rights.publisherId);
+		}
+		void AddRecord(Record r) {
+			if (r == null) return;
+			if (!string.IsNullOrEmpty(r.publisherId)) ids.Add(r.publisherId);
+			AddSong(r.songId);
+			AddSong(r.bSideSongId);
+		}
+		if (secretary?.Account?.Legal?.Licences is { } licences) {
+			foreach (var licence in licences) {
+				AddSong(licence.SongId);
+				if (!string.IsNullOrEmpty(licence.Publisher)) {
+					var match = CompositionCatalogService.Publishers.FirstOrDefault(p => p.publisherName == licence.Publisher);
+					if (match != null) ids.Add(match.publisherId);
+				}
+			}
+		}
+		foreach (var rehearsal in rehearsals) AddSong(rehearsal.SongId);
+		foreach (var set in repertoire.Values)
+			foreach (var item in set) AddSong(item.SongId);
+		foreach (var release in planned) {
+			AddRecord(release.Master?.Record);
+			AddRecord(release.BSide?.Record);
+		}
+		foreach (var record in ReleasedRecords) AddRecord(record?.baseRecord);
+		if (lien?.Holder == LienHolder.Winters && HolderShownHand && WintersPublisher() is { } wintersPub)
+			ids.Add(wintersPub.publisherId);
+		return ids;
 	}
 
 	/// <summary>Pressing runs still at the plant, soonest first, on the dates the label has been given. A date that has
@@ -3458,23 +3514,27 @@ public partial class PlayerDesk : Node {
 		return Mathf.Lerp(PitchEarMin, PitchEarMax, Mathf.InverseLerp(EarFloorAppeal, EarCeilingAppeal, appeal.Value));
 	}
 
-	/// <summary>Rough hours a visit to this kind of account runs, for display before the roll -- see
-	/// StopVisitHours for the real (varying) cost charged when the action executes. A shop counter
-	/// pitch is not the same errand as driving between towns (DistributionHours, 4h) -- it's a quick
-	/// in-town stop, longer for an op working a whole route than a clerk at one counter.</summary>
-	public static int EstimatedStopHours(StopKind kind) => kind == StopKind.Op ? 2 : 1;
-	public static string StopVisitEstimate(StopKind kind) => kind == StopKind.Op ? "1–3h" : "1–2h";
+	/// <summary>The shortest and longest a piece of counter business runs, in minutes. A clerk hears a side and answers in a
+	/// few minutes; an operator has a route's worth of boxes to talk about; a hall table is an evening's selling. Getting
+	/// there is billed separately by the trip.</summary>
+	internal static (int Min, int Max) StopVisitRange(StopKind kind, bool restock = false) => kind switch {
+		StopKind.Op => (30, 60),
+		StopKind.Venue => (60, 120),
+		_ => restock ? (15, 20) : (15, 30),
+	};
+	public static string StopVisitEstimate(StopKind kind) {
+		var (min, max) = StopVisitRange(kind);
+		return max <= 60 ? $"{min}–{max}m" : $"{min / 60}–{max / 60}h";
+	}
 
-	/// <summary>Real time cost of working one account, rolled fresh each visit: mostly the estimate,
-	/// sometimes a quick in-and-out, sometimes the owner wants to talk or the route's backed up. A flat
-	/// 4h for a five-minute counter pitch (the old DistributionHours reuse) wasn't a realistic price for
-	/// "dealing with one record shop in your hometown."</summary>
-	private static int StopVisitHours(StopKind kind) {
-		int baseHours = EstimatedStopHours(kind);
+	/// <summary>What one piece of counter business costs, rolled fresh each visit: mostly the usual, sometimes a quick
+	/// in-and-out, sometimes the owner wants to talk.</summary>
+	private static int StopVisitMinutes(StopKind kind, bool restock = false) {
+		var (min, max) = StopVisitRange(kind, restock);
 		float roll = GameRandom.Randf();
-		if (roll < 0.15f) return Mathf.Max(1, baseHours - 1);
-		if (roll > 0.80f) return baseHours + 1;
-		return baseHours;
+		if (roll < 0.15f) return min;
+		if (roll > 0.80f) return max;
+		return kind switch { StopKind.Op => 45, StopKind.Venue => 60, _ => restock ? 15 : 20 };
 	}
 
 	private bool ValidateStopAction(string stopId, string recordId, out PlayerStop stop, out PressStock stockOnHand, out string message) {
@@ -3568,9 +3628,9 @@ public partial class PlayerDesk : Node {
 			message = $"{stop.DisplayName} already passed on \"{TitleForRecord(recordId)}\" -- nothing's changed there since. Try consignment, or wait for it to catch on somewhere." + CounterPassLeadLine(stop, recordId);
 			return false;
 		}
-		int hours = StopVisitHours(stop.Kind);
-		if (!RequireErrand(stop.StopId, hours, out message)) return false;
-		SpendErrand(stop.StopId, hours);
+		int minutes = StopVisitMinutes(stop.Kind);
+		if (!RequireErrand(stop.StopId, minutes, out message)) return false;
+		SpendErrand(stop.StopId, minutes);
 		stop.LastApproachDate = ConvictionDate;
 		CreditOperatorVisit(stop, recordId);
 		CreditAllowanceStop(stop, recordId);
@@ -3598,15 +3658,17 @@ public partial class PlayerDesk : Node {
 		if (untried && preOrder == 0 && GameRandom.Randf() > acceptChance) {
 			TouchStop(stop, 0.02f); // a passed call still counts as an introduction
 			stop.PassedRecordIds.Add(recordId); // sticks until GenerateInboundCalls clears it on real evidence
-			if (CounterPassCode(stop, recordId, access) == "airplay") stop.AirplayPassRecordIds.Add(recordId);
+			string passCode = CounterPassCode(stop, recordId, access);
+			if (passCode == "airplay") stop.AirplayPassRecordIds.Add(recordId);
 			// A market that isn't open to the sound at all yet (directive §10) reads differently than an
 			// ordinary cold-shop no -- both clear the same way (a real call in reopens the pass), but the
 			// player shouldn't mistake one for the other.
 			string passReason = stop.Kind == StopKind.Shop
 				? SpeakAtShopCounter(stop, "counter_pitch_no", recordId, passCode: passCode) ?? CounterPassReason(stop, recordId, access)
 				: CounterPassReason(stop, recordId, access);
+			RememberReply(stop, passReason);
 			Note($"{stop.DisplayName} in {CityName(stop.CityId)} passed on \"{TitleForRecord(recordId)}\" -- \"{passReason}\"");
-			message = $"{stop.DisplayName} passed on \"{TitleForRecord(recordId)}\" ({hours}h). \"{passReason}\"" + CounterPassLeadLine(stop, recordId);
+			message = $"{stop.DisplayName} passed on \"{TitleForRecord(recordId)}\" ({TaskTime(minutes)}). \"{passReason}\"" + CounterPassLeadLine(stop, recordId);
 			Changed?.Invoke();
 			return true;
 		}
@@ -3634,7 +3696,7 @@ public partial class PlayerDesk : Node {
 		string callNote = TryFulfillCall(stop, recordId);
 		string pitchLine = stop.Kind == StopKind.Shop ? SpeakAtShopCounter(stop, "counter_pitch_yes", recordId, placedNow: place) : null;
 		Note($"{stop.DisplayName} took {place:N0} of \"{TitleForRecord(recordId)}\" COD." + (pitchLine != null ? $" — “{pitchLine}”" : ""));
-		message = $"{stop.DisplayName} took {place:N0} of \"{TitleForRecord(recordId)}\" ({hours}h).{callNote}" + (pitchLine != null ? $" “{pitchLine}”" : "");
+		message = $"{stop.DisplayName} took {place:N0} of \"{TitleForRecord(recordId)}\" ({TaskTime(minutes)}).{callNote}" + (pitchLine != null ? $" “{pitchLine}”" : "");
 		Changed?.Invoke();
 		return true;
 	}
@@ -3648,9 +3710,9 @@ public partial class PlayerDesk : Node {
 	public bool ConsignAtStop(string stopId, string recordId, out string message) {
 		if (!ValidateStopAction(stopId, recordId, out PlayerStop stop, out PressStock stockOnHand, out message)) return false;
 		if (!CheckDailyApproach(stop, out message)) return false;
-		int hours = StopVisitHours(stop.Kind);
-		if (!RequireErrand(stop.StopId, hours, out message)) return false;
-		SpendErrand(stop.StopId, hours);
+		int minutes = StopVisitMinutes(stop.Kind);
+		if (!RequireErrand(stop.StopId, minutes, out message)) return false;
+		SpendErrand(stop.StopId, minutes);
 		stop.LastApproachDate = ConvictionDate;
 		CreditOperatorVisit(stop, recordId);
 		CreditAllowanceStop(stop, recordId);
@@ -3680,7 +3742,7 @@ public partial class PlayerDesk : Node {
 		bool afterPass = stop.PassedRecordIds.Contains(recordId);
 		string consignLine = stop.Kind == StopKind.Shop ? SpeakAtShopCounter(stop, "counter_consign", recordId, placedNow: place, afterCodPass: afterPass) : null;
 		Note($"Left {place:N0} of \"{TitleForRecord(recordId)}\" with {stop.DisplayName} on consignment." + (consignLine != null ? $" — “{consignLine}”" : ""));
-		message = $"{place:N0} of \"{TitleForRecord(recordId)}\" out on consignment with {stop.DisplayName} ({hours}h).{callNote}" + (consignLine != null ? $" “{consignLine}”" : "");
+		message = $"{place:N0} of \"{TitleForRecord(recordId)}\" out on consignment with {stop.DisplayName} ({TaskTime(minutes)}).{callNote}" + (consignLine != null ? $" “{consignLine}”" : "");
 		Changed?.Invoke();
 		return true;
 	}
@@ -3690,14 +3752,14 @@ public partial class PlayerDesk : Node {
 	/// biggest relationship tick in the game. Only makes sense once a stop already has history with the
 	/// single -- pitch or consign it there first.
 	/// </summary>
-	public bool ServiceStop(string stopId, string recordId, out string message, bool convictionCounter = false) {
+	public bool ServiceStop(string stopId, string recordId, out string message, bool convictionCounter = false, int? maxTopUp = null) {
 		if (!ValidateStopAction(stopId, recordId, out PlayerStop stop, out PressStock stockOnHand, out message)) return false;
 		if (!stop.OnHand.ContainsKey(recordId)) { message = $"{stop.DisplayName} has no history with that single yet -- pitch or consign it first."; return false; }
 		if (convictionCounter && OperatorConvictionArgument(stop, recordId) == null) { message = "The Street has no argument for this account."; return false; }
 		if (!CheckDailyApproach(stop, out message)) return false;
-		int hours = StopVisitHours(stop.Kind);
-		if (!RequireErrand(stop.StopId, hours, out message)) return false;
-		SpendErrand(stop.StopId, hours);
+		int minutes = StopVisitMinutes(stop.Kind, restock: true);
+		if (!RequireErrand(stop.StopId, minutes, out message)) return false;
+		SpendErrand(stop.StopId, minutes);
 		stop.LastApproachDate = ConvictionDate;
 		CreditOperatorVisit(stop, recordId);
 		CreditAllowanceStop(stop, recordId);
@@ -3713,6 +3775,7 @@ public partial class PlayerDesk : Node {
 		else if (stop.Kind == StopKind.Op && FindConviction(WurlitzerId) == null && ConvictionScarLine(WurlitzerId) is string scar)
 			counterReply = " The Street: " + scar;
 		int topUp = Mathf.Clamp(target - lot.Remaining, 0, Mathf.Min(stockOnHand.Remaining, CarryLeft));
+		if (maxTopUp.HasValue) topUp = Mathf.Clamp(maxTopUp.Value, 0, topUp);
 		stockOnHand.Remaining -= topUp;
 		NoteCarried(topUp);
 		lot.Remaining += topUp;
@@ -3732,8 +3795,8 @@ public partial class PlayerDesk : Node {
 
 		string serviceLine = stop.Kind == StopKind.Shop ? SpeakAtShopCounter(stop, "counter_service", recordId, topUpNow: topUp, collectedNow: owed) : null;
 		message = (topUp > 0
-			? $"Serviced {stop.DisplayName} -- topped up {topUp:N0}{(owed > 0.5f ? $", collected ${owed:N0}" : "")} ({hours}h)."
-			: owed > 0.5f ? $"Serviced {stop.DisplayName} -- collected ${owed:N0}{(maxTopUp == 0 ? ", no copies added" : "")} ({hours}h)." : $"Serviced {stop.DisplayName} -- already stocked, nothing owed ({hours}h).") + callNote + counterReply
+			? $"Serviced {stop.DisplayName} -- topped up {topUp:N0}{(owed > 0.5f ? $", collected ${owed:N0}" : "")} ({TaskTime(minutes)})."
+			: owed > 0.5f ? $"Serviced {stop.DisplayName} -- collected ${owed:N0}{(maxTopUp == 0 ? ", no copies added" : "")} ({TaskTime(minutes)})." : $"Serviced {stop.DisplayName} -- already stocked, nothing owed ({TaskTime(minutes)}).") + callNote + counterReply
 			+ (serviceLine != null ? $" “{serviceLine}”" : "");
 		Note(message);
 		Changed?.Invoke();
@@ -3769,9 +3832,9 @@ public partial class PlayerDesk : Node {
 		if (stockOnHand == null || stockOnHand.Remaining <= 0) { message = "None of that pressed on hand -- order a run and let it come in first."; return false; }
 		RecordRuntimeData rec = ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == recordId);
 		if (rec == null) { message = "Can't sell that one here."; return false; }
-		int hours = StopVisitHours(stop.Kind);
-		if (!RequireErrand(stop.StopId, hours, out message)) return false;
-		SpendErrand(stop.StopId, hours);
+		int minutes = StopVisitMinutes(stop.Kind);
+		if (!RequireErrand(stop.StopId, minutes, out message)) return false;
+		SpendErrand(stop.StopId, minutes);
 		stop.LastApproachDate = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
@@ -3780,7 +3843,7 @@ public partial class PlayerDesk : Node {
 		workedCities.Add(stop.CityId);
 		if (qty <= 0) {
 			TouchStop(stop, 0.02f);
-			message = $"Nobody new at {stop.DisplayName} -- the regulars who wanted \"{TitleForRecord(recordId)}\" already have it ({hours}h). " +
+			message = $"Nobody new at {stop.DisplayName} -- the regulars who wanted \"{TitleForRecord(recordId)}\" already have it ({TaskTime(minutes)}). " +
 				"New faces come slowly; airplay brings them faster.";
 			Note(message);
 			Changed?.Invoke();
@@ -3792,7 +3855,7 @@ public partial class PlayerDesk : Node {
 		TouchStop(stop, 0.06f); // no shelf to keep here, but the table remembers a familiar face
 
 		Note($"Sold {qty:N0} of \"{TitleForRecord(recordId)}\" off the table at {stop.DisplayName}.");
-		message = $"Sold {qty:N0} of \"{TitleForRecord(recordId)}\" at the table, cash in hand ({hours}h).";
+		message = $"Sold {qty:N0} of \"{TitleForRecord(recordId)}\" at the table, cash in hand ({TaskTime(minutes)}).";
 		Changed?.Invoke();
 		return true;
 	}
@@ -3812,8 +3875,8 @@ public partial class PlayerDesk : Node {
 		if (stop.OneStopUnlocked) { message = $"Already doing business with {stop.DisplayName}."; return false; }
 		InboundCall call = inboundCalls.FirstOrDefault(c => c.StopId == stop.StopId && c.Reason == InboundCallReason.OneStopTest);
 		if (call == null) { message = $"{stop.DisplayName} doesn't know you yet -- wait for them to call."; return false; }
-		if (!Require(OneStopWarehouseVisitHours, out message)) return false;
-		Spend(OneStopWarehouseVisitHours);
+		if (!BusinessOpen(OneStopVisitMinutes, out message) || !RequireMinutes(OneStopVisitMinutes, out message)) return false;
+		SpendMinutes(OneStopVisitMinutes);
 
 		stop.OneStopUnlocked = true;
 		string recordId = call.RecordId;
@@ -3821,7 +3884,7 @@ public partial class PlayerDesk : Node {
 		inboundCalls.RemoveAll(c => c.StopId == stopId && c.Reason == InboundCallReason.OneStopTest);
 		pendingRings.RemoveAll(r => r.Kind == RingKind.Account && r.StopId == stopId && r.Reason == InboundCallReason.OneStopTest);
 		string referral = OneStopReferral(call.ReferringStopId);
-		message = $"{RolodexDirectory.DealerName(stop)} opened a wholesale account at {stop.DisplayName} ({OneStopWarehouseVisitHours}h)."
+		message = $"{RolodexDirectory.DealerName(stop)} opened a wholesale account at {stop.DisplayName} ({TaskTime(OneStopVisitMinutes)})."
 			+ (referral == null ? "" : $" {referral} made the introduction.");
 		Note($"{message} They will take a carton of \"{TitleForRecord(recordId)}\".");
 		Changed?.Invoke();
@@ -3849,8 +3912,8 @@ public partial class PlayerDesk : Node {
 		if (rec == null) { message = "Can't place that one."; return false; }
 		if (CarryLeft <= 0) { message = CarryEmptyMessage(); return false; }
 		int qty = Mathf.Clamp(quantity, 1, Mathf.Min(Mathf.Min(OneStopCartonMaxQty, stockOnHand.Remaining), CarryLeft));
-		if (!Require(OneStopWarehouseVisitHours, out message)) return false;
-		Spend(OneStopWarehouseVisitHours);
+		if (!RequireMinutes(OneStopVisitMinutes, out message)) return false;
+		SpendMinutes(OneStopVisitMinutes);
 		NoteCarried(qty);
 
 		// Same royalty/recoupment bookkeeping as a trunk sale (BookTrunkSale) -- only the unit price and
@@ -3929,7 +3992,7 @@ public partial class PlayerDesk : Node {
 		pendingRings.RemoveAll(r => r.RepeatOrder && IsAccountRing(r, stopId, recordId));
 		string termsNote = cod ? "COD" : $"net terms, due in {OneStopPaymentTermWeeks} weeks";
 		Note($"Sold {qty:N0} of \"{TitleForRecord(recordId)}\" to {stop.DisplayName} ({termsNote}).");
-		message = $"{stop.DisplayName} took {qty:N0} on {termsNote} ({OneStopWarehouseVisitHours}h).{callNote}";
+		message = $"{stop.DisplayName} took {qty:N0} on {termsNote} ({TaskTime(OneStopVisitMinutes)}).{callNote}";
 		Changed?.Invoke();
 		return true;
 	}
@@ -3981,10 +4044,10 @@ public partial class PlayerDesk : Node {
 			message = $"Not enough of \"{TitleForRecord(recordId)}\" on hand -- {artist.stageName} won't bother for under {ArtistBuyInMin}.";
 			return false;
 		}
-		if (!Require(ArtistBuyInHours, out message)) return false;
+		if (!RequireMinutes(ArtistBuyInMinutes, out message)) return false;
 
 		int take = Mathf.Clamp(quantity, ArtistBuyInMin, Mathf.Min(ArtistBuyInMax, stock.Remaining));
-		Spend(ArtistBuyInHours);
+		SpendMinutes(ArtistBuyInMinutes);
 		stock.Remaining -= take;
 		float net = take * ArtistBuyInPrice;
 		OweProducerPoints(rec.baseRecord, net);
@@ -4140,7 +4203,7 @@ public partial class PlayerDesk : Node {
 					.Any(house => house.HasCapacity && !house.CarriesLabel(Label.labelId));
 				Note(houseHasRoom
 					? $"{regionName} has been buying \"{title}\" week after week -- a house would take the line there now. "
-						+ $"(DISTRIBUTION, wholesale houses: {DistributionHours}h to go place it.)"
+						+ $"(DISTRIBUTION, wholesale houses: {TaskTime(DistributionMinutes)} to go place it.)"
 					: $"{regionName} has been buying \"{title}\" week after week, but no house there has room for another line right now.");
 			}
 
@@ -4157,7 +4220,7 @@ public partial class PlayerDesk : Node {
 				|| rec.regionalData.Values.Any(d => RegionalHitDealGate.IsRecent(d, rec.weeksSinceRelease));
 			if (dealReady && hitNow && breakoutNoticesShown.Add($"{recordId}|PND")) {
 				Note($"\"{title}\" is a regional hit right now -- a P&D house would hear this one out. "
-					+ $"(DISTRIBUTION, P&D deal: {SignHours}h to make the rounds.)");
+					+ $"(DISTRIBUTION, P&D deal: {TaskTime(DistributionDealMinutes)} to make the rounds.)");
 			} else if (!dealReady && heardUncovered >= NationalBreakoutRegionCount && breakoutNoticesShown.Add($"{recordId}|NATIONAL")) {
 				Note($"\"{title}\" is being asked for in {heardUncovered} markets you don't cover -- that demand is sitting as "
 					+ "backorder, not sales. A P&D house won't sit down on rumours, though: it wants one market where the record "
@@ -4555,10 +4618,10 @@ public partial class PlayerDesk : Node {
 		if (!RequireHome(out message)) return false;
 		PressStock stock = StockFor(recordId);
 		if (stock == null || stock.Remaining <= 0) { message = "Nothing pressed on hand to give him."; return false; }
-		if (!Require(RunnerHandoffHours, out message)) return false;
+		if (!RequireMinutes(RunnerHandoffMinutes, out message)) return false;
 
 		int take = Mathf.Clamp(quantity, 1, stock.Remaining);
-		Spend(RunnerHandoffHours);
+		SpendMinutes(RunnerHandoffMinutes);
 		stock.Remaining -= take;
 		runner.CartonRecordId = recordId;
 		runner.CartonRemaining += take;
@@ -4573,8 +4636,8 @@ public partial class PlayerDesk : Node {
 		message = null;
 		if (runner is not { CartonRemaining: > 0 }) { message = "He isn't carrying anything."; return false; }
 		if (!RequireHome(out message)) return false;
-		if (!Require(RunnerHandoffHours, out message)) return false;
-		Spend(RunnerHandoffHours);
+		if (!RequireMinutes(RunnerHandoffMinutes, out message)) return false;
+		SpendMinutes(RunnerHandoffMinutes);
 		int copies = runner.CartonRemaining;
 		string recordId = runner.CartonRecordId;
 		runner.CartonRemaining = 0;
@@ -4671,12 +4734,12 @@ public partial class PlayerDesk : Node {
 		var reporters = (ChartManager.Instance?.ReporterStationsInRegion(region.regionId) ?? Array.Empty<RadioStation>())
 			.Where(s => s != null).ToList();
 		if (reporters.Count == 0) { message = $"No reporter stations in {region.regionName} to work."; return false; }
-		if (!Require(ProjectPromoHours, out message)) return false;
+		if (!RequireMinutes(ProjectPromoMinutes, out message)) return false;
 
 		int stationCount = Mathf.Min(ProjectPromoStationCount(tier), reporters.Count);
 		string[] picks = reporters.OrderBy(_ => GameRandom.Randf()).Take(stationCount).Select(s => s.stationId).ToArray();
 
-		Spend(ProjectPromoHours);
+		SpendMinutes(ProjectPromoMinutes);
 		Label.cashReserves -= cost;
 		Label.monthlyExpenses += cost;
 
@@ -4775,8 +4838,10 @@ public partial class PlayerDesk : Node {
 		if (!goingHome && Label.cashReserves < need) { message = $"You're ${need - Label.cashReserves:N0} short of the ${need:N0} {TravelCostWord(mode)}{(tomorrow > 0 ? " and a motel on the way" : "")}."; return false; }
 
 		LeaveStudioTripFor(dest.cityId);
-		if (mode == TransportMode.Bus) clock.RideBus(hours);
-		else Spend(hours - tomorrow);
+		if (mode == TransportMode.Bus) {
+			onOvernightBus = true;
+			try { clock.RideBus(hours); } finally { onOvernightBus = false; }
+		} else Spend(hours - tomorrow);
 		ChargeBusFatigue(mode, hours);
 		if (gas > 0f) { Label.cashReserves -= gas; Label.monthlyExpenses += gas; }
 		// A new trip out of town starts with empty hands; walking back through the office door ends it.
@@ -4850,7 +4915,7 @@ public partial class PlayerDesk : Node {
 	/// worse terms -- not an automatic yes.
 	/// </summary>
 	public bool PlaceLine(string regionId, out string message, bool convictionCounter = false) {
-		if (!Require(DistributionHours, out message)) return false;
+		if (!BusinessOpen(DistributionMinutes, out message) || !RequireMinutes(DistributionMinutes, out message)) return false;
 		if (convictionCounter && TrunkLineArgument(regionId) == null) {
 			message = "That case is unavailable in this market.";
 			return false;
@@ -4866,7 +4931,7 @@ public partial class PlayerDesk : Node {
 		string regionName = ChartManager.Instance?.GetRegionById(regionId)?.regionName ?? regionId;
 		if (!anyHouse) { message = $"No house in {regionName} has room for another line right now."; return false; }
 
-		Spend(DistributionHours); // the trip itself costs the hours once there's someone there to pitch
+		SpendMinutes(DistributionMinutes); // the trip itself costs the hours once there's someone there to pitch
 		if (convictionCounter) Note($"The Street brings the home sales to the wholesale pitch in {regionName}.");
 		CreditTrunkWork(regionId, $"pitching the wholesale line in {regionName}");
 
@@ -4926,7 +4991,7 @@ public partial class PlayerDesk : Node {
 		if (single == null || !planned.Contains(single)) { message = "Pick a single to date."; return false; }
 		if (single.Dated) { message = "That single already has a release date."; return false; }
 		if (!RequireHome(out message)) return false;
-		if (!Require(ScheduleHours, out message)) return false;
+		if (!RequireMinutes(ScheduleMinutes, out message)) return false;
 		int earliestDays = EarliestReleaseDays(single);
 		if (PressingOrderFor(single.Master.Record.recordId)?.LateOn(PlantToday) == true) {
 			message = "The boxes haven't come. Find out from the plant when they will before you set a date."; return false;
@@ -4939,7 +5004,7 @@ public partial class PlayerDesk : Node {
 			return false;
 		}
 
-		Spend(ScheduleHours);
+		SpendMinutes(ScheduleMinutes);
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		int safeDaysOut = Mathf.Max(earliestDays, daysOut);
 		GameDate date = today.AddDays(safeDaysOut);
@@ -5052,7 +5117,7 @@ public partial class PlayerDesk : Node {
 				entry.CirclingLabelId = circling.labelId;
 				entry.CirclingResolves = date.AddDays(CirclingWarningDays);
 				entry.LastRivalInterestDate = date;
-				Note($"A&R heard that {circling.labelName} is circling {artist.stageName}. A handshake would hold them -- it costs {HandshakeHours} hours, not cash.");
+				Note($"A&R heard that {circling.labelName} is circling {artist.stageName}. A handshake would hold them -- it takes {TaskTime(HandshakeMinutes)}, not cash.");
 				continue;
 			}
 			AILabel rival = RosterManager.Instance.TrySignAsRivalToPlayer(artist, date);
@@ -5065,7 +5130,7 @@ public partial class PlayerDesk : Node {
 	// THE HANDSHAKE -- spend time, not cash, to keep a notebook act off a rival's desk for a week.
 	// ------------------------------------------------------------------------------------------------
 
-	public const int HandshakeHours = 2;
+	public const int HandshakeMinutes = 30;
 	public const int HandshakeDays = 7;
 	/// <summary>An act waits two weeks at most; after that it is sign them or lose them.</summary>
 	public const int MaxHandshakesPerAct = 2;
@@ -5088,17 +5153,17 @@ public partial class PlayerDesk : Node {
 		}
 		if (entry.Handshakes >= MaxHandshakesPerAct) { reason = $"{entry.Artist.stageName} has waited long enough. Sign them or let them go."; return false; }
 		if (HeldActCount >= MaxHeldActs) { reason = $"You can only have {MaxHeldActs} acts on a handshake at once."; return false; }
-		return Require(HandshakeHours, out reason);
+		return RequireMinutes(HandshakeMinutes, out reason);
 	}
 
 	/// <summary>
-	/// "Give me a week." Costs <see cref="HandshakeHours"/> and no money; the act stays unsigned but no rival
+	/// "Give me a week." Costs <see cref="HandshakeMinutes"/> and no money; the act stays unsigned but no rival
 	/// record man can sign them for <see cref="HandshakeDays"/> days. A circling rival is turned back at the door.
 	/// </summary>
 	public bool HoldWithHandshake(string artistId, out string message) {
 		WatchNote entry = notebook.FirstOrDefault(note => note?.Artist?.artistId == artistId);
 		if (!CanHoldWithHandshake(entry, out message)) return false;
-		Spend(HandshakeHours);
+		SpendMinutes(HandshakeMinutes);
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		entry.HeldUntil = today.AddDays(HandshakeDays);
 		entry.Handshakes++;
@@ -5309,8 +5374,9 @@ public partial class PlayerDesk : Node {
 	}
 
 	/// <summary>A night away from your own bed is a motel bill.</summary>
+	private bool onOvernightBus;
 	private void ChargeHotelIfAway() {
-		if (AtHome) return;
+		if (AtHome || onOvernightBus) return;
 		Label.cashReserves -= HotelNightly;
 		Label.monthlyExpenses += HotelNightly;
 		Note($"Motel {(roadNightTo != null ? $"on the road to {roadNightTo}" : $"in {CurrentCity?.name ?? "town"}")} -- ${HotelNightly:N0}.");
@@ -5395,7 +5461,9 @@ public partial class PlayerDesk : Node {
 				expected *= CounterBuyersLeft(stop, recordId, appeal, today, out float buyersLeft);
 				// --player-fanbase: the act's returning buyers come in for it, past the counter's ordinary interest.
 				float fans = TrunkFanCopies(stop, rec, out FanReleaseRegion fanCohort);
+				if (!float.IsFinite(lot.SellThroughCarry)) lot.SellThroughCarry = 0f;
 				float pool = expected + fans + lot.SellThroughCarry;
+				if (!float.IsFinite(pool)) { lot.SellThroughCarry = 0f; lot.DaysSinceRestock++; continue; }
 				int wanted = Mathf.FloorToInt(pool);
 				lot.SellThroughCarry = pool - wanted;   // only ever the fraction, so a dead lot can't hoard demand
 				int units = Mathf.Min(Mathf.Min(lot.Remaining, wanted), Mathf.FloorToInt(buyersLeft + fans));
@@ -5927,6 +5995,7 @@ public partial class PlayerDesk : Node {
 		lot.Remaining = 0;
 		lot.Placed = 0;
 		lot.DaysSinceRestock = 0;
+		lot.SellThroughCarry = 0f;
 		lot.ReturnRequested = false;
 		LearnShopStock(stop);
 
@@ -6106,13 +6175,19 @@ public partial class PlayerDesk : Node {
 	/// Returns false (without moving the clock) if the action does not fit in what is left of the day.</summary>
 	private bool SpendMinutes(int minutes) => TimeManager.Instance?.SpendMinutes(minutes) ?? false;
 
-	private bool Require(int hours, out string message) {
+	private bool Require(int hours, out string message) => RequireMinutes(hours * 60, out message);
+
+	/// <summary>"15m", "2h", "1h 30m": how a task's length is written on buttons and in results.</summary>
+	public static string TaskTime(int minutes) => minutes < 60 ? $"{minutes}m"
+		: minutes % 60 == 0 ? $"{minutes / 60}h" : $"{minutes / 60}h {minutes % 60}m";
+
+	private bool RequireMinutes(int minutes, out string message) {
 		if (InStudio) { message = "Finish or abandon the active studio date before starting another desk job."; return false; }
 		if (Label == null) { message = "You don't have a label yet."; return false; }
 		if (IsGameOver) { message = "The label has folded -- load a save to keep playing."; return false; }
 		if (TimeManager.Instance == null) { message = "No clock."; return false; }
-		if (!TimeManager.Instance.CanAffordHours(hours, allowOvertime: true)) {
-			message = $"This takes {hours}h and won't fit before the {TimeManager.Instance.HardStopTime} hard stop. It will be available tomorrow.";
+		if (!TimeManager.Instance.CanAffordMinutes(minutes)) {
+			message = $"This takes {TaskTime(minutes)} and won't fit before the {TimeManager.Instance.HardStopTime} hard stop. It will be available tomorrow.";
 			return false;
 		}
 		message = string.Empty;
@@ -6358,7 +6433,7 @@ public partial class PlayerDesk : Node {
 		message = null;
 		if (Label == null) { message = "You don't have a label yet."; return false; }
 		if (pendingDistributionOffer != null) { message = "You've already got an offer on the table -- decide on that one first."; return false; }
-		if (!Require(SignHours, out message)) return false;
+		if (!RequireMinutes(DistributionDealMinutes, out message)) return false;
 
 		bool consulted = false;
 		DistributionDeal offer = CompetitorManager.Instance != null
@@ -6366,7 +6441,7 @@ public partial class PlayerDesk : Node {
 			: null;
 		if (!consulted) { message ??= "No distribution office to pitch."; return false; } // pre-checks failed -- no hours spent
 
-		Spend(SignHours);
+		SpendMinutes(DistributionDealMinutes);
 		if (offer == null) {
 			Note($"Made the rounds for a distribution deal -- {message}");
 			Changed?.Invoke();
@@ -6908,7 +6983,8 @@ public partial class PlayerDesk : Node {
 						DaysSinceRestock = lot.DaysSinceRestock, ConsignmentTerms = lot.ConsignmentTerms,
 						RepeatOrderQueued = lot.RepeatOrderQueued,
 						RunnerSourced = lot.RunnerSourced, WindowCardExpiresWeek = lot.WindowCardExpiresWeek,
-						ReturnRequested = lot.ReturnRequested, SellThroughCarry = lot.SellThroughCarry,
+						ReturnRequested = lot.ReturnRequested,
+						SellThroughCarry = float.IsFinite(lot.SellThroughCarry) ? lot.SellThroughCarry : 0f,
 					};
 			}
 		} else if (data.Consignment != null && data.Consignment.Count > 0) {

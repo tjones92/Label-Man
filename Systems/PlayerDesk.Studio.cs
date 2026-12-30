@@ -82,7 +82,7 @@ public partial class PlayerDesk {
 
     private int studioLateBooking;
     private const string StudioMidnightLine = "Midnight came and went: the small hours tire everyone.";
-    /// <summary>The clock's late stop: 2 a.m. on the day a late-night date holds the room, otherwise none.</summary>
+    /// <summary>The clock's late stop: 3 a.m. on the day a late-night date holds the room, otherwise none.</summary>
     private int StudioLateStop() => studioLateBooking > 0 ? studioLateBooking
         : pendingSession is { FlowVersion: > 0, Work.LateNight: true } && StudioDayIndex(pendingSession) == 0
             ? (pendingSession.StartMinute >= DeadHoursStart ? DeadHoursEnd : StudioLateStopMinute)
@@ -123,6 +123,10 @@ public partial class PlayerDesk {
         if (!Require(options.LateNight ? offer.DriveHours : offer.DriveHours + hours, out message)) {
             if (!offer.Local) message = $"The {offer.DriveHours}h {offer.Ride} and a {hours}h date won't fit before the {clock.HardStopTime} hard stop. Start early in the day.";
             return false;
+        }
+        // A bus still on the road at midnight gets in tomorrow, so there's no booking a date off the end of it.
+        if (offer.DriveHours > 0 && offer.Mode == TransportMode.Bus && start >= 24 * 60) {
+            message = "The bus wouldn't get in until after midnight. Set off earlier in the day."; return false;
         }
         if (options.LateNight && start + hours * 60 > lateStop) { message = $"The room closes at {ClockText(lateStop)}; {hours}h from the start won't fit. Book fewer hours."; return false; }
         if (roadTown != null && ShowTonight(artist.artistId) && start + hours * 60 > ShowDayStudioEnd) {

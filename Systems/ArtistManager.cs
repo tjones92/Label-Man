@@ -530,6 +530,7 @@ public sealed class LaborMarketWeeklySnapshot {
 			case ArtistType.SoloMale: GenerateSoloArtist(artist, true, genre, year); break;
 			case ArtistType.SoloFemale: GenerateSoloArtist(artist, false, genre, year); break;
 			case ArtistType.Duo: GenerateDuo(artist, genre, year); break;
+			case ArtistType.Trio: GenerateBand(artist, genre, year, trio: true); break;
 			case ArtistType.Band: GenerateBand(artist, genre, year); break;
 			case ArtistType.VocalGroup: GenerateVocalGroup(artist, genre, year); break;
 			case ArtistType.Orchestra: GenerateOrchestra(artist, genre, year); break;
@@ -601,8 +602,10 @@ public sealed class LaborMarketWeeklySnapshot {
 		artist.AddMember(member2, year, true);
 	}
 	
-	private void GenerateBand(SimulatedArtist artist, Genre genre, int year) {
+	private void GenerateBand(SimulatedArtist artist, Genre genre, int year, bool trio = false) {
 		var lineup = GetBandLineup(genre);
+		// Every band starts with the lead. Keep a chord instrument and bass for a trio.
+		if (trio) lineup = new() { lineup[0], lineup[1], lineup.First(r => r.role == MusicianRole.Bass) };
 		bool firstMember = true;
 		// Rolled once for the whole lineup so a band reads as a band.
 		string ethnicity = NameGenerator.Instance?.RollBandEthnicity(genre);
@@ -679,6 +682,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		// See GenerateStageName: the gate is whether the namer can serve a name without falling
 		// back to GameRandom.Randi(), not which RNG the population happens to be on.
 		if (NameGenerator.Instance?.IsReady() == true) {
+			bandEthnicity ??= NameGenerator.Instance.RollBandEthnicity(genre);
 			(firstName, lastName) = NameGenerator.Instance.GeneratePersonName(isMale, genre, bandEthnicity);
 		} else {
 			firstName = isMale ? $"John{musicianIdCounter}" : $"Jane{musicianIdCounter}";
@@ -690,7 +694,9 @@ public sealed class LaborMarketWeeklySnapshot {
 			: (young ? RandInt(18, 29) : RandInt(29, 42));
 		int birthYear = currentYear - age;
 		
-		var musician = new Musician(id, firstName, lastName, isMale, birthYear);
+		var musician = new Musician(id, firstName, lastName, isMale, birthYear) {
+			ethnicity = bandEthnicity
+		};
 		
 		musician.technicalSkill = GenerateStat(0.45f, 0.22f);
 		musician.creativity = GenerateStat(0.40f, 0.25f);

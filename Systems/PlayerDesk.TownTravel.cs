@@ -14,7 +14,7 @@ public partial class PlayerDesk {
 	internal string TownLocation => InStudio ? TownStudio : PresentRoomId ?? townStopId ?? TownOffice;
 	internal bool IsAtTownStop(string stopId) => TownLocation == stopId;
 	internal string TownStopName(string stopId) => stopId switch {
-		TownOffice => AtHome ? "the office" : "the depot",
+		TownOffice => AtHome ? "the office" : "the motel",
 		TownStudio => "the studio",
 		TownBandRoom => "the band room",
 		_ => SceneRoomCatalog.Get(stopId)?.Name ?? GetStop(stopId)?.DisplayName ??

@@ -38,8 +38,18 @@ public partial class PlayerDesk {
 		foreach (Song song in songs) if (song.ArtistId == artist.artistId && song.SongId != null) listed.Add(song.SongId);
 		foreach (BookSong s in WriterSongStock.ActBook(artist))
 			if (!listed.Contains(s.SongId))
-				yield return new MaterialChoice { Kind = MaterialKind.Original, Title = s.Title, SongId = s.SongId, Detail = "their own (new)" };
+				yield return new MaterialChoice { Kind = MaterialKind.Original, Title = s.Title, SongId = s.SongId, Detail = OwnBy(s.SongId, artist) + " (new)" };
 	}
+
+	/// <summary>"their own, by Junior": a promise of a song can only be kept by cutting the right one.</summary>
+	private static string OwnBy(string songId, SimulatedArtist artist) {
+		var names = WriterSongStock.Enabled && WriterSongStock.Get(songId) is { } s && artist?.members != null
+			? s.Writers.Select(id => artist.members.FirstOrDefault(m => m.personId == id)?.firstName).Where(n => n != null).ToList() : new List<string>();
+		return names.Count == 0 || artist.members.Count < 2 ? "their own" : "their own, by " + string.Join(" and ", names);
+	}
+
+	/// <summary>The songs the studio will offer as "new": finished by their writers and not yet entered anywhere else.</summary>
+	internal IEnumerable<MaterialChoice> NewBookSongsFor(SimulatedArtist artist) => UnlistedBookChoices(artist);
 
 	/// <summary>A written song (desk or Band Room) as a songbook entry carrying the book song's identity.</summary>
 	private Song SongbookEntry(BookSong s, SimulatedArtist artist, GameDate date, bool staff = false) {

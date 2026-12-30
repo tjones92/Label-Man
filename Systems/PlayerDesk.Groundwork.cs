@@ -38,9 +38,9 @@ public partial class PlayerDesk {
 			message = $"{stop.DisplayName} is already holding copies of \"{master.SongTitle}\" for the pressing.";
 			return false;
 		}
-		int hours = StopVisitHours(stop.Kind);
-		if (!RequireErrand(stop.StopId, hours, out message)) return false;
-		SpendErrand(stop.StopId, hours);
+		int minutes = StopVisitMinutes(stop.Kind);
+		if (!RequireErrand(stop.StopId, minutes, out message)) return false;
+		SpendErrand(stop.StopId, minutes);
 		stop.LastApproachDate = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		CollectAtCity(stop.CityId);
 
@@ -50,8 +50,9 @@ public partial class PlayerDesk {
 			TouchStop(stop, 0.02f);   // a listen that ended in a no still counts as an introduction
 			stop.PassedRecordIds.Add(recordId);
 			string reason = CounterPassReason(stop, recordId, access);
+			RememberReply(stop, reason);
 			Note($"{stop.DisplayName} in {CityName(stop.CityId)} heard the acetate of \"{master.SongTitle}\" and passed: \"{reason}.\"");
-			message = $"{stop.DisplayName} heard it and passed ({hours}h). \"{reason}.\"" + CounterPassLeadLine(stop, recordId);
+			message = $"{stop.DisplayName} heard it and passed ({TaskTime(minutes)}). \"{reason}.\"" + CounterPassLeadLine(stop, recordId);
 			Changed?.Invoke();
 			return true;
 		}
@@ -61,9 +62,11 @@ public partial class PlayerDesk {
 		int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		AddCall(stop, recordId, qty, InboundCallReason.PreOrder, week, consignment: false, expiresWeek: PreOrderExpiryWeek(recordId, week));
 		TouchStop(stop, 0.03f);
+		RememberReply(stop, SceneDialogue.RecordShop.Pick($"{stop.StopId}|{recordId}", "acetate_hold", new Dictionary<string, string>())
+			?? "Hold some for me. I'll pay when the copies come.");
 		workedCities.Add(stop.CityId);
 		Note($"{stop.DisplayName} in {CityName(stop.CityId)} heard the acetate of \"{master.SongTitle}\" and asked to be held {qty:N0} -- COD when the copies come.");
-		message = $"{stop.DisplayName} will take {qty:N0} of \"{master.SongTitle}\" COD when the pressing lands ({hours}h). Nothing is paid until you deliver.";
+		message = $"{stop.DisplayName} will take {qty:N0} of \"{master.SongTitle}\" COD when the pressing lands ({TaskTime(minutes)}). Nothing is paid until you deliver.";
 		Changed?.Invoke();
 		return true;
 	}
@@ -99,7 +102,7 @@ public partial class PlayerDesk {
 		: scoutingKnowledge.ActNumbers.Select(n => n.ArtistId).Distinct().Select(id => ArtistManager.Instance?.GetArtist(id))
 			.Where(CanPutInAWord).OrderBy(a => a.stageName, StringComparer.Ordinal).ToList();
 
-	public const int BookerPitchHours = 1;
+	public const int BookerPitchMinutes = 20;
 	/// <summary>The booker is in from mid-afternoon until his room closes.</summary>
 	public const int BookerFromHour = 14;
 	/// <summary>A no stands for a quarter (a booking term) unless the act has played the room since.</summary>
@@ -155,8 +158,8 @@ public partial class PlayerDesk {
 			message = $"{room.ContactName} said no to {act.stageName} on {LocalSceneRoomService.Date(last.Day).ToShortString()}. Nothing's changed since; let them play somewhere first.";
 			return false;
 		}
-		if (!Require(BookerPitchHours, out message)) return false;
-		Spend(BookerPitchHours);
+		if (!RequireMinutes(BookerPitchMinutes, out message)) return false;
+		SpendMinutes(BookerPitchMinutes);
 
 		// He can only book an act that is actually working this scene; he'd know.
 		bool present = LocalSceneRoomService.Eligible(act, room, day);

@@ -420,3 +420,35 @@ public partial class FolderTabStyle : StyleBox {
 		RenderingServer.CanvasItemAddPolyline(canvas, edge, new[] { hairline, hairline, hairline, hairline, hairline }, 1f, true);
 	}
 }
+
+/// <summary>
+/// A card divider's tab, standing out from the left side of a box of cards: buff card with a typed slip, and a sliver of coloured
+/// celluloid folded over its end. The open one is pulled all the way out in the box's own colour and runs into it.
+/// </summary>
+public partial class SideTabStyle : StyleBox {
+	public Color Stock, Celluloid;
+	public bool Open, Empty;
+	/// <summary>How far short of the open tab this one is cut.</summary>
+	public float Inset;
+	private const float Bridge = 9f;
+
+	public static SideTabStyle Make(Color stock, Color celluloid, bool open, bool empty, int cut) => new() {
+		Stock = stock, Celluloid = celluloid, Open = open, Empty = empty, Inset = open ? 0f : 6f + cut * 4f,
+		ContentMarginLeft = 34, ContentMarginRight = 10, ContentMarginTop = 6, ContentMarginBottom = 6
+	};
+
+	public override void _Draw(Rid canvas, Rect2 rect) {
+		float left = rect.Position.X + Inset, right = rect.End.X + (Open ? Bridge : 0f), top = rect.Position.Y + 1f, bottom = rect.End.Y - 1f;
+		var shape = new Vector2[] { new(right, top), new(left + 9, top + 3), new(left + 3, top + 5), new(left, top + 10), new(left, bottom - 10), new(left + 3, bottom - 5), new(left + 9, bottom - 3), new(right, bottom) };
+		void Fill(Vector2[] points, Color color) => RenderingServer.CanvasItemAddPolygon(canvas, points, System.Array.ConvertAll(points, _ => color));
+		Fill(System.Array.ConvertAll(shape, p => p + new Vector2(-1f, 3f)), new Color(0, 0, 0, .28f));
+		Fill(shape, Stock);
+		RenderingServer.CanvasItemAddPolyline(canvas, shape, new[] { new Color("70552c") }, 1.5f, true);
+		Fill(new Vector2[] { new(left + 13, top + 2.5f), shape[1], shape[2], shape[3], shape[4], shape[5], shape[6], new(left + 13, bottom - 2.5f) }, new Color(Celluloid, Empty ? .45f : .92f));
+		RenderingServer.CanvasItemAddLine(canvas, new Vector2(left + 4, top + 10), new Vector2(left + 4, bottom - 10), new Color(1, 1, 1, .28f), 2f);
+		if (Empty) return;   // nobody has typed a slip for a section with no cards
+		var slip = new Rect2(rect.Position.X + 26, top + 6, rect.Size.X - 62, bottom - top - 12);
+		RenderingServer.CanvasItemAddRect(canvas, new Rect2(slip.Position + new Vector2(1, 1.5f), slip.Size), new Color(0, 0, 0, .17f));
+		RenderingServer.CanvasItemAddRect(canvas, slip, Open ? new Color("fbf4df") : new Color("f0e4c2"));
+	}
+}

@@ -176,10 +176,10 @@ public sealed class MasterCall {
 /// campaign), its catalogue and chart entries, its roster (sale with the act), and the AI release stream.
 /// </summary>
 public partial class PlayerDesk {
-	public const int MasterCallHours = 1;
-	public const int MasterPostHours = 1;
-	public const int MasterVisitHours = 2;
-	public const int MasterSignHours = 1;
+	public const int MasterCallMinutes = 15;
+	public const int MasterPostMinutes = 20;
+	public const int MasterVisitMinutes = 60;
+	public const int MasterSignMinutes = 30;
 	public const float MasterTollBase = 0.50f;
 	public const float MasterTollPerMile = 0.004f;
 	public const float MasterTapeDub = 5f;
@@ -415,9 +415,9 @@ public partial class PlayerDesk {
 
 	// ── Access routes ───────────────────────────────────────────────────────────────────────────────
 
-	private bool InOfficeHours(int hours, out string message) {
+	private bool InOfficeHours(int minutes, out string message) {
 		var clock = TimeManager.Instance;
-		message = clock == null ? "No clock." : clock.CurrentHour < BackerOfficeFromHour || clock.CurrentHour + hours > BackerOfficeUntilHour
+		message = clock == null ? "No clock." : clock.CurrentHour < BackerOfficeFromHour || clock.CurrentHour * 60 + clock.CurrentMinute + minutes > BackerOfficeUntilHour * 60
 			? $"Record offices keep hours, {BackerOfficeFromHour} a.m. to {BackerOfficeUntilHour - 12} p.m." : null;
 		return message == null;
 	}
@@ -434,14 +434,14 @@ public partial class PlayerDesk {
 		message = MasterApproachBlock(buyer, recordId);
 		if (message != null) return false;
 		if (!RequireHome(out message)) { message = "Calls go out from the office."; return false; }
-		if (!InOfficeHours(MasterCallHours, out message)) return false;
+		if (!InOfficeHours(MasterCallMinutes, out message)) return false;
 		int today = TodayIndex();
 		var last = masterCalls.LastOrDefault(c => c.BuyerLabelId == buyerId && c.RecordId == recordId);
 		if (last != null && today - last.Day < MasterCallRepeatDays) { message = $"You spoke to {buyer.labelName} on {LocalSceneRoomService.Date(last.Day).ToShortString()}: {last.Result}"; return false; }
 		float toll = MasterCallToll(buyer);
 		if (Label.cashReserves < toll) { message = $"You're ${toll - Label.cashReserves:N2} short of the long-distance toll."; return false; }
-		if (!Require(MasterCallHours, out message)) return false;
-		Spend(MasterCallHours);
+		if (!RequireMinutes(MasterCallMinutes, out message)) return false;
+		SpendMinutes(MasterCallMinutes);
 		Label.cashReserves -= toll;
 		Label.monthlyExpenses += toll;
 
@@ -476,8 +476,8 @@ public partial class PlayerDesk {
 		if (pending != null && today - pending.SentDay < MasterPostQuietDays) { message = $"{buyer.labelName} never answered your last tape. Give it until {LocalSceneRoomService.Date(pending.SentDay + MasterPostQuietDays).ToShortString()}."; return false; }
 		float cost = MasterTapeDub + MasterPostage;
 		if (Label.cashReserves < cost) { message = $"You're ${cost - Label.cashReserves:N2} short of the dub and postage."; return false; }
-		if (!Require(MasterPostHours, out message)) return false;
-		Spend(MasterPostHours);
+		if (!RequireMinutes(MasterPostMinutes, out message)) return false;
+		SpendMinutes(MasterPostMinutes);
 		Label.cashReserves -= cost;
 		Label.monthlyExpenses += cost;
 		ulong seed = BandLife.WorldSeed;
@@ -502,7 +502,7 @@ public partial class PlayerDesk {
 			message = $"{buyer.labelName}'s office is in {city?.name ?? "another town"}; you have to be there.";
 			return false;
 		}
-		if (!InOfficeHours(MasterVisitHours, out message)) return false;
+		if (!InOfficeHours(MasterVisitMinutes, out message)) return false;
 		var (_, released, _) = ShoppableMaster(recordId);
 		bool copy = AcetatesFor(recordId) > 0 || released && (StockFor(recordId) is { } st && st.Remaining + st.PromoRemaining > 0);
 		if (!copy) { message = released ? "You need a copy to play him: an acetate or a pressed 45." : "You need an acetate to play him."; return false; }
@@ -514,8 +514,8 @@ public partial class PlayerDesk {
 		if (!seen && masterCalls.Any(c => c.BuyerLabelId == buyerId && c.Day == today && c.Result == WalkInTurnedAway)) {
 			message = $"{buyer.labelName} isn't seeing anyone without an appointment this week."; return false;
 		}
-		if (!Require(MasterVisitHours, out message)) return false;
-		Spend(MasterVisitHours);
+		if (!RequireMinutes(MasterVisitMinutes, out message)) return false;
+		SpendMinutes(MasterVisitMinutes);
 		if (!seen) {
 			masterCalls.Add(new MasterCall { BuyerLabelId = buyerId, RecordId = recordId, Day = today, Result = WalkInTurnedAway });
 			message = $"Waited in {buyer.labelName}'s front office. Nobody would see you without an appointment.";
@@ -578,7 +578,7 @@ public partial class PlayerDesk {
 		var offer = masterOffers.FirstOrDefault(o => o.Id == offerId);
 		message = MasterSignBlock(offer, termIndex);
 		if (message != null) return false;
-		if (!Require(MasterSignHours, out message)) return false;
+		if (!RequireMinutes(MasterSignMinutes, out message)) return false;
 		var buyer = CompetitorManager.Instance.GetLabel(offer.BuyerLabelId);
 		var t = offer.Terms[termIndex];
 		var today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
@@ -589,7 +589,7 @@ public partial class PlayerDesk {
 			message = $"{offer.BuyerName} couldn't take {artist?.stageName ?? "the act"} on after all.";
 			return false;
 		}
-		Spend(MasterSignHours);
+		SpendMinutes(MasterSignMinutes);
 
 		var deal = new MasterDeal {
 			Id = $"md-{offer.RecordId}-{day}-{++masterOrdinal}", BuyerLabelId = buyer.labelId, BuyerName = buyer.labelName, RecordId = offer.RecordId,

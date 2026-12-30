@@ -1,8 +1,9 @@
 # Live touring and the making of musicians: design directive
 
-Status: 2026-12-23, design settled with the author's rulings (§10). **Phase 1 is built** (`--musician-work`, on in the game
-profile; `--ai-live-growth` and `--ai-line-up-tightness` off, one paired seed run, see §11). Phases 2-4 are built for the player's
-acts, with lasting live fans and support slots (§12-§17). Phases 5-8 are not built. Evidence is in
+Status: 2026-12-23, design settled with the author's rulings (§10). **Phase 1 is built** (`--musician-work`,
+`--ai-live-growth`, and `--ai-line-up-tightness` on in the game profile; see §11).
+Phases 2-8 are built and on in the game profile (`--rehearsal-room`, `--writer-growth`, `--real-tours`, `--live-fans`,
+`--support-slots`, `--work-the-tour`, `--hard-road`, `--shows-in-town`, `--late-sixties`, and `--ai-touring`; see §12-§21). Evidence is in
 [TouringResearch.md](TouringResearch.md). Numbers marked *(proposed)* are starting points for playtest, not history.
 
 ## 1. The idea
@@ -641,7 +642,7 @@ card in the Band Room. Checks: `SimTools/MusicianWorkChecks.tscn`.
 | Switch | Default game | What it does |
 |---|---|---|
 | `--rehearsal-room` | on | Daily tiredness, voice wear and colds, rehearsal weeks, teachers, session work, send home. Player acts only |
-| `--writer-growth` | off | Finished and recorded songs raise a writer's craft toward a hidden ceiling, for every writer |
+| `--writer-growth` | on | Finished and recorded songs raise a writer's craft toward a hidden ceiling, for every writer |
 
 - **Seriousness varies by band.** Ambition and reliability set how much a band rehearses unasked: from about .4 to 1.3
   times the usual. It also sets the time played together that an act arrives with.
@@ -788,3 +789,137 @@ Not built: recording the show itself (a live tape or LP), royalty-recoupable tou
 help with a van or equipment, a staff member arranging these for you, and the weekly letter repeating the ledger.
 Costs, turnout and buying rates are untuned. The tour screen has been looked at in one screenshot, not played. That look
 showed the text lines on the booking order (tour, ledger and rehearsal room) were white on cream; they are in ink now.
+
+## 18. Phase 5 as built (2026-12-25)
+
+Code: `Systems/HardRoadRules.cs` (town-by-town facts, July 2, 1964 legal shift, Black circuit hubs and rooming houses,
+ally promoters, sober trouble wording), `Systems/PlayerDesk.HardRoad.cs` (promoter reputation and debt, backing refusal,
+integrated-room contract clause, circuit driver, pressuring a date, refusing a bad promoter, chasing payment).
+Switch `--hard-road`, on in the default game, player acts only. Controls are on the act's tour order in the Band Room.
+Checks: `SimTools/MusicianWorkChecks.tscn`.
+
+- **Who rides the circuit.** Existing acts do not persist `bandEthnicity`, so Phase 5 derives `ActRoadGroup`
+  (`General`, `Black`, `Mixed`) deterministically from `primaryGenre` and `artistId` (aligned with `ActNaming`).
+- **Town-by-town facts (period review).** All US towns in `ScenePlaceRegistry` (50 places: 31 major cities, 16
+  satellites, 3 road places) were reviewed for seating, lodging, policing, invented Black-circuit rooms, and friendly
+  rooming houses. July 2, 1964 changes the legal fact; practice shifts unevenly across 1965–1968. All invented rooms,
+  rooming houses and promoters remain marked for the later historical realism audit (§10).
+- **Pre-decision honesty and zero danger bonus.** Seating, lodging, policing and promoter history appear in the offer
+  letter and on the booking order before departure. Playing a segregated room or tight town gives **no** extra fee,
+  crowd, awareness, or momentum. Welcoming Black-circuit hub nights do provide warmer houses, honest ally pay, and
+  friendly rooming houses ($2/head vs $3/head).
+- **Act choices and label choices.** Black and mixed acts can push back on segregated dates on their own. The label can
+  **back their refusal** (drops segregated dates, covers cancellation costs on booked tours, raises trust), ask for an
+  **integrated-room clause** (more accepted after July 1964), arrange a **circuit driver and rooming houses** (cuts
+  overnight-drive wear and trouble risk), or **pressure** a date (costs trust immediately, remembered, zero bonus, and
+  a proud act can still walk).
+- **Bad promoters and disputes.** `PromoterRecord` (saved in `BandRoomSaveData.Promoters`, keeping `ShortedBy` synced)
+  tracks bookings, short pays, defaults (door skipped out), debt owed, and circuit allies. Known bad promoters can be
+  refused before departure, and owed money can be chased with `PressPromoter`.
+- **Rare, sober trouble.** Zero on safe routes/integrated rooms; low probability under watchful/tight policing, reduced
+  further by rooming houses, hubs, and a circuit driver. Plain factual copy only — no slurs, no graphic scenes, no
+  punchlines.
+
+Not built: cross-act word-of-mouth promoter blacklists across AI labels, union/AFM permit stops, and the later full
+historical realism audit of every town's dates and names (§10). `Musician.ethnicity` is now persisted from
+`ArtistManager.GenerateMusician` (zero RNG changes) and read directly by `HardRoadRules.GroupOf` to detect Black, mixed,
+and non-Black line-ups (falling back to genre+id for legacy saves where all active members are null).
+
+## 19. Phase 6 as built (2026-12-25)
+
+Code: `Systems/PlayerDesk.ShowsInTown.cs`, saved in `BandRoomSaveData` (`TownShows`, `RoadContacts`, `TownCompetitions`).
+Switch `--shows-in-town`, on in the default game, player acts only. Shown under **Shows in town** on the Band Room card.
+Checks: `SimTools/MusicianWorkChecks.tscn`.
+
+- **Real touring guests.** Each week real AI acts charting outside the player's city are scheduled through town and
+  recorded via `LocalScenePersistenceService.RecordGuestPresence(..., SceneRelationship.TouringGuest, ...)`.
+- **Get on the bill.** Ask the promoter to add a roster act to open. Acceptance follows the headliner's audience fit
+  (genre family, road contacts, momentum), never just their fame; pays a modest local opener fee, credits
+  `WorkKind.OneNighter`, and wins followers via `PlayToCrowd` when `--live-fans` is on.
+- **Compete (separate facts).** A big visiting show pulls crowd from similar local rooms while in town (`Drain`) and
+  leaves a temporary local `Afterglow` for the following week (`AfterglowDays = 7`).
+- **Go backstage.** Never a free menu: requires a real connection (`RoadContact`, local DJ with rapport ≥ .25, or a
+  home room booker where a roster act has played). Reads real state — unhappy members, contracts nearing renewal, or
+  sides held back in the region.
+- **Tamper, or don't.** Backstage pitches to signed acts risk their label finding out (opening a real
+  `MatterKind.TwoContracts` legal matter) or, if quiet, build regard with the members.
+- **Borrow a player.** A visiting musician can sit in at a club or book a quiet session (`SessionPlayerBooking`).
+  Contracts (signed fee premium), union permit fee ($15), and visitor fatigue all apply.
+- **Get to know the road.** Meet a bus driver, agent's assistant, or bandleader who wants off the road (`RoadContact`),
+  persisted across saves to open backstage doors and help land future bills.
+
+Not built: feeding `TownCompetitionEffect` directly into AI room attendance (kept local/player-side to leave AI-only runs
+byte-identical until Phase 8), and multi-city touring itineraries for AI headliners.
+
+## 20. Phase 7 as built (2026-12-25)
+
+Code: `Systems/LateSixtiesRules.cs`, `Systems/PlayerDesk.LateSixties.cs`, saved in `BandRoomSaveData` (`Strongholds`,
+`RegionalPromoters`, `Machine`). Switch `--late-sixties`, on in the default game, player acts only. Controls under
+**The house machine** on the Band Room card. Checks: `SimTools/MusicianWorkChecks.tscn`.
+
+- **Smooth era change (§4.8).** `EraProgress` ramps smoothly from mid-1964 through 1969 (zero New Year's Day jump):
+  packages thin gradually, `TourKind.BallroomWeekend` appears from late 1965, set lengths grow toward an hour (punishing
+  thin acts), crew/amp costs grow per date, and album acts can draw offers without a hit single.
+- **Regional promoters & strongholds.** Named invented promoters with room, taste, temper and memory
+  (`RegionalPromoterStanding`). Good nights build `TownStronghold` standing (3 = friendly town, 6 = stronghold) and
+  goodwill; burning a promoter cools that city.
+- **Your own machine (§6) & tour veto (§4.9).**
+  - **Management desk** ($2,500, 3+ active acts): 15% commission and real `VetoTour` leverage (at a trust cost), while
+    sitting on both sides of royalties periodically triggers real `MatterKind.Audit` legal demands.
+  - **Booking desk** ($3,000, 3+ acts): lowers agent cut to 4% (`InHouseAgentShare`) and introduces `AgencyFrost`
+    cooling outside offers.
+  - **Preparation program** ($1,500 + $45/wk): Motown ITMI-style polish — helps receptive acts grow stagecraft/tightness;
+    proud acts (`ego > .65`) lose trust.
+  - **Own revue** ($4,000 + $120/wk, 4+ acts): bus, insurance and wages; openers ride on the star (trust strain); may
+    still use an outside agent.
+  - **Impostor groups**: hot acts occasionally spawn a `MatterKind.RivalUnit` legal matter.
+
+Not built: manufactured groups formed from scratch by the label (deferred from §4.9), and AI labels operating their own
+in-house machines (waits for Phase 8).
+
+## 21. Phase 8 as built (2026-12-25)
+
+Code: `Systems/AiTouringService.cs`, wired into `BandLifeService.OnWeek` behind `--ai-touring` (`BandLife.AiTouring`).
+On in `SimulationArguments.cs` (alongside `--ai-live-growth`, `--ai-line-up-tightness`, and `--writer-growth`). Checks: `SimTools/MusicianWorkChecks.tscn` (`AiTouringChecks`).
+
+- **Weekly outcome estimate (`AiTouringService.EstimateWeek`).** Reuses the trailing-year `roadLoad` already built
+  by `BandLifeService.OnWeek`. Bookings use keyed draws and leave the shared random stream untouched.
+  - Fee bands via `TourRules.NightFee(heat, year)` (1960 / 1965 / 1969).
+  - Late-sixties crew costs via `LateSixtiesRules.CrewCostPerDate` and `TourKind.BallroomWeekend` from 1966 for charting acts.
+  - Circuit rooming-house lodging rate (`HardRoadRules.RoomingHousePerHead`) for Black/mixed acts pre-1966; no danger bonuses.
+  - Stores each member's net road pay in `roadPayThisYear`. January replaces estimated club pay with that amount, keeps dated earnings and clears the balance.
+  - Bounded regional awareness lift (`<= 0.012`/week) only when the act has an active record inside 30 weeks (touring multiplies a record, never replaces one).
+- **AI rust & recovery (§10).** `IdleRoadLoad` matches `MinTouringRoadLoad` (`0.15`). Unsigned, non-seeking ("held") AI acts
+  sit at `BandLifeService`'s `0.08` floor with no live hours; when they also have no active releases, they are idle and
+  accumulate rust via `MusicianWorkService.EndDay`. Signed acts, seeking acts, and acts with active releases stay working.
+
+### Paired decade test (not yet run — run when the machine is free)
+
+Compare baseline vs AI touring (and combined AI live growth + tightness + touring) on two seeds (e.g. `1001`, `2002`)
+watching roster survival, act quality, breakups, live income, chart shares, and new-hit counts:
+
+- Control: `--default-simulation-profile --seed=1001` (with `--ai-touring` off)
+- Treatment A: `--default-simulation-profile --ai-touring --seed=1001`
+- Treatment B: `--default-simulation-profile --ai-live-growth --ai-line-up-tightness --ai-touring --seed=1001`
+
+Also watch `--writer-growth` mean and top-end hook by year as noted in §12.
+
+### Earlier title-paths runs with `--ai-touring`, 2026-12-25 (seeds 1001, 2002, no paired controls)
+
+These observations come from `tour10-1001` and `tour10-2002` on the merged game before the booking and fee changes below.
+
+- Road pay now waits for the January pass and replaces the assumed club nights; it had been paid on top of them.
+- **Not ready for default: top road pay is far too high.** At the end of 1969, last year's live pay per person was $113-128k at the
+  99th percentile, about $800k at the 99.9th and $1.2-1.3M at most. `HeatOf` gives any act that ever had a top-ten hit the top fee for
+  life, and `EstimateWeek` books a signed act for at least 1.5 nights a week, all 52 weeks. Heat should fade with time since the last hit.
+- 1960-62 totals against six earlier runs without touring: breakups, departures, studio-only exits and ultimatums are inside their range.
+  New substance users are above it (92 and 82 against 63-72), which fits the extra money.
+- Rust did not reach AI acts while `IdleRoadLoad` was `0.05`; raised to `MinTouringRoadLoad` (`0.15`) so held acts at `0.08` with no releases accumulate rust.
+
+### Booking and fees, 2026-12-25 (after the two decades above)
+
+- **Bookings replace load.** `AiTouringService.Book` decides each week: a tour, a summer package, weekends near home or nothing. It reads the
+  act's draw, a record just out, the season, the genre, the members' ages and the manager's hunger and care. Road load only says whether
+  the act works at all. Nothing here is a sourced nightly count; the shapes follow [TouringResearch.md](TouringResearch.md) §3-§4.
+- **No hit is for life.** `TourRules.Draw` (0 to 3) takes the larger of current buzz (hit clocks halving every 39 weeks, or a record on the
+  chart) and renown (recognition, which fades), plus a little of the other. Player offers use the same rule.

@@ -1,10 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
-using Godot;
 
 /// <summary>
 /// Data-driven exchanges with a future (<c>Data/radio_exchange_lines.json</c>).
@@ -13,11 +10,7 @@ using Godot;
 internal static class RadioExchangeCatalog {
 	private const string CatalogPath = "res://Data/radio_exchange_lines.json";
 
-	internal sealed class ExchangePack {
-		[JsonPropertyName("exchanges")] public List<ExchangeDef> Exchanges { get; set; } = new();
-	}
-
-	internal sealed class ExchangeDef {
+	internal sealed class ExchangeDef : IExchangeDef {
 		[JsonPropertyName("id")] public string Id { get; set; }
 		[JsonPropertyName("moment")] public string Moment { get; set; }
 		[JsonPropertyName("family")] public string Family { get; set; }
@@ -28,6 +21,7 @@ internal static class RadioExchangeCatalog {
 		[JsonPropertyName("lines")] public List<List<string>> Lines { get; set; } = new();
 		[JsonPropertyName("remember")] public string Remember { get; set; }
 		[JsonPropertyName("returns")] public List<string> Returns { get; set; } = new();
+		[JsonIgnore] public IEnumerable<string> Texts => (Lines ?? new()).Where(l => l?.Count == 2).Select(l => l[1]).Append(OptionLabel);
 	}
 
 	internal readonly record struct RealizedLine(string Role, string Text);
@@ -45,7 +39,7 @@ internal static class RadioExchangeCatalog {
 	internal sealed record ExchangeSnapshot(
 		string DeliveryId,
 		bool HasRecord,
-		bool LikedOrAcetate,
+		bool HeardAndLiked,
 		bool AddedToRotation,
 		bool HonestSuitNumbers,
 		long UnitsTotal,
@@ -60,7 +54,7 @@ internal static class RadioExchangeCatalog {
 		Func<string, string> RecordTitle,
 		bool InPerson = false);
 
-	private static readonly Regex Token = new(@"\{([a-z_]+)\}", RegexOptions.CultureInvariant);
+	private static readonly HashSet<string> KnownMoments = new(StringComparer.Ordinal) { "opening_return", "after_result", "aside" };
 
 	private static readonly HashSet<string> KnownPredicates = new(StringComparer.Ordinal) {
 		"delivery.performs",
@@ -72,11 +66,11 @@ internal static class RadioExchangeCatalog {
 		"episode.settled_flop",
 		"episode.motif.town",
 		"episode.bluff_caught",
-		"episode.has_private_opinion",
+		"episode.private_opinion_stands",
 		"episode.unacknowledged_flop_today",
 		"pattern.two_trade_picks",
 		"subject.has_record",
-		"subject.liked_or_acetate",
+		"subject.heard_and_liked",
 		"subject.no_prior_private_opinion",
 		"subject.in_person",
 		"speaker.they_owe_you",
@@ -89,55 +83,22 @@ internal static class RadioExchangeCatalog {
 		"record", "moved", "total", "units_at_pitch"
 	};
 
-	private static readonly Lazy<ExchangeDef[]> Loaded = new(Load);
-
-	private static ExchangeDef[] Load() {
-		try {
-			string json = FileAccess.GetFileAsString(CatalogPath);
-			var pack = JsonSerializer.Deserialize<ExchangePack>(json);
-			return pack?.Exchanges?.Where(e => e != null && !string.IsNullOrWhiteSpace(e.Id))
-				.OrderBy(e => e.Id, StringComparer.Ordinal).ToArray() ?? Array.Empty<ExchangeDef>();
-		} catch (Exception ex) {
-			GD.PushWarning($"Could not read exchange catalog {CatalogPath}: {ex.Message}");
-			return Array.Empty<ExchangeDef>();
-		}
-	}
+	private static readonly Lazy<ExchangeDef[]> Loaded = new(() => ExchangeCore.Load<ExchangeDef>(CatalogPath));
 
 	/// <summary>Static validation of the JSON exchange pack (duplicate IDs, unknown predicates, bad tokens, missing returns).</summary>
 	internal static List<string> Lint() {
-		var errors = new List<string>();
 		var all = Loaded.Value;
-		var ids = new HashSet<string>(StringComparer.Ordinal);
+		var errors = ExchangeCore.Lint(all, KnownMoments, KnownPredicates, KnownTokens);
+		var ids = all.Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
 		foreach (var e in all) {
-			if (!ids.Add(e.Id)) errors.Add($"Duplicate exchange id: {e.Id}");
-			if (e.Moment is not ("opening_return" or "after_result" or "aside"))
-				errors.Add($"Invalid moment '{e.Moment}' on {e.Id}");
-			if (e.Lines == null || e.Lines.Count == 0)
-				errors.Add($"No lines on {e.Id}");
-			if (e.Moment == "aside" && string.IsNullOrWhiteSpace(e.OptionLabel))
-				errors.Add($"Missing option_label on aside {e.Id}");
-			foreach (var req in e.Requires ?? new()) {
-				if (!KnownPredicates.Contains(req))
-					errors.Add($"Unknown predicate '{req}' on {e.Id}");
-			}
-			foreach (var line in e.Lines ?? new()) {
-				if (line == null || line.Count != 2 || line[0] is not ("dj" or "player" or "direction"))
-					errors.Add($"Malformed line entry on {e.Id}");
-				else CheckTokens(e.Id, line[1], errors);
-			}
-			if (e.OptionLabel != null) CheckTokens(e.Id, e.OptionLabel, errors);
-		}
-		foreach (var e in all) {
+			if (e.Lines == null || e.Lines.Count == 0) errors.Add($"No lines on {e.Id}");
+			if (e.Moment == "aside" && string.IsNullOrWhiteSpace(e.OptionLabel)) errors.Add($"Missing option_label on aside {e.Id}");
+			foreach (var line in e.Lines ?? new())
+				if (line == null || line.Count != 2 || line[0] is not ("dj" or "player" or "direction")) errors.Add($"Malformed line entry on {e.Id}");
 			foreach (var ret in e.Returns ?? new())
 				if (!ids.Contains(ret)) errors.Add($"Missing return target '{ret}' referenced by {e.Id}");
 		}
 		return errors;
-	}
-
-	private static void CheckTokens(string id, string text, List<string> errors) {
-		foreach (Match m in Token.Matches(text))
-			if (!KnownTokens.Contains(m.Groups[1].Value))
-				errors.Add($"Unknown token '{{{m.Groups[1].Value}}}' on {id}");
 	}
 
 	private static bool Meets(string predicate, ExchangeSnapshot s, RolodexEntry.CallEpisode ep) => predicate switch {
@@ -150,11 +111,11 @@ internal static class RadioExchangeCatalog {
 		"episode.settled_flop" => ep is { settled: true } && ep.outcomeOrdinal == (int)CallOutcomeKind.PitchPassed,
 		"episode.motif.town" => ep?.motifId == "town",
 		"episode.bluff_caught" => ep is { bluffCaught: true, acknowledged: false },
-		"episode.has_private_opinion" => s.HasPriorPrivateOpinion,
+		"episode.private_opinion_stands" => OpinionStands(s, ep),
 		"episode.unacknowledged_flop_today" => s.UnacknowledgedFlopThisCall,
 		"pattern.two_trade_picks" => s.TradePickCount >= 2,
 		"subject.has_record" => s.HasRecord,
-		"subject.liked_or_acetate" => s.LikedOrAcetate,
+		"subject.heard_and_liked" => s.HeardAndLiked,
 		"subject.no_prior_private_opinion" => !s.HasPriorPrivateOpinion,
 		"subject.in_person" => s.InPerson,
 		"speaker.they_owe_you" => s.TheyOweYou,
@@ -165,17 +126,16 @@ internal static class RadioExchangeCatalog {
 	};
 
 	private static string Format(string template, ExchangeSnapshot s, RolodexEntry.CallEpisode ep) {
-		if (string.IsNullOrEmpty(template)) return template;
 		long moved = ep?.movedUnits ?? 0;
 		long total = ep != null && ep.unitsDisclosed > 0 ? ep.unitsDisclosed : s.UnitsTotal;
 		long atPitch = ep?.unitsAtPitch ?? 0;
 		string record = ep?.recordId != null && s.RecordTitle != null ? s.RecordTitle(ep.recordId) : "";
-		return Token.Replace(template, m => m.Groups[1].Value switch {
+		return ExchangeCore.Fill(template, token => token switch {
 			"record" => record,
 			"moved" => moved.ToString("N0"),
 			"total" => total.ToString("N0"),
 			"units_at_pitch" => atPitch.ToString("N0"),
-			_ => m.Value,
+			_ => null,
 		});
 	}
 
@@ -198,77 +158,76 @@ internal static class RadioExchangeCatalog {
 		return match == null ? null : Realize(match, s, null);
 	}
 
+	/// <summary>The most specific opening return that is actually about the thing being returned to. Without the
+	/// <paramref name="about"/> test, an unrelated one-requirement opening ties with the real one and wins on its ID.</summary>
+	private static RealizedExchange OpeningAbout(ExchangeSnapshot s, RolodexEntry.CallEpisode ep, params string[] about) {
+		var match = Loaded.Value
+			.Where(e => e.Moment == "opening_return" && Allowed(e, s) && e.Requires.Any(r => about.Contains(r)) &&
+				e.Requires.All(r => Meets(r, s, ep)))
+			.OrderByDescending(e => e.Requires.Count)
+			.ThenBy(e => e.Id, StringComparer.Ordinal)
+			.FirstOrDefault();
+		return match == null ? null : Realize(match, s, ep);
+	}
+
 	/// <summary>Select the single highest-priority opening return (settled stake motif -> general stake -> caught bluff -> pattern).</summary>
 	internal static RealizedExchange SelectOpeningReturn(ExchangeSnapshot s) {
 		var eps = s.Episodes ?? Array.Empty<RolodexEntry.CallEpisode>();
 		// Priority 1: unacknowledged settled stakes (motif-specific first)
 		var settled = eps.LastOrDefault(ep => ep.settled && !ep.acknowledged);
-		if (settled != null) {
-			var match = Loaded.Value
-				.Where(e => e.Moment == "opening_return" && Allowed(e, s) && e.Requires.All(r => Meets(r, s, settled)))
-				.OrderByDescending(e => e.Requires.Count)
-				.ThenBy(e => e.Id, StringComparer.Ordinal)
-				.FirstOrDefault();
-			if (match != null) return Realize(match, s, settled);
-		}
+		if (settled != null && OpeningAbout(s, settled, "episode.settled_hit", "episode.settled_neutral", "episode.settled_flop") is { } stake)
+			return stake;
 		// Priority 2: unacknowledged caught bluff
 		var bluff = eps.LastOrDefault(ep => ep.bluffCaught && !ep.acknowledged);
-		if (bluff != null) {
-			var match = Loaded.Value
-				.Where(e => e.Moment == "opening_return" && Allowed(e, s) && e.Requires.All(r => Meets(r, s, bluff)))
-				.OrderByDescending(e => e.Requires.Count)
-				.ThenBy(e => e.Id, StringComparer.Ordinal)
-				.FirstOrDefault();
-			if (match != null) return Realize(match, s, bluff);
-		}
+		if (bluff != null && OpeningAbout(s, bluff, "episode.bluff_caught") is { } caught) return caught;
 		// Priority 3: kept or missed in-person appointment
 		var appt = eps.LastOrDefault(ep => !ep.acknowledged && ep.motifId is "appointment_kept" or "appointment_expired");
-		if (appt != null) {
-			var match = Loaded.Value
-				.Where(e => e.Moment == "opening_return" && Allowed(e, s) && e.Requires.All(r => Meets(r, s, appt)))
-				.OrderByDescending(e => e.Requires.Count)
-				.ThenBy(e => e.Id, StringComparer.Ordinal)
-				.FirstOrDefault();
-			if (match != null) return Realize(match, s, appt);
-		}
+		if (appt != null && OpeningAbout(s, appt, "episode.appointment_kept", "episode.appointment_expired") is { } appointment)
+			return appointment;
 		// Priority 4: Boss Radio conversion notice (formerly gave direct spin, now runs off the sheet)
-		if (s.WasAutonomousNowSheet && !eps.Any(ep => ep.motifId == "boss_conversion")) {
-			var match = Loaded.Value.FirstOrDefault(e => e.Id == "conversion.boss_radio.v1" && Allowed(e, s));
-			if (match != null) return Realize(match, s, null);
-		}
+		if (s.WasAutonomousNowSheet && !eps.Any(ep => ep.motifId == "boss_conversion") &&
+			OpeningAbout(s, null, "speaker.was_autonomous_now_sheet") is { } conversion) return conversion;
 		// Priority 5: repeated pattern recognition (two trade picks without an existing trade_pick motif ack)
-		if (s.TradePickCount >= 2 && !eps.Any(ep => ep.motifId == "trade_pick")) {
-			var match = Loaded.Value
-				.Where(e => e.Moment == "opening_return" && Allowed(e, s) && e.Requires.All(r => Meets(r, s, null)))
-				.OrderByDescending(e => e.Requires.Count)
-				.ThenBy(e => e.Id, StringComparer.Ordinal)
-				.FirstOrDefault();
-			if (match != null) return Realize(match, s, null);
-		}
+		if (s.TradePickCount >= 2 && !eps.Any(ep => ep.motifId == "trade_pick") &&
+			OpeningAbout(s, null, "pattern.two_trade_picks") is { } pattern) return pattern;
 		// Priority 6: spendable favor due
-		if (s.TheyOweYou && !eps.Any(ep => ep.motifId == "favor_due_opening")) {
-			var match = Loaded.Value.FirstOrDefault(e => e.Id == "favor.due.opening.v1" && Allowed(e, s));
-			if (match != null) return Realize(match, s, null);
-		}
+		if (s.TheyOweYou && !eps.Any(ep => ep.motifId == "favor_due_opening") &&
+			OpeningAbout(s, null, "speaker.they_owe_you") is { } favor) return favor;
 		// Priority 7: first face-to-face lobby visit with this DJ
-		if (s.InPerson && !eps.Any(ep => ep.motifId == "face_to_face")) {
-			var match = Loaded.Value.FirstOrDefault(e => e.Id == "inperson.first_face.v1" && Allowed(e, s));
-			if (match != null) return Realize(match, s, null);
-		}
+		if (s.InPerson && !eps.Any(ep => ep.motifId == "face_to_face") &&
+			OpeningAbout(s, null, "subject.in_person") is { } face) return face;
 		return null;
 	}
 
-	/// <summary>Select at most one optional aside turn for the current stage (zero time, zero persuasion bonus).</summary>
+	/// <summary>Select at most one optional aside turn for the current stage (zero time, zero persuasion bonus).
+	/// An aside that looks back is about one settled pitch, the latest that satisfies it; the others are about today's record.</summary>
 	internal static RealizedExchange SelectAside(ExchangeSnapshot s) {
 		if (s.AsideUsed) return null;
 		var eps = s.Episodes ?? Array.Empty<RolodexEntry.CallEpisode>();
-		var lastSettled = eps.LastOrDefault(ep => ep.settled);
-		var match = Loaded.Value
-			.Where(e => e.Moment == "aside" && Allowed(e, s) && e.Requires.All(r => Meets(r, s, lastSettled)))
-			.OrderByDescending(e => e.Id == "aside.flop_disclosure.v1" && s.UnacknowledgedFlopThisCall ? 1 : 0)
-			.ThenByDescending(e => e.Requires.Count)
-			.ThenBy(e => e.Id, StringComparer.Ordinal)
+		return Loaded.Value
+			.Where(e => e.Moment == "aside" && Allowed(e, s))
+			.Select(e => {
+				bool looksBack = e.Requires.Any(r => r.StartsWith("episode.", StringComparison.Ordinal));
+				var ep = looksBack ? eps.LastOrDefault(x => x.settled && e.Requires.All(r => Meets(r, s, x))) : null;
+				return (def: e, ep, ok: looksBack ? ep != null : e.Requires.All(r => Meets(r, s, null)));
+			})
+			.Where(x => x.ok)
+			.OrderByDescending(x => x.def.Id == "aside.flop_disclosure.v1" && s.UnacknowledgedFlopThisCall ? 1 : 0)
+			.ThenByDescending(x => x.def.Requires.Count)
+			.ThenBy(x => x.def.Id, StringComparer.Ordinal)
+			.Select(x => Realize(x.def, s, x.ep))
 			.FirstOrDefault();
-		return match == null ? null : Realize(match, s, lastSettled);
+	}
+
+	/// <summary>He gave a private opinion of this same record before the pitch settled, and hasn't been asked about it since.</summary>
+	private static bool OpinionStands(ExchangeSnapshot s, RolodexEntry.CallEpisode ep) {
+		if (string.IsNullOrEmpty(ep?.recordId) || s.Episodes == null) return false;
+		var eps = s.Episodes;
+		bool given = false;
+		foreach (var x in eps) {
+			if (ReferenceEquals(x, ep)) break;
+			if (x.motifId == "private_opinion" && x.recordId == ep.recordId) { given = true; break; }
+		}
+		return given && !eps.Any(x => x.motifId == "private_opinion_return" && x.recordId == ep.recordId);
 	}
 }

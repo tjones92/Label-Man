@@ -185,6 +185,8 @@ namespace LabelMan.Naming {
 			public Func<string, string> Finalize;
 			/// <summary>Reject a candidate outright (e.g. its core word belongs to a historical label).</summary>
 			public Func<string, bool> Accept;
+			/// <summary>Unnumbered choices when every draw was empty or rejected.</summary>
+			public Func<IEnumerable<string>> Fallbacks;
 			/// <summary>Exact-duplicate scope, when wider than <c>bucket</c> (which still scopes near-dups).</summary>
 			public string ExactBucket;
 			/// <summary>Ordered last-resort variants of an exhausted base name, tried before Roman numerals.</summary>
@@ -216,6 +218,11 @@ namespace LabelMan.Naming {
 			foreach (var n in names) { string k = Normalize(n ?? ""); if (k.Length > 0) exact.Add(k); }
 		}
 
+		public bool TryReserve(string bucket, string name) {
+			string key = Normalize(name ?? "");
+			return key.Length > 0 && Bucket(_used, bucket).Add(key);
+		}
+
 		/// <summary>Shared uniqueness loop: draw candidates from <paramref name="produce"/>, reject
 		/// exact (and optionally near-) duplicates within a bucket, disambiguate as a last resort.</summary>
 		private string GenerateUnique(Func<string> produce, string symbol, string bucket, bool nearDup, int attempts, NamingContext ctx, UniqueOptions opts = null) {
@@ -224,14 +231,23 @@ namespace LabelMan.Naming {
 			var soft = opts?.SoftBucket != null ? Bucket(_used, opts.SoftBucket) : null;
 			if (opts?.Finalize != null) { var raw = produce; produce = () => { string s = raw(); return string.IsNullOrWhiteSpace(s) ? s : opts.Finalize(s); }; }
 
+			bool Acceptable(string name) => !string.IsNullOrWhiteSpace(name) && (opts?.Accept == null || opts.Accept(name));
+			bool Remember(string name) {
+				if (!Acceptable(name)) return false;
+				string key = Normalize(name);
+				if (key.Length == 0 || !exact.Add(key)) return false;
+				soft?.Add(key);
+				fuzzy?.Add(FuzzyKey(name));
+				return true;
+			}
 			string last = null;
 			for (int i = 0; i < attempts; i++) {
 				string candidate = produce();
-				if (string.IsNullOrWhiteSpace(candidate)) continue;
-				if (opts?.Accept != null && !opts.Accept(candidate)) continue;
-				last = candidate;
+				if (!Acceptable(candidate)) continue;
 				string key = Normalize(candidate);
-				if (key.Length == 0 || exact.Contains(key)) continue;
+				if (key.Length == 0) continue;
+				last = candidate;
+				if (exact.Contains(key)) continue;
 				if (soft != null && i < opts.SoftAttempts && soft.Contains(key)) continue;
 				if (fuzzy != null) {
 					string fk = FuzzyKey(candidate);
@@ -246,20 +262,21 @@ namespace LabelMan.Naming {
 			// Exhausted the pattern space: disambiguate so we NEVER return an exact duplicate.
 			// (Re-rolling a different pattern already failed above; this is the last resort,
 			// replacing the old " (City)" mutation with tribute-style suffixes.)
-			string basename = last ?? produce();
-			if (string.IsNullOrWhiteSpace(basename)) return symbol;
-			if (opts?.Variants != null)
-				foreach (var v in opts.Variants(basename)) {
-					if (string.IsNullOrWhiteSpace(v)) continue;
-					string vk = Normalize(v);
-					if (vk.Length > 0 && !exact.Contains(vk) && (opts.Accept == null || opts.Accept(v))) { exact.Add(vk); return v; }
+			if (last == null && opts?.Fallbacks != null)
+				foreach (string name in opts.Fallbacks()) {
+					if (!Acceptable(name) || Normalize(name).Length == 0) continue;
+					if (Remember(name)) return name;
+					last ??= name;
 				}
+			if (last == null) return null;
+			if (opts?.Variants != null)
+				foreach (var variant in opts.Variants(last))
+					if (Remember(variant)) return variant;
 			for (int n = 2; n < 1000; n++) {
-				string cand = n <= 9 ? $"{basename} {Roman(n)}" : $"{basename} ({n})";
-				string k = Normalize(cand);
-				if (!exact.Contains(k)) { exact.Add(k); return cand; }
+				string cand = n <= 9 ? $"{last} {Roman(n)}" : $"{last} ({n})";
+				if (Remember(cand)) return cand;
 			}
-			return basename;
+			return null;
 		}
 
 		private static string Roman(int n) => n switch {

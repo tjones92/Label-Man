@@ -29,7 +29,7 @@ public static class LabelCityWeights {
 	public static bool Enabled => GameyAuditArguments.Has(Switch);
 
 	internal static readonly IReadOnlyList<(string city, float weight)> General = new (string, float)[] {
-		// Newark is left out: it has no DistanceModel node, so a runtime birth there would resolve unmapped.
+		// DistanceModel maps Newark to New York.
 		("New York", 24.5f), ("Philadelphia", 3.5f), ("Boston", .5f), ("Pittsburgh", .5f), ("Baltimore", .5f),
 		("Washington D.C.", 1.5f),
 		("Chicago", 1.5f), ("Detroit", .5f), ("Cleveland", .5f), ("Cincinnati", .5f),

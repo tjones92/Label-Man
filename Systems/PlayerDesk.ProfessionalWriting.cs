@@ -11,27 +11,27 @@ public partial class PlayerDesk {
 		}
 		writerId ??= ProfessionalWritingMarket.Offers(Label, artist).FirstOrDefault(o => o.Available)?.WriterId;
 		if (writerId == null) { message = "No writing capacity is available right now."; return false; }
-		if (!Require(CommissionHours, out message)) return false;
+		if (!RequireMinutes(CommissionMinutes, out message)) return false;
 		if (!ProfessionalWritingMarket.TryCommission(Label, artist, writerId, TimeManager.Instance.CurrentDate, out _, out message, coWriterPersonId)) return false;
 		CreditConvictionWork(PaintedMicrophonesId, 3, $"commissioning a song for {artist.stageName}");
-		Spend(CommissionHours); Note(message); Changed?.Invoke(); return true;
+		SpendMinutes(CommissionMinutes); Note(message); Changed?.Invoke(); return true;
 	}
 
 	public bool ContractProfessionalWriters(string writerId, WritingContractKind kind, out string message, bool convictionCounter = false) {
-		if (!RequireHome(out message) || !Require(1, out message)) return false;
+		if (!RequireHome(out message) || !RequireMinutes(20, out message)) return false;
 		if (convictionCounter && (kind != WritingContractKind.Preferred || StaffWriterArgument == null)) {
 			message = "That argument is unavailable for this retainer.";
 			return false;
 		}
 		if (!ProfessionalWritingMarket.TryContract(Label, writerId, kind, out message, convictionCounter)) return false;
 		CreditConvictionWork(PaintedMicrophonesId, 3, "hiring a professional writer");
-		Spend(1); Note(message); Changed?.Invoke(); return true;
+		SpendMinutes(20); Note(message); Changed?.Invoke(); return true;
 	}
 
 	public bool LicenseProfessionalSong(SimulatedArtist artist, string songId, out string message) {
 		message = "That act isn't on your roster.";
 		if (artist == null || artist.labelId != Label?.labelId || !ProfessionalWritingMarket.Enabled) return false;
-		if (!RequireHome(out message) || !Require(1, out message)) return false;
+		if (!RequireHome(out message) || !RequireMinutes(20, out message)) return false;
 		if (RepertoireFor(artist.artistId).Any(s => s.SongId == songId) || rehearsals.Any(r => r.ArtistId == artist.artistId && r.SongId == songId)) {
 			message = "This act already has that song."; return false;
 		}
@@ -42,7 +42,7 @@ public partial class PlayerDesk {
 		rehearsals.Add(new CoverRehearsal { ArtistId = artist.artistId, SongId = songId, Title = song.title, Genre = song.primaryGenre,
 			SourceTag = "licensed", IsCommission = true, Started = date, ReadyDate = date.AddDays(2),
 			ReadHook = ProfessionalWritingMarket.DemoRead(song, Label, "hook", PlayerScoutingConfidence), ReadQuality = ProfessionalWritingMarket.DemoRead(song, Label, scoutingAbility: PlayerScoutingConfidence) });
-		Spend(1); Note(message); Changed?.Invoke(); return true;
+		SpendMinutes(20); Note(message); Changed?.Invoke(); return true;
 	}
 
 	private void ProcessProfessionalWritingDeliveries(GameDate date) {

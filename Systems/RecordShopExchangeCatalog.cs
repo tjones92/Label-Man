@@ -1,10 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
-using Godot;
 
 /// <summary>
 /// Data-driven Record Shop exchange catalog (<c>Data/record_shop_exchange_lines.json</c>).
@@ -16,18 +13,15 @@ internal static class RecordShopExchangeCatalog {
 	private const string CatalogPath = "res://Data/record_shop_exchange_lines.json";
 	internal const int RecentCap = 8;
 
-	internal sealed class ExchangePack {
-		[JsonPropertyName("exchanges")] public List<ExchangeDef> Exchanges { get; set; } = new();
-	}
-
-	internal sealed class ExchangeDef {
+	internal sealed class ExchangeDef : IExchangeDef {
 		[JsonPropertyName("id")] public string Id { get; set; }
-		[JsonPropertyName("moment")] public string Moment { get; set; }
+		[JsonPropertyName("moment")] public string Moment { get; set; } = "stock_call";
 		[JsonPropertyName("family")] public string Family { get; set; }
 		[JsonPropertyName("allowance")] public string Allowance { get; set; }
 		[JsonPropertyName("priority")] public int Priority { get; set; }
 		[JsonPropertyName("requires")] public List<string> Requires { get; set; } = new();
 		[JsonPropertyName("line")] public string Line { get; set; }
+		[JsonIgnore] public IEnumerable<string> Texts => new[] { Line };
 	}
 
 	internal sealed record RealizedShopExchange(string Id, string Family, string Allowance, string Line);
@@ -54,8 +48,6 @@ internal static class RecordShopExchangeCatalog {
 		bool AfterCodPass = false);
 
 	private sealed record FocusRecord(string RecordId, int Remaining, int Moved);
-
-	private static readonly Regex Token = new(@"\{([a-z_]+)\}", RegexOptions.CultureInvariant);
 
 	private static readonly HashSet<string> KnownMoments = new(StringComparer.Ordinal) {
 		"stock_call", "counter_visit", "counter_pitch_yes", "counter_pitch_no",
@@ -87,46 +79,15 @@ internal static class RecordShopExchangeCatalog {
 		"record", "remaining", "moved", "total", "balance", "callsign", "placed"
 	};
 
-	private static readonly Lazy<ExchangeDef[]> Loaded = new(Load);
-
-	private static ExchangeDef[] Load() {
-		try {
-			string json = FileAccess.GetFileAsString(CatalogPath);
-			var pack = JsonSerializer.Deserialize<ExchangePack>(json);
-			return pack?.Exchanges?.Where(e => e != null && !string.IsNullOrWhiteSpace(e.Id))
-				.OrderBy(e => e.Id, StringComparer.Ordinal).ToArray() ?? Array.Empty<ExchangeDef>();
-		} catch (Exception ex) {
-			GD.PushWarning($"Could not read record shop exchange catalog {CatalogPath}: {ex.Message}");
-			return Array.Empty<ExchangeDef>();
-		}
-	}
+	private static readonly Lazy<ExchangeDef[]> Loaded = new(() => ExchangeCore.Load<ExchangeDef>(CatalogPath));
 
 	internal static List<string> Lint() {
-		var errors = new List<string>();
-		var all = Loaded.Value;
-		if (all.Length == 0) errors.Add("No exchanges loaded from record shop catalog.");
-		var ids = new HashSet<string>(StringComparer.Ordinal);
-		foreach (var e in all) {
-			if (!ids.Add(e.Id)) errors.Add($"Duplicate shop exchange id: {e.Id}");
-			string moment = string.IsNullOrEmpty(e.Moment) ? "stock_call" : e.Moment;
-			if (!KnownMoments.Contains(moment))
-				errors.Add($"Invalid moment '{moment}' on {e.Id}");
-			if (e.Allowance is not ("repeatable" or "once_per_shop"))
-				errors.Add($"Invalid allowance '{e.Allowance}' on {e.Id}");
-			if (string.IsNullOrWhiteSpace(e.Line))
-				errors.Add($"Empty line on {e.Id}");
-			else CheckTokens(e.Id, e.Line, errors);
-			foreach (var req in e.Requires ?? new())
-				if (!KnownPredicates.Contains(req))
-					errors.Add($"Unknown predicate '{req}' on {e.Id}");
+		var errors = ExchangeCore.Lint(Loaded.Value, KnownMoments, KnownPredicates, KnownTokens);
+		foreach (var e in Loaded.Value) {
+			if (e.Allowance is not ("repeatable" or "once_per_shop")) errors.Add($"Invalid allowance '{e.Allowance}' on {e.Id}");
+			if (string.IsNullOrWhiteSpace(e.Line)) errors.Add($"Empty line on {e.Id}");
 		}
 		return errors;
-	}
-
-	private static void CheckTokens(string id, string text, List<string> errors) {
-		foreach (Match m in Token.Matches(text))
-			if (!KnownTokens.Contains(m.Groups[1].Value))
-				errors.Add($"Unknown token '{{{m.Groups[1].Value}}}' on {id}");
 	}
 
 	private static FocusRecord FindReturn(ShopExchangeSnapshot s) {
@@ -203,7 +164,7 @@ internal static class RecordShopExchangeCatalog {
 		string callsign = e.Requires.Contains("pass.airplay_now_spinning") ? s.AirplayPassCallsign : s.KnownReporterCallsign;
 		int placed = s.TopUpNow > 0 ? s.TopUpNow : s.PlacedNow;
 		float money = s.CollectedNow > 0.5f ? s.CollectedNow : balance;
-		return Token.Replace(e.Line, m => m.Groups[1].Value switch {
+		return ExchangeCore.Fill(e.Line, token => token switch {
 			"record" => recTitle,
 			"remaining" => (focus?.Remaining ?? total).ToString("N0"),
 			"moved" => (focus?.Moved ?? 0).ToString("N0"),
@@ -211,7 +172,7 @@ internal static class RecordShopExchangeCatalog {
 			"placed" => placed.ToString("N0"),
 			"balance" => $"${money:F2}",
 			"callsign" => callsign ?? "",
-			_ => m.Value,
+			_ => null,
 		});
 	}
 
@@ -224,21 +185,15 @@ internal static class RecordShopExchangeCatalog {
 		var moved = FindMovedDown(s);
 		var recent = s.RecentLineIds ?? Array.Empty<string>();
 		var candidates = Loaded.Value
-			.Where(e => (string.IsNullOrEmpty(e.Moment) ? "stock_call" : e.Moment) == targetMoment)
+			.Where(e => e.Moment == targetMoment)
 			.Where(e => Allowed(e, s) && e.Requires.All(r => Meets(r, s, total, balance, ret, soldOut, moved)))
 			.ToList();
 		if (candidates.Count == 0) return null;
 
-		int RecencyTier(ExchangeDef e) {
-			if (!recent.Contains(e.Id) && !recent.Contains("fam:" + (e.Family ?? e.Id))) return 0;
-			if (!recent.Contains(e.Id)) return 1;
-			return 2;
-		}
-
 		// Pick highest priority first, then rotate away from recently spoken line/family IDs deterministically.
 		var chosen = candidates
 			.OrderByDescending(e => e.Priority)
-			.ThenBy(RecencyTier)
+			.ThenBy(e => ExchangeCore.RecencyTier(recent, e.Id, e.Family))
 			.ThenBy(e => e.Id, StringComparer.Ordinal)
 			.First();
 		return new RealizedShopExchange(
@@ -248,14 +203,7 @@ internal static class RecordShopExchangeCatalog {
 
 	internal static void RecordExposure(List<string> recent, List<string> onceOnly, string stopId, RealizedShopExchange realized) {
 		if (realized == null) return;
-		if (recent != null) {
-			recent.Remove(realized.Id);
-			recent.Add(realized.Id);
-			string fam = "fam:" + realized.Family;
-			recent.Remove(fam);
-			recent.Add(fam);
-			while (recent.Count > RecentCap) recent.RemoveAt(0);
-		}
+		ExchangeCore.Expose(recent, realized.Id, realized.Family, RecentCap);
 		if (realized.Allowance == "once_per_shop" && onceOnly != null) {
 			string key = OnceKey(stopId, new ExchangeDef { Id = realized.Id, Family = realized.Family });
 			if (!onceOnly.Contains(key)) onceOnly.Add(key);

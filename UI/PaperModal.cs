@@ -33,7 +33,7 @@ public partial class PaperModal : CanvasLayer {
 	/// runs when the player dismisses it with Escape; it is not run when a button closes it.</summary>
 	public static PaperModal Open(Node host, string title, float width = 640, Action onCancel = null) {
 		var modal = new PaperModal { Layer = 60, onCancel = onCancel };
-		modal.Build(title, width);
+		modal.Build(CompositionCatalogService.Billed(title), width);
 		host.AddChild(modal);
 		return modal;
 	}
@@ -44,6 +44,14 @@ public partial class PaperModal : CanvasLayer {
 	public static PaperModal OpenClipboard(Node host, string title, float width = 980, Action onCancel = null) {
 		var modal = new PaperModal { Layer = 60, onCancel = onCancel };
 		modal.Build(title, width, clipboard: true);
+		host.AddChild(modal);
+		return modal;
+	}
+
+	/// <summary>The same dimmed room and Escape, with no card or title: the body is the thing itself, such as the diary.</summary>
+	public static PaperModal OpenBare(Node host, float width, Action onCancel = null) {
+		var modal = new PaperModal { Layer = 60, onCancel = onCancel };
+		modal.Build(null, width);
 		host.AddChild(modal);
 		return modal;
 	}
@@ -81,6 +89,7 @@ public partial class PaperModal : CanvasLayer {
 
 		var card = new PanelContainer { CustomMinimumSize = new Vector2(width, 0) };
 		if (clipboard) card.AddThemeStyleboxOverride("panel", new ClipboardStyle());
+		else if (title == null) card.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
 		else {
 			var sheet = PaperStyleBox.Sheet(Paper, 28, 22, 18, Rust).Decorated(clip: false, ring: false, seed: 2);
 			sheet.BorderWidth = 2; sheet.Radius = 3; sheet.ShadowAlpha = 0.5f;
@@ -96,9 +105,10 @@ public partial class PaperModal : CanvasLayer {
 		var heading = new Label { Text = title, AutowrapMode = TextServer.AutowrapMode.WordSmart };
 		heading.AddThemeFontSizeOverride("font_size", 22);
 		heading.AddThemeColorOverride("font_color", Rust);
+		heading.Visible = title != null;
 		column.AddChild(heading);
 
-		var rule = new ColorRect { Color = new Color("b99759"), CustomMinimumSize = new Vector2(0, 2) };
+		var rule = new ColorRect { Color = new Color("b99759"), CustomMinimumSize = new Vector2(0, 2), Visible = title != null };
 		column.AddChild(rule);
 
 		Body = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -157,7 +167,7 @@ public partial class PaperModal : CanvasLayer {
 
 	/// <summary>Wrapped body text in the office's ink.</summary>
 	public Label AddText(string text) {
-		var label = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+		var label = new Label { Text = CompositionCatalogService.Billed(text), AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
 		label.AddThemeFontSizeOverride("font_size", 16);
 		label.AddThemeColorOverride("font_color", Ink);
 		Body.AddChild(label);

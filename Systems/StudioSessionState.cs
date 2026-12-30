@@ -36,7 +36,7 @@ public sealed class StudioSessionState {
         if (Room.CapabilityVersion >= 4 && (!float.IsFinite(Room.EngineerPremium) || Room.EngineerPremium < 0 || Room.Specialist && string.IsNullOrEmpty(Room.Specialty)) ||
             Room.EngineerHomeRoomId != null && (Room.CapabilityVersion < 4 || Room.Specialist || Room.EngineerHomeRoomId == Room.Id || !Room.EngineerRequested ||
                 StudioPeople.HomeRoomId(Room.EngineerId) != Room.EngineerHomeRoomId || StudioRoomCatalog.ById(Room.EngineerHomeRoomId, out _)?.CityId is not { } home || home != Room.CityId) ||
-            !float.IsFinite(Room.Renown) || Room.Renown is < 0 or >= 1 || !float.IsFinite(Room.BaseRate) || Room.BaseRate < 0 || Room.BaseRate > Room.HourlyRate ||
+            !float.IsFinite(Room.Renown) || Room.Renown is < 0 or >= 1 || !float.IsFinite(Room.BaseRate) || Room.BaseRate < 0 ||   // the season can price a room under its usual rate
             BreakdownVersion is < 0 or > 1 || RulesVersion < 0 || RulesVersion > PlayerDesk.StudioRulesCurrent || (Hires ?? new()).Any(h => h == null || !h.Valid) || (Hires ?? new()).GroupBy(h => h.PersonId).Any(g => g.Count() > 1) ||
             (DeclinedCallIns ?? new()).Any(string.IsNullOrEmpty))
             throw new InvalidOperationException("Invalid saved studio personnel.");

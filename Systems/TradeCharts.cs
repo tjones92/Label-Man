@@ -100,11 +100,11 @@ public static class TradeCharts {
 				return BuildRegional(manager, regionId, countersOnly: true);
 
 			default:
-				return BuildGenre(manager, kind, today);
+				return BuildGenre(manager, kind);
 		}
 	}
 
-	private static TradeChartView BuildGenre(ChartManager manager, TradeChartKind kind, GameDate today) {
+	private static TradeChartView BuildGenre(ChartManager manager, TradeChartKind kind) {
 		var view = new TradeChartView { Noun = "SINGLES" };
 		int size = kind == TradeChartKind.EasyListening ? EasyListeningSize : GenreListSize;
 		switch (kind) {
@@ -112,17 +112,18 @@ public static class TradeCharts {
 			case TradeChartKind.Country: view.Title = $"{TradeName} HOT COUNTRY SINGLES"; view.ListName = "Country"; break;
 			default: view.Title = $"{TradeName} EASY LISTENING"; view.ListName = "Easy Listening"; break;
 		}
-		if (kind == TradeChartKind.EasyListening && today < EasyListeningFirstIssue) {
+		GameDate issue = manager.ChartWeekEndingDate;
+		if (kind == TradeChartKind.EasyListening && issue < EasyListeningFirstIssue) {
 			view.Note = "THE TRADE DOES NOT PRINT AN EASY LISTENING LIST UNTIL JULY 17, 1961.";
 			return view;
 		}
-		GameDate issue = manager.ChartWeekEndingDate;
 		if (kind == TradeChartKind.RnB && RnBListSuspended(issue)) {
 			view.Note = $"{TradeName} HAS PRINTED NO R&B LIST SINCE THE NOVEMBER 23, 1963 ISSUE.\nR&B RECORDS STILL PLACE ON THE HOT 100 AND IN REGIONAL ACTION.";
 			return view;
 		}
-		// The first list after the gap has no last week to compare with.
-		bool firstBack = kind == TradeChartKind.RnB && issue >= RnBReturnIssue && RnBListSuspended(issue.AddDays(-7));
+		// No previous list exists for an inaugural issue or the first one after a suspension.
+		bool noPrevious = kind == TradeChartKind.EasyListening && issue.AddDays(-7) < EasyListeningFirstIssue ||
+			kind == TradeChartKind.RnB && issue >= RnBReturnIssue && RnBListSuspended(issue.AddDays(-7));
 
 		List<RecordRuntimeData> pool = manager.GetAllRecords()
 			.Where(r => r.baseRecord != null && r.baseRecord.format != ReleaseFormat.Album && Carries(kind, r.baseRecord.primaryGenre))
@@ -136,7 +137,7 @@ public static class TradeCharts {
 				.OrderByDescending(r => r.unitsPreviousWeek).ThenByDescending(r => r.totalUnitsSold).ThenBy(r => r.baseRecord.recordId, StringComparer.Ordinal))
 			before[record] = ++lastRank;
 		for (int i = 0; i < now.Count; i++)
-			view.Rows.Add(new TradeChartRow { Record = now[i], Rank = i + 1, LastRank = firstBack ? -1 : before.TryGetValue(now[i], out int was) && was <= size ? was : 0 });
+			view.Rows.Add(new TradeChartRow { Record = now[i], Rank = i + 1, LastRank = noPrevious ? -1 : before.TryGetValue(now[i], out int was) && was <= size ? was : 0 });
 		if (view.Rows.Count == 0) view.Note = "NOTHING OF THIS KIND SOLD THIS WEEK.";
 		return view;
 	}

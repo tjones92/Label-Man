@@ -57,7 +57,7 @@ public partial class ChartDetailPanel : Control
 	private string listName;
 	private bool OnList => listRow != null;
 	private int Place => OnList ? listRow.Rank : currentRecord.currentPosition;
-	private bool NewThisWeek => OnList ? listRow.LastRank == 0 : currentRecord.weeksOnChart == 1;
+	private bool NewThisWeek => OnList ? listRow.LastRank == 0 : currentRecord.lastWeekPosition == 0 && currentRecord.currentPosition > 0;
 	private List<Control> spawnedTags = new List<Control>();
 	private LabelCrest labelDisc;
 	private Label characterText;   // the song's archetype, mood and lyrical turn, under the label line
@@ -197,7 +197,7 @@ public partial class ChartDetailPanel : Control
 	{
 		if (labelDisc == null) return;
 		string id = record.baseRecord.labelId;
-		AILabel house = string.IsNullOrEmpty(id) ? null : ChartManager.Instance?.GetLabelById(id) ?? LabelLifecycleManager.Instance?.GetLabelById(id);
+		AILabel house = TradePrint.LabelFor(id);
 		labelDisc.Visible = house != null;
 		if (house != null) labelDisc.Set(LabelBrand.For(house), house.labelName, 112f, LabelCrest.Mode.Disc45);
 	}
@@ -207,11 +207,10 @@ public partial class ChartDetailPanel : Control
 		if (stampRow == null) return;
 		foreach (Node child in stampRow.GetChildren()) { stampRow.RemoveChild(child); child.QueueFree(); }
 		void Stamp(string text, Color colour, float tilt) => stampRow.AddChild(new RubberStamp().Set(text, colour, tilt, 15));
-		if (Place == 1) Stamp(OnList ? $"No. 1 {listName}" : "No. 1", RubberStamp.Red, -0.08f);
-		if (NewThisWeek) Stamp("New entry", RubberStamp.Blue, 0.05f);
+		// No. 1 and a new entry already read off the circled place and the movement mark; gold is told in the sales box.
 		// Bullet and anchor are Hot 100 movement marks; a list ranked on a week's sales does not award them.
 		if (!OnList && record.isBullet) Stamp("Bullet", new Color("2f6b2a"), -0.04f);
-		if (!OnList && record.isAnchor) Stamp("Anchor", RubberStamp.Red, 0.04f);
+		if (!OnList && Place > 0 && record.isAnchor) Stamp("Anchor", RubberStamp.Red, 0.04f);
 		if (GoldRecordAward.IsGold(record.baseRecord, record.totalUnitsSold)) Stamp("Gold record", new Color("9c6a00"), 0.05f);
 		stampRow.Visible = stampRow.GetChildCount() > 0;
 	}
@@ -222,9 +221,13 @@ public partial class ChartDetailPanel : Control
 	/// reader clicked rather than the record's Hot 100 position.</summary>
 	public void Show(RecordRuntimeData record, TradeChartRow row = null, string listName = null)
 	{
-		if (record == null) return;
+		if (record?.baseRecord == null) { Close(); return; }
 
 		currentRecord = record;
+		string artistId = record.baseRecord.artistId;
+		if (viewArtistButton != null)
+			viewArtistButton.Disabled = string.IsNullOrWhiteSpace(artistId) || ArtistManager.Instance?.GetArtist(artistId) == null;
+		if (viewLabelButton != null) viewLabelButton.Disabled = TradePrint.LabelFor(record.baseRecord.labelId) == null;
 		listRow = listName == null ? null : row;
 		this.listName = listRow == null ? null : listName;
 
@@ -275,7 +278,7 @@ public partial class ChartDetailPanel : Control
 
 		if (characterText != null)
 		{
-			characterText.Text = PolarPlayerPerception.DescribeCharacter(baseRecord);
+			characterText.Text = baseRecord.format == ReleaseFormat.Album ? "" : PolarPlayerPerception.DescribeCharacter(baseRecord);
 			characterText.Visible = characterText.Text.Length > 0;
 		}
 	}
@@ -319,7 +322,6 @@ public partial class ChartDetailPanel : Control
 				// where the same record stands on the Hot 100.
 				sb.Append($"{listName} list");
 				if (listRow.LastRank > 0) sb.Append($"  |  Last Week: #{listRow.LastRank}");
-				else if (listRow.LastRank == 0) sb.Append("  |  NEW ENTRY");
 				sb.Append('\n');
 				if (record.currentPosition > 0)
 					sb.Append($"Hot 100: #{record.currentPosition}  |  Peak: #{record.peakPosition}  |  Weeks: {record.weeksOnChart}");
@@ -345,11 +347,6 @@ public partial class ChartDetailPanel : Control
 				if (sb.Length > 0) sb.Append("  |  ");
 				sb.Append($"Last Week: #{record.lastWeekPosition}");
 			}
-			else if (record.weeksOnChart == 1)
-			{
-				if (sb.Length > 0) sb.Append("  |  ");
-				sb.Append("NEW ENTRY");
-			}
 
 			chartStatsText.Text = sb.ToString();
 		}
@@ -366,7 +363,7 @@ public partial class ChartDetailPanel : Control
 			else { movementText.Text = $"▼{-change}"; movementText.AddThemeColorOverride("font_color", fallingColor); }
 			return;
 		}
-		if (record.lastWeekPosition == 0 && record.currentPosition > 0)
+		if (NewThisWeek)
 		{
 			movementText.Text = "NEW";
 			movementText.AddThemeColorOverride("font_color", newEntryColor);
@@ -403,7 +400,7 @@ public partial class ChartDetailPanel : Control
 		if (recordDescriptionText != null)
 		{
 			recordDescriptionText.Text = OnList
-				? JournalisticDescriptor.DescribeRecord(record, listName, listRow.Rank)
+				? JournalisticDescriptor.DescribeRecord(record, listName, listRow.Rank, listRow.LastRank)
 				: JournalisticDescriptor.DescribeRecord(record);
 
 			recordDescriptionText.TooltipText = ArtistDetailPanel.SessionByline(record.baseRecord).Trim();
@@ -412,20 +409,17 @@ public partial class ChartDetailPanel : Control
 
 		if (chartCommentaryText != null)
 		{
-			chartCommentaryText.Text = OnList
-				? JournalisticDescriptor.GetListMovementComment(record, listRow.Rank, listRow.LastRank)
-				: JournalisticDescriptor.GetChartMovementComment(record);
-			if (OnList && listRow.Evidence != null) chartCommentaryText.Text = listRow.Evidence;
+			// The clipping already covers the move. Only the local lists carry extra evidence.
+			chartCommentaryText.Text = listRow?.Evidence ?? "";
 			chartCommentaryText.Visible = chartCommentaryText.Text.Length > 0;
 		}
 
 		if (regionalHintText != null)
 		{
 			var regions = ChartManager.Instance?.GetAllRegions();
-			if (regions != null && regions.Count > 0)
-				regionalHintText.Text = JournalisticDescriptor.GetRegionalPerformanceHint(record, regions);
-			else
-				regionalHintText.Text = "";
+			regionalHintText.Text = !OnList && regions?.Count > 0
+				? JournalisticDescriptor.GetRegionalPerformanceHint(record, regions) : "";
+			regionalHintText.Visible = regionalHintText.Text.Length > 0;
 		}
 	}
 
@@ -433,10 +427,10 @@ public partial class ChartDetailPanel : Control
 	{
 		if (salesSummaryText == null) return;
 
-		// Only the player's own books hold a count. A rival's sales were its own business; the trade went by the chart and
-		// by what dealers reported, so that is all the card says about somebody else's record.
-		if (!record.baseRecord.isPlayerOwned) {
-			salesSummaryText.Text = TradeStanding(record);
+		// Public awards already appear in the stamp row. Never leave the previous owner's ledger visible.
+		salesSummaryText.Visible = record.baseRecord.isPlayerOwned;
+		if (!salesSummaryText.Visible) {
+			salesSummaryText.Text = "";
 			return;
 		}
 
@@ -461,21 +455,6 @@ public partial class ChartDetailPanel : Control
 		sb.Append(GetSalesTierDescription(record));
 
 		salesSummaryText.Text = sb.ToString();
-	}
-
-	/// <summary>What the trade can say about another label's record: which way it is moving and whether a gold record
-	/// was announced. Never a count.</summary>
-	private string TradeStanding(RecordRuntimeData record)
-	{
-		int place = Place, was = OnList ? listRow.LastRank : record.lastWeekPosition;
-		string line = place <= 0 ? "Off the list this week."
-			: was < 0 ? "Dealers report it selling."
-			: was == 0 ? "New on the dealers' reports this week."
-			: place < was ? "Dealers report it moving up."
-			: place > was ? "Dealers report it slowing."
-			: "Dealers report steady sales.";
-		string award = SalesStanding(record, "");
-		return line + (award.Length > 0 ? "\n" + award : "") + "\nThe label keeps its own count.";
 	}
 
 	/// <summary>The sales remark after <paramref name="lead"/>: the ledger's own for the player's record, and for anyone else's
@@ -529,8 +508,7 @@ public partial class ChartDetailPanel : Control
 		var tags = new List<ReputationTag>();
 		var r = record.baseRecord;
 
-		if (Place == 1) tags.Add(ReputationTag.HitMachine);
-		else if (record.peakPosition > 0 && record.peakPosition <= 10 && record.weeksOnChart >= 10) tags.Add(ReputationTag.MainstreamAppeal);
+		if (Place != 1 && record.peakPosition > 0 && record.peakPosition <= 10 && record.weeksOnChart >= 10) tags.Add(ReputationTag.MainstreamAppeal);
 
 		if (!OnList && record.isBullet) tags.Add(ReputationTag.RisingStar);
 		if (record.weeksOnChart >= 20) tags.Add(ReputationTag.Established);
@@ -558,7 +536,7 @@ public partial class ChartDetailPanel : Control
 
 	private void UpdateVisualIndicators(RecordRuntimeData record)
 	{
-		bool bullet = !OnList && record.isBullet, anchor = !OnList && record.isAnchor;
+		bool bullet = !OnList && record.isBullet, anchor = !OnList && Place > 0 && record.isAnchor;
 		if (bulletIndicator != null) bulletIndicator.Visible = bullet;
 		if (anchorIndicator != null) anchorIndicator.Visible = anchor;
 		if (newEntryIndicator != null) newEntryIndicator.Visible = NewThisWeek;
@@ -599,24 +577,8 @@ public partial class ChartDetailPanel : Control
 
 	// === FORMATTING HELPERS ===
 
-	private string GetLabelDisplayName(string labelId)
-	{
-		if (string.IsNullOrEmpty(labelId)) return "Independent";
-
-		if (ChartManager.Instance != null)
-		{
-			string labelName = ChartManager.Instance.GetLabelName(labelId);
-			if (labelName != labelId) return labelName;
-		}
-
-		if (LabelLifecycleManager.Instance != null)
-		{
-			var label = LabelLifecycleManager.Instance.GetLabelById(labelId);
-			if (label != null) return label.labelName;
-		}
-
-		return labelId;
-	}
+	private static string GetLabelDisplayName(string labelId) =>
+		TradePrint.LabelFor(labelId)?.labelName ?? (string.IsNullOrEmpty(labelId) ? "Independent" : "Label unknown");
 
 	private string FormatNumber(int number)
 	{

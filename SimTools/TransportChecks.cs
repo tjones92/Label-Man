@@ -111,8 +111,8 @@ public partial class TransportChecks : Node {
 		Check(!desk.DriveTo(farthest.cityId, out message) && message.Contains("last bus") && desk.AtHome && Near(cash, desk.Label.cashReserves),
 			$"After the last departure the trip is refused and costs nothing: {message}");
 		clock.RestoreClock(clock.CurrentDate, clock.RegularWorkdayEndHour);
-		Check(desk.DriveTo(farthest.cityId, out message) && !desk.AtHome && clock.CurrentHour == clock.RegularWorkdayEndHour + hoursFar
-			&& clock.IsDayOver, $"A bus departing on time can finish after overtime: {message}");
+		Check(desk.DriveTo(farthest.cityId, out message) && !desk.AtHome && clock.CurrentHour == (clock.RegularWorkdayEndHour + hoursFar) % 24,
+			$"A bus departing on time gets in, the next day if it rides past midnight: {message}");
 		clock.RestoreClock(clock.CurrentDate, 9);
 		Check(desk.DriveHome(out message), "Bus home after a late arrival: " + message);
 		desk.SetCarForChecks(CarKind.Original);

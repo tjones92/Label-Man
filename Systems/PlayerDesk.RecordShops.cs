@@ -33,12 +33,14 @@ public partial class PlayerDesk {
 		stop.Kind == StopKind.Shop ? stop.StockReport?.Balance ?? 0f : stop.OpenBalance;
 
 	internal const int ShopStockCallMinutes = 15;
+	public const int MeetClerkMinutes = 15;
 
 	internal string ShopStockCallBlocked() {
 		if (Label == null || IsGameOver || !AtHome || !IsAtTownStop(TownOffice))
 			return "Call from your label's office.";
 		if (NowMinute < RingMorningFrom || NowMinute >= RingAfternoonFrom + RingAfternoonSpan)
 			return "The shop takes calls from 9 AM to 5 PM.";
+		if (!BusinessOpen(ShopStockCallMinutes, out string closed)) return closed;
 		return TimeManager.Instance?.CanAffordMinutes(ShopStockCallMinutes) == true ? null : "Not enough time left today.";
 	}
 
@@ -135,8 +137,8 @@ public partial class PlayerDesk {
 			return false;
 		}
 		if (KnowsRecordShop(shop)) { message = "You've already met the clerk."; return false; }
-		if (!RequireErrand(shop.StopId, 1, out message)) return false;
-		SpendErrand(shop.StopId, 1);
+		if (!RequireErrand(shop.StopId, MeetClerkMinutes, out message)) return false;
+		SpendErrand(shop.StopId, MeetClerkMinutes);
 		TouchStop(shop, 0.025f);
 		workedCities.Add(shop.CityId);
 		string spoke = SpeakAtShopCounter(shop, "counter_visit");
@@ -146,6 +148,13 @@ public partial class PlayerDesk {
 		Note(message);
 		Changed?.Invoke();
 		return true;
+	}
+
+	/// <summary>Keeps what the owner just said, so the shop's page can go on showing it until the next visit.</summary>
+	private void RememberReply(PlayerStop shop, string line) {
+		if (shop?.Kind != StopKind.Shop || string.IsNullOrWhiteSpace(line)) return;
+		shop.LastStockLine = line;
+		shop.LastStockLineDay = SceneDay;
 	}
 
 	internal string SpeakAtShopCounter(PlayerStop shop, string moment, string recordId = null,
@@ -177,10 +186,12 @@ public partial class PlayerDesk {
 			TopUpNow: topUpNow,
 			CollectedNow: collectedNow,
 			AfterCodPass: afterCodPass));
-		if (realized == null) return null;
+		if (realized == null) {
+			shop.LastStockLine = null;   // nothing said this time: don't leave last visit's words standing as today's
+			return null;
+		}
 		RecordShopExchangeCatalog.RecordExposure(shop.RecentDialogueIds, Office.OnceOnlyDialogueIds, shop.StopId, realized);
-		shop.LastStockLine = realized.Line;
-		shop.LastStockLineDay = SceneDay;
+		RememberReply(shop, realized.Line);
 		return realized.Line;
 	}
 

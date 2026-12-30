@@ -380,7 +380,7 @@ namespace LabelMan.Naming {
 		// but FillConstraint re-runs it for every candidate template on every single Generate() call --
 		// with 14-24 templates per genre's songTitle set and ~4,800 launch-catalog title draws, that
 		// re-scan was the dominant cost of world generation (measured ~60s of a ~100s launch). Memoize it.
-		private readonly Dictionary<string, bool> _satisfiableCache = new(StringComparer.Ordinal);
+		private readonly Dictionary<(ConstraintTemplate, GenreProfile, int), bool> _satisfiableCache = new();
 
 		public TemplateEngine(Lexicon lex, TagOntology ont, MoodGraph mood, Inflection infl, IWordCoiner coiner = null, Diminutives dim = null) {
 			_lex = lex; _ont = ont; _mood = mood; _infl = infl; _coiner = coiner; _dim = dim;
@@ -440,13 +440,15 @@ namespace LabelMan.Naming {
 				return l.Size >= 2 ? Lineup.CountWord(l.Size) ?? "" : "";
 			// "The Hart Brothers / Sisters / Family / Singers": the kin word must be true of the lineup.
 			if (string.Equals(spec.Pos, "kinGroup", StringComparison.OrdinalIgnoreCase)) {
-				var ok = new List<string> { "Singers" };
+				if (l.Size < 2) return "";
+				var ok = new List<string>();
+				if (!l.Instrumental) ok.Add("Singers");
 				if (l.Family) {
 					ok.Add("Family");
 					if (l.AllMale) ok.Add("Brothers");
 					if (l.AllFemale) ok.Add("Sisters");
 				}
-				return ok[ctx.Rng.Next(ok.Count)];
+				return ok.Count == 0 ? "" : ok[ctx.Rng.Next(ok.Count)];
 			}
 			return null;
 		}
@@ -706,7 +708,7 @@ namespace LabelMan.Naming {
 
 		// ---- load-time validation (doc 2 §10, doc 3 §11) --------------------------
 		public bool SatisfiableFor(ConstraintTemplate t, GenreProfile genre, int minPoolDepth = 4) {
-			string cacheKey = t.Id + "|" + genre.Id + "|" + minPoolDepth;
+			var cacheKey = (t, genre, minPoolDepth);
 			if (_satisfiableCache.TryGetValue(cacheKey, out var cached)) return cached;
 			bool result = SatisfiableForUncached(t, genre, minPoolDepth);
 			_satisfiableCache[cacheKey] = result;
@@ -734,8 +736,10 @@ namespace LabelMan.Naming {
 			// distinctness needs >= slot-count candidates
 			foreach (var c in t.Constraints)
 				if (c is DistinctConstraint dc) {
+					if (dc.Slots == null || dc.Slots.Length == 0 || dc.Slots.Any(s => s == null || !t.Slots.ContainsKey(s))) return false;
 					var spec = t.Slots[dc.Slots[0]];
-					int depth = _lex.Pool(spec.Pos).Count(e => spec.Filter.IsEmpty || spec.Filter.Matches(e, _ont));
+					int depth = _lex.Pool(spec.Pos).Count(e => genre.AffinityFor(e) > 0
+						&& (spec.Dynamic || spec.Filter.IsEmpty || spec.Filter.Matches(e, _ont)));
 					if (depth < dc.Slots.Length) return false;
 				}
 			return true;
