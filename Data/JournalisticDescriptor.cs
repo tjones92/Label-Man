@@ -35,9 +35,9 @@ public static class JournalisticDescriptor {
 		for (int i = 0; !flip && i < (r.songwriterNames?.Length ?? 0); i++) {
 			var type = i < (r.songwriterTypes?.Length ?? 0) ? r.songwriterTypes[i] : WriterEntityType.Unknown;
 			if (type is WriterEntityType.Traditional or WriterEntityType.PublicDomain or WriterEntityType.HouseCredit) continue;
-			string name = r.songwriterNames[i];
-			// Publishing offices credit unnamed staff as "Staff Writer" / "Staff Writer 3": a placeholder, not a person.
-			if (string.IsNullOrWhiteSpace(name) || name.StartsWith("Staff Writer", System.StringComparison.Ordinal)) continue;
+			string name = StaffWriterNames.Real(r.songwriterNames[i]);
+			// "Staff Writer" with no known person behind it is a placeholder.
+			if (StaffWriterNames.IsPlaceholder(name)) continue;
 			if (!writers.Contains(name)) writers.Add(name);
 		}
 		string First<T>(IEnumerable<T> values, T unknown) where T : struct =>

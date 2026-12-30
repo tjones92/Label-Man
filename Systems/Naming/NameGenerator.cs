@@ -171,6 +171,10 @@ public partial class NameGenerator : Node {
 		return _acts.PersonName(isMale, genre, bandEthnicity, _actRng);
 	}
 
+	/// <summary>A person's name from the caller's own keyed stream, so nothing else drawn here moves. Check IsReady() first.</summary>
+	internal (string firstName, string lastName) NamePerson(bool isMale, Genre genre, string background, IRandom rng) =>
+		_acts.PersonName(isMale, genre, background, rng);
+
 	/// <summary>
 	/// Whether a first name reads as a woman's: the lexicon has it tagged female and never male. A pure lookup with no
 	/// draw, so a generated person whose sex was never stored (an act's manager) can still be read right.

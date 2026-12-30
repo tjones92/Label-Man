@@ -7,6 +7,9 @@ public static class ProfessionalWritingMarketChecks {
 	public static void Run() {
 		void Check(bool ok, string message) { if (!ok) throw new InvalidOperationException(message); }
 		Check(ProfessionalWritingMarket.Enabled, "Use --professional-writing-market for market checks");
+		var writers = CompositionCatalogService.ProfessionalWriters;
+		Check(writers.Count > 0 && writers.All(w => !StaffWriterNames.IsPlaceholder(w.name)) && writers.Select(w => w.name).Distinct().Count() == writers.Count, "Every staff writer has a name of their own");
+		Check(StaffWriterNames.Real("By Staff Writer 1, Staff Writer 12") == $"By {CompositionCatalogService.GetProfessionalWriter("prowriter_0001").name}, {CompositionCatalogService.GetProfessionalWriter("prowriter_0012").name}", "An old numbered credit reads as the writer");
 		var opts = SaveGameService.TestJsonOptions;
 		var label = ChartManager.Instance.GetAllLabels().First(l => l.IsActive && l.roster.Count >= 2);
 		var rival = ChartManager.Instance.GetAllLabels().First(l => l.IsActive && l.labelId != label.labelId && l.roster.Count > 0);
