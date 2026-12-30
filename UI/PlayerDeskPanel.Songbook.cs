@@ -33,7 +33,6 @@ public partial class NotebookPage : PanelContainer {
 
 public partial class PlayerDeskPanel {
 	private static readonly Color RuleBlue = new("9fb3c8");
-	private Control coverCatalogHead;
 
 	/// <summary>The act's songbook: what they can cut, what they are still working up, and what is already on tape.</summary>
 	private Control BuildSongbook(PlayerDesk desk, SimulatedArtist artist) {
@@ -89,11 +88,14 @@ public partial class PlayerDeskPanel {
 		}
 		Section("THEIR OWN SONGS", own);
 		Section("COVERS AND STANDARDS", others);
-		Section("NOT READY YET", rehearsing.Select(r => SongbookLine(r.Title, r.IsCommission ? "commissioned" : r.SourceTag, "", null,
-			(r.IsCommission ? "writer delivers " : "rehearsing, ready ") + r.ReadyDate.ToHeadlineString())).ToList());
+		var coming = rehearsing.Select(r => SongbookLine(r.Title, r.SourceTag == "licensed" ? "licensed" : r.IsCommission ? "commissioned" : r.SourceTag, "", null,
+			(r.SourceTag == "licensed" ? "learning it, ready " : r.IsCommission ? "writer delivers " : "rehearsing, ready ") + r.ReadyDate.ToHeadlineString())).ToList();
+		if (WritingOrderFor(artist) is { } order)
+			coming.Add(SongbookLine("(no title yet)", "commissioned", "", null, $"{ProfessionalWritingMarket.SupplierName(order.WriterId)} delivers {order.DueDate.ToHeadlineString()}"));
+		Section("NOT READY YET", coming);
 		Section("ALREADY ON TAPE", cut);
 
-		if (own.Count == 0 && others.Count == 0 && rehearsing.Count == 0 && cut.Count == 0) {
+		if (own.Count == 0 && others.Count == 0 && coming.Count == 0 && cut.Count == 0) {
 			var blank = new Label { Text = "Blank pages so far." };
 			blank.AddThemeFontOverride("font", PaperTheme.SerifItalic);
 			blank.AddThemeColorOverride("font_color", Heard);
@@ -178,17 +180,5 @@ public partial class PlayerDeskPanel {
 			ruled.GetChild(0).GetChild(2).AddChild(view);
 		}
 		return ruled;
-	}
-
-	/// <summary>Opening the catalog has to put it in front of the player, wherever the page was scrolled.</summary>
-	private void ShowCoverCatalog() {
-		int keep = contentScroll.ScrollVertical;
-		Refresh();
-		GetTree().CreateTimer(0.05).Timeout += () => {
-			if (!IsInstanceValid(contentScroll)) return;
-			contentScroll.ScrollVertical = keep;
-			if (browsingCovers && IsInstanceValid(coverCatalogHead) && coverCatalogHead.IsInsideTree())
-				contentScroll.ScrollVertical = keep + (int)(coverCatalogHead.GlobalPosition.Y - contentScroll.GlobalPosition.Y) - 8;
-		};
 	}
 }

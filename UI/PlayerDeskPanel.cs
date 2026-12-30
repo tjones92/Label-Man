@@ -53,9 +53,8 @@ public partial class PlayerDeskPanel : Control {
 	// The act whose contract renewal is on screen on the ROSTER tab. Mirrors `negotiating`, but keys
 	// off PlayerDesk.PendingRenewal instead of a Prospect -- the renewal isn't a new signing.
 	private SimulatedArtist renewingArtist;
-	// The act whose MANAGE window is open on the ROSTER tab, and whether its cover-browse list is up.
+	// The act whose MANAGE window is open on the ROSTER tab (PlayerDeskPanel.Manage.cs).
 	private string managingArtistId;
-	private bool browsingCovers;
 	private string polarCatalogSong;   // the catalog cover whose slip is open (TEACH, and the comparison under Polar)
 	private string selectedStopId;     // the account whose counter slip is open; null = pick a default, "" = none
 	private string selectedDriveCityId;   // the picked line in the destination list (and the map), or null
@@ -513,7 +512,7 @@ public partial class PlayerDeskPanel : Control {
 		currentPage = page;
 		if (index < tabTitles.Count) FirstSessionTrace.TabOpened(tabTitles[index]);
 		managingArtistId = null;
-		browsingCovers = false;
+		CloseSongSource();
 		// Leaving the tab hangs up: you cannot hold a man on the line while you go and read the books.
 		PlayerDesk.Instance?.EndCall(PlayerDesk.Instance.ActiveCall);
 		rolodexPitchRecordId = null;
@@ -1784,7 +1783,7 @@ public partial class PlayerDeskPanel : Control {
 			}
 			var manage = Btn("MANAGE");
 			manage.SetMeta("artist_id", artist.artistId);
-			manage.Pressed += () => { managingArtistId = captured.artistId; browsingCovers = false; Refresh(); };
+			manage.Pressed += () => { managingArtistId = captured.artistId; CloseSongSource(); Refresh(); RestoreScroll(0); };
 			sleeve.AddVerb(manage);
 			var studio = Primary(desk.Session?.ArtistId == artist.artistId ? "RETURN TO STUDIO" : "TAKE INTO STUDIO");
 			studio.SetMeta("artist_id", artist.artistId);   // the first-week card glows the player's own act's, not Connie's
@@ -1821,121 +1820,41 @@ public partial class PlayerDeskPanel : Control {
 			() => { renewingArtist = null; Refresh(); }, offer.Ask, offer.Artist.stageName, true);
 	}
 
-	/// <summary>The MANAGE window for one act: repertoire (write / teach a cover) and the studio.</summary>
-	private void RenderManage(PlayerDesk desk, SimulatedArtist artist) {
-		var back = Btn("‹ BACK TO ROSTER");
-		back.CustomMinimumSize = new Vector2(200, 36);
-		back.Pressed += () => { managingArtistId = null; browsingCovers = false; Refresh(); };
-		content.AddChild(back);
-
-		Heading($"MANAGING — {artist.stageName.ToUpperInvariant()}");
-		Body($"{GenreNameFormatter.Format(artist.primaryGenre)}  •  {Words(artist.careerState.ToString())}  •  " +
-			$"{artist.royaltyRate:P1} royalty  •  ${artist.unrecoupedAdvance:N0} unrecouped  •  contract to {artist.contractExpiresYear}");
-		var openDossier = Btn("ARTIST FILE");
-		openDossier.CustomMinimumSize = new Vector2(220, 36);
-		openDossier.Pressed += () => UIManager.Instance?.OpenArtist(artist.artistId, true);
-		content.AddChild(openDossier);
-
-		if (!desk.AtHome) {
-			var banner = new Label {
-				Text = $"You're on the road in {desk.CurrentCity?.name ?? "town"} — writing, teaching covers and the studio " +
-					"need the office. Drive home (DISTRIBUTION) to work with the act.",
-				AutowrapMode = TextServer.AutowrapMode.WordSmart
-			};
-			banner.AddThemeColorOverride("font_color", Rust);
-			content.AddChild(banner);
-		}
-
-		RepertoireSection(desk, artist);
-		var studio = Primary(desk.Session?.ArtistId == artist.artistId ? "RETURN TO STUDIO" : "TAKE INTO STUDIO");
-		studio.Pressed += () => UIManager.Instance?.OpenStudio(artist.artistId);
-		content.AddChild(studio);
-	}
-
-	private void RepertoireSection(PlayerDesk desk, SimulatedArtist artist) {
-		Heading("SONGS");
-		Body("What this act can play. Have them write their own, or teach them a cover from the catalog — either way " +
-			"it's ready to record.");
-
-		var actions = new HBoxContainer();
-		actions.AddThemeConstantOverride("separation", 12);
-		var write = Btn($"WRITE A NEW SONG ({PlayerDesk.WriteHours}h)");
-		write.CustomMinimumSize = new Vector2(260, 40);
-		write.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.WriteSongs(artist, out string message); Say(message, ok); return ok; });
-		actions.AddChild(write);
-
-		var teach = Btn(browsingCovers ? "HIDE THE CATALOG" : "TEACH A COVER");
-		teach.CustomMinimumSize = new Vector2(200, 40);
-		teach.Pressed += () => { browsingCovers = !browsingCovers; ShowCoverCatalog(); };
-		actions.AddChild(teach);
-
-		// Commissioning is now its own step: a writer delivers a specific song into the set, by name and
-		// with a read, before the studio -- no more blind "cut a professional song" at the console.
-		if (ProfessionalWritingMarket.Enabled) {
-			// Market choices, quotes and pending work are shown below the ordinary writing actions.
-		} else if (desk.IsCommissioning(artist.artistId)) {
-			var pending = Btn("WRITER AT WORK…");
-			pending.CustomMinimumSize = new Vector2(240, 40);
-			pending.Disabled = true; pending.TooltipText = "A writer is working on a song for them; it arrives on the roster when it is finished.";
-			actions.AddChild(pending);
-		} else {
-			var commission = Btn($"COMMISSION A SONG (${desk.CommissionConvictionQuote:N0})");
-			commission.CustomMinimumSize = new Vector2(240, 40);
-			commission.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.CommissionSong(artist, out string message); Say(message, ok); return ok; });
-			actions.AddChild(commission);
-		}
-		content.AddChild(actions);
-		if (ProfessionalWritingMarket.Enabled) ProfessionalWritingSection(desk, artist);
-
-		// The catalog opens under the button that asked for it, above the book.
-		if (browsingCovers) CoverBrowser(desk, artist);
-		content.AddChild(BuildSongbook(desk, artist));
-	}
-
 	private void CoverBrowser(PlayerDesk desk, SimulatedArtist artist) {
-		coverCatalogHead = Heading("THE CATALOG — TEACH THEM A COVER");
+		Heading("THE CATALOG — TEACH THEM A COVER", "Click a song to hear how it would sit with them. The more capable the act, the quicker they learn it.");
 		// An act works up only one cover at a time; while one's in rehearsal the catalog is closed to them.
 		if (desk.IsRehearsing(artist.artistId)) {
 			Body($"{artist.stageName} is already working a cover up — let them finish it before starting another.");
 			return;
 		}
 		int days = desk.EstimateCoverLearnDays(artist);
-		Body($"Pick a song for {artist.stageName} to work up. It takes a short setup ({PlayerDesk.TeachHours}h) to start " +
-			$"them on it, then about {days} day{(days == 1 ? "" : "s")} of rehearsal — they're a quicker study the more " +
-			"capable they are — before it's in their set by name.");
 		List<PlayerDesk.MaterialChoice> covers = desk.CoverCatalogFor(artist).ToList();
 		if (covers.Count == 0) { Body("    Nothing in the catalog they don't already play."); return; }
-		Body("Click a song to hear how it would sit with them, then teach it.");
+		var list = new VBoxContainer { Name = "CoverList" };
+		list.AddThemeConstantOverride("separation", 0);
+		content.AddChild(list);
 		// One song open at a time, its comparison and the one TEACH button in a slip beneath it (playtest 2026-11-04:
 		// two tall boxes on every row of a long list). The open line and everything above it never move.
 		foreach (PlayerDesk.MaterialChoice cover in covers) {
 			bool open = polarCatalogSong == cover.SongId;
-			Control row;
-			var text = new Label {
-				SizeFlagsHorizontal = SizeFlags.ExpandFill,
-				AutowrapMode = TextServer.AutowrapMode.WordSmart,
-				Text = (open ? "▾  " : "▸  ") + (PolarSongBehavior.UsePolarFitSelection ? $"\"{cover.Title}\" ({cover.Detail}) — {GenreNameFormatter.Format(cover.Genre)}" :
-					$"\"{cover.Title}\"  ({cover.Detail})  —  {GenreNameFormatter.Format(cover.Genre)}   •   {PolarPlayerPerception.DescribeHook(cover.Hook, 0.8f)}")
-					+ (PolarPlayerPerception.DescribeCharacter(cover) is { Length: > 0 } coverCharacter ? "\n     " + coverCharacter : "")
-			};
-			text.AddThemeColorOverride("font_color", Ink);
-			if (PolarSongBehavior.UsePolarFitSelection) {
-				// The hook is the song's own pull, not a fit question, so the catalogue shows it as a bar under the title
-				// (the same read the non-Polar line prints); fit with the act is in the slip once the song is opened.
-				var stack = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-				stack.AddThemeConstantOverride("separation", 2);
-				stack.AddChild(text);
-				var hookRow = new HBoxContainer();
-				hookRow.AddThemeConstantOverride("separation", 10);
-				hookRow.AddChild(new Control { CustomMinimumSize = new Vector2(20, 0) });
-				hookRow.AddChild(new ReadBar().Set(cover.Hook, 0.8f));
-				var hookWords = new Label { Text = PolarPlayerPerception.DescribeHook(cover.Hook, 0.8f) };
-				hookWords.AddThemeFontSizeOverride("font_size", 14);
-				hookWords.AddThemeColorOverride("font_color", ReadBar.ColorFor(cover.Hook).Darkened(0.2f));
-				hookRow.AddChild(hookWords);
-				stack.AddChild(hookRow);
-				row = stack;
-			} else row = text;
+			// Same ruled line as the writers' and demos' lists: title, kind, and the pull of the tune. The hook is the song's own,
+			// not a fit question; fit with the act is in the slip once the song is opened.
+			var row = new HBoxContainer();
+			row.AddThemeConstantOverride("separation", 18);
+			row.AddChild(FileText(open ? "▾" : "▸", PaperTheme.Sans, 16, Rust));
+			var names = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+			names.AddThemeConstantOverride("separation", 0);
+			row.AddChild(names);
+			PersonnelLine(names, cover.Title, PaperTheme.Elite, 20, Ink);
+			PersonnelLine(names, PolarPlayerPerception.DescribeCharacter(cover) is { Length: > 0 } character ? character : GenreNameFormatter.Format(cover.Genre),
+				PaperTheme.SerifItalic, 15, Heard);
+			var kind = FileText((cover.Detail ?? "").ToUpperInvariant(), PaperTheme.TypedBold, 13, PaperTheme.Fade);
+			kind.CustomMinimumSize = new Vector2(100, 0);
+			row.AddChild(kind);
+			row.AddChild(new ReadBar().Set(cover.Hook, 0.8f));
+			var hookWords = FileText(PolarPlayerPerception.DescribeHook(cover.Hook, 0.8f), PaperTheme.Sans, 14, ReadBar.ColorFor(cover.Hook).Darkened(0.2f));
+			hookWords.CustomMinimumSize = new Vector2(120, 0);
+			row.AddChild(hookWords);
 			string songId = cover.SongId;
 			var line = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 			line.AddThemeConstantOverride("separation", 0);
@@ -1950,7 +1869,7 @@ public partial class PlayerDeskPanel : Control {
 				teachRow.AddThemeConstantOverride("separation", 12);
 				var take = Primary("TEACH THEM THIS ONE");
 				take.CustomMinimumSize = new Vector2(200, 36);
-				take.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.TeachCover(artist, songId, out string message); Say(message, ok); return ok; });
+				take.Pressed += () => TakeSong(() => (PlayerDesk.Instance.TeachCover(artist, songId, out string message), message));
 				teachRow.AddChild(take);
 				var when = new Label { Text = $"{PlayerDesk.TeachHours}h to start them on it, then about {days} day{(days == 1 ? "" : "s")} of rehearsal.", VerticalAlignment = VerticalAlignment.Center };
 				when.AddThemeFontOverride("font", PaperTheme.SerifItalic);
@@ -1963,7 +1882,7 @@ public partial class PlayerDeskPanel : Control {
 						hearing: new PolarHearing { source = PolarHearingSource.Record, fitWithAct = true }));
 				line.AddChild(slip);
 			}
-			content.AddChild(line);
+			list.AddChild(line);
 		}
 	}
 

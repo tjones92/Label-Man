@@ -350,16 +350,25 @@ public static class ProfessionalWritingMarket {
 		return true;
 	}
 
-	public static bool TryContract(AILabel label, string writerId, WritingContractKind kind, out string message, bool convictionCounter = false) {
-		message = "This supplier cannot take that contract.";
+	/// <summary>Why this supplier cannot take that contract from this label now, or null when only the money is left to settle.</summary>
+	public static string ContractBlock(AILabel label, string writerId, WritingContractKind kind) {
+		const string No = "This supplier cannot take that contract.";
 		writerId = SupplierId(writerId);
 		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
 		if (!Enabled || State == null || writerId == null || kind is not (WritingContractKind.Preferred or WritingContractKind.Exclusive) || label == null ||
-			!State.Suppliers.ContainsKey(writerId) || !ActiveSupplier(writerId, year) || Contract(writerId, Week) != null ||
-			State.Contracts.Count(c => c.LabelId == label.labelId && !c.Ended && c.EndWeek > Week) >= 2) return false;
+			!State.Suppliers.ContainsKey(writerId) || !ActiveSupplier(writerId, year)) return No;
+		if (Contract(writerId, Week) != null) return "They are already under contract.";
+		if (State.Contracts.Count(c => c.LabelId == label.labelId && !c.Ended && c.EndWeek > Week) >= 2) return "A label can keep two writers on retainer, and you have two.";
+		if (kind != WritingContractKind.Exclusive) return null;
 		// Reserve only a minority of world capacity; one exclusive supplier per label.
-		if (kind == WritingContractKind.Exclusive && (State.Contracts.Any(c => c.LabelId == label.labelId && !c.Ended && c.EndWeek > Week && c.Kind == kind) ||
-			State.Contracts.Count(c => !c.Ended && c.EndWeek > Week && c.Kind == kind) >= Math.Max(1, State.Suppliers.Count / 4))) return false;
+		if (State.Contracts.Any(c => c.LabelId == label.labelId && !c.Ended && c.EndWeek > Week && c.Kind == kind)) return "You already have an exclusive writer.";
+		return State.Contracts.Count(c => !c.Ended && c.EndWeek > Week && c.Kind == kind) >= Math.Max(1, State.Suppliers.Count / 4)
+			? "No writer is taking exclusive work right now." : null;
+	}
+	public static bool TryContract(AILabel label, string writerId, WritingContractKind kind, out string message, bool convictionCounter = false) {
+		message = ContractBlock(label, writerId, kind);
+		if (message != null) return false;
+		writerId = SupplierId(writerId);
 		float fee = Rate(writerId, true) * (kind == WritingContractKind.Preferred ? .75f : 2.5f);
 		float counterRate = 1f;
 		if (label.isPlayerOwned && PlayerDesk.Instance is { } desk) {
