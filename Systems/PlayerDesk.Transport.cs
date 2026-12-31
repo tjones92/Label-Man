@@ -121,15 +121,27 @@ public partial class PlayerDesk {
 	internal (int Minutes, float Fare) ErrandTransitTo(string stopId) => IsAtTownStop(stopId) ? default : ErrandTransit;
 
 	/// <summary><see cref="Require"/> for an errand out of the office: the visit, the half-hour on the bus, and the fare if he can pay it.</summary>
-	/// <summary>Counters, front desks and business lines shut at nine, however late the label's own day runs.</summary>
+	/// <summary>Counters, front desks and business lines shut at nine, however late the label's own day runs, and keep
+	/// shut on Sundays and the big holidays.</summary>
 	private bool BusinessOpen(int minutes, out string message) {
+		if (!OpenToday(out message)) return false;
 		var clock = TimeManager.Instance;
 		bool open = clock == null || NowMinute + minutes <= clock.NightStartHour * 60;
 		message = open ? string.Empty : $"Closed for the night: nobody's there to see you after {clock.NightStartTime}. Try tomorrow.";
 		return open;
 	}
 
+	private bool OpenToday(out string message) {
+		message = string.Empty;
+		if (ShopDay(SceneDay)) return true;
+		message = PeriodHolidays.ClosedNote(LocalSceneRoomService.Date(SceneDay), bank: false).Trim();
+		if (message.Length == 0) message = "Closed Sundays.";
+		return false;
+	}
+
 	private bool RequireErrand(string stopId, int visit, out string message) {
+		// The night jocks are on past nine, so a station keeps the calendar but not the shops' closing hour.
+		if (GetStop(stopId)?.Kind == StopKind.Station && !OpenToday(out message)) return false;
 		if (!RequireMinutes(visit, out message)) return false;
 		var (minutes, fare) = ErrandTransitTo(stopId);
 		if (GetStop(stopId)?.Kind is StopKind.Shop or StopKind.Op or StopKind.OneStop && !BusinessOpen(visit + minutes, out message)) return false;

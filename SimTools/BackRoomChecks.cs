@@ -168,6 +168,11 @@ public partial class BackRoomChecks : Node {
 			oneStop.OneStopUnlocked = true; oneStop.OneStopTrusted = true;
 			desk.Label.wholesaleReceivables.Clear();
 			desk.Label.outstandingWholesaleReceivables = 0f;
+			Weekday();
+			clock.RestoreClock(clock.CurrentDate, 10);
+			// A record people are asking for, so the warehouse has room for the whole hundred.
+			var known = desk.ReleasedRecords.Single(r => r.baseRecord.recordId == single);
+			known.awareness = known.regionalData[desk.Label.homeRegion].awareness = .8f;
 			Check(desk.SellCartonToOneStop(oneStop.StopId, single, 100, out message), message);
 			float face = desk.Label.wholesaleReceivables.Single().Amount;
 			cash = desk.Label.cashReserves;

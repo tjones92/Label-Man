@@ -1122,7 +1122,7 @@ public partial class SaveLoadRoundTripRunner : Node {
 	/// delta, not a mocked number.
 	/// </summary>
 	private void RunMechanicalRoyaltyCheck() {
-		const int qty = 100;
+		const int qty = 25;   // a trial carton: what a one-stop takes of an unknown single
 		const float rate = MechanicalRoyaltyService.RatePerCopy;
 		try {
 			var cities = DistanceModel.GetCities();
@@ -1172,17 +1172,22 @@ public partial class SaveLoadRoundTripRunner : Node {
 				desk.DebugSetPressStock(recordId, qty, 0, qty, 0f);
 				oneStop.OneStopTrusted = false; // force COD so the credit lands in cashReserves immediately
 
+				while (!PlayerDesk.ShopDay(LocalSceneRoomService.Day(TimeManager.Instance.CurrentDate))) TimeManager.Instance.DebugAdvanceDay();
+				float fare = desk.ErrandTransitTo(oneStop.StopId).Fare;
+				float PerformerOwed() => desk.Catalog.Owed.Where(o => o.ArtistId == performer.artistId).Sum(o => o.Amount);
+				float performerBefore = PerformerOwed();
+				float owedBefore = desk.Catalog.Owed.Sum(o => o.Amount);
 				float cashBefore = playerLabel.cashReserves;
 				if (!desk.SellCartonToOneStop(oneStop.StopId, recordId, qty, out string sellMsg))
 					throw new InvalidOperationException($"SellCartonToOneStop failed for {recordId}: {sellMsg}");
 				float cashAfter = playerLabel.cashReserves;
+				float owed = desk.Catalog.Owed.Sum(o => o.Amount) - owedBefore;
 
 				float gross = qty * PlayerDesk.OneStopUnitPriceForTest;
-				float accrued = gross * performer.royaltyRate;
-				float recouped = Mathf.Min(Mathf.Max(0f, performer.unrecoupedAdvance), accrued);
-				float royalty = accrued - recouped;
+				float royalty = PerformerOwed() - performerBefore;   // the act's own royalty, after recoupment
 				TimeManager.Instance.DebugAdvanceDay(); // fresh hour budget for the next scenario
-				return (cashAfter - cashBefore, gross, royalty);
+				// Royalties and mechanicals stay in the drawer, owed, until the quarter's statements; the bus fare isn't the sale's.
+				return (cashAfter - cashBefore + fare - owed, gross, royalty);
 			}
 
 			// 1. Public domain -- free.

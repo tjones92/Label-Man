@@ -9,7 +9,7 @@ public partial class PlayerDesk {
 	/// <summary>The post goes round Monday to Saturday, except on the holidays.</summary>
 	private static bool PostDay(int day) => LocalSceneRoomService.Date(day) is var date && date.DayOfWeek != DayOfWeek.Sunday && !PeriodHolidays.BankClosed(date);
 	/// <summary>Shops and freight counters: closed on Sundays and the big holidays.</summary>
-	private static bool ShopDay(int day) => LocalSceneRoomService.Date(day) is var date && date.DayOfWeek != DayOfWeek.Sunday && !PeriodHolidays.TradeClosed(date);
+	internal static bool ShopDay(int day) => LocalSceneRoomService.Date(day) is var date && date.DayOfWeek != DayOfWeek.Sunday && !PeriodHolidays.TradeClosed(date);
 
 	private static int CountDays(int day, int days, Func<int, bool> open) {
 		while (days > 0) if (open(++day)) days--;

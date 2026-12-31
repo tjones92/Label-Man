@@ -14,6 +14,7 @@ public partial class RecordShopChecks : Node {
 			var desk = PlayerDesk.Instance;
 			Check(desk.FoundLabel("Record Shop Checks", "detroit", FoundingArchetype.PromoMan, out var message), message);
 			desk.DismissLienMorning();
+			TimeManager.Instance.RestoreClock(new GameDate(1960, 1, 2), 9);   // the shops are shut on New Year's Day
 			CheckCityMapCoverage(desk);
 			var shops = desk.StopsInCity("detroit").Where(stop => stop.Kind == PlayerDesk.StopKind.Shop).ToList();
 			Check(shops.Count(stop => !stop.Specialist) > shops.Count / 2 && shops.Any(stop => stop.Specialist),

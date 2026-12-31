@@ -5042,7 +5042,7 @@ public partial class CompetitorManager : Node {
 		}
 
 		// The player gets no free national distribution. A player record reaches a region's shops only where
-		// the label has actually placed a wholesale line (the house presses stock there); everywhere else --
+		// the label has actually placed a wholesale line (the house ships copies from the office stock); everywhere else --
 		// the home market included -- it sells out of the trunk, town by town, settled in PlayerDesk, not by
 		// the weekly store engine. So drop the auto-seeded inventory in every region with no line. Without
 		// this the player's record was distributed nationwide like an AI release and the engine sold (and
@@ -5056,6 +5056,8 @@ public partial class CompetitorManager : Node {
 
 		if (LaunchStocking.AppliesToLaunch(record))
 			foreach (RegionalRecordData data in runtimeData.regionalData.Values) data.unitsInStores = LaunchStocking.ScaleLaunch(data.unitsInStores);
+		// What the houses ordered comes out of the copies the player had pressed.
+		if (record.isPlayerOwned) PlayerDesk.Instance?.ShipHouseLaunch(runtimeData, label);
 		// Dealers' advance orders (CelebrityFanbaseDesign.md §2.4): a followed act ships with its fans' copies on the shelves.
 		if (MediaFollowerDemand.Active) MediaAtmosphereService.StockAdvanceOrders(runtimeData);
 		if (LaunchStockTrace.Enabled) LaunchStockTrace.Emit(runtimeData, label, regions, initialStock,
@@ -6393,6 +6395,7 @@ public partial class CompetitorManager : Node {
 			pair.Value.unitsInStores = to.isPlayerOwned && !to.HasDistributionInRegion(pair.Key) ? 0
 				: ChartSimulator.CalculateInitialRegionalStock(to, pair.Key, 1f, quality, recordId);
 		} });
+		if (to.isPlayerOwned) PlayerDesk.Instance?.ShipHouseLaunch(runtimeData, to);
 		TrackRelease(to.labelId, recordId);
 	}
 
@@ -6458,7 +6461,7 @@ public partial class CompetitorManager : Node {
 		label.ownedReach = Mathf.Min(SelfBuiltReachCeiling,
 			label.ownedReach + (marginalShare * independentCoverageReachFactor));
 
-		// The house presses a run for this market's shops. Player records are otherwise unseeded in the
+		// The house orders copies for this market's shops out of the office stock. Player records are otherwise unseeded in the
 		// store engine (they sell out of the trunk elsewhere), so without this a line placed after release
 		// would put nothing on the shelves. Seed each of the label's in-market singles now that the region
 		// is covered; the weekly engine sells and restocks from here. A cold, unproven take gets a thinner
@@ -6470,9 +6473,10 @@ public partial class CompetitorManager : Node {
 				data = new RegionalRecordData(regionId);
 				playerRecord.regionalData[regionId] = data;
 			}
-			data.unitsInStores = ChartSimulator.CalculateInitialRegionalStock(label, regionId, seedScale,
+			data.unitsInStores += PlayerDesk.Instance?.ShipToHouse(playerRecord.baseRecord.recordId,
+				ChartSimulator.CalculateInitialRegionalStock(label, regionId, seedScale,
 				playerRecord.perceivedQualityMultiplier > 0f ? playerRecord.perceivedQualityMultiplier : 1f,
-				playerRecord.baseRecord.recordId);
+				playerRecord.baseRecord.recordId)) ?? 0;
 		}
 
 		OnIndependentDistributionSigned?.Invoke(new IndependentDistributionTelemetry {

@@ -408,8 +408,8 @@ public static class ChartSimulator {
 
 	/// <param name="followerUnits">This week's units bought by the act's followers (0 where no book is live).</param>
 	public static void FinalizeWeeklySales(RecordRuntimeData record, int totalSales, float followerUnits) {
-		// The weekly engine sells a player record where a wholesale house carries it (the house presses its
-		// own stock). The player's OWN markets are worked out of the trunk and settle daily in PlayerDesk;
+		// The weekly engine sells a player record where a wholesale house carries it (out of the copies
+		// the player shipped it). The player's OWN markets are worked out of the trunk and settle daily in PlayerDesk;
 		// those units are chart sales too (records sold through shops and department stores), so they are
 		// folded into this week's total here -- the single choke point. Null for AI records and any headless
 		// run with no player, so this is inert for the AI economy.

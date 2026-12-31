@@ -60,7 +60,9 @@ public partial class TransportChecks : Node {
 		desk.FoundLienForChecks(Own[holder], holder);
 		desk.SetCarForChecks(car);
 		desk.Label.cashReserves = 5000f;
-		clock.RestoreClock(new GameDate(year, month, 1), hour);
+		var open = new GameDate(year, month, 1);
+		while (!PlayerDesk.ShopDay(LocalSceneRoomService.Day(open))) open = open.AddDays(1);   // the car lot is shut on New Year's Day and Sundays
+		clock.RestoreClock(open, hour);
 	}
 
 	private void NoLien(PlayerDesk desk, string home, List<MarketCity> reach) {
@@ -217,7 +219,7 @@ public partial class TransportChecks : Node {
 				break;
 			case LienHolder.Kubiak:
 				Check(hunt.Available && Near(hunt.Price ?? -1, 700f), "Kubiak: his yard, $700 in a good year");
-				clock.RestoreClock(new GameDate(1964, 3, 1), 9);
+				clock.RestoreClock(new GameDate(1964, 3, 2), 9);
 				Check(Near(desk.CarWhereabouts().Price ?? -1, 450f), "Kubiak: $450 once his route is failing (1964)");
 				clock.RestoreClock(new GameDate(1960, 3, 1), 9);
 				break;
@@ -232,7 +234,7 @@ public partial class TransportChecks : Node {
 			case LienHolder.Germain:
 				Check(!hunt.Available && hunt.Blocked.Contains("Jack"), "Germain: the manager won't release it to anyone connected to Jack (Fixer 2)");
 				Check(!desk.BuyBackCar(out _) && Near(cash, desk.Label.cashReserves), "And he can't buy it");
-				clock.RestoreClock(new GameDate(1964, 3, 1), 9);
+				clock.RestoreClock(new GameDate(1964, 3, 2), 9);
 				hunt = desk.CarWhereabouts();
 				Check(hunt.Available && Near(hunt.Price ?? -1, 120f), "Germain: the manager has moved on by 1964; the storage is $120");
 				break;

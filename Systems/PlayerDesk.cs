@@ -3222,11 +3222,12 @@ public partial class PlayerDesk : Node {
 			stock.TotalSpent += order.Cost;
 			MarkBadCopies(order, stock);
 			SettleKubiakClaim(order, stock);
+			FillHouseOpenings(order.RecordId);
 			string promoNote = promo > 0 ? $" ({promo:N0} promo)" : "";
 			string title = TitleForRecord(order.RecordId);
 			// What the vinyl is waiting on, so the arrival ends with the next move rather than a bare fact.
 			PlannedRelease waiting = planned.FirstOrDefault(entry => entry.Master?.Record?.recordId == order.RecordId);
-			string next = waiting == null ? "" : waiting.Dated ? $" It ships {waiting.Date.ToHeadlineString()}." : " Set its release date.";
+			string next = waiting == null ? "" : waiting.Dated ? waiting.Date <= date ? " It ships today." : $" It ships {waiting.Date.ToHeadlineString()}." : " Set its release date.";
 			if (order.Quantity > promo && FirstDeliveredSingleId() == order.RecordId)
 				next += " Open the record stack for local orders and selling stops.";
 			Note($"The pressing plant delivered {order.Quantity:N0} of \"{title}\"{promoNote} -- the vinyl is in the office.{next}");
@@ -3911,10 +3912,21 @@ public partial class PlayerDesk : Node {
 		RecordRuntimeData rec = ReleasedRecords.FirstOrDefault(r => r.baseRecord.recordId == recordId);
 		if (rec == null) { message = "Can't place that one."; return false; }
 		if (CarryLeft <= 0) { message = CarryEmptyMessage(); return false; }
-		int qty = Mathf.Clamp(quantity, 1, Mathf.Min(Mathf.Min(OneStopCartonMaxQty, stockOnHand.Remaining), CarryLeft));
-		if (!RequireMinutes(OneStopVisitMinutes, out message)) return false;
-		SpendMinutes(OneStopVisitMinutes);
+		if (!RequireErrand(stop.StopId, OneStopVisitMinutes, out message)) return false;
+		int wants = OneStopWants(stop, recordId);
+		SpendErrand(stop.StopId, OneStopVisitMinutes);
+		if (wants <= 0) {
+			message = OneStopHolds(stop, recordId) >= 1f
+				? $"{stop.DisplayName} still has \"{TitleForRecord(recordId)}\" in the racks. Come back when it's moved."
+				: $"{stop.DisplayName} passed on \"{TitleForRecord(recordId)}\". None of the accounts have asked for it.";
+			Note(message);
+			Changed?.Invoke();
+			return false;
+		}
+		int offered = Mathf.Clamp(quantity, 1, Mathf.Min(Mathf.Min(OneStopCartonMaxQty, stockOnHand.Remaining), CarryLeft));
+		int qty = Math.Min(offered, wants);
 		NoteCarried(qty);
+		NoteOneStopStock(stop, recordId, qty);
 
 		// Same royalty/recoupment bookkeeping as a trunk sale (BookTrunkSale) -- only the unit price and
 		// the cash-timing rule differ (wholesale, and COD-vs-receivable rather than present-vs-away).
@@ -3992,7 +4004,7 @@ public partial class PlayerDesk : Node {
 		pendingRings.RemoveAll(r => r.RepeatOrder && IsAccountRing(r, stopId, recordId));
 		string termsNote = cod ? "COD" : $"net terms, due in {OneStopPaymentTermWeeks} weeks";
 		Note($"Sold {qty:N0} of \"{TitleForRecord(recordId)}\" to {stop.DisplayName} ({termsNote}).");
-		message = $"{stop.DisplayName} took {qty:N0} on {termsNote} ({TaskTime(OneStopVisitMinutes)}).{callNote}";
+		message = $"{stop.DisplayName} took {qty:N0} on {termsNote} ({TaskTime(OneStopVisitMinutes)}).{(qty < offered ? " That's all they can use for now." : "")}{callNote}";
 		Changed?.Invoke();
 		return true;
 	}
@@ -4203,7 +4215,7 @@ public partial class PlayerDesk : Node {
 					.Any(house => house.HasCapacity && !house.CarriesLabel(Label.labelId));
 				Note(houseHasRoom
 					? $"{regionName} has been buying \"{title}\" week after week -- a house would take the line there now. "
-						+ $"(DISTRIBUTION, wholesale houses: {TaskTime(DistributionMinutes)} to go place it.)"
+						+ $"(DISTRIBUTION, wholesale houses: {TaskTime(DistributionMinutes)} at the warehouse, once you're in a town there.)"
 					: $"{regionName} has been buying \"{title}\" week after week, but no house there has room for another line right now.");
 			}
 
@@ -4809,7 +4821,7 @@ public partial class PlayerDesk : Node {
 		bool goingHome = dest.cityId == Label.homeCityId;
 		if (InStudio && dest.cityId != pendingSession.Room?.CityId) { message = "Finish or abandon the studio date before driving anywhere else."; return false; }
 		if (!goingHome && !CanReach(here, dest)) {
-			message = $"{dest.name} is too far to drive to from {here?.name} -- you'd need a wholesale house out there.";
+			message = $"{dest.name} is too far to drive to from {here?.name}. Go by way of a town in between.";
 			return false;
 		}
 		TransportMode mode = ActiveMode;
@@ -4908,6 +4920,14 @@ public partial class PlayerDesk : Node {
 	public bool IsProvenInRegion(string regionId) =>
 		Label != null && (CompetitorManager.Instance?.HasProvenBreakoutIn(Label, regionId) ?? false);
 
+	/// <summary>Why no house in this market can be seen from here, or null: the pitch is made at the warehouse.</summary>
+	public string LineVisitBlocked(string regionId) {
+		if (CurrentCity?.parentRegionId == regionId) return null;
+		string region = ChartManager.Instance?.GetRegionById(regionId)?.regionName ?? regionId;
+		string town = DistanceModel.GetHubCityForRegion(regionId)?.name;
+		return $"The houses in {region} do business in person. Go to {(town == null ? "a town there" : $"{town} or another town there")} first.";
+	}
+
 	/// <summary>
 	/// Places the label's line with a wholesale house in one market. This is what makes a
 	/// record physically available outside the player's home town. Gated on regional proof
@@ -4915,6 +4935,7 @@ public partial class PlayerDesk : Node {
 	/// worse terms -- not an automatic yes.
 	/// </summary>
 	public bool PlaceLine(string regionId, out string message, bool convictionCounter = false) {
+		if (LineVisitBlocked(regionId) is { } away) { message = away; return false; }
 		if (!BusinessOpen(DistributionMinutes, out message) || !RequireMinutes(DistributionMinutes, out message)) return false;
 		if (convictionCounter && TrunkLineArgument(regionId) == null) {
 			message = "That case is unavailable in this market.";
@@ -5252,6 +5273,7 @@ public partial class PlayerDesk : Node {
 		ProcessCoverRehearsals(date);
 		ProcessWritingSessions(date);
 		foreach (PlannedRelease release in planned.Where(entry => entry.Dated && entry.Date <= date).ToList()) {
+			if (HeldForCopies(release, date)) continue;
 			planned.Remove(release);
 			FireRelease(release, date);
 		}
@@ -6055,6 +6077,7 @@ public partial class PlayerDesk : Node {
 		int units = Mathf.Clamp(unitsToReturn, 1, remainingAllowance);
 		if (ReturnFreightBlocked(sale.StopId, units) is { } blocked) { message = blocked; return false; }
 		float fraction = units / (float)sale.Quantity;
+		NoteOneStopStock(GetStop(sale.StopId), sale.RecordId, -units);
 
 		int scuffed = ScuffedCopies(units, sale.StopId, sale.RecordId);
 		int backToStock = units - scuffed;
@@ -6893,6 +6916,7 @@ public partial class PlayerDesk : Node {
 			if (master.Record?.recordId != null) mastersByRecordId[master.Record.recordId] = master;
 		}
 		planned.Clear();
+		houseDraws.Clear();
 		foreach (PlannedReleaseSaveData saved in data.Planned ?? new List<PlannedReleaseSaveData>()) {
 			Master aSide = saved.ASideRecordId != null && mastersByRecordId.TryGetValue(saved.ASideRecordId, out Master a) ? a : null;
 			if (aSide == null) continue; // a plug side with no master is meaningless -- drop it

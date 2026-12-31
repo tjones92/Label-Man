@@ -2559,6 +2559,10 @@ public partial class ChartManager : Node {
 							restockAmount = PhysicalPressingInventory.Ship(record, restockAmount, currentChartWeek);
 							if (captureBreakoutDiagnostic) data.breakoutAppliedRestock = restockAmount;
 						}
+						// The player's own houses reorder out of the office stock; what isn't there stays on backorder.
+						if (record.baseRecord.isPlayerOwned && PlayerDesk.Instance is { } desk &&
+							PlayerDesk.HouseDrawsOnStock(label, region.regionId, record.baseRecord.recordId))
+							restockAmount = desk.ShipToHouse(record.baseRecord.recordId, restockAmount);
 						if (restockLagged) AwayRestockLag.Order(data, restockAmount, currentChartWeek);
 						else {
 							data.unitsInStores += restockAmount;
@@ -2575,6 +2579,7 @@ public partial class ChartManager : Node {
 			}
 		}
 		RestockObserve.Flush();
+		PlayerDesk.Instance?.ReportHouseDraws();
 	}
 
 	/// <summary>
@@ -3053,6 +3058,9 @@ public partial class ChartManager : Node {
 
 			float evidence = CalculateBreakoutEvidence(volumeInput, velocityInput, sustainedInput,
 				audienceInput, mediaInput, genreFit, quality, unmetInput);
+			// A player's record nobody has sold here has nothing breaking out here, however much of it is on the air.
+			if (record.baseRecord.isPlayerOwned && !covered && PlayerDesk.Instance?.HasSoldInRegion(record, region.regionId) == false)
+				evidence = volumeInput = data.breakoutScore = data.peakBreakoutScore = 0f;
 			float response = evidence >= data.breakoutScore ? 0.48f : 0.28f;
 			data.breakoutScore = Mathf.Lerp(data.breakoutScore, evidence, response);
 			data.peakBreakoutScore = Mathf.Max(data.peakBreakoutScore, data.breakoutScore);
