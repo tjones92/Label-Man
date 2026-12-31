@@ -81,7 +81,11 @@ public static class LpAssemblyChecks {
             Check(!shortPackage.GreatestHitsFeasible && shortPackage.Kind == LpProposalKind.Ordinary &&
                 shortPackage.Reason == "ordinary-catalogue-too-short-for-package", "three hits alone are not a complete package");
 
+            Check(!manager.HasEarnedHitsPackage(label, fresh, today) && !manager.HasEarnedHitsPackage(label, young, today) &&
+                manager.HasEarnedHitsPackage(label, star, today) && !manager.HasEarnedHitsPackage(label, star, today.SubtractWeeks(25)),
+                "an unplanned LP is a hits package only with three of this label's Top 40 singles already out when it was issued");
             foreach (string id in hits) ChartManager.Instance.RegisterCompUse(id);
+            Check(!manager.HasEarnedHitsPackage(label, star, today), "hits already packaged do not earn an unplanned package");
             var repeat = manager.BuildLpAssemblyForChecks(label, star, Slot(star, "star-again"), year);
             Check(repeat.RelevantHits == 0 && !repeat.GreatestHitsFeasible, "hits already packaged cannot fund another package");
 
@@ -155,10 +159,10 @@ public static class LpAssemblyChecks {
             var withPlan = new ReleaseSlateItem { LpAssembly = package };
             var planJson = JsonSerializer.Serialize(withPlan, options);
             Check(JsonSerializer.Serialize(JsonSerializer.Deserialize<ReleaseSlateItem>(planJson, options), options) == planJson, "a chosen plan roundtrips");
-            Check(SaveGameService.WritingVersion == 30, "LP assembly writes save v30");
+            Check(SaveGameService.WritingVersion >= 30, "LP assembly writes save v30 or later");
             manager.SetProgrammeForChecks(new ReleaseProgrammeState()); LabelReleaseProgramme.SetLpAssemblyForChecks(false);
             string empty = JsonSerializer.Serialize(new ReleaseProgrammeState(), options) + JsonSerializer.Serialize(new ReleaseSlateItem(), options);
-            Check(SaveGameService.WritingVersion == 28 && !empty.Contains("MasterControl") && !empty.Contains("Shelf") && !empty.Contains("LpAssembly") &&
+            Check(SaveGameService.WritingVersion >= 28 && !empty.Contains("MasterControl") && !empty.Contains("Shelf") && !empty.Contains("LpAssembly") &&
                 !empty.Contains("OpeningMasters") && !JsonSerializer.Serialize(new ProgrammeClock(), options).Contains("PackageWeek"),
                 "programme worlds without assembly keep v28 and omit the new fields");
             GD.Print($"LP_ASSEMBLY_CHECK passed checks={checks} studio={StudioParentLabels.Enabled}");

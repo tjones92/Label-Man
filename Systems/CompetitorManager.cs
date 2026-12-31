@@ -4480,17 +4480,23 @@ public partial class CompetitorManager : Node {
 		} else if (statementViable && year >= AlbumModel.EarlyStatementYear && GameRandom.Randf() < conceptChance) {
 			albumFormat = AlbumFormat.Concept;
 			thematicCohesion = Mathf.Max(thematicCohesion, 0.68f);
-		} else if (GameRandom.Randf() < AlbumModel.GetCompilationChance(artist.primaryGenre, year)) {
-			albumFormat = AlbumFormat.Compilation;
 		} else {
+			float lottery = GameRandom.Randf(), compilationChance = AlbumModel.GetCompilationChance(artist.primaryGenre, year);
+			// An LP with no plan (the opening catalogue) still meets the lottery, but with LP assembly on a hits package has to
+			// be earned here too. A refused win reuses its own draw for the live/studio roll, so no draw is added.
+			bool won = lottery < compilationChance;
+			bool refused = won && LabelReleaseProgramme.LpAssemblyEnabled && !HasEarnedHitsPackage(label, artist, openingDate);
 			// SOUNDTRACK ORIGINATION (2026-08, D7 soundtrack subsystem): the old cosmetic
 			// `typeRoll < 0.12f ? Soundtrack` branch was removed. A soundtrack/cast album is an
 			// externally-originated object (film score, stage cast, tie-in) with its own demand
 			// curve and economics -- it must NOT be a dice roll on an ordinary artist album. The
 			// former 12% Soundtrack band folds into Standard; Live keeps its ~12% band. Real
 			// soundtracks are minted by ExternalMediaService (see D7SoundtrackCastAlbumHandoff.md).
-			float typeRoll = GameRandom.Randf();
-			albumFormat = typeRoll < liveChance ? AlbumFormat.Live : AlbumFormat.Standard;
+			if (won && !refused) albumFormat = AlbumFormat.Compilation;
+			else {
+				float typeRoll = refused ? lottery / compilationChance : GameRandom.Randf();
+				albumFormat = typeRoll < liveChance ? AlbumFormat.Live : AlbumFormat.Standard;
+			}
 		}
 
 		var referencedSingles = new List<AlbumTrack>();

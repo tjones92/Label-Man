@@ -101,6 +101,15 @@ public partial class CompetitorManager {
 	/// </summary>
 	internal int CurrentProgrammeWeekForChecks => pipelineWeek;
 
+	/// <summary>The package bar for an LP issued without a plan: enough unpackaged Top 40 singles this label controls, already out by its issue date.</summary>
+	internal bool HasEarnedHitsPackage(AILabel label, SimulatedArtist artist, GameDate issued) =>
+		(artist.releasedSingleIds ?? new List<string>()).Distinct().Count(id =>
+			ProgrammeState?.MasterControl?.GetValueOrDefault(id)?.LabelId == label.labelId &&
+			ChartManager.Instance.TryGetTrackSnapshot(id, out AlbumTrack track) &&
+			(issued.year == 0 || track.releaseDate <= issued) &&
+			track.peakPosition is >= 1 and <= LpAssembly.RelevantHitPeak &&
+			ChartManager.Instance.GetCompUseCount(id) == 0) >= LpAssembly.GreatestHitsHits;
+
 	internal LpAssemblyPlan BuildLpAssemblyForChecks(AILabel label, SimulatedArtist artist, ReleaseSlateItem item, int year) =>
 		BuildLpAssembly(label, artist, artist, year, BuildDecisionContext(label, artist, year, 6), item);
 
