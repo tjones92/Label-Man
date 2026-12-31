@@ -146,9 +146,23 @@ public static class StationPicks {
 	internal static double EarNoiseScale(float djTaste) =>
 		Math.Clamp(2.0 * (1.0 - Math.Clamp(djTaste, 0f, 1f)), 0.15, 1.8);
 
+	private static readonly float[] DefaultEarCarryDecayTable = BuildEarCarryDecayTable(64);
+
+	private static float[] BuildEarCarryDecayTable(int maxWeeks) {
+		var table = new float[maxWeeks + 1];
+		table[0] = 1f;
+		for (int w = 1; w <= maxWeeks; w++)
+			table[w] = MathF.Pow(0.5f, w / 4f);
+		return table;
+	}
+
 	internal static float EarCarryMultiplier(double earAboveBar, int weeksInPlaylist, float autonomy, float halfLifeWeeks = 4f) {
 		double bounded = Math.Clamp(earAboveBar, -1d, 1d);
-		float decay = weeksInPlaylist > 0 && halfLifeWeeks > 0f ? MathF.Pow(0.5f, weeksInPlaylist / halfLifeWeeks) : 1f;
+		float decay = weeksInPlaylist > 0 && halfLifeWeeks > 0f
+			? (halfLifeWeeks == 4f && weeksInPlaylist < DefaultEarCarryDecayTable.Length
+				? DefaultEarCarryDecayTable[weeksInPlaylist]
+				: MathF.Pow(0.5f, weeksInPlaylist / halfLifeWeeks))
+			: 1f;
 		float raw = (float)Math.Pow(2d, bounded * decay);
 		return 1f + (raw - 1f) * Math.Clamp(autonomy, 0f, 1f);
 	}

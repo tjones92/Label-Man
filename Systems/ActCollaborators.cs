@@ -59,21 +59,29 @@ public static class ActCollaborators {
         return recent * Bound(.65f*b.chemistry + .35f*(b.top40-.5f*b.misses)/Math.Max(1,b.projects));
     }
 
+    private static readonly Genre[] AllGenres = Enum.GetValues<Genre>();
+    private static ulong cachedProducerSeed;
+    private static readonly Dictionary<(string Id, string LabelId, string City), ProducerProfile> producerCache = new();
+
     // Two staff desks and two independent local producers. Recreate from stable IDs,
     // never from the current act or the order in which labels make bookings.
     static ProducerProfile Profile(string id, string labelId, string city) {
+        ulong seed = BandLife.WorldSeed;
+        if (seed != cachedProducerSeed) { producerCache.Clear(); cachedProducerSeed = seed; }
+        var key = (id, labelId, city);
+        if (producerCache.TryGetValue(key, out var cached)) return cached;
         float Draw(string axis) => Unit(id+"|"+axis);
-        string[] first = { "Lou","Eddie","Ruth","Hank","Jo","Art","Clyde","Dot","Leon","Sam","Inez","Hal" };
-        string[] last = { "Baird","Lane","Pierce","Moss","Hayes","Porter","Wells","Gaines","Reed","King","Banks","Grant" };
-        var genres = Enum.GetValues<Genre>();
-        return new ProducerProfile {
+        var profile = new ProducerProfile {
             id = id, labelId = labelId, city = city,
-            name = first[(int)(Draw("first")*first.Length)%first.Length]+" "+last[(int)(Draw("last")*last.Length)%last.Length],
-            specialty = genres[(int)(Draw("style")*genres.Length)%genres.Length],
+            name = People.Named($"{seed}|{id}", "producer", string.IsNullOrEmpty(city) ? null : city, female: Draw("first") < .12f).Full,
+            specialty = AllGenres[(int)(Draw("style")*AllGenres.Length)%AllGenres.Length],
             ear = Draw("ear"), arrangement = Draw("score"), discipline = Draw("time"),
             studioCraft = .3f+.65f*Draw("craft"), groove = Draw("beat"), polish = Draw("finish"), edge = Draw("edge"),
             fee = labelId == null ? 80+140*Draw("fee") : 0
         };
+        if (producerCache.Count >= 4096) producerCache.Clear();
+        producerCache[key] = profile;
+        return profile;
     }
 
     internal static SimulatedArtist Book(AILabel label, SimulatedArtist a, Record r, int week) {
@@ -132,14 +140,30 @@ public static class ActCollaborators {
 
     // Team credit requires both names on this song, never a union of LP personnel.
     internal static IEnumerable<string> Writers(SongComposition song) {
-        if (song?.credits == null) yield break;
-        var ids = song.credits.Where(x => x.writerType == WriterEntityType.ProfessionalSongwriter &&
-            !string.IsNullOrEmpty(x.writerId)).Select(x => x.writerId).Distinct(StringComparer.Ordinal).ToArray();
-        foreach (string id in ids) {
-            yield return "writer:"+id;
-            string other = CompositionCatalogService.GetProfessionalWriter(id)?.teamPartnerId;
-            if (string.CompareOrdinal(id,other) < 0 && ids.Contains(other) && CompositionCatalogService.GetProfessionalWriter(other)?.teamPartnerId == id) yield return "team:"+id+"+"+other;
+        if (song?.credits == null || song.credits.Count == 0) return Array.Empty<string>();
+        List<string> ids = null;
+        for (int i = 0; i < song.credits.Count; i++) {
+            var x = song.credits[i];
+            if (x.writerType != WriterEntityType.ProfessionalSongwriter || string.IsNullOrEmpty(x.writerId)) continue;
+            ids ??= new List<string>(song.credits.Count);
+            bool dup = false;
+            for (int j = 0; j < ids.Count; j++) {
+                if (string.Equals(ids[j], x.writerId, StringComparison.Ordinal)) { dup = true; break; }
+            }
+            if (!dup) ids.Add(x.writerId);
         }
+        if (ids == null || ids.Count == 0) return Array.Empty<string>();
+        var result = new List<string>(ids.Count);
+        for (int i = 0; i < ids.Count; i++) {
+            string id = ids[i];
+            result.Add("writer:" + id);
+            string other = CompositionCatalogService.GetProfessionalWriter(id)?.teamPartnerId;
+            if (other != null && string.CompareOrdinal(id, other) < 0 &&
+                ids.Contains(other) &&
+                CompositionCatalogService.GetProfessionalWriter(other)?.teamPartnerId == id)
+                result.Add("team:" + id + "+" + other);
+        }
+        return result;
     }
 
     internal static float SupplierPreference(SimulatedArtist a, string id, int week) {

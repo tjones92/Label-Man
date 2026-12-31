@@ -38,6 +38,9 @@ public partial class PlayerDeskPanel {
 
 	private Control mailingSlip;
 
+	/// <summary>The single the player means to play the wholesale houses; null = the best case for each market.</summary>
+	private string linePitchSingle;
+
 	private void DrawRegionalChoices(PlayerDesk desk, string recordId) {
 		if (ChartManager.Instance?.GetRecordRuntimeData(recordId) is { } record) {
 			int week = ChartManager.Instance.GetCurrentChartWeek();

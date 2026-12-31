@@ -70,7 +70,7 @@ public static class ExternalMediaService {
 		profile.criticalPrestige = prestige;
 		profile.youthAppeal = Mathf.Clamp(1f - prestige + (float)GameRandom.RandRange(-0.15, 0.15), 0f, 1f);
 
-		bool blockbuster = allowBlockbuster && GameRandom.Randf() < 0.035f;
+		bool blockbuster = allowBlockbuster && GameRandom.Randf() < SoundtrackBlockbusters.Chance(year);
 		profile.isBlockbuster = blockbuster;
 		if (blockbuster) {
 			profile.boxOfficeTrajectory = (float)GameRandom.RandRange(0.82, 1.0);
@@ -159,6 +159,8 @@ public static class ExternalMediaService {
 
 	// A plausible pooled appeal for a licensed soundtrack: these are curated, professionally produced
 	// records, so appeal is decent and rises with box-office pull, but with variance.
-	public static float PooledAppeal(ExternalMediaProfile profile) =>
-		Mathf.Clamp(0.5f + profile.boxOfficeTrajectory * 0.35f + (float)GameRandom.RandRange(-0.12, 0.12), 0.2f, 0.95f);
+	public static float PooledAppeal(ExternalMediaProfile profile) {
+		float luck = (float)GameRandom.RandRange(-0.12, 0.12);
+		return SoundtrackBlockbusters.Appeal(profile, Mathf.Clamp(0.5f + profile.boxOfficeTrajectory * 0.35f + luck, 0.2f, 0.95f), (luck + 0.12f) / 0.24f);
+	}
 }

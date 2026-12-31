@@ -140,11 +140,22 @@ public static class BudgetLpChannel {
 		double Weight(BudgetLpProduct p) => Math.Sqrt(Math.Max(1, p.Appeal)) * Math.Pow(p.Quality, 2.5) * Taper(p, region.regionId) *
 			AlbumSimulator.CalculateAlbumExhaustion((float)(p.RegionUnits.GetValueOrDefault(region.regionId) / Math.Max(1, pool)));
 		double Decay(BudgetLpProduct p) => Math.Pow(.8, Math.Max(0, week - p.ReleaseWeek) / 52d);
-		var candidates = Ensure().Products.Values.Where(p => p.ReleaseWeek <= week && labelOf(p.OwnerId)?.IsActive == true &&
-			labelOf(p.OwnerId)?.isPlayerOwned == false && Headroom(p, region.regionId) >= 1);
-		var eligible = (RankByWeight ? candidates.OrderByDescending(p => Weight(p) * Decay(p)) : candidates.OrderByDescending(p => p.Appeal * Decay(p)))
-			.ThenBy(p => p.Id, StringComparer.Ordinal).Take(OfferSlots).ToList();
-		var weighted = eligible.Select(p => (p, weight: Weight(p))).ToList();
+		var scored = new List<(BudgetLpProduct Product, double Weight, double Score)>();
+		foreach (var p in Ensure().Products.Values) {
+			if (p.ReleaseWeek <= week && labelOf(p.OwnerId)?.IsActive == true &&
+				labelOf(p.OwnerId)?.isPlayerOwned == false && Headroom(p, region.regionId) >= 1) {
+				double w = Weight(p);
+				double score = (RankByWeight ? w : p.Appeal) * Decay(p);
+				scored.Add((p, w, score));
+			}
+		}
+		scored.Sort((a, b) => {
+			int cmp = b.Score.CompareTo(a.Score);
+			return cmp != 0 ? cmp : string.CompareOrdinal(a.Product.Id, b.Product.Id);
+		});
+		int take = Math.Min(OfferSlots, scored.Count);
+		var weighted = new List<(BudgetLpProduct p, double weight)>(take);
+		for (int i = 0; i < take; i++) weighted.Add((scored[i].Product, scored[i].Weight));
 		double weights = weighted.Sum(p => p.weight);
 		var offers = new List<Offer>();
 		foreach (var genre in weighted.GroupBy(p => p.p.Genre)) {

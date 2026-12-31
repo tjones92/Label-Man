@@ -40,3 +40,5 @@ __pycache__/
 /SimTools/NamingCensus/obj/
 /SimTools/DescriptorCensus/bin/
 /SimTools/DescriptorCensus/obj/
+/SimTools/TitleCensus/bin/
+/SimTools/TitleCensus/obj/

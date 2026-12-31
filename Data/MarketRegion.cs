@@ -197,17 +197,26 @@ public partial class MarketRegion : Resource {
 
 	public float GetAlbumMarketSize(Genre genre, int year) {
 		if (GenreMarketV2.Enabled && genreMarketV2Live) {
-			AlbumDemandExplanation explanation = GetAlbumDemandExplanation(genre, year);
-			// Album demand must retain the same prospective V2 genre acceptance as
-			// Singles. The former opportunity normalization exactly restored the
-			// legacy buyer pool, canceling authored declines and emerging-genre
-			// growth before quality, awareness, stock, or format tilt could act.
-			return explanation.EnabledPreTiltBuyerPool;
+			float momentum = ChartManager.Instance?.GetGenreMomentum(genre) ?? (genreMomentum != null && genreMomentum.TryGetValue(genre, out float value) ? value : 0f);
+			return GetAlbumMarketSizeLive(genre, year, momentum, GetAlbumPurchaseWillingness(year));
 		}
 		float baseMarket = EconomicPopulation * 1000000f;
 		float buyingPopulation = baseMarket * GetBuyingPopulationPercentage();
 		return buyingPopulation * GetGenreAcceptance(genre, year) * GetSegregationFactor(genre) *
 			GetAlbumAffinity(genre, year) * GetAlbumPurchaseWillingness(year);
+	}
+
+	internal float GetAlbumMarketSizeLive(Genre genre, int year, float momentum, float willingness) {
+		float buyingPopulation = EconomicPopulation * 1000000f * GetBuyingPopulationPercentage();
+		float routedAcceptance = GenreAcceptanceService.GetRegionalDemandAcceptance(genre, genre, this, year, momentum);
+		float segregation = GetSegregationFactor(genre);
+		float affinity = GetAlbumAffinity(genre, year);
+		float shared = buyingPopulation * segregation * affinity * willingness;
+		// Album demand must retain the same prospective V2 genre acceptance as
+		// Singles. The former opportunity normalization exactly restored the
+		// legacy buyer pool, canceling authored declines and emerging-genre
+		// growth before quality, awareness, stock, or format tilt could act.
+		return shared * routedAcceptance;
 	}
 
 	// Demographic bypass for soundtracks/cast albums (D7 soundtrack subsystem, phase 5). A soundtrack
@@ -439,11 +448,21 @@ public partial class MarketRegion : Resource {
 			(albumDemandRiseEndYear - albumDemandRiseStartYear), 0f, 1f);
 	}
 	
+	private float cachedBuyingPopPct = float.NaN;
+	private float cachedBuyingYouth, cachedBuyingIncome, cachedBuyingUrban;
+
 	public float GetBuyingPopulationPercentage() {
+		if (!float.IsNaN(cachedBuyingPopPct) && cachedBuyingYouth == youthPercentage &&
+			cachedBuyingIncome == averageIncome && cachedBuyingUrban == urbanization)
+			return cachedBuyingPopPct;
 		float youthFactor = 0.3f + (youthPercentage * 0.5f);
 		float incomeFactor = Mathf.Sqrt(averageIncome);
 		float urbanFactor = 0.6f + (urbanization * 0.4f);
-		return Mathf.Clamp(youthFactor * incomeFactor * urbanFactor * 0.032f, 0f, 1f);
+		float result = Mathf.Clamp(youthFactor * incomeFactor * urbanFactor * 0.032f, 0f, 1f);
+		cachedBuyingYouth = youthPercentage;
+		cachedBuyingIncome = averageIncome;
+		cachedBuyingUrban = urbanization;
+		return cachedBuyingPopPct = result;
 	}
 
 	/// <summary>

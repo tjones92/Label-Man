@@ -25,9 +25,13 @@ public static class ProgrammeMaterialChecks {
             int baseVersion = SaveGameService.WritingVersion, materialVersion = Math.Max(baseVersion, 29);
             LabelReleaseProgramme.SetMaterialSearchForChecks(true);
             var state = new ReleaseProgrammeState(); manager.SetProgrammeForChecks(state);
+            // The fixture needs both a commission and a cover in the same genre.
+            bool EligibleCover(SongComposition s) => s.originYear <= 1960 && !s.rights.exclusiveHold &&
+                (s.isPublicDomain || s.rights.compulsoryMechanicalAvailable);
             var template = manager.GetAllLabels().Where(l => l.IsActive && !l.isPlayerOwned)
                 .SelectMany(l => l.roster).First(a => GenreSupplyService.IsEligibleExistingArtistForEnabledRelease(a) && a.members.Count > 0 &&
-                    CompositionCatalogService.GetProfessionalForGenre(GenreCatalog.MapLegacy(a.primaryGenre, 1960)).Count > 0);
+                    CompositionCatalogService.GetProfessionalForGenre(GenreCatalog.MapLegacy(a.primaryGenre, 1960)).Count > 0 &&
+                    CompositionCatalogService.GetStandardsForGenre(GenreCatalog.MapLegacy(a.primaryGenre, 1960)).Any(EligibleCover));
             var label = new AILabel { labelId = "material-firm", labelName = "Material Fixture", tier = LabelTier.Independent,
                 status = LabelStatus.Stable, cashReserves = 1000000, homeCityId = "memphis", scoutingAbility = .5f };
             manager.RegisterLabel(label);
@@ -68,8 +72,8 @@ public static class ProgrammeMaterialChecks {
                 "replaying the same request cannot repay or redraw it");
             Check(!manager.TryStartProgrammeMaterial(another, label, second, song, true, date, 10, 0, 1000), "one supplier cannot take two simultaneous delivery jobs");
             var sameAct = Item(act, "same-act");
-            Check(!manager.TryStartProgrammeMaterial(sameAct, label, act, song, false, date, 10, 0, 1000), "an act has at most one work item in preparation");
-            var cover = CompositionCatalogService.GetStandardsForGenre(genre).First(s => s.originYear <= 1960 && !s.rights.exclusiveHold);
+            var cover = CompositionCatalogService.GetStandardsForGenre(genre).First(EligibleCover);
+            Check(!manager.TryStartProgrammeMaterial(sameAct, label, act, cover, false, date, 10, 0, 1000), "an act has at most one work item in preparation");
             Check(manager.TryStartProgrammeMaterial(another, label, second, cover, false, date, 10, 0, 1000), "another act can rehearse a specific cover alongside supply");
             Check(label.cashReserves == cash - 150 && another.MaterialSearch.PaidFee == 0 && another.MaterialSearch.ReferenceMasterId != null,
                 "cover rehearsal follows the player's no-fee rule and freezes a reference");

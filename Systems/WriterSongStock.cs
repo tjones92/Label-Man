@@ -223,7 +223,7 @@ public static class WriterSongStock {
 		var song = new BookSong {
 			SongId = id, ArtistId = artist.artistId, Genre = genre, WrittenDay = day, Ordinal = d.Ordinal, Opening = opening,
 			Craft = d.Craft, Hook = d.Hook, Lyric = d.Lyric, Originality = d.Originality, State = BookSongState.Unrecorded,
-			Title = NameGenerator.Instance?.KeyedSongTitle(artist.primaryGenre, year, "wss|" + id) ?? $"Untitled {d.Ordinal + 1}"
+			Title = NameGenerator.Instance?.ClaimSongTitle(artist.primaryGenre, year, "wss|" + id, artist.artistId) ?? $"Untitled {d.Ordinal + 1}"
 		};
 		song.Writers.Add(m.personId); song.WriterNames.Add(m.FullName); song.Shares.Add(co == null ? 1f : 0.5f);
 		if (co != null) { song.Writers.Add(co.personId); song.WriterNames.Add(co.FullName); song.Shares.Add(0.5f); }
@@ -269,14 +269,18 @@ public static class WriterSongStock {
 	private static void Shelve(BookSong song, string reason) {
 		foreach (string pid in song.Writers) if (state.Writers.TryGetValue(pid, out var w)) w.Book.Remove(song.SongId);
 		state.Songs.Remove(song.SongId);
+		NameGenerator.Instance?.ReleaseSongTitle(song.ArtistId, song.Title);
 		Count("shelved:" + reason);
 	}
 
 	/// <summary>The day a writer first enters the book world: the later of the world's start, their act's formation and
 	/// their joining, never after today.</summary>
+	private static readonly Dictionary<int, int> yearEntryDayCache = new();
 	internal static int DefaultEntryDay(Musician m, SimulatedArtist artist, int today) {
 		int year = Math.Max(GameDate.StartDate.year, Math.Max(m.joinedYear, artist?.formedYear ?? 0));
-		return Math.Min(today, DayOf(new GameDate(year, 1, 1)));
+		if (!yearEntryDayCache.TryGetValue(year, out int day))
+			yearEntryDayCache[year] = day = DayOf(new GameDate(year, 1, 1));
+		return Math.Min(today, day);
 	}
 
 	/// <summary>
@@ -352,6 +356,24 @@ public static class WriterSongStock {
 	}
 
 	internal static BookSong Best(SimulatedArtist artist, ICollection<string> exclude = null, int skip = 0) {
+		if (exclude == null && skip == 0) {
+			if (!Enabled || artist == null) return null;
+			int today = Today;
+			var writers = CreditedWriters(artist, out _);
+			foreach (Musician m in writers) {
+				WriterBook book = EnsureWriter(m, artist, DefaultEntryDay(m, artist, today));
+				Advance(book, m, artist, today);
+			}
+			BookSong best = null;
+			foreach (Musician m in writers) {
+				foreach (string id in state.Writers[m.personId].Book) {
+					if (reserved.ContainsKey(id) || !state.Songs.TryGetValue(id, out var s) || s.State != BookSongState.Unrecorded) continue;
+					if (best == null || s.Hook > best.Hook || s.Hook == best.Hook && string.CompareOrdinal(s.SongId, best.SongId) < 0)
+						best = s;
+				}
+			}
+			return best;
+		}
 		foreach (BookSong s in ActBook(artist)) if ((exclude == null || !exclude.Contains(s.SongId)) && skip-- <= 0) return s;
 		return null;
 	}
@@ -541,7 +563,10 @@ public static class WriterSongStock {
 		state = world?.WriterSongStock ?? new WriterSongStockSaveData();
 	}
 
-	public static void Reset() { state = new WriterSongStockSaveData(); reserved.Clear(); previews.Clear(); }
+	public static void Reset() {
+		foreach (BookSong s in state.Songs.Values) NameGenerator.Instance?.ReleaseSongTitle(s.ArtistId, s.Title);
+		state = new WriterSongStockSaveData(); reserved.Clear(); previews.Clear();
+	}
 
 	// ---- audit -------------------------------------------------------------------------------------------------------------
 

@@ -33,7 +33,7 @@ internal static class OpeningChartChecks {
 		foreach (Genre genre in GenreDomains.Current) {
 			var trio = ArtistManager.Instance.GenerateArtist(ArtistType.Trio, genre, year, null);
 			Require(trio.members.Count == 3 && trio.members.Count(m => m.isBandLeader) == 1, $"Invalid trio for {genre}");
-			Require(trio.members.Select(m => m.ethnicity).Distinct().Count() == 1, $"Trio rolled multiple backgrounds for {genre}");
+			Require(trio.members.All(m => !string.IsNullOrEmpty(m.ethnicity)), $"Trio member without a background for {genre}");   // a mixed act may have several
 		}
 		var generator = new LabelGenerator();
 		for (int i = 0; i < 64; i++) {

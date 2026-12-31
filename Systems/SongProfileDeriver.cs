@@ -34,13 +34,17 @@ public static class SongProfileDeriver {
 			if(variation.Length != SongProfile.AxisCount || variation.Any(v => !float.IsFinite(v))) throw new InvalidOperationException("Invalid persistent song variation");
 			p.variation = variation;
 		}
-		foreach (var mode in (taxonomy.lyricModes ?? Array.Empty<SongLyricMode>()).Distinct()) p.modifiers.Add(table.LyricModifiers.GetValueOrDefault(mode.ToString()));
-		foreach (var approach in (taxonomy.vocalApproaches ?? Array.Empty<SongVocalApproach>()).Distinct()) p.modifiers.Add(table.VocalModifiers.GetValueOrDefault(approach.ToString()));
+		var modes = taxonomy.lyricModes;
+		if (modes != null) for (int i = 0; i < modes.Length; i++)
+			if (Array.IndexOf(modes, modes[i], 0, i) < 0) p.modifiers.Add(table.LyricModifiers.GetValueOrDefault(modes[i].ToString()));
+		var approaches = taxonomy.vocalApproaches;
+		if (approaches != null) for (int i = 0; i < approaches.Length; i++)
+			if (Array.IndexOf(approaches, approaches[i], 0, i) < 0) p.modifiers.Add(table.VocalModifiers.GetValueOrDefault(approaches[i].ToString()));
 		if (song.wordDensity.HasValue) { p.hasWordDensity = true; p.wordDensity = Clamp(song.wordDensity.Value); p.wordDensityBlend = table.N("wordDensityBlend"); }
 		if (taxonomy.production != SongProduction.Unknown) { p.hasProduction = true; p.productionDelta = ((int)taxonomy.production - (int)SongProduction.LiveInRoom) * table.N("productionDemandStep"); }
 		var tags = taxonomy.tags ?? new PolarSongTags();
-		p.instrumentationDelta = (tags.instrumentation ?? Array.Empty<string>()).Distinct().Count() * table.N("instrumentationDemandStep");
-		p.techniqueDelta = (tags.technique ?? Array.Empty<string>()).Distinct().Count() * table.N("techniqueDemandStep");
+		p.instrumentationDelta = DistinctCount(tags.instrumentation) * table.N("instrumentationDemandStep");
+		p.techniqueDelta = DistinctCount(tags.technique) * table.N("techniqueDemandStep");
 		if ((tags.production ?? Array.Empty<string>()).Any(t => t is "WallOfSound" or "wall-of-sound")) { p.wallOfSound = true; p.productionStep = table.N("productionDemandStep"); }
 		var meter = taxonomy.meterOverride ?? song.defaultMeter;
 		var form = taxonomy.formOverride ?? song.defaultForm;
@@ -58,14 +62,23 @@ public static class SongProfileDeriver {
 		return p;
 	}
 
+	private static int DistinctCount(string[] tags) =>
+		tags == null ? 0 : tags.Length <= 1 ? tags.Length : tags.Distinct().Count();
+
 	/// <summary>The profile for one archetype; Unknown infers the genre's fallback archetype as Derive does.</summary>
-	public static SongProfile Derive(Prepared prepared, SongArchetype archetype, Genre primaryGenre) {
+	public static SongProfile Derive(Prepared prepared, SongArchetype archetype, Genre primaryGenre) =>
+		DeriveInto(prepared, archetype, primaryGenre, new SongProfile());
+
+	internal static SongProfile DeriveInto(Prepared prepared, SongArchetype archetype, Genre primaryGenre, SongProfile p) {
 		var table = prepared.table;
 		var song = prepared.song;
 		bool inferred = archetype == SongArchetype.Unknown;
 		if (inferred) archetype = Enum.Parse<SongArchetype>(table.Prior(primaryGenre).Fallback);
 		var row = table.Row(archetype);
-		var p = new SongProfile { axes = (float[])row.Axes.Clone(), archetype = archetype, inferredTaxonomy = inferred, mappingVersion = table.Version };
+		row.Axes.CopyTo(p.axes, 0);
+		p.archetype = archetype;
+		p.inferredTaxonomy = inferred;
+		p.mappingVersion = table.Version;
 		if (prepared.variation != null) for(int i=0;i<p.axes.Length;i++) p.axes[i] += prepared.variation[i];
 		foreach (var delta in prepared.modifiers) Apply(p, delta);
 		if (prepared.hasWordDensity) p[SongAxis.LyricDelivery] = Lerp(p[SongAxis.LyricDelivery], prepared.wordDensity, prepared.wordDensityBlend);

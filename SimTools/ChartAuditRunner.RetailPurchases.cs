@@ -12,7 +12,6 @@ public partial class ChartAuditRunner {
         foreach (var r in RetailPurchaseEnvelope.Rows)
             retailPurchaseWriter.WriteLine(string.Join(",", week, year, r.Year, Csv(r.RegionId), RetailPurchaseEnvelope.PolicyVersion,
                 r.Budget, r.StoreBefore, r.StoreAllocated, r.AutonomousAllowance, r.FinalStores, r.RackUnits, r.Switchers, r.AutonomousUnits, r.Unspent));
-        retailPurchaseWriter.Flush();
     }
     private void CloseRetailPurchaseOutputs() { retailPurchaseWriter?.Dispose(); retailPurchaseWriter = null; }
 }

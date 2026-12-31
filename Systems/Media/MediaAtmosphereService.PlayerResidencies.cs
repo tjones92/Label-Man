@@ -28,7 +28,7 @@ public static partial class MediaAtmosphereService {
 
 	private static MediaContactMemory NetworkContact(TvNetwork network) {
 		string key = "tv:network-" + network;
-		return Contact(key, RolodexDirectory.PersonName(key, false), "Head of programming", network.ToString());
+		return Contact(key, RolodexDirectory.Person(key, "broadcast", "new_york").Full, "Head of programming", network.ToString());
 	}
 
 	/// <summary>Diary weeks the label's act owes its series in a year, rounded up (§3.3.2).</summary>

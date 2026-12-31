@@ -80,7 +80,7 @@ public static class StudioRoomCatalog {
         if (!HasSpecialist(cityId, regionId)) return null;
         string id = SpecialistId(cityId);
         var kind = Specialties[(int)(StudioTakeEvidence.Unit(id + "|kind") * Specialties.Length) % Specialties.Length];
-        string owner = RolodexDirectory.PersonName("studio-owner:" + id).Split(' ')[^1];
+        string owner = RolodexDirectory.Person("studio-owner:" + id, "studio", cityId).Last;
         string name = StudioTakeEvidence.Unit(id + "|name") < .5 ? owner + " Recording" : owner + " Sound Studio";
         return new() {
             Id = id, CityId = cityId, Name = name, Specialist = true, Specialty = kind.Tag,

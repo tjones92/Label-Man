@@ -65,10 +65,79 @@ public sealed partial class StationNetwork {
 	/// region's reporters. A record no reporter is spinning returns 0; one every pop flagship has at
 	/// High approaches 1.
 	/// </summary>
+	private bool reporterPlayCacheValid;
+	private readonly Dictionary<string, Dictionary<string, float>> reporterPlayByRegion = new(System.StringComparer.Ordinal);
+	private readonly Dictionary<string, float> reporterReachTotalByRegion = new(System.StringComparer.Ordinal);
+	private readonly Dictionary<string, Dictionary<string, float>> listenerPlayByRegion = new(System.StringComparer.Ordinal);
+	private readonly Dictionary<string, float> listenerReachTotalByRegion = new(System.StringComparer.Ordinal);
+
+	private void RebuildReporterPlayCache() {
+		foreach (var dict in reporterPlayByRegion.Values) dict.Clear();
+		reporterReachTotalByRegion.Clear();
+		foreach (var kv in stationsByRegion) {
+			string regionId = kv.Key;
+			List<RadioStation> roster = kv.Value;
+			if (!reporterPlayByRegion.TryGetValue(regionId, out var weighted)) {
+				weighted = new Dictionary<string, float>(System.StringComparer.Ordinal);
+				reporterPlayByRegion[regionId] = weighted;
+			}
+			float reachTotal = 0f;
+			for (int i = 0; i < roster.Count; i++) {
+				RadioStation s = roster[i];
+				float reach = s.EffectiveReach() * Hot100ReportingWeight(s.format);
+				if (reach <= 0f) continue;
+				reachTotal += reach;
+				var playlist = s.rt?.playlist;
+				if (playlist == null || playlist.Count == 0) continue;
+				foreach (var p in playlist) {
+					SpinTier tier = p.Value;
+					if (tier == SpinTier.None) continue;
+					float add = SpinWeight(tier) * reach;
+					weighted[p.Key] = weighted.TryGetValue(p.Key, out float cur) ? cur + add : add;
+				}
+			}
+			reporterReachTotalByRegion[regionId] = reachTotal;
+		}
+		reporterPlayCacheValid = true;
+	}
+
+	private void RebuildListenerPlayCache() {
+		foreach (var dict in listenerPlayByRegion.Values) dict.Clear();
+		listenerReachTotalByRegion.Clear();
+		foreach (var kv in stationsByRegion) {
+			string regionId = kv.Key;
+			List<RadioStation> roster = kv.Value;
+			if (!listenerPlayByRegion.TryGetValue(regionId, out var weighted)) {
+				weighted = new Dictionary<string, float>(System.StringComparer.Ordinal);
+				listenerPlayByRegion[regionId] = weighted;
+			}
+			float reachTotal = 0f;
+			for (int i = 0; i < roster.Count; i++) {
+				RadioStation s = roster[i];
+				float reach = s.EffectiveReach();
+				if (reach <= 0f) continue;
+				reachTotal += reach;
+				var playlist = s.rt?.playlist;
+				if (playlist == null || playlist.Count == 0) continue;
+				foreach (var p in playlist) {
+					float add = SpinWeight(p.Value) * reach;
+					weighted[p.Key] = weighted.TryGetValue(p.Key, out float cur) ? cur + add : add;
+				}
+			}
+			listenerReachTotalByRegion[regionId] = reachTotal;
+		}
+	}
+
 	public float ReporterRadioPlay(string recordId, string regionId) {
-		if (recordId == null || !stationsByRegion.TryGetValue(regionId, out List<RadioStation> roster)) return 0f;
+		if (recordId == null || regionId == null) return 0f;
+		if (reporterPlayCacheValid) {
+			if (!reporterReachTotalByRegion.TryGetValue(regionId, out float total) || total <= 0f) return 0f;
+			return reporterPlayByRegion[regionId].TryGetValue(recordId, out float w) ? w / total : 0f;
+		}
+		if (!stationsByRegion.TryGetValue(regionId, out List<RadioStation> roster)) return 0f;
 		float weighted = 0f, reachTotal = 0f;
-		foreach (RadioStation s in roster) {
+		for (int i = 0; i < roster.Count; i++) {
+			RadioStation s = roster[i];
 			float reach = s.EffectiveReach() * Hot100ReportingWeight(s.format);
 			if (reach <= 0f) continue;
 			reachTotal += reach;
@@ -83,7 +152,8 @@ public sealed partial class StationNetwork {
 	public float ListenerRadioPlay(string recordId, string regionId) {
 		if (recordId == null || !stationsByRegion.TryGetValue(regionId, out List<RadioStation> roster)) return 0f;
 		float weighted = 0f, reachTotal = 0f;
-		foreach (RadioStation s in roster) {
+		for (int i = 0; i < roster.Count; i++) {
+			RadioStation s = roster[i];
 			float reach = s.EffectiveReach();
 			if (reach <= 0f) continue;
 			reachTotal += reach;

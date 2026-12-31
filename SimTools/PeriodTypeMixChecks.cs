@@ -86,7 +86,13 @@ public static class PeriodTypeMixChecks {
 		// --period-type-mix-act-basis: the targets are the charting-act keyframes (1960: groups .298, solos .601, orchestras
 		// .060 of the population); off, the year-end ones (groups .205, solos .710).
 		if (PeriodArtistTypeMix.OrchestrasEnabled) {
+			// --period-type-mix-later-acts: the opening rosters keep the year-end basis; everybody after them has more groups.
+			PeriodArtistTypeMix.MakingOpeningRosters = true;
 			float[] y60 = PeriodArtistTypeMix.Targets(1960);
+			PeriodArtistTypeMix.MakingOpeningRosters = false;
+			float[] later = PeriodArtistTypeMix.Targets(1960);
+			Check(PeriodArtistTypeMix.LaterActsEnabled ? later[3] > y60[3] + .08f && Math.Abs(later[5] - y60[5]) < .002f && later[4] < y60[4] + .03f
+				: later.SequenceEqual(y60), $"1960 vocal groups: {y60[3]:0.000} of the opening rosters, {later[3]:0.000} of later acts");
 			float solos = y60[0] + y60[1], groups = y60[3] + y60[4];
 			bool act = PeriodArtistTypeMix.ActBasisEnabled;
 			Check(Math.Abs(solos - (act ? .601f : .710f)) < .002f, $"1960 solo target {solos:0.000} ({(act ? "act" : "year-end")} basis)");

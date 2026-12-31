@@ -50,7 +50,12 @@ public static partial class MediaAtmosphereService {
 			RecognitionLedger("pressApplied", applied);
 			RecognitionLedger("pressApplied" + family, applied);
 		}
-		foreach (string root in state.FameRoots.Where(p => p.Value.Day < today - FameRootDays).Select(p => p.Key).ToList()) state.FameRoots.Remove(root);
+		List<string> staleRoots = null;
+		int rootCutoff = today - FameRootDays;
+		foreach (var p in state.FameRoots)
+			if (p.Value.Day < rootCutoff) (staleRoots ??= new List<string>()).Add(p.Key);
+		if (staleRoots != null)
+			for (int i = 0; i < staleRoots.Count; i++) state.FameRoots.Remove(staleRoots[i]);
 	}
 
 	/// <summary>

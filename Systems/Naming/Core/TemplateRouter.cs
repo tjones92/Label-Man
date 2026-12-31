@@ -65,8 +65,6 @@ namespace LabelMan.Naming {
 		private static readonly Dictionary<string, string> KindOverride =
 			new(StringComparer.OrdinalIgnoreCase) {
 				["bandName:AcidRock"]        = "hardRock",   // ancestry would give psych
-				["bandName:ProgressiveRock"] = "hardRock",   // ancestry would give psych
-				["bandName:RnB"]             = "soul",        // ancestry would give blues; RnB songs stay blues
 			};
 
 		public TemplateRouter(GenreLibrary genres, Func<string, bool> hasSet) {

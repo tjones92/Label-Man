@@ -52,6 +52,12 @@ public static class LocalRetailExposure {
 	/// <summary>The rank exposure weight reads λt rather than λ.</summary>
 	public static bool TradeJukebox { get; private set; }
 	private const int Unlisted = 101;
+	private static readonly double[] logTable = BuildLogTable();
+	private static double[] BuildLogTable() {
+		var table = new double[Unlisted + 1];
+		for (int i = 1; i <= Unlisted; i++) table[i] = Math.Log(i);
+		return table;
+	}
 	private static bool configured;
 
 	public static void Configure(IEnumerable<string> arguments) {
@@ -174,8 +180,9 @@ public static class LocalRetailExposure {
 	private static int Position(int nationalPosition, RegionalRecordData data, float weight) {
 		int local = Position(data);
 		if (weight >= 1f) return local;
-		double national = nationalPosition >= 1 && nationalPosition <= 100 ? nationalPosition : Unlisted;
-		double blended = Math.Exp((1d - weight) * Math.Log(national) + weight * Math.Log(local > 0 ? local : Unlisted));
+		int national = nationalPosition >= 1 && nationalPosition <= 100 ? nationalPosition : Unlisted;
+		int localIdx = local > 0 ? local : Unlisted;
+		double blended = Math.Exp((1d - weight) * logTable[national] + weight * logTable[localIdx]);
 		int position = (int)Math.Round(blended);
 		return position <= 100 ? Math.Max(1, position) : 0;
 	}

@@ -14,7 +14,7 @@ public partial class ChartAuditRunner {
     private StreamWriter sceneEcosystemWriter;
     private int sceneOpportunityYear = -1;
     private void WriteSceneDynamicsRows(int week, GameDate date) {
-        if (OS.GetCmdlineUserArgs().Contains("--scene-ecosystem-audit")) {
+        if (CmdlineUserArgs.Contains("--scene-ecosystem-audit")) {
             if (sceneEcosystemWriter == null) {
                 sceneEcosystemWriter = CreateWriter(Path.Combine(ProjectSettings.GlobalizePath("res://SimLogs"), $"{runName}-scene-ecosystem-weekly.csv"));
                 sceneEcosystemWriter.WriteLine("week,institutionsEnabled,relocationEnabled,priceEnabled,activePrograms,plannedMoves,arrivals,cancellations,maximumPriceMultiplier");
@@ -35,7 +35,7 @@ public partial class ChartAuditRunner {
             sceneFeedbackWriter.WriteLine(FormattableString.Invariant(
                 $"{week},{LocalScenes.AttentionFeedback},{week - 1},{feedback.SlateCalls},{feedback.BoostedCandidateObservations},{feedback.BoostedSelectionObservations},{feedback.ChangedSlates},{feedback.MaximumMultiplier:F12}"));
         }
-        if (!OS.GetCmdlineUserArgs().Contains("--observe-scene-dynamics")) return;
+        if (!CmdlineUserArgs.Contains("--observe-scene-dynamics")) return;
         var observations = SceneDynamicsObservations.Capture(date);
         if (sceneDynamicsWriter == null) {
             string dir = ProjectSettings.GlobalizePath("res://SimLogs");

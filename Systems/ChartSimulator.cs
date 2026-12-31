@@ -450,7 +450,55 @@ public static class ChartSimulator {
 		bool liveTick,
 		int internalChartPosition,
 		AILabel label,
-		float singleOpportunityNormalization = 1f)
+		float singleOpportunityNormalization = 1f) =>
+		CalculateRegionalSalesCore(record, region, regionalData, quality, genreAcceptance, year, month, liveTick,
+			internalChartPosition, label, singleOpportunityNormalization, hasHoisted: false,
+			hoistedDemandCurve: 0f, hoistedGenreMarketReach: 0f, hoistedLiveLabelDemandScale: 1f,
+			hoistedSpecialistNormalizer: 1f, hoistedSeasonality: 1f);
+
+	internal static int CalculateRegionalSalesHoisted(
+		RecordRuntimeData record,
+		MarketRegion region,
+		RegionalRecordData regionalData,
+		float quality,
+		float genreAcceptance,
+		int year,
+		int month,
+		bool liveTick,
+		int internalChartPosition,
+		AILabel label,
+		float singleOpportunityNormalization,
+		float demandCurve,
+		float genreMarketReach,
+		float liveLabelDemandScale,
+		float specialistNormalizer,
+		float seasonality) =>
+		CalculateRegionalSalesCore(record, region, regionalData, quality, genreAcceptance, year, month, liveTick,
+			internalChartPosition, label, singleOpportunityNormalization, hasHoisted: true,
+			hoistedDemandCurve: demandCurve, hoistedGenreMarketReach: genreMarketReach,
+			hoistedLiveLabelDemandScale: liveLabelDemandScale, hoistedSpecialistNormalizer: specialistNormalizer,
+			hoistedSeasonality: seasonality);
+
+	internal static float GetPrecomputedGenreMarketReach(Genre genre, int year) => GetGenreMarketReach(genre, year);
+
+	private static int CalculateRegionalSalesCore(
+		RecordRuntimeData record, 
+		MarketRegion region, 
+		RegionalRecordData regionalData,
+		float quality,
+		float genreAcceptance,
+		int year,
+		int month,
+		bool liveTick,
+		int internalChartPosition,
+		AILabel label,
+		float singleOpportunityNormalization,
+		bool hasHoisted,
+		float hoistedDemandCurve,
+		float hoistedGenreMarketReach,
+		float hoistedLiveLabelDemandScale,
+		float hoistedSpecialistNormalizer,
+		float hoistedSeasonality)
 	{
 		// === 1. POTENTIAL BUYERS ===
 		float populationMillions = region.EconomicPopulation;
@@ -490,7 +538,7 @@ public static class ChartSimulator {
 		bool awaitingArrival = stagedLiveDemand && regionalData.awaitingArrival;
 		if (awaitingArrival)
 			effectiveAwareness = regionalData.awareness * 0.6f + nationalAwareness * 0.4f * RegionalAudience.HearsayShare;
-		else if (stagedLiveDemand && RegionalAudience.RegionalCampaignFocus && !record.baseRecord.isPlayerOwned)
+		else if (stagedLiveDemand && RegionalAudience.RegionalCampaignFocus && (!record.baseRecord.isPlayerOwned || PlayerDesk.LocalReachApplies(record)))
 			effectiveAwareness += regionalData.campaignAwarenessThisWeek;
 
 		// §9d city reach: the national blend and the chart floors reach only the share of the region that has the
@@ -513,7 +561,9 @@ public static class ChartSimulator {
 		float baselineAwareness = Mathf.Clamp(effectiveAwareness, 0f, 1f);
 		
 		// === 3. MARKET EXHAUSTION ===
-		float potentialAudience = GetRegionalPotentialAudience(record, region, quality, year);
+		float potentialAudience = hasHoisted
+			? GetRegionalPotentialAudience(region, quality, hoistedGenreMarketReach)
+			: GetRegionalPotentialAudience(record, region, quality, year);
 
 		float regionalSold = LocalPromotion.UnitsTotal(regionalData, LocalPromotion.FeedbackGroup.Audience);
 		float penetration = regionalSold / Mathf.Max(1f, potentialAudience);
@@ -523,13 +573,13 @@ public static class ChartSimulator {
 		
 		// === 4. DEMAND CURVE ===
 		// QualityResponseProbe: identity (quality^QUALITY_EXPONENT) unless --purchase-quality-exponent is named.
-		float demandCurve = QualityResponseProbe.DemandCurve(quality);
+		float demandCurve = hasHoisted ? hoistedDemandCurve : QualityResponseProbe.DemandCurve(quality);
 		float conversionRate = BASE_PURCHASE_RATE * demandCurve * exhaustionFactor;
 		if (PolarSongBehavior.UsePolarFitSelection) conversionRate *= PolarSongBehavior.MomentMultiplier(record.baseRecord);
 		// The high-volume label families dominate every measured sales window.
 		// Keep indie-family conversion intact instead of applying another blanket
 		// purchase-rate reduction that erases their narrow charting margin.
-		if (stagedLiveDemand) conversionRate *= GetLiveLabelDemandScale(label, record.baseRecord?.recordId);
+		if (stagedLiveDemand) conversionRate *= hasHoisted ? hoistedLiveLabelDemandScale : GetLiveLabelDemandScale(label, record.baseRecord?.recordId);
 		else if (label?.tier == LabelTier.Major) conversionRate *= LegacyMajorDemandScale;
 		else if (label?.tier == LabelTier.MidTier) conversionRate *= LegacyMidTierDemandScale;
 		
@@ -583,7 +633,7 @@ public static class ChartSimulator {
 		if (demandAge > 8) {
 			int weeksOverThreshold = demandAge - 8;
 			// TrajectoryShapeProbe: --demand-age-decay=R replaces the rate; the authored value when off.
-			conversionRate *= Mathf.Pow(TrajectoryShapeProbe.AgeDecay(DEMAND_AGE_DECAY_RATE), weeksOverThreshold);
+			conversionRate *= GetDemandAgeDecayFactor(weeksOverThreshold);
 		}
 		float tailMultiplier = 1f, nationalTailMultiplier = 1f;
 		if (ChartTailProbe.Enabled) {
@@ -602,17 +652,26 @@ public static class ChartSimulator {
 			if (RegionalGenreTaste.Enabled) conversionRate *= RegionalGenreTaste.Demand(record.baseRecord.primaryGenre,
 				record.baseRecord.secondaryGenre, region.regionId, year);
 		} else conversionRate *= 0.6f + genreAcceptance * 0.5f;
-		conversionRate *= GenreAcceptanceService.GetLiveFormatMultiplier(record.baseRecord.primaryGenre,
-			record.baseRecord.secondaryGenre, ReleaseFormat.Single, year,
-			region.GetAlbumOpportunityWeight(record.baseRecord.primaryGenre, year, useGenreMarketV2DemandTransfer),
-			useGenreMarketV2DemandTransfer);
-		if (useGenreMarketV2DemandTransfer) conversionRate *= GenreAcceptanceService.GetLiveSpecialistSingleOpportunityNormalizer(
-			record.baseRecord.primaryGenre, record.baseRecord.secondaryGenre, year, live: true);
+		float cachedLiveFormatFactor = 1f;
+		if (useGenreMarketV2DemandTransfer) {
+			cachedLiveFormatFactor = GenreAcceptanceService.GetLiveFormatMultiplier(record.baseRecord.primaryGenre,
+				record.baseRecord.secondaryGenre, ReleaseFormat.Single, year,
+				region.GetMarketAlbumOpportunityWeight(year), true);
+			conversionRate *= cachedLiveFormatFactor;
+			conversionRate *= hasHoisted
+				? hoistedSpecialistNormalizer
+				: GenreAcceptanceService.GetLiveSpecialistSingleOpportunityNormalizer(
+					record.baseRecord.primaryGenre, record.baseRecord.secondaryGenre, year, live: true);
+		} else {
+			conversionRate *= GenreAcceptanceService.GetLiveFormatMultiplier(record.baseRecord.primaryGenre,
+				record.baseRecord.secondaryGenre, ReleaseFormat.Single, year,
+				region.GetAlbumOpportunityWeight(record.baseRecord.primaryGenre, year, false), false);
+		}
 		if (!stagedLiveDemand) conversionRate *= 0.75f + record.radioHeat * 0.5f;
 		conversionRate *= 0.75f + Mathf.Max(0, regionalData.sentiment) * 0.25f;
 		conversionRate *= record.GetAwardMultiplier();
 		conversionRate *= 1f - (region.distribution.difficulty * 0.3f);
-		conversionRate *= MarketSeasonality.GetSingleSalesMultiplier(year, month, liveTick);
+		conversionRate *= hasHoisted ? hoistedSeasonality : MarketSeasonality.GetSingleSalesMultiplier(year, month, liveTick);
 		
 		// The enabled staged model requires a bounded baseline. The disabled branch
 		// retains its historical un-clamped awareness value and rounding contract.
@@ -620,9 +679,7 @@ public static class ChartSimulator {
 		if (stagedLiveDemand) {
 			float momentumSignal = Mathf.Max(.01f, momentumBonus);
 			float radioSignal = LocalRadioConsumptionProbe.RadioSignal(record, region.regionId, Mathf.Max(.01f, .75f + record.radioHeat * .5f));
-			float formatFactor = GenreAcceptanceService.GetLiveFormatMultiplier(record.baseRecord.primaryGenre,
-				record.baseRecord.secondaryGenre, ReleaseFormat.Single, year,
-				region.GetMarketAlbumOpportunityWeight(year), true);
+			float formatFactor = cachedLiveFormatFactor;
 			float otherConversion = conversionRate / Mathf.Max(.000001f, BASE_PURCHASE_RATE * demandCurve);
 			float localRetailScale = localRetail ? LocalRetailExposure.Scale(region.regionId) : 1f;
 			SingleDemandStages stages = CalculateSingleDemandStages(potentialBuyers, baselineAwareness, chartSignal,
@@ -740,6 +797,8 @@ public static class ChartSimulator {
 		bool captureBreakoutDiagnostic = !record.baseRecord.isPlayerOwned &&
 			record.weeksSinceRelease >= 1 &&
 			record.weeksSinceRelease <= 14;
+		// Listener requests read this week's demand by its age stamp (FameGatekeepers.ListenerRequests).
+		if (record.baseRecord.isPlayerOwned && FanAttachment.PlayerActs) regionalData.breakoutDiagnosticAge = record.weeksSinceRelease;
 		if (captureBreakoutDiagnostic) {
 			regionalData.breakoutDiagnosticAge = record.weeksSinceRelease;
 			regionalData.breakoutWeekStartStock = regionalData.unitsInStores;
@@ -974,8 +1033,17 @@ public static class ChartSimulator {
 
 	// Recomputed only when ChartEntryFeedbackProbe changes the plateau; the authored value is the same float either way.
 	private static float chartExposureMean = float.NaN;
-	private static float ChartExposureMean => float.IsNaN(chartExposureMean) ? chartExposureMean = ComputeChartExposureMean() : chartExposureMean;
-	internal static void ResetChartExposureMean() => chartExposureMean = float.NaN;
+	private static float[] chartExposureWeights;
+	private static float[] EnsureChartExposureWeights() {
+		if (chartExposureWeights != null && !float.IsNaN(chartExposureMean)) return chartExposureWeights;
+		float mean = ComputeChartExposureMean();
+		var table = new float[101];
+		table[0] = RawChartExposure(100) / mean;
+		for (int pos = 1; pos <= 100; pos++) table[pos] = RawChartExposure(ChartEntryFeedbackProbe.ApplyTail(pos)) / mean;
+		chartExposureMean = mean;
+		return chartExposureWeights = table;
+	}
+	internal static void ResetChartExposureMean() { chartExposureMean = float.NaN; chartExposureWeights = null; }
 
 	private static float ComputeChartExposureMean() {
 		float total = 0f;
@@ -1001,7 +1069,7 @@ public static class ChartSimulator {
 	/// GetChartVisibilityMultiplier and must not be charged twice.
 	/// </summary>
 	internal static float GetChartExposureWeight(int position) =>
-		RawChartExposure(position <= 0 || position > 100 ? 100 : ChartEntryFeedbackProbe.ApplyTail(position)) / ChartExposureMean;
+		EnsureChartExposureWeights()[position <= 0 || position > 100 ? 0 : position];
 
 	/// <summary>The top-10 and top-40 awareness floors; a reached-share floor under city reach.</summary>
 	private static float ApplyAwarenessFloor(float awareness, int position, bool noFloors, float cityReach) {
@@ -1093,9 +1161,37 @@ public static class ChartSimulator {
 		return 0f;
 	}
 
-	internal static float GetRadioFatigue(int weeksSincePeak) =>
+	private const int PowTableLength = 128;
+	private static float cachedAgeDecayRate = float.NaN;
+	private static float[] cachedAgeDecayTable;
+	private static float cachedFatigueRate = float.NaN;
+	private static float[] cachedFatigueTable;
+
+	private static float GetDemandAgeDecayFactor(int weeksOverThreshold) {
+		float rate = TrajectoryShapeProbe.AgeDecay(DEMAND_AGE_DECAY_RATE);
+		if (weeksOverThreshold >= PowTableLength) return Mathf.Pow(rate, weeksOverThreshold);
+		if (cachedAgeDecayTable == null || cachedAgeDecayRate != rate) {
+			var table = new float[PowTableLength];
+			for (int i = 0; i < PowTableLength; i++) table[i] = Mathf.Pow(rate, i);
+			cachedAgeDecayRate = rate;
+			cachedAgeDecayTable = table;
+		}
+		return cachedAgeDecayTable[weeksOverThreshold];
+	}
+
+	internal static float GetRadioFatigue(int weeksSincePeak) {
+		if (weeksSincePeak <= 0) return 1f;
 		// TrajectoryShapeProbe: --radio-fatigue-decay=F replaces the rate; the authored value when off.
-		weeksSincePeak > 0 ? Mathf.Pow(TrajectoryShapeProbe.Fatigue(RADIO_FATIGUE_DECAY), weeksSincePeak) : 1f;
+		float rate = TrajectoryShapeProbe.Fatigue(RADIO_FATIGUE_DECAY);
+		if (weeksSincePeak >= PowTableLength) return Mathf.Pow(rate, weeksSincePeak);
+		if (cachedFatigueTable == null || cachedFatigueRate != rate) {
+			var table = new float[PowTableLength];
+			for (int i = 0; i < PowTableLength; i++) table[i] = Mathf.Pow(rate, i);
+			cachedFatigueRate = rate;
+			cachedFatigueTable = table;
+		}
+		return cachedFatigueTable[weeksSincePeak];
+	}
 
 	/// <summary>
 	/// Regional audience 3c: the heat a region's own programmers would give a record -- the record-wide target, the
@@ -1163,13 +1259,16 @@ public static class ChartSimulator {
 	/// </summary>
 	internal static float GetDroppedRotation(float radioPlay) => radioPlay * STATION_DROP_RESIDUAL;
 
+	private static readonly Dictionary<int, float> radioDifficultyCache = new();
 	public static float GetRadioDifficulty(MarketRegion region) {
+		int totalStations = region.media.totalRadioStations;
+		if (radioDifficultyCache.TryGetValue(totalStations, out float cached)) return cached;
 		// Godot Mathf lacks Log10, so we use natural Log divided by Log(10)
-		float log10 = Mathf.Log(region.media.totalRadioStations + 1) / Mathf.Log(10);
+		float log10 = Mathf.Log(totalStations + 1) / Mathf.Log(10);
 		float log16 = Mathf.Log(16) / Mathf.Log(10);
 		
 		float difficulty = log10 / log16;
-		return Mathf.Clamp(difficulty, 0.3f, 2.5f);
+		return radioDifficultyCache[totalStations] = Mathf.Clamp(difficulty, 0.3f, 2.5f);
 	}
 	
 	// =======================================================================
@@ -1452,9 +1551,11 @@ public static class ChartSimulator {
 			: 0f;
 	}
 
-	private static float GetRegionalPotentialAudience(RecordRuntimeData record, MarketRegion region, float quality, int year) {
+	private static float GetRegionalPotentialAudience(RecordRuntimeData record, MarketRegion region, float quality, int year) =>
+		GetRegionalPotentialAudience(region, quality, GetGenreMarketReach(record.baseRecord.primaryGenre, year));
+
+	private static float GetRegionalPotentialAudience(MarketRegion region, float quality, float genreReach) {
 		float qualityAppeal = 0.3f + (quality * 0.7f);
-		float genreReach = GetGenreMarketReach(record.baseRecord.primaryGenre, year);
 		return BASE_POTENTIAL_AUDIENCE * qualityAppeal * genreReach * (region.EconomicPopulation / 50f);
 	}
 	
@@ -1512,8 +1613,8 @@ public static class ChartSimulator {
 
 		float airplayPoints = 0f;
 		foreach (var region in regions) {
-			if (!record.regionalData.ContainsKey(region.regionId)) continue;
-			airplayPoints += RegionAirplayPoints(record.regionalData[region.regionId], region);
+			if (!record.regionalData.TryGetValue(region.regionId, out RegionalRecordData data)) continue;
+			airplayPoints += RegionAirplayPoints(data, region);
 		}
 
 		// The published score, not the true one: surveySampleThisWeek is the week's panel draw, cached

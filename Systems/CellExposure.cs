@@ -131,6 +131,46 @@ internal static partial class CellExposure {
 
 	private static readonly Dictionary<(string Artist, string Region), List<Note>> notes = new();
 	private static readonly Dictionary<(string, int), double[,]> listening = new();
+	private static readonly Dictionary<(string, int), (double[,] M, double[,] People)> buyerPeopleCache = new();
+	private static readonly Dictionary<string, double[]> groupPersonsCache = new(StringComparer.Ordinal);
+	private static readonly int FormatCount = DemographicCells.Formats.Length;
+	private static readonly int GenreCount = Enum.GetValues<Genre>().Max(g => (int)g) + 1;
+	private static float[] formatFitTable;
+	private static double[] settleRotation;
+	private static double[,] settleByDaypart;
+	private static bool[] settleFormatActive;
+	private static double[] settleNoteRotations;
+	private static double[] settleNoteYouth;
+	private static double[] settleReachByFormat;
+	private static double[] settleSpunByFormat;
+	private static double[] settleTalkBuzzPersons;
+	private static readonly List<(string Artist, string Region)> settleKeys = new();
+	private static readonly List<(string, string)> settleTalkDone = new();
+	private static readonly List<Note> emptyNotes = new();
+	private static readonly Dictionary<string, MarketRegion> settleById = new(StringComparer.Ordinal);
+	private static readonly double[] forgetKeepYouth = BuildPowTable(156d, 128);
+	private static readonly double[] forgetKeepAdult = BuildPowTable(277d, 128);
+	private static readonly float[] heardKeepTable = BuildPowTableF(CurrencyHalfLifeWeeks, 128);
+	private static readonly float[] buzzKeepTable = BuildPowTableF(BuzzHalfLifeWeeks, 128);
+	private static readonly float[] affinityRetainTable = BuildPowTableF(52d, 128);
+	private static double[] BuildPowTable(double halfLife, int len) {
+		var t = new double[len];
+		for (int i = 0; i < len; i++) t[i] = Math.Pow(.5, i / halfLife);
+		return t;
+	}
+	private static float[] BuildPowTableF(double halfLife, int len) {
+		var t = new float[len];
+		for (int i = 0; i < len; i++) t[i] = (float)Math.Pow(.5, i / halfLife);
+		return t;
+	}
+	private static float FormatFit(Genre genre, int formatIdx) {
+		int idx = (int)genre * FormatCount + formatIdx;
+		float v = formatFitTable[idx];
+		if (!float.IsNaN(v)) return v;
+		v = StationNetwork.FormatFitForGenre(genre, DemographicCells.Formats[formatIdx]);
+		formatFitTable[idx] = v;
+		return v;
+	}
 	private static long settles, cellUpdates;
 	private static double playsSum;
 	private static int playsCount;
@@ -180,7 +220,9 @@ internal static partial class CellExposure {
 		if (DemographicResponse && (!Enabled || !FanAttachment.RungResponse))
 			throw new ArgumentException(ResponseSwitch + " requires " + Switch + " and " + FanAttachment.RungResponseSwitch + ".");
 		LearnRate = DefaultLearnRate;
-		notes.Clear(); listening.Clear(); dayparts.Clear();
+		notes.Clear(); listening.Clear(); dayparts.Clear(); buyerPeopleCache.Clear(); groupPersonsCache.Clear();
+		formatFitTable = new float[GenreCount * FormatCount];
+		Array.Fill(formatFitTable, float.NaN);
 		settles = cellUpdates = 0; playsSum = 0; playsCount = 0;
 		launchCurrencies.Clear();
 		var currencyNamed = args.Where(a => a == CurrencySwitch || a.StartsWith(CurrencySwitch + "=", StringComparison.Ordinal)).ToArray();
@@ -296,100 +338,197 @@ internal static partial class CellExposure {
 			a.cellOpeningWeek = week;
 		}
 		if (notes.Count == 0 || regions == null) { notes.Clear(); return; }
-		var byId = regions.ToDictionary(r => r.regionId, StringComparer.Ordinal);
-		int nf = DemographicCells.Formats.Length;
+		settleById.Clear();
+		foreach (var r in regions) settleById[r.regionId] = r;
+		var byId = settleById;
+		int nf = FormatCount;
+		int nDays = DemographicCells.Dayparts;
+		settleRotation ??= new double[nf];
+		settleByDaypart ??= new double[nf, nDays];
+		settleFormatActive ??= new bool[nf];
+		settleReachByFormat ??= new double[nf];
+		settleSpunByFormat ??= new double[nf];
 		// --cell-night: the night stations' rotations come from their home regions' notes, and reach regions where the act
 		// may have no note of its own.
 		int month = TimeManager.Instance?.CurrentDate.month ?? 1;
 		var sky = Night ? SkyRotations(year, month, network) : null;
-		var keys = new List<(string Artist, string Region)>(notes.Keys);
-		if (sky != null) keys.AddRange(SkyKeys(sky, byId.Keys).Where(k => !notes.ContainsKey(k)));
-		var noNotes = new List<Note>();
+		settleKeys.Clear();
+		settleKeys.AddRange(notes.Keys);
+		if (sky != null) {
+			foreach (var k in SkyKeys(sky, byId.Keys))
+				if (!notes.ContainsKey(k)) settleKeys.Add(k);
+		}
+		settleKeys.Sort((a, b) => {
+			int c = string.CompareOrdinal(a.Artist, b.Artist);
+			return c != 0 ? c : string.CompareOrdinal(a.Region, b.Region);
+		});
 		// Defer just the buzz deposits until the week's actual set of audible act-region pairs is known.
-		var pending = BuzzMatch ? new List<(CellKnows State, double[] Gains)>(keys.Count) : null;
-		foreach (var key in keys.OrderBy(k => k.Artist, StringComparer.Ordinal).ThenBy(k => k.Region, StringComparer.Ordinal)) {
-			var heardNotes = notes.TryGetValue(key, out var noted) ? noted : noNotes;
+		var pending = BuzzMatch ? new List<(CellKnows State, double[] Gains)>(settleKeys.Count) : null;
+		double[] hoursTable = DemographicCells.HoursTable(year);
+		bool[] youthCohorts = DemographicCells.YouthCohorts(year);
+		var formats = DemographicCells.Formats;
+		for (int ki = 0; ki < settleKeys.Count; ki++) {
+			var key = settleKeys[ki];
+			var heardNotes = notes.TryGetValue(key, out var noted) ? noted : emptyNotes;
 			if (!byId.TryGetValue(key.Region, out var region)) continue;
-			var cs = DemographicCells.For(region.regionId);
+			var cs = DemographicCells.For(key.Region);
 			var artist = artists?.GetArtist(key.Artist);
 			if (cs == null || artist == null) continue;
 			var roster = network?.ReportersInRegion(region.regionId);
-			var rotation = new double[nf];
-			// --cell-age-split: rotation per format and daypart, with block programming by the record's youth share.
-			var byDaypart = AgeSplit ? new double[nf, DemographicCells.Dayparts] : null;
-			foreach (var note in heardNotes) {
+			var rotation = settleRotation;
+			Array.Clear(rotation);
+			var byDaypart = AgeSplit ? settleByDaypart : null;
+			if (byDaypart != null) Array.Clear(byDaypart);
+			var formatActive = settleFormatActive;
+			Array.Clear(formatActive);
+			int nc = heardNotes.Count;
+			bool storeNoteRotations = ActAffinity && nc > 0;
+			if (storeNoteRotations) {
+				int needed = nc * nf;
+				if (settleNoteRotations == null || settleNoteRotations.Length < needed)
+					settleNoteRotations = new double[Math.Max(needed, nf * 8)];
+				if (AgeSplit && (settleNoteYouth == null || settleNoteYouth.Length < nc))
+					settleNoteYouth = new double[Math.Max(nc, 8)];
+			}
+			bool hasAnyRot = false;
+			for (int ni = 0; ni < nc; ni++) {
+				var note = heardNotes[ni];
 				double youth = AgeSplit ? note.Youth() : 0;
+				if (storeNoteRotations && AgeSplit) settleNoteYouth[ni] = youth;
+				bool usePanel = note.PanelWeight > 0f && roster != null;
+				if (usePanel) {
+					Array.Clear(settleReachByFormat);
+					Array.Clear(settleSpunByFormat);
+					for (int si = 0; si < roster.Count; si++) {
+						var s = roster[si];
+						float r = s.EffectiveReach();
+						if (r <= 0f) continue;
+						int fi = DemographicCells.FormatIndex(s.format);
+						settleReachByFormat[fi] += r;
+						settleSpunByFormat[fi] += StationActMemory.SpinWeight(s.rt?.TierOf(note.RecordId) ?? SpinTier.None) * r;
+					}
+				}
+				int baseOff = ni * nf;
 				for (int f = 0; f < nf; f++) {
-					double rot = Rotation(note, DemographicCells.Formats[f], roster);
+					double tail = note.Tail * FormatFit(note.Genre, f);
+					double rot;
+					if (usePanel && settleReachByFormat[f] > 0)
+						rot = note.PanelWeight * settleSpunByFormat[f] / settleReachByFormat[f] + (1 - note.PanelWeight) * tail;
+					else
+						rot = tail;
+					if (storeNoteRotations) settleNoteRotations[baseOff + f] = rot;
 					rotation[f] += rot;
-					if (byDaypart != null)
-						for (int t = 0; t < DemographicCells.Dayparts; t++)
-							byDaypart[f, t] += rot * DemographicCells.BlockFactor(DemographicCells.Formats[f], t, youth)
-								* (MusicHours ? DemographicCells.MusicShare(DemographicCells.Formats[f], t) : 1);
+					if (rot > 0) { hasAnyRot = true; formatActive[f] = true; }
+					if (byDaypart != null) {
+						var fmt = formats[f];
+						for (int t = 0; t < nDays; t++)
+							byDaypart[f, t] += rot * DemographicCells.BlockFactor(fmt, t, youth)
+								* (MusicHours ? DemographicCells.MusicShare(fmt, t) : 1);
+					}
 				}
 			}
 			double juke = 0;
-			if (Jukebox) foreach (var note in heardNotes) juke += note.Juke / JukeboxFull;
+			if (Jukebox) for (int ni = 0; ni < nc; ni++) juke += heardNotes[ni].Juke / JukeboxFull;
 			if (juke > 0) { jukeSum += juke; jukeCount++; }
 			List<(int Station, double Rot)> skyAct = null;
 			if (sky != null && sky.TryGetValue(key.Artist, out var skyList)) {
 				skyAct = skyList.Where(x => NightStations[x.Station].GTo(region.regionId) > 0).ToList();
 				if (skyAct.Count == 0) skyAct = null;
 			}
-			if (rotation.All(x => x <= 0) && juke <= 0 && skyAct == null) continue;
+			if (!hasAnyRot && juke <= 0 && skyAct == null) continue;
 			var listen = Listening(region, year, network);
 			var night = Night ? NightFor(region, year, month, listen) : null;
-			var state = KnowsIn(artist, region.regionId, week, year, create: true);
-			if (ActAffinity) LearnAffinity(state, heardNotes, cs, roster, listen, region.regionId, year);
-			if (BuzzLiking && heardNotes.Count > 0) state.l = heardNotes.Max(x => x.Like);
-			if (DemographicResponse && BuzzLiking && heardNotes.Count > 0) {
+			var state = KnowsIn(artist, region.regionId, week, year, youthCohorts, create: true);
+			if (ActAffinity && nc > 0)
+				LearnAffinity(state, heardNotes, cs, listen, region.regionId, year, hoursTable,
+					AgeSplit ? DaypartSharesAll(cs, region.regionId, year, month) : null, settleNoteRotations, settleNoteYouth);
+			if (BuzzLiking && nc > 0) {
+				float maxLike = heardNotes[0].Like;
+				for (int ni = 1; ni < nc; ni++) if (heardNotes[ni].Like > maxLike) maxLike = heardNotes[ni].Like;
+				state.l = maxLike;
+			}
+			if (DemographicResponse && BuzzLiking && nc > 0) {
 				state.groupLikes ??= new float[Groups];
 				Array.Clear(state.groupLikes);
-				foreach (var note in heardNotes)
+				for (int ni = 0; ni < nc; ni++) {
+					var note = heardNotes[ni];
 					for (int g = 0; g < Groups; g++)
 						state.groupLikes[g] = Math.Max(state.groupLikes[g], note.GroupLikes?[g] ?? note.Like);
+				}
 			}
-			var gains = pending != null && state.b != null && heardNotes.Count > 0 ? new double[DemographicCells.PerRegion] : null;
+			var gains = pending != null && state.b != null && nc > 0 ? new double[DemographicCells.PerRegion] : null;
 			if (gains != null) pending.Add((state, gains));
 			double entry = gains == null ? BuzzEntry * LikeWeight(state, count: state.b != null && !BuzzMatch) : 0;
+			double[][] allDayparts = byDaypart != null ? DaypartSharesAll(cs, region.regionId, year, month) : null;
+			double w0 = DemographicCells.RadioTierWeight[0], w1 = DemographicCells.RadioTierWeight[1], w2 = DemographicCells.RadioTierWeight[2];
+			double ts0 = DemographicCells.TierShare[0], ts1 = DemographicCells.TierShare[1], ts2 = DemographicCells.TierShare[2];
+			double tw0 = TalkTierWeight[0], tw1 = TalkTierWeight[1], tw2 = TalkTierWeight[2];
+			double jw0 = JukeboxTierWeight[0], jw1 = JukeboxTierWeight[1], jw2 = JukeboxTierWeight[2];
+			double negLearn = -LearnRate;
+			var kArr = state.k;
+			var hArr = state.h;
+			var bArr = state.b;
 			for (int d = 0; d < DemographicCells.PerRegion; d++) {
-				double heardRate = 0;
-				if (byDaypart != null) {
-					var shares = DaypartShares(cs, d, region.regionId, year);
-					for (int f = 0; f < nf; f++) {
-						if (listen[d, f] <= 0) continue;
-						double r = 0;
-						for (int t = 0; t < DemographicCells.Dayparts; t++)
-							r += shares[t] * byDaypart[f, t] * (night != null && t == Evening ? night.Local[d, f] : 1);
-						heardRate += listen[d, f] * r;
-					}
-					if (night != null && skyAct != null) heardRate += shares[Evening] * SkyRate(night, d, skyAct);
-				} else
-					for (int f = 0; f < nf; f++) heardRate += listen[d, f] * rotation[f];
-				double hours = DemographicCells.Hours(cs[d], year);
+				if (cs[d].Persons <= 0) continue;
+				double hours = hoursTable[d >> 1];
 				double jukePlays = juke > 0 ? juke * JukeboxPlays(cs[d], year) : 0;
-				if ((heardRate <= 0 || hours <= 0) && jukePlays <= 0 || cs[d].Persons <= 0) continue;
+				if (hours <= 0 && jukePlays <= 0) continue;
+				double heardRate = 0;
+				if (hours > 0) {
+					if (byDaypart != null) {
+						var shares = allDayparts[d];
+						for (int f = 0; f < nf; f++) {
+							double lf = listen[d, f];
+							if (lf <= 0 || !formatActive[f]) continue;
+							double r = 0;
+							for (int t = 0; t < nDays; t++)
+								r += shares[t] * byDaypart[f, t] * (night != null && t == Evening ? night.Local[d, f] : 1);
+							heardRate += lf * r;
+						}
+						if (night != null && skyAct != null) heardRate += shares[Evening] * SkyRate(night, d, skyAct);
+					} else {
+						for (int f = 0; f < nf; f++) {
+							double rot = rotation[f];
+							if (rot != 0) heardRate += listen[d, f] * rot;
+						}
+					}
+				}
+				if ((heardRate <= 0 || hours <= 0) && jukePlays <= 0) continue;
 				double plays = Math.Max(0, 7 * hours * PlaysPerHour * heardRate);
 				playsSum += plays; playsCount++;
-				if (state.h != null) state.h[d] += (float)(plays + jukePlays);
-				double buzzIn = 0, newKnows = 0;
-				for (int t = 0; t < DemographicCells.Tiers; t++) {
-					double learned = 1 - Math.Exp(-LearnRate * (plays * DemographicCells.RadioTierWeight[t] + jukePlays * JukeboxTierWeight[t]));
-					int i = d * DemographicCells.Tiers + t;
-					double gain = (1 - state.k[i]) * learned;
-					state.k[i] = (float)(state.k[i] + gain);
-					newKnows += DemographicCells.TierShare[t] * gain;
-					buzzIn += DemographicCells.TierShare[t] * TalkTierWeight[t] * gain;
+				if (hArr != null) hArr[d] += (float)(plays + jukePlays);
+				int i0 = d * DemographicCells.Tiers;
+				double newKnows = 0, buzzIn = 0;
+				{
+					double learned = 1 - Math.Exp(negLearn * (plays * w0 + jukePlays * jw0));
+					double gain = (1 - kArr[i0]) * learned;
+					kArr[i0] = (float)(kArr[i0] + gain);
+					newKnows += ts0 * gain;
+					buzzIn += ts0 * tw0 * gain;
 				}
-				if (state.b != null) {
+				{
+					double learned = 1 - Math.Exp(negLearn * (plays * w1 + jukePlays * jw1));
+					double gain = (1 - kArr[i0 + 1]) * learned;
+					kArr[i0 + 1] = (float)(kArr[i0 + 1] + gain);
+					newKnows += ts1 * gain;
+					buzzIn += ts1 * tw1 * gain;
+				}
+				{
+					double learned = 1 - Math.Exp(negLearn * (plays * w2 + jukePlays * jw2));
+					double gain = (1 - kArr[i0 + 2]) * learned;
+					kArr[i0 + 2] = (float)(kArr[i0 + 2] + gain);
+					newKnows += ts2 * gain;
+					buzzIn += ts2 * tw2 * gain;
+				}
+				if (bArr != null) {
 					if (gains != null) gains[d] = buzzIn;
-					else state.b[d] = (float)Math.Min(1, state.b[d] + GroupEntry(state, d, entry) * buzzIn);
+					else bArr[d] = (float)Math.Min(1, bArr[d] + GroupEntry(state, d, entry) * buzzIn);
 					radioLearnedPersons += cs[d].Persons * newKnows;
 				}
 				cellUpdates++;
 			}
 			settles++;
-			if (state.b != null) buzzing.Add(key);
+			if (bArr != null) buzzing.Add(key);
 		}
 		if (pending is { Count: > 0 }) {
 			int stride = DemographicResponse ? Groups : 1;
@@ -442,17 +581,20 @@ internal static partial class CellExposure {
 		}
 		int month = TimeManager.Instance?.CurrentDate.month ?? 1;
 		double season = month is 6 or 7 or 8 ? TalkSummer : 1;
-		var done = new List<(string, string)>();
+		settleTalkDone.Clear();
+		var done = settleTalkDone;
+		int n = DemographicCells.PerRegion;
+		settleTalkBuzzPersons ??= new double[n];
+		var buzzPersons = settleTalkBuzzPersons;
+		bool[] youthCohorts = DemographicCells.YouthCohorts(year);
 		foreach (var key in buzzing) {
 			var artist = artists.GetArtist(key.Artist);
 			if (artist == null || !byId.TryGetValue(key.Region, out var region)) { done.Add(key); continue; }
 			var cs = DemographicCells.For(key.Region);
-			var state = KnowsIn(artist, key.Region, week, year, create: false);
+			var state = KnowsIn(artist, key.Region, week, year, youthCohorts, create: false);
 			if (cs == null || state?.b == null) { done.Add(key); continue; }
 			bool south = key.Region == "deepsouth";
 			// Buzzing persons per (cohort, urban, sex, race), read before anyone learns this week.
-			int n = DemographicCells.PerRegion;
-			var buzzPersons = new double[n];
 			double maxBuzz = 0;
 			for (int d = 0; d < n; d++) { buzzPersons[d] = cs[d].Persons * state.b[d]; maxBuzz = Math.Max(maxBuzz, state.b[d]); }
 			if (maxBuzz < 1e-5) { Array.Clear(state.b); done.Add(key); continue; }
@@ -550,17 +692,24 @@ internal static partial class CellExposure {
 
 	private static double[] DaypartShares(DemographicCells.Cell[] cs, int d, string regionId, int year) {
 		int month = TimeManager.Instance?.CurrentDate.month ?? 1;
+		return DaypartSharesAll(cs, regionId, year, month)[d];
+	}
+
+	private static double[][] DaypartSharesAll(DemographicCells.Cell[] cs, string regionId, int year, int month) {
 		var key = (regionId, year, month);
 		if (!dayparts.TryGetValue(key, out var all)) {
 			all = new double[DemographicCells.PerRegion][];
 			for (int i = 0; i < DemographicCells.PerRegion; i++) all[i] = DemographicCells.DaypartShares(cs[i], year, month);
 			dayparts[key] = all;
 		}
-		return all[d];
+		return all;
 	}
 
+	private static CellKnows KnowsIn(SimulatedArtist artist, string regionId, int week, int year, bool create) =>
+		KnowsIn(artist, regionId, week, year, DemographicCells.YouthCohorts(year), create);
+
 	/// <summary>The act's cells in a region, decayed to <paramref name="week"/>.</summary>
-	private static CellKnows KnowsIn(SimulatedArtist artist, string regionId, int week, int year, bool create) {
+	private static CellKnows KnowsIn(SimulatedArtist artist, string regionId, int week, int year, bool[] youthCohorts, bool create) {
 		var map = artist.cellKnows;
 		if (map == null) { if (!create) return null; map = artist.cellKnows = new Dictionary<string, CellKnows>(StringComparer.Ordinal); }
 		if (!map.TryGetValue(regionId, out var state)) {
@@ -573,18 +722,28 @@ internal static partial class CellExposure {
 		if (TrackHeard && state.h == null) state.h = new float[DemographicCells.PerRegion];
 		if (PeerTalk && state.b == null) state.b = new float[DemographicCells.PerRegion];
 		if (week > state.week) {
+			int dt = week - state.week;
 			var cs = DemographicCells.For(regionId);
-			float heardKeep = (float)Math.Pow(.5, (week - state.week) / CurrencyHalfLifeWeeks);
-			float buzzKeep = (float)Math.Pow(.5, (week - state.week) / BuzzHalfLifeWeeks);
+			var hArr = state.h;
+			var bArr = state.b;
+			var kArr = state.k;
+			float heardKeep = hArr != null ? (dt < heardKeepTable.Length ? heardKeepTable[dt] : (float)Math.Pow(.5, dt / CurrencyHalfLifeWeeks)) : 1f;
+			float buzzKeep = bArr != null ? (dt < buzzKeepTable.Length ? buzzKeepTable[dt] : (float)Math.Pow(.5, dt / BuzzHalfLifeWeeks)) : 1f;
 			if (state.affinity != null) {
-				float retain = AffinityRetention(week - state.week);
+				float retain = AffinityRetention(dt);
 				for (int i = 0; i < state.affinity.Length; i++) state.affinity[i] *= retain;
 			}
+			double keepY = dt < forgetKeepYouth.Length ? forgetKeepYouth[dt] : Math.Pow(.5, dt / 156d);
+			double keepA = dt < forgetKeepAdult.Length ? forgetKeepAdult[dt] : Math.Pow(.5, dt / 277d);
+			float fKeepY = (float)keepY, fKeepA = (float)keepA;
 			for (int d = 0; d < DemographicCells.PerRegion; d++) {
-				double keep = Math.Pow(.5, (week - state.week) / DemographicCells.ForgetHalfLife(cs[d], year));
-				for (int t = 0; t < DemographicCells.Tiers; t++) state.k[d * DemographicCells.Tiers + t] *= (float)keep;
-				if (state.h != null) state.h[d] *= heardKeep;
-				if (state.b != null) state.b[d] *= buzzKeep;
+				float fKeep = youthCohorts[cs[d].Cohort] ? fKeepY : fKeepA;
+				int i0 = d * DemographicCells.Tiers;
+				kArr[i0] *= fKeep;
+				kArr[i0 + 1] *= fKeep;
+				kArr[i0 + 2] *= fKeep;
+				if (hArr != null) hArr[d] *= heardKeep;
+				if (bArr != null) bArr[d] *= buzzKeep;
 			}
 			state.week = week;
 		}
@@ -596,11 +755,20 @@ internal static partial class CellExposure {
 		if (artist?.cellKnows == null || !artist.cellKnows.TryGetValue(regionId, out var state)) return null;
 		var cs = DemographicCells.For(regionId);
 		var share = new double[DemographicCells.PerRegion];
+		int dt = week - state.week;
+		double keepY = 1, keepA = 1;
+		bool[] youthCohorts = null;
+		if (dt > 0) {
+			keepY = dt < forgetKeepYouth.Length ? forgetKeepYouth[dt] : Math.Pow(.5, dt / 156d);
+			keepA = dt < forgetKeepAdult.Length ? forgetKeepAdult[dt] : Math.Pow(.5, dt / 277d);
+			youthCohorts = DemographicCells.YouthCohorts(year);
+		}
+		double ts0 = DemographicCells.TierShare[0], ts1 = DemographicCells.TierShare[1], ts2 = DemographicCells.TierShare[2];
+		var kArr = state.k;
 		for (int d = 0; d < DemographicCells.PerRegion; d++) {
-			double keep = week > state.week ? Math.Pow(.5, (week - state.week) / DemographicCells.ForgetHalfLife(cs[d], year)) : 1;
-			double k = 0;
-			for (int t = 0; t < DemographicCells.Tiers; t++) k += DemographicCells.TierShare[t] * state.k[d * DemographicCells.Tiers + t];
-			share[d] = k * keep;
+			double keep = dt > 0 ? (youthCohorts[cs[d].Cohort] ? keepY : keepA) : 1;
+			int i0 = d * DemographicCells.Tiers;
+			share[d] = (ts0 * kArr[i0] + ts1 * kArr[i0 + 1] + ts2 * kArr[i0 + 2]) * keep;
 		}
 		return share;
 	}
@@ -655,9 +823,16 @@ internal static partial class CellExposure {
 		var m = DemographicCells.Raked(region, year);
 		var cs = DemographicCells.For(region.regionId);
 		int ns = DemographicCells.Segments.Length;
-		var people = new double[ns, FanCohorts.Count];
-		for (int d = 0; d < DemographicCells.PerRegion; d++)
-			for (int s = 0; s < ns; s++) people[s, cs[d].Cohort] += m[d, s];
+		var bkey = (region.regionId, year);
+		double[,] people;
+		if (buyerPeopleCache.TryGetValue(bkey, out var cached) && ReferenceEquals(cached.M, m)) {
+			people = cached.People;
+		} else {
+			people = new double[ns, FanCohorts.Count];
+			for (int d = 0; d < DemographicCells.PerRegion; d++)
+				for (int s = 0; s < ns; s++) people[s, cs[d].Cohort] += m[d, s];
+			buyerPeopleCache[bkey] = (m, people);
+		}
 		var w = new double[DemographicCells.PerRegion];
 		for (int d = 0; d < DemographicCells.PerRegion; d++) {
 			int c = cs[d].Cohort;

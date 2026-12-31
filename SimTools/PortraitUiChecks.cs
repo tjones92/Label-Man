@@ -95,14 +95,14 @@ public partial class PortraitUiChecks : Node {
 			var after = Portraits.Member(acts[0], singer);
 			clock.RestoreClock(date, clock.CurrentHour);
 			Check(after.Age == before.Age + 8 && after.Id == before.Id && after.Melanin == before.Melanin, "eight years on it is the same person, eight years older");
-			var named = acts.SelectMany(a => a.members.Select(m => (Sitter: Portraits.Member(a, m), Background: NameGenerator.Instance.FirstNameBackground(m.firstName)))).ToList();
-			GD.Print($"  {named.Count} musicians: names lean black {named.Count(n => n.Background > 0)}, white {named.Count(n => n.Background < 0)}, either {named.Count(n => n.Background == 0)}");
-			Check(named.All(n => n.Background == 0 || n.Background > 0 == n.Sitter.Melanin >= 56), "complexion agrees with the name");
+			var named = acts.SelectMany(a => a.members.Select(m => (Sitter: Portraits.Member(a, m), Background: People.BackgroundOf(m)))).ToList();
+			GD.Print($"  {named.Count} musicians: {string.Join(", ", named.GroupBy(n => n.Background).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()}"))}");
+			Check(named.All(n => n.Background != null && Portraits.Agrees(n.Sitter.Melanin, n.Background)), "complexion agrees with the name");
 			var shops = desk.StopsInCity("detroit").Where(s => s.Kind == PlayerDesk.StopKind.Shop).ToList();
 			Check(shops.Select(Portraits.Dealer).Distinct().Count() == shops.Count, "every shop has its own owner");
 
 			var bookers = ArtistManager.Instance.GetAllArtists().Select(ManagerIdentity.Today).Where(w => w?.Kind == ManagerKind.ClubBooker).ToList();
-			Check(bookers.Where(w => w.Name.StartsWith("Wilma ") || w.Name.StartsWith("Nell ")).All(w => w.Female) && bookers.Where(w => w.Name.StartsWith("Walt ")).All(w => !w.Female),
+			Check(bookers.All(w => w.Female == People.IsWoman(w.Name)),
 				"a booker's name and pronouns agree");
 
 			// ── packing ──

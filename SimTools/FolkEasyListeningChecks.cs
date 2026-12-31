@@ -94,7 +94,7 @@ public static class FolkEasyListeningChecks {
    Check(tracks.All(t=>CompositionCatalogService.GetSong(t.songId).repertoireAdmissionRoutes.Contains("albumRepertoire")),"Every media cut is admitted through album release");
    Check(record.album.trackRefs.Length==0&&record.album.leadSingleIds.Length==0&&record.projectRole==ProjectRecordRole.None&&ChartManager.Instance.GetAllRecords().Count==recordCount,"Media track authoring creates no chart records or promo singles");
    var promoFactory=typeof(CompetitorManager).GetMethod("CreatePromoSingleFromAlbum",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
-   Check(promoFactory.Invoke(CompetitorManager.Instance,new object[]{record,null,null,1960})==null,"External-media originals cannot enter promo-single extraction");
+   Check(promoFactory.Invoke(CompetitorManager.Instance,new object[]{record,null,null,1960,0f,0f,null})==null,"External-media originals cannot enter promo-single extraction");
    Check(record.album.pooledAppeal==.7f&&record.hookStrength==.7f&&record.album.externalMedia.upfrontLicenseFee==12345,"Media authoring preserves album appeal and license economics");
    string albumSaved=JsonSerializer.Serialize(record.album,SaveGameService.TestJsonOptions);
    var albumCopy=JsonSerializer.Deserialize<Album>(albumSaved,SaveGameService.TestJsonOptions);

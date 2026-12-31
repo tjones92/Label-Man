@@ -109,8 +109,12 @@ public static class MemberIdentityService {
 	}
 
 	public static float Distance(Musician x, Musician y) {
-		float[] a = Of(x), b = Of(y);
-		return a == null || b == null ? 0f : Mathf.Sqrt(Distance2(a, b));
+		if (x.identityVersion <= 0 || y.identityVersion <= 0) return 0f;
+		float d0 = x.identityToughness - y.identityToughness;
+		float d1 = x.identitySophistication - y.identitySophistication;
+		float d2 = x.identitySincerity - y.identitySincerity;
+		float d3 = x.identityMaturity - y.identityMaturity;
+		return Mathf.Sqrt(d0 * d0 + d1 * d1 + d2 * d2 + d3 * d3);
 	}
 
 	/// <summary>Reader: the Direction raw term, half the old trait proxy and half identity distance, when on.</summary>

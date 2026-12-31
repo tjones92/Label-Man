@@ -1217,13 +1217,14 @@ public partial class PlayerDesk : Node {
 
 	private bool announcingCallbacks;
 	private void OnHourChanged(int hour) {
+		if (Label == null) return;
 		announcingCallbacks = true;
 		try { LetItRing(); ResolveRings(AtTheDeskNow); ExpireDecisionCalls(); AnnounceDueCallbacks(); SweepMissedAppointments(); } finally { announcingCallbacks = false; }
 		Changed?.Invoke();
 	}
 
 	private void OnRivalTalentMarketAppointment(RosterManager.DailyTalentMarketAppointment appointment) {
-		if (appointment?.SelectedArtist == null || appointment.Label == null || appointment.Label.isPlayerOwned) return;
+		if (Label == null || appointment?.SelectedArtist == null || appointment.Label == null || appointment.Label.isPlayerOwned) return;
 		RecordRivalSigning(appointment);
 		RecordRivalLook(appointment);
         // Internal nominations are not sourced player knowledge in the expanded notebook.
@@ -1321,6 +1322,9 @@ public partial class PlayerDesk : Node {
 		RestoreInstinctGrowth(0, null);
 		instinctFeats = new() { CompleteScandalRecord = true };
 		RestoreRenown(null);
+		lineWeeks.Clear();
+		linePasses.Clear();
+		regionSalesHistory.Clear();
 		RestoreFirstWeek(null);   // onboarding T3: a fresh first-week card
 		ashtrayDay = ashtrayBatches = 0;
 
@@ -1669,7 +1673,7 @@ public partial class PlayerDesk : Node {
 		SimulatedArtist pick = slateActs.OrderBy(act => VenueAdvanceAsk(act, ScoutingVenue.IndustryMeets, AskScaleFor(CurrentCityId))).First();
 		float roll = GameRandom.Randf();
 		pick.manager = roll < 0.5f ? ManagerArchetype.Visionary : roll < 0.8f ? ManagerArchetype.Shark : ManagerArchetype.Svengali;
-		pick.managerName = GenerateManagerNameFor();
+		pick.managerName = GenerateManagerNameFor(pick);
 	}
 
 	// A genre the market has essentially no ear for is not on the bill at all -- this is the hard floor
@@ -3496,7 +3500,7 @@ public partial class PlayerDesk : Node {
 	/// a box of something that then refuses to sell, or two copies of something the town is asking for.</summary>
 	private float TrunkAppeal(RecordRuntimeData rec, string cityId, float windowCard) =>
 		Mathf.Clamp(rec.baseRecord.hookStrength * 0.45f + rec.baseRecord.productionQuality * 0.25f
-			+ RegionalBuzz(rec, cityId) * 0.30f + windowCard + LocalAppealLift(rec.baseRecord, cityId), 0.04f, 1f);
+			+ RegionalBuzz(rec, cityId) * 0.30f + windowCard + LocalAppealLift(rec.baseRecord, cityId) - FollowingCountedInBuzz(rec, cityId), 0.04f, 1f);
 
 	// What a cold, unknown rep gets on the strength of showing up alone, what the relationship adds on
 	// top, and what the record itself is worth in the conversation. The record is the biggest single term
@@ -4155,6 +4159,7 @@ public partial class PlayerDesk : Node {
 		int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		if (week == lastCallGenWeek) return;
 		lastCallGenWeek = week;
+		NoteRegionSales();
 		ExpireInboundCalls(week);
 		PruneMissedRings();
 		// Not a call: this is the player reading his own regional numbers and the trades, not something he has to be
@@ -4221,7 +4226,7 @@ public partial class PlayerDesk : Node {
 			if (heardOnly.Count > 0)
 				Note($"\"{title}\" is getting heard in {JoinRegions(heardOnly)} -- not proof yet. A wholesale house there wants "
 					+ (WholesaleSpreadGate.Enabled ? $"about {WholesaleSpreadGate.SustainedTractionWeeks} straight weeks of it selling" : "it to break out")
-					+ " before it'll take your line; until then a pitch is a cold gamble.");
+					+ " before it'll take your line; until then a house goes on the record and your name.");
 
 			// The national read. Demand in this many uncovered markets at once is the record outgrowing the trunk:
 			// those markets turn it into backorder because nothing restocks a player record where the label has no
@@ -4933,8 +4938,9 @@ public partial class PlayerDesk : Node {
 	/// (directive §5.1): without it, this is a real pitch that can be turned down cold, or land on
 	/// worse terms -- not an automatic yes.
 	/// </summary>
-	public bool PlaceLine(string regionId, out string message, bool convictionCounter = false) {
+	public bool PlaceLine(string regionId, out string message, bool convictionCounter = false, string recordId = null) {
 		if (LineVisitBlocked(regionId) is { } away) { message = away; return false; }
+		if (!convictionCounter && LinePitchBlock(regionId, recordId) is { } closed) { message = closed; return false; }
 		if (!BusinessOpen(DistributionMinutes, out message) || !RequireMinutes(DistributionMinutes, out message)) return false;
 		if (convictionCounter && TrunkLineArgument(regionId) == null) {
 			message = "That case is unavailable in this market.";
@@ -4946,8 +4952,15 @@ public partial class PlayerDesk : Node {
 		float regionalBonus = RegionalLineBonus(regionId);
 		float argumentBonus = convictionCounter
 			? FindConviction(TrunkToTurntableId).Verdict == ConvictionVerdict.Vindicated ? .15f : .05f : 0f;
+		// A cold house goes on the label's standing and the single (PlayerDesk.LinePitch); a proven market skips all of it.
+		(IndependentDistributor House, LineCase Pitch, bool Takes)? visit = FlatLinePitch || IsProvenInRegion(regionId) ? null
+			: ColdVisit(regionId, recordId, argumentBonus);
+		if (visit == null && !FlatLinePitch && !IsProvenInRegion(regionId) && GetPlaceableMarkets().Any(r => r.regionId == regionId)) {
+			message = LinePitchBlock(regionId, recordId) ?? "No house there will hear it today.";
+			return false;
+		}
 		IndependentDistributor house = CompetitorManager.Instance?.PlacePlayerLine(Label, regionId, TradeHouseAcceptBonus() + regionalBonus + argumentBonus,
-			out proven, out anyHouse);
+			out proven, out anyHouse, visit is { } v ? (v.House.distributorId, v.Takes) : null);
 		string regionName = ChartManager.Instance?.GetRegionById(regionId)?.regionName ?? regionId;
 		if (!anyHouse) { message = $"No house in {regionName} has room for another line right now."; return false; }
 
@@ -4955,6 +4968,15 @@ public partial class PlayerDesk : Node {
 		if (convictionCounter) Note($"The Street brings the home sales to the wholesale pitch in {regionName}.");
 		CreditTrunkWork(regionId, $"pitching the wholesale line in {regionName}");
 
+		if (house == null && visit is { } heard) {
+			RecordLinePass(heard.House, heard.Pitch);
+			int left = HousesListening(regionId, heard.Pitch.RecordId);
+			message = $"{heard.House.distributorName} passed on \"{heard.Pitch.Title}\": {LinePassWords(heard.Pitch)} " +
+				(left > 0 ? $"{Plural.Of(left, "other house")} in {regionName} would still hear it." : $"That's every house in {regionName}.");
+			Note($"{regionName}: {heard.House.distributorName} passed on \"{heard.Pitch.Title}\".");
+			Changed?.Invoke();
+			return true;
+		}
 		if (house == null) {
 			message = $"No deal in {regionName} this trip -- \"I don't hear it yet.\" Come back once you've broken out there.";
 			Note($"{regionName}: the warehouse passed -- no regional proof to show them.");
@@ -4968,6 +4990,7 @@ public partial class PlayerDesk : Node {
 		message = proven
 			? $"{house.distributorName} is carrying you in {regionName} -- they'd already heard about you."
 			: $"{house.distributorName} takes the line in {regionName}, cold -- back of the pile until you prove it there.";
+		lineWeeks[regionId] = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		if (regionalBonus > 0f) message += $" The Street gets them up to {reporting:P0} reporting.";
 		Changed?.Invoke();
 		return true;
@@ -5239,10 +5262,7 @@ public partial class PlayerDesk : Node {
 		// You are not still holding a man on the line at nine the next morning.
 		ActiveCall = null;
 		skipStops.Clear();
-		if (Label == null) {
-			if (date > GameDate.StartDate) RefreshMorningDigest(date.AddDays(-1), date);
-			return;
-		}
+		if (Label == null) return;
 		// What was left of yesterday after his last move passed wherever he was: at home, by the phone. A phone left
 		// ringing when the day ended rang out.
 		AdvanceConvictionMulling(date);
@@ -5632,7 +5652,7 @@ public partial class PlayerDesk : Node {
 	/// <summary>Pulls this record's accumulated trunk units for the week and resets the tally. Read once at
 	/// weekly settlement so the units fold into the chart total exactly once.</summary>
 	public int TakeWeeklyTrunkUnits(string recordId) {
-		if (recordId == null || !weeklyTrunkUnits.TryGetValue(recordId, out int units)) return 0;
+		if (Label == null || recordId == null || !weeklyTrunkUnits.TryGetValue(recordId, out int units)) return 0;
 		weeklyTrunkUnits.Remove(recordId);
 		return units;
 	}
@@ -6620,6 +6640,9 @@ public partial class PlayerDesk : Node {
 			Servicing = servicing.Select(RecordServicingSaveData.From).ToList(),
 			// Promo mechanic directive §6.1: who's been sent to the trade review desk and what came back.
 			TradeSubmissions = tradeSubmissions.Select(TradeSubmissionSaveData.From).ToList(),
+			LinePasses = linePasses.ToList(),
+			LineWeeks = new Dictionary<string, int>(lineWeeks),
+			RegionSalesHistory = regionSalesHistory.Count == 0 ? null : regionSalesHistory.ToDictionary(p => p.Key, p => p.Value.ToList()),
 			// Promo mechanic directive §5: mailings spent but not yet resolved.
 			PendingMailings = pendingMailings.Select(PendingMailingSaveData.From).ToList(),
 			// Promo mechanic directive §6.2: live paid trade ads.
@@ -6962,6 +6985,12 @@ public partial class PlayerDesk : Node {
 		}
 		servicing.Clear();
 		servicing.AddRange((data.Servicing ?? new List<RecordServicingSaveData>()).Select(s => s.ToServicing()));
+		linePasses.Clear();
+		linePasses.AddRange(data.LinePasses ?? new List<LinePass>());
+		lineWeeks.Clear();
+		foreach (var pair in data.LineWeeks ?? new Dictionary<string, int>()) lineWeeks[pair.Key] = pair.Value;
+		regionSalesHistory.Clear();
+		foreach (var pair in data.RegionSalesHistory ?? new Dictionary<string, List<int>>()) regionSalesHistory[pair.Key] = pair.Value.ToList();
 		tradeSubmissions.Clear();
 		tradeSubmissions.AddRange((data.TradeSubmissions ?? new List<TradeSubmissionSaveData>()).Select(s => s.ToSubmission()));
 		pendingMailings.Clear();

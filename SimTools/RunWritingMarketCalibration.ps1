@@ -25,8 +25,7 @@ if ($PlanReminders -and ($Arm -ne 'market' -or $Workflow -ne 'combined')) { thro
 $calRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $calDir = Join-Path $calRoot 'SimLogs/writing-calibration'
 New-Item -ItemType Directory -Force -Path $calDir | Out-Null
-$env:DOTNET_gcServer = '0'
-$env:LABELMAN_WORKSTATION_GC = '1'
+. (Join-Path $PSScriptRoot 'AuditGcEnvironment.ps1')
 $calAssembly = Join-Path $calRoot '.godot/mono/temp/bin/Debug/Label Man.dll'
 $calHash = (Get-FileHash -LiteralPath $calAssembly).Hash
 # Baseline is an evidence label, not a hidden policy toggle. Refuse to silently

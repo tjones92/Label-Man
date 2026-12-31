@@ -30,7 +30,8 @@ $common=@("--artist-fanbase-recruit=$recruit","--artist-fanbase-half-life=$HalfL
 $plan=[ordered]@{weeks=$Weeks;seeds=$Seeds;trialRate=$TrialRate;recruitment=$Recruitment;halfLife=$HalfLife;
  basePlan=$BasePlan;baseFlags=$flags;extraFlags=$ExtraFlags;assemblySha256=$hash;checks=@();arms=@{};status='checking'}
 function Save-Plan {$plan | ConvertTo-Json -Depth 9 | Set-Content -LiteralPath "$folder/plan.json" -Encoding utf8}
-$env:LABELMAN_WORKSTATION_GC='1';$env:DOTNET_gcServer='0';$env:DOTNET_GCHeapHardLimit='A0000000'
+. (Join-Path $PSScriptRoot 'AuditGcEnvironment.ps1')
+$env:DOTNET_GCHeapHardLimit='A0000000'
 Save-Plan
 if(!$SkipChecks){
  foreach($check in @('artist-fanbase','demand-stocking','roundtrip')){

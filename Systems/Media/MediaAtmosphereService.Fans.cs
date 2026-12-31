@@ -64,24 +64,56 @@ public static partial class MediaAtmosphereService {
 	/// 1 - k/20 scale so attachment deposits are comparable; the top-seller latch enters at rank 9 and leaves outside
 	/// rank 17, so a soft week costs an act ranks, not every region at once.
 	/// </summary>
+	private static readonly List<string> fanRemoveBuffer = new();
+
 	private static void SalesStandingWeek(IReadOnlyList<MarketRegion> regions, List<RecordRuntimeData> singles,
 		Dictionary<string, float[]> sales, Dictionary<string, bool[]> topSeller) {
 		int r = regions.Count;
 		var standing = state.SalesStanding;
 		var latched = state.TopSellerIn;
+		var regionIndex = new Dictionary<string, int>(r, StringComparer.Ordinal);
+		var unitsByRegion = new Dictionary<string, long>[r];
+		var totals = new long[r];
+		var standingByRegion = new List<string>[r];
+		var latchedByRegion = new List<string>[r];
+		for (int i = 0; i < r; i++) {
+			regionIndex[regions[i].regionId] = i;
+			unitsByRegion[i] = new Dictionary<string, long>(StringComparer.Ordinal);
+			standingByRegion[i] = new List<string>();
+			latchedByRegion[i] = new List<string>();
+		}
+		foreach (RecordRuntimeData s in singles) {
+			if (s.regionalData == null) continue;
+			string artistId = s.baseRecord.artistId;
+			foreach (var (regId, rd) in s.regionalData) {
+				if (!regionIndex.TryGetValue(regId, out int i)) continue;
+				int u = RegionalAudience.LocalSignalUnits(rd);
+				if (u <= 0) continue;
+				var dict = unitsByRegion[i];
+				dict[artistId] = dict.GetValueOrDefault(artistId) + u;
+				totals[i] += u;
+			}
+		}
+		foreach (var (id, byRegion) in standing)
+			foreach (string regId in byRegion.Keys)
+				if (regionIndex.TryGetValue(regId, out int i)) standingByRegion[i].Add(id);
+		foreach (var (id, set) in latched)
+			foreach (string regId in set)
+				if (regionIndex.TryGetValue(regId, out int i)) latchedByRegion[i].Add(id);
+
+		var ids = new SortedSet<string>(StringComparer.Ordinal);
+		var ever = new SortedSet<string>(StringComparer.Ordinal);
+		var ranked = new List<(string Id, float Standing)>();
+		var rankOf = new Dictionary<string, int>(StringComparer.Ordinal);
+		int rankLimit = Math.Max(SalesRankDepth, MediaFans.TopSellerExitRank);
 		for (int i = 0; i < r; i++) {
 			string region = regions[i].regionId;
-			var units = new Dictionary<string, long>(StringComparer.Ordinal);
-			long total = 0;
-			foreach (RecordRuntimeData s in singles) {
-				int u = s.regionalData.TryGetValue(region, out var rd) ? RegionalAudience.LocalSignalUnits(rd) : 0;
-				if (u <= 0) continue;
-				units[s.baseRecord.artistId] = units.GetValueOrDefault(s.baseRecord.artistId) + u;
-				total += u;
-			}
-			var ids = new SortedSet<string>(units.Keys, StringComparer.Ordinal);
-			foreach (var pair in standing) if (pair.Value.ContainsKey(region)) ids.Add(pair.Key);
-			var ranked = new List<(string Id, float Standing)>();
+			var units = unitsByRegion[i];
+			long total = totals[i];
+			ids.Clear();
+			foreach (string id in units.Keys) ids.Add(id);
+			foreach (string id in standingByRegion[i]) ids.Add(id);
+			ranked.Clear();
 			foreach (string id in ids) {
 				float share = total > 0 ? units.GetValueOrDefault(id) / (float)total : 0f;
 				standing.TryGetValue(id, out var byRegion);
@@ -95,16 +127,17 @@ public static partial class MediaAtmosphereService {
 				ranked.Add((id, next));
 			}
 			ranked.Sort((a, b) => a.Standing != b.Standing ? b.Standing.CompareTo(a.Standing) : string.CompareOrdinal(a.Id, b.Id));
-			var rankOf = new Dictionary<string, int>(StringComparer.Ordinal);
-			for (int k = 0; k < ranked.Count && k < Math.Max(SalesRankDepth, MediaFans.TopSellerExitRank); k++) {
+			rankOf.Clear();
+			for (int k = 0; k < ranked.Count && k < rankLimit; k++) {
 				rankOf[ranked[k].Id] = k + 1;
 				if (k < SalesRankDepth) {
 					if (!sales.TryGetValue(ranked[k].Id, out float[] row)) sales[ranked[k].Id] = row = new float[r];
 					row[i] = 1f - k / (float)SalesRankDepth;
 				}
 			}
-			var ever = new SortedSet<string>(rankOf.Keys, StringComparer.Ordinal);
-			foreach (var pair in latched) if (pair.Value.Contains(region)) ever.Add(pair.Key);
+			ever.Clear();
+			foreach (string id in rankOf.Keys) ever.Add(id);
+			foreach (string id in latchedByRegion[i]) ever.Add(id);
 			foreach (string id in ever) {
 				latched.TryGetValue(id, out var set);
 				bool was = set != null && set.Contains(region);
@@ -247,9 +280,13 @@ public static partial class MediaAtmosphereService {
 			}
 
 			// Member spotlight: decays, then the week's airings and their keyed camera shares deposit (§10.2).
-			foreach (string key in fs.Spotlight.Keys.ToList()) {
-				float s = fs.Spotlight[key] * MediaFans.SpotlightRetention;
-				if (s < 0.01f) fs.Spotlight.Remove(key); else fs.Spotlight[key] = s;
+			if (fs.Spotlight.Count > 0) {
+				fanRemoveBuffer.Clear();
+				foreach (var pair in fs.Spotlight) {
+					float s = pair.Value * MediaFans.SpotlightRetention;
+					if (s < 0.01f) fanRemoveBuffer.Add(pair.Key); else fs.Spotlight[pair.Key] = s;
+				}
+				foreach (string key in fanRemoveBuffer) fs.Spotlight.Remove(key);
 			}
 			if (camera.TryGetValue(id, out var shotList) && artist != null && artist.members.Count(m => m.isActive) > 1)
 				foreach (var (key, teens, spark) in shotList) SpotlightDeposit(fs, artist, "tv|" + key, (float)(0.12 * Math.Min(1.0, teens / 3e6) * spark / 1.2), year, today);
@@ -291,12 +328,13 @@ public static partial class MediaAtmosphereService {
 		}
 
 		// Forget acts nobody has responded to for half a year, once nothing is left to show.
-		foreach (string id in state.Fans.Keys.ToList()) {
-			MediaFanState fs = state.Fans[id];
+		fanRemoveBuffer.Clear();
+		foreach (var (id, fs) in state.Fans) {
 			if (fs.State is FanEpisodeState.None && fs.Attachment.Count == 0 && fs.Spotlight.Count == 0 && today - fs.LastActiveDay > 28
 				|| today - fs.LastActiveDay > FanForgetDays && fs.State != FanEpisodeState.Cooldown && fs.Attachment.Count == 0)
-				state.Fans.Remove(id);
+				fanRemoveBuffer.Add(id);
 		}
+		foreach (string id in fanRemoveBuffer) state.Fans.Remove(id);
 
 		static bool Better(RecordRuntimeData a, RecordRuntimeData b) {
 			int pa = a.currentPosition > 0 ? a.currentPosition : 999, pb = b.currentPosition > 0 ? b.currentPosition : 999;

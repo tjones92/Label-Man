@@ -10,10 +10,7 @@ public sealed class SceneAttentionFeedbackSnapshot {
     private readonly Dictionary<(string Place, Genre Genre), double> heat;
     public SceneAttentionFeedbackSnapshot(IEnumerable<SceneRecruitmentRecord> records, int recruitmentWeek) {
         InputWeek = recruitmentWeek - 1;
-        heat = InputWeek < 0 ? new() : SceneDynamicsAttention.Project(records, InputWeek).Evidence
-            .Where(e => e.SigningGenre.HasValue)
-            .GroupBy(e => (e.PlaceId, e.SigningGenre.Value))
-            .ToDictionary(g => g.Key, g => SceneDynamicsAttention.BoundedHeat(g.Sum(e => e.DecayedImpulse)));
+        heat = InputWeek < 0 ? new() : SceneDynamicsAttention.ProjectHeat(records, InputWeek);
     }
     public double Multiplier(string placeId, Genre genre) {
         string scene = LocalScenePersistenceService.SceneIdFor(placeId);
@@ -41,7 +38,12 @@ public static class SceneAttentionFeedback {
     }
     internal static SceneAttentionFeedbackSnapshot CaptureSnapshot(int week) {
         if (cached == null || cachedWeek != week) {
-            cached = new(ArtistManager.Instance.GetAllArtists().SelectMany(a => a.sceneRecruitmentHistory ?? new()), week);
+            var records = new List<SceneRecruitmentRecord>();
+            foreach (var a in ArtistManager.Instance.GetAllArtists()) {
+                var history = a.sceneRecruitmentHistory;
+                if (history != null && history.Count > 0) records.AddRange(history);
+            }
+            cached = new(records, week);
             cachedWeek = week;
         }
         return cached;

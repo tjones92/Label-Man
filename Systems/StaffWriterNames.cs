@@ -34,8 +34,8 @@ public static class StaffWriterNames {
 		if (office?.focusGenres is { Length: > 0 } focus && focus[0] is Genre.RnB or Genre.Soul or Genre.Motown or Genre.Blues or Genre.Gospel) return null;
 		double roll = rng.NextDouble();
 		return office?.scene switch {
-			PublishingScene.NewYorkPopFactory or PublishingScene.LegacyTinPanAlley => roll < .5 ? "jewish" : roll < .7 ? "italian" : "white",
-			PublishingScene.LosAngelesPop => roll < .3 ? "jewish" : roll < .4 ? "italian" : "white",
+			PublishingScene.NewYorkPopFactory or PublishingScene.LegacyTinPanAlley => roll < .5 ? "jewish" : roll < .7 ? "italian" : "anglo",
+			PublishingScene.LosAngelesPop => roll < .3 ? "jewish" : roll < .4 ? "italian" : "anglo",
 			_ => null
 		};
 	}

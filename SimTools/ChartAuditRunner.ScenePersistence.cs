@@ -5,10 +5,10 @@ using Godot;
 
 public partial class ChartAuditRunner {
     private void WriteSceneParticipationCensus(string phase) {
-        if (!OS.GetCmdlineUserArgs().Contains("--local-scene-persistence-audit")) return;
+        if (!CmdlineUserArgs.Contains("--local-scene-persistence-audit")) return;
         string dir = ProjectSettings.GlobalizePath("res://SimLogs");
         Directory.CreateDirectory(dir);
-        using var writer = new StreamWriter(Path.Combine(dir, $"{runName}-scene-participation-{phase}.csv"));
+        using var writer = CreateWriter(Path.Combine(dir, $"{runName}-scene-participation-{phase}.csv"));
         writer.WriteLine("artistId,placeId,sceneId,relationship,performanceLevel,startWeek,endWeek,dealStatus,labelId,lifecycle");
         int residents = 0, duplicateResidents = 0, terminalResidents = 0, missingPeople = 0;
         foreach (var act in ArtistManager.Instance.GetAllArtists().OrderBy(a => a.artistId, StringComparer.Ordinal)) {

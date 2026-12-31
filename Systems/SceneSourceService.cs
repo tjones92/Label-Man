@@ -80,6 +80,7 @@ public static class SceneSourceService {
     /// <summary>Legacy US region matching cannot move an existing person across an ocean.
     /// New keyed people are placed by their birth owner; this predicate applies to pooled people.</summary>
     public static bool CanJoinFromPool(Musician person, SimulatedArtist act) {
+        if (person?.isMale == true && ArtistManager.IsAllWomanGroup(act)) return false;
         string from = ScenePlaceRegistry.Get(person?.geography?.basePlaceId)?.CountryCode;
         string to = ScenePlaceRegistry.Get(act?.geography?.basePlaceId)?.CountryCode;
         if ((from is null or "US") && (to is null or "US")) return true;

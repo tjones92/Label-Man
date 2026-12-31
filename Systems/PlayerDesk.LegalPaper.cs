@@ -256,8 +256,9 @@ public partial class PlayerDesk {
 	// ---- signing the young ------------------------------------------------------------------------------------------
 
 	/// <summary>A person's birthday: the same one always, and never the 29th of February.</summary>
-	public static (int Month, int Day) BirthdayOf(Musician m) {
-		int n = (int)(MixedUnit($"{BandLife.WorldSeed}|birthday|{m.personId}") * 365f), month = 1;
+	public static (int Month, int Day) BirthdayOf(Musician m) => BirthdayOf(m.personId);
+	public static (int Month, int Day) BirthdayOf(string personId) {
+		int n = (int)(MixedUnit($"{BandLife.WorldSeed}|birthday|{personId}") * 365f), month = 1;
 		foreach (int length in new[] { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }) { if (n < length) break; n -= length; month++; }
 		return (month, n + 1);
 	}

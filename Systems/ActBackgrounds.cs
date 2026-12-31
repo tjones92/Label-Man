@@ -2,8 +2,8 @@ using System;
 using System.Linq;
 
 /// <summary>Who plays what (SimTools/RegionalSceneDirective.md §7, "Act backgrounds"). The namer rolls one background per act from its
-/// music, and gave every rock and roll, country, folk, teen pop and trad pop act a white one: no Fats Domino, Chuck Berry, Odetta, Chubby
-/// Checker or Nat King Cole. With <c>--act-backgrounds</c> a share of those acts is Black, larger where more Black people lived.
+/// music and a national share (Fats Domino, Chuck Berry, Odetta, Chubby Checker, Nat King Cole). With <c>--act-backgrounds</c> that share
+/// follows the town: larger where more Black people lived.
 /// The draw is keyed on the act, so no stream moves; only names and the act's people change, and with them the road it can travel
 /// (<see cref="HardRoadRules"/>). The shares are judgement, not a count of the period's acts.</summary>
 public static class ActBackgrounds {
@@ -11,7 +11,7 @@ public static class ActBackgrounds {
     public static readonly bool Enabled = SimulationArguments.Get().Contains(Switch);
     private const float NationalBlack = .105f, LeastTown = .15f, MostTown = 2f;
 
-    /// <summary>Share of the nation's acts in a genre that are Black, for the genres the namer's own roll leaves out.</summary>
+    /// <summary>Share of the nation's acts in a genre that are Black, for the genres whose share follows the town.</summary>
     internal static float Share(Genre genre) => genre switch {
         Genre.RockAndRoll => .25f,
         Genre.TraditionalPop => .15f,
@@ -32,8 +32,15 @@ public static class ActBackgrounds {
         return share * Math.Clamp(city.Black / NationalBlack, LeastTown, MostTown);
     }
 
-    /// <summary>The act's background: the namer's roll, unless this act is one of the share it left out.</summary>
-    internal static string Of(string rolled, ulong seed, string artistId, Genre genre, string placeId) =>
-        !Enabled || rolled is not ("white" or "italian") ? rolled
-            : LocalSceneIdentityService.AssignmentUnit(seed, "act-background-v1|" + artistId) < Share(genre, placeId) ? "black" : rolled;
+    /// <summary>The act's background: the namer's roll, moved toward this town's share. The namer now makes a national share of these acts
+    /// Black itself (Data/Naming/people.mix.json), so <paramref name="namerShare"/> is what it already gives: only the difference is
+    /// converted, one way or the other, and the two shares never add up. Null is an act of mixed backgrounds.</summary>
+    internal static string Of(string rolled, ulong seed, string artistId, Genre genre, string placeId, double namerShare = 0) {
+        if (!Enabled || rolled is "jamaican" or "british" or "brazilian") return rolled;
+        double target = Share(genre, placeId);
+        if (target is <= 0 or >= .9) return rolled;   // the namer knows Jamaican music
+        double unit = LocalSceneIdentityService.AssignmentUnit(seed, "act-background-v1|" + artistId);
+        if (rolled == "black") return namerShare > target && unit >= target / namerShare ? null : rolled;
+        return target > namerShare && unit < (target - namerShare) / (1 - namerShare) ? "black" : rolled;
+    }
 }

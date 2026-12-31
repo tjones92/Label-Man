@@ -64,21 +64,42 @@ public static class RegionalChartRank {
 		configured = true; Enabled = on; Blend = blend; Depth = depth; MarketWeight = marketWeight;
 	}
 
+	private static double[] weightTable;
+	private static int weightTableDepth = -1;
+	private static readonly List<RecordRuntimeData> singlesScratch = new();
+	private static readonly Dictionary<RecordRuntimeData, double> scoreScratch = new();
+	private static readonly List<(int Units, string Id, RecordRuntimeData Record)> listScratch = new();
+	private static readonly List<RecordRuntimeData> topScratch = new();
+
 	private static double Carroll(int rank) => -4357d * rank / (rank + 10d) + 4139d;
 
 	/// <summary>List weight of a regional rank: 1 at No. 1, zero from D + 1.</summary>
 	internal static double Weight(int rank) {
 		if (rank < 1 || rank > Depth) return 0d;
-		double floor = Carroll(Depth + 1);
-		return Math.Max(0d, (Carroll(rank) - floor) / (Carroll(1) - floor));
+		if (weightTableDepth != Depth) {
+			double floor = Carroll(Depth + 1);
+			double denom = Carroll(1) - floor;
+			var table = new double[Depth + 1];
+			for (int i = 1; i <= Depth; i++) table[i] = Math.Max(0d, (Carroll(i) - floor) / denom);
+			weightTable = table;
+			weightTableDepth = Depth;
+		}
+		return weightTable[rank];
 	}
 
 	/// <summary>Ranks each region's singles and caches every single's store score in national units. Off: nothing written.</summary>
 	public static void UpdateWeek(IEnumerable<RecordRuntimeData> records, MarketRegion[] regions) {
 		if (!Enabled || records == null || regions == null) return;
-		var singles = records.Where(r => r.baseRecord.format != ReleaseFormat.Album).ToList();
-		var score = new Dictionary<RecordRuntimeData, double>(singles.Count);
-		foreach (var r in singles) { r.regionalRankUnitsThisWeek = 0f; score[r] = 0d; }
+		var singles = singlesScratch;
+		singles.Clear();
+		var score = scoreScratch;
+		score.Clear();
+		foreach (var r in records) {
+			if (r.baseRecord.format == ReleaseFormat.Album) continue;
+			singles.Add(r);
+			r.regionalRankUnitsThisWeek = 0f;
+			score[r] = 0d;
+		}
 
 		double totalWeight = 0d;
 		var marketWeight = new double[regions.Length];
@@ -89,25 +110,42 @@ public static class RegionalChartRank {
 		}
 		if (totalWeight <= 0d) return;
 
-		var list = new List<(int Units, string Id, RecordRuntimeData Record)>(singles.Count);
+		var list = listScratch;
 		for (int i = 0; i < regions.Length; i++) {
 			if (marketWeight[i] <= 0d) continue;
 			list.Clear();
-			foreach (var r in singles)
-				if (r.regionalData.TryGetValue(regions[i].regionId, out RegionalRecordData data) && LocalPromotion.Units(data, LocalPromotion.FeedbackGroup.Audience) > 0)
-					list.Add((LocalPromotion.Units(data, LocalPromotion.FeedbackGroup.Audience), r.baseRecord.recordId, r));
+			string regionId = regions[i].regionId;
+			for (int j = 0; j < singles.Count; j++) {
+				var r = singles[j];
+				if (r.regionalData.TryGetValue(regionId, out RegionalRecordData data)) {
+					int units = LocalPromotion.Units(data, LocalPromotion.FeedbackGroup.Audience);
+					if (units > 0) list.Add((units, r.baseRecord.recordId, r));
+				}
+			}
 			list.Sort((a, b) => a.Units != b.Units ? b.Units.CompareTo(a.Units) : string.CompareOrdinal(a.Id, b.Id));
 			double q = marketWeight[i] / totalWeight;
-			for (int k = 0; k < list.Count && k < Depth; k++) score[list[k].Record] += q * Weight(k + 1);
+			int limit = Math.Min(list.Count, Depth);
+			for (int k = 0; k < limit; k++) score[list[k].Record] += q * Weight(k + 1);
 		}
 
 		// Units per score point: the week's top 100 by units carry the same total either way.
-		var top = singles.Where(r => r.unitsThisWeek > 0).OrderByDescending(r => r.unitsThisWeek)
-			.ThenBy(r => r.baseRecord.recordId, StringComparer.Ordinal).Take(ScaleChartSize).ToList();
-		double topScore = top.Sum(r => score[r]);
+		var top = topScratch;
+		top.Clear();
+		for (int j = 0; j < singles.Count; j++) if (singles[j].unitsThisWeek > 0) top.Add(singles[j]);
+		top.Sort((a, b) => {
+			int cmp = b.unitsThisWeek.CompareTo(a.unitsThisWeek);
+			return cmp != 0 ? cmp : string.CompareOrdinal(a.baseRecord.recordId, b.baseRecord.recordId);
+		});
+		int topCount = Math.Min(ScaleChartSize, top.Count);
+		double topScore = 0d;
+		double topUnits = 0d;
+		for (int i = 0; i < topCount; i++) {
+			topScore += score[top[i]];
+			topUnits += top[i].unitsThisWeek;
+		}
 		if (topScore <= 0d) return;
-		double unitsPerPoint = top.Sum(r => (double)r.unitsThisWeek) / topScore;
-		foreach (var r in singles) r.regionalRankUnitsThisWeek = (float)(score[r] * unitsPerPoint);
+		double unitsPerPoint = topUnits / topScore;
+		for (int j = 0; j < singles.Count; j++) singles[j].regionalRankUnitsThisWeek = (float)(score[singles[j]] * unitsPerPoint);
 	}
 
 	/// <summary>Sales points: national units, blended with the cached store score when on.</summary>

@@ -96,6 +96,7 @@ public partial class OpeningCashLockRunner : Node {
 			if (demoPlan is not ("none" or "work")) throw new InvalidOperationException("Unknown demo plan " + demoPlan);
 			if (backerPlan is not ("none" or "ask")) throw new InvalidOperationException("Unknown backer plan " + backerPlan);
 			days = int.Parse(Arg("days", "120"));
+			ReadPushArguments(Arg);
 			archetype = Enum.Parse<FoundingArchetype>(Arg("archetype", "ExMusician"));
 			run = Arg("run", $"opening-{SimulationSeedBootstrap.RequestedSeed}-{archetype}-{town}-{policy}");
 			if (run.Any(c => !char.IsLetterOrDigit(c) && c != '-')) throw new InvalidOperationException("Invalid run name");
@@ -127,6 +128,7 @@ public partial class OpeningCashLockRunner : Node {
 				if (convictionPlan != "none") ObserveConvictions();
 				Evening();
 				Clock.EndDay();
+				WatchCharts();
 			}
 			if (convictionPlan != "none") CaptureConvictionEvidence();
 			Write("done");
@@ -162,7 +164,7 @@ public partial class OpeningCashLockRunner : Node {
 	// ── Policy ──────────────────────────────────────────────────────────────────────────────
 
 	private void Step() {
-		if (!Desk.AtHome) {
+		if (!Desk.AtHome && !StayOnTheRoad()) {
 			int start = Desk.NowMinute;
 			var mode = Desk.ActiveMode;
 			if (Act(Desk.DriveHome(out var home), "drive-home", home)) NoteTravel(mode, start);
@@ -178,7 +180,7 @@ public partial class OpeningCashLockRunner : Node {
 			case Stage.Record: Record(); break;
 			case Stage.Press: Press(); break;
 			case Stage.Wait: case Stage.Sell:
-				Prepare(); Sell();
+				Push(); Prepare(); Sell();
 				// Live work after the day's selling: bookers keep afternoon hours.
 				if (road == "residency" && signedIds.Count > 0 && Desk.AtHome) { WorkTheRooms(); AskForResidencies(); }
 				break;
@@ -322,12 +324,19 @@ public partial class OpeningCashLockRunner : Node {
 			}
 		}
 		if (scoutNights >= 30) { Repeat("scout-exhausted"); return; }
+		if (push != "none") LookFurtherAfield();
 		if (Clock.CurrentHour < 17 && !Desk.PassTime(Desk.HoursUntil(17), out var wait)) { Act(false, "wait-for-clubs", wait); return; }
+		if (push != "none") { ScoutOpenRooms(); return; }
 		scoutNights++;
 		// Rotate the kinds of room a founder would try: clubs, then roadhouses and coffeehouses, then supper rooms. A town whose
 		// acts work the roadhouses (Billings) is otherwise invisible to a clubs-only policy.
 		var venue = ScoutRotation[(scoutNights - 1) % ScoutRotation.Length];
 		if (!Act(Desk.ScoutVenue(venue, out var message), "scout-" + venue, message)) { Repeat("scout-no-bill"); return; }
+		ChooseAct();
+	}
+
+	private void ChooseAct() {
+		string message;
 		// Frugal-style pick: the smallest ask among unsigned acts with enough heard material for an A and a B side,
 		// acts already on the market before off-market ones. Replay's fixed $350 needs an ask that advance can meet.
 		var picks = Desk.Slate.Where(p => string.IsNullOrEmpty(p.Artist.labelId) && !triedProspects.Contains(p.Artist.artistId) && p.LiveSet.Count >= 2)
@@ -338,14 +347,18 @@ public partial class OpeningCashLockRunner : Node {
 			// cutting and pressing a single; it listens around for a few nights before committing. Perceived only, no truth.
 			float budget = Desk.Label.cashReserves - 2f * Desk.Label.GetMonthlyOverhead() - Desk.PreviewReleaseCompletion().Remaining
 				.Where(s => s.Kind != PlayerDesk.CompletionStageKind.Signing).Sum(s => s.Cost);
-			foreach (var p in Desk.Slate.Where(p => string.IsNullOrEmpty(p.Artist.labelId) && p.LiveSet.Count >= 2)) heard[p.Artist.artistId] = p;
+			foreach (var p in Desk.Slate.Where(p => string.IsNullOrEmpty(p.Artist.labelId) && p.LiveSet.Count >= (push != "none" && scoutNights > 6 ? 0 : 2))) heard[p.Artist.artistId] = p;
 			picks = heard.Values.Where(p => string.IsNullOrEmpty(p.Artist.labelId) && !triedProspects.Contains(p.Artist.artistId) && p.AskingAdvance <= budget)
 				.OrderByDescending(p => policy == "oracle" ? TrueActHook(p.Artist) : p.ReadQuality).ThenBy(p => p.AskingAdvance).ThenBy(p => p.Artist.artistId, StringComparer.Ordinal).ToList();
 			if (policy == "discerning" && scoutNights < 5 && !picks.Any(p => p.ReadQuality >= .6f)) { Repeat("discerning-still-listening"); return; }
 			// Oracle: listen around for two weeks, then take the truly strongest affordable act.
 			if (policy == "oracle" && scoutNights < 14) { Repeat("oracle-still-listening"); return; }
 		}
-		if (picks.Count == 0) { Repeat("scout-no-suitable"); return; }
+		if (picks.Count == 0) {
+			Repeat("scout-no-suitable");
+			if (push != "none") Act(false, "none-suitable", string.Join("; ", Desk.Slate.Select(p => $"{p.Artist.stageName} ({p.Artist.primaryGenre}): label {(string.IsNullOrEmpty(p.Artist.labelId) ? "none" : p.Artist.labelId)}, songs {p.LiveSet.Count}, ask ${p.AskingAdvance:F0}, tried {triedProspects.Contains(p.Artist.artistId)}")));
+			return;
+		}
 		foreach (var pick in picks.Take(3)) {
 			triedProspects.Add(pick.Artist.artistId);
 			bool open = Desk.ApproachToSign(pick, out message);
@@ -368,6 +381,7 @@ public partial class OpeningCashLockRunner : Node {
 			? Desk.TableOffer(p.Talk, advance, terms.RoyaltyRate, terms.TermYears, terms.SinglesObligation, terms.LabelOwnsPublishing, terms.ArtistCreativeControl, out var message)
 			: Desk.OfferContract(p, advance, terms.RoyaltyRate, terms.TermYears, terms.SinglesObligation, terms.LabelOwnsPublishing, terms.ArtistCreativeControl, out message);
 		signed &= p.Artist.labelId == Desk.Label.labelId;
+		if (!signed && push != "none") signed = AnswerObjections(p, terms, ref message);
 		Act(signed, "offer", message, p.Artist.stageName, advance, plan?.CashAfterFeesAndSession, warned);
 		if (!signed) {
 			negotiating = null;
@@ -381,6 +395,7 @@ public partial class OpeningCashLockRunner : Node {
 
 	private void Record() {
 		if (Desk.Session != null) { FinishSession(); return; }
+		if (StageShelfRecord()) return;
 		var act = ArtistManager.Instance.GetArtist(signedIds[Math.Min(sessionsDone, signedIds.Count - 1)]);
 		var options = Desk.MaterialOptionsFor(act);
 		var refused = Desk.MaterialRefusals(act, options).ToHashSet();
@@ -393,7 +408,7 @@ public partial class OpeningCashLockRunner : Node {
 		var picks = options.Where(o => !refused.Any(r => r.Contains($"“{o.Title}”"))).Take(2).ToList();
 		bool overrideRefusal = false;
 		if (picks.Count < 2 && !act.artistCreativeControl) { picks = options.Take(2).ToList(); overrideRefusal = true; }
-		if (convictionPlan != "none" && picks.Count < 2) {
+		if ((convictionPlan != "none" || push != "none") && picks.Count < 2) {
 			if (Desk.IsRehearsing(act.artistId)) { Repeat("record-wait-cover"); return; }
 			if (Desk.CoverCatalogFor(act).FirstOrDefault() is { } cover)
 				Act(Desk.TeachCover(act, cover.SongId, out var taught), "teach-cover", taught, cover.Title);
@@ -479,7 +494,7 @@ public partial class OpeningCashLockRunner : Node {
 		bool readyToRecord = convictionPlan != "recovery" || sessionsDone < 3 || Desk.ThisTimeCard?.IsHeld == true;
 		if (sequence == "staggered" && sessionsDone < sessionsWanted &&
 			readyToRecord && (convictionPlan == "none" || sessionsDone <= Desk.ReleasedRecords.Count()) &&
-			lastReleaseDay != null && dayIndex >= lastReleaseDay + 7) {
+			lastReleaseDay != null && dayIndex >= lastReleaseDay + 7 && ReadyForNextSingle()) {
 			Record();
 			if (stage == Stage.Record) return;
 		}
@@ -1036,6 +1051,7 @@ public partial class OpeningCashLockRunner : Node {
 			demos = DemoSummary(),
 			violations,
 			records = RecordTruth(),
+			hit = HitSummary(),
 			day30 = CashAt(30), day60 = CashAt(60), day90 = CashAt(90),
 			spend, repeats, actions, daily
 		};

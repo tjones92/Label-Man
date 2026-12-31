@@ -55,8 +55,26 @@ public static class SceneRoomCatalog {
     /// <summary>Every room there is, teen hops included. <see cref="Get"/> reads this list, so a save made with hops still loads without them.</summary>
     internal static readonly IReadOnlyList<SceneRoomProfile> WithHops = Build();
     private static readonly IReadOnlyList<SceneRoomProfile> withoutHops = Array.AsReadOnly(WithHops.Where(r => r.Kind != SceneRoomKind.TeenHop).ToArray());
+    private static readonly Index hopIndex = new(WithHops), plainIndex = new(withoutHops);
+    private static Index Open => SceneRoomProgrammes.TeenHops ? hopIndex : plainIndex;
     /// <summary>The rooms open for business: the hops only with <see cref="SceneRoomProgrammes.TeenHops"/>.</summary>
     public static IReadOnlyList<SceneRoomProfile> All => SceneRoomProgrammes.TeenHops ? WithHops : withoutHops;
+    private static readonly Dictionary<string, SceneRoomProfile> ById = WithHops.ToDictionary(r => r.Id, StringComparer.Ordinal);
+
+    /// <summary>One list of rooms by town and by the days they open, so scheduling never scans the catalogue.</summary>
+    private sealed class Index {
+        private static readonly DayOfWeek[] ClubWeek = { DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday };
+        public readonly Dictionary<string, IReadOnlyList<SceneRoomProfile>> ByPlace;
+        public readonly SceneRoomProfile[][] Calibrated, Raw;
+        public Index(IReadOnlyList<SceneRoomProfile> rooms) {
+            ByPlace = rooms.GroupBy(r => r.PlaceId).ToDictionary(g => g.Key, g => (IReadOnlyList<SceneRoomProfile>)Array.AsReadOnly(g.ToArray()), StringComparer.Ordinal);
+            SceneRoomProfile[][] Days(bool calibrated) => Enumerable.Range(0, 7).Select(i => rooms.Where(r => calibrated && r.Kind == SceneRoomKind.Club
+                ? Array.IndexOf(ClubWeek, (DayOfWeek)i) >= 0 : r.Nights.Contains((DayOfWeek)i)).ToArray()).ToArray();
+            Calibrated = Days(true); Raw = Days(false);
+        }
+    }
+    internal static SceneRoomProfile[] RoomsByDayOfWeek(DayOfWeek day) =>
+        (SceneLiveEconomics.Calibrated ? Open.Calibrated : Open.Raw)[(int)day];
     private static IReadOnlyList<SceneRoomProfile> Build() {
         var rooms = new List<SceneRoomProfile>();
         foreach (var city in Cities) {
@@ -75,7 +93,7 @@ public static class SceneRoomCatalog {
                 string id = city.Id + ":" + suffix;
                 rooms.Add(new(id, city.Id, name, kind, category, early, late, city.Source,
                     Array.AsReadOnly(families), Array.AsReadOnly(nights), open, open + 3, capacity, admission,
-                    id + ":booker", SceneRoomCharacter.BookerName(id)));
+                    id + ":booker", SceneRoomCharacter.BookerName(id, kind)));
             }
             Add("club", city.Club, SceneRoomKind.Club, PlayerDesk.ScoutingVenue.ClubsAndRoadhouses, city.Early, city.Late, 120, 1, 17, DayOfWeek.Friday, DayOfWeek.Saturday);
             Add("listening", city.Listening, SceneRoomKind.ListeningRoom, PlayerDesk.ScoutingVenue.TheatresAndSupperClubs,
@@ -91,7 +109,7 @@ public static class SceneRoomCatalog {
         }
         return Array.AsReadOnly(rooms.OrderBy(r => r.Id, StringComparer.Ordinal).ToArray());
     }
-    public static SceneRoomProfile Get(string id) => WithHops.FirstOrDefault(r => r.Id == id);
+    public static SceneRoomProfile Get(string id) => id != null && ById.TryGetValue(id, out var room) ? room : null;
     internal const int NightOpeningHour = 20, NightClosingHour = 24;
 
     internal static bool HasNightHours(SceneRoomProfile room, DayOfWeek day) =>
@@ -100,6 +118,8 @@ public static class SceneRoomCatalog {
     internal static int ClosingHour(SceneRoomProfile room, SceneBill bill) =>
         bill.StartHour == NightOpeningHour && HasNightHours(room, LocalSceneRoomService.Date(bill.Day).DayOfWeek)
             ? NightClosingHour : Math.Max(room.CloseHour, bill.EndHour);
-    public static IReadOnlyList<SceneRoomProfile> ForPlace(string placeId) => Array.AsReadOnly(All
-        .Where(r => r.PlaceId == LocalScenePersistenceService.SceneIdFor(placeId)).ToArray());
+    public static IReadOnlyList<SceneRoomProfile> ForPlace(string placeId) {
+        string scene = LocalScenePersistenceService.SceneIdFor(placeId);
+        return scene != null && Open.ByPlace.TryGetValue(scene, out var rooms) ? rooms : Array.Empty<SceneRoomProfile>();
+    }
 }

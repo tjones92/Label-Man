@@ -70,11 +70,96 @@ public static class MediaAtmosphere {
 	internal static void SetForProbe(MediaAtmosphereMode value) { mode = value; configured = true; }
 	internal static void SetAiPerformerFeesForProbe(bool value) => AiPerformerFees = value;
 
+	private static ulong prefixSeed;
+	private static ulong prefixHash;
+	private static bool prefixReady;
+
+	private static ulong PrefixHash() {
+		ulong seed = BandLife.WorldSeed;
+		if (!prefixReady || prefixSeed != seed) {
+			prefixSeed = seed;
+			prefixHash = RepertoireTaxonomy.AppendHash(
+				RepertoireTaxonomy.BeginHash(),
+				seed.ToString(CultureInfo.InvariantCulture) + "|media|v" + ConfigVersion + "|");
+			prefixReady = true;
+		}
+		return prefixHash;
+	}
+
+	private static ulong AppendInt(ulong hash, int value) {
+		Span<char> buf = stackalloc char[16];
+		value.TryFormat(buf, out int written, default, CultureInfo.InvariantCulture);
+		return RepertoireTaxonomy.AppendHash(hash, buf[..written]);
+	}
+
 	/// <summary>
 	/// A uniform [0,1) draw keyed on the world seed, the media namespace and version, and a caller key built from
 	/// stable ids and dates (§15.1). It touches no RNG stream, so reopening an offer or re-reading the paper can
 	/// never reroll anything. The world seed is the band-life seed, which saves already carry.
 	/// </summary>
 	public static float Unit(string key) =>
-		RepertoireTaxonomy.Unit(BandLife.WorldSeed.ToString(CultureInfo.InvariantCulture) + "|media|v" + ConfigVersion + "|" + key);
+		RepertoireTaxonomy.FinishUnit(RepertoireTaxonomy.AppendHash(PrefixHash(), key));
+
+	/// <summary>Zero-alloc equivalent of <c>Unit(a + "|" + b + "|" + c)</c>.</summary>
+	public static float UnitPipe(ReadOnlySpan<char> a, ReadOnlySpan<char> b, ReadOnlySpan<char> c) {
+		ulong h = PrefixHash();
+		h = RepertoireTaxonomy.AppendHash(h, a);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = RepertoireTaxonomy.AppendHash(h, b);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = RepertoireTaxonomy.AppendHash(h, c);
+		return RepertoireTaxonomy.FinishUnit(h);
+	}
+
+	/// <summary>Zero-alloc equivalent of <c>Unit(a + "|" + b + "|" + c + "|" + d)</c>.</summary>
+	public static float UnitPipe(ReadOnlySpan<char> a, ReadOnlySpan<char> b, ReadOnlySpan<char> c, ReadOnlySpan<char> d) {
+		ulong h = PrefixHash();
+		h = RepertoireTaxonomy.AppendHash(h, a);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = RepertoireTaxonomy.AppendHash(h, b);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = RepertoireTaxonomy.AppendHash(h, c);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = RepertoireTaxonomy.AppendHash(h, d);
+		return RepertoireTaxonomy.FinishUnit(h);
+	}
+
+	/// <summary>Zero-alloc equivalent of <c>Unit(a + "|" + b + "|" + c + "|" + d)</c> with an integer tail.</summary>
+	public static float UnitPipe(ReadOnlySpan<char> a, ReadOnlySpan<char> b, ReadOnlySpan<char> c, int d) {
+		ulong h = PrefixHash();
+		h = RepertoireTaxonomy.AppendHash(h, a);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = RepertoireTaxonomy.AppendHash(h, b);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = RepertoireTaxonomy.AppendHash(h, c);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = AppendInt(h, d);
+		return RepertoireTaxonomy.FinishUnit(h);
+	}
+
+	/// <summary>Zero-alloc equivalent of <c>Unit(a + "|" + b + "|" + c + "|" + d)</c> with an integer second segment.</summary>
+	public static float UnitPipe(ReadOnlySpan<char> a, int b, ReadOnlySpan<char> c, ReadOnlySpan<char> d) {
+		ulong h = PrefixHash();
+		h = RepertoireTaxonomy.AppendHash(h, a);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = AppendInt(h, b);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = RepertoireTaxonomy.AppendHash(h, c);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = RepertoireTaxonomy.AppendHash(h, d);
+		return RepertoireTaxonomy.FinishUnit(h);
+	}
+
+	/// <summary>Zero-alloc equivalent of <c>Unit(a + "|" + b + "|" + c + "|" + d)</c> with an integer third segment.</summary>
+	public static float UnitPipe(ReadOnlySpan<char> a, ReadOnlySpan<char> b, int c, ReadOnlySpan<char> d) {
+		ulong h = PrefixHash();
+		h = RepertoireTaxonomy.AppendHash(h, a);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = RepertoireTaxonomy.AppendHash(h, b);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = AppendInt(h, c);
+		h = RepertoireTaxonomy.AppendHash(h, "|");
+		h = RepertoireTaxonomy.AppendHash(h, d);
+		return RepertoireTaxonomy.FinishUnit(h);
+	}
 }

@@ -57,7 +57,8 @@ $screenPlan=[ordered]@{baseline=$Baseline;weeks=$Weeks;seeds=$Seeds;assemblySha2
  arms=@{repair="$RunTag-repair";breakout="$RunTag-breakout"};checks=@();status='checking'}
 function Save-ScreenPlan { $screenPlan | ConvertTo-Json -Depth 9 | Set-Content -LiteralPath "$screenFolder/plan.json" -Encoding utf8 }
 Save-ScreenPlan
-$env:LABELMAN_WORKSTATION_GC='1'; $env:DOTNET_gcServer='0'; $env:DOTNET_GCHeapHardLimit='A0000000'
+. (Join-Path $PSScriptRoot 'AuditGcEnvironment.ps1')
+$env:DOTNET_GCHeapHardLimit='A0000000'
 foreach($check in @('slate-breakout-planning','label-release-programme','slate-work-budget','roundtrip')) {
  $env:DOTNET_GCHeapHardLimit=if($check -eq 'roundtrip'){'E0000000'}else{'A0000000'}
  $checkFlags=if($check -eq 'roundtrip'){@('--weeks=13',"--seed=$($Seeds[0])")}else{@("--$check-check", "--seed=$($Seeds[0])")}

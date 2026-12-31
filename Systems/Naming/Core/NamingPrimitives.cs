@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace LabelMan.Naming {
 
@@ -58,6 +59,26 @@ namespace LabelMan.Naming {
 			=> list[rng.Next(list.Count)];
 	}
 
+	/// <summary>A weight multiplier by year, straight lines between the given years and flat outside them. In data:
+	/// "years": { "1960": 1, "1966": 0.4 }. A context without a year (0) reads as 1.</summary>
+	public sealed class YearCurve {
+		private readonly (int year, double weight)[] _points;
+		public YearCurve(IEnumerable<KeyValuePair<string, double>> points) {
+			_points = points.Select(p => (year: int.Parse(p.Key, System.Globalization.CultureInfo.InvariantCulture), weight: Math.Max(0, p.Value))).OrderBy(p => p.year).ToArray();
+			if (_points.Length == 0) throw new FormatException("an empty years curve");
+		}
+		public double At(int year) {
+			if (year <= 0) return 1.0;
+			if (year <= _points[0].year) return _points[0].weight;
+			for (int i = 1; i < _points.Length; i++)
+				if (year <= _points[i].year) {
+					var (y0, w0) = _points[i - 1]; var (y1, w1) = _points[i];
+					return w0 + (w1 - w0) * (year - y0) / (y1 - y0);
+				}
+			return _points[^1].weight;
+		}
+	}
+
 	/// <summary>One lexicon word plus metadata. Words inherit tags from their group at load.
 	/// The ontology (Layer 3) classifies the freeform <see cref="Tags"/> into the five axes below
 	/// at load time — no separate tagging pass in the data files.</summary>
@@ -69,6 +90,7 @@ namespace LabelMan.Naming {
 		public int? EraStart;
 		public int? EraEnd;
 		public double Weight = 1.0;
+		public YearCurve Years;            // how common the word is by year (null = the same every year)
 
 		// ---- ontology axes (populated by TagOntology.Classify at load; null/default if unclassified) ----
 		public Bitset DomainBits;          // DOMAIN closure (self + ancestors) for O(1) tree-filter
@@ -120,11 +142,14 @@ namespace LabelMan.Naming {
 		/// <summary>The act's real members, when naming an act. Person slots bind to them and
 		/// lineup-claiming words are checked against them (see Lineup.cs). Null = draw blind.</summary>
 		public Lineup Lineup;
+		/// <summary>What is true of the thing being named ("debut", "earlier", "singer"): a template that "needs" a fact is
+		/// used only when it is here. Null = nothing known, so nothing is ruled out.</summary>
+		public HashSet<string> Facts;
 
 		public NamingContext Clone() => new NamingContext {
 			Genre = Genre, Year = Year, ArtistType = ArtistType, RegionId = RegionId,
 			LabelArchetype = LabelArchetype, StyleTags = new List<string>(StyleTags),
-			TagSets = TagSets, Slots = Slots, Rng = Rng, Extras = Extras, Lineup = Lineup
+			TagSets = TagSets, Slots = Slots, Rng = Rng, Extras = Extras, Lineup = Lineup, Facts = Facts
 		};
 	}
 }

@@ -74,3 +74,7 @@ Good cross-cluster bridges (idiomatic): `grittyâ†”earnest` (folk/blues), `grandâ
   `lexicon.user.json`. All are merged at load.
 - **In NameLab:** select a word to see its tags in the tags box, edit them, and hit **Retag** to apply
   (replaces all of that word's entries with one newly-tagged one). **Delete** removes every variant.
+- **People's names** are tagged by sex and family background: `firstName` (born about 1930-50) and `elderName` (grown by 1960)
+  carry `male`/`female` plus one background, `lastName` a background or `generic`. `country` means Southern. `billing` marks a
+  name only a marquee uses ("Champion Jack"): act names may use it, no person is called it. Who lives and works where is in
+  `people.mix.json`; real people nobody may be named after are under `people` in `reserved.json`.

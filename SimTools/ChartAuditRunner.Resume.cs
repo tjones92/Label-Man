@@ -102,7 +102,7 @@ public partial class ChartAuditRunner {
 		// A checkpoint replaces the previous one only once it is complete, so a run killed mid-write keeps the last.
 		string target = atomic ? path + ".tmp" : path;
 		using (FileStream stream = File.Create(target))
-		using (var gzip = new GZipStream(stream, CompressionLevel.Optimal))
+		using (var gzip = new GZipStream(stream, CompressionLevel.Fastest))
 			JsonSerializer.Serialize(gzip, file, SaveGameService.TestJsonOptions);
 		if (atomic) {
 			// The previous checkpoint is kept as <name>-prev: a run killed outright resumes from it (see Checkpoint.cs).

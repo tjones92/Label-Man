@@ -104,7 +104,7 @@ public static partial class MediaAtmosphereService {
 	public static string ProducerKey(TvProgram program) => "tv:" + program.Id;
 	public static string ProducerName(TvProgram program) {
 		string key = ProducerKey(program);
-		return RolodexDirectory.PersonName(key, Portraits.Hash(key + "|female") % 5 == 0);
+		return RolodexDirectory.Person(key, "broadcast", program.HomeCityId ?? "new_york", Portraits.Hash(key + "|female") % 5 == 0).Full;
 	}
 	private static MediaContactMemory ProducerContact(TvProgram program) =>
 		Contact(ProducerKey(program), ProducerName(program), program.Network == TvNetwork.Local ? "Producer" : "Talent booker", program.Name);

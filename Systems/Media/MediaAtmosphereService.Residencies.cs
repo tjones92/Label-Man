@@ -80,7 +80,7 @@ public static partial class MediaAtmosphereService {
 			bool evidenced = recent.Contains(id) || artist.publicHistory?.Any(e => e.peakPosition is > 0 and <= 40 && e.year >= year - 2) == true;
 			float recognition = ArtistRecognitionService.EffectiveRecognition(artist);
 			if (!evidenced && recognition < MediaResidencies.RecognitionEvidence) continue;
-			if (state.Residencies.Any(r => r.ArtistId == id && r.ToDay > today)) continue;
+			if (state.Residencies.Count > 0 && state.Residencies.Any(r => r.ArtistId == id && r.ToDay > today)) continue;
 			list.Add(new Prospect { Artist = artist, Recognition = recognition, Young = FollowingFor(id)?.YoungTotal() ?? 0f, HadTop40 = hadHit, Player = artist.isPlayerOwned });
 		}
 		return list;
@@ -294,9 +294,9 @@ public static partial class MediaAtmosphereService {
 			SimulatedArtist artist = ArtistManager.Instance?.GetArtist(r.ArtistId);
 			if (artist == null || !artist.isActive) continue;
 			RecordRuntimeData single = null, latest = null;
-			foreach (RecordRuntimeData rec in evidence.All) {
+			foreach (RecordRuntimeData rec in evidence.RecordsOf(r.ArtistId)) {
 				Record b = rec?.baseRecord;
-				if (b?.artistId != r.ArtistId || BroadcastExposure.DayIndex(b.releaseDate) > day) continue;
+				if (b == null || BroadcastExposure.DayIndex(b.releaseDate) > day) continue;
 				if (latest == null || b.releaseDate > latest.baseRecord.releaseDate
 					|| b.releaseDate == latest.baseRecord.releaseDate && string.CompareOrdinal(b.recordId, latest.baseRecord.recordId) > 0) latest = rec;
 				if (b.format == ReleaseFormat.Single && (rec.currentPosition > 0 || BroadcastExposure.DayIndex(b.releaseDate) >= day - 84)

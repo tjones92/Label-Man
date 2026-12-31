@@ -28,7 +28,8 @@ $retuneFlags=@('--enable-genre-market-v2','--enable-artist-population-lifecycle'
 $retuneManifest=[ordered]@{weeks=$Weeks;flags=$retuneFlags;startedUtc=[datetime]::UtcNow.ToString('o');
  assemblySha256=(Get-FileHash (Join-Path $retuneRoot '.godot/mono/temp/bin/Debug/Label Man.dll')).Hash;results=@()}
 # Keep the desktop responsive and the long runs inside the previously used managed-heap envelope.
-$env:LABELMAN_WORKSTATION_GC='1'; $env:DOTNET_gcServer='0'; $env:DOTNET_GCHeapHardLimit='A0000000'
+. (Join-Path $PSScriptRoot 'AuditGcEnvironment.ps1')
+$env:DOTNET_GCHeapHardLimit='A0000000'
 foreach($retuneSeed in $Seeds){foreach($retuneMode in $Modes){
  if(@(Get-Process | Where-Object ProcessName -Match '^Godot|^Label Man$').Count){throw 'Another game is active.'}
  $retuneName="$RunTag-$retuneMode-$retuneSeed-$Weeks"

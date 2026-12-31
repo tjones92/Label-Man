@@ -55,8 +55,50 @@ public static class SceneDynamicsAttention {
             }).ToArray();
         return new(Array.AsReadOnly(cities), Array.AsReadOnly(evidence.ToArray()));
     }
+    internal static Dictionary<(string Place, Genre Genre), double> ProjectHeat(IEnumerable<SceneRecruitmentRecord> records, int week) {
+        if (week < 0) throw new ArgumentOutOfRangeException(nameof(week));
+        var result = new Dictionary<(string Place, Genre Genre), double>();
+        if (records == null) return result;
+        string Key(SceneRecruitmentRecord r) => $"{r.ArtistId}|{r.LabelId}|{r.Week}|{r.Phase}";
+        var deduped = records
+            .Where(r => r != null && r.Phase is "DailyMarket" or "WeeklyMarket" or "PlayerRival")
+            .Where(r => !string.IsNullOrWhiteSpace(r.ArtistId) && !string.IsNullOrWhiteSpace(r.LabelId)
+                && r.Week >= 0 && r.Week <= week && week - r.Week <= HorizonWeeks)
+            .OrderBy(Key, StringComparer.Ordinal).ThenBy(r => r.BasePlaceId, StringComparer.Ordinal)
+            .ThenBy(r => r.OriginPlaceId, StringComparer.Ordinal).ThenBy(r => r.HqPlaceId, StringComparer.Ordinal)
+            .ThenBy(r => r.SigningGenre).GroupBy(Key, StringComparer.Ordinal).Select(g => g.First());
+        var sums = new Dictionary<(string Place, Genre Genre), double>();
+        foreach (var r in deduped) {
+            if (!r.SigningGenre.HasValue) continue;
+            string s1 = ScenePlaceRegistry.Get(r.BasePlaceId) != null ? LocalScenePersistenceService.SceneIdFor(r.BasePlaceId) : null;
+            string s2 = ScenePlaceRegistry.Get(r.OriginPlaceId) != null ? LocalScenePersistenceService.SceneIdFor(r.OriginPlaceId) : null;
+            string s3 = ScenePlaceRegistry.Get(r.HqPlaceId) != null ? LocalScenePersistenceService.SceneIdFor(r.HqPlaceId) : null;
+            double v1 = s1 != null ? .6 : 0;
+            double v2 = s2 != null ? .2 : 0;
+            double v3 = s3 != null ? .2 : 0;
+            if (s1 != null && s2 == s1) { v1 += v2; s2 = null; }
+            if (s1 != null && s3 == s1) { v1 += v3; s3 = null; }
+            if (s2 != null && s3 == s2) { v2 += v3; s3 = null; }
+            // Emit in exact ordinal order of non-null scene IDs to match OrderBy(g => g.Key, StringComparer.Ordinal).
+            if (s1 != null && s2 != null && StringComparer.Ordinal.Compare(s1, s2) > 0) { (s1, s2) = (s2, s1); (v1, v2) = (v2, v1); }
+            if (s2 != null && s3 != null && StringComparer.Ordinal.Compare(s2, s3) > 0) { (s2, s3) = (s3, s2); (v2, v3) = (v3, v2); }
+            if (s1 != null && s2 != null && StringComparer.Ordinal.Compare(s1, s2) > 0) { (s1, s2) = (s2, s1); (v1, v2) = (v2, v1); }
+            int elapsed = week - r.Week;
+            Genre genre = r.SigningGenre.Value;
+            if (s1 != null) { var k = (s1, genre); sums[k] = sums.GetValueOrDefault(k) + Decay(SigningImpulse * v1, elapsed); }
+            if (s2 != null) { var k = (s2, genre); sums[k] = sums.GetValueOrDefault(k) + Decay(SigningImpulse * v2, elapsed); }
+            if (s3 != null) { var k = (s3, genre); sums[k] = sums.GetValueOrDefault(k) + Decay(SigningImpulse * v3, elapsed); }
+        }
+        foreach (var kv in sums) result[kv.Key] = BoundedHeat(kv.Value);
+        return result;
+    }
     public static SceneAttentionSnapshot Capture(int week) {
         if (!LocalScenes.Persisting) throw new InvalidOperationException("Attention observation requires persistence.");
-        return Project(ArtistManager.Instance.GetAllArtists().SelectMany(a => a.sceneRecruitmentHistory ?? new()), week);
+        var records = new List<SceneRecruitmentRecord>();
+        foreach (var a in ArtistManager.Instance.GetAllArtists()) {
+            var history = a.sceneRecruitmentHistory;
+            if (history != null && history.Count > 0) records.AddRange(history);
+        }
+        return Project(records, week);
     }
 }

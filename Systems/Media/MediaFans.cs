@@ -236,7 +236,7 @@ public static class MediaFans {
 		if (active == null || active.Count == 0) return list;
 		float total = 0f;
 		foreach (Musician m in active) {
-			int age = m.birthYear > 0 ? year - m.birthYear : 25;
+			int age = m.birthYear > 0 ? m.GetAge(year) : 25;
 			float w = 0.4f + m.stagePresence + (m.isLeadVocalist ? 0.7f : 0f) + (age <= 24 ? 0.25f : age >= 32 ? -0.2f : 0f)
 				+ 0.9f * MediaAtmosphere.Unit("camera|" + key + "|" + m.personId)
 				+ (promised?.Invoke(m) == true ? MediaMemberFame.PromiseCameraWeight : 0f);

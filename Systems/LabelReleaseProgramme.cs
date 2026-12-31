@@ -178,9 +178,10 @@ public static class LabelReleaseProgramme {
 	internal static int SingleGapWeeks(SimulatedArtist artist, int week, AILabel label = null) {
 		if (MajorHitActGapWeeks > 0 && artist != null && label != null && label.tier == LabelTier.Major && !label.isPlayerOwned &&
 			HitActCadence.WeeksSinceTop40(artist, week) <= ColdActRecentWeeks)
-			return Math.Max(SingleFloor, MajorHitActGapWeeks);
+			return Math.Max(SingleFloor + LabelCalendar.ExtraSingleWeeks(artist, week), MajorHitActGapWeeks);
+		int floor = SingleFloor + LabelCalendar.ExtraSingleWeeks(artist, week);
 		return ColdActGapWeeks <= 0 || artist == null || HitActCadence.WeeksSinceTop40(artist, week) <= ColdActRecentWeeks
-			? SingleFloor : Math.Max(SingleFloor, ColdActGapWeeks);
+			? floor : Math.Max(floor, ColdActGapWeeks);
 	}
 	// --slate-major-hit-act-gap=W (Big5ChartOpportunityInvestigation.md, "Field hit-act follow-ups"): at an AI Major, an act
 	// with a Top 40 in the last ColdActRecentWeeks waits W weeks between programme singles instead of SingleFloor. Big-5 hit

@@ -80,7 +80,7 @@ public partial class ChartEntryUI : Control
 	private bool top, bullet, majorRule;
 	public void Populate(RecordRuntimeData item) => Populate(item, item.currentPosition, item.lastWeekPosition, false);
 
-	public void Populate(RecordRuntimeData item, int place, int previous, bool alternate, bool regional = false) {
+	public void Populate(RecordRuntimeData item, int place, int previous, bool alternate, bool regional = false, string mark = null) {
 		if (item?.baseRecord == null) { Clear(); return; }
 		Visible = true;
 		record = item;
@@ -100,7 +100,8 @@ public partial class ChartEntryUI : Control
 		movement.Text = previous < 0 ? "" : previous == 0 ? "NEW" : delta > 0 ? $"▲ {delta}" : delta < 0 ? $"▼ {-delta}" : "—";
 		movement.AddThemeColorOverride("font_color", previous <= 0 || delta == 0 ? Navy : delta > 0 ? Green : Red);
 		title.Text = release.title;
-		artist.Text = release.artistName;
+		// A breakout's town leads the artist line; a town list marks its local acts on the label.
+		artist.Text = mark is null or "YOURS" or "LOCAL" ? release.artistName : $"{mark} · {release.artistName}";
 		static string Figure(int n) => n > 0 ? n.ToString() : "—";
 		peak.Text = Figure(alternate ? item.currentPosition : item.peakPosition);
 		weeks.Text = Figure(alternate ? item.peakPosition : item.weeksOnChart);
@@ -109,7 +110,8 @@ public partial class ChartEntryUI : Control
 		brand = owner == null ? null : LabelBrand.For(owner);
 		imprint.Text = labelName.EndsWith(" Records", System.StringComparison.OrdinalIgnoreCase) &&
 			PaperTheme.SansSemiBold.GetStringSize(labelName, HorizontalAlignment.Left, -1, 15).X > imprint.Size.X ? labelName[..^8] : labelName;
-		TooltipText = $"{title.Text}\n{artist.Text}  ·  {labelName}" + (release.isPlayerOwned ? "\nYour release" : "");
+		if (mark == "LOCAL") imprint.Text = "LOCAL · " + imprint.Text;
+		TooltipText = $"{title.Text}\n{artist.Text}  ·  {labelName}" + (mark == "LOCAL" ? "\nA local record" : "") + (release.isPlayerOwned ? "\nYour release" : "");
 		QueueRedraw();
 	}
 

@@ -256,11 +256,32 @@ public static partial class MediaAtmosphereService {
 	/// </summary>
 	private static void PlaceHolds(Evidence evidence, GameDate weekEnd) {
 		int today = BroadcastExposure.DayIndex(weekEnd);
-		IEnumerable<TvProgram> programs = MediaOutletCatalog.Programs;
+		GameDate todayDate = FromDayIndex(today);
+		var eligiblePrograms = new List<TvProgram>();
+		foreach (TvProgram p in MediaOutletCatalog.Programs) {
+			if (!p.AnnouncesHeadliners || p.BillOn(todayDate).Chart == 0) continue;
+			eligiblePrograms.Add(p);
+		}
+		if (eligiblePrograms.Count == 0) return;
+		Dictionary<string, double> programsPeakReach = null;
 		// Phase 2c: the biggest show's booker moves first, so a sensation's date goes to the largest audience that fits it.
-		if (MediaFans.EventHype) programs = programs.OrderByDescending(p => ProgramReach(p.Id)).ThenBy(p => p.Id, StringComparer.Ordinal).ToList();
-		foreach (TvProgram program in programs) {
-			if (!program.AnnouncesHeadliners || program.BillOn(FromDayIndex(today)).Chart == 0) continue;
+		if (MediaFans.EventHype) {
+			programsPeakReach = new Dictionary<string, double>(StringComparer.Ordinal);
+			foreach (MediaAppearance a in state.Appearances) {
+				if (a.RepeatOfId != null || a.Airings.Count == 0) continue;
+				double reach = a.Airings[0].Exposure?.UniqueReach ?? 0;
+				if (reach > programsPeakReach.GetValueOrDefault(a.ProgramId))
+					programsPeakReach[a.ProgramId] = reach;
+			}
+			eligiblePrograms.Sort((a, b) => {
+				double ra = programsPeakReach.GetValueOrDefault(a.Id);
+				double rb = programsPeakReach.GetValueOrDefault(b.Id);
+				int cmp = rb.CompareTo(ra);
+				return cmp != 0 ? cmp : string.CompareOrdinal(a.Id, b.Id);
+			});
+		}
+		var appearancesByArtist = byArtist ?? BuildByArtist();
+		foreach (TvProgram program in eligiblePrograms) {
 			if (state.Holds.Any(h => h.ProgramId == program.Id && h.Day > today)) continue;
 			int target = -1;
 			for (int d = today + HoldLeadMinDays; d <= today + HoldLeadMaxDays; d++) {
@@ -272,6 +293,7 @@ public static partial class MediaAtmosphereService {
 				target = d; break;
 			}
 			if (target < 0) continue;
+			int rebookDays = 7 * program.RebookWeeks;
 			RecordRuntimeData best = null;
 			float bestScore = 0f;
 			foreach (RecordRuntimeData r in evidence.Chart) {
@@ -282,8 +304,16 @@ public static partial class MediaAtmosphereService {
 				if (r.currentPosition <= 0 || r.currentPosition > (chased ? 40 : rising ? MediaFans.RisingChartDepth : 10)) continue;
 				if (state.Holds.Any(h => h.ArtistId == artist && h.Day > today)) continue;
 				if (state.ProgramMemory.TryGetValue(program.Id + "|" + artist, out var m) && m.ExcludedUntilDay > target) continue;
-				if (state.Appearances.Any(a => a.ArtistId == artist && a.ProgramId == program.Id && a.RepeatOfId == null
-					&& target - BroadcastExposure.DayIndex(a.Date) < 7 * program.RebookWeeks)) continue;
+				if (appearancesByArtist.TryGetValue(artist, out var actsAppearances)) {
+					bool recentlyBooked = false;
+					for (int i = 0; i < actsAppearances.Count; i++) {
+						MediaAppearance a = actsAppearances[i];
+						if (a.ProgramId == program.Id && a.RepeatOfId == null && target - BroadcastExposure.DayIndex(a.Date) < rebookDays) {
+							recentlyBooked = true; break;
+						}
+					}
+					if (recentlyBooked) continue;
+				}
 				float fit = program.GenreFit(r.baseRecord.primaryGenre);
 				if (fit < 0.6f) continue;
 				float precursor = HoldPrecursor(r, evidence, today);
@@ -292,7 +322,7 @@ public static partial class MediaAtmosphereService {
 				// Announce only a date the label would take (§13): a specialist or artistic house can turn a booker down.
 				MediaPolicy? policy = PolicyOf(r.baseRecord.labelId, artist, today);
 				if (policy != null && !AiMediaPlanner.Considers(program, policy.Value, ArtistManager.Instance?.GetArtist(artist), r.baseRecord.primaryGenre, target, out _)) continue;
-				float score = precursor * fit * (0.9f + 0.2f * MediaAtmosphere.Unit("hold|" + program.Id + "|" + target + "|" + r.baseRecord.recordId));
+				float score = precursor * fit * (0.9f + 0.2f * MediaAtmosphere.UnitPipe("hold", program.Id, target, r.baseRecord.recordId));
 				if (score > bestScore) { bestScore = score; best = r; }
 			}
 			if (best == null) continue;
@@ -304,22 +334,21 @@ public static partial class MediaAtmosphereService {
 				LabelId = best.baseRecord.labelId, Day = target, PlacedDay = today, Precursor = held, Rising = risingHold,
 			});
 			if (MediaFans.EventHype && held > chart)
-				Godot.GD.Print($"MEDIA_EVENT_HOLD date={FromDayIndex(today).ToShortString()} program={program.Id} act=\"{best.baseRecord.artistName}\" air={FromDayIndex(target).ToShortString()}" +
-					$" state={MediaFans.RecentHighOf(FanStateFor(best.baseRecord.artistId), today)} rising={risingHold} pos={best.currentPosition} precursor={chart:F2} held={held:F2} reach={ProgramReach(program.Id) / 1e6:F1}M");
+				Godot.GD.Print($"MEDIA_EVENT_HOLD date={todayDate.ToShortString()} program={program.Id} act=\"{best.baseRecord.artistName}\" air={FromDayIndex(target).ToShortString()}" +
+					$" state={MediaFans.RecentHighOf(FanStateFor(best.baseRecord.artistId), today)} rising={risingHold} pos={best.currentPosition} precursor={chart:F2} held={held:F2} reach={programsPeakReach.GetValueOrDefault(program.Id) / 1e6:F1}M");
 		}
 	}
 
 	// ---- the press pass -----------------------------------------------------------------------------------------------
 
-	private static IEnumerable<string> Outlets(PressFamily family) =>
-		MediaOutletCatalog.Press.Where(p => p.Family == family).Select(p => p.Id);
+	private static IReadOnlyList<string> Outlets(PressFamily family) =>
+		MediaOutletCatalog.PressIds(family);
 
 	private static string DailyFor(string cityId) => cityId == null ? null : "daily_" + cityId;
 
 	/// <summary>City papers in a region: its dailies and its community press.</summary>
-	private static IEnumerable<string> RegionPapers(string regionId, bool specialistOnly) =>
-		MediaOutletCatalog.Press.Where(p => p.HomeCityId != null && DistanceModel.GetCityById(p.HomeCityId)?.parentRegionId == regionId
-			&& (specialistOnly ? p.Family == PressFamily.Specialist : true)).Select(p => p.Id);
+	private static IReadOnlyList<string> RegionPapers(string regionId, bool specialistOnly) =>
+		MediaOutletCatalog.RegionPaperIds(regionId, specialistOnly);
 
 	private static MediaPress.Lead NewLead(string root, StoryAngle angle, RecordRuntimeData record, int day, float interest, Evidence evidence) {
 		Record rec = record?.baseRecord;

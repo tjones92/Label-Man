@@ -295,6 +295,32 @@ public static class GameyAuditSwitchChecks {
 				st.peakPosition = 4; st.baseRecord.album.albumFormat = AlbumFormat.Standard;
 				Check(SoundtrackHitTail.Renewal(st) == 1f, "a non-soundtrack is untouched");
 				SoundtrackHitTail.SetForChecks(0f);
+				// --rack-soundtrack-fade, --soundtrack-blockbuster-pace and -appeal.
+				var show = new RecordRuntimeData { weeksSinceRelease = 150, baseRecord = new Record { album = new Album { albumFormat = AlbumFormat.Soundtrack,
+					externalMedia = new ExternalMediaProfile { isBlockbuster = true, boxOfficeTrajectory = 0.9f } } } };
+				var bPicture = new ExternalMediaProfile { boxOfficeTrajectory = 0.9f };
+				SoundtrackBlockbusters.SetForChecks();
+				Check(SoundtrackBlockbusters.RackFade(show, 6) == 1f && SoundtrackBlockbusters.Chance(1965) == SoundtrackBlockbusters.LegacyChance
+					&& SoundtrackBlockbusters.Appeal(show.baseRecord.album.externalMedia, 0.7f, 1f) == 0.7f, "soundtrack switches off change nothing");
+				SoundtrackBlockbusters.SetForChecks(true, 0.3f, 0.86f);
+				float old = SoundtrackBlockbusters.RackFade(show, 6);
+				Check(old == AlbumSimulator.GetSoundtrackBoxOfficeMultiplier(show.baseRecord.album.externalMedia, 150, 6) && old > 0.4f && old < 0.8f,
+					"racks fade a blockbuster on the store path: about half left after three years");
+				show.baseRecord.album.albumFormat = AlbumFormat.Standard;
+				Check(SoundtrackBlockbusters.RackFade(show, 6) == 1f, "racks leave an act's LP alone");
+				foreach (int y in new[] { 1960, 1969 })
+					Check(Near(SoundtrackBlockbusters.Chance(y) * ExternalMediaService.OriginationsForYear(y) * SoundtrackOriginationEarly.Scale(y), 0.3f), "the pace is the same every year");
+				Check(Near(SoundtrackBlockbusters.Appeal(show.baseRecord.album.externalMedia, 0.7f, 0f), 0.86f) && Near(SoundtrackBlockbusters.Appeal(show.baseRecord.album.externalMedia, 0.7f, 1f), 0.95f)
+					&& SoundtrackBlockbusters.Appeal(bPicture, 0.7f, 1f) == 0.7f, "only a blockbuster is lifted");
+				show.baseRecord.album.albumFormat = AlbumFormat.Soundtrack; show.weeksSinceRelease = 32; show.peakPosition = 25;
+				SoundtrackHitTail.SetForChecks(0.15f, 20);
+				Check(SoundtrackHitTail.Renewal(show) == 1f, "a blockbuster that stalls outside the top 20 gets no new buyers with the switch off");
+				SoundtrackBlockbusters.SetForChecks(alwaysRenews: true, openingSpent: 0.4f);
+				Check(Near(SoundtrackHitTail.Renewal(show), 4f) && Near(SoundtrackBlockbusters.OpeningSpent(show), 1.6f), "it renews anywhere with the switch on, and an opening title has sold its renewed share");
+				show.baseRecord.album.externalMedia = bPicture;
+				Check(SoundtrackHitTail.Renewal(show) == 1f, "an ordinary soundtrack still has to reach the top 20");
+				SoundtrackBlockbusters.SetForChecks(); SoundtrackHitTail.SetForChecks(0f);
+				Check(SoundtrackBlockbusters.OpeningSpent(show) == 0f, "no opening share when off");
 				// --hl-hit-life-top / -share (§77).
 				var hl = new RecordRuntimeData { baseRecord = new Record { album = new Album { albumFormat = AlbumFormat.Standard } },
 					currentPosition = 3, peakWeeklyUnits = 1000, unitsThisWeek = 200, weeksSinceRelease = 20 };
@@ -333,6 +359,14 @@ public static class GameyAuditSwitchChecks {
 				float tailAge = 20f - hl.albumHitLifePausedWeeks;
 				Check(Near(Mathf.Pow(LpDemandProbe.WeeklyDecay, tailAge - 8f), Mathf.Pow(LpDemandProbe.WeeklyDecay, 11f) * 0.98f),
 					"a past-peak week outside the top N decays at D");
+				string savedHit = System.Text.Json.JsonSerializer.Serialize(RuntimeRecordSaveData.From(hl), SaveGameService.TestJsonOptions);
+				RecordRuntimeData loadedHit = System.Text.Json.JsonSerializer.Deserialize<RuntimeRecordSaveData>(savedHit, SaveGameService.TestJsonOptions).ToRuntime();
+				Check(hl.albumHitLifePausedWeeks > 0f && loadedHit.albumHitLifePausedWeeks == hl.albumHitLifePausedWeeks
+					&& loadedHit.albumHitLifeHeldWeeks == hl.albumHitLifeHeldWeeks
+					&& LpHitLife.DecayAge(loadedHit, 20) == LpHitLife.DecayAge(hl, 20), "a hit's slower fade survives a save and load");
+				hl.albumHitLifePausedWeeks = 0f; hl.albumHitLifeHeldWeeks = 0;
+				Check(!System.Text.Json.JsonSerializer.Serialize(RuntimeRecordSaveData.From(hl), SaveGameService.TestJsonOptions).Contains("albumHitLife"),
+					"an LP with an ordinary fade is saved as before");
 				hl.albumHitLifePausedWeeks = 0f; hl.peakPosition = 11;
 				LpHitLife.Advance(hl, 8f);
 				Check(hl.albumHitLifePausedWeeks == 0f, "an LP that never reached the top N keeps the normal decay");

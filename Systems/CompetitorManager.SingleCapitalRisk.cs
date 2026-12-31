@@ -38,7 +38,8 @@ public partial class CompetitorManager {
 		var candidate = SingleCapitalRisk.FromForecast(beforeCampaign, decision.singleProductionCost, marketing, initial, item.PreparedRecord != null);
 		var distribution = SingleCapitalRisk.Build(memory.observations, pipelineWeek, candidate, band);
 		var risk = SingleCapitalRisk.Evaluate(distribution, unreserved);
-		OnSingleCapitalRisk?.Invoke(new() { LabelId = label.labelId, ArtistId = artist.artistId, SlotId = item.Id,
+		if (OnSingleCapitalRisk != null)
+		OnSingleCapitalRisk.Invoke(new() { LabelId = label.labelId, ArtistId = artist.artistId, SlotId = item.Id,
 			Tier = label.tier.ToString(), Week = pipelineWeek, CareerBand = band, Prepared = item.PreparedRecord != null,
 			ForecastClamped = beforeCampaign + decision.singleProductionCost + initial < 0,
 			Cash = label.cashReserves, Reserve = label.cashReserves - unreserved,

@@ -50,9 +50,6 @@ public static class ManagerIdentity {
 	private static readonly HashSet<Genre> JukeboxGenres = new() { Genre.RnB, Genre.DooWop, Genre.Blues, Genre.Soul, Genre.RockAndRoll };
 	// Fictional agencies: the period had a handful of big booking offices in New York, Chicago and Los Angeles.
 	private static readonly string[] Agencies = { "Consolidated Artists", "National Talent Bureau", "Continental Booking", "Allied Artists Agency" };
-	private static readonly string[] Fathers = { "Harold", "Walter", "Frank", "Earl", "Lloyd", "Clarence", "Roy", "Murray", "Leonard", "Otis", "Herman", "Vernon" };
-	private static readonly string[] Mothers = { "Mae", "Ruth", "Hazel", "Edna", "Lillian", "Gladys", "Pearl", "Irene", "Bernice", "Viola" };
-	private static readonly string[] Brothers = { "Eddie", "Jimmy", "Bobby", "Ray", "Charlie", "Gene", "Tommy", "Lou" };
 	private static readonly string[] Hustles = {
 		"sells cars and knows a booker", "cuts hair and books their dates", "a friend from the neighborhood who books their dates",
 		"tends bar and handles their dates", "runs a record shop and books their dates" };
@@ -80,7 +77,9 @@ public static class ManagerIdentity {
 			if (member != null && Unit(act, "family") < FamilyShare) {
 				float rel = Unit(act, "relation");
 				string relation = rel < .55f ? "father" : rel < .75f ? "mother" : rel < .88f ? "uncle" : "older brother";
-				string first = relation == "mother" ? Pick(act, "first", Mothers) : relation == "older brother" ? Pick(act, "first", Brothers) : Pick(act, "first", Fathers);
+				string first, kin = $"{BandLife.WorldSeed}|manager-identity|{act.artistId}|kin"; int again = 0;
+				do first = People.FirstName(kin + again, People.BackgroundOf(member), female: relation == "mother", elder: relation != "older brother");
+				while (++again < 8 && people.Any(m => m.firstName?.Trim() == first));
 				string surname = member.lastName.Trim();
 				r.Kind = ManagerKind.Family; r.Female = relation == "mother"; r.Name = $"{first} {surname}";
 				r.Member = string.IsNullOrWhiteSpace(member.firstName) ? surname : member.firstName.Trim();
@@ -158,11 +157,7 @@ public static class ManagerIdentity {
 	};
 
 	/// <summary>A generated person's sex was never stored with the name, so read it off the first name.</summary>
-	internal static bool FemaleName(string fullName) {
-		if (string.IsNullOrWhiteSpace(fullName)) return false;
-		string first = fullName.Trim().Split(' ')[0];
-		return SceneRoomCharacter.IsWoman(first) || (NameGenerator.Instance?.IsFemaleFirstName(first) ?? false);
-	}
+	internal static bool FemaleName(string fullName) => People.IsWoman(fullName);
 
 	private static string Cap(string s) => string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s[1..];
 }

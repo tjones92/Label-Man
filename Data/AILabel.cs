@@ -212,9 +212,9 @@ public partial class AILabel : Resource {
 
 	public bool HasDistributionInRegion(string regionId) =>
 		!string.IsNullOrEmpty(regionId) &&
-		((distributionRegions?.Contains(regionId) ?? false) ||
+		((distributionRegions != null && Array.IndexOf(distributionRegions, regionId) >= 0) ||
 		independentDistributionRegions.Contains(regionId) ||
-		(activeDeal?.grantedRegions?.Contains(regionId) ?? false));
+		(activeDeal?.grantedRegions != null && Array.IndexOf(activeDeal.grantedRegions, regionId) >= 0));
 
 	// A distribution deal carries specific records, not the whole catalog. The
 	// label-wide members above remain the right answer for questions about the firm
@@ -235,9 +235,9 @@ public partial class AILabel : Resource {
 
 	public bool HasDistributionInRegionForRecord(string regionId, string recordId) =>
 		!string.IsNullOrEmpty(regionId) &&
-		((distributionRegions?.Contains(regionId) ?? false) ||
+		((distributionRegions != null && Array.IndexOf(distributionRegions, regionId) >= 0) ||
 		independentDistributionRegions.Contains(regionId) ||
-		(RecordCoveredByActiveDeal(recordId) && (activeDeal.grantedRegions?.Contains(regionId) ?? false)));
+		(RecordCoveredByActiveDeal(recordId) && activeDeal.grantedRegions != null && Array.IndexOf(activeDeal.grantedRegions, regionId) >= 0));
 
 	/// <summary>
 	/// Every market the label can physically ship to, ignoring the per-song deal scope.

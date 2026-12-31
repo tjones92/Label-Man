@@ -5,9 +5,11 @@ using System.Linq;
 public static partial class LocalSceneRoomService {
     // Existing room averages only. Never look ahead to a bill or use the full house as the act's draw.
     internal static float RecentDraw(string artistId, int today) {
+        if (artistId == null || !standingByArtist.TryGetValue(artistId, out var rows)) return 0;
         float best = 0;
-        foreach (var s in standing.Values) {
-            if (s.ArtistId != artistId || s.DrawSets <= 0 || s.LastDay > today || today - s.LastDay >= 91) continue;
+        for (int i = 0; i < rows.Count; i++) {
+            var s = rows[i];
+            if (s.DrawSets <= 0 || s.LastDay > today || today - s.LastDay >= 91) continue;
             int capacity = SceneLiveEconomics.Capacity(SceneRoomCatalog.Get(s.RoomId));
             best = Math.Max(best, DrawStrength(s, capacity, today));
         }
@@ -33,7 +35,9 @@ public static partial class LocalSceneRoomService {
             .Select(b => b.RoomId).ToList();
         string engaged = state.Engagements.Where(e => e.ArtistId == artistId && e.StartDay <= day && e.ThroughDay >= day)
             .OrderBy(e => e.RoomId, StringComparer.Ordinal).Select(e => e.RoomId).FirstOrDefault();
-        int shows = standing.Values.Where(s => s.ArtistId == artistId).Sum(s => s.Shows + s.PriorShows);
+        int shows = 0;
+        if (standingByArtist.TryGetValue(artistId, out var rows))
+            for (int i = 0; i < rows.Count; i++) shows += rows[i].Shows + rows[i].PriorShows;
         return (booked.AsReadOnly(), engaged, shows);
     }
 }

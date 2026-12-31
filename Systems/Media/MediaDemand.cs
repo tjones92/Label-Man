@@ -136,15 +136,21 @@ public static class MediaDemand {
 	public static RegionResult Allocate(List<Title> titles) {
 		var r = new RegionResult();
 		long sum = 0;
-		foreach (Title t in titles) sum += Math.Max(0, t.Baseline);
+		bool anyRequest = false;
+		foreach (Title t in titles) {
+			int baseline = Math.Max(0, t.Baseline);
+			sum += baseline;
+			t.Adjusted = baseline; t.Wanted = t.Granted = 0; t.Role = Role.None;
+			if (t.Request != 0f) anyRequest = true;
+		}
 		r.Total = (int)sum;
 		r.TransferCap = (int)Math.Floor(RegionTransferShare * sum);
+		if (!anyRequest) return r;
 		var up = new List<(Title T, int Cap)>();
 		var down = new List<(Title T, int Cap)>();
 		var neutralIn = new List<(Title T, int Cap)>();
 		var neutralOut = new List<(Title T, int Cap)>();
 		foreach (Title t in titles) {
-			t.Adjusted = Math.Max(0, t.Baseline); t.Wanted = t.Granted = 0; t.Role = Role.None;
 			if (t.Baseline <= 0) { if (t.Request != 0f) { t.Role = Role.NoBaseline; r.NoBaseline++; } continue; }
 			float cap = t.Frenzy ? FrenzyCap : RoutineCap;
 			float q = Math.Clamp(t.Request, -cap, cap);

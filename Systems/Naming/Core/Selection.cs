@@ -141,22 +141,28 @@ namespace LabelMan.Naming {
 	/// <summary>Whole-title fixes that need the finished string.</summary>
 	public static class TitlePolish {
 		private static readonly Regex DoubleArticle = new(@"\b(the|a|an)\s+the\b", RegexOptions.IgnoreCase);
+		// "A Upright Man" -> "An Upright Man"; not "A One-Way Street", "A Union Man"
+		private static readonly Regex ArticleA = new(@"\b([Aa]) (?!(?:One|Once|Uni|Use|Usu|Eu|Ukulele)\w*)([AEIOU])");
 		private static readonly Regex QuestionStart = new(@"^(\(.*?\)\s*)?(will|where|why|do|does|did|can|can't|could|what|who|whose|how|is|isn't|are|aren't|was|were|have|has|would|wouldn't|should|won't|don't you|ain't|am|shall|may|when)\b", RegexOptions.IgnoreCase);
+		// "What a Night", "When You Smile", "Where Love Lives", "How to Love": a question word that asks nothing
+		private static readonly Regex ClauseStart = new(@"^(\(.*?\)\s*)?((what|how) (a|an|i|to)\b|what you\b|(when|where|why|how) (?!(do|does|did|will|is|are|was|were|can|can't|could|should|would|must|have|has|don't|am|'d)\b))", RegexOptions.IgnoreCase);
 		private static readonly Dictionary<string, string> VerbBase = new(StringComparer.OrdinalIgnoreCase) {
 			["Sings"] = "Sing", ["Plays"] = "Play", ["Swings"] = "Swing", ["Rocks"] = "Rock", ["Goes"] = "Go",
 			["Meets"] = "Meet", ["Salutes"] = "Salute", ["Celebrates"] = "Celebrate", ["Presents"] = "Present",
 			["Conducts"] = "Conduct", ["Is"] = "Are", ["Has"] = "Have", ["Does"] = "Do", ["Remembers"] = "Remember",
-			["Twists"] = "Twist", ["Strikes"] = "Strike", ["Returns"] = "Return", ["Dances"] = "Dance" };
+			["Twists"] = "Twist", ["Strikes"] = "Strike", ["Rides"] = "Ride", ["Entertains"] = "Entertain", ["Returns"] = "Return", ["Dances"] = "Dance" };
 
 		/// <summary>Fixes for any song or album title: doubled articles; "?" only on a question.</summary>
 		public static string Title(string s) {
 			if (string.IsNullOrWhiteSpace(s)) return s;
 			s = DoubleArticle.Replace(s, m => m.Value.Substring(0, m.Groups[1].Length));
+			s = ArticleA.Replace(s, "$1n $2");
+			if (s.StartsWith("One Steps ", StringComparison.Ordinal)) s = "One Step " + s.Substring(10);
 			if (s.EndsWith("?") && !IsQuestion(s)) s = s.TrimEnd('?', ' ');
 			return s;
 		}
 
-		public static bool IsQuestion(string s) => QuestionStart.IsMatch(s ?? "");
+		public static bool IsQuestion(string s) => QuestionStart.IsMatch(s ?? "") && !ClauseStart.IsMatch(s ?? "");
 
 		/// <summary>Is an act's billing grammatically plural ("The Calloways", "Dale and the Rockets")?</summary>
 		public static bool IsPluralAct(string act) {
@@ -183,6 +189,10 @@ namespace LabelMan.Naming {
 			if (string.IsNullOrWhiteSpace(act)) return s;
 			int i = s.IndexOf(act, StringComparison.OrdinalIgnoreCase);
 			if (i < 0) return s;
+			s = Regex.Replace(s, "(?<=" + Regex.Escape(act) + ")'s\\b", m => act.EndsWith("s", StringComparison.OrdinalIgnoreCase) ? "'" : "'s");   // "The Ravens' Greatest Hits"
+			// "The Sensational the Ravens", "More the Ravens": an act billed with an adjective drops its own article
+			if (i > 0 && act.StartsWith("The ", StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(s.Substring(0, i), @"^(The [\w-]+|More) $"))
+				return s.Substring(0, i) + s.Substring(i + 4);
 			// "Here's The Dean Brothers" -> "Here's the Dean Brothers": the act's article is lower-case mid-title.
 			if (i > 0 && act.StartsWith("The ", StringComparison.Ordinal)) {
 				s = s.Substring(0, i) + "the " + s.Substring(i + 4);

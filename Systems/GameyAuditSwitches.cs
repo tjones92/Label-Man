@@ -801,7 +801,7 @@ public static class SoundtrackHitTail {
 		if (!Enabled || record == null) return 1f;
 		Album album = record.baseRecord?.album;
 		if (album?.albumFormat != AlbumFormat.Soundtrack || album.externalMedia == null) return 1f;
-		if (record.peakPosition <= 0 || record.peakPosition > HitPeak) return 1f;
+		if (!SoundtrackBlockbusters.RenewsAnywhere(album.externalMedia) && (record.peakPosition <= 0 || record.peakPosition > HitPeak)) return 1f;
 		return 1f + Rate * Math.Max(0, record.weeksSinceRelease - StartWeek);
 	}
 }

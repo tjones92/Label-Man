@@ -170,6 +170,8 @@ public static class LocalPromotion {
 		ChartManager chart = ChartManager.Instance;
 		int week = chart?.GetCurrentChartWeek() ?? 0;
 		if (week != cacheWeek) { cache.Clear(); cacheWeek = week; regionCount = chart?.GetAllRegions().Count ?? 7; }
+		// Not cached: the player moves during the week.
+		if (label.isPlayerOwned && PlayerDesk.Instance is { } desk) return desk.PromotionRegions();
 		string key = label.labelId ?? "";
 		if (!cache.TryGetValue(key, out var set)) cache[key] = set = Footprint(label);
 		return set;
@@ -178,7 +180,9 @@ public static class LocalPromotion {
 	/// <summary>True when the switch moves this record: an AI single whose label promotes in some but not all regions.</summary>
 	public static bool Shifts(RecordRuntimeData record, AILabel label) {
 		if (!Enabled || label == null || record?.baseRecord == null) return false;
-		if (record.baseRecord.format != ReleaseFormat.Single || record.baseRecord.isPlayerOwned || label.isPlayerOwned) return false;
+		if (record.baseRecord.format != ReleaseFormat.Single) return false;
+		// --player-local-reach: the player promotes at home and where he has been lately (PlayerDesk.PromotionRegions).
+		if ((record.baseRecord.isPlayerOwned || label.isPlayerOwned) && !(label.isPlayerOwned && PlayerDesk.LocalReachApplies(record))) return false;
 		if (midTier == MidTierMode.Off && label.tier == LabelTier.MidTier) return false;
 		int n = CachedFootprint(label).Count;
 		return n > 0 && n < regionCount;

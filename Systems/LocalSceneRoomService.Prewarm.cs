@@ -48,7 +48,7 @@ public static partial class LocalSceneRoomService {
             string key = StandingKey(room.Id, slot.ArtistId);
             if (!standing.TryGetValue(key, out var rank)) {
                 rank = new() { RoomId = room.Id, ArtistId = slot.ArtistId };
-                standing.Add(key, rank); State.Standing.Add(rank);
+                standing.Add(key, rank); State.Standing.Add(rank); IndexStanding(rank);
             }
             rank.PriorShows++; rank.LastDay = bill.Day;
         }

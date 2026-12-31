@@ -42,6 +42,14 @@ public static class PeriodArtistTypeMix {
 	public const string ActBasisSwitch = "--period-type-mix-act-basis";
 	public static readonly bool ActBasisEnabled = Enabled && SimulationArguments.Get().Contains(ActBasisSwitch);
 
+	/// <summary>--period-type-mix-later-acts (needs the mix switch): the charting-act basis only for acts that sign after the
+	/// opening. On every act it put vocal groups at 24-26% of 1960-62 Hot 100 records against 13-20% in history, because the
+	/// opening rosters were already right; on none it left them at 13% in 1963 against 21%. Orchestras keep the year-end share.</summary>
+	public const string LaterActsSwitch = "--period-type-mix-later-acts";
+	public static readonly bool LaterActsEnabled = Enabled && !ActBasisEnabled && SimulationArguments.Get().Contains(LaterActsSwitch);
+	/// <summary>True only while the opening rosters' own pool is being made.</summary>
+	internal static bool MakingOpeningRosters { get; set; }
+
 	public const int FirstYear = 1960;
 	/// <summary>No orchestral genre is ever more than this share orchestras, however thin the genres run.</summary>
 	public const float MaxInGenreOrchestraShare = .5f;
@@ -83,7 +91,12 @@ public static class PeriodArtistTypeMix {
 
 	private static float[] Row(int chartYear) {
 		float[][] table = ActBasisEnabled ? ActKeyframes : Keyframes;
-		return table[Math.Clamp(chartYear - FirstYear, 0, table.Length - 1)];
+		int i = Math.Clamp(chartYear - FirstYear, 0, table.Length - 1);
+		if (!LaterActsEnabled || MakingOpeningRosters) return table[i];
+		float[] act = (float[])ActKeyframes[i].Clone();
+		act[4] += Keyframes[i][5] - act[5];   // the band column holds the orchestras
+		act[5] = Keyframes[i][5];
+		return act;
 	}
 
 	/// <summary>The normalised five-type shares for a chart year, in <see cref="Order"/>. With orchestras on, the band

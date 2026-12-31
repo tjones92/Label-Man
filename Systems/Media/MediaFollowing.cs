@@ -15,7 +15,20 @@ public sealed class FollowingRegion {
 	public OpeningFollowingOrigin OpeningOrigin;
 	// Dictionary free-slot reuse is lost in JSON. Sum by cohort/region key so subsequent
 	// removals and insertions cannot change rounding (and programme allocation scores).
-	public float YoungTotal() { float t = 0f; foreach (var p in Young.OrderBy(p => p.Key)) t += p.Value; return t; }
+	public float YoungTotal() {
+		int n = Young.Count;
+		if (n == 0) return 0f;
+		if (n == 1) {
+			foreach (var p in Young) return p.Value;
+		}
+		Span<int> keys = n <= 32 ? stackalloc int[n] : new int[n];
+		int i = 0;
+		foreach (int k in Young.Keys) keys[i++] = k;
+		keys.Sort();
+		float t = 0f;
+		for (i = 0; i < n; i++) t += Young[keys[i]];
+		return t;
+	}
 }
 
 /// <summary>
@@ -67,8 +80,38 @@ public sealed class MediaFollowingState {
 		for (int f = 0; f < MediaFollowing.Families; f++) s += MediaFollowing.FamilyWeight[f] * Family[f];
 		return s;
 	}
-	public float YoungTotal() { float t = 0f; foreach (var p in Regions.OrderBy(p => p.Key, StringComparer.Ordinal)) t += p.Value.YoungTotal(); return t; }
-	public float AdultTotal() { float t = 0f; foreach (var p in Regions.OrderBy(p => p.Key, StringComparer.Ordinal)) t += p.Value.Adult; return t; }
+	[ThreadStatic] private static string[] regionKeyBuffer;
+
+	public float YoungTotal() {
+		int n = Regions.Count;
+		if (n == 0) return 0f;
+		if (n == 1) {
+			foreach (var p in Regions) return p.Value.YoungTotal();
+		}
+		string[] keys = regionKeyBuffer;
+		if (keys == null || keys.Length < n) keys = regionKeyBuffer = new string[Math.Max(n, 16)];
+		int i = 0;
+		foreach (string k in Regions.Keys) keys[i++] = k;
+		Array.Sort(keys, 0, n, StringComparer.Ordinal);
+		float t = 0f;
+		for (i = 0; i < n; i++) t += Regions[keys[i]].YoungTotal();
+		return t;
+	}
+	public float AdultTotal() {
+		int n = Regions.Count;
+		if (n == 0) return 0f;
+		if (n == 1) {
+			foreach (var p in Regions) return p.Value.Adult;
+		}
+		string[] keys = regionKeyBuffer;
+		if (keys == null || keys.Length < n) keys = regionKeyBuffer = new string[Math.Max(n, 16)];
+		int i = 0;
+		foreach (string k in Regions.Keys) keys[i++] = k;
+		Array.Sort(keys, 0, n, StringComparer.Ordinal);
+		float t = 0f;
+		for (i = 0; i < n; i++) t += Regions[keys[i]].Adult;
+		return t;
+	}
 }
 
 /// <summary>

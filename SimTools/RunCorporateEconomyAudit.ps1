@@ -34,7 +34,8 @@ $corporateFlags+=$ExtraFlags
 $corporateAssembly=Join-Path $corporateRoot '.godot/mono/temp/bin/Debug/Label Man.dll'
 $corporateHash=(Get-FileHash -LiteralPath $corporateAssembly).Hash
 $corporateManifest=[ordered]@{weeks=$Weeks;profile=$Profile;extraFlags=@($ExtraFlags);seeds=@($Seeds);modes=@($Modes);startedUtc=[datetime]::UtcNow.ToString('o');assemblySha256=$corporateHash;results=@()}
-$env:LABELMAN_WORKSTATION_GC='1'; $env:DOTNET_gcServer='0'; $env:DOTNET_GCHeapHardLimit='A0000000'
+. (Join-Path $PSScriptRoot 'AuditGcEnvironment.ps1')
+$env:DOTNET_GCHeapHardLimit='A0000000'
 foreach($corporateSeed in $Seeds){foreach($corporateMode in $Modes){
     if(Get-Process | Where-Object ProcessName -Match '^Godot|^Label Man$'){throw 'Another game is active.'}
     $corporateName="$RunTag-$corporateMode-$corporateSeed-$Weeks"

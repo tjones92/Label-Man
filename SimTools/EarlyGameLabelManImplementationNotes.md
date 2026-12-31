@@ -342,7 +342,7 @@ the home scene; the Pawn-Shop Owner's pledge is the label's pressed stock.
 - **Sources, all from the world or a named private person:** Ex-Musician, the man who runs a home-scene club (roadhouse
   if none), up to $500 ($400 roadhouse). Pawn-Shop Owner, a merchant lender against pressed stock, $600. Promo Man, the
   home town's jukebox operator (a real Op account), $500. Trade Insider, a private backer a trade contact introduced, $800.
-  Private names are keyed (`SceneRoomCharacter.PersonName`) and draw on no stream.
+  Private names are keyed (`People.Named`) and draw on no stream.
 - **The ask** is a 2h meeting in his hours (club owner from 2 p.m. at his room; the others 9-5 at the office). He reads a
   signed act, whether anything is recorded (master, acetate or release), and the completion budget (remaining route + two
   months' overhead, in fifties, floored at $300 and capped by his means). He never reads the hidden hook. The answer is

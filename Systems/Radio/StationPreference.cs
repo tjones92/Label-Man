@@ -27,7 +27,11 @@ public sealed class StationPreference {
         if (string.IsNullOrEmpty(r.artistId) || tier == SpinTier.None || localRank is < 1 or > 40) return;
         if (!rotations.TryGetValue(r.artistId,out var rows)) rotations[r.artistId] = rows = new();
         string master = ActExpectations.Master(r);
-        var s = rows.Find(x => x.master == master && x.format == format);
+        Support s = null;
+        for (int i = 0; i < rows.Count; i++) {
+            var x = rows[i];
+            if (x.format == format && x.master == master) { s = x; break; }
+        }
         if (s == null) {
             s = new Support { master = master, format = format, genre = r.primaryGenre, week = -1 };
             rows.Add(s);

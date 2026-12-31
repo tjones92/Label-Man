@@ -35,7 +35,7 @@ public partial class PlayerDesk : Node {
 	/// <summary>Called from the AI talent-market feed: remember a rival's notable signing for the paper.
 	/// Only a signing that actually landed counts, and only the most notable few are kept.</summary>
 	private void RecordRivalSigning(RosterManager.DailyTalentMarketAppointment appointment) {
-		if (appointment?.SelectedArtist == null || appointment.Label == null || appointment.Label.isPlayerOwned) return;
+		if (Label == null || appointment?.SelectedArtist == null || appointment.Label == null || appointment.Label.isPlayerOwned) return;
 		if (appointment.Outcome is not ("AcceptedUncontested" or "AcceptedArtistChoice")) return;
 		AILabel winner = appointment.WinnerLabelId == null || appointment.WinnerLabelId == appointment.Label.labelId
 			? appointment.Label
@@ -63,7 +63,8 @@ public partial class PlayerDesk : Node {
 				if (chart.Count >= PaperTopChartLines) {
 					paperChartWeek = week;
 					AddChartNews(charts, chart);
-					AddBreakoutNews(charts, chart);
+					if (TownSales.Enabled) AddBreakoutBox(charts);
+					else AddBreakoutNews(charts, chart);
 					AddLawsuitNews(chart);
 				}
 			}
@@ -93,6 +94,13 @@ public partial class PlayerDesk : Node {
 
 		RecordRuntimeData mine = chart.FirstOrDefault(record => record.baseRecord?.isPlayerOwned == true);
 		if (mine != null) tradeNews.Add($"Yours: \"{mine.baseRecord.title}\" (the diskery's current topside) is at #{mine.currentPosition}.");
+	}
+
+	/// <summary>--town-charts: the Breakouts box, singles doing well in one town that have never been on the Hot 100.</summary>
+	private void AddBreakoutBox(ChartManager charts) {
+		var lines = TradeCharts.Build(TradeChartKind.Breakouts, null, TimeManager.Instance?.CurrentDate ?? GameDate.StartDate).Rows
+			.Select(row => $"\"{row.Record.baseRecord.title}\" by {row.Record.baseRecord.artistName} ({row.Mark})").ToList();
+		if (lines.Count > 0) tradeNews.Add("BREAKOUTS: " + string.Join("; ", lines) + ".");
 	}
 
 	/// <summary>Regional breakouts among rival platters -- Cash Box subscribers see up to two sleeper tips per issue.</summary>

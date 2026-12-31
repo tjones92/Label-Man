@@ -207,15 +207,66 @@ public static partial class MediaOutletCatalog {
 
 	private static List<TvProgram> programs;
 	private static List<PressOutlet> press;
+	private static Dictionary<string, TvProgram> programsById;
+	private static Dictionary<string, PressOutlet> pressById;
+	private static Dictionary<PressFamily, List<string>> pressIdsByFamily;
+	private static Dictionary<string, List<string>> regionPaperIds;
+	private static Dictionary<string, List<string>> regionSpecialistPaperIds;
 	private static ulong builtForSeed;
 	/// <summary>Residency vehicles (§3.3.1), rebuilt from the media save and appended after the historical catalog.</summary>
 	private static List<TvProgram> vehicles = new();
 
 	public static IReadOnlyList<TvProgram> Programs { get { Ensure(); return programs; } }
 	public static IReadOnlyList<PressOutlet> Press { get { Ensure(); return press; } }
-	public static TvProgram Get(string id) => Programs.FirstOrDefault(p => p.Id == id);
+	public static TvProgram Get(string id) { Ensure(); return id != null && programsById.TryGetValue(id, out var p) ? p : null; }
 	public static IEnumerable<TvProgram> LocalProgramsIn(string cityId) =>
 		Programs.Where(p => p.HomeCityId == cityId || p.Syndication.Any(m => m.CityId == cityId));
+
+	private static void RebuildProgramIndex() {
+		var map = new Dictionary<string, TvProgram>(programs.Count, StringComparer.Ordinal);
+		foreach (TvProgram p in programs)
+			if (p?.Id != null) map.TryAdd(p.Id, p);
+		programsById = map;
+	}
+
+	private static void RebuildPressIndexes() {
+		var byId = new Dictionary<string, PressOutlet>(press.Count, StringComparer.Ordinal);
+		var byFamily = new Dictionary<PressFamily, List<string>>();
+		foreach (PressOutlet o in press) {
+			if (o?.Id == null) continue;
+			byId.TryAdd(o.Id, o);
+			if (!byFamily.TryGetValue(o.Family, out var list)) byFamily[o.Family] = list = new List<string>();
+			list.Add(o.Id);
+		}
+		pressById = byId;
+		pressIdsByFamily = byFamily;
+		regionPaperIds = null;
+		regionSpecialistPaperIds = null;
+	}
+
+	internal static IReadOnlyList<string> PressIds(PressFamily family) {
+		Ensure();
+		return pressIdsByFamily.TryGetValue(family, out var list) ? list : Array.Empty<string>();
+	}
+
+	internal static IReadOnlyList<string> RegionPaperIds(string regionId, bool specialistOnly) {
+		Ensure();
+		if (regionId == null) return Array.Empty<string>();
+		var cache = specialistOnly ? regionSpecialistPaperIds : regionPaperIds;
+		if (cache == null) {
+			cache = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+			foreach (PressOutlet o in press) {
+				if (o.HomeCityId == null) continue;
+				if (specialistOnly && o.Family != PressFamily.Specialist) continue;
+				string reg = DistanceModel.GetCityById(o.HomeCityId)?.parentRegionId;
+				if (reg == null) continue;
+				if (!cache.TryGetValue(reg, out var list)) cache[reg] = list = new List<string>();
+				list.Add(o.Id);
+			}
+			if (specialistOnly) regionSpecialistPaperIds = cache; else regionPaperIds = cache;
+		}
+		return cache.TryGetValue(regionId, out var found) ? found : Array.Empty<string>();
+	}
 
 	private static void Ensure() {
 		ulong seed = BandLife.WorldSeed;
@@ -232,6 +283,8 @@ public static partial class MediaOutletCatalog {
 		AddFictionalLocals();
 		press = BuildPress();
 		programs.AddRange(vehicles);
+		RebuildProgramIndex();
+		RebuildPressIndexes();
 	}
 
 	/// <summary>Replaces the residency vehicles on the dial (MediaResidencies.Vehicles), keeping the historical catalog.</summary>
@@ -242,6 +295,7 @@ public static partial class MediaOutletCatalog {
 		programs.RemoveAll(p => p.Vehicle);
 		vehicles = next;
 		programs.AddRange(vehicles);
+		RebuildProgramIndex();
 	}
 
 	private static GameDate D(int y, int m, int d) => new(y, m, d);
@@ -436,8 +490,6 @@ public static partial class MediaOutletCatalog {
 
 	private static readonly string[] LocalShowNames = { "Teen Time", "Dance Party", "Record Hop", "Bandstand Matinee", "Saturday Hop", "Teen Beat Club",
 		"After School Hop", "The Platter Party", "Hi-Fi Club", "The Dance Line", "Spin Time", "Teen Town" };
-	private static readonly string[] LocalHostFirst = { "Jerry", "Bob", "Dale", "Ray", "Hal", "Bill", "Jack", "Don", "Art", "Lee", "Ron", "Gene" };
-	private static readonly string[] LocalHostLast = { "Kane", "Dawson", "Marsh", "Tully", "Brenner", "Crowell", "Fisk", "Hollis", "Lacey", "Mercer", "Pryor", "Stroud" };
 
 	private static void AddFictionalLocals() {
 		// Only a documented dance show displaces the fictional one; a country hour or a talk show in the same town doesn't.
@@ -472,8 +524,7 @@ public static partial class MediaOutletCatalog {
 		string key = "local|" + city + "|" + index;
 		float U(string purpose) => MediaAtmosphere.Unit(key + "|" + purpose);
 		string name = LocalShowNames[(int)(U("name") * LocalShowNames.Length) % LocalShowNames.Length];
-		string host = LocalHostFirst[(int)(U("host-first") * LocalHostFirst.Length) % LocalHostFirst.Length] + " " +
-			LocalHostLast[(int)(U("host-last") * LocalHostLast.Length) % LocalHostLast.Length];
+		string host = People.Named($"{BandLife.WorldSeed}|{key}|host", "broadcast", city, young: true).Full;
 		int channel = new[] { 2, 4, 5, 7, 8, 9, 11, 13 }[(int)(U("channel") * 8) % 8];
 		bool saturday = U("day") < 0.4f;
 		int startYear = U("start") < 0.65f ? 1958 : 1960 + (int)(U("start-year") * 4);
@@ -608,8 +659,16 @@ public static partial class MediaOutletCatalog {
 		return list;
 	}
 
-	public static PressOutlet GetPress(string id) => Press.FirstOrDefault(p => p.Id == id);
+	public static PressOutlet GetPress(string id) { Ensure(); return id != null && pressById.TryGetValue(id, out var p) ? p : null; }
 
 	/// <summary>Probe hook: forget the seed-keyed build so a different seed rebuilds it.</summary>
-	internal static void Reset() { programs = null; press = null; }
+	internal static void Reset() {
+		programs = null;
+		press = null;
+		programsById = null;
+		pressById = null;
+		pressIdsByFamily = null;
+		regionPaperIds = null;
+		regionSpecialistPaperIds = null;
+	}
 }

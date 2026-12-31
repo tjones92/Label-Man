@@ -209,9 +209,18 @@ public static class PhysicalPressingInventory {
 	}
 	public static void Validate(RecordRuntimeData record) {
 		var s = record.physicalInventory;
-		if (s == null || s.Warehouse < 0 || s.OrderUnits < 0 || record.regionalData.Values.Any(r => r.unitsInStores < 0 || r.pendingLaunchStock < 0)
-			|| (long)record.unitsPressed != (long)s.OpeningUnits + s.Received || ReconciliationDelta(record) != 0
-			|| (long)s.Shipped - s.SaleableReturns - s.HeldReturns - s.Damaged - record.pressingBookSold - s.DistributedWrittenOff != Distributed(record))
+		if (s == null || s.Warehouse < 0 || s.OrderUnits < 0)
+			throw new InvalidOperationException($"Physical inventory failed reconciliation: {record.baseRecord.recordId}.");
+		int distributed = 0;
+		foreach (var r in record.regionalData.Values) {
+			if (r.unitsInStores < 0 || r.pendingLaunchStock < 0)
+				throw new InvalidOperationException($"Physical inventory failed reconciliation: {record.baseRecord.recordId}.");
+			distributed = checked(distributed + checked(r.unitsInStores + r.pendingLaunchStock));
+		}
+		long totalReceived = (long)s.OpeningUnits + s.Received;
+		long reconciliationDelta = totalReceived - record.pressingBookSold - s.Warehouse - distributed - s.Promos - s.Damaged - s.WrittenOff;
+		if ((long)record.unitsPressed != totalReceived || reconciliationDelta != 0
+			|| (long)s.Shipped - s.SaleableReturns - s.HeldReturns - s.Damaged - record.pressingBookSold - s.DistributedWrittenOff != distributed)
 			throw new InvalidOperationException($"Physical inventory failed reconciliation: {record.baseRecord.recordId}.");
 	}
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text.Json.Serialization;
 
 /// <summary>
 /// One release's follower demand (CelebrityFanbaseDesign.md §2.4): the act's followers by region at launch, turned into
@@ -19,6 +20,14 @@ public sealed class FollowerLaunch {
 	public bool Stocked;
 	// Telemetry: units asked for, units the physical stock let through, and advance copies stocked.
 	public double Asked, Granted, StockedUnits;
+	// A waiting book (FollowerPatience); null and 0 for the ordinary three-week one.
+	/// <summary>The young followers' part of <see cref="Intent"/> by region.</summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, float> YoungIntent;
+	/// <summary>Weeks by which half the young and half the adults have bought, and the weeks the book stays open.</summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public float YoungHalf, AdultHalf;
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int OpenWeeks;
+	/// <summary>The act's returning buyers were left out of this book, so their own demand isn't netted from it.</summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool FansApart;
 }
 
 /// <summary>
@@ -155,6 +164,7 @@ public static class MediaFollowerDemand {
 			throw new ArgumentException($"{CausalSwitch} is an economic writer; it requires {MediaAtmosphere.CausalSwitch}.");
 		if ((causal || shadow) && !MediaFollowing.Active)
 			throw new ArgumentException($"Follower demand reads followings; it requires {MediaFollowing.ObserveSwitch}.");
+		FollowerPatience.Configure(arguments, causal && !noPurchaseIntent);
 		configured = true;
 	}
 
@@ -165,6 +175,7 @@ public static class MediaFollowerDemand {
 		SinglesFrontLoaded = SinglesRecruitFromNewBuyers = AlbumsRecruitFromNewBuyers = false;
 		ColdAdultYear = 0f;
 		AlbumCasualShare = 0f; AlbumCasualWeeks = 3;
+		FollowerPatience.SetForChecks();
 	}
 
 	internal static void SetColdAdultYearForChecks(float rate) => ColdAdultYear = rate;
