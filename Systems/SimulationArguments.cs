@@ -476,7 +476,8 @@ public static class SimulationArguments {
         "--rack-soundtrack-fade",
         "--soundtrack-blockbuster-appeal=0.86",
         "--soundtrack-blockbuster-renews",
-        "--opening-soundtrack-spent=0.2",
+        // 2026-12-31: 0.05, not 0.2, so 1960 has about Billboard's share of soundtracks (SoundtrackBlockbusterNotes.md).
+        "--opening-soundtrack-spent=0.05",
         "--rack-proven-catalogue=50:1",
         // 2026-12-24: the player's singles draw a public reception and live in the local systems rivals do
         // (TownHitsDesign.md phase 1). AI-only runs are unaffected. Controls: --no-player-local-reach, and
@@ -503,6 +504,9 @@ public static class SimulationArguments {
         // 2026-12-25 (SoundtrackBlockbusterNotes.md): a giant soundtrack is equally likely in any year, so one can arrive in
         // 1965. It sets the odds only: one 2026-12-25 decade drew all three in 1963, the other drew one, in 1960. Control: --soundtrack-blockbuster-pace=0.
         "--soundtrack-blockbuster-pace=0.3",
+        // 2026-12-31 (SoundtrackBlockbusterNotes.md): a blockbuster's demand halves in three years, not four to five, so the
+        // opening one leaves the top 10. One 182-week seed. Control: --soundtrack-blockbuster-fade=0 --opening-soundtrack-spent=0.2.
+        "--soundtrack-blockbuster-fade=0.9955",
         // 2026-12-23 (LiveTouringDirective.md Phase 1): the player's acts learn from work as they do it. Touches only the
         // player's acts. Control: --no-musician-work.
         "--musician-work",
