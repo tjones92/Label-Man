@@ -20,10 +20,21 @@ public static class SceneRoomProgrammes {
     public const string HopSwitch = "--teen-hops";
     /// <summary>Teen dances are rooms of their own. Needs the programmes, which say what every other room gives up.</summary>
     public static bool TeenHops { get; private set; }
+    public const string CentresSwitch = "--town-centres-play-their-own";
+    /// <summary>Uses <see cref="Centres"/>' lines for New Orleans and Nashville. Off by default. The author's blind test (2026-12-31) could not
+    /// tell either town: New Orleans clubs played 3% jazz and Nashville's sets were 16% country, with half its acts country.</summary>
+    public static bool CentresPlayTheirOwn { get; private set; }
+    public const string HallSwitch = "--hall-keeps-dances";
+    /// <summary>The nights the community hall's teen dances leave go to grown-up dances. Off by default, and then they are shared out over
+    /// whatever is left, which made a 10% gospel share half of Minneapolis's hall. Needs the teen hops.</summary>
+    public static bool HallKeepsDances { get; private set; }
     public static void Configure(IEnumerable<string> arguments) {
         var args = arguments.ToArray();
         Enabled = LocalScenes.RoomRotation && args.Contains(Switch, StringComparer.Ordinal);
         TeenHops = Enabled && args.Contains(HopSwitch, StringComparer.Ordinal);
+        CentresPlayTheirOwn = Enabled && args.Contains(CentresSwitch, StringComparer.Ordinal);
+        HallKeepsDances = TeenHops && args.Contains(HallSwitch, StringComparer.Ordinal);
+        current = null;
     }
 
     /// <summary>A kind of music a booker thinks in. Later styles join the one whose rooms they took over.</summary>
@@ -86,19 +97,34 @@ public static class SceneRoomProgrammes {
         ["seattle"] = "club: rb 35, ro 30, ja 25, so 5, bl 5 | hall: ro 60, tp 20, rb 10, go 10 | road: co 85, ro 15 | hop: ro 65, rb 20, tp 15",
         ["portland"] = "club: ja 35, rb 30, ro 25, bl 10 | hall: ro 55, tp 20, go 15, co 10 | road: co 80, ro 20 | hop: ro 65, rb 20, tp 15"
     };
-    private static readonly Dictionary<string, (Music Music, float Share)[]> programmes = Build(false), programmesWithHops = Build(true);
+    /// <summary>Rooms these towns book differently with <see cref="CentresSwitch"/>; the rest of the town's line stands. Judgement.</summary>
+    private static readonly Dictionary<string, string> Centres = new(StringComparer.Ordinal) {
+        ["new_orleans"] = "club: rb 55, ja 20, bl 10, so 10, ro 5",
+        ["nashville"] = "club: rb 45, co 20, so 12, bl 13, ro 5, ja 5 | listening: co 55, st 20, ja 15, ez 10"
+    };
+    /// <summary>The programmes under the switches now set; <see cref="Configure"/> clears them.</summary>
+    private static Dictionary<string, (Music Music, float Share)[]> current;
+    /// <summary>Plains, mountain and Northwest towns, whose grown-up dances are half country (country dance halls in the directive's §6
+    /// venue table; the half is judgement). Elsewhere a dance band plays standards.</summary>
+    private static readonly HashSet<string> CountryDances = new(StringComparer.Ordinal) {
+        "minneapolis", "omaha", "denver", "salt_lake_city", "billings", "albuquerque", "phoenix", "seattle", "portland" };
     /// <summary>What a room keeps once the town has a hop: the community hall gives up its record hop (rock and roll and teen singers) and
     /// half its vocal groups, and the club two thirds of its rock and roll. The rest of the night is shared out as before.</summary>
-    private static (Music, float)[] GiveToTheHop(SceneRoomKind kind, (Music Music, float Share)[] shares) {
+    private static (Music, float)[] GiveToTheHop(SceneRoomKind kind, (Music Music, float Share)[] shares, string dancesIn) {
         float Kept(Music m) => (kind, m) switch {
             (SceneRoomKind.CommunityHall, Music.Rock or Music.TeenPop) => 0f, (SceneRoomKind.CommunityHall, Music.DooWop) => .5f,
             (SceneRoomKind.Club, Music.Rock) => 1f / 3, _ => 1f
         };
         var kept = shares.Select(p => (p.Music, Share: p.Share * Kept(p.Music))).Where(p => p.Share > 0).ToArray();
+        if (kind == SceneRoomKind.CommunityHall && dancesIn != null) {
+            float freed = shares.Where(p => p.Music is Music.Rock or Music.TeenPop).Sum(p => p.Share), country = CountryDances.Contains(dancesIn) ? freed / 2 : 0;
+            kept = kept.Append((Music: Music.Standards, Share: freed - country)).Append((Music: Music.Country, Share: country))
+                .GroupBy(p => p.Music).Select(g => (Music: g.Key, Share: g.Sum(p => p.Share))).Where(p => p.Share > 0).ToArray();
+        }
         float total = kept.Sum(p => p.Share);
         return kept.Select(p => (p.Music, p.Share / total)).ToArray();
     }
-    private static Dictionary<string, (Music, float)[]> Build(bool hops) {
+    private static Dictionary<string, (Music, float)[]> Build(bool hops, bool centres, bool dances) {
         static Dictionary<string, (Music, float)[]> Parse(string text) => text.Split('|').Select(part => part.Split(':')).ToDictionary(p => p[0].Trim(),
             p => p[1].Split(',').Select(entry => entry.Trim().Split(' ')).Select(e => (Code(e[0]), float.Parse(e[1], System.Globalization.CultureInfo.InvariantCulture) / 100f)).ToArray());
         static Music Code(string code) => code switch {
@@ -113,12 +139,14 @@ public static class SceneRoomProgrammes {
                 SceneRoomKind.CommunityHall => "hall", SceneRoomKind.TeenHop => "hop", _ => "road" };
             var town = Towns.TryGetValue(room.PlaceId, out string text) ? Parse(text) : defaults;
             var shares = town.TryGetValue(kind, out var own) ? own : defaults[kind];
-            all[room.Id] = hops ? GiveToTheHop(room.Kind, shares) : shares;
+            if (centres && Centres.TryGetValue(room.PlaceId, out string changed) && Parse(changed).TryGetValue(kind, out var better)) shares = better;
+            all[room.Id] = hops ? GiveToTheHop(room.Kind, shares, dances ? room.PlaceId : null) : shares;
         }
         return all;
     }
     /// <summary>The room's 1960 shares as written, summing to 1.</summary>
-    internal static IReadOnlyList<(Music Music, float Share)> Written(string roomId) => (TeenHops ? programmesWithHops : programmes).TryGetValue(roomId, out var p) ? p : Array.Empty<(Music, float)>();
+    internal static IReadOnlyList<(Music Music, float Share)> Written(string roomId) =>
+        (current ??= Build(TeenHops, CentresPlayTheirOwn, HallKeepsDances)).TryGetValue(roomId, out var p) ? p : Array.Empty<(Music, float)>();
 
     /// <summary>How far a music's national audience has moved since 1960, held to a third and to three times: rooms change hands
     /// more slowly than charts.</summary>

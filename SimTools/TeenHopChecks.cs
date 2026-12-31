@@ -55,6 +55,12 @@ public static class TeenHopChecks {
                 float Now(SceneRoomProgrammes.Music m) => written.Where(p => p.Music == m).Sum(p => p.Share);
                 float Was(SceneRoomProgrammes.Music m) => oldShares[r.Id].GetValueOrDefault(m);
                 const SceneRoomProgrammes.Music Rock = SceneRoomProgrammes.Music.Rock, TeenPop = SceneRoomProgrammes.Music.TeenPop;
+                if (r.Kind == SceneRoomKind.CommunityHall && SceneRoomProgrammes.HallKeepsDances) {
+                    float freed = Was(Rock) + Was(TeenPop);
+                    Check(Math.Abs(Now(SceneRoomProgrammes.Music.Standards) + Now(SceneRoomProgrammes.Music.Country)
+                        - (freed + Was(SceneRoomProgrammes.Music.Standards) + Was(SceneRoomProgrammes.Music.Country)) / (1 - Was(SceneRoomProgrammes.Music.DooWop) / 2)) < .001f, $"{r.Id}'s teen nights go to grown-up dances");
+                    Check(Now(SceneRoomProgrammes.Music.Gospel) <= Was(SceneRoomProgrammes.Music.Gospel) * 1.25f + .001f, $"{r.Id} doesn't turn to gospel because the kids left");
+                }
                 if (r.Kind == SceneRoomKind.CommunityHall) Check(Now(Rock) == 0 && Now(TeenPop) == 0, $"{r.Id} leaves rock and roll and teen pop to the hop");
                 else if (r.Kind == SceneRoomKind.Club) Check(Was(Rock) == 0 ? Now(Rock) == 0 : Now(Rock) < Was(Rock), $"{r.Id} plays less rock and roll than before");
                 else Check(SceneRoomProgrammes.AllMusic.All(m => Math.Abs(Now(m) - Was(m)) < 1e-6f), $"{r.Id} is untouched");

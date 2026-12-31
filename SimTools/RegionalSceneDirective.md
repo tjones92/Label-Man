@@ -607,9 +607,22 @@ sets 31%; gospel 41% of hall sets; no town without a station; New York Latin act
 seed (6006, 19 and 11), about where it stood before hops (9.4 and 5.3). Still a little over the target. Stronger hop settings add nothing: what is left is the clubs. Turning every
 booker's ear down to .4 only took off half an act, so it was left alone.
 
-**The real test, passed.** A week of bills from ten towns with the names removed (`blind.py`): ten of ten placed in each of two worlds, by Claude, who knew the design. A
+**The first blind test.** A week of bills from ten towns with the names removed (`blind.py`): ten of ten placed in each of two worlds, by Claude, who knew the design. A
 cold scorer that has only read the other seven worlds' bills (`blindscore.py`) places 88% of the ten (chance 10%) and 67% of all 31 (chance 3%). It mixes up neighbours: Chicago
-and Detroit, Cleveland and St. Louis, Philadelphia and Pittsburgh, Washington and Baltimore. A person who doesn't know the design should still try it.
+and Detroit, Cleveland and St. Louis, Philadelphia and Pittsburgh, Washington and Baltimore. The author then took it (2026-12-31, new seed 47291) and placed **4 of 10**: San Antonio, New York, Billings and Memphis. So a scorer telling towns apart does not mean a person can.
+
+**`--town-centres-play-their-own`** (2026-12-31, off by default, `SceneRoomProgrammes.Centres`). New Orleans clubs book jazz 20 and R&B 55 (5 and 70); Nashville's clubs country 20 and R&B 45 (0 and
+60), its listening room country 55 (25). Seven paired openings: New Orleans club jazz 2.9 to 14.8% (+11.9 +/- 2.2), Nashville country 16.1 to 27.9% of all sets (+11.8 +/- 1.2, first of 31). No other
+town's bill moved. Off is byte for byte the same. No longer run and no second blind test yet.
+
+**Audit of every town's shares** (same day, `audit.py`, `shortage.py`, `placewhy.py`). (1) `GiveToTheHop` scaled up what the teen dances left, so a small share became the night: Minneapolis's hall was
+written gospel 10 and set to 50. Fixed by the switch below. (2) Rooms fill as set until a town wants about three sets a fortnight per resident act of that music; past that they fill 61%. About 83 acts in the
+right towns would clear it, 48 of them jazz in 17 towns. Not fixed. (3) Shares to revisit: Los Angeles's listening room uses the default 30 jazz; Seattle's coffeehouse is set to lead with jazz; Miami's hall
+is mostly Latin in January 1960.
+
+**`--hall-keeps-dances`** (2026-12-31, off by default). The nights the teen dances leave stay dances, for grown-ups: standards, and half country in the plains, mountain and Northwest towns *(judgement)*. Seven
+paired openings: standards 0 to 30% of hall sets, gospel 41 to 31% (-10.0 +/- 1.3; the target in §9 is 40), weak hall sets 59 to 56%. Phoenix's hall, dark nearly every week, now fills. 1% of sets in other
+rooms change, as acts move. Off is byte for byte the same. Kansas City, Dallas and Cincinnati still can't fill their gospel, and Phoenix and Albuquerque have no Tex-Mex acts to speak of. No longer run yet.
 
 **With 4b and 4c both on** (`both2`, 8 seeds): Detroit's ten days 8.9 Capable+ and 4.5 Promising+, inside the target for the first time (by seed 4 to 14 and 1 to 7), Strong
 1.6 (2.5). 4b alone leaves them alone (10.9 and 5.9); the labels' better ears take the difference. Overlap 73%, distance 21%, weak sets 33%, gospel 40% of hall sets.

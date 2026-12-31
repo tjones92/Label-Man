@@ -32,6 +32,8 @@ public partial class ChartAuditRunner {
                 writer.WriteLine(FormattableString.Invariant($"{row.RoomId},{room.PlaceId},{room.Kind},{SceneLiveEconomics.Terms(room.Kind)},{SceneLiveEconomics.Calibrated},{row.Year},{row.Capacity},{row.Admission},{row.Bills},{row.Sets},{row.Attendance},{row.Receipts},{row.ActPay},{row.PlayerNights}"));
             }
         }
+        // Every town's next fortnight and resident acts with their music, for SimTools/RegionalSceneDirective.md's supply audit.
+        if (phase == "end") DetroitBillsProbe.Write(dir, runName, TimeManager.Instance.CurrentDate);
         GD.Print($"SCENE_ROOM_CENSUS phase={phase} bills={state.Bills.Count} completed={state.CompletedPerformances} workRows={state.Work.Count} duplicateBills={duplicateBills} personConflicts={conflicts} remoteDays={remoteDays} capacityErrors={badCounts}");
         if (conflicts + remoteDays + duplicateBills + badCounts != 0) throw new InvalidOperationException("Scene room census integrity failed.");
     }
