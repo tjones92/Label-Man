@@ -1039,6 +1039,7 @@ public partial class PlayerDesk : Node {
 			message = "The station couldn't take the arrangement.";
 			return new CallOutcome(CallOutcomeKind.PayolaUnavailable, RolodexApproach.OfferPayola, call.objection, call.fallbackObjection, counter, wasBluff, RecordId: c.baseRecord.recordId, Reason: "unavailable");
 		}
+		MarkPlayerPayolaPlaced();
 		Label.cashReserves -= budget;
 		Label.monthlyExpenses += budget;
 		BookConvictionSingleCost(c.baseRecord.recordId, budget);

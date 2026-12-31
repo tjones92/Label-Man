@@ -111,7 +111,7 @@ public partial class PlayerDesk {
 				string text = $"Your platters are moving {totalUnits:N0} copies. You can keep the diskery lean at 15 hands or staff up to push the hot streak harder (STAFF → LEGAL).";
 				AddOfficePaper("Boom-time expansion", text);
 				Note(text);
-				FlagSkipStop("Hit boom: staff up or stay lean?", EventType.Reminder);
+				FlagDawnPrompt("Hit boom: staff up or stay lean?", EventType.Reminder, "lifecycle_boom");
 			}
 		}
 
@@ -126,7 +126,7 @@ public partial class PlayerDesk {
 					: "Your partner balked at the cash burn and locked the minute book until you agree on a direction.";
 				AddOfficePaper("Partner deadlock", lc.PartnerDeadlockReason);
 				Note(lc.PartnerDeadlockReason);
-				FlagSkipStop("Partner deadlock in the front office", EventType.Reminder);
+				FlagDawnPrompt("Partner deadlock in the front office", EventType.Reminder, "lifecycle_deadlock");
 			}
 		}
 
@@ -140,7 +140,7 @@ public partial class PlayerDesk {
 				string text = "Your doctor ordered you off the switchboard. Running the diskery at full tilt has caught up with you (STAFF → LEGAL).";
 				AddOfficePaper("Doctor's orders", text);
 				Note(text);
-				FlagSkipStop("Doctor's orders: step back or push through", EventType.Reminder);
+				FlagDawnPrompt("Doctor's orders: step back or push through", EventType.Reminder, "lifecycle_illness");
 			}
 		}
 

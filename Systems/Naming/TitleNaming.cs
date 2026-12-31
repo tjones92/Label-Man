@@ -52,7 +52,10 @@ public sealed class TitleNaming {
 	private static string WorldBucket(int holder) => "song|world" + (holder == 1 ? "" : "|" + holder);
 
 	/// <summary>How many songs in the world may share this title before generation avoids it.</summary>
-	public static int WorldLimit(string title) => title.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length == 1 ? MaxHolders : 1;
+	public static int WorldLimit(string title) {
+		var words = title.AsSpan().Trim(' ');
+		return !words.IsEmpty && !words.Contains(' ') ? MaxHolders : 1;
+	}
 
 	private bool WorldFull(string title) => Engine.IsTaken(WorldBucket(WorldLimit(title)), title);
 

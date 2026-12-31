@@ -221,6 +221,7 @@ internal static partial class CellExposure {
 			throw new ArgumentException(ResponseSwitch + " requires " + Switch + " and " + FanAttachment.RungResponseSwitch + ".");
 		LearnRate = DefaultLearnRate;
 		notes.Clear(); listening.Clear(); dayparts.Clear(); buyerPeopleCache.Clear(); groupPersonsCache.Clear();
+		affinityShares.Clear();
 		formatFitTable = new float[GenreCount * FormatCount];
 		Array.Fill(formatFitTable, float.NaN);
 		settles = cellUpdates = 0; playsSum = 0; playsCount = 0;
@@ -351,6 +352,10 @@ internal static partial class CellExposure {
 		// --cell-night: the night stations' rotations come from their home regions' notes, and reach regions where the act
 		// may have no note of its own.
 		int month = TimeManager.Instance?.CurrentDate.month ?? 1;
+		if (affinityMonth != (year, month)) {
+			affinityShares.Clear();
+			affinityMonth = (year, month);
+		}
 		var sky = Night ? SkyRotations(year, month, network) : null;
 		settleKeys.Clear();
 		settleKeys.AddRange(notes.Keys);

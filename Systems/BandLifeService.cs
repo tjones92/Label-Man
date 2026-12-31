@@ -1172,6 +1172,43 @@ public static class BandLifeService {
 		return 1.0 - Math.Pow(1.0 - term, 1.0 / (weekly ? 104.0 : 2.0));
 	}
 
+	/// <summary>A drafted member of one of the player's acts died in service (only under --enable-service-deaths). The world-events
+	/// card brings the player the news.</summary>
+	public static Action<SimulatedArtist, Musician, int> OnPlayerServiceDeath;
+
+	/// <summary>One man's death in service: his state, the act's history and line-up, and the news.</summary>
+	internal static void RecordServiceDeath(Musician m, SimulatedArtist old, bool inPool, int year, int week, BandLifeAnnualSummary summary) {
+		m.lifeState = MemberLifeState.Deceased;
+		m.isActive = false;
+		m.deathYear = year;
+		m.deathChannel = DeathChannel.Service;
+		m.lifeStateUntilWeek = 0;
+		if (summary != null) summary.deathsByChannel[(int)DeathChannel.Service]++;
+		if (old != null) {
+			old.careerEvents ??= new List<string>();
+			old.careerEvents.Add($"{year}: {m.FullName} killed in service");
+			if (!inPool) {
+				old.alumni ??= new List<AlumniRecord>();
+				old.alumni.Add(new AlumniRecord {
+					personId = m.personId, name = m.FullName, role = m.primaryRole, joinedYear = m.joinedYear,
+					leftYear = year, reason = "Killed in service", departureKind = DepartureKind.Death,
+					wasLeadVocalist = m.isLeadVocalist, wasWriter = m.isPrimaryWriter
+				});
+				GroupWriterRealism.OnPresenceChanged(old);
+				AfterLineupChange(old, year, 0f);
+			}
+		}
+		// Emit BEFORE taking from PersonPool so PlayerDesk.OnBandLifeSignal can resolve the person record.
+		Emit(new BandLifeEvent {
+			year = year, week = week, artistId = old?.artistId, stageName = old?.stageName,
+			personId = m.personId, personName = m.FullName, eventType = "departure",
+			kind = DepartureKind.Death, channel = DeathChannel.Service, detail = "service",
+			applied = true, playerOwned = old?.isPlayerOwned == true
+		});
+		if (inPool) PersonPool.Take(m.personId);
+		if (old?.isPlayerOwned == true) OnPlayerServiceDeath?.Invoke(old, m, year);
+	}
+
 	/// <summary>Rolls keyed service-death hazards for every drafted man (both dormant on-roster voices and men held in
 	/// PersonPool). Runs BEFORE ReturnDraftees / ReturnAway so a dead draftee is never returned to the lineup.</summary>
 	internal static int CheckServiceDeaths(int year, int week, BandLifeAnnualSummary summary) {
@@ -1187,44 +1224,16 @@ public static class BandLifeService {
 			string key = weekly ? $"{m.personId}|service-death|w|{week}" : $"{m.personId}|service-death|y|{year}";
 			return BandLife.ChanceFine(key, hazard);
 		}
-		void Record(Musician m, SimulatedArtist old, bool inPool) {
-			m.lifeState = MemberLifeState.Deceased;
-			m.isActive = false;
-			m.deathYear = year;
-			m.deathChannel = DeathChannel.Service;
-			m.lifeStateUntilWeek = 0;
-			if (summary != null) summary.deathsByChannel[(int)DeathChannel.Service]++;
-			deaths++;
-			if (old != null) {
-				old.careerEvents ??= new List<string>();
-				old.careerEvents.Add($"{year}: {m.FullName} killed in service");
-				if (!inPool) {
-					old.alumni ??= new List<AlumniRecord>();
-					old.alumni.Add(new AlumniRecord {
-						personId = m.personId, name = m.FullName, role = m.primaryRole, joinedYear = m.joinedYear,
-						leftYear = year, reason = "Killed in service", departureKind = DepartureKind.Death,
-						wasLeadVocalist = m.isLeadVocalist, wasWriter = m.isPrimaryWriter
-					});
-					GroupWriterRealism.OnPresenceChanged(old);
-					AfterLineupChange(old, year, 0f);
-				}
-			}
-			// Emit BEFORE taking from PersonPool so PlayerDesk.OnBandLifeSignal can resolve the person record.
-			Emit(new BandLifeEvent {
-				year = year, week = week, artistId = old?.artistId, stageName = old?.stageName,
-				personId = m.personId, personName = m.FullName, eventType = "departure",
-				kind = DepartureKind.Death, channel = DeathChannel.Service, detail = "service",
-				applied = true, playerOwned = old?.isPlayerOwned == true
-			});
-			if (inPool) PersonPool.Take(m.personId);
-		}
 		if (ArtistManager.Instance != null)
 			foreach (SimulatedArtist a in ArtistManager.Instance.GetAllArtists().OrderBy(x => x.artistId, StringComparer.Ordinal))
 				if (a?.members != null)
 					foreach (Musician m in a.members.OrderBy(x => x.personId, StringComparer.Ordinal).ToList())
-						if (Dies(m)) Record(m, a, inPool: false);
+						if (Dies(m)) { RecordServiceDeath(m, a, inPool: false, year, week, summary); deaths++; }
 		foreach (PooledPerson p in PersonPool.Ordered().ToList())
-			if (Dies(p.person)) Record(p.person, p.lastArtistId != null ? ArtistManager.Instance?.GetArtist(p.lastArtistId) : null, inPool: true);
+			if (Dies(p.person)) {
+				RecordServiceDeath(p.person, p.lastArtistId != null ? ArtistManager.Instance?.GetArtist(p.lastArtistId) : null, inPool: true, year, week, summary);
+				deaths++;
+			}
 		return deaths;
 	}
 

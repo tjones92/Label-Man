@@ -59,10 +59,27 @@ public static class ActGenreAnchorChecks {
             item.GenreBrief.Selection.Genre == Genre.RnB, "New hit changes the next proposal only");
         item.GenreBrief.year = 1960;
         var booked = new System.Collections.Generic.Dictionary<Genre, int> { [Genre.RnB] = 2 };
-        int Needed() => ActProjectBrief.Outstanding(new[] { Genre.RnB }, new[] { item }, booked, 1960).Length;
+        var slate = new ReleaseProgrammeState();
+        slate.Items.Add(item);
+        int Needed() => ActProjectBrief.Outstanding(new[] { Genre.RnB }, slate, booked, 1960).Length;
         Check(Needed() == 0 && booked[Genre.RnB] == 2, "A pending third project reserves the floor without booking supply");
         item.State = ReleaseSlateState.Cancelled;
         Check(Needed() == 1, "Cancellation releases the reservation");
+        var late = new ReleaseSlateItem { ArtistId = "second", LabelId = "l" };
+        slate.Items.Add(late);
+        Check(Needed() == 1, "Appended slot has no brief yet");
+        late.GenreBrief = item.GenreBrief;
+        slate.BriefAssigned(late);
+        Check(Needed() == 0 && slate.BelowGenreFloor(Genre.RnB, 1961, 2), "A brief holds its own year only");
+        late.PreparedWeek = 3;
+        Check(Needed() == 1, "Preparing a recording frees the hold");
+        late.MaterialSearch = new() { Professional = true, SupplierId = "s", State = ProgrammeMaterialState.Pending };
+        slate.SupplierAssigned(late);
+        Check(slate.SupplierPending("s") && !slate.SupplierPending("other"), "A pending search reserves one supplier");
+        slate.Items.Touch();
+        Check(slate.SupplierPending("s"), "Reindexing preserves pending work");
+        late.MaterialSearch.State = ProgrammeMaterialState.Ready;
+        Check(!slate.SupplierPending("s"), "Delivery frees the supplier");
         var tied = new SimulatedArtist { primaryGenre = Genre.Folk };
         var reversed = new SimulatedArtist { primaryGenre = Genre.Folk };
         foreach (Genre g in new[] { Genre.Country, Genre.Jazz })

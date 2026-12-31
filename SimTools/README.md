@@ -316,7 +316,9 @@ diagnostic streams. Use a fresh run and output-world name each time. World
 bookmarks live in `SimLogs/worlds`; their creation flags and date are retained.
 
 `compare_simulation_benchmarks.py SimLogs/BEFORE SimLogs/AFTER` checks every
-non-timing CSV, including empty/missing streams. Add `--before-world PATH
+non-timing CSV and JSONL file, including empty or missing streams. Add
+`--check-work` to compare work counts in each profile window. See
+[Decade runtime](DecadeRuntime.md) for the 522-week benchmark. Add `--before-world PATH
 --after-world PATH` to also hash and compare the complete decompressed saves.
 Pass `--output SimLogs/RESULT.json` to retain evidence. A resumed control must
 resume the same world as its treatment: loading reseeds the global RNG, so its

@@ -266,7 +266,9 @@ public partial class PlayerDesk {
 			case "departure-dissolves": {
 				Musician gone = m ?? PersonPoolOrRegistry(e.personId);
 				if (e.kind == DepartureKind.Death && e.channel == DeathChannel.Substance) SubstanceComesOut(a, gone);
-				if (e.kind == DepartureKind.Death)
+				// A death in service comes by the world-events card (OnWorldEventPlayerServiceDeath), so it isn't told twice.
+				if (e.kind == DepartureKind.Death && e.channel == DeathChannel.Service && worldEventServiceDeathAttached) { }
+				else if (e.kind == DepartureKind.Death)
 					Queue(a, gone, BandVisitKind.Death, StrainCause.Burnout, fill: v => { v.channel = e.channel; v.departureKind = e.kind; });
 				else if (e.kind == DepartureKind.Service)
 					Queue(a, gone, BandVisitKind.LifeEvent, StrainCause.Outsider, fill: v => { v.lifeEvent = "drafted"; v.departureKind = e.kind; });

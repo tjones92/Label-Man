@@ -29,17 +29,10 @@ public partial class PlayerDeskPanel {
 			row.AddChild(ask);
 		}
 		if (paper.BuyOut > 0f) {
-			var sell = Btn("SELL THEM THE LABEL");
-			sell.CustomMinimumSize = new Vector2(200, 40);
-			sell.Pressed += () => {
-				var confirm = PaperModal.Open(this, "SELL THE LABEL?", 640);
-				confirm.AddText($"{distributor} pays ${paper.BuyOut:N0} for the name, the masters and the contracts." +
-					(desk.BuyOutProceeds < paper.BuyOut ? $" ${desk.BuyOutProceeds:N0} is yours once the lien is paid." : "") +
-					$" {desk.Label.labelName} goes on without you, and the run ends here.");
-				confirm.AddButton("KEEP IT", null);
-				confirm.AddButton("SIGN IT OVER", () => Act(() => { bool ok = desk.SellLabelToDistributor(out string m); Say(m, ok); return ok; }), PaperModal.ButtonKind.Danger);
-			};
-			row.AddChild(sell);
+			var answer = Btn("ANSWER THE SUITOR");
+			answer.CustomMinimumSize = new Vector2(210, 40);
+			answer.Pressed += () => Act(() => { bool ok = desk.OpenSuitorFromRenewalPaper(out string m); Say(m, ok); return ok; });
+			row.AddChild(answer);
 		}
 	}
 }

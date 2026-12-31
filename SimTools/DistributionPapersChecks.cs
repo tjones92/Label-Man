@@ -208,20 +208,15 @@ public partial class DistributionPapersChecks : Node {
 			if (Shows("PUT IT ON THE DESK")) await Press("PUT IT ON THE DESK");
 			Check(Shows("New paper from " + major.labelName) && Shows("SIGN THE NEW PAPER") && Shows("ASK FOR THE OLD TERMS") && Shows($"${price:N0}"), "the page has the paper, the call and the offer");
 			await Screenshot("page");
-			await Press("SELL THEM THE LABEL");
-			Check(Shows("SELL THE LABEL?") && !desk.IsGameOver, "selling asks first");
-			await Press("KEEP IT");
-			Check(!desk.IsGameOver && desk.Label.activeDeal != null, "keeping it changes nothing");
+			Check(!Shows("SELL THEM THE LABEL") && Shows("ANSWER THE SUITOR"), "sale button replaced by suitor contest");
+			await Press("ANSWER THE SUITOR");
+			Check(!desk.IsGameOver && desk.ActiveSuitor != null, "answering the suitor opens the contest without ending the run");
 			await Press("SIGN THE NEW PAPER");
-			Check(Shows("The new paper is signed") && !Shows("SELL THEM THE LABEL"), "signed, the page says so and the offer is gone");
+			Check(Shows("The new paper is signed") && !Shows("ANSWER THE SUITOR"), "signed, the page says so and the offer is gone");
 
-			// ---- sold ----------------------------------------------------------------------------------------------
+			// ---- retired sale path ---------------------------------------------------------------------------------
 			desk.RenewalPaper.Signed = false;
-			float had = desk.Label.cashReserves, proceeds = desk.BuyOutProceeds;
-			Check(proceeds <= price && desk.SellLabelToDistributor(out message), message);
-			Check(desk.IsGameOver && desk.Label.ownerLabelId == major.labelId && Near(desk.Label.cashReserves, had + proceeds) && desk.GameOverTitle == "SOLD TO A MAJOR" && desk.Label.activeDeal == null, "a signature sells it, and the run ends");
-			await Frame();
-			Check(Shows("THE LABEL CHANGED HANDS"), "the last page says so");
+			Check(!desk.SellLabelToDistributor(out message) && !desk.IsGameOver && message.Contains("don't sell"), "SellLabelToDistributor refuses sale and keeps the run alive");
 
 			GD.Print($"DISTRIBUTION_PAPERS_CHECKS_PASS checks={checks}");
 			GetTree().Quit(0);

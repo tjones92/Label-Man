@@ -298,7 +298,7 @@ public static class SongMaterialSelectionService {
 		if (owned?.originYear > year) owned = null;
 		if (owned == null && ProfessionalWritingMarket.Enabled && ProfessionalSongBalance.SparesFreshDemos) return null;
 		SongComposition song = owned ?? SampleBest(ProfessionalSongBalance.OwnGenreFirst(ProfessionalWritingMarket.Visible(RockHitOfficePlacement.Visible(
-				PublisherPitchOrder.Visible(CompositionCatalogService.GetProfessionalForAct(genre), label), label), label, artist), genre),
+				PublisherPitchOrder.Visible(CompositionCatalogService.GetProfessionalForAct(genre), label), label), label, artist, genre), genre),
 			artist, record, year, "pro", null);
 		if (song == null) return null;
 

@@ -683,6 +683,25 @@ public partial class MusicianWorkChecks : Node {
 		Check(TourRules.NightFee(2f, 1965) == TourRules.NightFee(2, 1965) && TourRules.NightFee(1.5f, 1965).High < TourRules.NightFee(2, 1965).High,
 			"Fees run smoothly between the bands");
 
+		// Touring reads in catalogue order and checks the owner even after a master changes hands.
+		var charts = ChartManager.Instance;
+		var live = charts.GetAllRecords();
+		Check(live.Count > 0 && live.GroupBy(r => r.baseRecord.artistId).All(g => charts.GetRecordsForArtist(g.Key).SequenceEqual(g)),
+			"Each touring act sees its live records in catalogue order");
+		var master = live.First(r => r.baseRecord.artistId != null && r.baseRecord.labelId != null).baseRecord;
+		string owner = master.labelId;
+		try {
+			master.labelId = "touring-test-owner";
+			charts.NoteRecordOwnershipChanged();
+			Check(charts.GetRecordsForLabel(owner).SequenceEqual(live.Where(r => r.baseRecord.labelId == owner)) &&
+				charts.GetRecordsForLabel(master.labelId).Any(r => r.baseRecord == master) &&
+				charts.GetRecordsForArtist(master.artistId).SequenceEqual(live.Where(r => r.baseRecord.artistId == master.artistId)),
+				"Transferring a master updates both labels and preserves the artist catalogue");
+		} finally {
+			master.labelId = owner;
+			charts.NoteRecordOwnershipChanged();
+		}
+
 		// Verify OnActWeek runs cleanly behind its switch and restores cleanly.
 		BandLife.Switches saved = BandLife.CaptureSwitches();
 		var members = ai.members.Where(m => m.isActive).ToList();

@@ -854,7 +854,16 @@ public partial class PlayerDesk {
 			if (bid == null || !bid.Buyer.IsActive || bid.Price > Math.Max(0f, CompetitorManager.Instance.AvailableDistributionFunding(bid.Buyer)) + .01f) {
 				message = "That purchase offer is no longer available."; return false;
 			}
-			CompleteFloriaSale(bid, rival, LienToday, live);
+			if (rival) {
+				// World Events §5: the rival bid at Floria's sitting is leverage (support that helps meet the bar), never a sale.
+				lien.FloriaBuyoutWaived = true;
+				lien.Add(LienToday, LienLedgerKind.FloriaBuyoutWaived, 0f, $"Leveraged {bid.Buyer.labelName} bid");
+				Extend(live, LienBar.Show, $"{LienProfile.Lawyer} reads {bid.Buyer.labelName}'s letter twice and sets the purchase aside for another year.");
+				message = $"You used {bid.Buyer.labelName}'s interest as leverage. The forced sale is off the table for now.";
+				Changed?.Invoke();
+				return true;
+			}
+			CompleteFloriaSale(bid, rival: false, LienToday, live);
 			message = GameOverReason;
 			return true;
 		}

@@ -480,6 +480,7 @@ public partial class UIManager : Control
 			paperEdition.Text = extra ? "SPECIAL EXTRA EDITION" : $"{today.DayName.ToUpperInvariant()} EDITION";
 			paperPrice.Text = extra || today.DayOfWeek == System.DayOfWeek.Sunday ? "TEN CENTS" : "FIVE CENTS";
 			RenderPaper(dayDigests, digests.Length > 1, currentDesk.TakeTradeNews(), currentDesk.TelevisionColumn(today), currentDesk.PressColumn(today));
+			RenderWorldEventAttachments(currentDesk, paperBody);
 			if (currentDesk.AtHome && currentDesk.FirstDeliveredSingleId() is { } firstId &&
 				dayDigests.Any(digest => digest.Contains($"of \"{currentDesk.TitleForRecord(firstId)}\"") && digest.Contains("the vinyl is in the office"))) {
 				var actions = new HFlowContainer();

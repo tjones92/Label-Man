@@ -129,8 +129,8 @@ public static class AiTouringService {
 		int chartWeek = ChartManager.Instance?.GetCurrentChartWeek() ?? week;
 		int onChart = 0;
 		if (ChartManager.Instance != null && a.weeksSinceLastRelease <= 30)
-			foreach (var rec in ChartManager.Instance.GetRecordsForLabel(a.labelId ?? ""))
-				if (rec?.baseRecord?.artistId == a.artistId && rec.currentPosition > 0 && (onChart == 0 || rec.currentPosition < onChart))
+			foreach (var rec in ChartManager.Instance.GetRecordsForArtist(a.artistId))
+				if (rec.baseRecord.labelId == (a.labelId ?? "") && rec.currentPosition > 0 && (onChart == 0 || rec.currentPosition < onChart))
 					onChart = rec.currentPosition;
 		var est = EstimateWeek(a, present, roadLoad, releasesNow, year, week, TourRules.Draw(a, chartWeek, onChart));
 		if (est.Nights > 0f) {
@@ -142,8 +142,8 @@ public static class AiTouringService {
 			if (est.AwarenessLift > 0f && ChartManager.Instance != null) {
 				string region = ScenePlaceRegistry.Get(a.geography?.basePlaceId)?.MarketRegionId;
 				if (region != null) {
-					foreach (var rec in ChartManager.Instance.GetRecordsForLabel(a.labelId ?? "")) {
-						if (rec?.baseRecord?.artistId == a.artistId && rec.weeksSinceRelease <= 30) {
+					foreach (var rec in ChartManager.Instance.GetRecordsForArtist(a.artistId)) {
+						if (rec.baseRecord.labelId == (a.labelId ?? "") && rec.weeksSinceRelease <= 30) {
 							if (rec.regionalData != null && rec.regionalData.TryGetValue(region, out var there))
 								there.awareness = Mathf.Clamp(there.awareness + est.AwarenessLift, 0f, 1f);
 							break;

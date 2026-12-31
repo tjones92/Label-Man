@@ -1330,7 +1330,6 @@ public partial class ChartManager : Node {
 		}
 
 		allRecords.Add(runtimeData);
-		recordsVersion++;
 		recordById[runtimeData.baseRecord.recordId] = runtimeData;
 		if (ActHistory.Enabled && record.artistId != null && (record.isPlayerOwned || IsGenreMarketV2Live))
 			ActHistory.Issue(ArtistManager.Instance?.GetArtist(record.artistId), record);
@@ -1937,6 +1936,9 @@ public partial class ChartManager : Node {
 		float singleCapMult = MarketSeasonality.GetSingleCapacityMultiplier(year, month, triggerEvents);
 		float albumCapMult = MarketSeasonality.GetAlbumCapacityMultiplier(year, month, triggerEvents);
 		long nationalAlbumChannelCapacity = RecordClubChannel.HoldUnits ? NationalAlbumChannelCapacity(allRegions, year) : 0L;
+		var unseasonalBaseByRegion = new Dictionary<string, int>(StringComparer.Ordinal);
+		float singleCapMult = MarketSeasonality.GetSingleCapacityMultiplier(year, month, triggerEvents);
+		float albumCapMult = MarketSeasonality.GetAlbumCapacityMultiplier(year, month, triggerEvents);
 		// Stage A: retain the accepted common local clearing unchanged.
 		foreach (MarketRegion region in allRegions) {
 			List<MarketIntent> intents = intentsByRegion[region.regionId];
@@ -3817,7 +3819,7 @@ public partial class ChartManager : Node {
 			for (int i = 0; i < recordsToRetire.Count; i++) retired.Add(recordsToRetire[i]);
 			allRecords.RemoveAll(retired.Contains);
 			retired.Clear();
-			recordsVersion++;
+			indexedRecords = null;
 		}
 
 		if (debugMode && recordsToRetire.Count > 0) {
@@ -3921,29 +3923,48 @@ public partial class ChartManager : Node {
 	private void RebuildRecordIndex() {
 		recordById.Clear();
 		foreach (RecordRuntimeData record in allRecords) recordById[record.baseRecord.recordId] = record;
-		recordsVersion++;
+		indexedRecords = null;
 	}
 
-	// The live records grouped by owning label, in allRecords order. Label-scoped questions (deal evidence, recent
-	// hits) used to copy and scan every live record per label. Rebuilt on the first read after any change to the
-	// set (or a transfer between labels, which must call NoteRecordOwnershipChanged).
-	private int recordsVersion, recordsByLabelVersion = -1;
+	// Additions during release processing only extend the groups. Retirement, restore, reordering,
+	// transfers and the temporary opening-week catalogues require a fresh pass in allRecords order.
+	private List<RecordRuntimeData> indexedRecords;
+	private int indexedCount;
 	private readonly Dictionary<string, List<RecordRuntimeData>> recordsByLabel = new(StringComparer.Ordinal);
-	public void NoteRecordOwnershipChanged() => recordsVersion++;
+	private readonly Dictionary<string, List<RecordRuntimeData>> recordsByArtist = new(StringComparer.Ordinal);
+	public void NoteRecordOwnershipChanged() => indexedRecords = null;
+
+	private void EnsureRecordGroups() {
+		if (!ReferenceEquals(indexedRecords, allRecords)) {
+			recordsByLabel.Clear();
+			recordsByArtist.Clear();
+			indexedRecords = allRecords;
+			indexedCount = 0;
+		}
+		for (; indexedCount < allRecords.Count; indexedCount++) {
+			var record = allRecords[indexedCount];
+			if (record?.baseRecord?.labelId is string label) {
+				if (!recordsByLabel.TryGetValue(label, out var group)) recordsByLabel.Add(label, group = new());
+				group.Add(record);
+			}
+			if (record?.baseRecord?.artistId is string artist) {
+				if (!recordsByArtist.TryGetValue(artist, out var group)) recordsByArtist.Add(artist, group = new());
+				group.Add(record);
+			}
+		}
+	}
+
+	/// <summary>Live records in release order, across all labels. Valid until the record set changes.</summary>
+	internal IReadOnlyList<RecordRuntimeData> GetRecordsForArtist(string artistId) {
+		if (artistId == null) return allRecords.Where(r => r?.baseRecord != null && r.baseRecord.artistId == null).ToList();
+		EnsureRecordGroups();
+		return recordsByArtist.TryGetValue(artistId, out var records) ? records : System.Array.Empty<RecordRuntimeData>();
+	}
 	/// <summary>The live records whose base record belongs to <paramref name="labelId"/>, in GetAllRecords order. Read-only;
 	/// valid until the record set changes. A null id gets GetAllRecords filtered to null owners.</summary>
 	public IReadOnlyList<RecordRuntimeData> GetRecordsForLabel(string labelId) {
 		if (labelId == null) return allRecords.Where(record => record?.baseRecord != null && record.baseRecord.labelId == null).ToList();
-		if (recordsByLabelVersion != recordsVersion) {
-			foreach (var list in recordsByLabel.Values) list.Clear();
-			foreach (RecordRuntimeData record in allRecords) {
-				string owner = record?.baseRecord?.labelId;
-				if (owner == null) continue;
-				if (!recordsByLabel.TryGetValue(owner, out var list)) recordsByLabel.Add(owner, list = new List<RecordRuntimeData>());
-				list.Add(record);
-			}
-			recordsByLabelVersion = recordsVersion;
-		}
+		EnsureRecordGroups();
 		return recordsByLabel.TryGetValue(labelId, out var records) ? records : (IReadOnlyList<RecordRuntimeData>)System.Array.Empty<RecordRuntimeData>();
 	}
 
@@ -4235,8 +4256,8 @@ public partial class ChartManager : Node {
 	internal long UncreditedLiveUnits(string artistId) {
 		if (string.IsNullOrEmpty(artistId)) return 0L;
 		long units = 0L;
-		foreach (RecordRuntimeData r in allRecords)
-			if (r.baseRecord?.artistId == artistId && !r.artistChartRunCompleted) units += Math.Max(0, r.totalUnitsSold);
+		foreach (RecordRuntimeData r in GetRecordsForArtist(artistId))
+			if (!r.artistChartRunCompleted) units += Math.Max(0, r.totalUnitsSold);
 		return units;
 	}
 
@@ -4352,6 +4373,8 @@ public partial class ChartManager : Node {
 	public float PayolaExposure(string labelId) => payolaLedger?.Exposure(labelId) ?? 0f;
 	/// <summary>Add to a label's payola trail from something that is not an arrangement (a payola jock's name, his fees).</summary>
 	public void AddPayolaExposure(string labelId, float amount) => payolaLedger?.AddExposure(labelId, amount);
+	/// <summary>Reduces a label's payola paper trail (e.g., tidying ledger entries during the 1960 hearings).</summary>
+	public void ReducePayolaExposure(string labelId, float amount) => payolaLedger?.ReduceExposure(labelId, amount);
 	public float PayolaStationHeat(string stationId) => payolaLedger?.StationHeat(stationId) ?? 0f;
 	/// <summary>Live payola arrangements (checks and readouts).</summary>
 	public System.Collections.Generic.IReadOnlyCollection<PayolaAction> PayolaActions =>
@@ -4423,8 +4446,8 @@ public partial class ChartManager : Node {
 	/// Returns records currently charting by a specific artist
 	/// </summary>
 	public List<RecordRuntimeData> GetArtistChartingRecords(string artistId) {
-		return allRecords
-			.Where(r => r.baseRecord.artistId == artistId && r.currentPosition > 0)
+		return GetRecordsForArtist(artistId)
+			.Where(r => r.currentPosition > 0)
 			.OrderBy(r => r.currentPosition)
 			.ToList();
 	}
@@ -4433,8 +4456,7 @@ public partial class ChartManager : Node {
 	/// Returns total sales for an artist across all their records
 	/// </summary>
 	public int GetArtistTotalSales(string artistId) {
-		return allRecords
-			.Where(r => r.baseRecord.artistId == artistId)
+		return GetRecordsForArtist(artistId)
 			.Sum(r => r.totalUnitsSold);
 	}
 

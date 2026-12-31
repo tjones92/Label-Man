@@ -15,6 +15,7 @@ public enum ConvictionVerdict { Unproven, Vindicated, Contradicted }
 public sealed record ConvictionVerdictStamp(int Year, int Quarter, ConvictionVerdict Verdict, string Evidence);
 public sealed record ConvictionTrial(string RecordId, string Title, GameDate StreetDate, int ResolveWeek,
 	bool Lean, bool ReachedMarket = false, bool Resolved = false, bool Top40Reported = false);
+public sealed record ConvictionEvidenceEntry(string Source, GameDate Date, int Count = 1, string Detail = null);
 
 public class ConvictionCardSaveData {
 	public ConvictionOffer Offer { get; set; }
@@ -79,10 +80,13 @@ public sealed class ConvictionDrawerSaveData : ConvictionCardSaveData {
 	public int ConsecutiveFlops { get; set; }
 	public List<ConvictionSingleEvidence> PendingSingles { get; set; } = new();
 	public ConvictionMarketEvidence Market { get; set; } = new();
+	/// <summary>Non-single evidence logs keyed by conviction ID (e.g., clean payola history, British-share tells).</summary>
+	public Dictionary<string, List<ConvictionEvidenceEntry>> ExternalEvidence { get; set; } = new(StringComparer.Ordinal);
 }
 
 public partial class PlayerDesk {
 	public const string ThisTimeForSureId = "this_time_for_sure";
+	public const string NeverPayAJockId = "never_pay_a_jock";
 	private const int SingleTrialWeeks = 8;
 	public const int ConvictionMullingTarget = 24;
 	public const int ConvictionClearingTarget = 6;
@@ -194,6 +198,7 @@ public partial class PlayerDesk {
 		PaintedMicrophonesId => $"After {offer.SourceRecordTitle}, you made room for the singer’s own songs.",
 		TwoStepsId => $"After {offer.SourceRecordTitle}, you let the dance floor go quiet.",
 		InkOutlastsId => $"After {offer.SourceRecordTitle}, you started asking what the writer wanted to keep.",
+		NeverPayAJockId => "You stopped swearing off every envelope and started reading the station calls one by one.",
 		_ => $"After {offer.SourceRecordTitle}, you learned to allow time for the next cut."
 	};
 
@@ -260,6 +265,55 @@ public partial class PlayerDesk {
 	private void OfferConviction(ConvictionOffer offer, string receipt) {
 		convictionDrawer.Cards.Add(new() { Offer = offer with { Evidence = receipt }, NeedsAttention = true });
 		Note(receipt);
+	}
+
+	private static readonly HashSet<string> ExternalConvictionIds = new(StringComparer.Ordinal) {
+		NeverPayAJockId
+	};
+
+	/// <summary>True when a conviction is evaluated from world/behavioral evidence rather than a single's 8-week trial.</summary>
+	public static bool IsExternalConviction(string id) => id != null && ExternalConvictionIds.Contains(id);
+
+	/// <summary>Records a piece of non-single evidence for a conviction (e.g. clean payola history or British-share tells).</summary>
+	public void RecordConvictionEvidence(string convictionId, string source, string detail = null, int count = 1, GameDate? onDate = null) {
+		if (string.IsNullOrWhiteSpace(convictionId) || string.IsNullOrWhiteSpace(source)) return;
+		convictionDrawer.ExternalEvidence ??= new(StringComparer.Ordinal);
+		if (!convictionDrawer.ExternalEvidence.TryGetValue(convictionId, out var list)) {
+			list = new();
+			convictionDrawer.ExternalEvidence[convictionId] = list;
+		}
+		GameDate date = onDate ?? ConvictionDate;
+		if (list.Any(e => string.Equals(e.Source, source, StringComparison.Ordinal) && e.Date == date)) return;
+		list.Add(new ConvictionEvidenceEntry(source, date, Math.Max(1, count), detail));
+	}
+
+	/// <summary>Returns the recorded non-single evidence entries for a conviction ID.</summary>
+	public IReadOnlyList<ConvictionEvidenceEntry> ConvictionEvidenceFor(string convictionId) =>
+		convictionId != null && convictionDrawer.ExternalEvidence != null &&
+		convictionDrawer.ExternalEvidence.TryGetValue(convictionId, out var list)
+			? list : Array.Empty<ConvictionEvidenceEntry>();
+
+	/// <summary>Offers a conviction grounded in world/behavioral evidence without requiring a released-single trial.</summary>
+	public bool OfferDirectConviction(string id, string title, ExecutiveVoice sponsor, string sourceId, string sourceTitle,
+		string receipt, GameDate? onDate = null) {
+		if (Label == null || IsGameOver || string.IsNullOrWhiteSpace(id)) return false;
+		GameDate date = onDate ?? ConvictionDate;
+		if (!CanEarnConviction(id, date)) return false;
+		ExternalConvictionIds.Add(id);
+		OfferConviction(new ConvictionOffer(id, title, sponsor, date, sourceId, sourceTitle), receipt);
+		Changed?.Invoke();
+		return true;
+	}
+
+	/// <summary>Directly stamps a verdict on a held non-single conviction card (no ConvictionTrial required).</summary>
+	public bool ResolveExternalConvictionVerdict(string id, ConvictionVerdict verdict, string evidence, GameDate? onDate = null) {
+		if (Label == null || IsGameOver || FindConviction(id) is not { IsHeld: true } card) return false;
+		GameDate date = onDate ?? ConvictionDate;
+		int quarter = (date.month - 1) / 3 + 1;
+		if (card.Verdicts.Any(v => v.Year == date.year && v.Quarter == quarter && v.Verdict == verdict)) return false;
+		StampConviction(card, date.year, quarter, verdict, evidence);
+		Changed?.Invoke();
+		return true;
 	}
 
 	private void TrackConvictionSingle(Record record, GameDate date, int currentWeek) {
@@ -333,6 +387,14 @@ public partial class PlayerDesk {
 		int quarter = (end.month - 1) / 3 + 1;
 		foreach (var card in OccupiedConvictions.Where(c => c.IsHeld && c.HeldOn <= end &&
 			!c.Verdicts.Any(v => v.Year == end.year && v.Quarter == quarter))) {
+			if (card.Offer.Id == NeverPayAJockId) {
+				bool paid = HasPlayerPaidPayolaSince(card.HeldOn.Value);
+				StampConviction(card, end.year, quarter,
+					paid ? ConvictionVerdict.Contradicted : ConvictionVerdict.Vindicated,
+					paid ? "Payola money moved across your books this quarter." : "No payola arrangements touched your books this quarter.");
+				continue;
+			}
+			if (IsExternalConviction(card.Offer.Id)) continue;
 			if (card.Offer.Id != ThisTimeForSureId) {
 				var reading = ReadMarketVerdict(card, end);
 				StampConviction(card, end.year, quarter, reading.Verdict, reading.Evidence);
@@ -369,7 +431,9 @@ public partial class PlayerDesk {
 		UnreadQuarterNews = new(convictionDrawer.UnreadQuarterNews),
 		ConsecutiveFlops = convictionDrawer.ConsecutiveFlops,
 		PendingSingles = new(convictionDrawer.PendingSingles),
-		Market = convictionDrawer.Market.Copy()
+		Market = convictionDrawer.Market.Copy(),
+		ExternalEvidence = (convictionDrawer.ExternalEvidence ?? new(StringComparer.Ordinal))
+			.ToDictionary(kv => kv.Key, kv => new List<ConvictionEvidenceEntry>(kv.Value), StringComparer.Ordinal)
 	};
 
 	private void RestoreConvictionDrawer(ConvictionDrawerSaveData saved) {
@@ -388,5 +452,8 @@ public partial class PlayerDesk {
 		convictionDrawer.PendingSingles = new(saved.PendingSingles ?? new());
 		convictionDrawer.ConsecutiveFlops = saved.ConsecutiveFlops;
 		convictionDrawer.Market = saved.Market?.Copy() ?? new();
+		convictionDrawer.ExternalEvidence = (saved.ExternalEvidence ?? new(StringComparer.Ordinal))
+			.ToDictionary(kv => kv.Key, kv => new List<ConvictionEvidenceEntry>(kv.Value ?? new()), StringComparer.Ordinal);
+		foreach (string id in convictionDrawer.ExternalEvidence.Keys) ExternalConvictionIds.Add(id);
 	}
 }

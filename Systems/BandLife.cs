@@ -64,6 +64,7 @@ public static class BandLife {
 	private static bool serviceDeaths;
 	private static bool continuousStrain;
 	private static bool weeklyLifeExits;
+	private static bool serviceDeaths;
 	private static bool actDecides;
 	private static bool spotlightTenureExempt;
 	private static float soloGateHeadliner;
@@ -158,6 +159,9 @@ public static class BandLife {
 	/// roll every week at the weekly equivalent of their annual hazard, and the jailed, injured and drafted come home the week
 	/// their term is up. Substance, marriage, children, romance, rivalry and morale stay annual.</summary>
 	public static bool WeeklyLifeExits => weeklyLifeExits && ContinuousStrain;
+	/// <summary>--enable-service-deaths: drafted members face historical per-term Vietnam service mortality rates
+	/// before returning from service (both annual and weekly return modes). Default off so AI runs stay byte-identical.</summary>
+	public static bool ServiceDeaths => serviceDeaths;
 	/// <summary>--act-decides (needs --continuous-band-life): the act itself can decide to split or call it a day (Band Breakup
 	/// Expansion §1.2), weekly, from morale, how many members are unhappy, flops and being unsigned.</summary>
 	public static bool ActDecides => actDecides && ContinuousStrain;
@@ -335,6 +339,7 @@ public static class BandLife {
 				case "--disable-service-deaths": disableServiceDeaths = true; break;
 				case "--continuous-band-life": continuousStrain = true; break;
 				case "--weekly-life-exits": weeklyLifeExits = true; break;
+				case "--enable-service-deaths": serviceDeaths = true; break;
 				case "--act-decides": actDecides = true; break;
 				case "--spotlight-tenure-exempt": spotlightTenureExempt = true; break;
 				case "--solo-gate-headliner": soloGateHeadliner = 0.10f; break;

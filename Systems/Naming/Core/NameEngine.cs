@@ -128,14 +128,7 @@ namespace LabelMan.Naming {
 			const int StackLimit = 128;
 			Span<(int Index, double Weight)> pool = all.Count <= StackLimit
 				? stackalloc (int, double)[all.Count] : new (int, double)[all.Count];
-			int count = 0;
-			bool family = ctx.Lineup?.Family == true;
-			for (int i = 0; i < all.Count; i++) {
-				var t = all[i];
-				double weight = t.WeightIn(ctx.Year);
-				if (weight > 0 && Templates.GatePasses(t, ctx, genre) && Templates.SatisfiableFor(t, genre))
-					pool[count++] = (i, family && t.Cast.Family ? weight * 6.0 : weight);
-			}
+			int count = Templates.PreparePool(all, ctx, genre, pool);
 			// Fill uses the same RNG. Consume the entire weighted shuffle up front (even
 			// the last draw), but only resolve the next pick when a fill fails.
 			Span<double> draws = count <= StackLimit ? stackalloc double[count] : new double[count];
@@ -330,12 +323,16 @@ namespace LabelMan.Naming {
 			return set;
 		}
 
-		private static string Normalize(string s) {
-			var sb = new StringBuilder(s.Length);
-			foreach (char c in s.ToLowerInvariant())
-				if (char.IsLetterOrDigit(c)) sb.Append(c);
-				else if (c == ' ' && sb.Length > 0 && sb[sb.Length - 1] != ' ') sb.Append(' ');
-			return sb.ToString().Trim();
+		internal static string Normalize(string s) {
+			Span<char> buffer = s.Length <= 256 ? stackalloc char[s.Length] : new char[s.Length];
+			int length = s.AsSpan().ToLowerInvariant(buffer);
+			int count = 0;
+			foreach (char c in buffer[..length]) {
+				if (char.IsLetterOrDigit(c)) buffer[count++] = c;
+				else if (c == ' ' && count > 0 && buffer[count - 1] != ' ') buffer[count++] = ' ';
+			}
+			if (count > 0 && buffer[count - 1] == ' ') count--;
+			return new string(buffer[..count]);
 		}
 
 		// soundex of the longest word + a coarse length bucket — cheap near-duplicate signal

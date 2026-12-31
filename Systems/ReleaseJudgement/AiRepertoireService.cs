@@ -560,7 +560,7 @@ public static class AiRepertoireService {
 		Genre poolGenre = ProjectGenre(artist, year);
 		IReadOnlyList<SongComposition> pool = PoolFor(source, poolGenre);
 		if (source == SongMaterialSource.ExternalProfessional) pool = RockHitOfficePlacement.Visible(pool, label);
-		if (source == SongMaterialSource.ExternalProfessional) pool = ProfessionalWritingMarket.Visible(pool, label, artist);
+		if (source == SongMaterialSource.ExternalProfessional) pool = ProfessionalWritingMarket.Visible(pool, label, artist, poolGenre);
 		if (source == SongMaterialSource.ExternalProfessional) pool = ProfessionalSongBalance.OwnGenreFirst(pool, poolGenre);
 		if (pool.Count == 0) return null;
 		for (int attempt = 0; attempt < 4; attempt++) {

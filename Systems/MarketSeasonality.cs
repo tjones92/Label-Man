@@ -11,7 +11,7 @@ public static class MarketSeasonality {
 	// normalization. Singles remain at unity; the first two-seed probe found
 	// Album realized units just outside the +5% paired gate.
 	private const float EnabledSingleSalesLevel = 1f;
-	private const float EnabledAlbumSalesLevel = 0.98f;
+	private const float EnabledAlbumSalesLevel = 0.95f;
 	private static readonly float[] SingleSales = { .84f, .89f, .95f, .98f, 1.03f, 1.07f, 1.10f, 1.05f, .99f, 1.02f, 1.04f, 1.04f };
 	private static readonly float[] AlbumSales = { .75f, .83f, .91f, .97f, 1.00f, 1.01f, 1.00f, .97f, .99f, 1.06f, 1.16f, 1.35f };
 	private static readonly float[] RadioDelta = { -.04f, -.03f, -.02f, 0f, .02f, .05f, .05f, .03f, .01f, .02f, -.03f, -.06f };

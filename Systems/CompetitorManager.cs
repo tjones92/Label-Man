@@ -2963,7 +2963,10 @@ public partial class CompetitorManager : Node {
 					item.ReservedProduction + item.ReservedMarketing + item.ReservedPressing));
 		if (LpActGenre.Enabled && item == null) brief.albumOption = GenreCatalog.MapLegacy(artist.primaryGenre, year);
 		ChooseEnabledGenreSupply(label, artist, year, brief, item?.Format == ReleaseFormat.Album || album);
-		if (item != null) item.GenreBrief = brief;
+		if (item != null) {
+			item.GenreBrief = brief;
+			ProgrammeState?.BriefAssigned(item);
+		}
 		else artist.pendingDirectProject = brief;
 		return brief;
 	}
@@ -2990,7 +2993,7 @@ public partial class CompetitorManager : Node {
 		Genre[] required = anyBelowFloor
 			? availableGenres.Where(genre => annualGenreSupplyGlobal.GetValueOrDefault(genre) < 3).ToArray()
 			: System.Array.Empty<Genre>();
-		if (brief != null) required = ActProjectBrief.Outstanding(required, ProgrammeState?.Items, annualGenreSupplyGlobal, year);
+		if (brief != null) required = ActProjectBrief.Outstanding(required, ProgrammeState, annualGenreSupplyGlobal, year);
 		bool annualFloor = required.Length > 0;
 		var selection = album && brief?.pitch is { } pitch
 			? new GenreSupplyService.GenreSelection(pitch.agreed, pitch.agreed == GenreCatalog.MapLegacy(artist.primaryGenre, year))

@@ -312,7 +312,11 @@ public partial class PlayerDeskPanel {
 				return;
 			}
 			if (desk.FirstWeekNeedsMaterial) {
-				var back = buttons.FirstOrDefault(b => b.Text is "RETURN TO OFFICE" or "CLOSE ×")
+				var travel = selectedTownPin == OfficePin && !desk.IsAtTownStop(OfficePin)
+					? buttons.FirstOrDefault(b => !b.Disabled && b.HasMeta("town_travel") && b.GetMeta("town_travel").AsString() == OfficePin)
+					: null;
+				var back = travel
+					?? buttons.FirstOrDefault(b => b.Text is "RETURN TO OFFICE" or "BACK TO DESK")
 					?? buttons.FirstOrDefault(b => b.Text.StartsWith("‹ BACK", System.StringComparison.Ordinal));
 				GlowOn(back);
 				return;

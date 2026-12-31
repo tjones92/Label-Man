@@ -289,6 +289,12 @@ public partial class PlayerDeskPanel {
 		bool present = desk.IsAtTownStop(selected.Id);
 		if (present) content.AddChild(FaintLine("YOU ARE HERE"));
 		else {
+			if (selected.Category == MapKind.Office && afterTownReturn != null) {
+				var prompt = StudioText(content, desk.AtHome
+					? "Pick Walk, Bus, or Drive below to return to the office."
+					: "Pick Walk, Bus, or Drive below to return to the depot.", 14, Rust, PaperTheme.SansBold);
+				prompt.Name = "ReturnToOfficePrompt";
+			}
 			DrawTownTrips(desk, selected.Id, sets.FirstOrDefault(set => set.RoomId == selected.Id));
 		}
 		switch (selected.Category) {

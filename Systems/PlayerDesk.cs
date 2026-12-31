@@ -532,6 +532,9 @@ public partial class PlayerDesk : Node {
 		// A booker's open set he picked up today: ring him back before tonight (PlayerDesk.Callers).
 		foreach (BookerOfferSaveData offer in BookerOffers)
 			list.Add(new DeskMessage { From = SceneRoomCatalog.Get(offer.RoomId)?.ContactName ?? "A booker", Text = $"a set's open {NightText(offer.Night)}. Tell him today", Tab = "ROLODEX" });
+		// Unanswered world-event slips and notecards sitting on the desk.
+		foreach (WorldEventRecord ev in PendingWorldEvents.Take(3))
+			list.Add(new DeskMessage { From = ev.Sender ?? "The desk", Text = ev.Title, Tab = "THE PAPER" });
 		return list;
 	}
 	private int lastCallGenWeek = -1;
@@ -1095,16 +1098,11 @@ public partial class PlayerDesk : Node {
 
 	// What happened this morning that a calendar skip should stop for. Filled by the day-start handlers, cleared
 	// at the start of the next day, read by TimeManager.PlayerStopProbe while a skip runs.
-	private readonly List<(string Title, EventType Type)> skipStops = new();
-
 	/// <summary>Marks the morning as worth stopping a skip for. Office events (a ringing phone) only count
 	/// while the player is at the home office -- on the road he isn't there to hear them, so they don't wake
 	/// a skip that is covering his trip.</summary>
-	private void FlagSkipStop(string title, EventType type, bool officeOnly = false) {
-		if (officeOnly && !AtHome) return;
-		if (skipStops.Any(stop => stop.Title == title)) return;
-		skipStops.Add((title, type));
-	}
+	private void FlagSkipStop(string title, EventType type, bool officeOnly = false) =>
+		FlagSkipStopWithPriority(title, type, SkipStopPriority.Operational, officeOnly);
 
 	/// <summary>Released, sellable copies sitting in the office while nobody works an account: no shop or operator
 	/// approached since <paramref name="idleDays"/> days ago and no runner on a route. 0 when someone is working them.
@@ -1132,14 +1130,7 @@ public partial class PlayerDesk : Node {
 			FlagSkipStop($"{copies:N0} records in the office and nobody has worked an account for {idle} days", EventType.Reminder);
 	}
 
-	private (string Title, EventType Type)? ProbeSkipStop() {
-		if (skipStops.Count == 0) return null;
-		// The vinyl and the ship date outrank a phone call when several land on the same morning.
-		EventType lead = skipStops.OrderBy(stop => stop.Type == EventType.PressingPlantDelivery ? 0 : stop.Type == EventType.RecordRelease ? 1 : 2).First().Type;
-		string title = string.Join("  •  ", skipStops.Select(stop => stop.Title));
-		skipStops.Clear();
-		return (title, lead);
-	}
+	private (string Title, EventType Type)? ProbeSkipStop() => ArbitrateSkipStops();
 
 	/// <summary>The soonest thing the player is waiting on that the calendar does not list: a pressing landing
 	/// or a dated release. Lets "skip to next event" name what it will really stop for.</summary>
@@ -1190,11 +1181,13 @@ public partial class PlayerDesk : Node {
 		// Acts that agreed to think over the player's approach go back to the population owner's weekly activation pass.
 		if (ArtistManager.Instance != null) ArtistManager.Instance.DirectApproachProvider = DirectApproachIds;
 		InitBandRoom();
+		AttachWorldEventTriggers();
 		MechanicalRoyaltyService.WriterHalfPaid = OnWriterHalfPaid;
 		MechanicalRoyaltyService.OutsiderCutInPaid = OnOutsiderCutInPaid;
 	}
 
 	public override void _ExitTree() {
+		DetachWorldEventTriggers();
 		TeardownBandRoom();
 		if (MechanicalRoyaltyService.WriterHalfPaid == OnWriterHalfPaid) MechanicalRoyaltyService.WriterHalfPaid = null;
 		if (MechanicalRoyaltyService.OutsiderCutInPaid == OnOutsiderCutInPaid) MechanicalRoyaltyService.OutsiderCutInPaid = null;
@@ -1374,6 +1367,7 @@ public partial class PlayerDesk : Node {
 		Label = label;
 		StartFatigue();
 		RestoreConvictionDrawer(null);
+		RestoreWorldEvents(null);
         scoutingKnowledge = new ScoutingKnowledgeSaveData { FoundingHistoryStarted = false };
 		scoutingNegotiations.Clear();
 		PendingRenewal = null;
@@ -4769,6 +4763,7 @@ public partial class PlayerDesk : Node {
 		GameDate date = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 		ChartManager.Instance?.PlaceProjectPromo(recordId, Label.labelId, picks, effectiveness,
 			ProjectPromoDiscretion, ProjectPromoMobConnection, week, date.year, date.month, ProjectPromoWeeks, cost);
+		MarkPlayerPayolaPlaced(date);
 		Field.ProjectWeeks.Add(new(recordId, cityId, SceneDay + ProjectPromoWeeks * 7 - 1));
 		BookConvictionSingleCost(recordId, cost);
 
@@ -5261,7 +5256,7 @@ public partial class PlayerDesk : Node {
 		townStopId = null;
 		// You are not still holding a man on the line at nine the next morning.
 		ActiveCall = null;
-		skipStops.Clear();
+		skipStopEntries.Clear();
 		if (Label == null) return;
 		// What was left of yesterday after his last move passed wherever he was: at home, by the phone. A phone left
 		// ringing when the day ended rang out.
@@ -5319,6 +5314,7 @@ public partial class PlayerDesk : Node {
 		QueueDecisionCallsAtDawn();
 		// Producers answer pitches, aired dates are reported, reporters' deadlines pass (media directive Phase 2).
 		MediaAtmosphereService.PlayerDay(this, date);
+		WorldEventsAtDawn(date);
 		GatherTradeNews();
 		AnnounceMourning(date);
 		// Last, so the paper also carries what the morning itself turned up (a pressing arriving, a record
@@ -6568,6 +6564,7 @@ public partial class PlayerDesk : Node {
             Lien = CaptureLien(),
             Fatigue = CaptureFatigue(),
             ConvictionDrawer = CaptureConvictionDrawer(),
+            WorldEvents = CaptureWorldEvents(),
             Demos = CaptureDemos(),
             MasterDeals = CaptureMasterDeals(),
             SongPlacements = CaptureSongPlacements(),
@@ -6821,6 +6818,7 @@ public partial class PlayerDesk : Node {
 		ashtrayBatches = Math.Clamp(data.AshtrayBatches, 0, AshtrayCapacity);
 		RestoreFatigue(data.Fatigue);
 		RestoreConvictionDrawer(data.ConvictionDrawer);
+		RestoreWorldEvents(data.WorldEvents);
 
 		// Restore rolodex and phone accumulator (Phase 2). Null/missing = pre-feature save → empty rolodex.
 		phoneMinutesAccum = data.PhoneMinutesAccum;
