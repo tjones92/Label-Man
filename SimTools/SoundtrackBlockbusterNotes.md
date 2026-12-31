@@ -60,3 +60,25 @@ Rejected: `--opening-soundtrack-spent=0.4` (soundtracks 4-7% of 1960 places); `-
 
 Open: too few soundtracks in 1960; act LPs from before 1960 are missing; nothing run past mid-1963. The cap of three a decade is
 still spent early (by early 1962 in the seed 2002 runs), so a 1965 blockbuster needs `--soundtrack-blockbuster-pace`, not run yet.
+
+## 2026-12-31: opening share 0.05 and a faster blockbuster fade (on by default)
+
+    --opening-soundtrack-spent=0.05 --soundtrack-blockbuster-fade=0.9955
+
+Control: `--opening-soundtrack-spent=0.2 --soundtrack-blockbuster-fade=0`.
+
+**Opening share.** 12 weeks of 1960, seeds 1001 / 3003, soundtracks' share of LP chart places: 9 / 7% at 0.2, 12 / 12% at 0.1,
+14 / 18% at 0.05 (Billboard about 16).
+
+**Fade.** Every blockbuster draws a box office of 0.82 or more, so the old 0.994-0.9975 range always gave a half-life of four to five
+years. The audience also renews faster than it is spent and the rack pool grows about 78% from 1960 to 1963, so rack sales never fell.
+
+| 182 weeks, opening share 0.05 | 1001, old fade | 1001, 0.9955 | 3003, old fade |
+|---|---:|---:|---:|
+| Opening blockbuster, weeks in the top 10 (Sound of Music 109) | 178 | 109 | 180 |
+| Its weeks at No. 1 | 23 | 19 | 35 |
+| Soundtracks, % of LP chart places, 1960 / 1962 | 14 / 11 | 14 / 17 | 17 / 12 |
+| LPs sold, M | 211.7 | 214.5 | - |
+
+Open: seed 3003 has not been run with the faster fade (a static estimate gave 97 weeks in the top 10 and none at No. 1). Whether a
+blockbuster released during the game can still match The Sound of Music is not checked. Runs: `mrgos05L-*`, `mrgbf9955L-1001`.

@@ -285,7 +285,8 @@ public static class AlbumSimulator {
 			// (~0.9955/wk ~ 154wk half-life) lets a blockbuster hover on the chart for multiple years
 			// before finally fading -- far slower than the 40-60wk median class. See memory
 			// [[blockbuster-soundtrack-longevity]] for the historical targets.
-			float weeklyDecay = Mathf.Lerp(0.994f, 0.9975f, bo);
+			// --soundtrack-blockbuster-fade: one weekly rate for every blockbuster. Off: by box office.
+			float weeklyDecay = SoundtrackBlockbusters.WeeklyFade(Mathf.Lerp(0.994f, 0.9975f, bo));
 			mult = Mathf.Pow(weeklyDecay, w);
 		} else if (profile.sourceType == ExternalMediaSourceType.StageCast) {
 			// Very slow decay: even a modest cast album persists for a year+, a hit for 2-3 years.

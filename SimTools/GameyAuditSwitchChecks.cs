@@ -306,6 +306,13 @@ public static class GameyAuditSwitchChecks {
 				float old = SoundtrackBlockbusters.RackFade(show, 6);
 				Check(old == AlbumSimulator.GetSoundtrackBoxOfficeMultiplier(show.baseRecord.album.externalMedia, 150, 6) && old > 0.4f && old < 0.8f,
 					"racks fade a blockbuster on the store path: about half left after three years");
+				float bUsual = AlbumSimulator.GetSoundtrackBoxOfficeMultiplier(bPicture, 150, 6);
+				Check(Near(old, Mathf.Pow(Mathf.Lerp(0.994f, 0.9975f, 0.9f), 150f)), "with the blockbuster fade off a blockbuster fades by box office");
+				SoundtrackBlockbusters.SetForChecks(true, 0.3f, 0.86f, blockbusterFade: 0.9955f);
+				Check(Mathf.Abs(AlbumSimulator.GetSoundtrackBoxOfficeMultiplier(show.baseRecord.album.externalMedia, 154, 6) - 0.5f) < 0.005f
+					&& Near(SoundtrackBlockbusters.RackFade(show, 6), Mathf.Pow(0.9955f, 150f)), "the blockbuster fade halves its store and rack demand in 154 weeks");
+				Check(AlbumSimulator.GetSoundtrackBoxOfficeMultiplier(bPicture, 150, 6) == bUsual, "an ordinary soundtrack keeps its own fade");
+				SoundtrackBlockbusters.SetForChecks(true, 0.3f, 0.86f);
 				show.baseRecord.album.albumFormat = AlbumFormat.Standard;
 				Check(SoundtrackBlockbusters.RackFade(show, 6) == 1f, "racks leave an act's LP alone");
 				foreach (int y in new[] { 1960, 1969 })
