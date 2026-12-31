@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Godot;
 
@@ -564,6 +565,69 @@ public static class GameyAuditSwitchChecks {
 			Check(AlbumChartRacks.ChartUnits(1000, 3000) == 2500f, "album chart racks weight W");
 			AlbumChartRacks.SetForChecks(0f);
 			Check(Math.Abs(AlbumSimulator.CalculateChartPoints(rackLp) - storeOnlyPoints) < 1e-3f, "album chart racks off restores store points");
+
+			// Album chart eligibility (1969 rack-only LPs): positive chart-counted sales, keeping zero-sales and racks-off exclusions.
+			var rackOnlyLp = new RecordRuntimeData { baseRecord = new Record { recordId = "gen_check_rack_only", artistId = "a", format = ReleaseFormat.Album },
+				unitsThisWeek = 0, rackUnitsThisWeek = 50000, albumChartBlend = 42000f };
+			var storeLp = new RecordRuntimeData { baseRecord = new Record { recordId = "gen_check_store", artistId = "a", format = ReleaseFormat.Album },
+				unitsThisWeek = 1000, rackUnitsThisWeek = 0, albumChartBlend = 1000f };
+			var zeroLp = new RecordRuntimeData { baseRecord = new Record { recordId = "gen_check_zero", artistId = "a", format = ReleaseFormat.Album },
+				unitsThisWeek = 0, rackUnitsThisWeek = 0, albumChartBlend = 99999f };
+			var negRackLp = new RecordRuntimeData { baseRecord = new Record { recordId = "gen_check_neg_rack", artistId = "a", format = ReleaseFormat.Album },
+				unitsThisWeek = 0, rackUnitsThisWeek = -5, albumChartBlend = 5000f };
+			var eligPool = new List<RecordRuntimeData> { rackOnlyLp, storeLp, zeroLp, negRackLp };
+			var eligRanking = new List<RecordRuntimeData>();
+			var eligPoints = new Dictionary<RecordRuntimeData, float>();
+
+			// Racks disabled: rack-only LP stays excluded on both unblended, blended and raw-rank paths.
+			AlbumChartRacks.SetForChecks(0f);
+			AlbumChartBlend.SetForChecks(1f);
+			AlbumChartBlend.SetFloorsRawForChecks(false);
+			ChartManager.BuildAlbumRanking(eligPool, eligRanking, eligPoints);
+			Check(eligRanking.Count == 1 && eligRanking[0] == storeLp, "racks off unblended: rack-only LP excluded");
+			AlbumChartBlend.SetForChecks(0.22f);
+			AlbumChartBlend.SetFloorsRawForChecks(true);
+			ChartManager.BuildAlbumRanking(eligPool, eligRanking, eligPoints);
+			Check(eligRanking.Count == 1 && eligRanking[0] == storeLp, "racks off blended: rack-only LP excluded");
+			eligPoints.Clear();
+			foreach (var rec in eligPool) eligPoints[rec] = AlbumSimulator.CalculateChartPoints(rec);
+			ChartManager.RankRawAlbums(new List<RecordRuntimeData>(eligPool), eligPoints, 10);
+			Check(rackOnlyLp.albumRawRank == 0 && storeLp.albumRawRank == 1 && zeroLp.albumRawRank == 0 && negRackLp.albumRawRank == 0,
+				"racks off raw rank: rack-only and zero-sales LPs excluded");
+
+			// Racks enabled (W = 1): rack-only LP is eligible and leads on all three paths; zero/negative-only stay excluded.
+			AlbumChartRacks.SetForChecks(1f);
+			AlbumChartBlend.SetForChecks(1f);
+			AlbumChartBlend.SetFloorsRawForChecks(false);
+			ChartManager.BuildAlbumRanking(eligPool, eligRanking, eligPoints);
+			Check(eligRanking.Count == 2 && eligRanking[0] == rackOnlyLp && eligRanking[1] == storeLp,
+				"racks on unblended: rack-only LP eligible and ranked first");
+			AlbumChartBlend.SetForChecks(0.22f);
+			AlbumChartBlend.SetFloorsRawForChecks(true);
+			ChartManager.BuildAlbumRanking(eligPool, eligRanking, eligPoints);
+			Check(eligRanking.Count == 2 && eligRanking[0] == rackOnlyLp && eligRanking[1] == storeLp,
+				"racks on blended: rack-only LP eligible and ranked first");
+			eligPoints.Clear();
+			foreach (var rec in eligPool) eligPoints[rec] = AlbumSimulator.CalculateChartPoints(rec);
+			ChartManager.RankRawAlbums(new List<RecordRuntimeData>(eligPool), eligPoints, 10);
+			Check(rackOnlyLp.albumRawRank == 1 && storeLp.albumRawRank == 2 && zeroLp.albumRawRank == 0 && negRackLp.albumRawRank == 0,
+				"racks on raw rank: rack-only LP ranked first, zero/negative-only excluded");
+
+			// Active rack weight (W = 0.5): eligibility and ordering scale by W.
+			var partialLp = new RecordRuntimeData { baseRecord = new Record { recordId = "gen_check_partial", artistId = "a", format = ReleaseFormat.Album },
+				unitsThisWeek = 1000, rackUnitsThisWeek = 4000 };
+			var rackOnlySmall = new RecordRuntimeData { baseRecord = new Record { recordId = "gen_check_ro_small", artistId = "a", format = ReleaseFormat.Album },
+				unitsThisWeek = 0, rackUnitsThisWeek = 5000 };
+			AlbumChartRacks.SetForChecks(0.5f);
+			AlbumChartBlend.SetForChecks(1f);
+			AlbumChartBlend.SetFloorsRawForChecks(false);
+			ChartManager.BuildAlbumRanking(new List<RecordRuntimeData> { rackOnlySmall, partialLp }, eligRanking, eligPoints);
+			Check(eligRanking.Count == 2 && eligRanking[0] == partialLp && eligRanking[1] == rackOnlySmall,
+				"racks W=0.5: store + 0.5*rack orders 3000 ahead of 2500");
+
+			AlbumChartRacks.SetForChecks(0f);
+			AlbumChartBlend.SetForChecks(1f);
+			AlbumChartBlend.SetFloorsRawForChecks(false);
 
 			// --lp-reception-upper=K:U.
 			LpReception.SetForChecks(1.5f);

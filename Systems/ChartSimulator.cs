@@ -579,7 +579,10 @@ public static class ChartSimulator {
 		// The high-volume label families dominate every measured sales window.
 		// Keep indie-family conversion intact instead of applying another blanket
 		// purchase-rate reduction that erases their narrow charting margin.
-		if (stagedLiveDemand) conversionRate *= hasHoisted ? hoistedLiveLabelDemandScale : GetLiveLabelDemandScale(label, record.baseRecord?.recordId);
+		if (stagedLiveDemand) {
+			conversionRate *= hasHoisted ? hoistedLiveLabelDemandScale : GetLiveLabelDemandScale(label, record.baseRecord?.recordId);
+			if (SingleDemandScale.Enabled) conversionRate *= SingleDemandScale.Scale;
+		}
 		else if (label?.tier == LabelTier.Major) conversionRate *= LegacyMajorDemandScale;
 		else if (label?.tier == LabelTier.MidTier) conversionRate *= LegacyMidTierDemandScale;
 		

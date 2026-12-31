@@ -4163,7 +4163,7 @@ public partial class ChartAuditRunner : Node {
 	}
 
 	private void WriteAlbumChartRows(int week, GameDate date, List<RecordRuntimeData> albumChart) {
-		int chartSize = ChartManager.Instance.GetAlbumChartSize(date);
+		int chartSize = ChartManager.Instance.GetAlbumChartSize(ChartManager.Instance.ChartWeekEndingDate.AddDays(-1));
 		foreach (RecordRuntimeData record in albumChart) {
 			Album album = record.baseRecord.album;
 			albumChartWriter.WriteLine(string.Join(",", new[] {
