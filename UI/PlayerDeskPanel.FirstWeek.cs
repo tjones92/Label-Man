@@ -107,11 +107,30 @@ public partial class PlayerDeskPanel {
 
 	/// <summary>Set while the terms sheet is built after a counter in the first week: the term they're stuck on, and their ask.</summary>
 	private (ContractAxis Axis, ContractTermSheet Ask)? firstWeekSweeten;
+	/// <summary>The sheet on the table asks for more up front than the label has, and they won't take what it has.</summary>
+	private bool firstWeekPricedOut;
+
+	/// <summary>The paper put away on an act the label can't afford.</summary>
+	private void LeavePricedOutTable(PlayerDesk desk, string artistId) {
+		if (firstWeekPricedOut && !desk.FirstWeekSignShort) desk.CloseFirstWeekTable(artistId);
+		firstWeekPricedOut = false;
+	}
 
 	/// <summary>Marks the blank for the term they're stuck on, with where it starts and their number, so the glow can sit on
 	/// it until the player moves it (then TABLE AGAIN glows). Nothing outside a first-week counter, or when it already
 	/// matches their ask.</summary>
-	private void TagFirstWeekField(SpinBox advance, SpinBox royalty, SpinBox term, SpinBox singles, CheckBox labelPub, CheckBox artistControl) {
+	private void TagFirstWeekField(SpinBox advance, SpinBox royalty, SpinBox term, SpinBox singles, CheckBox labelPub, CheckBox artistControl, ContractTalk talk) {
+		// More on the sheet than we have: TABLE OFFER would only be refused. The money blank first, or the way out when
+		// what we have is less than they'd take.
+		firstWeekPricedOut = false;
+		if (PlayerDesk.Instance?.FirstWeekOverBudget((float)advance.Value, talk) is { } short_) {
+			if (short_.TooLittle) { firstWeekPricedOut = true; return; }
+			advance.SetMeta("first_week_field", true);
+			advance.SetMeta("first_week_from", advance.Value);
+			advance.SetMeta("first_week_to", (double)short_.Limit);
+			advance.SetMeta("first_week_budget", short_.Limit);
+			return;
+		}
 		if (firstWeekSweeten is not { } fw) return;
 		Control field = fw.Axis switch {
 			ContractAxis.Advance => advance, ContractAxis.Royalty => royalty, ContractAxis.Term => term,
@@ -164,6 +183,15 @@ public partial class PlayerDeskPanel {
 			case FirstWeekStep.Answer when desk.FirstWeekVisitToday:
 				OpenAppointmentBook(desk);
 				break;
+			case FirstWeekStep.Answer when desk.FirstWeekObjectionId is { } asked:
+				OpenStreet(StreetPage.Sets);
+				theSetQueue.Clear();
+				theTalkArtistId = asked;
+				Refresh();
+				break;
+			case FirstWeekStep.Answer when desk.FirstWeekHoldoutId != null && desk.FirstWeekTheirSetId == null && desk.FirstWeekRehearsal == null:
+				ToggleFolderTime();   // nothing posted: a day on
+				break;
 			case FirstWeekStep.Answer when desk.FirstPendingApproachStep != null:
 			case FirstWeekStep.Answer when desk.FirstWeekHearAgainId != null:
 				OpenStreet(StreetPage.Sets);
@@ -211,9 +239,19 @@ public partial class PlayerDeskPanel {
 			desk.WaitingToBeHeardAgain(ArtistManager.Instance?.GetArtist(again))
 				? new[] { "END THE CONVERSATION", "FIND A SET", "NEXT SETS", "END THE DAY" }
 				: new[] { "▸  Would you hear an offer from us?", "▸  Let's sit down on terms.", "FIND A SET", "NEXT SETS", "END THE DAY" },
+		// One of them wants an answer: in their conversation the answers glow together (HighlightFirstWeekTarget).
+		FirstWeekStep.Answer when desk.FirstWeekObjectionId is { } asked =>
+			theTalkArtistId != null && theTalkArtistId != asked ? new[] { "END THE CONVERSATION" } : new[] { "TALK TO THEM" },
+		// One of them isn't sure yet: their next set, or a rehearsal when nothing's posted, or a day on till something is.
+		FirstWeekStep.Answer when desk.FirstWeekRehearsal != null => new[] { "END THE CONVERSATION", "CLOSE THE DIARY", "ATTEND REHEARSAL", "WAIT FOR REHEARSAL", "END THE DAY" },
+		FirstWeekStep.Answer when desk.FirstWeekHoldoutId is { } unsure => desk.FirstWeekTheirSetId != null
+			? new[] { "END THE CONVERSATION", "FIND A SET", "NEXT SETS", "END THE DAY" }
+			: theTalkArtistId == unsure ? new[] { "▸  Can I hear you rehearse", "END THE CONVERSATION" } : new[] { "END THE CONVERSATION", KeepCard, "END THE DAY" },
 		// Never a set: the player picks which act to hear (audit §2.7). The view glows; the voices talk about tonight's rooms.
 		FirstWeekStep.Hear => new[] { "FIND A SET", "NEXT SETS", "ALL UPCOMING SETS / VENUES" },
 		// The Talk's lines (PlayerDesk.TheTalk) lead when the conversation has the page.
+		FirstWeekStep.Ask when desk.FirstWeekAskElsewhere && (theTalkArtistId == null || desk.FirstWeekTableClosed(theTalkArtistId)) =>
+			new[] { "END THE CONVERSATION", "FIND A SET", "NEXT SETS", "END THE DAY" },
 		FirstWeekStep.Ask => new[] { "▸  Would you hear an offer from us?", "▸  Let's sit down on terms.", "ASK IF THEY'D HEAR AN OFFER", "TALK TO THEM", "SIT DOWN ON TERMS" },
 		// The appointment book (onboarding T5): their times are picked in the conversation (glowing together, below); on
 		// the day, the book; before it, a day on. The book never reminds, so the glow goes to the book, not the visit.
@@ -226,6 +264,10 @@ public partial class PlayerDeskPanel {
 		FirstWeekStep.Answer when desk.FirstWeekVisit is { } v && PlayerDesk.Booked(v) => new[] { "END THE CONVERSATION", "CLOSE THE DIARY", "END THE DAY" },
 		FirstWeekStep.Answer => new[] { "▸  I'll come to Sunday dinner", "▸  I'll sit down with", "MEET THE FAMILY", "SIT DOWN WITH THE MANAGER", "END THE DAY" },
 		FirstWeekStep.Terms => new[] { "▸  Let's sit down on terms.", "SIT DOWN ON TERMS", "TALK TO THEM" },
+		// Not enough to sign anybody: the books. Otherwise, when they cost more than the label has, put the paper away
+		// (which sends the card back to finding somebody it can afford).
+		FirstWeekStep.Sign when desk.FirstWeekSignShort => new[] { "NOT NOW", "END THE CONVERSATION", "BOOKS" },
+		FirstWeekStep.Sign when firstWeekPricedOut => new[] { "NOT NOW", "▸  Let's sit down on terms.", "SIT DOWN ON TERMS", "TALK TO THEM" },
 		// Too late for the meeting: leave the sheet and end the day. Otherwise the sheet, or the way back to it.
 		FirstWeekStep.Sign when desk.FirstWeekTableTomorrow => new[] { "NOT NOW", "END THE CONVERSATION", "END THE DAY" },
 		// A counter: give them part of what they named (the Suit says so on the page).
@@ -240,7 +282,7 @@ public partial class PlayerDeskPanel {
 		FirstWeekStep.Cut => new[] { "TAKE INTO STUDIO", "ROSTER", "BOOK IT" },
 		FirstWeekStep.Assemble => new[] { "ASSEMBLE THE SINGLE", "CATALOG" },
 		FirstWeekStep.Press or FirstWeekStep.Date when !desk.AtHome => new[] { "DRIVE HOME", "DISTRIBUTION" },
-		FirstWeekStep.Press when desk.FirstWeekPressShort => new[] { "BOOKS" },
+		FirstWeekStep.Press when desk.FirstWeekPressShort => new[] { "RAISE CASH", "BOOKS" },
 		FirstWeekStep.Press => new[] { "PRESS IT", "ORDER PRESSING", "CATALOG" },
 		FirstWeekStep.Date when desk.FirstWeekDateTomorrow => new[] { "END THE DAY" },
 		FirstWeekStep.Date => new[] { "SET THE DATE", "CATALOG" },
@@ -289,7 +331,9 @@ public partial class PlayerDeskPanel {
 		}
 		// Both paths after a set are real choices, including when the Ear warned against this act.
 		if (modal.Count == 0 && desk.FirstWeekLooking && !VenueTalkActive && stagedSet != null && setRevealed) {
-			var choices = buttons.Where(b => b.Text is "TALK TO THEM" or "SIT DOWN ON TERMS" || LeavesTheSet(b)).Cast<Control>().ToList();
+			// Not an act whose table already came to nothing (they cost more than the label has): only the way on from those.
+			bool closed = desk.FirstWeekTableClosed(theSetQueue.FirstOrDefault());
+			var choices = buttons.Where(b => !closed && b.Text is ("TALK TO THEM" or "SIT DOWN ON TERMS") || LeavesTheSet(b)).Cast<Control>().ToList();
 			if (choices.Count > 0) { GlowOnAll(choices); return; }
 		}
 		// The set the player chose and walked to: its LISTEN is the next thing to press.
@@ -297,13 +341,17 @@ public partial class PlayerDeskPanel {
 		if (hit != null) { GlowOn(hit); return; }
 		// Choosing who to hear: with the sets listed, every one of them glows and the player picks (playtest 2026-11-26: a
 		// glowing FIND A SET over the open finder was a press that did nothing).
-		if (modal.Count == 0 && (step == FirstWeekStep.Hear || step == FirstWeekStep.Answer && desk.FirstWeekNeedsAnotherAct && theTalkArtistId == null)) {
+		if (modal.Count == 0 && (step == FirstWeekStep.Hear || theTalkArtistId == null && (step == FirstWeekStep.Answer && desk.FirstWeekNeedsAnotherAct || desk.FirstWeekAskElsewhere))) {
 			var sets = SetsToPointAt(buttons.Where(b => b.HasMeta("scouting_artist") && GoesToASet(b)
 				&& (streetPage != StreetPage.Map || b.HasMeta("first_week_map_set"))));
 			if (sets.Count > 0) { GlowOnAll(sets); return; }
 		}
 		// An act that asked to be heard again: its next set, then (at The Set) talking to it when it comes off the stand.
-		if (desk.FirstWeekHearAgainId is { } again && modal.Count == 0) {
+		if (desk.FirstWeekObjectionId is { } asked && theTalkArtistId == asked) {
+			var answers = buttons.Where(b => b.HasMeta("talk_answer")).Cast<Control>().ToList();
+			if (answers.Count > 0) { if (answers[0] != firstWeekGlowing) firstWeekScrollTo = answers[0]; GlowOnAll(answers); return; }
+		}
+		if (desk.FirstWeekTheirSetId is { } again && modal.Count == 0) {
 			bool atTheSet = buttons.Any(LeavesTheSet);
 			hit = atTheSet
 				? buttons.FirstOrDefault(b => theSetQueue.FirstOrDefault() == again ? b.Text is "TALK TO THEM" or "SIT DOWN ON TERMS" : LeavesTheSet(b))
@@ -394,6 +442,7 @@ public partial class PlayerDeskPanel {
 					&& (!b.HasMeta("first_week_single") || b.GetMeta("first_week_single").AsString() == singleId)
 					&& !(target == "CATALOG" && currentTab == CatalogTab)
 					&& !(target == "ROSTER" && currentTab == 1)
+					&& !(target == "RAISE CASH" && currentTab == 4 && booksPage == BookPage.Cash)
 					&& !(desk.FirstWeekPressShort && target == "BOOKS" && currentTab is 4 or LedgerTab));
 				if (hit != null) break;
 			}

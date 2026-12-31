@@ -96,7 +96,7 @@ public partial class PlayerDesk {
         opinion.Credibility = "independent observer of the same performance; not another date or recording evidence";
         opinion.Claim = listener.Expertise;
         opinion.Interpretation = new() { Id = performance.Id, Vocals = voices.Vocals, Execution = ensemble.Execution,
-            Material = material.Material, Communication = stage.Communication, OriginalMaterial = performance.OriginalMaterial };
+            Material = material.Material, Communication = stage.Communication, OriginalMaterial = performance.OriginalMaterial, HouseBand = performance.HouseBand };
         dossier.Observations.Add(opinion);
     }
 

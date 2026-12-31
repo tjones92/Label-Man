@@ -118,7 +118,9 @@ public partial class PlayerDesk {
 		void Compare(float delta, string better, string worse) {
 			if (delta >= HeardChange) changes.Add(better); else if (delta <= -HeardChange) changes.Add(worse);
 		}
-		Compare(now.Interpretation.Execution - then.Interpretation.Execution, "the playing was surer", "the playing was rougher");
+		// A house band's playing says nothing about how the act has come along.
+		if (!now.Interpretation.HouseBand && !then.Interpretation.HouseBand)
+			Compare(now.Interpretation.Execution - then.Interpretation.Execution, "the playing was surer", "the playing was rougher");
 		Compare(now.Interpretation.Communication - then.Interpretation.Communication, "they held the room better", "they held the room less");
 		if (now.Interpretation.Vocals is { } v && then.Interpretation.Vocals is { } w)
 			Compare(v - w, "the singing was stronger", "the singing was weaker");

@@ -17,6 +17,8 @@ public partial class PlayerDesk {
 	public sealed class SigningMoment {
 		public string ArtistId, ActName, Signer, CatalogNumber, Reaction, Handshake;
 		public bool First;
+		/// <summary>The first act the player signed himself, on a label that opened with Connie's paper.</summary>
+		public bool AfterConnie;
 		public float Advance;
 	}
 
@@ -68,21 +70,23 @@ public partial class PlayerDesk {
 	/// <summary>Called from FinalizeSigning once the act is on the roster.</summary>
 	private void RecordSigningMoment(SimulatedArtist artist, ContractTermSheet sheet, float underAsk) {
 		if (artist == null || Label == null) return;
-		bool first = catalogNumbers.Count == 0;
+		bool afterConnie = lien?.ConnieId != null && catalogNumbers.ContainsKey(lien.ConnieId);
+		bool first = catalogNumbers.Count == (afterConnie ? 1 : 0) && artist.artistId != lien?.ConnieId;
 		if (!catalogNumbers.ContainsKey(artist.artistId)) catalogNumbers[artist.artistId] = catalogNumbers.Count + 1;
 		string number = CatalogNumber(catalogNumbers[artist.artistId]);
 		Musician face = SpokesMember(artist);
 		pendingSigningMoment = new SigningMoment {
 			ArtistId = artist.artistId, ActName = artist.stageName, CatalogNumber = number,
 			// A person signs with their own name: the leader for a band, the singer's legal name under a stage name.
-			Signer = string.IsNullOrWhiteSpace(face?.FullName) ? artist.stageName : face.FullName, First = first, Advance = sheet.Advance,
+			Signer = string.IsNullOrWhiteSpace(face?.FullName) ? artist.stageName : face.FullName, First = first, AfterConnie = first && afterConnie, Advance = sheet.Advance,
 			Reaction = underAsk >= ReluctantUnderAsk ? ReluctantLine(artist, face, underAsk) : null,
 			Handshake = HandshakeLine(artist, face, underAsk),
 		};
 		if (first) {
 			string genre = GenreNameFormatter.Format(artist.primaryGenre).ToLowerInvariant();
 			Note($"FIRST SIGNING: {Label.labelName} puts {artist.stageName} under contract -- {genre} out of " +
-				$"{CurrentCity?.name ?? "town"}, catalogue {number}. The first name on the label.");
+				$"{CurrentCity?.name ?? "town"}, catalogue {number}. " +
+				(afterConnie ? "The first name you signed yourself." : "The first name on the label."));
 		}
 	}
 

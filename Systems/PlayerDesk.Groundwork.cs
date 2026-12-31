@@ -144,7 +144,7 @@ public partial class PlayerDesk {
 		if (RoadBlock(artistId, day) != null) { message = $"{act.stageName} will be on the road that night."; return false; }
 		if (!SceneLiveEconomics.OpenOn(room, LocalSceneRoomService.Date(day).DayOfWeek)) { message = $"{room.Name} isn't open that night."; return false; }
 		int year = LocalSceneRoomService.Date(day).year;
-		if (!room.Families.Contains(GenreCatalog.Get(GenreCatalog.MapLegacy(act.primaryGenre, year)).Family)) {
+		if (!room.Plays(act.primaryGenre, year)) {
 			message = $"{room.Name} doesn't put on {GenreNameFormatter.Format(act.primaryGenre)}; he'd say so before you sat down."; return false;
 		}
 		message = SawyerBookingRefusal(room, artistId, year);

@@ -77,7 +77,7 @@ public partial class LienChecks : Node {
 		var lien = desk.Lien;
 		Check(lien != null && lien.Holder == LienHolder.Sawyer && Near(lien.Rate, .04f), $"Sawyer holds the paper at 4%: {lien?.Holder} {lien?.Rate}");
 		string scene = LocalScenePersistenceService.SceneIdFor(desk.Label.homeCityId);
-		var biggest = SceneRoomCatalog.ForPlace(scene).Where(r => r.IsPerformance).OrderByDescending(r => r.Capacity).ThenBy(r => r.Id, StringComparer.Ordinal).First();
+		var biggest = SceneRoomCatalog.ForPlace(scene).Where(r => r.IsPerformance && r.Kind != SceneRoomKind.TeenHop).OrderByDescending(r => r.Capacity).ThenBy(r => r.Id, StringComparer.Ordinal).First();
 		Check(lien.VenueId == biggest.Id && lien.Venue == "the " + biggest.Name, $"The venue is the hometown's biggest room: {lien.Venue} ({biggest.Capacity})");
 		Check(desk.LienProfile.Title.Contains(biggest.Name) && desk.LienProfile.Seizure.Contains(biggest.Name), "Sawyer's title and seizure name that room: " + desk.LienProfile.Title);
 		string lost = desk.LostBelongings();

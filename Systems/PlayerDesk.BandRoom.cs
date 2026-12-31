@@ -687,6 +687,10 @@ public partial class PlayerDesk {
 			subLabel = "An unknown. You won't know what you've got until the first date." });
 	}
 
+	/// <summary>Where a free musician lives: their own town, else their last act's.</summary>
+	private static string PoolRegion(PooledPerson p) => ScenePlaceRegistry.Get(p.person.geography?.basePlaceId)?.MarketRegionId
+		?? RegionalAudience.HomeRegionId(ArtistManager.Instance?.GetArtist(p.lastArtistId)) ?? SceneRegionAdapter.ToId(p.homeRegion);
+
 	public IEnumerable<PooledPerson> PoolCandidatesFor(SimulatedArtist a, MusicianRole role, bool lead, int count) {
 		var list = new List<PooledPerson>();
 		var seen = new HashSet<string>();
@@ -694,7 +698,7 @@ public partial class PlayerDesk {
 			PooledPerson p = PersonPool.Ordered().Where(x => !seen.Contains(x.person.personId))
 				.Where(x => x.person.lifeState == MemberLifeState.Active && x.lastArtistId != a.artistId && SceneSourceService.CanJoinFromPool(x.person, a))
 				.OrderByDescending(x => (lead ? (MemberAxesService.IsSinger(x.person) ? 3f : 0f) : (x.person.primaryRole == role ? 3f : 1f)) +
-					(x.homeRegion == a.homeRegion ? 1f : 0f) + ContactNetworkService.HiringScore(x.person, a) + x.person.technicalSkill)
+					(PoolRegion(x) == RegionalAudience.HomeRegionId(a) ? 1f : 0f) + ContactNetworkService.HiringScore(x.person, a) + x.person.technicalSkill)
 				.ThenBy(x => x.person.personId, StringComparer.Ordinal).FirstOrDefault();
 			if (p == null) break;
 			seen.Add(p.person.personId);

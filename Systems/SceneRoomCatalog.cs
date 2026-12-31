@@ -41,7 +41,22 @@ public static class SceneRoomCatalog {
         new("seattle", "Sound Lantern", "Puget Listening Room", "Northwest String Room", "Community Music Hall", "Corridor Roadhouse", "Dance Circuit Players Exchange", "R&B-derived corridor dance bands", "garage and continuing corridor dance bands", "HistoryLink Richard Berry and Spanish Castle; supporting rooms fictional"),
         new("portland", "River Lantern", "Rose City Room", "Northwest Coffeehouse", "Neighborhood Music Hall", "Columbia Roadhouse", "Regional Players Exchange", "R&B and Northwest dance bands", "garage beside continuing jazz and R&B", "Portland historic-resource study and Northwest histories")
     };
-    public static IReadOnlyList<SceneRoomProfile> All { get; } = Build();
+    // Where the town's teenagers danced on a Friday or Saturday (RegionalSceneDirective.md §6, 3b). Fictional halls.
+    private static readonly Dictionary<string, string> Hops = new(StringComparer.Ordinal) {
+        ["new_york"] = "Boulevard Dance Palace", ["boston"] = "Bay Shore Ballroom", ["philadelphia"] = "Parkway Roller Rink", ["baltimore"] = "Patapsco Armory",
+        ["washington"] = "Anacostia Armory", ["pittsburgh"] = "Monongahela Skating Rink", ["chicago"] = "Northwest Field House", ["detroit"] = "Grand River Ballroom",
+        ["cleveland"] = "Euclid Gardens Ballroom", ["cincinnati"] = "Hilltop Recreation Hall", ["minneapolis"] = "North Star Ballroom", ["st_louis"] = "Southside Roller Rink",
+        ["kansas_city"] = "Armory Dance Hall", ["omaha"] = "Prairie Ballroom", ["nashville"] = "Cumberland Skating Rink", ["memphis"] = "Bluff City Skating Rink",
+        ["atlanta"] = "Peachtree Armory", ["new_orleans"] = "Lakefront Gymnasium", ["miami"] = "Biscayne Recreation Hall", ["dallas"] = "Trinity Skating Rink",
+        ["houston"] = "Bayou Teen Hall", ["san_antonio"] = "Alamo Teen Hall", ["phoenix"] = "Desert Skating Rink", ["albuquerque"] = "Mesa Armory",
+        ["denver"] = "Front Range Ballroom", ["salt_lake_city"] = "Wasatch Ballroom", ["billings"] = "Rimrock Gymnasium", ["los_angeles"] = "Valley Teen Hall",
+        ["san_francisco"] = "Peninsula Gymnasium", ["seattle"] = "Corridor Ballroom", ["portland"] = "Columbia Ballroom",
+    };
+    /// <summary>Every room there is, teen hops included. <see cref="Get"/> reads this list, so a save made with hops still loads without them.</summary>
+    internal static readonly IReadOnlyList<SceneRoomProfile> WithHops = Build();
+    private static readonly IReadOnlyList<SceneRoomProfile> withoutHops = Array.AsReadOnly(WithHops.Where(r => r.Kind != SceneRoomKind.TeenHop).ToArray());
+    /// <summary>The rooms open for business: the hops only with <see cref="SceneRoomProgrammes.TeenHops"/>.</summary>
+    public static IReadOnlyList<SceneRoomProfile> All => SceneRoomProgrammes.TeenHops ? WithHops : withoutHops;
     private static IReadOnlyList<SceneRoomProfile> Build() {
         var rooms = new List<SceneRoomProfile>();
         foreach (var city in Cities) {
@@ -54,6 +69,7 @@ public static class SceneRoomCatalog {
                     SceneRoomKind.CommunityHall when city.Id is "miami" or "san_antonio" => new[] { GenreFamily.Latin, GenreFamily.RhythmAndSoul },
                     SceneRoomKind.CommunityHall => new[] { GenreFamily.Gospel, GenreFamily.Folk, GenreFamily.RhythmAndSoul },
                     SceneRoomKind.Roadhouse => new[] { GenreFamily.Country, GenreFamily.Blues, GenreFamily.Folk },
+                    SceneRoomKind.TeenHop => new[] { GenreFamily.Rock, GenreFamily.Pop, GenreFamily.RhythmAndSoul },
                     _ => Enum.GetValues<GenreFamily>().Where(f => f != GenreFamily.NonMusic).ToArray()
                 };
                 string id = city.Id + ":" + suffix;
@@ -71,10 +87,11 @@ public static class SceneRoomCatalog {
                 city.Id is "miami" or "san_antonio" ? "continuing Spanish-language dance and neighborhood hybrids" : "continuing community singing and younger ensembles", 100, 0, 12, DayOfWeek.Sunday);
             Add("road", city.Road, SceneRoomKind.Roadhouse, PlayerDesk.ScoutingVenue.HonkyTonks, "country standards, blues and working string bands", "continuing country, blues and string-band work", 65, 0, 12, DayOfWeek.Wednesday, DayOfWeek.Friday);
             Add("trade", city.Trade, SceneRoomKind.TradeEvent, PlayerDesk.ScoutingVenue.IndustryMeets, "publisher, booker and studio listening appointments", "publisher, booker and studio listening appointments", 20, 0, 10, DayOfWeek.Tuesday);
+            Add("hop", Hops[city.Id], SceneRoomKind.TeenHop, PlayerDesk.ScoutingVenue.ClubsAndRoadhouses, "teen dance bands, singers and vocal groups", "electric teen dance bands", 200, .75f, 19, DayOfWeek.Friday, DayOfWeek.Saturday);
         }
         return Array.AsReadOnly(rooms.OrderBy(r => r.Id, StringComparer.Ordinal).ToArray());
     }
-    public static SceneRoomProfile Get(string id) => All.FirstOrDefault(r => r.Id == id);
+    public static SceneRoomProfile Get(string id) => WithHops.FirstOrDefault(r => r.Id == id);
     internal const int NightOpeningHour = 20, NightClosingHour = 24;
 
     internal static bool HasNightHours(SceneRoomProfile room, DayOfWeek day) =>

@@ -46,6 +46,24 @@ public static class LocalScenes {
     /// §3.5 a′, step 8). On by default with room rotation (adopted 2026-11-25); <c>--disable-national-residency-surrender</c> is the
     /// control. Changes the AI world.</summary>
     public static bool NationalResidencySurrender { get; private set; }
+    /// <summary>Bookers choose acts by the singing, playing and songs a room would hear (RegionalSceneDirective.md §4), with stage
+    /// presence a smaller part. Off, they go by live performance, which knows nothing about the music. <c>--booker-hears</c>;
+    /// changes the AI world. Requires room rotation.</summary>
+    public static bool BookerHears { get; private set; }
+    /// <summary>How steeply better-sounding acts are preferred; <c>--booker-ear=N</c> tries another value.</summary>
+    public static double BookerEar { get; private set; } = DefaultBookerEar;
+    public const double DefaultBookerEar = 1;
+    /// <summary>The same number for whoever books a teen dance (<c>--hop-ear=</c>): a disc jockey, a coach or a parish club wants the kids
+    /// dancing and nobody hurt, not the best act in town.</summary>
+    public static double HopEar { get; private set; } = DefaultBookerEar;
+    /// <summary>How much likelier a teen dance is to book an act with a label (<c>--hop-record-weight=</c>, 1 is off): the disc jockey's guests
+    /// were singers with a record to push, who played for the airplay.</summary>
+    public static double HopRecordWeight { get; private set; } = 1;
+    /// <summary>How much likelier a room with a house band is to book an act that brings its own (<c>--own-band-weight=</c>, 1 is off).</summary>
+    public static double OwnBandWeight { get; private set; } = 1;
+    /// <summary>A set backed by the house band sounds like the house band (RegionalSceneDirective.md §5), and the player is told
+    /// whose playing it was. <c>--house-band-heard</c>; changes the AI world. Requires house bands.</summary>
+    public static bool HouseBandHeard { get; private set; }
     /// <summary>Day-job acts play weekends (and coffeehouse open stages); full-time acts take weeknight work
     /// (LocalSceneRoomService.WorkingWeek). Follows room rotation.</summary>
     public static bool DayJobs { get; private set; }
@@ -172,6 +190,16 @@ public static class LocalScenes {
                 throw new ArgumentException("--enable-" + slice + " requires room rotation and cannot be combined with its disable flag.");
         DayJobs = RoomRotation && !args.Contains("--disable-scene-day-jobs", StringComparer.Ordinal);
         DoubleRooms = RoomRotation && !args.Contains("--disable-scene-double-rooms", StringComparer.Ordinal);
+        BookerHears = RoomRotation && args.Contains("--booker-hears", StringComparer.Ordinal);
+        string ear = args.FirstOrDefault(a => a.StartsWith("--booker-ear=", StringComparison.Ordinal));
+        BookerEar = ear == null ? DefaultBookerEar : double.Parse(ear["--booker-ear=".Length..], System.Globalization.CultureInfo.InvariantCulture);
+        double Number(string key, double or) => args.LastOrDefault(a => a.StartsWith(key, StringComparison.Ordinal)) is { } raw
+            ? double.Parse(raw[key.Length..], System.Globalization.CultureInfo.InvariantCulture) : or;
+        HopEar = Number("--hop-ear=", BookerEar);
+        HopRecordWeight = Number("--hop-record-weight=", 1);
+        OwnBandWeight = Number("--own-band-weight=", 1);
+        SceneRoomProgrammes.Configure(args);
+        HouseBandHeard = HouseBands && args.Contains("--house-band-heard", StringComparer.Ordinal);
         string prewarmWeeks =args.FirstOrDefault(a => a.StartsWith("--scene-room-prewarm-weeks=", StringComparison.Ordinal));
         RoomPrewarmWeeks = prewarmWeeks == null ? DefaultRoomPrewarmWeeks : int.Parse(prewarmWeeks["--scene-room-prewarm-weeks=".Length..]);
         if (RoomPrewarmWeeks < 1 || RoomPrewarmWeeks > 520) throw new ArgumentException("--scene-room-prewarm-weeks must be between 1 and 520.");

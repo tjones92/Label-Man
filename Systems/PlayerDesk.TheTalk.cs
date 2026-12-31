@@ -81,7 +81,7 @@ public partial class PlayerDesk {
 		scene.InPerson = inPerson;
 		scene.Setting = inPerson ? $"You catch {with}{(with == who ? "" : ",")} after the set."
 			: byPhone ? $"You ring {number.PersonName} ({number.Source})."
-			: $"You look up {with}. Nobody's in front of you tonight, so what you can ask is what doesn't need them here.";
+			: $"You look up {with}. Nobody's in front of you, so what you can ask is what doesn't need them here.";
 		if (number != null && !byPhone) scene.Setting += $" You have {number.PersonName}'s number.";
 
 		// Only a later, reachable conversation can bring a landed bluff back.
@@ -147,7 +147,7 @@ public partial class PlayerDesk {
 				string hint = read.Kind switch {
 					DealDisposition.Hungry => "They want a record. You can see it on them.",
 					DealDisposition.Careful => "They'll want to know who you are before they talk money.",
-					_ => "They're happy as they are. Don't expect a yes tonight."
+					_ => "They're happy as they are. Don't expect a yes today."
 				};
 				string why = StreetReason(read);
 				string clear = hint + " " + why;

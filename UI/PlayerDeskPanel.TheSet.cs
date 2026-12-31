@@ -286,6 +286,7 @@ public partial class PlayerDeskPanel {
 		foreach (var option in talk.Options) {
 			var choice = SpokenLine("▸  " + option.Line);
 			choice.Disabled = !option.Enabled;
+			TagTalkAnswer(choice, option.Verb);
 			choice.TooltipText = option.Enabled ? option.Cost ?? "" : option.Why ?? "";
 			choice.AddThemeColorOverride("font_disabled_color", GigMuted);
 			if (option.Voice != ExecutiveVoice.None && option.Enabled)

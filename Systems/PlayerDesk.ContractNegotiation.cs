@@ -576,6 +576,7 @@ public partial class PlayerDesk : Node {
 				talk.prospect.CooldownUntil = today.AddDays(ForcedWalkCooldownDays);
 				Note($"{artist.stageName} walked from the table. Give it time before you go back.");
 				message = $"{artist.stageName} isn't signing today.";
+				CloseFirstWeekTable(artist.artistId);
 			} else {
 				Note($"You stepped back from the table with {artist.stageName}. Nothing burned.");
 				message = "You step back. Nothing's burned -- come back whenever.";
@@ -703,7 +704,7 @@ public partial class PlayerDesk : Node {
 		// They're on the roster now; the notebook is for acts you cannot sign yet.
 		notebook.RemoveAll(entry => entry?.Artist?.artistId == prospect.Artist.artistId);
 
-		Note($"Signed {prospect.Artist.stageName} --${paid:N0} advance, {sheet.RoyaltyRate:P1} royalty, {sheet.TermYears}yr" +
+		Note($"Signed {prospect.Artist.stageName} -- ${paid:N0} advance, {sheet.RoyaltyRate:P1} royalty, {sheet.TermYears}yr" +
 			$"{(sheet.LabelOwnsPublishing ? "" : ", artist keeps publishing")}.");
 		message = $"Signed {prospect.Artist.stageName}." + (underAsk >= GrudgeNoticeFloor
 			? " They took the cheap deal, and they'll remember it when the paper comes up for renewal." : "");

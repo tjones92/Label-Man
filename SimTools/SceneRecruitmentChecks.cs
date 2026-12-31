@@ -114,7 +114,7 @@ public static class SceneRecruitmentChecks {
         Check(observations.Values.Where(o => o.Filled < o.Target).All(o => o.AccessibleAny == 0),
             "underfilled launch rosters identify actual exhausted accessible supply");
         var appointments = RosterManager.Instance.SceneInitializationAppointments;
-        Check(appointments.Count == observations.Values.Sum(o => o.Filled), "every launch allocation retains an appointment");
+        Check(appointments.Count + OpeningTierQuotas.Reserved.Count == observations.Values.Sum(o => o.Filled), "every launch allocation retains an appointment, or was a reserved star");
         Check(appointments.GroupBy(a => (a.Round, a.LabelId)).All(g => g.Count() == 1),
             "no label fills twice before its competitors get a round");
         Check(appointments.Select(a => a.ArtistId).Distinct().Count() == appointments.Count,

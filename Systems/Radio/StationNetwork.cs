@@ -133,6 +133,19 @@ public sealed partial class StationNetwork {
 	private const float AFFINITY_MIN = 0.30f, AFFINITY_MAX = 3.0f;
 
 	public void BuildRosters(IEnumerable<MarketRegion> regions, int year) {
+		if (StationTowns.Active && year > StationTowns.PlacementYear) {
+			// Build the 1960 dial and change formats a year at a time, as a running world does, so a load in 1965 finds
+			// every station in the town and format it was saved with.
+			List<MarketRegion> all = regions as List<MarketRegion> ?? regions.ToList();
+			BuildRosters(all, StationTowns.PlacementYear);
+			for (int y = StationTowns.PlacementYear + 1; y <= year; y++) {
+				currentYear = y;
+				var yearTargets = ComputeTargets(all, y);
+				foreach (MarketRegion region in all) MigrateFormats(region, yearTargets.GetValueOrDefault(region.regionId));
+			}
+			foreach (MarketRegion region in all) RebuildTailFormatReach(region, year);
+			return;
+		}
 		contactYear = -1;
 		currentYear = year;
 		stationsByRegion.Clear();
@@ -270,6 +283,11 @@ public sealed partial class StationNetwork {
 	/// <summary>How much more (or less) of a format this market carries than the national average.
 	/// Placement-only: the national margin is already fixed, so this cannot distort the mix.</summary>
 	private float RegionAffinity(MarketRegion region, StationFormat format, int year) {
+		// The authored regions all share one church strength, which sent gospel radio to the Plains and the Rockies. Its
+		// place follows the 1960 Baptist and Methodist share instead (Deep South, then Southwest).
+		if (StationTowns.Active && format == StationFormat.Gospel &&
+			CensusPopulation.CensusRegionKeys1960.TryGetValue(region.regionId ?? "", out var census))
+			return Mathf.Clamp(census.churchNetworkStrength / .25f, AFFINITY_MIN, AFFINITY_MAX);
 		float mean = nationalFormatMean.GetValueOrDefault(format);
 		if (mean <= 0.0001f) return 1f;
 		float w = FormatWeightsFromSegments(region, year).GetValueOrDefault(format);
@@ -293,12 +311,14 @@ public sealed partial class StationNetwork {
 		// against a 66 benchmark on the 156-week A/B, the same failure mode as the FullService
 		// discrimination arm. Era ordering keeps the specialists out of the flagship slot anyway,
 		// because FullService or Top40 leads the mix in every year of the decade.
-		foreach (var (format, count) in formatCounts.OrderByDescending(kv => RadioEra.FormatEraShare(kv.Key, currentYear))
-													.ThenByDescending(kv => kv.Value).ThenBy(kv => (int)kv.Key)
-													.Select(kv => (kv.Key, kv.Value))) {
+		var ordered = formatCounts.OrderByDescending(kv => RadioEra.FormatEraShare(kv.Key, currentYear))
+			.ThenByDescending(kv => kv.Value).ThenBy(kv => (int)kv.Key).Select(kv => (kv.Key, kv.Value)).ToList();
+		string[] towns = HistoricalTowns(region, ordered.SelectMany(f => Enumerable.Repeat(f.Key, Math.Max(0, f.Value))).ToList());
+		foreach (var (format, count) in ordered) {
 			for (int i = 0; i < count; i++) {
 				bool flagship = indexInRegion == 0;
 				RadioStation station = CreateStation(region, format, flagship, west, indexInRegion);
+				if (towns != null) station.cityName = towns[indexInRegion];
 				Deejay dj = CreateDeejay(station, region);
 				station.leadDjId = dj.djId;
 				djsById[dj.djId] = dj;
@@ -335,7 +355,7 @@ public sealed partial class StationNetwork {
 				if (-gap > underBy) { underBy = -gap; under = f; }
 			}
 			if (overBy <= 0 || underBy <= 0) break;
-			RadioStation donor = PickMigrationDonor(roster, over);
+			RadioStation donor = PickMigrationDonor(roster, over, under);
 			if (donor == null) break;
 			ConvertStation(donor, under, region);
 			actual[over]--;
@@ -346,7 +366,17 @@ public sealed partial class StationNetwork {
 
 	/// <summary>The station a format gives up first: the weakest signal, never the region flagship.
 	/// A market's dominant outlet does not flip format because the national mix moved.</summary>
-	private static RadioStation PickMigrationDonor(List<RadioStation> roster, StationFormat format) {
+	private static RadioStation PickMigrationDonor(List<RadioStation> roster, StationFormat format, StationFormat to) {
+		if (StationTowns.Active && to is StationFormat.RnB or StationFormat.Country or StationFormat.Gospel) {
+			// A specialist opens in the town with the audience for it, spread before doubled, and not on a town's only signal.
+			string Town(RadioStation s) => DistanceModel.GetCityByName(s.cityName)?.cityId;
+			int InTown(RadioStation s, StationFormat f) => roster.Count(o => o.format == f && o.cityName == s.cityName);
+			RadioStation suited = roster.Skip(1).Where(s => s.format == format)
+				.OrderByDescending(s => roster.Any(o => o != s && o.cityName == s.cityName))
+				.ThenByDescending(s => StationTowns.Suits(to, Town(s)) / (1 + InTown(s, to)))
+				.ThenBy(s => s.regionReachShare).ThenBy(s => s.stationId, StringComparer.Ordinal).FirstOrDefault();
+			if (suited != null) return suited;
+		}
 		RadioStation pick = null;
 		for (int i = 1; i < roster.Count; i++) {          // index 0 is the flagship
 			RadioStation s = roster[i];
@@ -449,9 +479,10 @@ public sealed partial class StationNetwork {
 	/// the region's real registered cities (weighted toward the bigger markets by distributionTier)
 	/// rather than collapsing every station in a region into its single hub -- Detroit/Cleveland/
 	/// Cincinnati are real cities in "greatlakes" too, not just Chicago. Deterministic on
-	/// indexInRegion, NOT the shared rng: this field feeds no AI chart/economy math, and consuming
-	/// the live rng stream here would shift every draw after it (wattage, payola, clearChannel) for
-	/// no in-fiction reason, breaking the AI-inertness byte comparison the promo directive requires.</summary>
+	/// indexInRegion, NOT the shared rng: consuming the live rng stream here would shift every draw
+	/// after it (wattage, payola, clearChannel). The city DOES feed AI playlists now
+	/// (RegionalGenreTaste.Station, CityReach.CityReached). This is the old alphabetical hand-out, which
+	/// leaves New Orleans, Pittsburgh and Washington with nothing; <see cref="StationTowns"/> replaces it.</summary>
 	private static string PickStationCityName(MarketRegion region, int indexInRegion) {
 		if (region.majorCities is { Length: > 0 } majors) return majors[indexInRegion % majors.Length];
 
@@ -467,6 +498,13 @@ public sealed partial class StationNetwork {
 			for (int i = 0; i < weight; i++) weighted.Add(city);
 		}
 		return weighted[indexInRegion % weighted.Count].name;
+	}
+
+	/// <summary>The 1960 town of every slot in roster order, or null when the world uses the old hand-out.</summary>
+	private static string[] HistoricalTowns(MarketRegion region, IReadOnlyList<StationFormat> formats) {
+		if (!StationTowns.Active || region.majorCities is { Length: > 0 }) return null;
+		var cities = DistanceModel.GetCities().Where(c => c.parentRegionId == region.regionId).ToDictionary(c => c.cityId, c => c.name, StringComparer.Ordinal);
+		return cities.Count == 0 ? null : StationTowns.Assign(cities.Keys.ToList(), formats).Select(id => cities[id]).ToArray();
 	}
 
 	private RadioStation CreateStation(MarketRegion region, StationFormat format, bool flagship, bool west, int indexInRegion) {

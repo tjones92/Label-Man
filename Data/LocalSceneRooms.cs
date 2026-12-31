@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-public enum SceneRoomKind { Club, ListeningRoom, Coffeehouse, CommunityHall, Roadhouse, TradeEvent }
+public enum SceneRoomKind { Club, ListeningRoom, Coffeehouse, CommunityHall, Roadhouse, TradeEvent, TeenHop }
 public enum SceneBillStatus { Scheduled, Performed, Cancelled }
 
 public sealed record SceneRoomProfile(string Id, string PlaceId, string Name, SceneRoomKind Kind,
@@ -14,7 +14,7 @@ public sealed record SceneRoomProfile(string Id, string PlaceId, string Name, Sc
     public bool IsPerformance => Kind != SceneRoomKind.TradeEvent;
     /// <summary>The booker's name with the role and room, for provenance lines that must say who could know.</summary>
     public string ContactTitle => $"{ContactName}, booker at {Name}";
-    public string Programming(int year) => year < 1965 ? Community : LateCommunity;
+    public string Programming(int year) => SceneRoomProgrammes.Enabled && IsPerformance ? SceneRoomProgrammes.Describe(this, year) : year < 1965 ? Community : LateCommunity;
 }
 
 public sealed class SceneSetSong {

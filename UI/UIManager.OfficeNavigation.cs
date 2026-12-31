@@ -280,7 +280,7 @@ public partial class UIManager {
 			FirstWeekStep.Hear or FirstWeekStep.Ask => officeDoor,
 			FirstWeekStep.Answer when desk.FirstWeekVisitLater => officeWait,
 			FirstWeekStep.Answer when desk.FirstWeekVisitToday || desk.FirstWeekVisit is { Minute: null } => officeBook,
-			FirstWeekStep.Answer when desk.FirstWeekNeedsAnotherAct || desk.FirstWeekHearAgainId != null => officeDoor,
+			FirstWeekStep.Answer when desk.FirstWeekNeedsAnotherAct || desk.FirstWeekTheirSetId != null || desk.FirstWeekObjectionId != null || desk.FirstWeekRehearsal != null => officeDoor,
 			FirstWeekStep.Answer => calendarButton,
 			FirstWeekStep.Record or FirstWeekStep.Cut when desk.FirstWeekStudioTomorrow => calendarButton,
 			FirstWeekStep.Cut when desk.FirstWeekStudioOvernight => calendarButton,

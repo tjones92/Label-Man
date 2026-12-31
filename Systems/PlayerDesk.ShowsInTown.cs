@@ -149,8 +149,8 @@ public partial class PlayerDesk {
 			AfterglowThroughDay = departure + AfterglowDays, Drain = pull, Afterglow = pull * .45f,
 			HeadlinerName = star.stageName
 		});
-		AddOfficePaper("In town", $"{show.ArtistName} {(show.ChartPosition <= 10 ? "(Top Ten)" : "is coming through")} {TourTown(city)}, {LocalSceneRoomService.Date(arrival).ToShortString()}. {show.Promoter} is promoting.");
-		Note($"{show.ArtistName} coming to {TourTown(city)}, {LocalSceneRoomService.Date(arrival).ToShortString()}.");
+		AddOfficePaper("In town", $"{show.ArtistName} {(show.ChartPosition <= 10 ? "(Top Ten) " : "") + ActGrammar.Verb(star, "is", "are")} coming through {TourTown(city)}, {LocalSceneRoomService.Date(arrival).ToShortString()}. {show.Promoter} is promoting.");
+		Note($"{show.ArtistName} {ActGrammar.Verb(star, "is", "are")} coming to {TourTown(city)}, {LocalSceneRoomService.Date(arrival).ToHeadlineString()}.");
 		return show;
 	}
 

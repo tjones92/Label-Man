@@ -64,7 +64,7 @@ public partial class PlayerDeskPanel {
 		root.SetAnchorsPreset(LayoutPreset.FullRect);
 		lienMorningStage.AddChild(root);
 
-		// Noon through the blinds.
+		// Morning through the blinds.
 		var sun = new ColorRect { Color = new Color("dcc890"), MouseFilter = MouseFilterEnum.Ignore };
 		sun.SetAnchorsPreset(LayoutPreset.FullRect);
 		root.AddChild(sun);
@@ -97,7 +97,7 @@ public partial class PlayerDeskPanel {
 		row.AddThemeConstantOverride("separation", 20);
 		var left = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		left.AddThemeConstantOverride("separation", 0);
-		left.AddChild(StageLabel("NEW YEAR'S DAY, 1960  ·  ABOUT NOON", PaperTheme.Elite, 14, PaperTheme.Fade, false));
+		left.AddChild(StageLabel("NEW YEAR'S DAY, 1960  ·  A LITTLE LATER", PaperTheme.Elite, 14, PaperTheme.Fade, false));
 		left.AddChild(StageLabel("The Morning After", PaperTheme.Lettering(LetteringStyle.Didone), 42, PaperTheme.Rust, false));
 		row.AddChild(left);
 		var right = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ShrinkEnd, SizeFlagsVertical = SizeFlags.ShrinkEnd };

@@ -31,6 +31,8 @@ public sealed class FirstWeekSaveData {
 	public bool SingleOut { get; set; }
 	/// <summary>A terms discussion has been opened with an act (the contract sheet was on the table).</summary>
 	public bool TermsOpened { get; set; }
+	/// <summary>Acts whose table came to nothing: they walked, or they cost more than the label had. The card looks for somebody else.</summary>
+	public System.Collections.Generic.List<string> TableClosed { get; set; } = new();
 	public bool OvertimeLesson { get; set; }
 	public bool WornReadLesson { get; set; }
 	public bool LongWaitLesson { get; set; }
@@ -134,8 +136,8 @@ public partial class PlayerDesk {
 			FirstWeekStep.Record => pendingSession != null || masters.Count > 0 || planned.Count > 0 || pressOrders.Count > 0 || ReleasedRecords.Any(),
 			FirstWeekStep.Sign => OwnActSigned,
 			FirstWeekStep.Terms => firstWeek.TermsOpened || OwnActSigned,
-			FirstWeekStep.Answer => scoutingKnowledge.Approaches?.Any(a => a.Status == ScoutingApproachStatus.Ready ||
-				a.Status == ScoutingApproachStatus.Agreed && a.Steps.All(s => s.Done)) == true || FirstWeekDone(FirstWeekStep.Terms),
+			FirstWeekStep.Answer => scoutingKnowledge.Approaches?.Any(a => !TableClosed(a.ArtistId) && (a.Status == ScoutingApproachStatus.Ready ||
+				a.Status == ScoutingApproachStatus.Agreed && a.Steps.All(s => s.Done))) == true || FirstWeekDone(FirstWeekStep.Terms),
 			FirstWeekStep.Ask => scoutingKnowledge.Approaches?.Count > 0 || FirstWeekDone(FirstWeekStep.Answer),
 			FirstWeekStep.Hear => scoutingKnowledge.Dossiers.Any(d => HasScoutingEvidence(d.ArtistId)) || FirstWeekDone(FirstWeekStep.Ask),
 			_ => false,
@@ -170,7 +172,22 @@ public partial class PlayerDesk {
 	/// <summary>Every act asked so far said no (or let its yes lapse): the answer line's work is hearing somebody else and
 	/// asking them, not waiting.</summary>
 	public bool FirstWeekNeedsAnotherAct => scoutingKnowledge.Approaches?.Count > 0
-		&& scoutingKnowledge.Approaches.All(a => a.Status is ScoutingApproachStatus.Declined or ScoutingApproachStatus.Lapsed);
+		&& scoutingKnowledge.Approaches.All(a => a.Status is ScoutingApproachStatus.Declined or ScoutingApproachStatus.Lapsed || TableClosed(a.ArtistId));
+
+	private bool TableClosed(string artistId) => firstWeek.TableClosed.Contains(artistId);
+	internal bool FirstWeekTableClosed(string artistId) => artistId != null && TableClosed(artistId);
+	/// <summary>Back at the asking line after a table came to nothing: hear somebody else first, not the same act again.</summary>
+	public bool FirstWeekAskElsewhere => FirstWeekCurrent == FirstWeekStep.Ask && firstWeek.TableClosed.Count > 0;
+
+	/// <summary>The table with this act came to nothing. The first week goes back to finding somebody until terms open again.</summary>
+	public void CloseFirstWeekTable(string artistId) {
+		if (FirstWeekCurrent != FirstWeekStep.Sign || artistId == null) return;
+		if (!TableClosed(artistId)) firstWeek.TableClosed.Add(artistId);
+		firstWeek.TermsOpened = false;
+	}
+
+	/// <summary>Not enough in the till to sign anybody, whatever the advance.</summary>
+	public bool FirstWeekSignShort => FirstWeekCurrent == FirstWeekStep.Sign && SigningAdvanceLimit(0f) < 0f;
 
 	/// <summary>An act asked to be heard again before it answers, and nobody else is on the way to a yes: its id. The work is
 	/// catching its next set and asking again, not waiting by the phone.</summary>
@@ -178,13 +195,35 @@ public partial class PlayerDesk {
 		&& scoutingKnowledge.Approaches?.All(a => a.Status is not (ScoutingApproachStatus.Considering or ScoutingApproachStatus.Ready or ScoutingApproachStatus.Agreed)) == true
 		? scoutingKnowledge.Approaches.LastOrDefault(a => a.Status == ScoutingApproachStatus.WantsAnotherLook)?.ArtistId : null;
 
+	/// <summary>The act that said yes but for one thing, when no visit comes before it: a member to win over, or a question
+	/// to answer.</summary>
+	private SimulatedArtist FirstWeekUnsettledAct => FirstWeekCurrent != FirstWeekStep.Answer || FirstWeekVisit != null ? null
+		: scoutingKnowledge.Approaches?.Where(a => a.Status == ScoutingApproachStatus.Agreed).Select(a => ArtistManager.Instance?.GetArtist(a.ArtistId))
+			.FirstOrDefault(a => a != null && NextApproachStep(a) != null);
+
+	/// <summary>That act is waiting for your answer to what it said: its id. The work is talking to them.</summary>
+	public string FirstWeekObjectionId => FirstWeekUnsettledAct is { } act && PendingObjection(act) != null ? act.artistId : null;
+
+	/// <summary>One member still wants to see you in the room: the act's id. The work is their next set, or a rehearsal.</summary>
+	public string FirstWeekHoldoutId => FirstWeekUnsettledAct is { } act && PendingObjection(act) == null
+		&& NextApproachStep(act)?.Kind == ScoutingApproachStepKind.Holdout ? act.artistId : null;
+
+	/// <summary>A rehearsal arranged with that act and still to come.</summary>
+	public SceneConversation FirstWeekRehearsal => FirstWeekHoldoutId is { } id ? ScoutingMeetings.FirstOrDefault(m => m.ArtistId == id
+		&& m.Activity == ScoutingAppointmentActivity.Rehearsal && m.Status == SceneConversationStatus.Scheduled
+		&& (m.Day > SceneDay || m.Day == SceneDay && m.StartMinute >= NowMinute)) : null;
+
+	/// <summary>The act whose next set is the one to be at: it asked to be heard again, or one of them is holding out.</summary>
+	public string FirstWeekTheirSetId => FirstWeekHearAgainId
+		?? (FirstWeekHoldoutId is { } id && FirstWeekRehearsal == null && NextReachableScoutingSet(id) != null ? id : null);
+
 	/// <summary>The card is still on finding an act: hearing, asking, hearing somebody else after a no, or hearing the act
 	/// that asked to be heard again.</summary>
 	public bool FirstWeekLooking => FirstWeekCurrent is FirstWeekStep.Hear or FirstWeekStep.Ask
-		|| FirstWeekCurrent == FirstWeekStep.Answer && (FirstWeekNeedsAnotherAct || FirstWeekHearAgainId != null);
+		|| FirstWeekCurrent == FirstWeekStep.Answer && (FirstWeekNeedsAnotherAct || FirstWeekTheirSetId != null);
 
 	/// <summary>A terms discussion opened (PlayerDesk.ApproachToSign): the "put a deal on the table" line ticks.</summary>
-	private void MarkFirstWeekTerms() => firstWeek.TermsOpened = true;
+	private void MarkFirstWeekTerms(string artistId = null) { firstWeek.TermsOpened = true; firstWeek.TableClosed.Remove(artistId); }
 
 	/// <summary>"I know the way": the card goes in the drawer for good.</summary>
 	public void PutAwayFirstWeek() {
@@ -217,6 +256,11 @@ public partial class PlayerDesk {
 		bool she = FirstPendingApproachStep?.Female == true;
 		string him = she ? "her" : "him", his = she ? "her" : "his", he = she ? "she" : "he", He = she ? "She" : "He";
 		return step switch {
+			// Once it's in the book there's nothing left to pick: be there, and spend the days in between.
+			FirstWeekStep.Answer when pending == ScoutingApproachStepKind.Parents && Booked(FirstPendingApproachStep) => (ExecutiveVoice.Street,
+				"Dinner's in the diary. Look at the page before you make other plans, turn up clean, and tell her the truth about the money."),
+			FirstWeekStep.Answer when pending == ScoutingApproachStepKind.Manager && Booked(FirstPendingApproachStep) => (ExecutiveVoice.Suit,
+				$"The sit-down's in the diary. Be there on the hour, and listen more than you talk: whatever {he} asks for, {he}'ll ask for again at the table."),
 			// The first appointment teaches the book, once (§4c): pick a time, write it down, and turn up. Nobody reminds you.
 			FirstWeekStep.Answer when pending == ScoutingApproachStepKind.Parents => (ExecutiveVoice.Street, StrongVoice(ExecutiveVoice.Street)
 				? "That's a yes, but somebody in that act is under 21, and in this business the mother signs. Pick a Sunday and write it in your diary: a mother doesn't set a place twice, and nobody in this office is going to remind you. Eat what's put in front of you and tell her the truth about the money."
@@ -224,11 +268,17 @@ public partial class PlayerDesk {
 			FirstWeekStep.Answer when pending == ScoutingApproachStepKind.Manager => (ExecutiveVoice.Suit, StrongVoice(ExecutiveVoice.Suit)
 				? $"A yes with a manager attached means the paper goes through {him}. {He}'ll give you two times: take one and write it in your diary, because nobody in this office is going to remind you. Then be there on the hour. Listen more than you talk: whatever {he} asks for, {he}'ll ask for again at the table."
 				: $"They've got a manager, so it goes through {him}. Take one of {his} times, write it in your diary, and turn up."),
+			FirstWeekStep.Answer when FirstWeekObjectionId != null => (ExecutiveVoice.Street,
+				"They've said what's bothering them. Answer it if you've got an answer. If you haven't, say you'll come back, and come back."),
+			FirstWeekStep.Answer when FirstWeekRehearsal is { } r => (ExecutiveVoice.Ear,
+				$"They're running a number for us on {Headline(r.Day)}, {ClockText(r.StartMinute)}. The one who isn't sure will be there. So will you."),
+			FirstWeekStep.Answer when FirstWeekHoldoutId != null && FirstWeekTheirSetId == null => (ExecutiveVoice.Ear,
+				"One of them isn't sold, and they've got no date posted for you to turn up at. Ask to hear them rehearse. If they can't, give it a day: something gets booked."),
 			FirstWeekStep.Answer when pending == ScoutingApproachStepKind.Holdout => (ExecutiveVoice.Ear, StrongVoice(ExecutiveVoice.Ear)
 				? "One of them isn't sold, and a band moves at the speed of its slowest yes. Be in the room for their next set. A holdout comes round for a label that turns up."
 				: "One of them's not sure. Go to their next set and stand where they can see you."),
 			FirstWeekStep.Hear => (ExecutiveVoice.Ear, StrongVoice(ExecutiveVoice.Ear)
-				? "Handbills lie and so do managers. A set doesn't. Pick a room tonight, stand near the back, and I'll tell you what I heard."
+				? "Handbills lie and so do managers. A set doesn't. Pick a room, stand near the back, and I'll tell you what I heard."
 				: "Don't ask me who's good. I can tell you who was loud. Go hear a set anyway: what we hear goes on a card, and that's more than a handbill gives you."),
 			FirstWeekStep.Ask => (ExecutiveVoice.Street, StrongVoice(ExecutiveVoice.Street)
 				? "Most acts on a bill would jump at a record, but there's always something: a kid whose mother has to sign, a manager who wants his sit-down, a steady job. So ask if they'd hear an offer. It's free, and they'll tell you straight. If somebody's already shopping, skip the asking and sit down on terms."
@@ -236,8 +286,11 @@ public partial class PlayerDesk {
 			FirstWeekStep.Answer when anotherLook => (ExecutiveVoice.Street, StrongVoice(ExecutiveVoice.Street)
 				? "They want to see you come back. That's not a no: a label that turns up twice means it. Catch their next set, then ask again."
 				: "They want you to come back and hear them again. So go back. Then ask again."),
+			FirstWeekStep.Answer when declinedOnly && firstWeek.TableClosed.Count > 0 => (ExecutiveVoice.Street, StrongVoice(ExecutiveVoice.Street)
+				? "That one's not happening today. It happens. There's always somebody else on a stage, and some of them come cheaper."
+				: "That one fell through. Go hear somebody else and ask them."),
 			FirstWeekStep.Answer when declinedOnly => (ExecutiveVoice.Street, StrongVoice(ExecutiveVoice.Street)
-				? "They passed, and they told you why. Believe them: that's what they want, not what they think of you. Somebody else is on a stage tonight."
+				? "They passed, and they told you why. Believe them: that's what they want, not what they think of you. There's always somebody else on a stage."
 				: "They said no. Don't ask me why. Go hear somebody else and ask them."),
 			FirstWeekStep.Answer => (ExecutiveVoice.Fixer, StrongVoice(ExecutiveVoice.Fixer)
 				? "Now you wait, and you don't wait by the phone. Their side calls back inside a week; the morning paper says who. One ask out is a hope. Two is a plan."
@@ -340,9 +393,15 @@ public partial class PlayerDesk {
 		if (target is "FIND A SET" or "NEXT SETS")
 			return (ExecutiveVoice.Street, "Not the paperwork. The sets. Where the bands are.");
 		if (target == "LISTEN")
-			return (ExecutiveVoice.Ear, "Shut up and listen. That's the whole job tonight.");
+			return (ExecutiveVoice.Ear, "Shut up and listen. That's the whole job.");
 		if (Is("▸  Would you hear an offer"))
 			return (ExecutiveVoice.Street, "Ask them. Just ask! It's free, and a no won't kill you.");
+		if (Is("▸  Can I hear you rehearse"))
+			return (ExecutiveVoice.Ear, "Nothing posted. So ask to hear them rehearse, and be there.");
+		if (Is("ATTEND REHEARSAL") || Is("WAIT FOR REHEARSAL"))
+			return (ExecutiveVoice.Ear, "The rehearsal. Stand where the one who isn't sure can see you.");
+		if (target == "objection")
+			return (ExecutiveVoice.Street, "They asked you something. Answer it, or tell them you'll be back.");
 		if (Is("▸  I'll come to Sunday dinner") || target == "MEET THE FAMILY")
 			return (ExecutiveVoice.Street, "Sunday dinner. Clean shirt, if you've still got one. Say grace.");
 		if (Is("▸  I'll sit down with") || target == "SIT DOWN WITH THE MANAGER")
@@ -388,6 +447,17 @@ public partial class PlayerDesk {
 		return null;
 	}
 
+	/// <summary>The money blank asks for more than we should spend.</summary>
+	public (ExecutiveVoice Voice, string Text)? FirstWeekBudgetNudge(float limit) =>
+		(ExecutiveVoice.Suit, Label.cashReserves - limit >= FirstWeekRecordMoney
+			? $"We can't go that high. ${limit:N0} up front still leaves us enough to make a record. Write that in."
+			: $"We haven't got that. ${limit:N0} is the most we can put up front. Write that in.");
+
+	/// <summary>They want more than the label has, and won't take what it has; or it can't sign anybody yet.</summary>
+	public (ExecutiveVoice Voice, string Text)? FirstWeekPricedOutNudge() => (ExecutiveVoice.Suit, FirstWeekSignShort
+		? "We can't sign anybody on what's in the till. Put the paper away and look at the books."
+		: "Pay them what they'll take and we can't afford to make their record. Put the paper away. Somebody else will sign for less.");
+
 	/// <summary>A voice that can read (3 and up, the Rolodex threshold); under that it teaches but claims nothing.</summary>
 	private bool StrongVoice(ExecutiveVoice voice) => EffectiveInstinct(voice) >= 3;
 
@@ -398,8 +468,8 @@ public partial class PlayerDesk {
 		switch (step) {
 			case FirstWeekStep.Ask:
 				return (ExecutiveVoice.Ear, StrongVoice(ExecutiveVoice.Ear)
-					? "Whatever I heard, it was one night in one room. A roadhouse eats a voice and a coffeehouse flatters one. Don't bury a singer for a bad room."
-					: "Whatever I wrote down, it was one night in one room, and rooms lie too.");
+					? "Whatever I heard, it was one set in one room. A roadhouse eats a voice and a coffeehouse flatters one. Don't bury a singer for a bad room."
+					: "Whatever I wrote down, it was one set in one room, and rooms lie too.");
 			case FirstWeekStep.Answer when connieWaiting:
 				return (ExecutiveVoice.Street, $"While you wait: Dee-Dee wants {ConnieStageName}'s record out this year, and her girl's already on your roster.");
 			case FirstWeekStep.Record when FirstWeekStudioTomorrow:
@@ -575,6 +645,7 @@ public partial class PlayerDesk {
 			SceneRoomKind.Coffeehouse => "you'll hear the songs, not a band at full strength",
 			SceneRoomKind.CommunityHall => "the echo takes the words at the back",
 			SceneRoomKind.Roadhouse => "you'll see whether they can hold a bar, and the voice fights the noise",
+			SceneRoomKind.TeenHop => "you'll see who makes teenagers dance, and you won't catch a word",
 			SceneRoomKind.TradeEvent => "there's no crowd to win",
 			_ => null,
 		};
@@ -598,7 +669,7 @@ public partial class PlayerDesk {
 			if (top.Contains(act.primaryGenre)) said.Add($"{o.ArtistName} {play} {genre}, and this town buys {genre}.");
 			else if (pref != null && pref.affinity < 0f) said.Add($"{o.ArtistName} {play} {genre}, a hard sell around here.");
 		}
-		notes.Add((ExecutiveVoice.Street, said.Count > 0 ? string.Join(" ", said) : "Nothing on tonight's bills is what this town buys most. That's not a reason to stay home."));
+		notes.Add((ExecutiveVoice.Street, said.Count > 0 ? string.Join(" ", said) : "Nobody on the bills today plays what this town buys most. That's not a reason to stay home."));
 		return notes;
 	}
 
@@ -612,6 +683,7 @@ public partial class PlayerDesk {
 
 	private static FirstWeekSaveData CopyFirstWeek(FirstWeekSaveData saved) => saved == null ? new() : new() {
 		Off = saved.Off, Done = saved.Done, SingleOut = saved.SingleOut, TermsOpened = saved.TermsOpened,
+		TableClosed = saved.TableClosed == null ? new() : new(saved.TableClosed),
 		OvertimeLesson = saved.OvertimeLesson, WornReadLesson = saved.WornReadLesson, LongWaitLesson = saved.LongWaitLesson
 	};
 

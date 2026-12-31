@@ -255,7 +255,7 @@ public partial class PlayerDesk {
 		}
 		if (BandLife.HardRoad) PrepareHardRoadOffer(a, tour, day);
 		tours.Add(tour);
-		string line = $"{a.stageName}: {tour.Agent} has {TourRules.KindWord(kind)} for them, {DateSpan(tour)}.";
+		string line = $"{a.stageName}: {tour.Agent} has {TourRules.KindWord(kind)}, {DateSpan(tour)}.";
 		AddOfficePaper("Road offer", line + " " + OfferLetter(tour));
 		Note(line);
 		return tour;
@@ -281,7 +281,8 @@ public partial class PlayerDesk {
 	}
 
 	public static string DateSpan(Tour t) => t.Dates.Count == 0 ? "no dates" :
-		$"{t.Dates.Count} {(t.Dates.Count == 1 ? "date" : "dates")}, {LocalSceneRoomService.Date(t.Dates[0].Day).ToShortString()} to {LocalSceneRoomService.Date(t.Dates[^1].Day).ToShortString()}";
+		$"{t.Dates.Count} {(t.Dates.Count == 1 ? "date" : "dates")}, {LocalSceneRoomService.Date(t.Dates[0].Day).ToHeadlineString()}" +
+		(t.Dates[^1].Day == t.Dates[0].Day ? "" : $" to {LocalSceneRoomService.Date(t.Dates[^1].Day).ToHeadlineString()}");
 
 	public static string TourTown(string placeId) => ScenePlaceRegistry.Get(placeId)?.Name ?? placeId;
 
@@ -367,8 +368,10 @@ public partial class PlayerDesk {
 				t.Answer = $"{who} passes.{changes}";
 			}
 		}
-		AddOfficePaper("Road", $"{a.stageName}: {t.Answer}");
-		Note($"{a.stageName}: {t.Answer}");
+		// An act that speaks for itself is already named in its answer.
+		string answered = t.Answer.StartsWith(a.stageName, StringComparison.Ordinal) ? t.Answer : $"{a.stageName}: {t.Answer}";
+		AddOfficePaper("Road", answered);
+		Note(answered);
 	}
 
 	/// <summary>Ask for them to come home early. The manager decides.</summary>

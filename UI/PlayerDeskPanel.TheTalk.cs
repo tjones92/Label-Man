@@ -30,6 +30,12 @@ public partial class PlayerDeskPanel {
 		FocusScoutingAct(artistId);
 	}
 
+	/// <summary>The two honest replies to what a member asked, for the first week to point at.</summary>
+	private static void TagTalkAnswer(Node option, TalkVerb verb) {
+		if (verb is not (TalkVerb.Answer or TalkVerb.TakeYourTime)) return;
+		if ((option as Button ?? option.FindChildren("*", "Button", true, false).FirstOrDefault()) is Button button) button.SetMeta("talk_answer", true);
+	}
+
 	private void SayTalkLine(PlayerDesk desk, string id, TalkVerb verb) {
 		bool ok = desk.SayInTalk(id, verb, out string message, out var terms);
 		if (verb == TalkVerb.Step && terms != null) { OpenVisitTerms(desk, terms); return; }
@@ -92,6 +98,7 @@ public partial class PlayerDeskPanel {
 			var verb = option.Verb;
 			RenderOption(new CallOption { label = option.Line, subLabel = option.Cost, voice = option.Voice, enabled = option.Enabled, disabledReason = option.Why,
 				isBluff = option.Bluff, bluffNote = "" }, () => SayTalkLine(desk, id, verb));
+			TagTalkAnswer(content.GetChild(-1), verb);
 		}
 		var end = Btn("END THE CONVERSATION");
 		end.CustomMinimumSize = new Vector2(240, 40);

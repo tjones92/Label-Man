@@ -750,7 +750,12 @@ public static class AiRepertoireService {
 	// ---- save ----------------------------------------------------------------------------------------------------
 
 	/// <summary>Writes the block only when the shadow has state, so a save made without it is byte-unchanged.</summary>
-	public static void CaptureWorld(WorldSaveData world) { if (world != null) world.AiRepertoire = HasState ? state : null; }
+	public static void CaptureWorld(WorldSaveData world) {
+		if (world == null) return;
+		// The opening shortlists exist before the first weekly step stamps the version; unstamped, a load in week one dropped them.
+		if (HasState) state.ConfigVersion = ReleaseJudgement.ConfigVersion;
+		world.AiRepertoire = HasState ? state : null;
+	}
 
 	public static void RehydrateWorld(WorldSaveData world) {
 		health = null; current = new ShadowRepertoireHealth(); pendingPicks.Clear();

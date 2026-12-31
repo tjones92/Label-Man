@@ -104,6 +104,7 @@ public partial class PlayerDesk : Node {
 				if (pair.Value == null || pair.Value.breakoutStage < RegionalBreakoutStage.RegionalBreakout) continue;
 				if (!paperBreakoutsShown.Add($"{record.baseRecord.recordId}|{pair.Key}")) continue;
 				string region = charts.GetRegionById(pair.Key)?.regionName ?? pair.Key;
+				if (region is not "New England") region = "the " + region;
 				string rival = charts.GetLabelById(record.baseRecord.labelId)?.labelName;
 				string prexy = !string.IsNullOrEmpty(rival) ? $" from {rival} prexy's slate" : "";
 				tradeNews.Add($"Breaking out in {region}: \"{record.baseRecord.title}\" by {record.baseRecord.artistName}{prexy}.");

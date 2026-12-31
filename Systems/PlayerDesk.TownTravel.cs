@@ -26,9 +26,10 @@ public partial class PlayerDesk {
 		var stops = StopsInCity(cityId).ToArray();
 		var shops = stops.Where(stop => stop.Kind == StopKind.Shop).Select(stop => (stop.StopId, true));
 		var fixedStops = new[] { TownOffice, TownStudio, TownBandRoom };
-		var rooms = SceneRoomCatalog.ForPlace(LocalScenePersistenceService.SceneIdFor(cityId)).Select(room => room.Id);
+		var rooms = SceneRoomCatalog.ForPlace(LocalScenePersistenceService.SceneIdFor(cityId)).ToLookup(room => room.Kind == SceneRoomKind.TeenHop, room => room.Id);
 		var accounts = stops.Where(stop => stop.Kind != StopKind.Shop).Select(stop => stop.StopId);
-		var locations = fixedStops.Concat(rooms).Concat(Enum.GetNames<ScoutingVenue>()).Concat(accounts);
+		var locations = fixedStops.Concat(rooms[false]).Concat(Enum.GetNames<ScoutingVenue>()).Concat(accounts)
+			.Concat(rooms[true]);   // last, so the teen dance moves no pin that was there before it
 		return townLayouts[cityId] = new TownMapLayout(cityId, shops.Concat(locations.Select(id => (id, false))));
 	}
 

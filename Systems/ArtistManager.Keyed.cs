@@ -4,6 +4,7 @@ using Godot;
 public partial class ArtistManager {
 	private const int KeyedArtistIdBase = 90000;
 	private int keyedArtistsMade;
+	private bool generatingKeyedArtist;
 
 	/// <summary>
 	/// An authored act for the player's story (the lien holder's girlfriend, §3.5 H1): generated like any other artist but from a
@@ -20,13 +21,14 @@ public partial class ArtistManager {
 		ulong savedGlobal = GameRandom.State;
 		try {
 			populationRng = new PcgRandom { Seed = (SimulationSeedBootstrap.RequestedSeed ?? 0UL) ^ hash };
-			generatingRuntimePopulation = true;
+			generatingRuntimePopulation = generatingKeyedArtist = true;
 			artistIdCounter = KeyedArtistIdBase + keyedArtistsMade;
 			return GenerateArtist(type, genre, year, region, formationPlace);
 		} finally {
 			keyedArtistsMade++;
 			populationRng = savedPopulation;
 			generatingRuntimePopulation = savedFlag;
+			generatingKeyedArtist = false;
 			artistIdCounter = savedCounter;
 			GameRandom.State = savedGlobal;
 		}

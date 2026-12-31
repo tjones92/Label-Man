@@ -41,7 +41,7 @@ public partial class HolderMoveUiChecks : Node {
 		if (DisplayServer.GetName() == "headless") return;
 		await ToSignal(GetTree().CreateTimer(settle), Timer.SignalName.Timeout);
 		await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-		GetViewport().GetTexture().GetImage().SavePng(ProjectSettings.GlobalizePath("res://SimLogs/holder-move-" + name + ".png"));
+		GetViewport().GetTexture().GetImage().SavePng((OS.GetEnvironment("SHOT_DIR") is { Length: > 0 } dir ? dir : ProjectSettings.GlobalizePath("res://SimLogs")) + "/holder-move-" + name + ".png");
 	}
 
 	public override async void _Ready() {
@@ -55,7 +55,8 @@ public partial class HolderMoveUiChecks : Node {
 			panel = Nodes(this).OfType<PlayerDeskPanel>().Single();
 			var today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
 			int n = 0;
-			foreach (var h in Enum.GetValues<LienHolder>()) {
+			// Sawyer twice: once with a record of the label's own at the plant, once with Connie's.
+			foreach (var (h, connies) in Enum.GetValues<LienHolder>().Select(h => (h, false)).Append((LienHolder.Sawyer, true))) {
 				desk.ClearPressingForChecks();
 				desk.FoundLienForChecks(Own[h], h);
 				desk.DismissLienMorning();
@@ -63,13 +64,15 @@ public partial class HolderMoveUiChecks : Node {
 				string id = $"holder-move-ui-{h}-{++n}";
 				var flip = h == LienHolder.Winters ? new Record { recordId = id + "-b", title = "Moonlight Bus", publishingControl = PublishingControlType.LabelAffiliate,
 					publishingControllerLabelId = desk.Label.labelId } : null;
-				desk.PressFirstSingleForChecks(id, 1000, 1300f, today, today.AddDays(20), flip);
+				desk.PressFirstSingleForChecks(id, 1000, 1300f, today, today.AddDays(20), flip, connies ? desk.Lien.ConnieId : null);
 				desk.ProcessHolderMoveDawnForChecks(desk.Lien.MoveDue);
 				Check(desk.HolderMovePending, $"{h}: the move is on the desk");
 				panel.OpenAtTab("OFFICE"); await Frame();
 				Check(Shows("THE HOLDER"), $"{h}: the holder's sheet is open over the office");
 				var accept = desk.HolderMoveOptions().First(o => o.accept);
-				await Screenshot(h.ToString().ToLowerInvariant());
+				await Screenshot(h.ToString().ToLowerInvariant() + (connies ? "-connie" : ""));
+				if (h == LienHolder.Sawyer) Check(Shows("Connie's got a record at the plant") == connies && accept.label.EndsWith(connies ? "on Connie's night" : "with Connie on the bill"),
+					connies ? "Her own record: it's her night, and nothing of hers has to follow" : "Somebody else's record: Connie goes on the bill");
 				Check(Shows(accept.label), $"{h}: the sheet offers \"{accept.label}\"");
 				var button = All().OfType<Button>().Where(b => b.IsVisibleInTree() && !b.Disabled)
 					.FirstOrDefault(b => Nodes(b).Any(x => TextOf(x)?.Contains(accept.label, StringComparison.Ordinal) == true));

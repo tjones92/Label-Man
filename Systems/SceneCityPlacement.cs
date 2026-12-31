@@ -73,6 +73,7 @@ public static class SceneCityPlacement {
         _ => null
     };
     public static double Weight(string cityId, Genre genre, int year = 1960) {
+        if (SceneCommunityPlacement.Enabled) return SceneCommunityPlacement.Share(cityId, genre, year);
         if (!Opportunity.TryGetValue(cityId, out double opportunity)) return 0;
         double fit = (SpecialistPlacement ? SpecialistFit(genre, cityId, year) : null) ?? (genre, cityId) switch {
             (Genre.Country, "nashville") => 4,
@@ -107,6 +108,7 @@ public static class SceneCityPlacement {
     /// 1 for a city with no specialism there, or one outside the table. Size cancels, so a sparse city never reads as an
     /// extreme taste. A proxy for local buyer preference, not measured demand.</summary>
     public static double Fit(string cityId, Genre genre, int year = 1960) =>
+        SceneCommunityPlacement.Enabled ? SceneCommunityPlacement.Fit(cityId, genre, year) :
         cityId != null && Opportunity.TryGetValue(cityId, out double opportunity) && opportunity > 0 ? Weight(cityId, genre, year) / opportunity : 1;
     public static string Assign(ulong seed, string entityId, string region, Genre genre, ArtistCohort cohort, int year = 1960) {
         // Unknown/foreign legacy geography must not silently acquire a domestic identity.

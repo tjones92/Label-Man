@@ -45,6 +45,19 @@ public static class RegionalGenreTaste {
 		new("portland", .82f, .025f, .10f, .01f),
 	};
 
+	/// <summary>One city's row of the table (population in millions, Black share, country listening), or null.</summary>
+	internal static (float Population, float Black, float Country)? CityProfile(string cityId) {
+		foreach (City c in Cities) if (c.Id == cityId) return (c.Population, c.Black, c.Country);
+		return null;
+	}
+
+	/// <summary>The city's Latin share that year, 0 outside the table.</summary>
+	internal static float CityLatin(string cityId, int year) {
+		foreach (City c in Cities) if (c.Id == cityId)
+			return c.LatinPerYear > 0f ? Math.Min(c.LatinCap, c.Latin + c.LatinPerYear * Math.Max(0, year - 1960)) : c.Latin;
+		return 0f;
+	}
+
 	/// <summary>Country-western listening and Latin share in each region's towns and farms (authored).</summary>
 	private static readonly Dictionary<string, (float Country, float Latin)> Remainders = new(StringComparer.Ordinal) {
 		["eastcoast"] = (.12f, .01f), ["greatlakes"] = (.15f, .01f), ["greatplains"] = (.22f, .01f), ["westcoast"] = (.15f, .08f),

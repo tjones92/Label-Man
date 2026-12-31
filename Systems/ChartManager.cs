@@ -519,6 +519,7 @@ public partial class ChartManager : Node {
 		FanAttachment.Configure(SimulationArguments.Get());
 		RegionalGenreTaste.Configure(SimulationArguments.Get());
 		CityReach.Configure(SimulationArguments.Get());
+		StationTowns.Configure(SimulationArguments.Get());
 		StationRegionalSupport.Configure(SimulationArguments.Get());
 		StationPicks.Configure(SimulationArguments.Get());
 		RegionalFitExposure.Configure(SimulationArguments.Get());
@@ -645,6 +646,7 @@ public partial class ChartManager : Node {
         LocalSceneRoomService.EnsureCalendar(start);
 		StartupProfile.Mark("room-calendar");
 		MediaAtmosphereService.Initialize(start, this);
+		LocalSceneRoomService.CountOpeningFollowers();
 		AiRepertoireService.Reset();
 		// After the shortlist reset: the AI's opening release plan is made during setup, not on the first Friday.
 		CompetitorManager.Instance?.PlanOpeningProgrammes(start);
@@ -3642,6 +3644,7 @@ public partial class ChartManager : Node {
 		w.RegionalSingleSellThrough = new Dictionary<string, float>(regionalSingleSellThrough);
 		w.RecordIdCounter = recordIdCounter;
 		w.CanonicalLiveIdentitiesApplied = canonicalLiveIdentitiesApplied;
+		w.HistoricalStationTowns = StationTowns.Active;
 	}
 
 	/// <summary>Rebuilds the AI record catalogue and chart runtime state in place. allRecords is mutated (not

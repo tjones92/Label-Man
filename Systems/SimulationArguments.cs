@@ -474,6 +474,41 @@ public static class SimulationArguments {
         "--writer-growth",
         // LiveTouringDirective.md Phase 8: weekly touring estimates and idle rust for AI acts. Control: --no-ai-touring.
         "--ai-touring",
+        // 2026-12-30 (RegionalSceneDirective.md §7, 4d): stations sit in towns by their 1960 AM counts. New worlds only; a save
+        // keeps its towns. Control: --no-historical-station-towns.
+        "--historical-station-towns",
+        // 2026-12-30 (RegionalSceneDirective.md §7, 4f): opening unsigned acts start partway through the search cycle. New
+        // worlds only. Control: --no-opening-market-mid-cycle.
+        "--opening-market-mid-cycle",
+        // 2026-12-30 (RegionalSceneDirective.md §4-5): bookers choose by sound, and a house band is heard and named. Read on two
+        // 104-week seeds. Controls: --no-booker-hears, --no-house-band-heard.
+        "--booker-hears",
+        "--house-band-heard",
+        // 2026-12-30 (RegionalSceneDirective.md §6, 3a): each town's rooms book their own kinds of music. Read on four 104-week
+        // seeds. Control: --no-town-room-programmes.
+        "--town-room-programmes",
+        // 2026-12-30 (RegionalSceneDirective.md §7, 4a): a town's acts come from its own people plus what its trade draws, per genre.
+        // Read on four 104-week seeds. Control: --no-community-placement.
+        "--community-placement",
+        // 2026-12-30 (RegionalSceneDirective.md §12, 4e): unsigned acts are the bands, singers and groups a town had, not the chart's
+        // mix. Read on four 104-week seeds. Control: --no-local-type-mix.
+        "--local-type-mix",
+        // 2026-12-31 (RegionalSceneDirective.md §6, 3b): one teen dance a town on Friday and Saturday nights, which takes the kids' music from
+        // the hall and the club. Read on four 104-week seeds. Control: --no-teen-hops.
+        "--teen-hops",
+        // 2026-12-31 (RegionalSceneDirective.md §6 and §12): a room with a house band books an act that brings its own 1.8 times as often, and
+        // a teen dance wants acts with a record out and doesn't judge music. Controls: --own-band-weight=1, --hop-ear=1, --hop-record-weight=1.
+        "--own-band-weight=1.8",
+        "--hop-ear=0",
+        "--hop-record-weight=4",
+        // 2026-12-31 (RegionalSceneDirective.md §7): rock and roll, pop, folk and comedy have Black acts. Control: --no-act-backgrounds.
+        "--act-backgrounds",
+        // 2026-12-31 (RegionalSceneDirective.md §7, 4b): strong acts lean toward the towns that draw their music, weak ones stay home. Read on four
+        // 104-week seeds. Control: --talent-gathers=0.
+        "--talent-gathers=0.04",
+        // 2026-12-31 (RegionalSceneDirective.md §7, 4c): a label filling an opening place also hears other acts of the same kind and keeps the best.
+        // Read on four 104-week seeds. Control: --launch-signing-ear=0.
+        "--launch-signing-ear=1",
     };
 
     private static readonly string[] Profile = StatureFanbaseProfile
@@ -515,6 +550,8 @@ public static class SimulationArguments {
         // An explicit parameter replaces its profile value. Preserve duplicate explicit parameters
         // so the owning parser can reject them rather than silently choosing one.
         var explicitKeys = args.Select(Key).ToHashSet(StringComparer.Ordinal);
+        // --disable-X does too. Kept as a clash, it made the owner refuse every argument, and the world started on bare defaults with no seed.
+        explicitKeys.UnionWith(args.Select(Key).Where(k => k.StartsWith("--disable-", StringComparison.Ordinal)).Select(k => "--enable-" + k["--disable-".Length..]).ToArray());
         return profile.Where(flag => !explicitKeys.Contains(Key(flag))).Concat(args).ToArray();
     }
 }

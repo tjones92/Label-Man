@@ -78,7 +78,8 @@ public partial class GigPayChecks : Node {
 			for (int d = 0; d < 70 && played < 2; d++) {
 				int day = LocalSceneRoomService.Day(clock.CurrentDate);
 				var tonight = LocalSceneRoomService.Bookings.FirstOrDefault(b => b.ArtistId == act.artistId && b.RoomId == room.Id && b.Day == day && b.Status == SceneBillStatus.Scheduled);
-				if (tonight == null) { clock.EndDay(); continue; }
+				// Booking weeks run Friday to Thursday; a Thursday's bill is cleared overnight, before it can be read here.
+				if (tonight == null || day % 7 == 6) { clock.EndDay(); continue; }
 				var slots = LocalSceneRoomService.Calendar("detroit", clock.CurrentDate).Where(b => b.Day == day)
 					.SelectMany(b => b.Appearances.Where(s => s.ArtistId == act.artistId)).ToList();
 				var people = slots.SelectMany(s => s.PersonIds.Concat(s.BackingPersonIds ?? new())).Distinct().ToList();

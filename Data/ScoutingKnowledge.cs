@@ -10,6 +10,9 @@ public sealed class ScenePerformanceSnapshot {
     public float Material { get; set; }
     public float Communication { get; set; }
     public bool OriginalMaterial { get; set; }
+    /// <summary>The room's players backed a singing act, so <see cref="Execution"/> is mostly theirs and stays behind at the
+    /// room. False on snapshots resolved without --house-band-heard.</summary>
+    public bool HouseBand { get; set; }
     /// <summary>Who was in the room for this set and who came for it (Phase 5). Null on snapshots resolved before it existed.</summary>
     public SetAudience Audience { get; set; }
 }

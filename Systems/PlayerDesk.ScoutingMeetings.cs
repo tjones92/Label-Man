@@ -108,7 +108,7 @@ public partial class PlayerDesk {
         scoutingKnowledge.Visit = null;
         meeting = OwnScoutingMeeting(id);
         if (meeting?.Status != SceneConversationStatus.Scheduled) { ObserveScoutingMeetingNotice(meeting); message = meeting?.Response ?? "The meeting changed."; Note(message); Changed?.Invoke(); return false; }
-        message = "Waited until the agreed start. Attend to hold the hour-long conversation; offers retain their ordinary costs. Waiting gave no hold on the act.";
+        message = $"It's {ClockText(meeting.StartMinute)}, and you're there to meet {meeting.ArtistName}.";
         Note(message); Changed?.Invoke(); return true;
     }
     public bool AttendScoutingMeeting(string id, out string message) {
@@ -151,7 +151,7 @@ public partial class PlayerDesk {
                 Conditions = $"{meeting.Activity}: one agreed song with the named lineup; {(meeting.Activity == ScoutingAppointmentActivity.Demo ? "budget home studio" : "private room rehearsal")}. No audience or release evidence.",
                 Credibility = "bounded controlled sample; no future ceiling or signing commitment", Claim = "Ensemble in this sample: " + AxisDescription(interpretation.Execution).Replace("set", "sample") + ". " + (interpretation.Vocals.HasValue ? "Vocals: " + AxisDescription(interpretation.Vocals.Value).Replace("set", "sample") + "." : "No lead-vocal evidence.") });
             SettleHoldoutAfterHearing(meeting.ArtistId);   // a member holding out can be won over at a rehearsal
-            message = $"Completed the {meeting.Activity.ToString().ToLowerInvariant()}. One controlled sample retained; no master or deal created.";
+            message = meeting.Activity == ScoutingAppointmentActivity.Demo ? $"{meeting.ArtistName} put a song on tape for you. What you heard is on their card." : $"{meeting.ArtistName} ran a song for you. What you heard is on their card.";
             Note(message); Changed?.Invoke(); return true;
         }
         RememberScoutingMeeting(meeting, "attended", "Met for the agreed hour to discuss a record deal. Meeting consent is not signing consent.",

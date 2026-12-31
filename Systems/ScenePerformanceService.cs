@@ -4,6 +4,33 @@ using System.Linq;
 /// <summary>Small shared live snapshot. Only the performance owner creates it at resolution.
 /// Keyed variation describes this event; it does not change work, fees, growth or recruitment.</summary>
 public static class ScenePerformanceService {
+    /// <summary>The act's own share of the playing when the room's players back it (RegionalSceneDirective.md §5): a quarter behind
+    /// a singer, half when nobody in the act sings lead, because then the act's playing is the front line. Judgement.</summary>
+    public const float OwnShareSinging = .25f, OwnSharePlaying = .5f;
+    /// <summary>What a booker expects of a room's players before knowing who is free. Below the measured .79 skill of the
+    /// players hired, for one rehearsal together.</summary>
+    public const float TypicalHouseBand = .70f;
+    private static float Played(Musician m) => m.axesVersion > 0 ? m.instrumentalSkill : m.technicalSkill;
+    private static float Sung(Musician m) => m.axesVersion > 0 ? (m.vocalPower + m.vocalControl) / 2 : m.technicalSkill;
+    private static float WithHouseBand(float own, float backers, bool sings) {
+        float share = sings ? OwnShareSinging : OwnSharePlaying;
+        return share * own + (1 - share) * backers;
+    }
+    /// <summary>The voice, playing and songs a booker expects from this act in this room, before the night's luck: the mean the
+    /// player's Ear grades (PlayerDesk.GradeSetMusic). The set isn't chosen yet, so songs are the act's own writing or ordinary
+    /// covers, whichever is better.</summary>
+    public static float ExpectedSound(SimulatedArtist act, bool houseBand) {
+        float voice = 0, playing = 0; int voices = 0, people = 0;
+        foreach (var m in act.members) {
+            if (!m.isActive || m.lifeState != MemberLifeState.Active) continue;
+            people++; playing += Played(m);
+            if (m.isLeadVocalist) { voices++; voice += Sung(m); }
+        }
+        playing = people == 0 ? act.musicianship : playing / people;
+        if (houseBand) playing = WithHouseBand(playing, TypicalHouseBand, voices > 0);
+        float songs = Math.Max(act.songwritingAbility, .5f);
+        return voices > 0 ? (voice / voices + playing + songs) / 3 : (playing + songs) / 2;
+    }
     public static string EventId(SceneBill bill, SceneAppearance slot) => $"performance-v1|{bill.Id}|{slot.ArtistId}|{slot.StartHour}";
     public static ScenePerformanceSnapshot Resolve(SceneBill bill, SceneAppearance slot, SimulatedArtist artist) {
         var people = artist.members.Where(m => slot.PersonIds.Contains(m.personId)).ToArray();
@@ -11,7 +38,7 @@ public static class ScenePerformanceService {
         string id = EventId(bill, slot);
         float Sample(string axis, float basis) => Math.Clamp(basis + (float)(LocalSceneIdentityService.AssignmentUnit(
             LocalSceneIdentityService.KeyedSeed, id + "|" + axis) * 2 - 1) * .12f, 0, 1);
-        float execution = people.Length == 0 ? artist.musicianship : people.Average(m => m.axesVersion > 0 ? m.instrumentalSkill : m.technicalSkill);
+        float execution = people.Length == 0 ? artist.musicianship : people.Average(Played);
         // LiveTouringDirective §3.3/§3.4 (the player's acts): tonight's shape, not what they know. All zero otherwise.
         float vocalRust = 0, stageRust = 0;
         if (BandLife.MusicianWork && artist.isPlayerOwned && people.Length > 0) {
@@ -25,12 +52,17 @@ public static class ScenePerformanceService {
                 if (voices.Length > 0) vocalRust += voices.Average(RehearsalRoomRules.HoarsePenalty);
             }
         }
+        // The people behind a singer are most of what the room hears played. Rust and tiredness stay in the act's own share.
+        var backers = LocalScenes.HouseBandHeard && slot.BackingPersonIds?.Count > 0
+            ? slot.BackingPersonIds.Select(p => ArtistManager.Instance?.GetMusician(p)).Where(m => m != null).ToArray() : Array.Empty<Musician>();
+        if (backers.Length > 0) execution = WithHouseBand(execution, backers.Average(Played), voices.Length > 0);
         var knownSongs = slot.Set.Select(s => string.IsNullOrEmpty(s.SongId) ? null : CompositionCatalogService.GetSong(s.SongId)).Where(s => s != null).ToArray();
         bool originals = slot.Set.Any(s => s.Original);
         float material = originals ? artist.songwritingAbility : knownSongs.Length > 0 ? knownSongs.Average(s => s.GetCraftScore()) : .5f;
-        return new() { Id = id, Vocals = voices.Length == 0 ? null : Sample("vocals", voices.Average(m => m.axesVersion > 0 ? (m.vocalPower + m.vocalControl) / 2 : m.technicalSkill) - vocalRust),
+        return new() { Id = id, Vocals = voices.Length == 0 ? null : Sample("vocals", voices.Average(Sung) - vocalRust),
             Execution = Sample("execution", execution), Material = Sample("material", material),
-            Communication = Sample("communication", people.Length > 0 ? people.Average(m => m.stagePresence) - stageRust : artist.livePerformance), OriginalMaterial = originals };
+            Communication = Sample("communication", people.Length > 0 ? people.Average(m => m.stagePresence) - stageRust : artist.livePerformance), OriginalMaterial = originals,
+            HouseBand = backers.Length > 0 && voices.Length > 0 };
     }
     /// <param name="room">The kind of room it was heard in. A room hides some things from every listener alike
     /// (SceneRoomCharacter.HearingIn); null for a rehearsal or demo sample.</param>
@@ -54,6 +86,6 @@ public static class ScenePerformanceService {
             return Math.Clamp(value + noise * (.45f * bias + .55f * error), 0, 1);
         }
         return new() { Id = live.Id, Vocals = live.Vocals.HasValue ? Read("vocals", live.Vocals.Value) : null,
-            Execution = Read("execution", live.Execution), Material = Read("material", live.Material), Communication = Read("communication", live.Communication), OriginalMaterial = live.OriginalMaterial };
+            Execution = Read("execution", live.Execution), Material = Read("material", live.Material), Communication = Read("communication", live.Communication), OriginalMaterial = live.OriginalMaterial, HouseBand = live.HouseBand };
     }
 }

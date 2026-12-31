@@ -15,7 +15,7 @@ public partial class PlayerDesk {
 	/// <summary>The heading of the scene: the time, and where the morning starts.</summary>
 	public string FirstMorningHeading() {
 		var today = LienToday;
-		return $"NEW YEAR'S DAY, {today.year}  ·  A LITTLE BEFORE NOON";
+		return $"NEW YEAR'S DAY, {today.year}  ·  JUST AFTER NINE";
 	}
 
 	/// <summary>One line, plain: who holds the paper and what he wants. Also the scene's last line.</summary>

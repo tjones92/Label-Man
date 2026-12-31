@@ -395,10 +395,11 @@ public partial class PlayerDesk {
 	public bool LienRefusesPay => lien != null && !lien.IsReckoning && !lien.FloriaDismissed &&
 		lien.Profile.RefusesPayFrom > 0 && lien.BarYear >= lien.Profile.RefusesPayFrom;
 
-	/// <summary>The hometown's most popular room: the biggest performance room in the home scene, ties broken by id.</summary>
+	/// <summary>The hometown's most popular room: the biggest performance room in the home scene, ties broken by id. Not the teen
+	/// dance, which is bigger: nobody lends a man money among the ninth grade.</summary>
 	private SceneRoomProfile HomeVenue() {
 		string scene = Label == null ? null : LocalScenePersistenceService.SceneIdFor(Label.homeCityId);
-		return scene == null ? null : SceneRoomCatalog.ForPlace(scene).Where(r => r.IsPerformance)
+		return scene == null ? null : SceneRoomCatalog.ForPlace(scene).Where(r => r.IsPerformance && r.Kind != SceneRoomKind.TeenHop)
 			.OrderByDescending(r => r.Capacity).ThenBy(r => r.Id, StringComparer.Ordinal).FirstOrDefault();
 	}
 
@@ -465,7 +466,7 @@ public partial class PlayerDesk {
 		if (lien == null || Label == null) return lines;
 		void Say(string text, ExecutiveVoice voice = ExecutiveVoice.None, string speaker = "") =>
 			lines.Add(new CallLine { beat = RolodexSceneBeat.Opening, text = text, voice = voice, speaker = speaker });
-		Say("1 January 1960, about noon. Your head is splitting. You're wearing yesterday's shirt and one shoe.");
+		Say("1 January 1960, and not much of it gone. Your head is splitting. You're wearing yesterday's shirt and one shoe.");
 		Say("The lawyer's letter is still on the desk. Some time after midnight you signed a lien on everything you own " +
 			$"and everything {Label.labelName} will ever own. It secures ${lien.FaceSum:N0}, and it falls due on {lien.Deadline.ToHeadlineString()}.");
 		Say($"The founding money is still in the cigar box: ${Label.cashReserves:N0}. Everything else is gone: {LostBelongings()}. You don't know where.");
@@ -501,8 +502,8 @@ public partial class PlayerDesk {
 		string suit = m.Where switch {
 			PartyWhere.SupperClub => "A supper club has a maitre d' and a table of men in good suits, and one of them had paper in an inside pocket. You'd never sign a thing like that. Not sober.",
 			PartyWhere.DjHouseParty => "A living room full of records and no lawyer in the house, so somebody brought the paper with him. That's not a party, that's an appointment.",
-			PartyWhere.HotelBallroom => "A ballroom has a manager, a night clerk, a bellhop. Somebody there can say who signed what. You'd never sign a thing like that with a lawyer in the room, which means there wasn't one.",
-			PartyWhere.BarBackRoom => "A back room, through a door marked Private. No witnesses, and a good reason for that. You'd never sign a thing like that sober.",
+			PartyWhere.HotelBallroom => "A ballroom has a manager, a night clerk, a bellhop. Somebody there can say who signed what. You'd never sign a thing like that with your own lawyer in the room, which means he wasn't.",
+			PartyWhere.BarBackRoom => "A back room, through a door marked Private. No witnesses but theirs, and a good reason for that. You'd never sign a thing like that sober.",
 			_ => "You can't say where, so I can't say who witnessed it. You'd never sign a thing like that. Not sober. Not with a lawyer in the room.",
 		};
 		string ear = m.Brag switch {

@@ -58,7 +58,7 @@ public partial class PlayerDesk {
 		var family = GenreCatalog.Get(GenreCatalog.MapLegacy(record.primaryGenre, year)).Family;
 		if (family is not (GenreFamily.RhythmAndSoul or GenreFamily.Blues or GenreFamily.Gospel)) return null;
 		return SceneRoomCatalog.ForPlace(DetroitTradeCity)
-			.Where(room => RoomSellsRecords(room) && room.Families.Contains(family))
+			.Where(room => RoomSellsRecords(room) && room.Plays(record.primaryGenre, year))
 			.OrderByDescending(room => HasTradeTableSale(room.Id, record.recordId))
 			.ThenByDescending(room => TableRightsAt(room.Id) != null)
 			.ThenBy(room => LastTableRightsAsk(room.Id) is { Granted: false } last &&

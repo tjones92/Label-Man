@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 /// <summary>House bands (SimTools/ContactNetworkDirective.md §4): an act that can't back itself (fewer than two
-/// rhythm players) on a club, listening-room or roadhouse bill is backed by local players. They come from members of
+/// rhythm players) on a club, listening-room, roadhouse or teen dance bill is backed by local players. They come from members of
 /// local acts and pooled players based in the town. A room's regulars and the singer's contacts are preferred, so a
 /// standing house band forms. Backers are reserved like performers, paid per player, and linked as contacts.
 /// <c>--disable-scene-house-bands</c> turns it off.</summary>
@@ -18,7 +18,7 @@ public static class SceneHouseBandService {
 	private static readonly Dictionary<string, List<Musician>> players = new(StringComparer.Ordinal);
 	private static int playersWeek = int.MinValue;
 
-	public static bool Backs(SceneRoomKind kind) => kind is SceneRoomKind.Club or SceneRoomKind.ListeningRoom or SceneRoomKind.Roadhouse;
+	public static bool Backs(SceneRoomKind kind) => kind is SceneRoomKind.Club or SceneRoomKind.ListeningRoom or SceneRoomKind.Roadhouse or SceneRoomKind.TeenHop;
 	public static bool Needs(SimulatedArtist act, SceneRoomProfile room) =>
 		LocalScenes.HouseBands && room != null && Backs(room.Kind) && SessionEmploymentService.NeedsCrew(act);
 

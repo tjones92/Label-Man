@@ -767,7 +767,7 @@ public partial class OpeningCashLockRunner : Node {
 					string key = room.Id + "|" + artistId;
 					if (pitchedRooms.Contains(key) || Clock.CurrentHour >= room.CloseHour) continue;
 					int year = Clock.CurrentDate.year;
-					if (!room.Families.Contains(GenreCatalog.Get(GenreCatalog.MapLegacy(act.primaryGenre, year)).Family)) continue;
+					if (!room.Plays(act.primaryGenre, year)) continue;
 					int first = LocalSceneRoomService.FirstBookableDay, night = -1;
 					for (int d = first; d <= first + LocalSceneRoomService.BookingHorizonDays && night < 0; d++)
 						if (SceneLiveEconomics.OpenOn(room, LocalSceneRoomService.Date(d).DayOfWeek)) night = d;

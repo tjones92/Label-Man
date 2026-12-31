@@ -87,6 +87,9 @@ public static class SceneRecruitmentService {
             var access = Explain(label, a, week, placeAccess, hq);
             if (access.Eligible) accessible.Add((a, access));
         }
+        // --local-type-mix: the town is full of bands, and labels still look first at the kinds of act that sell. Off: always 1.
+        int year = LocalTypeMix.Enabled ? TimeManager.Instance?.CurrentDate.year ?? 1960 : 0;
+        double Wanted(SimulatedArtist artist) => LocalTypeMix.Enabled ? LocalTypeMix.Interest(artist, year) : 1;
         accessibleCount = accessible.Count;
         // Weighted sampling without replacement. Attention remains finite, including recovery.
         ulong keyPrefix = LocalSceneIdentityService.AppendAssignment(LocalSceneIdentityService.BeginAssignment(LocalSceneIdentityService.KeyedSeed),
@@ -96,12 +99,12 @@ public static class SceneRecruitmentService {
             LocalSceneIdentityService.AppendAssignment(LocalSceneIdentityService.AppendAssignment(keyPrefix, artist.artistId.AsSpan()), windowSuffix.AsSpan()))));
         double Seen(SimulatedArtist artist) => ActVisibility?.Invoke(artist) ?? 1d;
         if (!LocalScenes.AttentionFeedback)
-            return accessible.OrderBy(x => Key(x.Artist) / (x.Access.Weight * Seen(x.Artist)))
+            return accessible.OrderBy(x => Key(x.Artist) / (x.Access.Weight * Seen(x.Artist) * Wanted(x.Artist)))
                 .ThenBy(x => x.Artist.artistId, StringComparer.Ordinal).Take(count).Select(x => x.Artist).ToList();
         var feedback = SceneAttentionFeedback.Capture(week);
         var weighted = accessible.Select(x => (x.Artist, x.Access,
             // The scene's attention and the player's visible pursuit both say "people are looking here"; the larger counts, never both.
-            Multiplier: Math.Max(feedback.Multiplier(x.Access.BasePlaceId, x.Artist.primaryGenre), Seen(x.Artist)), Key: Key(x.Artist))).ToArray();
+            Multiplier: Math.Max(feedback.Multiplier(x.Access.BasePlaceId, x.Artist.primaryGenre), Seen(x.Artist)), Key: Key(x.Artist) / Wanted(x.Artist))).ToArray();
         var selected = weighted.OrderBy(x => x.Key / (x.Access.Weight * x.Multiplier))
             .ThenBy(x => x.Artist.artistId, StringComparer.Ordinal).Take(count).ToArray();
         if (LocalScenes.AttentionFeedbackAudit) {

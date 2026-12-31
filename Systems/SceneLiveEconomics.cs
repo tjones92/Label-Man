@@ -49,7 +49,7 @@ public static class SceneLiveEconomics {
     public static bool Calibrated => LocalScenes.LiveCalibration;
 
     public static SceneRoomPayTerms Terms(SceneRoomKind kind) => kind switch {
-        SceneRoomKind.Club => SceneRoomPayTerms.DoorSplit,
+        SceneRoomKind.Club or SceneRoomKind.TeenHop => SceneRoomPayTerms.DoorSplit,
         SceneRoomKind.ListeningRoom => SceneRoomPayTerms.HouseWage,
         SceneRoomKind.Coffeehouse => SceneRoomPayTerms.Basket,
         SceneRoomKind.CommunityHall => SceneRoomPayTerms.Offering,
@@ -64,12 +64,12 @@ public static class SceneLiveEconomics {
     public static int Capacity(SceneRoomProfile room) => room == null ? 0 : !Calibrated ? room.Capacity
         : Math.Max(1, (int)MathF.Round(room.Capacity * CapacityScale(room.PlaceId)));
 
-    /// <summary>Cover charge or minimum at the door. A listening room asks more than a club; basket houses,
+    /// <summary>Cover charge or minimum at the door. A listening room asks more than a club and a teen dance less (75 cents, provisional); basket houses,
     /// community programs and roadhouses take nothing at the door.</summary>
     public static float Admission(SceneRoomProfile room, int year) =>
         room == null ? 0f : !Calibrated ? room.Admission : AdmissionFor(room.Kind, year);
     private static float AdmissionFor(SceneRoomKind kind, int year) {
-        float base1960 = kind switch { SceneRoomKind.Club => 1.00f, SceneRoomKind.ListeningRoom => 1.50f, _ => 0f };
+        float base1960 = kind switch { SceneRoomKind.Club => 1.00f, SceneRoomKind.ListeningRoom => 1.50f, SceneRoomKind.TeenHop => 0.75f, _ => 0f };
         return MathF.Round(base1960 * PriceLevel(year) * 20f) / 20f;
     }
 
@@ -94,13 +94,17 @@ public static class SceneLiveEconomics {
     public const float LiveSavingsShare = 0.25f;
 
     private static readonly SceneRoomKind[] KindPreference = {
-        SceneRoomKind.Club, SceneRoomKind.ListeningRoom, SceneRoomKind.Roadhouse, SceneRoomKind.Coffeehouse, SceneRoomKind.CommunityHall };
-    /// <summary>The room an act of this family usually works in its town (first match in a fixed order).</summary>
-    public static SceneRoomProfile WorkingRoom(string placeId, GenreFamily family) {
+        SceneRoomKind.Club, SceneRoomKind.ListeningRoom, SceneRoomKind.Roadhouse, SceneRoomKind.Coffeehouse, SceneRoomKind.CommunityHall, SceneRoomKind.TeenHop };
+    /// <summary>The room an act of this genre usually works in its town: the first match in a fixed order, or, with room programmes,
+    /// the room that gives its music the most nights.</summary>
+    public static SceneRoomProfile WorkingRoom(string placeId, Genre genre, int year) {
         var rooms = SceneRoomCatalog.ForPlace(placeId);
         if (rooms.Count == 0) rooms = SceneRoomCatalog.ForPlace("new_york");
+        if (SceneRoomProgrammes.Enabled && SceneRoomProgrammes.Of(genre, year) is { } music && rooms.Where(r => r.IsPerformance && r.Plays(genre, year))
+                .OrderByDescending(r => SceneRoomProgrammes.Weight(r, music, year) * (r.Kind == SceneRoomKind.Club ? ClubWeek.Length : r.Nights.Count))
+                .ThenBy(r => Array.IndexOf(KindPreference, r.Kind)).FirstOrDefault() is { } usual) return usual;
         foreach (var kind in KindPreference) {
-            var room = rooms.FirstOrDefault(r => r.Kind == kind && r.Families.Contains(family));
+            var room = rooms.FirstOrDefault(r => r.Kind == kind && r.Plays(genre, year));
             if (room != null) return room;
         }
         return rooms.FirstOrDefault(r => r.Kind == SceneRoomKind.Club);
@@ -129,7 +133,7 @@ public static class SceneLiveEconomics {
         float unrealized = Math.Max(0f, Math.Max(liveHours, stage) - stage);
         if (unrealized <= 0f) return pay;
         string place = LocalScenePersistenceService.SceneIdFor(a.geography?.basePlaceId);
-        var room = WorkingRoom(place, GenreCatalog.Get(GenreCatalog.MapLegacy(a.primaryGenre, year)).Family);
+        var room = WorkingRoom(place, a.primaryGenre, year);
         // An act that is backed in its working room shares the night with the house band.
         int band = Math.Max(1, players) + (SceneHouseBandService.Needs(a, room) ? SceneHouseBandService.BandSize : 0);
         return pay + unrealized / HoursPerWorkingNight * ExpectedPlayerNightPay(room, year, band);

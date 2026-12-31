@@ -13,6 +13,7 @@ public partial class PlayerDeskPanel {
 		SceneRoomKind.Coffeehouse => (VenueGlyph.Coffee, LetteringStyle.Script, new("e6d8bb"), new("7a4520")),
 		SceneRoomKind.CommunityHall => (VenueGlyph.Hall, LetteringStyle.Slab, new("e7bd9c"), new("7d2f2a")),
 		SceneRoomKind.Roadhouse => (VenueGlyph.HonkyTonk, LetteringStyle.HeavySlab, new("d9cf9a"), new("9c3a1c")),
+		SceneRoomKind.TeenHop => (VenueGlyph.Dance, LetteringStyle.HeavySlab, new("f0c3b4"), new("1f5f73")),
 		_ => (VenueGlyph.Meet, LetteringStyle.HeavySlab, new("d8d2c0"), new("35506b"))
 	};
 
@@ -278,6 +279,7 @@ public partial class PlayerDeskPanel {
 		ScoutingText($"A {article}", 19, ScoutingVenueInk, PaperTheme.SerifBold);
 		ScoutingText(SceneRoomCharacter.Crowd(room.Kind) + " " + SceneRoomCharacter.HearingText(room.Kind), 16, Ink, PaperTheme.Serif)
 			.TooltipText = SceneRoomCharacter.Talk(room.Kind);
+		if (here && SceneRoomCharacter.SeparateSeatingSeen(room, date) is string seen) ScoutingText(seen, 16, Ink, PaperTheme.Serif);
 		if (desk.ShowsFatigue && SceneRoomCatalog.HasNightHours(room, DayOfWeek.Saturday)) ScoutingText("Some bills here run late.", 16, Heard, PaperTheme.SerifItalic);
 
 		var actions = new HFlowContainer();

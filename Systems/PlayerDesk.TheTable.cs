@@ -136,6 +136,33 @@ public partial class PlayerDesk {
 		return scene;
 	}
 
+	/// <summary>The most the label can put up front today, in whole dollars, with the signing reserve and any promised cash
+	/// set aside: the cash left after signing must strictly exceed the reserve. Under zero when it can't sign at all.</summary>
+	private float SigningAdvanceLimit(float promised) => Label == null ? -1f : MathF.Ceiling(Label.cashReserves - promised - Label.SigningReserve()) - 1f;
+
+	/// <summary>The cheapest date, the smallest pressing, and a month's overhead while they're made.</summary>
+	private float FirstWeekRecordMoney => SessionPromiseQuote() + PlayerPressingQuote(PressMinimumOrder) + Label.GetMonthlyOverhead();
+
+	/// <summary>In the first week, the most to put up front and still have the cheapest date, the smallest pressing and a
+	/// month's overhead: a signing that can't pay for its own record strands the label. Falls back to the plain limit when
+	/// there's too little for that whatever they ask.</summary>
+	private float FirstWeekAdvanceLimit(ContractTalk talk) {
+		float promised = PromisedCash(talk?.sessionPromised == true, talk?.promotionPromised == true);
+		float most = SigningAdvanceLimit(promised);
+		float record = FirstWeekRecordMoney - (talk?.sessionPromised == true ? SessionPromiseQuote() : 0f);
+		float wise = MathF.Floor(Label.cashReserves - promised - record);
+		return wise >= 50f ? Math.Min(most, wise) : most;
+	}
+
+	/// <summary>The first week at the table with more on the sheet than the label should spend: the most to put up front, and
+	/// whether they'd take that little. Null when the money is there.</summary>
+	public (float Limit, bool TooLittle)? FirstWeekOverBudget(float advance, ContractTalk talk) {
+		if (FirstWeekCurrent != FirstWeekStep.Sign || Label == null || talk?.IsRenewal == true) return null;
+		float limit = FirstWeekAdvanceLimit(talk);
+		if (advance <= limit) return null;
+		return (limit, limit < 0f || talk != null && limit < MinimumAdvanceForAcceptance(talk));
+	}
+
 	private string SigningBudgetRead(float askedAdvance, ContractTalk talk) {
 		if (Label == null) return null;
 		float reserve = Label.SigningReserve();
@@ -146,10 +173,14 @@ public partial class PlayerDesk {
 		if (!Label.CanAffordToSign(promised))
 			return "The funded promises use up the signing budget. Take one off the sheet or wait for more cash.";
 
-		// The form takes whole dollars. The cash left after signing must strictly exceed the reserve.
-		float limit = MathF.Ceiling(Label.cashReserves - promised - reserve) - 1f;
-		string budget = promised > 0f ? "With those funded promises" : $"With ${reserve:N0} set aside for overhead";
-		if (Label.CanAffordToSign(askedAdvance + promised)) {
+		float limit = SigningAdvanceLimit(promised);
+		// The first record has to be paid for out of the same till (FirstWeekAdvanceLimit), so that's the number he gives.
+		float wise = FirstWeekCurrent == FirstWeekStep.Sign && talk?.IsRenewal != true ? FirstWeekAdvanceLimit(talk) : limit;
+		bool forRecord = wise < limit;
+		limit = Math.Min(limit, wise);
+		string budget = promised > 0f ? forRecord ? "With those promises and the price of a record set aside" : "With those funded promises"
+			: forRecord ? "With the overhead and the price of a record set aside" : $"With ${reserve:N0} set aside for overhead";
+		if (Label.CanAffordToSign(askedAdvance + promised) && askedAdvance <= limit) {
 			if (askedAdvance == 0f) return $"{budget}, their terms leave the signing reserve intact.";
 			return $"{budget}, we can cover their ask. ${limit:N0} is the most we can put up front.";
 		}

@@ -32,18 +32,70 @@ public static partial class LocalSceneRoomService {
     private static int BookerShows(string roomId, string artistId, bool preRoll) =>
         standing.TryGetValue(StandingKey(roomId, artistId), out var s) ? s.Shows + (preRoll ? s.PriorShows : 0) : 0;
 
+    /// <summary>With --booker-hears: exp(BookerEar x (sound - .45)) x (1 + half the stage presence) x (1 + twice the reputation) x the
+    /// room's history. At 1 an act that sounds .20 better is booked 1.2 times as often, and room history compounds it. At 3 a Detroit
+    /// player had about five strong unsigned acts to find in ten days; at 1, about two (RegionalSceneDirective.md §4).</summary>
+    public const double SoundNeutral = .45, StageWeight = .5;
+    // One scheduling pass weighs the same acts for every room and night; Schedule clears this at each end.
+    private static readonly Dictionary<(SimulatedArtist Act, bool HouseBand, bool OwnBand, bool Hop), double> heardWeights = new();
+    private static double HeardWeight(SceneRoomProfile room, SimulatedArtist act) {
+        bool houseBand = LocalScenes.HouseBandHeard && SceneHouseBandService.Backs(room.Kind) && SceneHouseBandService.Needs(act, room);
+        // A room that would otherwise hire players likes an act that brings its own: one fee, one rehearsed band, no strangers to find.
+        // It is also the only way a combo is heard for what it is worth there, because its sound averages everybody in it.
+        bool ownBand = LocalScenes.OwnBandWeight != 1 && SceneHouseBandService.Backs(room.Kind) && act.type is ArtistType.Band or ArtistType.Orchestra or ArtistType.Trio
+            && !SceneHouseBandService.Needs(act, room);
+        bool hop = room.Kind == SceneRoomKind.TeenHop;
+        if (heardWeights.TryGetValue((act, houseBand, ownBand, hop), out double weight)) return weight;
+        var people = act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active).ToArray();
+        float stage = people.Length == 0 ? act.livePerformance : people.Average(m => m.stagePresence);
+        return heardWeights[(act, houseBand, ownBand, hop)] = (ownBand ? LocalScenes.OwnBandWeight : 1) * (hop && !string.IsNullOrEmpty(act.labelId) ? LocalScenes.HopRecordWeight : 1) * Math.Exp((hop ? LocalScenes.HopEar : LocalScenes.BookerEar) * (ScenePerformanceService.ExpectedSound(act, houseBand) - SoundNeutral))
+            * (1 + StageWeight * Math.Clamp(stage, 0f, 1f)) * (1 + ReputationWeight * Math.Clamp(act.reputation, 0f, 1f));
+    }
     private static double BookingWeight(SceneRoomProfile room, SimulatedArtist act, bool preRoll) =>
-        (1 + LiveWeight * Math.Clamp(act.livePerformance, 0f, 1f) + ReputationWeight * Math.Clamp(act.reputation, 0f, 1f))
+        (LocalScenes.BookerHears ? HeardWeight(room, act)
+            : 1 + LiveWeight * Math.Clamp(act.livePerformance, 0f, 1f) + ReputationWeight * Math.Clamp(act.reputation, 0f, 1f))
         * (1 + StandingWeight * Math.Min(1.0, BookerShows(room.Id, act.artistId, preRoll) / (double)StandingSaturation));
 
     /// <summary>Tonight's booking order: one of the room's regulars to close, then everyone else (other regulars included)
     /// by a weighted draw keyed to this room and night (Efraimidis-Spirakis: largest log(u)/w first).</summary>
     private static IEnumerable<SimulatedArtist> NightOrder(SceneRoomProfile room, int day, IReadOnlyCollection<SimulatedArtist> members,
-            HashSet<string> regularIds, bool preRoll) {
+            HashSet<string> regularIds, bool preRoll, Func<int> booked) {
         ulong prefix = LocalSceneIdentityService.AppendAssignment(LocalSceneIdentityService.BeginAssignment(LocalSceneIdentityService.KeyedSeed), $"room-v1|night|{room.Id}|{day}|".AsSpan());
         double Key(SimulatedArtist a) => Math.Log(Math.Max(1e-12,
             LocalSceneIdentityService.FinishAssignment(LocalSceneIdentityService.AppendAssignment(prefix, a.artistId.AsSpan())))) / BookingWeight(room, a, preRoll);
-        return OrderBookings(members, Key, regularIds);
+        return SceneRoomProgrammes.Enabled && room.IsPerformance ? ByProgramme(room, day, OrderBookings(members, Key, regularIds), regularIds, booked) : OrderBookings(members, Key, regularIds);
+    }
+
+    /// <summary>With <see cref="SceneRoomProgrammes"/>: tonight's regular still closes; every other slot picks its music by the room's
+    /// shares, then takes that music's next act in the night's order. Music with nobody free gives its slot to the next pick.</summary>
+    private static IEnumerable<SimulatedArtist> ByProgramme(SceneRoomProfile room, int day, IEnumerable<SimulatedArtist> order, HashSet<string> regularIds, Func<int> booked) {
+        int year = Date(day).year;
+        var queues = new Dictionary<SceneRoomProgrammes.Music, Queue<SimulatedArtist>>();
+        SimulatedArtist closer = null; bool first = true;
+        foreach (var act in order) {
+            if (first && regularIds.Contains(act.artistId)) closer = act;
+            else if (SceneRoomProgrammes.Of(act.primaryGenre, year) is { } music && SceneRoomProgrammes.Weight(room, music, year) > 0) {
+                if (!queues.TryGetValue(music, out var queue)) queues.Add(music, queue = new());
+                queue.Enqueue(act);
+            }
+            first = false;
+        }
+        if (closer != null) yield return closer;
+        while (queues.Values.Any(q => q.Count > 0)) {
+            int slot = booked();
+            foreach (var music in MusicOrder(room, year, $"night-music|{room.Id}|{day}|{slot}")) {
+                if (!queues.TryGetValue(music, out var queue)) continue;
+                while (queue.Count > 0 && booked() == slot) yield return queue.Dequeue();
+                if (booked() != slot) break;
+            }
+        }
+    }
+    /// <summary>The room's kinds of music in the order one keyed draw picks them: first with a chance equal to its share, and so on.</summary>
+    internal static IEnumerable<SceneRoomProgrammes.Music> MusicOrder(SceneRoomProfile room, int year, string key) {
+        ulong prefix = LocalSceneIdentityService.AppendAssignment(LocalSceneIdentityService.BeginAssignment(LocalSceneIdentityService.KeyedSeed), $"room-v1|{key}|".AsSpan());
+        return SceneRoomProgrammes.AllMusic.Select(m => (Music: m, Weight: SceneRoomProgrammes.Weight(room, m, year))).Where(p => p.Weight > 0)
+            .OrderByDescending(p => Math.Log(Math.Max(1e-12, LocalSceneIdentityService.FinishAssignment(
+                LocalSceneIdentityService.AppendAssignment(prefix, p.Music.ToString().AsSpan())))) / p.Weight).Select(p => p.Music);
     }
 
     // Rooms usually consume only two or three acts. Heapify once and read that
@@ -95,6 +147,14 @@ public static partial class LocalSceneRoomService {
         return ended;
     }
 
+    /// <summary>With teen hops: a resident whose music the room no longer puts on gives up the place, so it goes to somebody who can play
+    /// it. The hall's rock and roll regulars in a save made before the hop, or an act that changed its music.</summary>
+    private static void EndMisfitEngagements(SceneRoomProfile room, List<SceneEngagement> roomEngagements, int day) {
+        int year = Date(day).year;
+        foreach (var e in roomEngagements.Where(e => e.StartDay <= day && e.ThroughDay >= day))
+            if (ArtistManager.Instance?.GetArtist(e.ArtistId) is { } act && !room.Plays(act.primaryGenre, year)) e.ThroughDay = Math.Max(e.StartDay, day) - 1;
+    }
+
     /// <summary>Offer standing engagements, up to the room's regulars, through the term's end: the booker's strongest
     /// working acts by the same weight (so history in the room counts). Re-offered each term, so a rising act can take a
     /// lapsed regular's place.</summary>
@@ -103,6 +163,22 @@ public static partial class LocalSceneRoomService {
         int open = RegularsPerRoom - regularIds.Count;
         // A trade listening session is an appointment, not a residency.
         if (open <= 0 || !room.IsPerformance) return;
+        if (SceneRoomProgrammes.Enabled) {
+            // A place for a regular is a place for a kind of music, so the residents follow the room's programme too.
+            int year = Date(day).year;
+            for (; open > 0; open--) {
+                SimulatedArtist pick = null;
+                foreach (var music in MusicOrder(room, year, $"regular-music|{room.Id}|{day}|{open}")) {
+                    pick = members.Where(a => !regularIds.Contains(a.artistId) && SceneRoomProgrammes.Of(a.primaryGenre, year) == music && Regular(a, room))
+                        .OrderByDescending(a => BookingWeight(room, a, preRoll)).ThenBy(a => a.artistId, StringComparer.Ordinal).FirstOrDefault();
+                    if (pick != null) break;
+                }
+                if (pick == null) return;
+                State.Engagements.Add(new() { RoomId = room.Id, ArtistId = pick.artistId, StartDay = day, ThroughDay = (Term(day) + 1) * 91 - 1 });
+                regularIds.Add(pick.artistId);
+            }
+            return;
+        }
         foreach (var act in members.Where(a => !regularIds.Contains(a.artistId) && Regular(a, room))
                 .OrderByDescending(a => BookingWeight(room, a, preRoll)).ThenBy(a => a.artistId, StringComparer.Ordinal).Take(open).ToArray()) {
             State.Engagements.Add(new() { RoomId = room.Id, ArtistId = act.artistId, StartDay = day, ThroughDay = (Term(day) + 1) * 91 - 1 });
@@ -128,6 +204,7 @@ public static partial class LocalSceneRoomService {
     internal static IReadOnlyList<ResidencyCensusRow> ResidencyCensusForProbe(int day) {
         var rows = new List<ResidencyCensusRow>();
         if (state == null || !LocalScenes.RoomRotation) return rows;
+        heardWeights.Clear();
         foreach (var room in SceneRoomCatalog.All.Where(r => r.IsPerformance).OrderBy(r => r.Id, StringComparer.Ordinal)) {
             var held = State.Engagements.Where(e => e.RoomId == room.Id && e.StartDay <= day && e.ThroughDay >= day).Select(e => e.ArtistId)
                 .Distinct().OrderBy(id => id, StringComparer.Ordinal).ToList();

@@ -56,6 +56,7 @@ public static class LiveAudience {
 	public static LiveSetting Of(SceneRoomKind kind) => kind switch {
 		SceneRoomKind.Club => LiveSetting.Club, SceneRoomKind.ListeningRoom => LiveSetting.SupperRoom,
 		SceneRoomKind.Coffeehouse => LiveSetting.Coffeehouse, SceneRoomKind.Roadhouse => LiveSetting.Roadhouse,
+		SceneRoomKind.TeenHop => LiveSetting.Hop,
 		_ => LiveSetting.CommunityHall
 	};
 

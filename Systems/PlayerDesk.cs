@@ -1387,6 +1387,7 @@ public partial class PlayerDesk : Node {
 		activeSitting = null;
 		GameOverTitle = null;
 		FoundLien(party);
+		LocalSceneRoomService.RebookOpeningForPlayer(TimeManager.Instance?.CurrentDate ?? GameDate.StartDate);
 
 		Note($"{label.labelName} opens for business in {city.name}, {region.regionName} with ${profile.Capital:N0}.");
 		Note($"A lien for ${lien.FaceSum:N0}, signed last night, falls due on {lien.Deadline.ToHeadlineString()}.");
@@ -2122,10 +2123,7 @@ public partial class PlayerDesk : Node {
 				TimeManager.Instance?.CurrentDate.year ?? 1960)).Family);
 
 	private static bool IsLocal(SimulatedArtist artist, MarketRegion region) =>
-		artist != null && Normalize(artist.homeRegion) == Normalize(region.regionName);
-
-	private static string Normalize(string value) =>
-		new((value ?? string.Empty).Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+		artist != null && RegionalAudience.HomeRegionId(artist) == region.regionId;
 
 	/// <summary>The execution read the improvement delta compares: the label's perceived quality of the act now.</summary>
 	private float ExecutionRead(SimulatedArtist artist) => PlayerScoutingRead(artist, 0);
@@ -2204,7 +2202,7 @@ public partial class PlayerDesk : Node {
         }
         if (prospect.HasBaseline && (prospect.Talk == null || prospect.Talk.stage != ContractTalkStage.Done)) {
             DiscloseRivalOffer(prospect.Artist.artistId);
-            RememberScoutingNegotiation(prospect); MarkFirstWeekTerms(); message = $"Back at the table with {prospect.Artist.stageName}."; Changed?.Invoke(); return true;
+            RememberScoutingNegotiation(prospect); MarkFirstWeekTerms(prospect.Artist.artistId); message = $"Back at the table with {prospect.Artist.stageName}."; Changed?.Invoke(); return true;
         }
         int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
 		if (ArtistManager.Instance?.IsEligibleForPopulationSigning(prospect.Artist, week) == false && !AgreedToSign(prospect.Artist)) {
@@ -2249,7 +2247,7 @@ public partial class PlayerDesk : Node {
 		message = $"You sit down with {TableSpeaker(prospect.Artist, prospect.Baseline, out _)} to talk terms.";
 		if (!string.IsNullOrEmpty(yes)) message = yes + " " + message;
 		Changed?.Invoke();
-		MarkFirstWeekTerms();
+		MarkFirstWeekTerms(prospect.Artist.artistId);
 		return true;
 	}
 
@@ -2311,6 +2309,7 @@ public partial class PlayerDesk : Node {
 				prospect.CooldownUntil = today.AddDays(ForcedWalkCooldownDays);
                 prospect.HasBaseline = false;
 				Note($"{name} walked from the table. Give it time before you go back.");
+				CloseFirstWeekTable(prospect.Artist.artistId);
 				message = $"{name}'s side laughs and picks up their gear -- not at those numbers. Try again after {prospect.CooldownUntil.Value.ToShortString()}.";
 			} else {
 				prospect.PushoverCountered = true;
@@ -2831,7 +2830,7 @@ public partial class PlayerDesk : Node {
 			SessionTake take = cut.Takes[Mathf.Clamp(cut.KeptTake, 0, cut.Takes.Count - 1)];
 			if (PrintMaster(artist, cut.Choice, take, perMasterCost, pendingSession.Date, year, week, SelectedStudioFinish(cut), StudioStructureOf(cut, take))) printed++;
 		}
-		Note($"Printed {Plural.Of(printed, "master")} from the {StudioTierName(pendingSession.Tier)} date with {artist.stageName}.");
+		Note($"Printed {Plural.Of(printed, "master")} from the date {(string.IsNullOrEmpty(pendingSession.Room?.Name) ? "" : $"at {pendingSession.Room.Name} ")}with {artist.stageName}.");
 		var cutIds = masters.Skip(mastersBefore).Select(m => m.Record?.recordId).Where(id => id != null).ToList();
 		RememberStudioVisit(pendingSession, true, cutIds);
 		StudioDateRemarks(pendingSession);
@@ -5034,7 +5033,7 @@ public partial class PlayerDesk : Node {
 		single.MarketingBudget = marketingBudget;
 
 		Note($"\"{single.Master.SongTitle}\" b/w \"{single.BSide?.SongTitle}\" scheduled for {date.ToHeadlineString()} " +
-			(quote > marketingBudget ? $"with a campaign quoted at ${quote:N0}." : $"with a ${marketingBudget:N0} campaign."));
+			(quote > marketingBudget ? $"with a campaign quoted at ${quote:N0}." : marketingBudget > 0 ? $"with a ${marketingBudget:N0} campaign." : "with no campaign."));
 		message = $"Shipping {date.ToHeadlineString()}.";
 		Changed?.Invoke();
 		return true;
@@ -5315,16 +5314,25 @@ public partial class PlayerDesk : Node {
 		ResolveRings(AtOfficeDesk, MinutesPerDay - 1);
 	}
 
+	/// <summary>What this morning's paper printed from the dawn's own notes, and what yesterday's paper did.</summary>
+	private HashSet<string> dawnNews = new(), staleDawnNews = new();
+	private GameDate dawnNewsDate;
+
 	/// <summary>The paper for the morning of <paramref name="today"/>: everything the office logged yesterday
 	/// plus what the start of today turned up, ranked so the story that matters most leads.</summary>
 	private void RefreshMorningDigest(GameDate date, GameDate today) {
+		// Yesterday's paper already carried what yesterday's dawn turned up: it isn't news twice.
+		if (dawnNewsDate != today) {
+			staleDawnNews = dawnNewsDate == date ? dawnNews : new();
+			dawnNewsDate = today;
+		}
 		string prefix = date.ToShortString() + "  ";
 		string todayPrefix = today.ToShortString() + "  ";
 		// The log is newest-first; within a rank the paper keeps that order.
 		IEnumerable<string> yesterday = log.Where(entry => entry.StartsWith(prefix, StringComparison.Ordinal))
-			.Select(entry => entry.Substring(prefix.Length));
+			.Select(entry => entry.Substring(prefix.Length)).Where(entry => !staleDawnNews.Contains(entry));
 		IEnumerable<string> thisMorning = log.Where(entry => entry.StartsWith(todayPrefix, StringComparison.Ordinal))
-			.Select(entry => entry.Substring(todayPrefix.Length));
+			.Select(entry => entry.Substring(todayPrefix.Length)).ToList();
 		string[] dayEvents = CompactDuplicateEvents(yesterday.Concat(thisMorning));
 		string[] consequential = dayEvents.Where(IsConsequentialMorningEvent).ToArray();
 		string[] events = (consequential.Length > 0
@@ -5333,6 +5341,7 @@ public partial class PlayerDesk : Node {
 			.Select((entry, index) => (entry, index))
 			.OrderBy(item => MorningStoryRank(item.entry)).ThenBy(item => item.index)
 			.Select(item => item.entry).ToArray();
+		dawnNews = thisMorning.Where(events.Contains).ToHashSet(StringComparer.Ordinal);
 		MorningDigest = events.Length == 0 ? $"{date.ToHeadlineString()}: a quiet day at the office." :
 			$"{date.ToHeadlineString()}: " + string.Join("  •  ", events);
 	}
@@ -6221,6 +6230,7 @@ public partial class PlayerDesk : Node {
 
 	private void Note(string entry) {
 		GameDate date = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
+		entry = entry?.Replace(" -- ", " — ");
 		log.Insert(0, $"{date.ToShortString()}  {entry}");
 		if (log.Count > 60) log.RemoveAt(log.Count - 1);
 		// The LEDGER badge is for news, not for echoes of what the player just clicked (playtest 2026-11-04: it reached 60,

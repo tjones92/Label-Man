@@ -1328,14 +1328,14 @@ public partial class PlayerDeskPanel : Control {
 					Refresh();
 				});
 			},
-			() => { PlayerDesk.Instance.PassOnProspect(prospect); negotiating = null; Refresh(); }, b, prospect.Artist.stageName);
+			() => { PlayerDesk.Instance.PassOnProspect(prospect); LeavePricedOutTable(PlayerDesk.Instance, prospect.Artist.artistId); negotiating = null; Refresh(); }, b, prospect.Artist.stageName);
 	}
 
 	/// <summary>The editable grid shared by the plain contract form, every tabling round of a
 	/// Firm/Hardball negotiation, and a renewal. Just the fields and the two buttons -- caller
 	/// supplies the prefill, what the submit button says and does, and what "not now" does.</summary>
 	private void TermsForm(ContractTermSheet prefill, string submitLabel,
-			Action<float, float, int, int, bool, bool> onSubmit, Action onCancel, ContractTermSheet? ask = null, string artistName = null, bool renewal = false) {
+			Action<float, float, int, int, bool, bool> onSubmit, Action onCancel, ContractTermSheet? ask = null, string artistName = null, bool renewal = false, ContractTalk talk = null) {
 		// The agreement is a carbon duplicate: onionskin with the label's letterhead, typed field rubrics, and a
 		// signature line at the foot. The buttons below it are what you do with the sheet.
 		Color carbonInk = new("3d4a8f");
@@ -1423,7 +1423,8 @@ public partial class PlayerDeskPanel : Control {
 		labelPub.Toggled += _ => UpdateGives();
 		artistControl.Toggled += _ => UpdateGives();
 		UpdateGives();
-		TagFirstWeekField(advance, royalty, term, singles, labelPub, artistControl);
+		firstWeekPricedOut = false;
+		if (!renewal) TagFirstWeekField(advance, royalty, term, singles, labelPub, artistControl, talk);
 
 		var lowball = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
 		lowball.AddThemeFontSizeOverride("font_size", 15);
@@ -1605,10 +1606,11 @@ public partial class PlayerDeskPanel : Control {
 			},
 			() => {
 				bool ok = PlayerDesk.Instance.WalkFromTalk(talk, out string message);
+				if (!talk.IsRenewal) LeavePricedOutTable(PlayerDesk.Instance, talk.Artist.artistId);
 				Say(message, ok);
 				CloseTalkIfDone(talk);
 				Refresh();
-			}, talk.ask, talk.Artist.stageName, talk.IsRenewal);
+			}, talk.ask, talk.Artist.stageName, talk.IsRenewal, talk);
 		firstWeekSweeten = null;
 	}
 
@@ -1830,13 +1832,16 @@ public partial class PlayerDeskPanel : Control {
 		int days = desk.EstimateCoverLearnDays(artist);
 		List<PlayerDesk.MaterialChoice> covers = desk.CoverCatalogFor(artist).ToList();
 		if (covers.Count == 0) { Body("    Nothing in the catalog they don't already play."); return; }
+		// The first week points at TEACH THEM THIS ONE, which only an open row has: the page arrives with one open.
+		string openSong = covers.Any(c => c.SongId == polarCatalogSong) ? polarCatalogSong
+			: desk.FirstWeekNeedsMaterial ? covers[0].SongId : null;
 		var list = new VBoxContainer { Name = "CoverList" };
 		list.AddThemeConstantOverride("separation", 0);
 		content.AddChild(list);
 		// One song open at a time, its comparison and the one TEACH button in a slip beneath it (playtest 2026-11-04:
 		// two tall boxes on every row of a long list). The open line and everything above it never move.
 		foreach (PlayerDesk.MaterialChoice cover in covers) {
-			bool open = polarCatalogSong == cover.SongId;
+			bool open = openSong == cover.SongId;
 			// Same ruled line as the writers' and demos' lists: title, kind, and the pull of the tune. The hook is the song's own,
 			// not a fit question; fit with the act is in the slip once the song is opened.
 			var row = new HBoxContainer();

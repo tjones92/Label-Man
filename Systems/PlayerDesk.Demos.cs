@@ -200,7 +200,7 @@ public partial class PlayerDesk {
 		float chance = DemoAcceptChance(act, quote);
 		if (GameRandom.Randf() >= chance) {
 			demoRefusals[artistId] = DemoToday + DemoRefusalDays;
-			message = $"{act.stageName} heard you out at the bar: ${quote.Gross:N0} for a demo is more than they want to spend right now.";
+			message = $"{act.stageName} heard you out {SceneRoomCharacter.BetweenSetsSpot(SceneRoomCatalog.Get(prospect.Bill.RoomId)?.Kind)}: ${quote.Gross:N0} for a demo is more than they want to spend right now.";
 			Note(message);
 			Changed?.Invoke();
 			return true;

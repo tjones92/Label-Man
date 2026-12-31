@@ -158,7 +158,7 @@ public partial class PlayerDesk {
                 // The same observed reads the impression grid shows, as sentences, plus what to do about a weak one.
                 string Axis(string name) => Phrase.Capitalize(impressions.First(a => a.Axis == name).Read) + ".";
                 if (line.StartsWith("Vocals:")) return "Vocals: " + (read.Vocals.HasValue ? Axis("Vocals") + PerformanceAdvice(read.Vocals.Value, ScoutingQuestion.Vocals) + Limit(ScoutingQuestion.Vocals) : "This was an instrumental set; you haven't heard their singing.");
-                if (line.StartsWith("Ensemble / execution:")) return "Ensemble: " + Axis("Playing") + PerformanceAdvice(read.Execution, ScoutingQuestion.Ensemble) + Limit(ScoutingQuestion.Ensemble);
+                if (line.StartsWith("Ensemble / execution:")) return "Ensemble: " + Axis("Playing") + (read.HouseBand ? " Those players belong to the room, so ask who would play on a record." : PerformanceAdvice(read.Execution, ScoutingQuestion.Ensemble)) + Limit(ScoutingQuestion.Ensemble);
                 if (line.StartsWith("Material:")) return "Material: " + Axis("Material") + PerformanceAdvice(read.Material, ScoutingQuestion.Material) + Limit(ScoutingQuestion.Material) +
                     (read.OriginalMaterial ? last.Coverage >= .9 ? " You heard an unrecorded original; hearing more of their own songs would help." : " An original was on the bill, but you missed part of the set." : " You heard familiar songs, so their own writing is still a question.");
                 if (line.StartsWith("Stage communication:")) return "Stage presence: " + Axis("Stage presence") + PerformanceAdvice(read.Communication, ScoutingQuestion.Stage) + Limit(ScoutingQuestion.Stage);
@@ -245,7 +245,7 @@ public partial class PlayerDesk {
         return new ImpressionFacts {
             Key = (act?.artistId ?? last.ArtistId) + "|" + (last.Id ?? last.EventId),
             Vocals = read.Vocals, Execution = read.Execution, Material = read.Material, Communication = read.Communication,
-            Solo = solo, Players = onStage.Count, SittingIn = last.BackingPersonIds?.Count ?? 0,
+            Solo = solo, Players = onStage.Count, SittingIn = last.BackingPersonIds?.Count ?? 0, HouseBand = read.HouseBand,
             LeadSinger = leads.Count == 1 ? leads[0].firstName : null, LeadVoices = leads.Count,
             BackingVoices = onStage.Count(m => m.primaryRole == MusicianRole.BackingVocals),
             Instruments = parts, Drums = onStage.Any(m => m.primaryRole == MusicianRole.Drums),
@@ -258,6 +258,7 @@ public partial class PlayerDesk {
             Room = room switch {
                 SceneRoomKind.Club => HeardRoom.Club, SceneRoomKind.ListeningRoom => HeardRoom.ListeningRoom, SceneRoomKind.Coffeehouse => HeardRoom.Coffeehouse,
                 SceneRoomKind.CommunityHall => HeardRoom.CommunityHall, SceneRoomKind.Roadhouse => HeardRoom.Roadhouse, SceneRoomKind.TradeEvent => HeardRoom.TradeEvent,
+                SceneRoomKind.TeenHop => HeardRoom.TeenHop,
                 _ => HeardRoom.Unknown
             },
             Present = last.SetPresent, Arrivals = last.SetArrivals, Requests = last.SetRequests, Stayed = last.SetStayedShare

@@ -54,6 +54,9 @@ public static partial class LocalSceneRoomService {
             .Select(b => b.ArtistId).ToHashSet(StringComparer.Ordinal);
         if (booked.Count == 0) return candidates;
         var list = candidates.ToList();
+        // A booker who pencilled a night before the hop took his rock and roll still keeps his word.
+        if (SceneRoomProgrammes.TeenHops) list.AddRange(booked.OrderBy(id => id, StringComparer.Ordinal).Where(id => list.All(a => a.artistId != id))
+            .Select(id => ArtistManager.Instance?.GetArtist(id)).Where(a => CanAppear(a, room, day)).ToArray());
         var bookedActs = list.Where(a => booked.Contains(a.artistId)).ToList();
         var rest = list.Where(a => !booked.Contains(a.artistId)).ToList();
         int lead = rest.Count > 0 && regularIds.Contains(rest[0].artistId) ? 1 : 0;

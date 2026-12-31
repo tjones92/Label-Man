@@ -102,7 +102,7 @@ public partial class PlayerDeskPanel {
         ScoutingText("PAID DEMOS", 18, ScoutingVenueInk, PaperTheme.SansBold);
         ScoutingText($"Produce a demo for an unsigned act in a hired room: they pay the room and an acetate dub up front (held for the room, not yours), " +
             $"and your ${PlayerDesk.DemoProducerFee:N0} when you hand it over. They keep their song and their freedom; you get to hear them work. " +
-            $"Pitch them at the bar between sets ({PlayerDesk.TaskTime(PlayerDesk.DemoOfferMinutes)}).", 14, Heard);
+            $"Pitch them between sets ({PlayerDesk.TaskTime(PlayerDesk.DemoOfferMinutes)}).", 14, Heard);
         foreach (var job in booked) {
             var row = new HFlowContainer(); row.AddThemeConstantOverride("h_separation", 8);
             var label = new Label { Text = $"{job.ArtistName} at {job.RoomName}, {LocalSceneRoomService.Date(job.Day).ToHeadlineString()} {Hour12(job.StartHour)}, {job.Hours}h · " +
@@ -234,18 +234,21 @@ public partial class PlayerDeskPanel {
         // (with nothing changed since) last; then sets the town is talking about; then the soonest. A resident plays
         // nightly, so without this the list kept offering the act that had just turned you down.
         // An act that asked you to come and hear them again comes before all of them: that's the set they're waiting for you at.
-        bool AskedBack(ScoutingOpportunity o) => ArtistManager.Instance.GetArtist(o.ArtistId) is { } act && desk.WaitingToBeHeardAgain(act);
+        bool AskedBack(ScoutingOpportunity o) => ArtistManager.Instance.GetArtist(o.ArtistId) is { } act && (desk.WaitingToBeHeardAgain(act) || desk.FirstWeekTheirSetId == act.artistId);
         // An act you kept is worth another hour; one you tossed isn't.
         var cards = desk.ScoutingDossiers.ToDictionary(d => d.ArtistId, d => d.Priority);
         int Fresh(ScoutingOpportunity o) {
             var act = ArtistManager.Instance.GetArtist(o.ArtistId);
-            return act == null ? 0 : desk.WaitingToBeHeardAgain(act) ? -1 : desk.StillDeclining(act) || cards.GetValueOrDefault(o.ArtistId) == ScoutingPriority.Archived ? 2
+            return act == null ? 0 : AskedBack(o) ? -1 : desk.StillDeclining(act) || cards.GetValueOrDefault(o.ArtistId) == ScoutingPriority.Archived ? 2
                 : cards.GetValueOrDefault(o.ArtistId) is ScoutingPriority.Watch or ScoutingPriority.Pursue ? 0 : desk.HasScoutingEvidence(o.ArtistId) ? 1 : 0;
         }
         var free = reachable.Where(o => !UnderContract(o)).ToList();
+        // The set you walked in for stays on the list however it ranks now: without it there's no LISTEN in the room.
+        var here = local.Where(o => o.Playing && desk.IsAtSceneRoom(o.RoomId) && (!UnderContract(o) || openGig == o.EventId)).ToList();
         var options = free.Take(24).Concat(free.Where(AskedBack).Take(3)).DistinctBy(o => o.EventId)
             .Select((o, i) => (o, i, fresh: Fresh(o), talk: desk.LeadsFor(o.ArtistId, o.CityId, o.Day).Count > 0))
             .OrderBy(x => x.fresh).ThenByDescending(x => x.talk).ThenBy(x => x.i).DistinctBy(x => x.o.ArtistId).Take(desk.FirstWeekLooking ? FirstWeekListedSets : ListedSets).Select(x => x.o).ToArray();
+        options = here.Concat(options).DistinctBy(o => o.EventId).Take(Math.Max(options.Length, here.Count)).ToArray();
         int signedLeftOff = reachable.Count(UnderContract);
         bool circuit = options.Length == 0 && signedLeftOff == 0;
         if (circuit) options = desk.ScoutingItinerary(true).Where(o => o.Affordable && o.TravelMinutes > 0 && !UnderContract(o)).DistinctBy(o => o.CityId).Take(2).ToArray();

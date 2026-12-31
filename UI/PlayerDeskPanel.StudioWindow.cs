@@ -161,8 +161,8 @@ public partial class PlayerDeskPanel {
             StudioText(sheet, "No songs are ready to record. Open Manage on the roster to write a song or teach a cover.", 14, Rust);
             return;
         }
-        StudioText(sheet, "Tick two for a single. You pair the sides at the release desk afterwards.", 14, Heard);
-        if (options.Count == 1) StudioText(sheet, "Need more material? Return to Manage on the roster to write a song or learn a cover.", 14, Rust);
+        if (options.Count == 1) StudioText(sheet, "One song ready, and a single takes two. Cut this one now, or go back to Manage on the roster and get them another first.", 14, Rust);
+        else StudioText(sheet, "Tick two for a single. You pair the sides at the release desk afterwards.", 14, Heard);
         var checks = new List<(CheckBox Box, PlayerDesk.MaterialChoice Choice)>();
         var shapes = new Dictionary<PlayerDesk.MaterialChoice, StudioSongStructure>();
         foreach (PlayerDesk.MaterialChoice option in options) {

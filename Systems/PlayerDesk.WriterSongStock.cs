@@ -38,7 +38,7 @@ public partial class PlayerDesk {
 		foreach (Song song in songs) if (song.ArtistId == artist.artistId && song.SongId != null) listed.Add(song.SongId);
 		foreach (BookSong s in WriterSongStock.ActBook(artist))
 			if (!listed.Contains(s.SongId))
-				yield return new MaterialChoice { Kind = MaterialKind.Original, Title = s.Title, SongId = s.SongId, Detail = OwnBy(s.SongId, artist) + " (new)" };
+				yield return new MaterialChoice { Kind = MaterialKind.Original, Title = s.Title, SongId = s.SongId, Detail = OwnBy(s.SongId, artist) + ", new" };
 	}
 
 	/// <summary>"their own, by Junior": a promise of a song can only be kept by cutting the right one.</summary>
