@@ -21,11 +21,11 @@ public static class SceneRoomProgrammes {
     /// <summary>Teen dances are rooms of their own. Needs the programmes, which say what every other room gives up.</summary>
     public static bool TeenHops { get; private set; }
     public const string CentresSwitch = "--town-centres-play-their-own";
-    /// <summary>Uses <see cref="Centres"/>' lines for New Orleans and Nashville. Off by default. The author's blind test (2026-12-31) could not
+    /// <summary>Uses <see cref="Centres"/>' lines for New Orleans and Nashville. On by default. The author's blind test (2026-12-31) could not
     /// tell either town: New Orleans clubs played 3% jazz and Nashville's sets were 16% country, with half its acts country.</summary>
     public static bool CentresPlayTheirOwn { get; private set; }
     public const string HallSwitch = "--hall-keeps-dances";
-    /// <summary>The nights the community hall's teen dances leave go to grown-up dances. Off by default, and then they are shared out over
+    /// <summary>The nights the community hall's teen dances leave go to grown-up dances. On by default. Without it they are shared out over
     /// whatever is left, which made a 10% gospel share half of Minneapolis's hall. Needs the teen hops.</summary>
     public static bool HallKeepsDances { get; private set; }
     public static void Configure(IEnumerable<string> arguments) {

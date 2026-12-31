@@ -558,6 +558,11 @@ public static class SimulationArguments {
         // 2026-12-31 (RegionalSceneDirective.md §6, 3b): one teen dance a town on Friday and Saturday nights, which takes the kids' music from
         // the hall and the club. Read on four 104-week seeds. Control: --no-teen-hops.
         "--teen-hops",
+        // 2026-12-31 (RegionalSceneDirective.md, blind test): New Orleans clubs book jazz and Nashville rooms book country, and a hall that gave its
+        // teen nights to the hop keeps a dance. Read on seven paired openings, no longer runs. Controls: --no-town-centres-play-their-own,
+        // --no-hall-keeps-dances.
+        "--town-centres-play-their-own",
+        "--hall-keeps-dances",
         // 2026-12-31 (RegionalSceneDirective.md §6 and §12): a room with a house band books an act that brings its own 1.8 times as often, and
         // a teen dance wants acts with a record out and doesn't judge music. Controls: --own-band-weight=1, --hop-ear=1, --hop-record-weight=1.
         "--own-band-weight=1.8",

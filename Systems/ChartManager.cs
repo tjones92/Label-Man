@@ -1904,9 +1904,6 @@ public partial class ChartManager : Node {
 		float singleCapMult = MarketSeasonality.GetSingleCapacityMultiplier(year, month, triggerEvents);
 		float albumCapMult = MarketSeasonality.GetAlbumCapacityMultiplier(year, month, triggerEvents);
 		long nationalAlbumChannelCapacity = RecordClubChannel.HoldUnits ? NationalAlbumChannelCapacity(allRegions, year) : 0L;
-		var unseasonalBaseByRegion = new Dictionary<string, int>(StringComparer.Ordinal);
-		float singleCapMult = MarketSeasonality.GetSingleCapacityMultiplier(year, month, triggerEvents);
-		float albumCapMult = MarketSeasonality.GetAlbumCapacityMultiplier(year, month, triggerEvents);
 		// Stage A: retain the accepted common local clearing unchanged.
 		foreach (MarketRegion region in allRegions) {
 			List<MarketIntent> intents = intentsByRegion[region.regionId];
