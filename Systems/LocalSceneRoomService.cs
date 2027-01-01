@@ -814,6 +814,12 @@ public static partial class LocalSceneRoomService {
             (b.Day < day || b.Day == day && b.EndHour * 60 <= minute) &&
             b.Appearances.Any(a => a.ArtistId == artistId && a.Status == SceneBillStatus.Performed))
         .OrderByDescending(b => b.Day).ThenByDescending(b => b.EndHour).ThenBy(b => b.Id, StringComparer.Ordinal).FirstOrDefault());
+    /// <summary>The hour a room shuts on this day: midnight on a club's late night, otherwise its posted close. Anyone
+    /// you talk to in the room is there until then.</summary>
+    internal static int CloseHourOn(SceneRoomProfile room, int day) {
+        var bill = state?.Bills.FirstOrDefault(b => b.RoomId == room.Id && b.Day == day && b.Status != SceneBillStatus.Cancelled);
+        return bill == null ? room.CloseHour : SceneRoomCatalog.ClosingHour(room, bill);
+    }
     public static SceneBill Bill(string id) => Copy(state?.Bills.FirstOrDefault(b => b.Id == id));
     /// <summary>Checks only: change the lineup of up to <paramref name="count"/> of a bill's still-scheduled sets, as if a
     /// member had left since booking. Nothing is cancelled here; the clock's own resolution finds the mismatch and cancels

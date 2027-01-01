@@ -4,6 +4,12 @@ using System.Text.Json;
 using Godot;
 
 public static class ScoutingListenerChecks {
+    /// <summary>Stand the player in the bill's room today without moving the clock, so a set is heard from where it stands.</summary>
+    public static void PlaceAtVenue(PlayerDesk desk, SceneBill bill) {
+        var state = desk.CaptureState(); state.ScoutingKnowledge.AtRoomId = bill.RoomId; state.ScoutingKnowledge.AtRoomDay = bill.Day;
+        if (!desk.RestoreState(state, out string message) || !desk.IsAtSceneRoom(bill.RoomId)) throw new InvalidOperationException("venue fixture: " + message);
+    }
+
     public static void Run() {
         int checks = 0;
         void Check(bool ok, string why) { if (!ok) throw new InvalidOperationException("SCOUTING_LISTENER_FAILED: " + why); checks++; }
@@ -18,6 +24,7 @@ public static class ScoutingListenerChecks {
         listenerAct.labelId = desk.Label.labelId;
         var room = SceneRoomCatalog.Get(bill.RoomId);
         clock.RestoreClock(LocalSceneRoomService.Date(bill.Day), slot.StartHour);
+        PlaceAtVenue(desk, bill); // heard from the first note: getting there is its own trip (town travel)
         var rooms = WorldStateService.Capture().SceneRooms;
         var empty = desk.CaptureState(); float cash = desk.Label.cashReserves;
         var listeners = desk.ScoutingListeners(bill.Id, eventId);

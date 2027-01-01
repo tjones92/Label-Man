@@ -95,7 +95,7 @@ public partial class PlayerDesk {
             blocked = "You already recorded this answer. There is no new information to buy.";
         else if (NotAtRoomReason(room) is { } away)
             blocked = away;
-        else if (minute < room.OpenHour * 60 || minute + BookerQuestionMinutes > room.CloseHour * 60)
+        else if (minute < room.OpenHour * 60 || minute + BookerQuestionMinutes > RoomCloseHour(room) * 60)
             blocked = "The booker is in during posted venue hours.";
         else if (!clock.CanAffordMinutes(BookerQuestionMinutes))
             blocked = "No time left for this today.";

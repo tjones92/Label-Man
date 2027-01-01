@@ -311,7 +311,7 @@ public partial class PlayerDeskPanel {
 		if (known) {
 			string away = desk.NotAtRoomReason(room);
 			meet.Disabled = away != null || desk.NowMinute < room.OpenHour * 60 ||
-				desk.NowMinute + PlayerDesk.BookerTipMinutes > room.CloseHour * 60 || !TimeManager.Instance.CanAffordMinutes(PlayerDesk.BookerTipMinutes);
+				desk.NowMinute + PlayerDesk.BookerTipMinutes > desk.RoomCloseHour(room) * 60 || !TimeManager.Instance.CanAffordMinutes(PlayerDesk.BookerTipMinutes);
 			meet.TooltipText = "No fee. Ask which announced set is worth hearing. A tip isn't the same as hearing them yourself.";
 			GreyWhy(meet, away ?? "The booker is in during the venue's hours, and you need a quarter of an hour left in your day.");
 			meet.Pressed += () => Act(() => { bool ok = desk.AskSceneBooker(room.Id, out string result); Say(result, ok); refill(); return ok; });

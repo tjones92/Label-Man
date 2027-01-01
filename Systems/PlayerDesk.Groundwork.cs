@@ -134,7 +134,7 @@ public partial class PlayerDesk {
 		}
 		if (LocalScenePersistenceService.SceneIdFor(CurrentCityId) != room.PlaceId) { message = $"You have to be in town to see the booker at {room.Name}."; return false; }
 		var clock = TimeManager.Instance;
-		if (clock == null || clock.CurrentHour < BookerFromHour || clock.CurrentHour >= room.CloseHour) {
+		if (clock == null || clock.CurrentHour < BookerFromHour || clock.CurrentHour >= RoomCloseHour(room)) {
 			message = $"{room.ContactName} is in from {BookerFromHour - 12} p.m. until {room.Name} closes."; return false;
 		}
 		int today = LocalSceneRoomService.Day(clock.CurrentDate), first = LocalSceneRoomService.FirstBookableDay;

@@ -78,6 +78,10 @@ public static class SceneLiveEconomics {
     private static readonly DayOfWeek[] ClubWeek = { DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday };
     public static bool OpenOn(SceneRoomProfile room, GameDate date) => room != null &&
         (Calibrated && room.Kind == SceneRoomKind.Club ? Array.IndexOf(ClubWeek, date.DayOfWeek) >= 0 : SceneRoomProgrammes.NightsIn(room, date.year).Contains(date.DayOfWeek));
+    /// <summary>A weekday this room ever opens, whatever the year or the run's switches. For checking a save: a date
+    /// agreed at a hop hall must still load with the hops switched off.</summary>
+    public static bool PostedOn(SceneRoomProfile room, DayOfWeek day) => room != null &&
+        (Calibrated && room.Kind == SceneRoomKind.Club ? Array.IndexOf(ClubWeek, day) >= 0 : room.Nights.Contains(day));
 
     /// <summary>The town's going rate relative to New York (the authored unsigned-act ask in CityProfiles).</summary>
     public static float GoingRate(string placeId) => CityProfiles.Get(placeId).AskScale / CityProfiles.Get("new_york").AskScale;

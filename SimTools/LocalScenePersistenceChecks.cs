@@ -123,7 +123,7 @@ public static class LocalScenePersistenceChecks {
         Check(!desk.ApproachToSign(stale, out _), "stale noncanonical discovery rejected");
         var signedCard = new PlayerDesk.Prospect { Artist = signed, FollowedUp = true };
         Check(!desk.ApproachToSign(signedCard, out _) && signed.labelId == owner.labelId, "rival ownership cannot be overwritten from observed cast");
-        Check(!PlayerDesk.SceneDealAvailable(latentCard) && PlayerDesk.SceneDealDescription(latentCard).Contains("not looking"), "latent card shows deal unavailable rather than a price");
+        Check(!PlayerDesk.SceneDealAvailable(latentCard) && PlayerDesk.SceneDealDescription(latentCard) == PlayerDesk.NoDealYet && !PlayerDesk.SceneDealDescription(latentCard).Contains("$"), "latent card shows deal unavailable rather than a price");
         Check(!PlayerDesk.SceneDealAvailable(signedCard) && PlayerDesk.SceneDealDescription(signedCard).Contains("under contract"), "signed card explains unavailable contract");
         int hourBeforeStale = TimeManager.Instance.CurrentHour;
         float moneyBeforeStale = desk.Label.cashReserves;

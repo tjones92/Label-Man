@@ -50,7 +50,7 @@ public partial class PlayerDesk {
         string blocked = null;
         if (dossier.Observations.Any(o => o.Kind == ScoutingEvidenceKind.ActBusinessClaim && o.EventId == eventId))
             blocked = "You already recorded this account. A different speaker or another click is not a new market decision.";
-        else if (inPerson && (now < room.OpenHour * 60 || now + ActHistoryMinutes > room.CloseHour * 60))
+        else if (inPerson && (now < room.OpenHour * 60 || now + ActHistoryMinutes > RoomCloseHour(room) * 60))
             blocked = "The room closes before you'd finish talking.";
         else if (!clock.CanAffordMinutes(ActHistoryMinutes)) blocked = "No time left for this conversation today.";
         return new() { EventId = eventId, RoomId = room.Id, SourcePersonId = speaker.personId, SourceName = speaker.FullName,

@@ -1274,7 +1274,7 @@ public partial class PlayerDesk {
 		}
 		if (room == null) { message = sawyerRefusal ?? $"{known[0].Room.ContactName} already said no to a run for {a.stageName}. Let them play the room again first."; return false; }
 		if (LocalScenePersistenceService.SceneIdFor(CurrentCityId) != room.PlaceId) { message = $"You have to be in town to see the booker at {room.Name}."; return false; }
-		if (clock.CurrentHour < BookerFromHour || clock.CurrentHour >= room.CloseHour) {
+		if (clock.CurrentHour < BookerFromHour || clock.CurrentHour >= RoomCloseHour(room)) {
 			message = $"{room.ContactName} is in from {BookerFromHour - 12} p.m. until {room.Name} closes."; return false;
 		}
 		message = null;

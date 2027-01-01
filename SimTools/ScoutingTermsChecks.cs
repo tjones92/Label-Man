@@ -20,6 +20,7 @@ public static class ScoutingTermsChecks {
         // Controlled clock and funds isolate real contract responses from the opening's affordability.
         clock.RestoreClock(LocalSceneRoomService.Date(bill.Day), 10, 15); desk.Label.cashReserves = 100000;
         var p = desk.Slate.Single(x => x.Artist.artistId == act.artistId);
+        int Minute() => clock.CurrentHour * 60 + clock.CurrentMinute;
         ScoutingObservation[] Statements() => desk.ScoutingDossiers.Single(d => d.ArtistId == act.artistId).Observations
             .Where(o => o.Kind == ScoutingEvidenceKind.BusinessStatement).ToArray();
         Check(Statements().Length == 0 && desk.ScoutingBusinessStatements(act.artistId).Single().Contains("no terms discussion"), "listening does not fabricate wishes");
@@ -46,15 +47,15 @@ public static class ScoutingTermsChecks {
         Check(counter.BusinessStatementKind == ScoutingBusinessStatementKind.Counter && counter.Claim == message &&
             counter.StatedTerms.Advance == p.Draft.Value.Advance && counter.BusinessDiscussionId == opening.BusinessDiscussionId,
             "counter is stated package, correlated to its opening");
-        Check(counter.AcquiredMinute == 735 && clock.CurrentHour == 12 && desk.Label.cashReserves == cash, "counter retains completion time without extra cost");
-        Check(desk.ScoutingProvenance(act.artistId).Any(l => l.Contains("Counter terms:") && l.Contains("royalty") && l.Contains("12:15")),
+        Check(counter.AcquiredMinute == 615 + PlayerDesk.NegotiationRoundMinutes && Minute() == counter.AcquiredMinute && desk.Label.cashReserves == cash, "counter retains completion time without extra cost");
+        Check(desk.ScoutingProvenance(act.artistId).Any(l => l.Contains("Counter terms:") && l.Contains("royalty") && l.Contains($"{counter.AcquiredMinute / 60:00}:{counter.AcquiredMinute % 60:00}")),
             "full counter package remains available with acquisition time in source history");
         Check(!desk.OfferContract(p, b.Advance * .25f, b.RoyaltyRate, b.TermYears, b.SinglesObligation,
             b.LabelOwnsPublishing, b.ArtistCreativeControl, out message), "second poor offer declines");
         Check(Statements().Last().BusinessStatementKind == ScoutingBusinessStatementKind.Declined && Statements().Last().Claim == message,
             "actual decline retained without invented motive");
         int count = Statements().Length;
-        Check(!desk.ApproachToSign(p, out _) && Statements().Length == count && clock.CurrentHour == 14, "cooldown failure acquires no response or cost");
+        Check(!desk.ApproachToSign(p, out _) && Statements().Length == count && Minute() == 615 + 2 * PlayerDesk.NegotiationRoundMinutes, "cooldown failure acquires no response or cost");
         var saved = JsonSerializer.Deserialize<PlayerSaveData>(Json(desk.CaptureState()), SaveGameService.TestJsonOptions);
         string acquired = Json(saved.ScoutingKnowledge);
         Check(desk.RestoreState(saved, out _) && Json(desk.CaptureState().ScoutingKnowledge) == acquired, "public statements and negotiation identity roundtrip");

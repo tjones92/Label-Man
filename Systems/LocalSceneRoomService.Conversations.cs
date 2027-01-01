@@ -236,7 +236,7 @@ public static partial class LocalSceneRoomService {
             throw new InvalidOperationException("Invalid saved scouting session terms or participants.");
         if (records.Any(c => (c.Activity == ScoutingAppointmentActivity.Demo ? c.StartMinute < TimeManager.Instance.WorkdayStartHour * 60 || c.EndMinute > TimeManager.Instance.HardStopHour * 60 : c.StartMinute < SceneRoomCatalog.Get(c.RoomId).OpenHour * 60 || c.EndMinute > SceneRoomCatalog.Get(c.RoomId).CloseHour * 60) ||
                 Date(c.Day).year < SceneRoomCatalog.Get(c.RoomId).FromYear || Date(c.Day).year > SceneRoomCatalog.Get(c.RoomId).ThroughYear ||
-                c.Activity != ScoutingAppointmentActivity.Demo && !SceneRoomCatalog.RoomsByDayOfWeek(Date(c.Day).DayOfWeek).Contains(SceneRoomCatalog.Get(c.RoomId))) ||
+                c.Activity != ScoutingAppointmentActivity.Demo && !SceneLiveEconomics.PostedOn(SceneRoomCatalog.Get(c.RoomId), Date(c.Day).DayOfWeek)) ||
             records.GroupBy(c => (c.LabelId, c.ArtistId, c.SourceEventId)).Any(g => g.Count() > 1))
             throw new InvalidOperationException("Invalid conversation date, room hours or repeated invitation encounter.");
         foreach (var c in records.Where(Pending)) if (records.Any(other => other.Id != c.Id && Pending(other) &&

@@ -63,7 +63,7 @@ public partial class PlayerDesk {
         var room = SceneRoomCatalog.Get(roomId);
         if (!TravelInTown(roomId, DefaultTownMode(roomId), out message)) return false;
         int now = NowMinute;
-        if (now < room.OpenHour * 60 || now >= room.CloseHour * 60)
+        if (now < room.OpenHour * 60 || now >= RoomCloseHour(room) * 60)
             message += $" Posted hours are {room.OpenHour:00}:00–{room.CloseHour:00}:00.";
         return true;
     }
@@ -122,7 +122,7 @@ public partial class PlayerDesk {
         if (LocalSceneRoomService.ShowsAt(roomId, artistId) == 0) return $"{room.ContactName} hasn't had them play {room.Name}.";
         if (NotAtRoomReason(room) is { } away) return away;
         int now = NowMinute;
-        if (now < room.OpenHour * 60 || now + AskBookerNumberMinutes > room.CloseHour * 60) return "The booker is in during posted venue hours.";
+        if (now < room.OpenHour * 60 || now + AskBookerNumberMinutes > RoomCloseHour(room) * 60) return "The booker is in during posted venue hours.";
         if (Refusal(artistId, room.ContactId) is { } r) return $"{room.ContactName} won't hand it out yet. Ask again after {LocalSceneRoomService.Date(r.UntilDay).ToHeadlineString()}.";
         return TimeManager.Instance.CanAffordMinutes(AskBookerNumberMinutes) ? null : "No time left today.";
     }

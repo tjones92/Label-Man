@@ -275,7 +275,7 @@ public partial class PlayerDesk {
 		if (p.Source == BackerSource.ClubOwner) {
 			var room = SceneRoomCatalog.Get(p.CounterpartyId);
 			if (LocalScenePersistenceService.SceneIdFor(CurrentCityId) != room.PlaceId) return $"{p.Name} is at {room.Name}; you have to be in town.";
-			if (clock.CurrentHour < BookerFromHour || clock.CurrentHour + BackerMeetingHours > room.CloseHour) return $"{p.Name} is in from {BookerFromHour - 12} p.m.";
+			if (clock.CurrentHour < BookerFromHour || clock.CurrentHour + BackerMeetingHours > RoomCloseHour(room)) return $"{p.Name} is in from {BookerFromHour - 12} p.m.";
 		} else {
 			if (!AtHome) return $"{p.Name} comes to the office; you have to be home.";
 			if (clock.CurrentHour < BackerOfficeFromHour || clock.CurrentHour + BackerMeetingHours > BackerOfficeUntilHour)

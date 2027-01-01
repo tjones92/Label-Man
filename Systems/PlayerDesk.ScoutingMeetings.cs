@@ -16,7 +16,7 @@ public partial class PlayerDesk {
         var act = ArtistManager.Instance.GetArtist(artistId); var room = SceneRoomCatalog.Get(heard?.RoomId); var clock = TimeManager.Instance;
         int day = LocalSceneRoomService.Day(clock.CurrentDate), now = clock.CurrentHour * 60 + clock.CurrentMinute;
         if (heard == null || room == null || act?.lifecycleStatus != ArtistLifecycleStatus.Active || heard.OccurredDay != day ||
-            heard.EndMinute > now || now < room.OpenHour * 60 || now + ScoutingInvitationMinutes > room.CloseHour * 60 ||
+            heard.EndMinute > now || now < room.OpenHour * 60 || now + ScoutingInvitationMinutes > RoomCloseHour(room) * 60 ||
             room.PlaceId != LocalScenePersistenceService.SceneIdFor(CurrentCityId) || !clock.CanAffordMinutes(ScoutingInvitationMinutes) ||
             !LocalSceneRoomService.InTown(act, room.PlaceId, day)) return default;
         var person = act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active && heard.PersonIds.Contains(m.personId))

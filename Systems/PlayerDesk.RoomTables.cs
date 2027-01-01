@@ -102,7 +102,7 @@ public partial class PlayerDesk {
 		if (!LocalScenes.Rooms || !RoomSellsRecords(room)) { message = "That room doesn't put a record table out."; return false; }
 		if (LocalScenePersistenceService.SceneIdFor(CurrentCityId) != room.PlaceId) { message = $"You have to be in town to see the booker at {room.Name}."; return false; }
 		var clock = TimeManager.Instance;
-		if (clock == null || clock.CurrentHour < BookerFromHour || clock.CurrentHour >= room.CloseHour) {
+		if (clock == null || clock.CurrentHour < BookerFromHour || clock.CurrentHour >= RoomCloseHour(room)) {
 			message = $"{room.ContactName} is in from {BookerFromHour - 12} p.m. until {room.Name} closes."; return false;
 		}
 		int today = SceneToday, shows = LabelShowsAt(roomId);
