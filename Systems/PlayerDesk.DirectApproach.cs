@@ -156,7 +156,7 @@ public partial class PlayerDesk {
         if (manager != null && !(familyManager && read.Minors.Count > 0)) {
             int day = manager.Kind switch {
                 ManagerKind.Family => NextDayOn(today + 1, DayOfWeek.Sunday),
-                ManagerKind.ClubBooker when SceneRoomCatalog.Get(manager.RoomId) is { Nights.Count: > 0 } room => NextDayOn(today + 1, room.Nights.ToArray()),
+                ManagerKind.ClubBooker when SceneRoomCatalog.Get(manager.RoomId) is { Nights.Count: > 0 } room => NextDayOn(today + 1, SceneRoomProgrammes.NightsIn(room, LocalSceneRoomService.Date(today).year).ToArray()),
                 _ => NextDayOn(today + 1, DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday)
             };
             steps.Add(new() { Kind = ScoutingApproachStepKind.Manager, Who = manager.Name, Manager = ManagerIdentity.Introduce(manager),
@@ -278,7 +278,7 @@ public partial class PlayerDesk {
             ? $"{said} {ActDisposition.WhatWouldChange(read)}"
             : NextReachableScoutingSet(artist.artistId) is { } next
                 ? $"{said} They're on next at {next.RoomName}, {Headline(next.Day)}."
-                : $"{said} Their next date isn't posted yet.";
+                : $"{said} {NoDateWord(artist.artistId)}";
         if (!repeat) Note(message);
         Changed?.Invoke();
         return true;

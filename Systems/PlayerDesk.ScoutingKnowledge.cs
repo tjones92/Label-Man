@@ -346,6 +346,7 @@ public partial class PlayerDesk {
         if (!LocalScenes.ScoutingExperience || LocalScenes.ScoutingExperienceObserver)
             return "New scouting encounters are disabled; recorded evidence is retained.";
         var next = NextReachableScoutingSet(artistId);
+        if (next == null && RoadWord(artistId) is { } road) return "Next: " + road;
         if (next == null) return "Next: no unheard local set is announced within your working hours. Check other bills or ask a booker for a listening tip. No known rival report means only that nothing has reached you.";
         return $"Next reachable set: {next.RoomName}, {LocalSceneRoomService.Date(next.Day).ToHeadlineString()}, " +
             $"{next.StartMinute / 60:00}:{next.StartMinute % 60:00}–{next.EndMinute / 60:00}:{next.EndMinute % 60:00}. " +

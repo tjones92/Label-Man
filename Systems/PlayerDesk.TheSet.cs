@@ -175,6 +175,7 @@ public partial class PlayerDesk {
 		// "Woodward Coffeehouse, a coffeehouse" says it twice: the kind only when the name doesn't.
 		bool named = kindName == null || scene.RoomName.Contains(kindName, StringComparison.OrdinalIgnoreCase);
 		scene.Room.Add((kind != SceneRoomKind.TradeEvent ? Line("room") : null) ?? ($"{scene.RoomName}{(named ? "" : ", a " + kindName)}. " + (crowd ?? "")).TrimEnd());
+		if (VisitorLine(artistId, SceneRoomCatalog.Get(last.RoomId)?.PlaceId, scene.Day) is { } visiting) scene.Room.Add(visiting);
 		if (!f.FullCoverage) scene.Room.Add(f.SetSongs > 0 ? $"You came in partway through their {Phrase.Number(f.SetSongs)}-song set." : "You came in partway through their set.");
 
 		// ── The songs ──

@@ -57,8 +57,8 @@ public partial class PlayerDesk {
         }
         if (manager?.Kind == ManagerKind.ClubBooker && SceneRoomCatalog.Get(manager.RoomId) is { Nights.Count: > 0 } room) {
             int hour = Math.Clamp(room.OpenHour - 1, 10, 20);
-            int first = NextDayOn(from, room.Nights.ToArray());
-            return new() { new() { Day = first, Minute = hour * 60 }, new() { Day = NextDayOn(first + 1, room.Nights.ToArray()), Minute = hour * 60 } };
+            int first = NextDayOn(from, SceneRoomProgrammes.NightsIn(room, LocalSceneRoomService.Date(from).year).ToArray());
+            return new() { new() { Day = first, Minute = hour * 60 }, new() { Day = NextDayOn(first + 1, SceneRoomProgrammes.NightsIn(room, LocalSceneRoomService.Date(from).year).ToArray()), Minute = hour * 60 } };
         }
         int h = StableHash((artistId ?? "") + "|" + from);
         int a = OfficeHours[h % OfficeHours.Length], b = OfficeHours[(h / OfficeHours.Length + 1 + h % OfficeHours.Length) % OfficeHours.Length];

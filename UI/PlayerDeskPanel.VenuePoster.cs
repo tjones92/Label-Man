@@ -220,6 +220,13 @@ public partial class PlayerDeskPanel {
 			if (slots[i].Off) name.Draw += () => name.DrawLine(new Vector2(0, name.Size.Y * .55f),
 				new Vector2(Mathf.Min(name.Size.X, name.GetThemeFont("font").GetStringSize(name.Text, fontSize: name.GetThemeFontSize("font_size")).X), name.Size.Y * .52f), RubberStamp.Red, 2.4f, true);
 			line.AddChild(name);
+			// Today's row gives its edge to the TODAY strip; the night beside the poster says where they're from.
+			if (day != today && !slots[i].Off && slots[i].Slot.Visitor == true && LocalSceneRoomService.StopAt(slots[i].Slot.ArtistId, SceneRoomCatalog.Get(bills[0].RoomId)?.PlaceId, day) is { } visit) {
+				var from = PosterLine("from " + PlayerDesk.TourTown(visit.Tour.HomeId), PaperTheme.SerifItalic, 14, ink, false);
+				from.AutowrapMode = TextServer.AutowrapMode.Off;
+				from.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+				line.AddChild(from);
+			}
 			var hour = PosterLine(Hour12(slots[i].Slot.StartHour), PaperTheme.TypedBold, 14, ink, false);
 			hour.AutowrapMode = TextServer.AutowrapMode.Off;
 			hour.SizeFlagsVertical = SizeFlags.ShrinkCenter;

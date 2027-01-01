@@ -67,7 +67,7 @@ public partial class GigPayChecks : Node {
 			var nights = LocalSceneRoomService.Bookings.Where(b => b.ArtistId == act.artistId && b.RoomId == room.Id && b.Residency).OrderBy(b => b.Day).ToList();
 			Check(nights.Count > 0 && nights.Count <= 8 * PlayerDesk.ResidencyNightsPerWeek && nights.All(b => b.LabelId == label.labelId && b.Status == SceneBillStatus.Scheduled),
 				$"{nights.Count} dated residency nights at {room.Name}");
-			Check(nights[0].Day >= LocalSceneRoomService.FirstBookableDay - 7 && nights.All(b => SceneLiveEconomics.OpenOn(room, LocalSceneRoomService.Date(b.Day).DayOfWeek))
+			Check(nights[0].Day >= LocalSceneRoomService.FirstBookableDay - 7 && nights.All(b => SceneLiveEconomics.OpenOn(room, LocalSceneRoomService.Date(b.Day)))
 				&& nights.GroupBy(b => b.Day / 7).All(g => g.Count() <= PlayerDesk.ResidencyNightsPerWeek),
 				"Past the announced calendar, only on nights the room opens, at most three a week");
 			var row = desk.CashOptions().FirstOrDefault(o => o.Route == "Booked engagements" && o.Action.StartsWith(act.stageName));

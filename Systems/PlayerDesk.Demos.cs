@@ -226,7 +226,7 @@ public partial class PlayerDesk {
 		var people = act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active).ToList();
 		if (people.Count == 0) return $"{job.ArtistName} {ActGrammar.Verb(act, "has", "have")} nobody left to play.";
 		string scene = LocalScenePersistenceService.SceneIdFor(Label.homeCityId);
-		if (scene != null && !LocalScenePersistenceService.Present(act, scene, job.Day / 7)) return $"{job.ArtistName} {ActGrammar.Verb(act, "has", "have")} left town.";
+		if (scene != null && (LocalSceneRoomService.RoadDiary ? !LocalSceneRoomService.InTown(act, scene, job.Day) : !LocalScenePersistenceService.Present(act, scene, job.Day / 7))) return $"{job.ArtistName} {ActGrammar.Verb(act, "has", "have")} left town.";
 		return null;
 	}
 

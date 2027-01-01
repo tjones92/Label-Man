@@ -206,6 +206,10 @@ public partial class SaveLoadRoundTripRunner : Node {
 			if (OS.GetCmdlineUserArgs().Contains("--scene-city-placement-check")) { SceneCityPlacementChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--scene-recruitment-check")) { SceneRecruitmentChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--teen-hop-check")) { TeenHopChecks.Run(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--touring-opening-weeks")) { TouringOnStageChecks.Weeks(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--touring-player-check")) { TouringOnStageChecks.Player(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--touring-founding-check")) { TouringOnStageChecks.Founding(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--touring-on-stage-check")) { TouringOnStageChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--scene-room-check")) { LocalSceneRoomChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--scene-room-prewarm-check")) { SceneRoomPrewarmChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--scene-room-rotation-check")) { SceneRoomRotationChecks.Run(); GetTree().Quit(0); return; }

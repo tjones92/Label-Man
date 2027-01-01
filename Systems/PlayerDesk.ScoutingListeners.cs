@@ -66,7 +66,7 @@ public partial class PlayerDesk {
         } else {
             foreach (var act in ArtistManager.Instance.GetAllArtists().Where(a => a.labelId == Label.labelId &&
                 a.artistId != slot.ArtistId && a.lifecycleStatus == ArtistLifecycleStatus.Active &&
-                LocalScenePersistenceService.Present(a, room.PlaceId, day / 7) && SceneEcosystemService.AvailableAt(a.artistId, room.PlaceId, day)))
+                LocalSceneRoomService.InTown(a, room.PlaceId, day)))
                 foreach (var person in act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active))
                     Offer(person, act.artistId + "|" + act.labelId);
         }

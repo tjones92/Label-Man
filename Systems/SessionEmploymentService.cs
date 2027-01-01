@@ -203,7 +203,7 @@ public static class SessionEmploymentService {
 		foreach (string id in LocalSceneIdentityService.ArtistsBasedAt(place)) {
 			var act = ArtistManager.Instance.GetArtist(id);
 			if (act?.lifecycleStatus != ArtistLifecycleStatus.Active ||
-				!LocalScenePersistenceService.Present(act, place, day / 7) || !SceneEcosystemService.AvailableAt(id, place, day)) continue;
+				!LocalSceneRoomService.InTown(act, place, day)) continue;
 			candidates.AddRange(act.members.Where(m => m.isActive && Capable(m)));
 		}
 		candidates.AddRange(PersonPool.Ordered().Where(p => LocalScenePersistenceService.SceneIdFor(p.person.geography?.basePlaceId) == place &&
@@ -218,7 +218,7 @@ public static class SessionEmploymentService {
 		foreach (string id in LocalSceneIdentityService.ArtistsBasedAt(place)) {
 			var act = ArtistManager.Instance.GetArtist(id);
 			if (act?.lifecycleStatus != ArtistLifecycleStatus.Active ||
-				!LocalScenePersistenceService.Present(act, place, day / 7) || !SceneEcosystemService.AvailableAt(id, place, day)) continue;
+				!LocalSceneRoomService.InTown(act, place, day)) continue;
 			candidates.AddRange(act.members.Where(m => m.isActive && CapableSinger(m)));
 		}
 		candidates.AddRange(PersonPool.Ordered().Where(p => LocalScenePersistenceService.SceneIdFor(p.person.geography?.basePlaceId) == place &&
@@ -233,7 +233,7 @@ public static class SessionEmploymentService {
 		foreach (string id in LocalSceneIdentityService.ArtistsBasedAt(place)) {
 			var act = ArtistManager.Instance.GetArtist(id);
 			if (act?.lifecycleStatus != ArtistLifecycleStatus.Active ||
-				!LocalScenePersistenceService.Present(act, place, day / 7) || !SceneEcosystemService.AvailableAt(id, place, day)) continue;
+				!LocalSceneRoomService.InTown(act, place, day)) continue;
 			candidates.AddRange(act.members.Where(m => m.isActive && CapableHorn(m)));
 		}
 		candidates.AddRange(PersonPool.Ordered().Where(p => LocalScenePersistenceService.SceneIdFor(p.person.geography?.basePlaceId) == place &&

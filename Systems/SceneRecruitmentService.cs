@@ -37,6 +37,9 @@ public static class SceneRecruitmentService {
             }
         if (guest != null)
             return new(true, "LocalVisitor", hq.Id, home.Id, null, .85f, guest.provenance);
+        // An act on tour can be heard, and signed, by a label in a town it is playing this week.
+        if (LocalSceneRoomService.PlayingThisWeek(artist, hqScene))
+            return new(true, "LocalVisitor", hq.Id, home.Id, null, .85f, "on tour in " + hqScene);
         if (placeAccess == null) return ExplainBeyondGuest(label, hq, home, week);
         if (!placeAccess.TryGetValue(home, out var access)) placeAccess.Add(home, access = ExplainBeyondGuest(label, hq, home, week));
         return access;

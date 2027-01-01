@@ -59,7 +59,10 @@ public static class LocalSceneRoomChecks {
             Check(GameRandom.Randf() == next, "calendar reads preserve global RNG");
             Check(WorldStateService.Capture().PopulationRngState == populationBefore, "scene calendar does not consume population RNG");
             int artistCount = am.GetAllArtists().Count();
-            var first = before.Bills.First(b => b.Day == 0 && b.Appearances.Count > 0 && SceneRoomCatalog.Get(b.RoomId).IsPerformance);
+            // With --touring-on-stage an act heard can be a visitor playing one night: take a bill with an unsigned act to go back for, in the same town.
+            bool PlaysAgain(string id, string place) => string.IsNullOrEmpty(am.GetArtist(id)?.labelId) && before.Bills.Any(b => b.Day > 0 && SceneRoomCatalog.Get(b.RoomId).PlaceId == place && b.Appearances.Any(a => a.ArtistId == id));
+            var first = before.Bills.First(b => b.Day == 0 && b.Appearances.Count > 0 && SceneRoomCatalog.Get(b.RoomId).IsPerformance &&
+                b.Appearances.Any(a => PlaysAgain(a.ArtistId, SceneRoomCatalog.Get(b.RoomId).PlaceId)));
             var room = SceneRoomCatalog.Get(first.RoomId);
             var heard = LocalSceneRoomService.Hear(first, first.StartHour);
             Check(heard.Count > 0 && Snapshot().CompletedPerformances == before.CompletedPerformances, "hearing a bill does not resolve extra work");
@@ -175,7 +178,7 @@ public static class LocalSceneRoomChecks {
             Check(LocalSceneRoomService.Hear(limitedBill, first.StartHour + 2, first.StartHour + 2).Count == 0, "empty listening interval acquires no evidence");
             RestoreRooms(before);
             Check(desk.SceneDiscoveries.All(d => d.RoomId == first.RoomId && d.BillId == first.Id && d.ContactId == room.ContactId), "knowledge stores actual room/bill/contact provenance");
-            var prospect = desk.Slate.First();
+            var prospect = desk.Slate.FirstOrDefault(d => PlaysAgain(d.Artist.artistId, room.PlaceId)) ?? desk.Slate.First();
             Check(desk.AddToNotebook(prospect, out _), "notebook remembers named encounter");
             string slotName = "Room probe " + Guid.NewGuid().ToString("N");
             try {
@@ -196,7 +199,7 @@ public static class LocalSceneRoomChecks {
                 LocalSceneRoomService.Advance(date, 24);
                 Check(Json(Snapshot()) == replayA, "restored performance resolution replays exactly");
             } finally { SaveGameService.Delete(slotName); }
-            var laterBill = before.Bills.Where(b => b.Day > first.Day).OrderBy(b => b.Day).ThenBy(b => b.StartHour).FirstOrDefault(b => b.Appearances.Any(a => a.ArtistId == prospect.Artist.artistId));
+            var laterBill = before.Bills.Where(b => b.Day > first.Day && SceneRoomCatalog.Get(b.RoomId).PlaceId == room.PlaceId).OrderBy(b => b.Day).ThenBy(b => b.StartHour).FirstOrDefault(b => b.Appearances.Any(a => a.ArtistId == prospect.Artist.artistId));
             Check(laterBill != null, "recurring act has another announced bill for a real follow-up");
             RestoreRooms(before);
             var laterSlot = laterBill.Appearances.Single(a => a.ArtistId == prospect.Artist.artistId);

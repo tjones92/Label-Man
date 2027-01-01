@@ -105,6 +105,7 @@ public partial class PlayerDeskPanel {
 			line.AddChild(price);
 		}
 		if (signedTo != null) entry.AddChild(GigLabel(signedTo, PaperTheme.SerifItalic, 15, Heard));
+		if (desk.VisitorLine(option.ArtistId, option.CityId, option.Day) is { } visiting) entry.AddChild(GigLabel(visiting, PaperTheme.SerifItalic, 15, Heard));
 
 		WithinScouting(entry, () => {
 			if (!compact && !circuit && act != null) {

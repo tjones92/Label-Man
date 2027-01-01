@@ -28,14 +28,31 @@ public static class SceneRoomProgrammes {
     /// <summary>The nights the community hall's teen dances leave go to grown-up dances. On by default. Without it they are shared out over
     /// whatever is left, which made a 10% gospel share half of Minneapolis's hall. Needs the teen hops.</summary>
     public static bool HallKeepsDances { get; private set; }
+    public const string CoffeehouseSwitch = "--early-coffeehouses";
+    /// <summary>A coffeehouse opens one night a week until its town had a coffeehouse crowd (<see cref="CoffeehouseYear"/>). On by default.
+    /// Without it Omaha and Billings have Greenwich Village's two nights in January 1960 and not enough folk and jazz acts to fill them.</summary>
+    public static bool EarlyCoffeehouses { get; private set; }
     public static void Configure(IEnumerable<string> arguments) {
         var args = arguments.ToArray();
         Enabled = LocalScenes.RoomRotation && args.Contains(Switch, StringComparer.Ordinal);
         TeenHops = Enabled && args.Contains(HopSwitch, StringComparer.Ordinal);
         CentresPlayTheirOwn = Enabled && args.Contains(CentresSwitch, StringComparer.Ordinal);
         HallKeepsDances = TeenHops && args.Contains(HallSwitch, StringComparer.Ordinal);
+        EarlyCoffeehouses = Enabled && args.Contains(CoffeehouseSwitch, StringComparer.Ordinal);
         current = null;
     }
+
+    /// <summary>The first year a town's coffeehouse runs its full two nights (RegionalSceneDirective.md §6, "When the coffeehouses came"). A town not
+    /// listed had one by 1960. Houston, Cleveland, Detroit, Kansas City and New Orleans are the opening years of named rooms, Portland is "the early
+    /// 1960s", and the rest found no early room and take 1963, the year folk went on network television: judgement.</summary>
+    private static readonly Dictionary<string, int> CoffeehouseYear = new(StringComparer.Ordinal) {
+        ["houston"] = 1961, ["cleveland"] = 1962, ["portland"] = 1962, ["detroit"] = 1963, ["kansas_city"] = 1963, ["new_orleans"] = 1963,
+        ["baltimore"] = 1963, ["cincinnati"] = 1963, ["omaha"] = 1963, ["nashville"] = 1963, ["memphis"] = 1963, ["atlanta"] = 1963,
+        ["miami"] = 1963, ["san_antonio"] = 1963, ["albuquerque"] = 1963, ["billings"] = 1963 };
+    private static readonly DayOfWeek[] SaturdayOnly = { DayOfWeek.Saturday };
+    /// <summary>The catalogue nights a room really opens that year: a young coffeehouse keeps only its Saturday.</summary>
+    public static IReadOnlyList<DayOfWeek> NightsIn(SceneRoomProfile room, int year) =>
+        EarlyCoffeehouses && room.Kind == SceneRoomKind.Coffeehouse && CoffeehouseYear.TryGetValue(room.PlaceId, out int from) && year < from ? SaturdayOnly : room.Nights;
 
     /// <summary>A kind of music a booker thinks in. Later styles join the one whose rooms they took over.</summary>
     public enum Music { RhythmAndBlues, Soul, Blues, DooWop, Gospel, Jazz, Standards, EasyListening, TeenPop, Rock, Country, Folk, Latin, TexMex }

@@ -785,7 +785,7 @@ public partial class OpeningCashLockRunner : Node {
 					if (!room.Plays(act.primaryGenre, year)) continue;
 					int first = LocalSceneRoomService.FirstBookableDay, night = -1;
 					for (int d = first; d <= first + LocalSceneRoomService.BookingHorizonDays && night < 0; d++)
-						if (SceneLiveEconomics.OpenOn(room, LocalSceneRoomService.Date(d).DayOfWeek)) night = d;
+						if (SceneLiveEconomics.OpenOn(room, LocalSceneRoomService.Date(d))) night = d;
 					if (night < 0) continue;
 					pitchedRooms.Add(key);
 					int before = LocalSceneRoomService.Bookings.Count;

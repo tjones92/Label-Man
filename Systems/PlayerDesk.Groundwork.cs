@@ -142,7 +142,7 @@ public partial class PlayerDesk {
 			message = $"He books from {LocalSceneRoomService.Date(first).ToShortString()} to {LocalSceneRoomService.Date(first + LocalSceneRoomService.BookingHorizonDays).ToShortString()}; the nights before that are already set."; return false;
 		}
 		if (RoadBlock(artistId, day) != null) { message = $"{act.stageName} will be on the road that night."; return false; }
-		if (!SceneLiveEconomics.OpenOn(room, LocalSceneRoomService.Date(day).DayOfWeek)) { message = $"{room.Name} isn't open that night."; return false; }
+		if (!SceneLiveEconomics.OpenOn(room, LocalSceneRoomService.Date(day))) { message = $"{room.Name} isn't open that night."; return false; }
 		int year = LocalSceneRoomService.Date(day).year;
 		if (!room.Plays(act.primaryGenre, year)) {
 			message = $"{room.Name} doesn't put on {GenreNameFormatter.Format(act.primaryGenre)}; he'd say so before you sat down."; return false;
@@ -179,6 +179,7 @@ public partial class PlayerDesk {
 			? $"{room.ContactName} pencils {act.stageName} in at {room.Name} on {night} on your word. You ring {ActNumber(artistId).PersonName} to tell them. " +
 				"It's a favour: the door money is all theirs, and it goes on the bill when that week's drawn up."
 			: $"{room.ContactName} pencils {act.stageName} in at {room.Name} on {night}. The door money is the band's, less your {LocalSceneRoomService.BookingCommissionRate:P0} if they play; it goes on the bill when that week's drawn up.";
+		if (HeadlinerComing(roomId, day) is { } top) message += $" {top} {ActGrammar.Verb(LocalSceneRoomService.NameBooked(roomId, day), "closes", "close")} that night, so you're on before them.";
 		if (BookerRemark(room, act) is { } word) message += " " + word;
 		Note(message);
 		Changed?.Invoke();

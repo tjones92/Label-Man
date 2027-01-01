@@ -23,7 +23,7 @@ public partial class PlayerDesk {
         int day = LocalSceneRoomService.Day(clock.CurrentDate), now = clock.CurrentHour * 60 + clock.CurrentMinute;
         bool inPerson = heard != null && act != null && act.lifecycleStatus == ArtistLifecycleStatus.Active &&
             heard.OccurredDay == day && heard.EndMinute <= now && room != null && IsAtSceneRoom(room.Id) &&
-            LocalScenePersistenceService.Present(act, room.PlaceId, day / 7) && SceneEcosystemService.AvailableAt(artistId, room.PlaceId, day);
+            LocalSceneRoomService.InTown(act, room.PlaceId, day);
         Musician speaker = null;
         if (inPerson) {
             var people = act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active && heard.PersonIds.Contains(m.personId))

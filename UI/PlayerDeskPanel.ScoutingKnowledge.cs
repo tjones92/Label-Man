@@ -62,6 +62,7 @@ public partial class PlayerDeskPanel {
         var artist = ArtistManager.Instance.GetArtist(dossier.ArtistId);
         ScoutingSubhead("WHAT YOU'VE HEARD");
         ScoutingListeningSummary(desk, dossier);
+        if (desk.RoadWord(dossier.ArtistId) is { } road) ScoutingText(road, 15, Ink, PaperTheme.SerifItalic);
         if (artist != null && string.IsNullOrEmpty(artist.labelId)) ScoutingOfferBar(desk, dossier, artist);
         else if (artist != null) {
             var talk = ScoutingSmallButton("TALK TO THEM");
@@ -80,7 +81,7 @@ public partial class PlayerDeskPanel {
             content.AddChild(question);
             var next = desk.NextReachableScoutingSet(dossier.ArtistId);
             if (next != null) ScoutingSetPreview(desk, next, dated: true, alone: true);
-            else ScoutingText("No date of theirs you haven't heard is posted nearby. Browse the venues or ask a booker.", 14, Heard);
+            else ScoutingText(desk.RoadWord(dossier.ArtistId) ?? "No date of theirs you haven't heard is posted nearby. Browse the venues or ask a booker.", 14, Heard);
             if (dossier.Observations.Any(o => o.Kind is ScoutingEvidenceKind.RivalInterest or ScoutingEvidenceKind.PublicReport)) {
                 ScoutingSubhead("WHO ELSE IS INTERESTED");
                 ScoutingText(desk.ScoutingCompetitionSummary(dossier.ArtistId), 14, ScoutingVenueInk);
@@ -176,14 +177,14 @@ public partial class PlayerDeskPanel {
         else if (considering) hint = $"They're talking it over. Their answer comes by {ShortDay(approach.UntilDay)}.";
         else if (desk.WaitingToBeHeardAgain(artist)) {
             var again = desk.NextReachableScoutingSet(dossier.ArtistId);
-            hint = "They want to see you again before they talk about a deal." + (again == null ? " Their next date isn't posted yet."
+            hint = "They want to see you again before they talk about a deal." + (again == null ? " " + desk.NoDateWord(dossier.ArtistId)
                 : $" Next: {again.RoomName}, {ShortDay(again.Day)} at {Hour12(again.StartMinute / 60)}.");
         }
         else if (terms) hint = prospect != null ? $"They'll hear an offer. {PlayerDesk.SceneDealDescription(prospect)}." : "They'll hear an offer.";
         else if (desk.CanAskDirectApproach(artist)) hint = "Nobody's asked them about a record yet. Asking costs nothing.";
         else {
             var next = desk.NextReachableScoutingSet(dossier.ArtistId);
-            hint = "Deals get talked over after a set you've heard that day." + (next == null ? " Their next date isn't posted yet."
+            hint = "Deals get talked over after a set you've heard that day." + (next == null ? " " + desk.NoDateWord(dossier.ArtistId)
                 : $" Next: {next.RoomName}, {ShortDay(next.Day)} at {Hour12(next.StartMinute / 60)}.");
         }
         var note = new Label { Text = hint, AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill, VerticalAlignment = VerticalAlignment.Center };

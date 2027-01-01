@@ -723,7 +723,7 @@ public partial class PlayerDesk {
 		return towns.Select(LocalScenePersistenceService.SceneIdFor).Where(s => s != null).Distinct()
 			.SelectMany(s => LocalScenePersistenceService.MembersOf(s).Select(id => (Scene: s, Act: ArtistManager.Instance?.GetArtist(id))))
 			.Where(x => x.Act is { isActive: true, lifecycleStatus: ArtistLifecycleStatus.Active } && string.IsNullOrEmpty(x.Act.labelId)
-				&& LocalScenePersistenceService.SceneIdFor(x.Act.geography?.basePlaceId) == x.Scene && LocalScenePersistenceService.Present(x.Act, x.Scene, week))
+				&& LocalScenePersistenceService.SceneIdFor(x.Act.geography?.basePlaceId) == x.Scene && LocalScenePersistenceService.Present(x.Act, x.Scene, week) && !LocalSceneRoomService.AwayInWeek(x.Act, week))
 			.Select(x => x.Act).DistinctBy(a => a.artistId).ToList();
 	}
 

@@ -76,8 +76,8 @@ public static class SceneLiveEconomics {
     /// <summary>Working clubs ran most of the week, not two nights: Tuesday to Saturday here (directive §4). Other
     /// rooms keep their catalog rhythm.</summary>
     private static readonly DayOfWeek[] ClubWeek = { DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday };
-    public static bool OpenOn(SceneRoomProfile room, DayOfWeek day) => room != null &&
-        (Calibrated && room.Kind == SceneRoomKind.Club ? Array.IndexOf(ClubWeek, day) >= 0 : room.Nights.Contains(day));
+    public static bool OpenOn(SceneRoomProfile room, GameDate date) => room != null &&
+        (Calibrated && room.Kind == SceneRoomKind.Club ? Array.IndexOf(ClubWeek, date.DayOfWeek) >= 0 : SceneRoomProgrammes.NightsIn(room, date.year).Contains(date.DayOfWeek));
 
     /// <summary>The town's going rate relative to New York (the authored unsigned-act ask in CityProfiles).</summary>
     public static float GoingRate(string placeId) => CityProfiles.Get(placeId).AskScale / CityProfiles.Get("new_york").AskScale;
@@ -101,7 +101,7 @@ public static class SceneLiveEconomics {
         var rooms = SceneRoomCatalog.ForPlace(placeId);
         if (rooms.Count == 0) rooms = SceneRoomCatalog.ForPlace("new_york");
         if (SceneRoomProgrammes.Enabled && SceneRoomProgrammes.Of(genre, year) is { } music && rooms.Where(r => r.IsPerformance && r.Plays(genre, year))
-                .OrderByDescending(r => SceneRoomProgrammes.Weight(r, music, year) * (r.Kind == SceneRoomKind.Club ? ClubWeek.Length : r.Nights.Count))
+                .OrderByDescending(r => SceneRoomProgrammes.Weight(r, music, year) * (r.Kind == SceneRoomKind.Club ? ClubWeek.Length : SceneRoomProgrammes.NightsIn(r, year).Count))
                 .ThenBy(r => Array.IndexOf(KindPreference, r.Kind)).FirstOrDefault() is { } usual) return usual;
         foreach (var kind in KindPreference) {
             var room = rooms.FirstOrDefault(r => r.Kind == kind && r.Plays(genre, year));

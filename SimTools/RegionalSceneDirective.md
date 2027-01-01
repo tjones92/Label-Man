@@ -280,6 +280,51 @@ supper clubs are thin almost everywhere, because fewer people wrote about them.
 | San Francisco | Blackhawk, Bop City, hungry i; Oakland's Seventh Street; Sweet's Ballroom | Supper club jazz 55; hall Latin 25 |
 | Seattle, Portland | [Teen dances at the Spanish Castle from 1959](https://www.pnwbands.com/spanishcastle.html), [Birdland](https://www.historylink.org/file/8415), [country dance halls](https://historylink.org/File/7441); Williams Avenue jazz | Hall rock and roll 55 to 60; Portland club jazz 35 |
 
+### When the coffeehouses came
+
+Added 2026-12-31, `--early-coffeehouses`. **On by default** since 2027-01-01 (author); turn it off with `--no-early-coffeehouses`. Every town had a folk coffeehouse open two nights a week from 1 January 1960. The record doesn't support that.
+In towns that got theirs later, ours now opens **Saturdays only** until the year below, then Friday and Saturday. Before that year it stands for the odd
+folk night in a college hall or back room. That reading is judgement.
+
+| Town | What was found | Two nights from |
+|---|---|---|
+| Seattle | [Cafe Encore, 1958](https://historylink.org/file/22750); [The Door, 1959](https://pauldorpat.com/2023/04/20/seattle-now-then-the-door-1959) | 1960 |
+| Philadelphia | [Gilded Cage, 1956](https://larbam.blogspot.com/2024/01/electric-factory-in-philadelphia-by.html) | 1960 |
+| Pittsburgh | [Cappuccino, late 1959, and the Lamplight two months later](https://pittsburghquarterly.com/?p=30312) | 1960 |
+| Washington | [Coffee 'n' Confusion, August 1959](https://www.stanleymeisler.com/article/letter-from-washington) | 1960 |
+| St. Louis | [Laughing Buddha, late 1950s to early 1960s](https://restaurant-ingthroughhistory.com/2009/09/28/way-out-coffeehouses/), no exact date | 1960 |
+| Salt Lake City | [The "Abyss"](https://folkworks.org/polly-stewart-salt-lake-folk-revival/), about 1957 to 1961, no exact date | 1960 |
+| Phoenix | [A November 1960 article on its coffee houses](https://uamr.lib.arizona.edu/subject-headings/phoenix-restaurants-lunchrooms-etc) | 1960 |
+| Houston | [The Jester, 1961 or 1962](https://artsandculture.google.com/story/MwVRNxQsnXtLWw); sources differ | 1961 |
+| Cleveland | [La Cave, 1962](https://clevelandhistorical.org/items/show/1049) | 1962 |
+| Portland | [Early 1960s](https://historycooperative.org/journal/music-on-the-cusp-from-folk-to-acid-rock-in-portland-coffeehouses-1967-1970/) | 1962 |
+| Detroit | Chessmate, live acts from 1963 (§3) | 1963 |
+| Kansas City | [Vanguard, 1963](https://kclibrary.org/blog/50-years-ago-cowtown-ballroom-ruled-era-kansas-city-kcq-turns-back-clock) | 1963 |
+| New Orleans | [Quorum, 1963](https://en.wikipedia.org/wiki/The_Quorum_(coffee_house)) | 1963 |
+| Albuquerque, Atlanta, Baltimore, Billings, Cincinnati, Memphis, Miami, Nashville, Omaha, San Antonio | Nothing found with an opening date | 1963, by judgement: folk reached network television with [Hootenanny that April](https://en.wikipedia.org/wiki/Hootenanny_(TV_series)) |
+
+Towns not listed already had one by 1960 (table above). Not finding a coffeehouse isn't proof there was none: Baltimore is the likeliest to be wrong.
+The dates are when a room opened, not how many nights it ran; no source gave nights.
+
+**A year, empty sets, without and with the switch.** One run each, so single towns are rough.
+
+| | Touring on, seed 1001 | Touring on, 2002 | Touring off, 1001 | Touring off, 2002 |
+|---|---|---|---|---|
+| All towns | 501 to 435 | 524 to 504 | 604 to 461 | 851 to 681 |
+| Omaha | 64 to 43 | 36 to 30 | 24 to 24 | 105 to 63 |
+| Billings | 37 to 33 | 33 to 31 | 15 to 15 | 105 to 53 |
+| Portland | 19 to 18 | 38 to 20 | 15 to 15 | 15 to 14 |
+| Worse | Phoenix 29 to 33 | Phoenix 77 to 89 | none by more than 1 | Salt Lake City 53 to 89 |
+
+**It removes dates more than it fills them.** Coffeehouses open about 2,500 fewer sets a year. Omaha's went from 51 empty of 312 to 29 of 156 on seed 1001, and 26 of
+312 to 22 of 156 on 2002, so a Saturday there is no easier to fill than before. What's left is a shortage of folk and jazz acts near those towns. Billings on seed 1001 is a
+different gap: 23 of its 33 are country sets in the roadhouse.
+
+**Side effects.** Folk's share of all sets falls 1.6 to 1.7 points and jazz's .9 to 1.4, as intended. Live pay moves by less than 1%. Single units are unchanged. Albums sold moved
+-2.9% and +2.8% with touring on, +1.7% and +1.6% with it off. The top four firms' chart share moved both ways, which looks like noise. Switch off is byte-identical (148 files, two seeds).
+
+**Not checked:** 1961 to 1963, when the second nights arrive. No 104-week or decade run.
+
 ### Segregated rooms
 
 Shown only to a player standing in the room, on the venue page, until 2 July 1964. One line, no comment, and no effect on play

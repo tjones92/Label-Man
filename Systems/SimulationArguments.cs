@@ -576,6 +576,12 @@ public static class SimulationArguments {
         // 2026-12-31 (RegionalSceneDirective.md §7, 4c): a label filling an opening place also hears other acts of the same kind and keeps the best.
         // Read on four 104-week seeds. Control: --launch-signing-ear=0.
         "--launch-signing-ear=1",
+        // 2027-01-01 (RegionalSceneDirective.md §6, "When the coffeehouses came"): a coffeehouse opens Saturdays only until its town had a folk crowd.
+        // Read on two 52-week seeds; 1961-63, when the second nights come, not run. Control: --no-early-coffeehouses.
+        "--early-coffeehouses",
+        // 2027-01-01 (TouringOnStageDirective.md): AI tours name their towns, and acts on the road play our rooms. Read on six 52-week seeds and one
+        // decade: from about 1964 fees outgrow the clubs, and known names leave them for halls. Control: --no-touring-on-stage.
+        "--touring-on-stage",
     };
 
     private static readonly string[] Profile = StatureFanbaseProfile

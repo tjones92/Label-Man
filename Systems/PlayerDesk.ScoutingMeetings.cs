@@ -18,7 +18,7 @@ public partial class PlayerDesk {
         if (heard == null || room == null || act?.lifecycleStatus != ArtistLifecycleStatus.Active || heard.OccurredDay != day ||
             heard.EndMinute > now || now < room.OpenHour * 60 || now + ScoutingInvitationMinutes > room.CloseHour * 60 ||
             room.PlaceId != LocalScenePersistenceService.SceneIdFor(CurrentCityId) || !clock.CanAffordMinutes(ScoutingInvitationMinutes) ||
-            !LocalScenePersistenceService.Present(act, room.PlaceId, day / 7) || !SceneEcosystemService.AvailableAt(artistId, room.PlaceId, day)) return default;
+            !LocalSceneRoomService.InTown(act, room.PlaceId, day)) return default;
         var person = act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active && heard.PersonIds.Contains(m.personId))
             .OrderByDescending(m => m.isBandLeader).ThenByDescending(m => m.isLeadVocalist).ThenBy(m => m.personId, StringComparer.Ordinal)
             .FirstOrDefault(m => !LocalSceneRoomService.HasPersonBooking(m.personId, day, now, now + ScoutingInvitationMinutes, room.Id));

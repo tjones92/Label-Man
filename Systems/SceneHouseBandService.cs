@@ -27,7 +27,7 @@ public static class SceneHouseBandService {
 	public static List<string> Pick(SceneRoomProfile room, SimulatedArtist act, int day, int hour, string[] people,
 		Dictionary<(int Day, string Person), string> personPlaces, HashSet<(int Day, int Hour, string Person)> reservations,
 		Func<string, string, int> regularShows) {
-		var pool = Players(room.PlaceId, day / 7);
+		var pool = Players(room.PlaceId, LocalSceneRoomService.FloorWeek(day));
 		var eligible = pool
 			.Where(m => m.lifeState == MemberLifeState.Active && !people.Contains(m.personId) &&
 				!reservations.Contains((day, hour, m.personId)) &&
@@ -64,7 +64,7 @@ public static class SceneHouseBandService {
 		list = new List<Musician>();
 		foreach (string id in LocalScenePersistenceService.MembersOf(place)) {
 			var a = ArtistManager.Instance?.GetArtist(id);
-			if (a?.members == null) continue;
+			if (a?.members == null || LocalSceneRoomService.AwayInWeek(a, week)) continue;
 			foreach (Musician m in a.members) if (m.isActive && Capable(m)) list.Add(m);
 		}
 		if (pooledByTown.TryGetValue(place, out var pooled)) list.AddRange(pooled);

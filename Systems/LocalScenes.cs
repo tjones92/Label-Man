@@ -70,6 +70,12 @@ public static class LocalScenes {
     /// <summary>A full-time act can work a second room in its town the same day, with time to cross town between sets
     /// (LocalSceneRoomService.WorkingWeek). Follows room rotation.</summary>
     public static bool DoubleRooms { get; private set; }
+    /// <summary>Control for <see cref="TouringOnStage"/>: touring goes on lifting a record only in the act's home region, as it does with the
+    /// diary off (TouringOnStageDirective.md, slice 5; <c>--touring-lift-at-home</c>).</summary>
+    public static bool TouringLiftAtHome { get; private set; }
+    /// <summary>AI tours name their towns (<c>--touring-on-stage</c>, TouringOnStageDirective.md). On in the default profile (control: <c>--no-touring-on-stage</c>); changes the AI world.
+    /// Read <see cref="LocalSceneRoomService.RoadDiary"/>, which also needs AI touring and the room programmes.</summary>
+    public static bool TouringOnStage { get; private set; }
     public const int DefaultRoomPrewarmWeeks = 52;
     public static int RoomPrewarmWeeks { get; private set; } = DefaultRoomPrewarmWeeks;
     public static void ValidateDependencies() {
@@ -199,6 +205,8 @@ public static class LocalScenes {
         HopRecordWeight = Number("--hop-record-weight=", 1);
         OwnBandWeight = Number("--own-band-weight=", 1);
         SceneRoomProgrammes.Configure(args);
+        TouringOnStage = RoomRotation && args.Contains("--touring-on-stage", StringComparer.Ordinal);
+        TouringLiftAtHome = args.Contains("--touring-lift-at-home", StringComparer.Ordinal);
         HouseBandHeard = HouseBands && args.Contains("--house-band-heard", StringComparer.Ordinal);
         string prewarmWeeks =args.FirstOrDefault(a => a.StartsWith("--scene-room-prewarm-weeks=", StringComparison.Ordinal));
         RoomPrewarmWeeks = prewarmWeeks == null ? DefaultRoomPrewarmWeeks : int.Parse(prewarmWeeks["--scene-room-prewarm-weeks=".Length..]);

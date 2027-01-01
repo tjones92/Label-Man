@@ -126,7 +126,7 @@ public static partial class LocalSceneRoomService {
         for (int w = 0; w < weeks; w++) {
             int weekStart = (start / 7 + w) * 7, taken = 0;
             for (int d = Math.Max(weekStart, start); d < weekStart + 7 && taken < nightsPerWeek; d++)
-                if (SceneLiveEconomics.OpenOn(room, Date(d).DayOfWeek)) { nights.Add(d); taken++; }
+                if (SceneLiveEconomics.OpenOn(room, Date(d))) { nights.Add(d); taken++; }
         }
         return nights;
     }

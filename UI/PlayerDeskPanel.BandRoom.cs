@@ -566,9 +566,15 @@ public partial class PlayerDeskPanel {
 		order.AddChild(WorkOrder.Section("Shows in town"));
 		if (desk.RoadContacts.Count > 0)
 			order.AddChild(FormLine("Road contacts: " + string.Join(", ", desk.RoadContacts.Take(4).Select(c => c.Name))));
+		// A big town has more names in a week than fit: the ones whose crowd would want this act come first.
+		GenreFamily Family(int genre) => GenreCatalog.Get(GenreCatalog.MapLegacy((Genre)genre, TimeManager.Instance.CurrentDate.year)).Family;
+		if (LocalSceneRoomService.RoadDiary) shows = shows.OrderByDescending(s => Family(s.Genre) == Family((int)act.primaryGenre)).ThenBy(s => s.ArrivalDay).ToList();
+		if (shows.Count > 3) order.AddChild(FormLine($"{shows.Count} shows are in town or due this week. These are the closest to {act.stageName}'s music."));
 		foreach (var show in shows.Take(3)) {
-			string when = LocalSceneRoomService.Date(show.ArrivalDay).ToShortString();
-			string head = $"{show.ArtistName} at {PlayerDesk.TourTown(show.PlaceId)}, {when} ({show.Promoter} promoting).";
+			string when = LocalSceneRoomService.Date(show.ArrivalDay).ToShortString() + (show.DepartureDay > show.ArrivalDay ? " to " + LocalSceneRoomService.Date(show.DepartureDay).ToShortString() : "");
+			string head = show.RoomId != null ? $"{show.ArtistName} at {SceneRoomCatalog.Get(show.RoomId)?.Name}, {when} ({show.Promoter} books it)."
+				: $"{show.ArtistName} at {PlayerDesk.TourTown(show.PlaceId)}, {when} ({show.Promoter} promoting).";
+			if (show.With != null) head += $" A package, with {string.Join(", ", show.With.Take(4))}{(show.With.Count > 4 ? $" and {show.With.Count - 4} more" : "")}.";
 			order.AddChild(FormLine(head));
 			if (show.HeardLine != null) order.AddChild(FormLine($"  Backstage ({show.BackstageVia}): {show.HeardLine}"));
 			var row = new HFlowContainer();
@@ -580,7 +586,7 @@ public partial class PlayerDeskPanel {
 				b.Pressed += () => Act(() => { var (ok, m) = action(); Say(m, ok); return ok; });
 				row.AddChild(b);
 			}
-			SBtn("GET ON BILL", () => (desk.GetOnVisitingBill(show, act, out string m), m), show.OpenedByArtistId != null, "Slot filled.");
+			SBtn("GET ON BILL", () => (desk.GetOnVisitingBill(show, act, out string m), m), desk.OpeningSlotBlocked(show) != null, show.OpenedByArtistId != null ? "Slot filled." : desk.OpeningSlotBlocked(show));
 			string via = desk.BackstageConnection(show);
 			SBtn("GO BACKSTAGE", () => (desk.GoBackstage(show, out string m), m), show.BackstageDone || via == null,
 				show.BackstageDone ? "Already visited." : "Nobody you know can get you in.");

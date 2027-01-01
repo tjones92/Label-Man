@@ -38,6 +38,10 @@ public sealed class SceneAppearance {
     public List<SceneSetSong> Set { get; set; } = new();
     /// <summary>House-band players backing the act (not members of it). Null on older saves.</summary>
     public List<string> BackingPersonIds { get; set; }
+    /// <summary>On the road from another town (TouringOnStageDirective.md §3): its road fee is its pay. Null for a local act.</summary>
+    public bool? Visitor { get; set; }
+    /// <summary>A visiting name closing the night, with locals opening. Null otherwise.</summary>
+    public bool? Headliner { get; set; }
 }
 public sealed class SceneBill {
     public string Id { get; set; }
@@ -111,6 +115,52 @@ public sealed class SceneRoomSaveData {
     public List<SceneBooking> Bookings { get; set; } = new();
     /// <summary>Early-game §6.3: what each booker last said to the player about an act, so a no stands until something changes.</summary>
     public List<SceneBookerPitch> BookerPitches { get; set; } = new();
+    /// <summary>TouringOnStageDirective.md: sets each room wanted and no local act could play, by week (the last four). Null with the switch off.</summary>
+    public List<SceneOpenWork> OpenWork { get; set; }
+    /// <summary>TouringOnStageDirective.md: where each touring act is, this block. Null with the switch off and on older saves.</summary>
+    public List<RoadTour> Tours { get; set; }
+    /// <summary>The last room week whose tours have been routed.</summary>
+    public int? LastRoutedWeek { get; set; }
+}
+
+/// <summary>Sets a room drew a music for in one week, with no local act able to play them.</summary>
+public sealed class SceneOpenWork {
+    public int Week { get; set; }
+    public string RoomId { get; set; }
+    public int Music { get; set; }
+    public int Sets { get; set; }
+}
+/// <summary>One act's four weeks away: named stops, and a count of nights played in places the game doesn't show.</summary>
+public sealed class RoadTour {
+    public string ArtistId { get; set; }
+    public string HomeId { get; set; }
+    public int FirstWeek { get; set; }
+    public bool Package { get; set; }
+    public List<RoadStop> Stops { get; set; } = new();
+    /// <summary>Nights out of sight, per week of the block.</summary>
+    public int[] Elsewhere { get; set; } = new int[4];
+    public int HomeMiles { get; set; }
+    public int HomeDriveDays { get; set; }
+    /// <summary>An overseas act's flight to New York, one way. Null for everyone who lives here.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? CrossingMiles { get; set; }
+    /// <summary>Set when the act signs with the player on the road: the last night of the stand it is finishing. Null otherwise.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? LastDay { get; set; }
+}
+public sealed class RoadStop {
+    public string PlaceId { get; set; }
+    /// <summary>Null for a theatre, auditorium or ballroom the game names only by its town.</summary>
+    public string RoomId { get; set; }
+    public List<int> Days { get; set; } = new();
+    /// <summary>A name the room can pay: it closes and a local opens. Null for an act filling work no local can do, and for halls.</summary>
+    public bool? Headline { get; set; }
+    public int Miles { get; set; }
+    /// <summary>Unpaid days on the road before the first night.</summary>
+    public int DriveDays { get; set; }
+    /// <summary>Flew out for the stand and back to where the tour left off. Null for everyone who drove.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Flown { get; set; }
 }
 /// <summary>A night a room's booker agreed to give an act the player pitched. Placed on the bill when that week is
 /// scheduled, under every ordinary rule; it can still fail to play, and says why.</summary>

@@ -276,7 +276,7 @@ public static class ScoutingContractOutlookChecks {
             $"shows12+={history.Count(h => h.LifetimeShows >= 12)} booked={history.Count(h => h.BookedRoomIds.Count > 0)} engaged={history.Count(h => h.EngagementRoomId != null)}");
         int day0 = LocalSceneRoomService.Day(TimeManager.Instance.CurrentDate);
         foreach (var room in SceneRoomCatalog.ForPlace(city).Where(r => r.IsPerformance))
-            GD.Print($"OUTLOOK_SURVEY room {room.Id} nights={Enumerable.Range(0, 7).Count(d => SceneLiveEconomics.OpenOn(room, (DayOfWeek)d))} " +
+            GD.Print($"OUTLOOK_SURVEY room {room.Id} nights={Enumerable.Range(0, 7).Count(d => SceneLiveEconomics.OpenOn(room, GameDate.StartDate.AddDays(d)))} " +
                 $"slots={SceneEcosystemService.Slots(room, day0)} eligible={local.Count(a => LocalSceneRoomService.Eligible(a, room, day0))} " +
                 $"withHistory={local.Count(a => LocalSceneRoomService.ShowsAt(room.Id, a.artistId) > 0)}");
         // Booking spread over the pre-rolled history: how many acts a room actually used, and how much of it one act took.

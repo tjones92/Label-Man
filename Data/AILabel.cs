@@ -475,6 +475,7 @@ public partial class AILabel : Resource {
 		float carried = RoyaltyAccounts.OpenAccount(artist, labelId);
 		artist.labelId = labelId;
 		artist.isPlayerOwned = isPlayerOwned;
+		if (isPlayerOwned) LocalSceneRoomService.SignedOnTheRoad(artist);
 		artist.signedYear = currentYear;
 		// ArtistManager owns the atomic career-state transition after it captures
 		// the pre-contract history needed to distinguish first contracts from

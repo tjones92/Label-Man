@@ -91,8 +91,8 @@ public static partial class LocalSceneRoomService {
         int through = Math.Min((state.LastScheduledWeek + 1) * 7 - 1, Day(GameDate.EndDate));
         for (int day = nowDay + 1; day <= through; day++) {
             var date = Date(day);
-            if (date.year < room.FromYear || date.year > room.ThroughYear || (activity != ScoutingAppointmentActivity.Demo && !SceneLiveEconomics.OpenOn(room, date.DayOfWeek)) ||
-                !LocalScenePersistenceService.Present(act, room.PlaceId, day / 7) || !SceneEcosystemService.AvailableAt(artistId, room.PlaceId, day)) continue;
+            if (date.year < room.FromYear || date.year > room.ThroughYear || (activity != ScoutingAppointmentActivity.Demo && !SceneLiveEconomics.OpenOn(room, date)) ||
+                !InTown(act, room.PlaceId, day)) continue;
             for (int minute = (activity == ScoutingAppointmentActivity.Demo ? clock.WorkdayStartHour : room.OpenHour) * 60; minute + duration <= Math.Min(activity == ScoutingAppointmentActivity.Demo ? clock.NightStartHour : room.CloseHour, clock.HardStopHour) * 60; minute += 60) {
                 if (activity == ScoutingAppointmentActivity.Rehearsal && RehearsalRoomOccupied(roomId, day, minute, minute + duration)) continue;
                 if (participants.Any(id => !ConversationSlotFree(label.labelId, id, roomId, day, minute, minute + duration, activity: activity))) continue;
@@ -154,7 +154,7 @@ public static partial class LocalSceneRoomService {
         if (act?.lifecycleStatus != ArtistLifecycleStatus.Active || ConversationPerson(c) == null) return "The agreed speaker is no longer available with this act.";
         if (act.labelId == c.LabelId && c.Activity != ScoutingAppointmentActivity.Conversation)
             return "They signed with your label, so the scouting appointment is cancelled.";
-        if (room == null || !LocalScenePersistenceService.Present(act, room.PlaceId, c.Day / 7) || !SceneEcosystemService.AvailableAt(c.ArtistId, room.PlaceId, c.Day))
+        if (room == null || !InTown(act, room.PlaceId, c.Day))
             return "The act is no longer available at the agreed place and date.";
         // An act off the market that agreed for itself (signing step 4) keeps its word while it stays unsigned.
         bool ownWord = string.IsNullOrEmpty(act.labelId) && act.prospectMarketStatus == ProspectMarketStatus.Latent && PlayerDesk.Instance?.Label?.labelId == c.LabelId;
@@ -236,7 +236,7 @@ public static partial class LocalSceneRoomService {
             throw new InvalidOperationException("Invalid saved scouting session terms or participants.");
         if (records.Any(c => (c.Activity == ScoutingAppointmentActivity.Demo ? c.StartMinute < TimeManager.Instance.WorkdayStartHour * 60 || c.EndMinute > TimeManager.Instance.HardStopHour * 60 : c.StartMinute < SceneRoomCatalog.Get(c.RoomId).OpenHour * 60 || c.EndMinute > SceneRoomCatalog.Get(c.RoomId).CloseHour * 60) ||
                 Date(c.Day).year < SceneRoomCatalog.Get(c.RoomId).FromYear || Date(c.Day).year > SceneRoomCatalog.Get(c.RoomId).ThroughYear ||
-                c.Activity != ScoutingAppointmentActivity.Demo && !SceneLiveEconomics.OpenOn(SceneRoomCatalog.Get(c.RoomId), Date(c.Day).DayOfWeek)) ||
+                c.Activity != ScoutingAppointmentActivity.Demo && !SceneRoomCatalog.RoomsByDayOfWeek(Date(c.Day).DayOfWeek).Contains(SceneRoomCatalog.Get(c.RoomId))) ||
             records.GroupBy(c => (c.LabelId, c.ArtistId, c.SourceEventId)).Any(g => g.Count() > 1))
             throw new InvalidOperationException("Invalid conversation date, room hours or repeated invitation encounter.");
         foreach (var c in records.Where(Pending)) if (records.Any(other => other.Id != c.Id && Pending(other) &&

@@ -70,7 +70,8 @@ public static class SceneRoomRotationChecks {
                 int crowd = (int)(cap * (.30 + .15 * 2) * MarketSeasonality.GetVenueAttendanceMultiplier(on.year, on.month, liveTick: true));
                 return b.ExpectedAudience == Math.Min(cap, crowd + fans);
             }
-            Check(clubs.Where(b => b.Appearances.Count == 3).All(TwoActCrowd),
+            // A name on tour brings its own crowd (TouringOnStageChecks covers it).
+            Check(clubs.Where(b => b.Appearances.Count == 3 && !b.Appearances.Any(a => a.Headliner == true)).All(TwoActCrowd),
                 "a third act does not draw a third crowd (live-cal fill kept)");
 
             // 2b. Room programmes (RegionalSceneDirective.md §6): every room's shares are whole, picks follow them, and nobody is
@@ -203,8 +204,9 @@ public static class SceneRoomRotationChecks {
                 doubledDays++; doublers.Add(dayActs[0]);
             }
             var played = bills.Where(b => SceneRoomCatalog.Get(b.RoomId).IsPerformance)
-                .SelectMany(b => b.Appearances.Select(a => (Bill: b, a.ArtistId))).ToList();
-            var weekday = played.Where(x => !LocalSceneRoomService.Weekend(LocalSceneRoomService.Date(x.Bill.Day).DayOfWeek) &&
+                .SelectMany(b => b.Appearances.Select(a => (Bill: b, a.ArtistId, a.Visitor))).ToList();
+            // An act on tour has left its day job for the month.
+            var weekday = played.Where(x => x.Visitor != true && !LocalSceneRoomService.Weekend(LocalSceneRoomService.Date(x.Bill.Day).DayOfWeek) &&
                 SceneRoomCatalog.Get(x.Bill.RoomId).Kind != SceneRoomKind.Coffeehouse).ToList();
             Check(weekday.All(x => FullTime(am.GetArtist(x.ArtistId), x.Bill.Day)), "day-job acts play weekends (and coffeehouse open stages)");
             var acts = played.Select(x => x.ArtistId).Distinct().ToArray();

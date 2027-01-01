@@ -78,8 +78,8 @@ public partial class PlayerDesk {
                 string appearance = upcoming.bill == null ? "none" : ScenePerformanceService.EventId(upcoming.bill, upcoming.slot);
                 if (question == ScoutingSourceQuestion.NextDate) {
                     eventId = $"booker-date|{roomId}|{artistId}|{billId ?? "none"}";
-                    claim = upcoming.bill == null ? "No further booking for this act is announced here." :
-                        $"They are announced here on {LocalSceneRoomService.Date(upcoming.bill.Day).ToHeadlineString()}, {upcoming.slot.StartHour:00}:00–{upcoming.slot.EndHour:00}:00. The calendar can still change.";
+                    claim = upcoming.bill == null ? "No further booking for this act is announced here." + (RoadWord(artistId) is { } road ? " " + road : "") :
+                        $"They are announced here on {LocalSceneRoomService.Date(upcoming.bill.Day).ToHeadlineString()}, {upcoming.slot.StartHour:00}:00–{upcoming.slot.EndHour:00}:00. " + (VisitorLine(artistId, room.PlaceId, upcoming.bill.Day) is { } visit ? visit + " " : "") + "The calendar can still change.";
                 } else {
                     // Content is part of identity: a genuine programme revision is a new answer.
                     string material = upcoming.slot == null ? "" : string.Join("; ", upcoming.slot.Set.Select(s => $"{s.Title} ({LocalSceneRoomService.SetSongTag(s, LocalSceneRoomService.Date(upcoming.bill.Day).year)})"));

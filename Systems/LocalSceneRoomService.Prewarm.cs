@@ -9,6 +9,7 @@ public static partial class LocalSceneRoomService {
     /// play it. Each historical set settles one fact, room standing (PriorShows), and nothing else: no performance
     /// outcome, attendance, pay, stage hours, contacts, house-band standing or repertoire. The bills and term engagements
     /// are discarded before the live calendar opens; a term ends at the start date, so no historical engagement carries.
+    /// With the road diary on, the last weeks are booked with acts on tour (PriorTouringWeeks), so the start finds tours under way.
     /// Draws are the room owner's keyed draws, so no global RNG is consumed. A loaded or running world never gains it.</summary>
     public static void Prewarm(GameDate start) {
         if (!LocalScenes.Rooms || !LocalScenes.RoomPrewarm || restoring) return;
@@ -18,8 +19,11 @@ public static partial class LocalSceneRoomService {
         // The same reconcile EnsureCalendar makes first; scheduling needs the scene index.
         LocalScenePersistenceService.Advance(ChartManager.Instance?.GetCurrentChartWeek() ?? 0, start.year);
         int weeks = LocalScenes.RoomPrewarmWeeks, firstDay = startDay - 7 * weeks;
+        // Who belongs to each room is settled before anyone is sent on the road.
+        if (RoadDiary) foreach (var room in SceneRoomCatalog.All) for (int day = firstDay; day < startDay; day += 7) EligibleBefore(room, day, startDay);
         try {
             for (int week = FloorWeek(firstDay); week <= FloorWeek(startDay - 1); week++) {
+                if (week >= FloorWeek(startDay) - PriorTouringWeeks) RouteTours(week, week * 7);
                 Schedule(week, Math.Max(week * 7, firstDay), asOfDay: startDay);
                 foreach (var bill in State.Bills.Where(b => b.Day < startDay)) SettlePrior(bill);
                 State.Bills.Clear();
@@ -32,7 +36,7 @@ public static partial class LocalSceneRoomService {
     }
     // The world on the start date does not change while the past is booked, so each room's cast is read once a year.
     private static readonly Dictionary<(string Room, int Year), SimulatedArtist[]> priorCast = new();
-    private static int FloorWeek(int day) => day >= 0 ? day / 7 : (day - 6) / 7;
+    internal static int FloorWeek(int day) => day >= 0 ? day / 7 : (day - 6) / 7;
     /// <summary>Pre-roll eligibility: acts as they stand on <paramref name="asOfDay"/>, formed by the historical year.</summary>
     private static SimulatedArtist[] EligibleBefore(SceneRoomProfile room, int day, int asOfDay) {
         int year = Date(day).year;
@@ -45,6 +49,7 @@ public static partial class LocalSceneRoomService {
         var room = SceneRoomCatalog.Get(bill.RoomId);
         if (room?.IsPerformance != true) return;
         foreach (var slot in bill.Appearances) {
+            if (slot.Visitor == true) continue; // A visit before the start earns nothing.
             string key = StandingKey(room.Id, slot.ArtistId);
             if (!standing.TryGetValue(key, out var rank)) {
                 rank = new() { RoomId = room.Id, ArtistId = slot.ArtistId };

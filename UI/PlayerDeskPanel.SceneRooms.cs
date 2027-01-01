@@ -168,7 +168,7 @@ public partial class PlayerDeskPanel {
             nightPick.Clear(); nights.Clear();
             var room = rooms[Mathf.Clamp(roomPick.Selected, 0, rooms.Count - 1)];
             for (int d = first; d <= first + LocalSceneRoomService.BookingHorizonDays; d++)
-                if (SceneLiveEconomics.OpenOn(room, LocalSceneRoomService.Date(d).DayOfWeek)) { nights.Add(d); nightPick.AddItem(LocalSceneRoomService.Date(d).ToHeadlineString()); }
+                if (SceneLiveEconomics.OpenOn(room, LocalSceneRoomService.Date(d))) { nights.Add(d); nightPick.AddItem(LocalSceneRoomService.Date(d).ToHeadlineString() + (PlayerDesk.HeadlinerComing(room.Id, d) is { } top ? $" (under {top})" : "")); }
         }
         foreach (var r in rooms) roomPick.AddItem(r.Name);
         roomPick.ItemSelected += _ => FillNights();
