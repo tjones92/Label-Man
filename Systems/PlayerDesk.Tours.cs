@@ -97,6 +97,9 @@ public sealed class LiveSongHistory {
 /// is a town on a day, the money is the act's, and a letter comes home each week. The label spends and earns nothing here.
 /// </summary>
 public partial class PlayerDesk {
+	/// <summary>One thing said to a manager about an offer or a tour.</summary>
+	public const int TourWordMinutes = 10;
+
 	public const int OfferAnswerDays = 4, OfferLeadDays = 14;
 	public const float AgentShare = .10f, ManagerShare = .15f, RoomPerHead = 3f, FoodPerHead = 3f, TourGasPerMile = .03f, ShortPay = .5f;
 
@@ -252,7 +255,7 @@ public partial class PlayerDesk {
 		}
 		if (BandLife.HardRoad) PrepareHardRoadOffer(a, tour, day);
 		tours.Add(tour);
-		string line = $"{a.stageName}: {tour.Agent} has {TourRules.KindWord(kind)} for them, {DateSpan(tour)}.";
+		string line = $"{a.stageName}: {tour.Agent} has {TourRules.KindWord(kind)}, {DateSpan(tour)}.";
 		AddOfficePaper("Road offer", line + " " + OfferLetter(tour));
 		Note(line);
 		return tour;
@@ -278,7 +281,8 @@ public partial class PlayerDesk {
 	}
 
 	public static string DateSpan(Tour t) => t.Dates.Count == 0 ? "no dates" :
-		$"{t.Dates.Count} {(t.Dates.Count == 1 ? "date" : "dates")}, {LocalSceneRoomService.Date(t.Dates[0].Day).ToShortString()} to {LocalSceneRoomService.Date(t.Dates[^1].Day).ToShortString()}";
+		$"{t.Dates.Count} {(t.Dates.Count == 1 ? "date" : "dates")}, {LocalSceneRoomService.Date(t.Dates[0].Day).ToHeadlineString()}" +
+		(t.Dates[^1].Day == t.Dates[0].Day ? "" : $" to {LocalSceneRoomService.Date(t.Dates[^1].Day).ToHeadlineString()}");
 
 	public static string TourTown(string placeId) => ScenePlaceRegistry.Get(placeId)?.Name ?? placeId;
 
@@ -305,8 +309,8 @@ public partial class PlayerDesk {
 	public bool SayAboutTour(Tour t, TourWish wish, out string message) {
 		if (t == null || t.Status != TourStatus.Offered) { message = "That offer has been answered."; return false; }
 		if (t.Asked) { message = "You've had your say on this one."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(TourWordMinutes, out message)) return false;
+		SpendMinutes(TourWordMinutes);
 		t.Asked = true;
 		t.Wish = wish;
 		message = wish switch {
@@ -364,8 +368,10 @@ public partial class PlayerDesk {
 				t.Answer = $"{who} passes.{changes}";
 			}
 		}
-		AddOfficePaper("Road", $"{a.stageName}: {t.Answer}");
-		Note($"{a.stageName}: {t.Answer}");
+		// An act that speaks for itself is already named in its answer.
+		string answered = t.Answer.StartsWith(a.stageName, StringComparison.Ordinal) ? t.Answer : $"{a.stageName}: {t.Answer}";
+		AddOfficePaper("Road", answered);
+		Note(answered);
 	}
 
 	/// <summary>Ask for them to come home early. The manager decides.</summary>
@@ -373,8 +379,8 @@ public partial class PlayerDesk {
 		SimulatedArtist a = t == null ? null : ArtistManager.Instance?.GetArtist(t.ArtistId);
 		if (a == null || t.Status != TourStatus.Booked) { message = "There's no tour to call off."; return false; }
 		if (t.Asked && t.Wish == TourWish.Shorter) { message = "You've already asked."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(TourWordMinutes, out message)) return false;
+		SpendMinutes(TourWordMinutes);
 		t.Asked = true; t.Wish = TourWish.Shorter;
 		var temper = TourRules.Temper(a);
 		float tired = a.members.Where(m => m.isActive).Select(m => Math.Max(m.tiredness, m.voiceWear)).DefaultIfEmpty(0f).Max();
@@ -449,6 +455,9 @@ public partial class PlayerDesk {
 		if (BandLife.WorkTheTour) share = Mathf.Clamp(share + WorkDateBefore(a, t, date, people, year), .03f, 1f);
 		PlaceRoadFacts roadFacts = null;
 		if (BandLife.HardRoad) share = Mathf.Clamp(share + HardRoadBeforeDate(a, t, date, out roadFacts), .03f, 1f);
+		GameDate showDate = LocalSceneRoomService.Date(date.Day);
+		float venueSeason = MarketSeasonality.GetVenueAttendanceMultiplier(showDate.year, showDate.month, liveTick: true);
+		share = Mathf.Clamp(share * venueSeason, .03f, 1f);
 		date.Crowd = Math.Min(t.Room, (int)(t.Room * share) + turnout.Came + turnout.Friends);
 		var slot = new SceneAppearance { ArtistId = a.artistId, PersonIds = people.Select(m => m.personId).ToList(), StartHour = 20 };
 		float quality = BandLife.LiveFans || BandLife.WorkTheTour

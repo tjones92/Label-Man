@@ -19,9 +19,10 @@ using Godot;
 public static class CompositionCatalogService {
 	private static readonly Regex SeededName = new(@"(?<start>^|[.?!]\s+|\n)?(?<name>Legacy (?:Publisher|Writer)|LEGACY (?:PUBLISHER|WRITER))");
 
-	/// <summary>Screen wording for the stand-in publisher and writer on songs seeded before 1960. Display only: the stored
+	/// <summary>Screen wording for the stand-in publisher and writer on songs seeded before 1960, and for staff writers credited by number. Display only: the stored
 	/// names are saved, and the publisher's one also keys how closely he watches his songs.</summary>
 	public static string Billed(string text) {
+		text = StaffWriterNames.Real(text);
 		if (text == null || !text.Contains("legacy ", StringComparison.OrdinalIgnoreCase)) return text;
 		return SeededName.Replace(text, m => {
 			string name = m.Groups["name"].Value, plain = "an outside " + name["Legacy ".Length..].ToLowerInvariant();
@@ -330,7 +331,7 @@ public static class CompositionCatalogService {
 			var pub = publishers[rng.RandiRange(0, publishers.Count - 1)];
 			var writer = new ProfessionalSongwriter {
 				writerId = $"prowriter_{i + 1:D4}",
-				name = $"Staff Writer {i + 1}",
+				name = StaffWriterNames.For($"prowriter_{i + 1:D4}", i + 1, pub, BandLife.WorldSeed, professionalWriters),
 				publisherId = pub.publisherId,
 				primaryGenre = ProfessionalSongBalance.FileGenre(pub.focusGenres.Length > 0 ? pub.focusGenres[0] : Genre.TraditionalPop),
 				secondaryGenre = ProfessionalSongBalance.FileGenre(pub.focusGenres.Length > 1 ? pub.focusGenres[1] : Genre.EasyListening),
@@ -423,7 +424,7 @@ public static class CompositionCatalogService {
 		void AddWriter(MusicPublisher pub) {
 			var writer = new ProfessionalSongwriter {
 				writerId = $"prowriter_{professionalWriters.Count + 1:D4}",
-				name = $"Staff Writer {professionalWriters.Count + 1}",
+				name = StaffWriterNames.For($"prowriter_{professionalWriters.Count + 1:D4}", professionalWriters.Count + 1, pub, BandLife.WorldSeed, professionalWriters),
 				publisherId = pub.publisherId,
 				primaryGenre = ProfessionalSongBalance.FileGenre(pub.focusGenres.Length > 0 ? pub.focusGenres[0] : Genre.TraditionalPop),
 				secondaryGenre = ProfessionalSongBalance.FileGenre(pub.focusGenres.Length > 1 ? pub.focusGenres[1] :
@@ -548,6 +549,21 @@ public static class CompositionCatalogService {
 			var writer = GetProfessionalWriter(credit.writerId);
 			if (writer != null) credit.writerName = writer.name;
 		}
+	}
+
+	/// <summary>Saves from before staff writers had names hold only numbers. The same keyed draw a new world makes names them
+	/// here, and their songs' credits follow.</summary>
+	private static void NameSavedStaffWriters(ulong seed) {
+		var renamed = new HashSet<string>(StringComparer.Ordinal);
+		foreach (var writer in professionalWriters) {
+			if (!StaffWriterNames.IsPlaceholder(writer.name) || writer.writerId == null || !int.TryParse(writer.writerId.Split('_')[^1], out int number)) continue;
+			writer.name = StaffWriterNames.For(writer.writerId, number, publishers.FirstOrDefault(p => p.publisherId == writer.publisherId), seed, professionalWriters);
+			renamed.Add(writer.writerId);
+		}
+		if (renamed.Count == 0) return;
+		foreach (var song in songs.Values)
+			foreach (var credit in song.credits)
+				if (credit.writerId != null && renamed.Contains(credit.writerId)) credit.writerName = GetProfessionalWriter(credit.writerId).name;
 	}
 
 	// ---- Per-release attachment (Phase 0: artist-original stub, ZERO randomness) --------------
@@ -1270,6 +1286,7 @@ public static class CompositionCatalogService {
 		professionalWriters.Clear(); professionalWriters.AddRange(c.ProfessionalWriters ?? new List<ProfessionalSongwriter>());
 		professionalWritersVersion++;
 		publishers.Clear(); publishers.AddRange(c.Publishers ?? new List<MusicPublisher>());
+		NameSavedStaffWriters(w.BandLife?.WorldSeed ?? BandLife.WorldSeed);
 		ProfessionalWritingMarket.Restore(c.WritingMarket);
 		writerLedger.Clear();
 		foreach (var kv in c.WriterLedger ?? new Dictionary<string, WriterCreditLedgerEntry>()) writerLedger[kv.Key] = kv.Value;

@@ -30,7 +30,7 @@ public partial class RoomTableChecks : Node {
 			var club = rooms.First(r => r.Kind == SceneRoomKind.Club);
 			var listening = rooms.First(r => r.Kind == SceneRoomKind.ListeningRoom);
 			Check(!PlayerDesk.RoomSellsRecords(listening) && !PlayerDesk.RoomSellsRecords(rooms.First(r => r.Kind == SceneRoomKind.TradeEvent)), "Supper rooms and trade appointments put no table out");
-			Check(rooms.Count(PlayerDesk.RoomSellsRecords) == 4, "Club, hall, roadhouse and coffeehouse sell");
+			Check(rooms.Count(PlayerDesk.RoomSellsRecords) == (SceneRoomProgrammes.TeenHops ? 5 : 4), "Club, hall, roadhouse, coffeehouse and any hop sell");
 			Check(PlayerDesk.RoomTableCut(SceneRoomKind.CommunityHall) < PlayerDesk.RoomTableCut(SceneRoomKind.Club), "A hall takes less than a club");
 
 			// Rights: the booker's hours, in person.
@@ -40,7 +40,7 @@ public partial class RoomTableChecks : Node {
 			Check(desk.PassTime(desk.HoursUntil(PlayerDesk.BookerFromHour), out _) && clock.CurrentHour == PlayerDesk.BookerFromHour, "Wait for the booker");
 			float chance = desk.TableRightsChance(club);
 			Check(chance >= .05f && chance <= .85f && Math.Abs(chance - .20f) < .001f, $"A label that never played the club starts at the base chance ({chance:F2})");
-			Check(desk.AskForTableRights(club.Id, out var answer) && clock.CurrentHour == PlayerDesk.BookerFromHour + PlayerDesk.TableRightsHours, "Ask takes an hour: " + answer);
+			Check(desk.AskForTableRights(club.Id, out var answer) && desk.NowMinute == PlayerDesk.BookerFromHour * 60 + PlayerDesk.TableRightsMinutes, "Ask takes a quarter hour: " + answer);
 			var asked = desk.LastTableRightsAsk(club.Id);
 			Check(asked != null && Math.Abs(asked.Cut - PlayerDesk.RoomTableCut(club.Kind)) < .001f, "The answer and its cut are recorded");
 			Check(!desk.AskForTableRights(club.Id, out var again) && (asked.Granted ? again.Contains("already have") : again.Contains("said no")), "Asking again: " + again);
@@ -68,7 +68,12 @@ public partial class RoomTableChecks : Node {
 			Check(PlayerDesk.LocalTasteLift(Genre.Country, "atlantis", 1960) == 0f, "Unknown city has no taste");
 			float nashville = PlayerDesk.LocalTasteLift(Genre.Country, "nashville", 1960), newYork = PlayerDesk.LocalTasteLift(Genre.Country, "new_york", 1960);
 			Check(nashville > 0f && nashville <= PlayerDesk.TasteLiftMax && newYork <= nashville, $"Country leans Nashville ({nashville:F3}) over New York ({newYork:F3})");
-			Check(Math.Abs(PlayerDesk.LocalTasteLift(Genre.TraditionalPop, "billings", 1960)) < 1e-6f, "A sparse city with no specialism reads neutral");
+			// With --community-placement every town leans by who lives there, Billings included: to country, slightly to the pop everyone hears, and away from jazz.
+			float billings = PlayerDesk.LocalTasteLift(Genre.TraditionalPop, "billings", 1960), billingsCountry = PlayerDesk.LocalTasteLift(Genre.Country, "billings", 1960);
+			if (SceneCommunityPlacement.Enabled)
+				Check(billingsCountry > billings && Math.Abs(billings) < PlayerDesk.TasteLiftMax / 2 && PlayerDesk.LocalTasteLift(Genre.Jazz, "billings", 1960) < 0f,
+					$"Billings leans to country ({billingsCountry:F3}), hardly to pop ({billings:F3}) and away from jazz");
+			else Check(Math.Abs(billings) < 1e-6f, "A sparse city with no specialism reads neutral");
 
 			// F3 following: read from real room draw once sets have played, and it fades.
 			for (int i = 0; i < 10; i++) clock.EndDay();

@@ -52,6 +52,10 @@ public static class LocalSceneIdentityService {
             if (generated && supplied == null && origin == null)
                 supplied = SceneSourceService.FormationPlace(State.WorldSeed, artist.artistId, artist.primaryGenre);
             geo.basePlaceId = supplied ?? origin ?? InferBase(State.WorldSeed, artist.artistId, artist.homeRegion, artist.primaryGenre, artist.cohort, artist.formedYear);
+            // --talent-gathers: a newly made act with no town of its own thinks again now that its skills are known.
+            if (SceneTalentGathering.Enabled && generated && supplied == null && origin == null && geo.basePlaceId != null)
+                geo.basePlaceId = SceneTalentGathering.Settle(geo.basePlaceId, State.WorldSeed, artist.artistId, artist.primaryGenre, artist.formedYear,
+                    SceneTalentGathering.Rank(artist.CalculateBaseQuality(), artist.type), SceneTalentGathering.Lead);
             geo.baseEvidence = generated ? PlaceEvidence.Simulated : PlaceEvidence.Inferred;
             geo.assignmentSource = geo.basePlaceId == null ? "unmapped-legacy-region" :
                 supplied != null ? (formationPlaceId != null ? "existing-formation-location" : "keyed-us-facing-source-opportunity-prior-v1") : origin != null ? "existing-origin-base-inference" : "keyed-national-city-opportunity-genre-prior-v2";

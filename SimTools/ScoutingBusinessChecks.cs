@@ -11,7 +11,9 @@ public static class ScoutingBusinessChecks {
         var desk = PlayerDesk.Instance; var clock = TimeManager.Instance; var am = ArtistManager.Instance;
         Check(desk.FoundLabel("Business Checks", "nashville", out string message), "found label: " + message);
         var bill = LocalSceneRoomService.Calendar(desk.CurrentCityId, clock.CurrentDate)
-            .First(b => b.Appearances.Count >= 2 && b.EndHour <= clock.HardStopHour && b.Status == SceneBillStatus.Scheduled);
+            .First(b => b.Appearances.Count >= 2 && b.EndHour <= clock.HardStopHour && b.Status == SceneBillStatus.Scheduled &&
+                SceneRoomCatalog.Get(b.RoomId) is var r && b.Appearances[0].EndHour >= r.CloseHour && SceneRoomCatalog.ClosingHour(r, b) == SceneRoomCatalog.NightClosingHour);
+        // A club's late night (8 PM on): its sets end after the posted close, and the room stays open until midnight.
         var slot = bill.Appearances[0]; var act = am.GetArtist(slot.ArtistId); string eventId = ScenePerformanceService.EventId(bill, slot);
         var labels = ChartManager.Instance.GetAllLabels().Where(l => !l.isPlayerOwned).ToArray();
         var winner = ChartManager.Instance.GetLabelById(act.labelId) ?? labels.First(); var loser = labels.First(l => l.labelId != winner.labelId);
@@ -58,6 +60,12 @@ public static class ScoutingBusinessChecks {
         Check(desk.ListenSceneAppearance(bill.Id, eventId, out message), "hear actual set: " + message);
         var preview = desk.PreviewScoutingBusinessMeeting(act.artistId);
         Check(preview?.Available == true, "free actual performer can speak after the set during room hours");
+        var lateRoom = SceneRoomCatalog.Get(bill.RoomId); int afterSet = clock.CurrentHour * 60 + clock.CurrentMinute;
+        Check(afterSet >= lateRoom.CloseHour * 60 && desk.ActNumberAfterSetBlocked(act.artistId) == null && desk.CanIntroduceSceneBooker(lateRoom.Id, out message),
+            "the act and the booker can be spoken to after a late set: " + message);
+        clock.RestoreClock(clock.CurrentDate, SceneRoomCatalog.NightClosingHour - 1, 60 - PlayerDesk.ActHistoryMinutes + 1);
+        Check(desk.PreviewScoutingBusinessMeeting(act.artistId)?.Available == false, "nobody starts a talk the midnight close would cut off");
+        clock.RestoreClock(clock.CurrentDate, afterSet / 60, afterSet % 60);
         Check(preview.Claim.Contains(winner.labelName) && preview.Claim.Contains(loser.labelName) && preview.Claim.Contains("not a current offer"),
             "past alternatives are named and scoped without fake urgency");
         Check(!preview.Claim.Contains("utility") && !preview.Claim.Contains("reservation") && !preview.Claim.Contains("potential"), "no evaluator or talent truth disclosed");

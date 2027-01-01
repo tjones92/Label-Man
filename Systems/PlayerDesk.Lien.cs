@@ -320,6 +320,8 @@ public partial class PlayerDesk {
 		/// <summary>Sawyer only (§6.1): the date Connie's record must be out by after the launch at his room, and whether it wasn't.</summary>
 		public GameDate? SawyerPromiseDue;
 		public bool SawyerPromiseBroken;
+		/// <summary>What you last told the lawyer about the label, until it is settled (PlayerDesk.LienWord.cs).</summary>
+		public LienWord Word;
 		public List<LienLedgerEntry> Ledger = new();
 
 		public float Outstanding => R2(FaceSum - PrincipalPaid);
@@ -393,10 +395,11 @@ public partial class PlayerDesk {
 	public bool LienRefusesPay => lien != null && !lien.IsReckoning && !lien.FloriaDismissed &&
 		lien.Profile.RefusesPayFrom > 0 && lien.BarYear >= lien.Profile.RefusesPayFrom;
 
-	/// <summary>The hometown's most popular room: the biggest performance room in the home scene, ties broken by id.</summary>
+	/// <summary>The hometown's most popular room: the biggest performance room in the home scene, ties broken by id. Not the teen
+	/// dance, which is bigger: nobody lends a man money among the ninth grade.</summary>
 	private SceneRoomProfile HomeVenue() {
 		string scene = Label == null ? null : LocalScenePersistenceService.SceneIdFor(Label.homeCityId);
-		return scene == null ? null : SceneRoomCatalog.ForPlace(scene).Where(r => r.IsPerformance)
+		return scene == null ? null : SceneRoomCatalog.ForPlace(scene).Where(r => r.IsPerformance && r.Kind != SceneRoomKind.TeenHop)
 			.OrderByDescending(r => r.Capacity).ThenBy(r => r.Id, StringComparer.Ordinal).FirstOrDefault();
 	}
 
@@ -463,7 +466,7 @@ public partial class PlayerDesk {
 		if (lien == null || Label == null) return lines;
 		void Say(string text, ExecutiveVoice voice = ExecutiveVoice.None, string speaker = "") =>
 			lines.Add(new CallLine { beat = RolodexSceneBeat.Opening, text = text, voice = voice, speaker = speaker });
-		Say("1 January 1960, about noon. Your head is splitting. You're wearing yesterday's shirt and one shoe.");
+		Say("1 January 1960, and not much of it gone. Your head is splitting. You're wearing yesterday's shirt and one shoe.");
 		Say("The lawyer's letter is still on the desk. Some time after midnight you signed a lien on everything you own " +
 			$"and everything {Label.labelName} will ever own. It secures ${lien.FaceSum:N0}, and it falls due on {lien.Deadline.ToHeadlineString()}.");
 		Say($"The founding money is still in the cigar box: ${Label.cashReserves:N0}. Everything else is gone: {LostBelongings()}. You don't know where.");
@@ -499,8 +502,8 @@ public partial class PlayerDesk {
 		string suit = m.Where switch {
 			PartyWhere.SupperClub => "A supper club has a maitre d' and a table of men in good suits, and one of them had paper in an inside pocket. You'd never sign a thing like that. Not sober.",
 			PartyWhere.DjHouseParty => "A living room full of records and no lawyer in the house, so somebody brought the paper with him. That's not a party, that's an appointment.",
-			PartyWhere.HotelBallroom => "A ballroom has a manager, a night clerk, a bellhop. Somebody there can say who signed what. You'd never sign a thing like that with a lawyer in the room, which means there wasn't one.",
-			PartyWhere.BarBackRoom => "A back room, through a door marked Private. No witnesses, and a good reason for that. You'd never sign a thing like that sober.",
+			PartyWhere.HotelBallroom => "A ballroom has a manager, a night clerk, a bellhop. Somebody there can say who signed what. You'd never sign a thing like that with your own lawyer in the room, which means he wasn't.",
+			PartyWhere.BarBackRoom => "A back room, through a door marked Private. No witnesses but theirs, and a good reason for that. You'd never sign a thing like that sober.",
 			_ => "You can't say where, so I can't say who witnessed it. You'd never sign a thing like that. Not sober. Not with a lawyer in the room.",
 		};
 		string ear = m.Brag switch {
@@ -601,7 +604,7 @@ public partial class PlayerDesk {
 
 	// ── the sitting (§3.2) ───────────────────────────────────────────────────────────────────────────
 
-	public enum LienVerb { Pay, Show, ConcedeStock, WriteItOn, PayInFull, HandOver, CounterInterest, CounterHonest, CounterBluff, WalkOut, ConcedeCutIn, ConcedeNetwork, FloriaSign, FloriaRivalBid, ConcedeFavour, ShowStub }
+	public enum LienVerb { Pay, Show, ConcedeStock, WriteItOn, PayInFull, HandOver, CounterInterest, CounterHonest, CounterBluff, WalkOut, ConcedeCutIn, ConcedeNetwork, FloriaSign, FloriaRivalBid, ConcedeFavour, ShowStub, TellHim, TellHimNothing }
 
 	public sealed class LienOption {
 		public LienVerb verb;
@@ -617,6 +620,9 @@ public partial class PlayerDesk {
 		/// <summary>Show was offered and pushed back on; this round's counters answer that.</summary>
 		public bool showPushed;
 		public bool bluffCaught;
+		/// <summary>What he has just asked about, until you answer; and whether you told him tonight.</summary>
+		public LienWord Question;
+		public bool ToldHim;
 		internal FloriaBid FloriaForced, FloriaRival;
 		public bool IsFloriaBuyout => FloriaForced != null;
 		public void Say(string text, string speaker = "", ExecutiveVoice voice = ExecutiveVoice.None, bool isPlayer = false) {
@@ -660,6 +666,7 @@ public partial class PlayerDesk {
 		var show = LienShow();
 		if (!lien.IsReckoning && inst.TheStreet >= 3) live.Say(show.What + (show.Met ? " That's enough to show him." : " Not enough to show him yet."), "", ExecutiveVoice.Street);
 		if (!lien.IsReckoning && inst.TheFixer >= 3) live.Say(p.FixerRead, "", ExecutiveVoice.Fixer);
+		AskAtSitting(live);
 		activeSitting = live;
 		message = $"Sat down with {p.Lawyer}, for {p.Name}.";
 		Note(message);
@@ -781,9 +788,10 @@ public partial class PlayerDesk {
 			list.Add(new LienOption { verb = LienVerb.ConcedeStock, label = "Give him pressed stock instead", subLabel = $"Copies on hand at ${DealerPrice:F2}: ${stock:N0} of the ${pay:N0}.",
 				enabled = stock >= pay && pay > 0f, disabledReason = $"Your stock on hand is worth ${stock:N0}." });
 			list.Add(new LienOption { verb = LienVerb.WriteItOn, label = "Ask him to write it onto the paper", subLabel = $"The face sum grows by ${R2(pay * LienWrittenOnMultiple):N0}. You'll owe it in 1970.",
-				enabled = !lien.LastWasWrittenOn && pay > 0f, disabledReason = "He wrote it on last year. He won't do it twice running." });
+				enabled = !lien.LastWasWrittenOn && !live.ToldHim && pay > 0f, disabledReason = live.ToldHim ? "Not after what you've just told him." : "He wrote it on last year. He won't do it twice running." });
 			if (lien.Holder == LienHolder.Germain) list.AddRange(GermainConcedeOptions());
 		}
+		list.AddRange(LienWordOptions(live));
 		list.Add(new LienOption { verb = LienVerb.WalkOut, label = "Show him out", subLabel = $"Nothing settled. On {lien.Deadline.ToHeadlineString()} he takes the payment if it's there, or seizes what he can." });
 		return list;
 	}
@@ -846,14 +854,28 @@ public partial class PlayerDesk {
 			if (bid == null || !bid.Buyer.IsActive || bid.Price > Math.Max(0f, CompetitorManager.Instance.AvailableDistributionFunding(bid.Buyer)) + .01f) {
 				message = "That purchase offer is no longer available."; return false;
 			}
-			CompleteFloriaSale(bid, rival, LienToday, live);
+			if (rival) {
+				// World Events §5: the rival bid at Floria's sitting is leverage (support that helps meet the bar), never a sale.
+				lien.FloriaBuyoutWaived = true;
+				lien.Add(LienToday, LienLedgerKind.FloriaBuyoutWaived, 0f, $"Leveraged {bid.Buyer.labelName} bid");
+				Extend(live, LienBar.Show, $"{LienProfile.Lawyer} reads {bid.Buyer.labelName}'s letter twice and sets the purchase aside for another year.");
+				message = $"You used {bid.Buyer.labelName}'s interest as leverage. The forced sale is off the table for now.";
+				Changed?.Invoke();
+				return true;
+			}
+			CompleteFloriaSale(bid, rival: false, LienToday, live);
 			message = GameOverReason;
 			return true;
 		}
+		if (opt.verb is LienVerb.TellHim or LienVerb.TellHimNothing && live.Question == null) { message = "He isn't asking."; return false; }
 		var p = LienProfile;
 		var today = LienToday;
 		live.Say(opt.label, "You", opt.voice, isPlayer: true);
 		switch (opt.verb) {
+			case LienVerb.TellHim:
+			case LienVerb.TellHimNothing:
+				AnswerTheLawyer(live, opt.verb == LienVerb.TellHim);
+				break;
 			case LienVerb.Pay:
 				TakeLienPayment(today, LienPayBar(), LienLedgerKind.Paid);
 				Extend(live, LienBar.Pay, p.PayAccepted);
@@ -1129,6 +1151,7 @@ public partial class PlayerDesk {
 			WintersCold = lien.WintersCold.ToList(), WintersBurned = lien.WintersBurned.ToList(), AddressBookBack = lien.AddressBookBack, ChequeStub = (int)lien.ChequeStub,
 			KubiakRouteDate = lien.KubiakRouteDate.HasValue ? DateSave.From(lien.KubiakRouteDate.Value) : null,
 			SawyerPromiseDue = lien.SawyerPromiseDue.HasValue ? DateSave.From(lien.SawyerPromiseDue.Value) : null, SawyerPromiseBroken = lien.SawyerPromiseBroken,
+			Word = lien.Word == null ? null : lien.Word with { },
 			Ledger = lien.Ledger.Select(e => new LienLedgerSaveData { Date = DateSave.From(e.Date), Kind = (int)e.Kind, Amount = e.Amount, Detail = e.Detail }).ToList(),
 		};
 	}
@@ -1161,6 +1184,7 @@ public partial class PlayerDesk {
 			WintersCold = d.WintersCold ?? new(), WintersBurned = d.WintersBurned ?? new(), AddressBookBack = d.AddressBookBack, ChequeStub = (ChequeStubStage)d.ChequeStub,
 			KubiakRouteDate = d.KubiakRouteDate?.Valid == true ? d.KubiakRouteDate.ToDate() : null,
 			SawyerPromiseDue = d.SawyerPromiseDue?.Valid == true ? d.SawyerPromiseDue.ToDate() : null, SawyerPromiseBroken = d.SawyerPromiseBroken,
+			Word = d.Word == null ? null : d.Word with { },
 			Ledger = (d.Ledger ?? new()).Where(e => e?.Date?.Valid == true).Select(e => new LienLedgerEntry {
 				Date = e.Date.ToDate(), Kind = (LienLedgerKind)e.Kind, Amount = e.Amount, Detail = e.Detail }).ToList(),
 		};
@@ -1241,6 +1265,7 @@ public sealed class LienSaveData {
 	public DateSave KubiakRouteDate { get; set; }
 	public DateSave SawyerPromiseDue { get; set; }
 	public bool SawyerPromiseBroken { get; set; }
+	public LienWord Word { get; set; }
 	public int MoveDays { get; set; }
 	public int SawyerLaunchYear { get; set; }
 	public int KubiakRefusedYear { get; set; }

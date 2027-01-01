@@ -93,6 +93,7 @@ public partial class TownDoorsChecks : Node {
 			// Through a real weekly settlement: a house at home bills the placing single at eight weeks. The weeks settled by hand
 			// above run ahead of the calendar, and a real week would discard them and the place with them, so start the lists afresh.
 			TownSales.Restore(null);
+			desk.DebugSetPressStock("door_side", 2000, 0, 2000, 0f);   // a house ships from the player's own pressings
 			var house = CompetitorManager.Instance.GetIndependentDistributorsInRegion(home).First(h => h.HasCapacity);
 			Check(CompetitorManager.Instance.PlacePlayerLine(desk.Label, home, 1f, out _, out _, (house.distributorId, true)) != null, "A house at home takes the line");
 			TownSales.PlaceForChecks("door_side", desk.Label.homeCityId, 5);

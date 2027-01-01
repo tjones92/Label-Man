@@ -322,6 +322,7 @@ public partial class PlayerDesk {
 		if (printed > 0) Credit(leader, OfficeRole.Producer, $"Turned in {date.ActName}'s date: {string.Join("; ", notes)}.");
 		string text = printed == 0 ? $"{date.ActName}: nothing usable came off the tape.{missed}" : $"{date.ActName}: {string.Join("; ", notes)}. Room ${date.RoomCost:N0}.{missed}";
 		AddOfficePaper($"{date.Producer}'s session report", text);
+		if (leader != null) NoticedAtSession(artist, leader.Name, artist.members.Where(m => m.isActive).Select(m => m.personId).ToList(), $"{date.Day}|{date.ArtistId}");
 		Note($"{date.Producer} turned in the date. {text}");
 		FlagSkipStop("A session report is in", EventType.Reminder);
 		Changed?.Invoke();
@@ -563,6 +564,7 @@ public partial class PlayerDesk {
 				ChartManager.Instance.PlaceProjectPromo(promo.RecordId, Label.labelId, picks,
 					Mathf.Clamp(ProjectPromoTierEffectiveness(tier) * (0.6f + susceptibility * 0.8f), 0.1f, 0.9f),
 					ProjectPromoDiscretion, ProjectPromoMobConnection, chartWeek, date.year, date.month, 1, promo.WeeklyPerCity);
+				MarkPlayerPayolaPlaced(date);
 			}
 		}
 		Label.cashReserves -= week;
@@ -711,12 +713,31 @@ public partial class PlayerDesk {
 		for (int i = 0; i < count; i++) yield return 10 * 60 + (int)(FieldUnit($"walkin-at|{day}|{i}") * 360);
 	}
 
-	/// <summary>A local unsigned act: mostly ordinary ones, now and then a good one. No quota.</summary>
-	private SimulatedArtist PickLocalAct(string tag) {
+	/// <summary>How many callers come from the office's own town; the rest have travelled in from the region.</summary>
+	private const double WalkInFromTown = .8;
+
+	/// <summary>The unsigned acts living in these towns, looking for a deal or not: the same people the local bills are
+	/// drawn from. (GetUnsignedArtists holds only acts formally on the market, a handful in the whole country in 1960.)</summary>
+	private static List<SimulatedArtist> UnsignedActsIn(IEnumerable<string> towns) {
+		int week = LocalSceneRoomService.Day(TimeManager.Instance.CurrentDate) / 7;
+		return towns.Select(LocalScenePersistenceService.SceneIdFor).Where(s => s != null).Distinct()
+			.SelectMany(s => LocalScenePersistenceService.MembersOf(s).Select(id => (Scene: s, Act: ArtistManager.Instance?.GetArtist(id))))
+			.Where(x => x.Act is { isActive: true, lifecycleStatus: ArtistLifecycleStatus.Active } && string.IsNullOrEmpty(x.Act.labelId)
+				&& LocalScenePersistenceService.SceneIdFor(x.Act.geography?.basePlaceId) == x.Scene && LocalScenePersistenceService.Present(x.Act, x.Scene, week) && !LocalSceneRoomService.AwayInWeek(x.Act, week))
+			.Select(x => x.Act).DistinctBy(a => a.artistId).ToList();
+	}
+
+	/// <summary>A local unsigned act: mostly ordinary ones, now and then a good one. No quota. <paramref name="calling"/>:
+	/// it came to the office, so it wants a deal (ActDisposition reads it hungry); otherwise a scout heard it in town.</summary>
+	private SimulatedArtist PickLocalAct(string tag, bool calling) {
 		var known = Field.WalkIns.Select(w => w.ArtistId).Concat(notebook.Select(n => n.Artist?.artistId)).ToHashSet();
-		string region = ArtistManager.ScoutingRegionKey(Label.homeRegion);
-		var pool = (ArtistManager.Instance?.GetUnsignedArtists() ?? new())
-			.Where(a => ArtistManager.ScoutingRegionKey(a.homeRegion) == region && !known.Contains(a.artistId))
+		int day = LocalSceneRoomService.Day(TimeManager.Instance.CurrentDate);
+		List<SimulatedArtist> From(IEnumerable<string> towns) => UnsignedActsIn(towns).Where(a => !known.Contains(a.artistId)
+			&& (!calling || ActDisposition.Read(a, Label, day, null).Kind == DealDisposition.Hungry)).ToList();
+		var away = ScenePlaceRegistry.PlayableInRegion(Label.homeRegion).Select(p => p.Id).Where(p => p != Label.homeCityId);
+		var local = calling && FieldUnit(tag + "|town") >= WalkInFromTown ? From(away) : From(new[] { Label.homeCityId });
+		if (local.Count == 0 && calling) local = From(ScenePlaceRegistry.PlayableInRegion(Label.homeRegion).Select(p => p.Id));
+		var pool = local
 			.Select(a => (Act: a, Read: ExecutionRead(a))).OrderByDescending(a => a.Read).ThenBy(a => a.Act.artistId, StringComparer.Ordinal).ToList();
 		if (pool.Count == 0) return null;
 		double roll = FieldUnit(tag + "|class"), within = FieldUnit(tag + "|pick");
@@ -747,7 +768,7 @@ public partial class PlayerDesk {
 		bool owner = AtHome && (!Office.Storefront || AtOfficeDesk);
 		bool tape = FieldUnit($"walkin-tape|{day}|{ordinal}") < (listener != null || desk || owner ? .8 : .25);
 		if (listener == null && !desk && !owner && !tape) { Field.MissedVisitors++; return; }
-		var artist = PickLocalAct($"walkin|{day}|{ordinal}");
+		var artist = PickLocalAct($"walkin|{day}|{ordinal}", true);
 		if (artist == null) return;
 		var visit = new OfficeWalkIn { Number = ++Field.WalkNumber, ArtistId = artist.artistId, Name = artist.stageName, Day = day, Minute = minute,
 			Tape = tape, ReceivedBy = listener?.Name ?? (desk ? OfficeEmployee.Person.Name : owner ? "you" : "nobody: a tape was under the door") };
@@ -765,7 +786,7 @@ public partial class PlayerDesk {
 		if (Label.cashReserves < 3f) return;
 		OfficeExpense(3f);
 		if (FieldUnit($"scout|{day}") >= .3 + scout.Skills[1] / 250.0) return;
-		var artist = PickLocalAct($"scout|{day}");
+		var artist = PickLocalAct($"scout|{day}", false);
 		if (artist == null) return;
 		var visit = new OfficeWalkIn { Number = ++Field.WalkNumber, ArtistId = artist.artistId, Name = artist.stageName, Day = day, Minute = 21 * 60,
 			Scouted = true, ReceivedBy = scout.Name };

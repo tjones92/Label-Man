@@ -79,7 +79,8 @@ public partial class PlayerDesk {
 	/// tomorrow. 0 when it isn't that kind of drive, or can't be finished tomorrow.</summary>
 	public int DriveTomorrowHours(int hours) {
 		if (ActiveMode != TransportMode.Car || hours <= MaxOvernightDriveHours || TimeManager.Instance is not { } clock) return 0;
-		int today = clock.MinutesRemainingWithOvertime / 60;
+		// Nobody plans to drive through the night: a long haul breaks at a motel by nine.
+		int today = (clock.NightStartHour * 60 - clock.CurrentHour * 60 - clock.CurrentMinute) / 60;
 		return today > 0 && hours > today && hours - today <= MaxOvernightDriveHours ? hours - today : 0;
 	}
 	private string roadNightTo;   // the town he is driving to while he sleeps on the way; only during the turn of that day
@@ -119,12 +120,33 @@ public partial class PlayerDesk {
 
 	internal (int Minutes, float Fare) ErrandTransitTo(string stopId) => IsAtTownStop(stopId) ? default : ErrandTransit;
 
-	/// <summary><see cref="Require"/> for an errand out of the office: the hours, the half-hour on the bus, and the fare if he can pay it.</summary>
-	private bool RequireErrand(string stopId, int hours, out string message) {
-		if (!Require(hours, out message)) return false;
+	/// <summary><see cref="Require"/> for an errand out of the office: the visit, the half-hour on the bus, and the fare if he can pay it.</summary>
+	/// <summary>Counters, front desks and business lines shut at nine, however late the label's own day runs, and keep
+	/// shut on Sundays and the big holidays.</summary>
+	private bool BusinessOpen(int minutes, out string message) {
+		if (!OpenToday(out message)) return false;
+		var clock = TimeManager.Instance;
+		bool open = clock == null || NowMinute + minutes <= clock.NightStartHour * 60;
+		message = open ? string.Empty : $"Closed for the night: nobody's there to see you after {clock.NightStartTime}. Try tomorrow.";
+		return open;
+	}
+
+	private bool OpenToday(out string message) {
+		message = string.Empty;
+		if (ShopDay(SceneDay)) return true;
+		message = PeriodHolidays.ClosedNote(LocalSceneRoomService.Date(SceneDay), bank: false).Trim();
+		if (message.Length == 0) message = "Closed Sundays.";
+		return false;
+	}
+
+	private bool RequireErrand(string stopId, int visit, out string message) {
+		// The night jocks are on past nine, so a station keeps the calendar but not the shops' closing hour.
+		if (GetStop(stopId)?.Kind == StopKind.Station && !OpenToday(out message)) return false;
+		if (!RequireMinutes(visit, out message)) return false;
 		var (minutes, fare) = ErrandTransitTo(stopId);
-		if (minutes > 0 && !(TimeManager.Instance?.CanAffordMinutes(hours * 60 + minutes) ?? false)) {
-			message = $"This takes {hours}h and the bus eats another {minutes} minutes -- it won't fit before the {TimeManager.Instance.HardStopTime} hard stop. It will be available tomorrow.";
+		if (GetStop(stopId)?.Kind is StopKind.Shop or StopKind.Op or StopKind.OneStop && !BusinessOpen(visit + minutes, out message)) return false;
+		if (minutes > 0 && !(TimeManager.Instance?.CanAffordMinutes(visit + minutes) ?? false)) {
+			message = $"This takes {TaskTime(visit)} and the bus eats another {minutes} minutes -- it won't fit before the {TimeManager.Instance.HardStopTime} hard stop. It will be available tomorrow.";
 			return false;
 		}
 		if (fare > 0f && Label.cashReserves < fare) {
@@ -135,9 +157,9 @@ public partial class PlayerDesk {
 		return true;
 	}
 
-	/// <summary><see cref="Spend"/> for an errand: the hours, then the bus's half-hour and the fare.</summary>
-	private void SpendErrand(string stopId, int hours) {
-		Spend(hours);
+	/// <summary><see cref="Spend"/> for an errand: the visit, then the bus's half-hour and the fare.</summary>
+	private void SpendErrand(string stopId, int visit) {
+		SpendMinutes(visit);
 		var (minutes, fare) = ErrandTransitTo(stopId);
 		if (minutes > 0) SpendMinutes(minutes);
 		if (fare > 0f) { Label.cashReserves -= fare; Label.monthlyExpenses += fare; }
@@ -169,7 +191,7 @@ public partial class PlayerDesk {
 		if (!AtHome) { message = "Cars are bought at the lot in town: get back to the office first."; return false; }
 		float price = CarPrice(fresh);
 		if (Label.cashReserves < price) { message = $"You're ${price - Label.cashReserves:N0} short of the ${price:N0}."; return false; }
-		return Require(CarDealingHours, out message);
+		return BusinessOpen(CarDealingHours * 60, out message) && Require(CarDealingHours, out message);
 	}
 
 	public bool BuyCar(bool fresh, out string message) {
@@ -264,7 +286,7 @@ public partial class PlayerDesk {
 		if (!AtHome) { message = "Every place it could be is in town: get back to the office first."; return false; }
 		float price = hunt.Price ?? (PoundTow + PoundPerMonth * PoundMonths());   // you pay what the window says, read or not
 		if (Label.cashReserves < price) { message = $"You're ${price - Label.cashReserves:N0} short of the ${price:N0} it takes."; return false; }
-		if (!Require(CarDealingHours, out message)) return false;
+		if (!BusinessOpen(CarDealingHours * 60, out message) || !Require(CarDealingHours, out message)) return false;
 		Spend(CarDealingHours);
 		if (price > 0f) { Label.cashReserves -= price; Label.monthlyExpenses += price; }
 		lien.CarRecovered = true;

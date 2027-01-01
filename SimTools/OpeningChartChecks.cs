@@ -9,15 +9,44 @@ internal static class OpeningChartChecks {
 		CheckChart("fresh", requirePreOpeningCatalog: true);
 		int year = TimeManager.Instance.CurrentDate.year;
 		foreach (var artist in ArtistManager.Instance.GetAllArtists()) {
+			if (artist.publicHistory != null) foreach (var entry in artist.publicHistory) {
+				if (entry.regionId != null) Require(SceneRegionAdapter.ToId(entry.regionId) == entry.regionId, "Noncanonical release region");
+				if (artist.openingArchetype == OpeningCareerArchetype.FormerStar && entry.peakPosition == 1)
+					Require(entry.year <= 1954, "Former star peaked after the cutoff");
+			}
 			if (!OpeningCareers.IsTeenIdolGenre(artist.formationPrimaryGenre)) continue;
 			Require(artist.formedYear >= year - 2 && artist.formedYear < year, $"{artist.artistId}: teen act outside the opening cohort");
 			if (artist.GetLeadSinger() is { } lead) Require(lead.GetAge(year) <= 26, $"{artist.artistId}: opening teen lead older than 26");
 		}
 		const string slotArg = "--opening-chart-slot=";
 		string slot = OS.GetCmdlineUserArgs().SingleOrDefault(a => a.StartsWith(slotArg, StringComparison.Ordinal))?[slotArg.Length..];
-		if (slot == null) return;
+		if (slot == null) {
+			CheckGenerators(year);
+			return;
+		}
 		Require(SaveGameService.Load(slot, out string message), message);
 		CheckChart(slot);
+	}
+
+	// Mutates only the disposable test world, after the opening assertions.
+	private static void CheckGenerators(int year) {
+		foreach (Genre genre in GenreDomains.Current) {
+			var trio = ArtistManager.Instance.GenerateArtist(ArtistType.Trio, genre, year, null);
+			Require(trio.members.Count == 3 && trio.members.Count(m => m.isBandLeader) == 1, $"Invalid trio for {genre}");
+			Require(trio.members.All(m => !string.IsNullOrEmpty(m.ethnicity)), $"Trio member without a background for {genre}");   // a mixed act may have several
+		}
+		var generator = new LabelGenerator();
+		for (int i = 0; i < 64; i++) {
+			var label = generator.GenerateSingleLabel(null, year, LabelTier.Small, legacyIdentity: true);
+			Require(label.foundedYear <= year, "Future label founding date");
+		}
+		var names = NameGenerator.Instance;
+		var checkpoint = names.CaptureContinuation();
+		string Draw() => names.GenerateLabelName(LabelArchetype.RegionalHustler, "Hart", "Detroit", year);
+		var expected = Enumerable.Range(0, 12).Select(_ => Draw()).ToList();
+		names.RestoreContinuation(checkpoint);
+		Require(expected.SequenceEqual(Enumerable.Range(0, 12).Select(_ => Draw())), "Label names diverged after rewind");
+		GD.Print("PROCEDURAL_GENERATION_CHECKS_PASS");
 	}
 
 	private static void CheckChart(string source, bool requirePreOpeningCatalog = false) {

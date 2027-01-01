@@ -449,8 +449,12 @@ public partial class PlayerDeskPanel {
 	private void StageOffers(PlayerDesk desk, PlayerDesk.LienSittingLive live) {
 		var lien = desk.Lien;
 		var p = desk.LienProfile;
-		StageHeading(lienStageActions, live.IsFloriaBuyout ? "PURCHASE OFFERS" : lien.IsReckoning ? "HOW DO YOU SETTLE IT" : "WHAT DO YOU OFFER HIM");
 		var opts = desk.LienSittingOptions(live);
+		// What he has just asked, above what you offer him; you can leave it unanswered.
+		if (live.Question != null) StageHeading(lienStageActions, "WHAT DO YOU TELL HIM");
+		foreach (var answer in opts.Where(o => o.verb is PlayerDesk.LienVerb.TellHim or PlayerDesk.LienVerb.TellHimNothing))
+			lienStageActions.AddChild(StageOption(desk, live, answer));
+		StageHeading(lienStageActions, live.IsFloriaBuyout ? "PURCHASE OFFERS" : lien.IsReckoning ? "HOW DO YOU SETTLE IT" : "WHAT DO YOU OFFER HIM");
 		if (live.IsFloriaBuyout) {
 			foreach (var offer in opts.Where(o => o.verb != PlayerDesk.LienVerb.WalkOut))
 				lienStageActions.AddChild(StageOption(desk, live, offer));

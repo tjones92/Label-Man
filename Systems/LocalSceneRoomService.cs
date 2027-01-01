@@ -16,7 +16,7 @@ public static partial class LocalSceneRoomService {
     private static readonly Dictionary<int, Dictionary<string, (float Hours, float Pay)>> backing = new();
     private static Dictionary<string, RoomBackingContinuationSaveData> restoringBacking, previousBacking;
     private static readonly Dictionary<string, int> actShows = new(StringComparer.Ordinal);
-    private static readonly Dictionary<(string ArtistId, Genre Genre, int Year), string> originalTitleCache = new();
+    private static readonly Dictionary<(string ArtistId, Genre Genre, int Year, int Index), string> originalTitleCache = new();
     private static ulong originalTitleSeed = ulong.MaxValue;
     private static SceneRoomSaveData State => state ??= new();
 
@@ -76,15 +76,19 @@ public static partial class LocalSceneRoomService {
         if (!standingByArtist.TryGetValue(row.ArtistId, out var list)) standingByArtist[row.ArtistId] = list = new();
         list.Add(row);
     }
-    public static bool Eligible(SimulatedArtist act, SceneRoomProfile room, int day) {
-        if (room == null || act == null || !LocalScenePersistenceService.Present(act, room.PlaceId, day / 7)) return false;
-        if (!SceneEcosystemService.AvailableAt(act.artistId, room.PlaceId, day)) return false;
+    public static bool Eligible(SimulatedArtist act, SceneRoomProfile room, int day) =>
+        CanAppear(act, room, day) && room.Plays(act.primaryGenre, Date(day).year);
+    /// <summary>With teen hops a room can stop putting a music on (a save made before them), and a night already booked still stands.</summary>
+    private static bool KeepsBooking(SimulatedArtist act, SceneRoomProfile room, int day) =>
+        SceneRoomProgrammes.TeenHops ? CanAppear(act, room, day) : Eligible(act, room, day);
+    /// <summary>Everything but the room's music: the act is in town, free, and has somebody to put on stage.</summary>
+    private static bool CanAppear(SimulatedArtist act, SceneRoomProfile room, int day) {
+        if (room == null || !InTown(act, room.PlaceId, day)) return false;
         // One body, one place: an act out on a tour plays no rooms at home.
         if (act.isPlayerOwned && PlayerDesk.Instance?.RoadBlock(act.artistId, day) != null) return false;
         int year = Date(day).year;
         if (year < room.FromYear || year > room.ThroughYear) return false;
-        GenreFamily family = GenreCatalog.Get(GenreCatalog.MapLegacy(act.primaryGenre, year)).Family;
-        return room.Families.Contains(family) && StagePeople(act).Length > 0;
+        return StagePeople(act).Length > 0;
     }
     private static string[] StagePeople(SimulatedArtist a) => a.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active)
         .Select(m => m.personId).Where(id => !string.IsNullOrEmpty(id)).Distinct().OrderBy(id => id, StringComparer.Ordinal).ToArray();
@@ -102,7 +106,7 @@ public static partial class LocalSceneRoomService {
         // A legacy save starts now, without inventing past performances or awards.
         int first = Math.Max(current, State.LastScheduledWeek + 1);
         int beforeBills = State.Bills.Count;
-        for (int week = first; week <= current + 1; week++) Schedule(week, today);
+        for (int week = first; week <= current + 1; week++) { RouteTours(week, today); Schedule(week, today); }
         bool added = State.Bills.Count > beforeBills;
         State.LastScheduledWeek = current + 1;
         State.Bills.RemoveAll(b => b.Day < current * 7 && b.Status != SceneBillStatus.Scheduled);
@@ -110,19 +114,36 @@ public static partial class LocalSceneRoomService {
         State.Bills.RemoveAll(b => b.Day < current * 7 && b.Status == SceneBillStatus.Scheduled && State.LastResolvedDay >= b.Day);
         return added;
     }
+    /// <summary>The world books its opening fortnight before the player's label exists, so its clubs keep the hours of a world nobody walks
+    /// around in (five o'clock) while every later week opens them at eight (<see cref="SceneRoomCatalog.HasNightHours"/>). A label founded before
+    /// anything has been played books the fortnight again. Keyed draws; the pre-rolled history stays.</summary>
+    public static void RebookOpeningForPlayer(GameDate date) {
+        if (!LocalScenes.Rooms || restoring || PlayerDesk.Instance?.ShowsFatigue != true || State.LastResolvedDay >= 0 ||
+            State.CompletedPerformances > 0 || State.Bills.Any(b => b.Status != SceneBillStatus.Scheduled)) return;
+        State.Bills.Clear(); State.Engagements.Clear();
+        State.LastScheduledWeek = Day(date) / 7 - 1;
+        State.OpenWork?.RemoveAll(o => o.Week > State.LastScheduledWeek); // Counted again with the new bills.
+        EnsureCalendar(date);
+    }
     // Floor, so a pre-rolled day before the start belongs to the term that ends at the start, not to term 0.
     private static int Term(int day) => day >= 0 ? day / 91 : (day - 90) / 91;
     /// <param name="asOfDay">Pre-roll only: book the past with the world as it stands on this day (see Prewarm).</param>
     private static void Schedule(int week, int earliestDay, int? asOfDay = null) {
         bool cacheReads = StartupCaches.Enabled;
         standardsBases.Clear();
+        heardWeights.Clear();
         ulong currentSeed = LocalSceneIdentityService.KeyedSeed;
         if (originalTitleSeed != currentSeed) { originalTitleCache.Clear(); originalTitleSeed = currentSeed; }
         var billed = cacheReads ? State.Bills.Select(b => (b.RoomId, b.Day)).ToHashSet() : null;
         var lineups = new Dictionary<string, string[]>(StringComparer.Ordinal);
         var setPools = new Dictionary<(SimulatedArtist Artist, int Year), SongComposition[]>();
         var presence = new Dictionary<(SimulatedArtist Artist, string Place, int Day), bool>();
-        var families = new Dictionary<(SimulatedArtist Artist, int Year), GenreFamily>();
+        // What each room plays that year, by genre: asked once per room, not per act.
+        var plays = new Dictionary<(string Room, Genre Genre, int Year), bool>();
+        bool RoomPlays(SceneRoomProfile room, Genre genre, int year) {
+            if (!plays.TryGetValue((room.Id, genre, year), out bool yes)) plays.Add((room.Id, genre, year), yes = room.Plays(genre, year));
+            return yes;
+        }
         var engagementsByRoom = State.Engagements.GroupBy(e => e.RoomId)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
         string[] PeopleFor(SimulatedArtist act) {
@@ -135,25 +156,19 @@ public static partial class LocalSceneRoomService {
             if (act == null || room == null) return false;
             var presenceKey = (act, room.PlaceId, day);
             if (!presence.TryGetValue(presenceKey, out bool present)) {
-                present = LocalScenePersistenceService.Present(act, room.PlaceId, day / 7) &&
-                    SceneEcosystemService.AvailableAt(act.artistId, room.PlaceId, day);
+                present = InTown(act, room.PlaceId, day);
                 presence.Add(presenceKey, present);
             }
             if (!present) return false;
             int year = Date(day).year;
             if (year < room.FromYear || year > room.ThroughYear) return false;
-            var familyKey = (act, year);
-            if (!families.TryGetValue(familyKey, out var family)) {
-                family = GenreCatalog.Get(GenreCatalog.MapLegacy(act.primaryGenre, year)).Family;
-                families.Add(familyKey, family);
-            }
-            return room.Families.Contains(family) && PeopleFor(act).Length > 0;
+            return RoomPlays(room, act.primaryGenre, year) && PeopleFor(act).Length > 0;
         }
-        // A town's acts that can take the stage on a day, with their family that year: what EligibleForRoom tests,
-        // less the room's own years and families. Every room in the town reads the one list, in MembersOf order.
+        // A town's acts that can take the stage on a day, with their genre: what EligibleForRoom tests,
+        // less the room's own years and programme. Every room in the town reads the one list, in MembersOf order.
         // Presence is weekly, so the town's present acts are found once per week and each day only drops the acts
         // whose planned move has begun (the departures snapshot; scheduling moves no one).
-        var townActs = new Dictionary<(string Place, int Day), (SimulatedArtist Act, GenreFamily Family)[]>();
+        var townActs = new Dictionary<(string Place, int Day), SimulatedArtist[]>();
         var townWeekActs = new Dictionary<(string Place, int Week), SimulatedArtist[]>();
         var departures = cacheReads ? SceneEcosystemService.PlannedDepartures() : null;
         SimulatedArtist[] MembersForRoom(SceneRoomProfile room, int day) {
@@ -165,26 +180,21 @@ public static partial class LocalSceneRoomService {
                     var stage = new List<SimulatedArtist>();
                     foreach (string artistId in LocalScenePersistenceService.MembersOf(room.PlaceId)) {
                         var candidate = ArtistManager.Instance.GetArtist(artistId);
-                        if (candidate != null && LocalScenePersistenceService.Present(candidate, room.PlaceId, day / 7) &&
+                        if (candidate != null && !AwayInWeek(candidate, week) && LocalScenePersistenceService.Present(candidate, room.PlaceId, day / 7) &&
                             PeopleFor(candidate).Length > 0) stage.Add(candidate);
                     }
                     townWeekActs.Add((room.PlaceId, day / 7), present = stage.ToArray());
                 }
-                var list = new List<(SimulatedArtist, GenreFamily)>(present.Length);
+                var list = new List<SimulatedArtist>(present.Length);
                 foreach (var act in present) {
                     if (act.artistId != null && departures.TryGetValue(act.artistId, out int departure) && day >= departure) continue;
-                    var familyKey = (act, year);
-                    if (!families.TryGetValue(familyKey, out var family)) {
-                        family = GenreCatalog.Get(GenreCatalog.MapLegacy(act.primaryGenre, year)).Family;
-                        families.Add(familyKey, family);
-                    }
-                    list.Add((act, family));
+                    list.Add(act);
                 }
                 townActs.Add((room.PlaceId, day), acts = list.ToArray());
             }
             if (year < room.FromYear || year > room.ThroughYear) return Array.Empty<SimulatedArtist>();
             var members = new List<SimulatedArtist>(acts.Length);
-            foreach (var (act, family) in acts) if (room.Families.Contains(family)) members.Add(act);
+            foreach (var act in acts) if (RoomPlays(room, act.primaryGenre, year)) members.Add(act);
             return members.ToArray();
         }
         var reservations = new HashSet<(int Day, int Hour, string Person)>();
@@ -194,6 +204,7 @@ public static partial class LocalSceneRoomService {
         var actSets = new Dictionary<(int Day, string Id), List<DaySet>>();
         var personSets = new Dictionary<(int Day, string Id), List<DaySet>>();
         bool doubles = LocalScenes.DoubleRooms, workingWeek = LocalScenes.DayJobs || doubles;
+        var visits = VisitsIn(week);
         bool playerNight = !asOfDay.HasValue && PlayerDesk.Instance?.ShowsFatigue == true;
         void Track(SceneBill b, SceneAppearance slot) {
             AddDaySet(actSets, (b.Day, slot.ArtistId), new(b.RoomId, slot.ArtistId, slot.StartHour, slot.EndHour, false));
@@ -229,6 +240,8 @@ public static partial class LocalSceneRoomService {
             }
             foreach (var room in SceneRoomCatalog.RoomsByDayOfWeek(dow)) {
                 if (cacheReads ? billed.Contains((room.Id, day)) : State.Bills.Any(b => b.RoomId == room.Id && b.Day == day)) continue;
+                // A young coffeehouse is dark that night, unless a night was promised before its hours changed.
+                if (!SceneLiveEconomics.OpenOn(room, date) && !(HasBookings && State.Bookings.Any(b => b.RoomId == room.Id && b.Day == day && b.Status == SceneBillStatus.Scheduled))) continue;
                 string id = $"{room.Id}:{day}";
                 int slots = SceneEcosystemService.Slots(room, day);
                 int opening = playerNight && SceneRoomCatalog.HasNightHours(room, dow)
@@ -236,11 +249,12 @@ public static partial class LocalSceneRoomService {
                 // A funded program's extra set runs past the room's usual close.
                 var bill = new SceneBill { Id = id, RoomId = room.Id, Day = day, Year = date.year,
                     StartHour = opening, EndHour = Math.Max(room.CloseHour, opening + slots) };
-                var members = asOfDay.HasValue ? EligibleBefore(room, day, asOfDay.Value) : MembersForRoom(room, day);
+                var members = asOfDay.HasValue ? AtHomeThen(EligibleBefore(room, day, asOfDay.Value), week) : MembersForRoom(room, day);
                 int term = Term(day);
                 if (!engagementsByRoom.TryGetValue(room.Id, out var roomEngagements))
                     engagementsByRoom.Add(room.Id, roomEngagements = new());
                 SurrenderNationalEngagements(roomEngagements, day);
+                if (SceneRoomProgrammes.TeenHops) EndMisfitEngagements(room, roomEngagements, day);
                 regularIds.Clear();
                 for (int i = 0; i < roomEngagements.Count; i++) {
                     var e = roomEngagements[i];
@@ -253,15 +267,22 @@ public static partial class LocalSceneRoomService {
                     for (int i = firstNewEngagement; i < State.Engagements.Count; i++) roomEngagements.Add(State.Engagements[i]);
                 }
                 engaged?.UnionWith(regularIds);
-                var candidates = rotation ? NightOrder(room, day, members, regularIds, asOfDay.HasValue) : members.OrderBy(a => regularIds.Contains(a.artistId) ? 0 : 1)
+                List<Visit> visiting = null;
+                visits?.TryGetValue((room.Id, day), out visiting);
+                bool regularHome = visiting != null && members.Any(a => regularIds.Contains(a.artistId));
+                var drawOf = visiting == null ? null : DrawOf(room, day, slots, visiting, regularHome);
+                var candidates = rotation ? NightOrder(room, day, members, regularIds, asOfDay.HasValue, () => drawOf == null ? bill.Appearances.Count : drawOf(bill.Appearances.Count)) : members.OrderBy(a => regularIds.Contains(a.artistId) ? 0 : 1)
                     .ThenBy(a => Draw($"engagement|{room.Id}|{term}|{a.artistId}"))
                     .ThenBy(a => a.artistId, StringComparer.Ordinal);
                 if (HasBookings) candidates = WithBookedActs(room, day, candidates, regularIds);   // early-game §6.3; never in AI-only worlds
+                if (visiting != null)
+                    candidates = WithVisitors(room, day, slots, candidates, visiting, regularHome, drawOf, () => bill.Appearances.Count);
                 foreach (var act in candidates) {
                     if (bill.Appearances.Count == slots) break;
+                    Visit visit = visiting?.Find(v => v.Act == act);
                     bool fullTime = workingWeek && FullTime(act, engaged);
                     // A day-job act plays weekends (WorkingWeek).
-                    if (!FitsWorkingWeek(act, room, day, fullTime)) continue;
+                    if (visit == null && !FitsWorkingWeek(act, room, day, fullTime)) continue;
                     string[] people = PeopleFor(act);
                     // Rotation books the top of the bill first, so it fills the night from the closing set back.
                     int hour = rotation ? opening + slots - 1 - bill.Appearances.Count : opening + bill.Appearances.Count;
@@ -282,7 +303,8 @@ public static partial class LocalSceneRoomService {
                         ? SceneHouseBandService.Pick(room, act, day, hour, people, personPlaces, reservations, HouseShows) : null;
                     bill.Appearances.Add(new() { ArtistId = act.artistId, PersonIds = people.ToList(), StartHour = hour, EndHour = hour + 1,
                         Role = bill.Appearances.Count == 0 ? "opening set" : "closing set", Residency = regular,
-                        Set = asOfDay.HasValue ? new() : SetFor(act, id, date.year, setPools), BackingPersonIds = backers?.Count > 0 ? backers : null });
+                        Set = asOfDay.HasValue ? new() : SetFor(act, id, date.year, setPools), BackingPersonIds = backers?.Count > 0 ? backers : null,
+                        Visitor = visit != null ? true : null, Headliner = visit?.Headline == true ? true : null });
                     actPlaces[(day, act.artistId)] = room.Id;
                     foreach (string person in people) { reservations.Add((day, hour, person)); personPlaces[(day, person)] = room.Id; }
                     if (backers != null)
@@ -291,9 +313,17 @@ public static partial class LocalSceneRoomService {
                     if (doubles && actSets.TryGetValue((day, act.artistId), out var earlier) && earlier.Any(x => x.RoomId != room.Id))
                         foreach (string person in people) personPlaces[(day, person)] = SecondRoom;
                 }
+                if (RoadDiary && rotation && room.IsPerformance) CountOpenWork(bill, room, week, slots, asOfDay, drawOf, members, a =>
+                    !actPlaces.ContainsKey((day, a.artistId)) && FitsWorkingWeek(a, room, day, workingWeek && FullTime(a, engaged)));
+                if (visiting != null) RegularOpens(bill, day, actSets);
                 if (rotation) {
                     // Filled from the top of the bill back: close any gap at the start, then list in running order.
                     int shift = slots - bill.Appearances.Count;
+                    // But an act coming from another room keeps its hour to cross town.
+                    if (doubles && shift > 0) foreach (var slot in bill.Appearances)
+                        if (actSets.TryGetValue((day, slot.ArtistId), out var played))
+                            foreach (var set in played.Where(x => x.RoomId != room.Id && x.End <= slot.StartHour))
+                                shift = Math.Min(shift, Math.Max(0, slot.StartHour - set.End - TravelHours));
                     foreach (var slot in bill.Appearances) { slot.StartHour -= shift; slot.EndHour -= shift; }
                     bill.Appearances = bill.Appearances.OrderBy(a => a.StartHour).ToList();
                     for (int i = 0; i < bill.Appearances.Count; i++)
@@ -312,16 +342,12 @@ public static partial class LocalSceneRoomService {
                 int drawing = rotation ? Math.Min(2, bill.Appearances.Count) : bill.Appearances.Count;
                 double standingDraw = rotation && bill.Appearances.Count > 0 ? .01 * prior * drawing / bill.Appearances.Count : .01 * prior;
                 // Followers in the room's region come to see their act (CelebrityFanbaseDesign.md §2.4; causal only, else 0).
-                int followers = 0;
-                if (MediaFollowerDemand.Causal && ScenePlaceRegistry.Get(room.PlaceId)?.MarketRegionId is string fanRegion)
-                    foreach (var slot in bill.Appearances) {
-                        if (BandLife.LiveFans && ArtistManager.Instance?.GetArtist(slot.ArtistId) is { isPlayerOwned: true } mine && PlayerDesk.Instance is { } desk) {
-                            var turnout = desk.LiveTurnout(mine, room.PlaceId, LiveAudience.Of(room.Kind), day);
-                            followers += turnout.Came + turnout.Friends;
-                        } else followers += MediaAtmosphereService.FollowerLiveHeads(slot.ArtistId, fanRegion);
-                    }
+                int followers = FollowersFor(bill, room);
+                GameDate billDate = Date(day);
+                float venueSeason = MarketSeasonality.GetVenueAttendanceMultiplier(billDate.year, billDate.month, liveTick: true);
                 bill.ExpectedAudience = bill.Appearances.Count == 0 ? 0 : Math.Min(bill.Capacity,
-                    (int)(bill.Capacity * (.30 + .15 * drawing + standingDraw)) + followers);
+                    Math.Max(0, (int)(bill.Capacity * (.30 + .15 * drawing + standingDraw) * venueSeason) + followers));
+                if (visiting != null) ExpectName(bill, venueSeason, week);
                 if (HasBookings) PlaceBookings(bill, room);
                 State.Bills.Add(bill);
                 billed?.Add((room.Id, day));
@@ -340,29 +366,72 @@ public static partial class LocalSceneRoomService {
             }
         }
     }
+    private static int FollowersFor(SceneBill bill, SceneRoomProfile room) {
+        if (!MediaFollowerDemand.Causal || ScenePlaceRegistry.Get(room.PlaceId)?.MarketRegionId is not string fanRegion) return 0;
+        int followers = 0;
+        foreach (var slot in bill.Appearances) {
+            if (BandLife.LiveFans && ArtistManager.Instance?.GetArtist(slot.ArtistId) is { isPlayerOwned: true } mine && PlayerDesk.Instance is { } desk) {
+                var turnout = desk.LiveTurnout(mine, room.PlaceId, LiveAudience.Of(room.Kind), bill.Day);
+                followers += turnout.Came + turnout.Friends;
+            } else followers += MediaAtmosphereService.FollowerLiveHeads(slot.ArtistId, fanRegion);
+        }
+        return followers;
+    }
+    /// <summary>World creation only: the opening calendar is drawn before the acts' followings exist, so its crowds are missing
+    /// them. Called once, right after the followings are made.</summary>
+    public static void CountOpeningFollowers() {
+        if (!LocalScenes.Rooms || restoring) return;
+        foreach (var bill in State.Bills.Where(b => b.Status == SceneBillStatus.Scheduled && b.Appearances.Count > 0))
+            if (SceneRoomCatalog.Get(bill.RoomId) is { } room)
+                bill.ExpectedAudience = Math.Min(bill.Capacity, bill.ExpectedAudience + FollowersFor(bill, room));
+    }
     // The genre-and-family standards in effect for a year, first copy of each songId in catalogue order.
     // Shared by every act of that genre in one scheduling pass (cleared by Schedule; the count check
     // also catches a catalogue that grows mid-pass). Filtering per act after deduplicating keeps the
     // same songs only when a repeated songId is the same object, so any other catalogue returns null
     // and the caller uses the original per-act filter.
-    private static readonly Dictionary<(Genre, GenreFamily, int), (int Genre, int Family, SongComposition[] Songs)> standardsBases = new();
+    private static readonly Dictionary<(Genre, GenreFamily, int), (int Genre, int Family, int Extra, SongComposition[] Songs)> standardsBases = new();
+    private static int LiveCoverFallbackCount(Genre genre) {
+        int count = CompositionCatalogService.GetCoverableHitsForGenre(genre).Count;
+        foreach (GenreFamily src in SongMaterialSelectionService.CoverSourceFamilies(genre))
+            count += CompositionCatalogService.GetStandardsForFamily(src).Count + CompositionCatalogService.GetCoverableHitsForFamily(src).Count;
+        return count;
+    }
+    private static IEnumerable<SongComposition> LiveCoverFallback(Genre genre) {
+        foreach (var s in CompositionCatalogService.GetCoverableHitsForGenre(genre)) yield return s;
+        foreach (GenreFamily src in SongMaterialSelectionService.CoverSourceFamilies(genre)) {
+            foreach (var s in CompositionCatalogService.GetStandardsForFamily(src)) yield return s;
+            foreach (var s in CompositionCatalogService.GetCoverableHitsForFamily(src)) yield return s;
+        }
+    }
     private static SongComposition[] StandardsBasis(Genre genre, GenreFamily family, int year) {
         var byGenre = CompositionCatalogService.GetStandardsForGenre(genre);
         var byFamily = CompositionCatalogService.GetStandardsForFamily(family);
-        if (standardsBases.TryGetValue((genre, family, year), out var hit) && hit.Genre == byGenre.Count && hit.Family == byFamily.Count)
+        if (standardsBases.TryGetValue((genre, family, year), out var hit) && hit.Genre == byGenre.Count && hit.Family == byFamily.Count &&
+            (hit.Extra < 0 || hit.Extra == LiveCoverFallbackCount(genre)))
             return hit.Songs;
         var first = new Dictionary<string, SongComposition>(byGenre.Count + byFamily.Count, StringComparer.Ordinal);
         var songs = new List<SongComposition>();
         bool sameObjects = true;
-        foreach (var source in new[] { byGenre, byFamily })
+        void AddSource(IEnumerable<SongComposition> source) {
             foreach (var s in source) {
                 if (s == null || s.originYear > year) continue;
                 if (s.songId == null) { sameObjects = false; continue; }
                 if (first.TryGetValue(s.songId, out var earlier)) { sameObjects &= ReferenceEquals(earlier, s); continue; }
                 first.Add(s.songId, s); songs.Add(s);
             }
+        }
+        AddSource(byGenre);
+        AddSource(byFamily);
+        int extra = -1;
+        // Genres with no primary standards (e.g. early Rock & Roll) fall back to coverable hits and source families
+        // so live bills don't collapse to 0- or 1-song sets.
+        if (songs.Count < 4) {
+            extra = LiveCoverFallbackCount(genre);
+            AddSource(LiveCoverFallback(genre));
+        }
         var result = sameObjects ? songs.ToArray() : null;
-        standardsBases[(genre, family, year)] = (byGenre.Count, byFamily.Count, result);
+        standardsBases[(genre, family, year)] = (byGenre.Count, byFamily.Count, extra, result);
         return result;
     }
     private static List<SceneSetSong> SetFor(SimulatedArtist artist, string bill, int year,
@@ -371,34 +440,53 @@ public static partial class LocalSceneRoomService {
         // within this one scheduling pass; each bill still draws its own order.
         var key = (artist, year);
         ulong prefix = LocalSceneIdentityService.AppendAssignment(LocalSceneIdentityService.BeginAssignment(LocalSceneIdentityService.KeyedSeed), $"room-v1|set|{bill}|{artist.artistId}|".AsSpan());
+        double Keyed(string tag) => LocalSceneIdentityService.FinishAssignment(LocalSceneIdentityService.AppendAssignment(prefix, tag.AsSpan()));
+        // Four to seven numbers; how many are their own goes with their writing and their genre's habit.
+        int size = MinSetSongs + (int)(Keyed("size") * (MaxSetSongs - MinSetSongs + 1));
+        int originals = artist.songwritingAbility > .3f ? Math.Clamp(LiveRepertoire.OriginalCount(artist, year, size), 1, size - 1) : 0;
+        int covers = size - originals;
         SongComposition[] picked = null;
         if (!pools.TryGetValue(key, out var pool)) {
             GenreFamily family = GenreCatalog.Get(GenreCatalog.MapLegacy(artist.primaryGenre, year)).Family;
             var basis = StandardsBasis(artist.primaryGenre, family, year);
             // Most acts can play most of the pool live, so draw straight from it and skip what they can't play; the
             // filtered pool is built (and kept for the pass) only when the draw keeps missing.
-            if (basis != null) picked = KeyedEligibleSample(basis, 3, prefix, artist);
+            if (basis != null) picked = KeyedEligibleSample(basis, covers, prefix, artist);
             if (picked == null) {
-                pool = basis != null ? basis.Where(s => LiveRepertoire.EligibleLive(s, artist)).ToArray()
-                    : CompositionCatalogService.GetStandardsForGenre(artist.primaryGenre)
-                    .Concat(CompositionCatalogService.GetStandardsForFamily(family))
-                    .Where(s => s != null && s.originYear <= year && LiveRepertoire.EligibleLive(s, artist))
-                    .DistinctBy(s => s.songId).ToArray();
+                if (basis != null) {
+                    pool = basis.Where(s => LiveRepertoire.EligibleLive(s, artist)).ToArray();
+                } else {
+                    var direct = CompositionCatalogService.GetStandardsForGenre(artist.primaryGenre)
+                        .Concat(CompositionCatalogService.GetStandardsForFamily(family))
+                        .Where(s => s != null && s.originYear <= year && LiveRepertoire.EligibleLive(s, artist))
+                        .DistinctBy(s => s.songId).ToList();
+                    if (direct.Count < MaxSetSongs)
+                        direct = direct.Concat(LiveCoverFallback(artist.primaryGenre)
+                            .Where(s => s != null && s.originYear <= year && LiveRepertoire.EligibleLive(s, artist)))
+                            .DistinctBy(s => s.songId).ToList();
+                    pool = direct.ToArray();
+                }
                 pools.Add(key, pool);
             }
         }
-        var songs = (picked ?? KeyedSample(pool, 3, prefix))
+        var songs = (picked ?? KeyedSample(pool, covers, prefix))
             .Select(s => new SceneSetSong { SongId = s.songId, Title = s.title, Genre = s.primaryGenre, ContentContext = s.contentContext }).ToList();
-        if (artist.songwritingAbility > .3f) {
-            var titleKey = (artist.artistId, artist.primaryGenre, year);
+        // Their own numbers go wherever they like in the running order, not always first.
+        for (int i = 0; i < originals; i++) {
+            var titleKey = (artist.artistId, artist.primaryGenre, year, i);
             if (!originalTitleCache.TryGetValue(titleKey, out string title)) {
-                title = OriginalTitle(artist, year);
+                title = OriginalTitle(artist, year, i);
                 if (NameGenerator.Instance != null) originalTitleCache[titleKey] = title;
             }
-            songs.Insert(0, new() { Title = title, Genre = artist.primaryGenre, Original = true });
+            songs.Insert(Math.Min(songs.Count, (int)(Keyed("at|" + i) * (songs.Count + 1))), new() { Title = title, Genre = artist.primaryGenre, Original = true });
         }
-        return songs.Take(3).ToList();
+        return songs;
     }
+    private const int MinSetSongs = 4, MaxSetSongs = 7;
+    /// <summary>What a number on a set is called: their own, a standard everybody plays, or a cover of somebody's record.
+    /// One rule for the club, the notebook and the songbook.</summary>
+    internal static string SetSongTag(SceneSetSong song, int year) => song.Original ? "their own"
+        : string.IsNullOrEmpty(song.SongId) || CompositionCatalogService.GetSong(song.SongId)?.EstablishedAsOf(year) != false ? "standard" : "cover";
     /// <summary>A bill's covers: <paramref name="count"/> songs drawn uniformly without replacement, keyed on the bill and act.
     /// It used to rank the whole pool by a keyed hash and keep the lowest three, which is the same uniform draw but hashed
     /// every standard in the genre and family per bill (a 1969 pool runs to thousands). This draws only the indices.</summary>
@@ -509,7 +597,7 @@ public static partial class LocalSceneRoomService {
                 for (int pi = 0; pi < slot.PersonIds.Count; pi++)
                     Account(slot.ArtistId, slot.PersonIds[pi], bill.Year).StageHours += slotHours;
                 MusicianWorkService.CreditSet(act, slot.PersonIds, slotHours, slot.Residency, bill.Day, bill.Year,
-                    room.Kind is SceneRoomKind.Club or SceneRoomKind.Roadhouse);
+                    room.Kind is SceneRoomKind.Club or SceneRoomKind.Roadhouse or SceneRoomKind.TeenHop);
                 if (slot.BackingPersonIds != null) {
                     slot.BackingPersonIds.RemoveAll(p => ArtistManager.Instance.GetMusician(p)?.lifeState != MemberLifeState.Active);
                     for (int bpi = 0; bpi < slot.BackingPersonIds.Count; bpi++) {
@@ -566,7 +654,8 @@ public static partial class LocalSceneRoomService {
                 int band = slot.PersonIds.Count + (slot.BackingPersonIds?.Count ?? 0);
                 // A night the player's label booked: its commission comes out of the act's fee once, before the split.
                 float share = (slot.Fee - (HasBookings ? TakeBookingCommission(bill, slot) : 0f)) / band;
-                for (int i = 0; i < slot.PersonIds.Count; i++) Account(slot.ArtistId, slot.PersonIds[i], bill.Year).FeeShare += share;
+                // A visitor's road fee is its pay (AiTouringService): the room's money for its set goes to no one twice.
+                if (slot.Visitor != true) for (int i = 0; i < slot.PersonIds.Count; i++) Account(slot.ArtistId, slot.PersonIds[i], bill.Year).FeeShare += share;
                 if (slot.BackingPersonIds != null)
                     for (int i = 0; i < slot.BackingPersonIds.Count; i++) {
                         string person = slot.BackingPersonIds[i];
@@ -578,12 +667,11 @@ public static partial class LocalSceneRoomService {
         }
     }
     private static bool EligibleWithPeople(SimulatedArtist act, SceneRoomProfile room, int day, int year, string[] people) {
-        if (room == null || act == null || !LocalScenePersistenceService.Present(act, room.PlaceId, day / 7)) return false;
-        if (!SceneEcosystemService.AvailableAt(act.artistId, room.PlaceId, day)) return false;
+        if (room == null || !InTown(act, room.PlaceId, day)) return false;
         if (act.isPlayerOwned && PlayerDesk.Instance?.RoadBlock(act.artistId, day) != null) return false;
         if (year < room.FromYear || year > room.ThroughYear) return false;
-        GenreFamily family = GenreCatalog.Get(GenreCatalog.MapLegacy(act.primaryGenre, year)).Family;
-        return room.Families.Contains(family) && people.Length > 0;
+        // A night already booked still stands if the room has since stopped putting that music on (KeepsBooking).
+        return (SceneRoomProgrammes.TeenHops || room.Plays(act.primaryGenre, year)) && people.Length > 0;
     }
     /// <summary>Attribute real work inside the existing annual allowance. The band owner alone applies
     /// fatigue/growth. Excess observed work is exposed for later calibration, never silently added twice.</summary>
@@ -596,17 +684,25 @@ public static partial class LocalSceneRoomService {
     public sealed class RoomYear {
         public string RoomId; public int Year, Capacity, Bills, Sets, Attendance, PlayerNights;
         public float Admission, Receipts, ActPay;
+        public int Visitors, Names, NamesWithLocal;
+        public readonly Dictionary<SceneRoomProgrammes.Music, int> ByMusic = new();
     }
     private static readonly Dictionary<(string RoomId, int Year), RoomYear> roomYears = new();
     public static IReadOnlyCollection<RoomYear> RoomYears => roomYears.Values;
+    /// <summary>Sets every open night had room for, dark nights included. Diagnostics only, like RoomYears.</summary>
+    public static readonly Dictionary<(string RoomId, int Year), int> OfferedSets = new();
     private static void RecordRoomYear(SceneRoomProfile room, SceneBill bill, List<SceneAppearance> performed) {
+        if (room?.IsPerformance == true) OfferedSets[(room.Id, bill.Year)] = OfferedSets.GetValueOrDefault((room.Id, bill.Year)) + SceneEcosystemService.Slots(room, bill.Day);
         if (room == null || !room.IsPerformance || performed.Count == 0) return;
         var key = (room.Id, bill.Year);
         if (!roomYears.TryGetValue(key, out var row)) roomYears[key] = row = new() { RoomId = room.Id, Year = bill.Year,
             Capacity = CapacityOf(bill), Admission = SceneLiveEconomics.Admission(room, bill.Year) };
+        if (performed.Exists(a => a.Headliner == true)) { row.Names++; if (performed.Exists(a => a.Visitor != true)) row.NamesWithLocal++; }
         row.Bills++; row.Sets += performed.Count; row.Attendance += bill.Attendance; row.Receipts += bill.GrossReceipts;
         for (int i = 0; i < performed.Count; i++) {
             var slot = performed[i];
+            if (slot.Visitor == true) row.Visitors++;
+            if (SceneRoomProgrammes.Of(ArtistManager.Instance?.GetArtist(slot.ArtistId)?.primaryGenre ?? default, bill.Year) is { } music) row.ByMusic[music] = row.ByMusic.GetValueOrDefault(music) + 1;
             row.ActPay += slot.Fee; row.PlayerNights += slot.PersonIds.Count + (slot.BackingPersonIds?.Count ?? 0);
         }
     }
@@ -624,7 +720,8 @@ public static partial class LocalSceneRoomService {
         // Standing before this bill: a slot already resolved in this bill has been counted once.
         int Prior(SceneAppearance a) => standing.TryGetValue(StandingKey(bill.RoomId, a.ArtistId), out var s)
             ? Math.Min(12, Math.Max(0, s.Shows - (a.Status == SceneBillStatus.Performed ? 1 : 0))) : 0;
-        double Share(SceneAppearance a) => scale * (.15 + .01 * Prior(a));
+        // Most of a full house on a name's night came for the name.
+        double Share(SceneAppearance a) => a.Headliner == true ? NameShare : scale * (.15 + .01 * Prior(a));
         double total = .30;
         for (int i = 0; i < bill.Appearances.Count; i++) total += Share(bill.Appearances[i]);
         int capacity = CapacityOf(bill);
@@ -717,6 +814,12 @@ public static partial class LocalSceneRoomService {
             (b.Day < day || b.Day == day && b.EndHour * 60 <= minute) &&
             b.Appearances.Any(a => a.ArtistId == artistId && a.Status == SceneBillStatus.Performed))
         .OrderByDescending(b => b.Day).ThenByDescending(b => b.EndHour).ThenBy(b => b.Id, StringComparer.Ordinal).FirstOrDefault());
+    /// <summary>The hour a room shuts on this day: midnight on a club's late night, otherwise its posted close. Anyone
+    /// you talk to in the room is there until then.</summary>
+    internal static int CloseHourOn(SceneRoomProfile room, int day) {
+        var bill = state?.Bills.FirstOrDefault(b => b.RoomId == room.Id && b.Day == day && b.Status != SceneBillStatus.Cancelled);
+        return bill == null ? room.CloseHour : SceneRoomCatalog.ClosingHour(room, bill);
+    }
     public static SceneBill Bill(string id) => Copy(state?.Bills.FirstOrDefault(b => b.Id == id));
     /// <summary>Checks only: change the lineup of up to <paramref name="count"/> of a bill's still-scheduled sets, as if a
     /// member had left since booking. Nothing is cancelled here; the clock's own resolution finds the mismatch and cancels
@@ -737,14 +840,15 @@ public static partial class LocalSceneRoomService {
         var canonical = State.Bills.FirstOrDefault(b => b.Id == bill.Id);
         var room = SceneRoomCatalog.Get(canonical?.RoomId);
         return Array.AsReadOnly((canonical?.Appearances ?? new()).Where(s => s.Status != SceneBillStatus.Cancelled && s.EndHour > (fromHour ?? bill.StartHour) && s.StartHour < (throughHour ?? bill.EndHour) && StagePeople(ArtistManager.Instance.GetArtist(s.ArtistId) ?? new SimulatedArtist()).SequenceEqual(s.PersonIds))
-            .Select(s => ArtistManager.Instance.GetArtist(s.ArtistId)).Where(a => Eligible(a, room, bill.Day)).ToArray());
+            .Select(s => ArtistManager.Instance.GetArtist(s.ArtistId)).Where(a => KeepsBooking(a, room, bill.Day)).ToArray());
     }
     /// <summary>Read existing future facts. Unlike Calendar, this never ensures or advances a schedule.</summary>
     // Pure read: do not create state or schedule while examining a potential move.
     internal static bool HasFutureCommitment(string artistId, int day) =>
         state?.Bills.Any(b => b.Day >= day && b.Status == SceneBillStatus.Scheduled &&
             b.Appearances.Any(a => a.ArtistId == artistId && a.Status == SceneBillStatus.Scheduled)) == true ||
-        state?.Engagements.Any(e => e.ArtistId == artistId && e.ThroughDay >= day) == true;
+        state?.Engagements.Any(e => e.ArtistId == artistId && e.ThroughDay >= day) == true ||
+        OnRoadAfter(artistId, day);
 
     internal static (int Slots, int BookedSlots, int BookedActs, int RecurringActs) ObserveWeekCapacity(string placeId, int week) {
         var rooms = SceneRoomCatalog.All.Where(r => r.PlaceId == placeId && r.IsPerformance).ToArray();
@@ -753,7 +857,7 @@ public static partial class LocalSceneRoomService {
         int slots = rooms.Sum(r => Enumerable.Range(week * 7, 7).Sum(day => {
             var date = Date(day);
             return date <= GameDate.EndDate && date.year >= r.FromYear && date.year <= r.ThroughYear
-                && SceneLiveEconomics.OpenOn(r, date.DayOfWeek) ? SceneEcosystemService.Slots(r, day) : 0;
+                && SceneLiveEconomics.OpenOn(r, date) ? SceneEcosystemService.Slots(r, day) : 0;
         }));
         var booked = (state?.Bills ?? new()).Where(b => roomIds.Contains(b.RoomId) && b.Day / 7 == week)
             .SelectMany(b => b.Appearances).Where(a => a.Status != SceneBillStatus.Cancelled).ToArray();
@@ -791,6 +895,10 @@ public static partial class LocalSceneRoomService {
             throw new InvalidOperationException("Duplicate room work/standing IDs.");
         if (saved.PriorWeeks < 0 || saved.Standing.Any(s => s == null || s.Shows < 0 || s.PriorShows < 0))
             throw new InvalidOperationException("Invalid saved room standing.");
+        if (saved.Tours?.Any(t => t?.ArtistId == null || t.Elsewhere?.Length != AiTouringService.BlockWeeks || t.Stops == null ||
+                t.Stops.Any(s => s?.PlaceId == null || s.Days == null || s.Days.Count == 0)) == true ||
+            saved.OpenWork?.Any(o => o?.RoomId == null || o.Sets < 0) == true)
+            throw new InvalidOperationException("Invalid saved road diary.");
     }
     internal static Dictionary<string, RoomBackingContinuationSaveData> CaptureBackingContinuation() {
         var result = new Dictionary<string, RoomBackingContinuationSaveData>(StringComparer.Ordinal);
@@ -830,6 +938,7 @@ public static partial class LocalSceneRoomService {
     private static void Reindex() {
         work.Clear(); standing.Clear(); standingByArtist.Clear(); houseStanding.Clear(); backing.Clear(); actShows.Clear();
         originalTitleCache.Clear(); originalTitleSeed = ulong.MaxValue;
+        tourOf.Clear();
         if (state == null) return;
         state.HouseStanding ??= new();
         foreach (var account in state.Work) {
@@ -838,5 +947,6 @@ public static partial class LocalSceneRoomService {
         }
         foreach (var row in state.Standing) { standing.Add(StandingKey(row.RoomId, row.ArtistId), row); IndexStanding(row); actShows[row.ArtistId] = ActShows(row.ArtistId) + row.Shows; }
         foreach (var row in state.HouseStanding) houseStanding[(row.RoomId, row.PersonId)] = row;
+        IndexTours();
     }
 }

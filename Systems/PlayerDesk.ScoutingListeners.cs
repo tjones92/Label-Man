@@ -29,9 +29,11 @@ public partial class PlayerDesk {
         var slot = bill?.Appearances.FirstOrDefault(a => ScenePerformanceService.EventId(bill, a) == eventId);
         var room = SceneRoomCatalog.Get(bill?.RoomId);
         int day = LocalSceneRoomService.Day(clock.CurrentDate), now = clock.CurrentHour * 60 + clock.CurrentMinute;
+        // From across town you both walk in late (ListenSceneRoom), so the musician is hired for what is left when you arrive.
+        int arrive = now + (room == null ? 0 : SceneRoomTravelMinutes(room.Id));
         if (room?.PlaceId != LocalScenePersistenceService.SceneIdFor(CurrentCityId) || slot == null ||
             bill.Day != day || bill.Status != SceneBillStatus.Scheduled || slot.Status != SceneBillStatus.Scheduled ||
-            now < slot.StartHour * 60 || now >= slot.EndHour * 60 || HasObservedPerformance(eventId) ||
+            now < slot.StartHour * 60 || arrive >= slot.EndHour * 60 || HasObservedPerformance(eventId) ||
             !clock.CanAffordMinutes(slot.EndHour * 60 - now)) return Array.Empty<ScoutingListener>();
         var admitted = scoutingKnowledge.Visit is { } visit && visit.BillId == bill.Id && visit.Day == day && visit.EndMinute == now
             ? visit.ListenerIds ?? new() : new List<string>();
@@ -44,7 +46,7 @@ public partial class PlayerDesk {
             float execution = person.axesVersion > 0 ? person.instrumentalSkill : person.technicalSkill;
             float material = person.isPrimaryWriter ? person.creativity : .25f;
             float admission = admitted.Contains(person.personId) ? 0 : SceneLiveEconomics.Admission(room, bill.Year);
-            float fee = hired ? ScoutingConsultationHourly1960 * SceneLiveEconomics.PriceLevel(bill.Year) * (slot.EndHour * 60 - now) / 60f : 0;
+            float fee = hired ? ScoutingConsultationHourly1960 * SceneLiveEconomics.PriceLevel(bill.Year) * (slot.EndHour * 60 - arrive) / 60f : 0;
             string channel = hired ? "hired local musician" : "accompanying roster musician";
             string expertise = RoleWord(person.primaryRole) + (person.isLeadVocalist ? "; vocalist" : "; general vocal impression") +
                 (person.isPrimaryWriter ? "; writer" : "; general material impression");
@@ -52,7 +54,7 @@ public partial class PlayerDesk {
             listeners.Add(new() { PersonId = person.personId, Name = person.FullName, Expertise = expertise,
                 Vocals = voice, Execution = execution, Material = material, Stage = person.stagePresence,
                 Admission = admission, ConsultationFee = fee, Channel = channel,
-                QuoteId = $"listener-v2|{bill.Id}|{eventId}|{day}|{now}|{slot.EndHour}|{person.personId}|{affiliation}|{channel}|{expertise}|{total:R}|{voice:R}|{execution:R}|{material:R}|{person.stagePresence:R}" });
+                QuoteId = $"listener-v2|{bill.Id}|{eventId}|{day}|{now}|{arrive}|{slot.EndHour}|{person.personId}|{affiliation}|{channel}|{expertise}|{total:R}|{voice:R}|{execution:R}|{material:R}|{person.stagePresence:R}" });
         }
         if (hired) {
             var affiliations = LocalSceneIdentityService.ArtistsBasedAt(room.PlaceId).Select(id => ArtistManager.Instance.GetArtist(id))
@@ -66,7 +68,7 @@ public partial class PlayerDesk {
         } else {
             foreach (var act in ArtistManager.Instance.GetAllArtists().Where(a => a.labelId == Label.labelId &&
                 a.artistId != slot.ArtistId && a.lifecycleStatus == ArtistLifecycleStatus.Active &&
-                LocalScenePersistenceService.Present(a, room.PlaceId, day / 7) && SceneEcosystemService.AvailableAt(a.artistId, room.PlaceId, day)))
+                LocalSceneRoomService.InTown(a, room.PlaceId, day)))
                 foreach (var person in act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active))
                     Offer(person, act.artistId + "|" + act.labelId);
         }
@@ -96,7 +98,7 @@ public partial class PlayerDesk {
         opinion.Credibility = "independent observer of the same performance; not another date or recording evidence";
         opinion.Claim = listener.Expertise;
         opinion.Interpretation = new() { Id = performance.Id, Vocals = voices.Vocals, Execution = ensemble.Execution,
-            Material = material.Material, Communication = stage.Communication, OriginalMaterial = performance.OriginalMaterial };
+            Material = material.Material, Communication = stage.Communication, OriginalMaterial = performance.OriginalMaterial, HouseBand = performance.HouseBand };
         dossier.Observations.Add(opinion);
     }
 

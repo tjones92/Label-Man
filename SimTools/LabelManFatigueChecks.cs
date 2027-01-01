@@ -78,8 +78,8 @@ public partial class LabelManFatigueChecks : Node {
 		var restored = Desk.CaptureState().Fatigue;
 		Check(Desk.FatigueOwedMinutes == 195 && Desk.FatigueState == Fresh && restored.SpentTodayMinutes == 615 && restored.LastDayEndMinute == 21 * 60,
 			"The player save restores minute debt, waking state, time spent and the last finish");
-		Check(Clock.SpendMinutes(105) && Desk.FatigueOwedMinutes == 300 && !Clock.SpendMinutes(1) && Desk.FatigueOwedMinutes == 300,
-			"The restored evening charges remaining minutes once and a refused action charges nothing");
+		Check(Clock.SpendMinutes(105) && Desk.FatigueOwedMinutes == 300 && !Clock.SpendMinutes(6 * 60 + 1) && Desk.FatigueOwedMinutes == 300,
+			"The restored evening charges remaining minutes once, and an action that would run past 3 a.m. is refused free");
 		Clock.EndDay();
 		Check(Desk.FatigueState == Worn && Desk.FatigueOwedMinutes == 180 && Desk.NowMinute == 9 * 60,
 			"Three full overtime evenings leave the next morning WORN at nine");
@@ -114,7 +114,7 @@ public partial class LabelManFatigueChecks : Node {
 			options: new StudioBookingOptions { Evening = true, LateNight = true }), "Book an evening studio date: " + message);
 		Check(Desk.BreakStudio(out message) && Clock.SpendMinutes(25 * 60 - Desk.NowMinute), "The paid date and clock run to 1 AM: " + message);
 		var strip = new DeskHourStrip();
-		strip.Set(Clock.WorkdayStartHour, Clock.RegularWorkdayEndHour, Clock.HardStopHour, Desk.NowMinute, Desk.FatigueWakeMinute);
+		strip.Set(Clock.WorkdayStartHour, Clock.RegularWorkdayEndHour, Clock.NightStartHour, Desk.NowMinute, Desk.FatigueWakeMinute);
 		Check(strip.Blocks == 16 && strip.UsedMinutes == 16 * 60, "The hour strip adds four late blocks at 1 AM");
 		strip.Free();
 		Check(Desk.FatigueOwedMinutes == (disabled ? 0 : 660) && Desk.FatigueState == Fresh, disabled
@@ -220,7 +220,8 @@ public partial class LabelManFatigueChecks : Node {
 		Check(Desk.ListenSceneAppearance(late.BillId, late.EventId, out message), message);
 		Check(Desk.NowMinute == late.EndMinute && Desk.Slate.Any(p => p.Artist.artistId == late.ArtistId)
 			&& Desk.FatigueOwedMinutes == debt + 2 * (late.EndMinute - late.StartMinute), "Listening after nine records the act and charges twice the minutes");
-		Check(!Clock.SpendMinutes(1) && Desk.WaitMinutes(1) == 0, "The venue visit leaves the ordinary desk cutoff in force");
+		Check(!Clock.SpendMinutes(Clock.HardStopHour * 60 - Desk.NowMinute + 1) && Clock.DayStopMinute == Clock.HardStopHour * 60,
+			"The venue visit leaves the ordinary 3 a.m. stop in force");
 
 		var act = ArtistManager.Instance.GetArtist(late.ArtistId);
 		var room = SceneRoomCatalog.Get(late.RoomId);
@@ -284,7 +285,8 @@ public partial class LabelManFatigueChecks : Node {
 		Check(Desk.ActiveMode == PlayerDesk.TransportMode.Bus && Desk.DriveTo(destination.cityId, out _), "Take a long intercity bus leg");
 		Check(Desk.FatigueOwedMinutes == 60 && Desk.FatigueState == Fresh, "A long bus leg adds one hour while leaving the waking state fixed");
 		Clock.EndDay();
+		Check(Desk.FatigueOwedMinutes == 180 && Desk.FatigueState == Worn, "A night in a cheap motel never leaves him fresh");
 		Desk.SetCarForChecks(PlayerDesk.CarKind.Used);
-		Check(Desk.DriveHome(out _) && Desk.FatigueOwedMinutes == 0, "The car trip home adds no travel fatigue");
+		Check(Desk.DriveHome(out _) && Desk.FatigueOwedMinutes == 180, "The car trip home adds no travel fatigue");
 	}
 }

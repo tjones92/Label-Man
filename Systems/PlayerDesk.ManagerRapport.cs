@@ -19,6 +19,16 @@ public enum RapportSourceKind {
 	PromiseKept, PromiseBroken,
 	/// <summary>Read, not stored: a record by his act on this label made the Top 40.</summary>
 	RecordDidWell,
+	/// <summary>Told him what one of his act was up to, and left it with him.</summary>
+	CameToHim,
+	/// <summary>Gave away that he had told you.</summary>
+	NamedHim,
+	/// <summary>He told you one of his act was in trouble and you did nothing.</summary>
+	LetItLie,
+	/// <summary>Left one of his act off a song, and they told him.</summary>
+	ShortedACredit,
+	/// <summary>Told his act a story to sign them, and it came apart.</summary>
+	ToldAStory,
 }
 
 /// <summary>One stored line of the rapport ledger: player-only, saved with the scouting knowledge.</summary>
@@ -124,7 +134,9 @@ public partial class PlayerDesk {
 		bool Remembered(ManagerRapportEntry e) => e.Day <= today && today - e.Day < (e.Points < 0 ? RegardGrudgeDays : RapportGoodDays);
 		var stored = RapportLedger.Where(e => e.Key == key && Remembered(e)).ToList();
 		r.Entries.AddRange(stored.Where(e => e.Kind == RapportSourceKind.KeptSitDown).OrderBy(e => e.Day).Take(RapportKeptCap));
-		r.Entries.AddRange(stored.Where(e => e.Kind is RapportSourceKind.MissedSitDown or RapportSourceKind.TalksBrokeDown or RapportSourceKind.PaidHisPrice));
+		r.Entries.AddRange(stored.Where(e => e.Kind is RapportSourceKind.MissedSitDown or RapportSourceKind.TalksBrokeDown or RapportSourceKind.PaidHisPrice
+			or RapportSourceKind.NamedHim or RapportSourceKind.LetItLie or RapportSourceKind.ShortedACredit or RapportSourceKind.ToldAStory));
+		r.Entries.AddRange(stored.Where(e => e.Kind == RapportSourceKind.CameToHim).OrderBy(e => e.Day).Take(RapportKeptCap));
 		r.Entries.AddRange(stored.Where(e => e.Kind == RapportSourceKind.HeldFirm).OrderByDescending(e => e.Day).Take(RapportHeldFirmCap));
 		r.Misses = stored.Count(e => e.Kind == RapportSourceKind.MissedSitDown);
 
@@ -197,11 +209,16 @@ public partial class PlayerDesk {
 				RapportSourceKind.MissedSitDown => Say("missed", "I kept an afternoon for you once. I won't keep this table waiting.", worst.Day),
 				RapportSourceKind.PromiseBroken => Say("promise_broken", "Last time you made my act a promise. Put it in writing this time.", worst.Day),
 				RapportSourceKind.HeldFirm or RapportSourceKind.TalksBrokeDown => Say("hard_bargain", "You squeezed me last time. Don't expect me to come far.", worst.Day),
+				RapportSourceKind.NamedHim => Say("named_him", "I told you something once and you gave them my name. So today I'll just talk about money.", worst.Day),
+				RapportSourceKind.LetItLie => Say("let_it_lie", "I came to you about one of mine and you sat on it. I'll be reading every line.", worst.Day),
+				RapportSourceKind.ShortedACredit => Say("shorted_credit", "You left one of mine off a song. I'd like the credits written into this.", worst.Day),
+				RapportSourceKind.ToldAStory => Say("told_story", "You told my act a story to sign them. Tell me one today and I'll want it notarized.", worst.Day),
 				_ => $"{name} isn't in a hurry to make this easy."
 			},
 			RapportLevel.Warm or RapportLevel.Close when best != null => best.Kind switch {
 				RapportSourceKind.RecordDidWell => Say("hit", "You did right by my act's record. Let's not haggle all day.", best.Day),
 				RapportSourceKind.PromiseKept => Say("promise_kept", "You keep your word. That's rare in this business.", best.Day),
+				RapportSourceKind.CameToHim => Say("came_to_him", "You rang me when one of mine was in trouble. I haven't forgotten it.", best.Day),
 				RapportSourceKind.PaidHisPrice => Say("paid_fair", "You paid fair last time. I'll be fair back.", best.Day),
 				_ => Say("showed_up", "You turned up when you said you would. That counts with me.", best.Day)
 			},
@@ -225,6 +242,11 @@ public partial class PlayerDesk {
 			RapportSourceKind.HeldFirm => $"held firm on {m.Him}",
 			RapportSourceKind.TalksBrokeDown => "talks broke down",
 			RapportSourceKind.PaidHisPrice => $"paid {m.His} price",
+			RapportSourceKind.CameToHim => $"went to {m.Him} about {m.His} act",
+			RapportSourceKind.NamedHim => $"gave away what {m.He} told you",
+			RapportSourceKind.LetItLie => $"did nothing about what {m.He} told you",
+			RapportSourceKind.ShortedACredit => $"left one of {m.His} act off a song",
+			RapportSourceKind.ToldAStory => $"told {m.His} act a story",
 			RapportSourceKind.PromiseKept => $"kept a promise to {m.His} act",
 			RapportSourceKind.PromiseBroken => $"broke a promise to {m.His} act",
 			_ => $"a record by {m.His} act did well"

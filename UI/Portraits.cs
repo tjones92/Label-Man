@@ -231,6 +231,7 @@ public partial class PortraitPhoto : Control {
 		sitters = people;
 		this.finish = finish;
 		CustomMinimumSize = size;
+		SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
 		SizeFlagsVertical = SizeFlags.ShrinkBegin;
 		if (!string.IsNullOrEmpty(tiltKey)) {
 			PivotOffset = size / 2f;

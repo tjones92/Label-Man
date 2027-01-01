@@ -46,6 +46,8 @@ public partial class PlayerDeskPanel {
 			rolodexRole = RolodexRole.Deejay;
 			rolodexFocusByRole[rolodexRole] = 0;
 		}
+		if (PlayerDesk.Instance.Rolodex.Count == 0 && rolodexRole == RolodexRole.Deejay) directoryOpen = true;
+		if (PlayerDesk.Instance.Rolodex.Any(e => e.mailingRecordId != null)) directoryOpen = false;
 		inRolodex = true;
 		deskPanelShade.Color = new Color(0, 0, 0, .23f);
 		rolodexOverlay.Show();
@@ -147,7 +149,8 @@ public partial class PlayerDeskPanel {
 				.ToDictionary(role => role, role => RolodexDirectory.Cards(desk, role));
 			var djs = desk.Rolodex.OrderByDescending(entry => entry.mailingRecordId != null).ThenBy(entry => FilingKey(entry.displayName), StringComparer.OrdinalIgnoreCase).ToList();
 			DrawRolodexIndex(people, djs.Count);
-			if (rolodexRole == RolodexRole.Deejay) DrawRolodexCards(desk, djs, null);
+			if (directoryOpen) DrawDirectory(desk);
+			else if (rolodexRole == RolodexRole.Deejay) DrawRolodexCards(desk, djs, null);
 			else DrawRolodexCards(desk, null, people[rolodexRole]);
 		}
 		UpdateRolodexClock(time);
@@ -169,8 +172,9 @@ public partial class PlayerDeskPanel {
 		if (!RolodexOpen || time == null) return;
 		rolodexClock.Text = $"{time.CurrentDate.ToHeadlineString()}  ·  {time.GetTimeString()}";
 		if (djAvailabilitySignal == null) return;
-		bool available = PlayerDesk.Instance.Rolodex.Any(entry => ChartManager.Instance?.GetDeejay(entry.djId) is { } dj
-			&& RolodexShifts.ReachableAt(RolodexShifts.ShiftOf(dj), time.CurrentHour));
+		bool available = PlayerDesk.Instance.Rolodex.Any(entry => entry.shiftKnown && ChartManager.Instance?.GetDeejay(entry.djId) is { } dj
+			&& ChartManager.Instance.GetRadioStation(entry.stationId) is { } station && PlayerDesk.Instance.InRadioWindow(station, dj)
+			&& PlayerDesk.Instance.DialBlocked(station) == null);
 		djAvailabilitySignal.Visible = available;
 		djAvailabilitySignal.GetParent<Button>().TooltipText = available ? "A deejay is in a call window." : "";
 	}
@@ -219,7 +223,7 @@ public partial class PlayerDeskPanel {
 			if (rolodexIndex.GetChildCount() > 0) rolodexIndex.AddChild(new Control { CustomMinimumSize = new Vector2(0, 10) });
 			foreach (RolodexRole role in group) {
 				int count = role == RolodexRole.Deejay ? djCount : people[role].Count;
-				bool open = rolodexRole == role;
+				bool open = !directoryOpen && rolodexRole == role;
 				var tab = Btn($"{RolodexDirectory.TabName(role)}   {count}");
 				tab.Alignment = HorizontalAlignment.Left;
 				tab.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -247,7 +251,8 @@ public partial class PlayerDeskPanel {
 					signal.OffsetTop = -5; signal.OffsetBottom = 15;
 				}
 				tab.Pressed += () => {
-					if (rolodexRole == role) return;
+					if (!directoryOpen && rolodexRole == role) return;
+					directoryOpen = false;
 					rolodexRole = role;
 					rolodexScroll.ScrollVertical = 0;
 					Refresh();
@@ -351,7 +356,10 @@ public partial class PlayerDeskPanel {
 		// The verb first: what you can do with this man is on the visible part of the card, the history below it.
 		if (entry.mailingRecordId != null)
 			body.AddChild(FormLabel($"RETURN CALL   ·   {desk.TitleForRecord(entry.mailingRecordId)}"));
-		var openBtn = Primary(entry.mailingRecordId != null ? "RETURN CALL" : $"PLACE A CALL  ({PlayerDesk.DialMinutes} min)");
+		string blocked = station?.leadDjId != entry.djId ? "No longer at this station." : desk.DialBlocked(station);
+		var openBtn = Primary(entry.mailingRecordId != null ? "RETURN CALL" : "PLACE A CALL");
+		openBtn.Disabled = blocked != null;
+		if (station != null) body.AddChild(FaintLine(blocked ?? desk.StationQuote(station)));
 		openBtn.CustomMinimumSize = new Vector2(230, 40);
 		openBtn.SizeFlagsVertical = SizeFlags.ShrinkBegin;
 		openBtn.Pressed += () => {
@@ -378,8 +386,7 @@ public partial class PlayerDeskPanel {
 		if (dj != null) {
 			Daypart shift = RolodexShifts.ShiftOf(dj);
 			if (entry.shiftKnown) {
-				int hour = TimeManager.Instance?.CurrentHour ?? 12;
-				bool nowGood = RolodexShifts.ReachableAt(shift, hour);
+				bool nowGood = station != null && desk.InRadioWindow(station, dj);
 				var hours = new Label { Text = RolodexShifts.WindowAdvice(shift) + (nowGood ? "  ·  Should be in right now." : "  ·  Wrong time of day."), AutowrapMode = TextServer.AutowrapMode.WordSmart };
 				hours.AddThemeColorOverride("font_color", nowGood ? new Color("4a7a4a") : Rust);
 				content.AddChild(hours);
@@ -404,6 +411,24 @@ public partial class PlayerDeskPanel {
 			}
 		}
 		content = cardContent;
+
+		// Show serviced/pass status for the active single right on the card before calling.
+		string activeRecordId = rolodexPitchRecordId != null && desk.RecordsOnTheTable().Any(item => item.RecordId == rolodexPitchRecordId)
+			? rolodexPitchRecordId : desk.RecordsOnTheTable().Select(item => item.RecordId).FirstOrDefault();
+		if (station != null && !string.IsNullOrEmpty(activeRecordId)) {
+			RolodexCallContext preview = desk.BuildCallContext(entry, activeRecordId);
+			string recTitle = preview.baseRecord?.title ?? desk.TitleForRecord(activeRecordId);
+			if (!preview.isAcetate) {
+				var parts = new List<string> { preview.isServiced ? $"Serviced: \"{recTitle}\"" : $"Not serviced: \"{recTitle}\"" };
+				var gate = desk.CheckDjPassGate(entry, preview, flip: false);
+				if (gate.Prior != null)
+					parts.Add(gate.Blocked ? $"Passed wk {gate.Prior.week} (wait)" : gate.HasNewEvidence ? $"Passed wk {gate.Prior.week} (new traction)" : $"Passed wk {gate.Prior.week} ({gate.Prior.passCount}x)");
+				var statusLine = new Label { Text = string.Join("  ·  ", parts), AutowrapMode = TextServer.AutowrapMode.WordSmart };
+				statusLine.AddThemeFontSizeOverride("font_size", 14);
+				statusLine.AddThemeColorOverride("font_color", !preview.isServiced || gate.Blocked ? Rust : new Color("4a7a4a"));
+				body.AddChild(statusLine);
+			}
+		}
 
 		if (dj != null && entry.callbackDate != null) {
 			bool due = desk.CallbackDue(entry);

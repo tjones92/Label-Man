@@ -214,15 +214,74 @@ public static class ProfessionalWritingMarket {
 	public static bool CanLicense(SongComposition song, AILabel label, SimulatedArtist artist = null) =>
 		new LicenseScreen(label, artist).Allows(song);
 
-	public static IReadOnlyList<SongComposition> Visible(IReadOnlyList<SongComposition> pool, AILabel label, SimulatedArtist artist = null) {
+	// The family catalogue grows throughout the decade. Most entries have already
+	// been cut or shelved. Keep one bit per public position and only the sparse
+	// exceptions for each owner. Never cache cash, placement, or the final answer.
+	private sealed class PitchIndex {
+		internal readonly IReadOnlyList<SongComposition> Pool;
+		internal readonly int Count;
+		private readonly ulong[] open;
+		private readonly Dictionary<string, List<int>> reserved = new(StringComparer.Ordinal);
+
+		internal PitchIndex(IReadOnlyList<SongComposition> pool, int week) {
+			Pool = pool;
+			Count = pool.Count;
+			open = new ulong[(Count + 63) / 64];
+			for (int i = 0; i < Count; i++) {
+				var song = pool[i];
+				if (song?.originKind == SongOriginKind.ProfessionalOffice) {
+					if (!State.Demos.TryGetValue(song.songId, out var demo) || demo.Status == WritingDemoStatus.Shelved) continue;
+					if (demo.LabelId != null && (demo.Status == WritingDemoStatus.Recorded ||
+						demo.Status == WritingDemoStatus.Licensed && demo.HoldUntilWeek >= week)) {
+						if (!reserved.TryGetValue(demo.LabelId, out var slots)) reserved.Add(demo.LabelId, slots = new());
+						slots.Add(i);
+						continue;
+					}
+				}
+				open[i >> 6] |= 1UL << (i & 63);
+			}
+		}
+
+		internal IEnumerable<SongComposition> Candidates(string labelId) {
+			List<int> slots = null;
+			if (labelId != null) reserved.TryGetValue(labelId, out slots);
+			int next = 0, count = slots?.Count ?? 0;
+			for (int w = 0; w < open.Length; w++) {
+				ulong bits = open[w];
+				while (next < count && (slots[next] >> 6) == w)
+					bits |= 1UL << (slots[next++] & 63);
+				while (bits != 0) {
+					yield return Pool[(w << 6) + System.Numerics.BitOperations.TrailingZeroCount(bits)];
+					bits &= bits - 1;
+				}
+			}
+		}
+	}
+	private static readonly Dictionary<Genre, PitchIndex> pitchIndexes = new();
+	private static int pitchWeek;
+
+	// Within a week, new holds and recordings can only narrow access. LicenseScreen
+	// checks them live. Expiration, replacement and world load rebuild the masks.
+	internal static IEnumerable<SongComposition> PitchCandidates(IReadOnlyList<SongComposition> pool, Genre genre, AILabel label) {
+		if (!Enabled || State == null || pool.Count < 64) return pool;
+		EnsureIndexes();
+		int week = Week;
+		if (pitchWeek != week) { pitchWeek = week; pitchIndexes.Clear(); }
+		if (!pitchIndexes.TryGetValue(genre, out var index) || !ReferenceEquals(index.Pool, pool) || index.Count != pool.Count)
+			pitchIndexes[genre] = index = new PitchIndex(pool, week);
+		return index.Candidates(label?.labelId);
+	}
+
+	public static IReadOnlyList<SongComposition> Visible(IReadOnlyList<SongComposition> pool, AILabel label, SimulatedArtist artist = null,
+			Genre? catalogueGenre = null) {
 		if (!Enabled || State == null || pool == null) return pool;
 		if (pool.Count == 0) return Array.Empty<SongComposition>();
 		using var timing = SimulationPerformanceProfiler.Measure(SimulationPerformanceProfiler.Phase.ProfessionalVisibility);
 		SimulationPerformanceProfiler.Count(SimulationPerformanceProfiler.Work.VisibilityEntries, pool.Count);
 		var screen = new LicenseScreen(label, artist);
 		List<SongComposition> result = null;
-		for (int i = 0; i < pool.Count; i++) {
-			var song = pool[i];
+		var candidates = catalogueGenre.HasValue ? PitchCandidates(pool, catalogueGenre.Value, label) : pool;
+		foreach (var song in candidates) {
 			if (screen.Allows(song, hideRecorded: true)) {
 				result ??= new List<SongComposition>();
 				result.Add(song);
@@ -249,6 +308,7 @@ public static class ProfessionalWritingMarket {
 	private static void EnsureIndexes() {
 		if (ReferenceEquals(indexedFor, State) && licensedDemos != null) return;
 		indexedFor = State;
+		pitchIndexes.Clear();
 		licensedDemos = new HashSet<WritingDemo>();
 		availableDemosByWriter = new Dictionary<string, HashSet<WritingDemo>>(StringComparer.Ordinal);
 		pendingOrdersByWriter = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -304,6 +364,7 @@ public static class ProfessionalWritingMarket {
 	}
 	private static void SetDemo(string songId, WritingDemo demo) {
 		EnsureIndexes();
+		pitchIndexes.Clear();
 		if (State.Demos.TryGetValue(songId, out var prev)) {
 			if (prev.Status == WritingDemoStatus.Licensed) licensedDemos.Remove(prev);
 			else if (prev.Status == WritingDemoStatus.Available) RemoveAvailableDemo(prev);
@@ -315,6 +376,7 @@ public static class ProfessionalWritingMarket {
 	private static void SetStatus(WritingDemo demo, WritingDemoStatus status) {
 		EnsureIndexes();
 		if (demo.Status == status) return;
+		if (status == WritingDemoStatus.Available) pitchIndexes.Clear();
 		if (demo.Status == WritingDemoStatus.Licensed) licensedDemos.Remove(demo);
 		else if (demo.Status == WritingDemoStatus.Available) RemoveAvailableDemo(demo);
 		demo.Status = status;
@@ -554,17 +616,26 @@ public static class ProfessionalWritingMarket {
 		return true;
 	}
 
-	public static bool TryContract(AILabel label, string writerId, WritingContractKind kind, out string message, bool convictionCounter = false) {
-		message = "This supplier cannot take that contract.";
+	/// <summary>Why this supplier cannot take that contract from this label now, or null when only the money is left to settle.</summary>
+	public static string ContractBlock(AILabel label, string writerId, WritingContractKind kind) {
+		const string No = "This supplier cannot take that contract.";
 		writerId = SupplierId(writerId);
 		int year = TimeManager.Instance?.CurrentDate.year ?? 1960;
 		EnsureIndexes();
 		if (!Enabled || State == null || writerId == null || kind is not (WritingContractKind.Preferred or WritingContractKind.Exclusive) || label == null ||
-			!State.Suppliers.ContainsKey(writerId) || !ActiveSupplier(writerId, year) || Contract(writerId, Week) != null ||
-			nonEndedContracts.Count(c => c.LabelId == label.labelId && !c.Ended && c.EndWeek > Week) >= 2) return false;
+			!State.Suppliers.ContainsKey(writerId) || !ActiveSupplier(writerId, year)) return No;
+		if (Contract(writerId, Week) != null) return "They are already under contract.";
+		if (nonEndedContracts.Count(c => c.LabelId == label.labelId && !c.Ended && c.EndWeek > Week) >= 2) return "A label can keep two writers on retainer, and you have two.";
+		if (kind != WritingContractKind.Exclusive) return null;
 		// Reserve only a minority of world capacity; one exclusive supplier per label.
-		if (kind == WritingContractKind.Exclusive && (nonEndedContracts.Any(c => c.LabelId == label.labelId && !c.Ended && c.EndWeek > Week && c.Kind == kind) ||
-			nonEndedContracts.Count(c => !c.Ended && c.EndWeek > Week && c.Kind == kind) >= Math.Max(1, State.Suppliers.Count / 4))) return false;
+		if (nonEndedContracts.Any(c => c.LabelId == label.labelId && !c.Ended && c.EndWeek > Week && c.Kind == kind)) return "You already have an exclusive writer.";
+		return nonEndedContracts.Count(c => !c.Ended && c.EndWeek > Week && c.Kind == kind) >= Math.Max(1, State.Suppliers.Count / 4)
+			? "No writer is taking exclusive work right now." : null;
+	}
+	public static bool TryContract(AILabel label, string writerId, WritingContractKind kind, out string message, bool convictionCounter = false) {
+		message = ContractBlock(label, writerId, kind);
+		if (message != null) return false;
+		writerId = SupplierId(writerId);
 		float fee = Rate(writerId, true) * (kind == WritingContractKind.Preferred ? .75f : 2.5f);
 		float counterRate = 1f;
 		if (label.isPlayerOwned && PlayerDesk.Instance is { } desk) {

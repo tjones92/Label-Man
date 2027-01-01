@@ -92,10 +92,60 @@ public partial class PeriodFitChecks : Node {
 			var card = Nodes(chart).OfType<ChartDetailPanel>().First();
 			slip.Hide(); panel.Hide();
 			chart.Visible = true; chart.OpenChart(); await Frame();
+			var issues = manager.GetCurrentChart().Concat(manager.GetCurrentAlbumChart()).ToList();
+			var profiles = issues.Select(r => r.baseRecord.artistId).Distinct()
+				.Select(id => ArtistManager.Instance.GetPublicProfile(id)).Where(a => a != null).ToList();
+			var beforeCopy = GameRandom.StateForChecks;
+			var stories = issues.Select(r => JournalisticDescriptor.DescribeRecord(r)).ToList();
+			var files = profiles.Select(a => JournalisticDescriptor.DescribeArtist(a)).ToList();
+			Check(stories.SequenceEqual(issues.Select(r => JournalisticDescriptor.DescribeRecord(r))) &&
+				files.SequenceEqual(profiles.Select(a => JournalisticDescriptor.DescribeArtist(a))) &&
+				beforeCopy == GameRandom.StateForChecks, "reopening trade copy preserves text and simulation state");
+			Check(stories.Concat(files).All(s => !string.IsNullOrWhiteSpace(s) && !s.Contains("No. 0") && !s.Contains("Legacy Publisher")) &&
+				stories.Distinct().Count() >= stories.Count * .95, "chart clippings are distinct and populated");
+			foreach (var story in stories.Take(4).Concat(stories.TakeLast(2)).Concat(files.Take(4)))
+				GD.Print("TRADE_SAMPLE " + story);
 			var rival = manager.GetCurrentChart().First(r => !r.baseRecord.isPlayerOwned);
+			await Screenshot("chart");
+			var feature = manager.GetCurrentChart().First(r => !r.baseRecord.isPlayerOwned && ArtistManager.Instance.GetArtist(r.baseRecord.artistId) != null && manager.GetLabelById(r.baseRecord.labelId) != null);
+			var artistFile = Nodes(this).OfType<ArtistDetailPanel>().First();
+			var labelFile = Nodes(this).OfType<LabelDetailPanel>().First();
+			var act = ArtistManager.Instance.GetArtist(feature.baseRecord.artistId);
+			bool ownedBefore = act.isPlayerOwned;
+			card.Show(feature); await Frame();
+			await Press(card, "VIEW ARTIST");
+			Check(artistFile.IsVisibleInTree(), "artist file opens over the chart");
+			await Screenshot("artist");
+			Check(Visible(artistFile).Contains(feature.baseRecord.title), "artist overview lists the charting title");
+			await Press(artistFile, "DISCOGRAPHY");
+			Check(Visible(artistFile).Contains(feature.baseRecord.title), "discography includes the current release");
+			await Screenshot("discography");
+			await Press(artistFile, "PERSONNEL");
+			await Screenshot("personnel");
+			artistFile.ClosePanel();
+			artistFile.ShowArtist(act.artistId, isOwnedByPlayer: true);
+			artistFile.ClosePanel();
+			Check(act.isPlayerOwned == ownedBefore && card.IsOpen, "return to the record without changing artist ownership");
+			await Press(card, "VIEW LABEL");
+			Check(labelFile.IsVisibleInTree(), "label file opens over the artist");
+			await Screenshot("label");
+			await Press(labelFile, "TRACK RECORD");
+			Check(Visible(labelFile).Contains(feature.baseRecord.title), "label chart history includes the selected title");
+			Check(!Visible(labelFile).Contains(" advance,", StringComparison.OrdinalIgnoreCase), "rival contracts keep their advance amounts private");
+			labelFile.ClosePanel(); card.Close();
+			var nextPage = chart.GetNode<Button>("NextPgBtn");
+			for (int i = 0; i < 3; i++) nextPage.EmitSignal(BaseButton.SignalName.Pressed);
+			await Frame();
+			Check(nextPage.Disabled && Nodes(chart).OfType<ChartEntryUI>().Count(s => s.IsVisibleInTree()) == 10 &&
+				Visible(chart).Contains(manager.GetCurrentChart().Last().baseRecord.title), "final Hot 100 page has ten live rows through rank 100");
+			await Press(chart, "TOP LPs");
+			Check(Visible(chart).Contains(manager.GetCurrentAlbumChart().First().baseRecord.title), "switch to LPs resets pagination");
+			await Press(chart, "REGIONAL");
+			await Screenshot("regional");
+			await Press(chart, "HOT 100");
 			card.Show(rival); await Frame();
 			string text = Visible(card);
-			Check(text.Contains(rival.baseRecord.title) && text.Contains("The label keeps its own count.") && !text.Contains("units") && !text.Contains("Total sales"), "a rival's card gives the trade's word and no count");
+			Check(text.Contains(rival.baseRecord.title) && !card.GetNode<Label>("Folder/Margin/Body/Sales").Visible && !text.Contains("units") && !text.Contains("Total sales"), "a rival's card gives the trade's word and no count");
 			await Screenshot("rival-card");
 			card.Close();
 
@@ -113,6 +163,9 @@ public partial class PeriodFitChecks : Node {
 			card.Close();
 			rival.totalUnitsSold = sold;
 			rival.baseRecord.isPlayerOwned = false;
+			card.Show(rival);
+			Check(!card.GetNode<Label>("Folder/Margin/Body/Sales").Visible && !Visible(card).Contains("Total sales"), "switching back to a rival clears the private ledger");
+			card.Close();
 
 			foreach (var region in manager.GetAllRegions()) {
 				var rows = TradeCharts.Build(TradeChartKind.Regional, region.regionId, clock.CurrentDate).Rows;
@@ -121,6 +174,14 @@ public partial class PeriodFitChecks : Node {
 
 			// The R&B list's gap, at its two edges.
 			GameDate real = manager.ChartWeekEndingDate;
+			manager.RestoreChartWeekEndingDate(new GameDate(1961, 7, 15));
+			Check(TradeCharts.Build(TradeChartKind.EasyListening, null, new GameDate(1961, 7, 18)).Note?.Contains("JULY 17") == true,
+				"the July 15 issue stays closed after July 17");
+			manager.RestoreChartWeekEndingDate(new GameDate(1961, 7, 22));
+			Check(TradeCharts.Build(TradeChartKind.EasyListening, null, real).Rows.All(r => r.LastRank == -1),
+				"the first Easy Listening issue has no earlier ranking");
+			Check(TradeCharts.Build(TradeChartKind.EasyListening, null, new GameDate(1961, 7, 15)).Note?.Contains("JULY 17") != true,
+				"the July 22 issue carries Easy Listening");
 			int Rows(GameDate issue) { manager.RestoreChartWeekEndingDate(issue); return TradeCharts.Build(TradeChartKind.RnB, null, issue).Rows.Count; }
 			int hot = manager.GetCurrentChart().Count;
 			Check(Rows(new GameDate(1963, 11, 23)) > 0, "Nov 23, 1963 prints the R&B list");

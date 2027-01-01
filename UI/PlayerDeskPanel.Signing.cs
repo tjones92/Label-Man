@@ -35,7 +35,7 @@ public partial class PlayerDeskPanel {
 		SimulatedArtist act = ArtistManager.Instance?.GetArtist(moment.ArtistId);
 		LabelBrand brand = desk.Label != null ? LabelBrand.For(desk.Label) : null;
 
-		var modal = PaperModal.Open(this, moment.First ? "THE FIRST NAME ON THE LABEL" : "A NEW NAME ON THE LABEL", 640);
+		var modal = PaperModal.Open(this, moment.AfterConnie ? "THE FIRST NAME YOU SIGNED" : moment.First ? "THE FIRST NAME ON THE LABEL" : "A NEW NAME ON THE LABEL", 640);
 
 		// Who: the act's photo beside its name, its music and its number in the label's series.
 		var head = new HBoxContainer();

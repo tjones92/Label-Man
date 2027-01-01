@@ -182,6 +182,7 @@ public partial class PlayerDesk {
 			float charge = RelabelCharge(proof.Quantity);
 			OfficeExpense(charge);
 			Office.Proofs[i] = proof with { Relabelled = true };
+			NoteLeftOffLabel(proof);
 			string text = $"“{proof.ATitle}” came in with the B side credited to {proof.PrintedCredit} alone. The signed split says {proof.WriterCredit}. New labels, ${charge:F2}.";
 			AddOfficePaper("Relabelling invoice", text);
 			Note(text);

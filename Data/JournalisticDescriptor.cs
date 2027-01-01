@@ -19,24 +19,25 @@ public static class JournalisticDescriptor {
 	/// list instead of the Hot 100: the bullet, anchor, run length and peak are Hot 100 facts, and a country record at #1 on
 	/// its own list can be #2 on the Hot 100 or off it altogether (position 0).
 	/// </summary>
-	public static string DescribeRecord(RecordRuntimeData record, string listName = null, int listRank = 0) =>
-		record?.baseRecord == null ? "" : TradePressPhrases.DescribeRecord(FactsFor(record, listName, listRank));
+	public static string DescribeRecord(RecordRuntimeData record, string listName = null, int listRank = 0, int listLastRank = -1) =>
+		record?.baseRecord == null ? "" : TradePressPhrases.DescribeRecord(FactsFor(record, listName, listRank, listLastRank));
 
-	internal static RecordFacts FactsFor(RecordRuntimeData record, string listName = null, int listRank = 0) {
+	internal static RecordFacts FactsFor(RecordRuntimeData record, string listName = null, int listRank = 0, int listLastRank = -1) {
 		var r = record.baseRecord;
 		SimulatedArtist ArtistOf(string id) => string.IsNullOrEmpty(id) ? null : ArtistManager.Instance?.GetArtist(id);
 		var artist = ArtistOf(r.artistId);
-		var song = CompositionCatalogService.GetSong(r.songId);
-		var taxonomy = PolarSongMetadataService.Get(r.PlugMasterId)?.taxonomy ?? PolarSongMetadataService.Get(r.masterId)?.taxonomy;
-		var source = r.songSource;
-		bool cover = r.isCover || source is SongMaterialSource.CoverRecentHit or SongMaterialSource.CoverCatalogSong;
+		bool flip = r.bSideIsPlugSide;
+		var song = CompositionCatalogService.GetSong(flip ? r.bSideSongId : r.songId);
+		var taxonomy = PolarSongMetadataService.Get(r.PlugMasterId)?.taxonomy;
+		var source = flip ? r.bSideSongSource : r.songSource;
+		bool cover = (!flip && r.isCover) || source is SongMaterialSource.CoverRecentHit or SongMaterialSource.CoverCatalogSong;
 		var writers = new List<string>();
-		for (int i = 0; i < (r.songwriterNames?.Length ?? 0); i++) {
+		for (int i = 0; !flip && i < (r.songwriterNames?.Length ?? 0); i++) {
 			var type = i < (r.songwriterTypes?.Length ?? 0) ? r.songwriterTypes[i] : WriterEntityType.Unknown;
 			if (type is WriterEntityType.Traditional or WriterEntityType.PublicDomain or WriterEntityType.HouseCredit) continue;
-			string name = r.songwriterNames[i];
-			// Publishing offices credit unnamed staff as "Staff Writer" / "Staff Writer 3": a placeholder, not a person.
-			if (string.IsNullOrWhiteSpace(name) || name.StartsWith("Staff Writer", System.StringComparison.Ordinal)) continue;
+			string name = StaffWriterNames.Real(r.songwriterNames[i]);
+			// "Staff Writer" with no known person behind it is a placeholder.
+			if (StaffWriterNames.IsPlaceholder(name)) continue;
 			if (!writers.Contains(name)) writers.Add(name);
 		}
 		string First<T>(IEnumerable<T> values, T unknown) where T : struct =>
@@ -44,9 +45,27 @@ public static class JournalisticDescriptor {
 		var form = taxonomy?.formOverride ?? song?.defaultForm;
 		var meter = taxonomy?.meterOverride ?? song?.defaultMeter;
 		bool instrumental = taxonomy?.vocalPresence == SongVocalPresence.Instrumental;
+		var manager = ChartManager.Instance;
+		var chart = r.format == ReleaseFormat.Album ? manager?.GetCurrentAlbumChart() : manager?.GetCurrentChart();
+		var displaced = listName == null && record.currentPosition == 1 && record.lastWeekPosition != 1
+			? chart?.FirstOrDefault(x => x != record && x.lastWeekPosition == 1)?.baseRecord : null;
+		var tracks = r.album?.GetAllTracks().Where(t => t != null).ToList();
+		var feature = tracks?.Where(t => !string.IsNullOrWhiteSpace(t.title) && t.title != r.title)
+			.OrderBy(t => t.peakPosition > 0 ? t.peakPosition : int.MaxValue).ThenByDescending(t => t.quality).FirstOrDefault();
+		var labelId = string.IsNullOrEmpty(record.releaseLabelId) ? r.labelId : record.releaseLabelId;
+		var prior = artist == null ? null : ChartHistory(artist).Where(h => h.Year <= r.releaseDate.year &&
+			h.Id != r.recordId && h.Title != r.title && h.Album == (r.format == ReleaseFormat.Album) &&
+			(h.Year < r.releaseDate.year || h.Day < r.releaseDate)).OrderBy(h => h.Peak).ThenByDescending(h => h.Year).FirstOrDefault();
 		return new RecordFacts {
-			Key = $"{r.recordId}|{record.weeksSinceRelease}",
-			Title = r.title, ArtistName = r.artistName, LabelName = ChartManager.Instance?.GetLabelName(record.releaseLabelId ?? r.labelId),
+			Previous = listName == null ? record.lastWeekPosition : listLastRank,
+			Displaced = displaced?.title, OtherSide = r.bSideTitle, Flipped = flip,
+			PreviousHit = prior?.Title, PreviousPeak = prior?.Peak ?? 0,
+			TrackCount = tracks?.Count ?? 0, FeaturedCut = feature?.title, CutPeak = feature?.peakPosition ?? 0,
+			AlbumKind = r.album?.albumFormat.ToString(), Archetype = taxonomy?.archetype.ToString(),
+			Producer = r.creativePlan?.credits is { committed: true, producer: not null, coProducer: null } credits ? credits.producer.name : null,
+			SourceAlbum = string.IsNullOrEmpty(r.sourceAlbumRecordId) ? null : manager?.GetRecordRuntimeData(r.sourceAlbumRecordId)?.baseRecord?.title,
+			ReleaseId = r.recordId, Key = $"{r.recordId}|{record.weeksSinceRelease}",
+			Title = r.title, ArtistName = r.artistName, LabelName = manager?.GetLabelById(labelId)?.labelName,
 			Band = artist != null && artist.type is ArtistType.Band or ArtistType.Duo or ArtistType.Trio or ArtistType.VocalGroup,
 			Album = r.format == ReleaseFormat.Album,
 			Position = listName != null ? listRank : record.currentPosition, ListName = listName,
@@ -60,9 +79,9 @@ public static class JournalisticDescriptor {
 			WrittenByAct = !cover && source is SongMaterialSource.ArtistWritten or SongMaterialSource.ArtistCowrittenWithProfessional,
 			CoWritten = !cover && source == SongMaterialSource.ArtistCowrittenWithProfessional,
 			ProfessionalSong = !cover && source is SongMaterialSource.LabelStaffWriter or SongMaterialSource.ExternalProfessional,
-			OriginalArtist = cover ? ArtistOf(r.originalArtistId)?.stageName
+			OriginalArtist = cover && !flip ? ArtistOf(r.originalArtistId)?.stageName
 				?? (string.IsNullOrEmpty(r.originalRecordId) ? null : ChartManager.Instance?.GetRecordRuntimeData(r.originalRecordId)?.baseRecord?.artistName) : null,
-			Publisher = string.IsNullOrWhiteSpace(song?.rights?.publisherName) ? null : song.rights.publisherName,
+			Publisher = string.IsNullOrWhiteSpace(song?.rights?.publisherName) || song.rights.publisherName == "Legacy Publisher" ? null : song.rights.publisherName,
 			Writers = writers,
 			Form = form is null or SongForm.Unknown ? null : form.ToString(),
 			Meter = meter is null or SongMeter.Unknown or SongMeter.FourFour ? null : meter.ToString(),
@@ -70,7 +89,7 @@ public static class JournalisticDescriptor {
 			LyricMode = instrumental ? null : First(taxonomy?.lyricModes?.Where(m => m != SongLyricMode.Instrumental), SongLyricMode.Unknown),
 			ProductionStyle = taxonomy == null || taxonomy.production == SongProduction.Unknown ? null : taxonomy.production.ToString(),
 			Instrumental = instrumental,
-			DurationSeconds = taxonomy?.durationSeconds,
+			DurationSeconds = taxonomy?.durationSeconds ?? (r.durationSeconds > 0 ? r.durationSeconds : null),
 			ContentTags = song?.contentTagIds?.ToList() ?? new List<string>(),
 			RadioHeat = record.radioHeat, WordOfMouth = record.wordOfMouth, RegionalBreakouts = record.regionalBreakoutCount,
 			UnitsThisWeek = record.unitsThisWeek, UnitsLastWeek = record.unitsPreviousWeek, OwnRecord = r.isPlayerOwned,
@@ -83,7 +102,9 @@ public static class JournalisticDescriptor {
 	// === CHART MOVEMENT ===
 
 	public static string GetChartMovementComment(RecordRuntimeData record) =>
-		TradePressPhrases.Movement($"{record.baseRecord?.recordId}|{record.weeksSinceRelease}|move", record.lastWeekPosition, record.currentPosition);
+		record.currentPosition > 0 && record.lastWeekPosition == 0 && record.weeksOnChart > 1
+			? $"Back on the chart at #{record.currentPosition}."
+			: TradePressPhrases.Movement($"{record.baseRecord?.recordId}|{record.weeksSinceRelease}|move", record.lastWeekPosition, record.currentPosition);
 
 	/// <summary>The same remark for a place on a genre list. <paramref name="lastRank"/> is 0 for a new entry and -1 where the list
 	/// keeps no week-on-week memory (regional action), which has nothing to say about movement.</summary>
@@ -99,6 +120,26 @@ public static class JournalisticDescriptor {
 
 	// === ARTISTS ===
 
+	// Public issues can outlive the live chart. Keep the current pressing when both sources have it.
+	private sealed record ChartCredit(string Id, string Title, bool Album, int Peak, int Year, GameDate? Day, int Now);
+
+	private static IEnumerable<ChartCredit> ChartHistory(SimulatedArtist act) {
+		var seen = new HashSet<string>();
+		foreach (var row in ChartManager.Instance?.GetAllRecords() ?? new List<RecordRuntimeData>()) {
+			if (row?.baseRecord is not { } r || r.artistId != act.artistId || string.IsNullOrWhiteSpace(r.title)) continue;
+			seen.Add(r.recordId);
+			if (row.peakPosition > 0) yield return new(r.recordId, r.title, r.format == ReleaseFormat.Album,
+				row.peakPosition, r.releaseDate.year, r.releaseDate, row.currentPosition);
+		}
+		if (ActHistory.Enabled) foreach (var issue in ActHistory.Releases(act)) {
+			if (issue.peak <= 0 || !seen.Add(issue.recordId) || string.IsNullOrWhiteSpace(issue.title)) continue;
+			yield return new(issue.recordId, issue.title, issue.format == ReleaseFormat.Album, issue.peak, issue.issued.year, issue.issued, 0);
+		}
+		if (act.publicHistory != null) foreach (var e in act.publicHistory)
+			if (e is { peakPosition: > 0 } && !string.IsNullOrWhiteSpace(e.title))
+				yield return new(null, e.title, e.format == ReleaseFormat.Album, e.peakPosition, e.year, null, 0);
+	}
+
 	public static string DescribeArtist(ArtistPublicProfile artist) {
 		var active = artist.personnel.Where(p => p.isActive).ToList();
 		int guitars = active.Count(p => p.role is MusicianRole.LeadGuitar or MusicianRole.RhythmGuitar);
@@ -113,9 +154,20 @@ public static class JournalisticDescriptor {
 			};
 			if (part != null && !parts.Contains(part)) parts.Add(part);
 		}
-		string origin = !string.IsNullOrEmpty(artist.homeCity) ? artist.homeCity :
-			!string.IsNullOrEmpty(artist.baseCity) || string.IsNullOrEmpty(artist.homeRegion) ? null : $"the {artist.homeRegion} region";
+		string origin = string.IsNullOrWhiteSpace(artist.homeCity) ? null : artist.homeCity;
+		var act = string.IsNullOrWhiteSpace(artist.artistId) ? null : ArtistManager.Instance?.GetArtist(artist.artistId);
+		var credits = act == null ? new List<ChartCredit>() : ChartHistory(act).ToList();
+		var current = credits.Where(c => c.Now > 0).OrderBy(c => c.Now).FirstOrDefault();
+		var best = credits.Where(c => c.Title != current?.Title).OrderBy(c => c.Peak).ThenByDescending(c => c.Year).FirstOrDefault();
 		return TradePressPhrases.DescribeArtist(new ArtistFacts {
+			Current = current?.Title, Rank = current?.Now ?? 0, CurrentLp = current?.Album == true,
+			BestEarlier = best != null && current != null && (best.Year < current.Year || best.Day < current.Day),
+			Best = best?.Title, BestPeak = best?.Peak ?? 0, BestYear = best?.Year ?? 0, BestLp = best?.Album == true,
+			Orchestra = act?.type == ArtistType.Orchestra,
+			Director = act?.type == ArtistType.Orchestra ? active.FirstOrDefault()?.name : null,
+			Lead = active.FirstOrDefault(p => p.role == MusicianRole.LeadVocals)?.name,
+			Partner = active.Count == 2 ? active.LastOrDefault(p => p.role != MusicianRole.LeadVocals)?.name : null,
+			Inactive = artist.careerState is CareerState.Retired or CareerState.Disbanded,
 			Key = artist.artistId, Name = artist.name,
 			Genre = GenreNameFormatter.Format(artist.primaryGenre),
 			SecondGenre = artist.secondaryGenre != artist.primaryGenre ? GenreNameFormatter.Format(artist.secondaryGenre) : null,
@@ -123,7 +175,7 @@ public static class JournalisticDescriptor {
 			BaseInferred = artist.baseEvidence == PlaceEvidence.Inferred, Band = artist.isBand,
 			// A solo act is a "singer" unless the file shows them playing an instrument and not singing.
 			Singer = active.Count == 0 || active.Any(p => p.role is MusicianRole.LeadVocals or MusicianRole.BackingVocals),
-			FormedYear = artist.formedYear, Signed = !string.IsNullOrEmpty(artist.labelId), LabelName = artist.labelName,
+			FormedYear = artist.formedYear, Signed = !string.IsNullOrEmpty(artist.labelId), LabelName = artist.labelName == artist.labelId ? null : artist.labelName,
 			Charted = artist.totalCharted, Top40 = artist.top40Hits, Top10 = artist.top10Hits, NumberOnes = artist.numberOneHits,
 			Highest = artist.highestPosition, WeeksOnChart = artist.totalWeeksOnChart, Releases = artist.totalRecordsReleased,
 			Members = active.Count, FoundersRemaining = active.Count(p => p.isFoundingMember),
@@ -139,6 +191,6 @@ public static class JournalisticDescriptor {
 		Founder = string.IsNullOrEmpty(label.founderName) ? null : label.founderName, Tier = label.tier.ToString(),
 		FoundedYear = label.foundedYear, Roster = label.roster?.Count(a => a != null) ?? 0, Releases = label.totalReleases,
 		Top40 = label.top40Hits, NumberOnes = label.numberOneHits, RiskTolerance = label.riskTolerance,
-		Genres = (label.preferredGenres ?? System.Array.Empty<Genre>()).Select(g => GenreNameFormatter.Format(g).ToLowerInvariant()).ToList()
+		Genres = (label.preferredGenres ?? System.Array.Empty<Genre>()).Select(g => GenreNameFormatter.Format(g)).Distinct().ToList()
 	});
 }

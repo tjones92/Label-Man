@@ -804,7 +804,7 @@ public partial class OfficeIntro : Control {
 		sfx.Play();
 	}
 
-	/// <summary>Small foley made here rather than shipped: two clicks, a drawer each way, a chair, a sheet of paper.</summary>
+	/// <summary>Load the intro cues before playback. Synthesize missing chair and hammer sounds only.</summary>
 	private void BuildSounds() {
 		const float rate = 22050;
 		var noise = new Random(1959);
@@ -822,11 +822,13 @@ public partial class OfficeIntro : Control {
 		float low = 0;
 		float Rumble(float cut) => low += (N() - low) * cut;
 
-		sounds["cock"] = Synth(.25f, t => Tick(t, .005f, 3400, .7f) + Tick(t, .085f, 2700, 1f));
-		sounds["uncock"] = Synth(.2f, t => Tick(t, .005f, 2300, .55f));
+		sounds["cock"] = OfficeFoley.LoadSample("cock") ??
+			Synth(.25f, t => Tick(t, .005f, 3400, .7f) + Tick(t, .085f, 2700, 1f));
+		sounds["uncock"] = OfficeFoley.LoadSample("uncock") ?? Synth(.2f, t => Tick(t, .005f, 2300, .55f));
 		sounds["drawer-open"] = OfficeFoley.Get("drawer-open");
 		sounds["drawer-close"] = OfficeFoley.Get("drawer-close");
-		sounds["sit"] = Synth(.9f, t => Thunk(t, 0, 70, .8f) + Rumble(.05f) * 2.2f * Bump(0, .1f, .5f, t)
+		sounds["sit"] = OfficeFoley.LoadSample("sit") ??
+			Synth(.9f, t => Thunk(t, 0, 70, .8f) + Rumble(.05f) * 2.2f * Bump(0, .1f, .5f, t)
 			+ .18f * Mathf.Sin(Mathf.Tau * (520 - 140 * t) * t) * Bump(.15f, .3f, .7f, t) * (.6f + .4f * Mathf.Sin(t * 70)));
 		sounds["paper"] = OfficeFoley.Get("paper");
 		sounds["step"] = Synth(.3f, t => Thunk(t, .004f, 84, .34f) + Rumble(.12f) * .5f * Bump(0, .04f, .24f, t));

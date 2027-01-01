@@ -16,6 +16,9 @@ using Godot;
 // multiplier (invariant 4).
 // ============================================================================================
 public partial class PlayerDesk : Node {
+	/// <summary>Filling in a review submission or a trade ad order.</summary>
+	public const int TradePaperMinutes = 20;
+
 
 	// Directive §6.1: "postage" for the review copy.
 	public const float TradeReviewPostage = 0.15f;
@@ -39,10 +42,10 @@ public partial class PlayerDesk : Node {
 
 		PressStock stock = StockFor(recordId);
 		if (stock == null || stock.PromoRemaining <= 0) { message = "No promo copies on hand to send -- press some, or strike a repress all-promo."; return false; }
-		if (!Require(ActionCosts.Paperwork, out message)) return false;
+		if (!RequireMinutes(TradePaperMinutes, out message)) return false;
 		if (Label.cashReserves < TradeReviewPostage) { message = $"You're short the ${TradeReviewPostage:F2} postage."; return false; }
 
-		DeskSpend(ActionCosts.Paperwork);
+		DeskSpendMinutes(TradePaperMinutes);
 		Label.cashReserves -= TradeReviewPostage;
 		Label.monthlyExpenses += TradeReviewPostage;
 		stock.PromoRemaining -= 1;
@@ -163,7 +166,9 @@ public partial class PlayerDesk : Node {
 			_ => 0f,
 		};
 		TradeAd ad = ActiveTradeAd(recordId);
-		float press = PressVoice(pick, ad != null ? TradeAdMailingBonus(ad.Tier) : 0f);
+		float seasonEff = TimeManager.Instance is { } time
+			? MarketSeasonality.GetMarketingEfficiencyMultiplier(time.CurrentDate.year, time.CurrentDate.month, liveTick: true) : 1f;
+		float press = PressVoice(pick, ad != null ? TradeAdMailingBonus(ad.Tier) * seasonEff : 0f);
 		float evidence = 0.15f * BreakoutBreadth(recordId);
 		// Two independent reasons to open the envelope: the trade's word, and the record's own action.
 		return 1f - (1f - press) * (1f - evidence);
@@ -180,7 +185,9 @@ public partial class PlayerDesk : Node {
 			_ => 0f,
 		};
 		TradeAd ad = ActiveTradeAd(recordId);
-		return 1f + PressVoice(pick, ad != null ? TradeAdInboundBonus(ad.Tier) : 0f) + 1.8f * BreakoutBreadth(recordId);
+		float seasonEff = TimeManager.Instance is { } time
+			? MarketSeasonality.GetMarketingEfficiencyMultiplier(time.CurrentDate.year, time.CurrentDate.month, liveTick: true) : 1f;
+		return 1f + PressVoice(pick, ad != null ? TradeAdInboundBonus(ad.Tier) * seasonEff : 0f) + 1.8f * BreakoutBreadth(recordId);
 	}
 
 	// ── how the trade's signals add up (Media Atmosphere directive §8.1) ─────────────────────────
@@ -259,9 +266,9 @@ public partial class PlayerDesk : Node {
 		if (IsMasterOut(recordId)) { message = $"\"{TitleForRecord(recordId)}\" isn't yours to advertise right now -- {OutReason(recordId)}."; return false; }
 		float cost = TradeAdCost(tier);
 		if (Label.cashReserves < cost) { message = $"You're ${cost - Label.cashReserves:N0} short of the ${cost:N0} {TradeAdTierName(tier)} rate."; return false; }
-		if (!Require(ActionCosts.Paperwork, out message)) return false;
+		if (!RequireMinutes(TradePaperMinutes, out message)) return false;
 
-		DeskSpend(ActionCosts.Paperwork);
+		DeskSpendMinutes(TradePaperMinutes);
 		Label.cashReserves -= cost;
 		Label.monthlyExpenses += cost;
 
@@ -300,8 +307,10 @@ public partial class PlayerDesk : Node {
 	/// strongest currently-running ad across the whole catalogue, same shape as TradeHouseAcceptBonus.</summary>
 	public float TradeAdConnectBonus() {
 		int week = ChartManager.Instance?.GetCurrentChartWeek() ?? 0;
+		float seasonEff = TimeManager.Instance is { } time
+			? MarketSeasonality.GetMarketingEfficiencyMultiplier(time.CurrentDate.year, time.CurrentDate.month, liveTick: true) : 1f;
 		return tradeAds.Where(a => week <= a.ExpiresWeek)
-			.Select(a => TradeAdCommercialBonus(a.Tier)).DefaultIfEmpty(0f).Max();
+			.Select(a => TradeAdCommercialBonus(a.Tier) * seasonEff).DefaultIfEmpty(0f).Max();
 	}
 
 	// ── §II.2: "watch the trades for your own song" ────────────────────────────────────────────

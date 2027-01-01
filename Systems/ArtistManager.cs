@@ -386,15 +386,34 @@ public sealed class LaborMarketWeeklySnapshot {
 		for (int i = 0; i < duos; i++) AddUnsignedArtist(GenerateArtist(ArtistType.Duo, GetRandomGenre(), year, null));
 	}
 
-	public void MaterializeEnabledInitialUnsignedReserve(int year) {
+	private int launchReserveCount;
+	/// <summary>--launch-signing-ear: the reserve is made before the opening draft, so a label filling a place can hear somebody the launch pool
+	/// does not hold. The same acts either way: the reserve has its own stream.</summary>
+	internal List<SimulatedArtist> GenerateReserveForLaunchDraft(int year) {
+		launchReserveCount = GenerateInitialReserve(year);
+		return unsignedArtists.Where(a => a.cohort == ArtistCohort.EnabledInitialReserve && IsEligibleUnsignedCandidate(a)).ToList();
+	}
+
+	private int GenerateInitialReserve(int year) {
 		if (!ArtistPopulationLifecycle.ShouldMaterializeInitialReserveFor(ArtistPopulationLifecycle.Enabled,
-			ArtistPopulationLifecycle.SuppressInitialReserve)) return;
-		int reserveCount = Mathf.Max(0, enabledLifecycleInitialPoolSize - artistRegistry.Count);
-		if (reserveCount == 0) return;
+			ArtistPopulationLifecycle.SuppressInitialReserve)) return 0;
+		// --opening-pool=N: every act in the world on opening day, signed or not (7,000 without it). For measuring; not in the game profile.
+		int pool = SimulationArguments.Get().LastOrDefault(a => a.StartsWith("--opening-pool=", StringComparison.Ordinal)) is { } size
+			? int.Parse(size["--opening-pool=".Length..], System.Globalization.CultureInfo.InvariantCulture) : enabledLifecycleInitialPoolSize;
+		int reserveCount = Mathf.Max(0, pool - artistRegistry.Count);
+		if (reserveCount == 0) return 0;
 		EnsurePopulationRng();
 		generatingInitialReserve = true;
 		try { GenerateInitialArtists(reserveCount, year); }
 		finally { generatingInitialReserve = false; }
+		return reserveCount;
+	}
+
+	public void MaterializeEnabledInitialUnsignedReserve(int year) {
+		bool drafted = launchReserveCount > 0;
+		int reserveCount = drafted ? launchReserveCount : GenerateInitialReserve(year);
+		launchReserveCount = 0;
+		if (reserveCount == 0) return;
 		// The legacy launch allocation stays searchable if it survived initial
 		// roster allocation. The new reserve remains population, not a shelf.
 		foreach (SimulatedArtist artist in unsignedArtists.Where(artist => artist.contractSequence == 0 &&
@@ -402,15 +421,40 @@ public sealed class LaborMarketWeeklySnapshot {
 			artist.prospectMarketStatus = ProspectMarketStatus.Seeking;
 			if (ActPatience.Personal) artist.prospectSeekingWeeks = (int)(ActPatience.SearchWeeks(artist, year) * ActPatience.OpeningProgress(artist));
 		}
-		foreach (SimulatedArtist artist in artistRegistry.Values.Where(artist => artist.cohort == ArtistCohort.EnabledInitialReserve)) {
+		// After a draft from both pools, whoever was passed over is in the same position whichever pool it came from.
+		foreach (SimulatedArtist artist in artistRegistry.Values.Where(artist => drafted
+			? artist.contractSequence == 0 && string.IsNullOrEmpty(artist.labelId)
+			: artist.cohort == ArtistCohort.EnabledInitialReserve)) {
 			artist.prospectMarketStatus = ProspectMarketStatus.Latent;
+			artist.prospectSeekingWeeks = 0;
+			if (OpeningMarketMidCycle) { if (PlaceInSearchCycle(artist, year)) continue; }
 			// Everyone at 0 rests, looks and gives up in step: about 4,000 acts arrive in week 52 and leave in week 130.
-			if (ActPatience.Personal) artist.prospectLatentWeeks = (int)(ActPatience.RestWeeks(artist, year) * ActPatience.OpeningProgress(artist));
+			else if (ActPatience.Personal) artist.prospectLatentWeeks = (int)(ActPatience.RestWeeks(artist, year) * ActPatience.OpeningProgress(artist));
 			MarkUnsignedPoolRemoval(artist);
 		}
 		ReconcileEnabledUnsignedPool();
 		GD.Print($"ArtistManager: Added {reserveCount} isolated-RNG unsigned reserve artists; " +
 			$"market total={artistRegistry.Count}, unsigned={unsignedArtists.Count}");
+	}
+
+	/// <summary>--opening-market-mid-cycle: the opening's unsigned acts start partway through the search cycle every later
+	/// act lives by (78 weeks looking for a deal, 52 resting), so 60% of them are looking in January 1960. Off, all 4,000
+	/// start resting on a clock at zero: 6 acts in the country want a deal on opening day, and the whole reserve starts
+	/// looking in one week at the end of December 1960.</summary>
+	private static bool OpeningMarketMidCycle => SimulationArguments.Get().Contains("--opening-market-mid-cycle");
+
+	/// <summary>Sets an opening act's place in the cycle from a keyed draw (no stream). True when it starts out looking.</summary>
+	private static bool PlaceInSearchCycle(SimulatedArtist artist, int year) {
+		ulong hash = 14695981039346656037UL;
+		foreach (char value in $"{SimulationSeedBootstrap.RequestedSeed ?? 0UL}|opening-market|{artist.artistId}") { hash ^= value; hash *= 1099511628211UL; }
+		hash ^= hash >> 33; hash *= 0xff51afd7ed558ccdUL; hash ^= hash >> 33; hash *= 0xc4ceb9fe1a85ec53UL; hash ^= hash >> 33;
+		// Each act's own search and rest lengths with --personal-search-clocks; 78 and 52 weeks without.
+		int search = ActPatience.SearchWeeks(artist, year), rest = ActPatience.RestWeeks(artist, year);
+		int week = (int)(hash % (ulong)(search + rest));
+		if (week >= search) { artist.prospectLatentWeeks = week - search; return false; }
+		artist.prospectMarketStatus = ProspectMarketStatus.Seeking;
+		artist.prospectSeekingWeeks = week;
+		return true;
 	}
 
 	internal static int GetDefaultInitialPoolSizeForPath(bool enabledLifecyclePath) =>
@@ -435,6 +479,16 @@ public sealed class LaborMarketWeeklySnapshot {
 		int yearsActive = generatingRuntimePopulation ? 0 : RandInt(0, 5);
 		if ((generatingInitialPool || generatingInitialReserve) && OpeningCareers.IsTeenIdolGenre(primaryGenre))
 			yearsActive = 1 + yearsActive % OpeningCareers.RecentFormationYears;
+		// --local-type-mix: an act outside the opening rosters is the kind of act its town has, not the kind the chart has. Keyed, no
+		// stream; the act's own members then draw as that type. An act authored for the player's story keeps the type it was written as.
+		ulong keyedSeed = LocalSceneIdentityService.KeyedSeed;
+		string Home() => formationPlace?.Id ?? SceneSourceService.FormationPlace(keyedSeed, id, primaryGenre) ?? LocalSceneIdentityService.InferBase(
+			keyedSeed, id, homeRegion, primaryGenre, generatingRuntimePopulation ? ArtistCohort.RuntimeFormation :
+				generatingInitialReserve ? ArtistCohort.EnabledInitialReserve : ArtistCohort.InitialLegacy, year - yearsActive);
+		if (LocalTypeMix.Enabled && !generatingKeyedArtist && (generatingInitialReserve || generatingRuntimePopulation) && LocalScenes.Observing) {
+			string home = Home();
+			type = LocalTypeMix.Choose(type, keyedSeed, id, primaryGenre, home, generatingRuntimePopulation ? year + 1 : year);
+		}
 		var artist = new SimulatedArtist {
 			artistId = id,
 			type = type,
@@ -451,13 +505,19 @@ public sealed class LaborMarketWeeklySnapshot {
 			lifecycleStatus = ArtistLifecycleStatus.Active
 		};
 		
+		// --act-backgrounds: keyed, no stream.
+		actBackground = ActBackgrounds.Enabled && !generatingKeyedArtist && LocalScenes.Observing && ActBackgrounds.Share(primaryGenre) > 0
+			? rolled => ActBackgrounds.Of(rolled, keyedSeed, id, primaryGenre, Home(), NameGenerator.Instance?.BlackActShare(primaryGenre, homeRegion) ?? 0) : null;
 		GenerateMembers(artist, type, primaryGenre, year);
+		actBackground = null;
+		if (PeriodLineUps.Enabled) PeriodLineUps.SetAges(artist, year, LineUpUnit(artist));
 		if (OpeningCareers.IsTeenIdolGenre(primaryGenre)) {
 			foreach (var member in artist.members) member.birthYear = Math.Min(member.birthYear, artist.formedYear - 13);
 		}
 		AlignFoundersWithFormation(artist);
 		ConfigureEasyListeningBandleader(artist,year);
 		ConfigureJazzInstrumentalist(artist);
+		if (PeriodLineUps.Enabled) PeriodLineUps.ConfigureClassical(artist, LineUpUnit(artist));
 		if (ActPersona.Enabled) ActPersona.Practice(artist);
 		// Band-member Phase 1b: split axes, keyed on the world seed and person id and anchored on the roles
 		// just configured. Consumes nothing from the population or global stream; nothing reads them yet.
@@ -510,14 +570,30 @@ public sealed class LaborMarketWeeklySnapshot {
 		if(!AuditJazzInstrumentalists||artist.primaryGenre!=Genre.Jazz||artist.type is ArtistType.VocalGroup or ArtistType.Orchestra||artist.members.Count==0)return;
 		var t=PolarRepertoireTable.Current;
 		float share=artist.type==ArtistType.Band?t.N("jazzInstrumentalBandShare"):t.N("jazzInstrumentalLeaderShare");
+		// Most women out front in jazz sang; those who played were pianists (Marian McPartland, Mary Lou Williams).
+		bool woman=PeriodArtistTypeMix.WomenEnabled&&artist.type==ArtistType.SoloFemale;
+		if(woman)share=.15f;
 		if(RepertoireTaxonomy.Unit($"{SimulationSeedBootstrap.RequestedSeed}|jazz-instrumental-role|{artist.artistId}")>=share)return;
 		artist.instrumentalPerformance=true;
-		var leads=new[]{MusicianRole.Saxophone,MusicianRole.Trumpet,MusicianRole.Piano};
-		var lead=leads[(int)(RepertoireTaxonomy.Unit($"{SimulationSeedBootstrap.RequestedSeed}|jazz-lead-instrument|{artist.artistId}")*leads.Length)%leads.Length];
+		var leads=woman?new[]{MusicianRole.Piano}:new[]{MusicianRole.Saxophone,MusicianRole.Trumpet,MusicianRole.Piano};
+		float draw=RepertoireTaxonomy.Unit($"{SimulationSeedBootstrap.RequestedSeed}|jazz-lead-instrument|{artist.artistId}");
 		foreach(var member in artist.members) {
-			if(member.primaryRole is MusicianRole.LeadVocals or MusicianRole.BackingVocals)member.primaryRole=lead;
+			if(member.primaryRole is MusicianRole.LeadVocals or MusicianRole.BackingVocals) {
+				member.primaryRole=JazzLead(artist.members.Where(m=>m!=member).Select(m=>m.primaryRole).ToList(),leads,draw);
+				// The pianist of a trio no longer doubles on piano; MemberRoleService draws a second part again.
+				if(member.secondaryRole==member.primaryRole)member.secondaryRoleVersion=0;
+			}
 			member.isLeadVocalist=false;
 		}
+	}
+	// What the front person plays, given who else is there: never a second pianist or trumpeter. With bass and drums alone it is
+	// a piano trio, now and then a saxophone one (Rollins). A band with all three already gets a second saxophone, alto beside tenor.
+	// The shares are judgement.
+	internal static MusicianRole JazzLead(IReadOnlyCollection<MusicianRole> others,MusicianRole[] leads,float draw) {
+		if(others.Contains(MusicianRole.Bass)&&!others.Any(r=>r is MusicianRole.Piano or MusicianRole.Organ or MusicianRole.LeadGuitar or MusicianRole.RhythmGuitar))
+			return draw<.88f?MusicianRole.Piano:MusicianRole.Saxophone;
+		var open=leads.Where(r=>!others.Contains(r)).ToArray();
+		return open.Length==0?MusicianRole.Saxophone:open[(int)(draw*open.Length)%open.Length];
 	}
 	
 	/// <summary>
@@ -560,6 +636,16 @@ public sealed class LaborMarketWeeklySnapshot {
 		};
 	}
 	
+	/// <summary>Names a new act again once other people have taken places in it (BandLifeService.TryRecombine), so a duo is not billed
+	/// as two people who never joined. Keyed: the act-name stream does not move.</summary>
+	internal static void RenameForLineup(SimulatedArtist artist, int year) {
+		if (NameGenerator.Instance?.IsReady() != true) return;
+		ulong hash = 14695981039346656037UL;
+		foreach (char c in $"{SimulationSeedBootstrap.RequestedSeed}|recombined-name|{artist.artistId}") { hash ^= c; hash *= 1099511628211UL; }
+		artist.stageName = NameGenerator.Instance.GenerateArtistName(artist.primaryGenre, year, artist.type, null, LabelArchetype.RegionalHustler,
+			BuildNamingLineup(artist), new LabelMan.Naming.DeterministicRandom(hash));
+	}
+
 	/// <summary>The act's members in billing order -- bandleader, then lead singer, then the rest as
 	/// generated -- for the namer. Null for an act with no members (it is then named blind).</summary>
 	private static NamingLineup BuildNamingLineup(SimulatedArtist artist) {
@@ -579,6 +665,7 @@ public sealed class LaborMarketWeeklySnapshot {
 			case ArtistType.SoloMale: GenerateSoloArtist(artist, true, genre, year); break;
 			case ArtistType.SoloFemale: GenerateSoloArtist(artist, false, genre, year); break;
 			case ArtistType.Duo: GenerateDuo(artist, genre, year); break;
+			case ArtistType.Trio: GenerateBand(artist, genre, year, trio: true); break;
 			case ArtistType.Band: GenerateBand(artist, genre, year); break;
 			case ArtistType.VocalGroup: GenerateVocalGroup(artist, genre, year); break;
 			case ArtistType.Orchestra: GenerateOrchestra(artist, genre, year); break;
@@ -591,7 +678,7 @@ public sealed class LaborMarketWeeklySnapshot {
 	/// and does not sing. Leaders were men, which is what the "and His Orchestra" billing says.
 	/// </summary>
 	private void GenerateOrchestra(SimulatedArtist artist, Genre genre, int year) {
-		var leader = GenerateMusician(true, genre, year, NameGenerator.Instance?.RollActBackground(genre, artist.homeRegion), artist.homeRegion);
+		var leader = GenerateMusician(true, genre, year, RollBackground(genre, artist.homeRegion), artist.homeRegion);
 		MusicianRole[] roles = genre switch {
 			Genre.Jazz => new[] { MusicianRole.Trumpet, MusicianRole.Saxophone, MusicianRole.Piano },
 			Genre.LatinPop or Genre.BossaNova => new[] { MusicianRole.Trumpet, MusicianRole.Piano, MusicianRole.Saxophone },
@@ -612,7 +699,7 @@ public sealed class LaborMarketWeeklySnapshot {
 	}
 	
 	private void GenerateSoloArtist(SimulatedArtist artist, bool isMale, Genre genre, int year) {
-		var musician = GenerateMusician(isMale, genre, year, NameGenerator.Instance?.RollActBackground(genre, artist.homeRegion), artist.homeRegion);
+		var musician = GenerateMusician(isMale, genre, year, RollBackground(genre, artist.homeRegion), artist.homeRegion);
 		musician.primaryRole = MusicianRole.LeadVocals;
 		musician.isLeadVocalist = true;
 		musician.isPrimaryWriter = Randf() > 0.4f;
@@ -623,6 +710,13 @@ public sealed class LaborMarketWeeklySnapshot {
 		artist.AddMember(musician, year, true);
 	}
 	
+	// Set only while GenerateArtist makes an act's founders: what --act-backgrounds makes of the namer's roll.
+	private Func<string, string> actBackground;
+	private string RollBackground(Genre genre, string region) {
+		string rolled = NameGenerator.Instance?.RollActBackground(genre, region);
+		return actBackground == null ? rolled : actBackground(rolled);
+	}
+
 	private void GenerateDuo(SimulatedArtist artist, Genre genre, int year) {
 		bool sameSex = Randf() > 0.3f;
 		bool member1Male = Randf() > 0.35f;
@@ -633,7 +727,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		}
 		
 		// One roll for the act, shared by both halves of the duo.
-		string background = NameGenerator.Instance?.RollActBackground(genre, artist.homeRegion);
+		string background = RollBackground(genre, artist.homeRegion);
 		var member1 = GenerateMusician(member1Male, genre, year, background, artist.homeRegion);
 		member1.primaryRole = MusicianRole.LeadVocals;
 		member1.isLeadVocalist = true;
@@ -682,11 +776,12 @@ public sealed class LaborMarketWeeklySnapshot {
 		}
 	}
 
-	private void GenerateBand(SimulatedArtist artist, Genre genre, int year) {
+	private void GenerateBand(SimulatedArtist artist, Genre genre, int year, bool trio = false) {
 		var paid = GetBandLineup(genre);
-		var seats = AuditFixedLineUps ? null : GroupComposition.Band(genre, LineUpUnit(artist));
+		var seats = AuditFixedLineUps ? null : trio ? GroupComposition.Trio(genre, LineUpUnit(artist)) : GroupComposition.Band(genre, LineUpUnit(artist), PeriodLineUps.Enabled ? artist.formedYear : null);
+		if (trio && seats == null) paid = paid.Take(3).ToList();
 		// Rolled once for the whole lineup so a band reads as a band.
-		string background = NameGenerator.Instance?.RollActBackground(genre, artist.homeRegion);
+		string background = RollBackground(genre, artist.homeRegion);
 		
 		// The population stream still draws the old fixed line-up, person by person. The seats decide who those people are and
 		// how many stay; a band bigger than that draws the rest privately.
@@ -753,7 +848,7 @@ public sealed class LaborMarketWeeklySnapshot {
 		List<bool> women = AuditFixedLineUps ? null : GroupComposition.VocalGroupWomen(genre, isGirlGroup || allWoman, LineUpUnit(artist));
 		int memberCount = women?.Count ?? paidCount;
 		bool hasLeadDesignated = false, leadRolled = false;
-		string background = NameGenerator.Instance?.RollActBackground(genre, artist.homeRegion);
+		string background = RollBackground(genre, artist.homeRegion);
 		
 		// As in GenerateBand: the stream pays for paidCount people, whatever the size of the group.
 		for (int i = 0; i < Math.Max(paidCount, memberCount); i++) {
@@ -787,6 +882,7 @@ public sealed class LaborMarketWeeklySnapshot {
 			bestSinger.isBandLeader = true;
 		}
 		
+		if (PeriodLineUps.Enabled) PeriodLineUps.SetMixedLead(artist, LineUpUnit(artist));
 		if (Randf() > 0.7f) {
 			// --group-writer-realism: usually, not always, the most creative member; a passed-over one resents it.
 			if (GroupWriterRealism.Enabled) GroupWriterRealism.FlagVocalGroupWriter(artist, year);

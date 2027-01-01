@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 /// <summary>House bands (SimTools/ContactNetworkDirective.md §4): an act that can't back itself (fewer than two
-/// rhythm players) on a club, listening-room or roadhouse bill is backed by local players. They come from members of
+/// rhythm players) on a club, listening-room, roadhouse or teen dance bill is backed by local players. They come from members of
 /// local acts and pooled players based in the town. A room's regulars and the singer's contacts are preferred, so a
 /// standing house band forms. Backers are reserved like performers, paid per player, and linked as contacts.
 /// <c>--disable-scene-house-bands</c> turns it off.</summary>
@@ -16,9 +16,10 @@ public static class SceneHouseBandService {
 	private static readonly IComparer<float> descendingScore = Comparer<float>.Create((a, b) => b.CompareTo(a));
 
 	private static readonly Dictionary<string, List<Musician>> players = new(StringComparer.Ordinal);
+	private static readonly Dictionary<string, List<Musician>> pooledByTown = new(StringComparer.Ordinal);
 	private static int playersWeek = int.MinValue;
 
-	public static bool Backs(SceneRoomKind kind) => kind is SceneRoomKind.Club or SceneRoomKind.ListeningRoom or SceneRoomKind.Roadhouse;
+	public static bool Backs(SceneRoomKind kind) => kind is SceneRoomKind.Club or SceneRoomKind.ListeningRoom or SceneRoomKind.Roadhouse or SceneRoomKind.TeenHop;
 	public static bool Needs(SimulatedArtist act, SceneRoomProfile room) =>
 		LocalScenes.HouseBands && room != null && Backs(room.Kind) && SessionEmploymentService.NeedsCrew(act);
 
@@ -26,7 +27,7 @@ public static class SceneHouseBandService {
 	public static List<string> Pick(SceneRoomProfile room, SimulatedArtist act, int day, int hour, string[] people,
 		Dictionary<(int Day, string Person), string> personPlaces, HashSet<(int Day, int Hour, string Person)> reservations,
 		Func<string, string, int> regularShows) {
-		var pool = Players(room.PlaceId, day / 7);
+		var pool = Players(room.PlaceId, LocalSceneRoomService.FloorWeek(day));
 		var eligible = pool
 			.Where(m => m.lifeState == MemberLifeState.Active && !people.Contains(m.personId) &&
 				!reservations.Contains((day, hour, m.personId)) &&
@@ -46,21 +47,32 @@ public static class SceneHouseBandService {
 
 	/// <summary>The town's rhythm players this week: members of acts present there and pooled players based there.</summary>
 	private static List<Musician> Players(string place, int week) {
-		if (week != playersWeek) { players.Clear(); playersWeek = week; }
+		if (week != playersWeek) {
+			Reset();
+			playersWeek = week;
+			// The pool is fixed while the rooms schedule the week's bills. Preserve person-id order
+			// within each town, and still put the local acts' players ahead of pooled players.
+			foreach (PooledPerson p in PersonPool.Ordered()) {
+				if (!Capable(p.person)) continue;
+				string town = LocalScenePersistenceService.SceneIdFor(p.person.geography?.basePlaceId);
+				if (town == null) continue;
+				if (!pooledByTown.TryGetValue(town, out var local)) pooledByTown.Add(town, local = new());
+				local.Add(p.person);
+			}
+		}
 		if (players.TryGetValue(place, out var list)) return list;
 		list = new List<Musician>();
 		foreach (string id in LocalScenePersistenceService.MembersOf(place)) {
 			var a = ArtistManager.Instance?.GetArtist(id);
-			if (a?.members == null) continue;
+			if (a?.members == null || LocalSceneRoomService.AwayInWeek(a, week)) continue;
 			foreach (Musician m in a.members) if (m.isActive && Capable(m)) list.Add(m);
 		}
-		foreach (PooledPerson p in PersonPool.Ordered())
-			if (LocalScenePersistenceService.SceneIdFor(p.person.geography?.basePlaceId) == place && Capable(p.person)) list.Add(p.person);
+		if (pooledByTown.TryGetValue(place, out var pooled)) list.AddRange(pooled);
 		players[place] = list;
 		return list;
 	}
 	private static bool Capable(Musician m) => m.lifeState == MemberLifeState.Active && m.technicalSkill >= SkillBar &&
 		SessionEmploymentService.IsRhythmPlayer(m);
 
-	public static void Reset() { players.Clear(); playersWeek = int.MinValue; }
+	public static void Reset() { players.Clear(); pooledByTown.Clear(); playersWeek = int.MinValue; }
 }

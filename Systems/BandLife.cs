@@ -61,6 +61,7 @@ public static class BandLife {
 	private static bool wealthReaders;
 	private static bool roadFatigue;
 	private static bool lifeExits;
+	private static bool serviceDeaths;
 	private static bool continuousStrain;
 	private static bool weeklyLifeExits;
 	private static bool actDecides;
@@ -142,6 +143,9 @@ public static class BandLife {
 	/// <summary>§16: busts, walkouts, breakdowns, injuries, day jobs, family, school, church and session work are exits;
 	/// Jazz's substance era is flat across the decade.</summary>
 	public static bool LifeExits => lifeExits;
+	/// <summary>--enable-service-deaths (WorldEventsDirective §4): drafted men face historical service-death hazards across
+	/// their two-year term (DeathChannel.Service), checked before ReturnAway in both annual and weekly modes.</summary>
+	public static bool ServiceDeaths => serviceDeaths;
 	/// <summary>--continuous-band-life: strain accrues and departure stages resolve every week, so a member leaves the week their
 	/// strain crosses the threshold rather than at the year-end pass. Romance and rivalry stay annual; life exits do too
 	/// unless --weekly-life-exits. With the player's desk running, the player's own acts take this pass daily instead.</summary>
@@ -257,7 +261,7 @@ public static class BandLife {
 		IEnumerable<string> arguments, WorldPhaseDefaults phases = default) {
 		if (configured) return;
 		bool enableCowriting = false, disableCowriting = false, enableAxes = false, disableAxes = false;
-		bool disableChurn = false, disableWealth = false, disableFatigue = false, disableLifeExits = false;
+		bool disableChurn = false, disableWealth = false, disableFatigue = false, disableLifeExits = false, disableServiceDeaths = false;
 		bool disableTeam = false, disableGrowth = false, disablePolarAxes = false, disableIdentity = false;
 		bool explicitAxesReader = false, explicitTeam = false;
 		LineupChurnScope? requestedScope = null;
@@ -327,6 +331,8 @@ public static class BandLife {
 				case "--disable-road-fatigue": disableFatigue = true; break;
 				case "--enable-life-exits": lifeExits = true; break;
 				case "--disable-life-exits": disableLifeExits = true; break;
+				case "--enable-service-deaths": serviceDeaths = true; break;
+				case "--disable-service-deaths": disableServiceDeaths = true; break;
 				case "--continuous-band-life": continuousStrain = true; break;
 				case "--weekly-life-exits": weeklyLifeExits = true; break;
 				case "--act-decides": actDecides = true; break;
@@ -378,6 +384,7 @@ public static class BandLife {
 		if (disableWealth) { wealthObserve = false; wealthReaders = false; }
 		if (disableFatigue) roadFatigue = false;
 		if (disableLifeExits) lifeExits = false;
+		if (disableServiceDeaths) serviceDeaths = false;
 		if (royaltyLagWeeks > 0 && !continuousStrain)
 			throw new ArgumentException("--band-life-royalty-lag needs --continuous-band-life.");
 		if (weeklyLifeExits && !continuousStrain)
@@ -391,27 +398,28 @@ public static class BandLife {
 
 	internal readonly struct Switches {
 		public readonly bool Cowriting, MemberAxes, Observe, TeamWriting, Growth, GrowthShadow, PolarAxes, Identity;
-		public readonly bool WealthObserve, WealthReaders, RoadFatigue, LifeExits, ContinuousStrain;
+		public readonly bool WealthObserve, WealthReaders, RoadFatigue, LifeExits, ServiceDeaths, ContinuousStrain;
 		public readonly bool Work, AiGrowth, AiTightness, Room, Writers, Tours, LiveFans, Support, Working, Hard, InTown, Late, AiTour;
 		public readonly LineupChurnScope Scope;
 		public Switches(bool cowriting, bool memberAxes, bool observe, LineupChurnScope scope, bool teamWriting,
 			bool growth, bool growthShadow, bool polarAxes, bool identity, bool wealthObserve = false, bool wealthReaders = false,
 			bool roadFatigue = false, bool lifeExits = false, bool continuousStrain = false,
 			bool work = false, bool aiGrowth = false, bool aiTightness = false,
-			bool room = false, bool writers = false, bool tours = false, bool fans = false, bool support = false, bool working = false, bool hard = false, bool inTown = false, bool late = false, bool aiTour = false) {
+			bool room = false, bool writers = false, bool tours = false, bool fans = false, bool support = false, bool working = false, bool hard = false, bool inTown = false, bool late = false, bool aiTour = false, bool serviceDeaths = false) {
 			Support = support; Working = working; Hard = hard; InTown = inTown; Late = late; AiTour = aiTour;
 			Room = room; Writers = writers; Tours = tours; LiveFans = fans;
 			Work = work; AiGrowth = aiGrowth; AiTightness = aiTightness;
 			Cowriting = cowriting; MemberAxes = memberAxes; Observe = observe; Scope = scope; TeamWriting = teamWriting;
 			Growth = growth; GrowthShadow = growthShadow; PolarAxes = polarAxes; Identity = identity;
 			WealthObserve = wealthObserve; WealthReaders = wealthReaders; RoadFatigue = roadFatigue; LifeExits = lifeExits;
+			ServiceDeaths = serviceDeaths;
 			ContinuousStrain = continuousStrain;
 		}
 	}
 
 	internal static Switches CaptureSwitches() => new(cowriting, memberAxes, observe, churnScope, teamWriting,
 		musicianGrowth, growthShadow, polarMemberAxes, memberIdentity, wealthObserve, wealthReaders, roadFatigue, lifeExits,
-		continuousStrain, musicianWork, aiLiveGrowth, aiLineUpTightness, rehearsalRoom, writerGrowth, realTours, liveFans, supportSlots, workTheTour, hardRoad, showsInTown, lateSixties, aiTouring);
+		continuousStrain, musicianWork, aiLiveGrowth, aiLineUpTightness, rehearsalRoom, writerGrowth, realTours, liveFans, supportSlots, workTheTour, hardRoad, showsInTown, lateSixties, aiTouring, serviceDeaths);
 
 	/// <summary>Checks only: set the solo gate's two bars, returning the previous pair.</summary>
 	internal static (float headliner, float share) SetSoloGateForProbe(float headliner, float share) {
@@ -423,12 +431,16 @@ public static class BandLife {
 	/// <summary>Checks only: set --opening-leaving-clause, returning the previous value.</summary>
 	internal static bool SetOpeningLeavingClauseForProbe(bool on) { bool before = openingLeavingClause; openingLeavingClause = on; return before; }
 
+	/// <summary>Checks only: set --enable-service-deaths, returning the previous value.</summary>
+	internal static bool SetServiceDeathsForProbe(bool on) { bool before = serviceDeaths; serviceDeaths = on; return before; }
+
 	internal static void RestoreSwitches(Switches s) {
 		configured = true;
 		cowriting = s.Cowriting; memberAxes = s.MemberAxes; observe = s.Observe; churnScope = s.Scope;
 		teamWriting = s.TeamWriting; musicianGrowth = s.Growth; growthShadow = s.GrowthShadow;
 		polarMemberAxes = s.PolarAxes; memberIdentity = s.Identity;
 		wealthObserve = s.WealthObserve; wealthReaders = s.WealthReaders; roadFatigue = s.RoadFatigue; lifeExits = s.LifeExits;
+		serviceDeaths = s.ServiceDeaths;
 		continuousStrain = s.ContinuousStrain;
 		musicianWork = s.Work; aiLiveGrowth = s.AiGrowth; aiLineUpTightness = s.AiTightness;
 		rehearsalRoom = s.Room; writerGrowth = s.Writers; realTours = s.Tours; liveFans = s.LiveFans; supportSlots = s.Support; workTheTour = s.Working; hardRoad = s.Hard; showsInTown = s.InTown; lateSixties = s.Late; aiTouring = s.AiTour;
@@ -442,7 +454,7 @@ public static class BandLife {
 		configured = true;
 		cowriting = cowritingOn; memberAxes = axesOn; observe = observeOn; churnScope = scope;
 		teamWriting = false; musicianGrowth = false; growthShadow = false; polarMemberAxes = false; memberIdentity = false;
-		lifeExits = false; continuousStrain = continuousOn;
+		lifeExits = false; serviceDeaths = false; continuousStrain = continuousOn;
 		musicianWork = false; aiLiveGrowth = false; aiLineUpTightness = false;
 		rehearsalRoom = false; writerGrowth = false; realTours = false; liveFans = false; supportSlots = false; workTheTour = false; hardRoad = false; showsInTown = false; lateSixties = false; aiTouring = false;
 	}

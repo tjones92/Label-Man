@@ -560,7 +560,7 @@ public static class AiRepertoireService {
 		Genre poolGenre = ProjectGenre(artist, year);
 		IReadOnlyList<SongComposition> pool = PoolFor(source, poolGenre);
 		if (source == SongMaterialSource.ExternalProfessional) pool = RockHitOfficePlacement.Visible(pool, label);
-		if (source == SongMaterialSource.ExternalProfessional) pool = ProfessionalWritingMarket.Visible(pool, label, artist);
+		if (source == SongMaterialSource.ExternalProfessional) pool = ProfessionalWritingMarket.Visible(pool, label, artist, poolGenre);
 		if (source == SongMaterialSource.ExternalProfessional) pool = ProfessionalSongBalance.OwnGenreFirst(pool, poolGenre);
 		if (pool.Count == 0) return null;
 		for (int attempt = 0; attempt < 4; attempt++) {
@@ -855,7 +855,12 @@ public static class AiRepertoireService {
 	// ---- save ----------------------------------------------------------------------------------------------------
 
 	/// <summary>Writes the block only when the shadow has state, so a save made without it is byte-unchanged.</summary>
-	public static void CaptureWorld(WorldSaveData world) { if (world != null) world.AiRepertoire = HasState ? state : null; }
+	public static void CaptureWorld(WorldSaveData world) {
+		if (world == null) return;
+		// The opening shortlists exist before the first weekly step stamps the version; unstamped, a load in week one dropped them.
+		if (HasState) state.ConfigVersion = ReleaseJudgement.ConfigVersion;
+		world.AiRepertoire = HasState ? state : null;
+	}
 
 	public static void RehydrateWorld(WorldSaveData world) {
 		health = null; current = new ShadowRepertoireHealth(); pendingPicks.Clear();

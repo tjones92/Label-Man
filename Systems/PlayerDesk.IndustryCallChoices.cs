@@ -43,13 +43,13 @@ public partial class PlayerDesk {
 	private static int DecisionActionMinutes(DecisionCallSaveData call, DecisionCallChoice choice) {
 		if (choice == DecisionCallChoice.Decline) return 0;
 		return call.Kind switch {
-			DecisionCallKind.TradeAd => ActionCosts.Paperwork * 60,
+			DecisionCallKind.TradeAd => TradePaperMinutes,
 			DecisionCallKind.SongPlugger => call.Auditioned ? 60 : 20,
 			DecisionCallKind.CustomPressing => CustomPressMinutes,
 			DecisionCallKind.TeenAudition => 60,
 			DecisionCallKind.TitleStrips => 30,
 			DecisionCallKind.BootlegAlert when choice == DecisionCallChoice.ContactDistributors => 30,
-			DecisionCallKind.BootlegAlert when choice == DecisionCallChoice.TakeMasterOffer => MasterSignHours * 60,
+			DecisionCallKind.BootlegAlert when choice == DecisionCallChoice.TakeMasterOffer => MasterSignMinutes,
 			_ => 0
 		};
 	}

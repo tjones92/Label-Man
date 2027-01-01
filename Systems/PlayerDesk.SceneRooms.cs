@@ -4,7 +4,10 @@ using Godot;
 
 public partial class PlayerDesk {
     internal int VenueStopMinute(SceneRoomProfile room, SceneBill bill) => ShowsFatigue && room.IsPerformance
-        ? SceneRoomCatalog.ClosingHour(room, bill) * 60 : TimeManager.Instance.HardStopHour * 60;
+        ? SceneRoomCatalog.ClosingHour(room, bill) * 60 : TimeManager.Instance.NightStartHour * 60;
+
+    /// <summary>The hour this room shuts tonight (LocalSceneRoomService.CloseHourOn).</summary>
+    internal int RoomCloseHour(SceneRoomProfile room) => LocalSceneRoomService.CloseHourOn(room, SceneDay);
 
     public bool ScoutSceneRoom(string roomId, out string message) => ListenSceneRoom(roomId, null, out message);
     public bool ListenSceneAppearance(string billId, string eventId, out string message) {
@@ -171,7 +174,7 @@ public partial class PlayerDesk {
                 float readNoise = (float)(LocalSceneIdentityService.AssignmentUnit(LocalSceneIdentityService.KeyedSeed,
                     FatigueReadKey($"room-read-v1|{Label.labelId}|{bill.Id}|{artist.artistId}|{song.SongId ?? song.Title}")) * 2 - 1) * noise;
                 set.Add(new RepertoireItem { Title = song.Title, SongId = song.SongId, Genre = song.Genre,
-                    IsOriginal = song.Original, ContentContext = song.ContentContext, SourceTag = song.Original ? "their own" : "standard",
+                    IsOriginal = song.Original, ContentContext = song.ContentContext, SourceTag = LocalSceneRoomService.SetSongTag(song, bill.Year),
                     ReadHook = Mathf.Clamp((canonical?.commercialHook ?? artist.songwritingAbility) + readNoise, 0, 1),
                     ReadQuality = Mathf.Clamp((canonical?.GetCraftScore() ?? artist.songwritingAbility) + readNoise, 0, 1) });
         }

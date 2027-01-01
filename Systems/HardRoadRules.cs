@@ -136,7 +136,7 @@ public static class HardRoadRules {
 		if (a == null) return ActRoadGroup.General;
 		var active = a.members?.Where(m => m != null && m.isActive && m.lifeState == MemberLifeState.Active).ToList();
 		if (active != null && active.Count > 0 && active.Any(m => !string.IsNullOrEmpty(m.ethnicity))) {
-			int black = active.Count(m => string.Equals(m.ethnicity, "black", StringComparison.OrdinalIgnoreCase));
+			int black = active.Count(m => m.ethnicity?.ToLowerInvariant() is "black" or "jamaican");   // a ska band plays the same road
 			if (black == active.Count) return ActRoadGroup.Black;
 			if (black > 0) return ActRoadGroup.Mixed;
 			if (active.All(m => !string.IsNullOrEmpty(m.ethnicity))) return ActRoadGroup.General;

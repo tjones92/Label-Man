@@ -882,17 +882,16 @@ in-house machines (waits for Phase 8).
 Code: `Systems/AiTouringService.cs`, wired into `BandLifeService.OnWeek` behind `--ai-touring` (`BandLife.AiTouring`).
 On in `SimulationArguments.cs` (alongside `--ai-live-growth`, `--ai-line-up-tightness`, and `--writer-growth`). Checks: `SimTools/MusicianWorkChecks.tscn` (`AiTouringChecks`).
 
-- **Cheap weekly outcome estimate (`AiTouringService.EstimateWeek`).** Reuses the trailing-year `roadLoad` already built
-  by `BandLifeService.OnWeek` with zero dated itineraries and zero extra RNG draws:
+- **Weekly outcome estimate (`AiTouringService.EstimateWeek`).** Reuses the trailing-year `roadLoad` already built
+  by `BandLifeService.OnWeek`. Bookings use keyed draws and leave the shared random stream untouched.
   - Fee bands via `TourRules.NightFee(heat, year)` (1960 / 1965 / 1969).
   - Late-sixties crew costs via `LateSixtiesRules.CrewCostPerDate` and `TourKind.BallroomWeekend` from 1966 for charting acts.
   - Circuit rooming-house lodging rate (`HardRoadRules.RoomingHousePerHead`) for Black/mixed acts pre-1966; no danger bonuses.
-  - Credits net touring income to `m.wealth` and gross live share to `m.lastYearLiveIncome`.
+  - Stores each member's net road pay in `roadPayThisYear`. January replaces estimated club pay with that amount, keeps dated earnings and clears the balance.
   - Bounded regional awareness lift (`<= 0.012`/week) only when the act has an active record inside 30 weeks (touring multiplies a record, never replaces one).
 - **AI rust & recovery (§10).** `IdleRoadLoad` matches `MinTouringRoadLoad` (`0.15`). Unsigned, non-seeking ("held") AI acts
   sit at `BandLifeService`'s `0.08` floor with no live hours; when they also have no active releases, they are idle and
-  accumulate rust gently on the shared `MusicianWorkService.EndDay` clock. Signed acts, seeking acts, and acts with active
-  releases stay working.
+  accumulate rust via `MusicianWorkService.EndDay`. Signed acts, seeking acts, and acts with active releases stay working.
 
 ### Paired decade test (not yet run — run when the machine is free)
 
@@ -905,7 +904,9 @@ watching roster survival, act quality, breakups, live income, chart shares, and 
 
 Also watch `--writer-growth` mean and top-end hook by year as noted in §12.
 
-### Two decades with `--ai-touring`, 2026-12-25 (seeds 1001, 2002; no paired controls)
+### Earlier title-paths runs with `--ai-touring`, 2026-12-25 (seeds 1001, 2002, no paired controls)
+
+These observations come from `tour10-1001` and `tour10-2002` on the merged game before the booking and fee changes below.
 
 - Road pay now waits for the January pass and replaces the assumed club nights; it had been paid on top of them.
 - **Not ready for default: top road pay is far too high.** At the end of 1969, last year's live pay per person was $113-128k at the

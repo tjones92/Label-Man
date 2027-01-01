@@ -340,14 +340,14 @@ public partial class PlayerDesk {
 		message = PlacementApproachBlock(buyer, songId);
 		if (message != null) return false;
 		if (!RequireHome(out message)) { message = "Calls go out from the office."; return false; }
-		if (!InOfficeHours(MasterCallHours, out message)) return false;
+		if (!InOfficeHours(MasterCallMinutes, out message)) return false;
 		int today = TodayIndex();
 		var last = placementCalls.LastOrDefault(c => c.BuyerLabelId == buyerId && c.SongId == songId);
 		if (last != null && today - last.Day < MasterCallRepeatDays) { message = $"You spoke to {buyer.labelName} on {LocalSceneRoomService.Date(last.Day).ToShortString()}: {last.Result}"; return false; }
 		float toll = MasterCallToll(buyer);
 		if (Label.cashReserves < toll) { message = $"You're ${toll - Label.cashReserves:N2} short of the long-distance toll."; return false; }
-		if (!Require(MasterCallHours, out message)) return false;
-		Spend(MasterCallHours);
+		if (!RequireMinutes(MasterCallMinutes, out message)) return false;
+		SpendMinutes(MasterCallMinutes);
 		Label.cashReserves -= toll;
 		Label.monthlyExpenses += toll;
 
@@ -385,8 +385,8 @@ public partial class PlayerDesk {
 		float cost = MasterTapeDub + MasterPostage;
 		if (Label.cashReserves < cost) { message = $"You're ${cost - Label.cashReserves:N2} short of the dub and postage."; return false; }
 		if (!byStaff) {
-			if (!Require(MasterPostHours, out message)) return false;
-			Spend(MasterPostHours);
+			if (!RequireMinutes(MasterPostMinutes, out message)) return false;
+			SpendMinutes(MasterPostMinutes);
 		}
 		Label.cashReserves -= cost;
 		Label.monthlyExpenses += cost;
@@ -413,7 +413,7 @@ public partial class PlayerDesk {
 			message = $"{buyer.labelName}'s office is in {city?.name ?? "another town"}; you have to be there.";
 			return false;
 		}
-		if (!InOfficeHours(MasterVisitHours, out message)) return false;
+		if (!InOfficeHours(MasterVisitMinutes, out message)) return false;
 		bool copy = masters.Where(m => m.Record?.songId == songId).Any(m => AcetatesFor(m.Record.recordId) > 0)
 			|| ReleasedRecords.Where(r => r.baseRecord?.songId == songId).Any(r => AcetatesFor(r.baseRecord.recordId) > 0
 				|| StockFor(r.baseRecord.recordId) is { } st && st.Remaining + st.PromoRemaining > 0);
@@ -426,8 +426,8 @@ public partial class PlayerDesk {
 				|| masterCalls.Any(c => c.BuyerLabelId == buyerId && c.Day == today && c.Result == WalkInTurnedAway))) {
 			message = $"{buyer.labelName} isn't seeing anyone without an appointment this week."; return false;
 		}
-		if (!Require(MasterVisitHours, out message)) return false;
-		Spend(MasterVisitHours);
+		if (!RequireMinutes(MasterVisitMinutes, out message)) return false;
+		SpendMinutes(MasterVisitMinutes);
 		if (!seen) {
 			placementCalls.Add(new SongPlacementCall { BuyerLabelId = buyerId, SongId = songId, Day = today, Result = WalkInTurnedAway });
 			message = $"Waited in {buyer.labelName}'s front office. Nobody would see you without an appointment.";
@@ -463,8 +463,8 @@ public partial class PlayerDesk {
 		var offer = placementOffers.FirstOrDefault(o => o.Id == offerId);
 		message = PlacementSignBlock(offer);
 		if (message != null) return false;
-		if (!Require(MasterSignHours, out message)) return false;
-		Spend(MasterSignHours);
+		if (!RequireMinutes(MasterSignMinutes, out message)) return false;
+		SpendMinutes(MasterSignMinutes);
 		var buyer = CompetitorManager.Instance.GetLabel(offer.BuyerLabelId);
 		int day = TodayIndex();
 		var deal = new SongPlacement {

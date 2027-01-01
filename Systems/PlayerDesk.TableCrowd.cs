@@ -28,7 +28,7 @@ public partial class PlayerDesk {
 	private float TableCrowdCeiling(PlayerStop stop, string recordId) {
 		float crowd = Mathf.Lerp(TableCrowdMin, TableCrowdMax, stop.CrowdSize);
 		float appeal = RecordAppeal(recordId, stop.CityId) ?? EarFloorAppeal;
-		return crowd * Mathf.Lerp(TableTakeUpMin, TableTakeUpMax, Mathf.Pow(Mathf.InverseLerp(EarFloorAppeal, EarCeilingAppeal, appeal), CounterTakeUpCurve));
+		return crowd * Mathf.Lerp(TableTakeUpMin, TableTakeUpMax, Mathf.Pow(Mathf.Clamp(Mathf.InverseLerp(EarFloorAppeal, EarCeilingAppeal, appeal), 0f, 1f), CounterTakeUpCurve));
 	}
 
 	/// <summary>Copies already bought by this room's crowd, less the share that has since turned over.</summary>
@@ -71,7 +71,7 @@ public partial class PlayerDesk {
 	private float CounterCrowdCeiling(PlayerStop stop, float appeal) {
 		// A home-town operator under Kubiak's jukebox rights reaches only his machines (§3.5 H2).
 		float crowd = stop.Kind == StopKind.Op ? Mathf.Lerp(RouteCrowdMin, RouteCrowdMax, stop.CrowdSize) * RouteReach(stop) : Mathf.Lerp(CounterCrowdMin, CounterCrowdMax, stop.CrowdSize);
-		float t = Mathf.InverseLerp(EarFloorAppeal, EarCeilingAppeal, appeal);
+		float t = Mathf.Clamp(Mathf.InverseLerp(EarFloorAppeal, EarCeilingAppeal, appeal), 0f, 1f);
 		return crowd * Mathf.Lerp(CounterTakeUpMin, CounterTakeUpMax, Mathf.Pow(t, CounterTakeUpCurve));
 	}
 

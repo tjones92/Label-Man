@@ -1,7 +1,7 @@
 using Godot;
 
 /// <summary>The rooms an A&amp;R man can work, as the linocut cut for each handbill or poster.</summary>
-public enum VenueGlyph { Club, Theatre, HonkyTonk, Meet, Piano, Coffee, Hall }
+public enum VenueGlyph { Club, Theatre, HonkyTonk, Meet, Piano, Coffee, Hall, Dance }
 
 /// <summary>
 /// A linocut of a room: the roadhouse with its sign lit, the theatre's bulbed marquee, the honky-tonk's swing doors under
@@ -104,6 +104,17 @@ public partial class VenueIcon : Control {
 				Block(new[] { .68f, .54f, .80f, .54f, .80f, .76f, .68f, .76f }, paper, 6);
 				Cut(new[] { .16f, .47f, .84f, .47f }, .022f, 7);
 				Block(new[] { .04f, .90f, .96f, .90f, .96f, .96f, .04f, .96f }, Ink, 8);                           // the step
+				break;
+			case VenueGlyph.Dance:
+				Line(new[] { .50f, .02f, .50f, .14f }, .03f, 0);                                                   // the cord
+				DrawCircle(P(.50f, .36f, 1), .24f * s, Ink);                                                       // the mirror ball
+				Cut(new[] { .29f, .28f, .50f, .24f, .71f, .28f }, .022f, 1); Cut(new[] { .27f, .39f, .50f, .37f, .73f, .39f }, .022f, 2);
+				Cut(new[] { .33f, .50f, .50f, .49f, .67f, .50f }, .022f, 3);
+				Cut(new[] { .41f, .14f, .37f, .36f, .42f, .58f }, .022f, 4); Cut(new[] { .59f, .14f, .63f, .36f, .58f, .58f }, .022f, 5);
+				Line(new[] { .20f, .20f, .08f, .12f }, .03f, 6); Line(new[] { .80f, .20f, .92f, .12f }, .03f, 7);  // light thrown off it
+				Line(new[] { .18f, .48f, .06f, .56f }, .03f, 8); Line(new[] { .82f, .48f, .94f, .56f }, .03f, 9);
+				Block(new[] { .20f, .72f, .80f, .72f, .96f, .95f, .04f, .95f }, Ink, 10);                          // the floor
+				Cut(new[] { .40f, .72f, .32f, .95f }, .022f, 11); Cut(new[] { .60f, .72f, .68f, .95f }, .022f, 12); Cut(new[] { .12f, .83f, .88f, .83f }, .022f, 13);
 				break;
 			case VenueGlyph.Meet:
 				DrawCircle(P(.50f, .28f, 0), .19f * s, Ink);                                                       // the microphone head

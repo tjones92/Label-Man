@@ -85,7 +85,9 @@ public static class MemberWealthService {
 		foreach (Musician m in present) {
 			float writer = WriterIncomeSinceSnapshot(m);
 			// --ai-touring: a year on the road pays what the road paid, beside any dated nights, not assumed club nights as well.
-			bool toured = BandLife.AiTouring && !a.isPlayerOwned && m.roadPayThisYear != 0f;
+			bool toured = BandLife.AiTouring && !a.isPlayerOwned && (m.roadPayThisYear != 0f ||
+				// With a road diary, rooms can have paid for every home date: that is no road pay, not a year of assumed nights.
+				LocalSceneRoomService.RoadDiary && roadLoad >= AiTouringService.MinTouringRoadLoad);
 			float live = SceneLiveEconomics.MemberLiveIncome(a, m, toured ? 0f : liveHours, players, year)
 				+ (toured ? Mathf.Max(0f, m.roadPayThisYear) : 0f);
 			m.roadPayThisYear = 0f;

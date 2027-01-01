@@ -26,6 +26,7 @@ public partial class DistanceModel : Node {
 	private static readonly Dictionary<string, string> cityAliases = new(StringComparer.OrdinalIgnoreCase) {
 		{ "NYC", "New York" },
 		{ "New York City", "New York" },
+		{ "Newark", "New York" },
 		{ "Washington D.C.", "Washington" },
 		{ "Washington DC", "Washington" },
 		{ "D.C.", "Washington" },

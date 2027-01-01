@@ -172,7 +172,7 @@ public partial class PlayerDeskPanel {
 			else if (sent) Line("Nothing running on it.", 15, PaperTheme.SerifItalic);
 			if (breakouts.Count > 0) Line($"Breaking out in {string.Join(", ", breakouts)}.", 15, PaperTheme.TypedBold, Rust);
 			if (!sent) {
-				SlipDo(desk, $"SUBMIT IT ({ActionCosts.Paperwork}h)", () => (desk.SubmitToReviewDesk(id, out string m), m));
+				SlipDo(desk, $"SUBMIT IT ({PlayerDesk.TaskTime(PlayerDesk.TradePaperMinutes)})", () => (desk.SubmitToReviewDesk(id, out string m), m));
 				Line($"One promo copy and ${PlayerDesk.TradeReviewPostage:F2} postage. Once to a record.", 14);
 			}
 			SlipRule();
@@ -252,7 +252,7 @@ public partial class PlayerDeskPanel {
 			SlipHead("PITCH TO A DISTRIBUTOR", new Color("23364f"));
 			Line("A distributor presses and carries your records for a share. Some want the masters too.");
 			if (!ready) Line((notYet ?? "Not ready for a distribution deal yet.").Replace(" -- ", ": "), 15, PaperTheme.SerifItalic, Rust);
-			SlipDo(desk, $"PITCH FOR A DEAL ({PlayerDesk.SignHours}h)", () => (desk.PursueDistributionDeal(out string m), m));
+			SlipDo(desk, $"PITCH FOR A DEAL ({PlayerDesk.TaskTime(PlayerDesk.DistributionDealMinutes)})", () => (desk.PursueDistributionDeal(out string m), m));
 			var pitch = (Button)content.GetChild(content.GetChildCount() - 1);
 			if (!ready) { pitch.Disabled = true; GreyWhy(pitch, "Nobody will sit down for it yet."); }
 		}).SizeFlagsVertical = SizeFlags.Fill;
@@ -268,7 +268,7 @@ public partial class PlayerDeskPanel {
 			var copies = Spin(PlayerDesk.ArtistBuyInMin, Most(), 5, Most());
 			BlankLine("Copies", TypedBlank(copies, null, null));
 			single.ItemSelected += _ => { copies.MaxValue = Most(); copies.Value = Mathf.Min(copies.Value, Most()); };
-			SlipDo(desk, $"SELL THEM THE COPIES ({PlayerDesk.ArtistBuyInHours}h)", () => {
+			SlipDo(desk, $"SELL THEM THE COPIES ({PlayerDesk.TaskTime(PlayerDesk.ArtistBuyInMinutes)})", () => {
 				var (artist, id, _, _) = eligible[single.Selected];
 				return (desk.ArtistBuyIn(artist, id, (int)copies.Value, out string m), m);
 			});

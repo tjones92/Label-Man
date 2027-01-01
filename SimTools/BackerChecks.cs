@@ -50,7 +50,7 @@ public partial class BackerChecks : Node {
 			// Sign an act: the evidence changed, so he'll hear you again. He backs the founder he knows, whatever the music.
 			int year = clock.CurrentDate.year;
 			var act = ArtistManager.Instance.GetAllArtists().First(a => string.IsNullOrEmpty(a.labelId)
-				&& !room.Families.Contains(GenreCatalog.Get(GenreCatalog.MapLegacy(a.primaryGenre, year)).Family));
+				&& !room.Plays(a.primaryGenre, year));
 			act.labelId = label.labelId; label.roster.Add(act);
 			row = desk.CashOptions().First(o => o.Route == "Ask a backer");
 			Check(row.Executable && row.Certainty == PlayerDesk.CashCertainty.Speculative && Near(row.Expected, 500f), "With an act, the ask is live: speculative, up to his means");

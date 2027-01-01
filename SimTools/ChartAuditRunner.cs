@@ -2606,6 +2606,41 @@ public partial class ChartAuditRunner : Node {
 			.ToHashSet(StringComparer.Ordinal);
 	}
 
+	// The regional totals appear twice in the row. Sum once, keeping the overall total in Heads'
+	// original segment order and the presentation order identical to the stable OrderBy on region.
+	private void WriteFanbaseRows(int week, int year) {
+		var totals = new List<(string Region, double Heads, int Index)>();
+		var row = new StringBuilder(512);
+		foreach (var artist in ArtistManager.Instance.GetAllArtists()) {
+			var fans = artist.fanbase;
+			if (fans?.regions == null) continue;
+			totals.Clear();
+			double heads = 0;
+			int active = 0;
+			foreach (var (region, segments) in fans.regions) {
+				double local = 0;
+				foreach (double value in segments.Values) { local += value; heads += value; }
+				if (local >= 1) active++;
+				totals.Add((region, local, totals.Count));
+			}
+			if (heads < 1) continue;
+			totals.Sort(static (a, b) => {
+				int c = string.Compare(a.Region, b.Region, StringComparison.CurrentCulture);
+				return c != 0 ? c : a.Index.CompareTo(b.Index);
+			});
+			row.Clear();
+			row.Append($"{week},{year},{Csv(artist.artistId)},{Csv(artist.labelId)},{artist.careerState},{artist.cohort},");
+			row.Append(CultureInfo.InvariantCulture, $"{(float)heads:0.######},{active},{(float)fans.newHeadsThisWeek:0.######},{(float)fans.returningPurchasesThisWeek:0.######},");
+			row.Append(CultureInfo.InvariantCulture, $"{(float)fans.openingHeads:0.######},{(float)fans.recruitedHeads:0.######},{(float)fans.departedHeads:0.######},{artist.publicRecognition:0.######},\"");
+			for (int i = 0; i < totals.Count; i++) {
+				if (i != 0) row.Append(';');
+				row.Append(totals[i].Region.Replace("\"", "\"\""));
+				row.Append(CultureInfo.InvariantCulture, $"={(float)totals[i].Heads:0.######}");
+			}
+			fanbaseWriter.WriteLine(row.Append('"'));
+		}
+	}
+
 	private void CaptureWeek(int week) {
 		CaptureProfessionalWritingWeek(week);
 		GameDate date = TimeManager.Instance.CurrentDate;
@@ -2689,15 +2724,7 @@ public partial class ChartAuditRunner : Node {
 		if (fanCellWriter != null && week % 13 == 0) WriteFanCells(week, date.year);
 		if (week % 13 == 0) WriteLedgerQuarter(week, date.year);
 		if (fameClaimWriter != null && week % 52 == 0) WriteFameClaims(week, date.year);
-		if (fanbaseWriter != null) foreach (var artist in ArtistManager.Instance.GetAllArtists()) {
-			var fans = artist.fanbase;
-			if (fans == null || ArtistFanbase.Heads(fans) < 1) continue;
-			fanbaseWriter.WriteLine(string.Join(",", week, date.year, Csv(artist.artistId), Csv(artist.labelId),
-				artist.careerState, artist.cohort, F((float)ArtistFanbase.Heads(fans)), fans.regions.Count(r => r.Value.Values.Sum() >= 1),
-				F((float)fans.newHeadsThisWeek), F((float)fans.returningPurchasesThisWeek), F((float)fans.openingHeads),
-				F((float)fans.recruitedHeads), F((float)fans.departedHeads), F(artist.publicRecognition),
-				Csv(string.Join(";", fans.regions.OrderBy(p => p.Key).Select(p => p.Key + "=" + F((float)p.Value.Values.Sum()))))));
-		}
+		if (fanbaseWriter != null) WriteFanbaseRows(week, date.year);
 
 		foreach ((string id, LifecycleState state) in lifecycle.ToArray()) {
 			if (!activeIds.Contains(id)) {
@@ -4136,7 +4163,7 @@ public partial class ChartAuditRunner : Node {
 	}
 
 	private void WriteAlbumChartRows(int week, GameDate date, List<RecordRuntimeData> albumChart) {
-		int chartSize = ChartManager.Instance.GetAlbumChartSize(date);
+		int chartSize = ChartManager.Instance.GetAlbumChartSize(ChartManager.Instance.ChartWeekEndingDate.AddDays(-1));
 		foreach (RecordRuntimeData record in albumChart) {
 			Album album = record.baseRecord.album;
 			albumChartWriter.WriteLine(string.Join(",", new[] {

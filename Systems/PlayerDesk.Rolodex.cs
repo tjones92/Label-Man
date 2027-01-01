@@ -13,15 +13,13 @@ using Godot;
 public partial class PlayerDesk : Node {
 
 	// ── Timing ───────────────────────────────────────────────────────────────────────────────
-	public const int DialMinutes = 5;                 // placing the call and getting past the switchboard
-	public const int WorkThePhonesMinMinutes = 20;
-	public const int WorkThePhonesMaxMinutes = 40;
-	public const int PersonalPitchMinMinutes = 20;
-	public const int PersonalPitchMaxMinutes = 35;
-	public const int AskAFavorMinMinutes = 10;
-	public const int AskAFavorMaxMinutes = 20;
-	public const int IntroductionMinutes = 15;
-	public const int CounterMinutes = 5;              // pressing the point costs a little more of the day
+	public const int DialMinutes = 5;
+	public const int PersonalPitchMinMinutes = 3;
+	public const int PersonalPitchMaxMinutes = 5;
+	public const int AskAFavorMinMinutes = 2;
+	public const int AskAFavorMaxMinutes = 3;
+	public const int IntroductionMinutes = 3;
+	public const int CounterMinutes = 1;
 	// Directive §3.3: how long a soft appointment (OfferToBringIt) holds before it lapses unfulfilled.
 	public const int AppointmentExpiryWeeks = 4;
 
@@ -48,173 +46,7 @@ public partial class PlayerDesk : Node {
 	private const float RecordMemoryBadRapportPenalty = 0.06f;
 
 	// ── Call-attempt pressure ────────────────────────────────────────────────────────────────
-	// How many times you have gone to the phones today. The industry stops taking your call after
-	// you have burned the good hours on it, which is what stops the whole Rolodex being a click-loop.
-	private int callAttemptsToday;
-	private GameDate callAttemptsDate = GameDate.StartDate;
-	public int CallAttemptsToday { get { RollAttemptDay(); return callAttemptsToday; } }
-
-	// Per-DJ pressure for the day, so a man who does not pick up cannot be spam-redialled until he does,
-	// and a man you have already had a real conversation with is done with you until tomorrow. Transient
-	// (not saved) -- the exploit it closes is a within-a-day click-loop, and a reload mid-day is a fair reset.
-	private const int MaxDialAttemptsPerDjPerDay = 3;   // he stops answering after you have burned three tries
-	private readonly Dictionary<string, int> djDialsToday = new(StringComparer.Ordinal);
-	private readonly HashSet<string> djReachedToday = new(StringComparer.Ordinal);
-
-	private void RollAttemptDay() {
-		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
-		if (!(today == callAttemptsDate)) {
-			callAttemptsDate = today; callAttemptsToday = 0;
-			djDialsToday.Clear(); djReachedToday.Clear();
-		}
-	}
-
-	/// <summary>The live call, if one is open. Held here (not in the UI) so it survives a panel refresh.</summary>
 	public RolodexCall ActiveCall { get; private set; }
-
-	// ========================================================================================
-	// DISCOVERY -- working the phones
-	// ========================================================================================
-
-	/// <summary>
-	/// Spend part of the day cold-calling stations looking for someone who will talk to you. This is
-	/// NOT guaranteed to produce a contact. You are a nobody with a nobody's label, and the outcomes
-	/// are the real ones: nobody picks up, a secretary takes a message, you get a name but not the
-	/// man, or -- if you are good, or lucky, or calling at the right hour -- you actually get through.
-	/// STREET raises both the odds and the quality of who you land on.
-	/// </summary>
-	/// <summary>Whether a round of calls could still land a new name: some reporter station in the home region
-	/// is not yet in the book. The desk's NEXT UP uses this to offer the phones only when they can pay.</summary>
-	public bool CanStillWorkThePhones() {
-		var chart = ChartManager.Instance;
-		if (Label == null || chart == null) return false;
-		var known = new HashSet<string>(rolodex.Select(e => e.stationId), StringComparer.Ordinal);
-		return chart.ReporterStationsInRegion(Label.homeRegion)
-			.Any(s => !known.Contains(s.stationId) && !string.IsNullOrEmpty(s.leadDjId) && chart.GetDeejay(s.leadDjId) != null);
-	}
-
-	public bool WorkThePhones(out string message) {
-		if (!RequireHome(out message)) return false;
-		if (Label == null) { message = "You don't have a label yet."; return false; }
-		if (IsGameOver) { message = "The label has folded -- load a save to keep playing."; return false; }
-		if (TimeManager.Instance?.IsDayOver == true) { message = "It's too late to be making calls. Come back tomorrow."; return false; }
-
-		var chart = ChartManager.Instance;
-		if (chart == null) { message = "No market data."; return false; }
-
-		var knownStationIds = new HashSet<string>(rolodex.Select(e => e.stationId), StringComparer.Ordinal);
-		var candidates = chart.ReporterStationsInRegion(Label.homeRegion)
-			.Where(s => !knownStationIds.Contains(s.stationId)
-				&& !string.IsNullOrEmpty(s.leadDjId)
-				&& chart.GetDeejay(s.leadDjId) != null)
-			.ToList();
-
-		if (candidates.Count == 0) {
-			message = "You've already got a lead on every reporter station in your region. Expand to other markets first.";
-			return false;
-		}
-
-		int minutes = WorkThePhonesMinMinutes + (int)GameRandom.RandRange(0, WorkThePhonesMaxMinutes - WorkThePhonesMinMinutes);
-		if (TimeManager.Instance?.CanAffordMinutes(minutes) != true) {
-			message = "There isn't enough left of the day to sit on the phone.";
-			return false;
-		}
-		DeskSpendMinutes(minutes);
-
-		RollAttemptDay();
-		callAttemptsToday++;
-		int hour = TimeManager.Instance?.CurrentHour ?? 12;
-		int street = EffectiveInstinct(ExecutiveVoice.Street);
-		string date = TimeManager.Instance?.CurrentDate.ToShortString() ?? "?";
-
-		// Odds of getting anywhere at all. Built from things that are true:
-		//  - STREET: knowing who to ask for is most of this job.
-		//  - The hour: the industry answers the phone mid-morning and again after lunch. Late in the
-		//    day everyone worth reaching is on air or gone.
-		//  - Diminishing returns: the fourth round of calls in one day is not the first.
-		//  - The book you already have: people call back a label that other people take calls from.
-		float hourTerm = hour switch {
-			<= 9  => -0.05f,          // switchboard is barely staffed
-			<= 11 =>  0.12f,          // the good window
-			<= 13 => -0.04f,          // lunch
-			<= 15 =>  0.06f,
-			<= 17 => -0.02f,
-			_     => -0.18f,          // everyone is on air or gone home
-		};
-		float fatigue = Mathf.Max(0f, (callAttemptsToday - 1) * 0.13f);
-		float networkTerm = Mathf.Min(0.12f, rolodex.Count * 0.03f);
-		// Directive §6.2: "a bonus to cold Rolodex connect rolls (the switchboard has seen the name)."
-		float reach = Mathf.Clamp(0.22f + street * 0.09f + hourTerm + networkTerm - fatigue + TradeAdConnectBonus(), 0.05f, 0.88f);
-
-		float roll = GameRandom.Randf();
-
-		// Total miss: the day is gone and you have nothing.
-		if (roll > reach) {
-			string[] misses = {
-				"Four numbers, four secretaries, no names. One of them asks you to spell the label twice.",
-				"You get a program director who says he'll call back. He won't.",
-				"Busy signal, busy signal, and a man who says the jock you want quit in March.",
-				"Somebody takes a message. You can hear him not writing it down.",
-			};
-			string miss = misses[(int)GameRandom.RandRange(0, misses.Length - 1)];
-			Note($"Worked the phones ({minutes} min) -- nothing. {miss}");
-			message = miss;
-			Changed?.Invoke();
-			return true;
-		}
-
-		// Something landed. Who, and how far in, is the STREET read.
-		RadioStation station = PickPhoneTarget(candidates, street);
-		Deejay dj = chart.GetDeejay(station.leadDjId);
-		string djName = SynthesizeDJName(dj, station);
-		Daypart shift = RolodexShifts.ShiftOf(dj);
-
-		// Getting THROUGH to the man is a second, harder gate than getting his name. An influential
-		// jock is screened; being on shift when you call is most of the difference.
-		float throughChance = Mathf.Clamp(
-			0.28f + street * 0.07f
-				+ (RolodexShifts.ReachableAt(shift, hour) ? 0.22f : -0.20f)
-				- dj.influence * 0.25f,
-			0.05f, 0.85f);
-		bool gotThrough = GameRandom.Randf() < throughChance;
-
-		var entry = new RolodexEntry {
-			djId = dj.djId, stationId = station.stationId,
-			state = gotThrough ? DiscoveryState.Introduced : DiscoveryState.HeardOf,
-			displayName = djName, portraitKey = dj.archetype.ToString(),
-			// You only learn his hours by actually reaching him. A name off somebody comes with no
-			// hours -- and the card says so, so the discovery toast must not leak them either.
-			shiftKnown = gotThrough,
-		};
-		entry.log.Add($"{date} — " + (gotThrough
-			? $"Got him on the line: {djName}, {station.callsign}."
-			: $"Got a name off somebody: {djName} at {station.callsign}. Haven't reached him yet."));
-		rolodex.Add(entry);
-		NoteWintersOnNewCard(entry);
-
-		Note($"Worked the phones ({minutes} min): {(gotThrough ? "reached" : "heard of")} " +
-			$"{djName} — {station.callsign} ({station.format}, {station.cityName}).");
-		message = gotThrough
-			? $"You got through. {djName} at {station.callsign} picked up his own phone. {RolodexShifts.WindowAdvice(shift)}"
-			: $"A name, nothing more: {djName} at {station.callsign}. You don't know his hours yet.";
-		Changed?.Invoke();
-		return true;
-	}
-
-	/// <summary>Pick a reporter station to cold-call, weighted by DJ influence when STREET is high.</summary>
-	private static RadioStation PickPhoneTarget(List<RadioStation> candidates, int street) {
-		if (candidates.Count == 1) return candidates[0];
-		if (street <= 2) return candidates[(int)GameRandom.RandRange(0, candidates.Count - 1)];
-		float weightPow = (street - 2) * 0.5f;
-		float[] weights = candidates.Select(s => {
-			Deejay dj = ChartManager.Instance?.GetDeejay(s.leadDjId);
-			return Mathf.Pow(dj?.influence ?? 0.5f, weightPow);
-		}).ToArray();
-		float total = weights.Sum();
-		float roll = GameRandom.Randf() * total;
-		for (int i = 0; i < candidates.Count; i++) { roll -= weights[i]; if (roll <= 0f) return candidates[i]; }
-		return candidates[^1];
-	}
 
 	/// <summary>Synthesize a DJ radio name at first discovery. Draws from the NameGenerator act stream
 	/// (player action only; never called from the weekly sim, so byte-identity is preserved).</summary>
@@ -398,126 +230,6 @@ public partial class PlayerDesk : Node {
 	// PLACING THE CALL
 	// ========================================================================================
 
-	/// <summary>
-	/// Dial. Costs <see cref="DialMinutes"/> whether or not anybody picks up, and can fail for
-	/// reasons that are all real: he is not on shift, he is live on air, or the switchboard is
-	/// screening a label nobody has heard of. Getting a man on the phone is the first thing you earn.
-	/// </summary>
-	public RolodexCall PlaceCall(RolodexEntry entry, string recordId, out string message) {
-		message = "";
-		if (Label == null) { message = "You don't have a label yet."; return null; }
-		if (entry == null) { message = "No one to call."; return null; }
-		if (!RequireHome(out message)) return null;   // the phone is on the office desk
-		if (TimeManager.Instance?.IsDayOver == true) { message = "The day's gone. Try him tomorrow."; return null; }
-		if (TimeManager.Instance?.CanAffordMinutes(DialMinutes) != true) {
-			message = "Not enough of the day left to start a call.";
-			return null;
-		}
-
-		RolodexCallContext c = BuildCallContext(entry, recordId);
-		if (c.dj == null || c.station == null) { message = "That line is dead -- he's not at the station any more."; return null; }
-
-		// You get one real conversation with a man per day, and only so many attempts to reach him at all.
-		// Without this, a failed call could be redialled on a loop until he happened to pick up.
-		RollAttemptDay();
-		if (djReachedToday.Contains(entry.djId)) {
-			message = $"You've already had {entry.displayName} on the line today. Any more and you're pestering him -- try tomorrow.";
-			return null;
-		}
-		djDialsToday.TryGetValue(entry.djId, out int dialsSoFar);
-		if (dialsSoFar >= MaxDialAttemptsPerDjPerDay) {
-			message = $"{entry.displayName} isn't picking up for you today. Leave it and try him tomorrow.";
-			return null;
-		}
-		if (!TakeOfficePhoneTime(DialMinutes)) { message = "There isn't a free line to dial from."; return null; }
-		djDialsToday[entry.djId] = dialsSoFar + 1;
-		callAttemptsToday++;
-
-		var call = new RolodexCall { entry = entry, ctx = c, recordId = recordId, minutesSpent = DialMinutes };
-		ActiveCall = call;
-
-		if (entry.payolaBurned && entry.professionallyBurned) {
-			call.stage = CallStage.NotConnected;
-			call.failure = ConnectFailure.Gatekeeper;
-			call.Say(RolodexSceneBeat.Opening,
-				"Somebody picks up, hears your name, and puts the receiver down on the desk. Nobody comes back to it.");
-			message = "He won't take your calls.";
-			Changed?.Invoke();
-			return call;
-		}
-
-		bool returning = entry.mailingRecordId != null && entry.mailingRecordId == recordId && c.HasRecord;
-		ConnectFailure fail = returning && RolodexShifts.ReachableAt(c.shift, c.hour)
-			? ConnectFailure.None : RollConnection(c, entry);
-		if (fail != ConnectFailure.None) {
-			call.stage = CallStage.NotConnected;
-			call.failure = fail;
-			call.Say(RolodexSceneBeat.Opening, ConnectFailureLine(fail, c));
-			// A miss you can learn from: the card now knows his shift.
-			if (fail == ConnectFailure.OffShift || fail == ConnectFailure.OnAir) entry.shiftKnown = true;
-			message = ConnectFailureSummary(fail, c);
-			Note($"Called {entry.displayName} ({c.station.callsign}) -- {message}");
-			Changed?.Invoke();
-			return call;
-		}
-
-		// Connected. You have had your shot at him for the day -- no redialling him after this call ends.
-		djReachedToday.Add(entry.djId);
-		entry.callbackDate = null;   // he is on the line; the call-back has done its job
-		// Ratchet HeardOf -> Introduced: you have now actually spoken to him.
-		if (entry.state == DiscoveryState.HeardOf) {
-			entry.state = DiscoveryState.Introduced;
-			entry.log.Insert(0, $"{Today()} — First time you actually got him on the phone.");
-		}
-		entry.shiftKnown = true;
-		call.stage = CallStage.Open;
-		if (returning) {
-			entry.mailingRecordId = null;
-			OpenBeats(call, $"Thanks for calling back about “{c.baseRecord.title}”. {MailingReaction(c)}");
-		} else OpenBeats(call);
-		message = "";
-		Changed?.Invoke();
-		return call;
-	}
-
-	/// <summary>Did he pick up? Shift is the dominant term -- calling a graveyard jock before lunch is
-	/// the single most common reason a call goes nowhere -- then influence (a big jock is screened),
-	/// then the relationship, then how many calls you have already burned today.</summary>
-	private ConnectFailure RollConnection(RolodexCallContext c, RolodexEntry entry) {
-		int hour = c.hour;
-		bool onShift = RolodexShifts.ReachableAt(c.shift, hour);
-		(int from, int to) = RolodexShifts.ReachableWindow(c.shift);
-
-		// Well outside his window: he is not in the building. This is close to a hard no, and it is
-		// the thing the card tells you how to avoid.
-		if (!onShift) {
-			float slip = hour < from ? from - hour : hour - to;
-			float stillReach = Mathf.Clamp(0.30f - slip * 0.10f + c.rapport * 0.35f, 0.02f, 0.35f);
-			if (GameRandom.Randf() > stillReach) return ConnectFailure.OffShift;
-		}
-
-		// On shift means he might literally be on the air right now.
-		if (onShift && hour >= from + 1 && GameRandom.Randf() < 0.14f) return ConnectFailure.OnAir;
-
-		RollAttemptDay();
-		float fatigue = Mathf.Max(0f, (callAttemptsToday - 1) * 0.07f);
-		float chance = Mathf.Clamp(
-			0.52f
-			+ c.instincts.TheStreet * 0.05f
-			+ c.rapport * 0.60f
-			+ (entry.state == DiscoveryState.Trusted ? 0.15f : 0f)
-			+ (c.theyOweYou ? 0.10f : 0f)
-			- c.djInfluence * 0.22f
-			- fatigue,
-			0.08f, 0.94f);
-		if (GameRandom.Randf() < chance) return ConnectFailure.None;
-
-		// Failed: pick the flavour that matches why. A cold relationship with a big jock reads as
-		// screening; otherwise it is just a phone that nobody answers.
-		if (c.rapport < 0.10f && c.djInfluence > 0.5f) return ConnectFailure.Gatekeeper;
-		return GameRandom.Randf() < 0.5f ? ConnectFailure.NoAnswer : ConnectFailure.LineBusy;
-	}
-
 	private static string ConnectFailureLine(ConnectFailure fail, RolodexCallContext c) => fail switch {
 		ConnectFailure.OffShift =>
 			$"A tired voice at the front desk. \"He does {RolodexShifts.Label(c.shift)}. He is not here and he will not be here.\" " +
@@ -531,8 +243,7 @@ public partial class PlayerDesk : Node {
 		ConnectFailure.NoAnswer =>
 			"It rings eleven times. You count them. Then you hang up before it can ring a twelfth.",
 		ConnectFailure.LineBusy =>
-			"Busy. You wait, dial again, and get the same flat tone. Somebody is having a better " +
-			"conversation than the one you wanted.",
+			"Busy. Just the flat tone. Nobody at the station knows you called.",
 		_ => "",
 	};
 
@@ -548,13 +259,14 @@ public partial class PlayerDesk : Node {
 	// BEATS 1-3: opening, passive reads, situation read
 	// ========================================================================================
 
+	private const float DjLikesItScore = 0.60f;
 	private static float DjListeningScore(RolodexCallContext c) =>
 		(c.recordHook * 0.6f + c.recordProduction * 0.4f) * Mathf.Clamp(c.djGenreAffinity, 0.6f, 1.3f)
 			+ (c.djTaste - 0.5f) * 0.10f;
 
 	internal bool InterestedInMailing(RadioStation station, string recordId) {
 		var c = BuildCallContext(new RolodexEntry { stationId = station.stationId, djId = station.leadDjId }, recordId);
-		return c.dj != null && c.HasRecord && c.isServiced && c.formatAdmittance >= 0.30f && DjListeningScore(c) >= 0.60f;
+		return c.dj != null && c.HasRecord && c.isServiced && c.formatAdmittance >= 0.30f && DjListeningScore(c) >= DjLikesItScore;
 	}
 
 	private static string MailingReaction(RolodexCallContext c) => c.formatAdmittance < 0.08f
@@ -563,11 +275,216 @@ public partial class PlayerDesk : Node {
 			? "That chorus stuck with me. What can I tell the program director?"
 			: "I like the sound you got on that side. How’s it doing in the shops?";
 
+	internal const int SpeakerRecentLineCap = 16;
+	internal const int DeskRecentDialogueCap = 48;
+	internal const int SpeakerEpisodeCap = 8;
+
+	private static void EnsureDelivery(RolodexEntry entry, Deejay dj) {
+		if (entry != null && string.IsNullOrEmpty(entry.deliveryId) && dj != null)
+			entry.deliveryId = RolodexDelivery.AssignFor(dj);
+	}
+
+	private string CommitBeat(RolodexCall call, RolodexSceneBeat beat,
+			Objection objection = Objection.None, FragmentOutcome outcome = FragmentOutcome.Any,
+			bool fallbackObjection = false, string speaker = null, bool isPlayer = false) {
+		RolodexCallContext c = call.ctx;
+		RolodexEntry entry = call.entry;
+		EnsureDelivery(entry, c?.dj);
+		string key = $"{Label?.labelId}|{entry?.djId}|{entry?.stationId}|{SceneDay}|{OfficeNow}|{call.askOrdinal}|{call.recordId}|{beat}|{objection}|{outcome}";
+		var picked = RolodexFragments.Select(
+			beat, c, key, objection, outcome, fallbackObjection,
+			entry?.deliveryId, call.exposedIds, entry?.recentLineIds, Office.RecentDialogueIds);
+		if (picked is not { } sel) return null;
+		call.exposedIds.Add(sel.Id);
+		if (entry != null) {
+			entry.recentLineIds ??= new();
+			entry.recentLineIds.Add(sel.Id);
+			if (entry.recentLineIds.Count > SpeakerRecentLineCap)
+				entry.recentLineIds.RemoveRange(0, entry.recentLineIds.Count - SpeakerRecentLineCap);
+		}
+		Office.RecentDialogueIds ??= new();
+		Office.RecentDialogueIds.Add(sel.Id);
+		Office.RecentDialogueIds.Add("fam:" + sel.Family);
+		if (Office.RecentDialogueIds.Count > DeskRecentDialogueCap)
+			Office.RecentDialogueIds.RemoveRange(0, Office.RecentDialogueIds.Count - DeskRecentDialogueCap);
+		call.Say(beat, sel.Text, speaker: speaker, isPlayer: isPlayer, lineId: sel.Id, family: sel.Family);
+		return sel.Text;
+	}
+
+	private static void TrimEpisodes(RolodexEntry entry) {
+		if (entry?.episodes == null || entry.episodes.Count <= SpeakerEpisodeCap) return;
+		// Reserve up to 2 slots for unacknowledged settled stakes; never evict them while routine events can go.
+		int reserved = 0;
+		var keepProtected = new HashSet<RolodexEntry.CallEpisode>();
+		for (int i = entry.episodes.Count - 1; i >= 0 && reserved < 2; i--) {
+			if (entry.episodes[i].settled && !entry.episodes[i].acknowledged) {
+				keepProtected.Add(entry.episodes[i]);
+				reserved++;
+			}
+		}
+		while (entry.episodes.Count > SpeakerEpisodeCap) {
+			int drop = entry.episodes.FindIndex(ep => !keepProtected.Contains(ep) && ep.acknowledged);
+			if (drop < 0) drop = entry.episodes.FindIndex(ep => !keepProtected.Contains(ep));
+			if (drop < 0) drop = 0;
+			entry.episodes.RemoveAt(drop);
+		}
+	}
+
+	private void RecordEpisode(RolodexCall call, CallOutcome outcome) {
+		call.lastOutcome = outcome;
+		if (call.entry == null || outcome == null) return;
+		call.entry.episodes ??= new();
+		call.entry.episodes.Add(new RolodexEntry.CallEpisode {
+			eventId = $"{Label?.labelId}|{call.entry.djId}|{SceneDay}|{OfficeNow}|{call.askOrdinal}",
+			week = call.ctx?.week ?? 0,
+			stationId = call.entry.stationId,
+			recordId = outcome.RecordId,
+			isFlip = outcome.IsFlip,
+			approachOrdinal = (int)outcome.Approach,
+			outcomeOrdinal = (int)outcome.Kind,
+			counterOrdinal = (int)outcome.Counter,
+			bluffCaught = outcome.BluffCaught,
+			unitsDisclosed = outcome.UnitsCited ?? 0,
+			fallbackObjection = outcome.FallbackObjection,
+			motifId = call.activeMotifId,
+		});
+		TrimEpisodes(call.entry);
+	}
+
+	/// <summary>He has a copy, or was played the acetate, and his own ear rates it at the bar where he asks for one.</summary>
+	internal static bool HeardAndLiked(RolodexCallContext c, RolodexEntry entry) =>
+		c?.HasRecord == true && (c.isServiced || entry?.acetatesPlayed?.Contains(c.baseRecord.recordId) == true) &&
+		DjListeningScore(c) >= DjLikesItScore;
+
+	private RadioExchangeCatalog.ExchangeSnapshot BuildExchangeSnapshot(RolodexCall call,
+			bool addedToRotation = false, bool honestSuitNumbers = false) {
+		RolodexCallContext c = call.ctx;
+		RolodexEntry entry = call.entry;
+		EnsureDelivery(entry, c?.dj);
+		var eps = entry?.episodes ?? new List<RolodexEntry.CallEpisode>();
+		int tradePicks = eps.Count(ep => ep.counterOrdinal == (int)CallCounter.CiteTradePress && !ep.bluffCaught);
+		bool priorOpinion = eps.Any(ep => ep.motifId == "private_opinion");
+		bool wasAutonomousNowSheet = c != null && c.stationAutonomy < DirectSpinAutonomy
+			&& eps.Any(ep => ep.outcomeOrdinal == (int)CallOutcomeKind.DirectSpinAdded);
+		return new RadioExchangeCatalog.ExchangeSnapshot(
+			DeliveryId: entry?.deliveryId,
+			HasRecord: c?.HasRecord == true,
+			HeardAndLiked: HeardAndLiked(c, entry),
+			AddedToRotation: addedToRotation,
+			HonestSuitNumbers: honestSuitNumbers,
+			UnitsTotal: c?.unitsTotal ?? 0,
+			AsideUsed: call.asideUsed,
+			TradePickCount: tradePicks,
+			UnacknowledgedFlopThisCall: call.openedWithFlopReturn,
+			HasPriorPrivateOpinion: priorOpinion,
+			TheyOweYou: entry?.theyOweThem == true,
+			WasAutonomousNowSheet: wasAutonomousNowSheet,
+			InPerson: c?.inPerson == true || call.inPersonBonus > 0f,
+			OnceOnlyUsed: Office.OnceOnlyDialogueIds,
+			Episodes: eps,
+			RecordTitle: id => TitleForRecord(id));
+	}
+
+	private void CommitExchange(RolodexCall call, RadioExchangeCatalog.RealizedExchange ex) {
+		if (ex == null) return;
+		call.exposedIds.Add(ex.Id);
+		if (call.entry != null) {
+			call.entry.recentLineIds ??= new();
+			call.entry.recentLineIds.Add(ex.Id);
+			if (call.entry.recentLineIds.Count > SpeakerRecentLineCap)
+				call.entry.recentLineIds.RemoveRange(0, call.entry.recentLineIds.Count - SpeakerRecentLineCap);
+		}
+		if (ex.Allowance == "once_per_career") {
+			Office.OnceOnlyDialogueIds ??= new();
+			if (!Office.OnceOnlyDialogueIds.Contains(ex.Family))
+				Office.OnceOnlyDialogueIds.Add(ex.Family);
+		}
+		foreach (var line in ex.Lines) {
+			bool isPlayer = line.Role == "player";
+			string speaker = line.Role == "dj" ? call.entry?.displayName : null;
+			call.Say(RolodexSceneBeat.Opening, line.Text, speaker: speaker, isPlayer: isPlayer,
+				lineId: ex.Id, family: ex.Family);
+		}
+	}
+
+	/// <summary>The single optional private aside question currently available on this call (zero time, zero persuasion bonus).</summary>
+	internal RadioExchangeCatalog.RealizedExchange AvailableAside(RolodexCall call) {
+		if (call == null || call != ActiveCall || call.asideUsed || call.stage is not (CallStage.Open or CallStage.Pushback))
+			return null;
+		return RadioExchangeCatalog.SelectAside(BuildExchangeSnapshot(call));
+	}
+
+	/// <summary>Ask the optional private aside question. Purely conversational: no minutes, no cash, no roll bonus.</summary>
+	internal bool PlayAside(RolodexCall call, string asideId, out string message) {
+		message = "";
+		var live = AvailableAside(call);
+		if (live == null || live.Id != asideId) {
+			message = "That question isn't on the table right now.";
+			return false;
+		}
+		call.asideUsed = true;
+		foreach (var line in live.Lines) {
+			bool isPlayer = line.Role == "player";
+			string speaker = line.Role == "dj" ? call.entry?.displayName : null;
+			call.Say(RolodexSceneBeat.ActiveCheckPrompt, line.Text, speaker: speaker, isPlayer: isPlayer,
+				lineId: live.Id, family: live.Family);
+		}
+		if (!string.IsNullOrEmpty(live.Remember) && call.entry != null) {
+			call.entry.episodes ??= new();
+			call.entry.episodes.Add(new RolodexEntry.CallEpisode {
+				eventId = $"{Label?.labelId}|{call.entry.djId}|{SceneDay}|{OfficeNow}|aside|{live.Id}",
+				week = call.ctx?.week ?? 0,
+				stationId = call.entry.stationId,
+				recordId = call.entry.episodes.FirstOrDefault(e => live.TargetEventId != null && e.eventId == live.TargetEventId)?.recordId ?? call.recordId,
+				motifId = live.Remember,
+				acknowledged = true,
+			});
+			TrimEpisodes(call.entry);
+		}
+		Changed?.Invoke();
+		return true;
+	}
+
+	private bool ApplyOpeningReturn(RolodexCall call) {
+		var ret = RadioExchangeCatalog.SelectOpeningReturn(BuildExchangeSnapshot(call));
+		if (ret == null) return false;
+		CommitExchange(call, ret);
+		if (ret.TargetEventId != null && call.entry?.episodes != null) {
+			var targetEp = call.entry.episodes.FirstOrDefault(e => e.eventId == ret.TargetEventId);
+			if (targetEp != null) {
+				targetEp.acknowledged = true;
+				if (targetEp.settled && targetEp.outcomeOrdinal == (int)CallOutcomeKind.PitchPassed)
+					call.openedWithFlopReturn = true;
+			}
+		} else if (ret.Id == "pattern.trade_pick.v1" && call.entry != null) {
+			call.entry.episodes ??= new();
+			call.entry.episodes.Add(new RolodexEntry.CallEpisode {
+				eventId = $"{Label?.labelId}|{call.entry.djId}|{SceneDay}|{OfficeNow}|pattern|trade_pick",
+				week = call.ctx?.week ?? 0, stationId = call.entry.stationId,
+				motifId = "trade_pick", acknowledged = true,
+			});
+			TrimEpisodes(call.entry);
+		} else if (ret.Id is "conversion.boss_radio.v1" or "favor.due.opening.v1" or "inperson.first_face.v1" && call.entry != null) {
+			call.entry.episodes ??= new();
+			call.entry.episodes.Add(new RolodexEntry.CallEpisode {
+				eventId = $"{Label?.labelId}|{call.entry.djId}|{SceneDay}|{OfficeNow}|ret|{ret.Family}",
+				week = call.ctx?.week ?? 0, stationId = call.entry.stationId,
+				motifId = ret.Family, acknowledged = true,
+			});
+			TrimEpisodes(call.entry);
+		}
+		return true;
+	}
+
 	private void OpenBeats(RolodexCall call, string opening = null) {
 		RolodexCallContext c = call.ctx;
+		EnsureDelivery(call.entry, c?.dj);
 
-		call.Say(RolodexSceneBeat.Opening, opening ?? RolodexFragments.Pick(RolodexSceneBeat.Opening, c)
-			?? "\"Yeah, go ahead.\"", speaker: call.entry.displayName);
+		if (opening != null) {
+			call.Say(RolodexSceneBeat.Opening, opening, speaker: call.entry.displayName);
+		} else if (!ApplyOpeningReturn(call) && CommitBeat(call, RolodexSceneBeat.Opening, speaker: call.entry.displayName) == null) {
+			call.Say(RolodexSceneBeat.Opening, "\"Yeah, go ahead.\"", speaker: call.entry.displayName);
+		}
 
 		foreach (CallLine read in PassiveReads(c)) call.transcript.Add(read);
 
@@ -699,6 +616,13 @@ public partial class PlayerDesk : Node {
 			if (string.IsNullOrEmpty(entry.appointmentRecordId) || week <= entry.appointmentExpiresWeek) continue;
 			ApplyRapport(entry, -0.04f, floorAtZero: true);
 			entry.log.Insert(0, $"{Today()} — Never brought him the copy you promised. He noticed.");
+			entry.episodes ??= new();
+			entry.episodes.Add(new RolodexEntry.CallEpisode {
+				eventId = $"{Label?.labelId}|{entry.djId}|appt-exp|{week}|{entry.appointmentRecordId}",
+				week = week, stationId = entry.stationId, recordId = entry.appointmentRecordId,
+				motifId = "appointment_expired", acknowledged = false,
+			});
+			TrimEpisodes(entry);
 			entry.appointmentRecordId = "";
 			entry.appointmentExpiresWeek = 0;
 		}
@@ -736,11 +660,8 @@ public partial class PlayerDesk : Node {
 	/// in his window, the start of his window if it has not opened yet, otherwise the start of it tomorrow.</summary>
 	public (GameDate Date, int Hour) CallbackSlotFor(RolodexCall call) {
 		GameDate today = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
-		int hour = TimeManager.Instance?.CurrentHour ?? 9;
-		(int from, int to) = RolodexShifts.ReachableWindow(call.ctx.shift);
-		if (call.failure == ConnectFailure.OnAir && hour + 1 <= to) return (today, hour + 1);
-		if (hour < from) return (today, from);
-		return (today.AddDays(1), from);
+		int at = NextRadioWindow(call);
+		return (today.AddDays(at / MinutesPerDay - SceneDay), at % MinutesPerDay / 60);
 	}
 
 	public bool CanScheduleCallback(RolodexCall call) =>

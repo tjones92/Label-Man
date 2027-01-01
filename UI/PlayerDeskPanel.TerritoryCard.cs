@@ -36,8 +36,8 @@ public partial class PlayerDeskPanel {
 		}
 		var pitchable = desk.LinePitchSingles().ToList();
 		if (!pitchable.Any(p => p.RecordId == linePitchSingle)) linePitchSingle = null;
-		head.AddChild(HelpBadge("Some markets are too far to drive a line to. Hand it to a wholesale house out there and they'll press " +
-			"it into shops you'll never reach, but they pay on their own terms months later, skim their cut, and " +
+		head.AddChild(HelpBadge("Some markets are too far to drive a line to. Go and see a wholesale house there and they'll put your " +
+			"copies into shops you'll never reach. The copies come out of your own pressings, and they pay on their own terms months later, skim their cut, and " +
 			"only for what they admit they sold. Without steady sales to show them it's a cold pitch: they go on your " +
 			"label's name and the single you play them. A house that passes stays passed until the record has more to show. " +
 			"Sell well there first and they come courting instead."));
@@ -128,16 +128,19 @@ public partial class PlayerDeskPanel {
 		call.AddThemeConstantOverride("separation", 4);
 		if (open) {
 			if (proven) call.AddChild(PosterLine("They've heard of you", PaperTheme.SerifItalic, 15, StampGreen, false));
-			var place = Btn(proven ? $"TAKE THE MEETING ({PlayerDesk.DistributionHours}h)" : $"PITCH THE LINE ({PlayerDesk.DistributionHours}h)");
+			string time = PlayerDesk.TaskTime(PlayerDesk.DistributionMinutes);
+			var place = Btn(proven ? $"TAKE THE MEETING ({time})" : $"PITCH THE LINE ({time})");
 			place.CustomMinimumSize = new Vector2(TerritoryColumns[3], 36);
+			string away = desk.LineVisitBlocked(id);
 			place.SetMeta("territory", id);
-			if (desk.LinePitchBlock(id, linePitchSingle) is { } closed) { place.Disabled = true; GreyWhy(place, closed); }
+			if ((away ?? desk.LinePitchBlock(id, linePitchSingle)) is { } closed) { place.Disabled = true; GreyWhy(place, closed); }
 			place.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.PlaceLine(id, out string message, recordId: linePitchSingle); Say(message, ok); return ok; });
 			call.AddChild(place);
 			if (desk.TrunkLineArgument(id) is { } argument) {
 				var counter = Btn("MAKE THE REGIONAL CASE");
 				counter.CustomMinimumSize = new Vector2(TerritoryColumns[3], 36);
-				counter.TooltipText = argument;
+				counter.Disabled = away != null;
+				counter.TooltipText = away ?? argument;
 				counter.Pressed += () => Act(() => {
 					bool ok = desk.PlaceLine(id, out string message, convictionCounter: true, recordId: linePitchSingle);
 					Say(message, ok);

@@ -97,8 +97,9 @@ public partial class PlayerDesk {
     }
 
     private static List<RepertoireItem> RepertoireFromSet(ScoutingObservation observation, SimulatedArtist artist) {
+        int year = LocalSceneRoomService.Date(observation.OccurredDay ?? observation.AcquiredDay).year;
         var set = observation.Set.Select(s => new RepertoireItem { Title = s.Title, SongId = s.SongId, Genre = s.Genre,
-            IsOriginal = s.Original, ContentContext = s.ContentContext, SourceTag = s.Original ? "their own" : "standard" }).ToList();
+            IsOriginal = s.Original, ContentContext = s.ContentContext, SourceTag = LocalSceneRoomService.SetSongTag(s, year) }).ToList();
         AttachBookSongs(set, artist, null);
         return set;
     }
@@ -157,7 +158,7 @@ public partial class PlayerDesk {
                 // The same observed reads the impression grid shows, as sentences, plus what to do about a weak one.
                 string Axis(string name) => Phrase.Capitalize(impressions.First(a => a.Axis == name).Read) + ".";
                 if (line.StartsWith("Vocals:")) return "Vocals: " + (read.Vocals.HasValue ? Axis("Vocals") + PerformanceAdvice(read.Vocals.Value, ScoutingQuestion.Vocals) + Limit(ScoutingQuestion.Vocals) : "This was an instrumental set; you haven't heard their singing.");
-                if (line.StartsWith("Ensemble / execution:")) return "Ensemble: " + Axis("Playing") + PerformanceAdvice(read.Execution, ScoutingQuestion.Ensemble) + Limit(ScoutingQuestion.Ensemble);
+                if (line.StartsWith("Ensemble / execution:")) return "Ensemble: " + Axis("Playing") + (read.HouseBand ? " Those players belong to the room, so ask who would play on a record." : PerformanceAdvice(read.Execution, ScoutingQuestion.Ensemble)) + Limit(ScoutingQuestion.Ensemble);
                 if (line.StartsWith("Material:")) return "Material: " + Axis("Material") + PerformanceAdvice(read.Material, ScoutingQuestion.Material) + Limit(ScoutingQuestion.Material) +
                     (read.OriginalMaterial ? last.Coverage >= .9 ? " You heard an unrecorded original; hearing more of their own songs would help." : " An original was on the bill, but you missed part of the set." : " You heard familiar songs, so their own writing is still a question.");
                 if (line.StartsWith("Stage communication:")) return "Stage presence: " + Axis("Stage presence") + PerformanceAdvice(read.Communication, ScoutingQuestion.Stage) + Limit(ScoutingQuestion.Stage);
@@ -244,7 +245,7 @@ public partial class PlayerDesk {
         return new ImpressionFacts {
             Key = (act?.artistId ?? last.ArtistId) + "|" + (last.Id ?? last.EventId),
             Vocals = read.Vocals, Execution = read.Execution, Material = read.Material, Communication = read.Communication,
-            Solo = solo, Players = onStage.Count, SittingIn = last.BackingPersonIds?.Count ?? 0,
+            Solo = solo, Players = onStage.Count, SittingIn = last.BackingPersonIds?.Count ?? 0, HouseBand = read.HouseBand,
             LeadSinger = leads.Count == 1 ? leads[0].firstName : null, LeadVoices = leads.Count,
             BackingVoices = onStage.Count(m => m.primaryRole == MusicianRole.BackingVocals),
             Instruments = parts, Drums = onStage.Any(m => m.primaryRole == MusicianRole.Drums),
@@ -257,6 +258,7 @@ public partial class PlayerDesk {
             Room = room switch {
                 SceneRoomKind.Club => HeardRoom.Club, SceneRoomKind.ListeningRoom => HeardRoom.ListeningRoom, SceneRoomKind.Coffeehouse => HeardRoom.Coffeehouse,
                 SceneRoomKind.CommunityHall => HeardRoom.CommunityHall, SceneRoomKind.Roadhouse => HeardRoom.Roadhouse, SceneRoomKind.TradeEvent => HeardRoom.TradeEvent,
+                SceneRoomKind.TeenHop => HeardRoom.TeenHop,
                 _ => HeardRoom.Unknown
             },
             Present = last.SetPresent, Arrivals = last.SetArrivals, Requests = last.SetRequests, Stayed = last.SetStayedShare
@@ -344,6 +346,7 @@ public partial class PlayerDesk {
         if (!LocalScenes.ScoutingExperience || LocalScenes.ScoutingExperienceObserver)
             return "New scouting encounters are disabled; recorded evidence is retained.";
         var next = NextReachableScoutingSet(artistId);
+        if (next == null && RoadWord(artistId) is { } road) return "Next: " + road;
         if (next == null) return "Next: no unheard local set is announced within your working hours. Check other bills or ask a booker for a listening tip. No known rival report means only that nothing has reached you.";
         return $"Next reachable set: {next.RoomName}, {LocalSceneRoomService.Date(next.Day).ToHeadlineString()}, " +
             $"{next.StartMinute / 60:00}:{next.StartMinute % 60:00}–{next.EndMinute / 60:00}:{next.EndMinute % 60:00}. " +
@@ -353,7 +356,7 @@ public partial class PlayerDesk {
         .Select(o => $"{o.Kind} · {o.SourceName ?? o.Channel} · {o.RoomName ?? SceneRoomCatalog.Get(o.RoomId)?.Name ?? ScenePlaceRegistry.Get(o.PlaceId)?.Name ?? "place unknown"} · occurred {(o.OccurredDay.HasValue ? LocalSceneRoomService.Date(o.OccurredDay.Value).ToHeadlineString() : o.OccurredWeek.HasValue ? "week beginning " + LocalSceneRoomService.Date(o.OccurredWeek.Value * 7).ToHeadlineString() : "unknown")}, acquired {LocalSceneRoomService.Date(o.AcquiredDay).ToHeadlineString()} at {(o.AcquiredMinute.HasValue ? $"{o.AcquiredMinute.Value / 60:00}:{o.AcquiredMinute.Value % 60:00}" : "unknown time")} · {o.Credibility} · {ProvenanceConditions(o)}" +
             (o.Kind == ScoutingEvidenceKind.BusinessStatement && o.BusinessStatementKind == ScoutingBusinessStatementKind.Counter && o.StatedTerms != null ? " · Counter terms: " + ScoutingTermsText(o.StatedTerms) : "") +
             (o.Kind == ScoutingEvidenceKind.ListenerOpinion ? $" · {o.Channel}" + (o.ConsultationFee > 0 ? $" · ${o.ConsultationFee:0.00} consultation paid" : "") : "") + (o.Kind is ScoutingEvidenceKind.Performance or ScoutingEvidenceKind.ListenerOpinion ? $" · listened {o.StartMinute / 60:00}:{o.StartMinute % 60:00}–{o.EndMinute / 60:00}:{o.EndMinute % 60:00} · {(o.Coverage >= .9 ? "the whole set (full coverage)" : $"{o.Coverage:P0} of the set (partial coverage)")} · " +
-                (o.Coverage >= .9 ? "Heard material: " : "Announced material; individual titles heard are uncertain: ") + string.Join("; ", o.Set.Select(s => s.Title + (s.Original ? " (original)" : " (standard)"))) : "")).ToArray() ?? Array.Empty<string>();
+                (o.Coverage >= .9 ? "Heard material: " : "Announced material; individual titles heard are uncertain: ") + string.Join("; ", o.Set.Select(s => $"{s.Title} ({LocalSceneRoomService.SetSongTag(s, LocalSceneRoomService.Date(o.OccurredDay ?? o.AcquiredDay).year)})")) : "")).ToArray() ?? Array.Empty<string>();
     // Older saves stored a partial-coverage caveat on every set, even a whole one heard start to finish; the caveat
     // only reads true when part of the set was missed. (Playtest 2026-11-04: "partial coverage… 100% coverage".)
     private const string LegacyCoverageCaveat = " Repertoire is the scheduled set; partial coverage does not identify every song heard.";

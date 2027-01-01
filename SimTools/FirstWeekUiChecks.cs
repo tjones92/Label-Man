@@ -33,7 +33,7 @@ public partial class FirstWeekUiChecks : Node {
 		if (DisplayServer.GetName() == "headless") return;
 		await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 		string prefix = OS.GetCmdlineUserArgs().Contains("--folder-preview") ? "preview" : "first-week";
-		GetViewport().GetTexture().GetImage().SavePng(ProjectSettings.GlobalizePath($"res://SimLogs/{prefix}-{++shots:00}-{name}.png"));
+		GetViewport().GetTexture().GetImage().SavePng((OS.GetEnvironment("SHOT_DIR") is { Length: > 0 } dir ? dir : ProjectSettings.GlobalizePath("res://SimLogs")) + $"/{prefix}-{++shots:00}-{name}.png");
 	}
 	private bool Shows(string text) => Nodes(GetTree().Root).OfType<Control>().Any(c => c.IsVisibleInTree() &&
 		(c is Label l && l.Text.Contains(text, StringComparison.Ordinal) || c is RichTextLabel r && r.Text.Contains(text, StringComparison.Ordinal)));
@@ -229,6 +229,13 @@ public partial class FirstWeekUiChecks : Node {
 			Check(desk.Lien?.Holder == holder, $"The answers make {holder} the holder");
 			Check((desk.Connie != null) == (holder == LienHolder.Sawyer), "Only a Sawyer run starts with Connie on the roster");
 			desk.DismissLienMorning();
+			// The opening fortnight was booked before the label existed; its clubs still open at eight.
+			var opening = LocalSceneRoomService.AnnouncedCalendar("detroit", TimeManager.Instance.CurrentDate);
+			if (desk.ShowsFatigue && LocalScenes.Rooms) {
+				Check(opening.Where(b => b.Appearances.Count > 0 && SceneRoomCatalog.Get(b.RoomId)?.Kind == SceneRoomKind.Club)
+					.All(b => b.Appearances.Min(a => a.StartHour) >= SceneRoomCatalog.NightOpeningHour), "No club opens before eight, from the first night");
+				Check(opening.Select(b => b.Day / 7).Distinct().Count() == 2, "The opening fortnight is still two weeks");
+			}
 			Check(desk.FirstWeekCurrent == FirstWeekStep.Hear, "A fresh label starts the card on hearing a set");
 			Check(!desk.FirstWeekDone(FirstWeekStep.Record), "Connie on the roster doesn't tick the first record");
 
@@ -269,6 +276,7 @@ public partial class FirstWeekUiChecks : Node {
 			bool lowball = OS.GetCmdlineUserArgs().Contains("--lowball");
 			var started = TimeManager.Instance.CurrentDate;
 			string chosen = null;
+			bool thinTill = OS.GetCmdlineUserArgs().Contains("--thin-till");
 			for (int i = 0; i < 60 && desk.FirstWeekCurrent is { } step && step != FirstWeekStep.Record; i++) {
 				if (!seen.Contains(step)) seen.Add(step);
 				if (chosen == null && step is FirstWeekStep.Hear or FirstWeekStep.Ask) { chosen = await ChooseAnAct(desk); continue; }
@@ -298,6 +306,23 @@ public partial class FirstWeekUiChecks : Node {
 				Check(!Nodes(card).OfType<RichTextLabel>().Any(r => r.IsVisibleInTree() && r.Text.Contains(firstWords, StringComparison.Ordinal)),
 					$"{step}: the card carries no teaching line");
 				if (step == FirstWeekStep.Ask && Nodes(panel).OfType<Button>().Any(b => b.IsVisibleInTree() && b.Text.Contains("Would you hear an offer from us?"))) Check(Shows(firstWords), "The Street teaches asking in The Talk");
+				// --thin-till: the money goes just before the table, so they won't take what's left. The card puts the paper
+				// away and goes back to the sets, and the money comes back for the next act.
+				if (thinTill && step == FirstWeekStep.Sign && (GlowingField() != null || glow?.Text.StartsWith("TABLE OFFER") == true)) {
+					thinTill = false;
+					float had = desk.Label.cashReserves;
+					desk.Label.cashReserves = 330f;
+					typeof(PlayerDeskPanel).GetMethod("Refresh", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, Type.EmptyTypes)!.Invoke(panel, null);
+					await Frame(0.7);
+					Check(Glowing()?.Text == "NOT NOW", $"They won't take what's left: NOT NOW glows (glow: {Glowing()?.Text})");
+					Check(Shows("we can't afford to make their record"), "The Suit says why");
+					await Screenshot("priced_out");
+					Glowing().EmitSignal(Button.SignalName.Pressed); await Frame(0.7);
+					desk.Label.cashReserves = had;
+					Check(desk.FirstWeekCurrent == FirstWeekStep.Answer && desk.FirstWeekNeedsAnotherAct, $"With the paper put away, the card looks for somebody else (step {desk.FirstWeekCurrent})");
+					Check(desk.CaptureFirstWeekForChecks().TableClosed.Count == 1, "The save carries the closed table");
+					continue;
+				}
 				if (step == FirstWeekStep.Sign && glow?.Text.StartsWith("TABLE OFFER") == true)
 					Check(Shows(desk.FirstWeekHow(FirstWeekStep.Terms).How[..30]) && Shows(firstWords), "The Suit teaches the deal at The Table");
 				GD.Print($"[{TimeManager.Instance.CurrentDate.ToHeadlineString()} {TimeManager.Instance.GetTimeString()}] {step} · {voice}: {how}");
@@ -313,9 +338,12 @@ public partial class FirstWeekUiChecks : Node {
 				}
 				// Back on the sheet after a counter: the blank they're stuck on glows. Type about halfway to their number.
 				if (glow == null && GlowingField() is SpinBox blank) {
-					Check(Shows("They're stuck on the") || Shows("you wrote"), "Back on the sheet, the Suit names the term they're stuck on");
+					bool overBudget = blank.HasMeta("first_week_budget");
+					Check(overBudget ? Shows("up front still leaves us enough to make a record") : Shows("They're stuck on the") || Shows("you wrote"),
+						overBudget ? "A sheet the label can't cover: the Suit names what it can" : "Back on the sheet, the Suit names the term they're stuck on");
 					double from = blank.GetMeta("first_week_from").AsDouble(), to = blank.GetMeta("first_week_to").AsDouble();
 					double half = Math.Round((from + to) / 2 / blank.Step) * blank.Step;
+					if (overBudget) half = to;
 					if (half == from) half = from + Math.Sign(to - from) * blank.Step;
 					GD.Print($"  type {half} in the glowing blank ({from} → their {to})");
 					await Frame(0.6);   // scrolled into view on the watch's next tick
@@ -323,7 +351,7 @@ public partial class FirstWeekUiChecks : Node {
 					await Screenshot("sweeten");
 					blank.Value = half; presses++;
 					await Frame(0.7);
-					Check(Glowing()?.Text.StartsWith("TABLE AGAIN") == true, $"Once the blank moves, TABLE AGAIN glows (glow: {Glowing()?.Text})");
+					Check(Glowing()?.Text.StartsWith(overBudget ? "TABLE" : "TABLE AGAIN") == true, $"Once the blank moves, TABLE AGAIN glows (glow: {Glowing()?.Text})");
 					continue;
 				}
 				if (glow is CheckBox give && step == FirstWeekStep.Sign) {
@@ -355,7 +383,9 @@ public partial class FirstWeekUiChecks : Node {
 				// T6: whatever glows has its voice's slip beside it, when that voice has something to say about it.
 				// Scrolled out of sight (the terms sheet's TABLE OFFER), it's pinned at the page's edge, pointing off it.
 				if (desk.FirstWeekNudge(glow.HasMeta("gig_line") ? "PICK A SET" : glow.Text.Trim(), false) is { } nudge)
-					Check(SlipShowing() && Shows(nudge.Text[..Math.Min(30, nudge.Text.Length)]), $"The slip is up at {glow.Text.Trim()}{(OnScreen(glow) ? "" : " (below the fold)")}: {nudge.Text}");
+					Check(SlipShowing() && (Shows(nudge.Text[..Math.Min(30, nudge.Text.Length)]) ||
+						// An act that wants more than the label has: the slip says so instead.
+						glow.Text.Trim() == "NOT NOW" && Shows(desk.FirstWeekPricedOutNudge().Value.Text[..30])), $"The slip is up at {glow.Text.Trim()}{(OnScreen(glow) ? "" : " (below the fold)")}: {nudge.Text}");
 				// The appointment book (onboarding T5): their times glow together in The Talk; on the day, the book, then GO THERE.
 				string pressed = glow.Text.Trim();
 				if (pressed.EndsWith("suits me.")) { pickedTime = true; await Screenshot("book-times"); }
@@ -364,11 +394,18 @@ public partial class FirstWeekUiChecks : Node {
 				if (pressed.StartsWith("GO THERE")) { wentThere = true; await Screenshot("book-open"); }
 				GD.Print($"  press {glow.Text}");
 				presses++;
+				int minuteBefore = desk.NowMinute;
 				glow.EmitSignal(Button.SignalName.Pressed);
 				await Frame(0.7);
+				// A refused offer has to move the glow on: the same press again would only be refused again.
+				if (pressed.StartsWith("TABLE OFFER") && desk.FirstWeekCurrent == FirstWeekStep.Sign && desk.NowMinute == minuteBefore) {
+					string refused = ((Label)typeof(PlayerDeskPanel).GetField("statusLabel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(panel)).Text;
+					Check(Glowing()?.Text.StartsWith("TABLE OFFER") != true, $"A refused offer moves the glow on ({refused})");
+				}
 				if (visitBefore != null) {
 					Check(visitBefore.Done && visitBefore.DoneDay == LocalSceneRoomService.Day(TimeManager.Instance.CurrentDate), $"GO THERE kept the visit ({visitBefore.Kind} with {visitBefore.Who}, {TimeManager.Instance.GetTimeString()})");
-					var act = ArtistManager.Instance.GetArtist(chosen);
+					// The act the visit was for: not always the first one asked (that one may have cost too much).
+					var act = ArtistManager.Instance.GetArtist(desk.DirectApproaches.FirstOrDefault(a => a.Steps.Any(s => s.Kind == visitBefore.Kind && s.Who == visitBefore.Who && s.DoneDay == visitBefore.DoneDay && s.Minute == visitBefore.Minute))?.ArtistId ?? chosen);
 					bool atTerms = Nodes(panel).OfType<Button>().Any(b => b.IsVisibleInTree() && b.Text.StartsWith("TABLE OFFER"));
 					Check(atTerms == desk.AgreedToSign(act),
 						$"GO THERE {(atTerms ? "opened terms" : "left terms pending")} after the {visitBefore.Kind} visit");
@@ -387,7 +424,10 @@ public partial class FirstWeekUiChecks : Node {
 			if (OS.GetCmdlineUserArgs().Contains("--manager"))
 				Check(pickedTime && openedBook && wentThere && sparedTheMorning, $"With a manager, the glow walks the book: a time picked in The Talk ({pickedTime}), the hours before the visit left free ({sparedTheMorning}), the book opened in the last hour ({openedBook}), GO THERE ({wentThere})");
 			Check(desk.FirstWeekDone(FirstWeekStep.Sign), "Following the glow signs an act of the player's own");
-			Check(desk.Label.roster.Any(a => a.artistId == chosen), "The act signed is the one the bot chose by its Ear's verdict");
+			// Or, when that act cost more than the label had, somebody else the guide led to.
+			bool tooDear = desk.FirstWeekTableClosed(chosen);
+			Check(desk.Label.roster.Any(a => a.artistId == chosen) != tooDear, $"The act signed is {(tooDear ? "another, the first having cost too much" : "the one the bot chose by its Ear's verdict")}");
+			if (tooDear) chosen = desk.Label.roster.First(a => !desk.IsHeldByHolder(a)).artistId;
 			Check(desk.FirstWeekCurrent == FirstWeekStep.Record, "The card moves on to booking the first record");
 			await Frame(0.6);
 			Check(Glowing()?.Text == "TO THE ROSTER", "The signing card's TO THE ROSTER glows");
@@ -474,7 +514,8 @@ public partial class FirstWeekUiChecks : Node {
 			if (row.HasMeta("gig_line")) {
 				Check(!Nodes(panel).OfType<Button>().Any(b => b.IsVisibleInTree() && b.Text is "GO & WAIT" or "PLAN TRIP"), "No set shows its buttons until it's picked");
 				row.EmitSignal(Button.SignalName.Pressed); await Frame(0.7);
-				var going = Nodes(panel).OfType<Button>().Where(b => b.IsVisibleInTree() && b.HasMeta("scouting_artist") && !b.HasMeta("gig_line")).ToList();
+				// The set in the room you're standing in keeps its LISTEN out, whichever line is picked.
+				var going = Nodes(panel).OfType<Button>().Where(b => b.IsVisibleInTree() && b.HasMeta("scouting_artist") && !b.HasMeta("gig_line") && !b.HasMeta("first_week_here")).ToList();
 				Check(going.Count == 1, $"Picking a set brings out its button and no other ({going.Count})");
 				row = going[0];
 				if (desk.FirstWeekCurrent == FirstWeekStep.Hear) Check(row.HasMeta("first_week_glow"), "The picked set's button glows");
@@ -485,7 +526,7 @@ public partial class FirstWeekUiChecks : Node {
 			if (walk) {
 				await Frame(0.6);
 				var here = Glowing();
-				Check(here != null && here.Text == "LISTEN" && here.HasMeta("first_week_here"), "At the set you walked to, its LISTEN glows");
+				Check(here != null && here.Text == "LISTEN" && here.HasMeta("first_week_here"), $"At the set you walked to, its LISTEN glows (glow: {here?.Text ?? "none"} at {TimeManager.Instance.GetTimeString()}; listens: {string.Join(", ", Nodes(panel).OfType<Button>().Where(b => b.IsVisibleInTree() && b.Text == "LISTEN").Select(b => (b.Disabled ? "off " : "on ") + b.HasMeta("first_week_here") + " " + b.TooltipText))}; step {desk.FirstWeekCurrent})");
 				if (heard == 0) Check(SlipShowing() && Shows("Shut up and listen"), "The slip comes back when the glow moves: the Ear at LISTEN");
 				here.EmitSignal(Button.SignalName.Pressed); await Frame(0.7);
 			}

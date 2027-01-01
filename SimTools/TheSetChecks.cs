@@ -52,6 +52,23 @@ public partial class TheSetChecks : Node {
 			"Agreement names the strongest reason to talk terms or the lingering reason to pass");
 	}
 
+	private void CheckHouseBand() {
+		var backed = new ScenePerformanceSnapshot { Vocals = .70f, Execution = .85f, Material = .73f, HouseBand = true };
+		var alone = new ScenePerformanceSnapshot { Vocals = .70f, Execution = .85f, Material = .73f };
+		Check(PlayerDesk.AdviseOnSet(4, alone, alone).Focus == ScoutingQuestion.Ensemble &&
+			PlayerDesk.AdviseOnSet(4, backed, backed).Focus == ScoutingQuestion.Material, "The house band's playing is never the reason to sign");
+		var rough = new ScenePerformanceSnapshot { Vocals = .60f, Execution = .30f, Material = .58f, HouseBand = true };
+		Check(PlayerDesk.AdviseOnSet(3, rough).Focus != ScoutingQuestion.Ensemble, "A rough house band isn't the act's question to answer");
+		var set = new ImpressionFacts { Key = "house", FullCoverage = true, Solo = true, Players = 1, SittingIn = 3, HouseBand = true, Vocals = .60f, Material = .62f, LeadSinger = "June" };
+		foreach (float playing in new[] { .85f, .60f, .30f }) {
+			set.Execution = playing;
+			string line = ScoutingImpressionPhrases.Describe(set).First(x => x.Axis == "Playing").Read;
+			Check(line.Contains("house band"), $"The notebook says whose playing it was at {playing}: {line}");
+			GD.Print("   ear: " + PlayerDesk.EarShowDetail(set));
+		}
+		Check(ScenePerformanceService.InterpretAt(backed, "house-check", .1f, .1f, 1).HouseBand, "What the player hears keeps the house band");
+	}
+
 	private void CheckEarShowNotes() {
 		var set = new ImpressionFacts { Key = "ear-show", FullCoverage = true, Vocals = .60f, LeadSinger = "June",
 			SetSongs = 3, Originals = 1, OriginalTitle = "My Own Street", CoverTitle = "Old Standard" };
@@ -104,6 +121,7 @@ public partial class TheSetChecks : Node {
 			Check(grades.SequenceEqual(Enum.GetValues<PlayerDesk.EarSetGrade>()), "An instrumental set uses the same five music grades");
 			CheckEarAdvice();
 			CheckEarShowNotes();
+			CheckHouseBand();
 			var desk = PlayerDesk.Instance; var clock = TimeManager.Instance;
 			string city = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--set-city="))?.Substring("--set-city=".Length) ?? "nashville";
 			Check(desk.FoundLabel("The Set Checks", city, out string message), message);
@@ -192,6 +210,8 @@ public partial class TheSetChecks : Node {
 			await Frame(0.5);
 			Check(Visible("FIND A SET") != null && !Shows(staged.OffStage), "Sorting the card puts the finder back");
 			Check(desk.ScoutingDossiers.Any(d => d.ArtistId == staged.ArtistId), "The act keeps a card after you leave");
+			// An act already looking for a deal goes straight to terms, on another page; this is about the talk, so nobody has asked this one yet.
+			ArtistManager.Instance.GetArtist(staged.ArtistId).prospectMarketStatus = ProspectMarketStatus.Latent;
 			StageSet();
 			panel.OpenAtTab("A&R");
 			await Frame();

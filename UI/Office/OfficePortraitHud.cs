@@ -127,7 +127,7 @@ public partial class OfficePortraitHud : Control {
 			lastMinute = minute;
 			string left = clock.RegularMinutesRemaining > 0 ? clock.RegularTimeRemainingText + " left"
 				: clock.OvertimeRemainingText + " overtime left";
-			ClockButton.TooltipText = $"Open time-skip options\n{left}\nRegular hours end at {clock.RegularWorkdayEndTime}. Overtime ends at {clock.HardStopTime}.";
+			ClockButton.TooltipText = $"Open time-skip options\n{left}\nRegular hours end at {clock.RegularWorkdayEndTime}. The night can run to {clock.HardStopTime}.";
 		}
 		QueueRedraw();
 	}

@@ -408,8 +408,8 @@ public static class ChartSimulator {
 
 	/// <param name="followerUnits">This week's units bought by the act's followers (0 where no book is live).</param>
 	public static void FinalizeWeeklySales(RecordRuntimeData record, int totalSales, float followerUnits) {
-		// The weekly engine sells a player record where a wholesale house carries it (the house presses its
-		// own stock). The player's OWN markets are worked out of the trunk and settle daily in PlayerDesk;
+		// The weekly engine sells a player record where a wholesale house carries it (out of the copies
+		// the player shipped it). The player's OWN markets are worked out of the trunk and settle daily in PlayerDesk;
 		// those units are chart sales too (records sold through shops and department stores), so they are
 		// folded into this week's total here -- the single choke point. Null for AI records and any headless
 		// run with no player, so this is inert for the AI economy.
@@ -579,7 +579,10 @@ public static class ChartSimulator {
 		// The high-volume label families dominate every measured sales window.
 		// Keep indie-family conversion intact instead of applying another blanket
 		// purchase-rate reduction that erases their narrow charting margin.
-		if (stagedLiveDemand) conversionRate *= hasHoisted ? hoistedLiveLabelDemandScale : GetLiveLabelDemandScale(label, record.baseRecord?.recordId);
+		if (stagedLiveDemand) {
+			conversionRate *= hasHoisted ? hoistedLiveLabelDemandScale : GetLiveLabelDemandScale(label, record.baseRecord?.recordId);
+			if (SingleDemandScale.Enabled) conversionRate *= SingleDemandScale.Scale;
+		}
 		else if (label?.tier == LabelTier.Major) conversionRate *= LegacyMajorDemandScale;
 		else if (label?.tier == LabelTier.MidTier) conversionRate *= LegacyMidTierDemandScale;
 		

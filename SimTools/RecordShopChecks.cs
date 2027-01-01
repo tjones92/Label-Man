@@ -14,6 +14,7 @@ public partial class RecordShopChecks : Node {
 			var desk = PlayerDesk.Instance;
 			Check(desk.FoundLabel("Record Shop Checks", "detroit", FoundingArchetype.PromoMan, out var message), message);
 			desk.DismissLienMorning();
+			TimeManager.Instance.RestoreClock(new GameDate(1960, 1, 2), 9);   // the shops are shut on New Year's Day
 			CheckCityMapCoverage(desk);
 			var shops = desk.StopsInCity("detroit").Where(stop => stop.Kind == PlayerDesk.StopKind.Shop).ToList();
 			Check(shops.Count(stop => !stop.Specialist) > shops.Count / 2 && shops.Any(stop => stop.Specialist),
@@ -80,7 +81,7 @@ public partial class RecordShopChecks : Node {
 			int atCounter = desk.NowMinute;
 			cash = desk.Label.cashReserves;
 			await Press(panel, "MEET THE CLERK");
-			Check(desk.NowMinute == atCounter + 60, "The introduction spends only the hour at the counter");
+			Check(desk.NowMinute == atCounter + PlayerDesk.MeetClerkMinutes, "The introduction spends only the time at the counter");
 			Check(PlayerDesk.KnowsRecordShop(shop) && Shows(panel, PlayerDesk.ShopClerk(shop)), "A visit reveals the clerk’s repertoire");
 			Check(ShowsShopPortrait(panel, shop), "The same portrait stays beside the clerk's dialogue");
 			if (DisplayServer.GetName() != "headless") {
@@ -109,7 +110,7 @@ public partial class RecordShopChecks : Node {
 			Check(!desk.CounterPassReason(countryShop, master.Record.recordId, 1f).Contains("R&B trade"),
 				"An ordinary repertoire pass does not invent a segregation barrier");
 			Check(PlayerDesk.StationPassDialogue("TEST", "Side", "the stack is full", GameDate.StartDate).Contains("payola hearings") &&
-				PlayerDesk.StationPassDialogue("TEST", "Side", "the stack is full", GameDate.StartDate).Contains("reception (15 min)"),
+				PlayerDesk.StationPassDialogue("TEST", "Side", "the stack is full", GameDate.StartDate).Contains($"reception ({PlayerDesk.TaskTime(PlayerDesk.LeaveWithReceptionistMinutes)})"),
 				"The early enforcement climate and the available reception route appear in a DJ's pass");
 			Check(!PlayerDesk.StationPassDialogue("TEST", "Side", "the stack is full", new GameDate(1968, 1, 1)).Contains("payola hearings"),
 				"The peak-hearings dialogue follows the radio climate over time");
@@ -118,6 +119,14 @@ public partial class RecordShopChecks : Node {
 			await Press(panel, "PLAY ‘Counter Side’");
 			Check(desk.HasOpenCall(shop.StopId, master.Record.recordId) || shop.PassedRecordIds.Contains(master.Record.recordId),
 				"The selected counter takes an order or records a pass through the existing ledger");
+			await Frame();
+			Check(panel.FindChild("ShopOwnerReply", true, false) is Label reply && reply.IsVisibleInTree() && reply.Text.Length > 2,
+				"The owner's answer to the acetate stays on the page beside the portrait");
+			if (DisplayServer.GetName() != "headless") {
+				await ToSignal(GetTree().CreateTimer(1.0), Timer.SignalName.Timeout);
+				await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+				GetViewport().GetTexture().GetImage().SavePng(ProjectSettings.GlobalizePath("res://SimLogs/record-shop-reply.png"));
+			}
 			await Press(panel, "STUDIO & BAND ROOM");
 			Nodes(panel).OfType<CityShopMap>().Single().GetNode<Button>("TownPin_studio").EmitSignal(Button.SignalName.Pressed);
 			await Frame();
@@ -465,7 +474,7 @@ public partial class RecordShopChecks : Node {
 		int before = desk.NowMinute;
 		calls[0].EmitSignal(Button.SignalName.Pressed);
 		await Frame();
-		Check(desk.NowMinute == before + PlayerDesk.DistributionHours * 60, "A pitch from the card takes its four hours");
+		Check(desk.NowMinute == before + PlayerDesk.DistributionMinutes, "A pitch from the card takes its two hours");
 	}
 
 	private async Task CheckSellingWeek(PlayerDesk desk, PlayerDeskPanel panel, SimulatedArtist act) {

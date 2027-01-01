@@ -7,6 +7,7 @@ using Godot;
 /// the game you're in.</summary>
 public partial class PlayerDeskPanel {
 	private string pickedSave;
+	private LineEdit saveNameBox;
 
 	private void PageSaves(PlayerDesk desk) {
 		if (pageStain != null) pageStain.Modulate = Colors.Transparent;   // it fell across the save slip
@@ -18,13 +19,30 @@ public partial class PlayerDeskPanel {
 		back.TooltipText = "Escape does the same.";
 		back.Pressed += ClosePanel;
 		top.AddChild(back);
+		if (desk.HasLabel && !desk.IsGameOver) {
+			var fresh = Btn("NEW SAVE");
+			fresh.CustomMinimumSize = new Vector2(150, 40);
+			fresh.TooltipText = "Name a new save and file this game in it.";
+			fresh.Pressed += () => { contentScroll.ScrollVertical = 0; saveNameBox?.GrabFocus(); };
+			top.AddChild(fresh);
+		}
 		var exit = Btn("EXIT GAME");
 		exit.CustomMinimumSize = new Vector2(140, 40);
 		exit.Pressed += () => {
 			var confirm = PaperModal.Open(this, "EXIT GAME?", 540);
-			confirm.AddText("Exit to the desktop? Progress since your last save will be lost.");
+			confirm.AddText("Exit to the desktop? Your progress will be saved to an autosave slot.");
 			confirm.AddButton("STAY HERE", null);
-			confirm.AddButton("EXIT GAME", () => GetTree().Quit(), PaperModal.ButtonKind.Danger);
+			confirm.AddButton("EXIT GAME", () => {
+				if (UIManager.Instance is { } ui)
+					ui.RunWithDeskProgress("SAVING…", "Autosaving before exit.", () => {
+						PlayerDesk.Instance?.AutosaveOnExit();
+						GetTree().Quit();
+					});
+				else {
+					PlayerDesk.Instance?.AutosaveOnExit();
+					GetTree().Quit();
+				}
+			}, PaperModal.ButtonKind.Danger);
 		};
 		top.AddChild(exit);
 
@@ -105,6 +123,13 @@ public partial class PlayerDeskPanel {
 				if (ok) { UIManager.Instance?.OnClick_CloseAll(); ClosePanel(); } else Refresh();
 			};
 			row.AddChild(load);
+			if (!auto && PlayerDesk.Instance is { HasLabel: true, IsGameOver: false }) {
+				var over = Btn("SAVE OVER IT");
+				over.CustomMinimumSize = new Vector2(150, 40);
+				over.TooltipText = "File the game you're in under this name, after asking.";
+				over.Pressed += () => SaveUnder(slot);
+				row.AddChild(over);
+			}
 			var delete = Btn("DELETE");
 			delete.CustomMinimumSize = new Vector2(120, 40);
 			delete.Pressed += () => {
@@ -121,8 +146,34 @@ public partial class PlayerDeskPanel {
 		}, 7).Name = "FileCover";
 	}
 
+	/// <summary>A name nothing on the shelf has yet: the label and the month, numbered if need be.</summary>
+	private static string FreshSaveName(PlayerDesk desk) {
+		var date = TimeManager.Instance?.CurrentDate ?? GameDate.StartDate;
+		string label = new string(desk.Label.labelName.Where(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '\'').ToArray()).Trim();
+		string stem = $"{label[..Math.Min(label.Length, 32)].Trim()} {date.ShortMonthName} {date.year}".Trim();
+		string name = stem;
+		for (int i = 2; SaveGameService.HasSave(name); i++) name = $"{stem} ({i})";
+		return name;
+	}
+
+	/// <summary>Writes <paramref name="slot"/>, asking first if there is already a save of that name.</summary>
+	private void SaveUnder(string slot) {
+		if (!SaveGameService.IsValidSlotName(slot, out string reason)) { Say(reason, false); return; }
+		void Write() {
+			bool ok = SaveGameService.Save(slot, out string message);
+			Say(message, ok);
+			if (ok) pickedSave = slot;
+			Refresh();
+		}
+		if (!SaveGameService.HasSave(slot)) { Write(); return; }
+		var overwrite = PaperModal.Open(this, "REPLACE THIS SAVE?", 560);
+		overwrite.AddText($"A save named \"{slot}\" already exists. Replace it with the current label and date?");
+		overwrite.AddButton("KEEP THE OLD SAVE", null);
+		overwrite.AddButton("REPLACE IT", Write, PaperModal.ButtonKind.Primary);
+	}
+
 	private void SaveSlip(PlayerDesk desk) => OnPaper(Slip("f4efda", x: 20, y: 16), () => {
-		SlipHead("SAVE THIS GAME", CardPrint);
+		SlipHead("NEW SAVE", CardPrint);
 		if (!desk.HasLabel || desk.IsGameOver) {
 			Line(desk.IsGameOver ? "The label has folded. You can only load from here." : "Open a label before you can save.", 16);
 			return;
@@ -130,35 +181,27 @@ public partial class PlayerDeskPanel {
 		Line(desk.Label.labelName, 18, PaperTheme.Elite);
 		Line((TimeManager.Instance?.CurrentDate ?? GameDate.StartDate).ToHeadlineString());
 		SlipRule();
-		var name = new LineEdit { Name = "SaveName", PlaceholderText = "Save name", Text = desk.Label.labelName, MaxLength = 48, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 34) };
+		Line("Type a name for it:", 16);
+		var name = new LineEdit { Name = "SaveName", PlaceholderText = "Name this save", Text = FreshSaveName(desk), MaxLength = 48,
+			SelectAllOnFocus = true, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 42) };
 		foreach (string state in new[] { "normal", "focus" }) name.AddThemeStyleboxOverride(state, new StyleBoxFlat {
-			BgColor = state == "focus" ? new Color(PaperTheme.Highlighter, .4f) : Colors.Transparent, BorderColor = state == "focus" ? Rust : new Color(Ink, .7f), BorderWidthBottom = 2,
-			ContentMarginLeft = 4, ContentMarginRight = 4, ContentMarginTop = 2, ContentMarginBottom = 2 });
+			BgColor = new Color("fffdf4"), BorderColor = state == "focus" ? Rust : new Color(Ink, .75f),
+			BorderWidthLeft = 2, BorderWidthRight = 2, BorderWidthTop = 2, BorderWidthBottom = 2,
+			ContentMarginLeft = 10, ContentMarginRight = 10, ContentMarginTop = 4, ContentMarginBottom = 4 });
 		name.AddThemeFontOverride("font", PaperTheme.Typed);
-		name.AddThemeFontSizeOverride("font_size", 17);
+		name.AddThemeFontSizeOverride("font_size", 18);
 		name.AddThemeColorOverride("font_color", Ink);
-		Line("Save it as", 14);
 		content.AddChild(name);
-		void Save() {
-			string slot = name.Text.Trim();
-			if (!SaveGameService.IsValidSlotName(slot, out string reason)) { Say(reason, false); return; }
-			void Write() {
-				bool ok = SaveGameService.Save(slot, out string message);
-				Say(message, ok);
-				if (ok) pickedSave = slot;
-				Refresh();
-			}
-			if (!SaveGameService.HasSave(slot)) { Write(); return; }
-			var overwrite = PaperModal.Open(this, "REPLACE THIS SAVE?", 560);
-			overwrite.AddText($"A save named \"{slot}\" already exists. Replace it with the current label and date?");
-			overwrite.AddButton("KEEP THE OLD SAVE", null);
-			overwrite.AddButton("REPLACE IT", Write, PaperModal.ButtonKind.Primary);
-		}
-		name.TextSubmitted += _ => Save();
-		var save = Btn("SAVE");
-		save.CustomMinimumSize = new Vector2(0, 40);
+		var save = Primary("SAVE AS A NEW FILE");
+		save.Name = "SaveButton";
+		save.CustomMinimumSize = new Vector2(0, 44);
 		save.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-		save.Pressed += Save;
+		void Relabel() => save.Text = SaveGameService.HasSave(name.Text.Trim()) ? "REPLACE THAT SAVE" : "SAVE AS A NEW FILE";
+		name.TextChanged += _ => Relabel();
+		name.TextSubmitted += _ => SaveUnder(name.Text.Trim());
+		save.Pressed += () => SaveUnder(name.Text.Trim());
 		content.AddChild(save);
+		Relabel();
+		saveNameBox = name;
 	}, 6);
 }

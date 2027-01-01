@@ -37,6 +37,9 @@ public static class SceneRecruitmentService {
             }
         if (guest != null)
             return new(true, "LocalVisitor", hq.Id, home.Id, null, .85f, guest.provenance);
+        // An act on tour can be heard, and signed, by a label in a town it is playing this week.
+        if (LocalSceneRoomService.PlayingThisWeek(artist, hqScene))
+            return new(true, "LocalVisitor", hq.Id, home.Id, null, .85f, "on tour in " + hqScene);
         if (placeAccess == null) return ExplainBeyondGuest(label, hq, home, week);
         if (!placeAccess.TryGetValue(home, out var access)) placeAccess.Add(home, access = ExplainBeyondGuest(label, hq, home, week));
         return access;
@@ -87,6 +90,9 @@ public static class SceneRecruitmentService {
             var access = Explain(label, a, week, placeAccess, hq);
             if (access.Eligible) accessible.Add((a, access));
         }
+        // --local-type-mix: the town is full of bands, and labels still look first at the kinds of act that sell. Off: always 1.
+        int year = LocalTypeMix.Enabled ? TimeManager.Instance?.CurrentDate.year ?? 1960 : 0;
+        double Wanted(SimulatedArtist artist) => LocalTypeMix.Enabled ? LocalTypeMix.Interest(artist, year) : 1;
         accessibleCount = accessible.Count;
         // Weighted sampling without replacement. Attention remains finite, including recovery.
         ulong keyPrefix = LocalSceneIdentityService.AppendAssignment(LocalSceneIdentityService.BeginAssignment(LocalSceneIdentityService.KeyedSeed),
@@ -102,7 +108,7 @@ public static class SceneRecruitmentService {
             var top = new List<(double Score, string Id, SimulatedArtist Artist)>(cap);
             for (int i = 0; i < accessible.Count; i++) {
                 var item = accessible[i];
-                double weight = item.Access.Weight * (feedback == null
+                double weight = item.Access.Weight * Wanted(item.Artist) * (feedback == null
                     ? Seen(item.Artist)
                     // The scene's attention and the player's visible pursuit both say "people are looking here"; the larger counts, never both.
                     : Math.Max(feedback.Multiplier(item.Access.BasePlaceId, item.Artist.primaryGenre), Seen(item.Artist)));
@@ -136,7 +142,7 @@ public static class SceneRecruitmentService {
         var auditFeedback = SceneAttentionFeedback.Capture(week);
         var weighted = accessible.Select(x => (x.Artist, x.Access,
             // The scene's attention and the player's visible pursuit both say "people are looking here"; the larger counts, never both.
-            Multiplier: Math.Max(auditFeedback.Multiplier(x.Access.BasePlaceId, x.Artist.primaryGenre), Seen(x.Artist)), Key: Key(x.Artist))).ToArray();
+            Multiplier: Math.Max(auditFeedback.Multiplier(x.Access.BasePlaceId, x.Artist.primaryGenre), Seen(x.Artist)), Key: Key(x.Artist) / Wanted(x.Artist))).ToArray();
         var selected = weighted.OrderBy(x => x.Key / (x.Access.Weight * x.Multiplier))
             .ThenBy(x => x.Artist.artistId, StringComparer.Ordinal).Take(count).ToArray();
         var baseline = weighted.OrderBy(x => x.Key / x.Access.Weight)

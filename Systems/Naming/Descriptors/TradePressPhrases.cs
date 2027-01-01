@@ -6,10 +6,13 @@ using System.Linq;
 /// composition and its master metadata; null or zero means the fact is absent and nothing is said about it.</summary>
 public sealed class RecordFacts {
 	public string Key;
-	public string Title, ArtistName, LabelName;
+	public string ReleaseId, Title, ArtistName, LabelName;
 	public bool Band, Album;
 	/// <summary>Position on the list being shown (Hot 100 unless ListName is set); 0 = not on it.</summary>
 	public int Position;
+	public int Previous = -1, PreviousPeak, TrackCount, CutPeak;
+	public string Displaced, OtherSide, PreviousHit, FeaturedCut, AlbumKind, Producer, SourceAlbum, Archetype;
+	public bool Flipped;
 	public string ListName;
 	/// <summary>Hot 100 run facts (ignored when ListName is set).</summary>
 	public bool Bullet, Anchor, Fastest, Steepest;
@@ -42,6 +45,10 @@ public sealed class RecordFacts {
 
 public sealed class ArtistFacts {
 	public string Key, Name, Genre, SecondGenre, Origin, Base;
+	public string Current, Best, Lead, Partner;
+	public int Rank, BestPeak, BestYear;
+	public bool CurrentLp, BestLp, BestEarlier, Inactive, Orchestra;
+	public string Director;
 	public bool BaseInferred, Band, Singer;
 	public int FormedYear;
 	public string LabelName;
@@ -69,244 +76,329 @@ public sealed class LabelFacts {
 public static class TradePressPhrases {
 	private static Phrase.Option W(bool when, string text) => Phrase.When(when, text);
 
-	// ==== records ===================================================================================================
+	// Give the reader one chart story and one musical observation. Credits and context
+	// support those two lines, without re-reporting the same move as a sales trend.
 	public static string DescribeRecord(RecordFacts r, int extra = 3) {
-		string k = r.Key ?? r.Title ?? "";
+		string key = r.Key ?? r.Title ?? "";
+		string soundKey = r.ReleaseId ?? key;
+		string chart = ChartLead(r, key);
+		string review = r.Album ? AlbumReview(r, soundKey) : SingleReview(r, soundKey);
+		string credit = r.Album ? null : SongCredit(r, soundKey);
+		string context = Context(r, key);
 		var lines = new List<string>();
-		string opening = RecordOpening(r, k);
-		if (opening != null) lines.Add(opening);
-		// An LP's master taxonomy and writer credits describe its lead song, not the album, so an LP gets no song-level
-		// families (hook, shape, origin, title content).
-		var families = r.Album
-			? new List<string> { Run(r, k), Sound(r, k), Buzz(r, k), Sales(r, k), Awards(r, k) }
-			: new List<string> { Run(r, k), Hook(r, k), Sound(r, k), Shape(r, k), Origin(r, k), Content(r, k), Buzz(r, k), Sales(r, k), Awards(r, k) };
-		lines.AddRange(Phrase.Some(k + "|families", extra, families));
+		void Add(string line) {
+			if (string.IsNullOrWhiteSpace(line) || lines.Count > Math.Max(0, extra)) return;
+			if (lines.Count == 0 || lines.Sum(s => s.Length) + line.Length < 395) lines.Add(line);
+		}
+		bool chartFirst = r.Position == 1 || r.Position > 0 && (Math.Abs(r.Previous - r.Position) >= 10 && r.Previous > 0 ||
+			r.Previous == 0 || Phrase.Unit(key + "|desk") < .45);
+		if (chartFirst) Add(chart);
+		bool creditFirst = !chartFirst && credit != null && (r.Cover || r.Flipped || Phrase.Unit(soundKey) < .28);
+		if (creditFirst) Add(credit);
+		Add(review);
+		if (!chartFirst) Add(chart);
+		if (!creditFirst) Add(credit);
+		Add(context);
 		return string.Join(" ", lines);
 	}
 
-	private static string RecordOpening(RecordFacts r, string k) {
-		// An LP's position is on the LP chart, never the Hot 100.
-		string listName = r.ListName ?? (r.Album ? "LP" : null);
-		int p = r.Position; bool list = listName != null;
-		string chart = list ? $"the {listName} {(r.ListName == null ? "chart" : "list")}" : null;
-		string on = list ? " on " + chart : "";
-		string kind = r.Album ? "album" : "record";
-		if (p == 1) return Phrase.Pick(k + "|open",
-			W(!list, $"The #1 {kind} in America."), W(list, $"The #1 {kind}{on}."),
-			W(true, $"Number one{(list ? on : " in the country")} this week."), W(true, $"Sitting at the top of {chart ?? "the Hot 100"}."));
-		if (p >= 2 && p <= 10) return Phrase.Pick(k + "|open",
-			W(true, $"A top 10 smash{on}, currently at #{p}."), W(true, $"Up among the top ten{on} at #{p}."), W(true, $"#{p}{on} and one of the biggest {kind}s going."));
-		if (p >= 11 && p <= 40) return Phrase.Pick(k + "|open",
-			W(true, $"A solid hit{on} at #{p}."), W(true, $"Inside the Top 40{on} at #{p}."), W(true, $"#{p}{on}: a real hit, short of the top ten."));
-		if (p > 40) return Phrase.Pick(k + "|open",
-			W(true, $"Bubbling under{on} at #{p}."), W(true, $"Charting at #{p}{on}."), W(true, $"Lower down{(list ? on : " the Hot 100")} at #{p}."));
-		return null;
+	private static string ChartLead(RecordFacts r, string key) {
+		int p = r.Position, was = r.Previous;
+		bool national = string.IsNullOrEmpty(r.ListName);
+		string chart = !national ? $"the {r.ListName} list" : r.Album ? "the LP chart" : "the Hot 100";
+		string title = string.IsNullOrWhiteSpace(r.Title) ? (r.Album ? "The album" : "The record") : $"“{r.Title}”";
+		string who = !string.IsNullOrWhiteSpace(r.ArtistName) ? $" for {r.ArtistName}" : "";
+		string label = !string.IsNullOrWhiteSpace(r.LabelName) ? $" on {r.LabelName.TrimEnd('.')}" : "";
+		if (p <= 0) return national && r.Peak > 0 && r.WeeksOnChart > 0
+			? $"{title} spent {Count(r.WeeksOnChart, "week")} on {chart}, reaching No. {r.Peak}." : null;
+		if (p == 1 && !string.IsNullOrWhiteSpace(r.Displaced) && national && was != 1)
+			return Phrase.Pick(key, $"{title} takes over the top spot on {chart} from “{r.Displaced}.”",
+				$"A change at the head of {chart} this week as {title} displaces “{r.Displaced}.”");
+		if (was == 0) {
+			if (national && r.WeeksOnChart > 1)
+				return $"{title} returns to {chart} at No. {p}, its {Phrase.Ordinal(r.WeeksOnChart)} week in all.";
+			return Phrase.Pick(key, $"{title} breaks into {chart} at No. {p}{who}.",
+				$"Among the new entries on {chart} is {title}{label}, in at No. {p}.");
+		}
+		if (was < 0) return Phrase.Pick(key, $"{title} stands at No. {p} on {chart}{who}.", $"{Phrase.Capitalize(chart)} lists {title} at No. {p}.", $"At No. {p} on {chart} this week is {title}{label}.");
+		if (was == p) return Phrase.Pick(key, $"{title} holds at No. {p} on {chart} for another week.",
+			$"Another week at No. {p} on {chart}{who}, with {title} holding its ground.");
+		int jump = was - p;
+		if (national && (r.Fastest && jump > 0 || r.Steepest && jump < 0))
+			return $"{title} makes the biggest {(jump > 0 ? "advance" : "drop")} on {chart}, from No. {was} to No. {p}.";
+		if (p == 1) return $"From No. {was} last week, {title} moves into first place on {chart}{who}.";
+		if (was == 1) return $"{title} yields the top spot on {chart}, dropping to No. {p}.";
+		int mark = p <= 10 && was > 10 ? 10 : p <= 40 && was > 40 ? 40 : 0;
+		if (mark > 0) return $"{title} crosses into the Top {mark} on {chart}, up from No. {was} to No. {p}.";
+		if (jump > 0) return Phrase.Pick(key,
+			$"{title} picks up {Count(jump, "place")} on {chart} to reach No. {p}.",
+			$"Up from No. {was}, {title} checks in at No. {p} on {chart}{who}.",
+			$"{title}{label} advances from No. {was} to No. {p} on {chart}.");
+		return Phrase.Pick(key, $"{title} eases from No. {was} to No. {p} on {chart}.",
+			$"Down {Count(-jump, "place")} this week, {title} stands at No. {p} on {chart}.",
+			$"{title} slips to No. {p} on {chart} after last week’s showing at No. {was}.");
 	}
 
-	private static string Run(RecordFacts r, string k) {
-		if (r.ListName != null) return null;
-		return Phrase.Pick(k + "|run",
-			W(r.Fastest, "The fastest riser on the chart this week."), W(r.Fastest, "Carrying the bullet: nothing climbed faster this week."),
-			W(r.Bullet && !r.Fastest, "Carrying the bullet: climbing fast this week."), W(r.Bullet && !r.Fastest, "Moving up quickly this week."),
-			W(r.Anchor, "Slipping fast down the charts."), W(r.Steepest, "The steepest faller on the chart this week."),
-			W(r.WeeksOnChart >= 20, $"A perennial favorite, now in its {Phrase.Ordinal(r.WeeksOnChart)} week."),
-			W(r.WeeksOnChart >= 20, $"{Phrase.Capitalize(Phrase.Number(r.WeeksOnChart))} weeks on the chart and still there."),
-			W(r.WeeksOnChart >= 10 && r.WeeksOnChart < 20, "Showing real staying power."),
-			W(r.WeeksOnChart >= 10 && r.WeeksOnChart < 20, $"{Phrase.Capitalize(Phrase.Number(r.WeeksOnChart))} weeks in and not going anywhere."),
-			W(r.Peak > 0 && r.Peak <= 10 && r.Peak < r.Position, $"Previously peaked at #{r.Peak}."),
-			W(r.Peak > 0 && r.Peak <= 10 && r.Peak < r.Position, $"Off its #{r.Peak} peak now."),
-			W(r.WeeksInTopTen >= 4, $"{Phrase.Capitalize(Phrase.Number(r.WeeksInTopTen))} weeks in the top ten so far."));
+	private static string Count(int n, string noun, string plural = null) => $"{Phrase.Number(n)} {(n == 1 ? noun : plural ?? noun + "s")}";
+
+	private static string AlbumReview(RecordFacts r, string key) {
+		string kind = r.AlbumKind switch {
+			"Live" => "live set", "Compilation" => "collection", "Soundtrack" => "soundtrack",
+			"Concept" => "concept album", "EP" => "EP", _ => "LP"
+		};
+		string count = r.TrackCount > 1 ? $"{Phrase.Number(r.TrackCount)}-cut " : "";
+		string cut = r.FeaturedCut;
+		if (!string.IsNullOrWhiteSpace(cut)) {
+			if (r.CutPeak > 0) return $"The {count}{kind} includes “{cut},” a No. {r.CutPeak} entry on the singles chart.";
+			return Phrase.Pick(key, $"Among the selections on this {count}{kind} is “{cut}.”",
+				$"For a sample of the {count}{kind}, try “{cut}.”", $"“{cut}” is one to cue up from this {count}{kind}.");
+		}
+		if (r.TrackCount > 0) return $"The {kind} runs to {Count(r.TrackCount, "selection")}.";
+		return Phrase.Pick(key, W(r.Hook > .7f, "There is enough melody here to warrant a second spin."),
+			W(r.Danceability > .7f, "A set worth pulling from the racks for a dance date."),
+			W(r.Production > .8f, "The set has a particularly clean studio sound."),
+			W(r.Originality > .8f, "An adventurous choice of material for the long-playing field."),
+			W(r.Genre != null && r.ArtistName != null, $"From {r.ArtistName}, a {kind} for the {r.Genre} racks."));
 	}
 
-	private static string Hook(RecordFacts r, string k) => Phrase.Pick(k + "|hook",
-		W(r.Hook > .8f, "The milkman will be whistling it by Friday."), W(r.Hook > .8f, "Try getting this one out of your head."),
-		W(r.Hook > .8f, "The hook grabs you on the first turn."), W(r.Hook > .8f, "Catchier than a summer cold."),
-		W(r.Hook > .8f && !r.Instrumental, "One listen and you're singing the chorus."),
-		W(r.Hook < .3f, "More of a slow burn."), W(r.Hook < .3f, "Not exactly a sing-along."),
-		W(r.Hook < .3f, "Rewards patient listening."), W(r.Hook < .3f, "The melody takes some getting used to."),
-		W(r.Danceability > .78f, "Built for the dance floor."), W(r.Danceability > .78f, "Impossible to sit still through."),
-		W(r.Danceability < .2f, "Not one for dancing."));
-
-	private static string Sound(RecordFacts r, string k) => Phrase.Pick(k + "|sound",
-		W(r.Production > .8f, "Immaculately produced."), W(r.Production > .8f, "Studio craftsmanship at its finest."),
-		W(r.Production > .8f, "Every note in its perfect place."), W(r.Production > .8f, "Polished to a mirror shine."),
-		W(r.Production < .3f, "Rough around the edges."), W(r.Production < .3f, "Has a certain raw charm."),
-		W(r.Production < .3f, "The thin, boxy sound is... intentional?"),
-		W(r.Production < .3f && r.ProductionStyle == "LiveInRoom", "Cut live in the room, warts and all."),
-		W(r.Production >= .3f && r.ProductionStyle == "LiveInRoom", "Cut live in the room, and it shows in the best way."),
-		W(r.ProductionStyle == "Overdubbed", "Built up with overdubs."),
-		W(r.ProductionStyle == "Layered", "Layer upon layer of sound."),
-		W(r.ProductionStyle == "Constructed", "A studio construction from the ground up."),
-		W(r.Originality > .8f, "Unlike anything else on the radio."), W(r.Originality > .8f, "Genuinely pushing boundaries."),
-		W(r.Originality > .8f, "You've never heard anything quite like it."), W(r.Originality > .8f, "The sound of tomorrow, today."),
-		W(r.Originality < .3f, "Familiar territory, competently executed."), W(r.Originality < .3f, "Critics might call it 'safe.'"),
-		W(r.Originality < .3f, "Not exactly reinventing the wheel."),
-		W(r.Originality < .3f && r.EarlierReleases > 0, "If you liked their last one, you'll like this."));
-
-	private static string Shape(RecordFacts r, string k) {
-		string dur = r.DurationSeconds is > 0 ? $"{(int)r.DurationSeconds.Value / 60}:{(int)r.DurationSeconds.Value % 60:00}" : null;
-		return Phrase.Pick(k + "|shape",
-			W(r.Instrumental, "An instrumental; no words needed."), W(r.Instrumental, "Not a word sung, and it doesn't need one."),
-			W(r.Form == "TwelveBar", "Built on the twelve-bar."), W(r.Form == "TwelveBar", "A twelve-bar frame, played straight."),
-			W(r.Form == "Strophic", "Verse after verse, no chorus to speak of."),
-			W(r.Form == "ThroughComposed", "Never repeats a section the same way twice."),
-			W(r.Meter == "ThreeFour", "In waltz time."), W(r.Meter == "SixEight", "Rolls along in six-eight."),
-			W(r.Meter == "Shuffle", "A shuffle beat under the whole thing."), W(r.Meter == "Shifting", "The time signature won't sit still."),
-			W(r.VocalApproach == "Crooned", "Crooned, not sung."), W(r.VocalApproach == "Belted", "Belted to the back row."),
-			W(r.VocalApproach == "Testifying", "Sung like testimony."), W(r.VocalApproach == "Shouted", "Shouted more than sung."),
-			W(r.VocalApproach == "HarmonyBlend", "Close harmony from start to finish."), W(r.VocalApproach == "Spoken", "Half of it is spoken."),
-			W(r.VocalApproach == "Deadpan", "Delivered deadpan."), W(r.VocalApproach == "Conversational", "Sung like a conversation across a table."),
-			W(r.LyricMode == "Narrative", "Tells a story start to finish."), W(r.LyricMode == "CharacterSketch", "A character sketch set to music."),
-			W(r.LyricMode == "Confessional", "A confessional lyric."), W(r.LyricMode == "TopicalTestimony", "Has something to say about the times."),
-			W(r.LyricMode == "Nonsense", "The words are joyful nonsense."), W(r.LyricMode == "CallAndResponse", "Call-and-response all the way."),
-			W(r.LyricMode == "Dialogue", "Written as a dialogue."), W(r.LyricMode == "Reminiscence", "A look back at better days."),
-			W(r.LyricMode == "RomanticAddress", "Sung straight to a sweetheart."), W(r.LyricMode == "InvectiveAccusation", "An accusing lyric: somebody did somebody wrong."),
-			W(r.LyricMode == "DemandBoast", "All swagger."), W(r.LyricMode == "AdviceExhortation", "Hands out advice, whether you asked or not."),
-			W(r.LyricMode == "SceneVignette", "Paints a scene and lets you stand in it."), W(r.LyricMode == "SurrealCatalogue", "A string of strange images."),
-			W(dur != null && r.DurationSeconds < 150 && !r.Album, $"Over in {dur}."), W(dur != null && r.DurationSeconds > 200 && !r.Album, $"Runs a generous {dur}."));
-	}
-
-	private static string Origin(RecordFacts r, string k) {
-		string writers = r.Writers.Count == 0 ? null : Phrase.List(r.Writers.Take(2).ToList());
-		string selfWord = r.Band ? "themselves" : "it";
-		return Phrase.Pick(k + "|origin",
-			W(r.Cover && r.OriginalArtist != null, $"A cover of {r.OriginalArtist}'s record."),
-			W(r.Cover && r.OriginalArtist != null, $"{r.OriginalArtist} had it first."),
-			W(r.Cover && r.OriginalArtist != null, $"Their take on a song {r.OriginalArtist} recorded."),
-			W(r.Standard, "A standard, freshly cut."), W(r.Standard, "An old standard in new clothes."),
-			W(r.Traditional && !r.Adapted, "An old traditional tune."), W(r.Adapted, "A traditional song, rearranged."),
-			W(r.WrittenByAct && !r.CoWritten, r.Band ? $"{r.ArtistName} wrote it themselves." : $"{r.ArtistName} wrote {selfWord}."),
-			W(r.WrittenByAct && !r.CoWritten && writers != null, $"Written by {writers}."),
-			W(r.CoWritten && writers != null, $"A co-write: {writers}."),
-			W(r.ProfessionalSong && writers != null, $"From the pen of {writers}."),
-			W(r.ProfessionalSong && writers != null, $"A {writers} song."),
-			W(r.ProfessionalSong && r.Publisher != null, $"A song out of the {r.Publisher} catalogue."),
-			W(r.ProfessionalSong && r.Publisher != null && writers == null, $"Placed by {r.Publisher}."));
-	}
-
-	private static string Content(RecordFacts r, string k) {
-		bool T(string id) => r.ContentTags.Contains(id);
-		return Phrase.Pick(k + "|content",
-			W(T("alcohol"), "A drinking song, and the title says so."), W(T("alcohol"), "Wears its bar-room subject in the title."),
-			W(T("drug-reference"), "The title flirts with a drug reference."),
-			W(T("sexual-suggestion"), "Suggestive, starting with the title."),
-			W(T("explicit-language"), "Rough language, right there in the title."),
-			W(T("religious-provocation"), "The title takes liberties with the sacred."),
-			W(T("political-protest"), "A protest song, and it says so up front."),
-			W(T("anti-war"), "An anti-war song, plainly titled."),
-			W(T("violence-crime"), "Trouble with the law is the subject."));
-	}
-
-	private static string Buzz(RecordFacts r, string k) => Phrase.Pick(k + "|buzz",
-		W(r.RadioHeat > .6f, "All over the radio this week."), W(r.RadioHeat > .6f, "Disc jockeys can't leave it alone."),
-		W(r.RadioHeat < .1f && r.Position > 0 && !r.Album, "Selling with almost no airplay."),
-		W(r.WordOfMouth > .5f, "People are talking about it."), W(r.WordOfMouth > .5f, "Word of mouth is doing the selling."),
-		W(r.RegionalBreakouts > 0, r.RegionalBreakouts == 1 ? "Broke out in one regional market first." : $"Broke out in {Phrase.Number(r.RegionalBreakouts)} regional markets."));
-
-	private static string Sales(RecordFacts r, string k) {
-		int now = r.UnitsThisWeek, before = r.UnitsLastWeek;
-		if (now <= 0) return null;
-		if (before <= 0) return Phrase.Pick(k + "|sales",
-			W(now > 50000, "Explosive first week sales."), W(now > 50000, "Flying off the shelves from day one."),
-			W(now > 10000 && now <= 50000, "A respectable opening week."), W(now > 10000 && now <= 50000, "Off to a promising start in the stores."),
-			W(now <= 10000, "A quiet first week in the stores."));
-		float change = (float)now / before;
-		return Phrase.Pick(k + "|sales",
-			W(change >= 2f && r.OwnRecord, "Sales have doubled."), W(change >= 2f && !r.OwnRecord, "Dealers report heavy reorders."), W(change >= 2f, "Can't press them fast enough."),
-			W(change >= 1.5f && change < 2f, "Sales surging."), W(change >= 1.1f && change < 1.5f, "Store sales still building."),
-			W(change >= .9f && change < 1.1f, "Store sales holding steady."), W(change >= .7f && change < .9f, "Sales starting to cool."), W(change >= .7f && change < .9f, "Store sales easing off."),
-			W(change >= .5f && change < .7f, "Sales losing steam."), W(change < .5f, "Sales have fallen away."));
-	}
-
-	private static string Awards(RecordFacts r, string k) => Phrase.Pick(k + "|awards",
-		W(r.GrammyWinner, "A Grammy winner."), W(r.GrammyNominee && !r.GrammyWinner, "Up for a Grammy."));
-
-	// ==== chart movement ===========================================================================================
-	public static string Movement(string key, int lastWeek, int current) {
-		if (current <= 0) return "";
-		if (lastWeek == 0) return current <= 10
-			? Phrase.Pick(key, "Exploding onto the chart!", "A stunning debut!", "Where did THIS come from?", "The hottest new entry.", $"In at #{current}, straight into the top ten.")
-			: Phrase.Pick(key, "New this week.", "Just entering the chart.", "A fresh face.", "Making its debut.", $"In at #{current}.");
-		int m = lastWeek - current;
-		if (m >= 20) return Phrase.Pick(key, "Absolutely rocketing up the chart!", "Unstoppable momentum!", "On a tear!", $"Up {m} places in a week!");
-		if (m >= 10) return Phrase.Pick(key, "Flying up the chart.", "Major upward movement.", "Gaining serious steam.", $"Up {m} to #{current}.");
-		if (m >= 3) return Phrase.Pick(key, "Climbing nicely.", "Solid gains this week.", "Moving on up.", $"Up {m} to #{current}.");
-		if (m > 0) return Phrase.Pick(key, "Inching upward.", "Slight improvement.", "Modest gains.", $"Up {m} to #{current}.");
-		if (m == 0) return Phrase.Pick(key, "Holding steady.", "No change this week.", "Staying put.", $"Holding at #{current}.");
-		if (m >= -3) return Phrase.Pick(key, "Slight dip.", "Minor slide.", "Losing a little ground.", $"Down {-m} to #{current}.");
-		if (m >= -10) return Phrase.Pick(key, "Slipping.", "On the way down.", "Losing altitude.", $"Down {-m} to #{current}.");
-		return Phrase.Pick(key, "In freefall!", "Plummeting!", "The bottom is falling out!", $"Down {-m} places in a week.");
-	}
-
-	// ==== regions ===================================================================================================
-	/// <summary>Where the record is known, from each region's awareness. Says nothing when the regions say nothing.</summary>
-	public static string Regions(string key, IReadOnlyList<(string Region, float Awareness)> regions) {
-		var known = regions.Where(r => r.Awareness > 0).OrderByDescending(r => r.Awareness).ToList();
-		if (known.Count == 0) return "";
-		var top = known[0]; var bottom = known[^1];
-		int strong = known.Count(r => r.Awareness > .6f);
-		string inTop = Phrase.InRegion(top.Region), inBottom = Phrase.InRegion(bottom.Region);
-		bool even = known.Count >= 3 && top.Awareness - bottom.Awareness < .15f;
+	private static string SingleReview(RecordFacts r, string key) {
+		string style = r.Archetype switch {
+			"StomperRocker" => "a stomping rocker", "SlowBallad" => "a slow ballad", "MidTempoRocker" => "a medium-tempo rocker",
+			"BrightPopNumber" => "a bright pop tune", "SlowBlues" => "a slow blues", "CountryWaltz" => "a country waltz",
+			"HornDrivenSoulNumber" => "a brassy soul number", "MidTempoPopSong" => "a medium-tempo pop number",
+			"SaloonBallad" => "a saloon ballad", "DanceNumber" => "a dance item", "Novelty" => "a novelty number", _ => null
+		};
+		string beat = r.Meter switch {
+			"ThreeFour" => "a waltz beat", "SixEight" => "a rolling six-eight beat", "Shuffle" => "a shuffle beat",
+			"Shifting" => "a shifting meter", _ => r.Form switch {
+				"TwelveBar" => "a twelve-bar pattern", "Aaba" => "an AABA tune", "VerseChorus" => "a verse-and-chorus tune",
+				"Strophic" => "a tune that repeats from verse to verse", _ => null }
+		};
+		string voice = r.Instrumental ? null : r.VocalApproach switch {
+			"Crooned" => "a soft croon", "Conversational" => "a conversational reading", "Belted" => "a full-voiced belt",
+			"Testifying" => "a testifying vocal", "HarmonyBlend" => "close harmony", "Spoken" => "a spoken delivery",
+			"Deadpan" => "a deadpan reading", "Shouted" => "a shouted vocal", _ => null
+		};
+		string lyric = r.Instrumental ? null : r.LyricMode switch {
+			"Narrative" => "a story song", "RomanticAddress" => "a love letter set to music", "Confessional" => "a confession",
+			"Dialogue" => "a dialogue", "CharacterSketch" => "a character sketch", "CallAndResponse" => "a call and response",
+			"Nonsense" => "a bit of nonsense", "Reminiscence" => "a look back", "AdviceExhortation" => "a word of advice",
+			"InvectiveAccusation" => "an accusation", "DemandBoast" => "a boast", "TopicalTestimony" => "a topical lyric",
+			"SceneVignette" => "a little scene", "SurrealCatalogue" => "a string of unlikely images", _ => null
+		};
+		string cut = r.ProductionStyle switch {
+			"LiveInRoom" => "a live studio take", "Overdubbed" => "an overdubbed arrangement",
+			"Layered" => "a layered arrangement", "Constructed" => "a carefully assembled backing", _ => null
+		};
+		string act = string.IsNullOrWhiteSpace(r.ArtistName) ? "the artist" : r.ArtistName;
+		string time = r.DurationSeconds is > 0 ? $"{(int)r.DurationSeconds / 60}:{(int)r.DurationSeconds % 60:00}" : null;
+		if (r.Instrumental) return Phrase.Pick(key,
+			W(beat != null, $"The instrumental is built around {beat}."),
+			W(cut != null, $"For this instrumental, {act} went with {cut}."),
+			W(time != null, $"An instrumental running {time}, with the melody carrying the side."),
+			W(beat == null && cut == null && time == null, $"An instrumental outing for {act}."));
+		string detail = Phrase.Pick(key + "|ear",
+			W(style != null && voice != null, $"{Phrase.Capitalize(style)} gets {voice} from {act}."),
+			W(style != null && time != null, $"{Phrase.Capitalize(style)} from {act}, timed at {time}."),
+			W(voice != null && beat != null, $"{Phrase.Capitalize(voice)} over {beat} gives the side its character."),
+			W(voice != null && lyric != null, $"The pairing of {voice} with {lyric} is the selling point here."),
+			W(voice != null && cut != null, $"The ear goes first to {voice}, set against {cut}."),
+			W(voice != null && time != null, $"The side runs {time}, with {voice} from {act}."),
+			W(beat != null && cut != null, $"Listen for {beat} under {cut}."),
+			W(lyric != null && beat != null, $"{Phrase.Capitalize(lyric)} set to {beat} makes an effective change of pace."),
+			W(voice != null && r.Hook > .72f, $"Behind {voice} there’s a melody worth whistling."),
+			W(voice != null && r.Hook > .72f, $"The tune sticks, and {voice} helps put it across."),
+			W(r.Danceability > .75f && beat != null, $"With {beat} to carry it, this one ought to find takers on the dance floor."));
+		if (detail != null) return detail;
 		return Phrase.Pick(key,
-			W(top.Awareness > .6f && !even, $"Particularly strong {inTop}."), W(top.Awareness > .6f && !even, $"Listeners {inTop} have taken it to heart."),
-			W(top.Awareness > .6f && !even, $"Best known {inTop}."),
-			W(strong >= 3, $"Strong in {Phrase.Number(strong)} regions at once."),
-			W(top.Awareness <= .6f && bottom.Awareness < .2f && known.Count >= 2, $"{Phrase.Capitalize(inBottom)}, it still hasn't caught on."),
-			W(top.Awareness <= .6f && bottom.Awareness < .2f && known.Count >= 2, $"Nobody {inBottom} has noticed it yet."),
-			W(even, $"Known about evenly across {Phrase.Number(known.Count)} regions."), W(even, "No region stands out; it travels everywhere alike."),
-			W(even && top.Awareness < .3f, "Known a little everywhere, a lot nowhere."),
-			W(known.Count == 1, $"So far only listeners {inTop} know it."))
-			?? "";
+			W(style != null, $"This time out it’s {style} for {act}."),
+			W(voice != null, $"The feature here is {voice} from {act}."),
+			W(beat != null, $"The number turns on {beat}."),
+			W(cut != null, $"The studio supplies {cut} for {act}."),
+			W(lyric != null, $"The lyric takes the form of {lyric}."),
+			W(time != null, $"The playing time is {time}."),
+			W(r.Hook > .8f, $"One spin ought to fix the tune in a listener’s ear."),
+			W(r.Danceability > .78f, "A good bet for the dance trade."),
+			W(r.Originality > .8f, "An offbeat choice for the singles racks."),
+			W(r.Production > .8f, "The clean recording should come through nicely on a small set."));
+	}
+
+	private static string SongCredit(RecordFacts r, string key) {
+		string writers = Phrase.List(r.Writers);
+		if (r.Flipped && !string.IsNullOrWhiteSpace(r.OtherSide))
+			return $"The label has turned the record over, putting “{r.OtherSide}” on the back.";
+		if (r.Cover && !string.IsNullOrWhiteSpace(r.OriginalArtist))
+			return Phrase.Pick(key, $"An earlier reading of the number was cut by {r.OriginalArtist}.",
+				$"Collectors may remember the version by {r.OriginalArtist}.",
+				$"{r.OriginalArtist} recorded the song before this version came along.");
+		if (r.Adapted || r.Traditional)
+			return r.Adapted ? Phrase.Pick(key, "A traditional tune gets a fresh arrangement here.", "The arrangement is new, the tune traditional.", "An adaptation from the traditional repertory.") : Phrase.Pick(key, "The tune comes from the traditional repertory.", "The choice is a traditional air.", "A traditional number gets another turn on wax.");
+		if (r.Standard) return Phrase.Pick(key, "A fresh reading of an old standard.", "The choice this time is a standard.", "Another trip to the standards shelf.", "An old standard gets a turn on wax.");
+		string publisher = r.Publisher;
+		if (writers.Length > 0 && r.Writers.Count <= 3)
+			return Phrase.Pick(key + "|credit",
+				W(true, $"The writing credit goes to {writers}."),
+				W(true, $"{writers} supplied the number."),
+				W(true, $"The tune is credited to {writers}."),
+				W(true, $"A number by {writers}."),
+				W(true, $"The song bears the byline of {writers}."),
+				W(r.Writers.Count > 1, $"{writers} share the writing credit."),
+				W(publisher != null, $"{publisher} publishes the tune, written by {writers}."),
+				W(r.Producer != null, $"{writers} supplied the song and {r.Producer} produced the session."));
+		return Phrase.Pick(key,
+			W(r.WrittenByAct && !r.CoWritten, r.Band ? "The group supplied its own material." : "The artist also wrote the song."),
+			W(r.CoWritten, "The act shares the writing credit with a professional songwriter."),
+			W(publisher != null, $"The number comes from the {publisher} catalog."),
+			W(publisher != null, $"{publisher} handles the publishing."),
+			W(r.Producer != null, $"{r.Producer} handled the production."),
+			W(r.Cover, "A new treatment of a previously recorded tune."));
+	}
+
+	private static string Context(RecordFacts r, string key) {
+		if (r.GrammyWinner) return "The recording has a Grammy to its credit.";
+		if (r.GrammyNominee) return "The recording is up for a Grammy.";
+		if (!r.Album && !string.IsNullOrWhiteSpace(r.SourceAlbum)) return $"The number also appears on the LP “{r.SourceAlbum}.”";
+		bool run = r.ListName == null && r.Position > 0;
+		bool prior = !string.IsNullOrWhiteSpace(r.PreviousHit) && r.PreviousPeak > 0;
+		return Phrase.Pick(key + "|close",
+			W(prior && r.ListName == null, $"An earlier {(r.Album ? "set" : "side")}, “{r.PreviousHit},” reached No. {r.PreviousPeak}."),
+			W(prior && run && r.Position < r.PreviousPeak, $"This pressing is ahead of the No. {r.PreviousPeak} peak of “{r.PreviousHit}.”"),
+			W(!r.Album && !r.Flipped && !string.IsNullOrWhiteSpace(r.OtherSide), $"On the flip is “{r.OtherSide}.”"),
+			W(run && r.WeeksInTopTen >= 4, $"That makes {Phrase.Number(r.WeeksInTopTen)} weeks in the Top Ten to date."),
+			W(run && r.WeeksOnChart >= 10 && r.Previous > 0, $"The record is in its {Phrase.Ordinal(r.WeeksOnChart)} chart week."),
+			W(run && r.Peak is > 0 and <= 10 && r.Peak < r.Position && r.Peak != r.Previous, Phrase.Pick(key + "|peak",
+				$"Its best showing to date is No. {r.Peak}.", $"The record has been as high as No. {r.Peak}.",
+				$"At its high point the record stood at No. {r.Peak}.", $"The peak so far is No. {r.Peak}.")),
+			W(!r.Album && r.RadioHeat > .6f, Phrase.Pick(key + "|radio",
+				"The side is getting a good deal of play from the jockeys.", "Disc jockeys are giving this one plenty of turns.",
+				"Radio play is strong this week.", "The number is doing brisk business on the air.",
+				"A busy week for the record on radio.", "This one is getting plenty of time on the turntables at radio stations.")),
+			W(!r.Album && r.RadioHeat > .6f && r.WordOfMouth > .5f, Phrase.Pick(key + "|talk", "Airplay is strong and the record is getting talked about.", "Word of mouth is keeping pace with the radio play.", "The side is getting both spins and talk.")),
+			W(r.RegionalBreakouts > 0 && Phrase.Unit(key + "|markets") < .25, $"The record has broken in {Count(r.RegionalBreakouts, "regional market")}."));
+	}
+
+	// Short reads for the compact record view. The full chart card carries the move in its lead.
+	public static string Movement(string key, int lastWeek, int current) {
+		if (lastWeek < 0 || current <= 0) return "";
+		if (lastWeek == 0) return $"New at No. {current}.";
+		if (lastWeek == current) return $"Holding at No. {current}.";
+		return Phrase.Pick(key, $"{(current < lastWeek ? "Up" : "Down")} {Count(Math.Abs(current - lastWeek), "place")} to No. {current}.",
+			$"From No. {lastWeek} last week to No. {current}.");
+	}
+
+	// Only call out a territory when awareness distinguishes it. Awareness isn't a sales count.
+	public static string Regions(string key, IReadOnlyList<(string Region, float Awareness)> regions) {
+		var ranked = regions.Where(x => !string.IsNullOrWhiteSpace(x.Region)).OrderByDescending(x => x.Awareness).ToList();
+		if (ranked.Count < 2 || ranked[0].Awareness < .3f || ranked[0].Awareness - ranked[^1].Awareness < .15f) return "";
+		var top = ranked[0];
+		string where = Phrase.InRegion(top.Region);
+		if (ranked[1].Awareness >= top.Awareness - .04f) {
+			if (ranked.Count < 3 || ranked[2].Awareness >= top.Awareness - .04f) return "";
+			where += " and " + Phrase.InRegion(ranked[1].Region);
+		}
+		return Phrase.Pick(key, $"The record is best known {where}.", $"Listener recognition is strongest {where}.");
 	}
 
 	// ==== artists ===================================================================================================
 	public static string DescribeArtist(ArtistFacts a, int extra = 3) {
 		string k = a.Key ?? a.Name ?? "";
-		string an(string word) => !string.IsNullOrEmpty(word) && ("AEIOU".IndexOf(char.ToUpperInvariant(word[0])) >= 0 || word.StartsWith("R&B", StringComparison.Ordinal)) ? "an" : "a";
-		string streak = a.SecondGenre != null && a.SecondGenre != a.Genre ? $" with {an(a.SecondGenre)} {a.SecondGenre} streak" : "";
-		string from = a.Origin ?? "parts unknown";
-		string what = a.Singer ? "singer" : "artist";
-		var lines = new List<string> {
-			a.Band
-				? Phrase.Pick(k + "|open", $"{a.Name} are {an(a.Genre)} {a.Genre} act out of {from}{streak}.", $"Out of {from}, {a.Name} play {a.Genre}{streak}.")
-				: Phrase.Pick(k + "|open", $"{a.Name} is {an(a.Genre)} {a.Genre} {what} from {from}{streak}.", $"From {from}, {a.Name} works in {a.Genre}{streak}.")
-		};
-		if (a.Base != null && a.Base != a.Origin) lines.Add($"Their working base is {a.Base}{(a.BaseInferred ? " (inferred)" : "")}.");
-		lines.Add(Phrase.Pick(k + "|label",
-			W(a.Signed && a.LabelName != null, $"Records for {a.LabelName}."), W(a.Signed && a.LabelName != null, $"Signed to {a.LabelName}."),
-			W(!a.Signed, "Currently unsigned."), W(!a.Signed, "No label behind them right now.")) ?? "");
-		lines.Add(Phrase.Pick(k + "|chart",
-			W(a.Charted == 0 && a.Releases == 0, "Nothing released yet."),
-			W(a.Charted == 0 && a.Releases > 0, $"{Phrase.Capitalize(Phrase.Number(a.Releases))} {(a.Releases == 1 ? "release" : "releases")}, none on the chart yet."),
-			W(a.Charted == 0 && a.Releases > 0, "Still waiting on a first chart entry."),
-			W(a.Charted == 1, "They've had one chart entry so far."), W(a.Charted == 1, "One record on the chart to their name."),
-			W(a.Charted >= 2 && a.Charted < 5, $"They've placed {a.Charted} records on the Hot 100."),
-			W(a.Charted >= 2 && a.Charted < 5, $"{Phrase.Capitalize(Phrase.Number(a.Charted))} chart entries so far."),
-			W(a.Charted >= 5, $"A proven hitmaker with {a.Charted} charting records."),
-			W(a.Charted >= 5, $"{a.Charted} chart entries and counting.")) ?? "");
-		var families = new List<string> {
-			Phrase.Pick(k + "|peak",
-				W(a.NumberOnes > 1, $"They've topped the charts {Phrase.Number(a.NumberOnes)} times."),
-				W(a.NumberOnes == 1, "They've reached the summit with a #1 hit."), W(a.NumberOnes == 1, "One #1 to their name."),
-				W(a.NumberOnes == 0 && a.Highest > 0 && a.Highest <= 10, $"Their highest charting single reached #{a.Highest}."),
-				W(a.NumberOnes == 0 && a.Top10 >= 2, $"{Phrase.Capitalize(Phrase.Number(a.Top10))} top ten hits, no #1 yet."),
-				W(a.Top10 == 0 && a.Top40 >= 2, $"{Phrase.Capitalize(Phrase.Number(a.Top40))} Top 40 hits, none higher than #{a.Highest}.")),
-			Phrase.Pick(k + "|lineup",
-				W(a.Band && a.Members >= 2 && a.Parts.Count >= 2, $"A {Phrase.Number(a.Members)}-piece playing {Phrase.List(a.Parts)}."),
-				W(a.Band && a.Members >= 2, $"{Phrase.Capitalize(Phrase.Number(a.Members))} members in the current lineup."),
-				W(!a.Band && a.Parts.Count == 1, a.Parts.Count == 1 ? $"Plays {a.Parts[0]}." : null)),
-			Phrase.Pick(k + "|history",
-				W(a.FormedYear > 0 && a.Band, $"Together since {a.FormedYear}."), W(a.FormedYear > 0 && !a.Band, $"Working since {a.FormedYear}."),
-				W(a.Band && a.Departed == 0 && a.FoundersRemaining == a.Members && a.Members > 1, "Still the original lineup."),
-				W(a.Band && a.FoundersRemaining > 0 && a.FoundersRemaining < a.Members, a.FoundersRemaining == 1 ? "One founder remains." : $"{Phrase.Capitalize(Phrase.Number(a.FoundersRemaining))} of the founders remain."),
-				W(a.Band && a.FoundersRemaining == 0 && a.Departed > 0, "None of the founders are left."),
-				W(a.Departed >= 2, $"{Phrase.Capitalize(Phrase.Number(a.Departed))} former members have passed through.")),
-			Phrase.Pick(k + "|weeks",
-				W(a.WeeksOnChart >= 52, "More than a year's worth of chart weeks, all told."),
-				W(a.WeeksOnChart >= 20 && a.WeeksOnChart < 52, $"{a.WeeksOnChart} weeks on the chart, all told."))
-		};
-		lines.AddRange(Phrase.Some(k + "|families", extra, families));
-		return string.Join(" ", lines.Where(l => !string.IsNullOrEmpty(l)));
+		string name = a.Name;
+		string home = a.Origin ?? (a.BaseInferred ? null : a.Base);
+		string from = home == null ? "" : $" from {home}";
+		string year = a.FormedYear > 0 ? $" in {a.FormedYear}" : "";
+		string style = a.Genre ?? "popular music";
+		string second = a.SecondGenre != null && a.SecondGenre != a.Genre ? a.SecondGenre : null;
+		string field = second == null ? style : Phrase.Pick(k + "|style", $"{style} with a touch of {second}", $"{style} and {second}");
+		bool signed = a.Signed && !string.IsNullOrWhiteSpace(a.LabelName);
+		string house = signed ? a.LabelName.TrimEnd('.') : null;
+		string chart = a.CurrentLp ? "the LP chart" : "the Hot 100";
+		string current = a.Rank > 0 && !string.IsNullOrWhiteSpace(a.Current)
+			? Phrase.Pick(k + "|news", $"“{a.Current}” puts {name} at No. {a.Rank} on {chart} this week.",
+				$"At No. {a.Rank} on {chart} this week is “{a.Current}” by {name}.",
+				$"{name} {(a.Band ? "have" : "has")} a spot at No. {a.Rank} on {chart} with “{a.Current}.”") : null;
+		string past = null;
+		if (a.BestPeak > 0 && !string.IsNullOrWhiteSpace(a.Best)) {
+			string issue = a.BestYear > 0 ? $"The {a.BestYear} release" : "The recording";
+			string list = a.BestLp ? "the LP chart" : "the singles chart";
+			past = Phrase.Pick(k + "|past",
+				$"{issue} “{a.Best}” took {name} to No. {a.BestPeak} on {list}.",
+				$"Also on the books is “{a.Best},” a No. {a.BestPeak} entry on {list}.",
+				$"“{a.Best}” reached No. {a.BestPeak} on {list}.");
+		}
+		if (current != null && past != null && a.BestEarlier && a.BestLp == a.CurrentLp && a.Rank < a.BestPeak) {
+			current = Phrase.Pick(k + "|compare",
+				$"With “{a.Current}” at No. {a.Rank} on {chart}, {name} {(a.Band ? "have" : "has")} bettered the No. {a.BestPeak} peak of “{a.Best}.”",
+				$"“{a.Best}” took {name} to No. {a.BestPeak} on {chart}. This week “{a.Current}” is at No. {a.Rank}.");
+			past = null;
+		}
+		string identity = Phrase.Pick(k + "|identity",
+			W(a.FormedYear > 0 && home != null, $"The story of {name} begins in {home} in {a.FormedYear}. The specialty is {field}."),
+			W(a.FormedYear > 0 && !a.Inactive, $"Active since {a.FormedYear}, {name}{from} {(a.Band ? "favor" : "favors")} {field}."),
+			W(!a.Band && home != null && !a.Inactive, $"Out of {home} comes {name}, {(a.Singer ? "a vocalist" : "an instrumentalist")} with a taste for {field}."),
+			W(a.Band && a.FormedYear > 0, $"{name} got together{(home == null ? "" : " in " + home)}{year}. The group favors {field}."),
+			W(a.Band && a.Members > 1 && !a.Inactive, $"{name}, a {Phrase.Number(a.Members)}-piece outfit{from}, work in {field}."),
+			W(!a.Band && a.FormedYear > 0, $"{name}{from} got started{year} and made a specialty of {field}."),
+			W(!a.Band && !a.Inactive, $"{name}, {(a.Singer ? "a singer" : "an instrumentalist")}{from}, works in {field}."),
+			W(home != null, $"{home} is the home town of {name}, whose specialty is {field}."),
+			W(true, $"{name}{from} {(a.Band ? "draw" : "draws")} on {field}."));
+		if (a.Orchestra) identity = Phrase.Pick(k + "|orch",
+			W(true, $"{name}{from} specializes in {field}."),
+			W(a.FormedYear > 0, $"{name} dates from {a.FormedYear}, with a book heavy on {field}."));
+		string personnel = null;
+		if (!a.Inactive) {
+			if (a.Orchestra) {
+				if (!string.IsNullOrWhiteSpace(a.Director))
+					personnel = a.Parts.Count == 1 ? $"{a.Director} leads the orchestra and plays {a.Parts[0]}." : $"At the helm is {a.Director}.";
+			} else if (a.Band && a.Lead != null && a.Members == 2 && a.Partner != null)
+				personnel = Phrase.Pick(k + "|pair", $"{a.Lead} and {a.Partner} make up the duo, with {a.Lead} singing lead.",
+					$"The lead voice belongs to {a.Lead}, teamed with {a.Partner}.");
+			else if (a.Band && a.Lead != null) {
+				string players = Phrase.List(a.Parts.Where(x => x != "vocals").ToList());
+				personnel = Phrase.Pick(k + "|voice",
+					W(players.Length > 0, $"{a.Lead} sings lead over a backing of {players}."),
+					W(true, $"Out front on vocals is {a.Lead}."),
+					W(a.Members > 1 && a.Departed == 0 && a.FoundersRemaining == a.Members,
+						$"The original lineup is intact, with {a.Lead} on lead vocals."));
+			} else if (a.Band && a.Parts.Count >= 2)
+				personnel = $"The lineup calls for {Phrase.List(a.Parts)}.";
+			else if (!a.Band && a.Parts.Count == 1) personnel = Phrase.Pick(k + "|player", $"{name} plays {a.Parts[0]}.", $"The instrument of choice is {a.Parts[0]}.");
+		}
+		string history = Phrase.Pick(k + "|history",
+			W(!a.Inactive && a.Band && a.FoundersRemaining > 0 && a.FoundersRemaining < a.Members,
+				$"{Phrase.Capitalize(Count(a.FoundersRemaining, "founder"))} {(a.FoundersRemaining == 1 ? "remains" : "remain")} in the lineup."),
+			W(!a.Inactive && a.Band && a.FoundersRemaining == 0 && a.Departed > 0 && a.Members > 0, "The present lineup has none of the original members."),
+			W(!a.Inactive && a.Base != null && !a.BaseInferred && a.Base != home, $"The working base is now {a.Base}."));
+		string business = Phrase.Pick(k + "|office",
+			W(!a.Inactive && signed, $"{house} has {name} under contract."),
+			W(!a.Inactive && signed, $"The recording contract is with {house}."),
+			W(!a.Inactive && signed, $"{name} {(a.Band ? "record" : "records")} for {house}."),
+			W(!a.Inactive && signed && a.Charted == 0 && a.Releases > 0 && current == null && past == null, $"{house} has yet to land a chart entry with {name}."),
+			W(!a.Inactive && signed && a.Releases == 0, $"The first release for {house} is still to come."),
+			W(!a.Inactive && !a.Signed && a.Charted > 0, $"With {Count(a.Charted, "chart entry", "chart entries")} on the books, {name} {(a.Band ? "are" : "is")} currently unsigned."),
+			W(!a.Inactive && !a.Signed, "No recording contract is on the books at present."),
+			W(!a.Inactive && !a.Signed, $"At press time {name} {(a.Band ? "are" : "is")} free to sign."),
+			W(!a.Inactive && !a.Signed, "There is no label affiliation at present."));
+		string score = Phrase.Pick(k + "|score",
+			W(past == null && current == null && a.Highest > 0 && a.Charted > 0,
+				$"In {Count(a.Charted, "chart appearance")}, the high mark for {name} is No. {a.Highest}."),
+			W(past == null && current == null && a.Highest > 0 && a.Charted > 0 && a.Releases >= a.Charted,
+				$"Of {Count(a.Releases, "release")}, {Phrase.Number(a.Charted)} made the charts, the best reaching No. {a.Highest}."),
+			W(a.Top40 > 0 && a.Charted > a.Top40, $"{Phrase.Capitalize(Count(a.Top40, "record"))} out of {Phrase.Number(a.Charted)} chart entries made the Top 40."),
+			W(a.NumberOnes > 1, $"{Phrase.Capitalize(Count(a.NumberOnes, "record"))} have made it all the way to No. 1."),
+			W(a.Top10 > 0 && a.Top40 > a.Top10, $"Of {Count(a.Top40, "Top 40 entry", "Top 40 entries")}, {Phrase.Number(a.Top10)} made the Top Ten."),
+			W(a.Charted > 0 && a.Highest > 40 && a.Top40 == 0 && a.NumberOnes == 0 && !a.Inactive, $"The Top 40 has so far eluded {name}."),
+			W(a.Charted == 0 && a.Releases > 0 && current == null && past == null, $"After {Count(a.Releases, "release")}, the first chart entry is still to come."),
+			W(a.Charted == 0 && a.Releases > 0 && current == null && past == null, $"{Phrase.Capitalize(Count(a.Releases, "release"))} so far, with a chart placing still to come."));
+		var lines = new List<string>();
+		bool profileFirst = current == null || a.Rank > 1 && Phrase.Unit(k + "|lead") < .55;
+		if (profileFirst) lines.Add(identity);
+		if (current != null) lines.Add(current);
+		if (!profileFirst) lines.Add(identity);
+		if (past != null) lines.Add(past);
+		if (personnel != null) lines.Add(personnel);
+		if (score != null && current == null && past == null) lines.Add(score);
+		lines.AddRange(Phrase.Some(k + "|close", 2, new[] { history, business, current != null || past != null ? score : null }));
+		return string.Join(" ", lines.Take(Math.Max(1, extra + 1)));
 	}
 
 	// ==== labels ====================================================================================================

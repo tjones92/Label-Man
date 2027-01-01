@@ -23,7 +23,7 @@ public enum TalkVerb { Ask, Terms, Step, History, Rehearsal, Demo, Meeting, Numb
 	/// <summary>Say the true answer's line when it isn't true: the Fixer's check.</summary>
 	Bluff,
 	/// <summary>Pick the first or the second time their side proposed for a visit (the appointment book).</summary>
-	BookFirst, BookSecond, ConfrontBluff }
+	BookFirst, BookSecond, ConfrontBluff, OwnUpFirst }
 
 /// <summary>One thing you can say in The Talk, mapped onto an existing verb.</summary>
 public sealed class TalkOption {
@@ -81,7 +81,7 @@ public partial class PlayerDesk {
 		scene.InPerson = inPerson;
 		scene.Setting = inPerson ? $"You catch {with}{(with == who ? "" : ",")} after the set."
 			: byPhone ? $"You ring {number.PersonName} ({number.Source})."
-			: $"You look up {with}. Nobody's in front of you tonight, so what you can ask is what doesn't need them here.";
+			: $"You look up {with}. Nobody's in front of you, so what you can ask is what doesn't need them here.";
 		if (number != null && !byPhone) scene.Setting += $" You have {number.PersonName}'s number.";
 
 		// Only a later, reachable conversation can bring a landed bluff back.
@@ -113,11 +113,20 @@ public partial class PlayerDesk {
 			};
 			opening = regard.Level >= RegardLevel.KnowYourFace && RegardOpener(regard, today) is { } opener ? opener + " " + manner : manner;
 		}
-		if (discovered != null) opening = BluffDiscoveryLine(discovered);
+		// A booker told you they've been asking: you can get in first, for half the price. Otherwise they open with it.
+		string warned = discovered == null ? null : WarnedAbout(artistId);
+		if (discovered != null && warned == null) opening = BluffDiscoveryLine(discovered);
 		// The band says so when a relative manages them (§10 decision 2).
 		if (free && ManagerIdentity.Read(act, today) is { Kind: ManagerKind.Family } family)
 			opening += $" {ManagerIdentity.Introduce(family)}, handles our business.";
 		scene.Lines.Add(new CallLine { beat = RolodexSceneBeat.Opening, speaker = who, text = opening });
+		// If a holdout's landed bluff is raised in front of a different spokesperson, let the claimant speak directly —
+		// reusing the single saved discovery result without adding a second check or regard charge.
+		if (warned == null && discovered is { Kind: ScoutingApproachStepKind.Holdout }) {
+			string claimant = HoldoutMember(act, discovered)?.FullName.Trim() ?? discovered.Who;
+			if (!string.IsNullOrEmpty(claimant) && !string.Equals(claimant, who, StringComparison.Ordinal))
+				scene.Lines.Add(new CallLine { beat = RolodexSceneBeat.Pushback, speaker = claimant, text = "Tell it to me again." });
+		}
 		// The holdout says it themselves (step 9).
 		var pendingObjection = free ? PendingObjection(act) : null;
 		if (pendingObjection?.Kind == ScoutingApproachStepKind.Holdout)
@@ -138,7 +147,7 @@ public partial class PlayerDesk {
 				string hint = read.Kind switch {
 					DealDisposition.Hungry => "They want a record. You can see it on them.",
 					DealDisposition.Careful => "They'll want to know who you are before they talk money.",
-					_ => "They're happy as they are. Don't expect a yes tonight."
+					_ => "They're happy as they are. Don't expect a yes today."
 				};
 				string why = StreetReason(read);
 				string clear = hint + " " + why;
@@ -164,6 +173,12 @@ public partial class PlayerDesk {
 
 		// ── What you can say ──
 		var o = scene.Options;
+		if (discovered != null && warned != null) {
+			o.Add(new TalkOption { Verb = TalkVerb.OwnUpFirst, Line = "Before you say it: what I told you wasn't true.",
+				Cost = $"{warned} says they've been asking about you. Told first: regard falls by 1." });
+			o.Add(new TalkOption { Verb = TalkVerb.ConfrontBluff, Line = "What's on your mind?", Cost = "Let them say it. Regard falls by 2 for half a year." });
+			return scene;
+		}
 		if (discovered != null) {
 			o.Add(new TalkOption { Verb = TalkVerb.ConfrontBluff, Line = "You're right. I told you a story.",
 				Cost = "They remember the lie: regard falls by 2 for half a year." });
@@ -260,7 +275,7 @@ public partial class PlayerDesk {
 		if (free && notebook.FirstOrDefault(n => n?.Artist?.artistId == artistId) is { } note) {
 			bool can = CanHoldWithHandshake(note, out string reason);
 			o.Add(new TalkOption { Verb = TalkVerb.Handshake, Voice = ExecutiveVoice.Fixer, Line = "Give me a week.", Enabled = can, Why = reason,
-				Cost = $"{HandshakeHours}h. No rival signs them for {HandshakeDays} days." });
+				Cost = $"{TaskTime(HandshakeMinutes)}. No rival signs them for {HandshakeDays} days." });
 		}
 		return scene;
 	}
@@ -317,9 +332,20 @@ public partial class PlayerDesk {
 			case TalkVerb.ConfrontBluff:
 				var found = UndisclosedBluff(act, SceneDay);
 				if (found == null) return false;
+				string raised = WarnedAbout(artistId) != null ? BluffDiscoveryLine(found) + " " : "";
 				found.BluffFoundOutDay = SceneDay;
-				message = "We believed you. That will take some mending.";
+				if (!LandedLies(act).Any()) matters.Close(artistId, FactAbout.Bluff);
+				message = raised + "We believed you. That will take some mending.";
 				Talk(artistId, option.Line, new CallLine { beat = RolodexSceneBeat.Failure, speaker = scene.Speaker, text = message });
+				return true;
+			case TalkVerb.OwnUpFirst:
+				var owned = UndisclosedBluff(act, SceneDay);
+				if (owned == null) return false;
+				owned.BluffFoundOutDay = SceneDay;
+				owned.BluffOwnedUp = true;
+				if (!LandedLies(act).Any()) matters.Close(artistId, FactAbout.Bluff);
+				message = "We'd heard. We wanted to see if you'd say it.";
+				Talk(artistId, option.Line, new CallLine { beat = RolodexSceneBeat.Pushback, speaker = scene.Speaker, text = message });
 				return true;
 			case TalkVerb.Ask:
 			case TalkVerb.Terms:

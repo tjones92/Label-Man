@@ -19,8 +19,8 @@ public partial class PlayerDesk {
 	// ---- tunables -----------------------------------------------------------------------------------
 	public const int MaxVisitsSurfacedPerWeek = 2;
 	public const int VisitExpiryWeeks = 4;
-	public const int BandRoomHours = 1;
-	public const int MediateHours = 2;
+	public const int BandRoomMinutes = 30;
+	public const int MediateMinutes = 60;
 	public const int WritingSessionHours = 3;
 	public const int RequestCooldownWeeks = 26;
 	public const float DefaultTrust = 0.5f;
@@ -43,11 +43,14 @@ public partial class PlayerDesk {
 		public ExecutiveVoice voice;
 		public BandVerb verb;
 		public CallCounter counter = CallCounter.None;
+		public MatterMove matter;
 		public string targetPersonId;
+		/// <summary>Whose name you give, for <see cref="MatterMove.NameSource"/>.</summary>
+		public string sourceId;
 		public bool isBluff;
 		public bool enabled = true;
 		public string disabledReason;
-		public int hours;
+		public int minutes;
 		public float cash;
 	}
 
@@ -121,6 +124,8 @@ public partial class PlayerDesk {
 	private readonly Dictionary<string, string> promisedCredit = new(StringComparer.Ordinal);
 	private readonly Dictionary<string, int> labelCutInSongsLeft = new(StringComparer.Ordinal);
 	private readonly HashSet<string> knewAndHid = new(StringComparer.Ordinal);
+	/// <summary>Person -> song: a promised credit that has been written and that they haven't mentioned yet.</summary>
+	private readonly Dictionary<string, string> keptCredit = new(StringComparer.Ordinal);
 	private readonly Dictionary<string, int> requestCooldownWeek = new(StringComparer.Ordinal);
 	private readonly Dictionary<string, SessionPlayerBooking> sessionPlayers = new(StringComparer.Ordinal);
 	private readonly List<WritingSessionPending> writingSessions = new();
@@ -172,7 +177,7 @@ public partial class PlayerDesk {
 
 	private static int Priority(BandVisitKind kind) => kind switch {
 		BandVisitKind.Death => 0, BandVisitKind.Departure => 1, BandVisitKind.Ultimatum => 2, BandVisitKind.LifeEvent => 3,
-		BandVisitKind.AffairDiscovered => 4, BandVisitKind.Grievance => 5, BandVisitKind.FirstHit => 6,
+		BandVisitKind.AffairDiscovered => 4, BandVisitKind.MatterConfront => 4, BandVisitKind.Grievance => 5, BandVisitKind.FirstHit => 6,
 		BandVisitKind.Request => 7, BandVisitKind.AffairSecret => 8, _ => 9
 	};
 
@@ -216,6 +221,7 @@ public partial class PlayerDesk {
 		BandVisitKind.AffairDiscovered => $"{m.firstName} found out about {other?.firstName ?? "it"}.",
 		BandVisitKind.Departure => $"{m.firstName} has left.",
 		BandVisitKind.SubstanceRead => $"Something isn't right with {m.firstName}.",
+		BandVisitKind.MatterConfront => MatterHeadline(v, m.firstName),
 		_ => $"{m.firstName} came by."
 	};
 
@@ -239,19 +245,30 @@ public partial class PlayerDesk {
 			case "marriage": Queue(a, m, BandVisitKind.LifeEvent, StrainCause.Outsider, fill: v => v.lifeEvent = "marriage"); break;
 			case "affair-secret":
 				// Information asymmetry (§4.9): only an executive with a Street ear hears it first.
-				if (EffectiveInstinct(ExecutiveVoice.Street) >= 3) Queue(a, m, BandVisitKind.AffairSecret, StrainCause.Romance, other);
+				if (EffectiveInstinct(ExecutiveVoice.Street) >= 3 && m != null) {
+					LearnAffair(a, m, FactRoute.Saw);
+					Queue(a, m, BandVisitKind.AffairSecret, StrainCause.Romance, other);
+				}
 				break;
 			case "affair-discovered": {
+				LienWordComesOut(LienWordAbout.Affair, e.otherPersonId);
 				Queue(a, m, BandVisitKind.AffairDiscovered, StrainCause.Romance, other);
 				// Sat on it and it came out anyway: the wronged member knows you knew.
 				string key = AffairKey(e.personId, e.otherPersonId);
-				if (knewAndHid.Remove(key)) { AddTrust(m, -0.25f); Note($"{m?.firstName} found out you knew."); }
+				if (knewAndHid.Remove(key)) {
+					AddTrust(m, -0.25f); Note($"{m?.firstName} found out you knew.");
+					if (m != null && other != null) LearnYouKnew(a, m.personId, other.personId, FactAbout.Affair, FactRoute.Saw);
+				}
 				break;
 			}
+			case "bust": SubstanceComesOut(a, m); break;
 			case "departure":
 			case "departure-dissolves": {
 				Musician gone = m ?? PersonPoolOrRegistry(e.personId);
-				if (e.kind == DepartureKind.Death)
+				if (e.kind == DepartureKind.Death && e.channel == DeathChannel.Substance) SubstanceComesOut(a, gone);
+				// A death in service comes by the world-events card (OnWorldEventPlayerServiceDeath), so it isn't told twice.
+				if (e.kind == DepartureKind.Death && e.channel == DeathChannel.Service && worldEventServiceDeathAttached) { }
+				else if (e.kind == DepartureKind.Death)
 					Queue(a, gone, BandVisitKind.Death, StrainCause.Burnout, fill: v => { v.channel = e.channel; v.departureKind = e.kind; });
 				else if (e.kind == DepartureKind.Service)
 					Queue(a, gone, BandVisitKind.LifeEvent, StrainCause.Outsider, fill: v => { v.lifeEvent = "drafted"; v.departureKind = e.kind; });
@@ -271,6 +288,20 @@ public partial class PlayerDesk {
 	private static Musician PersonPoolOrRegistry(string personId) =>
 		personId == null ? null : PersonPool.Get(personId)?.person ?? ArtistManager.Instance?.GetMusician(personId);
 
+	private static string SubstanceKey(string personId) => "substance|" + personId;
+
+	/// <summary>A bust or an overdose puts it in the open. If you had seen it and looked away, the bandmate it was
+	/// already hardest on learns that you knew -- once, at the same price as a hidden affair.</summary>
+	private void SubstanceComesOut(SimulatedArtist a, Musician user) {
+		if (user == null || !knewAndHid.Remove(SubstanceKey(user.personId))) return;
+		Musician bandmate = a.members.Where(x => x.isActive && x.personId != user.personId && x.lifeState != MemberLifeState.Deceased)
+			.OrderByDescending(x => BandLifeService.FindEdge(a, user, x)?.strain ?? 0f)
+			.ThenBy(x => x.personId, StringComparer.Ordinal).FirstOrDefault();
+		if (bandmate == null) return;
+		AddTrust(bandmate, -0.25f);
+		Note($"{bandmate.firstName} found out you knew about {user.firstName}.");
+	}
+
 	private static string AffairKey(string a, string b) => string.CompareOrdinal(a, b) <= 0 ? $"{a}|{b}" : $"{b}|{a}";
 
 	/// <summary>Weekly: expire stale visits, raise fact-backed requests, run the road bookings.</summary>
@@ -279,6 +310,9 @@ public partial class PlayerDesk {
 		int week = ChartWeekNow;
 		foreach (BandVisit v in bandVisits.Where(v => !v.resolved && v.expiresWeek < week)) v.resolved = true;
 		bandVisits.RemoveAll(v => v.resolved && v.expiresWeek < week - 52);
+		// Clean again: there is nothing left to have hidden.
+		foreach (Musician m in Roster.SelectMany(a => a.members).Where(m => m.substanceLoad < 0.05f)) knewAndHid.Remove(SubstanceKey(m.personId));
+		ProcessMatters(week);
 		RaiseRequests(week);
 		RunRoadBookings(date, week);
 	}
@@ -325,6 +359,7 @@ public partial class PlayerDesk {
 					string key = "substance|" + m.personId;
 					if (requestCooldownWeek.TryGetValue(key, out int seen) && week - seen < 52) continue;
 					requestCooldownWeek[key] = week;
+					LearnUsing(a, m, FactRoute.Saw);
 					Queue(a, m, BandVisitKind.SubstanceRead, StrainCause.Reliability);
 				}
 		}
@@ -346,9 +381,12 @@ public partial class PlayerDesk {
 		string speaker = visit.kind is BandVisitKind.Death or BandVisitKind.AffairSecret or BandVisitKind.SubstanceRead
 			or BandVisitKind.Departure or BandVisitKind.LifeEvent ? null : ctx.member.FullName;
 		live.Say(RolodexSceneBeat.Opening, BandRoomFragments.Pick(RolodexSceneBeat.Opening, ctx));
+		if (TakeKeptCreditLine(visit.kind, ctx.member) is { } creditLine)
+			live.Say(RolodexSceneBeat.Opening, $"\"{creditLine}\"", speaker: speaker);
 		foreach ((ExecutiveVoice voice, string line) in PassiveReads(ctx))
 			if (!IsVoiceSilenced(voice)) live.Say(RolodexSceneBeat.PassiveRead, line, voice: voice);
 		live.Say(RolodexSceneBeat.SituationRead, BandRoomFragments.Pick(RolodexSceneBeat.SituationRead, ctx), speaker: LineSpeaker(visit, ctx));
+		OpenMatter(live);
 		ActiveVisit = live;
 		Changed?.Invoke();
 		return true;
@@ -397,7 +435,11 @@ public partial class PlayerDesk {
 		c.hasChildren = m.hasChildren;
 		c.partnerSitsIn = m.partner?.sitsInOnSessions == true && c.married;
 		c.partnerName = m.partner?.name;
-		c.secretAffair = a.relations?.FirstOrDefault(e => e.secret && e.Involves(m.personId));
+		c.secretAffair = SecretOf(a, m.personId, wronged: false) ?? SecretOf(a, m.personId, wronged: true);
+		if (v.kind == BandVisitKind.AffairSecret && matters.Find(KnownFact.You, m.personId, FactAbout.Affair, FactRoute.Saw) == null)
+			c.matterSource = YouKnow(m.personId, FactAbout.Affair)?.FromName;
+		if (v.kind == BandVisitKind.SubstanceRead && matters.Find(KnownFact.You, m.personId, FactAbout.Using, FactRoute.Saw) == null)
+			c.matterSource = matters.Facts.FirstOrDefault(f => f.KnowerId == KnownFact.You && f.SubjectId == m.personId && f.About == FactAbout.Using)?.FromName;
 		if (c.secretAffair != null) {
 			Musician wronged = FindPerson(a, c.secretAffair.secretAgainstPersonId);
 			c.affairPartnerName = wronged?.partner?.name;
@@ -431,9 +473,10 @@ public partial class PlayerDesk {
 					? $"{m.firstName} is the one writing the hooks. You can hear it on every side."
 					: $"Whatever the credits say, {carrier.firstName} is carrying the writing."));
 		}
-		if (i.TheStreet >= 3 && c.secretAffair != null && c.visit.kind != BandVisitKind.AffairSecret)
+		if (i.TheStreet >= 3 && c.secretAffair != null && c.secretAffair.secretAgainstPersonId != m.personId &&
+			c.visit.kind is not (BandVisitKind.AffairSecret or BandVisitKind.MatterConfront))
 			reads.Add((ExecutiveVoice.Street, $"{m.firstName} has been riding in somebody else's car. Nobody in the band knows yet."));
-		if (i.TheStreet >= 2 && c.substanceLoad > 0.35f && c.visit.kind != BandVisitKind.SubstanceRead)
+		if (i.TheStreet >= 2 && c.substanceLoad > 0.35f && c.visit.kind is not (BandVisitKind.SubstanceRead or BandVisitKind.MatterConfront))
 			reads.Add((ExecutiveVoice.Street, c.substanceLoad > 0.55f ? $"{m.firstName} is using, and it's getting worse." : $"{m.firstName} is using."));
 		if (i.TheStreet >= 4 && c.soloViable)
 			reads.Add((ExecutiveVoice.Street, $"Somebody's been buying {m.firstName} lunch. Another label, by the look of it."));
@@ -463,9 +506,9 @@ public partial class PlayerDesk {
 		SimulatedArtist a = c.artist;
 		Musician m = c.member;
 		Musician o = c.other;
-		void Offer(BandVerb verb, string label, string sub, ExecutiveVoice voice = ExecutiveVoice.None, int hours = 0,
+		void Offer(BandVerb verb, string label, string sub, ExecutiveVoice voice = ExecutiveVoice.None, int minutes = 0,
 			float cash = 0f, string target = null, bool enabled = true, string why = null) =>
-			opts.Add(new BandOption { verb = verb, label = label, subLabel = sub, voice = voice, hours = hours, cash = cash,
+			opts.Add(new BandOption { verb = verb, label = label, subLabel = sub, voice = voice, minutes = minutes, cash = cash,
 				targetPersonId = target, enabled = enabled, disabledReason = why });
 		bool memberPresent = a.members.Contains(m);
 
@@ -474,14 +517,14 @@ public partial class PlayerDesk {
 			case BandVisitKind.Ultimatum:
 			case BandVisitKind.FirstHit:
 			case BandVisitKind.AffairDiscovered:
-				Offer(BandVerb.HearThemOut, $"Hear {m.firstName} out  ({BandRoomHours}h)", "Lets the steam off. The cause is still there.", hours: BandRoomHours);
+				Offer(BandVerb.HearThemOut, $"Hear {m.firstName} out  ({TaskTime(BandRoomMinutes)})", "Lets the steam off. The cause is still there.", minutes: BandRoomMinutes);
 				StrainCause cause = v.kind == BandVisitKind.FirstHit ? StrainCause.CreditAndMoney : v.cause;
 				if (cause == StrainCause.CreditAndMoney) {
 					if (o != null && c.memberWrites && c.otherWrites && !c.pactBetween)
 						Offer(BandVerb.ConcedePact, $"Concede a pact: {m.firstName} and {o.firstName} share credit on everything",
 							"The credit gap closes for good. The rivalry may cool with it, and the records with the rivalry.", target: o.personId);
 					if (c.memberWrites)
-						Offer(BandVerb.GiveThemASong, $"Promise {m.firstName} a song on the next record", "Their name goes on the next original you cut. It has to fit.");
+						Offer(BandVerb.GiveThemASong, $"Promise {m.firstName} a song on the next record", SongPromiseTerms(a, m));
 					float pay = PayAmount(a);
 					Offer(BandVerb.PayThem, $"Pay {(m.isMale ? "him" : "her")}  (${pay:N0})", "The money half of it goes away. The others will notice.",
 						cash: pay, enabled: Label.cashReserves >= pay, why: $"You don't have ${pay:N0}.");
@@ -495,7 +538,7 @@ public partial class PlayerDesk {
 						Offer(BandVerb.OffTheRoadYes, $"Take {m.firstName} off the road -- records only", "Stays in the band for the sessions. Somebody else makes the dates.");
 				}
 				if (cause == StrainCause.Reliability && o != null) {
-					if (o.substanceLoad > 0.35f && EffectiveInstinct(ExecutiveVoice.Street) >= 2)
+					if (o.substanceLoad > 0.35f && (KnowsUsing(o) || EffectiveInstinct(ExecutiveVoice.Street) >= 2))
 						Offer(BandVerb.DryOut, $"Dry {o.firstName} out", "Weeks off the road. The habit eases if they let it.", target: o.personId);
 					Offer(BandVerb.Fire, $"Fire {o.firstName}", $"{o.firstName}'s friends in the band won't forget it.", target: o.personId);
 				}
@@ -507,8 +550,8 @@ public partial class PlayerDesk {
 					Offer(BandVerb.SideWith, $"Side with {m.firstName}", $"{m.firstName}'s trust in you rises. {o.firstName} will hold it against the label.", target: o.personId);
 					Offer(BandVerb.SideAgainst, $"Side with {o.firstName}", $"{o.firstName}'s trust rises. {m.firstName} hears whose side you're on.", target: o.personId);
 				}
-				Offer(BandVerb.Mediate, $"Get them in a room together  ({MediateHours}h)", "It can work. It can also go badly in front of you.",
-					ExecutiveVoice.Fixer, hours: MediateHours, enabled: o != null && a.members.Contains(o), why: "There's nobody to sit across from.");
+				Offer(BandVerb.Mediate, $"Get them in a room together  ({TaskTime(MediateMinutes)})", "It can work. It can also go badly in front of you.",
+					ExecutiveVoice.Fixer, minutes: MediateMinutes, enabled: o != null && a.members.Contains(o), why: "There's nobody to sit across from.");
 				if (EffectiveInstinct(ExecutiveVoice.Suit) >= 2)
 					Offer(BandVerb.LeanOnContract, "Remind them what they signed", "Works on the loyal and the modest. On a big ego it turns grumbling into an ultimatum.", ExecutiveVoice.Suit);
 				if (v.kind == BandVisitKind.Ultimatum && memberPresent)
@@ -518,7 +561,7 @@ public partial class PlayerDesk {
 			case BandVisitKind.Request:
 				switch (v.request) {
 					case BandRequest.SongOnRecord:
-						Offer(BandVerb.GiveThemASong, $"Yes -- {m.firstName}'s song goes on the next record", "Their name on the next original. It has to fit the act.");
+						Offer(BandVerb.GiveThemASong, $"Yes -- {m.firstName}'s song goes on the next record", SongPromiseTerms(a, m));
 						break;
 					case BandRequest.SoloSingle:
 						Offer(BandVerb.SoloSingleYes, "Yes -- let them cut one", $"{m.firstName}'s name gets out on its own. The others won't love it.");
@@ -542,7 +585,7 @@ public partial class PlayerDesk {
 					float stockpileCost = DraftStockpileCost(YearNow);
 					Offer(BandVerb.Stockpile, $"Marathon stockpile session · ${stockpileCost:N0}",
 						"Cut an emergency single before he reports. Upfront cash with no live touring promo behind it.",
-						hours: 6, cash: stockpileCost, enabled: Label.cashReserves >= stockpileCost,
+						minutes: 6 * 60, cash: stockpileCost, enabled: Label.cashReserves >= stockpileCost,
 						why: $"Needs ${stockpileCost:N0} cash upfront.");
 					if (!memberPresent) OfferReplacements(opts, a, m, live);
 					Offer(BandVerb.CarryOn, "Carry on short-handed", "The others cover. He's back in two years, if he still wants to be.");
@@ -593,15 +636,39 @@ public partial class PlayerDesk {
 				break;
 			}
 
+			case BandVisitKind.MatterConfront when OtherMatter(v) == FactAbout.Affair:
+				if (c.secretAffair != null && c.secretAffair.secretAgainstPersonId != m.personId && o != null) {
+					Offer(BandVerb.KeepApart, "\"It stops now.\"", matters.Find(KnownFact.You, m.personId, FactAbout.Affair, FactRoute.Admitted) != null
+						? $"{m.firstName} has admitted it, and is likelier to listen." : $"{m.firstName} may say yes and carry on.", target: o.personId);
+					Offer(BandVerb.TellAboutAffair, $"Tell {o.firstName}", $"It comes out now, on your word. {o.firstName} will trust you for it.", target: o.personId);
+					Offer(BandVerb.KeepQuiet, "Leave it with them", "If it comes out later that you knew, it costs you.", target: o.personId);
+				} else Offer(BandVerb.HearThemOut, "Say you're glad it's over", "There's nothing left to decide.");
+				break;
+			case BandVisitKind.MatterConfront when OtherMatter(v) == FactAbout.CreditOwed: {
+				Offer(BandVerb.GiveThemASong, $"Promise {m.firstName} the next one", SongPromiseTerms(a, m));
+				float owed = PayAmount(a);
+				Offer(BandVerb.PayThem, $"Pay {(m.isMale ? "him" : "her")}  (${owed:N0})", "The money half of it goes away. The others will notice.",
+					cash: owed, enabled: Label.cashReserves >= owed, why: $"You don't have ${owed:N0}.");
+				Offer(BandVerb.HearThemOut, "Hear it, and offer nothing", $"{m.firstName} gets to say it. That's all.");
+				break;
+			}
+			case BandVisitKind.MatterConfront when OtherMatter(v) == FactAbout.Bluff:
+				Offer(BandVerb.HearThemOut, $"Hear {m.firstName} out  ({TaskTime(BandRoomMinutes)})", "Lets the steam off.", minutes: BandRoomMinutes);
+				if (EffectiveInstinct(ExecutiveVoice.Suit) >= 2)
+					Offer(BandVerb.LeanOnContract, "Remind them what they signed", "Works on the loyal and the modest. A big ego takes it badly.", ExecutiveVoice.Suit);
+				break;
+
 			case BandVisitKind.SubstanceRead:
+			case BandVisitKind.MatterConfront:
 				Offer(BandVerb.DryOut, $"Take {m.firstName} off the road and dry {(m.isMale ? "him" : "her")} out", "Weeks off. Momentum goes. They may refuse.", target: m.personId);
-				Offer(BandVerb.LookAway, "Look the other way", "The record's selling. For now.");
+				Offer(BandVerb.LookAway, "Look the other way", "If it comes out that you knew, it costs you.");
 				break;
 		}
+		OfferMatterMoves(live, opts);
 		foreach (BandOption opt in opts)
-			if (opt.enabled && opt.hours > 0 && TimeManager.Instance?.HoursRemaining < opt.hours) {
+			if (opt.enabled && opt.minutes > 0 && TimeManager.Instance?.RegularMinutesRemaining < opt.minutes) {
 				opt.enabled = false;
-				opt.disabledReason = "Not enough hours left today.";
+				opt.disabledReason = "Not enough time left today.";
 			}
 		return opts;
 	}
@@ -622,6 +689,10 @@ public partial class PlayerDesk {
 			subLabel = "An unknown. You won't know what you've got until the first date." });
 	}
 
+	/// <summary>Where a free musician lives: their own town, else their last act's.</summary>
+	private static string PoolRegion(PooledPerson p) => ScenePlaceRegistry.Get(p.person.geography?.basePlaceId)?.MarketRegionId
+		?? RegionalAudience.HomeRegionId(ArtistManager.Instance?.GetArtist(p.lastArtistId)) ?? SceneRegionAdapter.ToId(p.homeRegion);
+
 	public IEnumerable<PooledPerson> PoolCandidatesFor(SimulatedArtist a, MusicianRole role, bool lead, int count) {
 		var list = new List<PooledPerson>();
 		var seen = new HashSet<string>();
@@ -629,7 +700,7 @@ public partial class PlayerDesk {
 			PooledPerson p = PersonPool.Ordered().Where(x => !seen.Contains(x.person.personId))
 				.Where(x => x.person.lifeState == MemberLifeState.Active && x.lastArtistId != a.artistId && SceneSourceService.CanJoinFromPool(x.person, a))
 				.OrderByDescending(x => (lead ? (MemberAxesService.IsSinger(x.person) ? 3f : 0f) : (x.person.primaryRole == role ? 3f : 1f)) +
-					(x.homeRegion == a.homeRegion ? 1f : 0f) + ContactNetworkService.HiringScore(x.person, a) + x.person.technicalSkill)
+					(PoolRegion(x) == RegionalAudience.HomeRegionId(a) ? 1f : 0f) + ContactNetworkService.HiringScore(x.person, a) + x.person.technicalSkill)
 				.ThenBy(x => x.person.personId, StringComparer.Ordinal).FirstOrDefault();
 			if (p == null) break;
 			seen.Add(p.person.personId);
@@ -705,10 +776,11 @@ public partial class PlayerDesk {
 	public void ChooseBandVerb(BandRoomLive live, BandOption option, out string message) {
 		message = "";
 		if (live == null || live.stage != CallStage.Open || option == null || !option.enabled) return;
-		if (option.hours > 0) {
-			if (!Require(option.hours, out message)) return;
-			Spend(option.hours);
+		if (option.minutes > 0) {
+			if (!RequireMinutes(option.minutes, out message)) return;
+			SpendMinutes(option.minutes);
 		}
+		if (option.matter != MatterMove.None) { PlayMatterMove(live, option, out message); return; }
 		live.Say(RolodexSceneBeat.PlayerPitch, option.label, isPlayer: true);
 		live.pendingVerb = option.verb;
 		live.pendingTarget = option.targetPersonId;
@@ -840,10 +912,12 @@ public partial class PlayerDesk {
 				}
 				break;
 			case BandVerb.GiveThemASong:
+				if (promisedCredit.TryGetValue(a.artistId, out string before) && before != m.personId) PassOver(a, before, m.personId, null);
 				promisedCredit[a.artistId] = m.personId;
 				Relieve(edge, 0.15f, StrainCause.CreditAndMoney);
 				AddTrust(m, 0.08f);
-				after.Add($"{m.firstName}'s name goes on the next original you cut for {a.stageName}.");
+				after.Add(WriterSongStock.Enabled ? $"The next original you cut for {a.stageName} is one of {m.firstName}'s."
+					: $"{m.firstName}'s name goes on the next original you cut for {a.stageName}.");
 				break;
 			case BandVerb.PayThem: {
 				float pay = PayAmount(a);
@@ -916,10 +990,14 @@ public partial class PlayerDesk {
 				break;
 			case BandVerb.DryOut: {
 				Musician who = t ?? m;
-				bool refuses = BandLife.Unit($"bandroom|{live.visit.visitId}|dryout") < (1f - who.reliability) * who.ego * 1.5f;
+				// Said out loud, it is easier to go.
+				bool admitted = matters.Find(KnownFact.You, who.personId, FactAbout.Using, FactRoute.Admitted) != null;
+				bool refuses = BandLife.Unit($"bandroom|{live.visit.visitId}|dryout") < (1f - who.reliability) * who.ego * (admitted ? 0.5f : ManagerPushes(a, who));
+				ManagerSeesYouAct(who);
 				if (refuses) { AddTrust(who, -0.05f); after.Add($"{who.firstName} won't go. \"I'm fine,\" {(who.isMale ? "he" : "she")} says. {(who.isMale ? "He" : "She")} isn't."); }
 				else {
 					who.substanceLoad = Mathf.Max(0f, who.substanceLoad - 0.30f);
+					knewAndHid.Remove(SubstanceKey(who.personId));   // you did something about it
 					RoadBooking b = BookingFor(a);
 					b.DryingOutPersonId = who.personId; b.DryOutUntilWeek = ChartWeekNow + 8;
 					a.momentum *= 0.85f;
@@ -929,20 +1007,29 @@ public partial class PlayerDesk {
 				break;
 			}
 			case BandVerb.LookAway:
-				knewAndHid.Add("substance|" + m.personId);
-				after.Add("You say nothing. The record's selling.");
+				knewAndHid.Add(SubstanceKey(m.personId));
+				after.Add(c.visit.kind == BandVisitKind.MatterConfront ? "You let it lie, and you both know you did." : "You say nothing. You know, and you've decided to.");
 				break;
 			case BandVerb.TellAboutAffair:
 				if (c.secretAffair != null) {
-					BandLifeService.DiscoverAffair(a, c.secretAffair, year);
+					RevealAffair(a, c.secretAffair, t);
 					AddTrust(t, 0.15f);
 					after.Add($"You tell {t?.firstName}. It's the worst conversation you've had in this office.");
 				}
 				break;
 			case BandVerb.KeepQuiet:
 				if (c.secretAffair != null) knewAndHid.Add(AffairKey(c.secretAffair.personA, c.secretAffair.personB));
-				after.Add("You keep it to yourself. For now it's just yours to carry.");
+				after.Add(c.visit.kind == BandVisitKind.MatterConfront ? $"You leave it with {m.firstName}. Now two of you are keeping it." : "You keep it to yourself. For now it's just yours to carry.");
 				break;
+			case BandVerb.KeepApart when c.visit.kind == BandVisitKind.MatterConfront: {
+				float chance = (matters.Find(KnownFact.You, m.personId, FactAbout.Affair, FactRoute.Admitted) != null ? 0.60f : 0.25f) + 0.30f * m.loyalty;
+				if (c.secretAffair != null && BandLife.Chance($"bandroom|{live.visit.visitId}|stop", chance)) {
+					EndAffair(c.secretAffair);
+					matters.Close(m.personId, FactAbout.Affair);
+					after.Add($"{m.firstName} says it's finished, and it is.");
+				} else after.Add($"{m.firstName} says it's finished. You'd like to believe it.");
+				break;
+			}
 			case BandVerb.KeepApart:
 				if (c.secretAffair != null && BandLife.Chance($"bandroom|{live.visit.visitId}|apart", 0.5f)) {
 					a.relations?.Remove(c.secretAffair);
@@ -1052,6 +1139,7 @@ public partial class PlayerDesk {
 			or BandVerb.Congratulate or BandVerb.ExerciseOption or BandVerb.LetThemGo or BandVerb.Fire or BandVerb.PutOnIce))
 			live.Say(RolodexSceneBeat.Exit, BandRoomFragments.Pick(RolodexSceneBeat.Exit, c, verb.ToString()));
 		Note($"BAND ROOM — {a.stageName}: {after.FirstOrDefault() ?? verb.ToString()}");
+		SettleOtherMatter(live.visit);
 		FinishVisit(live);
 		message = after.FirstOrDefault() ?? "";
 	}
@@ -1109,10 +1197,10 @@ public partial class PlayerDesk {
 			message = SawyerResidencyRefusal(room, a.artistId, nights);
 			if (message != null) return false;
 		}
-		int hours = askForResidency ? BookerPitchHours : 1;
-		if (!Require(hours, out message)) return false;
+		int minutes = askForResidency ? BookerPitchMinutes : 20;
+		if (!RequireMinutes(minutes, out message)) return false;
 		roadBookings[a.artistId] = b;
-		Spend(hours);
+		SpendMinutes(minutes);
 		if (askForResidency) {
 			int shows = LocalSceneRoomService.ShowsAt(room.Id, a.artistId);
 			if (GameRandom.Randf() >= Mathf.Max(0.05f, BookerAcceptChance(a, shows) - BackerRoomPenalty(room.Id)) * ResidencyAskFactor) {
@@ -1186,7 +1274,7 @@ public partial class PlayerDesk {
 		}
 		if (room == null) { message = sawyerRefusal ?? $"{known[0].Room.ContactName} already said no to a run for {a.stageName}. Let them play the room again first."; return false; }
 		if (LocalScenePersistenceService.SceneIdFor(CurrentCityId) != room.PlaceId) { message = $"You have to be in town to see the booker at {room.Name}."; return false; }
-		if (clock.CurrentHour < BookerFromHour || clock.CurrentHour >= room.CloseHour) {
+		if (clock.CurrentHour < BookerFromHour || clock.CurrentHour >= RoomCloseHour(room)) {
 			message = $"{room.ContactName} is in from {BookerFromHour - 12} p.m. until {room.Name} closes."; return false;
 		}
 		message = null;
@@ -1416,7 +1504,9 @@ public partial class PlayerDesk {
 		StageGermainCredit(a, o);
 		if (o.PersonIds.Count == 0 && o.LabelCutInShare <= 0f && o.OutsiderShare <= 0f) return null;
 		o.OnApplied = () => {
-			if (o.PromiseConsumed) promisedCredit.Remove(a.artistId);
+			if (o.PromiseConsumed) {
+				if (promisedCredit.Remove(a.artistId, out string kept) && o.SongId != null && o.CreditedPersonIds.Contains(kept)) keptCredit[kept] = o.SongId;
+			}
 			SettleGermainCredit(a, o);
 			if (o.LabelCutInShare > 0f) {
 				labelCutInSongsLeft[a.artistId] = left - 1;
@@ -1451,7 +1541,37 @@ public partial class PlayerDesk {
 	}
 
 	public int CutInSongsLeft(string artistId) => artistId != null && labelCutInSongsLeft.TryGetValue(artistId, out int n) ? n : 0;
+	/// <summary>What promising them the next song means, and who it takes it from.</summary>
+	private string SongPromiseTerms(SimulatedArtist a, Musician m) =>
+		(WriterSongStock.Enabled ? "The next original you cut has to be one of theirs. If it isn't, they'll find out." +
+			(WriterSongStock.ActBook(a).Any(s => s.Writers.Contains(m.personId)) ? "" : " They've nothing finished yet.") : "Their name goes on the next original you cut. It has to fit.") +
+		(PromisedCreditFor(a.artistId) is { } held && held != m.personId && FindPerson(a, held) is { } other ? $" You've already promised it to {other.firstName}." : "");
 	public string PromisedCreditFor(string artistId) => artistId != null && promisedCredit.TryGetValue(artistId, out string p) ? p : null;
+
+	/// <summary>The one time a member mentions a credit you promised and kept: after the record carrying it is out, on a visit
+	/// where they are asking for something, not while they are angry. Saying it uses it up.</summary>
+	internal string TakeKeptCreditLine(BandVisitKind kind, Musician member) {
+		if (member == null || kind is not (BandVisitKind.Request or BandVisitKind.FirstHit) || !keptCredit.TryGetValue(member.personId, out string songId)) return null;
+		Record rec = ReleasedRecords.Select(r => r?.baseRecord).FirstOrDefault(r => r != null && (r.songId == songId || r.bSideSongId == songId));
+		string line = BandCreditCallbackLine(member, rec?.recordId);
+		if (line != null) keptCredit.Remove(member.personId);
+		return line;
+	}
+
+	/// <summary>Honest callback line once a promised song credit actually lands on a released single.
+	/// Returns null while the credit hasn't landed.</summary>
+	internal string BandCreditCallbackLine(Musician member, string recordId) {
+		if (member == null || string.IsNullOrEmpty(recordId)) return null;
+		var rec = ChartManager.Instance?.GetRecordRuntimeData(recordId)?.baseRecord;
+		if (rec == null) return null;
+		bool onASide = (rec.songwriterIds != null && rec.songwriterIds.Contains(member.personId))
+			|| (!string.IsNullOrEmpty(rec.songId) && CompositionCatalogService.GetSong(rec.songId)?.credits?.Any(c => c.writerId == member.personId) == true);
+		bool onBSide = !string.IsNullOrEmpty(rec.bSideSongId)
+			&& CompositionCatalogService.GetSong(rec.bSideSongId)?.credits?.Any(c => c.writerId == member.personId) == true;
+		if (onASide) return "Didn't even have to turn it over.";
+		if (onBSide) return "I keep turning it over.";
+		return null;
+	}
 
 	/// <summary>Sign a departing member's solo act under the leaving-member clause: the paper already says so,
 	/// so it's the baseline terms with no negotiation and the label's usual advance.</summary>
@@ -1550,6 +1670,8 @@ public partial class PlayerDesk {
 		PromisedCredit = new Dictionary<string, string>(promisedCredit),
 		CutInSongsLeft = new Dictionary<string, int>(labelCutInSongsLeft),
 		KnewAndHid = knewAndHid.ToList(),
+		KeptCredit = new Dictionary<string, string>(keptCredit),
+		Matters = matters,
 		RequestCooldown = new Dictionary<string, int>(requestCooldownWeek),
 		SessionPlayers = sessionPlayers.Values.ToList(),
 		WritingSessions = writingSessions.Select(w => new WritingSessionSaveData {
@@ -1579,7 +1701,7 @@ public partial class PlayerDesk {
 
 	private void RestoreBandRoom(BandRoomSaveData s) {
 		bandVisits.Clear(); memberTrust.Clear(); roadBookings.Clear(); promisedCredit.Clear(); labelCutInSongsLeft.Clear();
-		knewAndHid.Clear(); requestCooldownWeek.Clear(); sessionPlayers.Clear(); writingSessions.Clear();
+		knewAndHid.Clear(); keptCredit.Clear(); requestCooldownWeek.Clear(); sessionPlayers.Clear(); writingSessions.Clear();
 		musicianWorkDay = s?.WorkDay ?? -1;
 		rehearsalWeeks.Clear(); lessons.Clear(); sessionWork.Clear(); remarks.Clear();
 		tours.Clear(); liveSongs.Clear(); townNights.Clear(); shortedBy.Clear(); townCircuit.Clear(); roadLoans.Clear(); promoters.Clear();
@@ -1602,16 +1724,19 @@ public partial class PlayerDesk {
 		rehearsalWeeks.AddRange(s?.RehearsalWeeks ?? new List<RehearsalWeek>());
 		lessons.AddRange(s?.Lessons ?? new List<MemberArrangement>());
 		sessionWork.AddRange(s?.SessionWork ?? new List<MemberArrangement>());
+		matters = s?.Matters ?? new MatterLedger();
 		ActiveVisit = null;
 		// A v3 save's acts start counting this year's evidence from now, not from 1960.
 		BandLifeService.BaselineSnapshots(Roster);
 		if (s == null) return;
 		bandVisits.AddRange(s.Visits ?? new List<BandVisit>());
+		foreach (BandVisit v in bandVisits) v.said ??= new();
 		foreach (var kv in s.Trust ?? new Dictionary<string, float>()) memberTrust[kv.Key] = kv.Value;
 		foreach (RoadBooking b in s.Bookings ?? new List<RoadBooking>()) if (b?.ArtistId != null) roadBookings[b.ArtistId] = b;
 		foreach (var kv in s.PromisedCredit ?? new Dictionary<string, string>()) promisedCredit[kv.Key] = kv.Value;
 		foreach (var kv in s.CutInSongsLeft ?? new Dictionary<string, int>()) labelCutInSongsLeft[kv.Key] = kv.Value;
 		foreach (string k in s.KnewAndHid ?? new List<string>()) knewAndHid.Add(k);
+		foreach (var kv in s.KeptCredit ?? new Dictionary<string, string>()) keptCredit[kv.Key] = kv.Value;
 		foreach (var kv in s.RequestCooldown ?? new Dictionary<string, int>()) requestCooldownWeek[kv.Key] = kv.Value;
 		foreach (SessionPlayerBooking b in s.SessionPlayers ?? new List<SessionPlayerBooking>()) if (b?.ArtistId != null) sessionPlayers[b.ArtistId] = b;
 		foreach (WritingSessionSaveData w in s.WritingSessions ?? new List<WritingSessionSaveData>())
@@ -1629,6 +1754,8 @@ public sealed class BandRoomSaveData {
 	public Dictionary<string, string> PromisedCredit { get; set; } = new();
 	public Dictionary<string, int> CutInSongsLeft { get; set; } = new();
 	public List<string> KnewAndHid { get; set; } = new();
+	public Dictionary<string, string> KeptCredit { get; set; } = new();
+	public MatterLedger Matters { get; set; } = new();
 	public Dictionary<string, int> RequestCooldown { get; set; } = new();
 	public List<PlayerDesk.SessionPlayerBooking> SessionPlayers { get; set; } = new();
 	public List<WritingSessionSaveData> WritingSessions { get; set; } = new();

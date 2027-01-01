@@ -44,12 +44,61 @@ public partial class GroupLineUpChecks : Node {
 			var vocal = groups.Where(a => a.type == ArtistType.VocalGroup).ToList();
 			Check(vocal.Count(a => a.members.Select(m => m.isMale).Distinct().Count() > 1) < vocal.Count * .3f, "most vocal groups are one sex");
 
+			if (PeriodLineUps.Enabled) PeriodChecks();
 			GD.Print($"GroupLineUpChecks: {checks} checks passed");
 			GetTree().Quit(0);
 		} catch (Exception e) {
 			GD.PrintErr(e.ToString());
 			GetTree().Quit(1);
 		}
+	}
+
+	/// <summary>--period-line-ups and --women-by-genre, on acts formed in 1961 and in 1966.</summary>
+	private void PeriodChecks() {
+		var early = ArtistManager.GenerateRuntimeArtistsForProbe(1961, 2002, 9000);
+		var late = ArtistManager.GenerateRuntimeArtistsForProbe(1966, 2002, 6000);
+		static float Share(IReadOnlyCollection<SimulatedArtist> of, Func<SimulatedArtist, bool> f) => of.Count == 0 ? 0f : of.Count(f) / (float)of.Count;
+		static bool Plays(SimulatedArtist a, MusicianRole role) => a.members.Any(m => m.primaryRole == role);
+		List<SimulatedArtist> Of(IReadOnlyList<SimulatedArtist> acts, ArtistType type, params Genre[] genres) =>
+			acts.Where(a => a.type == type && genres.Contains(a.primaryGenre)).ToList();
+
+		var rock = Of(early, ArtistType.Band, Genre.RockAndRoll); var surf = Of(early, ArtistType.Band, Genre.SurfRock);
+		GD.Print($"  bands that only play, 1961: surf {Share(surf, a => a.instrumentalPerformance):P0} of {surf.Count}, rock and roll {Share(rock, a => a.instrumentalPerformance):P0} of {rock.Count}");
+		Check(surf.Count > 20 && Share(surf, a => a.instrumentalPerformance) is > .35f and < .85f, "about half the surf bands only play");
+		Check(rock.Count > 100 && Share(rock, a => a.instrumentalPerformance) is > .14f and < .32f, "some rock and roll bands only play");
+		Check(rock.Concat(surf).All(a => a.instrumentalPerformance == a.members.All(m => !m.isLeadVocalist)), "a band that only plays has no lead singer");
+		foreach (var a in surf.Where(a => a.instrumentalPerformance).Take(5)) GD.Print($"    {a.stageName}: {string.Join(", ", a.members.Select(m => m.primaryRole))}");
+
+		float organ61 = Share(Of(early, ArtistType.Band, Genre.RockAndRoll, Genre.TeenPop), a => Plays(a, MusicianRole.Organ));
+		float organ66 = Share(Of(late, ArtistType.Band, Genre.RockAndRoll, Genre.TeenPop, Genre.GarageRock), a => Plays(a, MusicianRole.Organ));
+		GD.Print($"  rock and pop bands with an organ: {organ61:P0} formed in 1961, {organ66:P0} in 1966");
+		Check(organ61 < .12f && organ66 > .18f, "the combo organ comes in with the middle sixties");
+
+		var classical = early.Concat(late).Where(a => a.primaryGenre == Genre.Classical && a.members.Count == 1 && a.type != ArtistType.Orchestra).ToList();
+		GD.Print($"  classical soloists who play: {Share(classical, a => a.instrumentalPerformance):P0} of {classical.Count}");
+		Check(classical.Count < 15 || Share(classical, a => a.instrumentalPerformance) > .4f, "most classical soloists play");
+
+		static int Span(SimulatedArtist a) => a.members.Max(m => m.birthYear) - a.members.Min(m => m.birthYear);
+		var groups = early.Where(a => a.members.Count == 4).ToList();
+		var young = groups.Where(a => a.primaryGenre is Genre.SurfRock or Genre.DooWop or Genre.TeenPop).ToList();
+		GD.Print($"  four-pieces ten years or more apart: {Share(groups, a => Span(a) >= 10):P0}; surf, doo-wop and teen pop {Share(young, a => Span(a) >= 10):P0}, " +
+			$"with someone under 18 {Share(young, a => a.members.Any(m => 1961 - m.birthYear < 18)):P0}, leader 27 or more {Share(young, a => 1961 - a.members[0].birthYear >= 27):P0}");
+		Check(Share(groups, a => Span(a) >= 10) < .25f && Share(young, a => Span(a) >= 10) < .08f, "bandmates are about one age");
+		Check(Share(young, a => 1961 - a.members[0].birthYear >= 27) < .02f, "young groups are young");
+		Check(early.All(a => a.members.All(m => 1961 - m.birthYear >= 14)), "nobody is a child");
+
+		var mixed = early.Concat(late).Where(a => a.type == ArtistType.VocalGroup && a.members.Any(m => m.isMale) && a.members.Any(m => !m.isMale)).ToList();
+		float led = Share(mixed, a => a.members.Any(m => m.isLeadVocalist && !m.isMale));
+		GD.Print($"  mixed vocal groups a woman leads: {led:P0} of {mixed.Count}");
+		Check(led is > .4f and < .7f && mixed.All(a => a.members.Count(m => m.isLeadVocalist) == 1), "women lead about half of the mixed vocal groups, one lead each");
+
+		if (!PeriodArtistTypeMix.WomenEnabled) return;
+		foreach (var (genre, low, high) in new[] { (Genre.Country, .08f, .22f), (Genre.Jazz, .08f, .30f), (Genre.LatinPop, .03f, .18f) })
+			foreach (int year in new[] { 1960, 1963, 1966 }) {
+				float[] p = LocalTypeMix.Chart(genre, year);
+				GD.Print($"  {genre} {year}: women {p[1] / (p[0] + p[1]):P0} of soloists, {p[1]:P0} of acts");
+				Check(p[1] / (p[0] + p[1]) >= low && p[1] / (p[0] + p[1]) <= high, $"{genre} {year}: the soloists' split is near the source");
+			}
 	}
 
 	private static void Report(string title, IReadOnlyList<SimulatedArtist> acts) {

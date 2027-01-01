@@ -173,7 +173,7 @@ public partial class UIManager {
 	private static void GlowOnHover(Button button) {
 		button.AddThemeStyleboxOverride("hover", new StyleBoxEmpty());
 		button.AddThemeStyleboxOverride("pressed", new StyleBoxEmpty());
-		var glow = new HotspotGlow(0.22f) { Name = "HoverGlow", Visible = false };
+		var glow = new HotspotGlow(0.14f) { Name = "HoverGlow", Visible = false };
 		button.AddChild(glow);
 		button.MouseEntered += () => glow.Visible = true;
 		button.MouseExited += () => glow.Visible = false;
@@ -212,6 +212,47 @@ public partial class UIManager {
 			officeDoor.TooltipText = roomLabels[officeDoor].Text;
 		}
 		UpdateConvictionPull(desk);
+		UpdateAwayCard(desk, available);
+	}
+
+	// Out of town the painted room is only where the papers are read: say so, and keep the way home on it.
+	private PanelContainer awayCard;
+	private Label awayText;
+	private Button awayHome;
+
+	private void UpdateAwayCard(PlayerDesk desk, bool available) {
+		bool away = available && desk is { AtHome: false };
+		if (!away) { awayCard?.Hide(); return; }
+		if (awayCard == null) {
+			awayCard = new PanelContainer { Name = "AwayCard", ZIndex = 5, Theme = PaperTheme.Build() };
+			awayCard.SetAnchorsPreset(Control.LayoutPreset.CenterTop);
+			awayCard.GrowHorizontal = Control.GrowDirection.Both;
+			awayCard.OffsetTop = 14;
+			var sheet = PaperStyleBox.Sheet(new Color("ead9b0"), 18, 10, 6, new Color("8c6f38"));
+			sheet.BorderWidth = 2; sheet.ShadowAlpha = .4f;
+			awayCard.AddThemeStyleboxOverride("panel", sheet);
+			var row = new HBoxContainer();
+			row.AddThemeConstantOverride("separation", 18);
+			awayCard.AddChild(row);
+			awayText = new Label { SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+			awayText.AddThemeFontSizeOverride("font_size", 18);
+			awayText.AddThemeColorOverride("font_color", new Color("2b2115"));
+			row.AddChild(awayText);
+			awayHome = new Button { CustomMinimumSize = new Vector2(170, 40) };
+			awayHome.Pressed += () => {
+				if (!DeskCovered() && !PaperModal.IsOpen) OpenDoorDestination(() => deskPanel.HeadHome());
+			};
+			row.AddChild(awayHome);
+			AddChild(awayCard);
+		}
+		string town = desk.CurrentCity?.name ?? "town";
+		awayText.Text = $"YOU'RE IN {town.ToUpperInvariant()}  ·  the office is back in {desk.Label.headquartersCity}";
+		int hours = desk.TravelQuote(desk.CurrentCityId, desk.Label.homeCityId).Hours;
+		awayHome.Text = $"{(desk.ActiveMode == PlayerDesk.TransportMode.Car ? "DRIVE" : desk.ActiveMode == PlayerDesk.TransportMode.Bus ? "BUS" : "CAB")} HOME ({hours}h)";
+		awayCard.Show();
+		// Centred by hand: a container that grew after it was anchored hangs off to one side.
+		var card = awayCard.GetCombinedMinimumSize();
+		awayCard.OffsetLeft = -card.X / 2f; awayCard.OffsetRight = card.X / 2f;
 	}
 
 	private static string OfficeNextAction(PlayerDesk desk) => desk.FirstWeekCurrent switch {
@@ -222,6 +263,8 @@ public partial class UIManager {
 		FirstWeekStep.Record => "Choose Studio at the door to set up your first record.",
 		FirstWeekStep.Cut when desk.FirstWeekStudioOvernight => "Right-click the calendar to turn in. The studio is booked again tomorrow.",
 		FirstWeekStep.Cut when desk.Session != null => "Go back to the studio and print the sides.",
+		FirstWeekStep.Cut when desk.FirstWeekMaterialInFlight => "Right-click the calendar to turn in while they work up the new song.",
+		FirstWeekStep.Cut when desk.FirstWeekNeedsMaterial => "Open the roster and manage the act to teach a cover or commission a song.",
 		FirstWeekStep.Cut => "Choose Studio at the door to cut the flip.",
 		FirstWeekStep.Press or FirstWeekStep.Date when !desk.AtHome => "Drive home before doing the plant paperwork.",
 		FirstWeekStep.Press when desk.FirstWeekPressShort => "Open the books and look at the cash options.",
@@ -237,10 +280,12 @@ public partial class UIManager {
 			FirstWeekStep.Hear or FirstWeekStep.Ask => officeDoor,
 			FirstWeekStep.Answer when desk.FirstWeekVisitLater => officeWait,
 			FirstWeekStep.Answer when desk.FirstWeekVisitToday || desk.FirstWeekVisit is { Minute: null } => officeBook,
-			FirstWeekStep.Answer when desk.FirstWeekNeedsAnotherAct || desk.FirstWeekHearAgainId != null => officeDoor,
+			FirstWeekStep.Answer when desk.FirstWeekNeedsAnotherAct || desk.FirstWeekTheirSetId != null || desk.FirstWeekObjectionId != null || desk.FirstWeekRehearsal != null => officeDoor,
 			FirstWeekStep.Answer => calendarButton,
 			FirstWeekStep.Record or FirstWeekStep.Cut when desk.FirstWeekStudioTomorrow => calendarButton,
 			FirstWeekStep.Cut when desk.FirstWeekStudioOvernight => calendarButton,
+			FirstWeekStep.Cut when desk.FirstWeekMaterialInFlight => calendarButton,
+			FirstWeekStep.Cut when desk.FirstWeekNeedsMaterial => propByTab.GetValueOrDefault("ROSTER") ?? officeDoor,
 			FirstWeekStep.Press or FirstWeekStep.Date when !desk.AtHome => officeDoor,
 			FirstWeekStep.Press when desk.FirstWeekPressShort => deskProps.FirstOrDefault(p => p.Name.ToString().StartsWith("PropBOOKS", StringComparison.Ordinal)),
 			FirstWeekStep.Date when desk.FirstWeekDateTomorrow => calendarButton,

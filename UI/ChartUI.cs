@@ -23,7 +23,7 @@ public partial class ChartUI : Control
 	private int currentPage = 0;
 	private const int ITEMS_PER_PAGE = 30;
 
-	// The trade sheet prints several lists; the tabs on its right edge choose which one is on the page.
+	// The trade sheet prints several lists; the tabs below the masthead choose which one is on the page.
 	private TradeChartKind kind = TradeChartKind.Hot100;
 	private string regionId;
 	// --town-charts: the town whose survey is on the page, and its chips (rebuilt as the player learns of new towns).
@@ -31,21 +31,16 @@ public partial class ChartUI : Control
 	private HBoxContainer townRow;
 	private TradeChartView view = new();
 	private readonly Dictionary<TradeChartKind, Button> tabButtons = new();
+	private ChartManager subscribedManager;
 	private readonly Dictionary<string, Button> regionButtons = new();
 	private HBoxContainer regionRow;
 	private Label titleLabel, noteLabel;
 
-	private static readonly Dictionary<TradeChartKind, Color> TabInk = new() {
-		{ TradeChartKind.Hot100, new Color("1b2a52") },        // navy: the flagship
-		{ TradeChartKind.TopLps, new Color("5a2d4a") },        // plum
-		{ TradeChartKind.RnB, new Color("8f2a22") },           // oxblood
-		{ TradeChartKind.Country, new Color("8a5a1c") },       // saddle brown
-		{ TradeChartKind.EasyListening, new Color("4f5c2c") }, // olive
-		{ TradeChartKind.RegionalCounter, new Color("446269") },
-		{ TradeChartKind.Regional, new Color("2f5560") },      // slate teal
-		{ TradeChartKind.TownSurvey, new Color("3d4f6b") },
-		{ TradeChartKind.Breakouts, new Color("7a4a2a") },
-	};
+	private Label folio, legend, section;
+	private ColorRect divider;
+	private TradeChartKind? headingKind;
+	private readonly List<ColorRect> heads = new();
+	private static readonly Color PressInk = new("193448");
 
 	public override void _Ready()
 	{
@@ -56,7 +51,7 @@ public partial class ChartUI : Control
 			paper.AddThemeStyleboxOverride("panel", sheet);
 		}
 		titleLabel = GetNodeOrNull<Label>("ChartTitle");
-		if (titleLabel != null) titleLabel.AddThemeFontOverride("font", PaperTheme.SansBold);
+		ComposeSheet();
 		BuildTabs();
 		BuildRegionRow();
 		BuildNoteLabel();
@@ -68,10 +63,7 @@ public partial class ChartUI : Control
 			detailPanel.OnViewLabelClicked += HandleViewLabel;
 		}
 
-		if (ChartManager.Instance != null) {
-			ChartManager.Instance.OnChartCalculated += UpdateDisplay;
-			ChartManager.Instance.OnAlbumChartCalculated += UpdateDisplay;
-		}
+		ConnectChartManager();
 
 		if (slots != null)
 		{
@@ -88,10 +80,7 @@ public partial class ChartUI : Control
 			detailPanel.OnViewArtistClicked -= HandleViewArtist;
 			detailPanel.OnViewLabelClicked -= HandleViewLabel;
 		}
-		if (ChartManager.Instance != null) {
-			ChartManager.Instance.OnChartCalculated -= UpdateDisplay;
-			ChartManager.Instance.OnAlbumChartCalculated -= UpdateDisplay;
-		}
+		DisconnectChartManager();
 
 		if (slots != null)
 		{
@@ -102,12 +91,11 @@ public partial class ChartUI : Control
 		}
 	}
 
-	private void HandleViewArtist(RecordRuntimeData record) => UIManager.Instance?.OpenArtist(record?.baseRecord?.artistId, record?.baseRecord?.isPlayerOwned ?? false);
+	private void HandleViewArtist(RecordRuntimeData record) => UIManager.Instance?.OpenArtist(record?.baseRecord?.artistId);
 	private void HandleViewLabel(RecordRuntimeData record) => UIManager.Instance?.OpenLabel(record?.baseRecord?.labelId);
 
 	private void HandleEntryClicked(RecordRuntimeData record)
 	{
-		GD.Print($"Entry clicked: {record?.baseRecord?.title ?? "NULL"}");
 
 		if (detailPanel != null && record != null)
 		{
@@ -115,7 +103,7 @@ public partial class ChartUI : Control
 			// place, not the record's Hot 100 position (which may be a different number, or none at all).
 			TradeChartRow row = view.ListName == null ? null : view.Rows.FirstOrDefault(r => r.Record == record);
 			if (kind == TradeChartKind.RegionalCounter && row != null) {
-				var regional = TradeCharts.Build(TradeChartKind.Regional, regionId, TimeManager.Instance.CurrentDate);
+				var regional = TradeCharts.Build(TradeChartKind.Regional, regionId, TimeManager.Instance?.CurrentDate ?? GameDate.StartDate);
 				var placing = regional.Rows.FirstOrDefault(candidate => candidate.Record == record);
 				string main = placing == null ? "Outside the Regional Top 30" : $"#{placing.Rank} in the Regional Top 30";
 				row = new TradeChartRow {
@@ -175,6 +163,7 @@ public partial class ChartUI : Control
 
 	private void UpdateDisplay(List<RecordRuntimeData> chartData)
 	{
+		ConnectChartManager();
 		bool isActive = chartPanel != null ? chartPanel.Visible : Visible;
 		if (!isActive) return;
 
@@ -190,16 +179,35 @@ public partial class ChartUI : Control
 		// recompute -- not today's date, which would tick every day the panel is reopened.
 		int startIndex = currentPage * ITEMS_PER_PAGE;
 		int endRank = Math.Min(startIndex + ITEMS_PER_PAGE, count);
-		if (titleLabel != null) titleLabel.Text = view.Title;
-		if (dateHeader != null && ChartManager.Instance != null) {
-			string week = $"WEEK ENDING {ChartManager.Instance.ChartWeekEndingDate.ToLongString().ToUpperInvariant()}";
-			dateHeader.Text = count == 0 ? week : $"{week}   •   {view.Noun} #{startIndex + 1}–#{endRank}";
-			if (kind is TradeChartKind.Regional or TradeChartKind.RegionalCounter)
-				dateHeader.Text += $"   •   {count} LISTED   •   NEXT ISSUE {today.AddDays(today.DaysUntilFriday).ToShortString().ToUpperInvariant()} AT DAY-END";
+		bool regional = kind is TradeChartKind.Regional or TradeChartKind.RegionalCounter;
+		bool alternate = view.ListName != null;
+		titleLabel.Text = regional ? (kind == TradeChartKind.Regional ? "Regional Action" : "Counter Sales") :
+			kind == TradeChartKind.Hot100 ? "Hot 100" : kind == TradeChartKind.TopLps ? "Top LPs" :
+			kind == TradeChartKind.TownSurvey ? "Town Survey" : view.ListName;
+		section.Text = regional ? ChartManager.Instance?.GetRegionById(regionId)?.regionName?.ToUpperInvariant() ?? "REGIONAL" :
+			kind == TradeChartKind.TopLps ? "NATIONAL ALBUMS" :
+			kind == TradeChartKind.TownSurvey ? DistanceModel.GetCityById(townId)?.name?.ToUpperInvariant() ?? "THE TOWNS" :
+			kind == TradeChartKind.Breakouts ? "NOT YET ON THE HOT 100" : alternate ? "SINGLES BY SALES" : "NATIONAL SINGLES";
+		dateHeader.Text = ChartManager.Instance?.ChartWeekEndingDate.ToLongString() ?? "";
+		folio.Text = count == 0 ? "NO LISTINGS" : $"#{startIndex + 1}–{endRank}   /   {count}     •     PAGE {currentPage + 1} OF {pages}";
+		legend.Text = regional ? $"Next issue at day-end, {today.AddDays(today.DaysUntilFriday).ToShortString()}    •    U.S. and U.S. PK show Hot 100 position and peak" :
+			kind == TradeChartKind.TownSurvey ? "One town's own list     •     U.S. and U.S. PK show Hot 100 position and peak" :
+			kind == TradeChartKind.Breakouts ? "Highest on any one town's list     •     None has reached the Hot 100" :
+			alternate ? "Ranked by weekly sales     •     U.S. and U.S. PK show Hot 100 position and peak" :
+			"●   Bullet     •     LAST   Previous issue     •     PEAK   Highest position     •     WKS   Weeks on chart";
+		if (headingKind != kind) {
+			foreach (var head in heads) {
+				foreach (var child in head.GetChildren()) { head.RemoveChild(child); child.QueueFree(); }
+				ChartEntryUI.Head(head, alternate, regional);
+			}
+			headingKind = kind;
 		}
-		if (noteLabel != null) { noteLabel.Text = view.Note ?? ""; noteLabel.Visible = count == 0 && !string.IsNullOrEmpty(view.Note); }
+		if (noteLabel != null) {
+			noteLabel.Text = view.Note ?? "NO RECORDS LISTED THIS WEEK.";
+			noteLabel.Visible = count == 0;
+		}
+		divider.Visible = count > 0;
 
-		bool alternate = kind != TradeChartKind.Hot100 && kind != TradeChartKind.TopLps;
 		for (int i = 0; i < slots.Length; i++)
 		{
 			int rowIndex = startIndex + i;
@@ -208,7 +216,7 @@ public partial class ChartUI : Control
 			{
 				TradeChartRow row = view.Rows[rowIndex];
 				slots[i].Visible = true;
-				slots[i].Populate(row.Record, row.Rank, row.LastRank, alternate, row.Mark);
+				slots[i].Populate(row.Record, row.Rank, row.LastRank, alternate, regional, row.Mark);
 			}
 			else
 			{
@@ -221,55 +229,85 @@ public partial class ChartUI : Control
 		RefreshTabs();
 	}
 
-	// ---- the tabs on the sheet's right edge ----------------------------------------------------------
-
-	private void BuildTabs()
-	{
-		var column = new VBoxContainer { Name = "TradeTabs", Position = new Vector2(1478f, 150f) };
-		column.AddThemeConstantOverride("separation", 7);
-		AddChild(column);
-		// Behind the paper, so each tab's inner edge is tucked under the sheet like a binder divider.
-		if (GetNodeOrNull("ChartPaper") is Node paper) MoveChild(column, paper.GetIndex());
-		foreach (TradeChartKind each in Enum.GetValues<TradeChartKind>())
-		{
-			TradeChartKind captured = each;
-			var tab = new Button {
-				Text = TradeCharts.TabName(each), FocusMode = FocusModeEnum.None, Alignment = HorizontalAlignment.Left,
-				SizeFlagsHorizontal = SizeFlags.ShrinkBegin, MouseDefaultCursorShape = CursorShape.PointingHand,
-				TooltipText = each == TradeChartKind.EasyListening ? "First printed July 1961." : ""
-			};
-			tab.Pressed += () => SelectKind(captured);
-			tab.Visible = TownSales.Enabled || each is not (TradeChartKind.TownSurvey or TradeChartKind.Breakouts);
-			column.AddChild(tab);
-			tabButtons[each] = tab;
-		}
-		RefreshTabs();
+	public bool CloseRecord() {
+		if (detailPanel?.IsOpen != true) return false;
+		detailPanel.Close();
+		return true;
 	}
 
-	private void RefreshTabs()
-	{
-		foreach (var pair in tabButtons)
-		{
-			bool open = pair.Key == kind;
-			Color ink = TabInk[pair.Key];
-			Button tab = pair.Value;
-			tab.CustomMinimumSize = new Vector2(open ? 208f : 184f, 46f);
-			var box = new StyleBoxFlat {
-				BgColor = open ? ink : ink.Darkened(0.12f).Lerp(PaperTheme.Ink, 0.18f),
-				BorderColor = new Color("2b2115"), CornerRadiusTopRight = 9, CornerRadiusBottomRight = 9,
-				BorderWidthTop = 2, BorderWidthRight = 2, BorderWidthBottom = 2,
-				ContentMarginLeft = 26, ContentMarginRight = 10, ContentMarginTop = 6, ContentMarginBottom = 6,
-				ShadowColor = new Color(0, 0, 0, 0.35f), ShadowSize = 5, ShadowOffset = new Vector2(2, 3)
-			};
-			foreach (string state in new[] { "normal", "pressed", "disabled", "focus" }) tab.AddThemeStyleboxOverride(state, box);
-			var hover = (StyleBoxFlat)box.Duplicate();
-			hover.BgColor = box.BgColor.Lightened(0.15f);
-			tab.AddThemeStyleboxOverride("hover", hover);
-			tab.AddThemeFontOverride("font", PaperTheme.SansBold);
-			tab.AddThemeFontSizeOverride("font_size", open ? 16 : 14);
-			foreach (string name in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_focus_color" })
-				tab.AddThemeColorOverride(name, new Color("f6ecd0"));
+	private void ComposeSheet() {
+		static void Place(Control control, float x, float y, float width, float height) {
+			control.Scale = Vector2.One;
+			control.Position = new(x, y);
+			control.Size = new(width, height);
 		}
+		ColorRect Block(int x, int y, int w, int h, Color color) {
+			var block = new ColorRect { Color = color, MouseFilter = MouseFilterEnum.Ignore };
+			Place(block, x, y, w, h);
+			AddChild(block);
+			BehindRecordCard(block);
+			return block;
+		}
+		Label Print(int x, int y, int w, int h, Font font, int size, Color ink, string text, HorizontalAlignment align = HorizontalAlignment.Left) {
+			var print = ChartEntryUI.Field(this, x, y, w, h, font, size, ink, text, align);
+			BehindRecordCard(print);
+			return print;
+		}
+		Place(GetNode<Control>("ChartPaper"), 106, 20, 1708, 1040);
+		Block(136, 37, 1648, 4, PressInk);
+		Print(136, 37, 446, 98, PaperTheme.Lettering(LetteringStyle.Didone), 78, PressInk,
+			System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(TradeCharts.TradeName.ToLowerInvariant()));
+		Block(572, 51, 2, 72, PressInk);
+		Place(titleLabel, 594, 47, 706, 82);
+		titleLabel.AddThemeFontOverride("font", PaperTheme.Lettering(LetteringStyle.HeavySlab));
+		titleLabel.AddThemeFontSizeOverride("font_size", 51);
+		titleLabel.AddThemeColorOverride("font_color", PaperTheme.Oxblood);
+		titleLabel.VerticalAlignment = VerticalAlignment.Center;
+		section = Print(1302, 49, 348, 23, PaperTheme.SansBold, 15, PaperTheme.Oxblood, "", HorizontalAlignment.Right);
+		Place(dateHeader, 1302, 90, 348, 34);
+		dateHeader.HorizontalAlignment = HorizontalAlignment.Right;
+		dateHeader.ClipText = true;
+		dateHeader.AddThemeFontOverride("font", PaperTheme.SerifBold);
+		dateHeader.AddThemeFontSizeOverride("font_size", 21);
+		Print(1302, 73, 348, 18, PaperTheme.SansSemiBold, 12, PressInk, "WEEK ENDING", HorizontalAlignment.Right);
+		for (int i = 0; i < 2; i++) {
+			int x = 136 + 836 * i;
+			heads.Add(Block(x, 184, 812, 32, PressInk));
+			Place(GetNode<Control>(i == 0 ? "VBoxContainer" : "VBoxContainer2"), x, 216, 812, 705);
+		}
+		divider = Block(959, 184, 2, 737, new Color(PressInk, .55f));
+		Block(136, 922, 1648, 3, PressInk);
+		legend = Print(137, 928, 1050, 38, PaperTheme.SansSemiBold, 15, PressInk, "");
+		folio = Print(1200, 928, 584, 38, PaperTheme.SansBold, 16, PressInk, "", HorizontalAlignment.Right);
+		Print(136, 981, 950, 42, PaperTheme.SerifItalic, 19, PaperTheme.Fade, "Select a record for its chart history, artist and label.").Name = "ReadingGuide";
+		void ButtonAt(Button button, string text, int x, int y, int w) {
+			button.Text = text;
+			TradePrint.ButtonStyle(button, PressInk, true);
+			Place(button, x, y, w, 44);
+		}
+		ButtonAt(closeButton, "CLOSE  ×", 1681, 65, 103);
+		ButtonAt(prevPageButton, "‹   PREVIOUS", 1486, 979, 142);
+		ButtonAt(nextPageButton, "NEXT   ›", 1642, 979, 142);
+	}
+
+	private void BuildTabs() {
+		var strip = new HBoxContainer { Name = "TradeTabs", Position = new(136, 134), Size = new(1648, 45) };
+		strip.AddThemeConstantOverride("separation", 2);
+		AddChild(strip);
+		BehindRecordCard(strip);
+		foreach (TradeChartKind each in Enum.GetValues<TradeChartKind>()) {
+			var tab = new Button { Text = TradeCharts.TabName(each), SizeFlagsHorizontal = SizeFlags.ExpandFill,
+				Visible = TownSales.Enabled || each is not (TradeChartKind.TownSurvey or TradeChartKind.Breakouts) };
+			tab.Pressed += () => SelectKind(each);
+			strip.AddChild(tab);
+			tabButtons[each] = tab;
+		}
+	}
+
+	private void RefreshTabs() {
+		foreach (var pair in tabButtons)
+			TradePrint.ButtonStyle(pair.Value, PaperTheme.Oxblood, pair.Key == kind);
+		GetNode<Control>("ReadingGuide").Visible = kind is not (TradeChartKind.Regional or TradeChartKind.RegionalCounter or TradeChartKind.TownSurvey);
 		if (regionRow != null) regionRow.Visible = kind is TradeChartKind.Regional or TradeChartKind.RegionalCounter;
 		if (townRow != null) townRow.Visible = kind == TradeChartKind.TownSurvey;
 		foreach (var pair in regionButtons)
@@ -277,7 +315,7 @@ public partial class ChartUI : Control
 			bool open = pair.Key == regionId;
 			Button chip = pair.Value;
 			var box = new StyleBoxFlat {
-				BgColor = open ? TabInk[TradeChartKind.Regional] : new Color("e4d6b0"),
+				BgColor = open ? PressInk : new Color("e4d6b0"),
 				BorderColor = new Color("6a4c29"), CornerRadiusTopLeft = 5, CornerRadiusTopRight = 5, CornerRadiusBottomLeft = 5, CornerRadiusBottomRight = 5,
 				BorderWidthLeft = 1, BorderWidthRight = 1, BorderWidthTop = 1, BorderWidthBottom = 1,
 				ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 5, ContentMarginBottom = 5
@@ -294,7 +332,7 @@ public partial class ChartUI : Control
 		List<string> towns = PlayerDesk.Instance?.ReadableTowns() ?? new List<string>();
 		if (!towns.Contains(townId)) townId = towns.FirstOrDefault();
 		if (townRow != null) { RemoveChild(townRow); townRow.QueueFree(); }
-		townRow = new HBoxContainer { Name = "TownRow", Position = new Vector2(135f, 712f) };
+		townRow = new HBoxContainer { Name = "TownRow", Position = new Vector2(136f, 982f) };
 		townRow.AddThemeConstantOverride("separation", 8);
 		AddChild(townRow);
 		BehindRecordCard(townRow);
@@ -314,7 +352,7 @@ public partial class ChartUI : Control
 	private static void StyleChip(Button chip, bool open)
 	{
 		var box = new StyleBoxFlat {
-			BgColor = open ? TabInk[TradeChartKind.TownSurvey] : new Color("e4d6b0"),
+			BgColor = open ? PressInk : new Color("e4d6b0"),
 			BorderColor = new Color("6a4c29"), CornerRadiusTopLeft = 5, CornerRadiusTopRight = 5, CornerRadiusBottomLeft = 5, CornerRadiusBottomRight = 5,
 			BorderWidthLeft = 1, BorderWidthRight = 1, BorderWidthTop = 1, BorderWidthBottom = 1,
 			ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 5, ContentMarginBottom = 5
@@ -326,7 +364,7 @@ public partial class ChartUI : Control
 
 	private void BuildRegionRow()
 	{
-		regionRow = new HBoxContainer { Name = "RegionRow", Position = new Vector2(135f, 712f), Visible = false };
+		regionRow = new HBoxContainer { Name = "RegionRow", Position = new Vector2(136f, 982f), Visible = false };
 		regionRow.AddThemeConstantOverride("separation", 8);
 		AddChild(regionRow);
 		BehindRecordCard(regionRow);
@@ -335,8 +373,27 @@ public partial class ChartUI : Control
 		heading.AddThemeFontSizeOverride("font_size", 13);
 		heading.AddThemeColorOverride("font_color", PaperTheme.Rust);
 		regionRow.AddChild(heading);
-		if (ChartManager.Instance == null) return;
-		foreach (MarketRegion region in ChartManager.Instance.GetAllRegions())
+	}
+
+	private void DisconnectChartManager()
+	{
+		if (subscribedManager == null) return;
+		subscribedManager.OnChartCalculated -= UpdateDisplay;
+		subscribedManager.OnAlbumChartCalculated -= UpdateDisplay;
+		subscribedManager = null;
+	}
+
+	private void ConnectChartManager()
+	{
+		if (subscribedManager != ChartManager.Instance) {
+			DisconnectChartManager();
+			subscribedManager = ChartManager.Instance;
+			if (subscribedManager == null) return;
+			subscribedManager.OnChartCalculated += UpdateDisplay;
+			subscribedManager.OnAlbumChartCalculated += UpdateDisplay;
+		}
+		if (subscribedManager == null || regionButtons.Count > 0) return;
+		foreach (MarketRegion region in subscribedManager.GetAllRegions())
 		{
 			string id = region.regionId;
 			var chip = new Button { Text = region.regionName, FocusMode = FocusModeEnum.None, MouseDefaultCursorShape = CursorShape.PointingHand };
@@ -351,7 +408,7 @@ public partial class ChartUI : Control
 	private void BuildNoteLabel()
 	{
 		noteLabel = new Label {
-			Name = "TradeNote", Position = new Vector2(135f, 330f), Size = new Vector2(1320f, 60f), Visible = false,
+			Name = "TradeNote", Position = new Vector2(136f, 480f), Size = new Vector2(1648f, 90f), Visible = false,
 			HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore
 		};
 		noteLabel.AddThemeFontOverride("font", PaperTheme.SerifItalic);

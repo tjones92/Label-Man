@@ -21,9 +21,9 @@ public partial class PlayerDeskPanel {
 		if (!desk.CanAskAtTradeRoom(room, recordId)) return;
 		Body($"Talk to {room.ContactName} about selling “{desk.TitleForRecord(recordId)}” at a record table. " +
 			$"The room takes {PlayerDesk.RoomTableCut(room.Kind):P0}.");
-		var ask = Btn($"ASK FOR A TABLE ({PlayerDesk.TableRightsHours}h)");
-		ask.Disabled = time.CurrentHour < PlayerDesk.BookerFromHour || time.CurrentHour >= room.CloseHour;
-		if (ask.Disabled) Body($"{room.ContactName} is in from {Hour12(PlayerDesk.BookerFromHour)} to {Hour12(room.CloseHour)}.");
+		var ask = Btn($"ASK FOR A TABLE ({PlayerDesk.TaskTime(PlayerDesk.TableRightsMinutes)})");
+		ask.Disabled = time.CurrentHour < PlayerDesk.BookerFromHour || time.CurrentHour >= desk.RoomCloseHour(room);
+		if (ask.Disabled) Body($"{room.ContactName} is in from {Hour12(PlayerDesk.BookerFromHour)} to {Hour12(desk.RoomCloseHour(room))}.");
 		ask.Pressed += () => Act(() => {
 			bool ok = desk.AskForTableRights(room.Id, out string message);
 			Say(message, ok);

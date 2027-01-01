@@ -70,7 +70,10 @@ public static class SceneEcosystemChecks {
             var snapshot = JsonSerializer.Deserialize<WorldSaveData>(Json(WorldStateService.Capture()), SaveGameService.TestJsonOptions);
             int count = snapshot.Artists.Count;
             WorldStateService.Apply(JsonSerializer.Deserialize<WorldSaveData>(Json(snapshot), SaveGameService.TestJsonOptions), date, SimulationSeedBootstrap.RequestedSeed);
-            Check(Json(snapshot) == Json(WorldStateService.Capture()), "pending move and program roundtrip");
+            string held = Json(snapshot), restored = Json(WorldStateService.Capture());
+            int differs = held == restored ? -1 : Enumerable.Range(0, Math.Min(held.Length, restored.Length)).FirstOrDefault(i => held[i] != restored[i], Math.Min(held.Length, restored.Length));
+            string Around(string json) => differs < 0 ? "" : json.Substring(Math.Max(0, differs - 300), Math.Min(400, json.Length - Math.Max(0, differs - 300)));
+            Check(differs < 0, "pending move and program roundtrip: " + Around(held) + "\n   restored as: " + Around(restored));
             LocalScenes.Configure(new[] { "--enable-scene-institutions", "--disable-scene-relocation", "--disable-ai-scene-investment" });
             SceneEcosystemService.Advance(LocalSceneRoomService.Date(move.ArrivalDay));
             Check(SceneEcosystemService.Moves.Single().Status == SceneMoveStatus.Planned, "disabling relocation freezes commitments without erasing them");
@@ -150,7 +153,7 @@ public static class SceneEcosystemChecks {
             Check(funded.GroupBy(f => f.RoomId).All(g => g.Count() == 1) && funded.GroupBy(f => f.SponsorId).All(g => g.Count() == 1), "one program per room and per label");
             Check(funded.All(f => ChartManager.Instance.GetLabelById(f.SponsorId).roster.Count(r =>
                 LocalScenePersistenceService.SceneIdFor(r.geography?.basePlaceId) == SceneRoomCatalog.Get(f.RoomId).PlaceId &&
-                SceneRoomCatalog.Get(f.RoomId).Families.Contains(GenreCatalog.Get(GenreCatalog.MapLegacy(r.primaryGenre, quarter.year)).Family)) >= SceneEcosystemService.MinimumLocalActs),
+                SceneRoomCatalog.Get(f.RoomId).Plays(r.primaryGenre, quarter.year)) >= SceneEcosystemService.MinimumLocalActs),
                 "a program follows the label's own local acts");
             string afterQuarter = Json(WorldStateService.Capture());
             SceneEcosystemService.Advance(quarter);

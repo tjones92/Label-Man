@@ -184,31 +184,16 @@ public partial class PlayerDesk {
 	/// <summary>What you would walk away with after any lien is paid.</summary>
 	public float BuyOutProceeds => RenewalPaper is { BuyOut: > 0f } paper ? R2(Math.Max(0f, paper.BuyOut - LienPayoff(TimeManager.Instance.CurrentDate))) : 0f;
 
-	/// <summary>Sign the label over. This ends the run, as a sale through the lien does.</summary>
+	/// <summary>Retired by the Buyouts suitor arc: the Label Man never sells from the renewal letter.
+	/// Keeps the NFTL tax lien and partner deadlock refusal messages intact; otherwise opens the suitor contest.</summary>
 	public bool SellLabelToDistributor(out string message) {
 		if (!RequirePhysicalOffice(out message)) return false;
 		if (IrsTaxLienActive) { message = $"A federal tax lien (NFTL) blocks selling the label until ${TaxesTotalOwed:N2} is paid to the IRS."; return false; }
 		if (PartnerDeadlockActive) { message = "A partner deadlock blocks selling the label until resolved under STAFF → LEGAL."; return false; }
-		if (RenewalPaper is not { BuyOut: > 0f, Signed: false } paper) { message = "Nobody has offered to buy the label."; return false; }
-		var buyer = DistributorOf(paper.DistributorId);
-		var date = TimeManager.Instance.CurrentDate;
-		if (buyer is not { IsActive: true } || CompetitorManager.Instance.AvailableDistributionFunding(buyer) < paper.BuyOut || paper.BuyOut < LienPayoff(date)) {
-			paper.BuyOut = 0f;
-			message = $"{DistributorName(paper.DistributorId)} can't go through with it. The offer to buy is off.";
-			Note(message);
-			Changed?.Invoke();
-			return false;
-		}
-		float price = paper.BuyOut, proceeds = BuyOutProceeds;
-		bool lienPaid = LienPayoff(date) > 0f;
-		CompetitorManager.Instance.RecordPlayerBuyOut(Label, buyer);
-		TransferLabelTo(buyer, price, date);
-		if (lienPaid) lien.Ending = "SoldToMajor";
-		Office.RenewalPaper = null;
-		GameOverTitle = buyer.tier == LabelTier.Major ? "SOLD TO A MAJOR" : "SOLD";
-		message = $"{buyer.labelName} bought the label for ${price:N0}. {(lienPaid ? "The lien is settled out of it. " : "")}You walk away with ${proceeds:N0}, and {Label.labelName} goes on as its subsidiary.";
-		GameOver(message, bankrupt: false);
-		return true;
+		if (RenewalPaper is not { BuyOut: > 0f, Signed: false }) { message = "Nobody has offered to buy the label."; return false; }
+		OpenSuitorFromRenewalPaper(out string suitorLine);
+		message = $"You don't sell the label. {suitorLine}";
+		return false;
 	}
 
 	// ---- the monthly account ------------------------------------------------------------------------------

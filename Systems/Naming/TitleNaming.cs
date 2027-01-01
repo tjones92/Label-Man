@@ -39,6 +39,7 @@ public sealed class TitleNaming {
 				SoftTaken = world ? WorldFull : null, SoftRecord = world ? RecordWorld : null, SoftAttempts = 24,
 				Finalize = sel ? TitlePolish.Title : null,
 				Accept = sel ? t => !_acts.IsReservedSong(t) : null,
+				Fallbacks = () => new[] { "Evening at the Window", "One More Train Home" },
 			};
 		}
 	}
@@ -51,7 +52,10 @@ public sealed class TitleNaming {
 	private static string WorldBucket(int holder) => "song|world" + (holder == 1 ? "" : "|" + holder);
 
 	/// <summary>How many songs in the world may share this title before generation avoids it.</summary>
-	public static int WorldLimit(string title) => title.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length == 1 ? MaxHolders : 1;
+	public static int WorldLimit(string title) {
+		var words = title.AsSpan().Trim(' ');
+		return !words.IsEmpty && !words.Contains(' ') ? MaxHolders : 1;
+	}
 
 	private bool WorldFull(string title) => Engine.IsTaken(WorldBucket(WorldLimit(title)), title);
 
@@ -155,9 +159,17 @@ public sealed class TitleNaming {
 	/// through <see cref="PureSongTitle"/> or <see cref="ClaimSongTitle"/>).</summary>
 	private string KeyedSongTitle(Genre genre, int year, IRandom rng) {
 		var ctx = _acts.MakeContext(genre, year, ArtistType.Unknown, rng);
-		string title = Engine.ExpandRouted(ChooseSongSymbol(genre, year, rng), ctx);
-		if (TitleSelection.Enabled) title = TitlePolish.Title(title);
-		return string.IsNullOrWhiteSpace(title) ? null : title.Trim();
+		string symbol = ChooseSongSymbol(genre, year, rng);
+		for (int i = 0; i < 30; i++) {
+			string title = Engine.ExpandRouted(symbol, ctx);
+			if (string.IsNullOrWhiteSpace(title) || title == symbol) continue;
+			if (TitleSelection.Enabled) {
+				title = TitlePolish.Title(title);
+				if (_acts.IsReservedSong(title)) continue;
+			}
+			if (!string.IsNullOrWhiteSpace(title)) return title.Trim();
+		}
+		return null;
 	}
 
 	// ================================================================ ALBUMS
@@ -181,7 +193,7 @@ public sealed class TitleNaming {
 			double old = rng.NextDouble();
 			if (old < 0.08) return artistName;
 			if (old < 0.20) return Engine.ExpandRouted("albumFormat", ctx);
-			return Engine.Generate(Router?.Resolve("albumTitle", genre.ToString()) ?? "albumTitle", ctx, bucket, nearDup: false, attempts: 30, null);
+			return Engine.Generate(Router?.Resolve("albumTitle", genre.ToString()) ?? "albumTitle", ctx, bucket, nearDup: false, attempts: 30, new NameEngine.UniqueOptions { Fallbacks = () => new[] { artistName } });
 		}
 		ctx.Facts = new HashSet<string>(StringComparer.Ordinal);
 		if (facts.EarlierAlbums == 0) ctx.Facts.Add("debut"); else ctx.Facts.Add("earlier");
@@ -208,7 +220,7 @@ public sealed class TitleNaming {
 			return s;
 		}
 		return Engine.Generate(set, ctx, bucket, nearDup: false, attempts: 30, new NameEngine.UniqueOptions {
-			Finalize = Polish, Accept = t => t == lead || !_acts.IsReservedSong(t) });
+			Finalize = Polish, Accept = t => t == lead || !_acts.IsReservedSong(t), Fallbacks = () => new[] { artistName } });
 	}
 
 	/// <summary>The name of a film or a stage show, never a real hit's and never the same one twice. The rng is keyed by the caller.</summary>

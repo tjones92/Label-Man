@@ -53,9 +53,8 @@ public partial class PlayerDeskPanel : Control {
 	// The act whose contract renewal is on screen on the ROSTER tab. Mirrors `negotiating`, but keys
 	// off PlayerDesk.PendingRenewal instead of a Prospect -- the renewal isn't a new signing.
 	private SimulatedArtist renewingArtist;
-	// The act whose MANAGE window is open on the ROSTER tab, and whether its cover-browse list is up.
+	// The act whose MANAGE window is open on the ROSTER tab (PlayerDeskPanel.Manage.cs).
 	private string managingArtistId;
-	private bool browsingCovers;
 	private string polarCatalogSong;   // the catalog cover whose slip is open (TEACH, and the comparison under Polar)
 	private string selectedStopId;     // the account whose counter slip is open; null = pick a default, "" = none
 	private string selectedDriveCityId;   // the picked line in the destination list (and the map), or null
@@ -64,6 +63,7 @@ public partial class PlayerDeskPanel : Control {
 	private PanelContainer folder;
 	private ColorRect deskPanelShade;
 	private HBoxContainer folderHeader, alertRow;
+	private Button folderClose;
 	// The founding archetype selected on the founding page; persists across Refresh() rebuilds.
 	private FoundingArchetype selectedArchetype = FoundingArchetype.TradeInsider;
 	private string selectedFoundingCityId;
@@ -305,11 +305,11 @@ public partial class PlayerDeskPanel : Control {
 			};
 		}
 
-		var close = Btn("CLOSE  ×");
-		close.ThemeTypeVariation = PaperTheme.Latch;
-		close.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-		close.Pressed += ClosePanel;
-		header.AddChild(close);
+		folderClose = Btn("CLOSE  ×");
+		folderClose.ThemeTypeVariation = PaperTheme.Latch;
+		folderClose.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+		folderClose.Pressed += ClosePanel;
+		header.AddChild(folderClose);
 
 		// The folder's upper header: set in bold so it stands out from the body copy below it. It is a RichTextLabel
 		// because the cash figure alone is struck in green or red, and has to be readable at a glance.
@@ -512,7 +512,7 @@ public partial class PlayerDeskPanel : Control {
 		currentPage = page;
 		if (index < tabTitles.Count) FirstSessionTrace.TabOpened(tabTitles[index]);
 		managingArtistId = null;
-		browsingCovers = false;
+		CloseSongSource();
 		// Leaving the tab hangs up: you cannot hold a man on the line while you go and read the books.
 		PlayerDesk.Instance?.EndCall(PlayerDesk.Instance.ActiveCall);
 		rolodexPitchRecordId = null;
@@ -558,6 +558,7 @@ public partial class PlayerDeskPanel : Control {
 		Clear(fileLinks);
 		fileLinks.Hide();
 		content = contentRoot;   // a Distribution section may have left `content` pointing at a child
+		shopOnPage = null;
 		nextUpLabel.Text = string.Empty;
 		if (time != null) {
 			if (hasStatusDate && time.CurrentDate != lastStatusDate) {
@@ -587,6 +588,7 @@ public partial class PlayerDeskPanel : Control {
 
 		bool atTitle = !desk.HasLabel && !foundingStarted && !browsingSaves;
 		folderHeader.Visible = alertRow.Visible = !atTitle;
+		folderClose.Visible = desk.HasLabel || browsingSaves;
 		Vector2 folderHalfSize = atTitle ? new(325, 190) : new(600, 430);
 		folder.OffsetLeft = -folderHalfSize.X;
 		folder.OffsetRight = folderHalfSize.X;
@@ -828,7 +830,7 @@ public partial class PlayerDeskPanel : Control {
 	/// available right now are listed, so the line never promises a call that cannot land.</summary>
 	private static string WhileYouWait(PlayerDesk desk) {
 		var options = new List<string>();
-		if (desk.AtHome && desk.CanStillWorkThePhones()) options.Add("work the phones (free)");
+		if (desk.AtHome && desk.CanStillWorkThePhones()) options.Add("look up stations");
 		// The acetate is the one thing that can pay off before the plant delivers: a test disc a local DJ can play.
 		// Only for a record still waiting on vinyl: once the pressing is in the office, the real 45 does the acetate's job.
 		// (Playtest 2026-11-04: NEXT UP offered a $20 acetate for a record already pressed and sitting in the office.)
@@ -899,19 +901,17 @@ public partial class PlayerDeskPanel : Control {
 	private static readonly Color FeedbackRed = new("9a2b1a");
 
 	private static void ApplyFeedbackStyle(PanelContainer toast, FeedbackKind kind) {
-		// A refusal is a buff memo-pad sheet, clipped beside the control that was refused; anything else is a telegram slip.
+		// A refusal is a buff memo-pad sheet, clipped beside the control that was refused; anything else is one quiet line of
+		// ink along the bottom of the desk, out of the way of the page.
 		if (kind == FeedbackKind.Warning) {
 			var note = PaperStyleBox.Sheet(new Color("ead9b0"), 16, 12, 8, new Color("8c6f38")).Decorated(clip: true, ring: false, seed: 7);
 			note.ContentMarginTop = 30;   // room for the clip
 			note.ShadowAlpha = 0.5f; note.ShadowOffset = new Vector2(3, 5); note.Burn = 0.35f; note.Falloff = 0.5f; note.Grain = 0.8f; note.Radius = 1; note.BorderWidth = 1;
 			toast.AddThemeStyleboxOverride("panel", note);
 		} else {
-			Color band = kind == FeedbackKind.Success ? new Color("2f4a8a") : Rust;
 			toast.AddThemeStyleboxOverride("panel", new StyleBoxFlat {
-				BgColor = new Color("f3ead2"), BorderColor = band,
-				BorderWidthLeft = 1, BorderWidthRight = 1, BorderWidthTop = 6, BorderWidthBottom = 1,
-				ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 8, ContentMarginBottom = 9,
-				ShadowColor = new Color(0, 0, 0, .35f), ShadowSize = 8, ShadowOffset = new Vector2(1, 3)
+				BgColor = new Color(.12f, .09f, .06f, .86f),
+				ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 4, ContentMarginBottom = 5
 			});
 		}
 	}
@@ -933,18 +933,24 @@ public partial class PlayerDeskPanel : Control {
 
 		ApplyFeedbackStyle(feedbackToast, kind);
 		bool note = kind == FeedbackKind.Warning;
-		feedbackToastBadge.Text = kind switch { FeedbackKind.Success => "✓", FeedbackKind.Warning => "!", _ => "i" };
-		feedbackToastBadge.AddThemeColorOverride("font_color", note ? new Color("a3261a") : accent);
-		// The memo is typed on the office Elite in red-brown; the telegram has its own typed face.
+		// Only a refusal is a slip with a mark on it: what simply worked doesn't need to interrupt.
+		feedbackToastBadge.Visible = note;
+		feedbackToastBadge.Text = "!";
+		feedbackToastBadge.AddThemeColorOverride("font_color", new Color("a3261a"));
+		// The memo is typed on the office Elite in red-brown.
 		feedbackToastText.AddThemeFontOverride("font", note ? PaperTheme.Elite : PaperTheme.Typed);
-		feedbackToastText.AddThemeColorOverride("font_color", note ? new Color("4a1812") : Ink);
+		feedbackToastText.AddThemeColorOverride("font_color", note ? new Color("4a1812") : new Color("f1e5c8"));
+		feedbackToastText.AddThemeFontSizeOverride("font_size", note ? 16 : 14);
+		feedbackToastText.CustomMinimumSize = new Vector2(note ? 250 : 560, 0);
+		feedbackToastText.HorizontalAlignment = note ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+		feedbackToast.CustomMinimumSize = new Vector2(note ? 300 : 0, 0);
 		feedbackToastText.Text = message;
 		feedbackToast.TooltipText = message;
 		feedbackToast.ResetSize();
 		feedbackToast.RotationDegrees = note ? -2.4f : 0f;
 
 		// Where it goes: a refusal is laid beside the control the player just pressed, so the reason is at the point of the
-		// mistake. Anything with no control under the cursor (a keyboard action, a timer) falls back to the top of the desk.
+		// mistake (or at the top, with no control under the cursor). Everything else is the footnote at the bottom.
 		Control pressed = note ? PressedControl() : null;
 		feedbackToast.Modulate = new Color(1, 1, 1, 0);
 		feedbackToast.Show();
@@ -976,15 +982,17 @@ public partial class PlayerDeskPanel : Control {
 			float y = above >= 8f ? above : rect.End.Y - 12f;
 			at = new Vector2(x, y);
 		} else {
-			at = new Vector2((viewport.X - size.X) / 2f, 12f);
+			bool refusal = feedbackToastBadge.Visible;
+			at = new Vector2((viewport.X - size.X) / 2f, refusal ? 12f : viewport.Y - size.Y - 8f);
 		}
 		at = new Vector2(Mathf.Clamp(at.X, 8f, Mathf.Max(8f, viewport.X - size.X - 8f)), Mathf.Clamp(at.Y, 8f, Mathf.Max(8f, viewport.Y - size.Y - 8f)));
 		feedbackToast.PivotOffset = size / 2f;
 		feedbackToast.GlobalPosition = at;
-		feedbackToast.Scale = new Vector2(0.86f, 0.86f);
+		bool slip = feedbackToastBadge.Visible;
+		feedbackToast.Scale = slip ? new Vector2(0.86f, 0.86f) : Vector2.One;
 		var tween = CreateTween().SetParallel(true);
-		tween.TweenProperty(feedbackToast, "scale", Vector2.One, 0.14).SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
-		tween.TweenProperty(feedbackToast, "modulate:a", 1f, 0.08);
+		if (slip) tween.TweenProperty(feedbackToast, "scale", Vector2.One, 0.14).SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
+		tween.TweenProperty(feedbackToast, "modulate:a", 1f, slip ? 0.08 : 0.2);
 	}
 
 	private void Act(Func<bool> action) {
@@ -1249,10 +1257,10 @@ public partial class PlayerDeskPanel : Control {
 			if (!signedElsewhere && !signedByYou) {
 				// Time instead of cash: shake on it and a rival cannot sign them for a week.
 				bool canHold = desk.CanHoldWithHandshake(entry, out string holdWhy);
-				var hold = Btn($"HOLD THEM — HANDSHAKE ({PlayerDesk.HandshakeHours}h)");
+				var hold = Btn($"HOLD THEM — HANDSHAKE ({PlayerDesk.TaskTime(PlayerDesk.HandshakeMinutes)})");
 				hold.Disabled = !canHold;
 				hold.TooltipText = canHold
-					? $"No money changes hands: {PlayerDesk.HandshakeHours} hours of talk buys {PlayerDesk.HandshakeDays} days when no rival can sign them. Two weeks at most."
+					? $"No money changes hands: {PlayerDesk.TaskTime(PlayerDesk.HandshakeMinutes)} of talk buys {PlayerDesk.HandshakeDays} days when no rival can sign them. Two weeks at most."
 					: holdWhy;
 				string heldId = artist.artistId;
 				hold.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.HoldWithHandshake(heldId, out string message); Say(message, ok); return ok; });
@@ -1279,7 +1287,7 @@ public partial class PlayerDeskPanel : Control {
             var booker = Btn($"ASK ABOUT THIS ROOM'S BOOKING HISTORY ({PlayerDesk.BookerQuestionMinutes}min)");
             booker.Pressed += () => Act(() => { bool ok = desk.AskScoutingBooker(prospect.SceneRoomId, prospect.Artist.artistId, true, out string result); Say(result, ok); return ok; }); row.AddChild(booker);
         } else if (prospect.SceneRoomId == null && !prospect.FollowedUp) {
-            var follow = Btn($"FOLLOW UP ({PlayerDesk.FollowUpHours}h)");
+            var follow = Btn($"FOLLOW UP ({PlayerDesk.TaskTime(PlayerDesk.FollowUpMinutes)})");
             follow.Pressed += () => Act(() => { bool ok = desk.FollowUp(prospect, out string result); Say(result, ok); return ok; }); row.AddChild(follow);
         }
         bool askFirst = desk.CanAskDirectApproach(prospect.Artist);
@@ -1303,10 +1311,10 @@ public partial class PlayerDeskPanel : Control {
 		Body(prospect.PushoverCountered
 			? "They've named their number. Put it forward again, or step back -- a second offer under it and they walk."
 			: "They'll sign near their ask, but not at any price: go too low and they counter once, then walk. " +
-				$"The meeting takes {PlayerDesk.PushoverSignHours} hours, signed or not, and the advance is charged when they sign.");
+				$"The meeting takes {PlayerDesk.TaskTime(PlayerDesk.PushoverSignMinutes)}, signed or not, and the advance is charged when they sign.");
 
 		DrawFinePrint(prospect.Artist);
-		TermsForm(prefill, $"TABLE OFFER  ({PlayerDesk.PushoverSignHours}h)",
+		TermsForm(prefill, $"TABLE OFFER  ({PlayerDesk.TaskTime(PlayerDesk.PushoverSignMinutes)})",
 			(advance, royalty, term, singles, labelPub, artistControl) => {
 				var offer = new ContractTermSheet(advance, royalty, term, singles, labelPub, artistControl,
 					b.NegotiationDifficulty, b.Manager, b.ManagerName, b.DemandSummary);
@@ -1320,14 +1328,14 @@ public partial class PlayerDeskPanel : Control {
 					Refresh();
 				});
 			},
-			() => { PlayerDesk.Instance.PassOnProspect(prospect); negotiating = null; Refresh(); }, b, prospect.Artist.stageName);
+			() => { PlayerDesk.Instance.PassOnProspect(prospect); LeavePricedOutTable(PlayerDesk.Instance, prospect.Artist.artistId); negotiating = null; Refresh(); }, b, prospect.Artist.stageName);
 	}
 
 	/// <summary>The editable grid shared by the plain contract form, every tabling round of a
 	/// Firm/Hardball negotiation, and a renewal. Just the fields and the two buttons -- caller
 	/// supplies the prefill, what the submit button says and does, and what "not now" does.</summary>
 	private void TermsForm(ContractTermSheet prefill, string submitLabel,
-			Action<float, float, int, int, bool, bool> onSubmit, Action onCancel, ContractTermSheet? ask = null, string artistName = null, bool renewal = false) {
+			Action<float, float, int, int, bool, bool> onSubmit, Action onCancel, ContractTermSheet? ask = null, string artistName = null, bool renewal = false, ContractTalk talk = null) {
 		// The agreement is a carbon duplicate: onionskin with the label's letterhead, typed field rubrics, and a
 		// signature line at the foot. The buttons below it are what you do with the sheet.
 		Color carbonInk = new("3d4a8f");
@@ -1415,7 +1423,8 @@ public partial class PlayerDeskPanel : Control {
 		labelPub.Toggled += _ => UpdateGives();
 		artistControl.Toggled += _ => UpdateGives();
 		UpdateGives();
-		TagFirstWeekField(advance, royalty, term, singles, labelPub, artistControl);
+		firstWeekPricedOut = false;
+		if (!renewal) TagFirstWeekField(advance, royalty, term, singles, labelPub, artistControl, talk);
 
 		var lowball = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
 		lowball.AddThemeFontSizeOverride("font_size", 15);
@@ -1495,11 +1504,11 @@ public partial class PlayerDeskPanel : Control {
 		if (PlayerDesk.Instance?.FatigueSigningBlock is { } tired) {
 			offer.Disabled = true;
 			GreyWhy(offer, tired);
-		} else if (clock != null && !clock.CanAffordHours(PlayerDesk.NegotiationRoundHours, allowOvertime: true)) {
+		} else if (clock != null && !clock.CanAffordMinutes(PlayerDesk.NegotiationRoundMinutes)) {
 			offer.Disabled = true;
-			GreyWhy(offer, $"A {PlayerDesk.NegotiationRoundHours}h meeting won't fit before the {clock.HardStopTime} hard stop. Come back to the table tomorrow.");
+			GreyWhy(offer, $"A {PlayerDesk.TaskTime(PlayerDesk.NegotiationRoundMinutes)} meeting won't fit before the {clock.HardStopTime} hard stop. Come back to the table tomorrow.");
 		}
-		if (PlayerDesk.Instance is { } desk) AddTonightPreview(offer, desk, desk.NowMinute + PlayerDesk.NegotiationRoundHours * 60);
+		if (PlayerDesk.Instance is { } desk) AddTonightPreview(offer, desk, desk.NowMinute + PlayerDesk.NegotiationRoundMinutes);
 		buttons.AddChild(offer);
 
 		var cancel = Btn("NOT NOW");
@@ -1536,9 +1545,9 @@ public partial class PlayerDeskPanel : Control {
 		firstWeekSweeten = PlayerDesk.Instance.FirstWeekCurrent == FirstWeekStep.Sign && !talk.IsRenewal && talk.roundsPlayed > 0
 			&& talk.objectionAxis is { } stuck ? (stuck, talk.ask) : null;
 		string label = talk.roundsPlayed == 0
-			? $"TABLE OFFER  ({PlayerDesk.NegotiationRoundHours}h)"
-			: $"TABLE AGAIN  ({PlayerDesk.NegotiationRoundHours}h)";
-		Body($"Each table round costs {PlayerDesk.NegotiationRoundHours} hours.");
+			? $"TABLE OFFER  ({PlayerDesk.TaskTime(PlayerDesk.NegotiationRoundMinutes)})"
+			: $"TABLE AGAIN  ({PlayerDesk.TaskTime(PlayerDesk.NegotiationRoundMinutes)})";
+		Body($"Each table round takes {PlayerDesk.TaskTime(PlayerDesk.NegotiationRoundMinutes)}.");
 		Body(talk.draftOffer.HasValue ? "The last meeting could not be held; your entered terms are still below." :
 			talk.roundsPlayed == 0 ? "These fields start on your label's standard paper: you keep the publishing and have the final word. Their ask is above; every give you tick is a concession." : "These fields start with your last offer. Change any term before putting it back on the table.");
 		if (talk.sessionPromised) {
@@ -1597,10 +1606,11 @@ public partial class PlayerDeskPanel : Control {
 			},
 			() => {
 				bool ok = PlayerDesk.Instance.WalkFromTalk(talk, out string message);
+				if (!talk.IsRenewal) LeavePricedOutTable(PlayerDesk.Instance, talk.Artist.artistId);
 				Say(message, ok);
 				CloseTalkIfDone(talk);
 				Refresh();
-			}, talk.ask, talk.Artist.stageName, talk.IsRenewal);
+			}, talk.ask, talk.Artist.stageName, talk.IsRenewal, talk);
 		firstWeekSweeten = null;
 	}
 
@@ -1637,7 +1647,7 @@ public partial class PlayerDeskPanel : Control {
 		if (PlayerDesk.Instance.InkNegotiationArgument(talk) is string publishing)
 			NegotiationCounterButton(talk, ContractCounter.KeepThePublishing, "MAKE THE PUBLISHING CASE", publishing);
 		NegotiationCounterButton(talk, ContractCounter.HoldFirm,
-			$"HOLD FIRM  ({PlayerDesk.NegotiationRoundHours}h)", PlayerDesk.Instance.HoldFirmAdvice(talk));
+			$"HOLD FIRM  ({PlayerDesk.TaskTime(PlayerDesk.NegotiationRoundMinutes)})", PlayerDesk.Instance.HoldFirmAdvice(talk));
 		NegotiationCounterButton(talk, ContractCounter.Walk,
 			"WALK AWAY", "Step back from the table. Nothing's burned.");
 	}
@@ -1739,7 +1749,7 @@ public partial class PlayerDeskPanel : Control {
 		foreach (SimulatedArtist artist in desk.Roster.ToList()) {
 			bool matured = RosterManager.IsContractMatured(artist, year, week);
 			int songs = desk.RepertoireFor(artist.artistId).Count
-				+ desk.UnrecordedSongs.Count(s => s.ArtistId == artist.artistId);
+				+ desk.UnrecordedSongs.Count(s => s.ArtistId == artist.artistId) + desk.NewBookSongsFor(artist).Count();
 			string manager = artist.manager == ManagerArchetype.None ? "" :
 				" · Mgr. " + (ManagerIdentity.NameOf(artist) ?? "on file").Replace(' ', '\u00a0');
 			// Each act is a 45 sleeve: the publicity photo, the name typed across it, the figures, and the player's disc in the window.
@@ -1774,7 +1784,8 @@ public partial class PlayerDeskPanel : Control {
 				sleeve.AddVerb(renew);
 			}
 			var manage = Btn("MANAGE");
-			manage.Pressed += () => { managingArtistId = captured.artistId; browsingCovers = false; Refresh(); };
+			manage.SetMeta("artist_id", artist.artistId);
+			manage.Pressed += () => { managingArtistId = captured.artistId; CloseSongSource(); Refresh(); RestoreScroll(0); };
 			sleeve.AddVerb(manage);
 			var studio = Primary(desk.Session?.ArtistId == artist.artistId ? "RETURN TO STUDIO" : "TAKE INTO STUDIO");
 			studio.SetMeta("artist_id", artist.artistId);   // the first-week card glows the player's own act's, not Connie's
@@ -1797,10 +1808,10 @@ public partial class PlayerDeskPanel : Control {
 		RenderTable(PlayerDesk.Instance.BuildTableScene(offer));
 		OutlookBlock(PlayerDesk.Instance.ContractOutlookLines(offer.Artist, renewal: true));
 		Body("Your terms are shown below. The meeting costs " +
-			$"{PlayerDesk.NegotiationRoundHours} hours; the advance is charged when they sign.");
+			$"{PlayerDesk.TaskTime(PlayerDesk.NegotiationRoundMinutes)}; the advance is charged when they sign.");
 
 		DrawFinePrint(offer.Artist);
-		TermsForm(offer.Draft ?? offer.Ask, $"RENEW  ({PlayerDesk.NegotiationRoundHours}h)",
+		TermsForm(offer.Draft ?? offer.Ask, $"RENEW  ({PlayerDesk.TaskTime(PlayerDesk.NegotiationRoundMinutes)})",
 			(advance, royalty, term, singles, labelPub, artistControl) => {
 				bool renewed = PlayerDesk.Instance.RenewContract(offer.Artist, advance, royalty, term, singles,
 					labelPub, artistControl, out string message);
@@ -1811,145 +1822,44 @@ public partial class PlayerDeskPanel : Control {
 			() => { renewingArtist = null; Refresh(); }, offer.Ask, offer.Artist.stageName, true);
 	}
 
-	/// <summary>The MANAGE window for one act: repertoire (write / teach a cover) and the studio.</summary>
-	private void RenderManage(PlayerDesk desk, SimulatedArtist artist) {
-		var back = Btn("‹ BACK TO ROSTER");
-		back.CustomMinimumSize = new Vector2(200, 36);
-		back.Pressed += () => { managingArtistId = null; browsingCovers = false; Refresh(); };
-		content.AddChild(back);
-
-		Heading($"MANAGING — {artist.stageName.ToUpperInvariant()}");
-		Body($"{GenreNameFormatter.Format(artist.primaryGenre)}  •  {Words(artist.careerState.ToString())}  •  " +
-			$"{artist.royaltyRate:P1} royalty  •  ${artist.unrecoupedAdvance:N0} unrecouped  •  contract to {artist.contractExpiresYear}");
-		var openDossier = Btn("ARTIST FILE");
-		openDossier.CustomMinimumSize = new Vector2(220, 36);
-		openDossier.Pressed += () => UIManager.Instance?.OpenArtist(artist.artistId, true);
-		content.AddChild(openDossier);
-
-		if (!desk.AtHome) {
-			var banner = new Label {
-				Text = $"You're on the road in {desk.CurrentCity?.name ?? "town"} — writing, teaching covers and the studio " +
-					"need the office. Drive home (DISTRIBUTION) to work with the act.",
-				AutowrapMode = TextServer.AutowrapMode.WordSmart
-			};
-			banner.AddThemeColorOverride("font_color", Rust);
-			content.AddChild(banner);
-		}
-
-		RepertoireSection(desk, artist);
-		var studio = Primary(desk.Session?.ArtistId == artist.artistId ? "RETURN TO STUDIO" : "TAKE INTO STUDIO");
-		studio.Pressed += () => UIManager.Instance?.OpenStudio(artist.artistId);
-		content.AddChild(studio);
-	}
-
-	private void RepertoireSection(PlayerDesk desk, SimulatedArtist artist) {
-		Heading("REPERTOIRE");
-		Body("What this act can play. Have them write their own, or teach them a cover from the catalog — either way " +
-			"it's ready to record.");
-
-		var actions = new HBoxContainer();
-		actions.AddThemeConstantOverride("separation", 12);
-		var write = Btn($"WRITE A NEW SONG ({PlayerDesk.WriteHours}h)");
-		write.CustomMinimumSize = new Vector2(260, 40);
-		write.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.WriteSongs(artist, out string message); Say(message, ok); return ok; });
-		actions.AddChild(write);
-
-		var teach = Btn(browsingCovers ? "HIDE THE CATALOG" : "TEACH A COVER");
-		teach.CustomMinimumSize = new Vector2(200, 40);
-		teach.Pressed += () => { browsingCovers = !browsingCovers; Refresh(); };
-		actions.AddChild(teach);
-
-		// Commissioning is now its own step: a writer delivers a specific song into the set, by name and
-		// with a read, before the studio -- no more blind "cut a professional song" at the console.
-		if (ProfessionalWritingMarket.Enabled) {
-			// Market choices, quotes and pending work are shown below the ordinary writing actions.
-		} else if (desk.IsCommissioning(artist.artistId)) {
-			var pending = Btn("WRITER AT WORK…");
-			pending.CustomMinimumSize = new Vector2(240, 40);
-			pending.Disabled = true; pending.TooltipText = "A writer is working on a song for them; it arrives on the roster when it is finished.";
-			actions.AddChild(pending);
-		} else {
-			var commission = Btn($"COMMISSION A SONG (${desk.CommissionConvictionQuote:N0})");
-			commission.CustomMinimumSize = new Vector2(240, 40);
-			commission.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.CommissionSong(artist, out string message); Say(message, ok); return ok; });
-			actions.AddChild(commission);
-		}
-		content.AddChild(actions);
-		if (ProfessionalWritingMarket.Enabled) ProfessionalWritingSection(desk, artist);
-
-		// The act's set: their own numbers and taught covers, plus anything you wrote, plus covers still in
-		// rehearsal. A number they've already cut shows as recorded (linked to its record once it's out) and
-		// drops out of the studio's material list.
-		var have = desk.RepertoireFor(artist.artistId).ToList();
-		var written = desk.SongsFor(artist.artistId).ToList();
-		var rehearsing = desk.RehearsalsFor(artist.artistId).ToList();
-		if (have.Count == 0 && written.Count == 0 && rehearsing.Count == 0)
-			Body("    Nothing in the set yet.");
-		foreach (PlayerDesk.RepertoireItem item in have) {
-			string tag = item.IsOriginal ? "their own" : item.SourceTag;
-			if (item.Recorded) RecordedLine(desk, $"\"{item.Title}\"", tag, item.RecordedId, artist.artistId);
-			else if (PolarSongBehavior.UsePolarFitSelection) content.AddChild(SongRow($"    ♪ \"{item.Title}\" ({tag})", item.ReadHook, 0.8f,
-				PolarPlayerPerception.DescribeCharacter(new PlayerDesk.MaterialChoice { SongId = item.SongId })));
-			else SongLine($"\"{item.Title}\"", tag, item.ReadHook);
-		}
-		foreach (PlayerDesk.Song song in written) {
-			if (song.Recorded) RecordedLine(desk, $"\"{song.Title}\"", "their own", song.RecordedId, artist.artistId);
-			else if (PolarSongBehavior.UsePolarFitSelection) Body($"    ♪ \"{song.Title}\" (their own) — provisional demo");
-			else SongLine($"\"{song.Title}\"", "their own", song.Hook);
-		}
-		foreach (PlayerDesk.CoverRehearsal r in rehearsing)
-			RehearsingLine(r);
-		var uncut = have.Where(item => !item.Recorded).Select(item => item.ReadHook).Concat(PolarSongBehavior.UsePolarFitSelection ? Enumerable.Empty<float>() : written.Where(song => !song.Recorded).Select(song => song.Hook)).ToList();
-		string setLine = SetSummary(uncut, 0.8f);
-		if (setLine.Length > 0) content.AddChild(FaintLine("    THE SET: " + setLine + (PolarSongBehavior.UsePolarFitSelection ? " Compare the songs in the studio below." : "")));
-
-		if (browsingCovers) CoverBrowser(desk, artist);
-	}
-
 	private void CoverBrowser(PlayerDesk desk, SimulatedArtist artist) {
-		Heading("THE CATALOG — TEACH THEM A COVER");
+		Heading("THE CATALOG — TEACH THEM A COVER", "Click a song to hear how it would sit with them. The more capable the act, the quicker they learn it.");
 		// An act works up only one cover at a time; while one's in rehearsal the catalog is closed to them.
 		if (desk.IsRehearsing(artist.artistId)) {
 			Body($"{artist.stageName} is already working a cover up — let them finish it before starting another.");
 			return;
 		}
 		int days = desk.EstimateCoverLearnDays(artist);
-		Body($"Pick a song for {artist.stageName} to work up. It takes a short setup ({PlayerDesk.TeachHours}h) to start " +
-			$"them on it, then about {days} day{(days == 1 ? "" : "s")} of rehearsal — they're a quicker study the more " +
-			"capable they are — before it's in their set by name.");
 		List<PlayerDesk.MaterialChoice> covers = desk.CoverCatalogFor(artist).ToList();
 		if (covers.Count == 0) { Body("    Nothing in the catalog they don't already play."); return; }
-		Body("Click a song to hear how it would sit with them, then teach it.");
+		// The first week points at TEACH THEM THIS ONE, which only an open row has: the page arrives with one open.
+		string openSong = covers.Any(c => c.SongId == polarCatalogSong) ? polarCatalogSong
+			: desk.FirstWeekNeedsMaterial ? covers[0].SongId : null;
+		var list = new VBoxContainer { Name = "CoverList" };
+		list.AddThemeConstantOverride("separation", 0);
+		content.AddChild(list);
 		// One song open at a time, its comparison and the one TEACH button in a slip beneath it (playtest 2026-11-04:
 		// two tall boxes on every row of a long list). The open line and everything above it never move.
 		foreach (PlayerDesk.MaterialChoice cover in covers) {
-			bool open = polarCatalogSong == cover.SongId;
-			Control row;
-			var text = new Label {
-				SizeFlagsHorizontal = SizeFlags.ExpandFill,
-				AutowrapMode = TextServer.AutowrapMode.WordSmart,
-				Text = (open ? "▾  " : "▸  ") + (PolarSongBehavior.UsePolarFitSelection ? $"\"{cover.Title}\" ({cover.Detail}) — {GenreNameFormatter.Format(cover.Genre)}" :
-					$"\"{cover.Title}\"  ({cover.Detail})  —  {GenreNameFormatter.Format(cover.Genre)}   •   {PolarPlayerPerception.DescribeHook(cover.Hook, 0.8f)}")
-					+ (PolarPlayerPerception.DescribeCharacter(cover) is { Length: > 0 } coverCharacter ? "\n     " + coverCharacter : "")
-			};
-			text.AddThemeColorOverride("font_color", Ink);
-			if (PolarSongBehavior.UsePolarFitSelection) {
-				// The hook is the song's own pull, not a fit question, so the catalogue shows it as a bar under the title
-				// (the same read the non-Polar line prints); fit with the act is in the slip once the song is opened.
-				var stack = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-				stack.AddThemeConstantOverride("separation", 2);
-				stack.AddChild(text);
-				var hookRow = new HBoxContainer();
-				hookRow.AddThemeConstantOverride("separation", 10);
-				hookRow.AddChild(new Control { CustomMinimumSize = new Vector2(20, 0) });
-				hookRow.AddChild(new ReadBar().Set(cover.Hook, 0.8f));
-				var hookWords = new Label { Text = PolarPlayerPerception.DescribeHook(cover.Hook, 0.8f) };
-				hookWords.AddThemeFontSizeOverride("font_size", 14);
-				hookWords.AddThemeColorOverride("font_color", ReadBar.ColorFor(cover.Hook).Darkened(0.2f));
-				hookRow.AddChild(hookWords);
-				stack.AddChild(hookRow);
-				row = stack;
-			} else row = text;
+			bool open = openSong == cover.SongId;
+			// Same ruled line as the writers' and demos' lists: title, kind, and the pull of the tune. The hook is the song's own,
+			// not a fit question; fit with the act is in the slip once the song is opened.
+			var row = new HBoxContainer();
+			row.AddThemeConstantOverride("separation", 18);
+			row.AddChild(FileText(open ? "▾" : "▸", PaperTheme.Sans, 16, Rust));
+			var names = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+			names.AddThemeConstantOverride("separation", 0);
+			row.AddChild(names);
+			PersonnelLine(names, cover.Title, PaperTheme.Elite, 20, Ink);
+			PersonnelLine(names, PolarPlayerPerception.DescribeCharacter(cover) is { Length: > 0 } character ? character : GenreNameFormatter.Format(cover.Genre),
+				PaperTheme.SerifItalic, 15, Heard);
+			var kind = FileText((cover.Detail ?? "").ToUpperInvariant(), PaperTheme.TypedBold, 13, PaperTheme.Fade);
+			kind.CustomMinimumSize = new Vector2(100, 0);
+			row.AddChild(kind);
+			row.AddChild(new ReadBar().Set(cover.Hook, 0.8f));
+			var hookWords = FileText(PolarPlayerPerception.DescribeHook(cover.Hook, 0.8f), PaperTheme.Sans, 14, ReadBar.ColorFor(cover.Hook).Darkened(0.2f));
+			hookWords.CustomMinimumSize = new Vector2(120, 0);
+			row.AddChild(hookWords);
 			string songId = cover.SongId;
 			var line = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 			line.AddThemeConstantOverride("separation", 0);
@@ -1964,7 +1874,7 @@ public partial class PlayerDeskPanel : Control {
 				teachRow.AddThemeConstantOverride("separation", 12);
 				var take = Primary("TEACH THEM THIS ONE");
 				take.CustomMinimumSize = new Vector2(200, 36);
-				take.Pressed += () => Act(() => { bool ok = PlayerDesk.Instance.TeachCover(artist, songId, out string message); Say(message, ok); return ok; });
+				take.Pressed += () => TakeSong(() => (PlayerDesk.Instance.TeachCover(artist, songId, out string message), message));
 				teachRow.AddChild(take);
 				var when = new Label { Text = $"{PlayerDesk.TeachHours}h to start them on it, then about {days} day{(days == 1 ? "" : "s")} of rehearsal.", VerticalAlignment = VerticalAlignment.Center };
 				when.AddThemeFontOverride("font", PaperTheme.SerifItalic);
@@ -1977,7 +1887,7 @@ public partial class PlayerDeskPanel : Control {
 						hearing: new PolarHearing { source = PolarHearingSource.Record, fitWithAct = true }));
 				line.AddChild(slip);
 			}
-			content.AddChild(line);
+			list.AddChild(line);
 		}
 	}
 
@@ -2058,44 +1968,6 @@ public partial class PlayerDeskPanel : Control {
 		// Creative control is the act's final word on material: the contract you signed takes the override away.
 		insist.Disabled = artist.artistCreativeControl;
 		if (artist.artistCreativeControl) dialog.AddText($"{artist.stageName} holds creative control under their contract, so you can't overrule this.");
-	}
-
-	private void SongLine(string title, string tag, float hook) {
-		content.AddChild(SongRow($"    ♪ {title}  ({tag})", hook, 0.8f));
-	}
-
-	/// <summary>A number the act has cut: shown with its status, and (once it's out) a link to the discography.</summary>
-	private void RecordedLine(PlayerDesk desk, string title, string tag, string recordId, string artistId) {
-		bool released = desk.IsRecordReleased(recordId);
-		bool bSide = desk.IsRecordReleasedAsBSide(recordId);
-		var row = new HBoxContainer();
-		row.AddThemeConstantOverride("separation", 12);
-		var text = new Label {
-			SizeFlagsHorizontal = SizeFlags.ExpandFill,
-			Text = $"    ♪ {title}  ({tag}) — {(bSide ? "OUT — on a B-side" : released ? "RELEASED" : "cut, not out yet")}"
-		};
-		text.AddThemeFontSizeOverride("font_size", 15);
-		text.AddThemeColorOverride("font_color", Ink);
-		row.AddChild(text);
-		if (released) {
-			var view = Btn("VIEW ▸");
-			view.CustomMinimumSize = new Vector2(120, 32);
-			view.Pressed += () => UIManager.Instance?.OpenDiscography(artistId, true);
-			row.AddChild(view);
-		}
-		content.AddChild(row);
-	}
-
-	/// <summary>A cover being worked up, or a commission out with a writer -- either way, not yet in the set.</summary>
-	private void RehearsingLine(PlayerDesk.CoverRehearsal r) {
-		var text = new Label {
-			Text = r.IsCommission
-				? $"    ♪ \"{r.Title}\"  (commissioned) — writer delivering {r.ReadyDate.ToHeadlineString()}"
-				: $"    ♪ \"{r.Title}\"  ({r.SourceTag}) — rehearsing, ready {r.ReadyDate.ToHeadlineString()}"
-		};
-		text.AddThemeFontSizeOverride("font_size", 15);
-		text.AddThemeColorOverride("font_color", Rust);
-		content.AddChild(text);
 	}
 
 	// ========================================================================
@@ -2288,7 +2160,7 @@ public partial class PlayerDeskPanel : Control {
 				var stationPicker = Option();
 				foreach (RadioStation station in localStations) stationPicker.AddItem(station.callsign);
 				controls.AddChild(stationPicker);
-				var deliver = Btn("HAND DELIVER  (1h)");
+				var deliver = Btn($"HAND DELIVER  ({PlayerDesk.TaskTime(PlayerDesk.DeliverAcetateMinutes)})");
 				deliver.Pressed += () => Act(() => {
 					string stationId = localStations[Mathf.Clamp(stationPicker.Selected, 0, localStations.Length - 1)].stationId;
 					bool ok = PlayerDesk.Instance.DeliverAcetateToStation(recordId, stationId, out string message);
@@ -2377,11 +2249,13 @@ public partial class PlayerDeskPanel : Control {
 			string extraNote = (stamperFee > 0f ? $"   ·   +${stamperFee:N0} fresh stamper" : "")
 				+ (qty >= PlayerDesk.Bulk45Threshold ? "   ·   Bulk 8k+ floor" : "")
 				+ (medium == PressMedium.Styrene ? "   ·   Styrene" : "");
+			string seasonNote = PlayerDesk.SeasonalPlantNote(TimeManager.Instance?.CurrentDate ?? GameDate.StartDate);
 			runCost.Text =
 				(inPlant != null ? $"SECOND RUN   ·   {inPlant.Quantity:N0} already on order, {inPlant.DueLine(TimeManager.Instance?.CurrentDate ?? GameDate.StartDate)}\n" : "") +
 				$"{qty - promo:N0} for sale  +  {promo:N0} promo" +
 				(repress ? "   ·   No lacquer fee" : $"   ·   Promo limit {promoCap:N0} ({PlayerDesk.PressPromoCapFraction:P0})") +
 				extraNote +
+				(seasonNote != null ? $"   ·   {seasonNote}" : "") +
 				$"   ·   Total ${cost:N0} (${cost / Math.Max(1.0, qty):F2}/disc)\n" +
 				$"Cash left {Money(balance)}   ·   {bank.Date.ShortMonthName} {bank.Date.day} after bills {Money(bank.CashAfter)}" +
 				(bank.CashAfter < 0 || desk.MonthsInTheRed > 0 ? $"   ·   {bank.Outcome}" : "");
@@ -2493,7 +2367,7 @@ public partial class PlayerDeskPanel : Control {
 			content.AddChild(FaintLine($"Plant credit outstanding: ${amount:N0} due on \"{title}\" in {Plural.Of(weeksAway, "week")} — it collects on schedule whether or not the record's still moving."));
 		} else if (!creditOwed.HasValue && desk.PlantCreditEligible(recordId)) {
 			float creditCost = desk.PlayerPressingQuote(PlayerDesk.PlantCreditQuantity, desk.HasBeenPressed(recordId));
-			var creditBtn = Btn($"TAKE THE CREDIT RUN  ({PlayerDesk.PlantCreditHours}h)");
+			var creditBtn = Btn($"TAKE THE CREDIT RUN  ({PlayerDesk.TaskTime(PlayerDesk.PlantCreditMinutes)})");
 			creditBtn.CustomMinimumSize = new Vector2(260, 42);
 			creditBtn.TooltipText = $"\"{title}\" is moving enough that the plant would front a run: {PlayerDesk.PlantCreditQuantity:N0} units, nothing down, " +
 				$"${creditCost:N0} due in {PlayerDesk.PlantCreditTermWeeks} weeks.";
@@ -2541,7 +2415,7 @@ public partial class PlayerDeskPanel : Control {
 			string campaign = quote > budgetInput.Value
 				? $"campaign quoted at ${quote:N0}, including the current Trunk-to-Turntable surcharge."
 				: $"campaign ${quote:N0} is charged on release.";
-			datePreview.Text = $"{vinyl}Setting the date takes {PlayerDesk.ScheduleHours}h. It ships {shipDate.ToHeadlineString()}; " +
+			datePreview.Text = $"{vinyl}Setting the date takes {PlayerDesk.TaskTime(PlayerDesk.ScheduleMinutes)}. It ships {shipDate.ToHeadlineString()}; " +
 				campaign;
 		}
 		daysInput.ValueChanged += _ => UpdateDatePreview();
@@ -2551,7 +2425,7 @@ public partial class PlayerDeskPanel : Control {
 		if (desk.SomebodyReadsFirst)
 			foreach (var risk in desk.ReleaseRisks(single.Master.Record.recordId, single.BSide?.Record?.recordId)) Body($"{desk.HouseCounsel?.Name ?? "Your attorney"}: “{risk.Text}”");
 
-		var setDate = Primary($"SET THE DATE  ({PlayerDesk.ScheduleHours}h)");
+		var setDate = Primary($"SET THE DATE  ({PlayerDesk.TaskTime(PlayerDesk.ScheduleMinutes)})");
 		setDate.SetMeta("first_week_single", single.Master.Record.recordId);
 		setDate.CustomMinimumSize = new Vector2(300, 44);
 		setDate.Pressed += () => Act(() => {
@@ -3077,9 +2951,14 @@ public partial class PlayerDeskPanel : Control {
 				recBtn.Pressed += () => { rolodexPitchRecordId = rid; desk.SetCallRecord(call, rid); Refresh(); };
 				pickRow.AddChild(recBtn);
 			}
+			var none = Btn("No record");
+			none.Disabled = call.recordId == null;
+			none.Pressed += () => { desk.SetCallRecord(call, null); Refresh(); };
+			pickRow.AddChild(none);
 			content.AddChild(pickRow);
 		}
-
+		if (!inPerson && !call.incoming && call.toll != null)
+			Body($"Long distance · {call.connectedMinutes} min · {call.toll.Cost:C2} so far");
 		RenderTranscript(call);
 
 		switch (call.stage) {
@@ -3161,19 +3040,10 @@ public partial class PlayerDeskPanel : Control {
 			later.Pressed += () => { desk.ScheduleCallback(call, out string msg); if (!string.IsNullOrEmpty(msg)) Say(msg); Refresh(); };
 			content.AddChild(later);
 		}
-		var again = Btn(wrongTime ? $"TRY HIM ANYWAY  ({PlayerDesk.DialMinutes} min)" : $"TRY AGAIN  ({PlayerDesk.DialMinutes} min)");
-		again.Pressed += () => {
-			desk.EndCall(call);
-			desk.PlaceCall(call.entry, call.recordId, out string msg);
-			if (!string.IsNullOrEmpty(msg)) Say(msg);
-			Refresh();
-		};
-		content.AddChild(again);
 		var hang = Btn("PUT THE PHONE DOWN");
 		hang.Pressed += () => { desk.EndCall(call); Refresh(); };
 		content.AddChild(hang);
-		Body("Every attempt costs you the same five minutes, and the more you burn on one man " +
-			"the worse the rest of the day's calls go.");
+		Body(desk.DialBlockedAfterHangup(call.ctx.station) ?? "Try another station.");
 	}
 
 	private void RenderApproaches(PlayerDesk desk, RolodexCall call) {
@@ -3195,6 +3065,15 @@ public partial class PlayerDeskPanel : Control {
 			if (opt.enabled && opt.approach == RolodexApproach.OfferPayola)
 				RenderTierRow("Size of envelope:", new[] { PlayerDesk.PayolaTier.Small, PlayerDesk.PayolaTier.Medium, PlayerDesk.PayolaTier.Large },
 					t => $"{PlayerDesk.PayolaTierName(t)} ${PlayerDesk.PayolaCost(t):N0}", t => payolaTier = t, payolaTier);
+		}
+
+		var aside = desk.AvailableAside(call);
+		if (aside != null) {
+			RenderOption(new CallOption { label = aside.OptionLabel, subLabel = aside.OptionSub }, () => {
+				desk.PlayAside(call, aside.Id, out string msg);
+				if (!string.IsNullOrEmpty(msg)) Say(msg);
+				Refresh();
+			});
 		}
 
 		var hang = Btn(call.inPersonBonus > 0f ? "END THE CONVERSATION" : "HANG UP");
@@ -3220,7 +3099,7 @@ public partial class PlayerDeskPanel : Control {
 
 	private void RenderCounters(PlayerDesk desk, RolodexCall call) {
 		Heading("HOW DO YOU ANSWER THAT");
-		var odds = new Label { Text = $"As it stands: roughly {call.EffectiveChance * 100f:F0}% he says yes." };
+		var odds = new Label { Text = call.objection == Objection.NotServiced ? "No copy at the station. No chance of a spin." : $"As it stands: roughly {call.EffectiveChance * 100f:F0}% he says yes." };
 		odds.AddThemeColorOverride("font_color", Heard);
 		content.AddChild(odds);
 
@@ -3231,12 +3110,22 @@ public partial class PlayerDeskPanel : Control {
 				Refresh();
 			});
 		}
+		var aside = desk.AvailableAside(call);
+		if (aside != null) {
+			RenderOption(new CallOption { label = aside.OptionLabel, subLabel = aside.OptionSub }, () => {
+				desk.PlayAside(call, aside.Id, out string msg);
+				if (!string.IsNullOrEmpty(msg)) Say(msg);
+				Refresh();
+			});
+		}
 	}
 
 	private void RenderResolved(PlayerDesk desk, RolodexCall call) {
-		var more = Btn(call.inPersonBonus > 0f ? "KEEP TALKING" : "KEEP HIM ON THE LINE");
-		more.Pressed += () => { desk.ContinueCall(call); Refresh(); };
-		content.AddChild(more);
+		if (desk.CanContinueCall(call)) {
+			var more = Btn("ONE MORE THING");
+			more.Pressed += () => { desk.ContinueCall(call); Refresh(); };
+			content.AddChild(more);
+		}
 		var hang = Btn(call.inPersonBonus > 0f ? "END THE CONVERSATION" : "HANG UP");
 		hang.Pressed += () => { desk.EndCall(call); Refresh(); };
 		content.AddChild(hang);
@@ -3324,40 +3213,6 @@ public partial class PlayerDeskPanel : Control {
 		ExecutiveVoice.Fixer  => new Color("6b4a1c"),
 		_ => new Color("2b2115"),
 	};
-
-	private void RenderWorkThePhones(PlayerDesk desk, bool onCall) {
-		Heading("WORK THE PHONES");
-		var allReporters = ChartManager.Instance?.ReporterStationsInRegion(desk.Label?.homeRegion ?? "");
-		if (allReporters == null) return;
-		var knownStationIds = desk.Rolodex.Select(entry => entry.stationId).ToHashSet(StringComparer.Ordinal);
-		int known = allReporters.Count(station => knownStationIds.Contains(station.stationId));
-		int total = allReporters.Count;
-		if (!desk.CanStillWorkThePhones()) {
-			Body($"You have leads on all {Plural.Of(total, "reporter station")} in your region. Branch out to other markets to grow the book.");
-			return;
-		}
-		Body($"Your region: {known} of {Plural.Of(total, "reporter station")} in your book. Cold-call stations to turn up new contacts.");
-		int attempts = desk.CallAttemptsToday;
-		if (attempts >= 2) {
-			var warn = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, Text = attempts >= 4
-				? "You've been on the phone all day. Nobody's taking your call now."
-				: $"{attempts} rounds of calls today already. The odds are getting worse." };
-			warn.AddThemeColorOverride("font_color", Rust);
-			content.AddChild(warn);
-		}
-		var callBtn = Btn($"WORK THE PHONES  ({PlayerDesk.WorkThePhonesMinMinutes}-{PlayerDesk.WorkThePhonesMaxMinutes} min)");
-		callBtn.CustomMinimumSize = new Vector2(0, 42);
-		callBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-		callBtn.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-		callBtn.Disabled = onCall;
-		if (onCall) callBtn.TooltipText = "Finish the current call first.";
-		callBtn.Pressed += () => {
-			bool ok = PlayerDesk.Instance.WorkThePhones(out string msg);
-			Say(msg, ok);
-			Refresh();
-		};
-		content.AddChild(callBtn);
-	}
 
 	// Portrait monogram: two initials from the display name.
 	private static string Monogram(string name) {
@@ -3573,7 +3428,7 @@ public partial class PlayerDeskPanel : Control {
 	/// <summary>The commission runner's carton and route, folded under his card on the roster.</summary>
 	private void StaffSection(PlayerDesk desk) {
 		if (desk.RunnerCartonRemaining > 0)
-			OfficeButton(desk, $"TAKE THE CARTON BACK ({PlayerDesk.RunnerHandoffHours}h)", () => Act(() => {
+			OfficeButton(desk, $"TAKE THE CARTON BACK ({PlayerDesk.TaskTime(PlayerDesk.RunnerHandoffMinutes)})", () => Act(() => {
 				bool ok = PlayerDesk.Instance.TakeCartonFromRunner(out string message);
 				Say(message, ok);
 				return true;
@@ -3590,7 +3445,7 @@ public partial class PlayerDeskPanel : Control {
 			row.AddChild(pick);
 			var qty = Spin(1, 5000, 1, 100);
 			row.AddChild(qty);
-			var hand = Btn($"HAND OFF ({PlayerDesk.RunnerHandoffHours}h)");
+			var hand = Btn($"HAND OFF ({PlayerDesk.TaskTime(PlayerDesk.RunnerHandoffMinutes)})");
 			hand.Pressed += () => Act(() => {
 				(string recordId, _, _) = onHand[Mathf.Clamp(pick.Selected, 0, onHand.Count - 1)];
 				bool ok = PlayerDesk.Instance.HandCartonToRunner(recordId, (int)qty.Value, out string message);
@@ -4013,11 +3868,11 @@ public partial class PlayerDeskPanel : Control {
 	/// <summary>What each kind of account's verbs cost, said once over its list instead of on every button.</summary>
 	private static string StopVerbCosts(PlayerDesk.StopKind kind, string estHours) => kind switch {
 		PlayerDesk.StopKind.Shop => $"Click an account to work it.  Pitch, consign or service: {estHours} each  ·  window card: "
-			+ $"{PlayerDesk.WindowCardMinutes / 60}h and $8–20  ·  in-store: {PlayerDesk.InStoreAppearanceHours}h.",
-		PlayerDesk.StopKind.OneStop => $"Click a one-stop to work it.  A warehouse visit or a carton sale: {PlayerDesk.OneStopVisitHours}h.",
+			+ $"{PlayerDesk.TaskTime(PlayerDesk.WindowCardMinutes)} and $8–20  ·  in-store: {PlayerDesk.InStoreAppearanceHours}h.",
+		PlayerDesk.StopKind.OneStop => $"Click a one-stop to work it.  A warehouse visit or a carton sale: {PlayerDesk.TaskTime(PlayerDesk.OneStopVisitMinutes)}.",
 		PlayerDesk.StopKind.Venue => $"Click a table to work it.  Work the table: {estHours}  ·  book a hop: {PlayerDesk.RecordHopHours}h.",
-		PlayerDesk.StopKind.Station => $"Click a station to work it.  Drop off: {PlayerDesk.DropOffMinutes / 60}h  ·  wait for him: "
-			+ $"{PlayerDesk.WaitForHimMinutes / 60}h  ·  leave it with the desk: ~{PlayerDesk.LeaveWithReceptionistMinutes}m  ·  "
+		PlayerDesk.StopKind.Station => $"Click a station to work it.  Drop off: {PlayerDesk.TaskTime(PlayerDesk.DropOffMinutes)}  ·  wait for him: "
+			+ $"{PlayerDesk.TaskTime(PlayerDesk.WaitForHimMinutes)}  ·  leave it with the desk: ~{PlayerDesk.LeaveWithReceptionistMinutes}m  ·  "
 			+ $"ask what's on the survey: ~{PlayerDesk.AskSurveyMinutes}m, free.",
 		_ => $"Click an account to work it.  Pitch, consign or service: {estHours} each.",
 	};
@@ -4157,6 +4012,12 @@ public partial class PlayerDeskPanel : Control {
 		const string ConsignTip = "Easier shelf space: they'll take it on consignment, but every sale sits on their balance until you collect.";
 		const string ServiceTip = "Collect what they owe you and restock from the single picked above.";
 		bool placed = stop.OnHand.ContainsKey(RecordId());
+		if (kind == PlayerDesk.StopKind.Shop && desk.ShopFitSummary(stop, RecordId()) is { } fitSummary)
+			slip.Note(fitSummary);
+		if (kind == PlayerDesk.StopKind.Shop && !string.IsNullOrEmpty(stop.LastStockLine)) {
+			string spoke = stop.LastStockLineDay >= 0 ? $"Clerk ({LocalSceneRoomService.Date(stop.LastStockLineDay).ToShortString()}): " : "Clerk: ";
+			slip.Note($"{spoke}“{stop.LastStockLine}”");
+		}
 		var disc = desk.SingleForCounter(RecordId());
 		OptionButton side = null;
 		if (kind == PlayerDesk.StopKind.Shop && disc?.format == ReleaseFormat.Single && !string.IsNullOrEmpty(disc.bSideTitle)) {
@@ -4169,23 +4030,53 @@ public partial class PlayerDeskPanel : Control {
 		Func<bool> pitch = () => {
 			bool flip = side?.Selected == 1;
 			bool ok = PlayerDesk.Instance.PitchAtStop(stop.StopId, RecordId(), out string m, flip);
+			m = Outcome(stop, m);
 			if (ok && side != null) m = $"Played “{(flip ? disc.bSideTitle : disc.title)}.” " + m;
 			Say(m, ok);
 			return true;
 		};
-		Func<bool> consign = () => { bool ok = PlayerDesk.Instance.ConsignAtStop(stop.StopId, RecordId(), out string m); Say(m, ok); return true; };
-		Func<bool> service = () => { bool ok = PlayerDesk.Instance.ServiceStop(stop.StopId, RecordId(), out string m); Say(m, ok); return true; };
+		Func<bool> consign = () => { bool ok = PlayerDesk.Instance.ConsignAtStop(stop.StopId, RecordId(), out string m); Say(Outcome(stop, m), ok); return true; };
 		if (placed) {
-			slip.Verb("RESTOCK & SETTLE", true, ServiceTip, service);
+			var lot = stop.OnHand[RecordId()];
+			int maxFill = Mathf.Clamp(Mathf.Max(1, desk.SuggestedPlacement(stop, RecordId())) - lot.Remaining, 0,
+				Mathf.Min(desk.StockFor(RecordId())?.Remaining ?? 0, desk.CarryLeft));
+			SpinBox topUpSpin = null;
+			if (maxFill > 0) {
+				topUpSpin = Spin(0, maxFill, 1, maxFill);
+				topUpSpin.CustomMinimumSize = new Vector2(68, 34);
+				topUpSpin.TooltipText = $"Copies to add on this stop (0 = collect only, up to {maxFill:N0}).";
+				slip.Add(topUpSpin);
+			}
+			slip.Verb(maxFill > 0 ? "RESTOCK & SETTLE" : "SETTLE", true, ServiceTip, () => {
+				int? limit = topUpSpin != null ? (int)topUpSpin.Value : null;
+				bool ok = PlayerDesk.Instance.ServiceStop(stop.StopId, RecordId(), out string m, maxTopUp: limit);
+				Say(Outcome(stop, m), ok);
+				return true;
+			});
+			if (maxFill > 0 && stop.OpenBalance > 0.5f)
+				slip.Verb("COLLECT ONLY", false, "Collect what they owe without leaving more stock.", () => {
+					bool ok = PlayerDesk.Instance.ServiceStop(stop.StopId, RecordId(), out string m, maxTopUp: 0);
+					Say(Outcome(stop, m), ok);
+					return true;
+				});
 			if (desk.OperatorConvictionArgument(stop, RecordId()) is string argument)
 				slip.Verb("MAKE THE CASE FOR AN EARLY TOP-UP", false, argument, () => {
 					bool ok = desk.ServiceStop(stop.StopId, RecordId(), out string m, convictionCounter: true);
-					Say(m, ok);
+					Say(Outcome(stop, m), ok);
 					return true;
 				});
 			if (!stop.PassedRecordIds.Contains(RecordId())) slip.Verb("PITCH", false, PitchTip, pitch);
 		} else if (!stop.PassedRecordIds.Contains(RecordId())) slip.Verb("PITCH", true, PitchTip, pitch);
-		else slip.Note("COD passed. Try consignment or wait for the account to call back.");
+		else if (kind == PlayerDesk.StopKind.Shop && stop.AirplayPassRecordIds.Contains(RecordId()) &&
+				desk.ConfirmedLocalSpinCallsign(stop, RecordId()) is { } spinStation) {
+			slip.Verb($"CITE {spinStation} AIRPLAY", true,
+				$"They asked you to come back once it was on the radio. {spinStation} is spinning it now.",
+				() => { bool ok = PlayerDesk.Instance.CiteAirplayAtShop(stop.StopId, RecordId(), out string m);
+					string outcome = Outcome(stop, m);
+					Say(string.IsNullOrEmpty(outcome) ? $"{stop.DisplayName} {(ok ? "will hear it again." : "still passes.")}" : outcome, ok);
+					return true;
+				});
+		} else slip.Note("COD passed. Try consignment or wait for the account to call back.");
 		slip.Verb("CONSIGN", !placed && stop.PassedRecordIds.Contains(RecordId()), ConsignTip, consign);
 
 		// Directive §7.2: the honest report verb, only at a dealer the player has worked out keeps a report (§7.1).

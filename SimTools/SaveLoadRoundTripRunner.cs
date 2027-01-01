@@ -29,6 +29,7 @@ public partial class SaveLoadRoundTripRunner : Node {
 			if (OS.GetCmdlineUserArgs().Contains("--act-genre-anchor-check")) { ActGenreAnchorChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--opening-following-check")) { OpeningFollowingChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--group-fandom-decay-check")) { GroupFandomDecayChecks.Run(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--local-type-mix-check")) { LocalTypeMixChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--period-singles-mix-check")) { PeriodSinglesMixChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--period-type-mix-check")) { PeriodTypeMixChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--writer-song-stock-check")) { WriterSongStockChecks.Run(); GetTree().Quit(0); return; }
@@ -204,6 +205,11 @@ public partial class SaveLoadRoundTripRunner : Node {
 			if (OS.GetCmdlineUserArgs().Contains("--scene-dynamics-check")) { SceneDynamicsChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--scene-city-placement-check")) { SceneCityPlacementChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--scene-recruitment-check")) { SceneRecruitmentChecks.Run(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--teen-hop-check")) { TeenHopChecks.Run(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--touring-opening-weeks")) { TouringOnStageChecks.Weeks(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--touring-player-check")) { TouringOnStageChecks.Player(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--touring-founding-check")) { TouringOnStageChecks.Founding(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--touring-on-stage-check")) { TouringOnStageChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--scene-room-check")) { LocalSceneRoomChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--scene-room-prewarm-check")) { SceneRoomPrewarmChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--scene-room-rotation-check")) { SceneRoomRotationChecks.Run(); GetTree().Quit(0); return; }
@@ -231,6 +237,9 @@ public partial class SaveLoadRoundTripRunner : Node {
 				for (int w = 0; w < weeks && !TimeManager.Instance.IsGameOver; w++) AdvanceOneChartWeek();
 				ContactNetworkChecks.Run(); GetTree().Quit(0); return;
 			}
+			if (OS.GetCmdlineUserArgs().Contains("--matter-kinds-check")) { MatterChecks.RunKinds(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--matter-knowers-check")) { MatterChecks.RunKnowers(); GetTree().Quit(0); return; }
+			if (OS.GetCmdlineUserArgs().Contains("--matter-check")) { MatterChecks.Run(); GetTree().Quit(0); return; }
 			if (OS.GetCmdlineUserArgs().Contains("--band-life-check")) {
 				for (int w = 0; w < weeks && !TimeManager.Instance.IsGameOver; w++) AdvanceOneChartWeek();
 				BandLifeChecks.Run(); GetTree().Quit(0); return;
@@ -1122,7 +1131,7 @@ public partial class SaveLoadRoundTripRunner : Node {
 	/// delta, not a mocked number.
 	/// </summary>
 	private void RunMechanicalRoyaltyCheck() {
-		const int qty = 100;
+		const int qty = 25;   // a trial carton: what a one-stop takes of an unknown single
 		const float rate = MechanicalRoyaltyService.RatePerCopy;
 		try {
 			var cities = DistanceModel.GetCities();
@@ -1172,17 +1181,22 @@ public partial class SaveLoadRoundTripRunner : Node {
 				desk.DebugSetPressStock(recordId, qty, 0, qty, 0f);
 				oneStop.OneStopTrusted = false; // force COD so the credit lands in cashReserves immediately
 
+				while (!PlayerDesk.ShopDay(LocalSceneRoomService.Day(TimeManager.Instance.CurrentDate))) TimeManager.Instance.DebugAdvanceDay();
+				float fare = desk.ErrandTransitTo(oneStop.StopId).Fare;
+				float PerformerOwed() => desk.Catalog.Owed.Where(o => o.ArtistId == performer.artistId).Sum(o => o.Amount);
+				float performerBefore = PerformerOwed();
+				float owedBefore = desk.Catalog.Owed.Sum(o => o.Amount);
 				float cashBefore = playerLabel.cashReserves;
 				if (!desk.SellCartonToOneStop(oneStop.StopId, recordId, qty, out string sellMsg))
 					throw new InvalidOperationException($"SellCartonToOneStop failed for {recordId}: {sellMsg}");
 				float cashAfter = playerLabel.cashReserves;
+				float owed = desk.Catalog.Owed.Sum(o => o.Amount) - owedBefore;
 
 				float gross = qty * PlayerDesk.OneStopUnitPriceForTest;
-				float accrued = gross * performer.royaltyRate;
-				float recouped = Mathf.Min(Mathf.Max(0f, performer.unrecoupedAdvance), accrued);
-				float royalty = accrued - recouped;
+				float royalty = PerformerOwed() - performerBefore;   // the act's own royalty, after recoupment
 				TimeManager.Instance.DebugAdvanceDay(); // fresh hour budget for the next scenario
-				return (cashAfter - cashBefore, gross, royalty);
+				// Royalties and mechanicals stay in the drawer, owed, until the quarter's statements; the bus fare isn't the sale's.
+				return (cashAfter - cashBefore + fare - owed, gross, royalty);
 			}
 
 			// 1. Public domain -- free.

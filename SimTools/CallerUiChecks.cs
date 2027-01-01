@@ -42,14 +42,23 @@ public partial class CallerUiChecks : Node {
 		var reel = new System.Collections.Generic.List<byte>();
 		int rate = 0;
 		foreach (string name in new[] { "folder", "card", "paper", "calendar", "clock", "ashtray", "drawer-open",
-				"drawer-close", "knock", "door", "ring", "receiver", "dial" }) {
-			var clip = OfficeFoley.Get(name);
+				"drawer-close", "knock", "door", "ring", "receiver", "dial", "match",
+				"office_entry", "sit", "cock", "uncock" }) {
+			var clip = name switch {
+				"office_entry" => GD.Load<AudioStreamWav>("res://UI/Office/office_entry.wav"),
+				"sit" or "cock" or "uncock" => OfficeFoley.LoadSample(name),
+				_ => OfficeFoley.Get(name)
+			};
+			if (clip == null || string.IsNullOrEmpty(clip.ResourcePath))
+				throw new InvalidOperationException($"Missing recorded foley for {name}");
+			if (clip.Stereo || clip.MixRate != 32000 || clip.Format != AudioStreamWav.FormatEnum.Format16Bits)
+				throw new InvalidOperationException($"Expected 32 kHz mono PCM16 for {name}");
 			byte[] samples = clip.Data;
 			int peak = 0;
 			for (int i = 0; i < samples.Length; i += 2)
 				peak = Math.Max(peak, Math.Abs((int)BitConverter.ToInt16(samples, i)));
-			if (peak < 500 || peak > 32000 || (rate != 0 && clip.MixRate != rate))
-				throw new InvalidOperationException($"Unexpected foley level or sample rate for {name}");
+			if (peak < 500 || peak > 32000)
+				throw new InvalidOperationException($"Unexpected foley level for {name}");
 			rate = clip.MixRate;
 			reel.AddRange(samples);
 			reel.AddRange(new byte[rate/2]);
@@ -220,6 +229,77 @@ public partial class CallerUiChecks : Node {
 			Check(tabs.Select(b => b.Text.Split("   ")[0]).SequenceEqual(new[] {
 				"DEEJAYS", "PRESS & TV", "PUBLISHERS", "MANAGERS", "BOOKERS", "PLANT", "ENGINEERS", "DISTRIBUTOR", "SHOPS & OPS"
 			}) && tabs.All(b => int.TryParse(b.Text.Split("   ").Last(), out _)), "vertical tabs are ordered by group and show every count");
+			Check(desk.Rolodex.Count == 0 && Shows("TELEPHONE DIRECTORY"), "with no contacts the phone view opens straight to the directory");
+			var allDirStations = desk.DirectoryStations().ToList();
+			var localDirCount = allDirStations.Count(s => PlayerDesk.StationCity(s) == "detroit");
+			var detroitShops = desk.StopsInCity("detroit").Where(s => s.Kind == PlayerDesk.StopKind.Shop).ToList();
+			Button DirTab(string suffix) => All().OfType<Button>().Single(b => b.Name == "DirectoryTab_" + suffix && b.IsVisibleInTree());
+			Check(DirTab("Local").Text.Contains(localDirCount.ToString()) &&
+				DirTab("Yearbook").Text.Contains(allDirStations.Count.ToString()) &&
+				DirTab("Marked").Text.Contains("0") &&
+				DirTab("Shops").Text.Contains(detroitShops.Count.ToString()),
+				"directory tabs display accurate listing counts");
+			DirTab("Yearbook").EmitSignal(Button.SignalName.Pressed);
+			await Frame();
+			var dirSearch = All().OfType<LineEdit>().Single(e => e.Name == "DirectorySearch" && e.IsVisibleInTree());
+			Check(Shows("Page 1 of ") && Shows("Long distance"), "yearbook paginates out-of-town stations with toll quotes");
+			var nextPage = All().OfType<Button>().Single(b => b.Name == "DirectoryNext" && b.IsVisibleInTree());
+			nextPage.EmitSignal(Button.SignalName.Pressed);
+			await Frame();
+			Check(Shows("Page 2 of "), "NEXT advances the directory page");
+			dirSearch.Text = "chicago";
+			dirSearch.EmitSignal(LineEdit.SignalName.TextChanged, "chicago");
+			await Frame();
+			var chicagoRow = allDirStations.Where(s => PlayerDesk.StationCity(s) == "chicago")
+				.OrderBy(s => s.callsign, StringComparer.Ordinal).First();
+			Check(Shows(chicagoRow.callsign) && Shows("hour there"), "searching Chicago filters to out-of-town station with local hour");
+			var markBtn = All().OfType<Button>().Single(b => b.Name == $"DirectoryMark_{chicagoRow.stationId}" && b.IsVisibleInTree());
+			markBtn.EmitSignal(Button.SignalName.Pressed);
+			await Frame();
+			Check(desk.PhoneNote(chicagoRow.stationId).Marked && DirTab("Marked").Text.Contains("1") && Shows("1 MARKED"),
+				"marking updates the Marked tab count and Work the Phones dock button");
+			DirTab("Marked").EmitSignal(Button.SignalName.Pressed);
+			await Frame();
+			Check(Shows(chicagoRow.callsign), "Marked tab lists the saved station");
+			await Screenshot("06-directory");
+			var dialChicago = All().OfType<Button>().Single(b => b.Name == $"DirectoryDial_{chicagoRow.stationId}" && b.IsVisibleInTree());
+			dialChicago.EmitSignal(Button.SignalName.Pressed);
+			await Frame();
+			Check(desk.ActiveCall != null && desk.PhoneNote(chicagoRow.stationId).Attempts == 1,
+				"dialing from the directory opens the live call state and records the attempt");
+			var closeCallBtn = ButtonNamed("PUT THE PHONE DOWN") ?? ButtonNamed("HANG UP");
+			Check(closeCallBtn != null, "active call offers a hang-up button");
+			closeCallBtn.EmitSignal(Button.SignalName.Pressed);
+			await Frame();
+			Check(desk.ActiveCall == null && Shows("TELEPHONE DIRECTORY"), "hanging up returns to the directory");
+			if (desk.PhoneNote(chicagoRow.stationId).Note is { } penciled)
+				Check(Shows("Pencil (") && Shows(penciled), "directory row shows the dated pencil note after a call");
+			DirTab("Shops").EmitSignal(Button.SignalName.Pressed);
+			await Frame();
+			dirSearch = All().OfType<LineEdit>().Single(e => e.Name == "DirectorySearch" && e.IsVisibleInTree());
+			dirSearch.Text = "zzz-no-such-shop";
+			dirSearch.EmitSignal(LineEdit.SignalName.TextChanged, "zzz-no-such-shop");
+			await Frame();
+			Check(Shows("No matching record shops."), "empty shop search displays explicit empty state");
+			dirSearch.Text = "";
+			dirSearch.EmitSignal(LineEdit.SignalName.TextChanged, "");
+			await Frame();
+			var firstShop = detroitShops[0];
+			Check(Shows("No stock report yet."), "uncalled shop displays no stock report yet");
+			var savedClockHour = clock.CurrentHour;
+			var savedClockMinute = clock.CurrentMinute;
+			clock.RestoreClock(clock.CurrentDate, 10, 5);
+			DirTab("Shops").EmitSignal(Button.SignalName.Pressed);
+			await Frame();
+			var stockBtn = All().OfType<Button>().Single(b => b.Name == $"ShopStockDial_{firstShop.StopId}" && b.IsVisibleInTree());
+			stockBtn.EmitSignal(Button.SignalName.Pressed);
+			await Frame();
+			Check(firstShop.StockReport?.ObservedDay == Today() && Shows("Last count "),
+				"calling a shop for stock updates and displays its dated count");
+			await Screenshot("06-directory-shops");
+			clock.RestoreClock(clock.CurrentDate, savedClockHour, savedClockMinute);
+			desk.MarkNumber(chicagoRow.stationId);
+			tabs = index.GetChildren().OfType<Button>().ToArray();
 			tabs[2].EmitSignal(Button.SignalName.Pressed);
 			await Frame();
 			var publishers = RolodexDirectory.Cards(desk, RolodexRole.Publisher);

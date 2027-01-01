@@ -542,7 +542,7 @@ public partial class SceneRoomUiRunner : Node {
                     var acceptedPlayer = desk.CaptureState(); var acceptedRooms = WorldStateService.Capture().SceneRooms;
                     desk.SetScoutingPriority(meeting.ArtistId, ScoutingPriority.Archived);
                     for (int n = 0; n < 4; n++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-                    var wait = MeetingButton("WAIT FOR MEETING");
+                    var wait = MeetingButton(appointmentCheck ? "WAIT FOR DEMO" : "WAIT FOR MEETING");
                     foreach (var scroll in Descendants(panel).OfType<ScrollContainer>().Where(s => s.IsAncestorOf(wait)))
                         scroll.ScrollVertical = Math.Max(0, scroll.ScrollVertical + (int)(wait.GlobalPosition.Y - scroll.GlobalPosition.Y) - 250);
                     foreach (var toast in Descendants(panel).OfType<Control>().Where(c => c.Name == "ActionFeedbackToast")) toast.Hide();
@@ -563,7 +563,7 @@ public partial class SceneRoomUiRunner : Node {
                     clock.RestoreClock(LocalSceneRoomService.Date(meeting.Day), meeting.StartMinute / 60 - 1, 45);
                     desk.SetScoutingPriority(meeting.ArtistId, ScoutingPriority.Pursue);
                     for (int n = 0; n < 4; n++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-                    MeetingButton("WAIT FOR MEETING").EmitSignal(Button.SignalName.Pressed);
+                    MeetingButton(appointmentCheck ? "WAIT FOR DEMO" : "WAIT FOR MEETING").EmitSignal(Button.SignalName.Pressed);
                     for (int n = 0; n < 4; n++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                     if (clock.CurrentHour * 60 + clock.CurrentMinute != meeting.StartMinute ||
                         desk.ScoutingDossiers.Single().Observations.Any(o => o.Kind == ScoutingEvidenceKind.BusinessStatement))

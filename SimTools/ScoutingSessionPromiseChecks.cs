@@ -119,7 +119,7 @@ public static class ScoutingSessionPromiseChecks {
         clock.OnHourChanged += drain;
         try { Check(!TableSheet(between), "drained cash blocks the close"); } finally { clock.OnHourChanged -= drain; }
         Check(am.GetArtist(id).labelId != desk.Label.labelId && desk.ContractCommitments.Count == 0 &&
-            Minute() == hour * 60 + minute + PlayerDesk.NegotiationRoundHours * 60 && talk.sessionPromised,
+            Minute() == hour * 60 + minute + PlayerDesk.NegotiationRoundMinutes && talk.sessionPromised,
             "no contract, no commitment, meeting time consumed, promise still on the table");
 
         // 5. Real compressed save/load keeps a promise on the table and a signed commitment.

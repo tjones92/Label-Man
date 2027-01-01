@@ -14,6 +14,35 @@ public partial class PlayerDeskPanel {
 		return desk.HasWorkedStopToday(stop.StopId) ? "COD passed · try consignment tomorrow" : "COD passed · try consignment";
 	}
 
+	/// <summary>The shop whose page, portrait and all, is the one on screen.</summary>
+	private string shopOnPage;
+
+	/// <summary>The owner's last answer, beside the portrait, where it stays until the next visit.</summary>
+	private void DrawOwnerReply(PlayerDesk desk, PlayerDesk.PlayerStop shop, Control column) {
+		if (string.IsNullOrWhiteSpace(shop.LastStockLine)) return;
+		string said = Phrase.Capitalize(shop.LastStockLine.Trim());
+		if (!".!?…".Contains(said[^1])) said += ".";
+		string when = shop.LastStockLineDay == desk.SceneDay ? "TODAY"
+			: shop.LastStockLineDay < 0 ? null : LocalSceneRoomService.Date(shop.LastStockLineDay).ToShortString().ToUpperInvariant();
+		column.AddChild(FaintLine(when == null ? "THE OWNER SAID" : $"THE OWNER SAID · {when}"));
+		var line = new Label { Name = "ShopOwnerReply", Text = CompositionCatalogService.Billed($"“{said}”"), AutowrapMode = TextServer.AutowrapMode.WordSmart };
+		line.AddThemeFontSizeOverride("font_size", 19);
+		line.AddThemeColorOverride("font_color", Ink);
+		column.AddChild(line);
+	}
+
+	/// <summary>On the shop's own page the owner's words stand beside the portrait, so the slip says only what happened.</summary>
+	private string Outcome(PlayerDesk.PlayerStop stop, string message) {
+		if (message == null || stop.StopId != shopOnPage || string.IsNullOrEmpty(stop.LastStockLine)) return message;
+		string line = stop.LastStockLine;
+		foreach (string quoted in new[] { $" — “{line}”", $" “{line}”", $" \"{line}.\"", $" \"{line}\"", $"“{line}”" })
+			message = message.Replace(quoted, "");
+		// So do the clerk's standing speech and any referral already listed further down.
+		if (PlayerDesk.KnowsRecordShop(stop)) message = message.Replace(" " + PlayerDesk.ShopClerk(stop), "");
+		foreach (var lead in PlayerDesk.Instance.CounterTradeLeads(stop)) message = message.Replace(" " + lead.Detail, "");
+		return message.Trim();
+	}
+
 	private void DrawShopAccount(PlayerDesk desk, PlayerDesk.PlayerStop shop) {
 		foreach (var (record, report) in PlayerDesk.ReportedCounterStock(shop)) {
 			int sold = System.Math.Max(0, report.Placed - report.Remaining);
@@ -42,17 +71,19 @@ public partial class PlayerDeskPanel {
 		};
 		row.AddChild(clerk);
 		content.AddChild(row);
+		shopOnPage = shop.StopId;
+		DrawOwnerReply(desk, shop, clerk);
 		if (PlayerDesk.KnowsRecordShop(shop)) {
+			if (!string.IsNullOrWhiteSpace(shop.LastStockLine)) clerk.AddChild(FaintLine("ABOUT THE TRADE HERE"));
 			Body(PlayerDesk.ShopClerk(shop), clerk);
 			Body($"Clerk relationship {shop.Relationship:P0}.", clerk);
 		}
 		else {
-			var visit = Btn("MEET THE CLERK (1h)");
-			visit.TooltipText = "Introduce the label and ask which records people come in for. The introduction takes an hour.";
+			var visit = Btn($"MEET THE CLERK ({PlayerDesk.TaskTime(PlayerDesk.MeetClerkMinutes)})");
+			visit.TooltipText = "Introduce the label and ask which records people come in for.";
 			visit.Pressed += () => {
 				bool ok = desk.VisitRecordShop(shop.StopId, out string message);
-				if (ok) message += " " + PlayerDesk.ShopClerk(shop);
-				Say(message, ok);
+				Say(Outcome(shop, message), ok);
 				RefreshKeepingScroll();
 			};
 			clerk.AddChild(visit);
@@ -79,7 +110,7 @@ public partial class PlayerDeskPanel {
 		foreach (var order in desk.OrdersAt(stop.StopId))
 			Body($"“{desk.CounterRecordTitles(order.RecordId)}” · {order.RequestedQty:N0} requested · {(order.ConsignmentTerms ? "consignment" : "COD")} · {CallReasonText(order.Reason)}");
 		var (minutes, fare) = desk.ErrandTransitTo(stop.StopId);
-		string visit = $"Allow {ClockDuration(60 + minutes)}{(fare > 0f ? $" and ${fare:N2} fare" : "")}.";
+		string visit = $"Allow {ClockDuration(PlayerDesk.CounterErrandMinutes + minutes)}{(fare > 0f ? $" and ${fare:N2} fare" : "")}.";
 		if (stop.OpenBalance > 0f) {
 			Body($"Account balance due to you · ${stop.OpenBalance:N2}");
 			var collect = Btn("COLLECT ACCOUNT BALANCE");
@@ -142,7 +173,7 @@ public partial class PlayerDeskPanel {
 			: "Play the acetate and ask them to hold copies.";
 		play.Pressed += () => {
 			bool ok = desk.PitchAcetateAtStop(stop.StopId, recordId, out string message);
-			Say(message, ok);
+			Say(Outcome(stop, message), ok);
 			RefreshKeepingScroll();
 		};
 		return play;

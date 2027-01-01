@@ -16,7 +16,7 @@ public partial class PlayerDesk {
         int now = NowMinute, end = now + AfterSetDrinkMinutes;
         var room = SceneRoomCatalog.Get(heard.RoomId);
         var bill = LocalSceneRoomService.Bill(visit.BillId);
-        if (room?.IsPerformance != true || bill == null || now < heardAt || now > heardAt + 15)
+        if (room?.IsPerformance != true || room.Kind == SceneRoomKind.TeenHop || bill == null || now < heardAt || now > heardAt + 15)
             return default;
         int close = VenueStopMinute(room, bill);
         if (end > close) return default;

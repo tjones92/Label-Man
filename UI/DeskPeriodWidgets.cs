@@ -78,12 +78,12 @@ public partial class TimeCard : PanelContainer {
 	public void Set(TimeManager clock, PlayerDesk desk) {
 		int now = clock.CurrentHour * 60 + clock.CurrentMinute;
 		int wake = desk?.FatigueWakeMinute ?? clock.WorkdayStartHour * 60;
-		strip.Set(clock.WorkdayStartHour, clock.RegularWorkdayEndHour, clock.HardStopHour, now, wake);
+		strip.Set(clock.WorkdayStartHour, clock.RegularWorkdayEndHour, clock.NightStartHour, now, wake);
 		string state = desk?.ShowsFatigue == true ? $"{desk.FatigueState.ToString().ToUpperInvariant()}  ·  " : "";
 		string left = clock.RegularMinutesRemaining > 0 ? clock.RegularTimeRemainingText + " left" : clock.OvertimeRemainingText + " O.T. left";
 		text.Text = state + left;
 		text.AddThemeColorOverride("font_color", desk?.FatigueState is LabelManFatigueState.Worn or LabelManFatigueState.Spent ? PaperTheme.Oxblood : PaperTheme.Ink);
-		TooltipText = $"One block per hour. Regular time to {clock.RegularWorkdayEndTime}, then overtime to {clock.HardStopTime}. " +
+		TooltipText = $"One block per hour. Regular time to {clock.RegularWorkdayEndTime}, overtime to {clock.NightStartTime}. You can push on to {clock.HardStopTime}; those hours cost double in the morning. " +
 			"Crossed-out time is the morning you slept through.";
 		if (desk?.FatigueStatusTip() is { } tip) TooltipText += "\n" + tip;
 	}

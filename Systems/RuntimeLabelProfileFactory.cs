@@ -43,22 +43,66 @@ public static class RuntimeLabelProfileFactory {
 		LabelArchetype.CountrySpecialist, LabelArchetype.TeenHitMachine, LabelArchetype.GospelPowerhouse,
 		LabelArchetype.RegionalHustler
 	};
+	private static readonly LabelArchetype[] HistoricalSmallArchetypes = {
+		LabelArchetype.RegionalHustler, LabelArchetype.RockRebel, LabelArchetype.BluesRoots,
+		LabelArchetype.CountrySpecialist, LabelArchetype.GospelPowerhouse, LabelArchetype.SoulFactory,
+		LabelArchetype.LatinSpecialist, LabelArchetype.PsychedelicRock, LabelArchetype.ComedyNovelty,
+		LabelArchetype.CaribbeanImporter, LabelArchetype.MainstreamPopHouse
+	};
+	private static readonly LabelArchetype[] HistoricalBoutiqueArchetypes = {
+		LabelArchetype.FolkBoutique, LabelArchetype.JazzPrestige, LabelArchetype.BluesRoots,
+		LabelArchetype.GospelPowerhouse, LabelArchetype.CountrySpecialist, LabelArchetype.LatinSpecialist,
+		LabelArchetype.EasyListeningHouse, LabelArchetype.ComedyNovelty, LabelArchetype.PsychedelicRock,
+		LabelArchetype.CaribbeanImporter, LabelArchetype.MainstreamPopHouse
+	};
+	private static readonly LabelArchetype[] HistoricalIndependentArchetypes = {
+		LabelArchetype.SoulFactory, LabelArchetype.RockRebel, LabelArchetype.BluesRoots,
+		LabelArchetype.CountrySpecialist, LabelArchetype.TeenHitMachine, LabelArchetype.GospelPowerhouse,
+		LabelArchetype.RegionalHustler, LabelArchetype.FolkBoutique, LabelArchetype.JazzPrestige,
+		LabelArchetype.EasyListeningHouse, LabelArchetype.ComedyNovelty, LabelArchetype.LatinSpecialist,
+		LabelArchetype.PsychedelicRock, LabelArchetype.CaribbeanImporter, LabelArchetype.MainstreamPopHouse
+	};
 
 	public static Result Initialize(AILabel label, MarketRegion[] regions, int birthWeek, GameDate birthDate, ulong seed) {
 		if (label == null) throw new ArgumentNullException(nameof(label));
-		if (label.tier != LabelTier.Small && label.tier != LabelTier.Independent)
-			throw new InvalidOperationException("Runtime founded labels must begin at Small or Independent tier.");
+		bool historical = HistoricalLabelGeneration.Enabled;
+		bool validTier = label.tier is LabelTier.Small or LabelTier.Independent || (historical && label.tier == LabelTier.Boutique);
+		if (!validTier)
+			throw new InvalidOperationException("Runtime founded labels must begin at Small, Boutique or Independent tier.");
 		var random = new StableRandom(Mix(seed, label.labelId, birthWeek, ProfileVersion));
 		label.archetype = SelectArchetype(label.tier, birthDate.year, ref random);
-		AssignGenres(label, ref random);
-		ApplyOperatingProfile(label, ref random);
+		if (historical) {
+			// Assign city and identity AFTER archetype so city, founder demographics, and label name match the real label.
+			var cityTable = LabelCityWeights.TableFor(label.archetype, historical: true);
+			if (cityTable != null) label.headquartersCity = LabelCityWeights.PickAt(cityTable, random.Next01());
+			AssignGenres(label, birthDate.year, ref random);
+			ApplyRuntimeIdentity(label, birthDate.year, ref random);
+		} else {
+			AssignGenres(label, birthDate.year, ref random);
+		}
+		ApplyOperatingProfile(label, birthDate.year, ref random);
 		ReconcileFoundingAndGeography(label, regions, birthDate.year);
 		return new Result(label, birthWeek, birthDate, seed);
 	}
 
-	public static bool IsValidRuntimePair(LabelTier tier, LabelArchetype archetype) =>
-		(tier == LabelTier.Small && SmallArchetypes.Contains(archetype)) ||
-		(tier == LabelTier.Independent && IndependentArchetypes.Contains(archetype));
+	private static void ApplyRuntimeIdentity(AILabel label, int year, ref StableRandom random) {
+		var namer = NameGenerator.Instance;
+		if (namer == null || !namer.IsReady()) return;
+		var (isMale, ethnicity) = HistoricalLabelGeneration.RollFounderDemographics(label.archetype, random.Next01(), random.Next01());
+		Genre primary = label.preferredGenres != null && label.preferredGenres.Length > 0 ? label.preferredGenres[0] : Genre.TraditionalPop;
+		var (first, last) = namer.GeneratePersonName(isMale, primary, ethnicity);
+		label.founderName = $"{first} {last}";
+		var existing = CompetitorManager.Instance?.GetAllLabels();
+		if (existing != null) namer.ReserveLabelNames(existing.Select(l => l.labelName));
+		label.labelName = namer.GenerateLabelName(label.archetype, last, label.headquartersCity, year);
+	}
+
+	public static bool IsValidRuntimePair(LabelTier tier, LabelArchetype archetype) => HistoricalLabelGeneration.Enabled
+		? (tier == LabelTier.Small && HistoricalSmallArchetypes.Contains(archetype)) ||
+		  (tier == LabelTier.Boutique && HistoricalBoutiqueArchetypes.Contains(archetype)) ||
+		  (tier == LabelTier.Independent && HistoricalIndependentArchetypes.Contains(archetype))
+		: (tier == LabelTier.Small && SmallArchetypes.Contains(archetype)) ||
+		  (tier == LabelTier.Independent && IndependentArchetypes.Contains(archetype));
 
 	public static bool HasCompleteOperatingProfile(AILabel label) => label != null &&
 		label.budgetLevel > 0f && label.scoutingAbility > 0f && label.productionQuality > 0f &&
@@ -67,18 +111,23 @@ public static class RuntimeLabelProfileFactory {
 		label.releasesPerMonth > 0f;
 
 	private static LabelArchetype SelectArchetype(LabelTier tier, int year, ref StableRandom random) {
-		LabelArchetype[] choices = tier == LabelTier.Small ? SmallArchetypes : IndependentArchetypes;
+		bool historical = HistoricalLabelGeneration.Enabled;
+		LabelArchetype[] choices = historical
+			? (tier == LabelTier.Small ? HistoricalSmallArchetypes : tier == LabelTier.Boutique ? HistoricalBoutiqueArchetypes : HistoricalIndependentArchetypes)
+			: (tier == LabelTier.Small ? SmallArchetypes : IndependentArchetypes);
 		var weights = new List<float>(choices.Length);
-		foreach (LabelArchetype archetype in choices) weights.Add(archetype switch {
-			LabelArchetype.SoulFactory => year >= 1962 ? 20f : 10f,
-			LabelArchetype.RockRebel => year >= 1964 ? 25f : 15f,
-			LabelArchetype.BluesRoots => year < 1965 ? 15f : 8f,
-			LabelArchetype.RegionalHustler => tier == LabelTier.Small ? 25f : 10f,
-			LabelArchetype.CountrySpecialist => 15f,
-			LabelArchetype.TeenHitMachine => 15f,
-			LabelArchetype.GospelPowerhouse => 8f,
-			_ => 1f
-		});
+		foreach (LabelArchetype archetype in choices) weights.Add(historical
+			? HistoricalLabelGeneration.ArchetypeWeight(archetype, tier, year)
+			: archetype switch {
+				LabelArchetype.SoulFactory => year >= 1962 ? 20f : 10f,
+				LabelArchetype.RockRebel => year >= 1964 ? 25f : 15f,
+				LabelArchetype.BluesRoots => year < 1965 ? 15f : 8f,
+				LabelArchetype.RegionalHustler => tier == LabelTier.Small ? 25f : 10f,
+				LabelArchetype.CountrySpecialist => 15f,
+				LabelArchetype.TeenHitMachine => 15f,
+				LabelArchetype.GospelPowerhouse => 8f,
+				_ => 1f
+			});
 		float roll = random.Next01() * weights.Sum();
 		for (int index = 0; index < choices.Length; index++) {
 			roll -= weights[index];
@@ -87,7 +136,11 @@ public static class RuntimeLabelProfileFactory {
 		return choices[^1];
 	}
 
-	private static void AssignGenres(AILabel label, ref StableRandom random) {
+	private static void AssignGenres(AILabel label, int year, ref StableRandom random) {
+		if (HistoricalLabelGeneration.Enabled) {
+			(label.preferredGenres, label.secondaryGenres) = HistoricalLabelGeneration.GenresForArchetype(label.archetype, year, random.Next01());
+			return;
+		}
 		label.preferredGenres = label.archetype switch {
 			LabelArchetype.SoulFactory => new[] { Genre.Soul, Genre.RnB },
 			LabelArchetype.RockRebel => new[] { Genre.RockAndRoll, Genre.GarageRock },
@@ -108,10 +161,12 @@ public static class RuntimeLabelProfileFactory {
 		};
 	}
 
-	private static void ApplyOperatingProfile(AILabel label, ref StableRandom random) {
-		Envelope envelope = label.tier == LabelTier.Small
-			? new(.10f, .40f, .18f, .56f, .12f, .42f, .07f, .30f, .34f, .84f, .28f, .80f, .20f, .80f)
-			: new(.28f, .62f, .30f, .72f, .28f, .62f, .18f, .50f, .44f, .91f, .40f, .91f, .50f, 1.50f);
+	private static void ApplyOperatingProfile(AILabel label, int year, ref StableRandom random) {
+		Envelope envelope = label.tier switch {
+			LabelTier.Small => new(.10f, .40f, .18f, .56f, .12f, .42f, .07f, .30f, .34f, .84f, .28f, .80f, .20f, .80f),
+			LabelTier.Boutique => new(.20f, .52f, .30f, .70f, .22f, .54f, .12f, .42f, .48f, .93f, .45f, .93f, .30f, .80f),
+			_ => new(.28f, .62f, .30f, .72f, .28f, .62f, .18f, .50f, .44f, .91f, .40f, .91f, .50f, 1.50f)
+		};
 		label.budgetLevel = Sample(envelope.BudgetMin, envelope.BudgetMax, ref random);
 		label.marketingPower = Sample(envelope.MarketingMin, envelope.MarketingMax, ref random);
 		label.ownedReach = Sample(envelope.ReachMin, envelope.ReachMax, ref random);
@@ -121,18 +176,25 @@ public static class RuntimeLabelProfileFactory {
 		label.releasesPerMonth = Sample(envelope.CadenceMin, envelope.CadenceMax, ref random);
 		label.riskTolerance = Sample(.18f, .72f, ref random);
 		label.artistLoyalty = Sample(.28f, .78f, ref random);
-		label.payolaWillingness = Sample(.08f, .58f, ref random);
+		float rawPayola = Sample(.08f, .58f, ref random);
+		label.payolaWillingness = HistoricalLabelGeneration.Enabled
+			? HistoricalLabelGeneration.ComputePayolaWillingness(label.archetype, label.tier, year, rawPayola)
+			: rawPayola;
 
 		// Archetype modifiers are directional only and are always clamped to the
-		// canonical Small/Independent envelopes above.
-		switch (label.archetype) {
-			case LabelArchetype.SoulFactory: label.productionQuality += .08f; label.marketingPower += .06f; label.artistLoyalty += .08f; label.releasesPerMonth += .18f; label.riskTolerance -= .08f; break;
-			case LabelArchetype.RockRebel: label.riskTolerance += .14f; label.scoutingAbility += .08f; label.productionQuality -= .08f; label.artistLoyalty -= .08f; break;
-			case LabelArchetype.TeenHitMachine: label.marketingPower += .10f; label.productionQuality += .07f; label.scoutingAbility += .07f; label.releasesPerMonth += .20f; label.artistLoyalty -= .10f; break;
-			case LabelArchetype.BluesRoots: label.artistLoyalty += .08f; label.productionQuality += .05f; label.marketingPower -= .08f; label.riskTolerance -= .08f; break;
-			case LabelArchetype.CountrySpecialist: label.artistLoyalty += .10f; label.ownedReach += .08f; label.riskTolerance -= .09f; label.nationalReach -= .06f; break;
-			case LabelArchetype.GospelPowerhouse: label.artistLoyalty += .12f; label.productionQuality += .07f; label.marketingPower -= .06f; label.riskTolerance -= .10f; break;
-			case LabelArchetype.RegionalHustler: label.budgetLevel -= .08f; label.ownedReach -= .07f; label.nationalReach -= .06f; label.scoutingAbility += .08f; label.riskTolerance += .08f; break;
+		// canonical tier envelopes above.
+		if (HistoricalLabelGeneration.Enabled) {
+			HistoricalLabelGeneration.ApplyArchetypeModifiers(label, usesOwnedReach: true);
+		} else {
+			switch (label.archetype) {
+				case LabelArchetype.SoulFactory: label.productionQuality += .08f; label.marketingPower += .06f; label.artistLoyalty += .08f; label.releasesPerMonth += .18f; label.riskTolerance -= .08f; break;
+				case LabelArchetype.RockRebel: label.riskTolerance += .14f; label.scoutingAbility += .08f; label.productionQuality -= .08f; label.artistLoyalty -= .08f; break;
+				case LabelArchetype.TeenHitMachine: label.marketingPower += .10f; label.productionQuality += .07f; label.scoutingAbility += .07f; label.releasesPerMonth += .20f; label.artistLoyalty -= .10f; break;
+				case LabelArchetype.BluesRoots: label.artistLoyalty += .08f; label.productionQuality += .05f; label.marketingPower -= .08f; label.riskTolerance -= .08f; break;
+				case LabelArchetype.CountrySpecialist: label.artistLoyalty += .10f; label.ownedReach += .08f; label.riskTolerance -= .09f; label.nationalReach -= .06f; break;
+				case LabelArchetype.GospelPowerhouse: label.artistLoyalty += .12f; label.productionQuality += .07f; label.marketingPower -= .06f; label.riskTolerance -= .10f; break;
+				case LabelArchetype.RegionalHustler: label.budgetLevel -= .08f; label.ownedReach -= .07f; label.nationalReach -= .06f; label.scoutingAbility += .08f; label.riskTolerance += .08f; break;
+			}
 		}
 		label.budgetLevel = Clamp(label.budgetLevel, envelope.BudgetMin, envelope.BudgetMax);
 		label.marketingPower = Clamp(label.marketingPower, envelope.MarketingMin, envelope.MarketingMax);

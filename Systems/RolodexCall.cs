@@ -90,8 +90,20 @@ public sealed class RolodexCall {
 	public float chanceModifier;
 	public int minutesSpent;
 	public bool incoming;
+	internal int line, connectedMinutes;
+	internal OfficeTollTicket toll;
+	internal bool secondAsk;
+	internal readonly Dictionary<(string Record, RolodexApproach Approach), Objection> objections = new();
 	public bool counterUsed;
 	public bool lastSucceeded;
+	public CallOutcome lastOutcome;
+	internal bool fallbackObjection;
+	internal readonly List<string> exposedIds = new();
+	internal readonly Dictionary<(string Record, RolodexApproach Approach), bool> objectionFallbacks = new();
+	internal int askOrdinal;
+	public bool asideUsed;
+	internal bool openedWithFlopReturn;
+	internal string activeMotifId;
 	// Directive §4: "Wait for him" opens this scene in person -- the connect roll is skipped (you are
 	// standing there) and this bonus is folded into baseChance the moment an approach is chosen.
 	public float inPersonBonus;
@@ -100,9 +112,13 @@ public sealed class RolodexCall {
 	public string recordId;
 
 	public void Say(RolodexSceneBeat beat, string text, string speaker = null,
-			ExecutiveVoice voice = ExecutiveVoice.None, bool isPlayer = false) {
+			ExecutiveVoice voice = ExecutiveVoice.None, bool isPlayer = false,
+			string lineId = null, string family = null) {
 		if (string.IsNullOrEmpty(text)) return;
-		transcript.Add(new CallLine { beat = beat, text = text, speaker = speaker, voice = voice, isPlayer = isPlayer });
+		transcript.Add(new CallLine {
+			beat = beat, text = text, speaker = speaker, voice = voice, isPlayer = isPlayer,
+			LineId = lineId, Family = family,
+		});
 	}
 
 	/// <summary>The chance the pending approach lands, after every counter and objection modifier.
@@ -166,7 +182,7 @@ public static class RolodexShifts {
 		return hour >= from && hour <= to;
 	}
 
-	public static string ClockLabel(int hour24) { int h = hour24 % 12; if (h == 0) h = 12; return $"{h} {(hour24 >= 12 ? "PM" : "AM")}"; }
+	public static string ClockLabel(int hour24) { int h24 = (hour24 % 24 + 24) % 24; int h = h24 % 12; if (h == 0) h = 12; return $"{h} {(h24 >= 12 ? "PM" : "AM")}"; }
 
 	/// <summary>Plain-English advice for the card: when to try him.</summary>
 	public static string WindowAdvice(Daypart part) {

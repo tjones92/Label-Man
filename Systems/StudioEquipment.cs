@@ -77,8 +77,8 @@ public partial class PlayerDesk {
     /// to run late, on into the small hours.</summary>
     public const int StudioEveningStartHour = 18;
     public const float StudioEveningRateFactor = .75f, StudioEveningWorkload = 25f;
-    /// <summary>The latest a late-night date runs: 2 a.m., as minutes from the booking day's midnight. Past midnight
+    /// <summary>The latest a late-night date runs: 3 a.m., as minutes from the booking day's midnight. Past midnight
     /// every minute of work tires the band a quarter again. Provisional authored figures.</summary>
-    public const int StudioLateStopMinute = 26 * 60;
+    public const int StudioLateStopMinute = 27 * 60;
     public const float StudioSmallHoursWorkload = .25f;
 }

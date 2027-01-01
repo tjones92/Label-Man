@@ -30,6 +30,9 @@ public partial class PlayerDeskPanel {
 		AccountNote(sum, $"The bank's verdict: {sheet.Outcome}.", sheet.CashAfter < 0 ? CashRed : null);
 		if (sheet.ExpectedTotal - sheet.Royalties > .005f)
 			AccountNote(sum, "Money still on its way isn't counted until the bank has it.");
+		float deferred = sheet.Later.Sum(l => l.Amount);
+		if (deferred > .005f)
+			AccountNote(sum, $"{Dollars(deferred)} is out on deferred credit (often 12–18 week wholesale terms) — it won't hit the drawer until each house pays.");
 
 		var columns = new HBoxContainer();
 		columns.AddThemeConstantOverride("separation", 44);

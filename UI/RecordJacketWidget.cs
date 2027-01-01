@@ -201,9 +201,10 @@ public partial class RecordJacketWidget : VBoxContainer {
 			for (int i = 0; i < JacketStages.Length; i++)
 				stageBars[i].Color = i < entry.Stage ? Ink : i == entry.Stage ? Red : new Color("d5c9af");
 		yearGoal.Visible = desk.Lien != null;
-		if (yearGoal.Visible) yearGoal.Text = $"THIS YEAR  ·  {desk.LienShow().What}";
+		if (yearGoal.Visible) yearGoal.Text = $"THIS YEAR  ·  {(desk.Connie != null && desk.Lien.Holder == PlayerDesk.LienHolder.Sawyer ? desk.ConnieAsk().What : desk.LienShow().What)}";
 		firstSingle.Visible = desk.FirstWeekCurrent != null;
-		firstSingle.Text = "FIRST SINGLE  ·  Sign an act and get a record out.";
+		firstSingle.Text = desk.Label.CurrentRosterSize > 0 ? "FIRST SINGLE  ·  Cut two sides and get a record out."
+			: "FIRST SINGLE  ·  Sign an act and get a record out.";
 		nextAction.Visible = !string.IsNullOrEmpty(next);
 		nextAction.Text = $"TODAY  ·  {next}";
 		PlayerDeskPanel.SetTimeMorning(fatigueMorning, desk);

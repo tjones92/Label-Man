@@ -21,7 +21,7 @@ public sealed class SetScene {
 	/// <summary>Narration: the room as you saw it.</summary>
 	public List<string> Room = new();
 	/// <summary>The songs you heard, in order: (title, their own). Empty when you came in partway.</summary>
-	public List<(string Title, bool Original)> Songs = new();
+	public List<(string Title, bool Original, string Tag)> Songs = new();
 	/// <summary>A note when the song list isn't whole (partway through, untitled songs).</summary>
 	public string SongsNote;
 	/// <summary>The voices, in order: Ear, Street, Suit, Fixer, then any teaching line.</summary>
@@ -64,7 +64,8 @@ public partial class PlayerDesk {
 			(ScoutingQuestion.Ensemble, latest.Execution, earlier?.Execution),
 			(ScoutingQuestion.Material, latest.Material, earlier?.Material)
 		};
-		var heard = axes.Where(axis => axis.Now.HasValue);
+		// A house band stays with the room, so its playing is no reason to sign or pass.
+		var heard = axes.Where(axis => axis.Now.HasValue && !(axis.Question == ScoutingQuestion.Ensemble && latest.HouseBand));
 		if (move != EarMove.Listen) {
 			var shared = heard.Where(axis => axis.Before.HasValue);
 			var reason = move == EarMove.TalkTerms
@@ -86,6 +87,12 @@ public partial class PlayerDesk {
 		string Pick(string subject, params string[] lines) => Phrase.Pick(set.Key + "|ear-detail|" + subject, lines);
 		if (!set.FullCoverage)
 			return Pick("partial", "I only heard part of the set. I'd reserve judgment on the rest of their book.", "That's a read on the numbers we caught. I want to hear how they open and close a full set.");
+		if (set.HouseBand)
+			return set.Execution >= ScoutingImpressionPhrases.High
+				? Pick("house-good", "Take the house band away and listen again in your head. They stay here when the act leaves.", "The house band made that easy for them. You'd be signing the voice and the songs.")
+				: set.Execution >= ScoutingImpressionPhrases.Middle
+				? Pick("house", "Those were the room's players. You'd need your own on a session.", "The band belongs to the room. Judge the voice and the songs.")
+				: Pick("house-bad", "The house band did them no favors. I'd hear them with other players before I marked them down.", "Some of that trouble came from the house band. It isn't theirs to answer for.");
 		if (set.SittingIn > 0)
 			return Pick("backing", "Some of that sound came from the players sitting in. Find out who's actually in the act.", "Keep the guests in mind. That's the lineup we heard, and it may be different on a session date.");
 		if (set.LeadVoices > 1)
@@ -93,7 +100,7 @@ public partial class PlayerDesk {
 		if (set.OriginalTitle != null && set.CoverTitle != null)
 			return $"We heard their own material alongside a cover. Keep “{set.OriginalTitle}” and “{set.CoverTitle}” in mind when you ask what they'd record.";
 		if (set.SetSongs > 0 && set.Originals == 0)
-			return Pick("covers", "A set of covers tells you what they can do with somebody else's tune. Ask what they want to put on their own record.", "They showed us their arrangements tonight. I'd still ask where the first side is supposed to come from.");
+			return Pick("covers", "A set of covers tells you what they can do with somebody else's tune. Ask what they want to put on their own record.", "They showed us their arrangements. I'd still ask where the first side is supposed to come from.");
 		if (set.Vocals == null)
 			return Pick("instrumental", "Nobody sang lead. The playing and the tune would have to carry this side.", "It's the instruments doing the talking. Remember the tune when you're out on the pavement.");
 		return null;
@@ -154,7 +161,7 @@ public partial class PlayerDesk {
 		scene.Crowd = crowdSize switch {
 			"packed" => "Packed", "half" => "About half full", "sparse" => "Sparse crowd", _ => null
 		};
-		var facts = new Dictionary<string, string> { ["crowd"] = crowdSize };
+		var facts = new Dictionary<string, string> { ["crowd"] = crowdSize, ["hop"] = kind == SceneRoomKind.TeenHop ? "true" : null };
 		var names = new Dictionary<string, string> { ["act"] = scene.ArtistName, ["venue"] = scene.RoomName };
 		string Line(string slot) => GigLines.Pick(key, slot, facts, names);
 		string kindName = kind.HasValue ? SceneRoomCharacter.KindName(kind.Value) : null;
@@ -168,12 +175,13 @@ public partial class PlayerDesk {
 		// "Woodward Coffeehouse, a coffeehouse" says it twice: the kind only when the name doesn't.
 		bool named = kindName == null || scene.RoomName.Contains(kindName, StringComparison.OrdinalIgnoreCase);
 		scene.Room.Add((kind != SceneRoomKind.TradeEvent ? Line("room") : null) ?? ($"{scene.RoomName}{(named ? "" : ", a " + kindName)}. " + (crowd ?? "")).TrimEnd());
+		if (VisitorLine(artistId, SceneRoomCatalog.Get(last.RoomId)?.PlaceId, scene.Day) is { } visiting) scene.Room.Add(visiting);
 		if (!f.FullCoverage) scene.Room.Add(f.SetSongs > 0 ? $"You came in partway through their {Phrase.Number(f.SetSongs)}-song set." : "You came in partway through their set.");
 
 		// ── The songs ──
 		if (f.FullCoverage) {
 			foreach (var song in last.Set ?? new List<SceneSetSong>())
-				if (!string.IsNullOrEmpty(song.Title)) scene.Songs.Add((song.Title, song.Original));
+				if (!string.IsNullOrEmpty(song.Title)) scene.Songs.Add((song.Title, song.Original, LocalSceneRoomService.SetSongTag(song, LocalSceneRoomService.Date(scene.Day).year)));
 			int untitled = (last.Set?.Count ?? 0) - scene.Songs.Count;
 			if (untitled > 0) scene.SongsNote = $"and {Plural.Of(untitled, "song")} you couldn't put a name to";
 		}
@@ -194,6 +202,8 @@ public partial class PlayerDesk {
 		if (f.Vocals.HasValue) axes.Insert(0, (f.LeadSinger != null ? f.LeadSinger + "'s voice" : "the singing", f.Vocals.Value, ScoutingQuestion.Vocals));
 		float sceneMean = (axes.Sum(a => a.Value) + f.Communication) / (axes.Count + 1);
 		EarSetGrade grade = GradeSetMusic(f.Vocals, f.Execution, f.Material);
+		// The best and worst of the act are its voice and its songs. The house band is spoken of on its own.
+		if (f.HouseBand) axes.RemoveAll(a => a.Q == ScoutingQuestion.Ensemble);
 		var best = axes.OrderByDescending(a => a.Value).First();
 		var worst = axes.OrderBy(a => a.Value).First();
 		bool spread = best.Value - worst.Value >= .08f;
@@ -205,7 +215,7 @@ public partial class PlayerDesk {
 		facts["worst_stat"] = spread ? AxisKey(worst.Q) : null;
 		facts["overall"] = sceneMean >= ScoutingImpressionPhrases.High ? "strong" : sceneMean >= ScoutingImpressionPhrases.Middle ? "mid" : "weak";
 		facts["ear_grade"] = grade.ToString().ToLowerInvariant();
-		facts["strong_playing_weak_vocals"] = f.Execution >= ScoutingImpressionPhrases.High && f.Vocals is < ScoutingImpressionPhrases.Middle ? "true" : null;
+		facts["strong_playing_weak_vocals"] = !f.HouseBand && f.Execution >= ScoutingImpressionPhrases.High && f.Vocals is < ScoutingImpressionPhrases.Middle ? "true" : null;
 		facts["crowd_reaction"] = f.Stayed is float stayedShare
 			? stayedShare >= .75f ? "hooked" : stayedShare >= .5f ? "warm" : "cold" : null;
 		facts["draw"] = f.Arrivals is >= 8 and < 20 && f.Stayed is >= .5f and < .75f ? "budding" : null;
@@ -232,6 +242,9 @@ public partial class PlayerDesk {
 			EarSetGrade.Unsettled => V("ear-unsettled", "They have pieces of it. I wouldn't bet a session on them yet.", "There's a start up there, but they haven't got it together."),
 			_ => V("ear-weak", "Not ready. I'd keep looking.", "They're a long way from a record.")
 		};
+		// Every rank that gets a verdict hears when the room's players lifted it.
+		if (f.HouseBand && f.Vocals is float sung && GradeSetMusic(sung, (sung + f.Material) / 2, f.Material) < grade)
+			earHint += " " + V("ear-house", "Some of that was the house band.", "The house band helped them there.");
 		// "the songs were", "the band was".
 		string Was(string axis) => axis == "the songs" ? "were" : "was";
 		string Is(string axis) => axis == "the songs" ? "are" : "is";
@@ -287,7 +300,8 @@ public partial class PlayerDesk {
 		if (paying && f.Stayed.HasValue) {
 			float stayed = f.Stayed.Value;
 			string held = stayed >= .75f ? V("st-held", "They held the room start to finish.", "The room stayed put for them.")
-				: stayed >= .5f ? V("st-half", "Half the room stayed with them; the other half found the bar.", "They kept about half the room.")
+				: stayed >= .5f ? V("st-half", kind == SceneRoomKind.TeenHop ? "Half the floor kept dancing; the other half went to find a soda."
+					: "Half the room stayed with them; the other half found the bar.", "They kept about half the room.")
 				: V("st-lost", "They lost the room before the end.", "The room drifted off while they played.");
 			int arrived = f.Arrivals ?? 0;
 			string came = arrived <= 0 ? V("st-none", "Nobody came through the door for them. The crowd was the room's, not theirs.", "Nobody I could see came in for them.")

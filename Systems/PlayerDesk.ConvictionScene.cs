@@ -34,7 +34,7 @@ public partial class PlayerDesk {
 	private static bool AlbumMindset(Genre genre) => !YouthGenre(genre) && GenreCatalog.Get(GenreCatalog.MapLegacy(genre)).SingleOrientation <= .45f
 		|| PeriodSinglesMix.Format && GenreCatalog.MapLegacy(genre) == Genre.TraditionalPop;
 	private static bool AcousticRoom(SceneRoomProfile room) => room?.Kind is SceneRoomKind.Coffeehouse or SceneRoomKind.ListeningRoom;
-	private static bool YouthRoom(SceneRoomProfile room) => room?.Kind is SceneRoomKind.Club or SceneRoomKind.CommunityHall;
+	private static bool YouthRoom(SceneRoomProfile room) => room?.Kind is SceneRoomKind.Club or SceneRoomKind.CommunityHall or SceneRoomKind.TeenHop;
 	private static string RoomRegion(ScoutingObservation observation) =>
 		ScenePlaceRegistry.Get(observation.PlaceId ?? SceneRoomCatalog.Get(observation.RoomId)?.PlaceId)?.MarketRegionId;
 	private static bool LiveBreakoutSet(ScoutingObservation observation) => observation is {

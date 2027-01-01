@@ -78,11 +78,11 @@ public partial class PlayerDesk {
                 string appearance = upcoming.bill == null ? "none" : ScenePerformanceService.EventId(upcoming.bill, upcoming.slot);
                 if (question == ScoutingSourceQuestion.NextDate) {
                     eventId = $"booker-date|{roomId}|{artistId}|{billId ?? "none"}";
-                    claim = upcoming.bill == null ? "No further booking for this act is announced here." :
-                        $"They are announced here on {LocalSceneRoomService.Date(upcoming.bill.Day).ToHeadlineString()}, {upcoming.slot.StartHour:00}:00–{upcoming.slot.EndHour:00}:00. The calendar can still change.";
+                    claim = upcoming.bill == null ? "No further booking for this act is announced here." + (RoadWord(artistId) is { } road ? " " + road : "") :
+                        $"They are announced here on {LocalSceneRoomService.Date(upcoming.bill.Day).ToHeadlineString()}, {upcoming.slot.StartHour:00}:00–{upcoming.slot.EndHour:00}:00. " + (VisitorLine(artistId, room.PlaceId, upcoming.bill.Day) is { } visit ? visit + " " : "") + "The calendar can still change.";
                 } else {
                     // Content is part of identity: a genuine programme revision is a new answer.
-                    string material = upcoming.slot == null ? "" : string.Join("; ", upcoming.slot.Set.Select(s => s.Title + (s.Original ? " (original)" : " (standard)")));
+                    string material = upcoming.slot == null ? "" : string.Join("; ", upcoming.slot.Set.Select(s => $"{s.Title} ({LocalSceneRoomService.SetSongTag(s, LocalSceneRoomService.Date(upcoming.bill.Day).year)})"));
                     eventId = $"booker-material|{roomId}|{artistId}|{appearance}|{material}";
                     claim = upcoming.bill == null ? "No further set for this act is announced here; there is no programme to report." :
                         $"The programme for {LocalSceneRoomService.Date(upcoming.bill.Day).ToHeadlineString()}, {upcoming.slot.StartHour:00}:00 lists " +
@@ -95,7 +95,7 @@ public partial class PlayerDesk {
             blocked = "You already recorded this answer. There is no new information to buy.";
         else if (NotAtRoomReason(room) is { } away)
             blocked = away;
-        else if (minute < room.OpenHour * 60 || minute + BookerQuestionMinutes > room.CloseHour * 60)
+        else if (minute < room.OpenHour * 60 || minute + BookerQuestionMinutes > RoomCloseHour(room) * 60)
             blocked = "The booker is in during posted venue hours.";
         else if (!clock.CanAffordMinutes(BookerQuestionMinutes))
             blocked = "No time left for this today.";
@@ -126,6 +126,9 @@ public partial class PlayerDesk {
             BillAttendance = answer.BillAttendance, BillCapacity = answer.BillCapacity, BillListedActs = answer.BillListedActs,
             SetArrivals = answer.DrawArrivals, SetStayedShare = answer.DrawStayed, DrawNights = answer.DrawNights });
         RememberBookerIntroduction(room);
-        message = answer.SourceName + ": " + answer.Claim; Note(message); Changed?.Invoke(); return true;
+        message = answer.SourceName + ": " + answer.Claim;
+        // Spoken, not filed: a story of yours that is about to come out.
+        if (BookerWarns(room, artist) is { } warning) message += " " + warning;
+        Note(message); Changed?.Invoke(); return true;
     }
 }

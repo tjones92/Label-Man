@@ -483,12 +483,15 @@ public partial class ConvictionDrawerChecks : Node {
 		var regional = TradeCharts.Build(TradeChartKind.Regional, region, clock.CurrentDate);
 		GD.Print($"DRAWER_REGIONAL_FLOOR seed={SimulationSeedBootstrap.RequestedSeed}: " +
 			LocalPromotion.Units(regional.Rows.Last().Record.regionalData[region], LocalPromotion.FeedbackGroup.Audience));
+		bool Open() => PlayerDesk.ShopDay(LocalSceneRoomService.Day(clock.CurrentDate));
+		while (!Open()) clock.EndDay();   // operators are shut on Sundays and holidays
 		Check(desk.ConsignAtStop(op.StopId, master.Record.recordId, out message), message);
 		Check(!desk.ConvictionOffers.Any(c => c.Id == PlayerDesk.WurlitzerId), "an operator placement alone earns no offer");
 		var id = master.Record.recordId;
+		int serviceDue = 0;
 		for (int day = 0; day < 35 && !desk.ConvictionOffers.Any(c => c.Id == PlayerDesk.WurlitzerId); day++) {
 			clock.EndDay();
-			if (day % 3 == 0) desk.ServiceStop(op.StopId, id, out _);
+			if (day >= serviceDue && Open()) { desk.ServiceStop(op.StopId, id, out _); serviceDue = day + 3; }
 		}
 		var evidence = desk.CaptureState().ConvictionDrawer.Market;
 		GD.Print("DRAWER_ROUTE=" + JsonSerializer.Serialize(evidence.RecentRegional.Where(w => w.RecordId == id && w.Region == region)));

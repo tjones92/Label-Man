@@ -51,7 +51,7 @@ public static class ScoutingOfferPlanningChecks {
         Check(plan.Summary.Contains("not a funded promise") && plan.Summary.Contains("distribution") && plan.Summary.Contains("current") &&
             !plan.Summary.Contains("reservation") && !plan.Summary.Contains("patience"), "forecast labels limits without hidden acceptance values");
         Check(desk.PreviewOfferResources(float.NaN) == null && desk.PreviewOfferResources(float.PositiveInfinity) == null &&
-            desk.PreviewOfferResources(-1) == null && desk.PreviewOfferResources(0, meetingHours: -1) == null, "invalid forecasts cannot appear affordable");
+            desk.PreviewOfferResources(-1) == null && desk.PreviewOfferResources(0, meetingMinutes: -1) == null, "invalid forecasts cannot appear affordable");
         var baselineWorld = LocalSceneRoomService.Copy(WorldStateService.Capture()); var baselinePlayer = LocalSceneRoomService.Copy(desk.CaptureState());
         var baselineDate = clock.CurrentDate; int hour = clock.CurrentHour, minute = clock.CurrentMinute;
         void Reset() {
@@ -70,11 +70,12 @@ public static class ScoutingOfferPlanningChecks {
         desk.Label.maxRosterSize = desk.Label.CurrentRosterSize;
         Check(!desk.PreviewOfferResources(advance).RosterSpace && desk.PreviewOfferResources(advance, true).Summary.Contains("existing slot"), "full roster is distinguished from renewal slot");
         Reset();
-        clock.RestoreClock(LocalSceneRoomService.Date(booking.Day), booking.StartMinute / 60 - 2, booking.StartMinute % 60);
+        void At(int at) => clock.RestoreClock(LocalSceneRoomService.Date(booking.Day), at / 60, at % 60);
+        At(booking.StartMinute - PlayerDesk.NegotiationRoundMinutes);
         Check(desk.PreviewOfferResources(advance).AppointmentRisk == null, "meeting ending exactly at start is safe");
-        clock.RestoreClock(clock.CurrentDate, clock.CurrentHour, clock.CurrentMinute + 1);
+        At(booking.StartMinute - PlayerDesk.NegotiationRoundMinutes + 1);
         Check(desk.PreviewOfferResources(advance).AppointmentRisk?.Contains(booking.ArtistName) == true, "passing start identifies actual obligation");
-        clock.RestoreClock(clock.CurrentDate, clock.HardStopHour - 1);
+        At(clock.HardStopHour * 60 - PlayerDesk.NegotiationRoundMinutes + 1);
         Check(!desk.PreviewOfferResources(advance).MeetingFits && desk.PreviewOfferResources(advance).AppointmentRisk == null, "blocked late meeting does not predict consumed time");
         Reset();
         foreach (var mode in new[] { "--disable-scouting-experience", "--observe-scouting-experience" }) {

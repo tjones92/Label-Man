@@ -10,7 +10,7 @@ using Godot;
 // ============================================================================================
 public partial class PlayerDesk : Node {
 
-	public const int WindowCardMinutes = 60;
+	public const int WindowCardMinutes = 15;
 	public const int WindowCardMaxPromoCopies = 2;
 	private const float WindowCardCostMin = 8f;
 	private const float WindowCardCostMax = 20f;
@@ -35,6 +35,7 @@ public partial class PlayerDesk : Node {
 		}
 		float cost = Mathf.Round((float)GameRandom.RandRange(WindowCardCostMin, WindowCardCostMax));
 		if (Label.cashReserves < cost) { message = $"You're ${cost - Label.cashReserves:N0} short of the ${cost:N0} print run."; return false; }
+		if (!BusinessOpen(WindowCardMinutes, out message)) return false;
 		if (TimeManager.Instance?.CanAffordMinutes(WindowCardMinutes) != true) { message = "Not enough of the day left."; return false; }
 		PressStock stockOnHand = StockFor(recordId);
 		int promoSweetener = Mathf.Min(WindowCardMaxPromoCopies, stockOnHand?.PromoRemaining ?? 0);
@@ -87,7 +88,7 @@ public partial class PlayerDesk : Node {
 		}
 		PressStock stockOnHand = StockFor(recordId);
 		if (stockOnHand == null || stockOnHand.Remaining <= 0) { message = "None of that pressed on hand -- order a run and let it come in first."; return false; }
-		if (!Require(InStoreAppearanceHours, out message)) return false;
+		if (!BusinessOpen(InStoreAppearanceHours * 60, out message) || !Require(InStoreAppearanceHours, out message)) return false;
 
 		Spend(InStoreAppearanceHours);
 		int qty = Mathf.Min(Mathf.RoundToInt(SuggestedPlacement(stop, recordId) * InStorePlacementMultiplier), stockOnHand.Remaining);
@@ -101,7 +102,8 @@ public partial class PlayerDesk : Node {
 		if (!string.IsNullOrEmpty(regionId)) ChartManager.Instance?.AddAwareness(recordId, regionId, InStoreAwareness);
 
 		string title = TitleForRecord(recordId);
-		Note($"The act signed copies of \"{title}\" at {stop.DisplayName} on a Saturday -- {qty:N0} more on the shelf and a line out the door.");
+		string dayName = (TimeManager.Instance?.CurrentDate ?? GameDate.StartDate).DayName;
+		Note($"The act signed copies of \"{title}\" at {stop.DisplayName} on a {dayName} -- {qty:N0} more on the shelf and a line out the door.");
 		message = $"Signing at {stop.DisplayName} went well -- {qty:N0} more of \"{title}\" on hand there now.";
 		Changed?.Invoke();
 		return true;

@@ -13,7 +13,7 @@ public partial class PlayerDeskPanel {
     private readonly HashSet<string> studioSongs = new(), studioOpenTakes = new();
     private int studioRoomIndex, studioHours = 3, studioBrief;
     private int studioLayout, studioDays = 1;
-    private bool studioEvening, studioLate, studioProducer;
+    private bool studioEvening, studioProducer;
     private string studioRoomId;
     private readonly Dictionary<string, string> studioEngineerAsk = new();   // room id -> engineer asked for by name
     private static string StudioSongKey(PlayerDesk.MaterialChoice choice) => $"{choice.Kind}|{choice.SongId}|{choice.Title}";
@@ -161,8 +161,8 @@ public partial class PlayerDeskPanel {
             StudioText(sheet, "No songs are ready to record. Open Manage on the roster to write a song or teach a cover.", 14, Rust);
             return;
         }
-        StudioText(sheet, "Tick two for a single. You pair the sides at the release desk afterwards.", 14, Heard);
-        if (options.Count == 1) StudioText(sheet, "Need more material? Return to Manage on the roster to write a song or learn a cover.", 14, Rust);
+        if (options.Count == 1) StudioText(sheet, "One song ready, and a single takes two. Cut this one now, or go back to Manage on the roster and get them another first.", 14, Rust);
+        else StudioText(sheet, "Tick two for a single. You pair the sides at the release desk afterwards.", 14, Heard);
         var checks = new List<(CheckBox Box, PlayerDesk.MaterialChoice Choice)>();
         var shapes = new Dictionary<PlayerDesk.MaterialChoice, StudioSongStructure>();
         foreach (PlayerDesk.MaterialChoice option in options) {
@@ -290,7 +290,7 @@ public partial class PlayerDeskPanel {
 
         // 5. How the date goes on tape, how long the room is held, and who directs it.
         StudioCrewOffer producerOffer = null;
-        CheckBox eveningBox = null, lateBox = null, producerBox = null;
+        CheckBox eveningBox = null, producerBox = null;
         SpinBox daysInput = null;
         if (incremental && !offer.Overnight) {
             sheet.AddChild(WorkOrder.Section("5   On tape"));
@@ -319,19 +319,11 @@ public partial class PlayerDeskPanel {
                 int startAt = now + offer.DriveHours * 60;
                 bool eveningOpen = startAt >= PlayerDesk.StudioEveningStartHour * 60;
                 if (!eveningOpen) studioEvening = false;
-                eveningBox = Check($"Evening rate ({PlayerDesk.StudioEveningRateFactor:P0} of the day rate, from {PlayerDesk.StudioEveningStartHour - 12} p.m.; the band comes in tired)", studioEvening);
+                eveningBox = Check($"Evening rate ({PlayerDesk.StudioEveningRateFactor:P0} of the day rate, from {PlayerDesk.StudioEveningStartHour - 12} p.m.; the band comes in tired, more so past midnight)", studioEvening);
                 eveningBox.Disabled = !eveningOpen;
                 eveningBox.TooltipText = eveningOpen ? "" : $"The owner takes evening work from {PlayerDesk.StudioEveningStartHour - 12} p.m.";
                 eveningBox.Toggled += on => studioEvening = on;
                 sheet.AddChild(eveningBox);
-                // Booked to run late, the evening goes on past midnight to the small hours; the next morning starts late.
-                if (!studioEvening) studioLate = false;
-                lateBox = Check("Run on past midnight (to 2 a.m. at the latest; the small hours tire the band, and you sleep in the next morning)", studioLate);
-                lateBox.Disabled = !studioEvening;
-                lateBox.TooltipText = studioEvening ? "" : "Tick the evening rate first: a late night is an evening date that runs on.";
-                lateBox.Toggled += on => studioLate = on;
-                eveningBox.Toggled += on => { lateBox.Disabled = !on; if (!on) lateBox.ButtonPressed = false; };
-                sheet.AddChild(lateBox);
             }
             int pStart = now + offer.DriveHours * 60;
             producerOffer = desk.StudioProducerOffer(offer.Room.CityId, artist, time?.CurrentDate ?? GameDate.StartDate, pStart, pStart + studioHours * 60);
@@ -343,7 +335,8 @@ public partial class PlayerDeskPanel {
         }
         int Days() => (int)(daysInput?.Value ?? 1);
         bool Evening() => eveningBox?.ButtonPressed == true;
-        bool Late() => Evening() && lateBox?.ButtonPressed == true;
+        // An evening date that runs to midnight or beyond is a late night; there is nothing to tick.
+        bool Late() => Evening() && now + offer.DriveHours * 60 + (int)hoursInput.Value * 60 >= 24 * 60;
         float ProducerFee() => producerBox?.ButtonPressed == true ? producerOffer.Fee : 0;
         StudioBookingOptions Options() => new() { Layout = (StudioLayout)studioLayout, Days = Days(), Evening = Evening(), LateNight = Late(), ProducerId = producerBox?.ButtonPressed == true ? producerOffer.PersonId : null };
 
@@ -470,11 +463,11 @@ public partial class PlayerDeskPanel {
             string problem = offer?.Locked != null ? offer.Room.Specialist && offer.Introduction == null && offer.NoRide == null ? "No introduction yet: this room books its regulars and people who come recommended." : offer.Locked
                 : songCount == 0 ? "Tick at least one song to book."
                 : !desk.AtHome && !onThisTrip ? "You need to be back in town, or up here with this act on a studio trip, to book a room."
+                : drive > 0 && offer.Mode == PlayerDesk.TransportMode.Bus && now + drive * 60 >= 24 * 60 ? "The bus wouldn't get in until after midnight. Set off earlier in the day."
                 : lateDrive ? $"The {ride} and a {hours}h date won't fit before the {time.HardStopTime} hard stop. Book this room early in the day."
-                : incremental && Late() && !DeadHours(hours) && now + drive * 60 + hours * 60 > PlayerDesk.StudioLateStopMinute ? $"A late night runs to 2 a.m. at the latest. Book fewer hours."
-                : incremental && Evening() && !Late() && time != null && hours * 60 > time.MinutesRemainingWithOvertime ? $"An evening date ends at the {time.HardStopTime} hard stop. Run it on past midnight, or book fewer hours."
+                : incremental && Late() && !DeadHours(hours) && now + drive * 60 + hours * 60 > PlayerDesk.StudioLateStopMinute ? $"A late night runs to 3 a.m. at the latest. Book fewer hours."
                 : lateHere ? (hours > PlayerDesk.MinSessionHours ? $"A {hours}h date won't fit before the {time.HardStopTime} hard stop. Book fewer hours, or book it in the morning."
-                    : $"A date is {PlayerDesk.MinSessionHours}h at the least, and that won't fit before the {time.HardStopTime} hard stop. Book it in the morning{(offer?.Room.EveningWork == true ? ", or tick the evening rate and run on past midnight" : "")}.")
+                    : $"A date is {PlayerDesk.MinSessionHours}h at the least, and that won't fit before the {time.HardStopTime} hard stop. Book it in the morning.")
                 : after < 0 ? $"You're {Money(-after)} short of this booking."
                 : tooTight ? "Not enough time: setup, a pass per song and finishing won't fit. Add an hour or drop a song."
                 : null;
@@ -511,7 +504,6 @@ public partial class PlayerDeskPanel {
         hoursInput.ValueChanged += value => { studioHours = (int)value; UpdateCost(); };
         if (daysInput != null) daysInput.ValueChanged += value => { studioDays = (int)value; UpdateCost(); };
         if (eveningBox != null) eveningBox.Toggled += _ => UpdateCost();
-        if (lateBox != null) lateBox.Toggled += _ => UpdateCost();
         if (producerBox != null) producerBox.Toggled += _ => UpdateCost();
         foreach (var item in checks) item.Box.Toggled += _ => UpdateCost();
         if (backingBox != null) backingBox.Toggled += _ => UpdateCost();
@@ -534,7 +526,7 @@ public partial class PlayerDeskPanel {
             int bookHours = (int)hoursInput.Value;
             void Book() {
                 bool ok = PlayerDesk.Instance.StartSession(artist, chosen, tier, bookHours, out string message, brief: brief, roomId: roomId, engineerId: engineerId, backingSingers: backing, options: incremental ? Options() : null);
-                if (ok) { studioSide = 0; studioReview = false; studioOpenTakes.Clear(); studioBacking = false; studioProducer = false; studioEvening = false; studioLate = false; studioDays = 1; }
+                if (ok) { studioSide = 0; studioReview = false; studioOpenTakes.Clear(); studioBacking = false; studioProducer = false; studioEvening = false; studioDays = 1; }
                 Say(message, ok);
                 Refresh();
             }

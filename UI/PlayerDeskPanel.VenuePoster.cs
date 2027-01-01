@@ -13,6 +13,7 @@ public partial class PlayerDeskPanel {
 		SceneRoomKind.Coffeehouse => (VenueGlyph.Coffee, LetteringStyle.Script, new("e6d8bb"), new("7a4520")),
 		SceneRoomKind.CommunityHall => (VenueGlyph.Hall, LetteringStyle.Slab, new("e7bd9c"), new("7d2f2a")),
 		SceneRoomKind.Roadhouse => (VenueGlyph.HonkyTonk, LetteringStyle.HeavySlab, new("d9cf9a"), new("9c3a1c")),
+		SceneRoomKind.TeenHop => (VenueGlyph.Dance, LetteringStyle.HeavySlab, new("f0c3b4"), new("1f5f73")),
 		_ => (VenueGlyph.Meet, LetteringStyle.HeavySlab, new("d8d2c0"), new("35506b"))
 	};
 
@@ -219,6 +220,13 @@ public partial class PlayerDeskPanel {
 			if (slots[i].Off) name.Draw += () => name.DrawLine(new Vector2(0, name.Size.Y * .55f),
 				new Vector2(Mathf.Min(name.Size.X, name.GetThemeFont("font").GetStringSize(name.Text, fontSize: name.GetThemeFontSize("font_size")).X), name.Size.Y * .52f), RubberStamp.Red, 2.4f, true);
 			line.AddChild(name);
+			// Today's row gives its edge to the TODAY strip; the night beside the poster says where they're from.
+			if (day != today && !slots[i].Off && slots[i].Slot.Visitor == true && LocalSceneRoomService.StopAt(slots[i].Slot.ArtistId, SceneRoomCatalog.Get(bills[0].RoomId)?.PlaceId, day) is { } visit) {
+				var from = PosterLine("from " + PlayerDesk.TourTown(visit.Tour.HomeId), PaperTheme.SerifItalic, 14, ink, false);
+				from.AutowrapMode = TextServer.AutowrapMode.Off;
+				from.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+				line.AddChild(from);
+			}
 			var hour = PosterLine(Hour12(slots[i].Slot.StartHour), PaperTheme.TypedBold, 14, ink, false);
 			hour.AutowrapMode = TextServer.AutowrapMode.Off;
 			hour.SizeFlagsVertical = SizeFlags.ShrinkCenter;
@@ -278,6 +286,7 @@ public partial class PlayerDeskPanel {
 		ScoutingText($"A {article}", 19, ScoutingVenueInk, PaperTheme.SerifBold);
 		ScoutingText(SceneRoomCharacter.Crowd(room.Kind) + " " + SceneRoomCharacter.HearingText(room.Kind), 16, Ink, PaperTheme.Serif)
 			.TooltipText = SceneRoomCharacter.Talk(room.Kind);
+		if (here && SceneRoomCharacter.SeparateSeatingSeen(room, date) is string seen) ScoutingText(seen, 16, Ink, PaperTheme.Serif);
 		if (desk.ShowsFatigue && SceneRoomCatalog.HasNightHours(room, DayOfWeek.Saturday)) ScoutingText("Some bills here run late.", 16, Heard, PaperTheme.SerifItalic);
 
 		var actions = new HFlowContainer();
@@ -302,7 +311,7 @@ public partial class PlayerDeskPanel {
 		if (known) {
 			string away = desk.NotAtRoomReason(room);
 			meet.Disabled = away != null || desk.NowMinute < room.OpenHour * 60 ||
-				desk.NowMinute + PlayerDesk.BookerTipMinutes > room.CloseHour * 60 || !TimeManager.Instance.CanAffordMinutes(PlayerDesk.BookerTipMinutes);
+				desk.NowMinute + PlayerDesk.BookerTipMinutes > desk.RoomCloseHour(room) * 60 || !TimeManager.Instance.CanAffordMinutes(PlayerDesk.BookerTipMinutes);
 			meet.TooltipText = "No fee. Ask which announced set is worth hearing. A tip isn't the same as hearing them yourself.";
 			GreyWhy(meet, away ?? "The booker is in during the venue's hours, and you need a quarter of an hour left in your day.");
 			meet.Pressed += () => Act(() => { bool ok = desk.AskSceneBooker(room.Id, out string result); Say(result, ok); refill(); return ok; });

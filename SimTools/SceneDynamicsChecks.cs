@@ -58,7 +58,10 @@ public static class SceneDynamicsChecks {
         Check(a.Count == 31 && a.Select(r => r.PlaceId).Distinct().Count() == 31, "every playable city included once");
         Check(a.All(r => r.BookedSlots <= r.PerformanceSlots), "bookings stay within dated supporting-room slots");
         Check(a.All(r => r.SignedResidents <= r.Residents && r.BookableResidents <= r.Residents), "resident denominators reconcile");
-        Check(a.All(r => r.PerformanceSlots == 18), "trade listening appointments excluded from stage capacity");
+        // A town's week on stage: club 5 nights x 3 sets, listening room 2 x 2, coffeehouse 2 x 3, hall 1 x 3, roadhouse 2 x 3, teen hop 2 x 3.
+        int stageSets = 5 * 3 + 2 * 2 + 2 * 3 + 1 * 3 + 2 * 3 + (SceneRoomProgrammes.TeenHops ? 2 * 3 : 0);
+        Check(a.All(r => r.PerformanceSlots == stageSets && SceneRoomCatalog.ForPlace(r.PlaceId).Any(room => room.Kind == SceneRoomKind.TradeEvent && room.Nights.Count > 0)),
+            "trade listening appointments excluded from stage capacity: " + string.Join(", ", a.Select(r => r.PerformanceSlots).Distinct()) + " against " + stageSets);
         var saved = WorldStateService.Capture();
         WorldStateService.Apply(JsonSerializer.Deserialize<WorldSaveData>(Json(saved), SaveGameService.TestJsonOptions), TimeManager.Instance.CurrentDate, SimulationSeedBootstrap.RequestedSeed);
         Check(Json(a) == Json(SceneDynamicsObservations.Capture(TimeManager.Instance.CurrentDate)), "save/reload preserves pressure observations");

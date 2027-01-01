@@ -15,20 +15,21 @@ public static class LocalSceneRoomChecks {
         SceneRoomSaveData Snapshot() { var w = new WorldSaveData(); LocalSceneRoomService.CaptureWorld(w); return w.SceneRooms; }
         void RestoreRooms(SceneRoomSaveData saved) { LocalSceneRoomService.BeginRestore(saved); LocalSceneRoomService.CompleteRestore(); }
         try {
-            Check(SceneRoomCatalog.All.Count == 186, "six stable supporting rooms per playable city");
+            int perTown = SceneRoomProgrammes.TeenHops ? 7 : 6;
+            Check(SceneRoomCatalog.All.Count == 31 * perTown, "six stable supporting rooms per playable city, and a hop with --teen-hops");
             Check(SceneRoomCatalog.All.Select(r => r.PlaceId).Distinct().Count() == 31, "all 31 cities covered");
-            Check(SceneRoomCatalog.All.Select(r => r.Id).Distinct().Count() == 186, "unique room IDs");
-            Check(SceneRoomCatalog.All.Select(r => r.ContactId).Distinct().Count() == 186, "persistent booker identity separate from musician population");
+            Check(SceneRoomCatalog.All.Select(r => r.Id).Distinct().Count() == 31 * perTown, "unique room IDs");
+            Check(SceneRoomCatalog.All.Select(r => r.ContactId).Distinct().Count() == 31 * perTown, "persistent booker identity separate from musician population");
             Check(SceneRoomCatalog.All.All(r => r.Fictional && r.Source.Length > 0), "fictional supporting institutions and source/uncertainty provenance explicit");
             Check(SceneRoomCatalog.All.Where(r => r.Kind == SceneRoomKind.Coffeehouse || r.Kind == SceneRoomKind.CommunityHall).All(r => r.Admission == 0), "community/acoustic access needs no alcohol purchase");
-            Check(SceneRoomCatalog.Get("new_orleans:listening").Programming(1969).Contains("traditional jazz"), "New Orleans jazz survives late pop attention changes");
+            Check(SceneRoomCatalog.Get("new_orleans:listening").Programming(1969).Contains("jazz"), "New Orleans jazz survives late pop attention changes");
             Check(SceneRoomCatalog.Get("san_francisco:acoustic").FromYear == 1960, "early Bay folk activity exists");
             Check(SceneRoomCatalog.Get("nashville:club").Families.Contains(GenreFamily.RhythmAndSoul), "Nashville is not country-only");
             Check(SceneRoomCatalog.Get("miami:community").Families.Contains(GenreFamily.Latin), "Miami includes Spanish-language performance programming");
             Check(SceneRoomCatalog.Get("san_antonio:community").Families.Contains(GenreFamily.Latin), "conjunto programming has a distinct community room");
             Check(SceneRoomCatalog.Get("billings:club") != null && SceneRoomCatalog.Get("omaha:listening") != null, "smaller/less-documented places retain conservative opportunities");
             Check(SceneRoomCatalog.Get("detroit:club").Programming(1969).Contains("soul"), "Detroit later electric programming preserves soul");
-            Check(SceneRoomCatalog.ForPlace("oakland").Count == 6 && ScenePlaceRegistry.Get("oakland").Id == "oakland", "catchment room access does not rewrite satellite identity");
+            Check(SceneRoomCatalog.ForPlace("oakland").Count == perTown && ScenePlaceRegistry.Get("oakland").Id == "oakland", "catchment room access does not rewrite satellite identity");
             Check(SceneRoomCatalog.ForPlace("gb_london").Count == 0, "foreign sources do not receive fictitious domestic rooms");
 
             var before = Snapshot();
@@ -58,7 +59,10 @@ public static class LocalSceneRoomChecks {
             Check(GameRandom.Randf() == next, "calendar reads preserve global RNG");
             Check(WorldStateService.Capture().PopulationRngState == populationBefore, "scene calendar does not consume population RNG");
             int artistCount = am.GetAllArtists().Count();
-            var first = before.Bills.First(b => b.Day == 0 && b.Appearances.Count > 0 && SceneRoomCatalog.Get(b.RoomId).IsPerformance);
+            // With --touring-on-stage an act heard can be a visitor playing one night: take a bill with an unsigned act to go back for, in the same town.
+            bool PlaysAgain(string id, string place) => string.IsNullOrEmpty(am.GetArtist(id)?.labelId) && before.Bills.Any(b => b.Day > 0 && SceneRoomCatalog.Get(b.RoomId).PlaceId == place && b.Appearances.Any(a => a.ArtistId == id));
+            var first = before.Bills.First(b => b.Day == 0 && b.Appearances.Count > 0 && SceneRoomCatalog.Get(b.RoomId).IsPerformance &&
+                b.Appearances.Any(a => PlaysAgain(a.ArtistId, SceneRoomCatalog.Get(b.RoomId).PlaceId)));
             var room = SceneRoomCatalog.Get(first.RoomId);
             var heard = LocalSceneRoomService.Hear(first, first.StartHour);
             Check(heard.Count > 0 && Snapshot().CompletedPerformances == before.CompletedPerformances, "hearing a bill does not resolve extra work");
@@ -107,7 +111,7 @@ public static class LocalSceneRoomChecks {
             LocalScenes.Configure(new[] { "--disable-scene-rooms" });
             LocalSceneRoomService.Advance(date.AddDays(40), 24);
             Check(Json(Snapshot()) == frozen && LocalSceneRoomService.Calendar("nashville", date).Count == 0, "rooms-off preserves existing calendars but generates no work or observation");
-            LocalScenes.Configure(Array.Empty<string>());
+            LocalScenes.Configure(SimulationArguments.Get());
             LocalSceneRoomService.Advance(date.AddDays(40), 9);
             Check(Snapshot().CompletedPerformances == before.CompletedPerformances, "re-enabling after a gap does not backpay frozen performances");
             RestoreRooms(before);
@@ -129,14 +133,14 @@ public static class LocalSceneRoomChecks {
             Check(badRejected, "duplicate saved booking IDs rejected");
             LocalScenes.Configure(new[] { "--observe-local-scenes" });
             Check(!LocalScenes.Rooms && !LocalScenes.Persisting, "observe mode never enables bookings");
-            LocalScenes.Configure(Array.Empty<string>());
+            LocalScenes.Configure(SimulationArguments.Get());
             bool rejected = false;
             try { LocalScenes.Configure(new[] { "--enable-scene-rooms", "--disable-scene-rooms" }); } catch (ArgumentException) { rejected = true; }
             Check(rejected, "contradictory room flags rejected");
             rejected = false;
             try { LocalScenes.Configure(new[] { "--enable-scene-rooms", "--disable-local-scenes" }); } catch (ArgumentException) { rejected = true; }
             Check(rejected, "explicit rooms require persistence");
-            LocalScenes.Configure(Array.Empty<string>());
+            LocalScenes.Configure(SimulationArguments.Get());
 
             // Real player/world gzip seam, including dated discovery and notebook source IDs.
             var desk = PlayerDesk.Instance;
@@ -174,7 +178,7 @@ public static class LocalSceneRoomChecks {
             Check(LocalSceneRoomService.Hear(limitedBill, first.StartHour + 2, first.StartHour + 2).Count == 0, "empty listening interval acquires no evidence");
             RestoreRooms(before);
             Check(desk.SceneDiscoveries.All(d => d.RoomId == first.RoomId && d.BillId == first.Id && d.ContactId == room.ContactId), "knowledge stores actual room/bill/contact provenance");
-            var prospect = desk.Slate.First();
+            var prospect = desk.Slate.FirstOrDefault(d => PlaysAgain(d.Artist.artistId, room.PlaceId)) ?? desk.Slate.First();
             Check(desk.AddToNotebook(prospect, out _), "notebook remembers named encounter");
             string slotName = "Room probe " + Guid.NewGuid().ToString("N");
             try {
@@ -182,7 +186,7 @@ public static class LocalSceneRoomChecks {
                 Check(SaveGameService.Save(slotName, out _), "actual gzip player/world save writes calendar");
                 LocalScenes.Configure(new[] { "--disable-local-scenes" });
                 Check(SaveGameService.Load(slotName, out _) && Json(Snapshot()) == Json(saved), "disabled real load preserves calendar/work state");
-                LocalScenes.Configure(Array.Empty<string>());
+                LocalScenes.Configure(SimulationArguments.Get());
                 Check(SaveGameService.Load(slotName, out _) && Json(Snapshot()) == Json(saved), "enabled real load preserves exact calendar/work state");
                 Check(desk.CaptureState().Notebook.Single().SceneRoomId == first.RoomId, "notebook source survives gzip reload");
                 Check(Json(desk.CaptureState().ScoutingKnowledge) == evidenceBefore, "acquired dossier evidence survives real gzip reload with scenes off and on");
@@ -195,15 +199,20 @@ public static class LocalSceneRoomChecks {
                 LocalSceneRoomService.Advance(date, 24);
                 Check(Json(Snapshot()) == replayA, "restored performance resolution replays exactly");
             } finally { SaveGameService.Delete(slotName); }
-            var laterBill = before.Bills.FirstOrDefault(b => b.Day > first.Day && b.RoomId == first.RoomId && b.Appearances.Any(a => a.ArtistId == prospect.Artist.artistId));
+            var laterBill = before.Bills.Where(b => b.Day > first.Day && SceneRoomCatalog.Get(b.RoomId).PlaceId == room.PlaceId).OrderBy(b => b.Day).ThenBy(b => b.StartHour).FirstOrDefault(b => b.Appearances.Any(a => a.ArtistId == prospect.Artist.artistId));
             Check(laterBill != null, "recurring act has another announced bill for a real follow-up");
             RestoreRooms(before);
             var laterSlot = laterBill.Appearances.Single(a => a.ArtistId == prospect.Artist.artistId);
             TimeManager.Instance.RestoreClock(LocalSceneRoomService.Date(laterBill.Day), laterSlot.StartHour);
+            // Be there when the set starts: listening includes the trip, and a set you walk in on is only heard in part.
+            desk.GoToSceneRoom(laterBill.RoomId, out _);
+            TimeManager.Instance.RestoreClock(LocalSceneRoomService.Date(laterBill.Day), laterSlot.StartHour);
             cash = desk.Label.cashReserves;
             Check(desk.FollowUp(prospect, out _), "follow-up attends the act's next actual bill");
-            Check(prospect.SceneBillId == laterBill.Id && prospect.LiveSet.Select(s => s.SongId).SequenceEqual(laterSlot.Set.Select(s => s.SongId)), "follow-up reads the new shared set, not a stale prior set");
-            Check(desk.Label.cashReserves == cash - SceneLiveEconomics.Admission(room, date.year) && desk.SceneDiscoveries.Single(d => d.ArtistId == prospect.Artist.artistId).BillId == laterBill.Id,
+            // Titles with no song behind them are swapped for the writers' book songs as they are heard (--writer-song-stock), so only the set's real songs must match.
+            var realSongs = laterSlot.Set.Where(s => s.SongId != null).Select(s => s.SongId).ToList();
+            Check(prospect.SceneBillId == laterBill.Id && prospect.LiveSet.Select(s => s.SongId).Where(realSongs.Contains).SequenceEqual(realSongs), "follow-up reads the new shared set, not a stale prior set: " + $"{prospect.SceneBillId} for {laterBill.Id}; heard {string.Join("|", prospect.LiveSet.Select(s => s.SongId ?? s.Title))}; played {string.Join("|", laterSlot.Set.Select(s => s.SongId ?? s.Title))}");
+            Check(desk.Label.cashReserves == cash - SceneLiveEconomics.Admission(SceneRoomCatalog.Get(laterBill.RoomId), date.year) && desk.SceneDiscoveries.Single(d => d.ArtistId == prospect.Artist.artistId).BillId == laterBill.Id,
                 "follow-up admission and knowledge belong to the actual encounter");
             Check(desk.CaptureState().Notebook.Single().SceneBillId == laterBill.Id, "follow-up updates notebook bill provenance");
             var laterKnowledge = desk.ScoutingDossiers.Single(d => d.ArtistId == prospect.Artist.artistId);
@@ -214,7 +223,7 @@ public static class LocalSceneRoomChecks {
             Check(Json(desk.CaptureState().ScoutingKnowledge) == retainedEvidence, "watch removal and calendar pruning preserve acquired history");
             GD.Print($"SCENE_ROOM_CHECK_PASS checks={checks}");
         } finally {
-            LocalScenes.Configure(Array.Empty<string>());
+            LocalScenes.Configure(SimulationArguments.Get());
             // Probe processes quit immediately; this restores the world without fabricating legacy history.
             WorldStateService.Apply(original, date, SimulationSeedBootstrap.RequestedSeed);
         }

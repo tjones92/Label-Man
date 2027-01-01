@@ -24,6 +24,8 @@ public static class SceneRoomCharacter {
         SceneRoomKind.CommunityHall => new(0f, .03f, .04f, 0f),
         // Bar noise and shouted requests: you see a band hold a room; songs and voices compete.
         SceneRoomKind.Roadhouse => new(.04f, 0f, .05f, 0f),
+        // A gymnasium full of teenagers: the beat and the floor come through, the words and the voice don't.
+        SceneRoomKind.TeenHop => new(.05f, 0f, .08f, 0f),
         // A listening appointment has nobody to win over.
         SceneRoomKind.TradeEvent => new(0f, 0f, 0f, .08f),
         _ => default
@@ -35,6 +37,8 @@ public static class SceneRoomCharacter {
         (SceneRoomKind.Club, ScoutingQuestion.Vocals) => "vocal detail was lost in the club's noise",
         (SceneRoomKind.Roadhouse, ScoutingQuestion.Material) => "the songs competed with the bar",
         (SceneRoomKind.Roadhouse, ScoutingQuestion.Vocals) => "the voice competed with the bar",
+        (SceneRoomKind.TeenHop, ScoutingQuestion.Material) => "the words went up into the rafters with the noise",
+        (SceneRoomKind.TeenHop, ScoutingQuestion.Vocals) => "the voice was lost under the dancing",
         (SceneRoomKind.CommunityHall, ScoutingQuestion.Material) => "the hall's echo blurred the words",
         (SceneRoomKind.CommunityHall, ScoutingQuestion.Ensemble) => "fine playing blurred in the hall's echo",
         (SceneRoomKind.Coffeehouse, ScoutingQuestion.Ensemble) => "a small acoustic room doesn't show a band's full drive",
@@ -57,6 +61,7 @@ public static class SceneRoomCharacter {
         SceneRoomKind.Coffeehouse => "coffeehouse",
         SceneRoomKind.CommunityHall => "community hall",
         SceneRoomKind.Roadhouse => "roadhouse",
+        SceneRoomKind.TeenHop => "teen dance",
         SceneRoomKind.TradeEvent => "trade listening session",
         _ => "room"
     };
@@ -67,9 +72,29 @@ public static class SceneRoomCharacter {
         SceneRoomKind.Coffeehouse => "A small seated crowd close to the performers.",
         SceneRoomKind.CommunityHall => "A program audience of families and neighbors.",
         SceneRoomKind.Roadhouse => "Working people at tables and the bar; requests get shouted from the floor.",
+        SceneRoomKind.TeenHop => "Teenagers, on the floor for every fast number, with chaperones along the wall. No bar.",
         SceneRoomKind.TradeEvent => "Publishers, bookers and studio people at a listening appointment; no paying audience.",
         _ => ""
     };
+
+    /// <summary>The day the Civil Rights Act closed separate seating in places of entertainment.</summary>
+    private static readonly GameDate SeparateSeatingEnds = new(1964, 7, 2);
+    // Separate entrances, balconies and seating are sourced for Memphis, Atlanta and New Orleans; the other four are inferred from their
+    // states' laws and customs (RegionalSceneDirective.md §6). San Antonio is left out: its best-known club was mixed.
+    private static readonly HashSet<string> SeparateSeatingTowns = new(StringComparer.Ordinal) {
+        "memphis", "atlanta", "new_orleans", "nashville", "miami", "houston", "dallas" };
+    /// <summary>What a visitor standing in a segregated room would see, or null. A fact on a wall: nobody mentions it, nothing explains
+    /// it, and it changes nothing about who plays, sells or signs.</summary>
+    public static string SeparateSeatingSeen(SceneRoomProfile room, GameDate date) {
+        if (room == null || !SeparateSeatingTowns.Contains(room.PlaceId) || LocalSceneRoomService.Day(date) >= LocalSceneRoomService.Day(SeparateSeatingEnds)) return null;
+        return room.Kind switch {
+            SceneRoomKind.Club => "A rope runs down one side of the floor. The card on it says WHITE SPECTATORS.",
+            SceneRoomKind.Roadhouse => "The sign by the door says WHITE TRADE ONLY.",
+            SceneRoomKind.ListeningRoom => "A small brass sign at the door says WHITE PATRONS ONLY.",
+            SceneRoomKind.CommunityHall when room.PlaceId is "memphis" or "atlanta" or "new_orleans" => "There's a second door at the side, lettered COLORED. Its stairs go up to the balcony.",
+            _ => null
+        };
+    }
 
     public static string HearingText(SceneRoomKind kind) => kind switch {
         SceneRoomKind.Club => "Loud. You hear the band and how a floor answers it; words and fine vocal detail get lost.",
@@ -77,6 +102,7 @@ public static class SceneRoomCharacter {
         SceneRoomKind.Coffeehouse => "Nearly unamplified. Words and writing come through; a full band's power doesn't show.",
         SceneRoomKind.CommunityHall => "A big plain room with echo. Group singing carries; lyrics and fine playing blur at the back.",
         SceneRoomKind.Roadhouse => "Noisy. You see how a band holds a room and takes requests; songs and voices compete with the bar.",
+        SceneRoomKind.TeenHop => "Very loud, in a hall built for something else. You hear the beat and see who gets them dancing; words and fine vocal detail get lost.",
         SceneRoomKind.TradeEvent => "A quiet room with nobody to win over; you hear the music, not how a crowd takes it.",
         _ => ""
     };
@@ -88,6 +114,7 @@ public static class SceneRoomCharacter {
         SceneRoomKind.Coffeehouse => "Performers sit among the audience between sets.",
         SceneRoomKind.CommunityHall => "The organizer introduces performers after the program.",
         SceneRoomKind.Roadhouse => "Players are easy to reach at the bar; nothing is arranged.",
+        SceneRoomKind.TeenHop => "Players wait by the side of the stage between sets.",
         SceneRoomKind.TradeEvent => "Introductions are the point of the session.",
         _ => ""
     };
@@ -100,6 +127,9 @@ public static class SceneRoomCharacter {
         SceneRoomPayTerms.FlatFee => "Players get a flat night's fee.",
         _ => "Nobody is paid to play."
     };
+
+    /// <summary>Where you catch an act between sets, for lines that name the spot. A teen dance has no bar.</summary>
+    public static string BetweenSetsSpot(SceneRoomKind? kind) => kind == SceneRoomKind.TeenHop ? "by the stage" : "at the bar";
 
     // ---- the booker -------------------------------------------------------------------------------------------
     /// <summary>The booker's name, from who lives in that town and who goes to that kind of room. Keyed on the room, so
@@ -114,7 +144,8 @@ public static class SceneRoomCharacter {
     }
 
     /// <summary>The year the booker started booking this room: what their booking memory can cover.</summary>
-    public static int BookingSince(string roomId) => 1946 + Pick(14, roomId + "|booker-since");
+    public static int BookingSince(string roomId) => SceneRoomCatalog.Get(roomId)?.Kind == SceneRoomKind.TeenHop
+        ? 1955 + Pick(5, roomId + "|booker-since") : 1946 + Pick(14, roomId + "|booker-since");
 
     /// <summary>What the booker knows and wants, stated as a scope rather than a trait.</summary>
     public static string BookerRemit(SceneRoomProfile room) =>

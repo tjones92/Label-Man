@@ -11,8 +11,8 @@ public static class SimulationArgumentsChecks {
         }
         var ordinary = SimulationArguments.Resolve(Array.Empty<string>(), true);
         static string Key(string arg) => arg.Split('=')[0];
-        Check(ordinary.Length == 406 && ordinary.Select(Key).Distinct().Count() == ordinary.Length,
-            "Complete ordinary-game profile, one value per key");
+        Check(ordinary.Length == 427 && ordinary.Select(Key).Distinct().Count() == ordinary.Length,
+            $"Complete ordinary-game profile, one value per key ({ordinary.Length} switches, {ordinary.Select(Key).Distinct().Count()} keys)");
         var stature = SimulationArguments.Resolve(new[] { SimulationArguments.StatureFanbaseSwitch }, false)
             .Where(arg => arg != SimulationArguments.StatureFanbaseSwitch).ToArray();
         var touring = new[] { "--musician-work", "--rehearsal-room", "--real-tours", "--live-fans", "--support-slots",
@@ -133,6 +133,9 @@ public static class SimulationArgumentsChecks {
             Check(Rights("--development-rights-retention") == (false, false, true), "Isolated retention reduction");
             Check(Rights() == (false, false, false), "Memory alone resets all rights options");
         } finally { LabelReleaseProgramme.Configure(SimulationArguments.Get()); }
+        // --disable-X turns off the profile's --enable-X; both written out is still the owner's error to raise.
+        string[] offRoom = SimulationArguments.Resolve(new[] { SimulationArguments.DefaultSwitch, "--disable-scene-room-prewarm" }, false);
+        Check(!offRoom.Contains("--enable-scene-room-prewarm") && offRoom.Contains("--enable-scene-rooms"), "an explicit disable replaces the profile's enable");
         GD.Print($"SIMULATION_ARGUMENTS_CHECKS_OK {checks} profile={SimulationArguments.ProfileName} saveVersion={SaveGameService.WritingVersion}");
     }
 }

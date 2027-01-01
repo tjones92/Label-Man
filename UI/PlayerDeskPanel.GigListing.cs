@@ -105,6 +105,7 @@ public partial class PlayerDeskPanel {
 			line.AddChild(price);
 		}
 		if (signedTo != null) entry.AddChild(GigLabel(signedTo, PaperTheme.SerifItalic, 15, Heard));
+		if (desk.VisitorLine(option.ArtistId, option.CityId, option.Day) is { } visiting) entry.AddChild(GigLabel(visiting, PaperTheme.SerifItalic, 15, Heard));
 
 		WithinScouting(entry, () => {
 			if (!compact && !circuit && act != null) {
@@ -193,7 +194,7 @@ public partial class PlayerDeskPanel {
 		string costs = circuit ? $"One-way gas: {Money(option.TravelCost)}; return trip separate. Cash after driving at today's quote: {Money(desk.Label.cashReserves - immediateCost)}."
 			: option.Playing ? $"Cash after admission at today's quote: {Money(desk.Label.cashReserves - option.Admission)}."
 			: $"Waiting charges no admission. Cash after admission at today's quote: {Money(desk.Label.cashReserves - option.Admission)}. Future expenses and income may change this amount.";
-		string night = !circuit && option.EndMinute > TimeManager.Instance.HardStopHour * 60 ? " After 9 PM, fatigue builds twice as fast." : "";
+		string night = !circuit && option.EndMinute > TimeManager.Instance.NightStartHour * 60 ? " After 9 PM, fatigue builds twice as fast." : "";
 		string trip = !circuit && option.LocalTravelMinutes > 0 ? $" Allow {option.LocalTravelMinutes} minutes to reach the venue." : "";
 		action.TooltipText = $"{StudioClockStrip.DurationText(option.WaitingMinutes)} wait on the set day.{trip}{night} {costs}\nWhile you wait the month's bills keep running and other labels keep making their moves. Check the bill and price on arrival.";
 		GreyWhy(action, SceneRoomCatalog.Get(option.RoomId)?.PlaceId != LocalScenePersistenceService.SceneIdFor(desk.CurrentCityId) ? "This room is in another town: drive there first." : desk.InStudio ? "Finish the studio date first."

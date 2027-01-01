@@ -72,16 +72,13 @@ public sealed class ActNaming {
 	private readonly HashSet<string> _reservedSongs = new(StringComparer.Ordinal);
 
 	/// <summary>Letters and digits only, lower case: "It's My Party" == "its my party".</summary>
-	private static string SongCore(string t) {
-		var sb = new System.Text.StringBuilder();
-		foreach (char ch in (t ?? "").ToLowerInvariant()) if (char.IsLetterOrDigit(ch)) sb.Append(ch); else if (ch == ' ' && sb.Length > 0 && sb[^1] != ' ') sb.Append(' ');
-		return sb.ToString().Trim();
-	}
+	private static string SongCore(string t) => NameEngine.Normalize(t ?? "");
 
 	/// <summary>Is this a famous real song of the period, outright or with a parenthetical added or removed?</summary>
 	public bool IsReservedSong(string title) {
 		if (_reservedSongs.Count == 0 || string.IsNullOrWhiteSpace(title)) return false;
 		if (_reservedSongs.Contains(SongCore(title))) return true;
+		if (!title.Contains('(')) return false;
 		string bare = System.Text.RegularExpressions.Regex.Replace(title, @"\s*\([^)]*\)\s*", " ").Trim();
 		return bare != title && _reservedSongs.Contains(SongCore(bare));
 	}
@@ -131,6 +128,8 @@ public sealed class ActNaming {
 			// ("Chester Hairston Quintet" for four men, from an ensemble-noun pool), and a group noun can
 			// be a famous act's name. Either rejects the candidate and the loop draws again.
 			Accept = n => !IsReservedAct(n) && (l == null || (CastClaim.FromLiteral(StripPeople(n, l), !solo).Admits(l) && !RepeatsAFirstName(n, l))),
+			Fallbacks = () => new[] { solo ? l?.Leader?.ToString() : l?.Leader == null ? null : $"The {l.Leader.Last} Players",
+				solo ? "Sunny Lane" : "The Evening Lights" },
 			Variants = b => ActVariants(b, ctx.Lineup, solo),
 		};
 		// A real-name solo template can only ever produce the one name, so retrying it 40 times is
@@ -363,12 +362,22 @@ public sealed class ActNaming {
 	// ================================================================== LABELS
 	private readonly HashSet<string> _labelCores = new(StringComparer.OrdinalIgnoreCase);
 
+	internal List<string> CaptureLabelCores() => _labelCores.OrderBy(c => c, StringComparer.Ordinal).ToList();
+	internal void RestoreLabelCores(List<string> cores) {
+		if (cores == null) return; // Older checkpoints only saved exact display names.
+		_labelCores.Clear();
+		_labelCores.UnionWith(cores);
+	}
+
 	/// <summary>Keep generation away from names that exist: the historical labels (so there is never
 	/// a procedural "Capitol Records" beside the real Capitol) and labels already in a loaded world.
 	/// Matching is on the core word, so "Liberty" also blocks "Liberty Sound".</summary>
 	public void ReserveLabelNames(IEnumerable<string> names) {
-		foreach (var n in names) { string c = LabelCore(n); if (c.Length > 0) _labelCores.Add(c); }
-		Engine.Reserve("label", names);
+		foreach (var n in names) {
+			string core = LabelCore(n);
+			if (core.Length > 0) _labelCores.Add(core);
+			Engine.TryReserve("label", n);
+		}
 	}
 
 	private static readonly string[] LabelSuffixes = {
@@ -396,6 +405,10 @@ public sealed class ActNaming {
 	/// can be named after the person who founded it -- the commonest real pattern of the period.
 	/// </summary>
 	public string GenerateLabelName(LabelArchetype archetype, IRandom rng, string founderSurname = null, string city = null, int year = 1962) {
+		static IEnumerable<string> LabelFallbacks(string cityName, string founder) {
+			yield return $"{cityName} {founder} Records";
+			for (int i = 2; ; i++) yield return $"{cityName} {founder} {i} Records";
+		}
 		var ctx = MakeContext(Genre.TraditionalPop, year, ArtistType.Unknown, rng);
 		ctx.LabelArchetype = archetype.ToString();
 		ctx.Slots["founder"] = !string.IsNullOrWhiteSpace(founderSurname) ? founderSurname
@@ -412,6 +425,12 @@ public sealed class ActNaming {
 			LabelArchetype.FolkBoutique => "label.folk",
 			LabelArchetype.JazzPrestige => "label.jazz",
 			LabelArchetype.RegionalHustler => "label.indie",
+			LabelArchetype.EasyListeningHouse => "label.easy",
+			LabelArchetype.ComedyNovelty => "label.comedy",
+			LabelArchetype.LatinSpecialist => "label.latin",
+			LabelArchetype.PsychedelicRock => "label.psych",
+			LabelArchetype.CaribbeanImporter => "label.caribbean",
+			LabelArchetype.MainstreamPopHouse => "label.pop",
 			_ => "label.generic"
 		};
 		if (!Engine.HasNameSet(symbol)) symbol = "label.generic";
@@ -419,6 +438,7 @@ public sealed class ActNaming {
 		var opts = new NameEngine.UniqueOptions {
 			Finalize = ActNamePolish.Run,
 			Accept = n => !_labelCores.Contains(LabelCore(n)),
+			Fallbacks = () => LabelFallbacks(hq, ctx.Slots["founder"]),
 			Variants = b => new[] { $"{hq} {LabelCore(b).ToTitle()} Records", $"{ctx.Slots["founder"]}-{LabelCore(b).ToTitle()} Records" },
 		};
 		string name = Engine.Generate(symbol, ctx, "label", nearDup: true, attempts: 40, opts);

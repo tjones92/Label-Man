@@ -41,6 +41,9 @@ public sealed class LabelMachine {
 /// with tour veto at legal/audit risk, booking desk with agency frost, preparation program, and revue). Player acts only.
 /// </summary>
 public partial class PlayerDesk {
+	/// <summary>Signing an act to the management desk, or vetoing a tour.</summary>
+	public const int ManagementWordMinutes = 20;
+
 	private readonly Dictionary<string, TownStronghold> strongholds = new(StringComparer.Ordinal);
 	private readonly Dictionary<string, RegionalPromoterStanding> regionalPromoters = new(StringComparer.Ordinal);
 	private LabelMachine machine = new();
@@ -185,8 +188,8 @@ public partial class PlayerDesk {
 			message = "Open the management desk first."; return false;
 		}
 		if (machine.ManagedArtistIds.Contains(a.artistId)) { message = "You already manage them."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(ManagementWordMinutes, out message)) return false;
+		SpendMinutes(ManagementWordMinutes);
 		machine.ManagedArtistIds.Add(a.artistId);
 		message = $"You sign a management agreement with {a.stageName}. You now sit on both sides of their royalty statements.";
 		AddOfficePaper("Management", message); Note(message); Changed?.Invoke(); return true;
@@ -199,8 +202,8 @@ public partial class PlayerDesk {
 			message = "An ordinary record contract gives you no veto over a tour. You have to manage the act."; return false;
 		}
 		if (t.Status is not (TourStatus.Offered or TourStatus.Booked)) { message = "There's no tour to stop."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(ManagementWordMinutes, out message)) return false;
+		SpendMinutes(ManagementWordMinutes);
 		if (t.Status == TourStatus.Booked) {
 			t.Dates.RemoveAll(d => !d.Played && d.Day > SceneDay);
 			var rp = RegionalPromoterFor(t.Dates.LastOrDefault()?.PlaceId ?? t.LastPlace);

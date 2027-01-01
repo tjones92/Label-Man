@@ -27,6 +27,14 @@ public sealed class TownShow {
 	public string BorrowedPersonId { get; set; }
 	public string BorrowedName { get; set; }
 	public bool MetRoad { get; set; }
+	/// <summary>The nights it plays and the room, from the road diary (TouringOnStageDirective.md §6); no room means a hall. Null on a show the game sent along itself.</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public List<int> Nights { get; set; }
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public string RoomId { get; set; }
+	/// <summary>The other acts on the same package bill. Null when it isn't one.</summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public List<string> With { get; set; }
 }
 
 /// <summary>Someone from the touring world you actually met.</summary>
@@ -91,6 +99,7 @@ public partial class PlayerDesk {
 		townShows.RemoveAll(s => s.DepartureDay < day - 14);
 		townCompetitions.RemoveAll(c => c.AfterglowThroughDay < day);
 
+		if (LocalSceneRoomService.RoadDiary) { RealShowsAtDawn(city, day); return; }
 		if (day % 7 != 0) return;
 		if (townShows.Any(s => s.PlaceId == city && s.DepartureDay >= day)) return;
 		if (!BandLife.Chance($"town-show|{city}|{day}", .65f)) return;
@@ -143,15 +152,19 @@ public partial class PlayerDesk {
 			star.artistId, place, arrival / 7, departure / 7, SceneRelationship.TouringGuest, $"Tour stop {show.Id}");
 
 		// Separate local, temporary competition effect: drain during the show, afterglow for the week after.
-		float pull = Mathf.Clamp(.22f - .0025f * position, .06f, .20f);
-		townCompetitions.Add(new TownCompetition {
-			PlaceId = city, Genre = (int)star.primaryGenre, FromDay = arrival, ThroughDay = departure,
-			AfterglowThroughDay = departure + AfterglowDays, Drain = pull, Afterglow = pull * .45f,
-			HeadlinerName = star.stageName
-		});
-		AddOfficePaper("In town", $"{show.ArtistName} {(show.ChartPosition <= 10 ? "(Top Ten)" : "is coming through")} {TourTown(city)}, {LocalSceneRoomService.Date(arrival).ToShortString()}. {show.Promoter} is promoting.");
-		Note($"{show.ArtistName} coming to {TourTown(city)}, {LocalSceneRoomService.Date(arrival).ToShortString()}.");
+		AddCompetition(show);
+		AddOfficePaper("In town", $"{show.ArtistName} {(show.ChartPosition <= 10 ? "(Top Ten) " : "") + ActGrammar.Verb(star, "is", "are")} coming through {TourTown(city)}, {LocalSceneRoomService.Date(arrival).ToShortString()}. {show.Promoter} is promoting.");
+		Note($"{show.ArtistName} {ActGrammar.Verb(star, "is", "are")} coming to {TourTown(city)}, {LocalSceneRoomService.Date(arrival).ToHeadlineString()}.");
 		return show;
+	}
+
+	private void AddCompetition(TownShow show) {
+		float pull = Mathf.Clamp(.22f - .0025f * show.ChartPosition, .06f, .20f);
+		townCompetitions.Add(new TownCompetition {
+			PlaceId = show.PlaceId, Genre = show.Genre, FromDay = show.ArrivalDay, ThroughDay = show.DepartureDay,
+			AfterglowThroughDay = show.DepartureDay + AfterglowDays, Drain = pull, Afterglow = pull * .45f,
+			HeadlinerName = show.ArtistName
+		});
 	}
 
 	/// <summary>Separate local temporary effects of visiting shows on rooms of the same genre family.</summary>
@@ -182,10 +195,10 @@ public partial class PlayerDesk {
 			message = "Pick one of your acts and a show in town."; return false;
 		}
 		if (show.DepartureDay < SceneDay) { message = "That show has already moved on."; return false; }
-		if (show.OpenedByArtistId != null) { message = "The opening slot is already filled."; return false; }
+		if (OpeningSlotBlocked(show) is { } filled) { message = filled; return false; }
 		if (RoadBlock(act.artistId, show.ArrivalDay) is { } block) { message = block; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(20, out message)) return false;
+		SpendMinutes(20);
 
 		int year = LocalSceneRoomService.Date(show.ArrivalDay).year;
 		var actFam = GenreCatalog.Get(GenreCatalog.MapLegacy(act.primaryGenre, year)).Family;
@@ -242,11 +255,12 @@ public partial class PlayerDesk {
 	public bool GoBackstage(TownShow show, out string message) {
 		if (!BandLife.ShowsInTown || show == null) { message = "No show to visit."; return false; }
 		if (show.BackstageDone) { message = show.HeardLine ?? "You've already been backstage."; return false; }
+		if (NotHereYet(show) is { } early) { message = early; return false; }
 		if (show.DepartureDay < SceneDay) { message = "They've already left town."; return false; }
 		string via = BackstageConnection(show);
 		if (via == null) { message = "Nobody you know can get you past the door. Build rapport with a local DJ or meet someone on the road."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(30, out message)) return false;
+		SpendMinutes(30);
 
 		var star = ArtistManager.Instance?.GetArtist(show.ArtistId);
 		var clues = new List<string>();
@@ -282,8 +296,8 @@ public partial class PlayerDesk {
 		var star = ArtistManager.Instance?.GetArtist(show.ArtistId);
 		if (star == null || string.IsNullOrEmpty(star.labelId)) { message = "They aren't signed to anyone to tamper with."; return false; }
 		if (star.labelId == Label?.labelId) { message = "They're already on your roster."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(30, out message)) return false;
+		SpendMinutes(30);
 		show.Tampered = true;
 
 		// Bigger/higher-charting acts carry sharper risk of their label hearing about it.
@@ -328,6 +342,7 @@ public partial class PlayerDesk {
 			message = "Pick one of your acts and a visiting show."; return false;
 		}
 		if (show.BorrowedPersonId != null) { message = "You already borrowed someone from this bill."; return false; }
+		if (NotHereYet(show) is { } early) { message = early; return false; }
 		if (show.DepartureDay < SceneDay) { message = "They've already left town."; return false; }
 		var star = ArtistManager.Instance?.GetArtist(show.ArtistId);
 		var visitor = star?.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active)
@@ -338,8 +353,8 @@ public partial class PlayerDesk {
 		bool signed = !string.IsNullOrEmpty(star.labelId);
 		float fee = UnionPermitFee + (forSession ? 25f : 12f) + (signed ? 10f : 0f);
 		if (Label.cashReserves < fee) { message = $"Union permit and fee come to ${fee:N0}."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(20, out message)) return false;
+		SpendMinutes(20);
 		OfficeExpense(fee);
 		visitor.tiredness = Math.Min(1f, visitor.tiredness + (forSession ? .10f : .07f));
 		show.BorrowedPersonId = visitor.personId;
@@ -371,9 +386,10 @@ public partial class PlayerDesk {
 	public bool MeetRoadPerson(TownShow show, out string message) {
 		if (!BandLife.ShowsInTown || show == null) { message = "No show in town."; return false; }
 		if (show.MetRoad) { message = "You already met their road crew."; return false; }
+		if (NotHereYet(show) is { } early) { message = early; return false; }
 		if (show.DepartureDay < SceneDay) { message = "They've already left town."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(30, out message)) return false;
+		SpendMinutes(30);
 		show.MetRoad = true;
 		string key = show.Id + "|road";
 		int Pick(string salt, int n) => Math.Min(n - 1, (int)(BandLife.Unit(key + salt) * n));
@@ -384,7 +400,7 @@ public partial class PlayerDesk {
 			Id = key, Name = name, Role = role, MetPlaceId = show.PlaceId, MetDay = SceneDay,
 			FromShowArtist = show.ArtistName, Goodwill = .45f
 		});
-		message = $"You spent an hour talking with {name}, {roleWord} on the {show.ArtistName} tour.";
+		message = $"You spent half an hour talking with {name}, {roleWord} on the {show.ArtistName} tour.";
 		AddOfficePaper("Road contact", message);
 		Note(message);
 		Changed?.Invoke();

@@ -58,7 +58,13 @@ public partial class UIManager : Control
 	{
 		PortraitStudio.Open();
 		PaperTheme.Apply(GetWindow());
-		if (artistDetailPanel != null) artistDetailPanel.LabelRequested += id => OpenLabel(id);
+		if (artistDetailPanel != null) {
+			artistDetailPanel.LabelRequested += id => OpenLabel(id);
+			artistDetailPanel.Closed += () => {
+				isUIOpen = chartPanel?.Visible == true || labelDetailPanel?.Visible == true || deskPanel?.Visible == true;
+				UpdateMainHud();
+			};
+		}
 		if (labelDetailPanel != null) labelDetailPanel.ArtistRequested += id => OpenArtist(id);
 		officeBackdrop = GetNodeOrNull<TextureRect>("OfficeBackdrop");
 		officeViewport = officeBackdrop?.GetNodeOrNull<SubViewport>("RoomViewport");
@@ -474,6 +480,7 @@ public partial class UIManager : Control
 			paperEdition.Text = extra ? "SPECIAL EXTRA EDITION" : $"{today.DayName.ToUpperInvariant()} EDITION";
 			paperPrice.Text = extra || today.DayOfWeek == System.DayOfWeek.Sunday ? "TEN CENTS" : "FIVE CENTS";
 			RenderPaper(dayDigests, digests.Length > 1, currentDesk.TakeTradeNews(), currentDesk.TelevisionColumn(today), currentDesk.PressColumn(today));
+			RenderWorldEventAttachments(currentDesk, paperBody);
 			if (currentDesk.AtHome && currentDesk.FirstDeliveredSingleId() is { } firstId &&
 				dayDigests.Any(digest => digest.Contains($"of \"{currentDesk.TitleForRecord(firstId)}\"") && digest.Contains("the vinyl is in the office"))) {
 				var actions = new HFlowContainer();
@@ -819,8 +826,11 @@ public partial class UIManager : Control
 		if (input is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } || PaperModal.IsOpen) return;
 		if (gameMenu?.Visible == true) gameMenu.ClosePanel();
 		else if (playerMenu?.Visible == true) ClosePlayerMenu();
-		else if (returnToCharacterFromLabel && artistDetailPanel?.Visible == true) artistDetailPanel.ClosePanel();
-		else if (returnToCharacterFromLabel && labelDetailPanel?.Visible == true) labelDetailPanel.ClosePanel();
+		else if (artistDetailPanel?.Visible == true && (labelDetailPanel?.Visible != true || artistDetailPanel.ZIndex > labelDetailPanel.ZIndex)) artistDetailPanel.ClosePanel();
+		else if (labelDetailPanel?.Visible == true) labelDetailPanel.ClosePanel();
+		else if (chartPanel is ChartUI { Visible: true } chart) {
+			if (!chart.CloseRecord()) OnClick_CloseAll();
+		}
 		else if (deskPanel?.RolodexOpen == true || (CanUseOfficeNavigation() && (deskPanel?.FilesOpen == true || deskPanel?.StreetOpen == true))) deskPanel.ClosePanel();
 		else OpenGameMenu();
 		GetViewport().SetInputAsHandled();
@@ -972,8 +982,8 @@ public partial class UIManager : Control
 	public void OpenArtist(string artistId, bool isOwnedByPlayer = false, int startTab = 0)
 	{
 		if (string.IsNullOrEmpty(artistId) || artistDetailPanel == null) return;
+		if (!artistDetailPanel.ShowArtist(artistId, isOwnedByPlayer, startTab)) return;
 		StackDossiers(artistDetailPanel, labelDetailPanel);
-		artistDetailPanel.ShowArtist(artistId, isOwnedByPlayer, startTab);
 		isUIOpen = true;
 		UpdateMainHud();
 	}
@@ -993,8 +1003,8 @@ public partial class UIManager : Control
 	public void OpenLabel(string labelId)
 	{
 		if (string.IsNullOrEmpty(labelId) || labelDetailPanel == null) return;
-		StackDossiers(labelDetailPanel, artistDetailPanel);
 		if (!labelDetailPanel.ShowLabel(labelId)) return;
+		StackDossiers(labelDetailPanel, artistDetailPanel);
 		isUIOpen = true;
 		UpdateMainHud();
 	}
@@ -1122,7 +1132,8 @@ public partial class UIManager : Control
 		DismissMorningPaper();
 		if (ledgerPanel != null) ledgerPanel.Visible = false;
 		if (dialoguePanel != null) dialoguePanel.Visible = false;
-		if (chartPanel != null) chartPanel.Visible = false;
+		if (chartPanel is ChartUI chart) chart.CloseChart();
+		else if (chartPanel != null) chartPanel.Visible = false;
 		if (artistDetailPanel != null) artistDetailPanel.Visible = false;
 		if (labelDetailPanel != null) labelDetailPanel.Visible = false;
 		if (deskPanel != null) deskPanel.Visible = false;

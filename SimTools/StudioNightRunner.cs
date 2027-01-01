@@ -103,14 +103,14 @@ public partial class StudioNightRunner : Node {
             var evening = desk.StudioRoomIds().Select(id => desk.StudioOffer(id, band.artistId)).FirstOrDefault(o => o != null && o.Local && o.Room.EveningWork && o.Locked == null && !o.Room.Specialist);
             Check(evening != null, "A local room takes evening work");
             var night = days.Last();
-            At(night, PlayerDesk.StudioEveningStartHour);
-            Check(!desk.StartSession(Live(band), one, evening.Tier, 6, out message, overrideRefusal: true, roomId: evening.Room.Id, options: new StudioBookingOptions { Evening = true }) && desk.Session == null,
+            At(night, PlayerDesk.StudioEveningStartHour + 2);
+            Check(!desk.StartSession(Live(band), one, evening.Tier, 8, out message, overrideRefusal: true, roomId: evening.Room.Id, options: new StudioBookingOptions { Evening = true }) && desk.Session == null,
                 "A plain evening date still ends at the hard stop: " + message);
             Check(!desk.StartSession(Live(band), one, evening.Tier, 3, out message, overrideRefusal: true, roomId: evening.Room.Id, options: new StudioBookingOptions { LateNight = true }) && desk.Session == null,
                 "A late night is an evening booking: " + message);
-            At(night, PlayerDesk.StudioEveningStartHour, 30);
+            At(night, PlayerDesk.StudioEveningStartHour + 1, 30);
             Check(!desk.StartSession(Live(band), one, evening.Tier, 8, out message, overrideRefusal: true, roomId: evening.Room.Id, options: new StudioBookingOptions { Evening = true, LateNight = true }) && desk.Session == null,
-                "Eight hours from 6:30 runs past 2 a.m.: " + message);
+                "Eight hours from 7:30 runs past 3 a.m.: " + message);
             At(night, PlayerDesk.StudioEveningStartHour);
             before = desk.Label.cashReserves;
             var lateRoom = desk.StudioRoom(evening.Room.Id, band.artistId);
@@ -119,7 +119,7 @@ public partial class StudioNightRunner : Node {
             session = desk.Session;
             Check(session.Work.LateNight && clock.DayStopMinute == PlayerDesk.StudioLateStopMinute && desk.StudioMinutesLeft(session) == 8 * 60 - session.ElapsedMinutes &&
                 Math.Abs(before - desk.Label.cashReserves - Mathf.Round(PlayerDesk.StudioRoomCost(lateRoom, 8) * PlayerDesk.StudioEveningRateFactor)) < 1.01f,
-                "The clock runs to 2 a.m. for the date, at the evening rate");
+                "The date holds the clock to 3 a.m., at the evening rate");
             // The same rehearsal before and after midnight: the small hours tire the band a quarter again.
             int minutes = PlayerDesk.StudioRehearsalMinutesFor(session.Cuts[0]);
             At(night, 22);
@@ -143,12 +143,12 @@ public partial class StudioNightRunner : Node {
             Check(Rejected(bad), "A saved late night that isn't an evening date is rejected");
             At(night, 25, 30);
             desk.ScrapSession();
-            Check(clock.DayStopMinute == clock.HardStopHour * 60 && clock.IsDayOver && clock.MinutesRemainingWithOvertime == 0, "With the date over, nothing else runs at 1:30 a.m.");
+            Check(clock.DayStopMinute == clock.HardStopHour * 60 && !clock.IsDayOver && clock.MinutesRemainingWithOvertime == 90, "With the date over, the day still has until 3 a.m.");
             clock.EndDay();
             int wake = desk.NowMinute;
             bool wakeFits = desk.FatigueState == LabelManFatigueState.Spent ? wake >= 10 * 60 && wake <= 12 * 60 : wake == 9 * 60 + 30;
             Check(clock.CurrentDate == night.NextDay() && wakeFits, $"After a 1:30 a.m. finish the next day respects the sleep floor ({clock.GetTimeString()})");
-            At(clock.CurrentDate, clock.HardStopHour);
+            At(clock.CurrentDate, clock.NightStartHour);
             var ordinary = clock.CurrentDate;
             clock.EndDay();
             Check(clock.CurrentDate == ordinary.NextDay() && clock.CurrentHour == clock.WorkdayStartHour && clock.CurrentMinute == 0, "An ordinary day still starts at nine");

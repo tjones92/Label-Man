@@ -15,6 +15,7 @@ public static class ScoutingHiredListenerChecks {
         var slot = bill.Appearances[0]; var room = SceneRoomCatalog.Get(bill.RoomId);
         string eventId = ScenePerformanceService.EventId(bill, slot);
         clock.RestoreClock(LocalSceneRoomService.Date(bill.Day), slot.StartHour);
+        ScoutingListenerChecks.PlaceAtVenue(desk, bill); // heard from the first note: getting there is its own trip (town travel)
         var listeners = desk.HiredScoutingListeners(bill.Id, eventId);
         Check(desk.ScoutingListeners(bill.Id, eventId).Count == 0 && listeners.Count > 0, "founding label can hire an existing musician without a roster");
         var listener = listeners.First(); var person = am.GetMusician(listener.PersonId) ?? PersonPool.Get(listener.PersonId)?.person;
@@ -126,6 +127,18 @@ public static class ScoutingHiredListenerChecks {
         Check(!desk.ListenSceneAppearanceWithListener(bill.Id, eventId, listener.PersonId, listener.QuoteId, out _), "old full-set quote rejected");
         Check(desk.ListenSceneAppearanceWithListener(bill.Id, eventId, listener.PersonId, partial.QuoteId, out _) &&
             desk.ScoutingDossiers.Single().Observations.All(o => o.Coverage == .5f), "paired partial coverage preserved");
+        // From across town you both arrive late: the musician is paid for the part you hear, not for your trip.
+        LocalSceneRoomService.BeginRestore(rooms); LocalSceneRoomService.CompleteRestore();
+        var away = LocalSceneRoomService.Copy(empty); away.ScoutingKnowledge.AtRoomId = null; away.ScoutingKnowledge.AtRoomDay = null;
+        Check(desk.RestoreState(away, out message), "leave the venue: " + message);
+        clock.RestoreClock(LocalSceneRoomService.Date(bill.Day), slot.StartHour);
+        int trip = desk.SceneRoomTravelMinutes(room.Id), length = (slot.EndHour - slot.StartHour) * 60;
+        Check(trip > 0 && trip < length, "the venue is a trip across town");
+        var late = desk.HiredScoutingListeners(bill.Id, eventId).Single(l => l.PersonId == person.personId);
+        Check(Math.Abs(late.ConsultationFee - listener.ConsultationFee * (length - trip) / length) < .01f, "the fee leaves out the trip across town");
+        Check(desk.ListenSceneAppearanceWithListener(bill.Id, eventId, listener.PersonId, late.QuoteId, out message) &&
+            desk.ScoutingDossiers.Single().Observations.All(o => Math.Abs(o.Coverage - (length - trip) / (float)length) < .001f),
+            "both hear exactly the part that was paid for: " + message);
         foreach (string flag in new[] { "--disable-scouting-experience", "--observe-scouting-experience" }) {
             LocalScenes.Configure(new[] { flag });
             Check(desk.HiredScoutingListeners(bill.Id, eventId).Count == 0, "off/observer blocks paid action");

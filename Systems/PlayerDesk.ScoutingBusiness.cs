@@ -23,7 +23,7 @@ public partial class PlayerDesk {
         int day = LocalSceneRoomService.Day(clock.CurrentDate), now = clock.CurrentHour * 60 + clock.CurrentMinute;
         bool inPerson = heard != null && act != null && act.lifecycleStatus == ArtistLifecycleStatus.Active &&
             heard.OccurredDay == day && heard.EndMinute <= now && room != null && IsAtSceneRoom(room.Id) &&
-            LocalScenePersistenceService.Present(act, room.PlaceId, day / 7) && SceneEcosystemService.AvailableAt(artistId, room.PlaceId, day);
+            LocalSceneRoomService.InTown(act, room.PlaceId, day);
         Musician speaker = null;
         if (inPerson) {
             var people = act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active && heard.PersonIds.Contains(m.personId))
@@ -50,7 +50,7 @@ public partial class PlayerDesk {
         string blocked = null;
         if (dossier.Observations.Any(o => o.Kind == ScoutingEvidenceKind.ActBusinessClaim && o.EventId == eventId))
             blocked = "You already recorded this account. A different speaker or another click is not a new market decision.";
-        else if (inPerson && (now < room.OpenHour * 60 || now + ActHistoryMinutes > room.CloseHour * 60))
+        else if (inPerson && (now < room.OpenHour * 60 || now + ActHistoryMinutes > RoomCloseHour(room) * 60))
             blocked = "The room closes before you'd finish talking.";
         else if (!clock.CanAffordMinutes(ActHistoryMinutes)) blocked = "No time left for this conversation today.";
         return new() { EventId = eventId, RoomId = room.Id, SourcePersonId = speaker.personId, SourceName = speaker.FullName,

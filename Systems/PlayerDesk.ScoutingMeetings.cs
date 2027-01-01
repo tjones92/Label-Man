@@ -16,9 +16,9 @@ public partial class PlayerDesk {
         var act = ArtistManager.Instance.GetArtist(artistId); var room = SceneRoomCatalog.Get(heard?.RoomId); var clock = TimeManager.Instance;
         int day = LocalSceneRoomService.Day(clock.CurrentDate), now = clock.CurrentHour * 60 + clock.CurrentMinute;
         if (heard == null || room == null || act?.lifecycleStatus != ArtistLifecycleStatus.Active || heard.OccurredDay != day ||
-            heard.EndMinute > now || now < room.OpenHour * 60 || now + ScoutingInvitationMinutes > room.CloseHour * 60 ||
+            heard.EndMinute > now || now < room.OpenHour * 60 || now + ScoutingInvitationMinutes > RoomCloseHour(room) * 60 ||
             room.PlaceId != LocalScenePersistenceService.SceneIdFor(CurrentCityId) || !clock.CanAffordMinutes(ScoutingInvitationMinutes) ||
-            !LocalScenePersistenceService.Present(act, room.PlaceId, day / 7) || !SceneEcosystemService.AvailableAt(artistId, room.PlaceId, day)) return default;
+            !LocalSceneRoomService.InTown(act, room.PlaceId, day)) return default;
         var person = act.members.Where(m => m.isActive && m.lifeState == MemberLifeState.Active && heard.PersonIds.Contains(m.personId))
             .OrderByDescending(m => m.isBandLeader).ThenByDescending(m => m.isLeadVocalist).ThenBy(m => m.personId, StringComparer.Ordinal)
             .FirstOrDefault(m => !LocalSceneRoomService.HasPersonBooking(m.personId, day, now, now + ScoutingInvitationMinutes, room.Id));
@@ -40,7 +40,7 @@ public partial class PlayerDesk {
             }
         }
         if (quote != null && activity != ScoutingAppointmentActivity.Conversation) {
-            quote.Material = LocalSceneRoomService.Copy(source.heard.Set.Take(1).ToList());
+            quote.Material = LocalSceneRoomService.Copy(source.heard.Set.OrderByDescending(s => s.Original).Take(1).ToList());
             if (quote.Material.Count != 1) return null;
         }
         return quote;
@@ -108,7 +108,7 @@ public partial class PlayerDesk {
         scoutingKnowledge.Visit = null;
         meeting = OwnScoutingMeeting(id);
         if (meeting?.Status != SceneConversationStatus.Scheduled) { ObserveScoutingMeetingNotice(meeting); message = meeting?.Response ?? "The meeting changed."; Note(message); Changed?.Invoke(); return false; }
-        message = "Waited until the agreed start. Attend to hold the hour-long conversation; offers retain their ordinary costs. Waiting gave no hold on the act.";
+        message = $"It's {ClockText(meeting.StartMinute)}, and you're there to meet {meeting.ArtistName}.";
         Note(message); Changed?.Invoke(); return true;
     }
     public bool AttendScoutingMeeting(string id, out string message) {
@@ -151,7 +151,7 @@ public partial class PlayerDesk {
                 Conditions = $"{meeting.Activity}: one agreed song with the named lineup; {(meeting.Activity == ScoutingAppointmentActivity.Demo ? "budget home studio" : "private room rehearsal")}. No audience or release evidence.",
                 Credibility = "bounded controlled sample; no future ceiling or signing commitment", Claim = "Ensemble in this sample: " + AxisDescription(interpretation.Execution).Replace("set", "sample") + ". " + (interpretation.Vocals.HasValue ? "Vocals: " + AxisDescription(interpretation.Vocals.Value).Replace("set", "sample") + "." : "No lead-vocal evidence.") });
             SettleHoldoutAfterHearing(meeting.ArtistId);   // a member holding out can be won over at a rehearsal
-            message = $"Completed the {meeting.Activity.ToString().ToLowerInvariant()}. One controlled sample retained; no master or deal created.";
+            message = meeting.Activity == ScoutingAppointmentActivity.Demo ? $"{meeting.ArtistName} put a song on tape for you. What you heard is on their card." : $"{meeting.ArtistName} ran a song for you. What you heard is on their card.";
             Note(message); Changed?.Invoke(); return true;
         }
         RememberScoutingMeeting(meeting, "attended", "Met for the agreed hour to discuss a record deal. Meeting consent is not signing consent.",

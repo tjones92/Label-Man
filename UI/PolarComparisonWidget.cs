@@ -107,7 +107,9 @@ public partial class PolarComparisonWidget : Control {
 
 		if (read.showsFit && read.referenceFit != null) {
 			const float fitX = 632;
-			Title($"FIT WITH {read.actName.ToUpperInvariant()}", new Vector2(fitX - 8, 36));
+			string fitTitle = $"FIT WITH {read.actName.ToUpperInvariant()}";
+			if (PaperTheme.SansBold.GetStringSize(fitTitle, HorizontalAlignment.Left, -1, 14).X > 240f) fitTitle = "FIT WITH THIS ACT";   // the board ends there
+			Title(fitTitle, new Vector2(fitX - 8, 36));
 			string[] fitNames = { "Capability", "Identity" };
 			for (int i = 0; i < 2; i++) {
 				float y = 76 + i * 80;

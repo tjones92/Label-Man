@@ -36,7 +36,7 @@ public partial class PlayerDesk {
 		public int LabelShowsAtAsk;
 	}
 
-	public const int TableRightsHours = 1;
+	public const int TableRightsMinutes = 15;
 	public const int TableRightsTermDays = 91;
 	public const float RoomPoolTurns = 3f;
 	public const float RoomTableOffFamilyFit = 0.5f;
@@ -49,10 +49,10 @@ public partial class PlayerDesk {
 	/// <summary>roomId -> recordId -> what that room's regulars have bought of it.</summary>
 	private readonly Dictionary<string, Dictionary<string, TableCrowd>> roomTableCrowds = new(StringComparer.Ordinal);
 
-	/// <summary>Rooms where a table makes sense on a show night: the clubs, halls, roadhouses and coffeehouses. A supper or
+	/// <summary>Rooms where a table makes sense on a show night: the clubs, halls, teen dances, roadhouses and coffeehouses. A supper or
 	/// listening room doesn't let a man hawk 45s between sets, and a trade appointment has no audience.</summary>
 	public static bool RoomSellsRecords(SceneRoomProfile room) =>
-		room != null && room.Kind is SceneRoomKind.Club or SceneRoomKind.CommunityHall or SceneRoomKind.Roadhouse or SceneRoomKind.Coffeehouse;
+		room != null && room.Kind is SceneRoomKind.Club or SceneRoomKind.CommunityHall or SceneRoomKind.Roadhouse or SceneRoomKind.Coffeehouse or SceneRoomKind.TeenHop;
 
 	/// <summary>The room's share of the table's gross. A hall takes a token for its upkeep; a club wants a real cut.</summary>
 	public static float RoomTableCut(SceneRoomKind kind) => kind switch {
@@ -60,12 +60,13 @@ public partial class PlayerDesk {
 		SceneRoomKind.Roadhouse => 0.20f,
 		SceneRoomKind.Coffeehouse => 0.15f,
 		SceneRoomKind.CommunityHall => 0.10f,
+		SceneRoomKind.TeenHop => 0.15f,
 		_ => 0.25f,
 	};
 
 	private static float RoomTableOpenness(SceneRoomKind kind) => kind switch {
 		SceneRoomKind.CommunityHall => 0.15f,
-		SceneRoomKind.Coffeehouse => 0.10f,
+		SceneRoomKind.Coffeehouse or SceneRoomKind.TeenHop => 0.10f,
 		SceneRoomKind.Roadhouse => 0.05f,
 		_ => 0f,
 	};
@@ -101,7 +102,7 @@ public partial class PlayerDesk {
 		if (!LocalScenes.Rooms || !RoomSellsRecords(room)) { message = "That room doesn't put a record table out."; return false; }
 		if (LocalScenePersistenceService.SceneIdFor(CurrentCityId) != room.PlaceId) { message = $"You have to be in town to see the booker at {room.Name}."; return false; }
 		var clock = TimeManager.Instance;
-		if (clock == null || clock.CurrentHour < BookerFromHour || clock.CurrentHour >= room.CloseHour) {
+		if (clock == null || clock.CurrentHour < BookerFromHour || clock.CurrentHour >= RoomCloseHour(room)) {
 			message = $"{room.ContactName} is in from {BookerFromHour - 12} p.m. until {room.Name} closes."; return false;
 		}
 		int today = SceneToday, shows = LabelShowsAt(roomId);
@@ -112,8 +113,8 @@ public partial class PlayerDesk {
 			message = $"{room.ContactName} said no to a table on {LocalSceneRoomService.Date(last.AskedDay).ToShortString()}. Nothing's changed; get one of your acts on his stage first.";
 			return false;
 		}
-		if (!Require(TableRightsHours, out message)) return false;
-		Spend(TableRightsHours);
+		if (!RequireMinutes(TableRightsMinutes, out message)) return false;
+		SpendMinutes(TableRightsMinutes);
 
 		bool yes = GameRandom.Randf() < TableRightsChance(room);
 		float cut = RoomTableCut(room.Kind);
@@ -231,10 +232,10 @@ public partial class PlayerDesk {
 	/// <summary>How many of this room's regulars would ever buy the title, on its appeal here and the room's music.</summary>
 	private float RoomTableCeiling(SceneRoomProfile room, SceneBill bill, string recordId) {
 		float appeal = RecordAppeal(recordId, CurrentCityId) ?? EarFloorAppeal;
-		float t = Mathf.InverseLerp(EarFloorAppeal, EarCeilingAppeal, appeal);
+		float t = Mathf.Clamp(Mathf.InverseLerp(EarFloorAppeal, EarCeilingAppeal, appeal), 0f, 1f);
 		var record = ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == recordId)?.baseRecord;
 		int year = LocalSceneRoomService.Date(bill.Day).year;
-		bool fits = record != null && room.Families.Contains(GenreCatalog.Get(GenreCatalog.MapLegacy(record.primaryGenre, year)).Family);
+		bool fits = record != null && room.Plays(record.primaryGenre, year);
 		return RoomAudiencePool(bill) * Mathf.Lerp(TableTakeUpMin, TableTakeUpMax, Mathf.Pow(t, CounterTakeUpCurve)) * (fits ? 1f : RoomTableOffFamilyFit);
 	}
 

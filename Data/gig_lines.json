@@ -1,6 +1,80 @@
 {
   "lines": [
     {
+      "id": "hop_room_sparse",
+      "slot": "room",
+      "conditions": {
+        "hop": true,
+        "crowd": "sparse"
+      },
+      "text": "{venue}. A few girls dancing with each other in the middle of an awful lot of floor."
+    },
+    {
+      "id": "hop_room_half",
+      "slot": "room",
+      "conditions": {
+        "hop": true,
+        "crowd": "half"
+      },
+      "text": "{venue}. Half a floor of teenagers, the rest along the wall deciding whether to ask."
+    },
+    {
+      "id": "hop_room_packed",
+      "slot": "room",
+      "conditions": {
+        "hop": true,
+        "crowd": "packed"
+      },
+      "text": "{venue}. Wall to wall teenagers. The floor gives under your shoes when they all come down on the beat."
+    },
+    {
+      "id": "hop_room_generic",
+      "slot": "room",
+      "conditions": {
+        "hop": true
+      },
+      "text": "{venue}. Bright lights, floor wax and hair spray, and chaperones watching the doors."
+    },
+    {
+      "id": "hop_set_originals_strong",
+      "slot": "set_snapshot",
+      "conditions": {
+        "hop": true,
+        "has_originals": true,
+        "overall": "strong",
+        "first_original": true
+      },
+      "text": "They open with '{first_song}', one of their own, and by the second chorus the kids along the wall are out on the floor."
+    },
+    {
+      "id": "hop_set_covers_mid",
+      "slot": "set_snapshot",
+      "conditions": {
+        "hop": true,
+        "has_originals": false,
+        "overall": "mid"
+      },
+      "text": "Straight down the jukebox list, starting with '{first_song}'. Clean enough to dance to, and every kid there knows the words."
+    },
+    {
+      "id": "hop_street_cold",
+      "slot": "the_street",
+      "conditions": {
+        "hop": true,
+        "crowd": "packed",
+        "crowd_reaction": "cold"
+      },
+      "text": "A full dance can flatter an act. I'd count who kept dancing before I put money on them."
+    },
+    {
+      "id": "hop_hook",
+      "slot": "room_hook",
+      "conditions": {
+        "hop": true
+      },
+      "text": "{act} come off the stand and pack up under the hall lights. {lead} does the talking for them."
+    },
+    {
       "id": "room_sparse_fallback",
       "slot": "room",
       "conditions": {

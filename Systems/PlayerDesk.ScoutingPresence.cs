@@ -63,7 +63,7 @@ public partial class PlayerDesk {
         var room = SceneRoomCatalog.Get(roomId);
         if (!TravelInTown(roomId, DefaultTownMode(roomId), out message)) return false;
         int now = NowMinute;
-        if (now < room.OpenHour * 60 || now >= room.CloseHour * 60)
+        if (now < room.OpenHour * 60 || now >= RoomCloseHour(room) * 60)
             message += $" Posted hours are {room.OpenHour:00}:00–{room.CloseHour:00}:00.";
         return true;
     }
@@ -122,7 +122,7 @@ public partial class PlayerDesk {
         if (LocalSceneRoomService.ShowsAt(roomId, artistId) == 0) return $"{room.ContactName} hasn't had them play {room.Name}.";
         if (NotAtRoomReason(room) is { } away) return away;
         int now = NowMinute;
-        if (now < room.OpenHour * 60 || now + AskBookerNumberMinutes > room.CloseHour * 60) return "The booker is in during posted venue hours.";
+        if (now < room.OpenHour * 60 || now + AskBookerNumberMinutes > RoomCloseHour(room) * 60) return "The booker is in during posted venue hours.";
         if (Refusal(artistId, room.ContactId) is { } r) return $"{room.ContactName} won't hand it out yet. Ask again after {LocalSceneRoomService.Date(r.UntilDay).ToHeadlineString()}.";
         return TimeManager.Instance.CanAffordMinutes(AskBookerNumberMinutes) ? null : "No time left today.";
     }
@@ -153,9 +153,12 @@ public partial class PlayerDesk {
             now < PhoneFromHour * 60 || now + PhoneCallMinutes > PhoneToHour * 60 || TimeManager.Instance?.CanAffordMinutes(PhoneCallMinutes) != true) return default;
         var person = act.members.FirstOrDefault(m => m.personId == number.PersonId && m.isActive && m.lifeState == MemberLifeState.Active);
         // Out playing a set right now: nobody answers.
-        if (person == null || LocalSceneRoomService.IsOnStage(person.personId, SceneDay, now, now + PhoneCallMinutes)) return default;
+        if (person == null || AwayFromHere(act) || LocalSceneRoomService.IsOnStage(person.personId, SceneDay, now, now + PhoneCallMinutes)) return default;
         return (heard, person);
     }
+    /// <summary>Out on a tour that isn't in this town today: a number rings in an empty house.</summary>
+    private bool AwayFromHere(SimulatedArtist act) => LocalSceneRoomService.AwayInWeek(act, SceneDay / 7) &&
+        LocalSceneRoomService.StopAt(act.artistId, LocalScenePersistenceService.SceneIdFor(CurrentCityId), SceneDay) == null;
     /// <summary>Why you can't ring the act right now, or null when you can.</summary>
     public string PhoneBlocked(string artistId) {
         var number = ActNumber(artistId);
@@ -163,6 +166,7 @@ public partial class PlayerDesk {
         int now = NowMinute;
         if (now < PhoneFromHour * 60 || now + PhoneCallMinutes > PhoneToHour * 60) return $"Call between {PhoneFromHour}:00 and {PhoneToHour}:00.";
         if (TimeManager.Instance?.CanAffordMinutes(PhoneCallMinutes) != true) return "No time left today.";
+        if (AwayFromHere(ArtistManager.Instance?.GetArtist(artistId))) return $"Nobody picks up at {number.PersonName}'s. {RoadWord(artistId)}";
         return PhoneSpeaker(artistId).person == null ? $"{number.PersonName} doesn't pick up; they may be out playing. Try later." : null;
     }
 }

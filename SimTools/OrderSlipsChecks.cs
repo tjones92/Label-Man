@@ -53,7 +53,7 @@ public partial class OrderSlipsChecks : StaffPagesChecks {
 		Check(List("best single").Text.Contains("Rain") && Shows(desk.LinePitchFacts(market, "osc1")), "choosing a single changes the case on the card");
 		foreach (var button in Nodes(Page).OfType<Button>().Where(b => b.HasMeta("territory"))) {
 			string id = button.GetMeta("territory").AsString();
-			Check(button.Disabled == (desk.LinePitchBlock(id, "osc1") != null), "the call is open only where a house will hear it: " + id);
+			Check(button.Disabled == ((desk.LineVisitBlocked(id) ?? desk.LinePitchBlock(id, "osc1")) != null), "the call is open only from a town there, where a house will hear it: " + id);
 		}
 		Tidy("Territory card"); await Photos("Territory");
 

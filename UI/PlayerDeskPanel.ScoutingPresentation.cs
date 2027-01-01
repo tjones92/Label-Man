@@ -91,5 +91,4 @@ public partial class PlayerDeskPanel {
         }
         Fill(); modal.AddButton("CLOSE", null);
     }
-
 }

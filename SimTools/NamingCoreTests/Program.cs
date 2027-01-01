@@ -30,6 +30,7 @@ public static class Program {
 		TestNameEngineIntegration();
 		TestWeightedFallback();
 		TestLineupBinding();
+		TestNamingPolicy();
 		TestBandNames();
 		TestGroupComposition();
 		TestTitleSelection();
@@ -302,12 +303,23 @@ public static class Program {
 		AddWords(lex, "verb", new[]{"run","ride","cry"}, "restless");
 		AddWords(lex, "connector", new[]{"down the","of the","in the"});
 		AddWords(lex, "candy", new[]{"sugar","honey","yummy"}, "candy","playful");
+		AddWords(lex, "sample", new[]{"train"}, "travel");
+		AddWords(lex, "sample", new[]{"sugar"}, "candy");
 		lex.ClassifyAll(ont);
 
 		var lib = new GenreLibrary();
 		var eng = new TemplateEngine(lex, ont, mood, infl);
 		var ctx = new NamingContext { Genre = "Blues", Year = 1962, Rng = new DeterministicRandom(42UL) };
 		var blues = lib.Get("Blues");
+
+		True("anonymous template with a word", eng.SatisfiableFor(new ConstraintTemplate { Pattern = "%noun#1%" }, blues));
+		True("different anonymous template with no words", !eng.SatisfiableFor(new ConstraintTemplate { Pattern = "%missing#1%" }, blues));
+		True("empty distinct constraint is invalid", !eng.SatisfiableFor(new ConstraintTemplate {
+			Pattern = "%noun#1%", Constraints = { new DistinctConstraint { Slots = Array.Empty<string>() } }
+		}, blues));
+		True("suppressed words cannot fill distinct slots", !eng.SatisfiableFor(new ConstraintTemplate {
+			Pattern = "%sample#1% %sample#2%", Constraints = { new DistinctConstraint { Slots = new[] { "sample#1", "sample#2" } } }
+		}, blues));
 
 		// Blues trouble song: %verb#1:ger% %connector% %noun#1%  (apostrophe drop on gerund)
 		var trouble = new ConstraintTemplate {
@@ -495,8 +507,10 @@ public static class Program {
 			for (int seed = 1; seed <= 12; seed++) {
 				var reference = Context(seed);
 				var actual = Context(seed);
+				// Alternate cast-sensitive calls with reusable, year-specific pools.
+				if (seed % 2 == 0) actual.Lineup = reference.Lineup = null;
 				// Original eager shuffle, including its final one-element draw.
-				double Weight(ConstraintTemplate t) => t.WeightIn(reference.Year) * (t.Cast.Family ? 6 : 1);
+				double Weight(ConstraintTemplate t) => t.WeightIn(reference.Year) * (reference.Lineup?.Family == true && t.Cast.Family ? 6 : 1);
 				var pool = templates.ToList();
 				var order = new List<ConstraintTemplate>();
 				while (pool.Count > 0) {
@@ -589,6 +603,12 @@ public static class Program {
 			var vocal = Enumerable.Range(0, 300).Select(_ => GroupComposition.VocalGroupWomen(g, false, u)).ToList();
 			True($"{g} vocal groups are mostly one sex", vocal.Count(v => v.Distinct().Count() == 1) > 135 && vocal.All(v => v.Count is >= 3 and <= 6));
 		}
+		foreach (int y in new[] { 1960, 1963, 1969 }) foreach (Genre g in Enum.GetValues(typeof(Genre))) {
+			var bands = Enumerable.Range(0, 200).Select(_ => GroupComposition.Band(g, u, y)).ToList();
+			True($"{g} bands of {y} are three to eight people with one lead voice at most", bands.All(b => b.Count is >= 3 and <= 8 && b.Skip(1).All(s => !s.Lead)));
+		}
+		float Organ(int y) => Enumerable.Range(0, 2000).Count(_ => GroupComposition.Band(Genre.TeenPop, u, y).Any(s => s.Role == MusicianRole.Organ)) / 2000f;
+		True("the combo organ arrives in the sixties", Organ(1960) < .12f && Organ(1966) > .2f);
 		True("a girl group is all women", Enumerable.Range(0, 100).All(_ => GroupComposition.VocalGroupWomen(Genre.TeenPop, true, u).All(x => x)));
 		var duos = Enumerable.Range(0, 1000).Select(_ => GroupComposition.DuoWomen(Genre.TeenPop, u)).ToList();
 		True("two women are the rarest duo", duos.Count(d => d.First && d.Second) < 160 && duos.Count(d => d.First != d.Second) > 350);
@@ -686,6 +706,15 @@ public static class Program {
 		string g = eng.ExpandOnce("g.duo", dctx);
 		Eq("grammar binds successive members in order", g, "Inez and Charlie");
 		var sisters = Make(true, ("Ann","Hart",true), ("Joy","Hart",true), ("Kay","Hart",true));
+		var kinContext = new NamingContext { Genre = "Country", Rng = new DeterministicRandom(37UL), Lineup = sisters };
+		sisters.Instrumental = true;
+		for (int i = 0; i < 20; i++) {
+			string name = eng.Templates.Fill(set["kin"], kinContext, eng.Profile(kinContext));
+			True("instrumental family gets valid kin billing", name is "The Hart Family" or "The Hart Sisters");
+		}
+		sisters.Instrumental = false;
+		kinContext.Lineup = Make(false, ("Ann","Hart",true));
+		True("solo cannot claim a kin group", string.IsNullOrEmpty(eng.Templates.Fill(set["kin"], kinContext, eng.Profile(kinContext))));
 		bool kinOk = true;
 		for (int i = 0; i < 30; i++) {
 			var kctx = new NamingContext { Genre = "Country", Year = 1962, Rng = rng, ArtistType = "Band", Lineup = sisters };
@@ -699,6 +728,37 @@ public static class Program {
 		True("head count word is the lineup size", sawThree);
 		Eq("polish collapses a doubled article", ActNamePolish.Run("The the Ozarks Players"), "The Ozarks Players");
 		True("no lineup = legacy draw (unbound)", eng.FillConstraint("band.t", new NamingContext { Genre = "RockAndRoll", Year = 1962, Rng = new DeterministicRandom(2UL), ArtistType = "Band" }).Length > 0);
+	}
+
+	private sealed class FixedRoll(double roll) : IRandom {
+		public int Next(int maxExclusive) => 0;
+		public double NextDouble() => roll;
+	}
+
+	static void TestNamingPolicy() {
+		Console.WriteLine("== Naming policy ==");
+		var grammar = GrammarEngine.ParseGrammar("""
+			{"albumFormat":["Meet {artist}"],"albumTitle":["Morning Train"],"compilationTitle":["Best of {artist}"],"albumTitle._package":["Best of {artist}"],
+			 "songTitle.early60s":["Reserved Song"],"test":["Taken"]}
+			""");
+		var engine = new NameEngine(new Lexicon(), grammar);
+		var acts = new ActNaming(engine, new TemplateRouter(engine.Models.Genres, engine.HasNameSet));
+		acts.LoadReserved("""{"songs":["Reserved Song"]}""");
+		var titles = new TitleNaming(acts);
+		string Album(string id, double roll, AlbumKind kind = AlbumKind.Studio) =>
+			titles.AlbumTitle(Genre.RockAndRoll, 1962, "Lee Hill", new AlbumFacts(kind, 0), null, id, new FixedRoll(roll));
+		Eq("first self-title", Album("a", 0), "Lee Hill");
+		True("self-title cannot repeat", Album("a", 0) != "Lee Hill");
+		Eq("different artist bucket", Album("b", 0), "Lee Hill");
+		True("format cannot repeat", Album("c", .1) != Album("c", .1));
+		True("compilation cannot repeat", Album("c", .1, AlbumKind.Package) != Album("c", .1, AlbumKind.Package));
+		True("reserved keyed song fails cleanly", titles.PureSongTitle(Genre.RockAndRoll, 1962, _ => new FixedRoll(0)) == null);
+		var ctx = new NamingContext { Rng = new FixedRoll(0) };
+		var opts = new NameEngine.UniqueOptions { Accept = n => !n.StartsWith("Taken"), Fallbacks = () => new[] { "Allowed" }, SoftTaken = n => engine.IsTaken("world", n), SoftRecord = n => engine.TryReserve("world", n) };
+		Eq("rejected base never numbered", engine.Generate("test", ctx, "x", true, 2, opts), "Allowed");
+		Eq("numbered fallback", engine.Generate("test", ctx, "x", true, 2, opts), "Allowed II");
+		True("fallback remembered globally", !engine.TryReserve("world", "Allowed II"));
+		True("ampersand backing band needs three people", CastClaim.FromLiteral("Ann & Her Players", true).MinSize == 3);
 	}
 
 	/// <summary>Stored songs' titles (writers' books, publishing offices, opening histories), on the real data files.</summary>

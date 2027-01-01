@@ -62,7 +62,7 @@ public partial class RosterManager {
             initialUnsigned = ArtistManager.Instance.GetLaunchRosterCandidates().Select(a => a.artistId).ToHashSet(StringComparer.Ordinal);
         }
         try { MidTierNationalAr.RunLaunchAllocation(() => InitializeSceneRostersCore(labels, year)); }
-        finally { initialAccessible = null; initialUnsigned = null; }
+        finally { initialAccessible = null; initialUnsigned = null; launchAlternatives = null; }
     }
 
     private void InitializeSceneRostersCore(List<AILabel> labels, int year) {
@@ -88,6 +88,9 @@ public partial class RosterManager {
                     if (a.labelId == l.labelId) initialUnsigned?.Remove(a.artistId);
                 });
         }
+        launchPassedOver.Clear();
+        launchAlternatives = LaunchSigningEar > 0
+            ? ArtistManager.Instance.GenerateReserveForLaunchDraft(year).GroupBy(LaunchKind).ToDictionary(g => g.Key, g => g.ToList()) : null;
         var remaining = labels.Where(l => l.CurrentRosterSize < targets[l.labelId]).ToList();
         // MidTier national A&R (opt-in) opens once the Majors are done; capable MidTiers that ran dry wait for it.
         var waiting = new List<AILabel>();
@@ -108,13 +111,14 @@ public partial class RosterManager {
                     if (MidTierNationalAr.WaitsForLaunchRoute(label)) waiting.Add(label);
                     continue;
                 }
+                artist = SecondHearing(label, artist);
                 InitialSignArtist(label, artist, year);
                 if (artist.labelId == label.labelId) initialUnsigned?.Remove(artist.artistId);
                 if (label.CurrentRosterSize >= targets[label.labelId]) remaining.Remove(label);
             }
             OpenNationalRouteOnceMajorsAreDone();
         }
-        var unsigned = ArtistManager.Instance.GetLaunchRosterCandidates();
+        var unsigned = ArtistManager.Instance.GetLaunchRosterCandidates().Where(a => !launchPassedOver.Contains(a.artistId)).ToList();
         foreach (var label in labels) {
             var accessible = unsigned.Where(a => SceneRecruitmentService.CanAccess(label, a, 0)).ToList();
             SceneInitialization[label.labelId] = new(targets[label.labelId], label.CurrentRosterSize,
@@ -131,6 +135,40 @@ public partial class RosterManager {
         }
     }
 
+    /// <summary>With <c>--launch-signing-ear=E</c> a label filling an opening place also hears, E times its own scouting ability on average (more at a bigger label), another act
+    /// of the same music, kind and part of the world, and keeps whichever sounds better to it (RegionalSceneDirective.md §7, 4c). Without it the launch pool is
+    /// 3,000 acts for about 2,930 places, so nearly everybody is signed and signed acts are no better than unsigned.
+    /// The draft itself is untouched: the same choices from the same stream, so every roster keeps its size, its genres and its types. 0 is off.</summary>
+    private static readonly double LaunchSigningEar = SimulationArguments.Get().LastOrDefault(a => a.StartsWith("--launch-signing-ear=", StringComparison.Ordinal)) is { } ear
+        ? double.Parse(ear["--launch-signing-ear=".Length..], System.Globalization.CultureInfo.InvariantCulture) : 0;
+    private Dictionary<(Genre, ArtistType, string), List<SimulatedArtist>> launchAlternatives;
+    // Acts from abroad, and from the small towns a label only reaches through somebody it knows, are weighed against each other and not against the
+    // cities' acts, or they would lose their places to them.
+    private static (Genre, ArtistType, string) LaunchKind(SimulatedArtist act) {
+        ScenePlace home = ScenePlaceRegistry.Get(act.geography?.basePlaceId);
+        return (act.primaryGenre, act.type, home?.CountryCode + (home?.PlayableCityId == null ? "|outside" : ""));
+    }
+    /// <summary>The bigger the label, the more acts ask it for a deal *(judgement)*. A Major hears no better than a MidTier; what it has is the longest queue.</summary>
+    private static double LaunchQueue(LabelTier tier) => tier switch { LabelTier.Major => 2.5, LabelTier.MidTier => 1.25, LabelTier.Independent => 1, _ => .8 };
+    // An act a label turned down for a better one. It leaves the draft, or later labels would fill places they cannot fill today.
+    private readonly HashSet<string> launchPassedOver = new(StringComparer.Ordinal);
+
+    private SimulatedArtist SecondHearing(AILabel label, SimulatedArtist chosen) {
+        if (launchAlternatives == null || !launchAlternatives.TryGetValue(LaunchKind(chosen), out var others)) return chosen;
+        double hears = LaunchSigningEar * LaunchQueue(label.tier) * Math.Clamp(label.scoutingAbility, 0f, 1f);
+        int count = (int)hears;
+        if (LocalSceneIdentityService.AssignmentUnit(LocalSceneIdentityService.KeyedSeed, $"launch-ear-v1|{label.labelId}|{chosen.artistId}") < hears - count) count++;
+        if (count == 0) return chosen;
+        SimulatedArtist best = SceneRecruitmentService.Slate(label, others.Where(a => !IsHeldForPlayer(a.artistId)), 0, -1, count, out _)
+            .Append(chosen).MaxBy(a => ScoutingPerception.PerceivedQuality(a, label, -1));
+        if (best == chosen) return chosen;
+        others.Remove(best);
+        SceneInitializationAppointments[^1] = SceneInitializationAppointments[^1] with { ArtistId = best.artistId,
+            TrueQuality = best.CalculateBaseQuality(), PerceivedQuality = ScoutingPerception.PerceivedQuality(best, label, -1) };
+        launchPassedOver.Add(chosen.artistId);
+        initialUnsigned?.Remove(chosen.artistId);
+        return best;
+    }
     private SimulatedArtist FindSceneInitialArtist(AILabel label) {
         List<SimulatedArtist> pool;
         if (initialAccessible != null) {
@@ -142,7 +180,7 @@ public partial class RosterManager {
                 initialAccessible.Add(label.labelId, accessible);
             }
             pool = InitialStylePool(label, accessible.Where(a => initialUnsigned.Contains(a.artistId) && !IsHeldForPlayer(a.artistId)).ToList());
-        } else pool = SceneInitialPool(label, ArtistManager.Instance.GetLaunchRosterCandidates().Where(a => !IsHeldForPlayer(a.artistId)));
+        } else pool = SceneInitialPool(label, ArtistManager.Instance.GetLaunchRosterCandidates().Where(a => !IsHeldForPlayer(a.artistId) && !launchPassedOver.Contains(a.artistId)));
         // A stable prelaunch read, not a new read on every round. Replace signed slate members
         // from the remaining real pool; repeated queries cannot reroll perception.
         var slate = SceneRecruitmentService.Slate(label, pool, 0, -1,

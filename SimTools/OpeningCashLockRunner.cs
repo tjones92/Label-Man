@@ -152,7 +152,7 @@ public partial class OpeningCashLockRunner : Node {
 		}
 		if (lateVisitsThisWeek >= lateScoutLimit) return;
 		var set = Desk.ScoutingItinerary().FirstOrDefault(o => o.DaysUntil == 0 && o.Affordable
-			&& o.EndMinute > Clock.HardStopHour * 60 && o.StartMinute >= Desk.NowMinute);
+			&& o.EndMinute > Clock.NightStartHour * 60 && o.StartMinute >= Desk.NowMinute);
 		if (set == null) return;
 		if (!Act(Desk.WaitForSceneAppearance(set.BillId, set.EventId, out var wait), "late-scout-wait", wait, set.RoomName)) return;
 		lateVisitsThisWeek++;
@@ -223,7 +223,7 @@ public partial class OpeningCashLockRunner : Node {
 		foreach (var p in tonight.Where(p => p.Block == null || p.Block.StartsWith("Catch them")).ToList()) {
 			if (pitched >= 2) break;
 			if (Clock.CurrentHour < p.Bill.StartHour) {
-				if (Clock.HoursRemainingWithOvertime < p.Bill.StartHour - Clock.CurrentHour + PlayerDesk.DemoOfferHours) break;
+				if (Clock.MinutesRemainingWithOvertime < (p.Bill.StartHour - Clock.CurrentHour) * 60 + PlayerDesk.DemoOfferMinutes) break;
 				Desk.PassTime(p.Bill.StartHour - Clock.CurrentHour, out _);
 			}
 			bool ok = Desk.OfferDemo(p.Act.artistId, out var message);
@@ -782,10 +782,10 @@ public partial class OpeningCashLockRunner : Node {
 					string key = room.Id + "|" + artistId;
 					if (pitchedRooms.Contains(key) || Clock.CurrentHour >= room.CloseHour) continue;
 					int year = Clock.CurrentDate.year;
-					if (!room.Families.Contains(GenreCatalog.Get(GenreCatalog.MapLegacy(act.primaryGenre, year)).Family)) continue;
+					if (!room.Plays(act.primaryGenre, year)) continue;
 					int first = LocalSceneRoomService.FirstBookableDay, night = -1;
 					for (int d = first; d <= first + LocalSceneRoomService.BookingHorizonDays && night < 0; d++)
-						if (SceneLiveEconomics.OpenOn(room, LocalSceneRoomService.Date(d).DayOfWeek)) night = d;
+						if (SceneLiveEconomics.OpenOn(room, LocalSceneRoomService.Date(d))) night = d;
 					if (night < 0) continue;
 					pitchedRooms.Add(key);
 					int before = LocalSceneRoomService.Bookings.Count;

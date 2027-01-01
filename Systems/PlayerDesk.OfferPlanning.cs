@@ -7,7 +7,7 @@ public partial class PlayerDesk {
     public sealed record OfferResourcePlan(float Advance, float CashAfterAdvance, float MonthlyOverhead,
         float SigningReserve, bool AdvanceAffordable, int RosterUsed, int RosterCapacity, bool RosterSpace,
         bool Renewal, float PendingAppointmentFees, int PendingAppointmentCount, float BudgetSessionCost,
-        float CashAfterFeesAndSession, bool Home, bool ConsoleFree, int MeetingHours, bool MeetingFits,
+        float CashAfterFeesAndSession, bool Home, bool ConsoleFree, int MeetingMinutes, bool MeetingFits,
         string AppointmentRisk, IReadOnlyList<string> FeeDetails, (GameDate Check, float Payroll, float Left) Wages) {
         public string Summary =>
             $"Cash after advance: ${CashAfterAdvance:N0} · signing reserve: ${SigningReserve:N0} (2 months of current ${MonthlyOverhead:N0} overhead) · " +
@@ -18,7 +18,7 @@ public partial class PlayerDesk {
             (CashAfterFeesAndSession < 0 ? "This combined plan exceeds current cash. " : "") +
             (!Home ? "Return home to use this route. " : "") + (!ConsoleFree ? "Print or scrap the session on the console first. " : "") +
             "Material, consent and a free date still need checking. This is one session estimate, not a funded promise or a release budget; pressing, distribution, travel and later overhead are extra." +
-            $"\nMeeting: {MeetingHours}h · " + (MeetingFits ? "fits today's remaining hours." : "does not fit today's remaining hours.") +
+            $"\nMeeting: {TaskTime(MeetingMinutes)} · " + (MeetingFits ? "fits today's remaining hours." : "does not fit today's remaining hours.") +
             (AppointmentRisk == null ? "" : "\n" + AppointmentRisk) +
             (Wages.Payroll > 0 ? $"\nPayroll to {Wages.Check.ShortMonthName} {Wages.Check.day}: ${Wages.Payroll:N0}. {PayrollLine}" : "");
 
@@ -49,7 +49,7 @@ public partial class PlayerDesk {
                 }
                 if (!Home) rows.Add(new("Studio", "Return home to use this route", true));
                 if (!ConsoleFree) rows.Add(new("Console", "Print or scrap the session on the console first", true));
-                rows.Add(new("Meeting", $"{MeetingHours}h  " + (MeetingFits ? "fits today's remaining hours" : "does not fit today's remaining hours"), !MeetingFits));
+                rows.Add(new("Meeting", $"{TaskTime(MeetingMinutes)}  " + (MeetingFits ? "fits today's remaining hours" : "does not fit today's remaining hours"), !MeetingFits));
                 if (AppointmentRisk != null) rows.Add(new("Appointment clash", AppointmentRisk, true));
                 return rows;
             }
@@ -61,8 +61,8 @@ public partial class PlayerDesk {
             "material, consent and a free date still need checking, and pressing, distribution, travel and later overhead are extra.";
     }
 
-    public OfferResourcePlan PreviewOfferResources(float advance, bool renewal = false, int meetingHours = NegotiationRoundHours) {
-        if (Label == null || !float.IsFinite(advance) || advance < 0 || meetingHours < 0 || meetingHours > 24) return null;
+    public OfferResourcePlan PreviewOfferResources(float advance, bool renewal = false, int meetingMinutes = NegotiationRoundMinutes) {
+        if (Label == null || !float.IsFinite(advance) || advance < 0 || meetingMinutes < 0 || meetingMinutes > 24 * 60) return null;
         var clock = TimeManager.Instance;
         int day = clock == null ? 0 : LocalSceneRoomService.Day(clock.CurrentDate);
         int minute = clock == null ? 0 : clock.CurrentHour * 60 + clock.CurrentMinute;
@@ -73,11 +73,11 @@ public partial class PlayerDesk {
             .OrderBy(m => m.Day).ThenBy(m => m.StartMinute).ThenBy(m => m.Id, StringComparer.Ordinal).ToArray();
         float unpaid = fees.Sum(m => m.Fee), after = Label.cashReserves - advance;
         float overhead = OfficeMonthlyOverhead, session = SessionCost(StudioTier.Budget, MinSessionHours);
-        bool fits = clock?.CanAffordHours(meetingHours, allowOvertime: true) == true;
+        bool fits = clock?.CanAffordMinutes(meetingMinutes) == true;
         return new(advance, after, overhead, Label.SigningReserve(), Label.CanAffordToSign(advance),
             Label.CurrentRosterSize, Label.maxRosterSize, Label.HasRosterSpace, renewal, unpaid, fees.Length, session,
-            after - unpaid - session, AtHome, Session == null, meetingHours, fits,
-            fits ? ScoutingAppointmentRiskText(day, minute + meetingHours * 60) : null,
+            after - unpaid - session, AtHome, Session == null, meetingMinutes, fits,
+            fits ? ScoutingAppointmentRiskText(day, minute + meetingMinutes) : null,
             Array.AsReadOnly(fees.Select(m => $"{m.ArtistName} · {m.Activity.ToString().ToLowerInvariant()} · {LocalSceneRoomService.Date(m.Day).ToHeadlineString()} {m.StartMinute / 60:00}:{m.StartMinute % 60:00} · ${m.Fee:N0} unpaid").ToArray()),
             PayrollAfterSpending(after));
     }

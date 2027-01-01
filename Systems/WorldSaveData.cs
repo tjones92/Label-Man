@@ -106,6 +106,8 @@ public sealed class WorldSaveData {
 	public Dictionary<string, float> RegionalSingleSellThrough { get; set; } = new();
 	public int RecordIdCounter { get; set; }
 	public bool CanonicalLiveIdentitiesApplied { get; set; }
+	/// <summary>The world's stations were placed by StationTowns. False in older saves, which keep their towns on load.</summary>
+	public bool HistoricalStationTowns { get; set; }
 
 	// --- Competitor economy + roster caches (Phase 3) ---
 	public CompetitorSaveData Competitor { get; set; }
@@ -447,6 +449,7 @@ public static class WorldStateService {
 			? new GameDate(world.ChartWeekEndingYear, world.ChartWeekEndingMonth, world.ChartWeekEndingDay)
 			: date.AddDays(-((7 + (int)date.DayOfWeek - (int)System.DayOfWeek.Saturday) % 7));
 		ChartManager.Instance?.RestoreChartWeekEndingDate(ending);
+		StationTowns.Active = world.HistoricalStationTowns;
 		ChartManager.Instance?.RebuildRadioForLoad();   // reporter panel is seed-reproducible; rebuild for the restored year
 
 		// Reseed the global RNG deterministically so repeated loads of this save continue identically.

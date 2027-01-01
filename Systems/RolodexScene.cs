@@ -85,6 +85,10 @@ public enum RolodexApproach {
 	IntroduceLabel,
 	AskWhatsMoving,
 	ArrangeListen,
+	// Who gave you this number?: real dealer-tie introduction from a DJ to reporting shop(s), reusing LearnWhoReports + CallShopForStock.
+	AskWhoStocksIt,
+	// Who gave you this number?: real open-set referral in the station's city via LocalSceneRoomService.OpenSets + BookerOffers (no free spin or trust repair).
+	AskAboutDance,
 }
 
 /// <summary>Where the scene currently sits. The UI renders one stage at a time.</summary>
@@ -97,6 +101,82 @@ public enum CallStage {
 	Ended,
 }
 
+/// <summary>Typed outcome of a resolved call ask so replies and history never rely on a bare bool.</summary>
+public enum CallOutcomeKind {
+	None,
+	NotServiced,
+	BluffCaught,
+	DirectSpinAdded,
+	DirectSpinAlreadyOn,
+	MeetingAdvocacy,
+	PitchPassed,
+	FlipAdvocacy,
+	FlipPassed,
+	AdBuyBooked,
+	AdBuySoldOut,
+	AdBuyNoCash,
+	PayolaPlaced,
+	PayolaRefused,
+	PayolaNoCash,
+	PayolaUnavailable,
+	RivalUrgency,
+	RivalPassed,
+	FavorGranted,
+	IntroductionGranted,
+	IntroductionExhausted,
+	AcetateFormatShutOut,
+	AcetateStrong,
+	AcetateFair,
+	AcetateWeak,
+	CourtesyDone,
+}
+
+/// <summary>Outcome gate on authored fragments so a meeting-only win never promises a spin tonight.</summary>
+public enum FragmentOutcome {
+	Any,
+	DirectSpinAdded,
+	DirectSpinAlreadyOn,
+	MeetingOnly,
+	FlipAdvocacy,
+	PitchPassed,
+	FlipPassed,
+}
+
+/// <summary>Immutable account of what actually happened when an ask resolved.</summary>
+public sealed record CallOutcome(
+	CallOutcomeKind Kind,
+	RolodexApproach Approach,
+	Objection Objection = Objection.None,
+	bool FallbackObjection = false,
+	CallCounter Counter = CallCounter.None,
+	bool WasBluff = false,
+	bool BluffCaught = false,
+	string RecordId = null,
+	bool IsFlip = false,
+	bool AddedToRotation = false,
+	bool AlreadySpinning = false,
+	int AdvocacyWeeks = 0,
+	float CashSpent = 0f,
+	long? UnitsCited = null,
+	string Reason = null);
+
+/// <summary>Two distinguishable speaking habits per DJ archetype, keyed deterministically on djId
+/// and persisted on <see cref="RolodexEntry.deliveryId"/> so Boss Radio conversions preserve voice.</summary>
+public static class RolodexDelivery {
+	public static string AssignFor(Deejay dj) {
+		if (dj == null) return "ledger";
+		int pick = Phrase.Unit("delivery|" + (dj.djId ?? "")) < 0.5 ? 0 : 1;
+		return dj.archetype switch {
+			DJArchetype.Personality => pick == 0 ? "performs" : "coaxes",
+			DJArchetype.Tastemaker  => pick == 0 ? "withholds" : "curious",
+			DJArchetype.CompanyMan  => pick == 0 ? "rehearses" : "ledger",
+			DJArchetype.Hustler     => pick == 0 ? "transactional" : "angle",
+			DJArchetype.Regional    => pick == 0 ? "localist" : "insider",
+			_ => "ledger",
+		};
+	}
+}
+
 /// <summary>One line of the call as the player sees it.</summary>
 public sealed class CallLine {
 	public RolodexSceneBeat beat;
@@ -104,6 +184,8 @@ public sealed class CallLine {
 	public string speaker;            // "" for narration / instinct reads
 	public string text;
 	public bool isPlayer;
+	internal string LineId { get; init; }
+	internal string Family { get; init; }
 	internal ManagerKind ManagerPortrait { get; init; }
 }
 
@@ -258,10 +340,16 @@ public static class RolodexConditions {
 public enum FragmentMedium { Any, Phone, InPerson }
 
 public sealed class NarrativeFragment {
+	public string id;
+	public string family;
 	public RolodexSceneBeat beat;
 	public DJArchetype[] archetypes;          // null = any
+	public string delivery;                   // null = any speaking habit
 	public RapportTier[] tiers;               // null = any
 	public Objection objection = Objection.None;
+	public FragmentOutcome outcome = FragmentOutcome.Any;
+	public bool fallbackOnly;                 // only eligible when PickObjection hit its catch-all fallback
+	public bool excludeOnFallback;            // never claim invented evidence on a catch-all fallback
 	public string[] conditions;               // ALL must hold
 	/// <summary>Phone-only or lobby-only wording ("down the line", "hand over the mouthpiece"). A hard filter that
 	/// does not count toward specificity, so tagging a line never crowds the untagged ones out.</summary>
@@ -272,10 +360,12 @@ public sealed class NarrativeFragment {
 
 /// <summary>
 /// The authored fragment library. Small on purpose: personality comes from the INTERSECTION of
-/// archetype, relationship tier, and the live market condition that selected the line -- not from
-/// writing a bespoke tree per DJ.
+/// archetype, speaking habit, relationship tier, outcome, and live market condition. Selection is
+/// deterministic and zero-RNG so previews, redraws, and prose edits never drift simulation state.
 /// </summary>
 public static class RolodexFragments {
+	public readonly record struct Selection(string Id, string Family, string Text, string Reason, bool Exhausted = false);
+
 	private static readonly List<NarrativeFragment> All = new();
 
 	static RolodexFragments() {
@@ -285,187 +375,406 @@ public static class RolodexFragments {
 	}
 
 	private static void BuildOpenings() {
+		// Personality
 		Add(RolodexSceneBeat.Opening, "Yeah? Make it quick. The coffee is dead and the phones are alive.",
-			archetypes: new[] { DJArchetype.Personality }, tiers: new[] { RapportTier.Stranger, RapportTier.Cold });
+			id: "open.pers.coffee", family: "busy_booth",
+			archetypes: new[] { DJArchetype.Personality }, delivery: "performs", tiers: new[] { RapportTier.Stranger, RapportTier.Cold });
 		Add(RolodexSceneBeat.Opening, "You are calling during the weather. That means you have either got a hit or a problem.",
-			archetypes: new[] { DJArchetype.Personality });
+			id: "open.pers.weather", family: "weather_call",
+			archetypes: new[] { DJArchetype.Personality }, delivery: "performs");
+		Add(RolodexSceneBeat.Opening, "Hold on, let me turn the monitor down so I can hear you lie to me properly.",
+			id: "open.pers.monitor", family: "monitor_down",
+			archetypes: new[] { DJArchetype.Personality }, delivery: "performs");
+		Add(RolodexSceneBeat.Opening, "Go ahead, give me the thirty-second version I'd say into a live mike.",
+			id: "open.pers.mike", family: "pitch_rehearsal",
+			archetypes: new[] { DJArchetype.Personality }, delivery: "coaxes");
+		Add(RolodexSceneBeat.Opening, "Okay, sell it to me in one sentence before the jingle ends.",
+			id: "open.pers.jingle", family: "jingle_clock",
+			archetypes: new[] { DJArchetype.Personality }, delivery: "coaxes");
 		Add(RolodexSceneBeat.Opening, "Speak up, I have got a cart machine eating a commercial back here.",
+			id: "open.pers.cart", family: "busy_booth",
 			archetypes: new[] { DJArchetype.Personality, DJArchetype.Regional });
 		Add(RolodexSceneBeat.Opening, "This is the request line, technically. But go ahead.",
+			id: "open.pers.reqline", family: "request_line",
 			archetypes: new[] { DJArchetype.Personality }, conditions: new[] { "NightShift" });
 
+		// Tastemaker
 		Add(RolodexSceneBeat.Opening, "I have got about four minutes before I am back on. Use them well.",
-			archetypes: new[] { DJArchetype.Tastemaker });
-		Add(RolodexSceneBeat.Opening, "If this is another novelty record about a dance nobody does, I am hanging up.",
+			id: "open.taste.four_min", family: "short_window",
 			archetypes: new[] { DJArchetype.Tastemaker }, tiers: new[] { RapportTier.Stranger, RapportTier.Cold });
+		Add(RolodexSceneBeat.Opening, "If this is another novelty record about a dance nobody does, I am hanging up.",
+			id: "open.taste.novelty", family: "novelty_dance",
+			archetypes: new[] { DJArchetype.Tastemaker }, delivery: "withholds", tiers: new[] { RapportTier.Stranger, RapportTier.Cold });
+		Add(RolodexSceneBeat.Opening, "Don't read me the promo sheet. Tell me what you hear on it.",
+			id: "open.taste.no_sheet", family: "promo_sheet",
+			archetypes: new[] { DJArchetype.Tastemaker }, delivery: "withholds");
+		Add(RolodexSceneBeat.Opening, "Tell me what you brought before you tell me who likes it.",
+			id: "open.taste.heard_first", family: "heard_first",
+			archetypes: new[] { DJArchetype.Tastemaker }, delivery: "curious", tiers: new[] { RapportTier.Stranger, RapportTier.Cold });
+		Add(RolodexSceneBeat.Opening, "All right, surprise me. Everybody else sends the same record twice.",
+			id: "open.taste.surprise", family: "heard_first",
+			archetypes: new[] { DJArchetype.Tastemaker }, delivery: "curious");
+		Add(RolodexSceneBeat.Opening, "You've got my ear for three minutes. Don't spend them explaining your label.",
+			id: "open.taste.three_min", family: "short_window",
+			archetypes: new[] { DJArchetype.Tastemaker });
 		Add(RolodexSceneBeat.Opening, "Go on then. I am listening, which is more than most people in this building do.",
+			id: "open.taste.listening", family: "building_aside",
 			archetypes: new[] { DJArchetype.Tastemaker }, tiers: new[] { RapportTier.Friendly, RapportTier.Warm, RapportTier.Loyal });
 
+		// Hustler
 		Add(RolodexSceneBeat.Opening, "Well well. What is it worth to you today?",
-			archetypes: new[] { DJArchetype.Hustler });
+			id: "open.hust.worth", family: "name_price",
+			archetypes: new[] { DJArchetype.Hustler }, delivery: "transactional");
 		Add(RolodexSceneBeat.Opening, "You caught me between spots. Talk fast, and talk in numbers.",
-			archetypes: new[] { DJArchetype.Hustler });
+			id: "open.hust.spots", family: "name_price",
+			archetypes: new[] { DJArchetype.Hustler }, delivery: "transactional");
 		Add(RolodexSceneBeat.Opening, "A label man. At this hour. Somebody is desperate and it is not me.",
-			archetypes: new[] { DJArchetype.Hustler }, tiers: new[] { RapportTier.Stranger, RapportTier.Cold });
+			id: "open.hust.desperate", family: "leverage_tease",
+			archetypes: new[] { DJArchetype.Hustler }, delivery: "angle", tiers: new[] { RapportTier.Stranger, RapportTier.Cold });
+		Add(RolodexSceneBeat.Opening, "All right, lay out your end of the table and let me see what's on it.",
+			id: "open.hust.table", family: "leverage_tease",
+			archetypes: new[] { DJArchetype.Hustler }, delivery: "angle");
+		Add(RolodexSceneBeat.Opening, "Make me an afternoon better than the one I'm having.",
+			id: "open.hust.afternoon", family: "make_deal",
+			archetypes: new[] { DJArchetype.Hustler });
 
+		// Company Man
 		Add(RolodexSceneBeat.Opening, "You will want the program director, but go ahead.",
-			archetypes: new[] { DJArchetype.CompanyMan }, tiers: new[] { RapportTier.Stranger, RapportTier.Cold });
+			id: "open.comp.pd", family: "upstairs",
+			archetypes: new[] { DJArchetype.CompanyMan }, delivery: "rehearses", tiers: new[] { RapportTier.Stranger, RapportTier.Cold });
 		Add(RolodexSceneBeat.Opening, "I play the sheet. I do not write it. Whatever you are about to ask, keep that in mind.",
-			archetypes: new[] { DJArchetype.CompanyMan });
+			id: "open.comp.sheet", family: "the_sheet",
+			archetypes: new[] { DJArchetype.CompanyMan }, delivery: "ledger");
 		Add(RolodexSceneBeat.Opening, "Make it something I can put in front of the boss without losing an afternoon.",
+			id: "open.comp.boss", family: "upstairs",
+			archetypes: new[] { DJArchetype.CompanyMan }, delivery: "rehearses");
+		Add(RolodexSceneBeat.Opening, "I have a minute between logs. Keep it plain.",
+			id: "open.comp.logs", family: "the_sheet",
+			archetypes: new[] { DJArchetype.CompanyMan }, delivery: "ledger");
+		Add(RolodexSceneBeat.Opening, "Tell me straight — is this something I can actually file on the sheet?",
+			id: "open.comp.file", family: "file_it",
 			archetypes: new[] { DJArchetype.CompanyMan });
 
+		// Regional
 		Add(RolodexSceneBeat.Opening, "Long way from wherever you are calling from. What do you want with us?",
-			archetypes: new[] { DJArchetype.Regional }, tiers: new[] { RapportTier.Stranger, RapportTier.Cold });
+			id: "open.reg.long_way", family: "local_map",
+			archetypes: new[] { DJArchetype.Regional }, delivery: "localist", tiers: new[] { RapportTier.Stranger, RapportTier.Cold });
 		Add(RolodexSceneBeat.Opening, "I know this market better than any chart does. Bear that in mind.",
-			archetypes: new[] { DJArchetype.Regional });
+			id: "open.reg.market", family: "local_map",
+			archetypes: new[] { DJArchetype.Regional }, delivery: "localist");
+		Add(RolodexSceneBeat.Opening, "Tell me who's asking for it around here before we waste a minute.",
+			id: "open.reg.whos_asking", family: "local_phones",
+			archetypes: new[] { DJArchetype.Regional }, delivery: "insider");
+		Add(RolodexSceneBeat.Opening, "Every label calls this town once. Let's see if you know the street.",
+			id: "open.reg.street", family: "local_phones",
+			archetypes: new[] { DJArchetype.Regional }, delivery: "insider");
 
-		// Warm and loyal openings cut across archetype -- the relationship is the story now.
+		// In-person lobby openings (both media)
+		Add(RolodexSceneBeat.Opening, "You waited all afternoon out there. All right, let's see what you brought.",
+			id: "open.person.waited", family: "lobby_wait", medium: FragmentMedium.InPerson);
+		Add(RolodexSceneBeat.Opening, "Step out of the hallway before the receptionist puts you back on the bench.",
+			id: "open.person.hallway", family: "lobby_hall", medium: FragmentMedium.InPerson);
+		Add(RolodexSceneBeat.Opening, "Pull up the stool. You get the length of this record.",
+			id: "open.person.stool", family: "lobby_stool", medium: FragmentMedium.InPerson);
+
+		// Warm, friendly, and loyal openings cut across archetype -- the relationship is the story now.
 		Add(RolodexSceneBeat.Opening, "There he is. I was wondering when you would surface.",
+			id: "open.tier.warm", family: "warm_greeting",
 			tiers: new[] { RapportTier.Warm, RapportTier.Loyal });
 		Add(RolodexSceneBeat.Opening, "Whatever it is, the answer is probably yes. Ask anyway, I like the ritual.",
+			id: "open.tier.loyal", family: "loyal_ritual",
 			tiers: new[] { RapportTier.Loyal });
 		Add(RolodexSceneBeat.Opening, "You again. All right. I have got a minute for you.",
+			id: "open.tier.friendly", family: "friendly_greeting",
 			tiers: new[] { RapportTier.Friendly, RapportTier.Acquaintance });
-		Add(RolodexSceneBeat.Opening, "Still spinning that thing you talked me into. Do not push your luck.",
+		Add(RolodexSceneBeat.Opening, "Go ahead, I've got the coffee hot and the clock slow.",
+			id: "open.tier.friendly_coffee", family: "friendly_coffee",
+			tiers: new[] { RapportTier.Friendly, RapportTier.Acquaintance });
+		Add(RolodexSceneBeat.Opening, "You're calling back on a good day. Try me.",
+			id: "open.tier.warm_goodday", family: "warm_goodday",
+			tiers: new[] { RapportTier.Warm, RapportTier.Loyal });
+		Add(RolodexSceneBeat.Opening, "Still carrying that side you brought me. Don't push your luck.",
+			id: "open.cond.carrying", family: "already_carrying",
 			conditions: new[] { "AlreadyCarrying" });
+
+		// General untagged fallback openings (ensure wide variety across cold runs)
+		Add(RolodexSceneBeat.Opening, "All right, you've got me. What's on the table?",
+			id: "open.gen.table", family: "gen_table");
+		Add(RolodexSceneBeat.Opening, "Go ahead. Make it count.",
+			id: "open.gen.count", family: "gen_count");
+		Add(RolodexSceneBeat.Opening, "Talk to me. What did you bring?",
+			id: "open.gen.bring", family: "gen_bring");
+		Add(RolodexSceneBeat.Opening, "Same old day here. Give me something different.",
+			id: "open.gen.diff", family: "gen_diff");
 	}
 
 	private static void BuildPushbacks() {
 		Add(RolodexSceneBeat.Pushback, "I can't put on a record I haven't got, friend. Send me one.",
-			objection: Objection.NotServiced);
+			id: "push.noserv.1", family: "noserv_send", objection: Objection.NotServiced);
 		Add(RolodexSceneBeat.Pushback, "You want me to play something I've never even heard? Get it to me first.",
-			objection: Objection.NotServiced);
+			id: "push.noserv.2", family: "noserv_unheard", objection: Objection.NotServiced);
+		Add(RolodexSceneBeat.Pushback, "Nothing to cue up if there's nothing in the rack.",
+			id: "push.noserv.3", family: "noserv_rack", objection: Objection.NotServiced);
+		Add(RolodexSceneBeat.Pushback, "Drop a pressing in the mail and we'll have something to talk about.",
+			id: "push.noserv.4", family: "noserv_mail", objection: Objection.NotServiced);
 		Add(RolodexSceneBeat.Pushback, "There's no copy on this desk with your label's name on it. Fix that and call me back.",
-			objection: Objection.NotServiced, archetypes: new[] { DJArchetype.CompanyMan });
+			id: "push.noserv.comp", family: "noserv_desk", objection: Objection.NotServiced, archetypes: new[] { DJArchetype.CompanyMan });
 
 		Add(RolodexSceneBeat.Pushback, "It is not on my sheet and it never will be. Wrong station, friend. Wrong everything.",
-			objection: Objection.FormatShutOut);
+			id: "push.format.1", objection: Objection.FormatShutOut);
 		Add(RolodexSceneBeat.Pushback, "You have heard this station, right? Actually heard it? Because that record belongs somewhere else.",
-			objection: Objection.FormatShutOut);
+			id: "push.format.2", objection: Objection.FormatShutOut);
 		Add(RolodexSceneBeat.Pushback, "I would have to change the format to play it. They do not let me change the format.",
-			objection: Objection.FormatShutOut, archetypes: new[] { DJArchetype.CompanyMan });
+			id: "push.format.comp", objection: Objection.FormatShutOut, archetypes: new[] { DJArchetype.CompanyMan });
 
 		Add(RolodexSceneBeat.Pushback, "This sounds like it was cut in a refrigerator. I have got listeners, not hostages.",
-			objection: Objection.ProductionRough);
+			id: "push.prod.1", family: "fridge_cut", objection: Objection.ProductionRough);
 		Add(RolodexSceneBeat.Pushback, "The needle is fighting it. Whatever room you cut this in, do not go back.",
-			objection: Objection.ProductionRough);
+			id: "push.prod.2", family: "needle_fight", objection: Objection.ProductionRough);
 		Add(RolodexSceneBeat.Pushback, "It is rough. I do not mind rough. The transmitter minds rough.",
-			objection: Objection.ProductionRough, archetypes: new[] { DJArchetype.Tastemaker, DJArchetype.Personality });
+			id: "push.prod.3", family: "transmitter_rough", objection: Objection.ProductionRough, archetypes: new[] { DJArchetype.Tastemaker, DJArchetype.Personality });
 
 		Add(RolodexSceneBeat.Pushback, "Nobody is asking for this sound here. Not in this city. Not this year.",
-			objection: Objection.NoLocalAudience);
-		Add(RolodexSceneBeat.Pushback, "The kids here are buying soul records and their mothers are buying whatever keeps them quiet. That is the whole market.",
-			objection: Objection.NoLocalAudience);
+			id: "push.local.1", objection: Objection.NoLocalAudience);
+		Add(RolodexSceneBeat.Pushback, "That isn't what people around here are bringing back to the counter.",
+			id: "push.local.2", objection: Objection.NoLocalAudience);
 		Add(RolodexSceneBeat.Pushback, "I know this town. I have known it twenty years. It is not ready for that.",
-			objection: Objection.NoLocalAudience, archetypes: new[] { DJArchetype.Regional });
+			id: "push.local.reg", objection: Objection.NoLocalAudience, archetypes: new[] { DJArchetype.Regional });
 
+		// Real unknown-artist pushback (only when artist is genuinely unknown / low units)
 		Add(RolodexSceneBeat.Pushback, "Who is this act? And do not tell me they are going to be big. Everybody is going to be big.",
-			objection: Objection.UnknownArtist);
+			id: "push.unk.1", objection: Objection.UnknownArtist, excludeOnFallback: true);
 		Add(RolodexSceneBeat.Pushback, "Never heard the name. Neither has anybody who calls this station.",
-			objection: Objection.UnknownArtist);
+			id: "push.unk.2", objection: Objection.UnknownArtist, excludeOnFallback: true);
 		Add(RolodexSceneBeat.Pushback, "New acts are a coin flip and I have flipped enough coins this month.",
-			objection: Objection.UnknownArtist, archetypes: new[] { DJArchetype.CompanyMan, DJArchetype.Hustler });
+			id: "push.unk.ch", objection: Objection.UnknownArtist, excludeOnFallback: true, archetypes: new[] { DJArchetype.CompanyMan, DJArchetype.Hustler });
+		// Safe fallback when a recognized act still lands on UnknownArtist catch-all
+		Add(RolodexSceneBeat.Pushback, "What's the case for this one right now?",
+			id: "push.fallback.case_1", objection: Objection.UnknownArtist, fallbackOnly: true);
+		Add(RolodexSceneBeat.Pushback, "Give me the one reason it goes on ahead of what I've already got.",
+			id: "push.fallback.case_2", objection: Objection.UnknownArtist, fallbackOnly: true);
 
 		Add(RolodexSceneBeat.Pushback, "Where are the numbers? Show me a store in this city that has moved a copy.",
-			objection: Objection.NoSalesSupport);
+			id: "push.sales.1", family: "sales_store", objection: Objection.NoSalesSupport);
 		Add(RolodexSceneBeat.Pushback, "Radio follows the racks here. Get it in the racks and then call me.",
-			objection: Objection.NoSalesSupport);
-		Add(RolodexSceneBeat.Pushback, "It was selling. It is not selling now. That is the part that matters to my boss.",
-			objection: Objection.NoSalesSupport, conditions: new[] { "SalesWeak" });
+			id: "push.sales.2", family: "sales_racks", objection: Objection.NoSalesSupport);
+		Add(RolodexSceneBeat.Pushback, "It isn't moving fast enough to carry its own spot. That is the part that matters to my boss.",
+			id: "push.sales.weak", family: "sales_spot", objection: Objection.NoSalesSupport, conditions: new[] { "SalesWeak" });
+		Add(RolodexSceneBeat.Pushback, "I don't see orders behind it yet. Tell me why I shouldn't wait a week.",
+			id: "push.sales.3", family: "sales_wait", objection: Objection.NoSalesSupport);
+		Add(RolodexSceneBeat.Pushback, "Come back with a figure I can repeat out loud.",
+			id: "push.sales.4", family: "sales_figure", objection: Objection.NoSalesSupport);
 
 		Add(RolodexSceneBeat.Pushback, "You want me to play it, call the station manager. You want me to keep my job, send me something I can defend.",
-			objection: Objection.ManagerHeat);
-		Add(RolodexSceneBeat.Pushback, "There is a man upstairs who wants to know why I played a saxophone record at eleven in the morning. I am still writing that memo.",
-			objection: Objection.ManagerHeat);
+			id: "push.heat.1", objection: Objection.ManagerHeat);
+		Add(RolodexSceneBeat.Pushback, "I'd have to justify adding it upstairs, and right now I don't have what they'd ask for.",
+			id: "push.heat.2", objection: Objection.ManagerHeat);
 		Add(RolodexSceneBeat.Pushback, "Things are hot around here right now. Somebody has been asking questions about the log.",
-			objection: Objection.ManagerHeat, conditions: new[] { "Suspicious" });
+			id: "push.heat.susp", objection: Objection.ManagerHeat, conditions: new[] { "Suspicious" });
 
 		Add(RolodexSceneBeat.Pushback, "And what does this do for me, exactly? Spell it out, I am slow today.",
-			objection: Objection.WhatsInItForMe);
+			id: "push.wiifm.1", objection: Objection.WhatsInItForMe);
 		Add(RolodexSceneBeat.Pushback, "Everybody has got a record. Not everybody has got a reason for me to care.",
-			objection: Objection.WhatsInItForMe);
+			id: "push.wiifm.2", objection: Objection.WhatsInItForMe);
 
 		Add(RolodexSceneBeat.Pushback, "Last time I took your word I spent a month explaining myself. Why is this different?",
-			objection: Objection.YouBurnedMeBefore);
+			id: "push.burn.1", objection: Objection.YouBurnedMeBefore);
 		Add(RolodexSceneBeat.Pushback, "You have been wrong to me before, in this exact tone of voice.",
-			objection: Objection.YouBurnedMeBefore);
+			id: "push.burn.2", objection: Objection.YouBurnedMeBefore);
 
-		Add(RolodexSceneBeat.Pushback, "The slots are gone. They were gone Tuesday. Come back next week and ask again.",
-			objection: Objection.PlaylistFull);
-		Add(RolodexSceneBeat.Pushback, "I have got thirty-five records and thirty of them are somebody's favour already.",
-			objection: Objection.PlaylistFull);
+		// Safe PlaylistFull lines (never fabricate "thirty-five records")
+		Add(RolodexSceneBeat.Pushback, "What do I take off for it?",
+			id: "push.full.1", objection: Objection.PlaylistFull);
+		Add(RolodexSceneBeat.Pushback, "The list is tight this week. Tell me what earns it a slot.",
+			id: "push.full.2", objection: Objection.PlaylistFull);
+		Add(RolodexSceneBeat.Pushback, "Give me a reason to make room.",
+			id: "push.fallback.full_1", objection: Objection.PlaylistFull, fallbackOnly: true);
 	}
 
 	private static void BuildOutcomes() {
-		Add(RolodexSceneBeat.Success, "All right. Midnight. One spin. If the phones stay dead this conversation never happened.",
-			conditions: new[] { "NightShift" });
-		Add(RolodexSceneBeat.Success, "Fine. I will carry it into the meeting. I am not promising the meeting agrees with me.");
-		Add(RolodexSceneBeat.Success, "You get one look. One. I will put it up and we will see who calls.");
-		Add(RolodexSceneBeat.Success, "I will spin it and I will watch the board. That is the deal, that is the whole deal.");
-		Add(RolodexSceneBeat.Success, "Send me a clean copy and I will make the case for it Thursday.",
-			archetypes: new[] { DJArchetype.CompanyMan });
-		Add(RolodexSceneBeat.Success, "Good. Something to play that is not the same four records. Send it.",
-			archetypes: new[] { DJArchetype.Tastemaker }, conditions: new[] { "OriginalityHigh" });
-		Add(RolodexSceneBeat.Success, "For you? Yeah, all right. Do not make me regret the habit.",
-			tiers: new[] { RapportTier.Warm, RapportTier.Loyal });
+		// Direct spin ADDED (only when PlayerSpinNow actually added it!)
+		Add(RolodexSceneBeat.Success, "All right. I'll put it on and watch the phones.",
+			id: "succ.spin.1", family: "spin_phones", outcome: FragmentOutcome.DirectSpinAdded);
+		Add(RolodexSceneBeat.Success, "You get a spin. Let's see who calls.",
+			id: "succ.spin.2", family: "spin_calls", outcome: FragmentOutcome.DirectSpinAdded);
+		Add(RolodexSceneBeat.Success, "Leave it on my stack. I'll drop the needle on it.",
+			id: "succ.spin.3", family: "spin_stack", outcome: FragmentOutcome.DirectSpinAdded, medium: FragmentMedium.InPerson);
+		Add(RolodexSceneBeat.Success, "All right, you talked me into giving it air.",
+			id: "succ.spin.4", family: "spin_air", outcome: FragmentOutcome.DirectSpinAdded);
+		Add(RolodexSceneBeat.Success, "All right. Tonight. One spin. If the phones stay dead this conversation never happened.",
+			id: "succ.spin.night", family: "spin_night", outcome: FragmentOutcome.DirectSpinAdded, conditions: new[] { "NightShift" });
+		Add(RolodexSceneBeat.Success, "Good. Something to play that is not the same four records. I'll cue it up.",
+			id: "succ.spin.taste", family: "spin_fresh", outcome: FragmentOutcome.DirectSpinAdded, archetypes: new[] { DJArchetype.Tastemaker }, conditions: new[] { "OriginalityHigh" });
+		Add(RolodexSceneBeat.Success, "For you? Yeah, all right. I'll give it a spin. Do not make me regret the habit.",
+			id: "succ.spin.warm", family: "spin_habit", outcome: FragmentOutcome.DirectSpinAdded, tiers: new[] { RapportTier.Warm, RapportTier.Loyal });
 
-		Add(RolodexSceneBeat.Failure, "No. Nice try, though. Genuinely.");
-		Add(RolodexSceneBeat.Failure, "I am going to pass, and I am going to be polite about it, which is more than you will get across town.");
-		Add(RolodexSceneBeat.Failure, "Not this one. Bring me the next one.");
-		Add(RolodexSceneBeat.Failure, "You did not hear a word I said, did you. The answer is the same as it was two minutes ago.");
+		// Direct spin ALREADY ON (never claim it was just added!)
+		Add(RolodexSceneBeat.Success, "It's already on the air here. I'll keep it there a while longer.",
+			id: "succ.already.1", outcome: FragmentOutcome.DirectSpinAlreadyOn);
+		Add(RolodexSceneBeat.Success, "We're already spinning it. You've got my word I won't pull it yet.",
+			id: "succ.already.2", outcome: FragmentOutcome.DirectSpinAlreadyOn);
+
+		// Meeting-only win (low autonomy: NEVER claim a spin or "tonight"!)
+		Add(RolodexSceneBeat.Success, "Fine. I will carry it into the meeting. I am not promising the meeting agrees with me.",
+			id: "succ.meet.1", outcome: FragmentOutcome.MeetingOnly);
+		Add(RolodexSceneBeat.Success, "I can put it on the table Thursday and make the case. That's as far as my chair goes.",
+			id: "succ.meet.comp", outcome: FragmentOutcome.MeetingOnly, archetypes: new[] { DJArchetype.CompanyMan });
+		Add(RolodexSceneBeat.Success, "I can't put it straight on, not here. I'll argue for it at the sheet.",
+			id: "succ.meet.2", outcome: FragmentOutcome.MeetingOnly);
+		Add(RolodexSceneBeat.Success, "For you I'll go to bat for it in the room. No guarantees what comes back out.",
+			id: "succ.meet.warm", outcome: FragmentOutcome.MeetingOnly, tiers: new[] { RapportTier.Warm, RapportTier.Loyal });
+
+		// Flip pitch win (never claim plug-side rotation!)
+		Add(RolodexSceneBeat.Success, "Fair enough. I'll turn the disc over and give the B-side a real listen.",
+			id: "succ.flip.1", outcome: FragmentOutcome.FlipAdvocacy);
+		Add(RolodexSceneBeat.Success, "All right, I'll hear the other side before I write the single off.",
+			id: "succ.flip.2", outcome: FragmentOutcome.FlipAdvocacy);
+
+		// Pitch failures
+		Add(RolodexSceneBeat.Failure, "No. Nice try, though. Genuinely.",
+			id: "fail.pitch.1", outcome: FragmentOutcome.PitchPassed);
+		Add(RolodexSceneBeat.Failure, "I am going to pass, and I am going to be polite about it, which is more than you will get across town.",
+			id: "fail.pitch.2", outcome: FragmentOutcome.PitchPassed);
+		Add(RolodexSceneBeat.Failure, "Not this one. Bring me the next one.",
+			id: "fail.pitch.3", outcome: FragmentOutcome.PitchPassed);
 		Add(RolodexSceneBeat.Failure, "I have got a meeting. Which is a lie, but it is the polite kind.",
-			archetypes: new[] { DJArchetype.CompanyMan });
+			id: "fail.pitch.comp", outcome: FragmentOutcome.PitchPassed, archetypes: new[] { DJArchetype.CompanyMan });
 		Add(RolodexSceneBeat.Failure, "Come back with money or come back with a better record. Either works.",
-			archetypes: new[] { DJArchetype.Hustler });
+			id: "fail.pitch.hust", outcome: FragmentOutcome.PitchPassed, archetypes: new[] { DJArchetype.Hustler });
+
+		// Flip pitch failures
+		Add(RolodexSceneBeat.Failure, "I'll stick with the side you sent it for. No on the flip.",
+			id: "fail.flip.1", outcome: FragmentOutcome.FlipPassed);
+		Add(RolodexSceneBeat.Failure, "I'm not turning it over. Not on this one.",
+			id: "fail.flip.2", outcome: FragmentOutcome.FlipPassed);
 
 		// Beats between asks -- the player may still keep him on the line, so these must not assert the
 		// call has ended. The actual hang-up is the player's own button, not an authored line.
-		Add(RolodexSceneBeat.RelationshipAftermath, "He waits, half-listening, to see whether you're done.");
+		Add(RolodexSceneBeat.RelationshipAftermath, "He waits, half-listening, to see whether you're done.",
+			id: "after.any.1", family: "wait_done");
+		Add(RolodexSceneBeat.RelationshipAftermath, "There's a pause while he lets that settle.",
+			id: "after.any.2", family: "pause_settle");
+		Add(RolodexSceneBeat.RelationshipAftermath, "He scribbles something on the edge of the log and waits for you.",
+			id: "after.any.3", family: "log_note");
+		Add(RolodexSceneBeat.RelationshipAftermath, "A beat of silence before he asks what's next.",
+			id: "after.any.4", family: "silence_next");
+		Add(RolodexSceneBeat.RelationshipAftermath, "He leaves the line open long enough for one more sentence.",
+			id: "after.phone.0", family: "line_open", medium: FragmentMedium.Phone);
 		Add(RolodexSceneBeat.RelationshipAftermath, "A beat of studio noise down the line while he decides how much of his afternoon you get.",
-			medium: FragmentMedium.Phone);
+			id: "after.phone.1", family: "studio_noise", medium: FragmentMedium.Phone);
 		Add(RolodexSceneBeat.RelationshipAftermath, "He says something to somebody in the studio, hand half over the mouthpiece, then comes back to you.",
-			medium: FragmentMedium.Phone);
+			id: "after.phone.2", family: "mouthpiece", medium: FragmentMedium.Phone);
+		Add(RolodexSceneBeat.RelationshipAftermath, "You hear a paper slide across his desk before he speaks again.",
+			id: "after.phone.3", family: "desk_paper", medium: FragmentMedium.Phone);
+		Add(RolodexSceneBeat.RelationshipAftermath, "The receiver clicks once against his shoulder while he checks the sheet.",
+			id: "after.phone.4", family: "shoulder_click", medium: FragmentMedium.Phone);
 		Add(RolodexSceneBeat.RelationshipAftermath, "The on-air light over the studio door goes off and on again while he decides how much of his afternoon you get.",
-			medium: FragmentMedium.InPerson);
+			id: "after.person.1", family: "onair_light", medium: FragmentMedium.InPerson);
 		Add(RolodexSceneBeat.RelationshipAftermath, "He leans into the studio door, says something to the engineer, then turns back to you.",
-			medium: FragmentMedium.InPerson);
+			id: "after.person.2", family: "studio_door", medium: FragmentMedium.InPerson);
+		Add(RolodexSceneBeat.RelationshipAftermath, "He sets the jacket down beside the turntable and looks back up at you.",
+			id: "after.person.3", family: "turntable_jacket", medium: FragmentMedium.InPerson);
+		Add(RolodexSceneBeat.RelationshipAftermath, "He checks the studio clock over the glass before giving you another second.",
+			id: "after.person.4", family: "studio_clock", medium: FragmentMedium.InPerson);
 
-		Add(RolodexSceneBeat.Exit, "\"Call me Thursday,\" he says. \"Not Wednesday. Thursday.\"");
-		Add(RolodexSceneBeat.Exit, "\"And listen -- if it moves, I want to hear it from you first, not from the trades.\"");
-		Add(RolodexSceneBeat.Exit, "\"Next time lead with the chorus,\" he says. \"Saves us both a nickel.\"");
+		Add(RolodexSceneBeat.Exit, "\"Call me Thursday,\" he says. \"Not Wednesday. Thursday.\"",
+			id: "exit.thursday", family: "call_thursday");
+		Add(RolodexSceneBeat.Exit, "\"And listen -- if it moves, I want to hear it from you first, not from the trades.\"",
+			id: "exit.first_heard", family: "hear_from_you");
+		Add(RolodexSceneBeat.Exit, "\"Keep me posted on the next one,\" he says.",
+			id: "exit.next_one", family: "keep_posted");
+		Add(RolodexSceneBeat.Exit, "\"Don't wait a month to tell me how it's doing,\" he says.",
+			id: "exit.dont_wait", family: "dont_wait");
+		Add(RolodexSceneBeat.Exit, "\"All right, back to the show. You know the number.\"",
+			id: "exit.back_show", family: "back_show", medium: FragmentMedium.Phone);
+		Add(RolodexSceneBeat.Exit, "\"I'll keep an ear on the phones,\" he says.",
+			id: "exit.ear_phones", family: "ear_phones");
+		Add(RolodexSceneBeat.Exit, "\"Tell the front desk I kept you,\" he says, already turning back to the booth.",
+			id: "exit.front_desk", family: "front_desk", medium: FragmentMedium.InPerson);
+		Add(RolodexSceneBeat.Exit, "\"See you next time you're driving through,\" he says.",
+			id: "exit.driving_through", family: "driving_through", medium: FragmentMedium.InPerson);
+		Add(RolodexSceneBeat.Exit, "\"Ring me when you've got another figure.\"",
+			id: "exit.another_figure", family: "another_figure");
+		Add(RolodexSceneBeat.Exit, "\"All right, I've got to catch the next break.\"",
+			id: "exit.next_break", family: "next_break");
 	}
 
 	private static void Add(RolodexSceneBeat beat, string text,
-			DJArchetype[] archetypes = null, RapportTier[] tiers = null,
-			Objection objection = Objection.None, string[] conditions = null, int weight = 1,
+			string id = null, string family = null,
+			DJArchetype[] archetypes = null, string delivery = null, RapportTier[] tiers = null,
+			Objection objection = Objection.None, FragmentOutcome outcome = FragmentOutcome.Any,
+			bool fallbackOnly = false, bool excludeOnFallback = false,
+			string[] conditions = null, int weight = 1,
 			FragmentMedium medium = FragmentMedium.Any) =>
 		All.Add(new NarrativeFragment {
-			beat = beat, text = text, archetypes = archetypes, tiers = tiers,
-			objection = objection, conditions = conditions, weight = weight, medium = medium,
+			id = id ?? $"{beat}.{All.Count}",
+			family = family ?? id ?? $"{beat}.{All.Count}",
+			beat = beat, text = text, archetypes = archetypes, delivery = delivery, tiers = tiers,
+			objection = objection, outcome = outcome, fallbackOnly = fallbackOnly,
+			excludeOnFallback = excludeOnFallback, conditions = conditions, weight = weight, medium = medium,
 		});
 
-	/// <summary>Pick a fragment for a beat. Specificity wins: among everything that matches, the
-	/// fragments carrying the most tags are preferred, so a Hustler with a cold relationship gets his
-	/// own line rather than the generic one. Ties break on a weighted draw.</summary>
-	public static string Pick(RolodexSceneBeat beat, RolodexCallContext c, Objection objection = Objection.None) {
+	/// <summary>Deterministic, zero-RNG fragment selector with call-local, speaker, and desk cooldowns.</summary>
+	public static Selection? Select(
+			RolodexSceneBeat beat,
+			RolodexCallContext c,
+			string sceneKey,
+			Objection objection = Objection.None,
+			FragmentOutcome outcome = FragmentOutcome.Any,
+			bool fallbackObjection = false,
+			string deliveryId = null,
+			ICollection<string> callExposed = null,
+			ICollection<string> speakerRecent = null,
+			IReadOnlyList<string> deskRecent = null) {
 		var eligible = All.Where(f =>
 			f.beat == beat
 			&& f.objection == objection
+			&& f.outcome == outcome
+			&& (!f.fallbackOnly || fallbackObjection)
+			&& (!f.excludeOnFallback || !fallbackObjection)
 			&& (f.medium == FragmentMedium.Any || (f.medium == FragmentMedium.InPerson) == c.inPerson)
 			&& (f.archetypes == null || (c.dj != null && f.archetypes.Contains(c.dj.archetype)))
 			&& (f.tiers == null || f.tiers.Contains(c.tier))
+			&& (callExposed == null || !callExposed.Contains(f.id))
 			&& RolodexConditions.MeetsAll(f.conditions, c)).ToList();
+		if (eligible.Count == 0 && outcome != FragmentOutcome.Any)
+			return null;
 		if (eligible.Count == 0) return null;
 
-		int best = eligible.Max(Specificity);
-		var top = eligible.Where(f => Specificity(f) == best).ToList();
-		int total = top.Sum(f => f.weight);
-		int roll = (int)GameRandom.RandRange(0, Mathf.Max(0, total - 1));
-		foreach (NarrativeFragment f in top) { roll -= f.weight; if (roll < 0) return f.text; }
-		return top[^1].text;
+		var recentFamilies = deskRecent == null ? new HashSet<string>()
+			: deskRecent.Where(s => s.StartsWith("fam:", System.StringComparison.Ordinal)).TakeLast(12).ToHashSet(System.StringComparer.Ordinal);
+		var deskIds = deskRecent == null ? new HashSet<string>()
+			: deskRecent.Where(s => !s.StartsWith("fam:", System.StringComparison.Ordinal)).ToHashSet(System.StringComparer.Ordinal);
+		bool SpeakerCool(NarrativeFragment f) => speakerRecent == null || !speakerRecent.Contains(f.id);
+		bool DeskFresh(NarrativeFragment f) => !deskIds.Contains(f.id) && !recentFamilies.Contains("fam:" + f.family);
+		bool DeskIdFresh(NarrativeFragment f) => !deskIds.Contains(f.id);
+
+		int CooldownTier(NarrativeFragment f) =>
+			SpeakerCool(f) && DeskFresh(f) ? 0
+			: SpeakerCool(f) && DeskIdFresh(f) ? 1
+			: SpeakerCool(f) ? 2
+			: 3;
+
+		int bestTier = eligible.Min(CooldownTier);
+		var pool = eligible.Where(f => CooldownTier(f) == bestTier).ToList();
+
+		int Rank(NarrativeFragment f) =>
+			(deliveryId != null && f.delivery == deliveryId ? 3 : 0)
+			+ (f.outcome != FragmentOutcome.Any ? 2 : 0)
+			+ (f.tiers != null ? 2 : 0)
+			+ (f.conditions is { Length: > 0 } ? 1 : 0)
+			+ (f.archetypes != null ? 1 : 0);
+
+		int bestRank = pool.Max(Rank);
+		var top = pool.Where(f => Rank(f) == bestRank).ToList();
+		var chosen = top
+			.OrderByDescending(f => Phrase.Unit($"{sceneKey}|{f.id}"))
+			.ThenBy(f => f.id, System.StringComparer.Ordinal)
+			.First();
+		return new Selection(chosen.id, chosen.family, chosen.text, $"tier={bestTier},rank={bestRank}", Exhausted: bestTier == 3);
 	}
 
-	private static int Specificity(NarrativeFragment f) =>
-		(f.archetypes != null ? 1 : 0) + (f.tiers != null ? 1 : 0) + (f.conditions?.Length ?? 0);
+	/// <summary>Legacy convenience wrapper over <see cref="Select"/> (zero global RNG draws).</summary>
+	public static string Pick(RolodexSceneBeat beat, RolodexCallContext c, Objection objection = Objection.None) =>
+		Select(beat, c, $"{c?.entry?.djId}|{c?.week}|{beat}|{objection}", objection)?.Text;
 }

@@ -44,20 +44,27 @@ public static partial class LocalSceneRoomService {
     /// half a year of weekly gigs. A weekend act reaches it in about three months of full weekends. Design input.</summary>
     public const int ProShows = 26;
     /// <summary>Gone pro: every active member at least this ambitious and no older than <see cref="ProMaxAge"/> (no
-    /// family to keep). Design inputs.</summary>
+    /// family to keep). With --local-type-mix three or more people go when their leader and half of them would: asking it of every
+    /// member all but barred bands from weeknights. Design inputs.</summary>
     public const float ProAmbition = 0.6f;
     public const int ProMaxAge = 25;
     public static bool GonePro(SimulatedArtist act) {
         int year = Date(Math.Max(0, State.LastResolvedDay)).year;
         var members = act.members;
-        bool any = false;
+        int people = 0, ready = 0;
+        bool leaderReady = false, leaderSeen = false;
         for (int i = 0; i < members.Count; i++) {
             var m = members[i];
             if (!m.isActive || m.lifeState != MemberLifeState.Active) continue;
-            any = true;
-            if (m.ambition < ProAmbition || m.birthYear <= 0 || m.GetAge(year) > ProMaxAge) return false;
+            bool isReady = m.ambition >= ProAmbition && m.birthYear > 0 && m.GetAge(year) <= ProMaxAge;
+            // The leader speaks for the band; with none marked, its first member does.
+            if (people == 0 || m.isBandLeader && !leaderSeen) leaderReady = isReady;
+            leaderSeen |= m.isBandLeader;
+            people++;
+            if (isReady) ready++;
         }
-        return any;
+        if (LocalTypeMix.Enabled && people >= 3) return leaderReady && ready * 2 >= people;
+        return people > 0 && ready == people;
     }
     /// <summary>Live room shows an act has played, every room (a derived index over standing; never saved). Pre-rolled
     /// history is left out, as in the booker's own count, so a prewarm never moves a live bill.</summary>

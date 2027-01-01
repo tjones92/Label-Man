@@ -15,6 +15,8 @@ public sealed class ConvictionMarketEvidence {
 	public int LastWeek { get; set; } = -1;
 	public List<ConvictionRegionalWeek> PendingRegional { get; set; } = new();
 	public List<ConvictionRegionalWeek> RecentRegional { get; set; } = new();
+	/// <summary>Copies sold by hand in each market, all time, by "record|region".</summary>
+	public Dictionary<string, int> RegionalSales { get; set; } = new();
 	public List<ConvictionChannelDay> PendingChannels { get; set; } = new();
 	public List<ConvictionMarketWeek> QuarterWeeks { get; set; } = new();
 	public ConvictionEarEvidence Ear { get; set; } = new();
@@ -26,6 +28,7 @@ public sealed class ConvictionMarketEvidence {
 		LastWeek = LastWeek,
 		PendingRegional = new(PendingRegional ?? new()),
 		RecentRegional = new(RecentRegional ?? new()),
+		RegionalSales = new(RegionalSales ?? new()),
 		PendingChannels = new(PendingChannels ?? new()),
 		QuarterWeeks = (QuarterWeeks ?? new()).Select(w => w with { Channels = new(w.Channels) }).ToList(),
 		Ear = Ear?.Copy() ?? new(),
@@ -68,6 +71,7 @@ public partial class PlayerDesk {
 		PaintedMicrophonesId => "The Suit: Start with a song worth handing to a singer.",
 		TwoStepsId => "The Fixer: If the floor knows the steps, the record will sell itself for a week.",
 		InkOutlastsId => "The Fixer: Keep a copy of the paper. Somebody will sing that song again.",
+		NeverPayAJockId => "The Ear: If the record can't earn a spin without an envelope, cut a better record.",
 		_ => "The Fixer: Get the next side out while somebody still remembers the last one."
 	};
 
@@ -88,6 +92,7 @@ public partial class PlayerDesk {
 	private void CountRegionalTrunkSale(string recordId, PlayerStop stop, int units, bool countsAsOperatorSale = true) {
 		string region = DistanceModel.GetCityById(stop?.CityId)?.parentRegionId;
 		if (region == null) return;
+		NoteRegionalSale(recordId, region, units);
 		var rows = ConvictionMarket.PendingRegional;
 		int i = rows.FindIndex(r => r.RecordId == recordId && r.Region == region);
 		var row = i >= 0 ? rows[i] : new ConvictionRegionalWeek(-1, recordId, region, 0, 0);

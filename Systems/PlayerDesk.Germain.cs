@@ -133,8 +133,8 @@ public partial class PlayerDesk {
 		if (EffectiveInstinct(ExecutiveVoice.Fixer) < GermainLedgerFixer) {
 			message = $"The initials and dollar amounts still don't add up. The Fixer needs {GermainLedgerFixer} to read them."; return false;
 		}
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(15, out message)) return false;
+		SpendMinutes(15);
 		lien.GermainLedger = GermainLedgerStage.Read;
 		lien.CutInSongsLeft = 0;
 		message = "The Fixer matches the initials to the jocks and the dollar amounts to the cheques. Some carry your label's name. You send Tolliver word that you have the book.";

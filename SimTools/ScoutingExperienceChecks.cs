@@ -202,7 +202,7 @@ public static class ScoutingExperienceChecks {
             existingBill.Appearances.RemoveAll(a => a.ArtistId == act.artistId && a.Status == SceneBillStatus.Scheduled);
         LocalSceneRoomService.BeginRestore(sourceFixture); LocalSceneRoomService.CompleteRestore();
         var programme = desk.PreviewScoutingSource(room.Id, act.artistId, ScoutingSourceQuestion.AnnouncedMaterial);
-        Check(programme.BillId == "source-announced-bill" && programme.Claim.Contains("Source fixture original (original)") &&
+        Check(programme.BillId == "source-announced-bill" && programme.Claim.Contains("Source fixture original (their own)") &&
             programme.Claim.Contains("not evidence that you heard"), "programme is a scoped source claim, not heard material");
         var announcedDate = desk.PreviewScoutingSource(room.Id, act.artistId, ScoutingSourceQuestion.NextDate);
         sourceFixture.Bills.Single(b => b.Id == "source-announced-bill").Appearances[0].StartHour--;
@@ -213,7 +213,7 @@ public static class ScoutingExperienceChecks {
         LocalSceneRoomService.BeginRestore(sourceFixture); LocalSceneRoomService.CompleteRestore();
         Check(!desk.AskScoutingSource(room.Id, act.artistId, ScoutingSourceQuestion.AnnouncedMaterial, programme.QuoteId, out _) &&
             clock.CurrentHour * 60 + clock.CurrentMinute == beforeConversation + PlayerDesk.BookerQuestionMinutes, "programme cancellation invalidates captured source quote without cost");
-        clock.RestoreClock(sourceDate, room.CloseHour - 1, 60 - PlayerDesk.BookerQuestionMinutes / 2);
+        clock.RestoreClock(sourceDate, LocalSceneRoomService.CloseHourOn(room, sourceDay) - 1, 60 - PlayerDesk.BookerQuestionMinutes / 2);
         Check(desk.PreviewScoutingSource(room.Id, act.artistId, ScoutingSourceQuestion.AnnouncedMaterial)?.Available == false,
             "subhour room closing blocks a full conversation");
         clock.RestoreClock(sourceDate, clock.HardStopHour);
@@ -252,7 +252,9 @@ public static class ScoutingExperienceChecks {
         legacy.Notebook.Add(new ProspectNotebookSaveData { Artist = act, Year = bill.Year, Month = 1, Day = 1, Note = "old note" });
         Check(desk.RestoreState(legacy, out message), "legacy migration: " + message);
         Check(desk.ScoutingDossiers.Single().Observations.Single().Kind == ScoutingEvidenceKind.LegacyImpression && !desk.HasScoutingEvidence(act.artistId), "legacy provenance remains unknown, no invented performance");
-        // Replay the same world without attending, then compare all scene economics/work.
+        // Replay the same world without attending, then compare all scene economics/work. Under the run's own scene settings:
+        // the resets above leave only the bare ones, and the observed night was played with the profile's (house-band sound, teen hops).
+        LocalScenes.Configure(SimulationArguments.Get());
         LocalSceneRoomService.BeginRestore(world.SceneRooms); LocalSceneRoomService.CompleteRestore();
         LocalSceneRoomService.Advance(LocalSceneRoomService.Date(bill.Day), slot.EndHour);
         Check(Json(WorldStateService.Capture().SceneRooms) == Json(observedWorld), "visited versus unvisited performance/economy equality");

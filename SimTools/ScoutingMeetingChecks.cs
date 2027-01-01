@@ -130,7 +130,16 @@ public static class ScoutingMeetingChecks {
         Reset(); accepted = Book(); LocalScenes.Configure(new[] { "--observe-scouting-experience" });
         Check(Quote() == null && !desk.ArrangeScoutingMeeting(artistId, quote.Id, out _) && desk.ScoutingMeetings.Single().Id == accepted.Id, "observer mode creates no new appointment");
 
-        Reset(); am.GetArtist(artistId).prospectMarketStatus = ProspectMarketStatus.Latent;
+        // Off the market the act answers for itself (signing step 4): a comfortable one you barely know says no, one that wants a record says yes.
+        void OffMarket(float ambition) {
+            Reset(); var a = am.GetArtist(artistId); a.prospectMarketStatus = ProspectMarketStatus.Latent;
+            foreach (var m in a.members) m.ambition = ambition;
+        }
+        OffMarket(.95f);
+        Check(desk.ReadDisposition(am.GetArtist(artistId)).Kind != DealDisposition.Comfortable && Book().Status == SceneConversationStatus.Scheduled,
+            "an act off the market that wants a record agrees to meet");
+        OffMarket(.1f);
+        Check(desk.ReadDisposition(am.GetArtist(artistId)).Kind == DealDisposition.Comfortable, "fixture: a comfortable act");
         var declined = Book();
         Check(declined.Status == SceneConversationStatus.Declined && MeetingEvidence().Single().Claim == declined.Response &&
             !LocalSceneRoomService.HasPersonBooking(declined.PersonId, declined.Day, declined.StartMinute, declined.EndMinute, declined.RoomId), "genuine refusal acquires words without reserving time");

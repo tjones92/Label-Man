@@ -8,8 +8,8 @@ public partial class PlayerDesk {
         if (SceneSourceService.Connection(Label, prospect.Artist.geography?.basePlaceId, ChartManager.Instance.GetCurrentChartWeek())?.Id != prospect.SourceConnectionId ||
             !ReferenceEquals(ArtistManager.Instance.GetArtist(prospect.Artist.artistId), prospect.Artist) || !SceneDealAvailable(prospect)) return false;
         if (prospect.FollowedUp) { message = "You already reviewed the full submission."; return true; }
-        if (!Require(FollowUpHours, out message)) return false;
-        Spend(FollowUpHours); prospect.HeardCount = prospect.LiveSet.Count; prospect.FollowedUp = true;
+        if (!RequireMinutes(FollowUpMinutes, out message)) return false;
+        SpendMinutes(FollowUpMinutes); prospect.HeardCount = prospect.LiveSet.Count; prospect.FollowedUp = true;
         prospect.ReadConfidence = Mathf.Clamp(prospect.ReadConfidence + .15f, 0, 1);
         var watched = notebook.FirstOrDefault(n => n.Artist?.artistId == prospect.Artist.artistId);
         if (watched != null) {

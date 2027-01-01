@@ -77,7 +77,7 @@ public partial class LienChecks : Node {
 		var lien = desk.Lien;
 		Check(lien != null && lien.Holder == LienHolder.Sawyer && Near(lien.Rate, .04f), $"Sawyer holds the paper at 4%: {lien?.Holder} {lien?.Rate}");
 		string scene = LocalScenePersistenceService.SceneIdFor(desk.Label.homeCityId);
-		var biggest = SceneRoomCatalog.ForPlace(scene).Where(r => r.IsPerformance).OrderByDescending(r => r.Capacity).ThenBy(r => r.Id, StringComparer.Ordinal).First();
+		var biggest = SceneRoomCatalog.ForPlace(scene).Where(r => r.IsPerformance && r.Kind != SceneRoomKind.TeenHop).OrderByDescending(r => r.Capacity).ThenBy(r => r.Id, StringComparer.Ordinal).First();
 		Check(lien.VenueId == biggest.Id && lien.Venue == "the " + biggest.Name, $"The venue is the hometown's biggest room: {lien.Venue} ({biggest.Capacity})");
 		Check(desk.LienProfile.Title.Contains(biggest.Name) && desk.LienProfile.Seizure.Contains(biggest.Name), "Sawyer's title and seizure name that room: " + desk.LienProfile.Title);
 		string lost = desk.LostBelongings();
@@ -226,11 +226,13 @@ public partial class LienChecks : Node {
 			var walk = offers.Single(o => o.verb == LienVerb.WalkOut);
 			Check(desk.ChooseLienOption(live, walk, out _) && !desk.IsGameOver, "Walking out leaves the purchase for the deadline");
 			desk.EnforceLienForChecks(new GameDate(1969, 1, 1));
+			Check(desk.IsGameOver && desk.Lien.Ending == "Taken" &&
+				desk.Label.ownerLabelId == bid.Buyer.labelId && desk.Label.IsActive && desk.Lien.Outstanding == 0f &&
+				Near(bid.Buyer.cashReserves, buyerCash - bid.Price, 1f), "The forced purchase settles the lien and transfers ownership without closing the imprint");
 		} else {
-			Check(desk.ChooseLienOption(live, offers.Single(o => o.verb == LienVerb.FloriaRivalBid), out _), "The rival sale closes at the sitting");
+			Check(desk.ChooseLienOption(live, offers.Single(o => o.verb == LienVerb.FloriaRivalBid), out _), "The rival bid works as leverage at the sitting");
+			Check(!desk.IsGameOver && desk.Lien.FloriaBuyoutWaived && desk.Lien.Ending == null,
+				"Using the rival bid as leverage waives the forced buyout and keeps the run alive");
 		}
-		Check(desk.IsGameOver && desk.Lien.Ending == (forced ? "Taken" : "SoldToMajor") &&
-			desk.Label.ownerLabelId == bid.Buyer.labelId && desk.Label.IsActive && desk.Lien.Outstanding == 0f &&
-			Near(bid.Buyer.cashReserves, buyerCash - bid.Price, 1f), "The purchase settles the lien and transfers ownership without closing the imprint");
 	}
 }

@@ -125,6 +125,19 @@ public sealed class PayolaLedger {
 
 	// ---- the rules, as pure functions (the ledger and SimTools/PayolaMeasureProbe share them) ----
 
+	/// <summary>Public Law 86-752: undisclosed payola became a federal misdemeanour on 13 September 1960.</summary>
+	public static readonly GameDate FederalPayolaLawDate = new(1960, 9, 13);
+	public static bool IsFederalPayolaLawActive(int year, int month, int day = 15) =>
+		year > 1960 || (year == 1960 && (month > 9 || (month == 9 && day >= 13)));
+
+	/// <summary>Reduces a label's recorded paper trail (used when the books are tidied during the 1960 hearings).</summary>
+	public void ReduceExposure(string labelId, float amount) {
+		if (labelId == null || amount <= 0f || !labelExposure.TryGetValue(labelId, out float current)) return;
+		float next = current - amount;
+		if (next < 0.005f) labelExposure.Remove(labelId);
+		else labelExposure[labelId] = next;
+	}
+
 	/// <summary>How much of the trail an arrangement leaves: cash in a jock's hand is all trail; a cut-in looks like songwriting;
 	/// a promoter is one step removed, more so the more discreet he is.</summary>
 	public static float TrailWeight(PayolaMethod method, float promoterDiscretion) => method switch {
@@ -166,21 +179,26 @@ public sealed class PayolaLedger {
 	public static float SeverityRoll(float heat, float intensity, float mobConnection, float labelExposure) =>
 		heat + intensity * 0.3f + mobConnection * MOB_SEVERITY + SEVERITY_PER_EXPOSURE * Mathf.Min(1f, labelExposure);
 
-	public static ScandalSeverity SeverityOf(float roll) =>
-		roll > 1.1f ? ScandalSeverity.RegionPoisoned :
-		roll > 0.8f ? ScandalSeverity.DJBan :
-		roll > 0.5f ? ScandalSeverity.Fine : ScandalSeverity.Warning;
+	public static ScandalSeverity SeverityOf(float roll, bool federalLawActive = false) {
+		ScandalSeverity baseSeverity =
+			roll > 1.1f ? ScandalSeverity.RegionPoisoned :
+			roll > 0.8f ? ScandalSeverity.DJBan :
+			roll > 0.5f ? ScandalSeverity.Fine : ScandalSeverity.Warning;
+		return federalLawActive && baseSeverity < ScandalSeverity.Fine ? ScandalSeverity.Fine : baseSeverity;
+	}
 
 	/// <summary>The lawyer by severity, plus a multiple of the money behind what was found (FTC consent order, a grand jury's
 	/// attention, a region's stations told to clean house). Sized for a small label in 1960 dollars.</summary>
-	public static float Penalty(ScandalSeverity severity, float paid) {
+	public static float Penalty(ScandalSeverity severity, float paid, bool federalLawActive = false) {
 		paid = Mathf.Max(0f, paid);
-		return severity switch {
+		float amount = severity switch {
 			ScandalSeverity.Fine => 250f + 2f * paid,
 			ScandalSeverity.DJBan => 500f + 4f * paid,
 			ScandalSeverity.RegionPoisoned => 1000f + 6f * paid,
 			_ => 0f,
 		};
+		if (!federalLawActive || severity == ScandalSeverity.Warning) return amount;
+		return amount + 250f;
 	}
 
 	// ---- placing arrangements (player actions) ----
@@ -357,16 +375,17 @@ public sealed class PayolaLedger {
 			if (s == null) continue;
 			float discretion = a.method == PayolaMethod.IndiePromoter && promoters.TryGetValue(a.promoterId ?? "", out IndiePromoter p) ? p.discretion : 0f;
 			float weeklyChance = WeeklyDetectionChance(a.method, discretion, heat, s.integrityRisk, a.intensity, StationHeat(s.stationId), Exposure(a.labelId));
-			if (rng.Randf() < weeklyChance) RaiseScandal(a, s, heat);
+			if (rng.Randf() < weeklyChance) RaiseScandal(a, s, heat, year, month);
 		}
 	}
 
-	private void RaiseScandal(PayolaAction a, RadioStation s, float heat) {
+	private void RaiseScandal(PayolaAction a, RadioStation s, float heat, int year, int month) {
 		a.exposed = true;   // stops delivering boost immediately
 		IndiePromoter p = a.method == PayolaMethod.IndiePromoter && promoters.TryGetValue(a.promoterId ?? "", out IndiePromoter found) ? found : null;
 		float exposure = Exposure(a.labelId);
 		float severityRoll = SeverityRoll(heat, a.intensity, p?.mobConnection ?? 0f, exposure);
-		ScandalSeverity severity = SeverityOf(severityRoll);
+		bool federalLaw = IsFederalPayolaLawActive(year, month);
+		ScandalSeverity severity = SeverityOf(severityRoll, federalLaw);
 
 		Deejay dj = network.GetDeejay(s.leadDjId);
 		// TEETH: destroy the cultivated relationship the player invested in.
@@ -391,7 +410,7 @@ public sealed class PayolaLedger {
 		pendingScandals.Add(new ScandalEvent {
 			labelId = a.labelId, stationId = s.stationId, djId = s.leadDjId, regionId = s.regionId, promoterId = a.promoterId,
 			method = a.method, severity = severity,
-			financialPenalty = Penalty(severity, a.paid),
+			financialPenalty = Penalty(severity, a.paid, federalLaw),
 			reputationDamage = 0.1f + severityRoll * 0.2f,
 			networkStationsLost = lost,
 			description = $"{(p != null ? p.name + "'s " : "")}{a.method} payola on {s.callsign} exposed ({severity})."

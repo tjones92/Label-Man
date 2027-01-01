@@ -128,14 +128,7 @@ namespace LabelMan.Naming {
 			const int StackLimit = 128;
 			Span<(int Index, double Weight)> pool = all.Count <= StackLimit
 				? stackalloc (int, double)[all.Count] : new (int, double)[all.Count];
-			int count = 0;
-			bool family = ctx.Lineup?.Family == true;
-			for (int i = 0; i < all.Count; i++) {
-				var t = all[i];
-				double weight = t.WeightIn(ctx.Year);
-				if (weight > 0 && Templates.GatePasses(t, ctx, genre) && Templates.SatisfiableFor(t, genre))
-					pool[count++] = (i, family && t.Cast.Family ? weight * 6.0 : weight);
-			}
+			int count = Templates.PreparePool(all, ctx, genre, pool);
 			// Fill uses the same RNG. Consume the entire weighted shuffle up front (even
 			// the last draw), but only resolve the next pick when a fill fails.
 			Span<double> draws = count <= StackLimit ? stackalloc double[count] : new double[count];
@@ -191,6 +184,8 @@ namespace LabelMan.Naming {
 			public Func<string, string> Finalize;
 			/// <summary>Reject a candidate outright (e.g. its core word belongs to a historical label).</summary>
 			public Func<string, bool> Accept;
+			/// <summary>Unnumbered choices when every draw was empty or rejected.</summary>
+			public Func<IEnumerable<string>> Fallbacks;
 			/// <summary>Exact-duplicate scope, when wider than <c>bucket</c> (which still scopes near-dups).</summary>
 			public string ExactBucket;
 			/// <summary>Ordered last-resort variants of an exhausted base name, tried before Roman numerals.</summary>
@@ -224,6 +219,11 @@ namespace LabelMan.Naming {
 			foreach (var n in names) { string k = Normalize(n ?? ""); if (k.Length > 0) exact.Add(k); }
 		}
 
+		public bool TryReserve(string bucket, string name) {
+			string key = Normalize(name ?? "");
+			return key.Length > 0 && Bucket(_used, bucket).Add(key);
+		}
+
 		/// <summary>Is this name already taken in a bucket?</summary>
 		public bool IsTaken(string bucket, string name) => _used.TryGetValue(bucket, out var set) && set.Contains(Normalize(name ?? ""));
 
@@ -242,16 +242,24 @@ namespace LabelMan.Naming {
 			var fuzzy = nearDup ? Bucket(_usedFuzzy, bucket) : null;
 			var finalize = opts?.Finalize;
 
+			bool Acceptable(string name) => !string.IsNullOrWhiteSpace(name) && (opts?.Accept == null || opts.Accept(name));
+			bool Remember(string name) {
+				if (!Acceptable(name)) return false;
+				string key = Normalize(name);
+				if (key.Length == 0 || !exact.Add(key)) return false;
+				opts?.SoftRecord?.Invoke(name);
+				fuzzy?.Add(FuzzyKey(name));
+				return true;
+			}
 			string last = null;
 			for (int i = 0; i < attempts; i++) {
 				string candidate = produce();
-				if (string.IsNullOrWhiteSpace(candidate)) continue;
-				if (finalize != null) candidate = finalize(candidate);
-				if (string.IsNullOrWhiteSpace(candidate)) continue;
-				if (opts?.Accept != null && !opts.Accept(candidate)) continue;
-				last = candidate;
+				if (finalize != null && !string.IsNullOrWhiteSpace(candidate)) candidate = finalize(candidate);
+				if (!Acceptable(candidate)) continue;
 				string key = Normalize(candidate);
-				if (key.Length == 0 || exact.Contains(key)) continue;
+				if (key.Length == 0) continue;
+				last = candidate;
+				if (exact.Contains(key)) continue;
 				if (opts?.SoftTaken != null && i < opts.SoftAttempts && opts.SoftTaken(candidate)) continue;
 				if (fuzzy != null) {
 					string fk = FuzzyKey(candidate);
@@ -266,24 +274,21 @@ namespace LabelMan.Naming {
 			// Exhausted the pattern space: disambiguate so we NEVER return an exact duplicate.
 			// (Re-rolling a different pattern already failed above; this is the last resort,
 			// replacing the old " (City)" mutation with tribute-style suffixes.)
-			string basename = last;
-			if (basename == null) {
-				string raw = produce();
-				basename = string.IsNullOrWhiteSpace(raw) ? raw : (finalize != null ? finalize(raw) : raw);
-			}
-			if (string.IsNullOrWhiteSpace(basename)) return symbol;
-			if (opts?.Variants != null)
-				foreach (var v in opts.Variants(basename)) {
-					if (string.IsNullOrWhiteSpace(v)) continue;
-					string vk = Normalize(v);
-					if (vk.Length > 0 && !exact.Contains(vk) && (opts.Accept == null || opts.Accept(v))) { exact.Add(vk); return v; }
+			if (last == null && opts?.Fallbacks != null)
+				foreach (string name in opts.Fallbacks()) {
+					if (!Acceptable(name) || Normalize(name).Length == 0) continue;
+					if (Remember(name)) return name;
+					last ??= name;
 				}
+			if (last == null) return null;
+			if (opts?.Variants != null)
+				foreach (var variant in opts.Variants(last))
+					if (Remember(variant)) return variant;
 			for (int n = 2; n < 1000; n++) {
-				string cand = n <= 9 ? $"{basename} {Roman(n)}" : $"{basename} ({n})";
-				string k = Normalize(cand);
-				if (!exact.Contains(k)) { exact.Add(k); return cand; }
+				string cand = n <= 9 ? $"{last} {Roman(n)}" : $"{last} ({n})";
+				if (Remember(cand)) return cand;
 			}
-			return basename;
+			return null;
 		}
 
 		private static string Roman(int n) => n switch {
@@ -318,12 +323,16 @@ namespace LabelMan.Naming {
 			return set;
 		}
 
-		private static string Normalize(string s) {
-			var sb = new StringBuilder(s.Length);
-			foreach (char c in s.ToLowerInvariant())
-				if (char.IsLetterOrDigit(c)) sb.Append(c);
-				else if (c == ' ' && sb.Length > 0 && sb[sb.Length - 1] != ' ') sb.Append(' ');
-			return sb.ToString().Trim();
+		internal static string Normalize(string s) {
+			Span<char> buffer = s.Length <= 256 ? stackalloc char[s.Length] : new char[s.Length];
+			int length = s.AsSpan().ToLowerInvariant(buffer);
+			int count = 0;
+			foreach (char c in buffer[..length]) {
+				if (char.IsLetterOrDigit(c)) buffer[count++] = c;
+				else if (c == ' ' && count > 0 && buffer[count - 1] != ' ') buffer[count++] = ' ';
+			}
+			if (count > 0 && buffer[count - 1] == ' ') count--;
+			return new string(buffer[..count]);
 		}
 
 		// soundex of the longest word + a coarse length bucket — cheap near-duplicate signal

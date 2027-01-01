@@ -91,9 +91,9 @@ public static partial class LocalSceneRoomService {
         int through = Math.Min((state.LastScheduledWeek + 1) * 7 - 1, Day(GameDate.EndDate));
         for (int day = nowDay + 1; day <= through; day++) {
             var date = Date(day);
-            if (date.year < room.FromYear || date.year > room.ThroughYear || (activity != ScoutingAppointmentActivity.Demo && !SceneLiveEconomics.OpenOn(room, date.DayOfWeek)) ||
-                !LocalScenePersistenceService.Present(act, room.PlaceId, day / 7) || !SceneEcosystemService.AvailableAt(artistId, room.PlaceId, day)) continue;
-            for (int minute = (activity == ScoutingAppointmentActivity.Demo ? clock.WorkdayStartHour : room.OpenHour) * 60; minute + duration <= Math.Min(activity == ScoutingAppointmentActivity.Demo ? clock.HardStopHour : room.CloseHour, clock.HardStopHour) * 60; minute += 60) {
+            if (date.year < room.FromYear || date.year > room.ThroughYear || (activity != ScoutingAppointmentActivity.Demo && !SceneLiveEconomics.OpenOn(room, date)) ||
+                !InTown(act, room.PlaceId, day)) continue;
+            for (int minute = (activity == ScoutingAppointmentActivity.Demo ? clock.WorkdayStartHour : room.OpenHour) * 60; minute + duration <= Math.Min(activity == ScoutingAppointmentActivity.Demo ? clock.NightStartHour : room.CloseHour, clock.HardStopHour) * 60; minute += 60) {
                 if (activity == ScoutingAppointmentActivity.Rehearsal && RehearsalRoomOccupied(roomId, day, minute, minute + duration)) continue;
                 if (participants.Any(id => !ConversationSlotFree(label.labelId, id, roomId, day, minute, minute + duration, activity: activity))) continue;
                 return new() { Activity = activity, ParticipantIds = participants.ToList(), Fee = activity == ScoutingAppointmentActivity.Demo ? PlayerDesk.Instance.SessionCost(PlayerDesk.StudioTier.Budget, PlayerDesk.MinSessionHours) : 0, ArtistId = artistId, PersonId = personId, PersonName = person.FullName, RoomId = roomId,
@@ -114,12 +114,13 @@ public static partial class LocalSceneRoomService {
         // plumbing, so whether it sits down with you comes from its disposition and how it regards you.
         bool consents = !coolingDown && (ArtistManager.Instance.IsEligibleForPopulationSigning(act, ChartManager.Instance.GetCurrentChartWeek()) ||
             PlayerDesk.Instance?.WouldMeetOffMarket(act) == true);
-        string response = consents ? $"I can meet at {SceneRoomCatalog.Get(current.RoomId).Name} on {Date(current.Day).ToHeadlineString()}, " +
-            $"{current.StartMinute / 60:00}:{current.StartMinute % 60:00}, for an hour to discuss a record deal. That isn't a promise to sign." :
-            "I'm not arranging a record discussion right now. Hearing us doesn't commit us to a meeting or a deal.";
+        string response = consents ? $"I'll meet you at {SceneRoomCatalog.Get(current.RoomId).Name}, {PlayerDesk.WhenText(current.Day, current.StartMinute)}. We can talk about a record for an hour. I'm not promising to sign." :
+            "Not right now. You heard us play. That doesn't mean we owe you a meeting.";
         if (current.Activity != ScoutingAppointmentActivity.Conversation) response = consents ?
-            $"We agree to a {current.Activity.ToString().ToLowerInvariant()} with the named lineup, one agreed song, {current.EndMinute - current.StartMinute} minutes, ${current.Fee:0} payable at attendance. Cancel before starting without charge; consumed time is not refunded. No record deal or release is agreed." :
-            "We are not consenting to an unsigned rehearsal or demo now.";
+            current.Activity == ScoutingAppointmentActivity.Demo
+                ? $"All right. {PlayerDesk.WhenText(current.Day, current.StartMinute)}, at your place. One song on tape, and that's all we're agreeing to."
+                : $"Sure. {PlayerDesk.WhenText(current.Day, current.StartMinute)}, at {SceneRoomCatalog.Get(current.RoomId).Name}. We'll run a song for you. That's not a deal." :
+            "Not now. We don't play for a label we haven't signed with.";
         var record = new SceneConversation { Id = $"conversation-v1|{LocalSceneIdentityService.KeyedSeed}|{label.labelId}|{++State.ConversationOrdinal}",
             Activity = current.Activity, ParticipantIds = current.ParticipantIds, Material = Copy(expected.Material), Fee = current.Fee, LabelId = label.labelId, ArtistId = act.artistId, ArtistName = act.stageName, PersonId = current.PersonId, PersonName = current.PersonName,
             RoomId = current.RoomId, SourceEventId = current.SourceEventId, Day = current.Day, StartMinute = current.StartMinute,
@@ -153,7 +154,7 @@ public static partial class LocalSceneRoomService {
         if (act?.lifecycleStatus != ArtistLifecycleStatus.Active || ConversationPerson(c) == null) return "The agreed speaker is no longer available with this act.";
         if (act.labelId == c.LabelId && c.Activity != ScoutingAppointmentActivity.Conversation)
             return "They signed with your label, so the scouting appointment is cancelled.";
-        if (room == null || !LocalScenePersistenceService.Present(act, room.PlaceId, c.Day / 7) || !SceneEcosystemService.AvailableAt(c.ArtistId, room.PlaceId, c.Day))
+        if (room == null || !InTown(act, room.PlaceId, c.Day))
             return "The act is no longer available at the agreed place and date.";
         // An act off the market that agreed for itself (signing step 4) keeps its word while it stays unsigned.
         bool ownWord = string.IsNullOrEmpty(act.labelId) && act.prospectMarketStatus == ProspectMarketStatus.Latent && PlayerDesk.Instance?.Label?.labelId == c.LabelId;
@@ -235,7 +236,7 @@ public static partial class LocalSceneRoomService {
             throw new InvalidOperationException("Invalid saved scouting session terms or participants.");
         if (records.Any(c => (c.Activity == ScoutingAppointmentActivity.Demo ? c.StartMinute < TimeManager.Instance.WorkdayStartHour * 60 || c.EndMinute > TimeManager.Instance.HardStopHour * 60 : c.StartMinute < SceneRoomCatalog.Get(c.RoomId).OpenHour * 60 || c.EndMinute > SceneRoomCatalog.Get(c.RoomId).CloseHour * 60) ||
                 Date(c.Day).year < SceneRoomCatalog.Get(c.RoomId).FromYear || Date(c.Day).year > SceneRoomCatalog.Get(c.RoomId).ThroughYear ||
-                c.Activity != ScoutingAppointmentActivity.Demo && !SceneLiveEconomics.OpenOn(SceneRoomCatalog.Get(c.RoomId), Date(c.Day).DayOfWeek)) ||
+                c.Activity != ScoutingAppointmentActivity.Demo && !SceneLiveEconomics.PostedOn(SceneRoomCatalog.Get(c.RoomId), Date(c.Day).DayOfWeek)) ||
             records.GroupBy(c => (c.LabelId, c.ArtistId, c.SourceEventId)).Any(g => g.Count() > 1))
             throw new InvalidOperationException("Invalid conversation date, room hours or repeated invitation encounter.");
         foreach (var c in records.Where(Pending)) if (records.Any(other => other.Id != c.Id && Pending(other) &&

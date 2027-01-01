@@ -305,6 +305,7 @@ public static class BandLifeService {
 		var summary = BandLife.ContinuousStrain && weeklySummary?.year == year ? weeklySummary : new BandLifeAnnualSummary { year = year };
 		weeklySummary = null;
 
+		if (BandLife.ServiceDeaths) CheckServiceDeaths(year, week: -1, summary);
 		ReturnDraftees(year, summary);
 		var candidates = new List<DepartureCandidate>();
 		var acts = ArtistManager.Instance.GetAllArtists()
@@ -357,7 +358,10 @@ public static class BandLifeService {
 		lastWeeklyWeek = week;
 		if (weeklySummary == null || weeklySummary.year != year) weeklySummary = new BandLifeAnnualSummary { year = year };
 		bool lifeExits = BandLife.WeeklyLifeExits;
-		if (lifeExits) ReturnAway(year, weeklySummary, m => m.lifeStateUntilWeek > 0 && m.lifeStateUntilWeek <= week);
+		if (lifeExits) {
+			if (BandLife.ServiceDeaths) CheckServiceDeaths(year, week, weeklySummary);
+			ReturnAway(year, weeklySummary, m => m.lifeStateUntilWeek > 0 && m.lifeStateUntilWeek <= week);
+		}
 		if (week == BandLife.ForceSoloWeek) ForceSolo(year, week);
 		var candidates = weeklyCandidatesBuffer;
 		candidates.Clear();
@@ -844,6 +848,7 @@ public static class BandLifeService {
 			if (!BandLife.LifeExits && m.substanceLoad > 0.35f && BandLife.Chance(k + "|bust", 0.05f * m.substanceLoad * (0.3f + exposure))) {
 				summary.busts++;
 				EmitPerson(ctx, m, "bust", detail: F(m.substanceLoad));
+				NotifyPlayer(ctx, m, "bust", DepartureKind.None, StrainCause.Reliability);
 			}
 
 			if (BandLife.WeeklyLifeExits) {
@@ -975,6 +980,7 @@ public static class BandLifeService {
 				RollHazard(ctx, kp, "|bust", BustRate * m.substanceLoad * (0.3f + exposure) * BustClimate(a, year))) {
 				summary.busts++;
 				EmitPerson(ctx, m, "bust", detail: F(m.substanceLoad));
+				NotifyPlayer(ctx, m, "bust", DepartureKind.None, StrainCause.Reliability);
 				if (BandLife.ChanceAfter(kp, "|jailed", BustJailShare)) {
 					summary.jailed++;
 					LifeExit(ctx, m, DepartureKind.Busted, StrainCause.Reliability, candidates, MemberLifeState.Jailed, year + 1);
@@ -1146,6 +1152,91 @@ public static class BandLifeService {
 		_ => 0.7f
 	};
 
+	/// <summary>Historical chance that a man inducted in <paramref name="inductedYear"/> dies in service over his
+	/// two-year term (WorldEventsDirective §4: National Archives casualty totals × 30% draftee share, split evenly
+	/// between the induction year and the year before, over Data/DraftInductions.csv).</summary>
+	public static float ServiceDeathTermChance(int inductedYear) => inductedYear switch {
+		1964 => 325f / 112386f,
+		1965 => 1256f / 230991f,
+		1966 => 2688f / 382010f,
+		1967 => 4289f / 228263f,
+		1968 => 4352f / 296406f,
+		1969 => 2724f / 283586f,
+		_ => 0f
+	};
+
+	/// <summary>Per-step service-death hazard spread across a two-year draft term (104 weeks or 2 annual checks).</summary>
+	public static double ServiceDeathStepHazard(int inductedYear, bool weekly) {
+		double term = ServiceDeathTermChance(inductedYear);
+		if (term <= 0) return 0;
+		return 1.0 - Math.Pow(1.0 - term, 1.0 / (weekly ? 104.0 : 2.0));
+	}
+
+	/// <summary>A drafted member of one of the player's acts died in service (only under --enable-service-deaths). The world-events
+	/// card brings the player the news.</summary>
+	public static Action<SimulatedArtist, Musician, int> OnPlayerServiceDeath;
+
+	/// <summary>One man's death in service: his state, the act's history and line-up, and the news.</summary>
+	internal static void RecordServiceDeath(Musician m, SimulatedArtist old, bool inPool, int year, int week, BandLifeAnnualSummary summary) {
+		m.lifeState = MemberLifeState.Deceased;
+		m.isActive = false;
+		m.deathYear = year;
+		m.deathChannel = DeathChannel.Service;
+		m.lifeStateUntilWeek = 0;
+		if (summary != null) summary.deathsByChannel[(int)DeathChannel.Service]++;
+		if (old != null) {
+			old.careerEvents ??= new List<string>();
+			old.careerEvents.Add($"{year}: {m.FullName} killed in service");
+			if (!inPool) {
+				old.alumni ??= new List<AlumniRecord>();
+				old.alumni.Add(new AlumniRecord {
+					personId = m.personId, name = m.FullName, role = m.primaryRole, joinedYear = m.joinedYear,
+					leftYear = year, reason = "Killed in service", departureKind = DepartureKind.Death,
+					wasLeadVocalist = m.isLeadVocalist, wasWriter = m.isPrimaryWriter
+				});
+				GroupWriterRealism.OnPresenceChanged(old);
+				AfterLineupChange(old, year, 0f);
+			}
+		}
+		// Emit BEFORE taking from PersonPool so PlayerDesk.OnBandLifeSignal can resolve the person record.
+		Emit(new BandLifeEvent {
+			year = year, week = week, artistId = old?.artistId, stageName = old?.stageName,
+			personId = m.personId, personName = m.FullName, eventType = "departure",
+			kind = DepartureKind.Death, channel = DeathChannel.Service, detail = "service",
+			applied = true, playerOwned = old?.isPlayerOwned == true
+		});
+		if (inPool) PersonPool.Take(m.personId);
+		if (old?.isPlayerOwned == true) OnPlayerServiceDeath?.Invoke(old, m, year);
+	}
+
+	/// <summary>Rolls keyed service-death hazards for every drafted man (both dormant on-roster voices and men held in
+	/// PersonPool). Runs BEFORE ReturnDraftees / ReturnAway so a dead draftee is never returned to the lineup.</summary>
+	internal static int CheckServiceDeaths(int year, int week, BandLifeAnnualSummary summary) {
+		if (!BandLife.ServiceDeaths) return 0;
+		bool weekly = week >= 0;
+		int deaths = 0;
+		bool Dies(Musician m) {
+			if (m == null || m.lifeState != MemberLifeState.Drafted) return false;
+			if (weekly ? m.lifeStateUntilWeek <= 0 : m.lifeStateUntilWeek != 0) return false;
+			int inducted = m.lifeStateUntilYear > 0 ? m.lifeStateUntilYear - 2 : year;
+			double hazard = ServiceDeathStepHazard(inducted, weekly);
+			if (hazard <= 0) return false;
+			string key = weekly ? $"{m.personId}|service-death|w|{week}" : $"{m.personId}|service-death|y|{year}";
+			return BandLife.ChanceFine(key, hazard);
+		}
+		if (ArtistManager.Instance != null)
+			foreach (SimulatedArtist a in ArtistManager.Instance.GetAllArtists().OrderBy(x => x.artistId, StringComparer.Ordinal))
+				if (a?.members != null)
+					foreach (Musician m in a.members.OrderBy(x => x.personId, StringComparer.Ordinal).ToList())
+						if (Dies(m)) { RecordServiceDeath(m, a, inPool: false, year, week, summary); deaths++; }
+		foreach (PooledPerson p in PersonPool.Ordered().ToList())
+			if (Dies(p.person)) {
+				RecordServiceDeath(p.person, p.lastArtistId != null ? ArtistManager.Instance?.GetArtist(p.lastArtistId) : null, inPool: true, year, week, summary);
+				deaths++;
+			}
+		return deaths;
+	}
+
 	/// <summary>Draftees whose two years are up come home -- and, with life exits (§16), the jailed and the injured
 	/// whose year is up: back to their act if it still exists and still wants them, otherwise into the pool as a free
 	/// agent.</summary>
@@ -1153,7 +1244,7 @@ public static class BandLifeService {
 		// A term set by the weekly pass (--weekly-life-exits) ends on its week, not here.
 		ReturnAway(year, summary, m => m.lifeStateUntilWeek == 0 && m.lifeStateUntilYear <= year);
 
-	private static void ReturnAway(int year, BandLifeAnnualSummary summary, Func<Musician, bool> due) {
+	internal static void ReturnAway(int year, BandLifeAnnualSummary summary, Func<Musician, bool> due) {
 		// Observe scope (or a voice the act waited for): the person never left the lineup; they simply come back to it.
 		foreach (SimulatedArtist a in ArtistManager.Instance.GetAllArtists())
 			if (a?.members != null)
@@ -1826,7 +1917,7 @@ public static class BandLifeService {
 	private static string ReasonFor(DepartureCandidate c) => c.kind switch {
 		DepartureKind.Death => c.channel switch {
 			DeathChannel.Travel => "Died on the road", DeathChannel.Illness => "Died after an illness",
-			DeathChannel.Substance => "Found at home", _ => "Died"
+			DeathChannel.Substance => "Found at home", DeathChannel.Service => "Killed in service", _ => "Died"
 		},
 		DepartureKind.Service => "Drafted",
 		DepartureKind.SoloCareer => "Went solo",
@@ -1972,7 +2063,7 @@ public static class BandLifeService {
 	/// the pool has no fit, a new person generated from keyed draws (never population RNG).
 	/// </summary>
 	public static Musician HireReplacement(SimulatedArtist a, Musician departed, int year, out bool fromPool) {
-		PooledPerson best = FindPoolReplacement(a, departed.primaryRole, departed.isLeadVocalist, year);
+		PooledPerson best = FindPoolReplacement(a, departed.primaryRole, departed.isLeadVocalist, year, departed.isMale);
 		Musician hire;
 		if (best != null) {
 			if (ContactNetworkService.KnowsAny(best.person, a)) ContactNetworkService.ContactHires++;
@@ -1988,16 +2079,33 @@ public static class BandLifeService {
 		return hire;
 	}
 
-	public static PooledPerson FindPoolReplacement(SimulatedArtist a, MusicianRole role, bool lead, int year) {
+	/// <summary>How often a band takes on a pooled player from the other side of the colour line. Judgement: integrated groups
+	/// were few (the Del-Vikings, the Crests, Booker T. &amp; the M.G.'s) and less rare from the middle sixties.</summary>
+	private static float ColourLineCrossing(int year) => year < 1965 ? .08f : .2f;
+
+	/// <summary>Whether a band whose people share a background would take this person. One keyed answer per person and act; an act
+	/// with no shared background, or a person whose background isn't known, takes anyone.</summary>
+	internal static bool FitsBackground(Musician m, string actBackground, string artistId, int year) {
+		string own = People.BackgroundOf(m);
+		if (own == null || actBackground == null) return true;
+		static bool Black(string b) => b is "black" or "jamaican";
+		return Black(own) == Black(actBackground) || BandLife.Unit($"colour-line|{m.personId}|{artistId}") < ColourLineCrossing(year);
+	}
+
+	/// <param name="isMale">The sex of the person being replaced, so a Brothers act stays one; null for anyone.</param>
+	public static PooledPerson FindPoolReplacement(SimulatedArtist a, MusicianRole role, bool lead, int year, bool? isMale = null) {
+		string background = People.BackgroundOf(a);
+		int? bandAge = PeriodLineUps.Enabled ? PeriodLineUps.BandAge(a, year) : null;
 		// Highest score, ties to the lowest person id. Ordered() is already in person-id order, so the first
 		// maximum is the element the former OrderByDescending(score).ThenBy(id).First() returned, without sorting.
 		PooledPerson best = null;
 		float bestScore = 0f;
 		foreach (var x in PersonPool.Ordered()
-			.Where(p => p.person.lifeState == MemberLifeState.Active && p.person.GetAge(year) < 45 && p.lastArtistId != a.artistId && SceneSourceService.CanJoinFromPool(p.person, a))
+			.Where(p => p.person.lifeState == MemberLifeState.Active && p.person.GetAge(year) < 45 && p.lastArtistId != a.artistId && SceneSourceService.CanJoinFromPool(p.person, a) &&
+				(isMale == null || p.person.isMale == isMale) && FitsBackground(p.person, background, a.artistId, year))
 			.Select(p => (p, score: RoleMatch(role, lead, p.person) + (p.homeRegion == a.homeRegion ? 1f : 0f) +
 				ContactNetworkService.HiringScore(p.person, a) +
-				SceneMatch(p.lastGenre, a.primaryGenre) + (p.person.GetAge(year) <= 35 ? 0.5f : 0f) + p.person.technicalSkill))
+				SceneMatch(p.lastGenre, a.primaryGenre) + (p.person.GetAge(year) <= 35 ? 0.5f : 0f) + p.person.technicalSkill - PeriodLineUps.AgeGap(p.person.GetAge(year), bandAge)))
 			.Where(x => RoleMatch(role, lead, x.p.person) >= 2f))
 			if (best == null || Comparer<float>.Default.Compare(x.score, bestScore) > 0) { best = x.p; bestScore = x.score; }
 		return best;
@@ -2025,7 +2133,10 @@ public static class BandLifeService {
 	public static Musician GenerateKeyedPerson(SimulatedArtist a, MusicianRole role, bool isMale, int year, string key) {
 		string id = ArtistManager.Instance.NextMusicianId();
 		var name = People.Musician($"{BandLife.WorldSeed}|{key}", a.primaryGenre, a.geography?.basePlaceId ?? a.homeRegion, People.BackgroundOf(a), !isMale);
-		var m = new Musician(id, name.First, name.Last, isMale, Musician.BirthYearFor(id, 19 + (int)(BandLife.Unit(key + "|age") * 10f), year)) { background = name.Background };
+		int age = 19 + (int)(BandLife.Unit(key + "|age") * 10f);
+		// Somebody new to a band is about its age.
+		if (PeriodLineUps.Enabled && PeriodLineUps.BandAge(a, year) is { } around) age = Mathf.Clamp(around + (int)(BandLife.Unit(key + "|age") * 9f) - 4, 16, 50);
+		var m = new Musician(id, name.First, name.Last, isMale, Musician.BirthYearFor(id, age, year)) { background = name.Background };
 		float Stat(string k, float mean, float sd) => Mathf.Clamp(mean + sd * BandLife.Normal(key + "|" + k), 0f, 1f);
 		m.technicalSkill = Stat("tech", 0.48f, 0.18f);
 		m.creativity = Stat("cre", 0.40f, 0.22f);
@@ -2237,14 +2348,17 @@ public static class BandLifeService {
 	public static bool TryRecombine(SimulatedArtist fresh, int year) {
 		if (!BandLife.WorldChurn || fresh == null || !ArtistManager.IsGroupAct(fresh) || fresh.members.Count < 2) return false;
 		if (!BandLife.Chance($"recombine|{fresh.artistId}", RecombinationShare)) return false;
+		string background = People.BackgroundOf(fresh);
+		int? bandAge = PeriodLineUps.Enabled ? PeriodLineUps.BandAge(fresh, year) : null;
 		var fits = PersonPool.Ordered().Where(p => p.person.lifeState == MemberLifeState.Active && p.person.GetAge(year) < 40 && SceneSourceService.CanJoinFromPool(p.person, fresh) &&
+			FitsBackground(p.person, background, fresh.artistId, year) && PeriodLineUps.AgeGap(p.person.GetAge(year), bandAge) < .5f &&
 			SceneMatch(p.lastGenre, fresh.primaryGenre) >= 0.75f &&
 			(p.homeRegion == fresh.homeRegion || ContactNetworkService.KnowsAny(p.person, fresh) ||
 			 BandLife.Unit($"recombine-region|{p.person.personId}|{fresh.artistId}") < 0.25f)).ToList();
 		if (fits.Count < 2) return false;
 		int swapped = 0;
 		foreach (Musician slot in fresh.members.ToList()) {
-			PooledPerson fit = fits.FirstOrDefault(p => RoleMatch(slot.primaryRole, slot.isLeadVocalist, p.person) >= 2f);
+			PooledPerson fit = fits.FirstOrDefault(p => p.person.isMale == slot.isMale && RoleMatch(slot.primaryRole, slot.isLeadVocalist, p.person) >= 2f);
 			if (fit == null) continue;
 			fits.Remove(fit);
 			if (ContactNetworkService.KnowsAny(fit.person, fresh)) ContactNetworkService.ContactHires++;
@@ -2259,13 +2373,18 @@ public static class BandLifeService {
 			person.isFoundingMember = true; person.isActive = true; person.reasonLeft = null; person.observedGoneYear = 0;
 			ResetStage(person);
 			fresh.members[index] = person;
+			fresh.relations?.RemoveAll(e => e.Involves(slot.personId));
 			ArtistManager.Instance.RegisterMusician(person);
 			LocalSceneIdentityService.PersonJoined(person, fresh, year);
 			if (++swapped >= Mathf.Max(2, fresh.members.Count / 2)) break;
 		}
-		if (swapped < 2) return swapped > 0;
+		if (swapped == 0) return false;
+		if (fresh.relations?.Count == 0) fresh.relations = null;
 		fresh.RecalculateStats();
 		ArtistEvolutionService.RefreshDispositionIfLineupChanged(fresh);
+		// The act was named for the people it was generated with.
+		ArtistManager.RenameForLineup(fresh, year);
+		if (swapped < 2) return true;
 		fresh.careerEvents.Add($"{year}: Formed by former members of other acts");
 		recombinationsThisYear++;
 		return true;

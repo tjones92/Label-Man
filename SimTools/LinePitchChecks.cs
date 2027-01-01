@@ -20,6 +20,12 @@ public partial class LinePitchChecks : Node {
 			var desk = PlayerDesk.Instance; var clock = TimeManager.Instance;
 			Check(desk.FoundLabel("Line Checks", "memphis", FoundingArchetype.ExMusician, out var message), "Found: " + message);
 			desk.Label.cashReserves = 5000f;
+			// A trading day with the two hours a house takes still ahead of closing.
+			void OpenHouse() {
+				while (!PlayerDesk.ShopDay(LocalSceneRoomService.Day(clock.CurrentDate)) ||
+					desk.NowMinute + PlayerDesk.DistributionMinutes > clock.NightStartHour * 60) clock.EndDay();
+			}
+			OpenHouse();
 			string home = desk.Label.homeRegion;
 			Check(!PlayerDesk.FlatLinePitch, "The new pitch is the default");
 			Check(desk.LinePitchBlock(home) != null && !desk.PlaceLine(home, out message), "No record, no pitch: " + message);
@@ -44,10 +50,10 @@ public partial class LinePitchChecks : Node {
 			// A pass costs the trip, stands on the same case, and is free to be told about afterwards.
 			var stream = GameRandomState();
 			for (int i = 0; i < houses.Count; i++) {
-				while (!clock.CanAffordHours(PlayerDesk.DistributionHours, true)) clock.EndDay();
+				OpenHouse();
 				Check(desk.PlaceLine(home, out message, recordId: "chk_weak") && !desk.Label.HasDistributionInRegion(home), "Passed: " + message);
 			}
-			while (!clock.CanAffordHours(PlayerDesk.DistributionHours, true)) clock.EndDay();
+			OpenHouse();
 			int hour = desk.NowMinute;
 			Check(!desk.PlaceLine(home, out message, recordId: "chk_weak") && desk.NowMinute == hour, "Every house has passed, no hours spent: " + message);
 			Check(desk.HousesListening(home, "chk_strong") == houses.Count, "Another single is a fresh hearing");
@@ -84,7 +90,7 @@ public partial class LinePitchChecks : Node {
 
 			// The new path draws nothing from the world's stream.
 			ulong a0 = GameRandomState();
-			while (!clock.CanAffordHours(PlayerDesk.DistributionHours, true)) { clock.EndDay(); a0 = GameRandomState(); }
+			OpenHouse(); a0 = GameRandomState();
 			Check(desk.PlaceLine(home, out message, recordId: "chk_strong"), message);
 			Check(GameRandomState() == a0, "A cold pitch draws no world random number");
 

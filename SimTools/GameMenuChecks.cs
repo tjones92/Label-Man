@@ -33,7 +33,7 @@ public partial class GameMenuChecks : StaffPagesChecks {
 			office.OpenGameMenu();
 			await Frame(.4);
 			panel = office.GetNode<PlayerDeskPanel>("GameMenu");
-			Check(Shows("RESUME") && Shows("EXIT GAME") && Shows("SAVE THIS GAME"), "the menu has its way back, its way out and the save slip");
+			Check(Shows("RESUME") && Shows("EXIT GAME") && Shows("NEW SAVE"), "the menu has its way back, its way out and the save slip");
 			if (others.Count == 0) Check(Shows("The shelf is empty."), "with no saves it says so");
 			Tidy("Menu, empty"); await Photos("empty-Menu");
 
@@ -46,7 +46,7 @@ public partial class GameMenuChecks : StaffPagesChecks {
 			// ---- save ---------------------------------------------------------------------------------------------------
 			async Task SaveAs(string slot) {
 				((LineEdit)panel.FindChild("SaveName", true, false)).Text = slot;
-				await Press(Nodes(Page).OfType<Button>().First(b => b.IsVisibleInTree() && b.Text == "SAVE"));
+				await Press((Button)panel.FindChild("SaveButton", true, false));
 			}
 			await SaveAs("no/slashes");
 			Check(!SaveGameService.HasSave("no/slashes") && ((Label)typeof(PlayerDeskPanel).GetField("statusLabel", Any).GetValue(panel)).Text.StartsWith("Use letters"), "a name that can't be used is refused, and it says why");

@@ -214,7 +214,7 @@ public partial class PlayerDesk {
 		}
 	}
 
-	/// <summary>Copies made: what your plant pressed, or what has sold if a house pressed its own.</summary>
+	/// <summary>Copies made: what your plant pressed, or what has sold if a P&amp;D distributor pressed its own.</summary>
 	private int CopiesMade(string recordId, RecordRuntimeData rec) => Math.Max(StockFor(recordId)?.TotalPressed ?? 0, (int)(rec?.totalUnitsSold ?? 0));
 
 	/// <summary>By the time they file, more copies have been made.</summary>

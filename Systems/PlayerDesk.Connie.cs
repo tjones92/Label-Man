@@ -47,6 +47,8 @@ public partial class PlayerDesk {
 			voice.technicalSkill = 0.38f; voice.creativity = 0.30f; voice.stagePresence = 0.42f; voice.studioEfficiency = 0.40f;
 		}
 		connie.stageName = ConnieStageName;
+		// Dee-Dee speaks for her: a generated act can arrive with a manager, and her paper says there is none.
+		connie.manager = ManagerArchetype.None; connie.managerName = null;
 		connie.RecalculateStats();
 		// His paper, not the label's: no advance, the top royalty, five years with the option his, a side a year, and the label keeps
 		// the publishing. Label.SignArtist applies it exactly as it would a negotiated sheet.
@@ -55,6 +57,7 @@ public partial class PlayerDesk {
 		Label.SignArtist(connie, year, sheet);
 		ArtistManager.Instance.SignArtist(connie, Label.labelId, year);
 		lien.ConnieId = connie.artistId;
+		catalogNumbers.TryAdd(connie.artistId, catalogNumbers.Count + 1);   // on paper first, so she has the first number
 		Note($"Dee-Dee Sawyer's girlfriend, {ConnieStageName}, is on your roster. It came with the paper: five years, his option, no release clause.");
 	}
 

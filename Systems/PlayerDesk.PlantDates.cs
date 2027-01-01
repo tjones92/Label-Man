@@ -42,6 +42,7 @@ public partial class PlayerDesk {
 		order.SlipForProof = false;
 		order.LateNoted = false;
 		HoldPreOrdersForArrival(order.RecordId);
+		MoveReleaseBehindRun(order);
 		return news;
 	}
 

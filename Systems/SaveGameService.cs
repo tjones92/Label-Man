@@ -382,6 +382,8 @@ public sealed class PlayerSaveData {
     /// <summary>Owed minutes and the waking state. Absent in older saves.</summary>
     public LabelManFatigueSaveData Fatigue { get; set; }
     public ConvictionDrawerSaveData ConvictionDrawer { get; set; }
+    /// <summary>Optional: world events seen/answered, active situations, deferred skip stops, trigger history, and E1 state. Null in older saves.</summary>
+    public WorldEventsSaveData WorldEvents { get; set; }
     /// <summary>Optional: paid demo bookings (held deposits, outcomes) and standing refusals. Older saves hold none.</summary>
     public DemoSaveData Demos { get; set; }
     /// <summary>Optional: master-deal offers, signed deals and their ledgers, passes, posted tapes and calls. Older saves hold none.</summary>
@@ -1585,6 +1587,12 @@ public sealed class PlayerStopSaveData {
 	public int LastApproachDay { get; set; }
 	// Titles this stop has passed on COD; stays passed until GenerateInboundCalls clears it.
 	public List<string> PassedRecordIds { get; set; } = new();
+	// Subset of PassedRecordIds where the clerk explicitly invited a return once the record has airplay.
+	public List<string> AirplayPassRecordIds { get; set; } = new();
+	// Record shop exchange catalog state (bounded cooldown ring + last clerk quote).
+	public List<string> RecentDialogueIds { get; set; } = new();
+	public string LastStockLine { get; set; }
+	public int LastStockLineDay { get; set; } = -1;
 	// One-stop counterparties only (directive §6).
 	public bool OneStopUnlocked { get; set; }
 	public bool OneStopTrusted { get; set; }

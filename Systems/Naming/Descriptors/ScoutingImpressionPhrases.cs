@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 /// <summary>The kind of room a set was heard in, as the descriptor layer sees it (mirrors SceneRoomKind).</summary>
-public enum HeardRoom { Unknown, Club, ListeningRoom, Coffeehouse, CommunityHall, Roadhouse, TradeEvent }
+public enum HeardRoom { Unknown, Club, ListeningRoom, Coffeehouse, CommunityHall, Roadhouse, TradeEvent, TeenHop }
 
 /// <summary>
 /// Everything one heard set establishes, gathered by PlayerDesk.ScoutingListeningAxes from the observation, the room
@@ -19,6 +19,8 @@ public sealed class ImpressionFacts {
 	public bool Solo;
 	/// <summary>The act's own people on stage, and players from other acts sitting in behind them.</summary>
 	public int Players, SittingIn;
+	/// <summary>The playing heard was mostly the room's own players behind a singing act.</summary>
+	public bool HouseBand;
 	/// <summary>First name of the only lead vocalist on stage; null when there were none or several.</summary>
 	public string LeadSinger;
 	public int LeadVoices, BackingVoices;
@@ -63,7 +65,7 @@ public static class ScoutingImpressionPhrases {
 	/// <summary>The set in a scout's shorthand for the act's index card: its strongest marks, then its weakest.</summary>
 	public static string CardLine(ImpressionFacts f) {
 		var marks = new List<(float Value, string Good, string Bad)> {
-			(f.Execution, f.Solo ? "sure playing" : "tight band", f.Solo ? "shaky playing" : "loose band"),
+			(f.Execution, f.HouseBand ? "good house band" : f.Solo ? "sure playing" : "tight band", f.HouseBand ? "rough house band" : f.Solo ? "shaky playing" : "loose band"),
 			(f.Material, "good songs", "thin songs"),
 			(f.Communication, "held the room", "lost the room")
 		};
@@ -135,6 +137,11 @@ public static class ScoutingImpressionPhrases {
 		string inst = f.SoloInstrument; bool hasInst = inst != null;
 		string size = f.Players >= 2 && f.Players <= 12 ? Phrase.Number(f.Players) + "-piece" : null;
 		Bit[] heads;
+		if (f.HouseBand) return Phrase.Pick(key, Band(f.Execution) switch {
+			2 => new[] { "The house band carried it; those players stay with the room", "Sure playing, and it was the house band's" },
+			1 => new[] { "The house band kept it together behind them", "Steady playing from the house band" },
+			_ => new[] { "The house band was rough behind them", "Uneven playing, most of it the house band's" }
+		});
 		if (f.Solo) heads = Band(f.Execution) switch {
 			2 => new[] { B(true, "Assured, sure-handed playing"), B(hasInst, $"Clean, confident {inst}"), B(true, "Played with real assurance"),
 				B(best, "The playing was the strongest thing you heard") },
@@ -231,6 +238,8 @@ public static class ScoutingImpressionPhrases {
 			(HeardRoom.Club, "Material") => new[] { "words lost under the club", "lyrics hard to follow over the club", "the club buried the words" },
 			(HeardRoom.Roadhouse, "Vocals") => new[] { "the voice fought the bar", "bar noise over the voice" },
 			(HeardRoom.Roadhouse, "Material") => new[] { "the songs competed with the bar", "bar noise over the songs" },
+			(HeardRoom.TeenHop, "Vocals") => new[] { "the dancing drowned the voice", "vocal detail lost under a floor of teenagers" },
+			(HeardRoom.TeenHop, "Material") => new[] { "words lost in a loud hall", "nobody could follow a lyric over the dancing" },
 			(HeardRoom.CommunityHall, "Material") => new[] { "the hall's echo blurred the words", "words lost in the echo" },
 			(HeardRoom.CommunityHall, "Playing") => new[] { "fine playing blurred in the echo", "the hall's echo smeared the detail" },
 			// A small acoustic room hides a band's drive; one performer has no band drive to hide.

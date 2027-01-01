@@ -49,21 +49,27 @@ public partial class PlayerDeskPanel {
 	}
 
 	private void DrawMobVisits(PlayerDesk desk) {
-		var open = desk.OpenMobVisits;
-		if (open.Count == 0) return;
-		foreach (var v in open) {
+		var live = desk.ActiveMobVisit;
+		if (live != null) {
+			Heading($"UNINVITED VISITOR · {live.Visit.Who.ToUpperInvariant()}");
+			var call = new RolodexCall();
+			call.transcript.AddRange(live.Transcript);
+			RenderTranscript(call);
+			foreach (var option in desk.MobOptions(live)) {
+				var move = option.Move;
+				RenderOption(option.Show, () => { bool ok = desk.PlayMobMove(live, move, out string m); if (!ok) Say(m, false); Refresh(); });
+			}
+			if (live.Over) {
+				var done = Btn("BACK TO THE FOLDERS");
+				done.Pressed += () => { desk.CloseMobVisit(); Refresh(); };
+				content.AddChild(done);
+			}
+		}
+		foreach (var v in desk.OpenMobVisits.Where(v => v != live?.Visit)) {
 			string id = v.Id;
 			Heading($"UNINVITED VISITOR · {v.Who.ToUpperInvariant()}");
 			Body($"{v.Trigger}\nAnswer by {LocalSceneRoomService.Date(v.AnswerBy).ToHeadlineString()}.");
-			string cutLabel = v.Kind == MobVisitKind.MasterBidWarning && !string.IsNullOrEmpty(v.RecordId) && !desk.IsMasterOut(v.RecordId)
-				? $"HAND OVER “{desk.TitleForRecord(v.RecordId).ToUpperInvariant()}” (30m)"
-				: desk.MobCutInAvailable(v)
-					? "CUT THEM IN · 25% WRITER CREDIT (30m)"
-					: $"PAY TRIBUTE · ${v.Amount:N0} (30m)";
-			Do(desk, cutLabel, () => (desk.AcceptMobVisit(id, out string m), m));
-			Body($"Or push back. {PlayerDesk.CheckSummary(desk.MobResistRead(v))}");
-			Do(desk, "REFUSE & PUSH BACK (30m)", () => (desk.ResistMobVisit(id, out string m), m));
-			Do(desk, "GO TO THE D.A. / COMMITTEE (45m)", () => (desk.ReportMobVisit(id, out string m), m));
+			Do(desk, "SEE HIM", () => (desk.SeeMobVisit(id, out string m), m));
 		}
 	}
 

@@ -75,9 +75,9 @@ public partial class MasterDealChecks : Node {
 				Check(!desk.CallMasterBuyer(X.labelId, "chk_strong", out var early) && early.Contains("a.m.") && clock.CurrentHour == h, "Before office hours, refused free: " + early);
 				Check(desk.PassTime(desk.HoursUntil(PlayerDesk.BackerOfficeFromHour), out _), "Wait for the office to open");
 			}
-			float cash = label.cashReserves; int hour = clock.CurrentHour; float toll = desk.MasterCallToll(X);
+			float cash = label.cashReserves; int hour = clock.CurrentHour; int rang = desk.NowMinute; float toll = desk.MasterCallToll(X);
 			Check(desk.CallMasterBuyer(X.labelId, "chk_strong", out var called), "Call about the strong side: " + called);
-			Check(Near(cash - label.cashReserves, toll) && clock.CurrentHour == hour + PlayerDesk.MasterCallHours, $"It costs the ${toll:F2} toll and an hour");
+			Check(Near(cash - label.cashReserves, toll) && desk.NowMinute == rang + PlayerDesk.MasterCallMinutes, $"It costs the ${toll:F2} toll and a quarter hour");
 			var callA = desk.MasterCalls.Last();
 			Check(callA.Welcome && callA.AppointmentDay is int a && a >= Today() + 3 && a <= Today() + 7, $"A welcome: send a tape, or come in on day {callA.AppointmentDay}");
 			hour = clock.CurrentHour;
@@ -109,7 +109,8 @@ public partial class MasterDealChecks : Node {
 				if (Today() == callA.AppointmentDay && offer == null) {
 					if (clock.CurrentHour < PlayerDesk.BackerOfficeFromHour) desk.PassTime(desk.HoursUntil(PlayerDesk.BackerOfficeFromHour), out _);
 					hour = clock.CurrentHour;
-					Check(desk.VisitMasterBuyer(X.labelId, "chk_strong", out var heard) && clock.CurrentHour == hour + PlayerDesk.MasterVisitHours, "Play the strong side on the appointment (2h): " + heard);
+					int met = desk.NowMinute;
+					Check(desk.VisitMasterBuyer(X.labelId, "chk_strong", out var heard) && desk.NowMinute == met + PlayerDesk.MasterVisitMinutes, "Play the strong side on the appointment (1h): " + heard);
 					offer = desk.MasterOffers.FirstOrDefault(o => o.RecordId == "chk_strong" && o.BuyerLabelId == X.labelId);
 				}
 				if (Today() == callB.AppointmentDay && desk.MasterPasses.All(p => p.RecordId != "chk_weak")) {
@@ -136,8 +137,8 @@ public partial class MasterDealChecks : Node {
 				"CASH OPTIONS: the open offer, agreed if you sign, signable here in their town");
 
 			// Sign the lease from the office: the advance comes out of the buyer's cash; the master leaves the shelf.
-			if (!desk.AtHome) { clock.EndDay(); bool home = desk.DriveHome(out var drive); Check(home, "Drive home next morning: " + drive); }
-			if (clock.CurrentHour + PlayerDesk.MasterSignHours > 20) { clock.EndDay(); }
+			if (!desk.AtHome) Check(desk.DriveHome(out _), "Drive home");
+			if (desk.NowMinute + PlayerDesk.MasterSignMinutes > 22 * 60) { clock.EndDay(); }
 			cash = Money(desk); float bankCash = label.cashReserves, buyerCash = X.cashReserves;
 			int leaseIndex = offer.Terms.FindIndex(t => t.Kind == MasterDealKind.Lease);
 			Check(desk.AcceptMasterOffer(offer.Id, leaseIndex, out var signed), "Sign the lease: " + signed);

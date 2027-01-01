@@ -17,11 +17,15 @@ using System.Linq;
 /// household, which is not built yet, so they hear nothing here. Time of day and the night pass are later slices.
 /// </summary>
 internal static partial class DemographicCells {
-	internal const int Sexes = 2, Races = 3, Urbans = 2;
+	internal const int Sexes = 2, Races = 3, Urbans = 2, Religions = 9;
 	internal const int PerRegion = FanCohorts.Count * Sexes * Races * Urbans;
 	internal static readonly string[] SexKeys = { "female", "male" };
 	internal static readonly string[] RaceKeys = { "black", "other", "white" };
 	internal static readonly string[] UrbanKeys = { "rural", "urban" };
+	internal static readonly string[] ReligionKeys = {
+		"baptist", "methodist", "lutheran", "presbyterian", "other_protestant",
+		"catholic", "jewish", "other_religion", "no_religion"
+	};
 	/// <summary>Segments in the ledger's order (enum names, ordinal-sorted).</summary>
 	internal static readonly AudienceSegment[] Segments = Enum.GetNames(typeof(AudienceSegment))
 		.OrderBy(s => s, StringComparer.Ordinal).Select(Enum.Parse<AudienceSegment>).ToArray();
@@ -35,10 +39,24 @@ internal static partial class DemographicCells {
 	internal readonly struct Cell {
 		public readonly int Cohort, Sex, Race, Urban;
 		public readonly double Persons, Latin;
-		public Cell(int cohort, int sex, int race, int urban, double persons, double latin) {
+		// Imputed 1960 religion shares (sum to ~1), carried over from BuyerPopulationCells1960.csv for Outcry and historical reactions.
+		public readonly double Baptist, Methodist, Lutheran, Presbyterian, OtherProtestant, Catholic, Jewish, OtherReligion, NoReligion;
+		public Cell(int cohort, int sex, int race, int urban, double persons, double latin,
+			double baptist = 0, double methodist = 0, double lutheran = 0, double presbyterian = 0, double otherProtestant = 0,
+			double catholic = 0, double jewish = 0, double otherReligion = 0, double noReligion = 0) {
 			Cohort = cohort; Sex = sex; Race = race; Urban = urban; Persons = persons; Latin = latin;
+			Baptist = baptist; Methodist = methodist; Lutheran = lutheran; Presbyterian = presbyterian;
+			OtherProtestant = otherProtestant; Catholic = catholic; Jewish = jewish;
+			OtherReligion = otherReligion; NoReligion = noReligion;
 		}
+		public double ReligionShare(int index) => index switch {
+			0 => Baptist, 1 => Methodist, 2 => Lutheran, 3 => Presbyterian, 4 => OtherProtestant,
+			5 => Catholic, 6 => Jewish, 7 => OtherReligion, 8 => NoReligion,
+			_ => throw new ArgumentOutOfRangeException(nameof(index))
+		};
 	}
+
+	internal static int ReligionIndex(string key) => Array.IndexOf(ReligionKeys, key);
 
 	private static Dictionary<string, Cell[]> cells;
 
@@ -57,7 +75,9 @@ internal static partial class DemographicCells {
 				race = Array.IndexOf(RaceKeys, row.Race), urban = Array.IndexOf(UrbanKeys, row.Urban);
 			if (cohort < 0 || sex < 0 || race < 0 || urban < 0) throw new InvalidOperationException("Unknown demographic cell key in Rows1960.");
 			if (!cells.TryGetValue(row.Region, out var list)) cells[row.Region] = list = new Cell[PerRegion];
-			list[Index(cohort, sex, race, urban)] = new Cell(cohort, sex, race, urban, row.Persons, row.Latin);
+			list[Index(cohort, sex, race, urban)] = new Cell(cohort, sex, race, urban, row.Persons, row.Latin,
+				row.Baptist, row.Methodist, row.Lutheran, row.Presbyterian, row.OtherProtestant,
+				row.Catholic, row.Jewish, row.OtherReligion, row.NoReligion);
 		}
 	}
 

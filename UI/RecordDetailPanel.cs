@@ -66,10 +66,14 @@ public partial class RecordDetailPanel : Control
 		if (weeksOnChartText != null)
 			weeksOnChartText.Text = record.weeksOnChart > 0
 				? $"{record.weeksOnChart} {(record.weeksOnChart == 1 ? "week" : "weeks")} on chart"
-				: "New entry";
+				: "Not yet charted";
 
 		if (movementText != null)
-			movementText.Text = JournalisticDescriptor.GetChartMovementComment(record);
+		{
+			// In compact layouts without a clipping, keep the short movement line.
+			movementText.Text = descriptionText == null ? JournalisticDescriptor.GetChartMovementComment(record) : "";
+			movementText.Visible = movementText.Text.Length > 0;
+		}
 
 		if (descriptionText != null)
 			descriptionText.Text = JournalisticDescriptor.DescribeRecord(record);
@@ -117,7 +121,7 @@ public partial class RecordDetailPanel : Control
 
 		if (record.currentPosition == 1) tags.Add(ReputationTag.HitMachine);
 		if (record.isBullet) tags.Add(ReputationTag.RisingStar);
-		if (record.peakPosition <= 10 && record.currentPosition > 40) tags.Add(ReputationTag.FadingFast);
+		if (record.peakPosition is > 0 and <= 10 && record.currentPosition > 40) tags.Add(ReputationTag.FadingFast);
 		if (record.weeksOnChart >= 15) tags.Add(ReputationTag.MainstreamAppeal);
 
 		if (r.hookStrength > 0.8f) tags.Add(ReputationTag.RadioFriendly);

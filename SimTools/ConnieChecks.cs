@@ -185,9 +185,9 @@ public partial class ConnieChecks : Node {
 		LocalSceneRoomService.CompleteRestore();
 
 		int first = LocalSceneRoomService.FirstBookableDay;
-		int night = Enumerable.Range(first, 7).First(d => SceneLiveEconomics.OpenOn(room, LocalSceneRoomService.Date(d).DayOfWeek));
+		int night = Enumerable.Range(first, 7).First(d => SceneLiveEconomics.OpenOn(room, LocalSceneRoomService.Date(d)));
 		int nextYearNight = Enumerable.Range(LocalSceneRoomService.Day(new GameDate(1961, 1, 1)), 7)
-			.First(d => SceneLiveEconomics.OpenOn(room, LocalSceneRoomService.Date(d).DayOfWeek));
+			.First(d => SceneLiveEconomics.OpenOn(room, LocalSceneRoomService.Date(d)));
 		int before = LocalSceneRoomService.Bookings.Count;
 		ulong rng = GameRandom.StateForChecks;
 		Check(!desk.PitchActToBooker(room.Id, act.artistId, night, out var refused) && refused.Contains("Connie"),

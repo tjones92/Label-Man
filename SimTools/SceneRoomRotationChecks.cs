@@ -12,7 +12,8 @@ public static class SceneRoomRotationChecks {
         int checks = 0;
         void Check(bool ok, string why) { if (!ok) throw new InvalidOperationException("SCENE_ROOM_ROTATION_CHECK_FAILED: " + why); checks++; }
         string Json(object value) => JsonSerializer.Serialize(value, SaveGameService.TestJsonOptions);
-        string[] args = OS.GetCmdlineUserArgs();
+        // The profile, less the switches these checks turn off (naming both is refused).
+        string[] args = SimulationArguments.Get().Where(a => a is not ("--enable-scene-rooms" or "--enable-scene-room-rotation" or "--enable-scene-day-jobs" or "--enable-scene-double-rooms")).ToArray();
         var date = TimeManager.Instance.CurrentDate;
         var am = ArtistManager.Instance;
         SceneRoomSaveData Snapshot() { var w = new WorldSaveData(); LocalSceneRoomService.CaptureWorld(w); return w.SceneRooms; }
@@ -45,8 +46,14 @@ public static class SceneRoomRotationChecks {
             Check(perf.Where(b => SceneRoomCatalog.Get(b.RoomId).Kind == SceneRoomKind.ListeningRoom).All(b => b.Appearances.Count <= 2 + 1), "listening rooms book a featured act and one other (plus any program set)");
             var clubs = perf.Where(b => SceneRoomCatalog.Get(b.RoomId).Kind == SceneRoomKind.Club).ToList();
             Check(clubs.Count > 0 && clubs.Count(b => b.Appearances.Count >= 3) >= .9 * clubs.Count, "club nights carry three acts");
-            Check(perf.All(b => b.Appearances.Select((a, i) => a.StartHour == b.StartHour + i && a.EndHour == a.StartHour + 1).All(x => x)),
-                "sets run back to back from the room's opening hour");
+            Check(perf.All(b => b.Appearances.Select((a, i) => a.StartHour == b.Appearances[0].StartHour + i && a.EndHour == a.StartHour + 1).All(x => x)),
+                "sets run back to back");
+            // The music waits only for an act still crossing town from its other room.
+            bool Crossing(SceneBill b) => b.Appearances.Any(a => perf.Any(o => o.Day == b.Day && o.RoomId != b.RoomId &&
+                o.Appearances.Any(x => x.ArtistId == a.ArtistId && x.EndHour + LocalSceneRoomService.TravelHours == a.StartHour)));
+            var late = perf.Where(b => b.Appearances[0].StartHour != b.StartHour).ToList();
+            Check(late.All(b => b.Appearances[0].StartHour > b.StartHour && Crossing(b)), "the first set is at the room's opening hour unless an act is crossing town");
+            GD.Print($"SCENE_ROOM_ROTATION late starts={late.Count} of {perf.Count}");
             Check(perf.All(b => b.Appearances.Select((a, i) => a.Role == (i == 0 ? "opening set" : i == b.Appearances.Count - 1 ? "closing set" : "middle set")).All(x => x)),
                 "roles follow running order");
             Check(perf.All(b => b.EndHour >= b.Appearances.Max(a => a.EndHour)), "every set ends inside its bill");
@@ -55,13 +62,41 @@ public static class SceneRoomRotationChecks {
                 "the residency flag means exactly a standing engagement");
             var room0 = SceneRoomCatalog.Get(clubs[0].RoomId);
             int cap0 = LocalSceneRoomService.CapacityOf(clubs[0]);
-            Check(clubs.Where(b => b.Appearances.Count == 3).All(b => b.ExpectedAudience == Math.Min(LocalSceneRoomService.CapacityOf(b), (int)(LocalSceneRoomService.CapacityOf(b) * .60))),
+            // The room's crowd for two acts in season, plus each act's own followers.
+            bool TwoActCrowd(SceneBill b) {
+                var on = LocalSceneRoomService.Date(b.Day); int cap = LocalSceneRoomService.CapacityOf(b), fans = 0;
+                if (MediaFollowerDemand.Causal && ScenePlaceRegistry.Get(SceneRoomCatalog.Get(b.RoomId).PlaceId)?.MarketRegionId is string region)
+                    fans = b.Appearances.Sum(a => MediaAtmosphereService.FollowerLiveHeads(a.ArtistId, region));
+                int crowd = (int)(cap * (.30 + .15 * 2) * MarketSeasonality.GetVenueAttendanceMultiplier(on.year, on.month, liveTick: true));
+                return b.ExpectedAudience == Math.Min(cap, crowd + fans);
+            }
+            // A name on tour brings its own crowd (TouringOnStageChecks covers it).
+            Check(clubs.Where(b => b.Appearances.Count == 3 && !b.Appearances.Any(a => a.Headliner == true)).All(TwoActCrowd),
                 "a third act does not draw a third crowd (live-cal fill kept)");
+
+            // 2b. Room programmes (RegionalSceneDirective.md §6): every room's shares are whole, picks follow them, and nobody is
+            // booked into a room that doesn't play their music.
+            var working = SceneRoomCatalog.All.Where(r => r.IsPerformance).ToList();
+            foreach (var r in working) {
+                var written = SceneRoomProgrammes.Written(r.Id);
+                Check(Math.Abs(written.Sum(p => p.Share) - 1) < .001f && written.Select(p => p.Music).Distinct().Count() == written.Count, $"{r.Id}'s programme adds up to the whole night");
+                Check(SceneRoomProgrammes.Describe(r, 1960).Length > 0 && SceneRoomProgrammes.Describe(r, 1969).Length > 0, $"{r.Id}'s programme can be put on a poster");
+            }
+            foreach (string id in new[] { "detroit:club", "memphis:road", "miami:community" }) {
+                var r = SceneRoomCatalog.Get(id); const int draws = 4000;
+                var picked = Enumerable.Range(0, draws).Select(i => LocalSceneRoomService.MusicOrder(r, 1960, $"check|{id}|{i}").First()).GroupBy(m => m).ToDictionary(g => g.Key, g => g.Count() / (float)draws);
+                Check(SceneRoomProgrammes.Written(id).All(p => Math.Abs(picked.GetValueOrDefault(p.Music) - p.Share) < .035f), $"a slot at {id} picks its music by the shares");
+            }
+            Check(perf.All(b => b.Appearances.All(a => SceneRoomCatalog.Get(b.RoomId).Plays(am.GetArtist(a.ArtistId).primaryGenre, b.Year))), "nobody plays a room that doesn't book their music");
 
             // 3. Determinism: a fresh calendar books the same nights from the keyed draws.
             RestoreRooms(Fresh(start));
             _ = LocalSceneRoomService.Calendar("nashville", date);
-            Check(Json(Snapshot().Bills) == Json(start.Bills), "the same world books the same bills");
+            string[] Booked(SceneRoomSaveData from) => from.Bills.Select(b => Json(b)).ToArray();
+            string[] before = Booked(start), again = Booked(Snapshot());
+            for (int i = 0, shown = 0; i < Math.Min(before.Length, again.Length) && shown < 2; i++)
+                if (before[i] != again[i]) { GD.Print($"rebooked: {before[i]}\n      as: {again[i]}"); shown++; }
+            Check(before.SequenceEqual(again), $"the same world books the same bills ({before.Length} and {again.Length})");
 
             // 4. Twelve weeks of the room clock.
             ulong population = WorldStateService.Capture().PopulationRngState;
@@ -165,12 +200,13 @@ public static class SceneRoomRotationChecks {
                 Check(FullTime(am.GetArtist(dayActs[0]), g.Key.Day), "only a full-time act works two rooms in a day");
                 Check(rooms.Select(r => SceneRoomCatalog.Get(r).PlaceId).Distinct().Count() == 1, "both rooms are in the act's town");
                 Check(g.All(x => g.Where(y => y.RoomId != x.RoomId).All(y => x.EndHour + LocalSceneRoomService.TravelHours <= y.StartHour ||
-                    y.EndHour + LocalSceneRoomService.TravelHours <= x.StartHour)), "time to cross town between rooms");
+                    y.EndHour + LocalSceneRoomService.TravelHours <= x.StartHour)), "time to cross town between rooms: " + string.Join("; ", g.Select(x => $"day {x.Day} {x.RoomId} {x.ArtistId} {x.StartHour:0.###}-{x.EndHour:0.###}").Distinct()));
                 doubledDays++; doublers.Add(dayActs[0]);
             }
             var played = bills.Where(b => SceneRoomCatalog.Get(b.RoomId).IsPerformance)
-                .SelectMany(b => b.Appearances.Select(a => (Bill: b, a.ArtistId))).ToList();
-            var weekday = played.Where(x => !LocalSceneRoomService.Weekend(LocalSceneRoomService.Date(x.Bill.Day).DayOfWeek) &&
+                .SelectMany(b => b.Appearances.Select(a => (Bill: b, a.ArtistId, a.Visitor))).ToList();
+            // An act on tour has left its day job for the month.
+            var weekday = played.Where(x => x.Visitor != true && !LocalSceneRoomService.Weekend(LocalSceneRoomService.Date(x.Bill.Day).DayOfWeek) &&
                 SceneRoomCatalog.Get(x.Bill.RoomId).Kind != SceneRoomKind.Coffeehouse).ToList();
             Check(weekday.All(x => FullTime(am.GetArtist(x.ArtistId), x.Bill.Day)), "day-job acts play weekends (and coffeehouse open stages)");
             var acts = played.Select(x => x.ArtistId).Distinct().ToArray();

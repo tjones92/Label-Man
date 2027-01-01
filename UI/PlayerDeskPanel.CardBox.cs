@@ -183,7 +183,7 @@ public partial class PlayerDeskPanel {
 			name.TooltipText = "Open their page on the roster.";
 			name.Pressed += () => {
 				managingArtistId = dossier.ArtistId;
-				browsingCovers = false;
+				CloseSongSource();
 				OpenAtTab("ROSTER");
 			};
 			row.AddChild(name);

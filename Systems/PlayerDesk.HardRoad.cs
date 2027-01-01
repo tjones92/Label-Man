@@ -22,6 +22,9 @@ public sealed class PromoterRecord {
 /// right to refuse (backed at label cost, or pressured and remembered — never rewarded). Player acts only.
 /// </summary>
 public partial class PlayerDesk {
+	/// <summary>A telephone call about the road: a refusal, a rider clause, a date pressed.</summary>
+	public const int HardRoadCallMinutes = 15;
+
 	private readonly Dictionary<string, PromoterRecord> promoters = new(StringComparer.Ordinal);
 
 	public PromoterRecord PromoterInfo(string name) =>
@@ -138,8 +141,8 @@ public partial class PlayerDesk {
 		if (bad.Count == 0 && !t.ActRefusedSome) { message = "There are no segregated dates left to drop."; return false; }
 		float cost = t.Status == TourStatus.Booked ? bad.Count * HardRoadRules.BackRefusalCostPerDate : 0f;
 		if (Label.cashReserves < cost) { message = $"Covering the cancellations is ${cost:N0}, and you don't have it."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(HardRoadCallMinutes, out message)) return false;
+		SpendMinutes(HardRoadCallMinutes);
 		if (cost > 0f) { Label.cashReserves -= cost; Label.monthlyExpenses += cost; t.CancellationCost += cost; }
 		foreach (var d in bad) { d.Refused = true; d.Ledger = $"{TourTown(d.PlaceId)}: backed their refusal; date dropped."; }
 		t.Dates.RemoveAll(d => d.Refused && !d.Played && d.Day > SceneDay);
@@ -166,8 +169,8 @@ public partial class PlayerDesk {
 		if (!BandLife.HardRoad || a == null || t.Status != TourStatus.Offered) { message = "That offer has been answered."; return false; }
 		if (t.IntegratedClause) { message = "That clause is already in the ask."; return false; }
 		if (SegregatedDates(t).Count == 0) { message = "None of these dates are segregated."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(HardRoadCallMinutes, out message)) return false;
+		SpendMinutes(HardRoadCallMinutes);
 		t.IntegratedClause = true;
 		foreach (var d in SegregatedDates(t)) d.IntegratedClause = true;
 		message = $"You tell {t.Agent} the act won't sign without an integrated-room clause.";
@@ -185,8 +188,8 @@ public partial class PlayerDesk {
 		float cost = CircuitTravelCost(t);
 		if (cost <= 0f) { message = "There are no dates left to cover."; return false; }
 		if (Label.cashReserves < cost) { message = $"A circuit driver and rooming houses come to ${cost:N0}."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(HardRoadCallMinutes, out message)) return false;
+		SpendMinutes(HardRoadCallMinutes);
 		Label.cashReserves -= cost;
 		Label.monthlyExpenses += cost;
 		t.CircuitTravel = true;
@@ -205,8 +208,8 @@ public partial class PlayerDesk {
 		var date = t.Dates.FirstOrDefault(d => d.Day == day && !d.Played);
 		if (date == null) { message = "That date is gone."; return false; }
 		if (date.Pressured) { message = "You've already leaned on them about that night."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(HardRoadCallMinutes, out message)) return false;
+		SpendMinutes(HardRoadCallMinutes);
 		t.LabelPressured = true;
 		foreach (var m in a.members.Where(m => m.isActive)) AddTrust(m, -HardRoadRules.PressureTrustLoss);
 		var group = HardRoadRules.GroupOf(a);
@@ -235,8 +238,8 @@ public partial class PlayerDesk {
 		var a = t == null ? null : ArtistManager.Instance?.GetArtist(t.ArtistId);
 		if (!BandLife.HardRoad || a == null || t.Status != TourStatus.Offered) { message = "That offer has been answered."; return false; }
 		if (!IsKnownBadPromoter(t.Promoter)) { message = "You have no cause to blacklist that promoter yet."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(HardRoadCallMinutes, out message)) return false;
+		SpendMinutes(HardRoadCallMinutes);
 		t.Status = TourStatus.Refused;
 		t.Answer = $"You refused {t.Promoter} because of how they paid before.";
 		message = t.Answer;
@@ -250,8 +253,8 @@ public partial class PlayerDesk {
 	public bool PressPromoter(string promoterName, out string message) {
 		var rec = PromoterInfo(promoterName);
 		if (!BandLife.HardRoad || rec == null || rec.AmountOwed < 1f) { message = "Nobody owes you anything on the books."; return false; }
-		if (!Require(1, out message)) return false;
-		Spend(1);
+		if (!RequireMinutes(HardRoadCallMinutes, out message)) return false;
+		SpendMinutes(HardRoadCallMinutes);
 		float roll = BandLife.Unit($"collect|{promoterName}|{SceneDay}|{rec.AmountOwed:F0}");
 		if (roll < .35f) {
 			message = $"{promoterName} didn't return the call. Still owes ${rec.AmountOwed:N0}.";

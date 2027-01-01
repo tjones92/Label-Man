@@ -66,7 +66,7 @@ public partial class NameGenerator : Node {
 			Main = ((DeterministicRandom)_rng).CaptureState(), Acts = ((DeterministicRandom)_actRng).CaptureState(),
 			Titles = ((DeterministicRandom)_titleRng).CaptureState(),
 			Albums = ((DeterministicRandom)_albumRng).CaptureState(), Labels = ((DeterministicRandom)_labelRng).CaptureState(),
-			Uniqueness = _engine.CaptureUniqueness()
+			Uniqueness = _engine.CaptureUniqueness(), LabelCores = _acts.CaptureLabelCores()
 		};
 	}
 
@@ -77,6 +77,7 @@ public partial class NameGenerator : Node {
 		_titleRng = DeterministicRandom.RestoreState(saved.Titles);
 		_albumRng = DeterministicRandom.RestoreState(saved.Albums); _labelRng = DeterministicRandom.RestoreState(saved.Labels);
 		_engine.RestoreUniqueness(saved.Uniqueness);
+		_acts.RestoreLabelCores(saved.LabelCores);
 	}
 
 	// Load in _EnterTree (not _Ready): later autoloads (e.g. ChartManager) generate labels during
@@ -143,14 +144,15 @@ public partial class NameGenerator : Node {
 	/// every claim the wording makes (Trio, Brothers, "and His Orchestra", "X and the Ys") is true of
 	/// the lineup -- see Systems/Naming/Core/Lineup.cs. Without it the name is drawn blind, as before.
 	/// </param>
+	/// <param name="rng">The caller's own keyed stream, or null for the act stream.</param>
 	public string GenerateArtistName(Genre genre, int year, ArtistType artistType,
-									 string regionId = null, LabelArchetype? labelStyle = null, Lineup lineup = null) {
+									 string regionId = null, LabelArchetype? labelStyle = null, Lineup lineup = null, IRandom rng = null) {
 		// Callers must gate on IsReady() rather than relying on this fallback: it is the one
 		// path in the act-naming family that touches the global stream, and ArtistManager's
 		// population path cannot afford a draw from it.
 		if (_engine == null) return $"Artist {GameRandom.Randi()}";
 		// Near-duplicates are policed per genre, exact duplicates across all genres (ActNaming).
-		return _acts.GenerateActName(genre, year, artistType, lineup, _actRng, regionId, labelStyle?.ToString());
+		return _acts.GenerateActName(genre, year, artistType, lineup, rng ?? _actRng, regionId, labelStyle?.ToString());
 	}
 
 	/// <summary>Turn the act into a family act (shared surname) at the period's genre odds; the caller
@@ -164,6 +166,10 @@ public partial class NameGenerator : Node {
 	public PersonName GeneratePersonName(bool isMale, Genre genre, string background = null, string region = null) =>
 		_acts == null ? new(isMale ? "John" : "Jane", "Doe", null) : _acts.PersonName(isMale, genre, background, _actRng, region);
 
+	/// <summary>A person's name from the caller's own keyed stream, so nothing else drawn here moves. Check IsReady() first.</summary>
+	internal PersonName NamePerson(bool isMale, Genre genre, string background, IRandom rng) =>
+		_acts.PersonName(isMale, genre, background, rng);
+
 	/// <summary>
 	/// Somebody the acts deal with: a founder, a manager, a deejay. <paramref name="trade"/> is a key of "trades" in
 	/// Data/Naming/people.mix.json. A woman's name is always one no man has, so the name alone says which. Act stream only.
@@ -176,6 +182,9 @@ public partial class NameGenerator : Node {
 	/// rather than as five independent draws; null for a mixed act. Consumes the act stream, never the title stream.
 	/// </summary>
 	public string RollActBackground(Genre genre, string region = null) => _acts?.RollActBackground(genre, _actRng, region);
+
+	/// <summary>How often <see cref="RollActBackground"/> makes an act of this genre and region Black.</summary>
+	internal double BlackActShare(Genre genre, string region) => _acts?.People.ActShare(genre.ToString(), region, "black") ?? 0;
 
 	/// <summary>Mark existing act names (a loaded world) as taken.</summary>
 	public void ReserveActNames(IEnumerable<string> names) { if (_acts != null) _acts.ReserveActNames(names); }
@@ -272,7 +281,9 @@ public partial class NameGenerator : Node {
 		if (_engine == null) return GenerateSongTitle(genre, year);
 		int roll = _rng.Next(5);
 		if (roll == 0)
-			return _rng.Chance(0.3) ? $"{aSideTitle} (Instrumental)" : GenerateInstrumentalTitle(genre, year);
+			return _rng.Chance(0.3) && !string.IsNullOrWhiteSpace(aSideTitle)
+				&& !aSideTitle.TrimEnd().EndsWith("(Instrumental)", System.StringComparison.OrdinalIgnoreCase)
+				? $"{aSideTitle} (Instrumental)" : GenerateInstrumentalTitle(genre, year);
 		if (roll == 2) {
 			var ctx = MakeContext(genre, year, ArtistType.Unknown);
 			return _engine.ExpandOnce("bSide", ctx);

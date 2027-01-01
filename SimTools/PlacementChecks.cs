@@ -74,9 +74,9 @@ public partial class PlacementChecks : Node {
 
 			// Calls: office hours, the toll, public answers only, no repeat inside four weeks.
 			if (clock.CurrentHour < PlayerDesk.BackerOfficeFromHour) Check(desk.PassTime(desk.HoursUntil(PlayerDesk.BackerOfficeFromHour), out _), "Wait for the office to open");
-			float cash = label.cashReserves; int hour = clock.CurrentHour; float toll = desk.MasterCallToll(X);
+			float cash = label.cashReserves; int hour = clock.CurrentHour; int rang = desk.NowMinute; float toll = desk.MasterCallToll(X);
 			Check(desk.CallPlacementBuyer(X.labelId, sStrong, out var called), "Call about the strong song: " + called);
-			Check(Near(cash - label.cashReserves, toll) && clock.CurrentHour == hour + PlayerDesk.MasterCallHours, $"It costs the ${toll:F2} toll and an hour");
+			Check(Near(cash - label.cashReserves, toll) && desk.NowMinute == rang + PlayerDesk.MasterCallMinutes, $"It costs the ${toll:F2} toll and a quarter hour");
 			var callA = desk.PlacementCalls.Last();
 			Check(callA.Welcome && callA.AppointmentDay is int a && a >= Today() + 3 && a <= Today() + 7, $"\"Send it over, or bring it by\" on day {callA.AppointmentDay}");
 			hour = clock.CurrentHour;
@@ -105,7 +105,8 @@ public partial class PlacementChecks : Node {
 				if (Today() == callA.AppointmentDay && offer == null) {
 					if (clock.CurrentHour < PlayerDesk.BackerOfficeFromHour) desk.PassTime(desk.HoursUntil(PlayerDesk.BackerOfficeFromHour), out _);
 					hour = clock.CurrentHour;
-					Check(desk.VisitPlacementBuyer(X.labelId, sStrong, out var heard) && clock.CurrentHour == hour + PlayerDesk.MasterVisitHours, "Play the strong song on the appointment (2h): " + heard);
+					int met = desk.NowMinute;
+					Check(desk.VisitPlacementBuyer(X.labelId, sStrong, out var heard) && desk.NowMinute == met + PlayerDesk.MasterVisitMinutes, "Play the strong song on the appointment (1h): " + heard);
 					offer = desk.PlacementOffers.FirstOrDefault(o => o.SongId == sStrong && o.BuyerLabelId == X.labelId);
 				}
 				if (Today() == callB.AppointmentDay && desk.PlacementPasses.All(p => p.SongId != sWeak)) {
@@ -129,7 +130,7 @@ public partial class PlacementChecks : Node {
 			// Sign from the office: the advance comes out of the buyer's cash; the song is held for its acts.
 			// Too late in the day to make it back: sleep in town and drive in the morning.
 			if (!desk.AtHome && !desk.DriveHome(out _)) { clock.EndDay(); Check(desk.DriveHome(out var drive), "Drive home the next morning: " + drive); }
-			if (clock.CurrentHour + PlayerDesk.MasterSignHours > clock.HardStopHour) clock.EndDay();
+			if (desk.NowMinute + PlayerDesk.MasterSignMinutes > clock.HardStopHour * 60) clock.EndDay();
 			cash = Money(desk); float bankCash = label.cashReserves, buyerCash = X.cashReserves;
 			Check(desk.AcceptPlacementOffer(offer.Id, out var signed), "Sign: " + signed);
 			var deal = desk.Placements.Last();

@@ -141,6 +141,17 @@ namespace LabelMan.Naming {
 			return shares;
 		}
 
+		/// <summary>The chance <see cref="ActBackground"/> gives this background for a genre: the act's own share, or
+		/// everybody alike by the member shares. For rules that set a share of their own on top of the roll.</summary>
+		public double ActShare(string genre, string place, string background) {
+			double own = 0, all = 0;
+			if (_acts.TryGetValue(genre ?? "", out var acts)) foreach (var s in acts) { all += s.Value; if (s.Key == background) own += s.Value; }
+			var members = Placed(MemberShares(genre), place);
+			double total = members.Sum(s => s.Value);
+			double alike = total > 0 ? members.Where(s => s.Key == background).Sum(s => s.Value) / total : 0;
+			return own + Math.Max(0, 1 - all) * .5 * alike;
+		}
+
 		/// <summary>The background a whole lineup shares, or null for an act whose members come from all over.</summary>
 		public string ActBackground(string genre, string place, bool british, Func<string, double> draw) {
 			if (british || InBritain(place)) return PickShare(_british, draw("act"));

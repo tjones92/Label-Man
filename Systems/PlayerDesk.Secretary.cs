@@ -173,7 +173,7 @@ public partial class PlayerDesk {
 		Search = secretary.Search is { } s ? s with { Applicants = s.Applicants.Select(a => a with { }).ToList() } : null,
 		Mailing = secretary.Mailing is { } m ? m with { Stations = m.Stations.ToList() } : null,
 		WorkCursor = secretary.WorkCursor, BusyUntil = secretary.BusyUntil, FinalWagesOwed = secretary.FinalWagesOwed,
-		Account = Office with { Tolls = Office.Tolls.ToList(), MoreLinesUntil = Office.MoreLinesUntil.ToList(), OrderMessages = Office.OrderMessages.ToList(),
+		Account = Office with { StationCalls = new(Office.StationCalls), RecentDialogueIds = Office.RecentDialogueIds.ToList(), OnceOnlyDialogueIds = Office.OnceOnlyDialogueIds.ToList(), Tolls = Office.Tolls.ToList(), MoreLinesUntil = Office.MoreLinesUntil.ToList(), OrderMessages = Office.OrderMessages.ToList(),
 			Proofs = Office.Proofs.ToList(), Introductions = Office.Introductions.ToList(), TermsDrafts = Office.TermsDrafts.ToList(),
 			HouseTerms = Office.HouseTerms.ToList(), Rehearsals = Office.Rehearsals.ToList(), CashOnly = Office.CashOnly.ToList(), Shipments = Office.Shipments.ToList(), Returns = Office.Returns.ToList(),
 			PickTickets = Office.PickTickets.Select(t => t with { }).ToList(), Released = Office.Released.ToList(),
@@ -193,6 +193,9 @@ public partial class PlayerDesk {
 		secretary.RepeatOrders ??= new();
 		secretary.Account ??= new();
 		var account = Office;
+		account.StationCalls = new(account.StationCalls ?? new());
+		account.RecentDialogueIds = account.RecentDialogueIds ?? new();
+		account.OnceOnlyDialogueIds = account.OnceOnlyDialogueIds ?? new();
 		account.Tolls ??= new();
 		account.OrderMessages ??= new();
 		account.Proofs ??= new();

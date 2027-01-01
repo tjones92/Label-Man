@@ -81,6 +81,7 @@ public partial class PlayerDeskPanel {
 		CheckBox b when b.HasMeta("first_week_song") => "song",
 		CheckBox => "give",
 		Button b when b.HasMeta("gig_line") => "PICK A SET",
+		Button b when b.HasMeta("talk_answer") => "objection",
 		Button b => b.Text?.Trim() ?? "",
 		_ => "blank",
 	};
@@ -94,7 +95,9 @@ public partial class PlayerDeskPanel {
 		string key = FirstWeekSlipKey();
 		if (key == firstWeekSlipDismissedFor) { HideFirstWeekSlip(); return; }
 		firstWeekSlipDismissedFor = null;
-		var nudge = desk.FirstWeekNudge(SlipTarget(hits[0]), hits.Count > 1);
+		var nudge = hits[0].HasMeta("first_week_budget") ? desk.FirstWeekBudgetNudge(hits[0].GetMeta("first_week_budget").AsSingle())
+			: firstWeekPricedOut && SlipTarget(hits[0]) == "NOT NOW" ? desk.FirstWeekPricedOutNudge()
+			: desk.FirstWeekNudge(SlipTarget(hits[0]), hits.Count > 1);
 		if (nudge is not { } n || n.Voice == desk.FatigueQuietVoice) { HideFirstWeekSlip(); return; }
 
 		BuildFirstWeekSlip();

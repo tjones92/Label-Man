@@ -224,9 +224,9 @@ public sealed partial class StationNetwork {
 	private void ApplyResponseAudition(RadioStation station, Deejay dj, RecordRuntimeData record, PlaylistMeeting.Candidate c, float formatMatch, int week) {
 		if (!ResponseAuditionProbe.Enabled) return;
 		var key = (station.stationId, c.Id);
-		responseNow.TryGetValue((c.Id, station.regionId), out var local);
-		responsePrevious.TryGetValue((c.Id, station.regionId), out var previous);
 		if (responseTrials.TryGetValue(key, out var trial)) {
+			responseNow.TryGetValue((c.Id, station.regionId), out var local);
+			responsePrevious.TryGetValue((c.Id, station.regionId), out var previous);
 			c.ResearchHistory = true; c.ResearchActive = trial.Active; c.ResearchStart = trial.Start;
 			// Two sales passes after admission; local evidence alone gates AND scores retention.
 			c.ResearchAccepted = week - trial.Start >= 2 && local?.Panel > 0 && local.Units >= 20 && local.Score >= 100

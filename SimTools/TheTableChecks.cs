@@ -69,6 +69,16 @@ public partial class TheTableChecks : Node {
 			var profile = desk.BaseInstinctProfile;
 			void SetAll(int score) { profile.TheEar = score; profile.TheStreet = score; profile.TheSuit = score; profile.TheFixer = score; }
 
+			// ── In the first week the record comes out of the same till, so the Suit's one number leaves enough to make it ──
+			SetAll(2);
+			desk.Label.cashReserves = 900f;
+			string firstWeek = desk.BuildTableScene(talk).Lines.First(l => l.voice == ExecutiveVoice.Suit && l.text.Contains("up front")).text;
+			Check(desk.FirstWeekOverBudget(100000f, talk) is { } over && firstWeek.Contains("the price of a record set aside") && firstWeek.Contains($"${over.Limit:N0}") &&
+				900f - over.Limit >= desk.SessionPromiseQuote() + desk.PlayerPressingQuote(PlayerDesk.PressMinimumOrder) + desk.Label.GetMonthlyOverhead(),
+				"In the first week the Suit's limit leaves the price of a record: " + firstWeek);
+			desk.Label.cashReserves = 100000;
+			desk.PutAwayFirstWeek();
+
 			// ── Who sits across, and the ask said in full ──
 			var scenes = new Dictionary<int, TableScene>();
 			bool still = true;

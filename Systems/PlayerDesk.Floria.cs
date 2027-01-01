@@ -123,9 +123,17 @@ public partial class PlayerDesk {
 
 	private LienOption FloriaSaleOption(FloriaBid bid, bool rival, GameDate date) {
 		float remaining = R2(Math.Max(0f, bid.Price - lien.Outstanding - lien.InterestDueBy(date)));
+		if (rival) {
+			return new LienOption {
+				verb = LienVerb.FloriaRivalBid,
+				label = $"Use {bid.Buyer.labelName}'s interest as leverage",
+				subLabel = $"{bid.Buyer.labelName} bid ${bid.Price:N0} — leverage for support to meet the bar without selling.",
+				cash = bid.Price,
+			};
+		}
 		return new LienOption {
-			verb = rival ? LienVerb.FloriaRivalBid : LienVerb.FloriaSign,
-			label = rival ? $"Accept {bid.Buyer.labelName}'s bid" : $"Sign with {bid.Buyer.labelName}",
+			verb = LienVerb.FloriaSign,
+			label = $"Sign with {bid.Buyer.labelName}",
 			subLabel = $"${bid.Price:N0} for the label. ${remaining:N0} after the lien. The label becomes a subsidiary and the run ends.",
 			cash = bid.Price,
 		};

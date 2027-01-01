@@ -25,6 +25,14 @@ public static class SceneCityPlacementChecks {
         Check(Share("detroit",Genre.Soul) > Share("detroit",Genre.TraditionalPop), "soul center");
         Check(Share("san_antonio",Genre.TexMex) > Share("san_antonio",Genre.TraditionalPop) * 3, "TexMex center");
         Check(Share("san_francisco",Genre.AcidRock,1966) > Share("san_francisco",Genre.AcidRock,1960), "dated psych opportunity");
+        if (SceneCommunityPlacement.Enabled) {
+            foreach (int year in new[] {1960, 1964, 1966, 1969}) foreach (Genre genre in Enum.GetValues<Genre>()) {
+                Check(Math.Abs(cities.Sum(p => SceneCityPlacement.Weight(p.Id, genre, year)) - 1) < 1e-6 && cities.All(p => SceneCityPlacement.Weight(p.Id, genre, year) > 0), $"{genre} {year}: every act has an address and no town is shut out");
+                Check(cities.All(p => double.IsFinite(SceneCityPlacement.Fit(p.Id, genre, year)) && SceneCityPlacement.Fit(p.Id, genre, year) > 0), $"{genre} {year}: finite taste");
+            }
+            Check(SceneCityPlacement.Fit("baltimore", Genre.RnB) > 1.1 && SceneCityPlacement.Fit("boston", Genre.RnB) < .8, "a town's musicians follow its audience");
+            Check(Share("nashville", Genre.Country) > .2 && Share("nashville", Genre.TeenPop) < .02, "Nashville draws country singers, not teen idols");
+        }
         var artist = ArtistManager.Instance.GetAllArtists().First(a => a.geography?.basePlaceId != null);
         string before = System.Text.Json.JsonSerializer.Serialize(artist,SaveGameService.TestJsonOptions);
         LocalSceneIdentityService.EnsureArtist(artist,generated:true,formationPlaceId:"billings");

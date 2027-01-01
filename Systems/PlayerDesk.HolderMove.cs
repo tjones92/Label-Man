@@ -88,6 +88,11 @@ public partial class PlayerDesk {
 	/// <summary>Standing lost with the lawyer when Connie's record doesn't follow (provisional).</summary>
 	public const float SawyerPromiseBrokenStanding = 0.15f;
 
+	/// <summary>The first single is Connie's own: he gets the record he asked for, and nothing of hers has to follow it.</summary>
+	private bool MoveIsConnies => lien?.ConnieId != null && lien.MoveRecordId is { } id
+		&& (masters.FirstOrDefault(m => m.Record?.recordId == id)?.Record ?? planned.FirstOrDefault(e => e.Master?.Record?.recordId == id)?.Master.Record
+			?? ReleasedRecords.FirstOrDefault(r => r.baseRecord?.recordId == id)?.baseRecord)?.artistId == lien.ConnieId;
+
 	/// <summary>Connie has a record out on or before this date.</summary>
 	private bool ConnieOutBy(GameDate date) => lien?.ConnieId != null
 		&& ReleasedRecords.Any(r => r.baseRecord?.artistId == lien.ConnieId && r.baseRecord.releaseDate <= date);
@@ -99,7 +104,9 @@ public partial class PlayerDesk {
 		if (record == null) return;
 		lien.MoveSettled = true;
 		lien.SawyerPromiseDue = record.baseRecord.releaseDate.AddDays(7 * SawyerPromiseWeeks);
-		Note(ConnieOutBy(date)
+		Note(MoveIsConnies
+			? $"Connie launched \"{TitleForRecord(lien.MoveRecordId)}\" at {lien.Venue}. Dee-Dee had the front table and didn't sit down once."
+			: ConnieOutBy(date)
 			? $"\"{TitleForRecord(lien.MoveRecordId)}\" launched at {lien.Venue}, with Connie's record already out. Dee-Dee calls it the best night the room's had."
 			: $"\"{TitleForRecord(lien.MoveRecordId)}\" launched at {lien.Venue}, with Connie on the bill. Dee-Dee wants her record out by {lien.SawyerPromiseDue.Value.ToHeadlineString()}.");
 	}
@@ -202,7 +209,9 @@ public partial class PlayerDesk {
 			case LienHolder.Sawyer:
 				Say("\"Dee-Dee Sawyer. We met. You lost.\"", "Dee-Dee Sawyer");
 				Say("He laughs at that a long time. Your watch is on his wrist.");
-				Say($"\"I hear you've got a record at the plant. A label's first record gets launched at {lien.Venue}, where people can see it. And Connie goes on that stage the same night. She's on your label, kid. I made sure of that.\"", "Dee-Dee Sawyer");
+				Say(MoveIsConnies
+					? $"\"I hear Connie's got a record at the plant. First one out of the gate, too. That's what I like to hear, kid. It gets launched at {lien.Venue}, where people can see it. Her night. I want them standing on the chairs.\""
+					: $"\"I hear you've got a record at the plant. A label's first record gets launched at {lien.Venue}, where people can see it. And Connie goes on that stage the same night. She's on your label, kid. I made sure of that.\"", "Dee-Dee Sawyer");
 				if (inst.TheSuit >= 2) Say("Every favour from this man is one he'll collect. That's the paper's whole idea.", "", ExecutiveVoice.Suit);
 				if (inst.TheFixer >= 3) Say(p.FixerRead, "", ExecutiveVoice.Fixer);
 				break;
@@ -276,6 +285,12 @@ public partial class PlayerDesk {
 		if (lien == null || lien.Move != HolderMoveStage.Offered) return list;
 		float cash = Mathf.Max(0f, Label.cashReserves);
 		switch (lien.Holder) {
+			case LienHolder.Sawyer when MoveIsConnies:
+				list.Add(new HolderMoveOption { accept = true, label = $"Launch it at {lien.Venue}, on Connie's night",
+					subLabel = $"Your other acts can play his room for the rest of {LienToday.year}, starting now. He'll count it as a favour." });
+				list.Add(new HolderMoveOption { label = "Tell him you'll launch it your own way",
+					subLabel = "His room stays shut to your other acts until her record ships. He'll remember you said no." });
+				break;
 			case LienHolder.Sawyer:
 				list.Add(new HolderMoveOption { accept = true, label = $"Launch it at {lien.Venue}, with Connie on the bill",
 					subLabel = $"Dee-Dee waives his rule for {LienToday.year}: your acts can play his room this year before Connie has a record out. " +
@@ -333,7 +348,9 @@ public partial class PlayerDesk {
 			switch (lien.Holder) {
 				case LienHolder.Sawyer:
 					lien.SawyerLaunchYear = today.year;
-					message = $"Dee-Dee shakes your hand like he's won it. The launch is at {lien.Venue}, and Connie's on the bill. " +
+					message = MoveIsConnies
+						? $"Dee-Dee shakes your hand like he's won it. The launch is at {lien.Venue}, and it's Connie's night. \"Wear a tie, kid.\""
+						: $"Dee-Dee shakes your hand like he's won it. The launch is at {lien.Venue}, and Connie's on the bill. " +
 						$"\"Her record's out inside {SawyerPromiseWeeks} weeks of yours, kid. You said so.\"";
 					break;
 				case LienHolder.Kubiak:
@@ -386,6 +403,7 @@ public partial class PlayerDesk {
 				lien.MoveDays = 0;
 				return $"You ask the plant man to put the run back on its own date. He looks at you like you've lost your mind. That's {Plural.Of(days, "day")} you've given back.";
 			}
+			case LienHolder.Sawyer when MoveIsConnies: return "Dee-Dee laughs, but not long. \"Your way. It's her record, kid. Don't drop it.\"";
 			case LienHolder.Sawyer: return "Dee-Dee laughs, but not long. \"Your way. Sure, kid.\" His room stays shut to your acts until Connie has a record out.";
 			case LienHolder.Winters:
 				if (lapsed) return "";
@@ -518,9 +536,9 @@ public partial class PlayerDesk {
 	internal void DeliverArrivedPressingsForChecks(GameDate date) => DeliverArrivedPressings(date);
 
 	/// <summary>Checks only: put a first single (with a flip, if given) at the plant as OrderPressing would, without a studio.</summary>
-	internal PressOrder PressFirstSingleForChecks(string recordId, int quantity, float cost, GameDate today, GameDate arrives, Record flip = null) {
+	internal PressOrder PressFirstSingleForChecks(string recordId, int quantity, float cost, GameDate today, GameDate arrives, Record flip = null, string artistId = null) {
 		// An assembled single's masters stay on the shelf until it ships, which is where its title is read from.
-		var master = new Master { Record = new Record { recordId = recordId, title = "Pink Pedal Pushers" }, SongTitle = "Pink Pedal Pushers", Scheduled = true };
+		var master = new Master { Record = new Record { recordId = recordId, title = "Pink Pedal Pushers", artistId = artistId }, SongTitle = "Pink Pedal Pushers", Scheduled = true };
 		var bside = flip == null ? null : new Master { Record = flip, SongTitle = flip.title, Scheduled = true };
 		masters.Add(master);
 		if (bside != null) masters.Add(bside);

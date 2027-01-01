@@ -214,13 +214,13 @@ public partial class PlayerDeskPanel {
 		list.AddThemeConstantOverride("separation", 7);
 		setlist.AddChild(list);
 		list.AddChild(GigLabel("The set", PaperTheme.Lettering(LetteringStyle.Script), 27, new Color("7a2c22")));
-		foreach (var (song, original) in scene.Songs) {
+		foreach (var (song, original, tag) in scene.Songs) {
 			var row = new HBoxContainer();
 			row.AddThemeConstantOverride("separation", 16);
 			var songName = GigLabel(song, PaperTheme.Elite, 19, Ink);
 			songName.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 			row.AddChild(songName);
-			var source = GigLabel(original ? "ORIGINAL" : "COVER", PaperTheme.TypedBold, 13, original ? new Color("7a2c22") : new Color("5b4b35"));
+			var source = GigLabel(tag.ToUpperInvariant(), PaperTheme.TypedBold, 13, original ? new Color("7a2c22") : new Color("5b4b35"));
 			source.AutowrapMode = TextServer.AutowrapMode.Off;
 			row.AddChild(source);
 			list.AddChild(row);
@@ -286,6 +286,7 @@ public partial class PlayerDeskPanel {
 		foreach (var option in talk.Options) {
 			var choice = SpokenLine("▸  " + option.Line);
 			choice.Disabled = !option.Enabled;
+			TagTalkAnswer(choice, option.Verb);
 			choice.TooltipText = option.Enabled ? option.Cost ?? "" : option.Why ?? "";
 			choice.AddThemeColorOverride("font_disabled_color", GigMuted);
 			if (option.Voice != ExecutiveVoice.None && option.Enabled)

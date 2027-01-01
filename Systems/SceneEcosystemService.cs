@@ -106,9 +106,8 @@ public static class SceneEcosystemService {
             message = "Existing engagements, shared personnel, guest travel or a recent move prevent relocation."; return false;
         }
         int year = TimeManager.Instance.CurrentDate.year;
-        GenreFamily family = GenreCatalog.Get(GenreCatalog.MapLegacy(act.primaryGenre, year)).Family;
         double baseline = SceneCityPlacement.Weight(from, act.primaryGenre, year);
-        if (!room.Families.Contains(family) || !GenreSupplyService.IsAvailableForNewSupply(act.primaryGenre, year) ||
+        if (!room.Plays(act.primaryGenre, year) || !GenreSupplyService.IsAvailableForNewSupply(act.primaryGenre, year) ||
             !(baseline > 0) || SceneCityPlacement.Weight(room.PlaceId, act.primaryGenre, year) / baseline < SceneDynamicsMobility.MinimumOpportunityRatio ||
             !ScenePlaceRegistry.TryDomesticRoadMiles(from, room.PlaceId, out double miles) || miles <= 0 || miles > SceneDynamicsMobility.MaximumRoadMiles) {
             message = "The destination needs suitable programming, a stronger genre opportunity and a feasible domestic route within 350 miles."; return false;
@@ -156,7 +155,7 @@ public static class SceneEcosystemService {
             double sourceOpportunity = a == null ? 0 : SceneCityPlacement.Weight(move.FromPlaceId, a.primaryGenre, date.year);
             bool suitable = a != null && destination != null && sourceOpportunity > 0 &&
                 GenreSupplyService.IsAvailableForNewSupply(a.primaryGenre, date.year) &&
-                destination.Families.Contains(GenreCatalog.Get(GenreCatalog.MapLegacy(a.primaryGenre, date.year)).Family) &&
+                destination.Plays(a.primaryGenre, date.year) &&
                 SceneCityPlacement.Weight(move.ToPlaceId, a.primaryGenre, date.year) / sourceOpportunity >= SceneDynamicsMobility.MinimumOpportunityRatio;
             bool valid = a != null && a.isActive && a.lifecycleStatus == ArtistLifecycleStatus.Active &&
                 (ChartManager.Instance.GetAllLabels().Any(l => l.labelId == move.SponsorId && l.IsActive) || PlayerDesk.Instance?.Label is { IsActive: true } player && player.labelId == move.SponsorId) &&
@@ -196,7 +195,6 @@ public static class SceneEcosystemService {
     public static int AiMoveAttempts { get; private set; }
     public static int AiMoves { get; private set; }
     public static void ResetDiagnostics() { AiPrograms = AiMoveAttempts = AiMoves = 0; }
-    private static GenreFamily FamilyOf(SimulatedArtist a, int year) => GenreCatalog.Get(GenreCatalog.MapLegacy(a.primaryGenre, year)).Family;
 
     /// <summary>Once a quarter, independent AI labels with acts in their home town may fund a program at the local room
     /// that programs those acts, then offer one out-of-town act on the roster a funded move there. The program and the
@@ -220,7 +218,7 @@ public static class SceneEcosystemService {
             if (local.Length < MinimumLocalActs) continue;
             var room = SceneRoomCatalog.ForPlace(scene)
                 .Where(r => r.IsPerformance && !HasUnexpiredProgram(r.Id, day))
-                .Select(r => (Room: r, Acts: local.Count(a => r.Families.Contains(FamilyOf(a, year)))))
+                .Select(r => (Room: r, Acts: local.Count(a => r.Plays(a.primaryGenre, year))))
                 .Where(x => x.Acts >= MinimumLocalActs)
                 .OrderByDescending(x => x.Acts).ThenBy(x => x.Room.Id, StringComparer.Ordinal).Select(x => x.Room).FirstOrDefault();
             if (room == null) continue;
@@ -231,7 +229,7 @@ public static class SceneEcosystemService {
             if (!LocalScenes.Relocation) continue;
             string programId = state.Programs[^1].Id;
             foreach (var act in acts.Where(a => LocalScenePersistenceService.SceneIdFor(a.geography?.basePlaceId) is string s && s != scene &&
-                    room.Families.Contains(FamilyOf(a, year)))
+                    room.Plays(a.primaryGenre, year))
                 .OrderBy(a => a.artistId, StringComparer.Ordinal).Take(AiMoveOffers)) {
                 AiMoveAttempts++;
                 if (ProposeMove(label, act.artistId, programId, out _)) { AiMoves++; break; }

@@ -53,10 +53,18 @@ public static class PolarActProfileDeriver {
 		}
 		var evolution = artist.evolution;
 		if (evolution?.recentProjectGenres != null && evolution.WindowLength > 0) {
-			var history = evolution.recentProjectGenres.Take(evolution.WindowLength).Select(table.Prior).ToArray();
+			// Match Average(float)'s double accumulator and the original project order on each axis.
+			int count = Math.Min(evolution.recentProjectGenres.Length, evolution.WindowLength);
+			if (count == 0) throw new InvalidOperationException("Project history is empty for a non-empty window.");
+			Span<double> totals = stackalloc double[SongProfile.IdentityCount];
+			totals.Clear();
+			for (int j = 0; j < count; j++) {
+				var identity = table.Prior(evolution.recentProjectGenres[j]).Identity;
+				for (int i = 0; i < totals.Length; i++) totals[i] += identity[i];
+			}
 			for (int i = 0; i < SongProfile.IdentityCount; i++) {
 				int axis = SongProfile.DemandCount + i;
-				p.axes[axis] = SongProfileDeriver.Lerp(p.axes[axis], history.Average(h => h.Identity[i]), table.N("historyIdentityBlend"));
+				p.axes[axis] = SongProfileDeriver.Lerp(p.axes[axis], (float)(totals[i] / count), table.N("historyIdentityBlend"));
 			}
 		}
 		// --group-writer-craft: the lead-weighted creativity, not the most creative member's.

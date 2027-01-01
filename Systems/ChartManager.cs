@@ -585,6 +585,7 @@ public partial class ChartManager : Node {
 		FanAttachment.Configure(SimulationArguments.Get());
 		RegionalGenreTaste.Configure(SimulationArguments.Get());
 		CityReach.Configure(SimulationArguments.Get());
+		StationTowns.Configure(SimulationArguments.Get());
 		StationRegionalSupport.Configure(SimulationArguments.Get());
 		StationPicks.Configure(SimulationArguments.Get());
 		RegionalFitExposure.Configure(SimulationArguments.Get());
@@ -711,6 +712,7 @@ public partial class ChartManager : Node {
         LocalSceneRoomService.EnsureCalendar(start);
 		StartupProfile.Mark("room-calendar");
 		MediaAtmosphereService.Initialize(start, this);
+		LocalSceneRoomService.CountOpeningFollowers();
 		AiRepertoireService.Reset();
 		// After the shortlist reset: the AI's opening release plan is made during setup, not on the first Friday.
 		CompetitorManager.Instance?.PlanOpeningProgrammes(start);
@@ -765,7 +767,7 @@ public partial class ChartManager : Node {
 	private void GenerateAILabelsIfNeeded() {
 		int targetLabels = 600;
 
-		if (aiLabels == null || aiLabels.Count < targetLabels - AILabelFactory.DeferredBritishCount) {
+		if (aiLabels == null || aiLabels.Count < targetLabels - AILabelFactory.DeferredHistoricalCount) {
 			if (NameGenerator.Instance == null) {
 				GD.PushWarning("ChartManager: NameGenerator not ready, using fallback names");
 			}
@@ -1328,7 +1330,6 @@ public partial class ChartManager : Node {
 		}
 
 		allRecords.Add(runtimeData);
-		recordsVersion++;
 		recordById[runtimeData.baseRecord.recordId] = runtimeData;
 		if (ActHistory.Enabled && record.artistId != null && (record.isPlayerOwned || IsGenreMarketV2Live))
 			ActHistory.Issue(ArtistManager.Instance?.GetArtist(record.artistId), record);
@@ -1733,43 +1734,11 @@ public partial class ChartManager : Node {
 					RecordRuntimeData record = allRecords[i];
 					if (record.baseRecord.format == ReleaseFormat.Album) rawAlbums.Add(record);
 				}
-				rawAlbums.Sort((a, b) => {
-					float pa = a.unitsThisWeek > 0 ? albumPointsCache[a] : -1f;
-					float pb = b.unitsThisWeek > 0 ? albumPointsCache[b] : -1f;
-					int cmp = pb.CompareTo(pa);
-					return cmp != 0 ? cmp : b.unitsThisWeek.CompareTo(a.unitsThisWeek);
-				});
-				int rank = 0;
-				for (int i = 0; i < rawAlbums.Count; i++) {
-					RecordRuntimeData record = rawAlbums[i];
-					record.albumRawRank = record.unitsThisWeek > 0 && ++rank <= albumChartSize ? rank : 0;
-				}
+				RankRawAlbums(rawAlbums, albumPointsCache, albumChartSize);
 			}
 		}
 		var albumRanking = albumRankingScratch;
-		albumRanking.Clear();
-		if (AlbumChartBlend.Enabled) {
-			for (int i = 0; i < allRecords.Count; i++) {
-				RecordRuntimeData record = allRecords[i];
-				if (record.baseRecord.format == ReleaseFormat.Album && record.unitsThisWeek > 0) albumRanking.Add(record);
-			}
-			albumRanking.Sort((a, b) => {
-				int cmp = b.albumChartBlend.CompareTo(a.albumChartBlend);
-				return cmp != 0 ? cmp : b.unitsThisWeek.CompareTo(a.unitsThisWeek);
-			});
-		} else {
-			for (int i = 0; i < allRecords.Count; i++) {
-				RecordRuntimeData record = allRecords[i];
-				if (record.baseRecord.format == ReleaseFormat.Album && record.unitsThisWeek > 0) {
-					albumRanking.Add(record);
-					albumPointsCache[record] = AlbumSimulator.CalculateChartPoints(record);
-				}
-			}
-			albumRanking.Sort((a, b) => {
-				int cmp = albumPointsCache[b].CompareTo(albumPointsCache[a]);
-				return cmp != 0 ? cmp : b.unitsThisWeek.CompareTo(a.unitsThisWeek);
-			});
-		}
+		BuildAlbumRanking(allRecords, albumRanking, albumPointsCache);
 		int albumTake = Math.Min(albumChartSize + BubblingUnderSize, albumRanking.Count);
 		var albumRankingList = new List<RecordRuntimeData>(albumTake);
 		for (int i = 0; i < albumTake; i++) albumRankingList.Add(albumRanking[i]);
@@ -1931,17 +1900,22 @@ public partial class ChartManager : Node {
 		var clearingProfileStart = SimulationPerformanceProfiler.Begin();
 		var summariesByRegion = summariesByRegionScratch;
 		summariesByRegion.Clear();
+		var unseasonalBaseByRegion = new Dictionary<string, int>(StringComparer.Ordinal);
+		float singleCapMult = MarketSeasonality.GetSingleCapacityMultiplier(year, month, triggerEvents);
+		float albumCapMult = MarketSeasonality.GetAlbumCapacityMultiplier(year, month, triggerEvents);
 		long nationalAlbumChannelCapacity = RecordClubChannel.HoldUnits ? NationalAlbumChannelCapacity(allRegions, year) : 0L;
 		// Stage A: retain the accepted common local clearing unchanged.
 		foreach (MarketRegion region in allRegions) {
 			List<MarketIntent> intents = intentsByRegion[region.regionId];
-			int baseCapacity = Mathf.Max(0, Mathf.RoundToInt(region.EconomicPopulation * 1_000_000f * region.GetBuyingPopulationPercentage()
+			int unseasonalBaseCapacity = Mathf.Max(0, Mathf.RoundToInt(region.EconomicPopulation * 1_000_000f * region.GetBuyingPopulationPercentage()
 				* WeeklyRegionalPurchaseCapacityMultiplier));
+			unseasonalBaseByRegion[region.regionId] = unseasonalBaseCapacity;
+			int baseCapacity = Mathf.Max(0, Mathf.RoundToInt(unseasonalBaseCapacity * singleCapMult));
 			float albumChannelMaturity = AlbumModel.GetRetailFulfillmentMaturity(year);
 			float albumEra = region.GetAlbumDemandEraProgress(year);
 			float albumChannelShare = albumChannelMaturity *
 				(AlbumChannelShareEraC0 + AlbumChannelShareEraC1 * albumEra + AlbumChannelShareEraC2 * albumEra * albumEra);
-			int albumChannelCapacity = Mathf.RoundToInt(baseCapacity * albumChannelShare);
+			int albumChannelCapacity = Mathf.RoundToInt(unseasonalBaseCapacity * albumChannelShare * albumCapMult);
 			if (RecordClubChannel.HoldUnits) albumChannelCapacity = RecordClubChannel.HeldAlbumChannelCapacity(albumChannelCapacity,
 				nationalAlbumChannelCapacity, year);
 			int capacity = baseCapacity + albumChannelCapacity;
@@ -2058,12 +2032,13 @@ public partial class ChartManager : Node {
 				}
 			}
 			// --lp-purse-adult-weight: the national LP purse, shared out by adult buyers instead of each region's singles purse.
+			// Read the unseasonal base capacity so album purses carry album seasonality (0.75-1.35), not single seasonality.
 			var adultPurses = RetailPurchaseEnvelope.AdultWeighted
-				? RetailPurchaseEnvelope.AdultWeightedBudgets(allRegions, region => summariesByRegion[region.regionId].BasePurchaseCapacity, year) : null;
+				? RetailPurchaseEnvelope.AdultWeightedBudgets(allRegions, region => unseasonalBaseByRegion[region.regionId], year) : null;
 			RackJobberChannel.ClearWeek(allRecords, allRegions, GetLabelById, currentChartWeek, year, month, triggerEvents,
 				(record, region) => pending[region].GetValueOrDefault(record),
-				region => adultPurses != null ? adultPurses[region]
-					: RetailPurchaseEnvelope.AlbumBudget(summariesByRegion[region].BasePurchaseCapacity, year), AllocateStoreCohort);
+				region => Mathf.RoundToInt((adultPurses != null ? adultPurses[region]
+					: RetailPurchaseEnvelope.AlbumBudget(unseasonalBaseByRegion[region], year)) * albumCapMult), AllocateStoreCohort);
 			foreach (var (region, intents) in intentsByRegion) {
 				var summary = summariesByRegion[region];
 				void RemoveStore(MarketIntent intent, int remove) {
@@ -2709,12 +2684,57 @@ public partial class ChartManager : Node {
 		return positions.TryGetValue(record, out int position) ? position : 0;
 	}
 
+	internal static float AlbumChartUnits(RecordRuntimeData record) =>
+		AlbumChartRacks.Enabled ? AlbumChartRacks.ChartUnits(record.unitsThisWeek, record.rackUnitsThisWeek) : record.unitsThisWeek;
+
+	internal static void RankRawAlbums(List<RecordRuntimeData> rawAlbums, Dictionary<RecordRuntimeData, float> pointsCache, int albumChartSize) {
+		rawAlbums.Sort((a, b) => {
+			float ua = AlbumChartUnits(a);
+			float ub = AlbumChartUnits(b);
+			float pa = ua > 0f ? pointsCache[a] : -1f;
+			float pb = ub > 0f ? pointsCache[b] : -1f;
+			int cmp = pb.CompareTo(pa);
+			return cmp != 0 ? cmp : ub.CompareTo(ua);
+		});
+		int rank = 0;
+		for (int i = 0; i < rawAlbums.Count; i++) {
+			RecordRuntimeData record = rawAlbums[i];
+			record.albumRawRank = AlbumChartUnits(record) > 0f && ++rank <= albumChartSize ? rank : 0;
+		}
+	}
+
+	internal static void BuildAlbumRanking(List<RecordRuntimeData> records, List<RecordRuntimeData> albumRanking,
+		Dictionary<RecordRuntimeData, float> pointsCache) {
+		albumRanking.Clear();
+		if (AlbumChartBlend.Enabled) {
+			for (int i = 0; i < records.Count; i++) {
+				RecordRuntimeData record = records[i];
+				if (record.baseRecord.format == ReleaseFormat.Album && AlbumChartUnits(record) > 0f) albumRanking.Add(record);
+			}
+			albumRanking.Sort((a, b) => {
+				int cmp = b.albumChartBlend.CompareTo(a.albumChartBlend);
+				return cmp != 0 ? cmp : AlbumChartUnits(b).CompareTo(AlbumChartUnits(a));
+			});
+		} else {
+			for (int i = 0; i < records.Count; i++) {
+				RecordRuntimeData record = records[i];
+				if (record.baseRecord.format == ReleaseFormat.Album && AlbumChartUnits(record) > 0f) {
+					albumRanking.Add(record);
+					pointsCache[record] = AlbumSimulator.CalculateChartPoints(record);
+				}
+			}
+			albumRanking.Sort((a, b) => {
+				int cmp = pointsCache[b].CompareTo(pointsCache[a]);
+				return cmp != 0 ? cmp : AlbumChartUnits(b).CompareTo(AlbumChartUnits(a));
+			});
+		}
+	}
+
 	/// <summary>--act-lp-audience-net-credit: this week's album chart points without the act-audience share of its units.</summary>
 	private static float ActNetAlbumPoints(RecordRuntimeData record) {
 		double audience = 0d;
 		foreach (var data in record.regionalData.Values) audience += data.unitsSoldThisWeek * (double)data.albumActAudienceShareThisWeek;
-		float chartUnits = AlbumChartRacks.Enabled ? AlbumChartRacks.ChartUnits(record.unitsThisWeek, record.rackUnitsThisWeek) : record.unitsThisWeek;
-		return ActLpAudience.NetPoints(AlbumSimulator.CalculateChartPoints(record), audience, chartUnits);
+		return ActLpAudience.NetPoints(AlbumSimulator.CalculateChartPoints(record), audience, AlbumChartUnits(record));
 	}
 
 	/// <summary>--act-lp-audience-net-credit: every LP's net album position this week (0 = off the chart for the act). Only
@@ -2894,6 +2914,10 @@ public partial class ChartManager : Node {
 							restockAmount = PhysicalPressingInventory.Ship(record, restockAmount, currentChartWeek);
 							if (captureBreakoutDiagnostic) data.breakoutAppliedRestock = restockAmount;
 						}
+						// The player's own houses reorder out of the office stock; what isn't there stays on backorder.
+						if (record.baseRecord.isPlayerOwned && PlayerDesk.Instance is { } desk &&
+							PlayerDesk.HouseDrawsOnStock(label, region.regionId, record.baseRecord.recordId))
+							restockAmount = desk.ShipToHouse(record.baseRecord.recordId, restockAmount);
 						if (restockLagged) AwayRestockLag.Order(data, restockAmount, currentChartWeek);
 						else {
 							data.unitsInStores += restockAmount;
@@ -2910,6 +2934,7 @@ public partial class ChartManager : Node {
 			}
 		}
 		RestockObserve.Flush();
+		PlayerDesk.Instance?.ReportHouseDraws();
 	}
 
 	/// <summary>
@@ -3398,6 +3423,9 @@ public partial class ChartManager : Node {
 
 			float evidence = CalculateBreakoutEvidence(volumeInput, velocityInput, sustainedInput,
 				audienceInput, mediaInput, genreFit, quality, unmetInput);
+			// A player's record nobody has sold here has nothing breaking out here, however much of it is on the air.
+			if (record.baseRecord.isPlayerOwned && !covered && PlayerDesk.Instance?.HasSoldInRegion(record, region.regionId) == false)
+				evidence = volumeInput = data.breakoutScore = data.peakBreakoutScore = 0f;
 			float response = evidence >= data.breakoutScore ? 0.48f : 0.28f;
 			data.breakoutScore = Mathf.Lerp(data.breakoutScore, evidence, response);
 			data.peakBreakoutScore = Mathf.Max(data.peakBreakoutScore, data.breakoutScore);
@@ -3623,37 +3651,20 @@ public partial class ChartManager : Node {
 				record.weeksOnChart++;
 			}
 
-			// Update peak - ONLY if actually on chart
-			if (newPosition > 0 && newPosition <= publishedChartSize) {
-				if (record.peakPosition == 0 || newPosition < record.peakPosition) {
-					record.peakPosition = newPosition;
-				}
-			}
+			int previousPeak = record.peakPosition;
+			if (previousPeak == 0 || newPosition < previousPeak) record.peakPosition = newPosition;
 
-			// Hit #1 for first time
-			if (newPosition == 1 && record.lastWeekPosition != 1) {
-				if (triggerEvents) {
+			// A single settles each radio milestone once, even across separate chart runs.
+			if (triggerEvents && format == ReleaseFormat.Single) {
+				if (newPosition == 1 && previousPeak != 1) {
 					OnRecordHitNumberOne?.Invoke(record);
-					// Settle break-claims (radio doc c): reward stations that broke this record early,
-					// from the regions, before it was validated. Candidacy/reputation only -- no chart effect.
 					stationNetwork?.CreditStationsOnChartEntry(record, currentChartWeek, isNumberOne: true);
 				}
-			}
-			// First time reaching the top 10 (the other settlement milestone -- not chart entry, too noisy).
-			if (triggerEvents && newPosition <= 10 && (record.lastWeekPosition == 0 || record.lastWeekPosition > 10)) {
-				stationNetwork?.CreditStationsOnChartEntry(record, currentChartWeek, isNumberOne: false);
+				if (newPosition <= 10 && (previousPeak == 0 || previousPeak > 10))
+					stationNetwork?.CreditStationsOnChartEntry(record, currentChartWeek, isNumberOne: false);
 			}
 
-			// Update peak
-			if (record.peakPosition == 0 || newPosition < record.peakPosition) {
-				record.peakPosition = newPosition;
-			}
-
-			if (newPosition <= 10) {
-				record.weeksInTopTen++;
-			} else {
-				record.weeksInTopTen = Mathf.Max(0, record.weeksInTopTen - 1);
-			}
+			if (newPosition <= 10) record.weeksInTopTen++;
 
 			// Movement indicators
 			if (record.lastWeekPosition > 0) {
@@ -3684,6 +3695,7 @@ public partial class ChartManager : Node {
 			record.currentPosition = 0;
 			record.isBullet = false;
 			record.isAnchor = true;
+			record.isFastestRiser = record.isSteepestFaller = false;
 			if (triggerEvents) OnRecordLeftChart?.Invoke(record);
 		}
 	}
@@ -3817,7 +3829,7 @@ public partial class ChartManager : Node {
 			for (int i = 0; i < recordsToRetire.Count; i++) retired.Add(recordsToRetire[i]);
 			allRecords.RemoveAll(retired.Contains);
 			retired.Clear();
-			recordsVersion++;
+			indexedRecords = null;
 		}
 
 		if (debugMode && recordsToRetire.Count > 0) {
@@ -3921,29 +3933,48 @@ public partial class ChartManager : Node {
 	private void RebuildRecordIndex() {
 		recordById.Clear();
 		foreach (RecordRuntimeData record in allRecords) recordById[record.baseRecord.recordId] = record;
-		recordsVersion++;
+		indexedRecords = null;
 	}
 
-	// The live records grouped by owning label, in allRecords order. Label-scoped questions (deal evidence, recent
-	// hits) used to copy and scan every live record per label. Rebuilt on the first read after any change to the
-	// set (or a transfer between labels, which must call NoteRecordOwnershipChanged).
-	private int recordsVersion, recordsByLabelVersion = -1;
+	// Additions during release processing only extend the groups. Retirement, restore, reordering,
+	// transfers and the temporary opening-week catalogues require a fresh pass in allRecords order.
+	private List<RecordRuntimeData> indexedRecords;
+	private int indexedCount;
 	private readonly Dictionary<string, List<RecordRuntimeData>> recordsByLabel = new(StringComparer.Ordinal);
-	public void NoteRecordOwnershipChanged() => recordsVersion++;
+	private readonly Dictionary<string, List<RecordRuntimeData>> recordsByArtist = new(StringComparer.Ordinal);
+	public void NoteRecordOwnershipChanged() => indexedRecords = null;
+
+	private void EnsureRecordGroups() {
+		if (!ReferenceEquals(indexedRecords, allRecords)) {
+			recordsByLabel.Clear();
+			recordsByArtist.Clear();
+			indexedRecords = allRecords;
+			indexedCount = 0;
+		}
+		for (; indexedCount < allRecords.Count; indexedCount++) {
+			var record = allRecords[indexedCount];
+			if (record?.baseRecord?.labelId is string label) {
+				if (!recordsByLabel.TryGetValue(label, out var group)) recordsByLabel.Add(label, group = new());
+				group.Add(record);
+			}
+			if (record?.baseRecord?.artistId is string artist) {
+				if (!recordsByArtist.TryGetValue(artist, out var group)) recordsByArtist.Add(artist, group = new());
+				group.Add(record);
+			}
+		}
+	}
+
+	/// <summary>Live records in release order, across all labels. Valid until the record set changes.</summary>
+	internal IReadOnlyList<RecordRuntimeData> GetRecordsForArtist(string artistId) {
+		if (artistId == null) return allRecords.Where(r => r?.baseRecord != null && r.baseRecord.artistId == null).ToList();
+		EnsureRecordGroups();
+		return recordsByArtist.TryGetValue(artistId, out var records) ? records : System.Array.Empty<RecordRuntimeData>();
+	}
 	/// <summary>The live records whose base record belongs to <paramref name="labelId"/>, in GetAllRecords order. Read-only;
 	/// valid until the record set changes. A null id gets GetAllRecords filtered to null owners.</summary>
 	public IReadOnlyList<RecordRuntimeData> GetRecordsForLabel(string labelId) {
 		if (labelId == null) return allRecords.Where(record => record?.baseRecord != null && record.baseRecord.labelId == null).ToList();
-		if (recordsByLabelVersion != recordsVersion) {
-			foreach (var list in recordsByLabel.Values) list.Clear();
-			foreach (RecordRuntimeData record in allRecords) {
-				string owner = record?.baseRecord?.labelId;
-				if (owner == null) continue;
-				if (!recordsByLabel.TryGetValue(owner, out var list)) recordsByLabel.Add(owner, list = new List<RecordRuntimeData>());
-				list.Add(record);
-			}
-			recordsByLabelVersion = recordsVersion;
-		}
+		EnsureRecordGroups();
 		return recordsByLabel.TryGetValue(labelId, out var records) ? records : (IReadOnlyList<RecordRuntimeData>)System.Array.Empty<RecordRuntimeData>();
 	}
 
@@ -4014,6 +4045,7 @@ public partial class ChartManager : Node {
 		w.RegionalSingleSellThrough = new Dictionary<string, float>(regionalSingleSellThrough);
 		w.RecordIdCounter = recordIdCounter;
 		w.CanonicalLiveIdentitiesApplied = canonicalLiveIdentitiesApplied;
+		w.HistoricalStationTowns = StationTowns.Active;
 	}
 
 	/// <summary>Rebuilds the AI record catalogue and chart runtime state in place. allRecords is mutated (not
@@ -4234,8 +4266,8 @@ public partial class ChartManager : Node {
 	internal long UncreditedLiveUnits(string artistId) {
 		if (string.IsNullOrEmpty(artistId)) return 0L;
 		long units = 0L;
-		foreach (RecordRuntimeData r in allRecords)
-			if (r.baseRecord?.artistId == artistId && !r.artistChartRunCompleted) units += Math.Max(0, r.totalUnitsSold);
+		foreach (RecordRuntimeData r in GetRecordsForArtist(artistId))
+			if (!r.artistChartRunCompleted) units += Math.Max(0, r.totalUnitsSold);
 		return units;
 	}
 
@@ -4351,6 +4383,8 @@ public partial class ChartManager : Node {
 	public float PayolaExposure(string labelId) => payolaLedger?.Exposure(labelId) ?? 0f;
 	/// <summary>Add to a label's payola trail from something that is not an arrangement (a payola jock's name, his fees).</summary>
 	public void AddPayolaExposure(string labelId, float amount) => payolaLedger?.AddExposure(labelId, amount);
+	/// <summary>Reduces a label's payola paper trail (e.g., tidying ledger entries during the 1960 hearings).</summary>
+	public void ReducePayolaExposure(string labelId, float amount) => payolaLedger?.ReduceExposure(labelId, amount);
 	public float PayolaStationHeat(string stationId) => payolaLedger?.StationHeat(stationId) ?? 0f;
 	/// <summary>Live payola arrangements (checks and readouts).</summary>
 	public System.Collections.Generic.IReadOnlyCollection<PayolaAction> PayolaActions =>
@@ -4422,8 +4456,8 @@ public partial class ChartManager : Node {
 	/// Returns records currently charting by a specific artist
 	/// </summary>
 	public List<RecordRuntimeData> GetArtistChartingRecords(string artistId) {
-		return allRecords
-			.Where(r => r.baseRecord.artistId == artistId && r.currentPosition > 0)
+		return GetRecordsForArtist(artistId)
+			.Where(r => r.currentPosition > 0)
 			.OrderBy(r => r.currentPosition)
 			.ToList();
 	}
@@ -4432,8 +4466,7 @@ public partial class ChartManager : Node {
 	/// Returns total sales for an artist across all their records
 	/// </summary>
 	public int GetArtistTotalSales(string artistId) {
-		return allRecords
-			.Where(r => r.baseRecord.artistId == artistId)
+		return GetRecordsForArtist(artistId)
 			.Sum(r => r.totalUnitsSold);
 	}
 

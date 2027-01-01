@@ -17,7 +17,14 @@ public static class ScoutingCredibleOffersChecks {
             SceneRecruitmentService.Explain(l, act, week).Eligible && l.CurrentRosterSize < l.maxRosterSize)
             .OrderBy(l => l.labelId, StringComparer.Ordinal).Take(5).ToList();
         foreach (var l in reachable) { l.operatingRosterTarget = l.CurrentRosterSize + 1; l.preferredGenres = new[] { act.primaryGenre }; l.cashReserves += 200000f; }
-        var richest = reachable.OrderByDescending(l => l.CalculateManagerAdjustedAdvance(act)).ThenBy(l => l.labelId, StringComparer.Ordinal).FirstOrDefault();
+        // Several pay the same, so of those take the one that can do most for what this act cares about. By name alone it was
+        // Atlantic, out of town and no better for the act than the player, and no paper the act would sign lost to it.
+        var cares = PlayerDesk.Instance.ReadContractOutlook(act, renewal: false).Priorities;
+        float Pull(AILabel l) {
+            var can = PlayerDesk.CapabilitiesOf(l, act, week, l.GetProductionCost(), PlayerDesk.CredibilityOf(l, 0));
+            return cares.Sum(c => c.Value * can[c.Key]);
+        }
+        var richest = reachable.OrderByDescending(l => l.CalculateManagerAdjustedAdvance(act)).ThenByDescending(Pull).ThenBy(l => l.labelId, StringComparer.Ordinal).FirstOrDefault();
         return richest == null ? null : RosterManager.Instance.FindRivalToPlayer(act, TimeManager.Instance.CurrentDate, richest.labelId);
     }
 

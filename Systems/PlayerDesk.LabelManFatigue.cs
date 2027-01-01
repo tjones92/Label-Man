@@ -12,6 +12,7 @@ public sealed class LabelManFatigueSaveData {
 	public int[] RecentFinishMinutes { get; set; }
 	public ExecutiveVoice QuietVoice { get; set; }
 	public int? WakeMinute { get; set; }
+	public bool SleptAtMotel { get; set; }
 }
 
 public partial class PlayerDesk {
@@ -23,10 +24,17 @@ public partial class PlayerDesk {
 	private int? fatigueLastDayEnd;
 	private readonly List<int> fatigueRecentFinishes = new(FinishHistoryDays);
 	private int? fatigueWakeMinute;
+	private bool fatigueSleptAtMotel;
+	/// <summary>A cheap motel bed: two hours less rest than your own, and never better than worn in the morning.</summary>
+	private const int MotelRestLostMinutes = 2 * 60, MotelOwedFloorMinutes = 3 * 60;
+	private bool SleepsAtMotel => !AtHome && !onOvernightBus;
+	private int AfterTheMotel(int owed) => SleepsAtMotel
+		? Math.Min(MaxFatigueMinutes, Math.Max(MotelOwedFloorMinutes, owed + MotelRestLostMinutes)) : owed;
 	internal bool ShowsFatigue => fatigueEnabled && Label != null && !IsGameOver;
 	internal int FatigueWakeMinute => fatigueWakeMinute ?? (TimeManager.Instance?.WorkdayStartHour ?? 9) * 60;
 
 	internal string FatigueMorningLine => !ShowsFatigue ? null : FatigueState switch {
+		LabelManFatigueState.Worn when fatigueSleptAtMotel => "The motel mattress sagged and trucks ran all night. You're not at your best.",
 		LabelManFatigueState.Worn when fatigueLastDayEnd == null && TimeManager.Instance?.CurrentDate == GameDate.StartDate
 			=> "Last night's still in your head. The coffee can only do so much.",
 		LabelManFatigueState.Worn => "Yesterday's still in your head. Give yourself a quiet evening.",
@@ -41,7 +49,7 @@ public partial class PlayerDesk {
 			why += $" You finished at {ClockText(lastEnd)} yesterday.";
 		var clock = TimeManager.Instance;
 		int regularEnd = clock.RegularWorkdayEndHour * 60;
-		int overtimeEnd = clock.HardStopHour * 60;
+		int overtimeEnd = clock.NightStartHour * 60;
 		int lateNights = fatigueRecentFinishes.Count(end => end > overtimeEnd);
 		int overtimeEvenings = fatigueRecentFinishes.Count(end => end > regularEnd && end <= overtimeEnd);
 		if (lateNights + overtimeEvenings > 0) {
@@ -66,8 +74,8 @@ public partial class PlayerDesk {
 	}
 
 	private LabelManFatigueState ProjectedFatigue(int endMinute, int extraOwedMinutes = 0) =>
-		FatigueBand(DebtAfterRecovery(endMinute, fatigueSpentToday + endMinute - NowMinute,
-			DebtAfterWork(NowMinute, endMinute, extraOwedMinutes)));
+		FatigueBand(AfterTheMotel(DebtAfterRecovery(endMinute, fatigueSpentToday + endMinute - NowMinute,
+			DebtAfterWork(NowMinute, endMinute, extraOwedMinutes))));
 
 	/// <summary>The waking state for the entire working day.</summary>
 	public LabelManFatigueState FatigueState { get; private set; }
@@ -105,7 +113,7 @@ public partial class PlayerDesk {
 	private int DebtAfterWork(int fromMinute, int toMinute, int extraOwedMinutes = 0) {
 		var clock = TimeManager.Instance;
 		int regularEnd = clock.RegularWorkdayEndHour * 60;
-		int overtimeEnd = clock.HardStopHour * 60;
+		int overtimeEnd = clock.NightStartHour * 60;
 		int overtime = Math.Max(0, Math.Min(toMinute, overtimeEnd) - Math.Max(fromMinute, regularEnd));
 		int night = Math.Max(0, toMinute - Math.Max(fromMinute, overtimeEnd));
 		return Math.Min(MaxFatigueMinutes, FatigueOwedMinutes + overtime + 2 * night + extraOwedMinutes);
@@ -130,7 +138,8 @@ public partial class PlayerDesk {
 
 	private int RecoverFatigue(int endedMinute, int usualWakeMinute) {
 		if (Label == null || IsGameOver) return usualWakeMinute;
-		FatigueOwedMinutes = DebtAfterRecovery(endedMinute, fatigueSpentToday, FatigueOwedMinutes);
+		FatigueOwedMinutes = AfterTheMotel(DebtAfterRecovery(endedMinute, fatigueSpentToday, FatigueOwedMinutes));
+		fatigueSleptAtMotel = SleepsAtMotel;
 		fatigueLastDayEnd = endedMinute;
 		if (fatigueRecentFinishes.Count == FinishHistoryDays) fatigueRecentFinishes.RemoveAt(0);
 		fatigueRecentFinishes.Add(endedMinute);
@@ -162,6 +171,7 @@ public partial class PlayerDesk {
 		fatigueLastDayEnd = null;
 		fatigueRecentFinishes.Clear();
 		fatigueWakeMinute = null;
+		fatigueSleptAtMotel = false;
 	}
 
 	private LabelManFatigueSaveData CaptureFatigue() => fatigueEnabled ? new() {
@@ -171,7 +181,8 @@ public partial class PlayerDesk {
 		LastDayEndMinute = fatigueLastDayEnd,
 		RecentFinishMinutes = fatigueRecentFinishes.ToArray(),
 		QuietVoice = FatigueQuietVoice,
-		WakeMinute = fatigueWakeMinute
+		WakeMinute = fatigueWakeMinute,
+		SleptAtMotel = fatigueSleptAtMotel
 	} : null;
 
 	private void RestoreFatigue(LabelManFatigueSaveData data) {
@@ -189,6 +200,7 @@ public partial class PlayerDesk {
 		else if (fatigueLastDayEnd is int lastEnd)
 			fatigueRecentFinishes.Add(lastEnd);
 		fatigueWakeMinute = data?.WakeMinute;
+		fatigueSleptAtMotel = data?.SleptAtMotel ?? false;
 		if (fatigueWakeMinute == null && data?.LastDayEndMinute != null)
 			fatigueWakeMinute = Math.Max((TimeManager.Instance?.WorkdayStartHour ?? 9) * 60, NowMinute - fatigueSpentToday);
 	}

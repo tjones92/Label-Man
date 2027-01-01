@@ -13,7 +13,8 @@ public static class SceneRoomPrewarmChecks {
         int checks = 0;
         void Check(bool ok, string why) { if (!ok) throw new InvalidOperationException("SCENE_ROOM_PREWARM_CHECK_FAILED: " + why); checks++; }
         string Json(object value) => JsonSerializer.Serialize(value, SaveGameService.TestJsonOptions);
-        string[] args = OS.GetCmdlineUserArgs();
+        // The resolved arguments: the raw command line leaves out the profile, and would switch every default scene rule off halfway through.
+        string[] args = SimulationArguments.Get().Where(a => !a.StartsWith("--enable-", StringComparison.Ordinal)).ToArray();
         // The prewarm is on by default, so the control world is created with the explicit off flag.
         string[] defaults = args.Where(a => a != "--disable-scene-room-prewarm").ToArray();
         var date = TimeManager.Instance.CurrentDate;
@@ -26,6 +27,10 @@ public static class SceneRoomPrewarmChecks {
             a.artistId, a.reputation, a.momentum, a.careerState, a.labelId, a.prospectMarketStatus, a.isActive,
             Members = a.members.Select(m => new { m.personId, m.fatigue, m.technicalSkill, m.lifeState }) }));
         if (!PlayerDesk.Instance.FoundLabel("Prewarm Check", "nashville", out string founded)) throw new InvalidOperationException(founded);
+        // Booked again now that there is a player's label: clubs open later for a player (HasNightHours), and the world's own first
+        // calendar was booked before there was one. The pre-roll must not move this one.
+        RestoreRooms(new SceneRoomSaveData());
+        LocalSceneRoomService.EnsureCalendar(date);
         var control = Snapshot();
         string facts = ActFacts();
         try {
@@ -60,7 +65,7 @@ public static class SceneRoomPrewarmChecks {
                 "no bills, engagements, pay, hours, house-band standing or completed performances carry");
             Check(warmed.Standing.All(s => SceneRoomCatalog.Get(s.RoomId)?.IsPerformance == true), "only performance rooms build standing");
             Check(warmed.Standing.All(s => am.GetArtist(s.ArtistId) is { } a && a.formedYear <= 1959), "no act plays a year before it formed");
-            Check(warmed.Standing.All(s => SceneRoomCatalog.Get(s.RoomId).Families.Contains(GenreCatalog.Get(GenreCatalog.MapLegacy(am.GetArtist(s.ArtistId).primaryGenre, 1960)).Family)),
+            Check(warmed.Standing.All(s => SceneRoomCatalog.Get(s.RoomId).Plays(am.GetArtist(s.ArtistId).primaryGenre, 1960)),
                 "history follows the rooms' own programming");
             int maxNights = SceneRoomCatalog.All.Max(r => Math.Max(r.Nights.Count, 5));
             Check(warmed.Standing.All(s => s.PriorShows <= 52 * maxNights), "no more shows than nights the room was open");
@@ -69,6 +74,13 @@ public static class SceneRoomPrewarmChecks {
             // 3. The live calendar is the control's, bill for bill: history is not a live draw and no engagement carries.
             LocalSceneRoomService.EnsureCalendar(date);
             var live = Snapshot();
+            if (Json(live.Bills) != Json(control.Bills)) {
+                var pairs = live.Bills.Zip(control.Bills).Where(p => Json(p.First) != Json(p.Second)).ToList();
+                GD.Print($"PREWARM bills {live.Bills.Count}/{control.Bills.Count} differ={pairs.Count}");
+                foreach (var (l, c) in pairs.Take(2)) GD.Print($"  live    {Json(l)}\n  control {Json(c)}");
+            }
+            if (Json(live.Engagements) != Json(control.Engagements)) GD.Print($"PREWARM engagements differ {live.Engagements.Count}/{control.Engagements.Count}");
+            if (Json(live.Work) != Json(control.Work)) GD.Print($"PREWARM work differs {live.Work.Count}/{control.Work.Count}");
             Check(Json(live.Bills) == Json(control.Bills) && Json(live.Engagements) == Json(control.Engagements) && Json(live.Work) == Json(control.Work),
                 "the opening calendar, audiences, engagements and work accounts match the control exactly");
             Check(live.Standing.Count == warmed.Standing.Count && live.PriorWeeks == 52, "the live calendar keeps the history");
