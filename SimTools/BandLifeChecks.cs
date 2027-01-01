@@ -31,10 +31,66 @@ public static class BandLifeChecks {
 			SoloGateFame();
 			OpeningLeavingClause();
 			ServiceDeathChecks();
+			LineUpsAreTrue();
 		} finally {
 			BandLife.RestoreSwitches(saved);
 		}
 		GD.Print("BANDLIFE_CHECKS_COMPLETE");
+	}
+
+	/// <summary>Who plays in a jazz band, who may replace whom, and that an act staffed from the pool is named for its people.</summary>
+	private static void LineUpsAreTrue() {
+		// Jazz: every generated line-up, every draw. No second pianist or trumpeter, and no trumpet over bass and drums alone.
+		var leads = new[] { MusicianRole.Saxophone, MusicianRole.Trumpet, MusicianRole.Piano };
+		bool clash = false;
+		for (int i = 0; i < 4000; i++) {
+			var others = GroupComposition.Band(Genre.Jazz, salt => BandLife.Unit($"jazz-probe|{i}|{salt}")).Skip(1).Select(s => s.Role).ToList();
+			MusicianRole lead = ArtistManager.JazzLead(others, leads, BandLife.Unit($"jazz-probe|{i}|lead"));
+			clash |= lead != MusicianRole.Saxophone && others.Contains(lead) || lead == MusicianRole.Trumpet && others.Count == 2;
+		}
+		Check(!clash, "jazz: no band has two pianists or two trumpeters, or a trumpet over bass and drums alone");
+
+		var saved = BandLife.CaptureSwitches();
+		var added = new List<string>();
+		try {
+			BandLife.ConfigureForProbe(cowritingOn: true, axesOn: true, observeOn: false, scope: LineupChurnScope.World);
+			var groups = ArtistManager.GenerateRuntimeArtistsForProbe(1961, 7711, 1500).Where(a => ArtistManager.IsGroupAct(a) && a.members.Count >= 2).ToList();
+			int acts = 0, wrongSex = 0, staleName = 0, staleTie = 0, shown = 0, duos = 0;
+			for (int i = 0; i + 1 < groups.Count; i += 2) {
+				SimulatedArtist fresh = groups[i], donor = groups[i + 1];
+				foreach (Musician m in donor.members) {
+					m.isActive = false;
+					PersonPool.Add(new PooledPerson { person = m, lastArtistId = donor.artistId, lastGenre = fresh.primaryGenre, homeRegion = fresh.homeRegion });
+					added.Add(m.personId);
+				}
+				var before = fresh.members.ToList(); string name = fresh.stageName;
+				if (!BandLifeService.TryRecombine(fresh, 1961)) continue;
+				acts++; if (fresh.type == ArtistType.Duo) duos++;
+				var gone = before.Where(m => !fresh.members.Contains(m)).ToList();
+				for (int k = 0; k < before.Count; k++) if (before[k].isMale != fresh.members[k].isMale) wrongSex++;
+				if (fresh.stageName == name || gone.Any(m => fresh.stageName.Contains(m.FullName))) staleName++;
+				if (gone.Any(m => fresh.relations?.Any(e => e.Involves(m.personId)) == true)) staleTie++;
+				if (shown++ < 12) GD.Print($"  {fresh.type} {name} -> {fresh.stageName}: {string.Join(", ", fresh.members.Select(m => m.FullName))}");
+			}
+			Check(acts >= 40 && duos >= 2, $"recombined acts to read ({acts}, {duos} duos)");
+			Check(wrongSex == 0, "recombined: every place goes to someone of the sex it was made for");
+			Check(staleName == 0, "recombined: the act is named after the swap, and for nobody who isn't in it");
+			Check(staleTie == 0, "recombined: no ties to people who never joined");
+
+			// Replacements from the pool: same sex as the one who left, and seldom across the colour line.
+			int found = 0, wrong = 0, crossed = 0;
+			foreach (SimulatedArtist a in groups.Where((_, i) => i % 2 == 0)) {
+				Musician leaver = a.members[^1];
+				if (BandLifeService.FindPoolReplacement(a, leaver.primaryRole, leaver.isLeadVocalist, 1961, leaver.isMale) is not { } hire) continue;
+				found++; if (hire.person.isMale != leaver.isMale) wrong++;
+				if (People.BackgroundOf(a) is { } shared && People.BackgroundOf(hire.person) is { } own && (shared == "black") != (own == "black")) crossed++;
+			}
+			Check(found >= 50 && wrong == 0, $"replacements are of the leaver's sex ({found} found)");
+			Check(crossed < found * .2f, $"replacements seldom cross the colour line ({crossed} of {found})");
+		} finally {
+			foreach (string id in added) PersonPool.Take(id);
+			BandLife.RestoreSwitches(saved);
+		}
 	}
 
 	/// <summary>Phases 4c-7 (§14): the invariants each phase is built on, checked on real objects.</summary>

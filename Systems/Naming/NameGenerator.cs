@@ -144,14 +144,15 @@ public partial class NameGenerator : Node {
 	/// every claim the wording makes (Trio, Brothers, "and His Orchestra", "X and the Ys") is true of
 	/// the lineup -- see Systems/Naming/Core/Lineup.cs. Without it the name is drawn blind, as before.
 	/// </param>
+	/// <param name="rng">The caller's own keyed stream, or null for the act stream.</param>
 	public string GenerateArtistName(Genre genre, int year, ArtistType artistType,
-									 string regionId = null, LabelArchetype? labelStyle = null, Lineup lineup = null) {
+									 string regionId = null, LabelArchetype? labelStyle = null, Lineup lineup = null, IRandom rng = null) {
 		// Callers must gate on IsReady() rather than relying on this fallback: it is the one
 		// path in the act-naming family that touches the global stream, and ArtistManager's
 		// population path cannot afford a draw from it.
 		if (_engine == null) return $"Artist {GameRandom.Randi()}";
 		// Near-duplicates are policed per genre, exact duplicates across all genres (ActNaming).
-		return _acts.GenerateActName(genre, year, artistType, lineup, _actRng, regionId, labelStyle?.ToString());
+		return _acts.GenerateActName(genre, year, artistType, lineup, rng ?? _actRng, regionId, labelStyle?.ToString());
 	}
 
 	/// <summary>Turn the act into a family act (shared surname) at the period's genre odds; the caller
