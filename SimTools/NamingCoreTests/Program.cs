@@ -603,6 +603,12 @@ public static class Program {
 			var vocal = Enumerable.Range(0, 300).Select(_ => GroupComposition.VocalGroupWomen(g, false, u)).ToList();
 			True($"{g} vocal groups are mostly one sex", vocal.Count(v => v.Distinct().Count() == 1) > 135 && vocal.All(v => v.Count is >= 3 and <= 6));
 		}
+		foreach (int y in new[] { 1960, 1963, 1969 }) foreach (Genre g in Enum.GetValues(typeof(Genre))) {
+			var bands = Enumerable.Range(0, 200).Select(_ => GroupComposition.Band(g, u, y)).ToList();
+			True($"{g} bands of {y} are three to eight people with one lead voice at most", bands.All(b => b.Count is >= 3 and <= 8 && b.Skip(1).All(s => !s.Lead)));
+		}
+		float Organ(int y) => Enumerable.Range(0, 2000).Count(_ => GroupComposition.Band(Genre.TeenPop, u, y).Any(s => s.Role == MusicianRole.Organ)) / 2000f;
+		True("the combo organ arrives in the sixties", Organ(1960) < .12f && Organ(1966) > .2f);
 		True("a girl group is all women", Enumerable.Range(0, 100).All(_ => GroupComposition.VocalGroupWomen(Genre.TeenPop, true, u).All(x => x)));
 		var duos = Enumerable.Range(0, 1000).Select(_ => GroupComposition.DuoWomen(Genre.TeenPop, u)).ToList();
 		True("two women are the rarest duo", duos.Count(d => d.First && d.Second) < 160 && duos.Count(d => d.First != d.Second) > 350);

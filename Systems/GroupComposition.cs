@@ -23,6 +23,7 @@ public static class GroupComposition {
 	private static readonly (string Parts, float Weight)[]
 		Beat = L(("VGBD", 42), ("VGRBD", 36), ("VGOBD", 14), ("VGSBD", 4), ("VBD", 4)),                       // Searchers, Hollies, Animals, Dave Clark Five
 		RockAndRoll = L(("VGBD", 28), ("VGRBD", 20), ("VGSBD", 22), ("VPGBD", 12), ("VGPSBD", 10), ("VBD", 8)), // Crickets, Hurricanes, Comets
+		RockAndRollByYear = L(("VGBD", 28), ("VGRBD", 20), ("VGSBD", 22), ("VPGBD", 12), ("VGPSBD", 10), ("VGOBD", 18), ("VBD", 8)),
 		Garage = L(("VGBD", 28), ("VGOBD", 32), ("VGRBD", 26), ("VGROBD", 9), ("VBD", 5)),                      // Sonics, Mysterians, Raiders
 		Surf = L(("VGRBD", 36), ("VGBD", 30), ("VGSBD", 16), ("VGRSBD", 14), ("VBD", 4)),                       // Surfaris, Ventures, Beach Boys
 		Folk = L(("VRB", 34), ("VRX", 16), ("VRRB", 28), ("VXRB", 10), ("VRRXB", 7), ("VXXRRB", 3), ("VXXRRXB", 2)), // Kingston Trio, Peter Paul & Mary, Brothers Four, Minstrels
@@ -149,9 +150,52 @@ public static class GroupComposition {
 	};
 
 	/// <summary>The line-up of a new band. The first seat leads it; no seat is a lead voice in a band that only plays.</summary>
-	public static List<Seat> Band(Genre genre, Func<string, float> unit) {
-		return Seats(Pick(BandTable(genre), unit("line-up")), genre, unit);
+	/// <param name="year">--period-line-ups: the year the band forms. Null keeps one table for the decade, always with a singer
+	/// where the table has one.</param>
+	public static List<Seat> Band(Genre genre, Func<string, float> unit, int? year = null) {
+		if (year is not { } y) return Seats(Pick(BandTable(genre), unit("line-up")), genre, unit);
+		var table = genre == Genre.RockAndRoll ? RockAndRollByYear : BandTable(genre);
+		string parts = Pick(table.Select(x => (x.Parts, x.Weight * InSeason(x.Parts, genre, y))).ToArray(), unit("line-up"));
+		if (unit("only-plays") < OnlyPlays(genre, y)) parts = WithoutSinger(parts, unit("front-part"));
+		return Seats(parts, genre, unit);
 	}
+
+	private static float ByYear(int year, params float[] from1960) => from1960[Math.Clamp(year - 1960, 0, from1960.Length - 1)];
+
+	/// <summary>How common a line-up was in its year against its place in the decade's table. The Vox and Farfisa combo organs came
+	/// in from 1962 (a Hammond was already at home in R&amp;B and church), and guitars pushed the saxophone and piano out of rock and roll.</summary>
+	private static float InSeason(string parts, Genre genre, int year) {
+		float w = 1f;
+		if (parts.Contains('O')) w *= genre switch {
+			Genre.Soul or Genre.RnB or Genre.Motown or Genre.Funk or Genre.Gospel => ByYear(year, .6f, .7f, .85f, 1f),
+			Genre.Jazz or Genre.Ska or Genre.Rocksteady or Genre.Reggae or Genre.Boogaloo => 1f,
+			_ => ByYear(year, .2f, .3f, .5f, .7f, .9f, 1f)
+		};
+		if (genre == Genre.RockAndRoll && (parts.Contains('S') || parts.Contains('P'))) w *= ByYear(year, 1f, .95f, .85f, .7f, .5f, .35f);
+		return w;
+	}
+
+	/// <summary>Bands with no singer: the Ventures, the Chantays and Dick Dale's rivals; Johnny and the Hurricanes, the Fireballs.</summary>
+	private static float OnlyPlays(Genre genre, int year) => genre switch {
+		Genre.SurfRock => ByYear(year, .6f, .6f, .55f, .5f, .35f, .2f),
+		Genre.RockAndRoll => ByYear(year, .24f, .22f, .18f, .14f, .08f, .05f),
+		_ => 0f
+	};
+
+	// The guitar carries the tune, or half the time the saxophone where there is one.
+	private static string WithoutSinger(string parts, float unit) {
+		string rest = parts.Replace("V", "");
+		if (!rest.Contains('G')) rest = "G" + rest;
+		char front = rest.Contains('S') && unit < .5f ? 'S' : 'G';
+		return front + rest.Remove(rest.IndexOf(front), 1);
+	}
+
+	/// <summary>How often a woman leads a vocal group of men and women: Ruby and the Romantics, the Exciters, the Orlons, Gladys
+	/// Knight against the Platters and the Skyliners.</summary>
+	public static float WomanLeads(Genre g) => g switch {
+		Genre.DooWop => .35f, Genre.TeenPop or Genre.RnB or Genre.Soul or Genre.Motown or Genre.Funk => .65f, Genre.Gospel => .6f,
+		Genre.Country or Genre.TraditionalPop or Genre.EasyListening => .4f, _ => .5f
+	};
 
 	private static List<Seat> Seats(string parts, Genre genre, Func<string, float> unit) {
 		bool womanFronts = unit("front") < WomanFronts(genre);

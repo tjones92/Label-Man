@@ -2095,6 +2095,7 @@ public static class BandLifeService {
 	/// <param name="isMale">The sex of the person being replaced, so a Brothers act stays one; null for anyone.</param>
 	public static PooledPerson FindPoolReplacement(SimulatedArtist a, MusicianRole role, bool lead, int year, bool? isMale = null) {
 		string background = People.BackgroundOf(a);
+		int? bandAge = PeriodLineUps.Enabled ? PeriodLineUps.BandAge(a, year) : null;
 		// Highest score, ties to the lowest person id. Ordered() is already in person-id order, so the first
 		// maximum is the element the former OrderByDescending(score).ThenBy(id).First() returned, without sorting.
 		PooledPerson best = null;
@@ -2104,7 +2105,7 @@ public static class BandLifeService {
 				(isMale == null || p.person.isMale == isMale) && FitsBackground(p.person, background, a.artistId, year))
 			.Select(p => (p, score: RoleMatch(role, lead, p.person) + (p.homeRegion == a.homeRegion ? 1f : 0f) +
 				ContactNetworkService.HiringScore(p.person, a) +
-				SceneMatch(p.lastGenre, a.primaryGenre) + (p.person.GetAge(year) <= 35 ? 0.5f : 0f) + p.person.technicalSkill))
+				SceneMatch(p.lastGenre, a.primaryGenre) + (p.person.GetAge(year) <= 35 ? 0.5f : 0f) + p.person.technicalSkill - PeriodLineUps.AgeGap(p.person.GetAge(year), bandAge)))
 			.Where(x => RoleMatch(role, lead, x.p.person) >= 2f))
 			if (best == null || Comparer<float>.Default.Compare(x.score, bestScore) > 0) { best = x.p; bestScore = x.score; }
 		return best;
@@ -2132,7 +2133,10 @@ public static class BandLifeService {
 	public static Musician GenerateKeyedPerson(SimulatedArtist a, MusicianRole role, bool isMale, int year, string key) {
 		string id = ArtistManager.Instance.NextMusicianId();
 		var name = People.Musician($"{BandLife.WorldSeed}|{key}", a.primaryGenre, a.geography?.basePlaceId ?? a.homeRegion, People.BackgroundOf(a), !isMale);
-		var m = new Musician(id, name.First, name.Last, isMale, Musician.BirthYearFor(id, 19 + (int)(BandLife.Unit(key + "|age") * 10f), year)) { background = name.Background };
+		int age = 19 + (int)(BandLife.Unit(key + "|age") * 10f);
+		// Somebody new to a band is about its age.
+		if (PeriodLineUps.Enabled && PeriodLineUps.BandAge(a, year) is { } around) age = Mathf.Clamp(around + (int)(BandLife.Unit(key + "|age") * 9f) - 4, 16, 50);
+		var m = new Musician(id, name.First, name.Last, isMale, Musician.BirthYearFor(id, age, year)) { background = name.Background };
 		float Stat(string k, float mean, float sd) => Mathf.Clamp(mean + sd * BandLife.Normal(key + "|" + k), 0f, 1f);
 		m.technicalSkill = Stat("tech", 0.48f, 0.18f);
 		m.creativity = Stat("cre", 0.40f, 0.22f);
@@ -2345,8 +2349,9 @@ public static class BandLifeService {
 		if (!BandLife.WorldChurn || fresh == null || !ArtistManager.IsGroupAct(fresh) || fresh.members.Count < 2) return false;
 		if (!BandLife.Chance($"recombine|{fresh.artistId}", RecombinationShare)) return false;
 		string background = People.BackgroundOf(fresh);
+		int? bandAge = PeriodLineUps.Enabled ? PeriodLineUps.BandAge(fresh, year) : null;
 		var fits = PersonPool.Ordered().Where(p => p.person.lifeState == MemberLifeState.Active && p.person.GetAge(year) < 40 && SceneSourceService.CanJoinFromPool(p.person, fresh) &&
-			FitsBackground(p.person, background, fresh.artistId, year) &&
+			FitsBackground(p.person, background, fresh.artistId, year) && PeriodLineUps.AgeGap(p.person.GetAge(year), bandAge) < .5f &&
 			SceneMatch(p.lastGenre, fresh.primaryGenre) >= 0.75f &&
 			(p.homeRegion == fresh.homeRegion || ContactNetworkService.KnowsAny(p.person, fresh) ||
 			 BandLife.Unit($"recombine-region|{p.person.personId}|{fresh.artistId}") < 0.25f)).ToList();

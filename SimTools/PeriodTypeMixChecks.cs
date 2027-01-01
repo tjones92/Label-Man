@@ -26,7 +26,7 @@ public static class PeriodTypeMixChecks {
 			(Genre.Jazz, ArtistType.Orchestra, .05f), (Genre.BossaNova, ArtistType.Duo, .125f),
 			(Genre.Classical, ArtistType.Orchestra, .79f), (Genre.Comedy, ArtistType.Duo, .235f),
 			(Genre.Childrens, ArtistType.VocalGroup, .085f), (Genre.Blues, ArtistType.VocalGroup, .005f),
-			(Genre.LatinPop, ArtistType.Orchestra, .15f), (Genre.TexMex, ArtistType.SoloMale, .745f),
+			(Genre.LatinPop, ArtistType.Orchestra, .15f), (Genre.TexMex, ArtistType.SoloMale, PeriodArtistTypeMix.WomenEnabled ? .725f : .745f),
 			(Genre.Boogaloo, ArtistType.Band, .085f),
 		}) {
 			Check(Math.Abs(PeriodArtistTypeMix.Affinity(genre, 1960)[K(type)] - expected) < 1e-6f,

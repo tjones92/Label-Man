@@ -180,6 +180,18 @@ public static class PeriodArtistTypeMix {
 	public enum TypeFamily { Adult, Youth, Rock, RhythmSoul, Country, Folk, Neutral }
 	private const float AffinityFloor = .005f;
 	private static readonly float[] JazzAffinity = { .70f, .01f, .12f, 0f, .11f, .05f };
+	/// <summary>--women-by-genre: how the soloists of these genres split between men and women. The country row counts pop hits by
+	/// country acts, 13 of 21 of them Brenda Lee's; women had 14% of the year-end country chart in 1962 and 10% in 1963. The jazz and
+	/// Latin rows left almost no women at all (Ella Fitzgerald, Sarah Vaughan, Nancy Wilson; Celia Cruz, La Lupe). The jazz and Latin
+	/// shares are judgement. Fitting the year's whole mix roughly doubles what is written here, and moves the women to other genres.</summary>
+	public const string WomenSwitch = "--women-by-genre";
+	public static readonly bool WomenEnabled = SimulationArguments.Get().Contains(WomenSwitch);
+	private static (float Men, float Women)? Soloists(Genre genre) => genre switch {
+		Genre.Country => (.91f, .05f),
+		Genre.Jazz or Genre.BossaNova => (.65f, .06f),
+		Genre.LatinPop or Genre.TexMex or Genre.Boogaloo => (.72f, .03f),
+		_ => null
+	};
 	private static readonly float[] LatinAffinity = { .74f, .01f, .01f, 0f, .08f, .15f };
 	// Revue and children's casts fall outside the model's artist types.
 	private static readonly Dictionary<Genre, float[]> GenreAffinity = new() {
@@ -228,6 +240,7 @@ public static class PeriodArtistTypeMix {
 		float[] row = GenreAffinity.TryGetValue(genre, out float[] affinity)
 			? (float[])affinity.Clone()
 			: InterpolateFamilyAffinity(FamilyAffinity[(int)FamilyOf(genre, chartYear)], chartYear);
+		if (WomenEnabled && Soloists(genre) is var (men, women)) (row[0], row[1]) = (men, women);
 		for (int k = 0; k < 5; k++) row[k] += AffinityFloor;
 		if (!IsOrchestralGenre(genre)) row[5] = 0f;
 		return row;

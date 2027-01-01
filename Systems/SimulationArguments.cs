@@ -456,6 +456,11 @@ public static class SimulationArguments {
         "--label-own-calendars",
         "--varied-single-gap",
         "--period-type-mix-later-acts",
+        // 2027-01-01: who is in a new act follows its year and music (PeriodLineUps: bands that only play, ages, organs, classical
+        // soloists, who leads a mixed group), and women are a true share of country, jazz and Latin soloists (PeriodArtistTypeMix).
+        // Read on four 104-week seeds, plu-off/on-1001/2002/3003/6006; 1962 on not run. Control: --no-period-line-ups --no-women-by-genre.
+        "--period-line-ups",
+        "--women-by-genre",
         // 2026-12-25: unproven opening acts start partway through their deal, so first-contract firings do not wait most of
         // 1960 and then arrive together (OpeningContractHistory). Three 209-week worlds: SimTools/NamingFidelityNotes.md.
         // Control: --no-opening-contract-history.

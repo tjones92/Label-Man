@@ -510,12 +510,14 @@ public sealed class LaborMarketWeeklySnapshot {
 			? rolled => ActBackgrounds.Of(rolled, keyedSeed, id, primaryGenre, Home(), NameGenerator.Instance?.BlackActShare(primaryGenre, homeRegion) ?? 0) : null;
 		GenerateMembers(artist, type, primaryGenre, year);
 		actBackground = null;
+		if (PeriodLineUps.Enabled) PeriodLineUps.SetAges(artist, year, LineUpUnit(artist));
 		if (OpeningCareers.IsTeenIdolGenre(primaryGenre)) {
 			foreach (var member in artist.members) member.birthYear = Math.Min(member.birthYear, artist.formedYear - 13);
 		}
 		AlignFoundersWithFormation(artist);
 		ConfigureEasyListeningBandleader(artist,year);
 		ConfigureJazzInstrumentalist(artist);
+		if (PeriodLineUps.Enabled) PeriodLineUps.ConfigureClassical(artist, LineUpUnit(artist));
 		if (ActPersona.Enabled) ActPersona.Practice(artist);
 		// Band-member Phase 1b: split axes, keyed on the world seed and person id and anchored on the roles
 		// just configured. Consumes nothing from the population or global stream; nothing reads them yet.
@@ -568,9 +570,12 @@ public sealed class LaborMarketWeeklySnapshot {
 		if(!AuditJazzInstrumentalists||artist.primaryGenre!=Genre.Jazz||artist.type is ArtistType.VocalGroup or ArtistType.Orchestra||artist.members.Count==0)return;
 		var t=PolarRepertoireTable.Current;
 		float share=artist.type==ArtistType.Band?t.N("jazzInstrumentalBandShare"):t.N("jazzInstrumentalLeaderShare");
+		// Most women out front in jazz sang; those who played were pianists (Marian McPartland, Mary Lou Williams).
+		bool woman=PeriodArtistTypeMix.WomenEnabled&&artist.type==ArtistType.SoloFemale;
+		if(woman)share=.15f;
 		if(RepertoireTaxonomy.Unit($"{SimulationSeedBootstrap.RequestedSeed}|jazz-instrumental-role|{artist.artistId}")>=share)return;
 		artist.instrumentalPerformance=true;
-		var leads=new[]{MusicianRole.Saxophone,MusicianRole.Trumpet,MusicianRole.Piano};
+		var leads=woman?new[]{MusicianRole.Piano}:new[]{MusicianRole.Saxophone,MusicianRole.Trumpet,MusicianRole.Piano};
 		float draw=RepertoireTaxonomy.Unit($"{SimulationSeedBootstrap.RequestedSeed}|jazz-lead-instrument|{artist.artistId}");
 		foreach(var member in artist.members) {
 			if(member.primaryRole is MusicianRole.LeadVocals or MusicianRole.BackingVocals) {
@@ -773,7 +778,7 @@ public sealed class LaborMarketWeeklySnapshot {
 
 	private void GenerateBand(SimulatedArtist artist, Genre genre, int year, bool trio = false) {
 		var paid = GetBandLineup(genre);
-		var seats = AuditFixedLineUps ? null : trio ? GroupComposition.Trio(genre, LineUpUnit(artist)) : GroupComposition.Band(genre, LineUpUnit(artist));
+		var seats = AuditFixedLineUps ? null : trio ? GroupComposition.Trio(genre, LineUpUnit(artist)) : GroupComposition.Band(genre, LineUpUnit(artist), PeriodLineUps.Enabled ? artist.formedYear : null);
 		if (trio && seats == null) paid = paid.Take(3).ToList();
 		// Rolled once for the whole lineup so a band reads as a band.
 		string background = RollBackground(genre, artist.homeRegion);
@@ -877,6 +882,7 @@ public sealed class LaborMarketWeeklySnapshot {
 			bestSinger.isBandLeader = true;
 		}
 		
+		if (PeriodLineUps.Enabled) PeriodLineUps.SetMixedLead(artist, LineUpUnit(artist));
 		if (Randf() > 0.7f) {
 			// --group-writer-realism: usually, not always, the most creative member; a passed-over one resents it.
 			if (GroupWriterRealism.Enabled) GroupWriterRealism.FlagVocalGroupWriter(artist, year);
