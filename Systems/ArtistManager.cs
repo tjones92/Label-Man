@@ -571,11 +571,24 @@ public sealed class LaborMarketWeeklySnapshot {
 		if(RepertoireTaxonomy.Unit($"{SimulationSeedBootstrap.RequestedSeed}|jazz-instrumental-role|{artist.artistId}")>=share)return;
 		artist.instrumentalPerformance=true;
 		var leads=new[]{MusicianRole.Saxophone,MusicianRole.Trumpet,MusicianRole.Piano};
-		var lead=leads[(int)(RepertoireTaxonomy.Unit($"{SimulationSeedBootstrap.RequestedSeed}|jazz-lead-instrument|{artist.artistId}")*leads.Length)%leads.Length];
+		float draw=RepertoireTaxonomy.Unit($"{SimulationSeedBootstrap.RequestedSeed}|jazz-lead-instrument|{artist.artistId}");
 		foreach(var member in artist.members) {
-			if(member.primaryRole is MusicianRole.LeadVocals or MusicianRole.BackingVocals)member.primaryRole=lead;
+			if(member.primaryRole is MusicianRole.LeadVocals or MusicianRole.BackingVocals) {
+				member.primaryRole=JazzLead(artist.members.Where(m=>m!=member).Select(m=>m.primaryRole).ToList(),leads,draw);
+				// The pianist of a trio no longer doubles on piano; MemberRoleService draws a second part again.
+				if(member.secondaryRole==member.primaryRole)member.secondaryRoleVersion=0;
+			}
 			member.isLeadVocalist=false;
 		}
+	}
+	// What the front person plays, given who else is there: never a second pianist or trumpeter. With bass and drums alone it is
+	// a piano trio, now and then a saxophone one (Rollins). A band with all three already gets a second saxophone, alto beside tenor.
+	// The shares are judgement.
+	internal static MusicianRole JazzLead(IReadOnlyCollection<MusicianRole> others,MusicianRole[] leads,float draw) {
+		if(others.Contains(MusicianRole.Bass)&&!others.Any(r=>r is MusicianRole.Piano or MusicianRole.Organ or MusicianRole.LeadGuitar or MusicianRole.RhythmGuitar))
+			return draw<.88f?MusicianRole.Piano:MusicianRole.Saxophone;
+		var open=leads.Where(r=>!others.Contains(r)).ToArray();
+		return open.Length==0?MusicianRole.Saxophone:open[(int)(draw*open.Length)%open.Length];
 	}
 	
 	/// <summary>
@@ -618,6 +631,16 @@ public sealed class LaborMarketWeeklySnapshot {
 		};
 	}
 	
+	/// <summary>Names a new act again once other people have taken places in it (BandLifeService.TryRecombine), so a duo is not billed
+	/// as two people who never joined. Keyed: the act-name stream does not move.</summary>
+	internal static void RenameForLineup(SimulatedArtist artist, int year) {
+		if (NameGenerator.Instance?.IsReady() != true) return;
+		ulong hash = 14695981039346656037UL;
+		foreach (char c in $"{SimulationSeedBootstrap.RequestedSeed}|recombined-name|{artist.artistId}") { hash ^= c; hash *= 1099511628211UL; }
+		artist.stageName = NameGenerator.Instance.GenerateArtistName(artist.primaryGenre, year, artist.type, null, LabelArchetype.RegionalHustler,
+			BuildNamingLineup(artist), new LabelMan.Naming.DeterministicRandom(hash));
+	}
+
 	/// <summary>The act's members in billing order -- bandleader, then lead singer, then the rest as
 	/// generated -- for the namer. Null for an act with no members (it is then named blind).</summary>
 	private static NamingLineup BuildNamingLineup(SimulatedArtist artist) {

@@ -2063,7 +2063,7 @@ public static class BandLifeService {
 	/// the pool has no fit, a new person generated from keyed draws (never population RNG).
 	/// </summary>
 	public static Musician HireReplacement(SimulatedArtist a, Musician departed, int year, out bool fromPool) {
-		PooledPerson best = FindPoolReplacement(a, departed.primaryRole, departed.isLeadVocalist, year);
+		PooledPerson best = FindPoolReplacement(a, departed.primaryRole, departed.isLeadVocalist, year, departed.isMale);
 		Musician hire;
 		if (best != null) {
 			if (ContactNetworkService.KnowsAny(best.person, a)) ContactNetworkService.ContactHires++;
@@ -2079,13 +2079,29 @@ public static class BandLifeService {
 		return hire;
 	}
 
-	public static PooledPerson FindPoolReplacement(SimulatedArtist a, MusicianRole role, bool lead, int year) {
+	/// <summary>How often a band takes on a pooled player from the other side of the colour line. Judgement: integrated groups
+	/// were few (the Del-Vikings, the Crests, Booker T. &amp; the M.G.'s) and less rare from the middle sixties.</summary>
+	private static float ColourLineCrossing(int year) => year < 1965 ? .08f : .2f;
+
+	/// <summary>Whether a band whose people share a background would take this person. One keyed answer per person and act; an act
+	/// with no shared background, or a person whose background isn't known, takes anyone.</summary>
+	internal static bool FitsBackground(Musician m, string actBackground, string artistId, int year) {
+		string own = People.BackgroundOf(m);
+		if (own == null || actBackground == null) return true;
+		static bool Black(string b) => b is "black" or "jamaican";
+		return Black(own) == Black(actBackground) || BandLife.Unit($"colour-line|{m.personId}|{artistId}") < ColourLineCrossing(year);
+	}
+
+	/// <param name="isMale">The sex of the person being replaced, so a Brothers act stays one; null for anyone.</param>
+	public static PooledPerson FindPoolReplacement(SimulatedArtist a, MusicianRole role, bool lead, int year, bool? isMale = null) {
+		string background = People.BackgroundOf(a);
 		// Highest score, ties to the lowest person id. Ordered() is already in person-id order, so the first
 		// maximum is the element the former OrderByDescending(score).ThenBy(id).First() returned, without sorting.
 		PooledPerson best = null;
 		float bestScore = 0f;
 		foreach (var x in PersonPool.Ordered()
-			.Where(p => p.person.lifeState == MemberLifeState.Active && p.person.GetAge(year) < 45 && p.lastArtistId != a.artistId && SceneSourceService.CanJoinFromPool(p.person, a))
+			.Where(p => p.person.lifeState == MemberLifeState.Active && p.person.GetAge(year) < 45 && p.lastArtistId != a.artistId && SceneSourceService.CanJoinFromPool(p.person, a) &&
+				(isMale == null || p.person.isMale == isMale) && FitsBackground(p.person, background, a.artistId, year))
 			.Select(p => (p, score: RoleMatch(role, lead, p.person) + (p.homeRegion == a.homeRegion ? 1f : 0f) +
 				ContactNetworkService.HiringScore(p.person, a) +
 				SceneMatch(p.lastGenre, a.primaryGenre) + (p.person.GetAge(year) <= 35 ? 0.5f : 0f) + p.person.technicalSkill))
@@ -2328,14 +2344,16 @@ public static class BandLifeService {
 	public static bool TryRecombine(SimulatedArtist fresh, int year) {
 		if (!BandLife.WorldChurn || fresh == null || !ArtistManager.IsGroupAct(fresh) || fresh.members.Count < 2) return false;
 		if (!BandLife.Chance($"recombine|{fresh.artistId}", RecombinationShare)) return false;
+		string background = People.BackgroundOf(fresh);
 		var fits = PersonPool.Ordered().Where(p => p.person.lifeState == MemberLifeState.Active && p.person.GetAge(year) < 40 && SceneSourceService.CanJoinFromPool(p.person, fresh) &&
+			FitsBackground(p.person, background, fresh.artistId, year) &&
 			SceneMatch(p.lastGenre, fresh.primaryGenre) >= 0.75f &&
 			(p.homeRegion == fresh.homeRegion || ContactNetworkService.KnowsAny(p.person, fresh) ||
 			 BandLife.Unit($"recombine-region|{p.person.personId}|{fresh.artistId}") < 0.25f)).ToList();
 		if (fits.Count < 2) return false;
 		int swapped = 0;
 		foreach (Musician slot in fresh.members.ToList()) {
-			PooledPerson fit = fits.FirstOrDefault(p => RoleMatch(slot.primaryRole, slot.isLeadVocalist, p.person) >= 2f);
+			PooledPerson fit = fits.FirstOrDefault(p => p.person.isMale == slot.isMale && RoleMatch(slot.primaryRole, slot.isLeadVocalist, p.person) >= 2f);
 			if (fit == null) continue;
 			fits.Remove(fit);
 			if (ContactNetworkService.KnowsAny(fit.person, fresh)) ContactNetworkService.ContactHires++;
@@ -2350,13 +2368,18 @@ public static class BandLifeService {
 			person.isFoundingMember = true; person.isActive = true; person.reasonLeft = null; person.observedGoneYear = 0;
 			ResetStage(person);
 			fresh.members[index] = person;
+			fresh.relations?.RemoveAll(e => e.Involves(slot.personId));
 			ArtistManager.Instance.RegisterMusician(person);
 			LocalSceneIdentityService.PersonJoined(person, fresh, year);
 			if (++swapped >= Mathf.Max(2, fresh.members.Count / 2)) break;
 		}
-		if (swapped < 2) return swapped > 0;
+		if (swapped == 0) return false;
+		if (fresh.relations?.Count == 0) fresh.relations = null;
 		fresh.RecalculateStats();
 		ArtistEvolutionService.RefreshDispositionIfLineupChanged(fresh);
+		// The act was named for the people it was generated with.
+		ArtistManager.RenameForLineup(fresh, year);
+		if (swapped < 2) return true;
 		fresh.careerEvents.Add($"{year}: Formed by former members of other acts");
 		recombinationsThisYear++;
 		return true;
